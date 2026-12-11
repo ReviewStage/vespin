@@ -179,15 +179,23 @@ export function HoverCardSkeleton({
 
 export function HoverCardNote({
   oneLine = false,
+  blocks = false,
   children,
 }: {
   oneLine?: boolean;
+  blocks?: boolean;
   children: ReactNode;
 }): React.JSX.Element {
-  return oneLine ? (
-    <ClippedLine className={`${NOTE} block`} as={ONE_LINE_ELEMENT.P} end={ONE_LINE_END.FADE}>
-      {children}
-    </ClippedLine>
+  if (oneLine) {
+    return (
+      <ClippedLine className={`${NOTE} block`} as={ONE_LINE_ELEMENT.P} end={ONE_LINE_END.FADE}>
+        {children}
+      </ClippedLine>
+    );
+  }
+
+  return blocks ? (
+    <div className={`${NOTE} line-clamp-3 [&_p]:m-0`}>{children}</div>
   ) : (
     <p className={`${NOTE} line-clamp-3`}>{children}</p>
   );

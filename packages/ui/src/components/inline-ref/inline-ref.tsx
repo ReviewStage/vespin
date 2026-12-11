@@ -18,6 +18,7 @@ import { Tooltip } from "../tooltip/hint.js";
 import {
   INLINE_REF_FIT,
   type InlineRefFit,
+  InlineRefStillScope,
   useInlineRefFit,
   useInlineRefStill,
 } from "./inline-ref-fit.js";
@@ -79,6 +80,7 @@ interface InlineRefFace {
   mark?: WordsMark | undefined;
   kind?: string | undefined;
   label: string;
+  drawnLabel?: ReactNode;
   name?: InlineRefName;
   labelHidden?: boolean;
   state?: ReactNode;
@@ -279,6 +281,7 @@ function InlineRefRoot({
   mark,
   kind,
   label,
+  drawnLabel,
   name = INLINE_REF_NAME.NAME,
   labelHidden = false,
   state,
@@ -306,6 +309,18 @@ function InlineRefRoot({
   const labelClassName = labelClass({ look, fit, name, gone, pressable });
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
 
+  const words =
+    drawnLabel === undefined ? (
+      <MarkedWords words={label} mark={mark} />
+    ) : (
+      <>
+        <span className="ui-visually-hidden">{label}</span>
+        <span inert aria-hidden="true">
+          <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
+        </span>
+      </>
+    );
+
   const face = (
     <>
       {kind === undefined ? null : <span className="ui-visually-hidden">{`${kind} `}</span>}
@@ -328,7 +343,7 @@ function InlineRefRoot({
           end={ONE_LINE_END.FADE}
           words={label}
         >
-          <MarkedWords words={label} mark={mark} />
+          {words}
         </ClippedLine>
       ) : (
         <Text
@@ -341,7 +356,7 @@ function InlineRefRoot({
           {name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.LINE ? (
             <bdi>{label}</bdi>
           ) : (
-            <MarkedWords words={label} mark={mark} />
+            words
           )}
         </Text>
       )}
