@@ -89,6 +89,15 @@ const decodeBootProven = Schema.decodeUnknownOption(Schema.fromJsonString(BootPr
 
 class VmBootFailed extends Data.TaggedError("VmBootFailed")<{ readonly reason: string }> {}
 
+const TIME_MACHINE_EXCLUSION = {
+  COMMAND: "/usr/bin/tmutil",
+  ADD: "addexclusion",
+  UNSTARTED: "tmutil did not start",
+  UNFINISHED: "tmutil did not finish in time",
+} as const;
+
+const TIME_MACHINE_EXCLUSION_WITHIN = Duration.seconds(10);
+
 const HOST_VM_DENIED_RANGES = [
   "127.0.0.0/8",
   "::1/128",
@@ -249,6 +258,41 @@ const rootfsReady = Effect.fnUntraced(function* (smolvm: string, state: string) 
   return rootfs;
 });
 
+const exclusionExit = (state: string) =>
+  Effect.scoped(
+    Effect.flatMap(
+      ChildProcess.make(TIME_MACHINE_EXCLUSION.COMMAND, [TIME_MACHINE_EXCLUSION.ADD, state], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      }),
+      (handle) => handle.exitCode,
+    ),
+  );
+
+const backupExcluded = Effect.fnUntraced(function* (options: HostVmsOptions, state: string) {
+  if (options.platform !== DEVICE_PLATFORM.DARWIN) return;
+  const { report } = yield* Reporter;
+
+  const reason = yield* exclusionExit(state).pipe(
+    Effect.map((code) => (Number(code) === 0 ? undefined : `tmutil exited ${Number(code)}`)),
+    Effect.orElseSucceed(() => TIME_MACHINE_EXCLUSION.UNSTARTED),
+    Effect.timeoutOrElse({
+      duration: TIME_MACHINE_EXCLUSION_WITHIN,
+      orElse: () => Effect.succeed(TIME_MACHINE_EXCLUSION.UNFINISHED),
+    }),
+  );
+
+  if (reason === undefined) return;
+
+  yield* Effect.sync(() =>
+    report(
+      `${PRODUCT_NAME} host: Time Machine may back up this Mac's VM disks, since tmutil could not exclude them.`,
+      { reason },
+    ),
+  );
+});
+
 const serveSpawned = Effect.fnUntraced(function* (options: HostVmsOptions, places: SmolvmPlaces) {
   const server = yield* ChildProcess.make(
     path.join(options.smolvm, HOST_SMOLVM.BINARY),
@@ -312,6 +356,7 @@ const connected = Effect.fnUntraced(function* (options: HostVmsOptions, places: 
 const served = Effect.fnUntraced(function* (options: HostVmsOptions) {
   const places = smolvmPlaces(options.stateRoot);
   yield* smolvmServeFolders(places);
+  yield* backupExcluded(options, places.state);
   yield* rootfsReady(options.smolvm, places.state);
   const first = yield* connected(options, places);
 
