@@ -64,6 +64,7 @@ import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { CARD_SIZE, GLYPH_GAP, MARK_SIZE, PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { traceLine } from "./trace-line.js";
 
 const RESOLVE_ASK_ID = "resolve-ask";
 
@@ -108,7 +109,10 @@ export function useRowMarkWidth(mark: RowMark, fallback: number) {
       onGeometryChange(({ width: drawn }) => {
         const held = rowMarkWidths.read();
 
-        if (held[mark] !== drawn) rowMarkWidths.set({ ...held, [mark]: drawn });
+        if (held[mark] !== drawn) {
+          traceLine(`endMark ${mark} ${held[mark] ?? "none"}>${drawn}`);
+          rowMarkWidths.set({ ...held, [mark]: drawn });
+        }
       }),
     [mark],
   );

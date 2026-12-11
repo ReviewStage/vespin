@@ -56,7 +56,7 @@ export function OptionChips({
   const fits = (width: number | undefined) =>
     width === undefined || room === undefined || width <= room + ROUNDING;
 
-  const stacked = !fits(line);
+  const stacked = false && !fits(line);
   const moreBelow = stacked && more !== undefined && fits(optionsLine);
 
   const optionChips = options.map((option) =>

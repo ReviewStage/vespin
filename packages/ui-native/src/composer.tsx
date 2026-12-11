@@ -81,6 +81,7 @@ import {
   SPACE,
 } from "./tokens/space.js";
 import { LINE_HEIGHT_SCALE, PROSE_SIZE, TYPE_ROLE } from "./tokens/type.js";
+import { traceLine } from "./trace-line.js";
 import { heightClass, WINDOW_SIZE_CLASS } from "./window-size-class.js";
 
 const SEND_SIZE = MARK_SIZE.ROUND_BUTTON;
@@ -933,6 +934,12 @@ function ComposerRow({
   useEffect(() => {
     setWidths((was) => (was.picked === 0 && was.end === 0 ? was : { ...was, picked: 0, end: 0 }));
   }, [scale]);
+
+  const traceShape = `own ${capsulesOwnLine(widths)} endFits ${endFits(widths)} pickedWhole ${pickedWhole(widths)}`;
+
+  useEffect(() => {
+    traceLine(`composer ${traceShape} ${JSON.stringify(widths)}`);
+  }, [traceShape]);
 
   if (dictation !== undefined && dictation.phase !== DICTATION_PHASE.IDLE) {
     return <DictationStrip dictation={dictation} />;
