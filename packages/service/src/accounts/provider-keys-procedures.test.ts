@@ -832,7 +832,12 @@ it.layer(getTestDB())("the provider keys route", (it) => {
           "neither the gateway nor the provider is asked about the token",
         );
 
-        const resaved = keysOf(yield* put({ key: "your-api-key-2", subscriptionId }));
+        const prefixed = "sk-gateway-tok2";
+        const resavedAnswer = yield* put({ key: prefixed, subscriptionId });
+        const resaved = keysOf(resavedAnswer);
+
+        assert.equal(resaved.keys[0]?.hint, "…tok2");
+        assert.ok(!resavedAnswer.text.includes(prefixed), "the hint never spells out the token");
 
         assert.deepEqual(
           resaved.keys.map((key) => [key.id, key.baseUrl, key.status]),

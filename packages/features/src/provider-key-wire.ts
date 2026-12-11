@@ -280,6 +280,10 @@ export function pastedKeyHint(revealed: string): string {
   return `${prefix}…${revealed.slice(-HINT_TAIL_CHARS)}`;
 }
 
+export function gatewayTokenHint(revealed: string): string {
+  return revealed.length > HINT_TAIL_CHARS * 2 ? `…${revealed.slice(-HINT_TAIL_CHARS)}` : "…";
+}
+
 export const providerKeySaveRequestSchema = EffectSchema.Struct({
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
