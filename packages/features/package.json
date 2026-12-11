@@ -209,6 +209,7 @@
     "./inbox-write-words": "./src/inbox-write-words.js",
     "./inbox-ask-words": "./src/inbox-ask-words.js",
     "./inbox-draft": "./src/inbox-draft.js",
+    "./catch-up-model": "./src/catch-up-model.js",
     "./inbox-step-parts": "./src/inbox-step-parts.js",
     "./inbox-settled-asks": "./src/inbox-settled-asks.js",
     "./inbox-undelivered": "./src/inbox-undelivered.js",
