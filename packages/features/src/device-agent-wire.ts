@@ -1,4 +1,4 @@
-import { arrayReadingKnown, itemKind } from "@repo/wire";
+import { arrayReadingKnown, itemKind, optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { checkoutIdentitySchema } from "./checkout-identity.js";
 import { DEVICE_AGENT_FOLDER } from "./checkout-path.js";
@@ -478,5 +478,5 @@ export const deviceAgentRequestsAnswerSchema = EffectSchema.Struct({
 });
 
 export const deviceAgentRequestClaimAnswerSchema = EffectSchema.Struct({
-  request: deviceAgentRequestSchema,
+  request: optionalReadingUnknown(deviceAgentRequestSchema),
 });

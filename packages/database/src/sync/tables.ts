@@ -19,7 +19,7 @@ import { automation, automationRun } from "../schemas/automation.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/description-comment.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
-import { deviceAgentLine, deviceAgentRequest } from "../schemas/device-agent.js";
+import { deviceAgentLine, deviceAgentRequest, sandboxRequest } from "../schemas/device-agent.js";
 import { githubInstallation } from "../schemas/github-installation.js";
 import { githubPersonalToken } from "../schemas/github-personal-token.js";
 import { githubPullRequestMove } from "../schemas/github-pull-request-move.js";
@@ -540,6 +540,14 @@ const deviceAgentRequestSync = defineSyncTable(deviceAgentRequest, {
   ignore: [deviceAgentRequest.bytes],
 });
 
+const sandboxRequestSync = defineSyncTable(sandboxRequest, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: sandboxRequest.userId },
+    { kind: TOPIC.DEVICE, column: sandboxRequest.deviceId },
+  ],
+  ignore: [sandboxRequest.sealedArgs],
+});
+
 export const descriptionCommentThreadSync = defineSyncTable(descriptionCommentThread, {
   topics: [{ kind: TOPIC.TASK, column: descriptionCommentThread.taskId }],
   log: LOG.EVERY,
@@ -906,6 +914,7 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentFollowerSync,
   deviceAgentLineSync,
   deviceAgentRequestSync,
+  sandboxRequestSync,
   descriptionCommentThreadSync,
   descriptionCommentSync,
   inboxItemSync,
