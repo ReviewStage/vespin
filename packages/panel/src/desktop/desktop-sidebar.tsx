@@ -328,6 +328,7 @@ const MORE_WORDS = {
 } as const;
 
 function SidebarMoreRow({
+  inSight,
   inTasks,
   inAutomations,
   failed,
@@ -337,6 +338,7 @@ function SidebarMoreRow({
   onAutomations,
   onPreload,
 }: {
+  inSight: boolean;
   inTasks: boolean;
   inAutomations: boolean;
   failed: boolean;
@@ -347,7 +349,7 @@ function SidebarMoreRow({
   onPreload: (() => void) | undefined;
 }): React.JSX.Element {
   const preload = usePlacePreload(disabled ? undefined : onPreload);
-  const menu = useMenu(!disabled);
+  const menu = useMenu(inSight && !disabled);
 
   const groups: (readonly MenuAction[])[] = [
     [
@@ -853,6 +855,7 @@ function SidebarColumn({
           />
         ) : null}
         <HeldMoreRow
+          inSight={overlay.inSight}
           inTasks={inBoard}
           inAutomations={inAutomations}
           failed={automationFailed}
