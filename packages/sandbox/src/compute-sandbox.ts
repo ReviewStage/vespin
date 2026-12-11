@@ -21,7 +21,7 @@ import {
   plainCommandLine,
   shellWord,
 } from "./command-line.js";
-import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
+import { type ProviderRefusal, REFUSAL, refused, sandboxRefusal } from "./refusal.js";
 import {
   BeforeSandboxDelete,
   SANDBOX_LEASE_TTL,
@@ -307,7 +307,6 @@ function uploadBatches(files: readonly SandboxFile[]): readonly (readonly Sandbo
 
 export interface ComputeSandboxConfig {
   readonly name?: string;
-  readonly classify: RefusalClassifier;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -338,7 +337,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           ? cause
           : isSizeUnsupported(cause)
             ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
-            : new Refused({ call, refusal: config.classify(cause), detail: causeDetail(cause) }),
+            : new Refused({ call, refusal: sandboxRefusal(cause), detail: causeDetail(cause) }),
     }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
 
   const instanceOf = (call: SandboxCall, name: string) =>

@@ -8,7 +8,6 @@ import {
   type MemorySandboxRecord,
   type MemorySandboxState,
   memoryProvider,
-  memoryRefusal,
   memorySessionStart,
 } from "./memory-provider.js";
 
@@ -49,7 +48,6 @@ export function memorySandbox(
 
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
-    classify: memoryRefusal,
     ...config,
   });
 
