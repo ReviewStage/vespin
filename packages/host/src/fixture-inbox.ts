@@ -4700,6 +4700,7 @@ export function threadRemindersAppState(
 
 const FIXTURE_RANKING = {
   ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a12",
+  RERANKED_ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a13",
   AT: LANDED - 20 * MINUTE,
   NOW: 2,
   NEXT: 3,
@@ -4717,7 +4718,11 @@ const FIXTURE_RANKING = {
   ],
 } as const;
 
-function openFeedItems(state: AppStateSnapshot): readonly InboxItem[] {
+export type FixtureRanks = ReadonlyMap<string, InboxPriority>;
+
+function openFeedItems(
+  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
+): readonly InboxItem[] {
   const { rows } = state[LIVE_READ.INBOX_ITEMS];
 
   if (rows === undefined) return [];
@@ -4732,12 +4737,14 @@ function openFeedItems(state: AppStateSnapshot): readonly InboxItem[] {
     .toSorted((a, b) => b.postedAt - a.postedAt || a.id.localeCompare(b.id));
 }
 
-function fixtureRanks(state: AppStateSnapshot): ReadonlyMap<string, InboxPriority> {
-  const [, ...ranked] = openFeedItems(state);
-  const bundledFrom = ranked.length - FIXTURE_RANKING.BUNDLED;
+function ranksOf(
+  items: readonly InboxItem[],
+  ranking: { readonly rankingId: string; readonly rankedAt: number },
+): FixtureRanks {
+  const bundledFrom = items.length - FIXTURE_RANKING.BUNDLED;
 
   return new Map(
-    ranked.map((item, position) => {
+    items.map((item, position) => {
       const tier =
         position < FIXTURE_RANKING.NOW
           ? INBOX_PRIORITY_TIER.NOW
@@ -4753,8 +4760,7 @@ function fixtureRanks(state: AppStateSnapshot): ReadonlyMap<string, InboxPriorit
       return [
         item.id,
         {
-          rankingId: FIXTURE_RANKING.ID,
-          rankedAt: FIXTURE_RANKING.AT,
+          ...ranking,
           position,
           tier,
           reason:
@@ -4767,16 +4773,29 @@ function fixtureRanks(state: AppStateSnapshot): ReadonlyMap<string, InboxPriorit
   );
 }
 
-export function inboxPriorityAppState(state: AppStateSnapshot, ranked: boolean): AppStateSnapshot {
-  if (!ranked) return state;
-  const ranks = fixtureRanks(state);
+export function fixtureFirstRanks(state: AppStateSnapshot): FixtureRanks {
+  const [, ...ranked] = openFeedItems(state);
 
+  return ranksOf(ranked, { rankingId: FIXTURE_RANKING.ID, rankedAt: FIXTURE_RANKING.AT });
+}
+
+export function fixtureRerankedRanks(
+  state: Pick<AppStateSnapshot, typeof LIVE_READ.INBOX_ITEMS>,
+  rankedAt: number,
+): FixtureRanks {
+  return ranksOf(openFeedItems(state), { rankingId: FIXTURE_RANKING.RERANKED_ID, rankedAt });
+}
+
+export function inboxPriorityAppState(
+  state: AppStateSnapshot,
+  ranks: FixtureRanks,
+): AppStateSnapshot {
   if (ranks.size === 0) return state;
 
   return feedItemsChanged(state, (item) => {
     const priority = ranks.get(item.id);
 
-    return priority === undefined || item.priority !== undefined ? item : { ...item, priority };
+    return priority === undefined || item.priority === priority ? item : { ...item, priority };
   });
 }
 

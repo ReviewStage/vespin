@@ -84,8 +84,9 @@ env:
 - takeScreenshot: inbox-priority-banner
 - tapOn: "Re-prioritize"
 - extendedWaitUntil:
-    visible: "Not ranked yet.*"
+    notVisible: "Not ranked yet.*"
     timeout: 10000
+- assertVisible: "Now.*[1-9][0-9]*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-priority-reprioritized

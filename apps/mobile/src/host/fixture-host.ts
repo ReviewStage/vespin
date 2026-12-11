@@ -63,6 +63,9 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  type FixtureRanks,
+  fixtureFirstRanks,
+  fixtureRerankedRanks,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -414,11 +417,20 @@ const PRIORITY_INBOX_ON = {
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
 } as const;
 
-function withPriorityInbox(held: AppStateSnapshot, on: boolean): AppStateSnapshot {
+const PRIORITY_RANKS = new WeakMap<object, FixtureRanks>();
+
+function withPriorityInbox(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+  on: boolean,
+): AppStateSnapshot {
   const { settings } = held;
 
   if (!on || settings === undefined) return held;
-  const ranked = inboxPriorityAppState(held, true);
+  const ranks = PRIORITY_RANKS.get(state) ?? fixtureFirstRanks(held);
+
+  PRIORITY_RANKS.set(state, ranks);
+  const ranked = inboxPriorityAppState(held, ranks);
   const { experiments } = settings;
 
   if (experiments[EXPERIMENT.INBOX_PRIORITY_VIEW] === true && ranked === held) return held;
@@ -874,6 +886,7 @@ export function stageFixture(
   if (stagedInbox === held) return;
 
   const inbox = withPriorityInbox(
+    state,
     pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state)),
     INBOX_PRIORITY.has(state),
   );
@@ -1289,6 +1302,17 @@ function sentFileRead(
   const { attachmentId } = act.payload;
 
   return inboxSentFile(SENT_REPLIES.get(state) ?? NO_SENT_REPLIES, attachmentId);
+}
+
+function rankNow(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.AGENTS_INBOX_RANK_NOW> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_RANK_NOW || !INBOX_PRIORITY.has(state)) return undefined;
+  PRIORITY_RANKS.set(state, fixtureRerankedRanks(state.snapshot(), Date.now()));
+  stageFixture(state);
+
+  return { queued: true };
 }
 
 function keepReminder(
@@ -1751,6 +1775,10 @@ export function fixtureActs(
         const sentFile = sentFileRead(state, act);
 
         if (sentFile !== undefined) return Promise.resolve(sentFile);
+
+        const reranked = rankNow(state, act);
+
+        if (reranked !== undefined) return Promise.resolve(reranked);
 
         const staged = inboxActAnswer(profile, act.kind, act.payload);
 

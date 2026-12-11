@@ -1,3 +1,4 @@
+import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { feedEntryRead } from "@repo/features/inbox-feed-model";
@@ -15,19 +16,25 @@ import {
   priorityLaid,
   priorityOpened,
   priorityRecent,
+  priorityReprioritized,
 } from "@repo/features/inbox-priority-model";
+import { ACT_KIND } from "@repo/host/acts";
 import { standingHolds } from "@repo/host/held-read";
 import {
   type FeedListSection,
   heldValue,
   type ListScopes,
+  NOTICE_KIND,
   SCOPE_LOOK,
+  useFailureNotices,
   useHeldValue,
   useMinute,
 } from "@repo/ui-native";
 import { useCallback, useMemo, useState } from "react";
 import { useChiefOfStaff } from "../agents/use-managers.js";
 import { useAwayFromFront } from "../away-from-front.js";
+import { useHostActs } from "../host/host-provider.js";
+import { useWrite } from "../use-write.js";
 import type { InboxFeedShown, PhoneFeedEntry } from "./use-inbox-feed.js";
 
 const PRIORITY_ORDER_HELD = heldValue<PriorityOrder>(PRIORITY_ORDER.PRIORITY);
@@ -197,6 +204,52 @@ function orderScopes(chosen: PriorityOrder): ListScopes {
   };
 }
 
+type HeldSet = (change: (was: PriorityHeld | undefined) => PriorityHeld | undefined) => void;
+
+function useRankNow(
+  workspaceId: string | undefined,
+  setHeld: HeldSet,
+): (asked: PriorityHeld) => void {
+  const acts = useHostActs();
+  const write = useWrite();
+  const notices = useFailureNotices();
+
+  return useCallback(
+    (asked: PriorityHeld) => {
+      setHeld(() => asked);
+
+      if (asked.state.asking === undefined || workspaceId === undefined) return;
+
+      const stopAsking = () =>
+        setHeld((was) =>
+          was === undefined ? was : { ...was, state: { ...was.state, asking: undefined } },
+        );
+
+      let queued = true;
+
+      void write(
+        async () => {
+          const answer = await acts[ACT_KIND.AGENTS_INBOX_RANK_NOW]({ workspaceId });
+
+          if (!("failure" in answer)) queued = answer.queued;
+
+          return answer;
+        },
+        {
+          refused: (answer) =>
+            "failure" in answer ? messageFailureWords(answer.failure) : undefined,
+        },
+      ).then((went) => {
+        if (went && queued) return;
+        stopAsking();
+
+        if (went) notices.say({ kind: NOTICE_KIND.DONE, words: PRIORITY_WORDS.NOT_QUEUED });
+      });
+    },
+    [acts, write, notices, workspaceId, setHeld],
+  );
+}
+
 export function useInboxPriority(shown: InboxFeedShown): InboxPriorityShown {
   const now = useMinute();
   const away = useAwayFromFront();
@@ -226,9 +279,11 @@ export function useInboxPriority(shown: InboxFeedShown): InboxPriorityShown {
 
   const state = standing?.state;
 
+  const rankNow = useRankNow(shown.workspaceId, setHeld);
+
   const reprioritize = useCallback(() => {
-    setHeld({ state: priorityOpened(rows, Date.now()), away });
-  }, [rows, away]);
+    rankNow({ state: priorityReprioritized(rows, Date.now()), away });
+  }, [rankNow, rows, away]);
 
   return useMemo(() => {
     const foldOf: Fold = (key) => ({
