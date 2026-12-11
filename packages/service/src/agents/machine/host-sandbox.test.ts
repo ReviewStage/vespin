@@ -680,6 +680,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       );
     }),
   );
+
   it.effect(
     "hands GitHub's tokens to the VM's own user as 0600 git and gh config through the provided layer, and keeps the cloud's policy as it was",
     () =>
