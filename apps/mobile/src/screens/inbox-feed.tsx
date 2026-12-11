@@ -383,7 +383,6 @@ function TaskThreadCard({
       title={storedTitle(item.title, links)}
       place={holderName(holder)}
       mark={holderMark(holder)}
-      rank={ranked?.rank}
       standing={feedStanding(entry, doors)}
       unread={entry.unread}
       need={ranked?.reason ?? needWords(entry, reminder)}
@@ -559,7 +558,6 @@ function ManagerThreadCard({
       title={feedEntryTitle(entry, links) ?? name}
       place={name}
       mark={{ face: thread.managerFace ?? undefined }}
-      rank={ranked?.rank}
       standing={feedStanding(entry, doors)}
       unread={entry.unread}
       need={ranked?.reason ?? needWords(entry, reminder)}

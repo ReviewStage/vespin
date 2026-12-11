@@ -45,7 +45,6 @@ const PRIORITY_SECTION = {
 } as const;
 
 export interface PriorityMark {
-  readonly rank: number | undefined;
   readonly reason: string | undefined;
 }
 
@@ -124,7 +123,7 @@ function rankedSections(
 ): readonly FeedListSection<PhoneFeedEntry>[] {
   return laid.sections.flatMap((section) => {
     const entries = section.cards.flatMap((card) =>
-      placing.take(card.rows, { rank: card.rank, reason: card.priority?.reason }),
+      placing.take(card.rows, { reason: card.priority?.reason }),
     );
 
     if (entries.length === 0) return [];

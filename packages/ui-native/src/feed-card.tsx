@@ -66,7 +66,7 @@ import { PictureSetProvider } from "./held-menu.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
-import { AgentTile, FailedMark, RANK_WORDS, RankMark, TaskStatusMark, UnreadDot } from "./marks.js";
+import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
 import {
   ALWAYS_RESTING,
   type ListNarrowing,
@@ -533,13 +533,11 @@ function FeedRing({ standing }: { readonly standing: FeedCardStanding }) {
 function FeedContext({
   place,
   mark,
-  rank,
   need,
   failed,
   settled,
 }: {
   readonly place?: string | undefined;
-  readonly rank?: number | undefined;
   readonly mark?: FeedPlaceMark | undefined;
   readonly need?: string | undefined;
   readonly failed?: string | undefined;
@@ -553,7 +551,6 @@ function FeedContext({
 
   return (
     <HStack spacing={GLYPH_GAP.REGULAR}>
-      {rank === undefined ? null : <RankMark rank={rank} />}
       {failed === undefined ? null : <FailedMark />}
       {said === undefined ? null : (
         <Text
@@ -740,7 +737,6 @@ export function FeedCard({
   place,
   standing,
   mark,
-  rank,
   unread,
   need,
   reminder,
@@ -753,7 +749,6 @@ export function FeedCard({
   readonly place: string;
   readonly standing?: FeedCardStanding | undefined;
   readonly mark?: FeedPlaceMark | undefined;
-  readonly rank?: number | undefined;
   readonly unread: boolean;
   readonly need?: string | undefined;
   readonly reminder?: MessageReminded | undefined;
@@ -792,10 +787,9 @@ export function FeedCard({
       title={title}
       at={latest?.at}
       unread={unread}
-      context={<FeedContext place={place} mark={mark} rank={rank} need={need} settled={settled} />}
+      context={<FeedContext place={place} mark={mark} need={need} settled={settled} />}
       preview={preview}
       heard={summaryHeard([
-        rank === undefined ? undefined : `${RANK_WORDS} ${rank}`,
         unread ? UNREAD_WORDS : undefined,
         need ?? settled,
         place,
