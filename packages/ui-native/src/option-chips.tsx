@@ -6,7 +6,7 @@ import {
   hidden,
   onGeometryChange,
 } from "@expo/ui/swift-ui/modifiers";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   CHIP_LOOK,
   CHIP_SIZE,
@@ -16,6 +16,7 @@ import {
   ChoiceButton,
 } from "./button.js";
 import { SPACE } from "./tokens/space.js";
+import { traceLine } from "./trace-line.js";
 
 const ROUNDING = 1;
 
@@ -58,6 +59,12 @@ export function OptionChips({
 
   const stacked = !fits(line);
   const moreBelow = stacked && more !== undefined && fits(optionsLine);
+
+  useEffect(() => {
+    traceLine(
+      `optionChips stacked ${stacked} moreBelow ${moreBelow} line ${line ?? "none"} room ${room ?? "none"}`,
+    );
+  }, [stacked, moreBelow, line === undefined, room === undefined]);
 
   const optionChips = options.map((option) =>
     size === CHIP_SIZE.BUTTON || option.onPress === undefined ? (
