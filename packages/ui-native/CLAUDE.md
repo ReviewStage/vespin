@@ -582,7 +582,7 @@ developer, Nov 10, 2026), in iOS's standard text sizes (the developer, Nov
   heads its card with its question (`OpenAskCard`), so an ask stands one way
   with or without its question (`ChoiceList`, a
   row per option checked at its end in copper once picked, as `PickRows`
-  checks one, "Recommended" in the muted footnote before the check, on the
+  checks one, "Recommended" in the muted subheadline before the check, on the
   label's line, and a detail line under it across the row's whole width, its
   label and detail drawn as Markdown so a link of ours stands as its chip,
   whose press opens it and picks nothing; `AskActs`, an ask's
