@@ -12,14 +12,16 @@ import {
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import {
-  type AgentAttachment,
   type AgentChangesPeople,
   type AgentPullRequest,
   type AgentRunsOnRequest,
   type AgentSummary,
   CONTEXT_WINDOW,
+  isUploadedAttachment,
   type ListedAgent,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -137,6 +139,24 @@ export function agentRenameMutation(send: (asked: AgentRenameAsk) => Promise<Age
 type AgentDeleteAnswer =
   | ActResult<typeof ACT_KIND.AGENTS_DELETE>
   | Unreached<typeof AGENT_CALL_FAILURE.UNANSWERED>;
+
+function startRefusalOf(
+  refused: Parameters<typeof startRefusalNote>[0],
+  taskId: string,
+  attachments: readonly MessageAttachment[],
+): StartFailure {
+  const uploads = attachments.filter(isUploadedAttachment);
+
+  if (refused.failure !== AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT || uploads.length === 0) {
+    return { ...startRefusalNote(refused, taskId), cause: refused };
+  }
+
+  return {
+    reason: FAILURE_REASON.OTHER,
+    text: uploads.map((file) => ATTACHMENT_REFUSAL.NOT_UPLOADED(file.name)).join(" "),
+    cause: refused,
+  };
+}
 
 function deleteAnswered(answer: AgentDeleteAnswer): ActedResult {
   if (!("failure" in answer)) return { status: ACTION_RESULT_STATUS.ACCEPTED };
@@ -652,7 +672,7 @@ export interface AgentsControl {
   onContinueDraft: (
     sourceId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
   ) => string;
   onSuggestDraft: (
     suggestion: DraftSuggestion,
@@ -673,7 +693,7 @@ export interface AgentsControl {
     draftId: string,
     prompt: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -691,7 +711,7 @@ export interface AgentsControl {
     fork: AgentFork,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -701,7 +721,7 @@ export interface AgentsControl {
     suggestion: DraftSuggestion,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -746,7 +766,7 @@ export interface AgentsControl {
 export interface AgentDraft {
   readonly id: string;
   readonly prompt: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly fork?: AgentFork | undefined;
@@ -793,7 +813,7 @@ function taskDraft(
 export interface HandedDraft {
   readonly id: string;
   readonly prompt: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
@@ -915,7 +935,7 @@ interface PendingStart {
 type AgentContinuer = (
   agentId: string,
   note?: string,
-  attachments?: readonly AgentAttachment[],
+  attachments?: readonly MessageAttachment[],
   choice?: ModelChoice,
 ) => Promise<Failure | undefined>;
 
@@ -923,11 +943,11 @@ interface PendingContinue {
   on: string;
   key: string;
   note: string | undefined;
-  attachments: readonly AgentAttachment[];
+  attachments: readonly MessageAttachment[];
   choice: ModelChoice | undefined;
 }
 
-function sameFiles(a: readonly AgentAttachment[], b: readonly AgentAttachment[]): boolean {
+function sameFiles(a: readonly MessageAttachment[], b: readonly MessageAttachment[]): boolean {
   return a.length === b.length && a.every((file, index) => file === b[index]);
 }
 
@@ -1391,7 +1411,7 @@ export function useAgents(input: {
   const onContinueDraft = (
     sourceId: string,
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
   ): string => {
     const joins = draft?.fork?.agentId === sourceId && draft.fork.messageId === undefined;
     const adds = words.trim() !== "" || attachments.length > 0;
@@ -1575,7 +1595,7 @@ export function useAgents(input: {
     draftId: string,
     prompt: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -1592,7 +1612,7 @@ export function useAgents(input: {
       ...pickedModeOf(permissionMode),
     });
 
-    if ("failure" in answer) return { ...startRefusalNote(answer, taskId), cause: answer };
+    if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
     dropHeld(taskId, draftId);
     writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === draftId);
     landed(taskId, answer.agent);
@@ -1642,7 +1662,7 @@ export function useAgents(input: {
     fork: AgentFork,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,
@@ -1662,7 +1682,7 @@ export function useAgents(input: {
 
     const answer = await askStart(taskId, asked);
 
-    if ("failure" in answer) return { ...startRefusalNote(answer, taskId), cause: answer };
+    if ("failure" in answer) return startRefusalOf(answer, taskId, attachments);
     dropHeld(taskId, draftId);
     writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);
     landed(taskId, answer.agent);
@@ -1675,7 +1695,7 @@ export function useAgents(input: {
     suggestion: DraftSuggestion,
     words: string,
     choice: ModelChoice | undefined,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     disabledServers?: readonly string[] | undefined,
     runsOn?: AgentRunsOnRequest,
     permissionMode?: AgentPermissionMode,

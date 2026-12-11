@@ -28,6 +28,7 @@ import {
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
+import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
   agentReachableBy,
   agentVisibleTo,
@@ -3271,6 +3272,13 @@ function keepWithdrawChat(
   });
 }
 
+function quietTaskArmedAfter(written: Option.Option<Pick<InboxItem, "agentId">>) {
+  return Option.match(written, {
+    onNone: () => Effect.void,
+    onSome: (item) => quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, item.agentId),
+  });
+}
+
 export function closeInboxItem(
   agent: Pick<InboxAgent, "userId" | "agentId">,
   key: string,
@@ -3726,7 +3734,7 @@ export function closeInboxItemAsMember(
         files,
         id: note.id,
         kept: note.kept === true,
-      }),
+      }).pipe(Effect.tap((closed) => quietTaskArmedAfter(closed))),
     ),
   );
 }
@@ -3997,7 +4005,7 @@ export function acknowledgeInboxItem(
         }));
       }),
     ),
-  );
+  ).pipe(Effect.tap((nodded) => quietTaskArmedAfter(nodded)));
 }
 
 export const INBOX_ASK_ANSWER = {
@@ -4036,7 +4044,9 @@ export function answerInboxAsk(
 ): InboxFileWriteEffect<Option.Option<InboxAskAnswered>> {
   return withAttachmentUploads(
     Effect.flatMap(memberFilesOf(sent.files ?? []), (files) =>
-      answerAsk(userId, itemId, sent, files, refusalOf),
+      answerAsk(userId, itemId, sent, files, refusalOf).pipe(
+        Effect.tap((answered) => quietTaskArmedAfter(Option.map(answered, (each) => each.item))),
+      ),
     ),
   );
 }

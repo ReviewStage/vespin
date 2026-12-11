@@ -63,6 +63,9 @@ const WEB = {
 } as const;
 
 const IOS = {
+  ATTACHMENT_UPLOAD: byDesign(
+    "iOS attaches pictures and pasted text, which travel inside the message; only a video or audio file uploads to storage first",
+  ),
   CHAT_PIN: notYet(
     "Pinning a Manager's chat message is offered on the desktop and the web first; iOS follows as its own task",
   ),
@@ -324,6 +327,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_RETRY]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MANAGER_THREADS_OLDER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_MESSAGE]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_ATTACHMENT_UPLOAD]: panel(IOS.ATTACHMENT_UPLOAD),
   [PORT_ACT_KIND.AGENTS_CHAT_SEND]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_REACT]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_CHAT_PIN]: panel(IOS.CHAT_PIN),

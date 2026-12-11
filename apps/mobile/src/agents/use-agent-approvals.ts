@@ -1,4 +1,7 @@
 import {
+  ALWAYS_ALLOW,
+  type AlwaysAllow,
+  alwaysAllowOf,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk,
@@ -53,8 +56,14 @@ export interface AgentApprovals {
   readonly messageSent: (taken: Promise<boolean>) => void;
 }
 
+const OFFER_OF_ALWAYS = {
+  [ALWAYS_ALLOW.NONE]: HELD_OFFER.ONCE,
+  [ALWAYS_ALLOW.AGENT]: HELD_OFFER.ONCE_OR_ALWAYS,
+  [ALWAYS_ALLOW.SENDERS]: HELD_OFFER.ONCE_OR_SENDERS,
+} as const satisfies Record<AlwaysAllow, HeldOffer>;
+
 function offerOf(ask: Held): HeldOffer {
-  return ask.approval.connection === undefined ? HELD_OFFER.ONCE_OR_ALWAYS : HELD_OFFER.ONCE;
+  return OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)];
 }
 
 function commandOf(ask: Held): string | undefined {

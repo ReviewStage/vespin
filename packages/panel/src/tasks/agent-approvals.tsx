@@ -1,4 +1,7 @@
 import {
+  ALWAYS_ALLOW,
+  type AlwaysAllow,
+  alwaysAllowOf,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk as HeldAskOf,
@@ -34,6 +37,7 @@ import {
   APPROVAL_OFFER,
   type ApprovalAction,
   ApprovalActions,
+  type ApprovalOffer,
   AskFirstIcon,
   AutoApproveIcon,
   BUTTON_VARIANT,
@@ -419,6 +423,12 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
   );
 }
 
+const OFFER_OF_ALWAYS = {
+  [ALWAYS_ALLOW.NONE]: APPROVAL_OFFER.ONCE,
+  [ALWAYS_ALLOW.AGENT]: APPROVAL_OFFER.ONCE_OR_ALWAYS,
+  [ALWAYS_ALLOW.SENDERS]: APPROVAL_OFFER.ONCE_OR_SENDERS,
+} as const satisfies Record<AlwaysAllow, ApprovalOffer>;
+
 function heldCallOf(ask: ApprovalView): HeldCall {
   return {
     status: ask.settled ?? HELD_WORDS.WAITING,
@@ -436,11 +446,7 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               ? undefined
               : allowedCommandWords(ask.approval.commandPrefix)
           }
-          offer={
-            ask.approval.connection === undefined
-              ? APPROVAL_OFFER.ONCE_OR_ALWAYS
-              : APPROVAL_OFFER.ONCE
-          }
+          offer={OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)]}
           onAnswer={ask.onAnswer}
         />
       ) : undefined,

@@ -64,10 +64,10 @@ export function phoneCopyType(contentType: string): string | undefined {
   return contentType === CONVERSATION_MEDIA_TYPE.OGG ? AUDIO_TYPE.M4A : undefined;
 }
 
-export const reserveAttachmentUpload: Effect.Effect<ReservedUpload, never, AttachmentUploads> =
-  Effect.gen(function* () {
-    const id = crypto.randomUUID();
-
+export function recordedUpload(
+  id: string,
+): Effect.Effect<ReservedUpload, never, AttachmentUploads> {
+  return Effect.gen(function* () {
     const blobKey = attachmentBlobPath(id);
     const phoneBlobKey = attachmentBlobPath(id, ATTACHMENT_BLOB_VARIANT.PHONE);
     const uploads = yield* AttachmentUploads;
@@ -75,6 +75,10 @@ export const reserveAttachmentUpload: Effect.Effect<ReservedUpload, never, Attac
 
     return { id, blobKey, phoneBlobKey, recordPhone: uploads.record({ id, keys: [phoneBlobKey] }) };
   });
+}
+
+export const reserveAttachmentUpload: Effect.Effect<ReservedUpload, never, AttachmentUploads> =
+  Effect.suspend(() => recordedUpload(crypto.randomUUID()));
 
 export function putAttachment(
   bytes: Uint8Array,
@@ -318,8 +322,9 @@ export function storeSandboxPhoneCopy(
 
 function settle(
   uploads: readonly AttachmentUpload[],
+  landingSeconds: number,
 ): Effect.Effect<void, never, DatabaseServices> {
-  return tombstoneUnwrittenUploads(uploads, UPLOAD_LANDING_SECONDS).pipe(
+  return tombstoneUnwrittenUploads(uploads, landingSeconds).pipe(
     Effect.retry(Schedule.recurs(SETTLE_RETRIES)),
     Effect.catch((failure) =>
       Effect.logError(`Attachment uploads left unsettled: ${failure._tag}`),
@@ -342,6 +347,7 @@ const outsideTransaction: Effect.Effect<void, never, SqlClient.SqlClient> = Effe
 
 export function withAttachmentUploads<A, E, R>(
   write: Effect.Effect<A, E, R>,
+  landingSeconds: number = UPLOAD_LANDING_SECONDS,
 ): Effect.Effect<A, E, Exclude<R, AttachmentUploads> | DatabaseServices> {
   return Effect.gen(function* () {
     const standing = yield* Effect.serviceOption(AttachmentUploads);
@@ -358,7 +364,7 @@ export function withAttachmentUploads<A, E, R>(
     };
 
     return yield* Effect.provideService(write, AttachmentUploads, uploads).pipe(
-      Effect.ensuring(Effect.suspend(() => settle(made))),
+      Effect.ensuring(Effect.suspend(() => settle(made, landingSeconds))),
     );
   });
 }

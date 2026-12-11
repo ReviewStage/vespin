@@ -5,13 +5,11 @@ import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
-import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
-import { releaseHeldPushes } from "../push/inbox-pushes.js";
 import { refreshLiveActivities } from "../push/live-activities.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
@@ -56,9 +54,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     request,
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
-    republishTurns: republishQueuedTurns,
     keepSandboxesUp: keepRunningSandboxesUp,
-    releaseHeldPushes,
     refreshLiveActivities: (_now, late) => refreshLiveActivities(late),
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
@@ -70,8 +66,8 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       ),
     purgeAttachmentBlobs: (_now, late) =>
       Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
-    nudgeQuietTasks: (now) =>
-      Effect.provideService(nudgeQuietTasks(now), HttpClient.HttpClient, http),
+    nudgeQuietTasks: (now, late) =>
+      Effect.provideService(nudgeQuietTasks(now, late), HttpClient.HttpClient, http),
   });
 });
 
