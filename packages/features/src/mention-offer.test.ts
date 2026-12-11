@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionSources,
   mentionOffer,
@@ -120,6 +121,77 @@ describe("placedPages", () => {
     expect(placed.elsewhere.map((each) => [each.page.id, each.where])).toEqual([
       ["manager-page", "Release manager"],
       ["other-task-page", "Other task"],
+    ]);
+  });
+});
+
+describe("mentionOffer category order", () => {
+  const row = (kind: MentionCandidate["kind"], id: string): MentionCandidate => ({
+    id,
+    kind,
+    name: `Alpha ${id}`,
+    target: `https://vespin.dev/stage/${id}`,
+  });
+
+  const allSources: MentionSources = {
+    suggested: [row(MENTION_OFFER_KIND.AGENT, "suggested")],
+    agents: [row(MENTION_OFFER_KIND.AGENT, "agent")],
+    tasks: [row(MENTION_OFFER_KIND.TASK, "task")],
+    people: [row(MENTION_OFFER_KIND.PERSON, "person")],
+    pullRequests: [row(MENTION_OFFER_KIND.PULL_REQUEST, "pr")],
+    files: mentionPaths([row(MENTION_OFFER_KIND.FILE, "file")]),
+    pages: [row(MENTION_OFFER_KIND.PAGE, "page")],
+    threads: [row(MENTION_OFFER_KIND.THREAD, "thread")],
+    automations: [row(MENTION_OFFER_KIND.AUTOMATION, "automation")],
+    description: [row(MENTION_OFFER_KIND.SECTION, "section")],
+    skills: [row(MENTION_OFFER_KIND.SKILL, "skill")],
+    machines: [row(MENTION_OFFER_KIND.MACHINE, "machine")],
+    apps: [row(MENTION_OFFER_KIND.APP, "app")],
+    servers: () => [row(MENTION_OFFER_KIND.SERVER, "server")],
+    connected: [{ connection: "linear", name: "Linear" }],
+    dates: () => NONE,
+  };
+
+  it("lists Pull requests and Files after People and places Description below Automations in Browse", () => {
+    const offered = mentionOffer(allSources, "");
+    const browse = offered.groups.find((group) => group.title === "Browse");
+
+    expect(offered.groups.map((group) => group.title)).toEqual(["Suggested", "Browse"]);
+    expect(browse?.rows.map((item) => item.name)).toEqual([
+      "Agents",
+      "Tasks",
+      "People",
+      "Pull requests",
+      "Files and folders",
+      "Pages",
+      "Threads",
+      "Automations",
+      "Description",
+      "Skills",
+      "Dates",
+      "Machines",
+      "Apps",
+      "MCP servers",
+    ]);
+  });
+
+  it("matches the same usage order across search result groups", () => {
+    const offered = mentionOffer(allSources, "Alpha");
+
+    expect(offered.groups.map((group) => group.title)).toEqual([
+      "Agents",
+      "Tasks",
+      "People",
+      "Pull requests",
+      "Files and folders",
+      "Pages",
+      "Threads",
+      "Automations",
+      "Description",
+      "Skills",
+      "Machines",
+      "Apps",
+      "MCP servers",
     ]);
   });
 });
