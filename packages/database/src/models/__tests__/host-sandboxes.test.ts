@@ -31,7 +31,7 @@ import {
 } from "../host-sandboxes.js";
 import { enrollOwnDevice, removeHost } from "../host-store.js";
 
-const REMOVED_HOSTS_MIGRATION = "20261211005118_agent_sandbox_release_attempt";
+const REMOVED_HOSTS_MIGRATION = "20261211034517_agent_sandbox_release_attempt";
 
 const BACKFILL = 'UPDATE "host_sandbox"';
 
