@@ -1026,13 +1026,7 @@ export const INBOX_PRIORITY_TIER = {
 
 export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
 
-export const INBOX_PRIORITY_BOUNDS = {
-  MAX_REASON_CHARS: 48,
-  MAX_WHY_CHARS: 200,
-  MAX_BUNDLE_CHARS: 40,
-} as const;
-
-export const inboxPrioritySchema = EffectSchema.Struct({
+const inboxPrioritySchema = EffectSchema.Struct({
   rankingId: wireUuidSchema,
   rankedAt: countedNumber,
   position: countedNumber,

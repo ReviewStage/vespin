@@ -20,7 +20,7 @@ export const PRIORITY_GROUP = {
   LATER: INBOX_PRIORITY_TIER.LATER,
 } as const;
 
-export type PriorityGroup = (typeof PRIORITY_GROUP)[keyof typeof PRIORITY_GROUP];
+type PriorityGroup = (typeof PRIORITY_GROUP)[keyof typeof PRIORITY_GROUP];
 
 const GROUP_ORDER = [
   PRIORITY_GROUP.NOW,
@@ -29,28 +29,7 @@ const GROUP_ORDER = [
   PRIORITY_GROUP.LATER,
 ] as const satisfies readonly PriorityGroup[];
 
-export const PRIORITY_GROUP_WORDS = {
-  [PRIORITY_GROUP.NOW]: "Now",
-  [PRIORITY_GROUP.UNRANKED]: "Not ranked yet",
-  [PRIORITY_GROUP.NEXT]: "Next",
-  [PRIORITY_GROUP.LATER]: "Later",
-} as const satisfies Record<PriorityGroup, string>;
-
-export const PRIORITY_ORDER = {
-  PRIORITY: "priority",
-  RECENT: "recent",
-} as const;
-
-export type PriorityOrder = (typeof PRIORITY_ORDER)[keyof typeof PRIORITY_ORDER];
-
-export const INBOX_PRIORITY_WORDS = {
-  [PRIORITY_ORDER.PRIORITY]: "Priority",
-  [PRIORITY_ORDER.RECENT]: "Recent",
-  HANDLED: "Handled",
-  REPRIORITIZE: "Re-prioritize",
-  RANKING: "Ranking…",
-  RERANKED: "Chief of Staff re-ranked",
-} as const;
+const RERANKED = "Chief of Staff re-ranked";
 
 export const PRIORITY_RANK_WAIT_MS = 3 * 60 * 1000;
 
@@ -65,13 +44,13 @@ interface PriorityPlaced {
   readonly priority: InboxPriority | undefined;
 }
 
-export interface PrioritySnapshot {
+interface PrioritySnapshot {
   readonly rankingId: string | undefined;
   readonly rankedAt: number | undefined;
   readonly placed: readonly PriorityPlaced[];
 }
 
-export interface PriorityAsking {
+interface PriorityAsking {
   readonly after: string | undefined;
   readonly until: number;
 }
@@ -81,7 +60,7 @@ export interface PriorityState {
   readonly asking: PriorityAsking | undefined;
 }
 
-export interface PriorityCard<Row extends PriorityRow> {
+interface PriorityCard<Row extends PriorityRow> {
   readonly key: string;
   readonly rows: readonly Row[];
   readonly priority: InboxPriority | undefined;
@@ -89,7 +68,7 @@ export interface PriorityCard<Row extends PriorityRow> {
   readonly doAll: readonly string[] | undefined;
 }
 
-export interface PrioritySection<Row extends PriorityRow> {
+interface PrioritySection<Row extends PriorityRow> {
   readonly group: PriorityGroup;
   readonly cards: readonly PriorityCard<Row>[];
 }
@@ -161,7 +140,7 @@ function placedOrder(a: PriorityPlaced & { at: number }, b: PriorityPlaced & { a
   return b.at - a.at;
 }
 
-export function prioritySnapshot(rows: readonly PriorityRow[], now: number): PrioritySnapshot {
+function prioritySnapshot(rows: readonly PriorityRow[], now: number): PrioritySnapshot {
   const newest = newestRanking(rows, now);
 
   const placed = rows
@@ -280,7 +259,7 @@ function bannerOf<Row extends PriorityRow>(
 }
 
 export function priorityBannerWords(banner: PriorityBanner): string {
-  if (banner.newAsks === 0) return INBOX_PRIORITY_WORDS.RERANKED;
+  if (banner.newAsks === 0) return RERANKED;
   const count = countWords(banner.newAsks, NEW_ASK);
 
   return banner.ranked ? `${count} ${SINCE_RANKED}` : count;
