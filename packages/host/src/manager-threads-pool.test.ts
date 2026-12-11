@@ -4,6 +4,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
 import { LIVE_POLL_URL, LIVE_SIGNED_OUT, type SealedLiveQueryWire } from "@repo/features/live-wire";
+import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
 import { MANAGER_THREAD_ROWS_READ, type MessageRow } from "@repo/features/messages-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type CollectionsStore, entityPool, rowOf } from "@repo/sync";
@@ -508,7 +509,7 @@ it.effect(
       const file = join(yield* folder, "pool.sqlite");
       const held = yield* opened(file);
 
-      const firstPage = Array.from({ length: 51 }, (_, at) => ({
+      const firstPage = Array.from({ length: MANAGER_THREADS_PAGE + 1 }, (_, at) => ({
         ...thread(`new-${at}`, 1000 - at),
         mentionsUnread: true,
       }));
@@ -523,7 +524,7 @@ it.effect(
       const older = yield* Effect.forkChild(held.threads.older);
       const asked = yield* held.paged({ threads: [claiming, thread("old", 5)], next: "11" });
 
-      assert.equal(asked.before, "950");
+      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
       yield* held.drawnAs([...drawnFirst, "old"]);
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
@@ -604,7 +605,7 @@ it.effect(
       yield* held.answered({ threads: firstPage, next: "10" });
       const asked = yield* held.paged({ threads: [thread("old", 5)], next: "11" });
 
-      assert.equal(asked.before, "950");
+      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
       yield* held.close;
@@ -748,7 +749,7 @@ it.effect(
         next: "12",
       });
 
-      assert.equal(asked.before, "950");
+      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
       yield* held.drawnAs([...FIRST_DRAWN, "between", "marked"]);
       yield* Fiber.join(older);
 
@@ -777,7 +778,7 @@ it.effect(
       const older = yield* Effect.forkChild(held.threads.older);
       const asked = yield* held.paged({ threads: [thread("gained", 1)], next: "21" });
 
-      assert.equal(asked.before, "950");
+      assert.equal(asked.before, String(1000 - MANAGER_THREADS_PAGE));
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
 
       yield* held.close;
