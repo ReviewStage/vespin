@@ -163,7 +163,7 @@ export const pullRequestQueued = /* @__PURE__ */ Effect.fn("web/pullRequestQueue
   return (answer.repository?.pullRequest?.mergeQueueEntry ?? null) !== null;
 });
 
-export const PULL_REQUEST_AUTO_MERGE_OPERATION = "PullRequestAutoMerge";
+const PULL_REQUEST_AUTO_MERGE_OPERATION = "PullRequestAutoMerge";
 
 const AUTO_MERGE_QUERY = `query ${PULL_REQUEST_AUTO_MERGE_OPERATION}($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
