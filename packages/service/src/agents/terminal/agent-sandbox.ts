@@ -25,7 +25,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { Context, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { HostedEnvironment } from "../../environment.js";
 import { afterResponse } from "../../http/after-response.js";
 import {
@@ -36,12 +36,8 @@ import {
   reopenedOf,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
-import {
-  type FirewallSession,
-  type RepositoryCredential,
-  sandboxFirewall,
-} from "../sandbox-firewall.js";
 import { onlyProxyRouted, type PortProxy, type PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
@@ -73,6 +69,10 @@ import {
   TMUX_EXIT,
   terminalsOf,
 } from "./tmux.js";
+
+const TERMINAL_HOME = "/vercel";
+
+const TERMINAL_CREDENTIAL_MODE = 0o600;
 
 const STATE_OF_STATUS = new Map<string | undefined, SandboxState>([
   [SANDBOX_STATUS.RUNNING, SANDBOX_STATE.RUNNING],
@@ -163,9 +163,14 @@ export interface AgentSandboxService {
   ) => Effect.Effect<SandboxAttach, SandboxError>;
   readonly open: (sessionId: string) => Effect.Effect<SandboxOpen, SandboxError>;
   readonly setCredential: (
-    session: FirewallSession,
+    session: TerminalSession,
     credential: RepositoryCredential,
   ) => Effect.Effect<void, SandboxError>;
+}
+
+export interface TerminalSession {
+  readonly name: string;
+  readonly sandboxSessionId: string;
 }
 
 export class AgentSandbox extends Context.Service<AgentSandbox, AgentSandboxService>()(
@@ -307,8 +312,6 @@ function agentSandboxOver(
   context: Context.Context<DatabaseServices>,
   image: AgentImageService,
 ): AgentSandboxService {
-  const firewall = sandboxFirewall(api);
-
   const standing = (sessionId: string) =>
     Effect.gen(function* () {
       const sandbox = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
@@ -576,7 +579,20 @@ function agentSandboxOver(
         return { state: SANDBOX_STATE.RUNNING, running };
       }),
     setCredential: (session, credential) =>
-      Effect.provideContext(firewall.write(session, { github: credential }), context),
+      api.writeFiles(
+        { name: session.name, running: session.sandboxSessionId },
+        githubCredentialFiles(credential).flatMap(({ path, contents }) =>
+          contents === undefined
+            ? []
+            : [
+                {
+                  path: `${TERMINAL_HOME}/${path}`,
+                  contents: new TextEncoder().encode(Redacted.value(contents)),
+                  mode: TERMINAL_CREDENTIAL_MODE,
+                },
+              ],
+        ),
+      ),
     resume: resumed,
   };
 }

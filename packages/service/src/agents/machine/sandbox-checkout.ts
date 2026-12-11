@@ -1,18 +1,8 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
-import type { DatabaseServices } from "@repo/database/core/query";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
-import { Context, Effect, Option, Tracer } from "effect";
+import { Effect, Option, type Tracer } from "effect";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import type {
-  RepositoryFirewall,
-  RepositorySandbox,
-  SandboxRunOptions,
-} from "../repository-shell.js";
-import {
-  type FirewallSession,
-  type FirewallSources,
-  sandboxFirewall,
-} from "../sandbox-firewall.js";
+import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
 
 const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
@@ -67,10 +57,6 @@ function asAgent(ask: SandboxRunOptions): CommandAsk {
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-export function firewallSessionOf(place: SandboxRunning, userId: string): FirewallSession {
-  return { userId, name: place.name, sandboxSessionId: place.running };
-}
-
 export function runUnder<A, E>(
   run: SandboxRunner,
   parent: Option.Option<Tracer.AnySpan>,
@@ -84,34 +70,10 @@ export function runUnder<A, E>(
   );
 }
 
-function servicesOf(context: Context.Context<DatabaseServices>): Context.Context<DatabaseServices> {
-  return Context.omit(Tracer.ParentSpan)(context);
-}
-
-export function repositoryFirewallOver(
-  api: SandboxService,
-  context: Context.Context<DatabaseServices>,
-  session: FirewallSession,
-  beside: FirewallSources,
-  carries?: string,
-): RepositoryFirewall {
-  const firewall = sandboxFirewall(api);
-
-  return {
-    write: (sources) =>
-      Effect.provideContext(
-        firewall.write(session, { ...beside, ...sources }),
-        servicesOf(context),
-      ),
-    ...(carries === undefined ? undefined : { carries }),
-  };
-}
-
 export function repositorySandboxOver(
   api: SandboxService,
   place: SandboxRunning,
   run: SandboxRunner,
-  firewall: RepositoryFirewall,
 ): RepositorySandbox {
   return {
     run: (ask, parent) =>
@@ -124,6 +86,5 @@ export function repositorySandboxOver(
           stderr: ran.stderr,
         })),
       ),
-    firewall,
   };
 }

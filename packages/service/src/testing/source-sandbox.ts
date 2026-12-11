@@ -69,7 +69,7 @@ export interface SentToSandbox {
 export interface SourceSandbox {
   readonly state: { status: string | undefined; session: string | undefined };
   readonly stops: string[];
-  readonly policies: { readonly session: string; readonly hosts: readonly string[] }[];
+  readonly envs: Readonly<Record<string, string>>[];
   readonly ran: string[];
   readonly answer: (sent: SentToSandbox) => Response | undefined;
 }
@@ -87,7 +87,7 @@ export function sourceSandbox(
   };
 
   const stops: string[] = [];
-  const policies: SourceSandbox["policies"] = [];
+  const envs: SourceSandbox["envs"] = [];
   const ran: string[] = [];
 
   const answer = ({ url, method, headers, body }: SentToSandbox): Response | undefined => {
@@ -108,6 +108,7 @@ export function sourceSandbox(
       assert.equal(asked.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
       assert.equal(session, state.session);
       ran.push(session);
+      envs.push(asked.env ?? {});
 
       const done = spawnSync(asked.command, asked.args, {
         cwd: source.checkout,
@@ -130,12 +131,6 @@ export function sourceSandbox(
       }
 
       return refused ?? Response.json(sessionAnswered({ id: session, status: "stopped" }));
-    }
-
-    if (parsed.pathname.endsWith("/network-policy")) {
-      policies.push({ session, hosts: Object.keys(JSON.parse(body).allow ?? {}) });
-
-      return Response.json(sessionAnswered({ id: session, status: "running" }));
     }
 
     if (parsed.searchParams.get("resume") === "true") {
@@ -162,5 +157,5 @@ export function sourceSandbox(
     );
   };
 
-  return { state, stops, policies, ran, answer };
+  return { state, stops, envs, ran, answer };
 }

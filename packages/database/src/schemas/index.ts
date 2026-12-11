@@ -142,10 +142,6 @@ export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
 
-export * from "./sandbox-firewall.js";
-
-export * from "./sandbox-firewall-clone.js";
-
 export * from "./sandbox-owner.js";
 
 export * from "./sandbox-terminal-lease.js";
