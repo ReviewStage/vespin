@@ -1424,11 +1424,13 @@ function PanelTabs({
   shown,
   transcriptDoors,
   cloudPlace,
+  barSlot,
 }: {
   panel: SidePanelControl;
   holder: SidePanelHolder;
   taskId: string;
   cloudPlace: BrowserTabsPlace;
+  barSlot?: React.ReactNode;
   keys: boolean;
   unread: readonly StripTab[];
   agents: AgentsControl;
@@ -1586,6 +1588,7 @@ function PanelTabs({
             thing={PANEL_THING}
             look={chosen.look}
             doors={doorsOf(chosen, strip.indexOf(chosen))}
+            actions={barSlot}
             onShown={activity?.onShown}
           />
         )}
@@ -2573,6 +2576,7 @@ function SidePanelBody({
 
   const activity = taskActivity ?? ownActivity;
   const [activitySlot, setActivitySlot] = useState<HTMLElement | null>(null);
+  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
   const switched = activity !== undefined && panel.fullScreenOnly;
   const listing = switched && activity.listed === true;
   const [handed, setHanded] = useState<HandedTabActions | undefined>(undefined);
@@ -2891,6 +2895,8 @@ function SidePanelBody({
       edge={edge}
       label="Panel"
       holder={holder}
+      barRoom={barRoom}
+      onBarRoom={single ? undefined : setBarRoom}
       banner={banner}
       switched={switched}
       close={
@@ -2936,6 +2942,7 @@ function SidePanelBody({
           holder={holder}
           taskId={taskId}
           cloudPlace={cloudPlace}
+          barSlot={single ? <div ref={setBarRoom} className="contents" /> : undefined}
           keys={keys && focused}
           unread={unread}
           agents={agents}
@@ -3139,6 +3146,8 @@ function PanelFrame({
   edge,
   label,
   holder,
+  barRoom = null,
+  onBarRoom,
   tabs,
   banner,
   switched = false,
@@ -3153,6 +3162,8 @@ function PanelFrame({
   >;
   label: string;
   holder: SidePanelHolder;
+  barRoom?: HTMLElement | null | undefined;
+  onBarRoom?: ((room: HTMLElement | null) => void) | undefined;
   tabs: React.ReactNode;
   banner?: React.ReactNode;
   switched?: boolean;
@@ -3162,8 +3173,8 @@ function PanelFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   const room = useSelector(fullScreenRoomStore);
-  const beside = useKeptShownNow() ? room : null;
-  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
+  const keptShown = useKeptShownNow();
+  const beside = holder === SIDE_PANEL_HOLDER.INBOX || !keptShown ? null : room;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3196,7 +3207,7 @@ function PanelFrame({
       >
         <div className="side-panel-bar">
           {tabs}
-          <div ref={setBarRoom} className="contents" />
+          {onBarRoom === undefined ? null : <div ref={onBarRoom} className="contents" />}
           {beside === null ? fullScreenToggle : null}
           {close}
         </div>

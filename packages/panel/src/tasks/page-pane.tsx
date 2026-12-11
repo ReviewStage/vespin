@@ -37,6 +37,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
+  CommentsIcon,
   cn,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
@@ -49,7 +50,6 @@ import {
   PlaceholderScope,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
-  SidePanelIcon,
   Skeleton,
   SkeletonRegion,
   TEXT_ELEMENT,
@@ -801,7 +801,6 @@ function PagePaneBody({
   const room = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
   const pageZoom = usePageZoom(frame);
-  const sourceToggle = useRef<HTMLButtonElement>(null);
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
   const version = chosen === undefined ? page.version : Math.min(chosen, page.version);
@@ -885,7 +884,7 @@ function PagePaneBody({
           },
           {
             label: commentsLabel,
-            icon: <SidePanelIcon />,
+            icon: <CommentsIcon />,
             onSelect: commenting.toggleColumn,
           },
         ];
@@ -896,6 +895,12 @@ function PagePaneBody({
   };
 
   const copySource = copySourceAction(source, copyWithToast);
+
+  const viewSourceAction: MenuAction = {
+    label: toggleLabel,
+    icon: <CodeXmlIcon aria-hidden="true" />,
+    onSelect: toggleView,
+  };
 
   const reloadAction: MenuAction = {
     label: "Reload page",
@@ -941,11 +946,7 @@ function PagePaneBody({
     phone
       ? [
           versionSteps,
-          [
-            ...commentsAction,
-            { label: toggleLabel, icon: <CodeXmlIcon aria-hidden="true" />, onSelect: toggleView },
-            reloadAction,
-          ],
+          [...commentsAction, viewSourceAction, reloadAction],
           zoom,
           showingSource ? [settings.action, copySource] : [],
           linkActions,
@@ -955,14 +956,21 @@ function PagePaneBody({
           bar?.menu === false ? linkActions : inBrowser,
           showingSource ? [copySource] : [],
           zoom,
-          [reloadAction],
+          [viewSourceAction, reloadAction],
         ].filter((group) => group.length > 0),
   );
 
+  const barMenuGroups = [
+    [viewSourceAction, reloadAction],
+    showingSource ? [copySource] : [],
+    zoom,
+    linkActions,
+  ].filter((group) => group.length > 0);
+
   const barMenu =
-    linkActions.length === 0 || bar?.menu === false
+    bar?.menu === false || barMenuGroups.length === 0
       ? undefined
-      : { thing: "Page", groups: [linkActions] };
+      : { thing: "Page", groups: barMenuGroups };
 
   const tools = (
     <>
@@ -994,10 +1002,7 @@ function PagePaneBody({
         <Tooltip label="Actual size">
           <Button
             variant={BUTTON_VARIANT.QUIET}
-            onClick={(event) => {
-              if (document.activeElement === event.currentTarget) sourceToggle.current?.focus();
-              pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL);
-            }}
+            onClick={() => pageZoom.zoomBy(PAGE_ZOOM_KEY.ACTUAL)}
           >
             {pageZoomWords(pageZoom.zoom)}
           </Button>
@@ -1011,22 +1016,6 @@ function PagePaneBody({
           onToggleHidden={() => setOutlineHidden(!outlineHidden)}
         />
       )}
-      <Tooltip label={toggleLabel}>
-        <IconButton
-          ref={sourceToggle}
-          icon={<CodeXmlIcon aria-hidden="true" />}
-          label={toggleLabel}
-          onClick={toggleView}
-        />
-      </Tooltip>
-      <Tooltip label="Reload page">
-        <IconButton
-          icon={<RotateCwIcon aria-hidden="true" />}
-          label="Reload page"
-          turns
-          onClick={reload}
-        />
-      </Tooltip>
       {showingSource ? <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} /> : null}
       {comments === undefined ? null : (
         <>
@@ -1056,7 +1045,7 @@ function PagePaneBody({
           />
           <Tooltip label={commentsLabel}>
             <IconButton
-              icon={<SidePanelIcon />}
+              icon={<CommentsIcon />}
               label={commentsLabel}
               aria-expanded={commenting.column}
               onClick={commenting.toggleColumn}
