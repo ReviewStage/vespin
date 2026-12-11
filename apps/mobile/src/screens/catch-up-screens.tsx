@@ -48,6 +48,7 @@ import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { SPLIT_TAB } from "../split-route.js";
+import { useBarRoom } from "../use-bar-room.js";
 import type { AskSeen } from "./inbox-ask.js";
 import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
 
@@ -263,6 +264,7 @@ export function CatchUpScreen() {
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [gone, setGone] = useState<string | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
+  const barRoom = useBarRoom();
 
   const doors = useMemo(
     (): DeckDoors => ({
@@ -355,6 +357,7 @@ export function CatchUpScreen() {
         </Stack.Toolbar>
       ) : null}
       <CatchUpDeck
+        barRoom={barRoom}
         end={
           <CatchUpEnd
             title={CATCH_UP_WORDS.CAUGHT_UP}

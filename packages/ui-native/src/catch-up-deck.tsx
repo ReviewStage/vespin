@@ -2,6 +2,7 @@ import { Host, HStack } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { EmptyState } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
@@ -15,7 +16,7 @@ export interface CatchUpFootAct {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, paddingHorizontal: SPACE.S3, paddingBottom: SPACE.S3, gap: SPACE.S3 },
+  page: { flex: 1, paddingHorizontal: SPACE.S3, gap: SPACE.S3 },
   deck: { flex: 1 },
   foot: { alignSelf: "stretch" },
 });
@@ -100,18 +101,30 @@ function CatchUpFoot({ acts }: { readonly acts: readonly CatchUpFootAct[] }) {
 }
 
 export function CatchUpDeck({
+  barRoom,
   end,
   acts,
   children,
 }: {
+  readonly barRoom: number | undefined;
   readonly end: ReactNode;
   readonly acts: readonly CatchUpFootAct[];
   readonly children: ReactNode;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
 
   return (
-    <View style={[styles.page, { backgroundColor: colors.GROUND }]}>
+    <View
+      style={[
+        styles.page,
+        {
+          backgroundColor: colors.GROUND,
+          paddingTop: (barRoom ?? insets.top) + SPACE.S3,
+          paddingBottom: Math.max(insets.bottom, SPACE.S3),
+        },
+      ]}
+    >
       <View style={styles.deck}>
         {end}
         {children}
