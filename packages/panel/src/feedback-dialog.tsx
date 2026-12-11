@@ -215,18 +215,20 @@ export function FeedbackDialog({
   const signatureId = useId();
   const signature = accountSignature(account);
 
-  const draftAbout = useRef<Record<FeedbackKind, Experiment | undefined>>({
+  const draftAbout = useRef<Record<FeedbackKind, string | undefined>>({
     [FEEDBACK_KIND.FEEDBACK]: undefined,
     [FEEDBACK_KIND.PROMPT]: undefined,
     [FEEDBACK_KIND.CONNECTION]: undefined,
   });
 
+  const subject = kind === FEEDBACK_KIND.CONNECTION ? workspace?.id : about;
+
   useLayoutEffect(() => {
-    if (kind === undefined || draftAbout.current[kind] === about) return;
-    draftAbout.current[kind] = about;
+    if (kind === undefined || draftAbout.current[kind] === subject) return;
+    draftAbout.current[kind] = subject;
     discards.current[kind] += 1;
     setDrafts({ ...latestDrafts(), [kind]: FRESH_FEEDBACK_DRAFT });
-  }, [kind, about, latestDrafts, setDrafts]);
+  }, [kind, subject, latestDrafts, setDrafts]);
 
   useEffect(() => {
     if (!open) fileDrop.clear();
@@ -439,7 +441,11 @@ export function FeedbackDialog({
                 truncate
                 id={signatureId}
               >
-                {signatureLine(signature, shown.draft.signed)}
+                {signatureLine(
+                  signature,
+                  shown.draft.signed,
+                  shown.kind === FEEDBACK_KIND.CONNECTION ? workspace : undefined,
+                )}
               </Text>
             }
           >

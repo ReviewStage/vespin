@@ -70,9 +70,23 @@ export function feedbackSignature(
   return { ...(account.name ? { name: account.name } : undefined), email: account.email };
 }
 
-export function signatureLine(signature: FeedbackSignature, signed: boolean): string {
+function oneLine(words: string): string {
+  return words.replace(/\s+/g, " ").trim();
+}
+
+export function signatureLine(
+  signature: FeedbackSignature,
+  signed: boolean,
+  workspace?: FeedbackWorkspace | undefined,
+): string {
   return signed
-    ? [signature.name, signature.email].filter(Boolean).join(" · ")
+    ? [
+        signature.name,
+        signature.email,
+        workspace === undefined ? undefined : oneLine(workspace.name),
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : FEEDBACK_WORDS.UNSIGNED;
 }
 
@@ -80,7 +94,7 @@ export function draftHasWords(draft: FeedbackDraft): boolean {
   return draft.message.trim().length > 0;
 }
 
-export interface FeedbackContext {
+interface FeedbackContext {
   readonly experiment?: string | undefined;
   readonly workspace?: FeedbackWorkspace | undefined;
 }
@@ -103,6 +117,6 @@ export function draftSubmission(
     ...(experiment === undefined ? undefined : { experiment }),
     ...(credit === undefined || workspace === undefined
       ? undefined
-      : { workspace: { id: workspace.id, name: workspace.name } }),
+      : { workspace: { id: workspace.id, name: oneLine(workspace.name) } }),
   };
 }

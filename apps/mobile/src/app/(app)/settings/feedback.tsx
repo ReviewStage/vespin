@@ -10,6 +10,7 @@ import {
   FEEDBACK_WORDS,
   type FeedbackImage,
   type FeedbackKind,
+  type FeedbackWorkspace,
   feedbackSignature,
   isFeedbackImageType,
   signatureLine,
@@ -109,6 +110,13 @@ export default function FeedbackScreen() {
   const title = screenTitle(asked, about);
   const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
+  const [openedIn, setOpenedIn] = useState<FeedbackWorkspace | undefined>(undefined);
+
+  if (openedIn === undefined && chosen !== undefined) {
+    setOpenedIn({ id: chosen.id, name: chosen.name });
+  }
+
+  const requestWorkspace = asked === FEEDBACK_KIND.CONNECTION ? openedIn : undefined;
   const acts = useHostActs();
   const write = useWrite();
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
@@ -193,10 +201,7 @@ export default function FeedbackScreen() {
         acts[ACT_KIND.FEEDBACK_SEND]({
           submission: draftSubmission(kind, draft, signature, {
             experiment: about,
-            workspace:
-              kind === FEEDBACK_KIND.CONNECTION && chosen !== undefined
-                ? { id: chosen.id, name: chosen.name }
-                : undefined,
+            workspace: requestWorkspace,
           }),
         }),
       {
@@ -268,7 +273,7 @@ export default function FeedbackScreen() {
         />
       </ListSection>
       {signature === undefined ? null : (
-        <ListSection footer={signatureLine(signature, signed)}>
+        <ListSection footer={signatureLine(signature, signed, requestWorkspace)}>
           <ToggleRow label={FEEDBACK_WORDS.SIGN} on={signed} onChange={setSigned} />
         </ListSection>
       )}
