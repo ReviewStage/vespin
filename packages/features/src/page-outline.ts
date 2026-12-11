@@ -19,8 +19,6 @@ export const PAGE_OUTLINE_MAX_HEADINGS = 120;
 
 export const PAGE_OUTLINE_MAX_LABEL_CHARS = 200;
 
-const PAGE_OUTLINE_WORDS_PER_MINUTE = 200;
-
 const PAGE_OUTLINE_HEADING_LEVEL = [1, 2, 3] as const;
 
 type PageOutlineHeadingLevel = (typeof PAGE_OUTLINE_HEADING_LEVEL)[number];
@@ -29,13 +27,6 @@ export interface PageOutlineHeading {
   readonly key: string;
   readonly words: string;
   readonly level: PageOutlineHeadingLevel;
-}
-
-export interface PageReadTime {
-  readonly minutes: number;
-  readonly wordCount: number;
-  readonly label: string;
-  readonly detail: string;
 }
 
 export type PageOutlineAsk =
@@ -60,7 +51,6 @@ export const pageOutlineAnswerSchema = EffectSchema.Union([
     headings: EffectSchema.Array(pageOutlineHeadingSchema).check(
       EffectSchema.isMaxLength(PAGE_OUTLINE_MAX_HEADINGS),
     ),
-    wordCount: EffectSchema.Int.check(EffectSchema.isGreaterThanOrEqualTo(0)),
     current: EffectSchema.Union([EffectSchema.String, EffectSchema.Null]),
   }),
   EffectSchema.Struct({
@@ -70,45 +60,14 @@ export const pageOutlineAnswerSchema = EffectSchema.Union([
   }),
 ]);
 
-const WORD_RUN = /\S+/gu;
-
 const SPACING = /\s+/gu;
-
-const WORD_COUNT_FORMAT = new Intl.NumberFormat("en-US");
 
 export function hasPageOutline(headings: readonly PageOutlineHeading[]): boolean {
   return headings.length >= PAGE_OUTLINE_MIN_HEADINGS;
 }
 
-export function countPageWords(text: string): number {
-  const matches = text.match(WORD_RUN);
-
-  return matches === null ? 0 : matches.length;
-}
-
 export function normalizeHeadingWords(text: string): string {
   return text.replace(SPACING, " ").trim().slice(0, PAGE_OUTLINE_MAX_LABEL_CHARS);
-}
-
-export function pageReadTimeMinutes(wordCount: number): number | undefined {
-  if (!Number.isFinite(wordCount) || wordCount <= 0) return undefined;
-
-  return Math.max(1, Math.round(wordCount / PAGE_OUTLINE_WORDS_PER_MINUTE));
-}
-
-export function pageReadTimeWords(wordCount: number): PageReadTime | undefined {
-  const minutes = pageReadTimeMinutes(wordCount);
-
-  if (minutes === undefined) return undefined;
-  const rounded = Math.floor(wordCount);
-  const formatted = WORD_COUNT_FORMAT.format(rounded);
-
-  return {
-    minutes,
-    wordCount: rounded,
-    label: `${minutes} min read`,
-    detail: `${formatted} ${rounded === 1 ? "word" : "words"}`,
-  };
 }
 
 export const PAGE_OUTLINE_SCRIPT = `(() => {
@@ -120,7 +79,6 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
   const EVENT_CURRENT = ${JSON.stringify(PAGE_OUTLINE_EVENT.CURRENT)};
   const MAX_HEADINGS = ${PAGE_OUTLINE_MAX_HEADINGS};
   const MAX_LABEL = ${PAGE_OUTLINE_MAX_LABEL_CHARS};
-  const UNREAD = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "SVG", "TEXTAREA", "SELECT", "OPTION"]);
   const CURRENT_LINE = 0.3;
   const END_SLACK = 2;
   const REVEAL_MARGIN = 16;
@@ -130,7 +88,6 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
 
   let elements = [];
   let lastHeadings = [];
-  let lastWordCount = 0;
   let lastSignature = "";
   let lastCurrent = null;
   let held = undefined;
@@ -164,21 +121,6 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     return { found, items };
   };
 
-  const countWords = (node) => {
-    let total = 0;
-    for (const child of node.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE) {
-        const matches = child.data.match(/\\S+/g);
-        if (matches !== null) total += matches.length;
-      } else if (child.nodeType === Node.ELEMENT_NODE) {
-        const tag = child.tagName.toUpperCase();
-        if (UNREAD.has(tag) || child.hidden || getComputedStyle(child).display === "none") continue;
-        total += countWords(child);
-      }
-    }
-    return total;
-  };
-
   const currentAt = () => {
     if (elements.length === 0) return null;
     if (held !== undefined && held < elements.length) return String(held);
@@ -202,15 +144,13 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     if (root === null) return;
     const { found, items } = readHeadings(root);
     elements = found;
-    const wordCount = countWords(root);
     const current = currentAt();
-    const signature = wordCount + "|" + items.map((item) => item.level + ":" + item.words).join("\\n");
+    const signature = items.map((item) => item.level + ":" + item.words).join("\\n");
     if (force || signature !== lastSignature) {
       lastHeadings = items;
-      lastWordCount = wordCount;
       lastSignature = signature;
       lastCurrent = current;
-      post({ kind: EVENT_OUTLINE, headings: items, wordCount, current });
+      post({ kind: EVENT_OUTLINE, headings: items, current });
     } else if (current !== lastCurrent) {
       lastCurrent = current;
       post({ kind: EVENT_CURRENT, current });
@@ -311,7 +251,7 @@ export const PAGE_OUTLINE_SCRIPT = `(() => {
     if (ask.act === ASK) {
       if (document.body === null) return;
       if (lastSignature === "") scan(true);
-      else post({ kind: EVENT_OUTLINE, headings: lastHeadings, wordCount: lastWordCount, current: lastCurrent });
+      else post({ kind: EVENT_OUTLINE, headings: lastHeadings, current: lastCurrent });
     } else if (ask.act === JUMP && typeof ask.key === "string") {
       jump(ask.key, ask.smooth === true);
     }

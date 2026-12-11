@@ -5,19 +5,14 @@ import {
   PAGE_OUTLINE_TYPE,
   type PageOutlineAsk,
   type PageOutlineHeading,
-  type PageReadTime,
   pageOutlineAnswerSchema,
-  pageReadTimeWords,
 } from "@repo/features/page-outline";
 import {
-  CHIP_LOOK,
-  CHIP_SIZE,
   cssCustomProperties,
   DocumentOutline,
   DocumentOutlineButton,
   IconButton,
   motionHeld,
-  StaticChip,
   Tooltip,
 } from "@repo/ui";
 import { TableOfContentsIcon } from "@repo/ui/icons";
@@ -50,13 +45,11 @@ const readOutlineAnswer = Schema.decodeUnknownOption(pageOutlineAnswerSchema);
 
 interface PageOutlineState {
   readonly headings: readonly PageOutlineHeading[];
-  readonly wordCount: number;
   readonly current: string | undefined;
 }
 
 const NO_PAGE_OUTLINE: PageOutlineState = {
   headings: [],
-  wordCount: 0,
   current: undefined,
 };
 
@@ -64,7 +57,6 @@ interface PageOutlineControl {
   readonly headings: readonly PageOutlineHeading[];
   readonly current: string | undefined;
   readonly hasOutline: boolean;
-  readonly readTime: PageReadTime | undefined;
   readonly loaded: () => void;
   readonly jump: (key: string) => void;
 }
@@ -117,7 +109,6 @@ export function usePageOutline(
       if (message.kind === PAGE_OUTLINE_EVENT.OUTLINE) {
         setState({
           headings: message.headings,
-          wordCount: message.wordCount,
           current: message.current ?? undefined,
         });
       } else {
@@ -149,7 +140,6 @@ export function usePageOutline(
     headings: state.headings,
     current: state.current,
     hasOutline: hasPageOutline(state.headings),
-    readTime: pageReadTimeWords(state.wordCount),
     loaded,
     jump,
   };
@@ -181,24 +171,6 @@ export function usePageOutlineRoom(
 
 export function usePageOutlineHidden() {
   return useKept(PAGE_OUTLINE_HIDDEN, false);
-}
-
-export function PageReadTimePill({
-  readTime,
-}: {
-  readTime: PageReadTime | undefined;
-}): React.JSX.Element | null {
-  if (readTime === undefined) return null;
-
-  return (
-    <Tooltip label={readTime.detail}>
-      <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
-        <span className="page-view-read-time text-muted-foreground tabular-nums">
-          {readTime.label}
-        </span>
-      </StaticChip>
-    </Tooltip>
-  );
 }
 
 export function PageOutlineToggle({

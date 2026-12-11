@@ -130,7 +130,6 @@ import {
   PAGE_OUTLINE_ROOM,
   PageOutlineRail,
   PageOutlineToggle,
-  PageReadTimePill,
   usePageOutline,
   usePageOutlineHidden,
   usePageOutlineRoom,
@@ -1005,15 +1004,12 @@ function PagePaneBody({
         </Tooltip>
       )}
       {showingSource ? null : (
-        <>
-          <PageReadTimePill readTime={outline.readTime} />
-          <PageOutlineToggle
-            outline={outline}
-            room={outlineRoom.room}
-            hidden={outlineHidden}
-            onToggleHidden={() => setOutlineHidden(!outlineHidden)}
-          />
-        </>
+        <PageOutlineToggle
+          outline={outline}
+          room={outlineRoom.room}
+          hidden={outlineHidden}
+          onToggleHidden={() => setOutlineHidden(!outlineHidden)}
+        />
       )}
       <Tooltip label={toggleLabel}>
         <IconButton
