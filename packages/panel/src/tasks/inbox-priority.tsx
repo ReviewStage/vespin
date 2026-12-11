@@ -30,7 +30,6 @@ import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BANNER_LOOK,
-  Badge,
   Banner,
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -134,10 +133,6 @@ function usePriorityState(
   return [state, setState];
 }
 
-function RankMark({ rank }: { rank: number | undefined }): ReactNode {
-  return rank === undefined ? null : <Badge>{`#${String(rank)}`}</Badge>;
-}
-
 function useDoAll(): (rows: readonly InboxRow[], choice: string) => Promise<void> {
   const { mutateAsync: send } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE));
 
@@ -220,14 +215,12 @@ function useRankNow(
 function BundleCard({
   bundle,
   rows,
-  rank,
   reason,
   doAll,
   doors,
 }: {
   bundle: string;
   rows: readonly InboxRow[];
-  rank: number | undefined;
   reason: string | undefined;
   doAll: readonly string[] | undefined;
   doors: CardDoors;
@@ -245,7 +238,6 @@ function BundleCard({
       glyph={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
       unread={rows.some(isUnread)}
       need={reason}
-      mark={<RankMark rank={rank} />}
     >
       <div className="flex min-w-0 flex-col gap-tight-gap">
         {rows.map((row) => (
@@ -301,12 +293,10 @@ interface Drawing {
 function ItemCard({
   row,
   drawing,
-  rank,
   reason,
 }: {
   row: InboxRow;
   drawing: Drawing;
-  rank?: number | undefined;
   reason?: string | undefined;
 }): ReactNode {
   const holder = drawing.holders.get(row.id);
@@ -317,7 +307,7 @@ function ItemCard({
       item={row}
       whole={drawing.whole.get(row.id)}
       doors={drawing.doors}
-      ranked={{ mark: <RankMark rank={rank} />, need: reason }}
+      ranked={{ need: reason }}
     />
   );
 }
@@ -377,7 +367,6 @@ function PrioritySections({
                       key={card.key}
                       row={only}
                       drawing={drawing}
-                      rank={card.rank}
                       reason={card.priority?.reason}
                     />
                   );
@@ -388,7 +377,6 @@ function PrioritySections({
                     key={card.key}
                     bundle={card.priority?.bundle ?? card.key}
                     rows={card.rows}
-                    rank={card.rank}
                     reason={card.priority?.reason}
                     doAll={card.doAll}
                     doors={drawing.doors}
