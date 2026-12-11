@@ -1485,16 +1485,24 @@ function TaskThreadBody({
   );
 }
 
+export interface FeedCardRanked {
+  readonly mark: ReactNode;
+  readonly need: string | undefined;
+  readonly why?: ReactNode;
+}
+
 function TaskThreadCard({
   entry,
   whole,
   doors,
   near,
+  ranked,
 }: {
   entry: FeedTaskThread<InboxAnyHolder, InboxRow>;
   whole: InboxItem | undefined;
   doors: CardDoors;
   near: boolean;
+  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const { holder } = entry;
@@ -1543,7 +1551,8 @@ function TaskThreadCard({
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
-      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
+      mark={ranked?.mark}
       reminder={feedReminderMark(entry, removeDue)}
       standing={standing}
       fold={fold}
@@ -1563,6 +1572,7 @@ function TaskThreadCard({
           frame={(messages, box) => (
             <>
               {messages}
+              {ranked?.why}
               <ReplyBoxPart>{box}</ReplyBoxPart>
             </>
           )}
@@ -2486,16 +2496,24 @@ function FeedEntryCard({
   whole,
   doors,
   near,
+  ranked,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
   near: boolean;
+  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
       return (
-        <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} near={near} />
+        <TaskThreadCard
+          entry={entry}
+          whole={whole.get(entry.item.id)}
+          doors={doors}
+          near={near}
+          ranked={ranked}
+        />
       );
     case FEED_ENTRY.MANAGER_THREAD:
       return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
@@ -2514,12 +2532,14 @@ export function InboxFocusCard({
   card,
   whole,
   doors,
+  ranked,
 }: {
   card: DeckCard<InboxAnyHolder, InboxRow>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
+  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
-  return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
+  return <FeedEntryCard entry={card} whole={whole} doors={doors} near ranked={ranked} />;
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';

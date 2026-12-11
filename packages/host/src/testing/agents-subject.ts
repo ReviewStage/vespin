@@ -49,6 +49,7 @@ import {
 import {
   INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
@@ -1265,6 +1266,19 @@ function fakeService() {
         asked.push(`answer:${itemId}:${request.revision}:${request.reply}:${request.clientKey}`);
 
         return { item: { ...ITEM, revision: 3, status: INBOX_STATUS.ANSWERED }, taken: true };
+      }),
+    handOffInbox: (itemId, request) =>
+      Effect.sync(() => {
+        asked.push(`hand-off:${itemId}:${request.revision}:${request.clientKey}`);
+
+        return {
+          item: {
+            ...ITEM,
+            status: INBOX_STATUS.CLOSED,
+            closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+          },
+          taken: true,
+        };
       }),
     takeBackInbox: (itemId, request) =>
       Effect.sync(() => {

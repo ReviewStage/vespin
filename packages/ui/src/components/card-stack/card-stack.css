@@ -11,6 +11,7 @@
     padding: var(--ui-space-16) var(--ui-space-12) var(--ui-space-24);
   }
 
+  .ui-card-stack-lead,
   .ui-card-stack-bar,
   .ui-card-stack-deck,
   .ui-card-stack-acts {
