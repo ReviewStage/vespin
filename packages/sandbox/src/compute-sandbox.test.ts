@@ -204,6 +204,7 @@ it.effect.each([
         pauses: true,
         wakesOnUse: reportsSuspended,
       });
+
       const opened = yield* memory.service.create(CREATE_ASK);
       yield* memory.service.pause(opened);
 
