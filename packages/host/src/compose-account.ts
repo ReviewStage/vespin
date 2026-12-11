@@ -250,10 +250,8 @@ export const composeAccount = /* @__PURE__ */ Effect.fn("host/composeAccount")(f
           ? (answeredPictures.get(uri) ?? answeredHeader ?? standing)
           : undefined;
 
-      const renews = refused !== undefined && refused === standing;
-
-      if (renews) yield* Effect.ignore(current.renew?.() ?? Effect.void);
-      const authorization = renews ? yield* read() : standing;
+      if (refused !== undefined) yield* Effect.ignore(current.renew?.() ?? Effect.void);
+      const authorization = refused === undefined ? standing : yield* read();
 
       if (authorization === undefined) return PICTURE_SOURCE_SIGNED_OUT;
 

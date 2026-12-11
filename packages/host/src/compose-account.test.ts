@@ -244,7 +244,7 @@ it.effect(
 );
 
 it.effect(
-  "a picture refused under the header the account has since renewed is answered under the renewed bearer, with no second renewal to wait on",
+  "a picture refused under the header the account has since renewed is answered under the renewed bearer, even where its own renewal leaves that bearer standing",
   () =>
     Effect.gen(function* () {
       vi.spyOn(globalThis, "fetch").mockImplementation(accountService);
