@@ -4,7 +4,6 @@ import type { EditHistory } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
-import { copyThroughShell } from "../copy-feedback.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { renderEditHistoryMarkdown } from "./edit-history-body.js";
 
@@ -55,6 +54,5 @@ export function useChatEditHistory(
     current: { text, writtenAt: editedAt },
     read,
     onOpen,
-    onCopy: copyThroughShell,
   };
 }

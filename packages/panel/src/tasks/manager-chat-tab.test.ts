@@ -718,7 +718,6 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   assert.deepEqual(marked(), { struck: ["B"], added: ["C"] }, document.body.innerHTML);
   assert.ok(dialog?.querySelector(".ui-edit-history-meta [data-actor-ref]") !== null);
   assert.ok(dialog?.textContent?.includes(CHAT_EDIT_WORDS.HISTORY_CURRENT));
-  assert.ok(dialog?.textContent?.includes(CHAT_EDIT_WORDS.HISTORY_CHANGES));
 
   const cleanButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
     (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_CLEAN,

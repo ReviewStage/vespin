@@ -19,7 +19,6 @@ import {
   ChoiceBar,
   type ChoiceItem,
 } from "../choice-bar/choice-bar.js";
-import { CopyButton } from "../copy-button/copy-button.js";
 import { DIALOG_SIZE, Dialog, type DialogHandle } from "../dialog/dialog.js";
 import { NAV_CURRENT, NAV_ITEM_VARIANT, NavItem } from "../nav-item/nav-item.js";
 import { ClippedLine, ONE_LINE_ELEMENT, ONE_LINE_END } from "../one-line/clipped-line.js";
@@ -50,7 +49,6 @@ export interface EditHistory {
   readonly current: EditVersion;
   readonly read: EditHistoryRead;
   readonly onOpen: () => void;
-  readonly onCopy?: ((text: string) => Promise<void>) | undefined;
 }
 
 const VIEW_ITEMS: readonly ChoiceItem<EditHistoryView>[] = [
@@ -95,10 +93,6 @@ const ADDED =
 
 const REMOVED =
   "ui-edit-history-removed rounded-control-compact bg-code-removed px-ui-2 text-muted-foreground line-through decoration-quote-strike";
-
-function defaultCopy(text: string): Promise<void> {
-  return navigator.clipboard.writeText(text);
-}
 
 function chooseItem(item: HTMLElement): void {
   item.focus();
@@ -311,9 +305,7 @@ function Shown({
     const compareTo = previous?.deleted === undefined ? previous : undefined;
 
     return (
-      <ReplayPrivate>
-        {history.renderBody({ version, previous: compareTo, view })}
-      </ReplayPrivate>
+      <ReplayPrivate>{history.renderBody({ version, previous: compareTo, view })}</ReplayPrivate>
     );
   }
 
@@ -345,11 +337,8 @@ function HistoryDialog({
   const titleId = useId();
   const shown = versions[picked];
   const previous = versions[picked + 1];
-  const isCurrent = shown !== undefined && picked === 0;
-  const isOriginal = shown !== undefined && picked === versions.length - 1;
   const changes = editVersionChanges(versions, picked);
   const hasChanges = changes !== undefined;
-  const canCopy = shown !== undefined && shown.deleted === undefined;
 
   const onDialogKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -404,12 +393,6 @@ function HistoryDialog({
                   <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
                     <Time at={shown.writtenAt} look={TIME_LOOK.DAY} />
                   </Text>
-                  <VersionPill current={isCurrent} original={isOriginal} />
-                  {hasChanges && view === EDIT_HISTORY_VIEW.DIFF ? (
-                    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                      <ReplayUnmask>{CHAT_EDIT_WORDS.HISTORY_CHANGES}</ReplayUnmask>
-                    </Text>
-                  ) : null}
                 </>
               )}
             </div>
@@ -422,14 +405,6 @@ function HistoryDialog({
                   value={view}
                   items={VIEW_ITEMS}
                   onChange={setView}
-                />
-              ) : null}
-              {canCopy ? (
-                <CopyButton
-                  text={shown.text}
-                  what={CHAT_EDIT_WORDS.HISTORY_COPY}
-                  copy={history.onCopy ?? defaultCopy}
-                  size={BUTTON_SIZE.COMPACT}
                 />
               ) : null}
               <IconButton

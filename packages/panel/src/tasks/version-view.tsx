@@ -6,15 +6,12 @@ import { type Description, HISTORY_READ } from "@repo/features/task-wire";
 import { dayAndTimeText, momentText } from "@repo/features/time-format";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import {
-  Badge,
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
   type ChoiceItem,
-  CopyButton,
   ErrorState,
   Fill,
   KEPT_SCROLL,
@@ -23,7 +20,6 @@ import {
   SkeletonRegion,
   STATUS_TONE,
   TEXT_ELEMENT,
-  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   Toolbar,
@@ -33,11 +29,9 @@ import {
 import type { Actor } from "@repo/ui/actor-model";
 import { RotateCcwIcon } from "@repo/ui/icons";
 import { MARKDOWN_CLASS, markdownClass } from "@repo/ui/markdown-class";
-import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS } from "@repo/wire";
 import { useRef, useState } from "react";
 import { ActorRef } from "../actor-ref.js";
-import { copyThroughShell } from "../copy-feedback.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore, phoneFindGroups } from "../desktop/phone-head.js";
 import { unreadShown } from "../failure-report.js";
@@ -361,9 +355,7 @@ export function VersionView({
 }): React.JSX.Element {
   const [view, setView] = useState<VersionViewMode>(VERSION_VIEW_MODE.DIFF);
   const { line, read } = viewing;
-  const ready = read.kind === HISTORY_READ.READY;
-  const hasPrevious = ready && read.previous !== null;
-  const isOriginal = ready && read.previous === null;
+  const hasPrevious = read.kind === HISTORY_READ.READY && read.previous !== null;
 
   return (
     <VersionPageFrame
@@ -377,20 +369,6 @@ export function VersionView({
               {dayAndTimeText(line.lastEdit.at)}
             </time>
           </Tooltip>
-          {viewing.current ? (
-            <Badge>
-              <ReplayUnmask>{VERSION_HISTORY_WORDS.CURRENT}</ReplayUnmask>
-            </Badge>
-          ) : isOriginal ? (
-            <Badge>
-              <ReplayUnmask>{VERSION_HISTORY_WORDS.ORIGINAL}</ReplayUnmask>
-            </Badge>
-          ) : null}
-          {hasPrevious && view === VERSION_VIEW_MODE.DIFF ? (
-            <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-              <ReplayUnmask>{VERSION_HISTORY_WORDS.CHANGES}</ReplayUnmask>
-            </Text>
-          ) : null}
         </span>
       }
       actions={
@@ -403,14 +381,6 @@ export function VersionView({
               value={view}
               items={VERSION_VIEW_ITEMS}
               onChange={setView}
-            />
-          ) : null}
-          {ready ? (
-            <CopyButton
-              text={read.description.body}
-              what={VERSION_HISTORY_WORDS.COPY}
-              copy={copyThroughShell}
-              size={BUTTON_SIZE.COMPACT}
             />
           ) : null}
           <Tooltip label={viewing.current ? VERSION_HISTORY_WORDS.ALREADY_CURRENT : undefined}>
