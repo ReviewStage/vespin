@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import { Effect, Option } from "effect";
+import { getTestDB, openAccounts, openHost } from "../../testing/index.js";
+import {
+  hostWorkspaceSeed,
+  hostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedPublished,
+} from "../host-workspace-seeds.js";
+
+const BUILT = new Date("2026-12-10T12:00:00Z");
+const REBUILT = new Date("2026-12-10T13:00:00Z");
+
+it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
+  it.effect("keep the newest generation, never a stale build published after it", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const host = yield* openHost(owner);
+
+      yield* recordHostWorkspaceSeedPublished({
+        ...host,
+        generation: 2,
+        base: "seed-2.raw",
+        repositories: ["Acme/Relay", "acme/monolith", "acme/relay"],
+        sizeBytes: 6_000_000_000,
+        at: REBUILT,
+      });
+      yield* recordHostWorkspaceSeedPublished({
+        ...host,
+        generation: 1,
+        base: "seed-1.raw",
+        repositories: ["acme/relay"],
+        sizeBytes: 1_000,
+        at: BUILT,
+      });
+
+      assert.deepEqual(
+        yield* hostWorkspaceSeed(host),
+        Option.some({
+          generation: 2,
+          base: "seed-2.raw",
+          repositories: ["acme/monolith", "acme/relay"],
+          sizeBytes: 6_000_000_000,
+          publishedAt: REBUILT,
+        }),
+      );
+    }),
+  );
+
+  it.effect("are read only by the user who owns the Mac", () =>
+    Effect.gen(function* () {
+      const { owner, other } = yield* openAccounts;
+      const host = yield* openHost(owner);
+      const stranger = { ...host, userId: other };
+
+      yield* recordHostWorkspaceSeedPublished({
+        ...host,
+        generation: 1,
+        base: "seed-1.raw",
+        repositories: ["acme/relay"],
+        sizeBytes: 1_000,
+        at: BUILT,
+      });
+      yield* recordHostWorkspaceSeedFailures(
+        host,
+        [{ repository: "acme/monolith", failure: "fatal: early EOF" }],
+        BUILT,
+      );
+
+      assert.deepEqual(yield* hostWorkspaceSeed(stranger), Option.none());
+      assert.deepEqual(yield* hostWorkspaceSeedFailures(stranger, BUILT), []);
+    }),
+  );
+
+  it.effect(
+    "keep a failure apart from the base, the latest winning, until the repository lands in one",
+    () =>
+      Effect.gen(function* () {
+        const { owner } = yield* openAccounts;
+        const host = yield* openHost(owner);
+
+        yield* recordHostWorkspaceSeedFailures(
+          host,
+          [
+            { repository: "Acme/Monolith", failure: "the clone timed out" },
+            { repository: "acme/monolith", failure: "fatal: early EOF" },
+          ],
+          BUILT,
+        );
+
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(host, BUILT), [
+          { repository: "acme/monolith", failure: "fatal: early EOF" },
+        ]);
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(host, REBUILT), []);
+        assert.deepEqual(yield* hostWorkspaceSeed(host), Option.none());
+
+        yield* recordHostWorkspaceSeedPublished({
+          ...host,
+          generation: 1,
+          base: "seed-1.raw",
+          repositories: ["acme/monolith"],
+          sizeBytes: 1_000,
+          at: REBUILT,
+        });
+
+        assert.deepEqual(yield* hostWorkspaceSeedFailures(host, BUILT), []);
+      }),
+  );
+});
