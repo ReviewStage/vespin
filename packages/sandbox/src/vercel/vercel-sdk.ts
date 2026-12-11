@@ -645,8 +645,20 @@ function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
 
 type ListedMetadata = Awaited<ReturnType<typeof SdkSandbox.list>>["sandboxes"][number];
 
-async function leaseTimed(sandbox: SdkSandbox, signal: AbortSignal): Promise<SdkSandbox> {
+async function leaseTimed(
+  sandbox: SdkSandbox,
+  now: number,
+  signal: AbortSignal,
+): Promise<SdkSandbox> {
   const lease = Duration.toMillis(SANDBOX_LEASE_TTL);
+  const session = sandbox.currentSession();
+
+  const extension =
+    STATUS_OF_VERCEL.get(session.status) === SANDBOX_STATUS.RUNNING
+      ? touchExtension(session, now, {})
+      : undefined;
+
+  if (extension !== undefined) await session.extendTimeout(extension, { signal });
 
   if (sandbox.timeout === undefined || sandbox.timeout === lease) return sandbox;
   await sandbox.update({ timeout: lease }, { signal });
@@ -1147,16 +1159,19 @@ function vercelSandbox(
     resume: (name) =>
       said(
         Effect.map(
-          asked(SANDBOX_CALL.GET, async (signal, under) =>
-            leaseTimed(
-              await SdkSandbox.get({
-                ...under,
-                name,
-                resume: true,
+          Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            asked(SANDBOX_CALL.GET, async (signal, under) =>
+              leaseTimed(
+                await SdkSandbox.get({
+                  ...under,
+                  name,
+                  resume: true,
+                  signal,
+                  onResume: portsClosedOnResume(signal),
+                }),
+                now,
                 signal,
-                onResume: portsClosedOnResume(signal),
-              }),
-              signal,
+              ),
             ),
           ),
           openedOf,
@@ -1188,82 +1203,84 @@ function vercelSandbox(
         Effect.map(
           Effect.andThen(
             resizedWhileStopped(ask),
-            asked(SANDBOX_CALL.GET_OR_CREATE, async (signal, under) => {
-              const replaced =
-                ask.drive !== undefined &&
-                "own" in ask.drive &&
-                (await replacedOnOwnDrive(ask.name, under, signal, captures));
+            Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              asked(SANDBOX_CALL.GET_OR_CREATE, async (signal, under) => {
+                const replaced =
+                  ask.drive !== undefined &&
+                  "own" in ask.drive &&
+                  (await replacedOnOwnDrive(ask.name, under, signal, captures));
 
-              if (ask.drive !== undefined && !replaced) {
-                const standing = await SdkSandbox.get({
-                  ...under,
-                  name: ask.name,
-                  resume: true,
-                  signal,
-                  onResume: portsClosedOnResume(signal),
-                }).catch((cause: unknown) => {
-                  if (noneToResume(cause)) return undefined;
-                  throw cause;
-                });
-
-                if (standing !== undefined) {
-                  return holding(under.token, await leaseTimed(standing, signal));
-                }
-              }
-
-              return await openedWithDrive(ask, under, signal, async (mounted, stands) => {
-                const setUp = async (created: SdkSandbox) => {
-                  stands();
-                  holding(under.token, created);
-
-                  if (ask.user !== undefined) await madeUser(created, ask.user, signal);
-                  await onCreate?.({ ...openedOf(created), driveKept: mounted?.kept === true });
-                };
-
-                const gotOrCreated = () =>
-                  SdkSandbox.getOrCreate({
-                    ...under,
-                    ...createParams(ask, mounted),
-                    resume: true,
-                    signal,
-                    onCreate: setUp,
-                    onResume: portsClosedOnResume(signal),
-                  });
-
-                try {
-                  const opened = await gotOrCreated().catch(async (cause: unknown) => {
-                    if (!snapshotGoneFailure(cause)) throw cause;
-
-                    if (!(await clearedStale(ask.name, under, signal, captures))) throw cause;
-
-                    return await gotOrCreated();
-                  });
-
-                  stands();
-
-                  return holding(under.token, await leaseTimed(opened, signal));
-                } catch (failure) {
-                  if (
-                    !(failure instanceof APIError) ||
-                    failure.response.status !== NAME_TAKEN_STATUS ||
-                    errorCode(failure.text ?? "") === DRIVE_CODE.ATTACHED
-                  ) {
-                    throw failure;
-                  }
-
-                  const joined = await SdkSandbox.get({
+                if (ask.drive !== undefined && !replaced) {
+                  const standing = await SdkSandbox.get({
                     ...under,
                     name: ask.name,
                     resume: true,
                     signal,
+                    onResume: portsClosedOnResume(signal),
+                  }).catch((cause: unknown) => {
+                    if (noneToResume(cause)) return undefined;
+                    throw cause;
                   });
 
-                  await setUp(joined);
-
-                  return holding(under.token, await leaseTimed(joined, signal));
+                  if (standing !== undefined) {
+                    return holding(under.token, await leaseTimed(standing, now, signal));
+                  }
                 }
-              });
-            }),
+
+                return await openedWithDrive(ask, under, signal, async (mounted, stands) => {
+                  const setUp = async (created: SdkSandbox) => {
+                    stands();
+                    holding(under.token, created);
+
+                    if (ask.user !== undefined) await madeUser(created, ask.user, signal);
+                    await onCreate?.({ ...openedOf(created), driveKept: mounted?.kept === true });
+                  };
+
+                  const gotOrCreated = () =>
+                    SdkSandbox.getOrCreate({
+                      ...under,
+                      ...createParams(ask, mounted),
+                      resume: true,
+                      signal,
+                      onCreate: setUp,
+                      onResume: portsClosedOnResume(signal),
+                    });
+
+                  try {
+                    const opened = await gotOrCreated().catch(async (cause: unknown) => {
+                      if (!snapshotGoneFailure(cause)) throw cause;
+
+                      if (!(await clearedStale(ask.name, under, signal, captures))) throw cause;
+
+                      return await gotOrCreated();
+                    });
+
+                    stands();
+
+                    return holding(under.token, await leaseTimed(opened, now, signal));
+                  } catch (failure) {
+                    if (
+                      !(failure instanceof APIError) ||
+                      failure.response.status !== NAME_TAKEN_STATUS ||
+                      errorCode(failure.text ?? "") === DRIVE_CODE.ATTACHED
+                    ) {
+                      throw failure;
+                    }
+
+                    const joined = await SdkSandbox.get({
+                      ...under,
+                      name: ask.name,
+                      resume: true,
+                      signal,
+                    });
+
+                    await setUp(joined);
+
+                    return holding(under.token, await leaseTimed(joined, now, signal));
+                  }
+                });
+              }),
+            ),
           ),
           openedOf,
         ),
