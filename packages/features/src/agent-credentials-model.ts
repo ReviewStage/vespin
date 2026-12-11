@@ -151,6 +151,10 @@ export const CREDENTIAL_WORDS = {
   PASTE_TOKEN: "Paste the token it prints",
   CREATE_KEY: "Create an API key",
   PASTE_KEY: "Paste the key",
+  AUTH_TOKEN: "Auth token",
+  BASE_URL: "Custom base URL",
+  BASE_URL_EXAMPLE: "https://gateway.example.com",
+  BASE_URL_INVALID: "Enter an http or https address.",
   SETUP_TOKEN_COMMAND: "claude setup-token",
   SETUP_TOKEN_COMMAND_LABEL: "Setup-token command",
   COMMAND: "command",
@@ -321,6 +325,8 @@ export function keyLineWords(
   switch (key.status) {
     case PROVIDER_KEY_STATUS.VERIFIED:
     case PROVIDER_KEY_STATUS.UNVERIFIED:
+      if (key.baseUrl !== undefined) return key.baseUrl;
+
       return key.label === undefined ? undefined : `${CREDENTIAL_WORDS.API_KEY} · ${key.hint}`;
     case PROVIDER_KEY_STATUS.INVALID:
       return `${name} rejected this key.`;

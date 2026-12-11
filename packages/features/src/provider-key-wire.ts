@@ -150,7 +150,7 @@ export const PROVIDER_KEY_BOUNDS = {
   MAX_KEY_CHARS: 512,
 } as const;
 
-const GATEWAY_BASE_URL_MAX_CHARS = 2048;
+export const GATEWAY_BASE_URL_MAX_CHARS = 2048;
 
 const GATEWAY_TOKEN_MIN_CHARS = 1;
 
