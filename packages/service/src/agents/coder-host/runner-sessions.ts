@@ -153,11 +153,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
-import {
-  runsInSandbox,
-  runsOnHostVm,
-  takesWorkspaceSetup,
-} from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
