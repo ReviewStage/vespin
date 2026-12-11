@@ -34,6 +34,7 @@ env:
     file: subflows/scroll-to.yaml
     env:
       ELEMENT: "3 files, 13 added, 1 removed"
+      DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
 - waitForAnimationToEnd:
     timeout: 5000
