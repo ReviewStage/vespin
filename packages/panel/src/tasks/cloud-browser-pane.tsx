@@ -18,6 +18,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   ErrorState,
   FILL_ELEMENT,
   Fill,
@@ -27,6 +28,8 @@ import {
   PickOutline,
   POPOVER_SIDE,
   RectFloat,
+  RemoteNotice,
+  type RemotePoint,
   RemoteSurface,
   type RemoteWheel,
   SPINNER_SIZE,
@@ -69,7 +72,7 @@ import { usePhoneRoom } from "../stage-room.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
 import { appStateIn } from "../use-app-state.js";
 import { usePageVisible } from "../use-page-visible.js";
-import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import type { AgentSubject } from "./agent-ref.js";
 import { browserOf } from "./browser-name.js";
 import {
   type BrowserNotePage,
@@ -122,6 +125,12 @@ type PickSaid = (typeof PICK_SAID)[keyof typeof PICK_SAID];
 
 const USING_THIS_TAB = "is using this tab";
 
+const VIEW_ONLY = "View only";
+
+const TAKE_CONTROL_HINT = "Take control to click and type.";
+
+const NUDGE_SHOWN = Duration.seconds(4);
+
 export interface CloudBrowserOwner {
   readonly name: string;
   readonly icon: React.JSX.Element;
@@ -152,8 +161,27 @@ function openFailureWords(failure: BrowserTabOpenFailure, agent: string): string
 interface Steer {
   readonly label: string;
   readonly icon: React.JSX.Element;
+  readonly variant: ButtonVariant;
+  readonly hint: string;
   readonly disabled: boolean;
   readonly onPress: () => void;
+}
+
+function SteerPress({ steer }: { steer: Steer }): React.JSX.Element {
+  return (
+    <Tooltip label={steer.hint}>
+      <Button
+        size={BUTTON_SIZE.COMPACT}
+        variant={steer.variant}
+        icon={steer.icon}
+        disabled={steer.disabled}
+        focusableWhenDisabled
+        onClick={steer.onPress}
+      >
+        {steer.label}
+      </Button>
+    </Tooltip>
+  );
 }
 
 function CloudBrowserBar({
@@ -166,6 +194,7 @@ function CloudBrowserBar({
   autoFocus = false,
   disabled = false,
   steer,
+  standing,
   children,
 }: {
   address: string;
@@ -177,6 +206,7 @@ function CloudBrowserBar({
   autoFocus?: boolean;
   disabled?: boolean;
   steer?: Steer | undefined;
+  standing?: string | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
@@ -315,16 +345,14 @@ function CloudBrowserBar({
       actions={
         <>
           {children}
-          {phone || steer === undefined ? null : (
-            <Tooltip label={steer.label}>
-              <IconButton
-                icon={steer.icon}
-                label={steer.label}
-                disabled={steer.disabled}
-                onClick={steer.onPress}
-              />
-            </Tooltip>
+          {phone || standing === undefined ? null : (
+            <span className="cloud-browser-standing">
+              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
+                {standing}
+              </Text>
+            </span>
           )}
+          {phone || steer === undefined ? null : <SteerPress steer={steer} />}
         </>
       }
     />
@@ -371,8 +399,10 @@ function useAgentLately(lastActedAt: number): boolean {
 }
 
 interface Standing {
-  readonly words: string;
-  readonly agent: boolean;
+  readonly label: string | undefined;
+  readonly said: string;
+  readonly hint: string;
+  readonly nudge: string;
 }
 
 function standingOf(input: {
@@ -381,17 +411,38 @@ function standingOf(input: {
   owner: CloudBrowserOwner;
   memberName: (userId: string) => string | undefined;
   lately: boolean;
-}): Standing | undefined {
+}): Standing {
   const { view, tab, owner, memberName, lately } = input;
   const driver = view.driver?.driver ?? tab.driver;
 
-  if (view.driver?.yours === true) return { words: "You're driving", agent: false };
-
-  if (driver !== null) {
-    return { words: `${memberName(driver.userId) ?? "A teammate"} is driving`, agent: false };
+  if (view.driver?.yours === true) {
+    return {
+      label: undefined,
+      said: "You're driving",
+      hint: `Hand the tab back to ${owner.name}`,
+      nudge: "",
+    };
   }
 
-  return lately ? { words: `${owner.name} ${USING_THIS_TAB}`, agent: true } : undefined;
+  if (driver !== null) {
+    const name = memberName(driver.userId) ?? "A teammate";
+
+    return {
+      label: `${name} is driving`,
+      said: `${name} is driving`,
+      hint: TAKE_CONTROL_HINT,
+      nudge: `${name} is driving this tab. Wait until they hand it back.`,
+    };
+  }
+
+  const using = `${owner.name} ${USING_THIS_TAB}`;
+
+  return {
+    label: VIEW_ONLY,
+    said: lately ? using : "",
+    hint: lately ? `${using}. ${TAKE_CONTROL_HINT}` : TAKE_CONTROL_HINT,
+    nudge: `${VIEW_ONLY}. ${TAKE_CONTROL_HINT}`,
+  };
 }
 
 type Notice =
@@ -491,6 +542,7 @@ export function CloudBrowserPane({
   const [inspected, setInspected] = useState<CloudBrowserInspected | undefined>(undefined);
   const [writing, setWriting] = useState<NoteWriting | undefined>(undefined);
   const [pickSaid, setPickSaid] = useState<PickSaid | undefined>(undefined);
+  const [nudge, setNudge] = useState<RemotePoint | undefined>(undefined);
   const [moves, setMoves] = useState(nextPageMove);
   const picked = useRef<(element: BrowserLivePickedElement | undefined) => void>(() => undefined);
 
@@ -549,6 +601,14 @@ export function CloudBrowserPane({
   const driven = driver !== null;
 
   useEffect(() => setMoves(nextPageMove()), [address, tab.lastActedAt, size.width, size.height]);
+
+  useEffect(() => {
+    if (nudge === undefined) return;
+
+    return forkEffect(
+      Effect.sleep(NUDGE_SHOWN).pipe(Effect.andThen(Effect.sync(() => setNudge(undefined)))),
+    );
+  }, [nudge]);
 
   const page: BrowserNotePage = { title: view.page?.title ?? tab.title, address };
 
@@ -611,22 +671,25 @@ export function CloudBrowserPane({
       ? `${(driver === null ? undefined : memberName(driver.userId)) ?? "A teammate"} is driving this tab. Wait until they hand it back.`
       : undefined;
 
-  const standingSaid =
-    standing?.agent === true ? (
-      <>
-        <AgentActorRef subject={owner.subject} models={owner.models} onOpen={owner.onOpen} />
-        {` ${USING_THIS_TAB}`}
-      </>
-    ) : (
-      standing?.words
-    );
-
-  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : standingSaid);
-  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? (standing?.words ?? "") : "");
+  const said = refusal ?? pickSaid ?? (picking ? PICK_SAID.PICKING : undefined);
+  useAnnounce(ANNOUNCE.POLITE, refusal === undefined ? standing.said : "");
   useAnnounceShown(ANNOUNCE.POLITE, pickSaid ?? "");
   useAnnounceShown(ANNOUNCE.ALERT, refusal ?? "");
   useAnnounceShown(ANNOUNCE.POLITE, notice?.waiting === false ? notice.words : "");
+  useAnnounceShown(ANNOUNCE.POLITE, nudge === undefined ? "" : standing.nudge);
   const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
+
+  const takeControl: Steer = {
+    label: "Take control",
+    icon: <MousePointerClickIcon aria-hidden="true" />,
+    variant: BUTTON_VARIANT.ATTENTION,
+    hint: standing.hint,
+    disabled: !isLive,
+    onPress: () => {
+      setNudge(undefined);
+      live.takeOver();
+    },
+  };
 
   return (
     <Fill
@@ -640,20 +703,18 @@ export function CloudBrowserPane({
         whyOff={stepsOffOf(view)}
         onOpen={live.navigate}
         disabled={!isLive}
+        standing={standing.label}
         steer={
           yours
             ? {
                 label: "Hand back",
                 icon: <HandIcon aria-hidden="true" />,
+                variant: BUTTON_VARIANT.OUTLINE,
+                hint: standing.hint,
                 disabled: false,
                 onPress: live.handBack,
               }
-            : {
-                label: "Take over",
-                icon: <MousePointerClickIcon aria-hidden="true" />,
-                disabled: !isLive,
-                onPress: live.takeOver,
-              }
+            : takeControl
         }
       >
         <Tooltip label={COMMENT_PRESS}>
@@ -680,11 +741,6 @@ export function CloudBrowserPane({
           />
         )}
       </CloudBrowserBar>
-      <div className={CLOUD_LIVE_CLASS.STANDING}>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
-          {said ?? ""}
-        </Text>
-      </div>
       <PageIntro intro={INTRO.BROWSER} />
       <Fill clip ref={body} className={CLOUD_LIVE_CLASS.BODY}>
         <div className="relative flex-none" style={{ width: size.width, height: size.height }}>
@@ -698,6 +754,7 @@ export function CloudBrowserPane({
             onWheel={wheelInput}
             onKey={remote.key}
             onPaste={remote.paste}
+            onRefused={isLive && !picking ? setNudge : undefined}
             picking={
               picking && isLive
                 ? {
@@ -803,6 +860,16 @@ export function CloudBrowserPane({
             hidden={driven || notice !== undefined}
             onDarkPage={onDarkPage}
           />
+          {said !== undefined ? (
+            <RemoteNotice>{said}</RemoteNotice>
+          ) : nudge === undefined || yours ? null : (
+            <RemoteNotice
+              at={nudge}
+              action={driven ? undefined : <SteerPress steer={takeControl} />}
+            >
+              {standing.nudge}
+            </RemoteNotice>
+          )}
         </div>
         {notice === undefined ? null : notice.waiting ? (
           <div className={CLOUD_LIVE_CLASS.NOTICE}>
@@ -892,7 +959,7 @@ export function CloudBrowserDraftPane({
         disabled={opening}
       />
       {refused === undefined ? null : (
-        <div className={CLOUD_LIVE_CLASS.STANDING}>
+        <div className={CLOUD_LIVE_CLASS.REFUSAL}>
           <ErrorState
             failure={failureShown({
               surface: FAILURE_SURFACE.BROWSER_OPEN,

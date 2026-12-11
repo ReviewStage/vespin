@@ -42,8 +42,8 @@ import {
 } from "./cloud-browser-live.js";
 
 export const CLOUD_LIVE_CLASS = {
-  STANDING:
-    "cloud-browser-standing flex min-w-0 flex-none items-center gap-control-gap border-b border-border px-column-inset py-tight-gap",
+  REFUSAL:
+    "cloud-browser-refusal flex min-w-0 flex-none items-center gap-control-gap border-b border-border px-column-inset py-tight-gap",
   BODY: "browser-view-body cloud-browser-body items-center justify-center bg-ground",
   NOTICE:
     "cloud-browser-notice pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-control-gap *:pointer-events-auto",
