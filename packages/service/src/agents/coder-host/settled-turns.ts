@@ -94,10 +94,10 @@ export const settledTurnListener: Layer.Layer<
         outsideTransaction(reconsiderRunArchiveAfterTurn(turn, agent)),
       );
 
-    const handedOn = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
+    const handedOn = (turn: SettledAgentTurn) =>
       afterResponse(
         "a coding agent's queue",
-        queueAfterSettle(turn, agentAfterPendingSwitch, agent).pipe(
+        queueAfterSettle(turn, agentAfterPendingSwitch).pipe(
           Effect.provideContext(reach),
           outsideTransaction,
         ),
@@ -105,8 +105,10 @@ export const settledTurnListener: Layer.Layer<
 
     return {
       heard: (turn) =>
-        Effect.flatMap(Effect.cached(agentOfSettledTurn(turn)), (agent) =>
-          Effect.all(
+        Effect.flatMap(Effect.cached(agentOfSettledTurn(turn)), (shared) => {
+          const agent = Effect.catch(shared, () => agentOfSettledTurn(turn));
+
+          return Effect.all(
             [
               turnEndCounted(turn),
               reported(turn, agent),
@@ -115,11 +117,11 @@ export const settledTurnListener: Layer.Layer<
               pushed(turn, agent),
               refreshed(turn),
               archived(turn, agent),
-              handedOn(turn, agent),
+              handedOn(turn),
             ],
             { discard: true },
-          ),
-        ),
+          );
+        }),
     };
   }),
 );

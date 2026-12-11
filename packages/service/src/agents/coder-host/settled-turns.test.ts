@@ -71,7 +71,7 @@ const openAgent = Effect.gen(function* () {
 });
 
 it.layer(getTestDB())("a settled turn's listeners", (it) => {
-  it.effect("read the turn's agent once between them", () =>
+  it.effect("share one read of the turn's agent, the queue hand-on keeping its own", () =>
     Effect.gen(function* () {
       const agent = yield* openAgent;
       const { tracer, statements } = recordingStatements();
@@ -89,7 +89,7 @@ it.layer(getTestDB())("a settled turn's listeners", (it) => {
         })
         .pipe(Effect.withTracer(tracer));
 
-      expect(statements().filter((text) => AGENT_OF_CONVERSATION.test(text))).toHaveLength(1);
+      expect(statements().filter((text) => AGENT_OF_CONVERSATION.test(text))).toHaveLength(2);
     }).pipe(
       Effect.provide(
         settledTurnListener.pipe(
