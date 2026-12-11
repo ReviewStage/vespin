@@ -16,7 +16,7 @@ const SMOLVM_PATH = {
 const SMOLVM_DEADLINE = {
   CALL: Duration.minutes(2),
   DRAIN: Duration.minutes(5),
-  PUBLISH: Duration.minutes(20),
+  PUBLISH: Duration.minutes(10),
   EXEC_MARGIN: Duration.seconds(30),
   ADVISORY: Duration.seconds(5),
 } as const;
