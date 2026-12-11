@@ -76,7 +76,7 @@ import {
   removedPicture,
   settledPicture,
 } from "./picture-node.js";
-import { quoteNode } from "./quote-node.js";
+import { lineAboveQuote, quoteNode } from "./quote-node.js";
 import { SoftBreak } from "./soft-break.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
 import { blockRulesOutOfCells, withoutTipTapChords, writingKeys } from "./writing-keys.js";
@@ -659,6 +659,7 @@ export function mountDescriptionEditor(
         }
 
         if (sendsOnEnter && event.key === "Enter" && event.shiftKey) {
+          if (lineAboveQuote(view.state, view.dispatch)) return true;
           breaking = true;
           editor.commands.keyboardShortcut("Enter");
           breaking = false;
