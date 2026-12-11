@@ -26,9 +26,6 @@ import {
   frame,
   hidden,
   keyboardType,
-  layoutPriority,
-  lineLimit,
-  minimumScaleFactor,
   onGeometryChange,
   padding,
   textFieldStyle,
@@ -51,6 +48,7 @@ import {
 import { Pressable } from "react-native";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
+import { RecommendedTag } from "./ask-recommended-tag.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { Card, cardLook } from "./card.js";
 import { font } from "./font.js";
@@ -162,8 +160,6 @@ export type AskStep = {
   readonly code: readonly string[];
 };
 
-const TAG_SMALLEST = 0.5;
-
 export function AskRows({
   marked,
   carded,
@@ -195,25 +191,6 @@ export function AskRows({
         ))}
       </VStack>
     </AskRowSide.Provider>
-  );
-}
-
-export function RecommendedTag() {
-  const colors = useColors();
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.TIME }),
-        foregroundStyle(colors.TEXT_MUTED),
-        lineLimit(1),
-        minimumScaleFactor(TAG_SMALLEST),
-        layoutPriority(1),
-        fixedSize({ horizontal: true, vertical: false }),
-      ]}
-    >
-      {RECOMMENDED}
-    </Text>
   );
 }
 
