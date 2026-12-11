@@ -55,9 +55,23 @@ const TODO: InboxReadAsk = {
   status: INBOX_ASK_STATUS.ANSWERED,
 };
 
-it("leaves only an answered footer on the agent's settled ask", () => {
-  const item = answeredItem(TODO, { reply: INBOX_REPLY.DONE, steps: [0, 1] });
-
+it.each([
+  { name: "to-do", item: answeredItem(TODO, { reply: INBOX_REPLY.DONE, steps: [0, 1] }) },
+  {
+    name: "typed setting change, keeping its new value out of Slack",
+    item: answeredItem(
+      {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key: "workspace-name",
+        title: "Change Workspace name",
+        change: { from: "Stage", to: "Secret Project" },
+        status: INBOX_ASK_STATUS.ANSWERED,
+      },
+      { reply: INBOX_REPLY.APPROVED },
+    ),
+  },
+])("leaves only an answered footer on the agent's settled $name", ({ item }) => {
   expect(chatAskBlocks({ item }, NO_PLACE)).toEqual([
     { type: "context", elements: [{ type: "mrkdwn", text: "Answered" }] },
   ]);

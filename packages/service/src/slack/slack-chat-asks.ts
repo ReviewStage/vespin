@@ -634,7 +634,11 @@ export function answeredAhead(askId: string): (chatAsk: ChatAsk) => ChatAsk {
 function answeredLine(item: InboxItem): string {
   const setup = setupThreadCard(item.thread ?? []);
 
-  return setup?.reply === undefined ? ANSWERED_LINE : setupAskCard(setup.ask, setup.reply).title;
+  if (setup?.reply === undefined || SETUP_BUTTON_WORDS[setup.ask.card] === undefined) {
+    return ANSWERED_LINE;
+  }
+
+  return setupAskCard(setup.ask, setup.reply).title;
 }
 
 export function chatAskBlocks(chatAsk: ChatAsk, place: ChatAskPlace): readonly SlackBlock[] {
