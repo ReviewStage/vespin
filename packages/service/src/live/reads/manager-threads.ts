@@ -212,17 +212,15 @@ const ASK_KEYED = exists(
 const FROM_OPEN_ASK = exists(
   queryBuilder
     .select({ one: sql`1` })
-    .from(OPEN_ASKED_TABLE)
-    .innerJoin(
-      inboxItem,
-      and(eq(inboxItem.agentId, OPEN_ASKED.agentId), eq(inboxItem.key, OPEN_ASKED.id)),
-    )
+    .from(inboxItem)
+    .innerJoin(OPEN_ASKED_TABLE, eq(OPEN_ASKED_TABLE.id, inboxItem.openAskMessageId))
     .where(
       and(
-        eq(OPEN_ASKED.agentId, chatColumns.agentId),
+        eq(inboxItem.agentId, chatColumns.agentId),
+        eq(inboxItem.status, INBOX_STATUS.OPEN),
+        eq(OPEN_ASKED_TABLE.agentId, chatColumns.agentId),
         eq(OPEN_ASKED.threadRoot, chatColumns.threadRoot),
         sql`${OPEN_ASKED.seq} <= ${chatColumns.seq}`,
-        eq(inboxItem.status, INBOX_STATUS.OPEN),
       ),
     ),
 );

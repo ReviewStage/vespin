@@ -34,7 +34,6 @@ import {
   MANAGER_CHAT_PINS_READ,
   MANAGER_THREADS_CLAIMS,
   MANAGER_THREADS_READ,
-  type ManagerThreadView,
   managerChatPinsOf,
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
@@ -108,6 +107,18 @@ const say = (
     return outcome.message.id;
   });
 
+const messageRowOf = (agentId: string, chatId: string) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+
+    const [row] = yield* db
+      .select({ id: inboxMessage.id })
+      .from(inboxMessage)
+      .where(and(eq(inboxMessage.agentId, agentId), eq(inboxMessage.chatId, chatId)));
+
+    return row?.id ?? null;
+  });
+
 const askKeyedBy = (
   starterId: string,
   workspaceId: string,
@@ -133,6 +144,7 @@ const askKeyedBy = (
         needsReply: false,
         status: answered === undefined ? INBOX_STATUS.OPEN : INBOX_STATUS.ANSWERED,
         answeredBy: answered?.by ?? null,
+        openAskMessageId: answered === undefined ? yield* messageRowOf(agentId, messageId) : null,
         postedAt: at(30),
         updatedAt: at(30),
       })
@@ -453,7 +465,7 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
-    "sends every reply from a thread's open ask onward, however many came after it, and folds them again once it is answered",
+    "sends every reply from an open ask among a thread's replies onward, and folds them again once it is answered, while a root ask or a notice keeps the fold",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -461,28 +473,51 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         const workspace = yield* openWorkspace(owner);
         yield* joinWorkspace(workspace, reader);
         const manager = yield* openManager(owner, workspace);
-        const root = yield* say(reader, manager, "Ship the fix?", 0);
-        yield* say(owner, manager, "Looking", 1, root);
-        const asked = yield* say(owner, manager, "Which branch?", 2, root);
-        const item = yield* askKeyedBy(owner, workspace, manager, asked, reader);
-        const after = [];
-
-        for (const minutes of [3, 4, 5, 6]) {
-          after.push(yield* say(owner, manager, `Still waiting ${String(minutes)}`, minutes, root));
-        }
-
-        const heldOf = (thread: ManagerThreadView | undefined) =>
-          [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map(({ id }) => id);
-
-        assert.deepEqual(heldOf((yield* threadsOf(reader))[0]), [asked, ...after]);
-
         const db = yield* Database;
+
+        const repliesAfter = (root: string, from: number) =>
+          Effect.forEach([0, 1, 2, 3], (step) =>
+            say(owner, manager, `Still waiting ${String(step)}`, from + step, root),
+          );
+
+        const heldOf = (root: string) =>
+          Effect.map(threadsOf(reader), (threads) => {
+            const thread = threads.find((each) => each.rootId === root);
+
+            return [...(thread?.askedEarlier ?? []), ...(thread?.replies ?? [])].map(
+              ({ id }) => id,
+            );
+          });
+
+        const replied = yield* say(reader, manager, "Ship the fix?", 0);
+        yield* say(owner, manager, "Looking", 1, replied);
+        const asked = yield* say(owner, manager, "Which branch?", 2, replied);
+        const item = yield* askKeyedBy(owner, workspace, manager, asked, reader);
+        const afterReply = yield* repliesAfter(replied, 3);
+
+        const rooted = yield* say(owner, manager, "Cut the release tonight?", 10);
+        yield* askKeyedBy(owner, workspace, manager, rooted, reader);
+        const afterRoot = yield* repliesAfter(rooted, 11);
+
+        const noticed = yield* say(owner, manager, "Release notes drafted", 20);
+        const notice = yield* say(owner, manager, "Notes are in the doc", 21, noticed);
+        const notified = yield* askKeyedBy(owner, workspace, manager, notice, reader);
         yield* db
           .update(inboxItem)
-          .set({ status: INBOX_STATUS.ANSWERED, answeredBy: reader })
+          .set({ openAskMessageId: null })
+          .where(eq(inboxItem.id, notified));
+        const afterNotice = yield* repliesAfter(noticed, 22);
+
+        assert.deepEqual(yield* heldOf(replied), [asked, ...afterReply]);
+        assert.deepEqual(yield* heldOf(rooted), afterRoot.slice(1));
+        assert.deepEqual(yield* heldOf(noticed), [notice, ...afterNotice.slice(1)]);
+
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.ANSWERED, answeredBy: reader, openAskMessageId: null })
           .where(eq(inboxItem.id, item));
 
-        assert.deepEqual(heldOf((yield* threadsOf(reader))[0]), [asked, ...after.slice(1)]);
+        assert.deepEqual(yield* heldOf(replied), [asked, ...afterReply.slice(1)]);
       }),
   );
 

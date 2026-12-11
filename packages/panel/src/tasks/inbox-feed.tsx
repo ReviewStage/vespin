@@ -1946,12 +1946,17 @@ function ManagerThreadCard({
     [boardAsks, threadAsks, read.agentId],
   );
 
+  const held = heldRepliesOf(read);
+  const asking = openAskOnward(held, asks, readerId);
+  const askingIds = new Set(asking.map((reply) => reply.id));
+  const drawable = held.filter((reply) => askingIds.has(reply.id) || read.replies.includes(reply));
+
   const { line: newLine } = useNewLine(
     entry.key,
     near,
     cardNewLineOf({
       root: threadLineMessage(read.root, readerId),
-      replies: read.replies.map((each) => threadLineMessage(each, readerId)),
+      replies: drawable.map((each) => threadLineMessage(each, readerId)),
       replyCount: read.replyCount,
       unread: read.unread,
       readThrough: read.readThrough,
@@ -1969,16 +1974,13 @@ function ManagerThreadCard({
   const from = newFrom ?? read.replies.length;
 
   const kept = useShownReplies(entry.key, near, read.replies.slice(Math.max(0, from - 1)), true);
-  const held = heldRepliesOf(read);
   const newest = new Map(held.map((reply) => [reply.id, reply]));
   const keptIds = new Set(kept.map((reply) => reply.id));
 
   const pinnedEarlier =
     pinned === undefined ? [] : read.replies.filter((reply) => isChatPinned(reply));
 
-  const unfolded = new Set(
-    [...pinnedEarlier, ...openAskOnward(held, asks, readerId)].map((reply) => reply.id),
-  );
+  const unfolded = new Set([...pinnedEarlier, ...asking].map((reply) => reply.id));
 
   const latest = [
     ...held.filter((reply) => unfolded.has(reply.id) && !keptIds.has(reply.id)),
