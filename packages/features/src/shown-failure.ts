@@ -84,6 +84,7 @@ export const FAILURE_SURFACE = {
   HOST_PAIRING_READ: "host_pairing.read",
   HOST_REMOVE: "host.remove",
   INBOX_ANSWER: "inbox.answer",
+  INBOX_HAND_OFF: "inbox.hand_off",
   MACHINE_CHANGE: "machine.change",
   MACHINE_REMOVE: "machine.remove",
   MACHINES_READ: "machines.read",

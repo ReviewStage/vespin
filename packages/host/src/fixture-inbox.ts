@@ -98,6 +98,7 @@ import {
 import {
   acknowledgedNow,
   closedNow,
+  handedOffNow,
   INBOX_SENDING,
   inboxSendingDrawn,
   takenBackNow,
@@ -5537,6 +5538,13 @@ const ANSWERS: StagedAnswers = {
     if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
 
     return { item: closedNow(held, ADA, Date.now()), taken: true };
+  },
+  [ACT_KIND.AGENTS_INBOX_HAND_OFF]: ({ itemId }) => {
+    const held = stagedItem(itemId);
+
+    if (held === undefined) return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
+
+    return { item: handedOffNow(held, ADA, Date.now()), taken: true };
   },
   [ACT_KIND.AGENTS_INBOX_ANSWER]: ({ itemId }) => {
     const held = stagedItem(itemId);

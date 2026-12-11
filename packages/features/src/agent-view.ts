@@ -55,6 +55,7 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxAnswerSchema,
   inboxCloseRequestSchema,
+  inboxHandOffRequestSchema,
   inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
@@ -1285,6 +1286,13 @@ export const agentInboxCloseParamsSchema = EffectSchema.Struct({
 });
 
 export type AgentInboxCloseParams = typeof agentInboxCloseParamsSchema.Type;
+
+export const agentInboxHandOffParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  ...inboxHandOffRequestSchema.fields,
+});
+
+export type AgentInboxHandOffParams = typeof agentInboxHandOffParamsSchema.Type;
 
 export const agentInboxTakeBackParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

@@ -1160,6 +1160,8 @@ export const inboxHandOffRequestSchema = EffectSchema.Struct({
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
 });
 
+export type InboxHandOffRequest = typeof inboxHandOffRequestSchema.Type;
+
 export const INBOX_TAKE_BACK = {
   TAKEN: "taken",
   TOLD: "told",

@@ -118,6 +118,7 @@ export function CardStack({
   acts,
   flings,
   holdsKeys,
+  lead,
   children,
 }: {
   label: string;
@@ -128,6 +129,7 @@ export function CardStack({
   acts: readonly CardStackAct[];
   flings: CardStackFlings;
   holdsKeys: () => boolean;
+  lead?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null);
@@ -159,6 +161,7 @@ export function CardStack({
       aria-label={label}
       aria-roledescription="card stack"
     >
+      {lead === undefined ? null : <div className="ui-card-stack-lead">{lead}</div>}
       <div className="ui-card-stack-bar">
         <span className="ui-card-stack-meter">
           <Progress

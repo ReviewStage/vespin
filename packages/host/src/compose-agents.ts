@@ -24,6 +24,7 @@ import {
   type AgentInboxAnsweredView,
   type AgentInboxAnswerParams,
   type AgentInboxCloseParams,
+  type AgentInboxHandOffParams,
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
   type AgentInboxReadAllParams,
@@ -96,6 +97,7 @@ import {
   answeredNow,
   asksOpen,
   closedNow,
+  handedOffNow,
   type InboxReader,
   repliedNow,
   takenBackNow,
@@ -436,6 +438,7 @@ export type AgentClient = Pick<
   | "answerInbox"
   | "closeInbox"
   | "takeBackInbox"
+  | "handOffInbox"
   | "messageInbox"
   | "startInboxThread"
   | "markInboxItemRead"
@@ -2193,6 +2196,20 @@ function composed(
       },
     );
 
+    const handedOff = inboxWrite<AgentInboxHandOffParams, AgentInboxAnsweredView>(
+      ({ itemId }) => [itemId],
+      ({ itemId, revision }) => {
+        const [by, at] = [reader(), kernel.now()];
+
+        return {
+          kind: INBOX_CHANGE.SETTLED,
+          itemId,
+          item: (item) => (item.revision === revision ? handedOffNow(item, by, at) : undefined),
+        };
+      },
+      ({ itemId, ...request }, key) => asked(client.handOffInbox(itemId, request, key)),
+    );
+
     const tookBack = inboxWrite<AgentInboxTakeBackParams, AgentInboxTakenBackView>(
       ({ itemId }) => [itemId],
       ({ itemId }) => {
@@ -2305,6 +2322,7 @@ function composed(
       answer: declaredWrite(dependencies.pool, nodded),
       close: declaredWrite(dependencies.pool, closed),
       takeBack: declaredWrite(dependencies.pool, tookBack),
+      handOff: declaredWrite(dependencies.pool, handedOff),
       message: declaredWrite(dependencies.pool, messaged),
       messageOnce,
       messageBeside,
@@ -2550,6 +2568,7 @@ function composed(
     AGENTS_INBOX_ANSWER: inboxEither(leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: inboxEither(leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: inboxEither(leanWrites.takeBack, wholeWrites.takeBack),
+    AGENTS_INBOX_HAND_OFF: inboxEither(leanWrites.handOff, wholeWrites.handOff),
     AGENTS_INBOX_MESSAGE: declaredAfter(
       keepingKnown,
       messageWritten.messaged(declaredEither(keptLean, leanWrites.message, wholeWrites.message)),

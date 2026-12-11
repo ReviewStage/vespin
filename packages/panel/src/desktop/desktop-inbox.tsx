@@ -1,3 +1,4 @@
+import { PRIORITY_ORDER, type PriorityOrder } from "@repo/features/inbox-priority-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionLines } from "@repo/features/mention-link";
@@ -255,6 +256,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const opensOn = chosenId === undefined ? undefined : INBOX_HEAD_VIEW.FEED;
   const [picked, setView] = useState<InboxHeadView | undefined>(opensOn);
   const [viewChose, setViewChose] = useState(chosenId);
+  const [focusOrder, setFocusOrder] = useState<PriorityOrder>(PRIORITY_ORDER.PRIORITY);
   const openPlace = useOpenPlace();
 
   if (chosenId !== viewChose) {
@@ -537,6 +539,8 @@ const DrawnInbox = memo(function DrawnInbox({
                                 !split.sideHeld
                               }
                               head={head}
+                              order={focusOrder}
+                              onOrder={setFocusOrder}
                               onViewThread={viewThread}
                               onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
                             />

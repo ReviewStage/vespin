@@ -22,6 +22,7 @@ import { FEED_NEED, FEED_NEED_WORDS, managerThreadReason } from "@repo/features/
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_REPLY,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   type InboxItem,
 } from "@repo/features/inbox-wire";
@@ -52,7 +53,7 @@ import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
 import { Deferred, Effect, Exit, Fiber, Latch, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import {
   type AppAgentFollowers,
   type AppManagerThreads,
@@ -404,6 +405,35 @@ it.effect(
         `inbox-unread:${notice.id}`,
       ]);
       assert.deepEqual(pool.queued(), []);
+    }),
+);
+
+it.effect(
+  "handing an Inbox item to Chief of Staff sends its revision and key, and draws it settled with Chief of Staff",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      deliverItems(harness.live, [stampOf(ITEM, TASK_ID)], [ITEM]);
+      yield* toldTimes(harness.accountItems, 1);
+
+      const answer = yield* harness.acts.AGENTS_INBOX_HAND_OFF({
+        itemId: ITEM.id,
+        revision: ITEM.revision,
+        clientKey: "h-1",
+      });
+
+      yield* settled;
+      expect("failure" in answer ? undefined : answer.taken).toBe(true);
+      expect(harness.asked.filter((each) => each.startsWith("hand-off:"))).toEqual([
+        `hand-off:${ITEM.id}:${ITEM.revision}:h-1`,
+      ]);
+      expect(heldItemTold(harness.accountItems)).toMatchObject({
+        status: INBOX_STATUS.CLOSED,
+        closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+      });
     }),
 );
 

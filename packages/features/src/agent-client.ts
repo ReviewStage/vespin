@@ -217,6 +217,7 @@ import {
   INBOX_FILE_TYPE,
   type InboxAcknowledgeRequest,
   type InboxCloseRequest,
+  type InboxHandOffRequest,
   type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
@@ -226,6 +227,7 @@ import {
   type InboxTakeBackRequest,
   inboxAcknowledgeRequestSchema,
   inboxCloseRequestSchema,
+  inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
@@ -1809,6 +1811,25 @@ export class HostedAgentClient {
     return Effect.map(
       hostedCall(
         this.#hosted.inbox.close,
+        { params: { id: itemId }, body },
+        inboxWrite(HOSTED_DEADLINE.STEER, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  handOffInbox(
+    itemId: string,
+    request: InboxHandOffRequest,
+    key?: string,
+  ): Effect.Effect<AgentInboxAnsweredView, never, HttpClient.HttpClient> {
+    const body = wireRequestOf(inboxHandOffRequestSchema, request);
+
+    if (body === undefined) return Effect.succeed(UNANSWERED);
+
+    return Effect.map(
+      hostedCall(
+        this.#hosted.inbox.handOff,
         { params: { id: itemId }, body },
         inboxWrite(HOSTED_DEADLINE.STEER, key),
       ),
