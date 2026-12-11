@@ -448,6 +448,7 @@ export interface SlackMark {
 
 export interface ChatThreadMark {
   readonly root: string;
+  readonly said: readonly string[];
   readonly replies: number;
   readonly repliers: readonly ChatSender[];
   readonly words: string;
@@ -2822,6 +2823,7 @@ function threadMarkOf(
 
   return {
     root,
+    said: [...ids],
     replies: replies.count,
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,

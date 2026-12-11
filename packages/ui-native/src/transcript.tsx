@@ -719,7 +719,7 @@ function ChannelSaid({
           thread={thread}
           faces={faces}
           said={asked}
-          drafted={drawing.draftedThreads?.has(thread.root) === true}
+          drafted={thread.said.some((id) => drawing.draftedThreads?.has(id) === true)}
           onOpen={open}
         />
       )}
