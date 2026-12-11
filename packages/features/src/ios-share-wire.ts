@@ -1,3 +1,4 @@
+import { arrayReadingKnown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { type ClientIdentity, clientHeaders } from "./client-identity.js";
 import { managerFaceSchema } from "./manager-face.js";
@@ -13,7 +14,6 @@ export const SHARE_DESTINATION_KIND = {
   MANAGER: "manager",
   AGENT: "agent",
   THREAD: "thread",
-  TASK: "task",
 } as const;
 
 export type ShareDestinationKind =
@@ -22,7 +22,6 @@ export type ShareDestinationKind =
 export const SHARE_DESTINATION_BOUNDS = {
   MANAGERS: 10,
   THREADS: 15,
-  TASKS: 15,
   AGENTS: 10,
   MAX_NAME_CHARS: 120,
 } as const;
@@ -63,14 +62,9 @@ const shareDestinationSchema = EffectSchema.Union([
     holderFace: EffectSchema.optionalKey(managerFaceSchema),
     at: EffectSchema.Number,
   }),
-  EffectSchema.Struct({
-    kind: EffectSchema.Literal(SHARE_DESTINATION_KIND.TASK),
-    id: EffectSchema.String,
-    name: destinationName,
-    status: taskStatus,
-    at: EffectSchema.Number,
-  }),
 ]);
+
+const shareDestinationRowsSchema = arrayReadingKnown(shareDestinationSchema);
 
 export type ShareDestination = typeof shareDestinationSchema.Type;
 
@@ -104,7 +98,6 @@ export type ShareDraftPictureFile = (typeof SHARE_DRAFT_PICTURE_FILES)[number];
 const SHARE_DRAFT_MAX_DESTINATIONS =
   SHARE_DESTINATION_BOUNDS.MANAGERS +
   SHARE_DESTINATION_BOUNDS.THREADS +
-  SHARE_DESTINATION_BOUNDS.TASKS +
   SHARE_DESTINATION_BOUNDS.AGENTS +
   1;
 
@@ -156,7 +149,7 @@ const shareSnapshotReadSchema = EffectSchema.Struct({
 const shareDestinationsSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.String,
   chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
-  rows: EffectSchema.Array(shareDestinationSchema),
+  rows: shareDestinationRowsSchema,
 });
 
 const decodeSnapshotRead = EffectSchema.decodeUnknownOption(
@@ -195,7 +188,7 @@ const keptDestinationsSchema = EffectSchema.Struct({
     EffectSchema.Struct({
       workspaceId: EffectSchema.String,
       chief: EffectSchema.optionalKey(shareManagerDestinationSchema),
-      rows: EffectSchema.Array(shareDestinationSchema),
+      rows: shareDestinationRowsSchema,
     }),
   ),
 });

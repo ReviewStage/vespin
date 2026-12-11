@@ -5,7 +5,7 @@ import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
 import { sendShare } from "./ios-share-extension.js";
-import { shareSendsOf } from "./ios-share-send.js";
+import { type ShareSend, shareSendOf } from "./ios-share-send.js";
 import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
 
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
@@ -35,17 +35,21 @@ const AGENT = {
   turnId: null,
 };
 
-function sendsTo(to: readonly string[]) {
-  return shareSendsOf({
+function sendTo(to: string): ShareSend {
+  const send = shareSendOf({
     to,
     rows: ROWS,
     text: "Read this",
     attachments: [],
     keyOf: (place) => `key-${place}`,
   });
+
+  if (send === undefined) throw new Error(`No share row ${to}.`);
+
+  return send;
 }
 
-it.effect("a place whose write the service refused stays to send again", () =>
+it.effect("a share the service took went, and one it refused did not", () =>
   Effect.gen(function* () {
     const api = fakeCloudApi({
       "POST /api/agents/m-chief/chat-messages": {
@@ -58,25 +62,20 @@ it.effect("a place whose write the service refused stays to send again", () =>
       },
     });
 
-    const sent = yield* Effect.provide(
-      sendShare(sendsTo(["a-fix", CHIEF]), TOKEN, SERVICE),
-      api.layer,
-    );
+    const toChief = yield* Effect.provide(sendShare(sendTo(CHIEF), TOKEN, SERVICE), api.layer);
+    const toAgent = yield* Effect.provide(sendShare(sendTo("a-fix"), TOKEN, SERVICE), api.layer);
 
-    expect(sent.failed).toEqual(["a-fix"]);
+    expect({ toChief, toAgent }).toEqual({ toChief: true, toAgent: false });
   }),
 );
 
-it.effect("with no token a share sends nothing and every place stays to send again", () =>
+it.effect("with no token a share sends nothing and does not go", () =>
   Effect.gen(function* () {
     const api = fakeCloudApi({});
 
-    const sent = yield* Effect.provide(
-      sendShare(sendsTo(["a-fix", CHIEF]), undefined, SERVICE),
-      api.layer,
-    );
+    const went = yield* Effect.provide(sendShare(sendTo("a-fix"), undefined, SERVICE), api.layer);
 
-    expect(sent).toEqual({ failed: ["a-fix", CHIEF] });
+    expect(went).toBe(false);
     expect(api.requests()).toEqual([]);
   }),
 );

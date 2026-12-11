@@ -1,5 +1,5 @@
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
-import { shareSendsOf } from "@repo/features/ios-share-send";
+import { shareSendOf } from "@repo/features/ios-share-send";
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef, useState } from "react";
@@ -47,18 +47,14 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
     return kept;
   };
 
-  const onSend = (
-    to: readonly string[],
-    sent: string,
-    leftTicked: (places: readonly string[]) => void,
-  ) => {
+  const onSend = (to: string, sent: string) => {
     if (destinations === undefined || sending || pictures.opening) return false;
 
     if (sent.trim() !== keyed.current.words.trim()) {
       keyed.current = { words: sent, keys: new Map() };
     }
 
-    const sends = shareSendsOf({
+    const share = shareSendOf({
       to,
       rows:
         destinations.chief === undefined
@@ -69,19 +65,20 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       keyOf,
     });
 
+    if (share === undefined) return false;
+
     setSending(true);
     setNote(undefined);
-    void send(sends).then((failed) => {
+    void send(share).then((went) => {
       setSending(false);
 
-      if (failed.length === 0) {
-        if (navigation.isFocused()) router.back();
+      if (!went) {
+        setNote(SHARE_PAGE_WORDS.NOT_SENT);
 
         return;
       }
 
-      leftTicked(failed);
-      setNote(SHARE_PAGE_WORDS.notSent(failed.length));
+      if (navigation.isFocused()) router.back();
     });
 
     return false;
@@ -95,7 +92,7 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       onWords={setWords}
       pills={field.pills}
       holdsPictures={pictures.attached.length > 0}
-      initialTicked={draft.destinations}
+      initialPick={draft.destinations[0]}
       note={note ?? pictures.refusal}
       onSend={onSend}
       onCancel={() => router.back()}
