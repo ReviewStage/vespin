@@ -65,10 +65,18 @@ const SmolvmRuntimeSchema = Schema.Struct({
   startTime: Schema.Number,
 });
 
+const SmolvmEgressRuleReadSchema = Schema.Struct({
+  transport: Schema.optionalKey(Schema.String),
+  cidr: Schema.optionalKey(Schema.String),
+  ports: Schema.optionalKey(Schema.Struct({ start: Schema.Int, end: Schema.Int })),
+  action: Schema.String,
+});
+
 const SmolvmMachineSchema = Schema.Struct({
   name: Schema.String,
   state: Schema.String,
   runtime: Schema.optionalKey(SmolvmRuntimeSchema),
+  egressRules: Schema.optionalKey(Schema.Array(SmolvmEgressRuleReadSchema)),
 });
 
 export type SmolvmMachine = typeof SmolvmMachineSchema.Type;
@@ -153,6 +161,15 @@ interface SmolvmAnswer {
   readonly body: string;
 }
 
+export const SMOLVM_EGRESS_ACTION = {
+  DENY: "deny",
+} as const;
+
+export interface SmolvmEgressRule {
+  readonly cidr: string;
+  readonly action: (typeof SMOLVM_EGRESS_ACTION)[keyof typeof SMOLVM_EGRESS_ACTION];
+}
+
 export interface SmolvmCreate {
   readonly name: string;
   readonly image: string;
@@ -160,6 +177,7 @@ export interface SmolvmCreate {
   readonly memoryMb: number;
   readonly network: boolean;
   readonly env: Readonly<Record<string, string>>;
+  readonly egressRules: readonly SmolvmEgressRule[];
 }
 
 export interface SmolvmExecAsk {
