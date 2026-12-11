@@ -3,6 +3,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { agentBootsOf } from "@repo/database/models/agent-boot-store";
 import { readAgentPullRequests } from "@repo/database/models/agent-pull-requests";
+import { agentQueueNow } from "@repo/database/models/agent-queue-store";
 import {
   type Agent,
   type AgentLatestTurn,
@@ -12,11 +13,16 @@ import {
   listAgentsOnHead,
   listAgentsOnPullRequest,
   type OwnedAgent,
+  readAgent,
 } from "@repo/database/models/agent-store";
 import { cancelAgentWakeup, cancelAgentWakeupMatching } from "@repo/database/models/agent-wakeups";
 import { linkedGitHubUserIds } from "@repo/database/models/github-token-store";
+import {
+  type GitHubPullRequestWakeRow,
+  listGitHubPullRequestWakes,
+} from "@repo/database/models/message-reads";
 import { readTaskHeader, type TaskStoreEffect } from "@repo/database/models/task-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { APP_LINE_METADATA, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import type { BootPhase } from "@repo/features/agent-boot";
@@ -24,6 +30,7 @@ import { agentAtWorkPastBoot } from "@repo/features/agent-status";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
+import { agentName } from "@repo/features/model-label";
 import { isTaskSettled } from "@repo/features/task-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { GITHUB_WAKE, type GitHubWake, githubWakesOffFrom } from "@repo/settings";
@@ -34,6 +41,7 @@ import {
   MESSAGE_CHANNEL,
   type UnparsedWireValue,
 } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import { Clock, Duration, Effect, Option, Predicate, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { agentPullRequestReach } from "../agents/coder-host/published.js";
@@ -157,6 +165,72 @@ const FAILED_CHECKS_GRACE = Duration.seconds(2);
 const UNNAMED_CHECKS_ROOM = 120;
 
 const BOT_LOGIN_SUFFIX = "[bot]";
+
+const BOT_REVIEW_WAKE_CAP = 3;
+
+const INITIAL_RESET_KEY = "initial";
+
+const BOILERPLATE_BOT_LOGIN = {
+  CODERABBIT: "coderabbitai[bot]",
+  CUBIC: "cubic-dev-ai[bot]",
+  VERCEL: "vercel[bot]",
+} as const;
+
+const CODERABBIT_BOILERPLATE_MARKERS = [
+  "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->",
+  "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->",
+  "<!-- This is an auto-generated comment: review in progress by coderabbit.ai -->",
+  "<!-- walkthrough_start -->",
+] as const;
+
+const CODERABBIT_BOILERPLATE_HEADING =
+  /^##\s+(?:Walkthrough|Review skipped|Summary by CodeRabbit)\b/im;
+
+const CUBIC_BOILERPLATE_MARKER = /<!--\s*cubic[:_-](?:banner|summary|review-summary)\b/i;
+
+const CUBIC_BOILERPLATE_HEADING = /^##\s+(?:Cubic\s+Summary|Summary\s+by\s+Cubic|PR\s+Summary)\b/im;
+
+const VERCEL_DEPLOYMENT_MARKER = "Vercel for GitHub";
+
+const VERCEL_METADATA_PREFIX = "[vc]: #";
+
+const VERCEL_READY_MARKER =
+  /!\[Ready\]\(|✅\s*Ready|status\/ready\.svg|\[Ready\]\(https:\/\/vercel\.com\//i;
+
+const VERCEL_FAILURE_MARKER =
+  /!\[(?:Error|Failed)\]\(|status\/(?:error|failed)\.svg|❌|\|\s*(?:Failed|Error)\b|\[(?:Failed|Error)\]\(https:\/\/vercel\.com\/|\b(?:build|deployment)\s+failed\b|\bfailed\s+to\s+(?:build|deploy)\b/i;
+
+function isBotLogin(login: string): boolean {
+  return login.endsWith(BOT_LOGIN_SUFFIX);
+}
+
+function isBoilerplateBotComment(login: string, body: string): boolean {
+  if (!isBotLogin(login)) return false;
+
+  switch (login.toLowerCase()) {
+    case BOILERPLATE_BOT_LOGIN.CODERABBIT:
+      return (
+        CODERABBIT_BOILERPLATE_MARKERS.some((marker) => body.includes(marker)) ||
+        CODERABBIT_BOILERPLATE_HEADING.test(body)
+      );
+
+    case BOILERPLATE_BOT_LOGIN.CUBIC:
+      return CUBIC_BOILERPLATE_MARKER.test(body) || CUBIC_BOILERPLATE_HEADING.test(body);
+
+    case BOILERPLATE_BOT_LOGIN.VERCEL: {
+      const deploymentComment =
+        body.trimStart().startsWith(VERCEL_METADATA_PREFIX) ||
+        body.includes(VERCEL_DEPLOYMENT_MARKER);
+
+      return (
+        deploymentComment && VERCEL_READY_MARKER.test(body) && !VERCEL_FAILURE_MARKER.test(body)
+      );
+    }
+
+    default:
+      return false;
+  }
+}
 
 const VERDICT_WORDS: ReadonlyMap<string, string> = new Map([
   ["approved", "approved"],
@@ -333,6 +407,8 @@ function commentWake(payload: UnparsedWireValue, now: number): AgentWake | undef
   }
 
   const { repository, sender, comment, issue } = read.success;
+
+  if (isBoilerplateBotComment(sender.login, comment.body)) return undefined;
 
   return {
     kind: AGENT_WAKE.COMMENT,
@@ -970,6 +1046,172 @@ function checksCompletedKey(wake: AgentWake, checks: HeadChecks): string {
   return JSON.stringify([AGENT_WAKE.CHECKS_COMPLETED, wake.repository, wake.sha, outcomes]);
 }
 
+interface BotReviewWakeState {
+  readonly botReviewsSinceHuman: number;
+  readonly sinceKey: string;
+  readonly alreadyDelivered: boolean;
+}
+
+function botReviewWakeState(
+  entries: readonly GitHubPullRequestWakeRow[],
+  deliveryClientId: string,
+): BotReviewWakeState {
+  let botReviewsSinceHuman = 0;
+  let sinceKey = INITIAL_RESET_KEY;
+  let alreadyDelivered = false;
+
+  for (const entry of entries) {
+    if (entry.clientId === deliveryClientId) alreadyDelivered = true;
+
+    if (!isBotLogin(entry.by)) {
+      botReviewsSinceHuman = 0;
+      sinceKey = entry.id;
+    } else if (entry.event === GITHUB_LINE_EVENT.REVIEW) {
+      botReviewsSinceHuman += 1;
+    }
+  }
+
+  return { botReviewsSinceHuman, sinceKey, alreadyDelivered };
+}
+
+const queuedPullRequestWakes = (agentId: string, repository: string, pullRequest: number) =>
+  Effect.map(agentQueueNow(agentId), (queue): readonly GitHubPullRequestWakeRow[] => {
+    const lowerRepo = repository.toLowerCase();
+
+    return queue.messages.flatMap((row) => {
+      const meta = row.line?.metadata;
+
+      if (
+        meta === undefined ||
+        meta.channel !== MESSAGE_CHANNEL.GITHUB ||
+        meta.repository.toLowerCase() !== lowerRepo ||
+        meta.number !== pullRequest ||
+        (meta.event !== GITHUB_LINE_EVENT.REVIEW && meta.event !== GITHUB_LINE_EVENT.COMMENT)
+      ) {
+        return [];
+      }
+
+      return [
+        {
+          id: row.id,
+          clientId: row.sendKey === undefined ? "" : sentLineId(row.sendKey),
+          event: meta.event,
+          by: meta.by,
+        },
+      ];
+    });
+  });
+
+const botReviewCapDecision = (owned: OwnedAgent, wake: AgentWake, deliveryId: string) => {
+  const { pullRequest } = wake;
+
+  if (wake.kind !== AGENT_WAKE.REVIEW || !isBotLogin(wake.by) || pullRequest === undefined) {
+    return Effect.succeed({ capped: false as const });
+  }
+
+  return Effect.gen(function* () {
+    const committed = yield* listGitHubPullRequestWakes(
+      owned.agent.userId,
+      owned.agent.conversationId,
+      wake.repository,
+      pullRequest,
+    );
+
+    const queued = yield* queuedPullRequestWakes(owned.agent.id, wake.repository, pullRequest);
+    const state = botReviewWakeState([...committed, ...queued], sentLineId(deliveryId));
+
+    if (state.alreadyDelivered || state.botReviewsSinceHuman < BOT_REVIEW_WAKE_CAP) {
+      return { capped: false as const };
+    }
+
+    return { capped: true as const, sinceKey: state.sinceKey };
+  });
+};
+
+function botReviewCapClientKey(
+  agentId: string,
+  repository: string,
+  pullRequest: number | undefined,
+  sinceKey: string,
+): string {
+  return JSON.stringify([
+    "bot-review-cap",
+    agentId,
+    repository.toLowerCase(),
+    pullRequest ?? null,
+    sinceKey,
+  ]);
+}
+
+function botReviewCapText(
+  wake: AgentWake,
+  task: { readonly id: string; readonly name: string },
+  agent: Agent,
+): string {
+  const pr =
+    wake.pullRequest === undefined
+      ? wake.url
+      : mentionMarkdownLink(`#${wake.pullRequest}`, wake.url);
+
+  return [
+    `Bot review wakes on ${wake.repository} ${pr} reached the ${BOT_REVIEW_WAKE_CAP}-round cap for ${agentName(agent)} (latest review by @${wake.by}).`,
+    "Further bot reviews on this PR will not wake the agent until a human comments or reviews on the PR.",
+    `Task: ${task.name} (${task.id})`,
+  ].join("\n\n");
+}
+
+const notifyManagerOfBotReviewCap = (
+  sessionsFor: SessionsForAccount,
+  owned: OwnedAgent,
+  wake: AgentWake,
+  sinceKey: string,
+): Effect.Effect<void, never, WakeServices> =>
+  Effect.gen(function* () {
+    const { taskId } = owned.agent;
+
+    if (taskId === null) return;
+    const header = yield* readTaskHeader(owned.userId, taskId);
+
+    if (Option.isNone(header) || header.value.managerAgentId === null) return;
+    const manager = yield* readAgent(owned.userId, header.value.managerAgentId);
+
+    if (
+      Option.isNone(manager) ||
+      manager.value.archivedAt !== null ||
+      manager.value.organizationId !== owned.agent.organizationId ||
+      manager.value.id === owned.agent.id
+    ) {
+      return;
+    }
+
+    const managerSessions = yield* sessionsFor(manager.value.userId);
+    yield* steerAgent(
+      managerSessions,
+      storeWriter({ tools: CODER_TOOL_SET }),
+      manager.value.userId,
+      manager.value,
+      {
+        text: botReviewCapText(wake, { id: taskId, name: header.value.name }, owned.agent),
+        clientKey: botReviewCapClientKey(
+          owned.agent.id,
+          wake.repository,
+          wake.pullRequest,
+          sinceKey,
+        ),
+        sender: { kind: MESSAGE_SENDER.APP },
+        metadata: APP_LINE_METADATA,
+        serverWords: "",
+        mentionWords: "",
+      },
+    );
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning("github webhook: the task's Manager was not told of the bot review cap", {
+        failure,
+      }),
+    ),
+  );
+
 function agentsOf(wake: AgentWake) {
   const ofChecks =
     wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
@@ -1102,9 +1344,28 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
       ? yield* Effect.filter(admitted, onOpenTask)
       : admitted;
 
-    const inline = yield* inlineCommentsOf(wake, woken[0]);
-    const rendering = yield* renderingOfWake(wake, woken[0]);
-    const checks = yield* checksOfWake(wake, woken[0]);
+    const checked = yield* Effect.forEach(woken, (owned) =>
+      Effect.map(botReviewCapDecision(owned, wake, deliveryId), (decision) => ({
+        owned,
+        decision,
+      })),
+    );
+
+    const toWake: OwnedAgent[] = [];
+
+    for (const { owned, decision } of checked) {
+      if (decision.capped) {
+        yield* notifyManagerOfBotReviewCap(sessionsFor, owned, wake, decision.sinceKey);
+      } else {
+        toWake.push(owned);
+      }
+    }
+
+    if (toWake.length === 0) return [];
+
+    const inline = yield* inlineCommentsOf(wake, toWake[0]);
+    const rendering = yield* renderingOfWake(wake, toWake[0]);
+    const checks = yield* checksOfWake(wake, toWake[0]);
 
     if (checksCompleted && Option.isNone(checks)) return [];
 
@@ -1119,7 +1380,7 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
         ? checksCompletedKey(wake, checks.value)
         : deliveryId;
 
-    return yield* Effect.forEach(woken, ({ userId, agent, on }) =>
+    return yield* Effect.forEach(toWake, ({ userId, agent, on }) =>
       Effect.gen(function* () {
         const agentSessions = yield* sessionsFor(userId);
         const outside = yield* hostedStoreOrUnavailable(outsideWordsFor(wake, inline, userId));
