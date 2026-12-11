@@ -1,9 +1,12 @@
 import { MANAGER_ROLE, type ManagerRole } from "@repo/features/agent-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { slackHandleClashingChannel } from "@repo/features/slack-manager-app-wire";
 import type { SLACK_BOT_SCOPES } from "./slack-app.js";
 import { slackShownName } from "./slack-sender.js";
 
 const UNTITLED_MANAGER = "Manager";
+
+const FALLBACK_HANDLE_SUFFIX = " Manager";
 
 const CHIEF_OF_STAFF_TITLE = "Chief of Staff";
 
@@ -156,6 +159,22 @@ export function slackManagerTitle(
 
 export function slackManagerBotName(title: string, memberNames: readonly string[]): string {
   return slackShownName(title.trim(), memberNames, SLACK_MANIFEST_LIMIT.NAME);
+}
+
+export function slackManagerFallbackHandle(title: string): string {
+  return `${title.trim()}${FALLBACK_HANDLE_SUFFIX}`;
+}
+
+export function slackManagerDefaultHandle(
+  title: string,
+  memberNames: readonly string[],
+  channelNames: readonly string[],
+): string {
+  const name = slackManagerBotName(title, memberNames);
+  const memberTaken = name !== slackManagerBotName(title, []);
+  const channelTaken = slackHandleClashingChannel(name, channelNames) !== undefined;
+
+  return memberTaken || channelTaken ? slackManagerFallbackHandle(title) : name;
 }
 
 export function slackManagerAppManifest(

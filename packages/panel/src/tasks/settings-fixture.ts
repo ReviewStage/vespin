@@ -1296,8 +1296,8 @@ const ANSWERS: StagedAnswers = {
     managers: STAGED_SLACK_MANAGERS,
     channelNames: ["general", "releases", "review-manager"],
   }),
-  [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
-    app: null,
+  [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => ({
+    url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
   [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
