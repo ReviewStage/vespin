@@ -25,6 +25,11 @@ describe("chatPieces", () => {
       pieces: ["First.", ["a.png"], ["b.png"], "Then words."],
     },
     {
+      case: "an indented code block after a picture, keeping its indent",
+      written: "First.\n\n![one](a.png)\n\n    git status\n",
+      pieces: ["First.", ["a.png"], "    git status"],
+    },
+    {
       case: "pictures written beside words on their line, in the order written",
       written:
         "iPhone light: ![Before](a.png) ![After](b.png)\niPhone dark: ![Before](c.png) ![After](d.png)\nThat's all.",
