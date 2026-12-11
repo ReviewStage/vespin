@@ -13,6 +13,7 @@ import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/p
 import { createTask, updateTaskCommitted } from "@repo/database/models/task-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { liveActivity } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -594,7 +595,7 @@ it.layer(getTestDB())("a member's live activity", (it) => {
   );
 
   it.effect(
-    "a refresh that pushed a state gone by the time it recorded it sends the standing state once the throttle ends",
+    "a refresh that pushed a state gone by the time it recorded it sends the standing state once the throttle ends, though another refresh moved its deadline later",
     () => {
       let meanwhile: Effect.Effect<void, never, DatabaseServices> | undefined;
 
@@ -617,10 +618,12 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         yield* TestClock.adjust(Duration.minutes(1));
         const second = yield* runningAgent(owner, "Second agent");
 
-        meanwhile = Effect.andThen(
-          second.settle,
-          refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE),
-        ).pipe(Effect.orDie);
+        meanwhile = Effect.gen(function* () {
+          yield* second.settle;
+          yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+          const later = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+          yield* (yield* Database).update(liveActivity).set({ refreshDueAt: new Date(later) });
+        }).pipe(Effect.orDie);
 
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
         yield* TestClock.adjust(Duration.seconds(1));
@@ -695,6 +698,56 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         assert.deepEqual(shownOn(sender.sent, managerNames).slice(1), [
           [APNS_LIVE_ACTIVITY_EVENT.UPDATE, ["Ship desk"]],
         ]);
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
+  it.effect(
+    "a task moved to a workspace its asker is not in ends the asker's activity at once",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const maker = yield* openAccount;
+        const asker = yield* openAccount;
+        const workspaceId = yield* openWorkspace(maker);
+        const elsewhere = yield* openWorkspace(maker);
+        yield* joinWorkspace(workspaceId, asker);
+        const { phone } = yield* phoneOf(asker);
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "d4d4d4d4", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "d4d4d4d4" },
+          requesterUserId: asker,
+        });
+
+        const { id: taskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the widget",
+        });
+
+        const worker = yield* agentAsked(
+          maker,
+          { taskId, originId, startedBy: manager.id },
+          "Write the fix",
+        );
+
+        yield* runningTurn(maker, worker.conversationId);
+        yield* refreshLiveActivity(asker, LIVE_ACTIVITY_CAUSE.ASKED);
+        yield* registerLiveActivityToken(asker, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* TestClock.adjust(Duration.minutes(1));
+
+        const changed = yield* updateTaskCommitted(maker, taskId, { organizationId: elsewhere });
+        yield* taskChangeSettled(deploymentSandboxDeletes, maker, Option.getOrThrow(changed));
+
+        assert.deepEqual(
+          shownOn(sender.sent, (state) => state.running),
+          [
+            [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+            [APNS_LIVE_ACTIVITY_EVENT.END, 0],
+          ],
+        );
       }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
     },
   );
