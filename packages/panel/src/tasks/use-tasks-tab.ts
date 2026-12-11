@@ -1817,6 +1817,21 @@ export function useTasksTab(input: {
     setBesideAsked({ taskId: place.taskId, navigation: navigations.current });
   };
 
+  const taskViewShown = input.place === undefined || input.place.binding === PLACE_BINDING.TASK;
+
+  const linkPageAlone = (place: TaskTabPlace, tab: SidePanelTab) => {
+    if (taskViewShown && onTasksTab(place, standingTask()) === ON_STANDING_TASK.BESIDE) {
+      linkPanelTab(place, tab);
+
+      return;
+    }
+
+    showTask(place.taskId);
+    mainTabs.onShow(place.taskId, MAIN_TAB.OVERVIEW);
+    sidePanel.onShowAlone(place.taskId, tab);
+    onKeys(COLUMN.SIDE);
+  };
+
   const agentPullRequestOf = useAgentPullRequestAddress();
 
   const linkedHome = (workspace: string) => {
@@ -2061,7 +2076,7 @@ export function useTasksTab(input: {
 
       const onTask = { kind: LINK_DESTINATION.PAGE, taskId, pageId } as const;
       const tab = pageTab(pageId);
-      linkOnTask({ taskId, side: { tab, link: onTask } }, () => linkPanelTab(onTask, tab));
+      linkOnTask({ taskId, side: { tab, link: onTask } }, () => linkPageAlone(onTask, tab));
     };
 
     const listed = listedAgentIn(listCollections, agentId);
@@ -2302,7 +2317,7 @@ export function useTasksTab(input: {
         }
 
         const step = { taskId: place.taskId, side: { tab, link: place } };
-        linkOnTask(step, () => linkPanelTab(place, tab));
+        linkOnTask(step, () => linkPageAlone(place, tab));
 
         return;
       }

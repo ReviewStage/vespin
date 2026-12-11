@@ -561,7 +561,7 @@ test("a page the device kept for the task can be chosen before the task's pages 
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
 });
 
-test("a link to a task's page opened from elsewhere opens the page beside the task, off the details it was left on", async () => {
+test("a link to a task's page opened from elsewhere opens the page alone, over the task's details", async () => {
   const pageId = "4c6e8a0b-2d4f-4a6b-8c0d-1e3f5a7b9c2d";
   const listedAgent = { ...AGENT, taskId: "alerts", workspaceId: ACME.id, repository: null };
   const listed = { ...LISTED, listed: true, taskAgents: [listedAgent] };
@@ -604,7 +604,8 @@ test("a link to a task's page opened from elsewhere opens the page beside the ta
 
   assert.equal(tab.control().sidePanel.open, true);
   assert.deepEqual(tab.control().sidePanel.tab, pageTab(pageId));
-  assert.notEqual(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW, "the details hide the panel");
+  assert.equal(tab.control().sidePanel.fullScreen, true);
+  assert.equal(tab.control().mainTabs.tab, MAIN_TAB.OVERVIEW);
 });
 
 test("a page beside the task that its own task no longer lists leaves no tab holding the panel open", async () => {

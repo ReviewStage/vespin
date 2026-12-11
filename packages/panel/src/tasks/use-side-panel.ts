@@ -436,6 +436,7 @@ export interface SidePanelControl {
   agent: string | undefined;
   ownerOf: (taskId: string, tab: SidePanelTab) => string | undefined;
   onShow: (taskId: string, tab: SidePanelTab) => void;
+  onShowAlone: (taskId: string, tab: SidePanelTab) => void;
   onCarry: () => void;
   onClose: (tab: SidePanelTab) => void;
   onCloseOn: (taskId: string, tab: FixedSidePanelTab) => void;
@@ -1712,6 +1713,7 @@ interface PanelAsk {
   tab: SidePanelTab;
   carry: boolean;
   from: string | undefined;
+  alone: boolean;
 }
 
 interface PanelStand {
@@ -1860,16 +1862,19 @@ function arrive(stand: PanelStand, stage: HeldState | undefined, at: PanelArriva
 }
 
 function withAsksSettled(stand: PanelStand, shown: boolean, place: string | undefined): PanelStand {
-  const { fullScreen, newTabAsked, toggleAskedOn } = stand;
-  const hidden = !shown && (fullScreen || newTabAsked);
+  const { fullScreen, newTabAsked, toggleAskedOn, asked } = stand;
+  const awaitingAlone = asked?.alone === true;
+  const hidden = !shown && !awaitingAlone && (fullScreen || newTabAsked);
   const toggleLapsed = toggleAskedOn !== undefined && (shown || toggleAskedOn !== place);
+  const aloneLanded = shown && awaitingAlone && asked.task === place ? asked : undefined;
 
-  if (!hidden && !toggleLapsed) return stand;
+  if (!hidden && !toggleLapsed && aloneLanded === undefined) return stand;
 
   return {
     ...stand,
     ...(hidden ? { fullScreen: false, newTabAsked: false } : undefined),
     ...(toggleLapsed ? { toggleAskedOn: undefined } : undefined),
+    ...(aloneLanded === undefined ? undefined : { asked: { ...aloneLanded, alone: false } }),
   };
 }
 
@@ -2146,14 +2151,15 @@ export function useSidePanel(
     [withAsk, drawn, place, pagePlace, columnAgent],
   );
 
-  const onShow = useCallback(
-    (on: string, tab: SidePanelTab) => {
+  const showOn = useCallback(
+    (on: string, tab: SidePanelTab, alone: boolean) => {
       if (retiredKind(tab)) return;
 
       const ask = (was: PanelStand) => ({
         ...was,
-        asked: { task: on, tab, carry: on !== taskId || stop !== taskId, from: stop },
+        asked: { task: on, tab, carry: on !== taskId || stop !== taskId, from: stop, alone },
         opened: was.opened + 1,
+        fullScreen: alone || was.fullScreen,
       });
 
       withAsk(ask, (held) => {
@@ -2166,6 +2172,13 @@ export function useSidePanel(
       });
     },
     [withAsk, drawn, taskId, stop],
+  );
+
+  const onShow = useCallback((on: string, tab: SidePanelTab) => showOn(on, tab, false), [showOn]);
+
+  const onShowAlone = useCallback(
+    (on: string, tab: SidePanelTab) => showOn(on, tab, true),
+    [showOn],
   );
 
   const onCarry = useCallback(
@@ -2413,6 +2426,7 @@ export function useSidePanel(
     onNewTabAnswered,
     onChoose,
     onShow,
+    onShowAlone,
     onCarry,
     onClose,
     onCloseOn,

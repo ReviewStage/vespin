@@ -461,6 +461,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
       onToggleAskedAnswered: () => undefined,
       onChoose: ignore,
       onShow: ignore,
+      onShowAlone: ignore,
       onCarry: ignore,
       onClose: ignore,
       onCloseOn: ignore,
