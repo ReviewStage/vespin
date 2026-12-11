@@ -7,6 +7,8 @@ import {
   forgetSessionSnapshot,
   openedSessionSandbox,
   recordSessionSnapshot,
+  type SandboxHome,
+  type SessionSandboxAsk,
   sessionAgentOf,
   sessionSandboxOf,
   settledSessionSandbox,
@@ -16,8 +18,8 @@ import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
 import {
   isSandboxError,
   type ListedSandbox,
-  SANDBOX_CAPABILITY,
   type OpenedSandbox,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
   SandboxEnding,
@@ -349,6 +351,21 @@ const createdRecorded = (agentId: string, sandboxName: string, replaced: string 
     if (replaced !== undefined) yield* recordedSandboxReplaced(replaced);
   });
 
+const settledOpened = <A, E, R>(
+  ask: SessionSandboxAsk,
+  home: SandboxHome,
+  open: (recorded: string, label: string) => Effect.Effect<A, E, R>,
+) =>
+  Effect.flatMap(
+    settledSessionSandbox(
+      ask,
+      home,
+      Effect.sync(() => ({ ...home, instanceId: mintedSandboxName() })),
+    ),
+    ({ instanceId }) =>
+      Effect.map(open(instanceId, instanceId), (opened) => ({ opened, replaced: undefined })),
+  );
+
 const createdFrom = (
   of: AgentSandboxOf,
   from: AgentSnapshotSource | typeof OWN_IMAGE,
@@ -356,11 +373,11 @@ const createdFrom = (
   Effect.gen(function* () {
     const api = yield* Sandbox;
 
-    const open = (recorded: string | undefined) =>
+    const open = (recorded: string | undefined, label = mintedSandboxName()) =>
       api
         .getOrCreate({
           ...(recorded === undefined ? undefined : { id: recorded }),
-          label: mintedSandboxName(),
+          label,
           ...(of.provider === undefined ? undefined : { provider: of.provider }),
           from: "snapshotId" in from ? { snapshotId: from.snapshotId } : OWN_IMAGE,
           tags: of.tags,
@@ -369,12 +386,16 @@ const createdFrom = (
         })
         .pipe(Effect.map((got) => ({ ...got, instanceId: got.sandbox.name })));
 
-    const { opened, replaced } = yield* openedSessionSandbox(
-      { sessionId: of.sessionId, agentId: of.agentId, recordedAt: yield* DateTime.nowAsDate },
-      of.provider === undefined
-        ? yield* sandboxHome
-        : { ...(yield* sandboxHome), provider: of.provider },
-      open,
+    const ask = {
+      sessionId: of.sessionId,
+      agentId: of.agentId,
+      recordedAt: yield* DateTime.nowAsDate,
+    };
+
+    const home = yield* sandboxHome;
+
+    const { opened, replaced } = yield* (
+      keepsNoSnapshots(of) ? settledOpened(ask, home, open) : openedSessionSandbox(ask, home, open)
     ).pipe(
       Effect.mapError((failure) =>
         isSandboxError(failure)

@@ -51,7 +51,7 @@ import {
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
-import { Sandbox, type SandboxCreate } from "@repo/sandbox";
+import { Sandbox, type SandboxCreate, type SandboxGetOrCreate } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
@@ -349,10 +349,10 @@ const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<S
     Sandbox,
     Effect.map(Sandbox, (inner) => ({
       ...inner,
-      getOrCreate: (ask: SandboxCreate, onCreate?: Parameters<typeof inner.getOrCreate>[1]) => {
+      getOrCreate: (ask: SandboxGetOrCreate) => {
         created.push(ask);
 
-        return inner.getOrCreate(ask, onCreate);
+        return inner.getOrCreate(ask);
       },
     })),
   ).pipe(Layer.provide(sandbox));
@@ -791,7 +791,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a stored video too large for a request body is named to the agent as too large to reach a Mac whose host cannot fetch files",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
           db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
@@ -951,7 +950,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "an Anthropic key's gateway is the CLI's base URL with the key as its bearer token: a cloud agent passes over a gateway only the member's machine reaches and is handed the public one's token, and a Mac is handed the first gateway's token itself only where its host is new enough to keep it",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgentWithoutPlan;
         const ring = parseKeyRing(Redacted.make(RING));
         assert.ok(Result.isSuccess(ring));
@@ -1328,7 +1326,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a host VM agent's send that the sandbox refuses for now stays queued while its Mac is fresh, past the cloud's launch retries, and fails on the Mac's name once the Mac has lapsed",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         yield* movedOntoHostVm(userId, agent.id, "Studio Mac");
@@ -1339,7 +1336,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         api.failStart.remaining = Number.MAX_SAFE_INTEGER;
         api.failStart.status = 429;
-        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1385,7 +1381,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a video kept in storage reaches the sandbox by a presigned GET it fetches itself, never by upload or in a command's words, and one whose fetch fails is named to the agent as not passed",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const blobs = memoryBlobStore();
         const { userId, agent } = yield* openAgent;
@@ -1518,7 +1513,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a host VM agent's sandbox opens on the host from its image, with no fork and no fill, on the VM's own disk, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM and written into its agent's home, never in a command, a row, a log or a span",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const logged: string[] = [];
         const spans: Tracer.NativeSpan[] = [];
 
@@ -1604,7 +1598,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
         assert.deepEqual(ask.from, { blank: true });
         assert.ok(!("drive" in ask));
-        assert.ok(Option.isSome(yield* hostSandboxNamed(ask.name)));
+        assert.ok(Option.isSome(yield* hostSandboxNamed(ask.label)));
         assert.equal(hostConfig.warmForMs, undefined);
         assert.equal(hostConfig.executable, "/usr/local/bin/claude");
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
@@ -1632,7 +1626,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(cloudAsk.provider, undefined);
 
         const rows = JSON.stringify([
-          yield* hostSandboxNamed(ask.name),
+          yield* hostSandboxNamed(ask.label),
           host.mac.seen.map((each) => each.sealed),
         ]);
 
@@ -1650,7 +1644,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
   it.effect("a host VM agent's runner gone idle pauses its VM at once, with no sweep run", () =>
     Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
       const host = yield* repositoryAgent(runnerSandboxApi(), relayInstallation(), true);
 
       const opened = yield* host.onHost(
@@ -1681,7 +1674,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a host VM agent is handed its key's public https gateway token itself in its sealed launch, never a gateway only the member's network reaches, and with no other key is refused as unreached",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const onLan = { url: "http://192.168.1.20:8317", token: "lan-gateway-token" };
         const onInternet = { url: "https://gateway.example.test", token: "public-gateway-token" };
 
