@@ -10,6 +10,8 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { sectionAnchors } from "@repo/features/mention-link";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import type { PagePlace } from "@repo/features/page-wire";
+import { namedPlainLinks } from "@repo/features/place-chip-model";
+import { plainWords } from "@repo/features/plain-words";
 import { sentMessageWords } from "@repo/features/transcript-copy";
 import { countWords, TERM } from "@repo/features/words";
 import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
@@ -52,14 +54,19 @@ import {
 } from "../member-directory.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
-import { chatFileChips } from "./chat-message-body.js";
+import { chatFileChips } from "./chat-file-chips.js";
 import { agentOf, UNLISTED, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
 import { PageCard } from "./page-card.js";
-import { SentMessageWords } from "./skill-chip.js";
 import { useTaskMentions } from "./task-mentions.js";
-import { TranscriptWords } from "./transcript-blocks.js";
 import { useKnownNames } from "./use-known-names.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
+
+export interface CardMessageWords {
+  readonly text: string;
+  readonly typed: boolean;
+  readonly files: readonly MessageFileChip[];
+}
 
 interface ChipCardsPlace {
   readonly taskCard: (
@@ -67,6 +74,7 @@ interface ChipCardsPlace {
     now: number,
     focus: TaskFocus | undefined,
   ) => ReactNode | undefined;
+  readonly messageWords?: ((message: CardMessageWords) => ReactNode) | undefined;
 }
 
 export interface TaskFocus {
@@ -470,6 +478,9 @@ function MessageCard({
   agentName: string;
 }): React.JSX.Element {
   const now = useMinute();
+  const drawWords = useContext(ChipCardsContext)?.messageWords;
+  const links = usePlainLinkNames();
+  const excerpt = namedPlainLinks(plainWords(found.text), links);
   const lead = found.inThread ? MESSAGE_PLACE_WORDS.IN_THREAD : MESSAGE_PLACE_WORDS.IN;
 
   return (
@@ -478,15 +489,13 @@ function MessageCard({
         actor={found.sender}
         corner={found.at === undefined ? undefined : <Time at={found.at} now={now} hint={false} />}
       />
-      {found.text.trim() === "" ? null : (
+      {excerpt === "" ? null : drawWords === undefined ? (
+        <HoverCardNote>
+          <ReplayMask>{excerpt}</ReplayMask>
+        </HoverCardNote>
+      ) : (
         <HoverCardNote blocks>
-          <ReplayMask>
-            {found.typed ? (
-              <SentMessageWords files={found.files} words={found.text} />
-            ) : (
-              <TranscriptWords text={found.text} />
-            )}
-          </ReplayMask>
+          <ReplayMask>{drawWords(found)}</ReplayMask>
         </HoverCardNote>
       )}
       <HoverCardRule />

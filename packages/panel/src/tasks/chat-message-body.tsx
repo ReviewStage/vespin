@@ -3,16 +3,14 @@ import { CHAT_PIECE, chatPieces } from "@repo/features/chat-picture-places";
 import { keptPictureSchema } from "@repo/features/conversation-picture-wire";
 import { readMarkdownLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import type { MessageFileChip } from "@repo/features/message-files";
 import { Option, Schema } from "effect";
 import type { ReactNode } from "react";
 import { ChatPictures, KeptFileChips, KeptPictureRow } from "./agent-pictures.js";
+import { chatFileChips } from "./chat-file-chips.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
-
-const NONE_SHOWN: readonly ShownPicture[] = [];
 
 function managerWords(text: string, pictureRows: boolean): ReactNode {
   const words = <TranscriptWords text={text} pictureRows={pictureRows} />;
@@ -78,28 +76,6 @@ function lonePageLink(text: string): boolean {
   return link !== undefined && loneLinkOf(link.target)?.kind === LONE_LINK.PAGE;
 }
 
-function fileChipsOf(
-  message: ManagerChatLiveMessage,
-  shown: readonly ShownPicture[],
-): readonly MessageFileChip[] {
-  const drawn = new Set(
-    shown.flatMap((each) => (each.picture === undefined ? [] : [each.picture.id])),
-  );
-
-  return message.attachments.flatMap((file): MessageFileChip[] => {
-    if (!("id" in file)) return [{ name: file.name, mediaType: file.mediaType, url: file.url }];
-
-    if (drawn.has(file.id)) return [];
-    const name = file.name ?? file.caption ?? file.mediaType;
-
-    return [{ name, mediaType: file.mediaType, url: "", pictureId: file.id }];
-  });
-}
-
-export function chatFileChips(message: ManagerChatLiveMessage): readonly MessageFileChip[] {
-  return fileChipsOf(message, NONE_SHOWN);
-}
-
 export function ChatMessageBody({
   message,
   children,
@@ -109,14 +85,14 @@ export function ChatMessageBody({
 }): ReactNode {
   if (message.authorKind !== MANAGER_CHAT_AUTHOR.AGENT) {
     return (
-      <SentMessage files={fileChipsOf(message, NONE_SHOWN)} words={message.text}>
+      <SentMessage files={chatFileChips(message)} words={message.text}>
         {children}
       </SentMessage>
     );
   }
 
   const shown = shownOf(message);
-  const files = fileChipsOf(message, shown);
+  const files = chatFileChips(message, shown);
 
   if (message.text === "" || shown.length === 0 || lonePageLink(message.text)) {
     return children({

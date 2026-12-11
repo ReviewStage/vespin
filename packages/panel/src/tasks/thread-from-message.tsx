@@ -10,7 +10,7 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { managerChatQuery, managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { chatFileChips } from "./chat-message-body.js";
+import { chatFileChips } from "./chat-file-chips.js";
 import { drawnLinkChip } from "./mention-chip.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
