@@ -52,6 +52,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
 import { storedTitle } from "@repo/features/plain-words";
+import { setupThreadCard } from "@repo/features/setup-card-model";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ANSWER_FIELD,
@@ -98,6 +99,7 @@ import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
 import { messageFiles } from "../inbox/message-files.js";
+import { SetupAskCard } from "../inbox/setup-cards.js";
 import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
 import {
   type ThreadAnswer,
@@ -242,6 +244,15 @@ export function threadAsking(
   doors: OptionMediaDoors,
   seen?: AskSeen,
 ): ThreadAsking | undefined {
+  const setup = setupThreadCard(item.thread ?? []);
+
+  if (setup !== undefined)
+    return {
+      messageId: setup.messageId,
+      head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
+      card: <SetupAskCard item={item} answer={answer} />,
+    };
+
   const asking = openAskOf(item.thread ?? []);
   const head = threadAskHead(item);
 

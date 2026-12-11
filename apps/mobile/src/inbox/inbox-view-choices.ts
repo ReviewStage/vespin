@@ -30,7 +30,7 @@ import {
 
 const CHOICE_REFUSED = "Couldn't change what the Inbox shows.";
 
-const ACTIVITY_SCOPE_PARAM = "scope";
+export const ACTIVITY_SCOPE_PARAM = "scope";
 
 const ACTIVITY_SCOPE_HELD = heldValue<ActivityScope>(ACTIVITY_SCOPE.NEEDS_YOU);
 

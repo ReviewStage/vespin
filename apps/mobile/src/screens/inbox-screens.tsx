@@ -83,6 +83,7 @@ import type { ModelProvider } from "@repo/features/models-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import {
   loadingWords,
@@ -858,6 +859,7 @@ export function useThreadDrawn(
   const chipPullRequests = useChipPullRequests(task?.id);
 
   const threadAsk = threadAsking(item, answer, askDoors, seen);
+  const composes = setupItemAsked(item) === undefined;
 
   const asking = messages.some((message) => message.id === threadAsk?.messageId)
     ? threadAsk
@@ -901,6 +903,7 @@ export function useThreadDrawn(
       linkStanding,
     },
     asking,
+    composes,
     askDoors,
     withPictures,
   };
@@ -968,7 +971,7 @@ function ThreadDetail({
   const answer = useThreadAnswer(listed, readerId, openStarted);
   const thread = useThreadDrawn(listed, readerId, answer);
   const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
-  const { reacting, asking, askDoors, withPictures } = thread;
+  const { reacting, asking, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();
   const keeping = useKeeping();
   const inStack = place.inStack;
@@ -1044,7 +1047,7 @@ function ThreadDetail({
             pathInHead: true,
             acts: APP_SIDEBAR ? [] : acts,
             menu: APP_SIDEBAR ? undefined : menuWithout(menu, acts),
-            foot: (
+            foot: composes ? (
               <ThreadComposer
                 item={item}
                 answer={answer}
@@ -1054,7 +1057,7 @@ function ThreadDetail({
                 askInThread={asking !== undefined}
                 inColumn
               />
-            ),
+            ) : undefined,
           })}
     />
   );
@@ -1096,14 +1099,16 @@ function ThreadDetail({
       })}
       <GlassDock
         bar={
-          <ThreadComposer
-            item={item}
-            answer={answer}
-            agentName={agentName}
-            place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
-            doors={askDoors}
-            askInThread={asking !== undefined}
-          />
+          composes ? (
+            <ThreadComposer
+              item={item}
+              answer={answer}
+              agentName={agentName}
+              place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
+              doors={askDoors}
+              askInThread={asking !== undefined}
+            />
+          ) : null
         }
       >
         <Screen>{page}</Screen>

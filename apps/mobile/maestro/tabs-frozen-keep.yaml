@@ -14,6 +14,7 @@ env:
           file: subflows/tab.yaml
           env:
             TAB: Inbox
+            SCOPE: Needs you
       - extendedWaitUntil:
           visible: "Needs you.*[1-9][0-9]*"
           timeout: 30000
@@ -44,6 +45,7 @@ env:
           file: subflows/tab.yaml
           env:
             TAB: Inbox
+            SCOPE: Needs you
       - assertVisible: "Thread \\d+: decide how a partial cent rounds"
       - assertNotVisible: "Needs you.*"
       - waitForAnimationToEnd:
@@ -61,7 +63,8 @@ env:
       - tapOn: "Search Vespin"
       - inputText: "rounding"
       - assertVisible: "Ledger rounding"
-      - hideKeyboard
+      - pressKey: Enter
+      - waitForAnimationToEnd
       - runFlow:
           file: subflows/tab.yaml
           env:

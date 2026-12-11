@@ -26,6 +26,9 @@ import {
   type HomeGroups,
   type HomeRun,
   homeGroups,
+  homePinnedGroup,
+  homeRunManagers,
+  homeRunsCount,
   UNREAD_HEAD,
 } from "@repo/features/home-groups-model";
 import { RESOLVE } from "@repo/features/inbox-ask-words";
@@ -41,6 +44,7 @@ import {
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
 } from "@repo/features/ios-app-links";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { taskActivity } from "@repo/features/ios-system-activity";
 import {
   LINK_DESTINATION,
@@ -170,6 +174,7 @@ import {
   type Glyph,
   glyphIcon,
   glyphSymbol,
+  HomeTiles,
   KIND_BADGE,
   LEAD_COLUMN,
   LINK_ROW_LOOK,
@@ -303,6 +308,7 @@ import { useDescriptionPictures } from "../tasks/use-description-pictures.js";
 import { useDescriptionRead } from "../tasks/use-description-read.js";
 import { useFollowWrite } from "../tasks/use-following.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
+import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import {
   INLINE_EDIT_MOST_CHARS,
   type InlineChrome,
@@ -356,7 +362,7 @@ import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./rela
 import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
-const TASKS_TITLE = "Tasks";
+const TASKS_TITLE = APP_SIDEBAR ? IOS_PLACE_WORDS.TASKS : IOS_PLACE_WORDS.HOME;
 
 function useHomeStands(): boolean {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
@@ -1301,7 +1307,6 @@ function UnreadSection({
   readonly listing: TasksListing;
   readonly hold: TreeHold;
 }) {
-  const asking = useAgentRowAsk();
   const markManagerRead = useMarkManagerRead();
 
   const markAllRead = () => {
@@ -1315,10 +1320,7 @@ function UnreadSection({
     }
   };
 
-  const count = unread.reduce(
-    (sum, run) => sum + (run.kind === HOME_RUN.MANAGER ? 1 : run.rows.length),
-    0,
-  );
+  const count = homeRunsCount(unread);
 
   return (
     <ListSection
@@ -1341,23 +1343,39 @@ function UnreadSection({
         ],
       ]}
     >
-      {unread.map((run, at) =>
-        run.kind === HOME_RUN.MANAGER ? (
-          <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
-        ) : (
-          <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
-        ),
-      )}
+      <HomeRuns runs={unread} listing={listing} hold={hold} />
     </ListSection>
+  );
+}
+
+function HomeRuns({
+  runs,
+  listing,
+  hold,
+}: {
+  readonly runs: readonly HomeRun<ListedAgent>[];
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const asking = useAgentRowAsk();
+
+  return runs.map((run, at) =>
+    run.kind === HOME_RUN.MANAGER ? (
+      <ManagerTaskRow key={run.agent.id} agent={run.agent} asking={asking} />
+    ) : (
+      <FoldedRows key={at} rows={run.rows} listing={listing} parents={treeParents(hold)} />
+    ),
   );
 }
 
 function GroupSection({
   group,
+  runs,
   listing,
   hold,
 }: {
   readonly group: TaskTreeGroup;
+  readonly runs?: readonly HomeRun<ListedAgent>[] | undefined;
   readonly listing: TasksListing;
   readonly hold: TreeHold;
 }) {
@@ -1368,6 +1386,7 @@ function GroupSection({
   const quick = useQuickAdd(into ?? NO_QUICK_ADD, listing.placing.placeStarted);
   const home = useHomeStands();
   const folded = headed && hold.folded(group);
+  const count = runs === undefined ? group.rows.length : homeRunsCount(runs);
 
   const addTask =
     into === undefined
@@ -1402,15 +1421,19 @@ function GroupSection({
       repository={headPicture(group)}
       leadColumn={LEAD_COLUMN.TASK}
       look={SECTION_LOOK.GROUP}
-      count={group.rows.length}
-      foldable={headed && (group.rows.length > 0 || quick.drafting || quick.pending.length > 0)}
+      count={count}
+      foldable={headed && (count > 0 || quick.drafting || quick.pending.length > 0)}
       folded={folded}
       onFold={(shut) => foldAfterRelease(quick, shut, (next) => hold.setFolded(group, next))}
       onDropLink={headed ? dropOnto(group, listing) : undefined}
       add={!home && addTask !== undefined ? headerAdd(group, addTask) : undefined}
     >
       {home ? null : lines}
-      <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      {runs === undefined ? (
+        <FoldedRows rows={group.rows} listing={listing} parents={treeParents(hold)} />
+      ) : (
+        <HomeRuns runs={runs} listing={listing} hold={hold} />
+      )}
       {home ? lines : null}
       {!home || addTask === undefined || quick.drafting ? null : (
         <AddRow label={ADD_TASK} onPress={addTask} />
@@ -1454,6 +1477,10 @@ function useHomeGroups(tree: TaskTree, managers: readonly ListedAgent[]): HomeGr
   );
 }
 
+function managerIds(runs: readonly HomeRun<ListedAgent>[]): readonly string[] {
+  return homeRunManagers(runs).map((agent) => agent.id);
+}
+
 function shownRowIds(rows: TaskTreeGroup["rows"], hold: TreeHold): readonly string[] {
   const open: boolean[] = [];
 
@@ -1471,15 +1498,16 @@ function unreadIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly stri
   );
 }
 
-function unreadTaskIds(home: HomeGroups<ListedAgent>): readonly string[] {
+function risingIds(home: HomeGroups<ListedAgent>): readonly string[] {
   return home.unread.flatMap((run) =>
-    run.kind === HOME_RUN.ROWS ? run.rows.map((row) => row.task.id) : [],
+    run.kind === HOME_RUN.ROWS ? run.rows.map((row) => row.task.id) : [run.agent.id],
   );
 }
 
 function newAboveKeys(home: HomeGroups<ListedAgent>, tree: TaskTree): readonly string[] {
   return [
     ...home.unread.flatMap((run) => (run.kind === HOME_RUN.MANAGER ? [run.agent.id] : [])),
+    ...managerIds(home.pinned),
     ...treeGroups(tree).flatMap((group) => group.rows.map((row) => row.task.id)),
   ];
 }
@@ -1502,7 +1530,14 @@ function shownTaskIds(home: HomeGroups<ListedAgent>, hold: TreeHold): readonly s
     .filter((group) => !(underMyTasks.has(group) && hold.tasksFolded))
     .flatMap((group) => shownRowIds(group.rows, hold));
 
-  return [...(hold.unreadFolded ? [] : unreadIds(home, hold)), ...groups];
+  const pinned = homePinnedGroup(home);
+  const pinnedShown = pinned !== undefined && !hold.folded(pinned);
+
+  return [
+    ...(hold.unreadFolded ? [] : unreadIds(home, hold)),
+    ...(pinnedShown ? managerIds(home.pinned) : []),
+    ...groups,
+  ];
 }
 
 function treeEmpty(tree: TaskTree): boolean {
@@ -1536,8 +1571,10 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
-  const managers = useWorkspaceManagers(useHomeStands() ? listing.workspace?.id : undefined);
+  const homeStands = useHomeStands();
+  const managers = useWorkspaceManagers(homeStands ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
+  const tiles = useHomeTiles(homeStands ? listing.workspace?.id : undefined);
   const { chief, none: noChief } = useWorkspaceChief();
 
   const open = (id: string) => {
@@ -1556,7 +1593,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const newAbove = useMemo(
     () => ({
       keys: newAboveKeys(home, tree),
-      rising: unreadTaskIds(home),
+      rising: risingIds(home),
       shown: shownTaskIds(home, hold),
       narrowing: [workspaceId, firstLoaded],
     }),
@@ -1610,6 +1647,7 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
+      lead={homeStands ? <HomeTiles tiles={tiles} /> : undefined}
       empty={unread ?? noneYet}
     >
       {unread === undefined ? (
@@ -1619,10 +1657,34 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
           {home.unread.length === 0 ? null : (
             <UnreadSection unread={home.unread} listing={listing} hold={hold} />
           )}
+          <PinnedSection home={home} listing={listing} hold={hold} />
         </PartedSections>
       )}
       {none && noChief ? <ListSection footer={WORDS.NO_TASKS}>{null}</ListSection> : null}
     </RowList>
+  );
+}
+
+function PinnedSection({
+  home,
+  listing,
+  hold,
+}: {
+  readonly home: HomeGroups<ListedAgent>;
+  readonly listing: TasksListing;
+  readonly hold: TreeHold;
+}) {
+  const pinned = homePinnedGroup(home);
+
+  if (pinned === undefined) return null;
+
+  return (
+    <GroupSection
+      group={pinned}
+      runs={home.pinned.length === 0 ? undefined : home.pinned}
+      listing={listing}
+      hold={hold}
+    />
   );
 }
 
@@ -1650,9 +1712,7 @@ function TreeSections({
       {home.unread.length === 0 ? null : (
         <UnreadSection unread={home.unread} listing={listing} hold={hold} />
       )}
-      {tree.pinned === undefined ? null : (
-        <GroupSection group={tree.pinned} listing={listing} hold={hold} />
-      )}
+      <PinnedSection home={home} listing={listing} hold={hold} />
       {tree.following === undefined ? null : (
         <GroupSection group={tree.following} listing={listing} hold={hold} />
       )}

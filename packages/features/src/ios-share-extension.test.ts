@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { expect } from "vitest";
 import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
-import { sendShare } from "./ios-share-extension.js";
+import { sendShare, shareKeptNote } from "./ios-share-extension.js";
 import { shareSendsOf } from "./ios-share-send.js";
 import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
 
@@ -67,16 +67,21 @@ it.effect("a place whose write the service refused stays to send again", () =>
   }),
 );
 
-it.effect("with no token a share sends nothing and every place stays to send again", () =>
-  Effect.gen(function* () {
-    const api = fakeCloudApi({});
+it.effect(
+  "with no token a share sends nothing, keeps every place, and asks to renew the sign-in",
+  () =>
+    Effect.gen(function* () {
+      const api = fakeCloudApi({});
 
-    const sent = yield* Effect.provide(
-      sendShare(sendsTo(["a-fix", CHIEF]), undefined, SERVICE),
-      api.layer,
-    );
+      const sent = yield* Effect.provide(
+        sendShare(sendsTo(["a-fix", CHIEF]), undefined, SERVICE),
+        api.layer,
+      );
 
-    expect(sent).toEqual({ failed: ["a-fix", CHIEF] });
-    expect(api.requests()).toEqual([]);
-  }),
+      expect(sent.failed).toEqual(["a-fix", CHIEF]);
+      expect(shareKeptNote(sent)).toBe(
+        "Open Vespin to renew its sign-in, then send this from there.",
+      );
+      expect(api.requests()).toEqual([]);
+    }),
 );

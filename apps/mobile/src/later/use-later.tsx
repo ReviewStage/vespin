@@ -114,17 +114,28 @@ export interface Later {
   readonly sheet: ReactNode;
 }
 
+function useAccountLater() {
+  const acts = useHostActs();
+  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
+  const accountId = account === undefined ? undefined : signedInAccountId(account);
+
+  useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());
+
+  return useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
+}
+
+export function useLaterRows(): readonly LaterShownRow[] | undefined {
+  const all = heldValue(useAccountLater());
+
+  return useMemo(() => all?.filter(knownRow), [all]);
+}
+
 export function useLater(): Later {
   const acts = useHostActs();
   const write = useWrite();
   const now = useMinute();
-  const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
-  const accountId = account === undefined ? undefined : signedInAccountId(account);
   const { menuOf, sheet } = useLaterPick();
-
-  useLiveFollow(accountId, () => acts[ACT_KIND.LATER_FOLLOW]());
-
-  const held = useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
+  const held = useAccountLater();
   const all = heldValue(held);
   const rows = useMemo(() => all?.filter(knownRow) ?? NO_ROWS, [all]);
 
