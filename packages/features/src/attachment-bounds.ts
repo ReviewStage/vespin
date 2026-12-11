@@ -17,6 +17,7 @@ export const ATTACHMENT_REFUSAL = {
   FULL: (most: number) => `A message can carry up to ${most} files.`,
   TOO_MUCH: "These files are too large to send together.",
   NOT_UPLOADED: (name: string) => `${name} couldn't be uploaded.`,
+  NO_ROOM: (name: string) => `${name} doesn't fit in the message.`,
 } as const;
 
 export interface AttachmentBounds<File extends MessageAttachment = AgentAttachment> {
