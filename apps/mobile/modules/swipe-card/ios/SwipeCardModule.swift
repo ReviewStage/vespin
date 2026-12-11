@@ -1,6 +1,5 @@
 import ExpoModulesCore
 import UIKit
-import UIKit.UIGestureRecognizerSubclass
 
 struct SideRecord: Record {
   @Field var title: String = ""
@@ -143,103 +142,6 @@ final class FrameClock: NSObject {
   }
 }
 
-final class AxisPan: UIGestureRecognizer {
-  static let decideDistance: CGFloat = 4
-  static let velocityWindow: TimeInterval = 0.05
-  static let restBeforeLift: TimeInterval = 0.05
-
-  private(set) var translation: CGFloat = 0
-  private var start: CGPoint = .zero
-  private weak var tracked: UITouch?
-  private var samples: [(time: TimeInterval, x: CGFloat)] = []
-  private var moved = false
-  private var liftedAt: TimeInterval?
-
-  var onDown: (() -> Void)?
-  var onLetGo: ((Bool) -> Void)?
-
-  var velocity: CGFloat {
-    guard samples.count >= 2, let last = samples.last else { return 0 }
-    if let liftedAt, liftedAt - last.time > AxisPan.restBeforeLift { return 0 }
-    let moving = samples.count > 2 ? Array(samples.dropFirst()) : samples
-    let earlier = moving.dropLast()
-    guard let fallback = earlier.last else { return 0 }
-    let reference = earlier.first { last.time - $0.time <= AxisPan.velocityWindow } ?? fallback
-    let span = last.time - reference.time
-    guard span > 0 else { return 0 }
-    return (last.x - reference.x) / CGFloat(span)
-  }
-
-  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    super.touchesBegan(touches, with: event)
-    guard tracked == nil, let touch = touches.first else {
-      if state == .possible { state = .failed }
-      return
-    }
-    tracked = touch
-    start = touch.location(in: view)
-    samples = [(touch.timestamp, start.x)]
-    onDown?()
-  }
-
-  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-    super.touchesMoved(touches, with: event)
-    guard let touch = tracked, touches.contains(touch) else { return }
-    let point = touch.location(in: view)
-    let across = point.x - start.x
-    let down = point.y - start.y
-    note(touch.timestamp, point.x)
-    translation = across
-    guard state == .possible else {
-      state = .changed
-      return
-    }
-    guard hypot(across, down) >= AxisPan.decideDistance else { return }
-    moved = abs(across) > abs(down)
-    state = moved ? .began : .failed
-  }
-
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    super.touchesEnded(touches, with: event)
-    guard let touch = tracked, touches.contains(touch) else { return }
-    let point = touch.location(in: view)
-    liftedAt = touch.timestamp
-    if point.x != samples.last?.x { note(touch.timestamp, point.x) }
-    translation = point.x - start.x
-    state = moved ? .ended : .failed
-  }
-
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-    super.touchesCancelled(touches, with: event)
-    state = moved ? .cancelled: .failed
-  }
-
-  override func reset() {
-    let began = moved
-    super.reset()
-    tracked = nil
-    samples.removeAll()
-    liftedAt = nil
-    translation = 0
-    moved = false
-    onLetGo?(began)
-  }
-
-  override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
-    guard let mine = view, let theirs = other.view, other is UIPanGestureRecognizer else { return false }
-    return theirs.isDescendant(of: mine) && theirs !== mine
-  }
-
-  override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool {
-    other is UIScreenEdgePanGestureRecognizer
-  }
-
-  private func note(_ time: TimeInterval, _ x: CGFloat) {
-    samples.append((time, x))
-    if samples.count > 12 { samples.removeFirst(samples.count - 12) }
-  }
-}
-
 final class SideMark: UIView {
   private let words = UILabel()
   private let ring = UIView()
@@ -330,7 +232,6 @@ final class SideMark: UIView {
 
 private enum Phase: Equatable {
   case resting
-  case held
   case dragging
   case settling
   case flying(Direction)
@@ -339,13 +240,15 @@ private enum Phase: Equatable {
 
   var catchable: Bool {
     switch self {
-    case .resting, .held, .settling: return true
+    case .resting, .settling: return true
     default: return false
     }
   }
 }
 
-final class SwipeCardView: ExpoView {
+private let reactTouchHandler: AnyClass? = NSClassFromString("RCTSurfaceTouchHandler")
+
+final class SwipeCardView: ExpoView, UIGestureRecognizerDelegate {
   let onCommit = EventDispatcher()
   let onCancel = EventDispatcher()
   let onGone = EventDispatcher()
@@ -365,11 +268,13 @@ final class SwipeCardView: ExpoView {
   private let frozen = UIView()
   private let tints: [Direction: UIView] = [.right: UIView(), .left: UIView()]
   private let marks: [Direction: SideMark] = [.right: SideMark(leading: true), .left: SideMark(leading: false)]
-  private let pan = AxisPan()
+  private let pan = UIPanGestureRecognizer()
   private let clock = FrameClock()
   private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-  private var phase: Phase = .resting
+  private var phase: Phase = .resting {
+    didSet { isUserInteractionEnabled = phase.catchable || phase == .dragging }
+  }
   private var offset: CGFloat = 0
   private var grabbedAt: CGFloat = 0
   private var heldFull: Direction?
@@ -409,8 +314,7 @@ final class SwipeCardView: ExpoView {
     }
     addSubview(card)
     pan.addTarget(self, action: #selector(panned(_:)))
-    pan.onDown = { [weak self] in self?.caught() }
-    pan.onLetGo = { [weak self] began in self?.letGo(began: began) }
+    pan.delegate = self
     addGestureRecognizer(pan)
   }
 
@@ -420,11 +324,6 @@ final class SwipeCardView: ExpoView {
 
   override func unmountChildComponentView(_ childComponentView: UIView, index: Int) {
     childComponentView.removeFromSuperview()
-  }
-
-  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    guard phase.catchable || phase == .dragging else { return nil }
-    return super.hitTest(point, with: event)
   }
 
   override func didMoveToWindow() {
@@ -538,32 +437,44 @@ final class SwipeCardView: ExpoView {
     }
   }
 
-  private func caught() {
-    guard phase == .settling else { return }
-    clock.stop()
-    phase = .held
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer === pan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
+    let moved = pan.translation(in: self)
+    return abs(moved.x) > abs(moved.y)
   }
 
-  private func letGo(began: Bool) {
-    guard !began, phase == .held else { return }
-    settle(velocity: 0)
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    guard gestureRecognizer === pan, otherGestureRecognizer is UIPanGestureRecognizer,
+      let other = otherGestureRecognizer.view
+    else { return false }
+    return other !== self && other.isDescendant(of: self)
   }
 
-  @objc private func panned(_ recognizer: AxisPan) {
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    gestureRecognizer === pan && otherGestureRecognizer is UIScreenEdgePanGestureRecognizer
+  }
+
+  @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
     switch recognizer.state {
     case .began:
       clock.stop()
+      recognizer.setTranslation(.zero, in: self)
       grabbedAt = offset
       leaned = nil
       phase = .dragging
       haptic.prepare()
       cancelReactTouches()
-      follow(recognizer.translation)
     case .changed:
-      follow(recognizer.translation)
+      follow(recognizer.translation(in: self).x)
     case .ended:
-      follow(recognizer.translation)
-      release(velocity: recognizer.velocity)
+      follow(recognizer.translation(in: self).x)
+      release(velocity: recognizer.velocity(in: self).x)
     case .failed, .cancelled:
       if phase == .dragging { settle(velocity: 0) }
     default:
@@ -675,11 +586,13 @@ final class SwipeCardView: ExpoView {
   }
 
   private func cancelReactTouches() {
+    guard let reactTouchHandler else { return }
     var ancestor: UIView? = superview
     while let view = ancestor {
-      for recognizer in view.gestureRecognizers ?? [] where String(describing: type(of: recognizer)).contains("TouchHandler") {
-        recognizer.isEnabled = false
-        recognizer.isEnabled = true
+      for handler in view.gestureRecognizers ?? [] where handler.isKind(of: reactTouchHandler) {
+        guard handler.state == .began || handler.state == .changed else { continue }
+        handler.isEnabled = false
+        handler.isEnabled = true
       }
       ancestor = view.superview
     }
