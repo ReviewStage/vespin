@@ -22,9 +22,9 @@ export const RUN_ACTION_CHANGE = {
 
 export type RunActionChange = (typeof RUN_ACTION_CHANGE)[keyof typeof RUN_ACTION_CHANGE];
 
-export type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
+type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
-export interface SetupScriptLine {
+interface SetupScriptLine {
   readonly text: string;
   readonly row: CodeRow;
 }
@@ -49,7 +49,7 @@ export interface SetupRunActionCard {
 
 export type SetupCallCard = SetupScriptCard | SetupRunActionCard;
 
-export const SETUP_SCRIPT_SKIPPED = "…";
+const SETUP_SCRIPT_SKIPPED = "…";
 
 const KEPT_CONTEXT = 2;
 
