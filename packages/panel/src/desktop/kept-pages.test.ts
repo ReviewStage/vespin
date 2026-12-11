@@ -299,6 +299,21 @@ test("a kept page that is hidden is drawn as not shown, writes nothing while its
   assert.notEqual(writesNaming(sent.slice(whileHidden), MANAGER.id).length, 0);
 });
 
+test("a kept agent page that task pages push out writes nothing for its agent as it is let go", async () => {
+  const sent: SentAct[] = [];
+  const visit = await drawApp(sent);
+
+  await visit(`/${ACME.slug}/agent/${MANAGER.id}`);
+
+  for (const taskId of TASK_IDS.slice(0, 2)) await visit(`/${ACME.slug}/task/${taskId}`);
+
+  const letGo = sent.length;
+  await visit(`/${ACME.slug}/task/${TASK_IDS[2]}`);
+
+  assert.deepEqual(writesNaming(sent.slice(letGo), MANAGER.id), []);
+  assert.deepEqual(shownInHiddenPanes(), []);
+});
+
 test("a kept agent page whose place goes to another agent writes nothing for the agent it held", async () => {
   const sent: SentAct[] = [];
   const visit = await drawApp(sent);
