@@ -63,6 +63,7 @@ import {
 } from "../../core.js";
 import { afterResponse } from "../../http/after-response.js";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { inboxRerankArmed } from "../../inbox/inbox-rerank.js";
 import {
   agentInboxItemOfKey,
   agentInboxItems,
@@ -1187,6 +1188,15 @@ function postReady(
         workspaceId: agent.organizationId,
       }),
     );
+
+    const waitsOn = item.waitsOn?.userId;
+
+    if (waitsOn !== undefined && item.status === INBOX_STATUS.OPEN) {
+      yield* afterResponse(
+        "a member's Inbox re-rank",
+        inboxRerankArmed({ userId: waitsOn, workspaceId: agent.organizationId }),
+      );
+    }
 
     yield* Effect.forEach(
       replaced,

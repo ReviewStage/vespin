@@ -53,6 +53,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import { inboxRankedNow } from "./inbox-rerank.js";
 import {
   acknowledgeInboxItem,
   askOfAlias,
@@ -932,6 +933,13 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       return yield* hostedStoreOrUnavailable(
         withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
+    }),
+    rankNow: signedIn.rankNow.effect(function* ({ input, context }) {
+      const queued = yield* hostedStoreOrUnavailable(
+        inboxRankedNow({ userId: context.userId, workspaceId: input.workspaceId }),
+      );
+
+      return { queued };
     }),
   };
 }

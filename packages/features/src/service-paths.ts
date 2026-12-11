@@ -49,6 +49,7 @@ export const HOSTED_SERVICE_PATH = {
   LATER: "/api/later",
   SENT: "/api/sent",
   INBOX_READ: "/api/inbox/read",
+  INBOX_RANK: "/api/inbox/rank",
   LIVE_INBOX: "/api/live/inbox",
   LIVE_INBOX_ITEMS: "/api/live/inbox-items",
   LIVE_INBOX_OLDER: "/api/live/inbox-older",
