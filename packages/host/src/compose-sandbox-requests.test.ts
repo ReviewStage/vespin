@@ -128,6 +128,7 @@ type FakeSmolvmAnswer =
       readonly output: readonly FakeChunk[];
     }
   | { readonly stdinApplied: number }
+  | { readonly boot_id: string; readonly host_memory_available_mb?: number }
   | { readonly path: string; readonly size: number }
   | {
       readonly execs: readonly { readonly execId: string; readonly state: string }[];
@@ -174,6 +175,8 @@ interface FakeSmolvmOptions {
   readonly resumesHeld?: number;
   readonly pausesFailed?: boolean;
   readonly goneOn?: "start" | "resume" | "pause" | "stop";
+  readonly hostMemoryAvailableMb?: number;
+  readonly capacityHeld?: () => void;
 }
 
 const chunkOf = (
@@ -382,6 +385,23 @@ const fakeSmolvm = (socket: string, vm: FakeVm, options: FakeSmolvmOptions = {})
 
         const missing = () => answer(404, { error: "machine not found", code: "NOT_FOUND" });
 
+        if (
+          url.pathname === "/capacity" &&
+          method === "GET" &&
+          options.capacityHeld !== undefined
+        ) {
+          return options.capacityHeld();
+        }
+
+        if (url.pathname === "/capacity" && method === "GET") {
+          return answer(200, {
+            boot_id: "boot",
+            ...(options.hostMemoryAvailableMb === undefined
+              ? undefined
+              : { host_memory_available_mb: options.hostMemoryAvailableMb }),
+          });
+        }
+
         if (url.pathname === "/drain" && method === "POST" && options.drainHeld !== undefined) {
           return options.drainHeld();
         }
@@ -559,8 +579,16 @@ interface Asked {
   readonly args?: ClaimedSandboxRequest["args"];
 }
 
+interface HostCapacity {
+  readonly cpus: number;
+  readonly memoryMib: number;
+}
+
+const ROOMY_MAC: HostCapacity = { cpus: 16, memoryMib: 65536 };
+
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
+  readonly capacity?: HostCapacity;
 }
 
 const answeringAll = (
@@ -615,6 +643,7 @@ const answeringAll = (
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      capacity: options.capacity ?? ROOMY_MAC,
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
       switchedOn: Stream.make(true),
     });
@@ -773,6 +802,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      capacity: ROOMY_MAC,
       serve:
         options.serve ??
         Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: options.restarted ?? true }),
@@ -839,6 +869,7 @@ describe("composeSandboxRequests", () => {
       expect(machines.get(SANDBOX)).toBe("running");
 
       expect(touched(calls)).toEqual([
+        "GET /capacity",
         `POST ${MACHINES}`,
         `POST ${MACHINES}/${SANDBOX}/start`,
         `POST ${MACHINES}/${SANDBOX}/exec`,
@@ -853,6 +884,10 @@ describe("composeSandboxRequests", () => {
         network: true,
         env: { NO_COLOR: "1" },
         egressRules: HOST_VM_DENIED,
+        storageGb: 50,
+        overlayGb: 10,
+        diskVolumes: ["/var/lib/docker"],
+        guestSubnet: "203.0.113.0/30",
       });
 
       const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
@@ -860,6 +895,37 @@ describe("composeSandboxRequests", () => {
         user: "root",
         command: expect.arrayContaining(["agent", DEFAULT_GROUP, "/home/agent/.codex"]),
       });
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "to the Mac's CPUs and half its memory",
+      options: { capacity: { cpus: 2, memoryMib: 6144 } },
+      fitted: { cpus: 2, memoryMb: 3072 },
+    },
+    {
+      name: "to the memory smolvm reports free when that is less",
+      options: { hostMemoryAvailableMb: 1536 },
+      fitted: { cpus: 4, memoryMb: 1536 },
+    },
+  ])("fits a VM asked for more than the host holds $name", ({ options, fitted }) =>
+    Effect.gen(function* () {
+      const { calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.CREATE,
+            args: { ...CREATE_ARGS, vcpus: 4, memoryMib: 8192 },
+          },
+        ],
+        undefined,
+        options,
+      );
+
+      expect(
+        calls.find((call) => call.path === MACHINES && call.method === "POST")?.body,
+      ).toMatchObject(fitted);
     }),
   );
 
@@ -1238,6 +1304,25 @@ describe("composeSandboxRequests", () => {
       ]);
       expect(touched(host.calls).filter((call) => call.startsWith("DELETE"))).toHaveLength(1);
       expect(host.machines.get(SANDBOX)).toBe("running");
+    }).pipe(Effect.scoped, Effect.provide(hostLayer)),
+  );
+
+  it.effect("makes a VM at its ask when smolvm's capacity does not answer within seconds", () =>
+    Effect.gen(function* () {
+      const asked = Promise.withResolvers<void>();
+
+      const host = yield* hosting(
+        [{ id: REQUEST_ID, kind: SANDBOX_REQUEST_KIND.CREATE, args: CREATE_ARGS }],
+        { capacityHeld: () => asked.resolve() },
+      );
+
+      yield* Effect.promise(() => asked.promise);
+      yield* TestClock.adjust(Duration.seconds(10));
+      yield* Deferred.await(host.settled);
+
+      expect(host.outcomes).toEqual([
+        done({ kind: SANDBOX_REQUEST_KIND.CREATE, arch: DEVICE_ARCH.ARM64, session: "1" }),
+      ]);
     }).pipe(Effect.scoped, Effect.provide(hostLayer)),
   );
 

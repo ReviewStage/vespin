@@ -21,6 +21,7 @@ const SMOLVM_DEADLINE = {
   CALL: Duration.minutes(2),
   DRAIN: Duration.minutes(5),
   EXEC_MARGIN: Duration.seconds(30),
+  ADVISORY: Duration.seconds(5),
 } as const;
 
 type HttpMethod = (typeof HTTP_METHOD)[keyof typeof HTTP_METHOD];
@@ -58,6 +59,7 @@ type SmolvmHealth = typeof SmolvmHealthSchema.Type;
 
 const SmolvmCapacitySchema = Schema.Struct({
   boot_id: Schema.String.check(Schema.isMinLength(1)),
+  host_memory_available_mb: Schema.optionalKey(Schema.Int),
 });
 
 const SmolvmRuntimeSchema = Schema.Struct({
@@ -178,6 +180,10 @@ export interface SmolvmCreate {
   readonly network: boolean;
   readonly env: Readonly<Record<string, string>>;
   readonly egressRules: readonly SmolvmEgressRule[];
+  readonly storageGb: number;
+  readonly overlayGb: number;
+  readonly diskVolumes: readonly string[];
+  readonly guestSubnet: string;
 }
 
 export interface SmolvmExecAsk {
@@ -335,6 +341,19 @@ export const smolvmHealth = (socket: string): Effect.Effect<SmolvmHealth, Smolvm
 export const smolvmBootId = (socket: string): Effect.Effect<string, SmolvmFailure> =>
   Effect.flatMap(okBody(socket, { method: HTTP_METHOD.GET, path: SMOLVM_PATH.CAPACITY }), (body) =>
     Effect.map(read(decodeCapacity)(body), (capacity) => capacity.boot_id),
+  );
+
+export const smolvmHostMemoryAvailableMb = (
+  socket: string,
+): Effect.Effect<number | undefined, SmolvmFailure> =>
+  Effect.flatMap(
+    okBody(socket, {
+      method: HTTP_METHOD.GET,
+      path: SMOLVM_PATH.CAPACITY,
+      deadline: SMOLVM_DEADLINE.ADVISORY,
+    }),
+    (body) =>
+      Effect.map(read(decodeCapacity)(body), (capacity) => capacity.host_memory_available_mb),
   );
 
 export const smolvmDrain = (socket: string): Effect.Effect<void, SmolvmFailure> =>
