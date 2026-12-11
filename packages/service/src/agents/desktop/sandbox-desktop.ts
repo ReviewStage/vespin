@@ -201,7 +201,7 @@ const DESKTOP_SCRIPT = [
   "}",
   'case "$verb" in',
   `  ${DESKTOP_VERB.ENSURE}) printf "%s\\n%s\\n" "$word" "$(cat "$state/dbus-address")" ;;`,
-  `  ${DESKTOP_VERB.WINDOWS}) wmctrl -lpx ;;`,
+  `  ${DESKTOP_VERB.WINDOWS}) listed=$(wmctrl -lpx 2>&1) || { case "$listed" in "Cannot get client list properties"*) listed= ;; *) printf '%s\\n' "$listed" >&2; exit 1 ;; esac; }; [ -z "$listed" ] || printf '%s\\n' "$listed" ;;`,
   `  ${DESKTOP_VERB.SHOT}) shot "$@" ;;`,
   `  ${DESKTOP_VERB.ACTIVATE}) known "$1"; timeout ${SANDBOX_DESKTOP.ACTIVATE_WAIT_SECONDS} xdotool windowactivate --sync "$1" ;;`,
   `  ${DESKTOP_VERB.MOVE}) xdotool mousemove "$1" "$2" ;;`,
@@ -213,6 +213,20 @@ const DESKTOP_SCRIPT = [
   `  ${DESKTOP_VERB.KEY}) xdotool key --clearmodifiers -- "$1" ;;`,
   "esac",
 ].join("\n");
+
+const VERB_PHRASE = {
+  [DESKTOP_VERB.ENSURE]: "start",
+  [DESKTOP_VERB.WINDOWS]: "list its windows",
+  [DESKTOP_VERB.SHOT]: "take a screenshot",
+  [DESKTOP_VERB.ACTIVATE]: "bring that window forward",
+  [DESKTOP_VERB.MOVE]: "move the pointer",
+  [DESKTOP_VERB.CLICK]: "click",
+  [DESKTOP_VERB.SCROLL]: "scroll",
+  [DESKTOP_VERB.DOWN]: "press the mouse button",
+  [DESKTOP_VERB.UP]: "release the mouse button",
+  [DESKTOP_VERB.TYPE]: "type",
+  [DESKTOP_VERB.KEY]: "press that key",
+} as const satisfies Record<DesktopVerb, string>;
 
 export const DESKTOP_UNREACHABLE = {
   ...SANDBOX_UNREACHABLE,
@@ -438,7 +452,7 @@ export function sandboxDesktopOver(
       case DESKTOP_EXIT.OFF_SCREEN:
         return refused(DESKTOP_REFUSAL.OFF_SCREEN, subject);
       default:
-        return refused(DESKTOP_REFUSAL.FAILED, verb);
+        return refused(DESKTOP_REFUSAL.FAILED, VERB_PHRASE[verb]);
     }
   };
 
@@ -503,7 +517,8 @@ export function sandboxDesktopOver(
         const { stdout } = yield* ran(sessionId, DESKTOP_VERB.SHOT, args, windowId ?? "");
         const shot = shotOf(stdout);
 
-        if (shot === undefined) return yield* refused(DESKTOP_REFUSAL.FAILED, DESKTOP_VERB.SHOT);
+        if (shot === undefined)
+          return yield* refused(DESKTOP_REFUSAL.FAILED, VERB_PHRASE[DESKTOP_VERB.SHOT]);
 
         return shot;
       }),
