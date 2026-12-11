@@ -144,7 +144,7 @@ function DrawnSetupCard({
       lines={view.detail === undefined ? [] : [{ text: view.detail }]}
       settled={MUTED.has(view.standing)}
       act={act}
-      onSettings={view.act === SETUP_ACT.OPEN_SETTINGS ? undefined : onSettings}
+      onSettings={view.gear ? onSettings : undefined}
       onDismiss={view.dismissable ? onDismiss : undefined}
       note={note}
     />
