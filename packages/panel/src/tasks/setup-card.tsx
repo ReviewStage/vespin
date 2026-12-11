@@ -23,12 +23,14 @@ import {
   setupResultCard,
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
+import { type SettingsRowsInput, settingFieldForId, settingIdVisible } from "@repo/settings";
 import {
   isPreferenceSettingKey,
   settingPlaceOf,
   settingValueLabel,
 } from "@repo/settings/setting-tiers";
 import { settingsViewNamed } from "@repo/settings/settings-views";
+import { appSettingsView } from "@repo/settings/wire";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -45,7 +47,9 @@ import { type SettingWrite, settingMutation } from "../act-mutations.js";
 import { GRANT_OUTCOME, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
+import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
+import { memoizedSelect, selectAccount, selectRun, useAppStateSlice } from "../use-app-state.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
@@ -73,15 +77,35 @@ function connectedAccount(
     .find((account) => account.status === INTEGRATION_STATUS.CONNECTED)?.label;
 }
 
+const selectSettingsVisibility = memoizedSelect(
+  (state) => [state.settings, selectAccount(state), selectRun(state).capabilities],
+  (settings, account, capabilities) =>
+    settingsRowsInput({
+      settings: settings === undefined ? undefined : appSettingsView(settings),
+      account,
+      capabilities,
+    }),
+);
+
+function rowDrawn(anchor: string, view: SettingsRowsInput | undefined): boolean {
+  if (settingFieldForId(anchor) === undefined) return true;
+
+  return view !== undefined && settingIdVisible(anchor, view);
+}
+
 function useGear(key: string): (() => void) | undefined {
   const openSettings = useOpenSettings();
+  const view = useAppStateSlice(selectSettingsVisibility);
   const place = settingPlaceOf(key);
   const page = settingsViewNamed(key);
 
   if (place !== undefined) {
+    const drawn = rowDrawn(place.anchor, view);
+
     return () => {
       openSettings(place.link);
-      landOnSettingsRow(place.anchor);
+
+      if (drawn) landOnSettingsRow(place.anchor);
     };
   }
 
