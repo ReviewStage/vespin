@@ -184,6 +184,7 @@ import {
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
+import { runSkills, SKILLS_TOOL } from "../skills-tool.js";
 import {
   CREATE_SECTION_TOOL,
   DELETE_SECTION_TOOL,
@@ -655,6 +656,7 @@ const CATALOG = [
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
   agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
+  agentTool(SKILLS_TOOL, runSkills, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];

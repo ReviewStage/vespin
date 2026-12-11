@@ -8,6 +8,7 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
@@ -49,6 +50,7 @@ import {
   SETUP_CARD,
   setupSettleRefusal,
 } from "@repo/features/inbox-wire";
+import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
@@ -115,6 +117,7 @@ import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
+import { runSkills } from "./skills-tool.js";
 
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -1592,6 +1595,59 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         anchor: "environment-variables",
         workspaceId: manager.organizationId,
       });
+    }),
+  );
+
+  it.effect("a skill the Manager removes stays until the member presses Remove on its card", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, message, run } = yield* managerOpened;
+
+      const installed = yield* installSkill(owner, {
+        owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
+        name: "release-notes",
+        description: "Does release notes.",
+        userInvocable: true,
+        source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+        files: [
+          {
+            path: "SKILL.md",
+            bytes: new TextEncoder().encode("---\nname: release-notes\n---\n# Notes\n"),
+          },
+        ],
+      });
+
+      const id = Option.getOrThrow(installed).id;
+
+      const skills = (input: WireBoundaryInput) =>
+        run(
+          runSkills(managerCall(manager), unparsedWire(input), () =>
+            assert.fail("the sandbox was opened"),
+          ),
+        );
+
+      const listedNames = Effect.map(skills({ action: "list" }), (answered) =>
+        JSON.stringify(answered).includes(id),
+      );
+
+      const asked = yield* skills({ action: "remove", id });
+      assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
+      const before = yield* listedNames;
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+      yield* message(itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+      });
+
+      assert.deepEqual([before, yield* listedNames], [true, false]);
     }),
   );
 

@@ -1,10 +1,4 @@
-import { readVisibleAgent } from "@repo/database/models/agent-store";
-import {
-  INBOX_ASK,
-  INBOX_REPLY,
-  type InboxAnswers,
-  type InboxAsk,
-} from "@repo/features/inbox-wire";
+import type { InboxSetupAsk } from "@repo/features/inbox-wire";
 import { SANDBOX_VCPU_SIZES, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
@@ -21,8 +15,8 @@ import {
   tieredSettingOf,
 } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
-import { Effect, Option, Schema } from "effect";
-import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { Effect, Schema } from "effect";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import {
   readSandboxSize,
   sandboxResized,
@@ -201,40 +195,26 @@ export function workspaceRefusal(setting: TieredSetting, workspace: Workspace): 
   return roleAllows(setting, workspace) ? undefined : roleRefusal(setting);
 }
 
-function confirmedChange(ask: InboxAsk, answers: InboxAnswers) {
-  if (ask.type !== INBOX_ASK.SETUP || answers.reply !== INBOX_REPLY.APPROVED) return undefined;
+export const confirmedSettingWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
+  reach: SettingReach,
+  ask: InboxSetupAsk,
+) {
   const setting = tieredSettingOf(ask.key);
 
-  return setting === undefined || ask.change === undefined
-    ? undefined
-    : { setting, to: ask.change.to };
-}
+  if (setting === undefined || ask.change === undefined) return Effect.void;
+  const to = ask.change.to;
 
-export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
-  userId: string,
-  agentId: string,
-  ask: InboxAsk,
-  answers: InboxAnswers,
-) {
-  const change = confirmedChange(ask, answers);
-
-  if (change === undefined) return Effect.void;
-  const agent = yield* hostedStoreOrUnavailable(readVisibleAgent(userId, agentId));
-
-  if (Option.isNone(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const reach = { userId, workspaceId: agent.value.organizationId };
-
-  if (!(yield* settingAccepts(reach, change.setting, change.to))) {
+  if (!(yield* settingAccepts(reach, setting, to))) {
     return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
 
-  if (change.setting.role !== undefined) {
-    const workspace = yield* answeredWorkspace(userId, reach.workspaceId);
+  if (setting.role !== undefined) {
+    const workspace = yield* answeredWorkspace(reach.userId, reach.workspaceId);
 
-    if (workspaceRefusal(change.setting, workspace) !== undefined) {
+    if (workspaceRefusal(setting, workspace) !== undefined) {
       return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
     }
   }
 
-  return settingWrite(reach, change.setting, change.to);
+  return settingWrite(reach, setting, to);
 });
