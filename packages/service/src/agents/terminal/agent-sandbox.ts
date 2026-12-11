@@ -51,20 +51,29 @@ import {
   STOP_RELAY,
 } from "./preview-relay.js";
 import {
+  commandOf,
   forgetKeptRunActions,
-  holdsTerminal,
+  forgottenRun,
+  holdsRun,
   keptRunActionsOf,
-  killTerminal,
   listKeptRunActions,
-  listTerminals,
-  RUN_ACTION_EXIT,
-  RUN_ACTION_SIGNAL,
-  type RunActionSignal,
+  listRuns,
+  logReadOf,
+  preparedRun,
+  RUN_ACTION_LOG,
+  RUN_LOG_EXIT,
+  type RunActionRead,
   type RunActionStart,
+  readLog,
+  recordedCommand,
+  runProcess,
+  runsOf,
+} from "./run-action-log.js";
+import {
+  holdsTerminal,
+  killTerminal,
+  listTerminals,
   renameTerminal,
-  rerunAction,
-  signalRunAction,
-  startRunAction,
   startTerminal,
   TMUX_EXIT,
   terminalsOf,
@@ -82,7 +91,7 @@ const STATE_OF_STATUS = new Map<string | undefined, SandboxState>([
 ]);
 
 const RUN_ACTION_STOP = {
-  GRACE: Duration.seconds(5),
+  GRACE: Duration.seconds(RUN_ACTION_LOG.STOP_GRACE_SECONDS + 1),
   POLL: Duration.millis(500),
 } as const;
 
@@ -147,12 +156,13 @@ export interface AgentSandboxService {
     title: string | undefined,
     environment: Readonly<Record<string, string>>,
   ) => ShellEffect<TerminalSummary>;
-  readonly run: (
-    sessionId: string,
-    terminalId: string,
-    run: RunActionStart,
-  ) => ShellEffect<TerminalSummary>;
+  readonly run: (sessionId: string, run: RunActionStart) => ShellEffect<TerminalSummary>;
   readonly stop: (sessionId: string, actionId: string) => ShellEffect<void>;
+  readonly output: (
+    sessionId: string,
+    actionId: string,
+    at: number | undefined,
+  ) => ShellEffect<RunActionRead>;
   readonly rename: (sessionId: string, terminalId: string, title: string) => ShellEffect<void>;
   readonly kill: (sessionId: string, terminalId: string) => ShellEffect<void>;
   readonly resume: (sessionId: string) => Effect.Effect<SandboxState, SandboxError>;
@@ -191,38 +201,67 @@ function recordedPortOf(record: string): number | undefined {
   return Option.isSome(read) ? read.value.port : undefined;
 }
 
+function runsIn(api: SandboxService, running: SandboxRunning) {
+  return Effect.flatMap(api.run(running, listRuns()), (listed) => {
+    const read = runsOf(listed);
+
+    return read === undefined ? Effect.fail(new SandboxUnavailable({})) : Effect.succeed(read);
+  });
+}
+
+function runIn(api: SandboxService, running: SandboxRunning, actionId: string) {
+  return Effect.map(runsIn(api, running), (runs) => runs.find((each) => each.id === actionId));
+}
+
+function tmuxRunsEnded(api: SandboxService, running: SandboxRunning, actionId: string) {
+  return Effect.gen(function* () {
+    const listed = terminalsOf(yield* api.run(running, listTerminals())) ?? [];
+    const runs = listed.filter((each) => each.runAction === actionId);
+    yield* Effect.forEach(runs, (each) => api.run(running, killTerminal(each.id)), {
+      discard: true,
+    });
+
+    return runs.length > 0;
+  });
+}
+
 function startedRunAction(
   api: SandboxService,
   running: SandboxRunning,
-  terminalId: string,
   run: RunActionStart,
 ): ShellEffect<TerminalSummary> {
   return Effect.gen(function* () {
-    const shells = () =>
-      Effect.flatMap(api.run(running, listTerminals()), (listed) => {
-        const read = terminalsOf(listed);
+    yield* tmuxRunsEnded(api, running, run.actionId);
+    const prepared = yield* api.run(running, preparedRun(run));
 
-        return read === undefined ? Effect.fail(new SandboxUnavailable({})) : Effect.succeed(read);
-      });
+    if (prepared.exitCode === RUN_LOG_EXIT.CLAIMED) {
+      const standing = yield* runIn(api, running, run.actionId);
 
-    const standing = (yield* shells()).find((shell) => shell.runAction === run.actionId);
+      if (standing === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
 
-    if (standing?.running === true) return Result.succeed(standing);
+      return Result.succeed(standing);
+    }
 
-    const ask =
-      standing === undefined ? startRunAction(terminalId, run) : rerunAction(standing.id, run);
+    if (prepared.exitCode !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
+    const forgotten = Effect.ignore(api.run(running, forgottenRun(run.actionId)));
 
-    const started = yield* api.run(running, ask);
+    const commandId = yield* api
+      .start(running, runProcess(run))
+      .pipe(Effect.tapError(() => forgotten));
 
-    if (started.exitCode !== 0) {
-      const raced = (yield* shells()).find((shell) => shell.runAction === run.actionId);
+    const abandoned = Effect.andThen(Effect.ignore(api.kill(running, commandId)), forgotten);
 
-      if (raced?.running === true) return Result.succeed(raced);
+    const recorded = yield* api
+      .run(running, recordedCommand(run.actionId, commandId))
+      .pipe(Effect.tapError(() => abandoned));
+
+    if (recorded.exitCode !== 0) {
+      yield* abandoned;
 
       return yield* Effect.fail(new SandboxUnavailable({}));
     }
 
-    const shell = (yield* shells()).find((each) => each.id === (standing?.id ?? terminalId));
+    const shell = yield* runIn(api, running, run.actionId);
 
     return shell === undefined
       ? Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND })
@@ -249,8 +288,8 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (gone.length > 0) yield* api.run(running, forgetKeptRunActions(gone));
 
   if (saved.length === 0) return;
-  const listed = terminalsOf(yield* api.run(running, listTerminals())) ?? [];
-  const due = saved.filter((action) => !listed.some((shell) => shell.runAction === action.id));
+  const runs = yield* runsIn(api, running);
+  const due = saved.filter((action) => !runs.some((each) => each.id === action.id && each.running));
 
   if (due.length === 0) return;
   const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL);
@@ -265,7 +304,7 @@ export const rerunKeptActions = /* @__PURE__ */ Effect.fnUntraced(function* (
         environment,
       };
 
-      return startedRunAction(api, running, action.id, run).pipe(
+      return startedRunAction(api, running, run).pipe(
         Effect.flatMap((ran) =>
           Result.isSuccess(ran)
             ? recordedTerminalOpened(running.name, ran.success.id)
@@ -373,17 +412,38 @@ function agentSandboxOver(
       ),
     );
 
+  const killedRun = (running: SandboxRunning, actionId: string) =>
+    Effect.gen(function* () {
+      const commandId = (yield* api.run(running, commandOf(actionId))).stdout.trim();
+
+      if (commandId === "") return false;
+      yield* api.kill(running, commandId);
+
+      return true;
+    });
+
+  const shellsIn = (running: SandboxRunning) =>
+    Effect.gen(function* () {
+      const [listed, runs] = yield* Effect.all(
+        [api.run(running, listTerminals()), runsIn(api, running)],
+        { concurrency: 2 },
+      );
+
+      const shells = terminalsOf(listed);
+
+      if (shells === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
+
+      return [...shells, ...runs];
+    });
+
   return {
     terminals: (sessionId) =>
       Effect.gen(function* () {
         const { state, running } = yield* standing(sessionId);
 
         if (running === undefined) return { sandbox: state, terminals: [] };
-        const listed = terminalsOf(yield* api.run(running, listTerminals()));
 
-        if (listed === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
-
-        return { sandbox: state, terminals: listed };
+        return { sandbox: state, terminals: yield* shellsIn(running) };
       }),
     listeningPorts: (sessionId) =>
       Effect.gen(function* () {
@@ -473,45 +533,71 @@ function agentSandboxOver(
             : Result.succeed(shell);
         }),
       ),
-    run: (sessionId, terminalId, run) =>
-      inRunning(sessionId, (running) => startedRunAction(api, running, terminalId, run)),
+    run: (sessionId, run) => inRunning(sessionId, (running) => startedRunAction(api, running, run)),
     stop: (sessionId, actionId) =>
       inRunning(sessionId, (running) =>
         Effect.gen(function* () {
-          const listed = terminalsOf(yield* api.run(running, listTerminals()));
+          const shell = yield* runIn(api, running, actionId);
 
-          if (listed === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
-          const shell = listed.find((each) => each.runAction === actionId);
-
-          if (shell === undefined) return Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          if (shell === undefined) {
+            return (yield* tmuxRunsEnded(api, running, actionId))
+              ? Result.succeed(undefined)
+              : Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          }
 
           if (!shell.running) return Result.succeed(undefined);
 
-          const signal = (sent: RunActionSignal) =>
-            Effect.map(api.run(running, signalRunAction(shell.id, sent)), (run) => run.exitCode);
-
-          const termed = yield* signal(RUN_ACTION_SIGNAL.TERM);
-
-          if (termed === RUN_ACTION_EXIT.NO_SESSION) {
-            return Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          if (!(yield* killedRun(running, actionId))) {
+            return yield* Effect.fail(new SandboxUnavailable({}));
           }
 
-          if (termed === RUN_ACTION_EXIT.ENDED) return Result.succeed(undefined);
-
-          if (termed !== 0) return yield* Effect.fail(new SandboxUnavailable({}));
-
-          const outlived = yield* signal(RUN_ACTION_SIGNAL.PROBE).pipe(
+          yield* runIn(api, running, actionId).pipe(
+            Effect.map((after) => after?.running === true),
             Effect.delay(RUN_ACTION_STOP.POLL),
-            Effect.repeat({ while: (exit) => exit === 0, times: STOP_POLLS - 1 }),
+            Effect.repeat({ while: (still) => still, times: STOP_POLLS - 1 }),
           );
-
-          if (outlived === 0) yield* signal(RUN_ACTION_SIGNAL.KILL);
+          yield* api.run(running, forgetKeptRunActions([actionId]));
 
           return Result.succeed(undefined);
         }),
       ),
+    output: (sessionId, actionId, at) =>
+      inRunning(sessionId, (running) =>
+        Effect.gen(function* () {
+          const read = yield* api.run(running, readLog(actionId, at));
+
+          if (read.exitCode === RUN_LOG_EXIT.NO_RUN) {
+            return Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          }
+
+          const log = logReadOf(read);
+
+          if (log === undefined) return yield* Effect.fail(new SandboxUnavailable({}));
+
+          return Result.succeed(log);
+        }),
+      ),
     rename: (sessionId, terminalId, title) => onShell(sessionId, renameTerminal(terminalId, title)),
-    kill: (sessionId, terminalId) => onShell(sessionId, killTerminal(terminalId)),
+    kill: (sessionId, terminalId) =>
+      inRunning(sessionId, (running) =>
+        Effect.gen(function* () {
+          const held = yield* api.run(running, holdsRun(terminalId));
+
+          if (held.exitCode === RUN_LOG_EXIT.NO_RUN) {
+            const killed = yield* api.run(running, killTerminal(terminalId));
+
+            return killed.exitCode === 0
+              ? Result.succeed(undefined)
+              : Result.fail({ kind: SHELL_REFUSAL.NOT_FOUND });
+          }
+
+          yield* killedRun(running, terminalId);
+          yield* api.run(running, forgottenRun(terminalId));
+          yield* api.run(running, forgetKeptRunActions([terminalId]));
+
+          return Result.succeed(undefined);
+        }),
+      ),
     attach: (sessionId, terminalId, environment) =>
       Effect.gen(function* () {
         const recorded = Effect.provideContext(recordedSandboxName(sessionId), context);
@@ -540,6 +626,22 @@ function agentSandboxOver(
 
           return {
             state: state === SANDBOX_STATE.STOPPED ? SANDBOX_STATE.STOPPED : SANDBOX_STATE.STARTING,
+          };
+        }
+
+        const logged = (yield* api.run(running, holdsRun(terminalId))).exitCode === 0;
+
+        if (logged) {
+          if (sandboxName !== undefined) {
+            yield* Effect.provideContext(recordedTerminalOpened(sandboxName, terminalId), context);
+          }
+
+          return {
+            state: SANDBOX_STATE.RUNNING,
+            sandboxName: sandbox.name,
+            sandboxSessionId,
+            shell: yield* api.openInteractive(running),
+            readOnly: true,
           };
         }
 

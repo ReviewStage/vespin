@@ -67,6 +67,7 @@ function agents() {
     kill: unused,
     run: unused,
     stop: unused,
+    output: unused,
     resume: unused,
     attach: unused,
     open: unused,
