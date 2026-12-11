@@ -162,6 +162,25 @@ function heldRest(): HeldRest {
   };
 }
 
+interface HeldRowKeys {
+  readonly keys: readonly string[] | undefined;
+  readonly rising: readonly string[];
+}
+
+function heldRowsOf(rows: HeldRowKeys): HeldRows {
+  return { keys: new Set(rows.keys), rising: new Set(rows.rising) };
+}
+
+interface DragMarks {
+  away: boolean;
+  rows: HeldRowKeys;
+  leaving: HeldRows | undefined;
+}
+
+function dragMarks(): DragMarks {
+  return { away: false, rows: { keys: undefined, rising: NO_KEYS }, leaving: undefined };
+}
+
 export interface ListNewAbove {
   readonly scroll: ModifierConfig;
   readonly count: number;
@@ -176,61 +195,41 @@ export function useListNewAbove(
   shown: readonly string[] | undefined,
   rising: readonly string[] = NO_KEYS,
 ): ListNewAbove {
-  const [place, setPlace] = useState<{
-    readonly away: boolean;
-    readonly drags: number;
-  }>({ away: false, drags: 0 });
-
-  const { away } = place;
+  const [away, setAway] = useState(false);
   const [count, setCount] = useState<NewAboveCount>(NO_NEW_ABOVE);
   const [drawn, setDrawn] = useState(0);
   const [held] = useState(heldRest);
   const before = useRef({ keys, narrowing });
+  const [marks] = useState(dragMarks);
+
+  useEffect(() => {
+    marks.rows = { keys, rising };
+  }, [marks, keys, rising]);
+
+  useEffect(() => {
+    marks.away = away;
+  }, [marks, away]);
 
   const scroll = useMemo(
     () =>
       onScrollPhaseChange((phase: ScrollPhase, at: ScrollGeometry) => {
         held.heard(phase === RESTING.IDLE);
 
-        if (phase !== RESTING.IDLE && phase !== RESTING.INTERACTING) return;
+        if (phase === RESTING.INTERACTING && !marks.away) marks.leaving = heldRowsOf(marks.rows);
 
-        setPlace((was) => {
-          const far =
-            phase === RESTING.IDLE
-              ? at.contentOffsetY + at.contentInsets.top > LIST_AWAY
-              : was.away;
+        if (phase !== RESTING.IDLE) return;
 
-          const drags = phase === RESTING.INTERACTING ? was.drags + 1 : was.drags;
-
-          return was.away === far && was.drags === drags ? was : { away: far, drags };
-        });
+        setAway(at.contentOffsetY + at.contentInsets.top > LIST_AWAY);
       }),
-    [held],
+    [held, marks],
   );
 
   const [seen, setSeen] = useState<HeldRows | undefined>(undefined);
-  const latest = useRef({ keys, narrowing, rising });
 
   useEffect(() => {
-    latest.current = { keys, narrowing, rising };
-  }, [keys, narrowing, rising]);
-
-  const heldNow = (): HeldRows => ({
-    keys: new Set(latest.current.keys),
-    rising: new Set(latest.current.rising),
-  });
-
-  const { drags } = place;
-  const leaving = useRef<HeldRows | undefined>(undefined);
-
-  useEffect(() => {
-    if (drags > 0 && !away) leaving.current = heldNow();
-  }, [drags, away]);
-
-  useEffect(() => {
-    setSeen(away ? (leaving.current ?? heldNow()) : undefined);
+    setSeen(away ? (marks.leaving ?? heldRowsOf(marks.rows)) : undefined);
     setCount(NO_NEW_ABOVE);
-  }, [away]);
+  }, [marks, away]);
 
   useEffect(() => {
     const was = before.current;
@@ -238,7 +237,7 @@ export function useListNewAbove(
 
     if (!sameNarrowing(was.narrowing, narrowing)) {
       const anew = { keys: new Set(keys), rising: new Set(rising) };
-      leaving.current = anew;
+      marks.leaving = anew;
       setSeen((held) => (held === undefined ? held : anew));
       setCount(NO_NEW_ABOVE);
 
@@ -247,11 +246,11 @@ export function useListNewAbove(
 
     if (seen === undefined || keys === undefined) return;
     setCount((was) => newAboveCounted({ was, held: seen, keys, shown, rising }));
-  }, [keys, narrowing, seen, shown, rising]);
+  }, [marks, keys, narrowing, seen, shown, rising]);
 
   const onShow = useCallback(() => {
     setCount(NO_NEW_ABOVE);
-    setPlace((was) => ({ ...was, away: false }));
+    setAway(false);
     setDrawn((was) => was + 1);
   }, []);
 
