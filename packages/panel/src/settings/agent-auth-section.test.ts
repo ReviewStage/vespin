@@ -27,17 +27,13 @@ function typeInto(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-test("a key the provider rejects keeps its card open with the refusal under the field", async () => {
+test("a key the provider rejects stays open while it is checked, then shows the refusal under the field", async () => {
+  const saved = Promise.withResolvers<FakeActAnswer>();
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> =>
-      Promise.resolve(
-        request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
-          ? {
-              status: FAKE_ANSWER.DONE,
-              value: { keys: [], rejected: PROVIDER_KEY_REJECTION.INVALID },
-            }
-          : { status: FAKE_ANSWER.DONE, value: undefined },
-      ),
+      request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
+        ? saved.promise
+        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
   });
   handState(
     {},
@@ -71,7 +67,21 @@ test("a key the provider rejects keeps its card open with the refusal under the 
   act(() => typeInto(field, `crsr_${"a".repeat(48)}`));
   act(() => field.form?.requestSubmit());
 
+  await vi.waitFor(() =>
+    assert.equal(container.querySelector('[role="status"]')?.textContent, "Checking"),
+  );
+  assert.equal(field.isConnected, true);
+
+  await act(async () =>
+    saved.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { keys: [], rejected: PROVIDER_KEY_REJECTION.INVALID },
+    }),
+  );
+
   await vi.waitFor(() => assert.match(container.textContent ?? "", /didn't accept this key/));
   assert.equal(field.isConnected, true);
   assert.equal(document.activeElement, field);
+  assert.equal(field.selectionStart, 0);
+  assert.equal(field.selectionEnd, field.value.length);
 });
