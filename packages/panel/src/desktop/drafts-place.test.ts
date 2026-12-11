@@ -219,6 +219,42 @@ const WORKER_INBOX_ITEM: InboxItem = {
   ],
 };
 
+const WORKER_DECIDE_ITEM: InboxItem = {
+  version: INBOX_WIRE_VERSION,
+  id: "item-worker-decide",
+  agentId: WORKER_ID,
+  key: "worker-decide-key",
+  title: "Choose retry strategy",
+  status: INBOX_STATUS.OPEN,
+  revision: 1,
+  postedAt: 14,
+  updatedAt: 14,
+  needsReply: true,
+  unread: false,
+  waitsOn: { userId: READER_ID, name: MEMBER.name },
+  thread: [
+    {
+      id: "msg-worker-decide-1",
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Which backoff should we use?",
+      createdAt: 14,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        status: INBOX_ASK_STATUS.OPEN,
+        options: [{ label: "Exponential" }, { label: "Linear" }],
+      },
+    },
+  ],
+};
+
+const CLOSED_DECIDE_ITEM: InboxItem = {
+  ...MANAGER_DECIDE_ITEM,
+  id: "item-closed-decide",
+  key: "55555555",
+  status: INBOX_STATUS.CLOSED,
+  needsReply: false,
+};
+
 const roots: Root[] = [];
 
 beforeEach(() => {
@@ -290,9 +326,14 @@ async function mountDrafts(
     },
     [LIVE_READ.INBOX_ITEMS]: {
       rows: {
-        [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: [WORKER_INBOX_ITEM] },
+        [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: [WORKER_INBOX_ITEM, WORKER_DECIDE_ITEM] },
         agents: {
-          [MANAGER_ID]: [MANAGER_ASK_ITEM, MANAGER_DECIDE_ITEM, MANAGER_FORM_ITEM],
+          [MANAGER_ID]: [
+            MANAGER_ASK_ITEM,
+            MANAGER_DECIDE_ITEM,
+            MANAGER_FORM_ITEM,
+            CLOSED_DECIDE_ITEM,
+          ],
         },
       },
     },
@@ -726,4 +767,153 @@ test("staged picks fallback without a loaded inbox item renders cleanly without 
 
   const words = container.querySelector(".ui-channel-message-words");
   expect(words?.textContent).toBe("Ship tonight");
+});
+
+test("interactive AskControls render inline for DRAFT_PLACE.INBOX asks, omit duplicate HeldControls, update picks without onEdit, and send updated picks", async () => {
+  const { container, acts, openedAgents, revealedMessages, openedLinks } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: MANAGER_DECIDE_ITEM.id,
+      },
+      draft: { text: "", choices: ["Ship tonight"], revision: 2 },
+    },
+  ]);
+
+  expect(container.querySelectorAll("[data-inbox-draft-ask]")).toHaveLength(1);
+  expect(container.textContent).toContain("Which window?");
+
+  const shipButtons = [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (button) => button.textContent?.trim() === "Ship tonight",
+  );
+
+  expect(shipButtons).toHaveLength(1);
+  expect(shipButtons[0]?.getAttribute("aria-pressed")).toBe("true");
+
+  act(() => buttonByLabel(container, "Wait for Monday").click());
+
+  expect(openedAgents).toEqual([]);
+  expect(revealedMessages).toEqual([]);
+  expect(openedLinks).toEqual([]);
+  expect(buttonByLabel(container, "Wait for Monday").getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => {
+    buttonByLabel(container, "Send message").click();
+  });
+
+  expect(acts).toHaveLength(1);
+  expect(acts[0]?.kind).toBe(ACT_KIND.AGENTS_INBOX_MESSAGE);
+
+  if (acts[0]?.kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    expect(acts[0].payload.itemId).toBe(MANAGER_DECIDE_ITEM.id);
+    expect(acts[0].payload.answers).toEqual({
+      ask: "msg-decide-1",
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Wait for Monday"],
+    });
+  }
+});
+
+test("text-only draft on an open ask renders interactive AskControls inline", async () => {
+  const { container, openedAgents } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: MANAGER_DECIDE_ITEM.id,
+      },
+      draft: { text: "Either works for me" },
+    },
+  ]);
+
+  expect(container.querySelectorAll("[data-inbox-draft-ask]")).toHaveLength(1);
+  expect(container.textContent).toContain("Which window?");
+  expect(container.textContent).toContain("Either works for me");
+
+  act(() => buttonByLabel(container, "Ship tonight").click());
+
+  expect(openedAgents).toEqual([]);
+  expect(buttonByLabel(container, "Ship tonight").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("Manager DRAFT_PLACE.AGENT thread draft matched to an open ask renders interactive AskControls and sends ask answers", async () => {
+  const { container, acts, openedAgents, revealedMessages } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.AGENT,
+        taskId: null,
+        agentId: MANAGER_ID,
+        thread: DECIDE_MESSAGE_ID,
+      },
+      draft: { text: "Let's decide in drafts" },
+    },
+  ]);
+
+  expect(container.querySelectorAll("[data-inbox-draft-ask]")).toHaveLength(1);
+  expect(container.textContent).toContain("Which window?");
+
+  act(() => buttonByLabel(container, "Wait for Monday").click());
+
+  expect(openedAgents).toEqual([]);
+  expect(revealedMessages).toEqual([]);
+  expect(buttonByLabel(container, "Wait for Monday").getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => {
+    buttonByLabel(container, "Send message").click();
+  });
+
+  expect(acts).toHaveLength(1);
+  expect(acts[0]?.kind).toBe(ACT_KIND.AGENTS_INBOX_MESSAGE);
+
+  if (acts[0]?.kind === ACT_KIND.AGENTS_INBOX_MESSAGE) {
+    expect(acts[0].payload.itemId).toBe(MANAGER_DECIDE_ITEM.id);
+    expect(acts[0].payload.text).toBe("Let's decide in drafts");
+    expect(acts[0].payload.answers).toEqual({
+      ask: "msg-decide-1",
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Wait for Monday"],
+    });
+  }
+});
+
+test("non-Manager coding-agent inbox draft shows asking message context above interactive AskControls", async () => {
+  const { container, openedLinks } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: TASK_ID,
+        agentId: WORKER_ID,
+        itemId: WORKER_DECIDE_ITEM.id,
+      },
+      draft: { text: "Prefer exponential" },
+    },
+  ]);
+
+  expect(container.textContent).toContain("Which backoff should we use?");
+  expect(container.querySelectorAll("[data-inbox-draft-ask]")).toHaveLength(1);
+
+  act(() => buttonByLabel(container, "Exponential").click());
+
+  expect(openedLinks).toEqual([]);
+  expect(buttonByLabel(container, "Exponential").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("closed ask does not render interactive AskControls and keeps draft text", async () => {
+  const { container } = await mountDrafts([
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: CLOSED_DECIDE_ITEM.id,
+      },
+      draft: { text: "Late follow-up", choices: ["Ship tonight"], revision: 2 },
+    },
+  ]);
+
+  expect(container.querySelectorAll("[data-inbox-draft-ask]")).toHaveLength(0);
+  expect(container.textContent).toContain("Late follow-up");
 });

@@ -128,3 +128,36 @@ test("a press on a pressable card's bare ground runs onPress without catching ne
   expect(nested).toBe(1);
   expect(pressed).toBe(2);
 });
+
+test("a press inside a contenteditable textbox or radio control does not trigger FeedCard onPress", () => {
+  let pressed = 0;
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(FeedCard, {
+        place: "Release manager",
+        onPress: () => {
+          pressed += 1;
+        },
+        children: createElement(
+          "div",
+          null,
+          createElement(
+            "div",
+            { contentEditable: true, suppressContentEditableWarning: true, role: "textbox" },
+            "Version value",
+          ),
+          createElement("div", { role: "radio", "aria-checked": false }, "Option A"),
+        ),
+      }),
+    ),
+  );
+
+  press(byText(container, "Version value"));
+  press(byText(container, "Option A"));
+  expect(pressed).toBe(0);
+});

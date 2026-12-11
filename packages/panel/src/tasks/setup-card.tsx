@@ -254,7 +254,7 @@ export function SetupAskCard({
 }: {
   item: InboxItem;
   found: SetupAsked | undefined;
-  inbox: TaskInboxControl | undefined;
+  inbox: Pick<TaskInboxControl, "onMessage"> | undefined;
   readerId: string | undefined;
 }): ReactNode {
   const statuses = useIntegrationStatuses();

@@ -338,7 +338,7 @@ export const DISCLOSURE_FILL = {
 export type DisclosureFill = (typeof DISCLOSURE_FILL)[keyof typeof DISCLOSURE_FILL];
 
 const OWN_PRESS =
-  'a[href], area[href], button, input, label, select, textarea, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [tabindex]';
+  'a[href], area[href], button, input, label, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="textbox"], [tabindex]';
 
 function groundPress(event: MouseEvent<HTMLElement>): void {
   if (!pressOnBareGround(event)) return;

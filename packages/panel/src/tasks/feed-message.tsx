@@ -476,7 +476,7 @@ export function HeldItemMessage({
   images: InboxImageReads;
   under?: ReactNode;
   onView: (() => void) | undefined;
-  onMarkUnread: () => void;
+  onMarkUnread?: (() => void) | undefined;
   later?: MessageLater | undefined;
   continues?: boolean | undefined;
   settled?: SettledSaid | undefined;

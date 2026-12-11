@@ -1,6 +1,8 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_KIND, type AgentKind } from "@repo/features/agent-wire";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { managerAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
@@ -42,9 +44,11 @@ import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";
+import type { SkillSource } from "../tasks/skill-picker.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "../tasks/use-inbox-items.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -253,6 +257,31 @@ function findInboxItem(items: AppInboxItems | undefined, place: InboxPlace): Inb
   return undefined;
 }
 
+function findManagerThreadItem(
+  items: AppInboxItems | undefined,
+  agentId: string,
+  agentKind: AgentKind | undefined,
+  thread: string,
+): InboxItem | undefined {
+  if (items === undefined || agentKind !== AGENT_KIND.MANAGER) return undefined;
+
+  const direct = items.agents?.[agentId]?.find(
+    (item) => managerAskMessage(item, agentKind) === thread,
+  );
+
+  if (direct !== undefined) return direct;
+
+  for (const group of Object.values(items[INBOX_SCOPE_KIND.TASK])) {
+    const found = group.find(
+      (item) => item.agentId === agentId && managerAskMessage(item, agentKind) === thread,
+    );
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
 function useDraftEditor(
   tasks: TasksControl,
   inboxItems: AppInboxItems | undefined,
@@ -284,12 +313,15 @@ function useDraftEditor(
 function DraftsList({
   workspaceId,
   tasks,
+  skills,
 }: {
   workspaceId: string | undefined;
   tasks: TasksControl;
+  skills: SkillSource | undefined;
 }): React.JSX.Element {
   const drafts = useWorkspaceDrafts(workspaceId);
   const inboxItems = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
+  const { agents } = useTaskListCollections();
   const edit = useDraftEditor(tasks, inboxItems);
   const openPlace = useOpenPlace();
 
@@ -303,19 +335,30 @@ function DraftsList({
 
   return (
     <FeedList label={WORDS.DRAFTS_LIST}>
-      {drafts.map((draft) => (
-        <DraftCard
-          key={JSON.stringify(draft.place)}
-          draft={draft}
-          item={
-            draft.place.kind === DRAFT_PLACE.INBOX
-              ? findInboxItem(inboxItems, draft.place)
-              : undefined
-          }
-          onEdit={() => edit(draft)}
-          onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
-        />
-      ))}
+      {drafts.map((draft) => {
+        const item =
+          draft.place.kind === DRAFT_PLACE.INBOX
+            ? findInboxItem(inboxItems, draft.place)
+            : draft.place.thread === undefined
+              ? undefined
+              : findManagerThreadItem(
+                  inboxItems,
+                  draft.place.agentId,
+                  agents.get(draft.place.agentId)?.kind,
+                  draft.place.thread,
+                );
+
+        return (
+          <DraftCard
+            key={JSON.stringify(draft.place)}
+            draft={draft}
+            item={item}
+            skills={skills}
+            onEdit={() => edit(draft)}
+            onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
+          />
+        );
+      })}
     </FeedList>
   );
 }
@@ -407,7 +450,7 @@ export function DraftsPage({
             }
           >
             {tab === DRAFTS_TAB.DRAFTS ? (
-              <DraftsList workspaceId={workspaceId} tasks={tasks} />
+              <DraftsList workspaceId={workspaceId} tasks={tasks} skills={skills} />
             ) : (
               <SentList listed={listed} tasks={tasks} />
             )}
