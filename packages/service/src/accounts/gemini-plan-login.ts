@@ -25,6 +25,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
+import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
 import { providerKeyRejected } from "./provider-key-rejected.js";
@@ -179,16 +180,18 @@ const sandboxDeleted = (sandboxName: string) =>
 const sandboxDeletedLater = (sandboxName: string) =>
   afterResponse("A Google AI plan login's sandbox delete", sandboxDeleted(sandboxName));
 
-const loginStarted = (sandboxName: string, image: string) =>
+const loginStarted = (sandboxName: string, fromBase: AgentBaseSeam) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    yield* api.create({
-      name: sandboxName,
-      from: { image },
-      tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
-      env: {},
-      user: { name: AGENT_USER, homeFolders: [] },
-    });
+    yield* fromBase((from) =>
+      api.create({
+        name: sandboxName,
+        from: { snapshotId: from.snapshotId },
+        tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
+        env: {},
+        ...(from.holdsUser ? undefined : { user: { name: AGENT_USER, homeFolders: [] } }),
+      }),
+    );
     yield* asRoot(sandboxName, agyInstallScript());
 
     return yield* api.start(sandboxName, {
@@ -200,9 +203,13 @@ const loginStarted = (sandboxName: string, image: string) =>
     });
   });
 
-const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, image: string) =>
+const loginProvisioned = (
+  owner: GeminiPlanLoginOwner,
+  sandboxName: string,
+  fromBase: AgentBaseSeam,
+) =>
   Effect.gen(function* () {
-    const commandId = yield* Effect.option(loginStarted(sandboxName, image));
+    const commandId = yield* Effect.option(loginStarted(sandboxName, fromBase));
 
     if (Option.isNone(commandId)) {
       const settled = yield* settleGeminiPlanLogin(owner, GEMINI_PLAN_LOGIN.REFUSED);
@@ -222,7 +229,7 @@ const loginProvisioned = (owner: GeminiPlanLoginOwner, sandboxName: string, imag
 
 export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
-  image: string,
+  fromBase: AgentBaseSeam,
   landing: GeminiPlanLanding = {},
 ) {
   const owner: GeminiPlanLoginOwner = { userId, loginId: randomUUID() };
@@ -233,7 +240,7 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
   yield* afterResponse(
     "A Google AI plan login's sandbox",
-    loginProvisioned(owner, sandboxName, image),
+    loginProvisioned(owner, sandboxName, fromBase),
   );
 
   const start: GeminiPlanLoginStartAnswer = {

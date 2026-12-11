@@ -65,7 +65,6 @@ import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
   AGENT_OWN_DRIVE,
-  type AgentSnapshotSource,
   agentSandboxName,
   agentSandboxOf,
   agentSandboxTags,
@@ -75,7 +74,7 @@ import {
   reopenedOf,
   SANDBOX_ENV,
 } from "../agent-sandbox-open.js";
-import { AgentImage } from "../coder-host/agent-image.js";
+import { AgentImage, type AgentSnapshotSource } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentRepositoryRead,
