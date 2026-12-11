@@ -5,7 +5,9 @@ import type { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../github/github-app.js";
 import type { HostedRefusal } from "../http/http-effect.js";
+import type { IntegrationConnect } from "../integrations/integration-connect.js";
 import type { ModelCatalog } from "../providers/model-catalog.js";
+import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
 
 interface SetupConfirmReach {
   readonly userId: string;
@@ -17,7 +19,9 @@ type SetupConfirmServices =
   | GitHubApp
   | HttpClient.HttpClient
   | ModelCatalog
-  | Sandbox;
+  | Sandbox
+  | IntegrationConnect
+  | SentryApp;
 
 export type SetupConfirmWrite = Effect.Effect<void, HostedRefusal, SetupConfirmServices>;
 

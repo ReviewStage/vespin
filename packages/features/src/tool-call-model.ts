@@ -1612,6 +1612,8 @@ const AGENT_TOOL_VIEWS = {
   [AGENT_TOOL.RANK_INBOX]: ({ input, output }) =>
     namedCall(CALL_KIND.OTHER, input, output, undefined),
   [AGENT_TOOL.SKILLS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "action"),
+  [AGENT_TOOL.WORKSPACE_SETUP]: ({ input, output }) =>
+    namedCall(CALL_KIND.OTHER, input, output, "subject"),
 } as const satisfies Record<AgentTool, ToolReader>;
 
 type RetiredTool = Exclude<

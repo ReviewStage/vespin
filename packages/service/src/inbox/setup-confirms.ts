@@ -7,11 +7,15 @@ import {
 } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
 import { confirmedSettingWrite } from "../accounts/setting-writes.js";
+import { WORKSPACE_SETUP_CONFIRMS } from "../accounts/workspace-setup-confirms.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { SKILL_CONFIRMS } from "../installed-skills/skill-confirms.js";
 import type { SetupConfirm, SetupConfirmWrite } from "./setup-confirm.js";
 
-const CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([...SKILL_CONFIRMS]);
+const CONFIRMS: ReadonlyMap<string, SetupConfirm> = new Map([
+  ...SKILL_CONFIRMS,
+  ...WORKSPACE_SETUP_CONFIRMS,
+]);
 
 export const confirmedSetupWrite = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,

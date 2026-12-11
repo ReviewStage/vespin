@@ -118,6 +118,7 @@ import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
+import { runWorkspaceSetup } from "./workspace-setup-tool.js";
 
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -1649,6 +1650,60 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
       assert.deepEqual([before, yield* listedNames], [true, false]);
     }),
+  );
+
+  it.effect(
+    "the setup tool's remove member posts a card, and only the owner's press removes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, db, message, transcript, run } = yield* managerOpened;
+        yield* joinWorkspace(manager.organizationId, other);
+
+        const memberNow = Effect.map(
+          db
+            .select({ id: member.id })
+            .from(member)
+            .where(
+              and(eq(member.userId, other), eq(member.organizationId, manager.organizationId)),
+            ),
+          (rows) => rows.length === 1,
+        );
+
+        const posted = yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "remove", subject: "members", id: other }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const before = yield* memberNow;
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const pressed = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.deepEqual(
+          {
+            before,
+            pressed: pressed.status,
+            after: yield* memberNow,
+            heard: (yield* transcript()).lines.some((line) => line?.includes(": changed: ")),
+          },
+          { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
+        );
+      }),
   );
 
   it.effect(
