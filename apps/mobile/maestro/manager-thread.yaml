@@ -158,15 +158,6 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: manager-thread-drafted
-- runFlow:
-    file: subflows/scroll-in.yaml
-    env:
-      ELEMENT: "4 replies & 1 draft.*"
-      DIRECTION: UP
-      BESIDE: ${FLOATING_TABS}
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: manager-thread-drafted-replies
 - scrollUntilVisible:
     element: "invite-preview.png"
     direction: UP
