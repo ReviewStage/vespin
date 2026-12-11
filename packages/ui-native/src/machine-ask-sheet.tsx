@@ -22,6 +22,7 @@ import {
   presentationDetents,
   presentationDragIndicator,
   resizable,
+  scrollDismissesKeyboard,
   textFieldStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { MACHINE_ASK_DECISION, type MachineAskDecision } from "@repo/features/machine-ask-wire";
@@ -210,7 +211,7 @@ function AskSubject({ subject }: { readonly subject: MachineAskSheetSubject }) {
 function SheetFace({ says, acts }: { readonly says: ReactNode; readonly acts: ReactNode }) {
   return (
     <VStack spacing={SPACE.S4}>
-      <Scroll bar={SCROLL_BAR.APART}>
+      <Scroll bar={SCROLL_BAR.APART} modifiers={[scrollDismissesKeyboard("interactively")]}>
         <VStack
           alignment="leading"
           spacing={SPACE.S4}
