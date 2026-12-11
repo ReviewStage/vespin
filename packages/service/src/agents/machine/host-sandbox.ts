@@ -114,7 +114,7 @@ const HOST_SANDBOX = {
     Duration.minutes(1),
   ),
   RUN_LIMIT: Duration.minutes(10),
-  PUBLISH_WAIT: Duration.minutes(21),
+  PUBLISH_WAIT: Duration.minutes(12),
   EXIT_WAIT: Duration.seconds(2),
   DEFAULT_VCPUS: SANDBOX_SIZE.VCPUS,
   MIB_PER_VCPU: SANDBOX_SIZE.MEMORY_GB_PER_VCPU * 1024,

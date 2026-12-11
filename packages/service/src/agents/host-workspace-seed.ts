@@ -6,6 +6,7 @@ import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
   recordHostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedLost,
   recordHostWorkspaceSeedPublished,
 } from "@repo/database/models/host-workspace-seeds";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
@@ -88,7 +89,7 @@ export interface SeedRound {
   readonly landed: readonly string[];
   readonly settled: readonly string[];
   readonly done: boolean;
-  readonly builderGone: boolean;
+  readonly unfinished: boolean;
 }
 
 function digestOf(key: HostWorkspaceSeedKey): string {
@@ -199,21 +200,24 @@ const builderOpened = (key: HostWorkspaceSeedKey, base: string) =>
     const host = yield* HostSandbox;
     const name = seedBuilderName(key);
 
-    if ((yield* api.get(name)) !== undefined) yield* api.delete(name);
+    yield* api.delete(name);
 
     const opened = yield* host.seedBuilderOpened({ ...key, name, base });
     const place = { name, running: opened.running } satisfies SandboxRunning;
-    const handed = yield* api.run(place, WORKSPACE_TO_AGENT);
 
-    if (handed.exitCode !== 0) {
-      return yield* new SandboxUnavailable({
-        detail: "the seed was not handed to the agent's user",
-      });
-    }
+    return yield* Effect.gen(function* () {
+      const handed = yield* api.run(place, WORKSPACE_TO_AGENT);
 
-    yield* handoverWarned(handed);
+      if (handed.exitCode !== 0) {
+        return yield* new SandboxUnavailable({
+          detail: "the seed was not handed to the agent's user",
+        });
+      }
 
-    return place;
+      yield* handoverWarned(handed);
+
+      return place;
+    }).pipe(Effect.onError(() => Effect.ignore(api.delete(name))));
   });
 
 export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
@@ -255,7 +259,10 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   };
 
   const pruned = standing.filter((folder) => !wanted.has(folder));
-  yield* prunedIn(yield* Sandbox, place, pruned);
+  const api = yield* Sandbox;
+  yield* prunedIn(api, place, pruned).pipe(
+    Effect.onError(() => Effect.ignore(api.delete(place.name))),
+  );
 
   yield* Effect.logInfo(
     `a Mac's workspace seed build opened: ${missing.length} repositories to copy, ${pruned.length} pruned`,
@@ -334,7 +341,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     landed: [],
     settled: [],
     done: false,
-    builderGone: false,
+    unfinished: false,
   } satisfies SeedRound;
 }, Effect.scoped);
 
@@ -352,7 +359,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
   ) {
     yield* Effect.logWarning("a Mac's workspace seed builder stopped while it copied");
 
-    return { ...round, done: true, builderGone: true } satisfies SeedRound;
+    return { ...round, done: true, unfinished: true } satisfies SeedRound;
   }
 
   yield* keptUp(builder);
@@ -407,6 +414,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
     ],
     settled: [...settled],
     done: ended,
+    unfinished: ended && progress.state !== COPY_STATE.DONE,
   } satisfies SeedRound;
 }, Effect.scoped);
 
@@ -464,8 +472,10 @@ export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(function* (
   }
 
   const kept =
-    up && round?.builderGone !== true && (landed.length > 0 || builder.pruned)
-      ? yield* published(builder, landed)
+    up && round?.unfinished !== true && (landed.length > 0 || builder.pruned)
+      ? yield* published(builder, landed).pipe(
+          Effect.onError(() => Effect.ignore(api.delete(builder.name))),
+        )
       : false;
 
   yield* api.delete(builder.name);
@@ -514,19 +524,48 @@ const seedMissesAny = (key: HostWorkspaceSeedKey, held: readonly string[]) =>
     ),
   );
 
-export const launchSeedOf = Effect.fn("web/launchSeedOf")(function* (agent: {
+interface LaunchingAgent {
   readonly id: string;
   readonly sandboxProvider?: string | null;
-}) {
-  if (agent.sandboxProvider !== SANDBOX_PROVIDER.HOST) return undefined;
-  const app = yield* Effect.serviceOption(GitHubApp);
-  const owner = yield* hostAgentOf(agent.id);
+}
 
-  if (Option.isNone(app) || Option.isNone(owner) || owner.value.organizationId === null) {
-    return undefined;
-  }
+const launchKeyOf = (agent: LaunchingAgent) =>
+  Effect.gen(function* () {
+    if (agent.sandboxProvider !== SANDBOX_PROVIDER.HOST) return undefined;
+    const app = yield* Effect.serviceOption(GitHubApp);
+    const owner = yield* hostAgentOf(agent.id);
 
-  const key = { ...owner.value, organizationId: owner.value.organizationId };
+    if (Option.isNone(app) || Option.isNone(owner) || owner.value.organizationId === null) {
+      return undefined;
+    }
+
+    return {
+      app: app.value,
+      key: { ...owner.value, organizationId: owner.value.organizationId },
+    };
+  });
+
+export const launchSeedLost = Effect.fn("web/launchSeedLost")(function* (
+  agent: LaunchingAgent,
+  base: string,
+) {
+  const launch = yield* launchKeyOf(agent);
+
+  if (launch === undefined) return;
+  yield* recordHostWorkspaceSeedLost(launch.key, base);
+  yield* afterResponse(
+    "a lost Mac workspace seed's rebuild",
+    Effect.gen(function* () {
+      yield* (yield* HostSeedBuilds).started(launch.key);
+    }),
+  );
+});
+
+export const launchSeedOf = Effect.fn("web/launchSeedOf")(function* (agent: LaunchingAgent) {
+  const launch = yield* launchKeyOf(agent);
+
+  if (launch === undefined) return undefined;
+  const { app, key } = launch;
   const machine = yield* hostMachineOf(key.userId, key.deviceId);
 
   if (!Option.exists(machine, (each) => each.seeds)) return undefined;
@@ -542,7 +581,7 @@ export const launchSeedOf = Effect.fn("web/launchSeedOf")(function* (agent: {
     Effect.gen(function* () {
       if (!(yield* seedMissesAny(key, held))) return;
       yield* (yield* HostSeedBuilds).started(key);
-    }).pipe(Effect.provideService(GitHubApp, app.value)),
+    }).pipe(Effect.provideService(GitHubApp, app)),
   );
 
   return Option.match(seed, { onNone: () => undefined, onSome: (each) => each.base });

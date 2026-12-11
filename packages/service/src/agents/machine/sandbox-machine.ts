@@ -91,7 +91,7 @@ import {
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
-import { launchSeedOf } from "../host-workspace-seed.js";
+import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   GROUP_WRITES,
@@ -373,6 +373,16 @@ const FROM_IMAGE: CreateAttempt = {
   snapshot: undefined,
   drive: AGENT_OWN_DRIVE,
 };
+
+function seedBaseOf(attempt: CreateAttempt): string | undefined {
+  const drive = attempt.drive;
+
+  if (drive === undefined || drive.at !== REPOSITORY_SANDBOX_CONTRACT.PATH.SEED) return undefined;
+
+  if (!("fork" in drive) || !("base" in drive.fork)) return undefined;
+
+  return drive.fork.base;
+}
 
 function snapshotUnusable(failure: { readonly _tag: string }): boolean {
   return Predicate.isTagged(failure, "SnapshotGone") || Predicate.isTagged(failure, "SandboxGone");
@@ -1019,6 +1029,16 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           ));
 
         if (!gone) return opened;
+        const lostSeed = seedBaseOf(attempt);
+
+        if (lostSeed !== undefined) {
+          yield* launchSeedLost(agent, lostSeed).pipe(
+            Effect.catch((failure) =>
+              Effect.logWarning(`a Mac's lost workspace seed was not forgotten: ${failure._tag}`),
+            ),
+          );
+        }
+
         yield* Effect.logWarning(
           `An agent's sandbox was not created from its ${attempt.from}${attempt.drive === undefined ? "" : " with a forked drive"}, which was gone`,
         );
