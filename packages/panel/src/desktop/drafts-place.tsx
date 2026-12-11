@@ -1,9 +1,14 @@
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
+import type { AppInboxItems } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
 import {
   CHOICE_BAR_LOOK,
+  ChannelMessage,
   ChoiceBar,
   COLLECTION_STATE,
   CollectionPage,
@@ -11,7 +16,10 @@ import {
   EmptyState,
   ERROR_STATE_PLACEMENT,
   ErrorState,
+  FeedCardSkeleton,
   PAGE_FRAME,
+  SKELETON_KIND,
+  Skeleton,
   STATUS_TONE,
   Toolbar,
 } from "@repo/ui";
@@ -20,15 +28,24 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
-import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
+import {
+  DRAFT_PLACE,
+  type InboxPlace,
+  type KeptDraft,
+  type ListedDraftPlace,
+} from "../composer-drafts.js";
+import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
+import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";
+import { INBOX_ITEMS_REACH, useInboxItems } from "../tasks/use-inbox-items.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
@@ -171,6 +188,36 @@ function DraftsHead({
   );
 }
 
+const SENT_SKELETON_CARDS = [
+  { place: "10rem", lines: ["72%", "48%"] },
+  { place: "8.5rem", lines: ["64%"] },
+  { place: "11rem", lines: ["80%", "54%"] },
+] as const;
+
+const SKELETON_NAME = "6.5rem";
+
+const SKELETON_TIME = "3.5rem";
+
+function SentListSkeleton(): React.JSX.Element {
+  return (
+    <FeedList label={WORDS.READING_SENT}>
+      {SENT_SKELETON_CARDS.map((card, at) => (
+        <FeedCardSkeleton key={at} place={card.place}>
+          <ChannelMessage
+            avatar={<Skeleton kind={SKELETON_KIND.CIRCLE} width="var(--spacing-channel-avatar)" />}
+            name={<Skeleton width={SKELETON_NAME} />}
+            at={<Skeleton width={SKELETON_TIME} />}
+          >
+            {card.lines.map((width) => (
+              <Skeleton key={width} width={width} />
+            ))}
+          </ChannelMessage>
+        </FeedCardSkeleton>
+      ))}
+    </FeedList>
+  );
+}
+
 function FeedList({ label, children }: { label: string; children: ReactNode }): ReactNode {
   return (
     <section aria-label={label} className="flex min-w-0 flex-col gap-block-gap py-block-gap">
@@ -179,11 +226,45 @@ function FeedList({ label, children }: { label: string; children: ReactNode }): 
   );
 }
 
-function useDraftEditor(tasks: TasksControl): (draft: KeptDraft<ListedDraftPlace>) => void {
+function findInboxItem(items: AppInboxItems | undefined, place: InboxPlace): InboxItem | undefined {
+  if (items === undefined) return undefined;
+
+  const list =
+    place.taskId === null
+      ? items.agents?.[place.agentId]
+      : items[INBOX_SCOPE_KIND.TASK][place.taskId];
+
+  const direct = list?.find((item) => item.id === place.itemId);
+
+  if (direct !== undefined) return direct;
+
+  for (const group of Object.values(items[INBOX_SCOPE_KIND.TASK])) {
+    const found = group.find((item) => item.id === place.itemId);
+
+    if (found !== undefined) return found;
+  }
+
+  for (const group of Object.values(items.agents ?? {})) {
+    const found = group.find((item) => item.id === place.itemId);
+
+    if (found !== undefined) return found;
+  }
+
+  return undefined;
+}
+
+function useDraftEditor(
+  tasks: TasksControl,
+  inboxItems: AppInboxItems | undefined,
+): (draft: KeptDraft<ListedDraftPlace>) => void {
   const openPlace = useOpenPlace();
+  const openManagerAsk = useOpenManagerAsk(tasks);
 
   return ({ place }) => {
     if (place.kind === DRAFT_PLACE.INBOX) {
+      const item = findInboxItem(inboxItems, place);
+
+      if (item !== undefined && openManagerAsk(item)) return;
       openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
 
       return;
@@ -208,7 +289,8 @@ function DraftsList({
   tasks: TasksControl;
 }): React.JSX.Element {
   const drafts = useWorkspaceDrafts(workspaceId);
-  const edit = useDraftEditor(tasks);
+  const inboxItems = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
+  const edit = useDraftEditor(tasks, inboxItems);
   const openPlace = useOpenPlace();
 
   if (drafts.length === 0) {
@@ -225,6 +307,11 @@ function DraftsList({
         <DraftCard
           key={JSON.stringify(draft.place)}
           draft={draft}
+          item={
+            draft.place.kind === DRAFT_PLACE.INBOX
+              ? findInboxItem(inboxItems, draft.place)
+              : undefined
+          }
           onEdit={() => edit(draft)}
           onOpenAgent={() => openPlace?.(agentPlace(draft.place.agentId, draft.place.taskId))}
         />
@@ -271,7 +358,7 @@ function SentList({
   );
 }
 
-function DraftsPage({
+export function DraftsPage({
   tasks,
   room,
   phoneStart,
@@ -288,41 +375,46 @@ function DraftsPage({
   const listed = sent.data !== undefined && "messages" in sent.data ? sent.data.messages : [];
 
   return (
-    <PlaceSkillFiles source={skills}>
-      <CollectionPage
-        frame={PAGE_FRAME.TOOLBAR}
-        label={DRAFTS_AND_SENT_WORDS}
-        subject={workspaceId}
-        toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
-        filters={
-          <ReplayUnmask>
-            <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
-          </ReplayUnmask>
-        }
-        state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
-        loadingLabel={WORDS.READING_SENT}
-        empty={
-          <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
-            {WORDS.NO_SENT_LINE}
-          </EmptyState>
-        }
-        error={
-          <ErrorState
-            failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
-            onRetry={() => void sent.refetch()}
-            placement={ERROR_STATE_PLACEMENT.CENTERED}
+    <LinkWorkspaceProvider value={tasks.workspace?.slug ?? tasks.workspace?.id}>
+      <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
+        <PlaceSkillFiles source={skills}>
+          <CollectionPage
+            frame={PAGE_FRAME.TOOLBAR}
+            label={DRAFTS_AND_SENT_WORDS}
+            subject={workspaceId}
+            toolbar={<DraftsHead room={room} phoneStart={phoneStart} />}
+            filters={
+              <ReplayUnmask>
+                <DraftsTabs tab={tab} drafts={drafts} onTab={setTab} />
+              </ReplayUnmask>
+            }
+            state={tab === DRAFTS_TAB.DRAFTS ? COLLECTION_STATE.READY : sentState(sent)}
+            loadingLabel={WORDS.READING_SENT}
+            skeleton={<SentListSkeleton />}
+            empty={
+              <EmptyState icon={<GLYPH.DRAFTS_AND_SENT />} title={WORDS.NO_SENT} replayUnmasked>
+                {WORDS.NO_SENT_LINE}
+              </EmptyState>
+            }
+            error={
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.SENT_READ)}
+                onRetry={() => void sent.refetch()}
+                placement={ERROR_STATE_PLACEMENT.CENTERED}
+              >
+                {WORDS.SENT_UNREAD}
+              </ErrorState>
+            }
           >
-            {WORDS.SENT_UNREAD}
-          </ErrorState>
-        }
-      >
-        {tab === DRAFTS_TAB.DRAFTS ? (
-          <DraftsList workspaceId={workspaceId} tasks={tasks} />
-        ) : (
-          <SentList listed={listed} tasks={tasks} />
-        )}
-      </CollectionPage>
-    </PlaceSkillFiles>
+            {tab === DRAFTS_TAB.DRAFTS ? (
+              <DraftsList workspaceId={workspaceId} tasks={tasks} />
+            ) : (
+              <SentList listed={listed} tasks={tasks} />
+            )}
+          </CollectionPage>
+        </PlaceSkillFiles>
+      </MemberDirectory>
+    </LinkWorkspaceProvider>
   );
 }
 
