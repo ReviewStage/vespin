@@ -21,7 +21,7 @@ import type { ComposerPills, PillFieldHandle } from "@repo/ui-native/share-sheet
 import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { shareExtensionModule } from "./share-extension-module.js";
-import { sendFromExtension } from "./share-extension-send.js";
+import { extensionToken, sendFromExtension } from "./share-extension-send.js";
 import { SharePage, type SharePageBarProps } from "./share-page.js";
 
 const PAGE_PHASE = {
@@ -162,7 +162,7 @@ export function ShareExtensionPage() {
       return;
     }
 
-    const token = (await shareExtensionModule.accessToken().catch(() => null)) ?? undefined;
+    const token = await extensionToken(snapshot.service.origin).catch(() => undefined);
 
     const answer = await sendFromExtension(sending, token, {
       origin: snapshot.service.origin,

@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import { type FakeResponder, fakeHttpClientLayer } from "@repo/wire/testing";
+import { Effect } from "effect";
+import { shareSignInToken, vaultTokensFor } from "./vault-tokens.js";
+
+const ACCOUNT_EMAIL = "developer@example.com";
+
+const KEPT_VAULT = JSON.stringify({
+  accessToken: "expired-access",
+  refreshToken: "kept-refresh",
+  accountEmail: ACCOUNT_EMAIL,
+});
+
+it.effect(
+  "a share made after its token expired renews with the vault's refresh token and keeps the rotated pair for the app",
+  () =>
+    Effect.gen(function* () {
+      const asked: URLSearchParams[] = [];
+      const kept: { vaultText: string; accessToken: string; expiresAt: number }[] = [];
+
+      const fetch: FakeResponder = async (input, init) => {
+        const request = new Request(input, init);
+        assert.equal(new URL(request.url).pathname, "/api/auth/oauth2/token");
+        asked.push(new URLSearchParams(await request.text()));
+
+        return new Response(
+          JSON.stringify({ access_token: "renewed-access", refresh_token: "rotated-refresh" }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      };
+
+      const token = yield* shareSignInToken({
+        keptToken: undefined,
+        vaultText: KEPT_VAULT,
+        keepRenewed: (renewed) => Effect.sync(() => kept.push(renewed)),
+        accountBaseUrl: "https://vespin.test/api/auth",
+        httpClient: fakeHttpClientLayer(fetch),
+      });
+
+      assert.equal(token, "renewed-access");
+      assert.deepEqual(
+        asked.map((form) => [
+          form.get("grant_type"),
+          form.get("refresh_token"),
+          form.get("client_id"),
+        ]),
+        [["refresh_token", "kept-refresh", "ios"]],
+      );
+      assert.deepEqual(
+        kept.map((renewed) => ({
+          tokens: vaultTokensFor(renewed.vaultText, ACCOUNT_EMAIL),
+          accessToken: renewed.accessToken,
+          expiresAt: renewed.expiresAt,
+        })),
+        [
+          {
+            tokens: { accessToken: "renewed-access", refreshToken: "rotated-refresh" },
+            accessToken: "renewed-access",
+            expiresAt: 50 * 60 * 1000,
+          },
+        ],
+      );
+    }),
+);
