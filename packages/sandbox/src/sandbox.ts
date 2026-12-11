@@ -79,6 +79,7 @@ export interface SandboxService {
     target: SandboxTarget,
     expiresAfter: Duration.Duration,
   ) => Effect.Effect<string, SandboxError>;
+  readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
   readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
 }
 
@@ -94,6 +95,10 @@ export const EndedSessionsOnDelete = Context.Reference<
 >("@repo/sandbox/EndedSessionsOnDelete", { defaultValue: () => () => Effect.void });
 
 export const SANDBOX_LEASE_TTL = Duration.minutes(5);
+
+export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
+
+export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AWAY_GRACE);
 
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
