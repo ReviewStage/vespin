@@ -38,7 +38,6 @@ function offersFor(me: string) {
     pages: [],
     viewedAgent: undefined,
     pullRequests: [],
-    onNewTerminal: () => undefined,
     cards: {
       agents,
       held: NOTHING_HELD,
@@ -62,18 +61,5 @@ test("a host agent's Browser row stands disabled, saying the browser isn't on it
   assert.equal(
     browserRowFor("user-teammate")?.disabled,
     "Not available on the agent's machine yet",
-  );
-});
-
-test("a host agent's Cloud Terminal row stands disabled and off the chord, saying a terminal isn't on its Mac yet, naming the Mac to its owner alone", () => {
-  const own = offersFor(OWNER)(ADD_SECTION.CLOUD);
-
-  assert.deepEqual(
-    [own?.disabled, own?.command, offersFor("user-teammate")(ADD_SECTION.CLOUD)?.disabled],
-    [
-      "Not available on Ada's MacBook Pro yet",
-      undefined,
-      "Not available on the agent's machine yet",
-    ],
   );
 });

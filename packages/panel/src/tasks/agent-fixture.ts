@@ -65,15 +65,6 @@ import {
   type TaskTreeEntry,
 } from "@repo/features/task-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
-import {
-  TERMINAL_CONNECTION,
-  TERMINAL_PORT_CHANNEL,
-  TERMINAL_PORT_MESSAGE,
-  TERMINAL_REFUSAL,
-  type TerminalConnection,
-  type TerminalPortOutbound,
-} from "@repo/features/terminal-acts";
-import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppHeldById,
@@ -90,7 +81,7 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_PAGE } from "@repo/host/fixture-stage";
-import { agentTab, changesTab, fileTab, pageTab, terminalTab } from "@repo/ui/tab-strip-model";
+import { agentTab, changesTab, fileTab, pageTab } from "@repo/ui/tab-strip-model";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { longRunHold, longRunPicture, longRunTranscript } from "./agent-long-run-fixture.js";
 import { voiceLiveHold, voiceLiveTranscript, voiceTranscript } from "./agent-voice-fixture.js";
@@ -115,7 +106,6 @@ function buttonLink(buttonId: string): string {
 }
 
 const TURN_ID = "5d9f3b7c-2e4a-4f6b-8c8d-3e5f7a9b1c2d";
-const SHELL_ID = "6e0a4c8d-3f5b-4a7c-9d9e-4f6a8b0c2d3e";
 
 const STARTED_AT = Date.parse("2026-10-07T16:42:00Z");
 const MINUTE = 60_000;
@@ -955,23 +945,6 @@ function treeAt(path: string): readonly TaskTreeEntry[] {
 
 const OPENED_FILE = "src/members/invite.ts";
 
-const TERMINAL_STAGE = {
-  SANDBOX: "sandbox",
-  REFUSED: "refused",
-  HELD: "held",
-  PORT: "port",
-} as const;
-
-type TerminalStage =
-  | { readonly kind: typeof TERMINAL_STAGE.SANDBOX; readonly sandbox: SandboxState }
-  | { readonly kind: typeof TERMINAL_STAGE.REFUSED }
-  | { readonly kind: typeof TERMINAL_STAGE.HELD }
-  | {
-      readonly kind: typeof TERMINAL_STAGE.PORT;
-      readonly after?: TerminalConnection;
-      readonly code?: number;
-    };
-
 const TRANSCRIPT_LENGTH = {
   SHORT: "short",
   LONG: "long",
@@ -1000,7 +973,6 @@ type AgentStage =
     }
   | { readonly file: string }
   | { readonly page: string }
-  | { readonly terminal: TerminalStage }
   | { readonly description: true };
 
 const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage>([
@@ -1020,78 +992,9 @@ const AGENT_STAGES: ReadonlyMap<string, AgentStage> = new Map<string, AgentStage
   [RUN_PROFILE.AGENT_FILES, { view: PULL_REQUEST_VIEW.FILES }],
   [RUN_PROFILE.AGENT_CHAPTERS, { view: PULL_REQUEST_VIEW.CHAPTERS }],
   [RUN_PROFILE.AGENT_FILE, { file: OPENED_FILE }],
-  [RUN_PROFILE.AGENT_TERMINAL, { terminal: { kind: TERMINAL_STAGE.PORT } }],
-  [RUN_PROFILE.AGENT_TERMINAL_CONNECTING, { terminal: { kind: TERMINAL_STAGE.HELD } }],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_RECONNECTING,
-    { terminal: { kind: TERMINAL_STAGE.PORT, after: TERMINAL_CONNECTION.RECONNECTING } },
-  ],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_IDLE,
-    { terminal: { kind: TERMINAL_STAGE.PORT, after: TERMINAL_CONNECTION.IDLE } },
-  ],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_EXITED,
-    { terminal: { kind: TERMINAL_STAGE.PORT, after: TERMINAL_CONNECTION.EXITED, code: 0 } },
-  ],
-  [
-    RUN_PROFILE.AGENT_TERMINAL_STARTING,
-    { terminal: { kind: TERMINAL_STAGE.SANDBOX, sandbox: SANDBOX_STATE.STARTING } },
-  ],
-  [RUN_PROFILE.AGENT_TERMINAL_UNREACHABLE, { terminal: { kind: TERMINAL_STAGE.REFUSED } }],
   [RUN_PROFILE.AGENT_PAGE, { page: FIXTURE_PAGE.id }],
   [RUN_PROFILE.TASKS_COMMENTS, { description: true }],
 ]);
-
-const FIXTURE_TERMINAL_TAB = "6c4f8dae-2a5b-4e9c-9d4f-6b8c0d2e4a53";
-
-const SHELL = {
-  id: SHELL_ID,
-  title: "zsh",
-  command: "zsh",
-  cwd: "/vercel/sandbox/relay",
-  running: false,
-};
-
-const SHELL_SCREEN = [
-  "ada@sandbox relay % pnpm test src/members",
-  "",
-  " ✓ src/members/invite.test.ts (1 test) 12ms",
-  "",
-  " Test Files  1 passed (1)",
-  "      Tests  1 passed (1)",
-  "",
-  "ada@sandbox relay % ",
-].join("\r\n");
-
-let heldPort: MessagePort | undefined;
-
-function closeHeldPort(): void {
-  heldPort?.close();
-  heldPort = undefined;
-}
-
-function postShellPort(stage: Extract<TerminalStage, { kind: typeof TERMINAL_STAGE.PORT }>): void {
-  closeHeldPort();
-  const channel = new MessageChannel();
-  heldPort = channel.port1;
-
-  const said: TerminalPortOutbound[] = [
-    { type: TERMINAL_PORT_MESSAGE.STATE, state: TERMINAL_CONNECTION.ATTACHED },
-    { type: TERMINAL_PORT_MESSAGE.OUTPUT, data: new TextEncoder().encode(SHELL_SCREEN) },
-  ];
-
-  if (stage.after !== undefined) {
-    said.push({ type: TERMINAL_PORT_MESSAGE.STATE, state: stage.after, code: stage.code });
-  }
-
-  for (const message of said) channel.port1.postMessage(message);
-  window.postMessage(
-    { channel: TERMINAL_PORT_CHANNEL, ticket: { agentId: FIXTURE_AGENT_ID, terminalId: SHELL_ID } },
-    "*",
-    [channel.port2],
-  );
-}
 
 function stagedTranscript(stage: AgentStage): AppTranscript {
   if (longRun(stage)) return longRunTranscript();
@@ -1121,10 +1024,6 @@ function longRun(stage: AgentStage): boolean {
 
 function holdsCall(stage: AgentStage): boolean {
   return "view" in stage && stage.held === true;
-}
-
-function terminalStage(stage: AgentStage): TerminalStage | undefined {
-  return "terminal" in stage ? stage.terminal : undefined;
 }
 
 type StagedShare = { shared: { readonly port: number; readonly url: string } | null };
@@ -1238,29 +1137,6 @@ const ANSWERS: StagedAnswers = {
     return { shared: null };
   },
   [ACT_KIND.TASKS_TREE]: ({ path }) => listedAt(path, treeAt(path)),
-  [ACT_KIND.TERMINAL_CREATE]: (_payload, stage) => {
-    const terminal = terminalStage(stage);
-
-    if (terminal?.kind === TERMINAL_STAGE.REFUSED) {
-      return { failure: TERMINAL_REFUSAL.SANDBOX_UNANSWERED };
-    }
-
-    if (terminal?.kind === TERMINAL_STAGE.SANDBOX) {
-      return {
-        failure:
-          terminal.sandbox === SANDBOX_STATE.STOPPED
-            ? TERMINAL_REFUSAL.SANDBOX_STOPPED
-            : TERMINAL_REFUSAL.AGENT_NOT_READY,
-      };
-    }
-
-    return { terminal: SHELL };
-  },
-  [ACT_KIND.TERMINAL_ATTACH]: (_payload, stage) => {
-    const terminal = terminalStage(stage);
-
-    if (terminal?.kind === TERMINAL_STAGE.PORT) postShellPort(terminal);
-  },
 };
 
 export function agentTasksView(
@@ -1684,10 +1560,7 @@ export function agentSidePanel(
     return { ...panel, tab: page, pages: [page] };
   }
 
-  if ("description" in stage) return { ...panel, open: false, tab: undefined };
-  const terminal = terminalTab(FIXTURE_AGENT_ID, FIXTURE_TERMINAL_TAB, "Cloud 1");
-
-  return { ...panel, tab: terminal, terminals: [terminal] };
+  return { ...panel, open: false, tab: undefined };
 }
 
 export function agentActAnswer(

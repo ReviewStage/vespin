@@ -98,7 +98,6 @@ import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
-import { TerminalCommands } from "../tasks/terminal-commands.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
@@ -1170,10 +1169,6 @@ function DescriptionDocument({
       />
     );
 
-  const terminalHere = agentOfTab(
-    sideFocused && sidePanel.tab !== undefined ? sidePanel.tab : mainTabs.tab,
-  );
-
   const overviewShown = isOverviewTab(tab);
   const detailsWide = overviewShown && !phone;
 
@@ -1394,14 +1389,6 @@ function DescriptionDocument({
                             <DescriptionOutlineButton key={task.id} door={outline} />
                           ) : null}
                           <CopyChord copy={tasks.copy} />
-                          {terminalDoors.terminals ? (
-                            <TerminalCommands
-                              here={terminalHere}
-                              agents={agents}
-                              sidePanel={sidePanel}
-                              onShown={showSide}
-                            />
-                          ) : null}
                           {tasks.history.viewing === undefined ? (
                             <NewTabChord
                               onNewTab={
@@ -1438,7 +1425,6 @@ function DescriptionDocument({
                           }}
                           keys={!phone && !sideFocused}
                           shown={tasks.shown}
-                          onOpenTerminal={terminalDoors.onOpenTerminal}
                           onOpenLocal={terminalDoors.onOpenLocal}
                           onOpenBrowser={phone ? openBrowser : undefined}
                           onShowShell={terminalDoors.onShowShell}

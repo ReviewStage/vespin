@@ -1,6 +1,5 @@
-import { HOSTED_API_ERROR, terminalRelayAddress, webSocketOrigin } from "@repo/features";
+import { terminalRelayAddress, webSocketOrigin } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
-import { HOSTED_DEADLINE } from "@repo/features/hosted-link";
 import { openTerminalSocketOverWs } from "@repo/features/node";
 import { openedUnderCredential } from "@repo/features/relay-credential";
 import type { TerminalSocket } from "@repo/features/relay-socket";
@@ -27,7 +26,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command } from "effect/cli";
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, SIGN_IN_HINT, session } from "../session.js";
 
@@ -65,11 +64,8 @@ type SocketEnding =
 
 class RelayDropped extends Data.TaggedError("RelayDropped") {}
 
-const SANDBOX_STOPPED_WORDS =
-  "The agent's sandbox is stopped; resume it from the agent's Terminal tab, then run this again.";
-
 const ENDED_WORDS = {
-  [RELAY_SOCKET_END.STOPPED]: SANDBOX_STOPPED_WORDS,
+  [RELAY_SOCKET_END.STOPPED]: "The agent's sandbox is stopped, and its shells with it.",
   [RELAY_SOCKET_END.STARTING]: "The agent hasn't opened its sandbox yet.",
   [RELAY_SOCKET_END.GONE]: "The shell is gone: the agent was archived, or the shell ended.",
 } as const;
@@ -333,23 +329,11 @@ export const shellCommand = Command.make(
   {
     agent: agentArgument,
     shell: Argument.String("shell").pipe(
-      Argument.withDescription("The shell's id, from vespin agent shells (default: a new shell)"),
-      Argument.optional,
-    ),
-    title: Flag.String("title").pipe(
-      Flag.optional,
-      Flag.withDescription("The new shell's name in the Terminal tab"),
+      Argument.withDescription("The shell's id, from vespin agent shells"),
     ),
   },
-  ({ agent: agentId, shell, title }) =>
+  ({ agent: agentId, shell: terminalId }) =>
     Effect.gen(function* () {
-      if (Option.isSome(shell) && Option.isSome(title)) {
-        return yield* new CommandFailed({
-          exit: CLI_EXIT.USAGE,
-          message: "--title names a new shell; leave it out to attach to one that stands.",
-        });
-      }
-
       if (!process.stdin.isTTY || !process.stdout.isTTY) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
@@ -357,17 +341,16 @@ export const shellCommand = Command.make(
         });
       }
 
-      const terminalId = Option.isSome(shell)
-        ? shell.value
-        : (yield* askService(
-            (yield* session).hosted.agents.openTerminal,
-            {
-              params: { id: agentId },
-              body: Option.isSome(title) ? { title: title.value } : {},
-            },
-            HOSTED_DEADLINE.USUAL,
-            { [HOSTED_API_ERROR.SANDBOX_STOPPED]: SANDBOX_STOPPED_WORDS },
-          )).terminal.id;
+      const { terminals } = yield* askService((yield* session).hosted.agents.terminals, {
+        id: agentId,
+      });
+
+      if (!terminals.some((each) => each.id === terminalId && each.runAction !== undefined)) {
+        return yield* new CommandFailed({
+          exit: CLI_EXIT.REFUSED,
+          message: `No run action shell ${terminalId} in this agent's sandbox; vespin agent shells ${agentId} lists them.`,
+        });
+      }
 
       yield* note(`Attaching to shell ${terminalId}. Ctrl-] detaches and leaves it running.`);
       const ended = yield* attached(agentId, terminalId);
@@ -386,15 +369,13 @@ export const shellCommand = Command.make(
     }),
 ).pipe(
   Command.withDescription(
-    "Open a shell in an agent's sandbox, or attach to one of its Terminal tab's shells; Ctrl-] detaches",
+    "Attach to one of an agent's run action shells in its sandbox; Ctrl-] detaches",
   ),
   Command.withExamples([
-    { command: "vespin agent shell <id>", description: "A new shell in the agent's sandbox" },
     {
       command: "vespin agent shell <id> <shell>",
-      description: "Attach to a shell that stands, from vespin agent shells",
+      description: "Attach to a run action's shell, from vespin agent shells",
     },
-    { command: 'vespin agent shell <id> --title "dev server"', description: "A new shell, named" },
   ]),
 );
 
@@ -409,13 +390,13 @@ export const shellsCommand = Command.make("shells", { agent: agentArgument }, ({
         sandbox !== SANDBOX_STATE.RUNNING
           ? [`The agent's sandbox is ${sandbox}; it has no shells.`]
           : terminals.length === 0
-            ? ["No shells. vespin agent shell <id> opens one."]
+            ? ["No shells. vespin agent run <id> <action-id> starts one."]
             : columns(terminals.map((each) => [each.id, each.title, each.command, each.cwd])),
       ids: terminals.map((each) => each.id),
     });
   }),
 ).pipe(
-  Command.withDescription("List an agent's shells: its Terminal tab's, oldest first"),
+  Command.withDescription("List an agent's run action shells, oldest first"),
   Command.withExamples([
     { command: "vespin agent shells <id>", description: "The shells to attach to" },
   ]),
