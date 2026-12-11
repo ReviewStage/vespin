@@ -7,11 +7,14 @@ import {
   type InboxAnswers,
   type InboxItem,
   type InboxReadAsk,
+  SETUP_CARD,
 } from "@repo/features/inbox-wire";
 import { expect, it } from "vitest";
 import { chatAnswerBlocks, chatAskBlocks } from "./slack-chat-asks.js";
 
 const ASK_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+
+const NO_PLACE = { link: undefined, workspace: undefined };
 
 const STEPS = ["Press Mark done.", "Check the settled post."];
 
@@ -55,9 +58,35 @@ const TODO: InboxReadAsk = {
 it("leaves only an answered footer on the agent's settled ask", () => {
   const item = answeredItem(TODO, { reply: INBOX_REPLY.DONE, steps: [0, 1] });
 
-  expect(chatAskBlocks({ item }, undefined)).toEqual([
+  expect(chatAskBlocks({ item }, NO_PLACE)).toEqual([
     { type: "context", elements: [{ type: "mrkdwn", text: "Answered" }] },
   ]);
+});
+
+it("draws an open Connect card as a button to the integration's own Settings page", () => {
+  const { thread = [], ...rest } = answeredItem(
+    {
+      type: INBOX_ASK.SETUP,
+      card: SETUP_CARD.CONNECT,
+      key: "vercel",
+      title: "Connect Vercel",
+      status: INBOX_ASK_STATUS.OPEN,
+    },
+    { reply: INBOX_REPLY.DONE },
+  );
+
+  const item = { ...rest, status: INBOX_STATUS.OPEN, thread: thread.slice(0, 1) };
+  const blocks = chatAskBlocks({ item }, { link: undefined, workspace: "stage" });
+
+  expect(blocks).toContainEqual({
+    type: "actions",
+    elements: [
+      expect.objectContaining({
+        text: { type: "plain_text", text: "Connect Vercel" },
+        url: "https://vespin.dev/stage/settings/connected-accounts/vercel",
+      }),
+    ],
+  });
 });
 
 it.each([
