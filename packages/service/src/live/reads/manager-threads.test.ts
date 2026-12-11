@@ -25,6 +25,7 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { SyncListener } from "@repo/database/sync/listener";
 import { TOPIC } from "@repo/database/sync/notification";
+import { threadReadSync } from "@repo/database/sync/tables";
 import { getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_REPLY, INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
@@ -36,11 +37,17 @@ import {
   managerChatPinsOf,
   managerThreadsPageOf,
 } from "@repo/features/manager-threads-live";
+import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import { and, eq } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import type { SyncMoved } from "../../sync/live-query.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
-import { managerChatPinsRead, managerThreadsRead } from "./manager-threads.js";
+import {
+  managerChatPinsRead,
+  managerThreadRowsRead,
+  managerThreadsRead,
+} from "./manager-threads.js";
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 10, 24, 12, minutes));
 
@@ -388,13 +395,37 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
         }
 
         const current = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.LOADED);
-        const released = yield* threadsAsked(reader, "");
+        const released = yield* threadsAsked(reader, MANAGER_THREADS_CLAIMS.UNSERVED);
 
         assert.equal(current.threads.length, 51);
         assert.equal(current.threads.at(-1)?.root.id, mentioned);
         assert.equal(current.before, current.threads.at(-2)?.latestSeq);
         assert.equal(released.threads.length, 50);
         assert.ok(!released.threads.some((thread) => thread.root.id === mentioned));
+
+        const markedElsewhere: SyncMoved = {
+          keys: (table) => (table === threadReadSync ? [mentioned] : []),
+          topics: () => [],
+          named: () => [],
+        };
+
+        const { delta } = managerThreadRowsRead;
+        assert.ok(delta !== undefined, "the rows read answers deltas");
+
+        const moved = Option.getOrThrow(
+          delta.statements(
+            { userId: reader, before: "", claims: MANAGER_THREADS_CLAIMS.LOADED },
+            markedElsewhere,
+          ),
+        );
+
+        const laid = yield* Schema.decodeUnknownEffect(MANAGER_THREAD_ROWS_READ.rows)({
+          threads: yield* runLive(moved.threads),
+          messages: yield* runLive(moved.messages),
+          files: [],
+        });
+
+        assert.ok(laid.messages.some((message) => message.chatId === mentioned));
       }),
   );
 

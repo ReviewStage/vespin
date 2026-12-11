@@ -62,7 +62,7 @@ import {
   managerChatPinAnswerSchema,
   managerChatReactAnswerSchema,
 } from "@repo/features/manager-chat-live";
-import { MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
+import { MANAGER_THREADS_CLAIMS, MANAGER_THREADS_READ } from "@repo/features/manager-threads-live";
 import { MENTION_KIND, mentionMarkdown } from "@repo/features/mention-link";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { taskDeleteAnswerSchema } from "@repo/features/task-wire";
@@ -1263,7 +1263,11 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const threadReminder = (userId: string) =>
           Effect.gen(function* () {
             const statements = Option.getOrThrow(
-              managerThreadsRead.statements({ userId, before: "", claims: "" }),
+              managerThreadsRead.statements({
+                userId,
+                before: "",
+                claims: MANAGER_THREADS_CLAIMS.UNSERVED,
+              }),
             );
 
             const sqlClient = yield* SqlClient.SqlClient;

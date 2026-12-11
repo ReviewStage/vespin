@@ -128,9 +128,11 @@ function fullPage(answered: readonly ThreadRow[]): boolean {
 }
 
 function pagedFloorOf(answered: readonly ThreadRow[]): number | undefined {
-  const paged = answered.filter((thread) => !threadClaimsReader(thread));
+  const newest = answered.toSorted((one, other) => other.latestSeq - one.latestSeq);
 
-  return lowestOf(paged.length === 0 ? answered : paged);
+  return lowestOf(
+    newest.filter((thread, rank) => rank <= MANAGER_THREADS_PAGE || !threadClaimsReader(thread)),
+  );
 }
 
 function idsOf(threads: readonly ThreadRow[]): readonly string[] {
@@ -150,7 +152,7 @@ function wholeLanding(
   if (floor === undefined) return { gone: idsOf(left), marks: { ...cursor, done: true } };
 
   return {
-    gone: idsOf(left.filter((thread) => thread.latestSeq >= floor)),
+    gone: idsOf(left.filter((thread) => thread.latestSeq >= floor || threadClaimsReader(thread))),
     marks: { ...cursor, floor },
   };
 }

@@ -502,12 +502,17 @@ it.effect(
 );
 
 it.effect(
-  "an older page appends below what is drawn, never reorders it, and is the last once the server has no more, and a thread claiming the reader below the page draws from the first answer",
+  "an older page appends below what is drawn, never reorders it, and is the last once the server has no more, and a thread claiming the reader below the page draws from the first answer until a whole answer leaves it out",
   () =>
     Effect.gen(function* () {
       const file = join(yield* folder, "pool.sqlite");
       const held = yield* opened(file);
-      const firstPage = Array.from({ length: 51 }, (_, at) => thread(`new-${at}`, 1000 - at));
+
+      const firstPage = Array.from({ length: 51 }, (_, at) => ({
+        ...thread(`new-${at}`, 1000 - at),
+        mentionsUnread: true,
+      }));
+
       const claiming = { ...thread("mentioned", 7), mentionsUnread: true };
 
       yield* held.answered({ threads: [...firstPage, claiming], next: "10" });
@@ -521,6 +526,9 @@ it.effect(
       assert.equal(asked.before, "950");
       yield* held.drawnAs([...drawnFirst, "old"]);
       assert.equal(yield* Fiber.join(older), OLDER_PAGE.DONE);
+
+      yield* held.answered({ threads: firstPage, next: "12" });
+      yield* held.drawnAs(firstPage.map((row) => row.rootMessageId));
 
       yield* held.close;
     }),

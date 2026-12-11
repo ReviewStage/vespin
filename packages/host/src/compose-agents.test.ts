@@ -2674,6 +2674,39 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a thread the newest page carried past its end for a mention stops saying so once a newer page leaves it out",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      const newest = threadsRows(threadsDown(151, 101));
+
+      const claiming = threadsRows(threadsDown(60, 60)).threads.map((thread) => ({
+        ...thread,
+        replyCount: 1,
+        mentionsUnread: true,
+      }));
+
+      harness.live.managerThreads.set({
+        threads: [...newest.threads, ...claiming],
+        messages: [...newest.messages, rootRow("root-60", 60), MENTIONING_REPLY],
+      });
+      yield* harness.open;
+      yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
+      yield* settled;
+      const mentioned = threadReasonOf(harness, "root-60");
+
+      harness.live.managerThreads.set(newest);
+      yield* nextPoll;
+      const read = threadReasonOf(harness, "root-60");
+
+      assert.deepEqual(
+        { mentioned, read },
+        { mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION], read: undefined },
+      );
+    }),
+);
+
 function chatRow(seq: number) {
   const { agentId: _agentId, ...row } = rootRow(`message-${seq}`, seq);
 

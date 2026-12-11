@@ -7,6 +7,7 @@ import {
   type ManagerThreadsPageView,
   managerThreadsPageOf,
   managerThreadsPageViewSchema,
+  threadClaimsReader,
 } from "@repo/features/manager-threads-live";
 import { READ_MARK, type ReadMark, unreadThroughOf } from "@repo/features/read-mark";
 import { Deferred, Duration, Effect, Option, Schema, type Scope } from "effect";
@@ -194,6 +195,10 @@ function mergedByActivity(
   return [...merged, ...fresh.slice(at)];
 }
 
+function unclaimed(thread: ThreadView): ThreadView {
+  return threadClaimsReader(thread) ? { ...thread, mentionsUnread: false, remindAt: null } : thread;
+}
+
 function threadsJoined(
   held: AppManagerThreadsPage | undefined,
   page: ManagerThreadsPageView,
@@ -213,13 +218,18 @@ function threadsJoined(
   if (floor === undefined) return { ...page, threads };
   const carried = threadsByRoot(page);
 
-  const below = held.threads.filter(
-    (thread) =>
-      thread.latestSeq < floor && carried.get(thread.agentId)?.get(thread.rootId) === undefined,
-  );
+  const below = held.threads
+    .filter(
+      (thread) =>
+        thread.latestSeq < floor && carried.get(thread.agentId)?.get(thread.rootId) === undefined,
+    )
+    .map(unclaimed);
 
   if (below.length === 0) return { ...page, threads };
-  const meets = page.threads.some((thread) => stoodOf(thread)?.latestSeq === thread.latestSeq);
+
+  const meets = page.threads.some(
+    (thread) => thread.latestSeq >= floor && stoodOf(thread)?.latestSeq === thread.latestSeq,
+  );
 
   if (meets) {
     const reached = reachedTo(held, floor);

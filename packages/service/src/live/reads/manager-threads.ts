@@ -89,7 +89,7 @@ function claimsFor(request: Request): string {
 
   return client !== undefined && client.apiVersion >= MANAGER_THREADS_CLAIMS.API_VERSION
     ? MANAGER_THREADS_CLAIMS.LOADED
-    : "";
+    : MANAGER_THREADS_CLAIMS.UNSERVED;
 }
 
 function claimsReader(userId: string): SQL {
@@ -453,10 +453,15 @@ function threadRowsParts(userId: string, before: string, claims: string) {
   };
 }
 
-function threadRowsDelta(userId: string, before: string, moved: SyncMoved) {
+function threadRowsDelta(userId: string, before: string, claims: string, moved: SyncMoved) {
   const replied = and(beforeOf(before), repliedThreadsOf(moved));
   const touched = and(beforeOf(before), or(repliedThreadsOf(moved), markedThreadsOf(moved)));
-  const shown = shownIn(sql`${memberThreadsOf(userId, replied)}`);
+
+  const drawn = claimsLoaded(before, claims)
+    ? or(replied, and(touched, claimsReader(userId)))
+    : replied;
+
+  const shown = shownIn(sql`${memberThreadsOf(userId, drawn)}`);
 
   return {
     threads: threadRowsStatement(userId, touched, false),
@@ -528,7 +533,8 @@ export const managerThreadRowsRead = bindLiveRead(MANAGER_THREAD_ROWS_READ, {
       files: standing(attachment, moved.keys(attachmentSync, attachment.id)),
     }),
     lost: ({ userId }, moved) => lostReach(userId, moved),
-    statements: ({ userId, before }, moved) => threadRowsDelta(userId, before, moved),
+    statements: ({ userId, before, claims }, moved) =>
+      threadRowsDelta(userId, before, claims, moved),
   },
   serve: (_params, _query, request) => Effect.succeed({ claims: claimsFor(request) }),
 });
