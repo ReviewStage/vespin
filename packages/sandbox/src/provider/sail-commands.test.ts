@@ -68,3 +68,26 @@ it("a reattach Sail answers by starting its launcher afresh reads as gone, never
     (cause: unknown) => assert.instanceOf(cause, CommandGone),
   );
 });
+
+it("a command as another user on Sail keeps its identity env in the env field and sudo's preserve list", async () => {
+  const box: Sailbox = Object.create(Sailbox.prototype);
+  const exec = vi.spyOn(box, "exec").mockImplementation(async () => ranHere(["true"]));
+  const identity = { HOME: "/home/agent", USER: "agent", LOGNAME: "agent" };
+
+  await sailCommands.start(
+    box,
+    { command: "node", args: ["runner.js"], env: { TOKEN: SECRET, ...identity }, user: "agent" },
+    new AbortController().signal,
+  );
+
+  const { VESPIN_LAUNCH: launch, ...env } = exec.mock.calls[0]?.[1]?.env ?? {};
+
+  assert.deepEqual(
+    { env, launch },
+    {
+      env: { TOKEN: SECRET, ...identity },
+      launch:
+        "exec 'sudo' '-u' 'agent' '--preserve-env=TOKEN,HOME,USER,LOGNAME' '--' 'bash' '-c' 'cd \"$1\" || exit 1; shift; exec \"$@\"' 'bash' '/home/agent' 'node' 'runner.js'",
+    },
+  );
+});

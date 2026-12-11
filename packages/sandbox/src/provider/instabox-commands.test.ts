@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type CommandResult, Commands, Sandbox } from "@insforge/instabox-sdk";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Duration, Option } from "effect";
@@ -59,4 +61,24 @@ it("a setup's stdout never crowds its exit markers out of its stderr on Instabox
 
   assert.deepEqual(await job.ended(Duration.seconds(5), signal), Option.some(0));
   assert.equal((await job.output(signal)).stderr, SETUP_EXITS);
+});
+
+it("a command as another user starts on Instabox though that user's home is closed to the box's own user", async (t) => {
+  const jobsHome = await temporaryDirectory(t, "instabox-jobs");
+  const closed = await temporaryDirectory(t, "instabox-closed-home");
+  writeFileSync(join(closed, "file"), "");
+  const box = boxRunningHere(jobsHome);
+
+  const started = await instaboxCommands.start(
+    box,
+    {
+      command: "node",
+      args: ["runner.js"],
+      env: { HOME: join(closed, "file", "agent"), USER: "agent", LOGNAME: "agent" },
+      user: "agent",
+    },
+    new AbortController().signal,
+  );
+
+  assert.notEqual(started.id, "");
 });

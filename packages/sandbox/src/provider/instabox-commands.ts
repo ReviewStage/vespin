@@ -6,7 +6,13 @@ import {
   type Sandbox as InstaboxSandbox,
 } from "@insforge/instabox-sdk";
 import { Duration } from "effect";
-import { commandLine, commandWords, runsInPlace } from "../command-line.js";
+import {
+  commandLine,
+  commandWords,
+  outerEnv,
+  runsInPlace,
+  SUDO_IDENTITY,
+} from "../command-line.js";
 import {
   abortedWith,
   BOUND_PASSED_EXIT,
@@ -43,7 +49,13 @@ function finished(cause: unknown) {
 }
 
 function envOf(ask: DetachedCommandAsk) {
-  return ask.env === undefined ? undefined : { envs: { ...ask.env } };
+  const env = outerEnv(ask, SUDO_IDENTITY.FROM_TARGET);
+
+  return env === undefined ? undefined : { envs: { ...env } };
+}
+
+function lineOf(ask: DetachedCommandAsk) {
+  return commandLine(commandWords(ask, SUDO_IDENTITY.FROM_TARGET));
 }
 
 function ranAttached(box: InstaboxSandbox, ask: DetachedCommandAsk, within: Duration.Duration) {
@@ -51,7 +63,7 @@ function ranAttached(box: InstaboxSandbox, ask: DetachedCommandAsk, within: Dura
   const bound = Duration.min(within, ATTACHED_MOST);
 
   const ended = box.commands
-    .run(commandLine(commandWords(ask)), {
+    .run(lineOf(ask), {
       ...(ask.cwd === undefined ? undefined : { cwd: ask.cwd }),
       ...envOf(ask),
       timeoutMs: Duration.toMillis(bound),
@@ -95,7 +107,7 @@ export const instaboxCommands: NativeCommands<InstaboxSandbox> = {
   run: async (box, { ask, within }) => ranAttached(box, { ...ask, sudo: false }, within),
   start: (box, ask, signal) =>
     box.commands
-      .run(commandLine(commandWords(ask)), {
+      .run(lineOf(ask), {
         ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
         ...envOf(ask),
         background: true,

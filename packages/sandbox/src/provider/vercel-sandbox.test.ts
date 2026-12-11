@@ -26,6 +26,8 @@ const AT = Date.UTC(2026, 11, 9);
 
 const SECRET = "fixture-secret-env-value-0123456789";
 
+const AGENT_IDENTITY = { HOME: "/home/agent", USER: "agent", LOGNAME: "agent" } as const;
+
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
 const RESTORE_ASK = { ...CREATE_ASK, from: { snapshotId: "snap_fixture" } } as const;
@@ -259,7 +261,7 @@ function startedOf(id: string) {
 }
 
 it.effect(
-  "a command as another user hands Vercel its env values in the env field, never its argv",
+  "a command as another user hands Vercel its env values, identity included, in the env field, never its argv",
   () =>
     Effect.gen(function* () {
       const box = runningBox();
@@ -269,7 +271,7 @@ it.effect(
       yield* (yield* vercelSandbox).start(NAME, {
         command: "node",
         args: ["runner.js"],
-        env: { TOKEN: SECRET },
+        env: { TOKEN: SECRET, ...AGENT_IDENTITY },
         user: "agent",
       });
 
@@ -283,7 +285,7 @@ it.effect(
             "sudo",
             "-u",
             "agent",
-            "--preserve-env=TOKEN",
+            "--preserve-env=TOKEN,HOME,USER,LOGNAME",
             "--",
             "bash",
             "-c",
@@ -293,7 +295,7 @@ it.effect(
             "node",
             "runner.js",
           ],
-          env: { TOKEN: SECRET },
+          env: { TOKEN: SECRET, ...AGENT_IDENTITY },
         },
       );
     }),
