@@ -48,8 +48,13 @@ const ARCHIVE_DELETE = {
   CONCURRENCY: 5,
 } as const;
 
+export interface SessionSandbox {
+  readonly sessionId: string;
+  readonly instanceId: string | undefined;
+}
+
 export interface SessionSandboxesService {
-  readonly deleteFor: (sessionId: string) => Effect.Effect<number, SandboxError>;
+  readonly deleteFor: (session: SessionSandbox) => Effect.Effect<number, SandboxError>;
 }
 
 export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionSandboxesService>()(
@@ -58,13 +63,17 @@ export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionS
 
 function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   return {
-    deleteFor: (sessionId) =>
+    deleteFor: ({ sessionId, instanceId }) =>
       Effect.gen(function* () {
-        const sandboxes = yield* api.listTagged(SESSION_TAG, sessionId);
+        const tagged = (yield* api.listTagged(SESSION_TAG, sessionId)).map(
+          (sandbox) => sandbox.name,
+        );
 
-        for (const sandbox of sandboxes) yield* api.delete(sandbox.name);
+        const names = new Set(instanceId === undefined ? tagged : [instanceId, ...tagged]);
 
-        return sandboxes.length;
+        for (const name of names) yield* api.delete(name);
+
+        return names.size;
       }),
   };
 }
@@ -105,11 +114,11 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
 
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
-  sessionIds: readonly string[],
+  sessions: readonly SessionSandbox[],
   drives: readonly string[],
 ) {
-  const deleteSession = (sessionId: string) =>
-    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(sessionId)).pipe(
+  const deleteSession = (session: SessionSandbox) =>
+    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)).pipe(
       Effect.provide(reach.sessionSandboxes),
       Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
       Effect.catch((failure) =>
@@ -132,7 +141,7 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* reach.keepAwake(
     Effect.all(
       [
-        Effect.forEach(sessionIds, deleteSession, {
+        Effect.forEach(sessions, deleteSession, {
           concurrency: ARCHIVE_DELETE.CONCURRENCY,
           discard: true,
         }),

@@ -1,3 +1,4 @@
+import { recordedSessionSandbox } from "@repo/database/testing";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
@@ -14,7 +15,6 @@ import {
 } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import {
   AgentBrowser,
   BROWSER_UNREACHABLE,
@@ -188,6 +188,7 @@ export interface FakeSandboxScenario {
 
 const FAKE_SANDBOX = {
   NAME: "eve-sbx-browser-fixture",
+  RECORDED_NAME: "agent-sandbox-browser-fixture",
   RUNNING_SESSION: "sbs_running",
   RESUMED_SESSION: "sbs_resumed",
   CREATED_SESSION: "sbs_created",
@@ -200,6 +201,9 @@ const FAKE_PROXY_BEARER = "fixture-port-proxy-bearer-0123456789abcdefg";
 
 const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 
+export const recordedFakeSandbox = (userId: string, sessionId: string) =>
+  recordedSessionSandbox(userId, sessionId, FAKE_SANDBOX.RECORDED_NAME);
+
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   const ran: { readonly sandboxSessionId: string; readonly ask: CommandAsk }[] = [];
   let status = scenario.status;
@@ -208,7 +212,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   let browserUp = false;
   let routes: readonly SandboxRoute[] = [];
   const creates: SandboxGetOrCreate[] = [];
-  let name = scenario.legacy === true ? FAKE_SANDBOX.NAME : agentSandboxName(scenario.sessionId);
+  let name: string = scenario.legacy === true ? FAKE_SANDBOX.NAME : FAKE_SANDBOX.RECORDED_NAME;
 
   const refused = () =>
     scenario.unavailable === undefined ? undefined : Effect.fail(new SandboxUnavailable({}));

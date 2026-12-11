@@ -7,7 +7,7 @@ import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { recordedSandboxName } from "./agent-sandbox-open.js";
 import { launchFirewallSources } from "./coder-host/checkout.js";
 import { firewallSessionOf } from "./machine/sandbox-checkout.js";
 import {
@@ -55,14 +55,12 @@ export interface AgentCopy {
   readonly done: boolean;
 }
 
-const placeOf = (copy: AgentCopy): SandboxRunning => ({
-  name: agentSandboxName(copy.sessionId),
-  running: copy.running,
-});
-
 const runningSandbox = (sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* (yield* Sandbox).get(agentSandboxName(sessionId));
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded === undefined) return undefined;
+    const standing = yield* (yield* Sandbox).get(recorded);
 
     if (standing === undefined || !UP_STATUSES.has(standing.status) || !standing.running) {
       return undefined;
@@ -125,16 +123,24 @@ const mintedFor = (workspaceId: string, repositories: readonly ConnectedReposito
   }));
 
 const copyHeld = (sessionId: string) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    recordAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT, new Date(now)),
-  ).pipe(
+  Effect.gen(function* () {
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded === undefined) return;
+    const now = yield* Clock.currentTimeMillis;
+    yield* recordAgentSandboxBeat(recorded, COPY_BEAT, new Date(now));
+  }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`an agent's repository copy did not hold its sandbox: ${failure._tag}`),
     ),
   );
 
 const copyLetGo = (sessionId: string) =>
-  releaseAgentSandboxBeat(agentSandboxName(sessionId), COPY_BEAT).pipe(
+  Effect.gen(function* () {
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded !== undefined) yield* releaseAgentSandboxBeat(recorded, COPY_BEAT);
+  }).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`an agent's repository copy did not let its sandbox go: ${failure._tag}`),
     ),
@@ -268,7 +274,16 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 const copyCredentialsCleared = (copy: AgentCopy) =>
   Effect.gen(function* () {
     const place = yield* runningSandbox(copy.sessionId);
-    yield* credentialsKept(copy.agentId, copy.userId, placeOf(copy), []);
+    const recorded = yield* recordedSandboxName(copy.sessionId);
+
+    if (recorded !== undefined) {
+      yield* credentialsKept(
+        copy.agentId,
+        copy.userId,
+        { name: recorded, running: copy.running },
+        [],
+      );
+    }
 
     if (place !== undefined && place.running === copy.running) {
       yield* firewallWritten(copy.agentId, copy.userId, place);

@@ -10,7 +10,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
+import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
 import { connectPty } from "../agents/sandbox-pty.js";
@@ -75,10 +75,14 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
       connect: (shell) => connectPty(sandboxes, shell),
       holdSandbox: (sessionId, terminalId) =>
         run(
-          touchedHeldSandbox(agentSandboxName(sessionId), {
-            kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
-            holder: terminalId,
-          }),
+          Effect.asVoid(
+            withRecordedSandbox(sessionId, (sandboxName) =>
+              touchedHeldSandbox(sandboxName, {
+                kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+                holder: terminalId,
+              }),
+            ),
+          ),
         ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>
         run(claimCredentialRenewal(conversationId, sandboxSessionId, now, renewedBefore)).pipe(
