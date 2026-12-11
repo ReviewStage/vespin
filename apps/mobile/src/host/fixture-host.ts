@@ -70,6 +70,7 @@ import {
   inboxActAnswer,
   inboxAppState,
   inboxAutomationsAppState,
+  inboxPriorityAppState,
   inboxReadMarksAppState,
   inboxRemindersAppState,
   inboxSentFile,
@@ -405,6 +406,28 @@ const SUGGESTION_ON = new WeakSet<object>();
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const INBOX_PRIORITY = new WeakSet<object>();
+
+const PRIORITY_INBOX_ON = {
+  [EXPERIMENT.INBOX_VIEWS]: true,
+  [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
+} as const;
+
+function withPriorityInbox(held: AppStateSnapshot, on: boolean): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!on || settings === undefined) return held;
+  const ranked = inboxPriorityAppState(held, true);
+  const { experiments } = settings;
+
+  if (experiments[EXPERIMENT.INBOX_PRIORITY_VIEW] === true && ranked === held) return held;
+
+  return {
+    ...ranked,
+    settings: { ...settings, experiments: { ...experiments, ...PRIORITY_INBOX_ON } },
+  };
+}
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -813,6 +836,7 @@ export function stageFixture(
   pullRequestChips = false,
   emptyTasks = false,
   noChiefOfStaff = false,
+  inboxPriority = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
@@ -821,6 +845,8 @@ export function stageFixture(
   if (emptyTasks) EMPTY_TASKS.add(state);
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+
+  if (inboxPriority) INBOX_PRIORITY.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -846,7 +872,11 @@ export function stageFixture(
   const stagedInbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
 
   if (stagedInbox === held) return;
-  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
+
+  const inbox = withPriorityInbox(
+    pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state)),
+    INBOX_PRIORITY.has(state),
+  );
 
   const parts = queuedAppState(
     olderPageAppState(

@@ -87,12 +87,14 @@ import {
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
   INBOX_OPTION_MEDIA,
+  INBOX_PRIORITY_TIER,
   INBOX_REPLY,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
   type InboxItem,
   type InboxMessage,
+  type InboxPriority,
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
 import {
@@ -4694,6 +4696,88 @@ export function threadRemindersAppState(
   );
 
   return { ...state, [LIVE_READ.MANAGER_THREADS]: laid };
+}
+
+const FIXTURE_RANKING = {
+  ID: "7f3c2a10-5b6e-4c8d-9a1f-2e4b6c8d0a12",
+  AT: LANDED - 20 * MINUTE,
+  NOW: 2,
+  NEXT: 3,
+  BUNDLE: "Approvals",
+  BUNDLED: 2,
+  REASONS: [
+    "Unblocks the release",
+    "Two agents wait on this",
+    "Quick yes or no",
+    "Customer is waiting",
+    "Needs your review",
+    "Low risk, can batch",
+    "Same approval as the rest",
+    "Same approval as the rest",
+  ],
+} as const;
+
+function openFeedItems(state: AppStateSnapshot): readonly InboxItem[] {
+  const { rows } = state[LIVE_READ.INBOX_ITEMS];
+
+  if (rows === undefined) return [];
+
+  const held = [
+    ...Object.values(rows[INBOX_SCOPE_KIND.TASK]),
+    ...Object.values(rows.agents ?? {}),
+  ].flat();
+
+  return held
+    .filter((item) => item.status === INBOX_STATUS.OPEN)
+    .toSorted((a, b) => b.postedAt - a.postedAt || a.id.localeCompare(b.id));
+}
+
+function fixtureRanks(state: AppStateSnapshot): ReadonlyMap<string, InboxPriority> {
+  const [, ...ranked] = openFeedItems(state);
+  const bundledFrom = ranked.length - FIXTURE_RANKING.BUNDLED;
+
+  return new Map(
+    ranked.map((item, position) => {
+      const tier =
+        position < FIXTURE_RANKING.NOW
+          ? INBOX_PRIORITY_TIER.NOW
+          : position < FIXTURE_RANKING.NOW + FIXTURE_RANKING.NEXT
+            ? INBOX_PRIORITY_TIER.NEXT
+            : INBOX_PRIORITY_TIER.LATER;
+
+      const bundled =
+        tier === INBOX_PRIORITY_TIER.LATER && position >= bundledFrom
+          ? { bundle: FIXTURE_RANKING.BUNDLE }
+          : undefined;
+
+      return [
+        item.id,
+        {
+          rankingId: FIXTURE_RANKING.ID,
+          rankedAt: FIXTURE_RANKING.AT,
+          position,
+          tier,
+          reason:
+            FIXTURE_RANKING.REASONS[position % FIXTURE_RANKING.REASONS.length] ??
+            FIXTURE_RANKING.REASONS[0],
+          ...bundled,
+        },
+      ];
+    }),
+  );
+}
+
+export function inboxPriorityAppState(state: AppStateSnapshot, ranked: boolean): AppStateSnapshot {
+  if (!ranked) return state;
+  const ranks = fixtureRanks(state);
+
+  if (ranks.size === 0) return state;
+
+  return feedItemsChanged(state, (item) => {
+    const priority = ranks.get(item.id);
+
+    return priority === undefined || item.priority !== undefined ? item : { ...item, priority };
+  });
 }
 
 export function inboxRemindersAppState(

@@ -13,6 +13,7 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
+  INBOX_VIEW: "inboxView",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -179,6 +180,15 @@ export function launchSetupOwed(): boolean {
 
 export function launchInboxOff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
+}
+
+const PRIORITY_INBOX_VIEW = "priority";
+
+export function launchInboxPriority(): boolean {
+  return (
+    launchFixtureProfile() !== undefined &&
+    LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
+  );
 }
 
 export function launchSuggestion(): boolean {

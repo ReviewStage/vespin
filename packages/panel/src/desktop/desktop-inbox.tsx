@@ -95,12 +95,14 @@ const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   [INBOX_HEAD_VIEW.FEED]: "Inbox",
   [INBOX_HEAD_VIEW.FOCUS]: "Focus",
+  [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
 } as const satisfies Record<InboxHeadView, string> & { readonly LABEL: string };
 
 const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
   [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
+  [INBOX_HEAD_VIEW.PRIORITY]: <GLYPH.GOAL />,
 } as const satisfies Record<InboxView, React.ReactNode>;
 
 function inboxViews(
@@ -467,6 +469,8 @@ const DrawnInbox = memo(function DrawnInbox({
       </ThreadPane>
     );
 
+  const feedDrawn = view === INBOX_HEAD_VIEW.FEED || view === INBOX_HEAD_VIEW.PRIORITY;
+
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? workspaceId}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
@@ -492,7 +496,7 @@ const DrawnInbox = memo(function DrawnInbox({
                         as={FILL_ELEMENT.SECTION}
                         className="[&[hidden]]:hidden"
                         aria-label={INBOX_TITLE}
-                        hidden={view !== INBOX_HEAD_VIEW.FEED}
+                        hidden={!feedDrawn}
                       >
                         <ThreadDoorsProvider value={threadDoors}>
                           <InboxFeed
@@ -511,8 +515,8 @@ const DrawnInbox = memo(function DrawnInbox({
                             onViewThread={viewThread}
                             keysAside={sideFocused || split.sideHeld}
                             onFeedKeys={feedKeys}
-                            findable={view === INBOX_HEAD_VIEW.FEED}
-                            pagesOlder={view === INBOX_HEAD_VIEW.FEED && tasks.listRead}
+                            findable={feedDrawn}
+                            pagesOlder={feedDrawn && tasks.listRead}
                           />
                         </ThreadDoorsProvider>
                       </Fill>

@@ -1,0 +1,91 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      inboxView: priority
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+      SCOPE: Needs you
+- extendedWaitUntil:
+    visible: "Now.*[1-9][0-9]*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Not ranked yet.*"
+- takeScreenshot: inbox-priority
+- scrollUntilVisible:
+    element: "Later · Batched.*"
+    direction: DOWN
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-priority-later
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Now.*"
+          direction: UP
+          timeout: 60000
+      - swipe:
+          start: 80%, 45%
+          end: 44%, 45%
+          duration: 600
+      - assertVisible: "Resolve"
+      - takeScreenshot: inbox-priority-swipe-resolve
+      - swipe:
+          start: 40%, 45%
+          end: 90%, 45%
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 5000
+- scrollUntilVisible:
+    element: "Priority"
+    direction: UP
+    timeout: 60000
+- tapOn: "Priority"
+- extendedWaitUntil:
+    visible: "Recent"
+    timeout: 10000
+- tapOn: "Recent"
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 10000
+- assertNotVisible: "Not ranked yet.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-priority-recent
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      inboxView: priority
+      landThreads: "true"
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+      SCOPE: Needs you
+- extendedWaitUntil:
+    visible: "Now.*[1-9][0-9]*"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Re-prioritize"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-priority-banner
+- tapOn: "Re-prioritize"
+- extendedWaitUntil:
+    visible: "Not ranked yet.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-priority-reprioritized

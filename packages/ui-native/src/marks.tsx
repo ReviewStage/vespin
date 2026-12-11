@@ -565,6 +565,31 @@ export function NeedsYouDot({ count }: { readonly count?: number | undefined } =
   );
 }
 
+export const RANK_WORDS = "Rank";
+
+export function RankMark({ rank }: { readonly rank: number }) {
+  const colors = useColors();
+  const side = useScaledSize(MARK_SIZE.COUNT);
+
+  return (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.COUNT, weight: "semibold" }),
+        monospacedDigit(),
+        foregroundStyle(colors.ON_ACCENT),
+        lineLimit(1),
+        fixedSize(),
+        padding({ horizontal: COUNT_INSET }),
+        frame({ minWidth: side, minHeight: side }),
+        background(colors.ACCENT, SwiftModifiers.shapes.capsule()),
+        accessibilityLabel(`${RANK_WORDS} ${rank}`),
+      ]}
+    >
+      {String(rank)}
+    </Text>
+  );
+}
+
 export function FailedMark() {
   const colors = useColors();
   const ink = useImageInk(colors.DANGER);
