@@ -13,6 +13,16 @@ export const SANDBOX_RECORDING = {
   DONE_WAIT_TENTHS: 800,
 } as const;
 
+export const RECORDING_ENCODER = {
+  FPS: 10,
+  VP9: ["-c:v", "libvpx-vp9", "-b:v", "0", "-deadline", "realtime", "-speed", "8", "-row-mt", "1"],
+  PASSES: [
+    { crf: 36, height: 0 },
+    { crf: 44, height: 600 },
+    { crf: 52, height: 400 },
+  ],
+} as const;
+
 export const RECORDING_START_EXIT = {
   NO_ENCODER: 4,
   NOT_STARTED: 5,
@@ -34,7 +44,9 @@ const maxSeconds = Number(maxSecondsArg);
 const maxBytes = Number(maxBytesArg);
 const width = Number(widthArg);
 const height = Number(heightArg);
-const FPS = 10;
+const FPS = ${RECORDING_ENCODER.FPS};
+const VP9 = ${JSON.stringify(RECORDING_ENCODER.VP9)};
+const PASSES = ${JSON.stringify(RECORDING_ENCODER.PASSES)};
 const TAIL_SECONDS = 0.5;
 const frames = [];
 const casting = new Set();
@@ -56,7 +68,7 @@ const encode = (out, crf, scale) =>
   new Promise((resolve) => {
     const args = ["-loglevel", "error", "-f", "image2pipe", "-avioflags", "direct", "-fpsprobesize", "0", "-probesize", "32", "-analyzeduration", "0", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "pipe:0", "-an"];
     args.push("-vf", scale ? "scale=-2:" + scale : "scale=trunc(iw/2)*2:trunc(ih/2)*2");
-    args.push("-c:v", "libvpx-vp9", "-b:v", "0", "-crf", String(crf), "-deadline", "realtime", "-speed", "8", "-row-mt", "1", "-y", out);
+    args.push(...VP9, "-crf", String(crf), "-y", out);
     const child = spawn(ffmpeg, args, { stdio: ["pipe", "ignore", "inherit"] });
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
@@ -90,8 +102,8 @@ const finish = async (socket, send) => {
   if (drawn.length > 0) frames.splice(0, frames.length, ...drawn);
   const seconds = Math.round((frames[frames.length - 1].at - frames[0].at + TAIL_SECONDS) * 10) / 10;
   const out = path.join(dir, "recording.webm");
-  for (const [crf, scale] of [[36, 0], [44, 600], [52, 400]]) {
-    if (!(await encode(out, crf, scale))) return end({ ok: false, reason: "encoder" });
+  for (const { crf, height } of PASSES) {
+    if (!(await encode(out, crf, height))) return end({ ok: false, reason: "encoder" });
     const bytes = fs.statSync(out).size;
     if (bytes <= maxBytes) return end({ ok: true, seconds, bytes });
   }
@@ -195,7 +207,7 @@ fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json
 }, () => end({ ok: false, reason: "unreachable" }));
 `;
 
-const RECORDER_ALIVE =
+export const RECORDER_ALIVE =
   'alive() { pid=$(cat "$dir/pid" 2>/dev/null); [ -n "$pid" ] && grep -qaF -- "$dir" "/proc/$pid/cmdline" 2>/dev/null; }';
 
 const START_SCRIPT = [
@@ -256,14 +268,14 @@ export function startRecording(maxSeconds: number, maxBytes: number): CommandAsk
   };
 }
 
-export function stopRecording(): CommandAsk {
+export function stopRecording(stateDirectory: string): CommandAsk {
   return {
     command: "bash",
     args: [
       "-c",
       STOP_SCRIPT,
       RECORDING_SCRIPT_NAME,
-      SANDBOX_BROWSER.STATE_DIRECTORY,
+      stateDirectory,
       String(SANDBOX_RECORDING.DONE_WAIT_TENTHS),
     ],
   };
@@ -271,14 +283,14 @@ export function stopRecording(): CommandAsk {
 
 export const RECORDING_READ_EXIT = { NO_VIDEO: 3 } as const;
 
-export function locateRecording(): CommandAsk {
+export function locateRecording(video: string): CommandAsk {
   return {
     command: "bash",
     args: [
       "-c",
       `f="$HOME/$1"; [ -f "$f" ] || exit ${RECORDING_READ_EXIT.NO_VIDEO}; printf '%s\\n' "$f"; stat -c %s -- "$f"`,
       RECORDING_SCRIPT_NAME,
-      SANDBOX_RECORDING.VIDEO,
+      video,
     ],
   };
 }
