@@ -157,6 +157,7 @@ import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { AnyLiveRead } from "@repo/features/live-read";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
@@ -3086,6 +3087,48 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.deepEqual(
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
           [[itemId], undefined, [itemId], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "an unread item past the recent window is carried to a recent build until it is read, then answered gone",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-10-15T09:00:00Z"));
+        const dana = yield* openUser;
+        const itemId = yield* openItem(dana);
+        const settledAt = new Date(
+          (yield* Clock.currentTimeMillis) - 2 * INBOX_RECENT.WINDOW_MILLIS,
+        );
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(eq(inboxItem.id, itemId));
+
+        const build = {
+          [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const ask = (sync: string) =>
+          Effect.map(
+            askHeld(dana, "/api/live/inbox-items", sync, undefined, { build }),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* ask("");
+        assert.deepEqual(idsOf(whole.stamps), [itemId]);
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* markInboxItemRead(dana, itemId);
+        const moved = yield* ask(past);
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
+          [[], [itemId], [], [itemId]],
         );
       }),
   );

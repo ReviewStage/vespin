@@ -3,8 +3,14 @@ import { queryBuilder } from "@repo/database/core/query";
 import { chiefOfStaffOfAnother } from "@repo/database/models/workspace-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxItemRead } from "@repo/database/schemas/inbox-item-read";
 import { TOPIC } from "@repo/database/sync/notification";
-import { attachmentSync, inboxItemSync, inboxMessageSync } from "@repo/database/sync/tables";
+import {
+  attachmentSync,
+  inboxItemReadSync,
+  inboxItemSync,
+  inboxMessageSync,
+} from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
 import { INBOX_ITEMS_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
@@ -29,6 +35,8 @@ import { wordlessShownTo } from "../manager-chat-rows.js";
 import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 25;
+
+const ITEM_MOVES = [inboxItemSync, { table: inboxItemReadSync, column: inboxItemRead.itemId }];
 
 export function itemsReaderOf(params: {
   readonly userId: string;
@@ -103,7 +111,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
     whole: ITEM_GATES,
     anyTopic: [inboxMessageSync, attachmentSync],
     reach: ({ userId }) => readerAndWorkspaceTopics(userId),
-    own: { stamps: inboxItemSync, items: inboxItemSync },
+    own: { stamps: ITEM_MOVES, items: ITEM_MOVES },
     withheld: ({ userId }, moved) => {
       const items = withheldItems(userId, moved);
 
