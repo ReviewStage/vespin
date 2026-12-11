@@ -1,6 +1,8 @@
 import {
   CAPTION_CHIPS_PLACE,
   CaptionChips,
+  CaptionChipsFold,
+  CaptionChipsLine,
   CommentsIcon,
   DocumentIcon,
   GAP,
@@ -14,7 +16,7 @@ import {
   Text,
   TextButton,
 } from "@repo/ui";
-import { CornerDownRightIcon, CornerUpLeftIcon } from "@repo/ui/icons";
+import { CornerDownRightIcon, CornerUpLeftIcon, GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -47,6 +49,60 @@ function MoreChips(): React.JSX.Element {
         </TextButton>
       </Text>
     </CaptionChips>
+  );
+}
+
+function FoldExample(): React.JSX.Element {
+  const [open, setOpen] = useState(true);
+
+  return (
+    <CaptionChipsFold
+      glyph={<CornerDownRightIcon />}
+      lead="Started"
+      summary="2 tasks · 2 agents · 1 PR · 1 ask"
+      open={open}
+      onToggle={() => setOpen(!open)}
+    >
+      <CaptionChipsLine
+        glyph={<GLYPH.TASK />}
+        subject={
+          <InlineRef
+            look={INLINE_REF_LOOK.PILL}
+            glyph={<DocumentIcon />}
+            label="Teammate invitations"
+            onPress={press}
+          />
+        }
+        follows={
+          <>
+            <InlineRef look={INLINE_REF_LOOK.PILL} label="Build the invite form" onPress={press} />
+            <InlineRef look={INLINE_REF_LOOK.PILL} label="#128" onPress={press} />
+          </>
+        }
+      />
+      <CaptionChipsLine
+        glyph={<GLYPH.TASK />}
+        subject={
+          <InlineRef
+            look={INLINE_REF_LOOK.PILL}
+            glyph={<DocumentIcon />}
+            label="Audit log export"
+            onPress={press}
+          />
+        }
+      />
+      <CaptionChipsLine
+        glyph={<GLYPH.INBOX />}
+        subject={
+          <InlineRef
+            look={INLINE_REF_LOOK.PILL}
+            glyph={<InboxIcon />}
+            label="Who can withdraw an invite?"
+            onPress={press}
+          />
+        }
+      />
+    </CaptionChipsFold>
   );
 }
 
@@ -94,6 +150,9 @@ function CaptionChipsExample(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="caption-chips-more" title="Folded behind more">
         <MoreChips />
+      </CatalogSection>
+      <CatalogSection id="caption-chips-fold" title="What a message started, folded to its counts">
+        <FoldExample />
       </CatalogSection>
     </>
   );
