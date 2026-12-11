@@ -121,12 +121,14 @@ function DrawnSetupCard({
   onAct,
   onSettings,
   onDismiss,
+  note,
 }: {
   readonly view: SetupCardView;
   readonly mac: boolean;
   readonly onAct: (() => void) | undefined;
   readonly onSettings: (() => void) | undefined;
   readonly onDismiss: (() => void) | undefined;
+  readonly note?: string | undefined;
 }) {
   const act: SetupCardAct | undefined =
     view.act === undefined || onAct === undefined
@@ -144,6 +146,7 @@ function DrawnSetupCard({
       act={act}
       onSettings={view.act === SETUP_ACT.OPEN_SETTINGS ? undefined : onSettings}
       onDismiss={view.dismissable ? onDismiss : undefined}
+      note={note}
     />
   );
 }
@@ -194,6 +197,7 @@ export function SetupAskCard({
       onAct={onAct}
       onSettings={settings}
       onDismiss={reply(INBOX_REPLY.DECLINED)}
+      note={answer?.note}
     />
   );
 }

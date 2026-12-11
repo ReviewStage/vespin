@@ -7,6 +7,7 @@ import {
 import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
 import { useScaledSize } from "./accessibility.js";
 import { GlyphPress } from "./ask-card.js";
+import { AskNote } from "./ask-note.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { Card } from "./card.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
@@ -57,6 +58,7 @@ export function SetupCard({
   act,
   onSettings,
   onDismiss,
+  note,
 }: {
   readonly mark: SetupCardMark;
   readonly title: string;
@@ -65,6 +67,7 @@ export function SetupCard({
   readonly act?: SetupCardAct | undefined;
   readonly onSettings?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
+  readonly note?: string | undefined;
 }) {
   const end =
     act === undefined && onSettings === undefined && onDismiss === undefined ? null : (
@@ -96,6 +99,7 @@ export function SetupCard({
         end={end}
         muted={settled}
       />
+      {note === undefined ? null : <AskNote words={note} />}
     </Card>
   );
 }
