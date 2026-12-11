@@ -12,7 +12,12 @@ import { Deferred, Duration, Effect, Exit, Fiber, Layer, Scope, Stream } from "e
 import * as FileSystem from "effect/FileSystem";
 import { TestClock } from "effect/testing";
 import { reporterLayer } from "../effect/seams.js";
-import { smolvmHealth, smolvmMachineNames } from "../node/smolvm/smolvm-client.js";
+import {
+  smolvmHealth,
+  smolvmMachineNames,
+  smolvmPause,
+  smolvmStart,
+} from "../node/smolvm/smolvm-client.js";
 import { type ScriptedSpawner, scriptedSpawner } from "../testing/scripted-spawner.js";
 import {
   isSmolvmCreate,
@@ -31,6 +36,7 @@ import {
   hostVmsDeleted,
   hostVmsListed,
   hostVmsStopped,
+  hostVmsWorking,
   SMOLVM_SERVE_STATE,
 } from "./host-vms.js";
 import {
@@ -786,6 +792,39 @@ describe("hostVms", () => {
         { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-a` },
         { method: "DELETE", url: `${SMOLVM_MACHINES}/agent-b` },
       ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
+  it.effect("reads its VMs as working while one runs, and idle once none does", () =>
+    Effect.gen(function* () {
+      const socket = path.join(yield* temporaryDirectoryScoped(), "s.sock");
+      const asked: SmolvmAsked[] = [];
+
+      yield* smolvmAnswering(socket, asked);
+      yield* smolvmStart(socket, "agent-b");
+
+      const read = yield* Effect.forkChild(
+        hostVmsWorking(socket).pipe(Stream.take(3), Stream.runCollect),
+      );
+
+      yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))).pipe(
+        Effect.repeat({ until: () => asked.some((ask) => ask.url === SMOLVM_MACHINES) }),
+      );
+
+      yield* smolvmPause(socket, "agent-b");
+
+      const seen = yield* Effect.raceFirst(
+        Fiber.join(read),
+        Effect.forever(
+          TestClock.adjust(Duration.seconds(5)).pipe(
+            Effect.andThen(
+              Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve))),
+            ),
+          ),
+        ),
+      );
+
+      expect(seen).toEqual([false, true, false]);
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 });

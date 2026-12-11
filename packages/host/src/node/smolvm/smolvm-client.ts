@@ -65,7 +65,9 @@ const SmolvmMachineSchema = Schema.Struct(
 export type SmolvmMachine = typeof SmolvmMachineSchema.Type;
 
 const SmolvmMachinesSchema = Schema.Struct({
-  machines: Schema.Array(Schema.Struct(Struct.pick(SmolvmApi.MachineInfo.schema.fields, ["name"]))),
+  machines: Schema.Array(
+    Schema.Struct(Struct.pick(SmolvmApi.MachineInfo.schema.fields, ["name", "state"])),
+  ),
 });
 
 const SmolvmExecSummarySchema = Schema.Struct(
@@ -375,13 +377,19 @@ export const smolvmDrain = (socket: string): Effect.Effect<void, SmolvmFailure> 
     }),
   );
 
+const machinesListed = (socket: string) =>
+  Effect.flatMap(okBody(socket, { request: HttpClientRequest.get(SMOLVM_PATH.MACHINES) }), (body) =>
+    Effect.map(read(decodeMachines)(body), ({ machines }) => machines),
+  );
+
 export const smolvmMachineNames = (
   socket: string,
 ): Effect.Effect<readonly string[], SmolvmFailure> =>
-  Effect.flatMap(okBody(socket, { request: HttpClientRequest.get(SMOLVM_PATH.MACHINES) }), (body) =>
-    Effect.map(read(decodeMachines)(body), ({ machines }) =>
-      machines.map((machine) => machine.name),
-    ),
+  Effect.map(machinesListed(socket), (machines) => machines.map((machine) => machine.name));
+
+export const smolvmAnyRunning = (socket: string): Effect.Effect<boolean, SmolvmFailure> =>
+  Effect.map(machinesListed(socket), (machines) =>
+    machines.some((machine) => machine.state === SMOLVM_MACHINE_STATE.RUNNING),
   );
 
 export const smolvmMachine = (

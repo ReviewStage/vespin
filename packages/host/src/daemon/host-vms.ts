@@ -30,6 +30,7 @@ import {
   type SmolvmEgressRule,
   type SmolvmFailure,
   type SmolvmMachine,
+  smolvmAnyRunning,
   smolvmBootId,
   smolvmCreate,
   smolvmDelete,
@@ -156,6 +157,8 @@ const STDERR_TAIL = 2048;
 const HEALTH_WATCH_EVERY = Duration.seconds(15);
 
 const SERVE_AGAIN_EVERY = Duration.seconds(1);
+
+const WORKING_READ_EVERY = Duration.seconds(30);
 
 export const SMOLVM_SERVE_STATE = {
   ANSWERING: "answering",
@@ -625,6 +628,15 @@ const seenForgotten = Effect.fnUntraced(function* (places: SmolvmPlaces) {
   const fileSystem = yield* FileSystem.FileSystem;
   yield* fileSystem.remove(places.serveSeen, { force: true });
 });
+
+export const hostVmsWorking = (socket: string): Stream.Stream<boolean> =>
+  Stream.concat(
+    Stream.succeed(false),
+    Stream.fromEffectSchedule(
+      Effect.result(smolvmAnyRunning(socket)),
+      Schedule.spaced(WORKING_READ_EVERY),
+    ).pipe(Stream.filterMap((read) => read)),
+  ).pipe(Stream.changes);
 
 export const hostVmsStopped = Effect.fnUntraced(function* (stateRoot: string) {
   const { places, standing } = yield* servedSocket(stateRoot);
