@@ -7,7 +7,9 @@ import {
   readAgentOfConversation,
 } from "@repo/database/models/agent-store";
 import { slackBotHeld } from "@repo/database/models/slack-installation-store";
+import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { managesWorkspace } from "@repo/features/workspace-role";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
@@ -30,7 +32,12 @@ export const TOOL_GATE = {
   MANAGER: "manager",
   UNMANAGED: "unmanaged",
   SLACK: "slack",
+  SETUP_MANAGER: "setup-manager",
 } as const;
+
+export const SETUP_NOT_PERMITTED =
+  "Not saved: this needs a workspace owner or admin. The member who started you is neither; " +
+  "give them what you would save, to save in Settings › Cloud environment.";
 
 export type ToolGate = (typeof TOOL_GATE)[keyof typeof TOOL_GATE];
 
@@ -44,6 +51,7 @@ interface GateFacts {
   readonly experiments: ExperimentsOn;
   readonly startedByManager: boolean;
   readonly slackBotHeld: boolean;
+  readonly managesWorkspace: boolean;
 }
 
 interface Gate {
@@ -86,6 +94,10 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     opens: (_agent, { slackBotHeld }) => slackBotHeld,
     refusal: SLACK_REACH_REFUSAL.NOT_CONNECTED,
   },
+  [TOOL_GATE.SETUP_MANAGER]: {
+    opens: (_agent, { managesWorkspace }) => managesWorkspace,
+    refusal: SETUP_NOT_PERMITTED,
+  },
 };
 
 function startedByManager(agent: Agent): Effect.Effect<boolean, never, DatabaseServices> {
@@ -112,6 +124,14 @@ function workspaceSlackBotHeld(agent: Agent): Effect.Effect<boolean, never, Data
   );
 }
 
+function ownerManagesWorkspace(agent: Agent): Effect.Effect<boolean, never, DatabaseServices> {
+  return workspaceOf(agent.userId, agent.organizationId).pipe(
+    Effect.map(Option.exists(managesWorkspace)),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => true),
+  );
+}
+
 export interface AgentStanding {
   readonly agent: Option.Option<Agent>;
   readonly open: ReadonlySet<ToolGate>;
@@ -131,10 +151,11 @@ export function standingOfAgent(
         experimentsOnIn(agent.value),
         startedByManager(agent.value),
         workspaceSlackBotHeld(agent.value),
+        ownerManagesWorkspace(agent.value),
       ],
       { concurrency: "unbounded" },
     ),
-    ([experiments, managed, slack]) => ({
+    ([experiments, managed, slack, manages]) => ({
       agent,
       open: new Set(
         Object.values(TOOL_GATE).filter((gate) =>
@@ -142,6 +163,7 @@ export function standingOfAgent(
             experiments,
             startedByManager: managed,
             slackBotHeld: slack,
+            managesWorkspace: manages,
           }),
         ),
       ),

@@ -27,14 +27,12 @@ import {
 } from "../workspace-sandbox-setup/workspace-sandbox-setup.js";
 import { agentToolRejected } from "./agent-tools.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { SETUP_NOT_PERMITTED } from "./tool-catalog/gates.js";
 
 const SETUP_TOOL_REFUSAL = {
   UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
   NOT_FOUND: "Not run: the member who started you is no longer in your workspace.",
-  NOT_PERMITTED:
-    "Not saved: only an owner or an admin of the workspace saves its cloud setup, and the " +
-    "member who started you is neither. Give them what you would save, to save in Settings › " +
-    "Cloud environment.",
+  NOT_PERMITTED: SETUP_NOT_PERMITTED,
   NO_ACTION:
     "Not saved: your repository has no run action of that id, or the member who started you " +
     `is no longer in your workspace; ${AGENT_TOOL.READ_SANDBOX_SETUP} lists its actions.`,
