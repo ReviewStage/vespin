@@ -69,7 +69,6 @@ import {
   CHECKOUT_DIFF_OUTCOME,
   type CheckoutDiffOutcome,
   type FoundPlace,
-  handedAsValues,
   LaunchRefused,
   type MachineKept,
   type MachineLayout,
@@ -380,8 +379,6 @@ function deviceMachineOver(
 
     layout: (agent) => layoutOf(agent.userId, agent.id, agent.deviceId),
 
-    deliverCredentials: (_agent, credentials) => handedAsValues(credentials),
-
     open: (ask, use) =>
       Effect.gen(function* () {
         const [layout, beside] = yield* Effect.all(
@@ -453,10 +450,7 @@ function deviceMachineOver(
         yield* queued(pin, { kind: DEVICE_AGENT_LINE_KIND.STOP, payload: {} });
       }),
 
-    firewall: {
-      write: () => Effect.void,
-      keepLaunch: () => Effect.void,
-    },
+    writeGitHubCredential: () => Effect.void,
 
     resume: (found) =>
       found.running === undefined

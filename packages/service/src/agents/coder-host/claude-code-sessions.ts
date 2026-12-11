@@ -25,9 +25,7 @@ import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
-import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
-import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
 import {
   deploymentKeyRing,
   keyReachOf,
@@ -47,16 +45,10 @@ import {
 } from "./runner-sessions.js";
 import type { NativeSessions } from "./runtime-sessions.js";
 
-const ANTHROPIC_API = "api.anthropic.com";
-
 const CLI_CREDENTIAL = {
-  PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN, header: "authorization", scheme: BEARER_PREFIX },
-  API_KEY: { variable: RUNNER_ENV.API_KEY, header: "x-api-key", scheme: "" },
-  GATEWAY: {
-    variable: GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN,
-    header: "authorization",
-    scheme: BEARER_PREFIX,
-  },
+  PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN },
+  API_KEY: { variable: RUNNER_ENV.API_KEY },
+  GATEWAY: { variable: GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN },
 } as const;
 
 type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
@@ -64,25 +56,15 @@ type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
 function launchCredential(
   sent: CliCredential,
   credential: Redacted.Redacted<string>,
-  domain = ANTHROPIC_API,
 ): HarnessLaunch {
   return {
     env: {},
-    credentials: [
-      {
-        variable: sent.variable,
-        value: credential,
-        target: { domain },
-        header: sent.header,
-        scheme: sent.scheme,
-        slot: LAUNCH_SWAP.CLAUDE,
-      },
-    ],
+    credentials: [{ variable: sent.variable, value: credential }],
   };
 }
 
 function gatewayLaunch(baseUrl: string, token: Redacted.Redacted<string>): HarnessLaunch {
-  const launch = launchCredential(CLI_CREDENTIAL.GATEWAY, token, new URL(baseUrl).hostname);
+  const launch = launchCredential(CLI_CREDENTIAL.GATEWAY, token);
 
   return {
     ...launch,

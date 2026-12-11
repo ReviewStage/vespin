@@ -8,7 +8,6 @@ import {
   type DetachedCommandAsk,
   type InteractiveShell,
   type ListedSandbox,
-  type NetworkPolicy,
   type OpenedSandbox,
   SANDBOX_STATUS,
   type SandboxCreate,
@@ -76,10 +75,6 @@ export interface SandboxService {
   readonly connectPty: (
     shell: InteractiveShell,
   ) => Effect.Effect<WebSocket, SandboxError, Scope.Scope>;
-  readonly updateNetworkPolicy: (
-    target: SandboxTarget,
-    policy: NetworkPolicy,
-  ) => Effect.Effect<void, SandboxError>;
   readonly snapshot: (
     target: SandboxTarget,
     expiresAfter: Duration.Duration,

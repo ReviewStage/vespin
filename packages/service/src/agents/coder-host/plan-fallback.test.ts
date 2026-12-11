@@ -483,7 +483,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
           const read = readLaunches.get(command.id);
 
           return read === undefined
-            ? Effect.tap(sandboxLaunch(api, userId, command), (launched) =>
+            ? Effect.tap(sandboxLaunch(userId, command), (launched) =>
                 Effect.sync(() => readLaunches.set(command.id, launched)),
               )
             : Effect.succeed(read);

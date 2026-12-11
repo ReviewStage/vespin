@@ -1,0 +1,8 @@
+-- Expand step of dropping "sandbox_firewall", where a runner's launch kept its sealed placeholder swaps, and
+-- "sandbox_firewall_clone", where a repository copy kept its sealed clone credentials: nothing this deployment runs
+-- reads or writes either, since a sandbox's credentials now go into it as plain environment values, its GitHub token
+-- as files in the agent's home, and a copy's clone credentials as a file in the copy's own run folder, and no
+-- sandbox has a network policy. This migration takes no lock and changes nothing.
+-- Note that both tables stay one deployment longer, because a build migrates while the deployment before it still
+-- serves and writes them; a later release's migration drops them
+-- (apps/web/server/README.md, "Dropping a column ... takes two deployments").

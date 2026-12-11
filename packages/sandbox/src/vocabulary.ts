@@ -232,7 +232,7 @@ export interface InteractiveShell {
   readonly token: Redacted.Redacted;
 }
 
-export interface HeaderRule {
+interface HeaderRule {
   readonly path?: { readonly startsWith: string } | { readonly exact: string };
   readonly headers?: Readonly<Record<string, string>>;
   readonly set: Readonly<Record<string, string>>;
@@ -241,8 +241,6 @@ export interface HeaderRule {
 export interface NetworkPolicy {
   readonly hosts: Readonly<Record<string, readonly HeaderRule[]>>;
 }
-
-export const OPEN_INTERNET: NetworkPolicy = { hosts: {} };
 
 export interface CommandAsk {
   readonly command: string;

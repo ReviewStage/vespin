@@ -208,21 +208,17 @@ export function runnerSandboxApi() {
 
   const commands: FakeCommand[] = [];
   const uploads: Map<string, string>[] = [];
-  const policies: { readonly session: string; readonly policy: unknown }[] = [];
 
   const runs: {
     readonly session: string;
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;
-    readonly policiesBefore: number;
   }[] = [];
 
   const failCommandReads = { remaining: 0 };
-  const failPolicy = { remaining: 0 };
   const failStop = { remaining: 0 };
   const failCreate = { remaining: 0 };
   const failStart: FailedStart = { remaining: 0, status: 502 };
-  const holdPolicy = { remaining: 0 };
   const waits = { hold: false };
   const exits = new EventEmitter();
 
@@ -484,25 +480,6 @@ export function runnerSandboxApi() {
       });
     }
 
-    if (rest === "network-policy" && holdPolicy.remaining > 0) {
-      holdPolicy.remaining -= 1;
-      assert.ok(init.signal, "a held update needs a caller that can give up");
-      await once(init.signal, "abort");
-      throw new Error("the caller gave up");
-    }
-
-    if (rest === "network-policy" && failPolicy.remaining > 0) {
-      failPolicy.remaining -= 1;
-
-      return Response.json({ error: { code: "bad_request" } }, { status: 400 });
-    }
-
-    if (rest === "network-policy") {
-      policies.push({ session: sessionId, policy: await body() });
-
-      return Response.json(sessionAnswered({ id: sessionId, status: "running" }));
-    }
-
     if (rest === "fs/write") {
       assert.equal(new Headers(init.headers).get("content-type"), "application/gzip");
 
@@ -537,7 +514,6 @@ export function runnerSandboxApi() {
           session: sessionId,
           args: asked.args,
           env: asked.env ?? {},
-          policiesBefore: policies.length,
         });
         const exitCode = hooks.runExit?.(asked.args) ?? 0;
 
@@ -612,15 +588,9 @@ export function runnerSandboxApi() {
     return commandRead(command, parsed, init, waits.hold, exits);
   };
 
-  const policyOf = (command: FakeCommand | undefined) =>
-    command === undefined
-      ? undefined
-      : policies.findLast((each) => each.session === command.sandboxSessionId)?.policy;
-
   return {
     layer: Layer.provideMerge(vercelSandboxOver(respond), fakeHttpClientLayer(respond)),
     respond,
-    policyOf,
     sandboxes,
     drives: drives.drives,
     mountedAt: (sandbox: FakeSandbox | undefined, at: string) =>
@@ -630,14 +600,11 @@ export function runnerSandboxApi() {
     goneSnapshots,
     snapshotExpirations,
     uploads,
-    policies,
     runs,
     failStart,
     failCommandReads,
-    failPolicy,
     failStop,
     failCreate,
-    holdPolicy,
     waits,
     exit,
     idleStop,
@@ -749,51 +716,6 @@ export const runnerTook = (agentId: string) =>
       .where(and(eq(runnerLine.agentId, agentId), isNull(runnerLine.acceptedAt)));
   });
 
-type SentPolicy =
-  | string
-  | {
-      readonly allow: Readonly<
-        Record<
-          string,
-          readonly {
-            readonly match?: {
-              readonly headers?: readonly {
-                readonly key: { readonly exact: string };
-                readonly value: { readonly exact: string };
-              }[];
-            };
-            readonly transform: readonly { readonly headers: Readonly<Record<string, string>> }[];
-          }[]
-        >
-      >;
-    };
-
-function swappedBearer(
-  sent: SentPolicy | undefined,
-  host: string,
-  placeholder: string | undefined,
-): string | undefined {
-  if (sent === undefined || Predicate.isString(sent) || placeholder === undefined) return undefined;
-
-  const swap = (sent.allow[host] ?? []).find((rule) =>
-    (rule.match?.headers ?? []).some(
-      (header) =>
-        header.key.exact === "authorization" && header.value.exact === `Bearer ${placeholder}`,
-    ),
-  );
-
-  const set = swap?.transform[0]?.headers.authorization;
-
-  return set?.startsWith("Bearer ") ? set.slice("Bearer ".length) : undefined;
-}
-
-export function launchBearer(
-  api: ReturnType<typeof runnerSandboxApi>,
-  command: FakeCommand | undefined,
-  host: string,
-): string | undefined {
-  // SAFETY: the policy is the body the API was sent, Vercel's network policy as the adapter spells it.
-  const sent = api.policyOf(command) as SentPolicy | undefined;
-
-  return swappedBearer(sent, host, command?.env[RUNNER_ENV.BEARER]);
+export function launchBearer(command: FakeCommand | undefined): string | undefined {
+  return command?.env[RUNNER_ENV.BEARER];
 }

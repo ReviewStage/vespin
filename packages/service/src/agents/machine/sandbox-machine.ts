@@ -83,6 +83,7 @@ import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentRepositoryRead,
   agentCheckoutPlan,
+  agentGitHubCredential,
   agentRepositoryRead,
   CheckoutRefused,
   claimAgentCheckout,
@@ -90,10 +91,15 @@ import {
   finishCheckoutWith,
   openWorkingFolder,
   repositoryCredentialOf,
-  writeAgentCredential,
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import {
+  githubCommandEnv,
+  githubCredentialFiles,
+  githubSecrets,
+  type RepositoryCredential,
+} from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   GROUP_WRITES,
@@ -101,14 +107,6 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
-import {
-  type FirewallEntry,
-  type FirewallSources,
-  type LaunchSwapKind,
-  newPlaceholder,
-  placeholderSwap,
-  sandboxFirewall,
-} from "../sandbox-firewall.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedBootStep,
@@ -131,11 +129,9 @@ import {
   AgentMachine,
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
-  type DeliveredCredentials,
   type FoundPlace,
   HOME_FILE_MODE,
   type HomeFile,
-  handedAsValues,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -145,7 +141,6 @@ import {
   PHONE_COPY,
   type RecordedRunner,
   RUNNER_RECORD,
-  type RunnerCredential,
   type RunnerHandle,
   type RunnerMark,
   type RunnerRecord,
@@ -162,9 +157,7 @@ import {
   phoneVideoUploadAsk,
 } from "./phone-video.js";
 import {
-  firewallSessionOf,
   handoverWarned,
-  repositoryFirewallOver,
   repositorySandboxOver,
   runUnder,
   type SandboxRunner,
@@ -285,15 +278,19 @@ const SETUP_FILE = {
 
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
 
-const SETUP_RUN_SCRIPT = [
-  GROUP_WRITES,
-  `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-  "status=0",
-  `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && sudo -n bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
-  `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
-  `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-  'exit "$status"',
-].join("\n");
+function setupRunScript(preserved: readonly string[]): string {
+  const sudo = preserved.length === 0 ? "sudo -n" : `sudo -n --preserve-env=${preserved.join(",")}`;
+
+  return [
+    GROUP_WRITES,
+    `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    "status=0",
+    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${sudo} bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
+    `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
+    `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    'exit "$status"',
+  ].join("\n");
+}
 
 const SETUP_RECORD_WAIT = Duration.minutes(3);
 
@@ -384,27 +381,6 @@ interface AgentCheckoutReads {
   readonly agent: WithRepository<Agent>;
   readonly read: AgentRepositoryRead;
   readonly setup: Effect.Effect<SandboxSetup | undefined>;
-}
-
-function heldAtFirewall(credentials: readonly RunnerCredential[]): DeliveredCredentials {
-  const env: Record<string, string> = {};
-  const swaps = new Map<LaunchSwapKind, FirewallEntry>();
-
-  for (const credential of credentials) {
-    const placeholder = Redacted.value(newPlaceholder());
-    env[credential.variable] = placeholder;
-    swaps.set(
-      credential.slot,
-      placeholderSwap({
-        ...credential.target,
-        header: credential.header,
-        placeholder: Redacted.make(`${credential.scheme}${placeholder}`),
-        value: Redacted.make(`${credential.scheme}${Redacted.value(credential.value)}`),
-      }),
-    );
-  }
-
-  return { env, swaps };
 }
 
 function markOf(record: AgentRunnerRecord): RunnerMark {
@@ -622,8 +598,6 @@ export function sandboxLifecycle(
   api: SandboxService,
   context: Context.Context<DatabaseServices>,
 ): MachineLifecycle {
-  const firewall = sandboxFirewall(api);
-
   const runningSession = (sessionId: string) =>
     Effect.gen(function* () {
       const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
@@ -649,11 +623,10 @@ export function sandboxLifecycle(
 
     recordRunner: recordedIn,
 
-    firewall: {
-      write: (place, userId, sources) => firewall.write(firewallSessionOf(place, userId), sources),
-      keepLaunch: (place, userId, launch) =>
-        firewall.keepLaunch(firewallSessionOf(place, userId), launch),
-    },
+    writeGitHubCredential: (place, credential) =>
+      Effect.flatMap(credential, (held) =>
+        homeFilesWritten(api, place, githubCredentialFiles(held)),
+      ),
 
     stop: (place) => api.stop(place),
 
@@ -759,24 +732,7 @@ export function sandboxMachine(
   run: SandboxRunner,
   context: Context.Context<DatabaseServices>,
 ): AgentMachineService {
-  const checkoutOver = (
-    context: Context.Context<DatabaseServices>,
-    sandbox: SandboxRunning,
-    userId: string,
-    beside: FirewallSources = {},
-    carries?: string,
-  ) =>
-    repositorySandboxOver(
-      api,
-      sandbox,
-      run,
-      repositoryFirewallOver(api, context, firewallSessionOf(sandbox, userId), beside, carries),
-    );
-
-  const checkoutIn = (sandbox: SandboxRunning, userId: string) =>
-    Effect.map(Effect.context<DatabaseServices>(), (context) =>
-      checkoutOver(context, sandbox, userId),
-    );
+  const checkoutIn = (sandbox: SandboxRunning) => repositorySandboxOver(api, sandbox, run);
 
   const runningOf = (opened: OpenedSandbox) => ({
     name: opened.name,
@@ -817,7 +773,7 @@ export function sandboxMachine(
     opened: SandboxRunning,
     commandId: string,
     ranAt: Date,
-    setup: SandboxSetup,
+    secrets: readonly string[],
   ) =>
     Effect.gen(function* () {
       if (Option.isNone(later)) return;
@@ -830,11 +786,7 @@ export function sandboxMachine(
             return yield* Effect.logDebug("A cloud setup outlived its record's wait");
           }
 
-          const stderr = yield* api.commandStderrTail(
-            opened,
-            commandId,
-            Object.values(setup.environment),
-          );
+          const stderr = yield* api.commandStderrTail(opened, commandId, secrets);
 
           yield* Effect.forEach(setupExits(stderr ?? ""), ({ script, exitCode }) =>
             scriptRanIn(agent, script, exitCode, ranAt).pipe(Effect.provide(context)),
@@ -853,10 +805,19 @@ export function sandboxMachine(
     agent: Agent,
     opened: SandboxRunning,
     setup: SandboxSetup | undefined,
+    github?: RepositoryCredential,
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
       const ranAt = yield* DateTime.nowAsDate;
+      const held = github === undefined ? {} : githubCommandEnv(github);
+      const environment = { ...setup.environment, ...held };
+
+      const secrets = [
+        ...Object.values(setup.environment),
+        ...(github === undefined ? [] : githubSecrets(github)),
+      ];
+
       const encoder = new TextEncoder();
 
       const files = [
@@ -870,13 +831,13 @@ export function sandboxMachine(
 
       const commandId = yield* api.start(opened, {
         command: "bash",
-        args: ["-c", SETUP_RUN_SCRIPT],
+        args: ["-c", setupRunScript(Object.keys(held))],
         cwd: CODER.CHECKOUT_PATH,
-        env: setup.environment,
+        env: environment,
         user: AGENT_USER,
       });
 
-      yield* recordedSetup(context, later, agent, opened, commandId, ranAt, setup);
+      yield* recordedSetup(context, later, agent, opened, commandId, ranAt, secrets);
     }).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`A sandbox's cloud setup did not start: ${failure._tag}`),
@@ -888,12 +849,13 @@ export function sandboxMachine(
     agent: Agent,
     opened: SandboxRunning,
     setup: Effect.Effect<SandboxSetup | undefined> | undefined,
+    github?: RepositoryCredential,
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
       const context = yield* Effect.context<DatabaseServices>();
       const later = yield* Effect.serviceOption(AfterResponse);
-      yield* setUp(context, later, agent, opened, yield* setup);
+      yield* setUp(context, later, agent, opened, yield* setup, github);
     });
 
   const workspaceHanded = (opened: SandboxRunning) =>
@@ -911,19 +873,22 @@ export function sandboxMachine(
     opened: SandboxRunning,
   ) =>
     Effect.gen(function* () {
-      const userId = checkout.agent.userId;
-      const github = repositoryCredentialOf(checkout.read);
-      const sandbox = checkoutOver(context, opened, userId, { github }, github.fullName);
-      yield* Effect.all([workspaceHanded(opened), writeAgentCredential(sandbox, github)], {
-        concurrency: "unbounded",
-        discard: true,
-      });
+      const sandbox = checkoutIn(opened);
+      yield* workspaceHanded(opened);
       yield* Effect.provideContext(
         recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
         context,
       );
       yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
-      yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
+
+      yield* setUp(
+        context,
+        later,
+        checkout.agent,
+        opened,
+        yield* checkout.setup,
+        repositoryCredentialOf(checkout.read),
+      );
     });
 
   const gotOn = (
@@ -1020,7 +985,6 @@ export function sandboxMachine(
     });
 
   const openedCheckout = (
-    target: ConversationTarget,
     agent: Agent,
     sessionId: string,
     repositoryRead: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
@@ -1103,7 +1067,7 @@ export function sandboxMachine(
       if (finished.exitCode === 0) return false;
       const holds = yield* api.run(place, { command: "test", args: ["-d", CHECKOUT_GIT_PATH] });
       const read = yield* agentRepositoryRead(target, agent);
-      const sandbox = yield* checkoutIn(place, agent.userId);
+      const sandbox = checkoutIn(place);
 
       const [, plan] = yield* Effect.all(
         [
@@ -1134,14 +1098,6 @@ export function sandboxMachine(
 
     layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
-    deliverCredentials: (agent, credentials) =>
-      sandboxProviderCan(
-        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
-        SANDBOX_CAPABILITY.EGRESS_SWAP,
-      )
-        ? heldAtFirewall(credentials)
-        : handedAsValues(credentials),
-
     open: (ask, use) =>
       Effect.gen(function* () {
         const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
@@ -1164,7 +1120,6 @@ export function sandboxMachine(
         const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
           [
             openedCheckout(
-              ask.target,
               agent,
               ask.session,
               ask.repositoryToken,
@@ -1177,7 +1132,7 @@ export function sandboxMachine(
 
         if (created) yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session);
 
-        const repositorySandbox = yield* checkoutIn({ name, running }, ask.agent.userId);
+        const repositorySandbox = checkoutIn({ name, running });
 
         const finishCheckout = Effect.flatMap(plan, (read) =>
           read === undefined
@@ -1252,7 +1207,9 @@ export function sandboxMachine(
       Effect.gen(function* () {
         const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
 
-        if (restored || setUpDue) yield* setUpAgain(agent, place, setup);
+        if (restored || setUpDue) {
+          yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
+        }
       }),
 
     launchRunner: (place, launch) =>
