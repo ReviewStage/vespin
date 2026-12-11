@@ -109,53 +109,63 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
       }),
     );
 
-    it.effect("keeps a queued turn whose publish failed for the next reconcile to republish", () =>
-      Effect.gen(function* () {
-        const target = yield* agentTarget;
-        const queuedAt = yield* Clock.currentTimeMillis;
-        const turnId = randomUUID();
-        const published: QueuedAgentTurn[] = [];
-        let answer: (typeof TURN_SENT)[keyof typeof TURN_SENT] = TURN_SENT.UNSENT;
+    it.effect(
+      "keeps a turn whose publish failed for one reconcile, then lets its deadline lapse",
+      () =>
+        Effect.gen(function* () {
+          const target = yield* agentTarget;
+          const queuedAt = yield* Clock.currentTimeMillis;
+          const turnId = randomUUID();
+          const published: QueuedAgentTurn[] = [];
+          const queue: TurnQueueService = {
+            publish: (turn) =>
+              Effect.sync(() => {
+                published.push(turn);
 
-        const queue: TurnQueueService = {
-          publish: (turn) =>
-            Effect.sync(() => {
-              published.push(turn);
+                return TURN_SENT.UNSENT;
+              }),
+          };
 
-              return answer;
-            }),
-        };
+          const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
-        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+          yield* writer.enqueueTurn(target, {
+            turnId,
+            origin: TURN_ORIGIN.TYPED,
+            runtimeTurnId: "t0",
+          });
 
-        yield* writer.enqueueTurn(target, {
-          turnId,
-          origin: TURN_ORIGIN.TYPED,
-          runtimeTurnId: "t0",
-        });
+          yield* turnPublished({ ...target, turnId }, TURN_PUBLISH.KEYED).pipe(
+            Effect.provideService(TurnQueue, queue),
+          );
 
-        yield* turnPublished({ ...target, turnId }, TURN_PUBLISH.KEYED).pipe(
-          Effect.provideService(TurnQueue, queue),
-        );
+          yield* TestClock.adjust(Duration.minutes(12));
 
-        answer = TURN_SENT.SENT;
-        yield* TestClock.adjust(Duration.minutes(12));
+          const republished = yield* republishQueuedTurns(
+            yield* Clock.currentTimeMillis,
+            MAINTENANCE_RECONCILE.TURN_QUEUED_FOR,
+          ).pipe(Effect.provideService(TurnQueue, queue));
 
-        const republished = yield* republishQueuedTurns(
-          yield* Clock.currentTimeMillis,
-          MAINTENANCE_RECONCILE.TURN_QUEUED_FOR,
-        ).pipe(Effect.provideService(TurnQueue, queue));
+          assert.equal(republished, 1);
+          assert.deepEqual(
+            published.map((turn) => turn.turnId),
+            [turnId, turnId],
+          );
+          assert.deepEqual(
+            yield* turnDeadlines.handle(turnId, queuedAt + 10 * MINUTE + 1),
+            dueCheckMoved(queuedAt + 20 * MINUTE + 1),
+          );
 
-        assert.equal(republished, 1);
-        assert.deepEqual(
-          published.map((turn) => turn.turnId),
-          [turnId, turnId],
-        );
-        assert.deepEqual(
-          yield* turnDeadlines.handle(turnId, queuedAt + 10 * MINUTE + 1),
-          dueCheckMoved(queuedAt + 20 * MINUTE + 1),
-        );
-      }),
+          yield* TestClock.adjust(8 * MINUTE + 1);
+
+          assert.deepEqual(
+            yield* turnDeadlines.handle(turnId, queuedAt + 20 * MINUTE + 1),
+            DUE_CHECK_ACTED,
+          );
+          assert.deepEqual(
+            yield* turnStatusOf(target.conversationId, turnId),
+            Option.some(TURN_STATUS.FAILED),
+          );
+        }),
     );
   },
 );

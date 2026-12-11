@@ -181,6 +181,17 @@ function inProcessTurnQueue(): TurnQueueService {
   };
 }
 
+const unsentPickupPushed = (turn: QueuedAgentTurn) =>
+  Effect.gen(function* () {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* writer.pushQueuedPickup(turn, Duration.toMillis(TURN_DELIVERY.UNSENT_PICKUP_WITHIN));
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`an unsent turn's pickup was not pushed: ${failureKind(failure)}`),
+    ),
+    Effect.annotateLogs({ ...agentLogIds(turn), turnId: turn.turnId }),
+  );
+
 export const TurnQueue = Context.Reference<TurnQueueService>("@repo/service/TurnQueue", {
   defaultValue: inProcessTurnQueue,
 });
@@ -202,17 +213,6 @@ export const turnQueueFromEnvironment = Layer.effect(
     ),
   ),
 );
-
-const unsentPickupPushed = (turn: QueuedAgentTurn) =>
-  Effect.gen(function* () {
-    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* writer.pushQueuedPickup(turn, Duration.toMillis(TURN_DELIVERY.UNSENT_PICKUP_WITHIN));
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.logWarning(`an unsent turn's pickup was not pushed: ${failureKind(failure)}`),
-    ),
-    Effect.annotateLogs({ ...agentLogIds(turn), turnId: turn.turnId }),
-  );
 
 export const turnPublished = /* @__PURE__ */ Effect.fnUntraced(function* (
   turn: QueuedAgentTurn,
@@ -240,6 +240,7 @@ export const queuedTurnListener = Layer.succeed(QueuedTurnListener, {
 
 export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueuedTurns")(
   function* (now: number, queuedFor: Duration.Duration) {
+    const queue = yield* TurnQueue;
     const queuedBefore = new Date(now - Duration.toMillis(queuedFor));
 
     const turns = yield* turnsAwaitingRunner(
@@ -251,7 +252,7 @@ export const republishQueuedTurns = /* @__PURE__ */ Effect.fn("web/republishQueu
     yield* Effect.forEach(
       turns,
       ({ userId, conversationId, turnId }) =>
-        turnPublished({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED),
+        queue.publish({ userId, conversationId, turnId }, TURN_PUBLISH.KEYED),
       { concurrency: TURN_DELIVERY.REPUBLISH_CONCURRENCY, discard: true },
     );
 
