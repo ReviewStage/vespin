@@ -1126,7 +1126,7 @@ export function useDraftedAgents(): readonly string[] {
   return useSelector(draftsStore, draftedAgents, { compare: Equal.equals });
 }
 
-export type AgentDraftPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.AGENT }>;
+type AgentDraftPlace = Extract<DraftPlace, { kind: typeof DRAFT_PLACE.AGENT }>;
 
 export type ListedDraftPlace = AgentDraftPlace | InboxPlace;
 

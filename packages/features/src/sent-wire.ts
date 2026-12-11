@@ -19,8 +19,6 @@ export const sentRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
 });
 
-export type SentRequest = typeof sentRequestSchema.Type;
-
 const sentRowSchema = EffectSchema.Struct({
   id: EffectSchema.String,
   place: literalsReadingUnknown(Object.values(SENT_PLACE), SENT_PLACE.CHAT),
@@ -41,5 +39,3 @@ export type SentRow = typeof sentRowSchema.Type;
 export const sentListedSchema = EffectSchema.Struct({
   messages: EffectSchema.Array(sentRowSchema),
 });
-
-export type SentListed = typeof sentListedSchema.Type;
