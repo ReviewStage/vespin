@@ -129,6 +129,7 @@ interface Held {
   readonly runsOut: Map<string, Map<string, AppAutomationRun>>;
   readonly runsLive: Map<string, ReadonlySet<string>>;
   readonly workspaceLive: Map<string, ReadonlySet<string>>;
+  readonly workspaceSeenLive: Map<string, ReadonlySet<string>>;
 }
 
 interface AutomationFollows {
@@ -304,6 +305,13 @@ const NO_OLDER_RUNS = { more: false } as const;
 
 const NONE_DROPPED: ReadonlySet<string> = new Set();
 
+function liveThrough(
+  held: ReadonlySet<string> | undefined,
+  runs: readonly AutomationRunSummary[],
+): ReadonlySet<string> {
+  return new Set([...(held ?? []), ...runs.map((run) => run.id)]);
+}
+
 function handedOnAcross<Run extends AutomationRunSummary>(
   newestFirst: readonly Run[],
   live: ReadonlySet<string> | undefined,
@@ -377,6 +385,7 @@ function automationFollows(
     workspaceWindows,
     workspaceResets,
     workspaceLive,
+    workspaceSeenLive,
   }: Pick<
     Held,
     | "windows"
@@ -386,6 +395,7 @@ function automationFollows(
     | "workspaceWindows"
     | "workspaceResets"
     | "workspaceLive"
+    | "workspaceSeenLive"
   >,
 ): AutomationFollows {
   const { kernel, client } = dependencies;
@@ -401,7 +411,9 @@ function automationFollows(
     const standing = livePageWindow(window, live);
     workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
     workspaceWindows.set(workspaceId, standing);
-    answers.answered(handedOnAcross(standing.rows.toReversed(), live));
+    answers.answered(
+      handedOnAcross(standing.rows.toReversed(), workspaceSeenLive.get(workspaceId)),
+    );
   };
 
   const readsOtherwise = (workspaceId: string, rows: AutomationsLiveRows) => {
@@ -479,7 +491,7 @@ function automationFollows(
 
       const draw = (runs: readonly AutomationRunSummary[]) => {
         const page = runsPage(runs);
-        runsLive.set(automationId, new Set(runs.map((run) => run.id)));
+        runsLive.set(automationId, liveThrough(runsLive.get(automationId), runs));
 
         if (!paged.has(automationId)) {
           windows.set(automationId, withNewestPage(undefined, page, NEWEST_RUNS));
@@ -565,9 +577,11 @@ function automationFollows(
 
         if (unread) workspaceResets.set(workspaceId, (workspaceResets.get(workspaceId) ?? 0) + 1);
 
+        const everLive = liveThrough(workspaceSeenLive.get(workspaceId), runs);
         workspaceLive.set(workspaceId, live);
+        workspaceSeenLive.set(workspaceId, everLive);
         workspaceWindows.set(workspaceId, window);
-        answers.answered(handedOnAcross(window.rows.toReversed(), live));
+        answers.answered(handedOnAcross(window.rows.toReversed(), everLive));
       };
 
       return Effect.scoped(
@@ -583,6 +597,7 @@ function automationFollows(
 
                   workspaceWindows.delete(workspaceId);
                   workspaceLive.delete(workspaceId);
+                  workspaceSeenLive.delete(workspaceId);
                 }),
             ),
             historyAtEdges(
@@ -643,6 +658,7 @@ export function composeAutomations(
     const workspaceWindows: Held["workspaceWindows"] = new Map();
     const workspaceResets: Held["workspaceResets"] = new Map();
     const workspaceLive: Held["workspaceLive"] = new Map();
+    const workspaceSeenLive: Held["workspaceSeenLive"] = new Map();
 
     const follows = automationFollows(dependencies, asked, waits, lists, refusedHere, {
       windows,
@@ -652,6 +668,7 @@ export function composeAutomations(
       workspaceWindows,
       workspaceResets,
       workspaceLive,
+      workspaceSeenLive,
     });
 
     const follow = AUTOMATION_FOLLOWS.AUTOMATIONS_FOLLOW;
@@ -705,6 +722,7 @@ export function composeAutomations(
       runsOut,
       runsLive,
       workspaceLive,
+      workspaceSeenLive,
     });
   });
 }
@@ -727,6 +745,7 @@ function composed(
     runsOut,
     runsLive,
     workspaceLive,
+    workspaceSeenLive,
   }: Held,
 ): AutomationsComposer {
   const { kernel, client } = dependencies;
@@ -793,7 +812,7 @@ function composed(
         workspaceRunRows.paged(workspaceId, (rows) =>
           rows === undefined
             ? undefined
-            : handedOnAcross(laidUnder(rows, answer.runs), workspaceLive.get(workspaceId)),
+            : handedOnAcross(laidUnder(rows, answer.runs), workspaceSeenLive.get(workspaceId)),
         );
 
       if (laid === undefined || !placed) return { more: standing.before !== undefined };
@@ -1018,6 +1037,7 @@ function composed(
       workspaceWindows.clear();
       workspaceResets.clear();
       workspaceLive.clear();
+      workspaceSeenLive.clear();
     }),
   );
 
