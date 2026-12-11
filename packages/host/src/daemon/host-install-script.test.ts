@@ -46,4 +46,19 @@ describe("the host's install script", () => {
     expect(refused.stderr).toContain(`checksum is ${ABC_SHA256}, not ${EMPTY_SHA256}`);
     expect(refused.stderr).toContain("Nothing was installed");
   });
+
+  it("refuses a Linux root login, not under sudo, as the account to run agents for", () => {
+    const bin = folder();
+    writeFileSync(join(bin, "id"), "#!/bin/sh\necho 0\n", { mode: 0o755 });
+    writeFileSync(join(bin, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
+
+    const refused = sh(["-c", `. "${SCRIPT}"; require_own_account`], {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: folder(),
+      APP_HOST_INSTALL_LIBRARY: "1",
+    });
+
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("not as root");
+  });
 });

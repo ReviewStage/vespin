@@ -115,6 +115,43 @@ describe("hostVms", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
+  it.effect.each([
+    {
+      machine: "a Linux host running as root",
+      uid: 0,
+      procVersion: "Linux version 6.8.0-49-generic (buildd@lcy02-amd64-103)",
+      unavailable: DEVICE_VMS_UNAVAILABLE.ROOT_LINUX,
+    },
+    {
+      machine: "a host under WSL2",
+      uid: UID,
+      procVersion: "Linux version 5.15.167.4-microsoft-standard-WSL2 (root@f9c826d3017f)",
+      unavailable: DEVICE_VMS_UNAVAILABLE.UNSUPPORTED_PLATFORM,
+    },
+  ])("reports $machine as a machine smolvm runs no VMs on", ({ uid, procVersion, unavailable }) =>
+    Effect.gen(function* () {
+      const stateRoot = yield* temporaryDirectoryScoped();
+
+      const vms = yield* hostVms({
+        ...optionsOf(stateRoot, SMOLVM_SERVE_ROUTE.CHILD, DEVICE_PLATFORM.LINUX),
+        uid,
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            FileSystem.layerNoop({
+              exists: () => Effect.succeed(true),
+              readFileString: () => Effect.succeed(procVersion),
+            }),
+            scriptedSpawner(() => ({})).layer,
+            reporterLayer(() => undefined),
+          ),
+        ),
+      );
+
+      expect(vms).toMatchObject({ unavailable });
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  );
+
   it.effect("reports why the agent rootfs did not unpack", () => {
     const reasons: string[] = [];
 
