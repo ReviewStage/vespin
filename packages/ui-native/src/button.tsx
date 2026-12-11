@@ -49,7 +49,7 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
-import { actContent } from "./glyph-label.js";
+import { actContent, wordedActContent } from "./glyph-label.js";
 import { useHeldSelection } from "./held-selection.js";
 import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
@@ -172,7 +172,7 @@ export function Button(props: ButtonProps) {
               <Text modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY })]}>{label}</Text>
             ),
           }
-        : actContent(label, symbol))}
+        : wordedActContent(label, symbol))}
       role={props.destructive === true ? "destructive" : "default"}
       {...(props.onPress === undefined ? {} : { onPress: props.onPress })}
       modifiers={[
@@ -441,7 +441,7 @@ function OptionChip({ label, symbol, onPress, look }: ChipProps) {
 
   return (
     <SwiftUIButton
-      {...actContent(label, symbol, "body")}
+      {...wordedActContent(label, symbol, "body")}
       onPress={onPress}
       modifiers={[
         buttonStyle(
@@ -481,7 +481,7 @@ export function Chip(props: ChipProps) {
 
   return (
     <SwiftUIButton
-      {...actContent(label, symbol, "subheadline")}
+      {...wordedActContent(label, symbol, "subheadline")}
       onPress={onPress}
       modifiers={[
         buttonStyle("bordered"),

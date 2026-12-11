@@ -1,5 +1,5 @@
 import { HStack, Image, Label } from "@expo/ui/swift-ui";
-import { foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
+import { accessibilityHidden, foregroundStyle, tag } from "@expo/ui/swift-ui/modifiers";
 import type { ReactElement, ReactNode } from "react";
 import { useColorScheme } from "react-native";
 import { font } from "./font.js";
@@ -19,12 +19,14 @@ export function GlyphImage({
   color,
   menuColor,
   under,
+  unheard = false,
 }: {
   readonly glyph: Glyph;
   readonly textStyle?: GlyphTextStyle | undefined;
   readonly color?: string | undefined;
   readonly menuColor?: string | undefined;
   readonly under?: MarkLayer | undefined;
+  readonly unheard?: boolean | undefined;
 }) {
   return (
     <Image
@@ -32,7 +34,7 @@ export function GlyphImage({
       {...(menuColor === undefined ? {} : { originalColor: menuColor })}
       {...(under === undefined ? {} : { underAssetName: under.glyph, underOpacity: under.opacity })}
       {...(color === undefined ? {} : { color })}
-      modifiers={[font({ textStyle })]}
+      modifiers={[font({ textStyle }), ...(unheard ? [accessibilityHidden(true)] : [])]}
     />
   );
 }
@@ -59,17 +61,27 @@ function GlyphLabel({
   textStyle,
   color,
   under,
+  unheard,
 }: {
   readonly title: string;
   readonly glyph: Glyph;
   readonly textStyle?: GlyphTextStyle | undefined;
   readonly color?: string | undefined;
   readonly under?: MarkLayer | undefined;
+  readonly unheard?: boolean | undefined;
 }) {
   return (
     <Label
       title={title}
-      icon={<GlyphImage glyph={glyph} textStyle={textStyle} menuColor={color} under={under} />}
+      icon={
+        <GlyphImage
+          glyph={glyph}
+          textStyle={textStyle}
+          menuColor={color}
+          under={under}
+          unheard={unheard}
+        />
+      }
     />
   );
 }
@@ -195,6 +207,16 @@ export function actContent(
           />
         ),
       };
+}
+
+export function wordedActContent(
+  label: string,
+  glyph: Glyph | undefined,
+  textStyle?: GlyphTextStyle,
+): { readonly label: string } | { readonly children: ReactElement } {
+  return glyph === undefined
+    ? { label }
+    : { children: <GlyphLabel title={label} glyph={glyph} textStyle={textStyle} unheard /> };
 }
 
 export function menuActContent(
