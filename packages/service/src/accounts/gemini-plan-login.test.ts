@@ -19,6 +19,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { keptAfterResponse } from "../http/after-response.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
@@ -65,7 +66,7 @@ const countedRejections = (userId: string) =>
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = (writesLogin: boolean) => {
+const agySandbox = (writesLogin: boolean, installs: boolean) => {
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
@@ -86,7 +87,8 @@ const agySandbox = (writesLogin: boolean) => {
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
 
-      if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
+      if (script === agyInstallScript())
+        return { exitCode: installs ? 0 : 1, stdout: "", stderr: "" };
 
       return { exitCode: 1, stdout: "", stderr: "" };
     },
@@ -95,7 +97,7 @@ const agySandbox = (writesLogin: boolean) => {
   return sandbox;
 };
 
-const openAccounts = (writesLogin = true) =>
+const openAccounts = (writesLogin = true, installs = true) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -119,7 +121,8 @@ const openAccounts = (writesLogin = true) =>
       });
     }
 
-    const sandbox = agySandbox(writesLogin);
+    const sandbox = agySandbox(writesLogin, installs);
+    const deferred = keptAfterResponse();
     const logged: string[] = [];
 
     const procedures = providerKeysProcedures({
@@ -130,7 +133,13 @@ const openAccounts = (writesLogin = true) =>
       agentImageReference: Effect.succeed(IMAGE),
     });
 
-    const ask = (userId: string, path: string, body?: WireBoundaryInput, method = "POST") =>
+    const ask = (
+      userId: string,
+      path: string,
+      body?: WireBoundaryInput,
+      method = "POST",
+      later = false,
+    ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {
           logged.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
@@ -144,6 +153,7 @@ const openAccounts = (writesLogin = true) =>
           sandbox.layer,
           ANALYTICS.layer,
           Logger.layer([recorder]),
+          later ? deferred.layer : Layer.empty,
         );
 
         const request = new Request(new URL(path, ORIGIN), {
@@ -163,7 +173,7 @@ const openAccounts = (writesLogin = true) =>
         return { status: response.status, body: answered, text };
       });
 
-    return { owner, other, sandbox, ask, logged };
+    return { owner, other, sandbox, ask, logged, deferred };
   });
 
 const PATH = {
@@ -282,6 +292,25 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           1,
         );
         assert.ok(logged.every((line) => !line.includes(loginId) && !line.includes(SIGN_IN_URL)));
+      }),
+  );
+  it.effect(
+    "a login canceled before its sandbox fails to start is never counted as refused, and one left standing is",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, deferred } = yield* openAccounts(true, false);
+        const provisioned = Effect.andThen(deferred.run, deferred.run);
+        const canceled = yield* ask(owner, PATH.START, undefined, "POST", true);
+        yield* ask(owner, PATH.CANCEL, { loginId: String(canceled.body.loginId) });
+        yield* provisioned;
+        const afterCancel = countedRejections(owner);
+        yield* ask(owner, PATH.START, undefined, "POST", true);
+        yield* provisioned;
+
+        assert.deepEqual(afterCancel, []);
+        assert.deepEqual(countedRejections(owner), [
+          { provider: "google", kind: "gemini_plan", rejection: "refused" },
+        ]);
       }),
   );
 });
