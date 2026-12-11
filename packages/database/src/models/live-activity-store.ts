@@ -3,11 +3,13 @@ import { managerFaceSchema } from "@repo/features/manager-face";
 import { managerOfAgent } from "@repo/features/manager-of-agent";
 import { pushEnvironmentSchema, pushNotifySchema } from "@repo/features/push-device-wire";
 import { TURN_STATUS } from "@repo/wire";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, min, or, sql } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
+import { laterItem } from "../schemas/later-item.js";
 import { liveActivity } from "../schemas/live-activity.js";
 import { pushDevice } from "../schemas/push-device.js";
 import { turns } from "../schemas/storage.js";
@@ -380,17 +382,49 @@ const findOverdueMembers = SqlSchema.findAll({
   Result: Schema.Struct({ userId: Schema.String, dueAt: InstantColumnSchema }),
   execute: ({ before, limit }) =>
     Database.use((db) => {
-      const dueAt = sql<Date>`min(${liveActivity.refreshDueAt})`.mapWith(liveActivity.refreshDueAt);
+      const dueAt =
+        sql<Date>`min(coalesce(${liveActivity.refreshDueAt}, ${liveActivity.startedAt}))`.mapWith(
+          liveActivity.refreshDueAt,
+        );
 
       return db
         .select({ userId: pushDevice.userId, dueAt })
         .from(liveActivity)
         .innerJoin(pushDevice, eq(pushDevice.id, liveActivity.pushDeviceId))
-        .where(lte(liveActivity.refreshDueAt, before))
+        .where(
+          or(
+            lte(liveActivity.refreshDueAt, before),
+            and(
+              isNotNull(liveActivity.startedAt),
+              isNull(liveActivity.refreshDueAt),
+              lte(liveActivity.startedAt, before),
+            ),
+          ),
+        )
         .groupBy(pushDevice.userId)
         .orderBy(asc(dueAt))
         .limit(limit);
     }),
+});
+
+const findNextSnoozeEnd = SqlSchema.findOne({
+  Request: Schema.Struct({ userId: Schema.String, now: Schema.Date }),
+  Result: Schema.Struct({ endsAt: Schema.NullOr(InstantColumnSchema) }),
+  execute: ({ userId, now }) =>
+    Database.use((db) =>
+      db
+        .select({ endsAt: min(laterItem.remindAt) })
+        .from(laterItem)
+        .innerJoin(inboxMessage, eq(inboxMessage.id, laterItem.messageId))
+        .where(
+          and(
+            eq(laterItem.userId, userId),
+            isNull(laterItem.completedAt),
+            gt(laterItem.remindAt, now),
+            isNotNull(inboxMessage.itemId),
+          ),
+        ),
+    ),
 });
 
 const findRunningAgentTurns = SqlSchema.findAll({
@@ -572,6 +606,13 @@ export function listRunningAgentTurns(
   userId: string,
 ): LiveActivityEffect<readonly RunningAgentTurn[]> {
   return findRunningAgentTurns(userId);
+}
+
+export function readNextSnoozeEnd(userId: string, now: Date): LiveActivityEffect<Date | null> {
+  return findNextSnoozeEnd({ userId, now }).pipe(
+    Effect.catchTag("NoSuchElementError", Effect.die),
+    Effect.map((row) => row.endsAt),
+  );
 }
 
 export function readAgentManagers(

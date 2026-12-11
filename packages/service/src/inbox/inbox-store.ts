@@ -5163,6 +5163,28 @@ export function inboxItemWaitsOnOf(
   return findItemWaitsOnOf(itemId);
 }
 
+const findOpenTaskThreadOwners = SqlSchema.findAll({
+  Request: Schema.String,
+  Result: Schema.Struct({ userId: Schema.String }),
+  execute: (taskId) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ userId: inboxItem.userId })
+        .from(inboxItem)
+        .where(
+          and(
+            eq(inboxItem.taskId, taskId),
+            eq(inboxItem.status, INBOX_STATUS.OPEN),
+            isNull(inboxItem.addresseeId),
+          ),
+        ),
+    ),
+});
+
+export function openTaskThreadOwners(taskId: string): InboxStoreEffect<readonly string[]> {
+  return Effect.map(findOpenTaskThreadOwners(taskId), (rows) => rows.map((row) => row.userId));
+}
+
 export function inboxItemWaitsOn(itemId: string): InboxStoreEffect<Option.Option<string>> {
   return Effect.map(
     findItemWaitsOn(itemId),
