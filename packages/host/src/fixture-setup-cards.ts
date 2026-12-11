@@ -24,6 +24,7 @@ import {
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -168,6 +169,33 @@ const SETUP_CASES: readonly SetupCase[] = [
       title: "pr-style",
       detail: "Installed for you from acme/skills/pr-style",
       change: { from: "8d0f3b52-6a1e-4c7d-9b2a-5e4f3c2d1b0a", to: "" },
+    },
+    reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e20b",
+    n: 11,
+    said: "Remove Sam Rivera from the workspace?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+      title: "Sam Rivera",
+      detail: "They lose the workspace at once; coming back takes a new invitation.",
+      change: { from: "member", to: "removed" },
+      subject: "user-sam-rivera",
+    },
+  },
+  {
+    chatId: "c0a1e20c",
+    n: 12,
+    said: "Remove Jo Park from the workspace?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+      title: "Jo Park",
+      detail: "They lose the workspace at once; coming back takes a new invitation.",
+      change: { from: "admin", to: "removed" },
+      subject: "user-jo-park",
     },
     reply: INBOX_REPLY.APPROVED,
   },
