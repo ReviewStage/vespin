@@ -57,7 +57,18 @@ import { SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
-import { Cause, Clock, DateTime, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
 import { authApp } from "../auth/auth-app.js";
@@ -99,6 +110,7 @@ import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integr
 import { AGENT_CALLER, type AgentCall } from "./agent-tools.js";
 import { withdrawAsk } from "./coder-host/inbox.js";
 import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
+import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
 
@@ -845,6 +857,28 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         assert.deepEqual([afterOwner, yield* status], [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED]);
         assert.ok(
           (yield* transcript()).lines.some((line) => line?.includes(": connected: gmail.")),
+        );
+      }),
+  );
+
+  it.effect(
+    "a connect settles the setup card even where the agent cannot be woken from that route",
+    () =>
+      Effect.gen(function* () {
+        const { owner, post, read, run } = yield* openInbox();
+        const asked = yield* post(CONNECT_GMAIL);
+        assert.ok(Result.isSuccess(asked));
+
+        const services = yield* run(Effect.context<WebServices>());
+
+        yield* Effect.provideContext(
+          settleSetupAsks(owner, "gmail"),
+          Context.omit(NativeAgentSessions)(services),
+        );
+
+        assert.equal(
+          (yield* read()).items.find((each) => each.id === asked.success.id)?.status,
+          INBOX_STATUS.ANSWERED,
         );
       }),
   );
