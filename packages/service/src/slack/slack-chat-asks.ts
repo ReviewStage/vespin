@@ -126,12 +126,19 @@ function tickBlocks(options: readonly TickOption[]): readonly SlackBlock[] {
   }));
 }
 
-function stepTick(at: number): TickOption {
-  return { text: { type: "plain_text", text: `Step ${at + 1}` }, value: String(at) };
+function stepTick(text: string, at: number): TickOption {
+  return { text: { type: "plain_text", text }, value: String(at) };
 }
 
-function stepList(steps: readonly string[]): readonly SlackBlock[] {
-  return boundedSections(steps.map((step, at) => `${at + 1}. ${slackMrkdwnLiteral(step)}`));
+function stepBlocks(steps: readonly string[]): readonly SlackBlock[] {
+  if (steps.every((step) => step.length <= SLACK_TEXT_BOUND.OPTION)) {
+    return tickBlocks(steps.map(stepTick));
+  }
+
+  return [
+    ...boundedSections(steps.map((step, at) => `${at + 1}. ${slackMrkdwnLiteral(step)}`)),
+    ...tickBlocks(steps.map((_, at) => stepTick(`Step ${at + 1}`, at))),
+  ];
 }
 
 function doControls(itemId: string, askId: string, steps: readonly string[]): AskControls {
@@ -144,7 +151,7 @@ function doControls(itemId: string, askId: string, steps: readonly string[]): As
   });
 
   return {
-    blocks: [...stepList(steps), ...tickBlocks(steps.map((_, at) => stepTick(at)))],
+    blocks: stepBlocks(steps),
     buttons: [
       button(INBOX_REPLY.ANSWERED, DO_BUTTON.SEND, true),
       button(INBOX_REPLY.NOT_DONE, DO_BUTTON.NOT_DONE, false),

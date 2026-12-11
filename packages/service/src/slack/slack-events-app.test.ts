@@ -1619,13 +1619,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
 
-        const ticked = ticksOf(mirroredDo).flatMap((block) =>
-          (block.elements ?? []).flatMap((element) =>
-            (element.options ?? []).map(({ text }) => text.text),
-          ),
-        );
+        const ticksIn = (blocks: string) =>
+          ticksOf(blocks).flatMap((block) =>
+            (block.elements ?? []).flatMap((element) =>
+              (element.options ?? []).map(({ text }) => text.text),
+            ),
+          );
 
-        assert.deepEqual(ticked, ["Step 1", "Step 2", "Step 3"]);
+        assert.deepEqual(ticksIn(mirroredDo), ["Step 1", "Step 2", "Step 3"]);
         assert.deepEqual(
           ["Flip the flag", longStep, overlongStep].map(
             (step) => mirroredDo.split(step).length - 1,
@@ -1655,6 +1656,20 @@ it.layer(SUITE)("our Slack route", (it) => {
             text === "Flipped it on staging only." ? [author] : [],
           ),
           [owner],
+        );
+
+        const shortSteps = ["Bump the version", "Tag the commit"];
+        const postedShort = calls.length;
+        yield* ask("call-short", "Cut the release.", { type: INBOX_ASK.DO, steps: shortSteps });
+
+        const [mirroredShort = ""] = calls
+          .slice(postedShort)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(ticksIn(mirroredShort), shortSteps);
+        assert.deepEqual(
+          shortSteps.map((step) => mirroredShort.split(step).length - 1),
+          [1, 1],
         );
       });
     },
