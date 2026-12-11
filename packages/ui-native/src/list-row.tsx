@@ -1447,7 +1447,7 @@ export function StatusRing({
   );
 }
 
-function foldActions(fold: RowFold | undefined, words: FoldWords): readonly RowAction[] {
+export function foldActions(fold: RowFold | undefined, words: FoldWords): readonly RowAction[] {
   if (fold === undefined) return [];
 
   return [
