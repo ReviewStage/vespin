@@ -54,7 +54,7 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { EXPERIMENT, SOUND_WHEN } from "@repo/settings";
+import { EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -1640,5 +1640,69 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         [SETUP_RESULT.CANT, SETUP_RESULT.CANT],
       );
     }),
+  );
+
+  it.effect(
+    "loosening workingStyle posts a confirm card, while tightening applies at once with Done",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, message, settings, settingNow } = yield* managerOpened;
+
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+
+        const loosen = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.AUTONOMOUS,
+        });
+
+        assert.equal(loosen.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no confirm card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const approved = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.equal(approved.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.AUTONOMOUS);
+
+        const tighten = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.BALANCED,
+        });
+
+        assert.deepEqual(readSetup(tighten).setup, {
+          kind: SETUP_RESULT.DONE,
+          key: "workingStyle",
+          title: "Working style",
+          change: { from: WORKING_STYLE.AUTONOMOUS, to: WORKING_STYLE.BALANCED },
+        });
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.BALANCED);
+
+        const tightenMore = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.CHECK_WITH_ME,
+        });
+
+        assert.deepEqual(readSetup(tightenMore).setup, {
+          kind: SETUP_RESULT.DONE,
+          key: "workingStyle",
+          title: "Working style",
+          change: { from: WORKING_STYLE.BALANCED, to: WORKING_STYLE.CHECK_WITH_ME },
+        });
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+      }),
   );
 });

@@ -23,12 +23,13 @@ import {
   chiefOfStaffStarterInstructions,
   MANAGER_TEMPLATE_DRAFT,
 } from "@repo/features/manager-templates";
+import { WORKING_STYLE } from "@repo/settings";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { expect } from "vitest";
 import { changedAgent } from "../agent-change.js";
 import { standingOfAgent } from "../tool-catalog/gates.js";
-import { agentCoderInstructions } from "./instructions.js";
+import { agentCoderInstructions, managerInstructions } from "./instructions.js";
 
 const ON_THE_MAC = "You run straight on the developer's own machine";
 
@@ -167,10 +168,30 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(yield* renderFor(customizedTemplate)).toContain(
           "<instructions>\nOwn billing APIs.\n</instructions>",
         );
+=======
+    "managerInstructions includes the resolved working style and safety line only when asks are on",
+    () =>
+      Effect.sync(() => {
+        const place = { name: "Product", repositories: ["acme/app"] };
+        const checkWithMe = managerInstructions(place, true, WORKING_STYLE.CHECK_WITH_ME);
+        const balanced = managerInstructions(place, true, WORKING_STYLE.BALANCED);
+        const autonomous = managerInstructions(place, true, WORKING_STYLE.AUTONOMOUS);
+        const noAsks = managerInstructions(place, false, WORKING_STYLE.AUTONOMOUS);
+
+        expect(checkWithMe).toContain("Your working style is Check with me.");
+        expect(checkWithMe).toContain("Whatever your working style");
+        expect(balanced).toContain("Your working style is Balanced.");
+        expect(balanced).toContain("Whatever your working style");
+        expect(autonomous).toContain("Your working style is Autonomous.");
+        expect(autonomous).toContain("Whatever your working style");
+        expect(noAsks).not.toContain("Your working style is");
+        expect(noAsks).not.toContain("Whatever your working style");
+>>>>>>> 48a02bb898 (feat(settings,service,panel,mobile): add Working style autonomy preference for Managers)
       }),
   );
 
   it.effect(
+<<<<<<< HEAD
     "Managers skip coder-only publish/intro/screenshot lines and duplicated tool-parameter prose while keeping behavioral rules",
     () =>
       Effect.gen(function* () {
@@ -265,6 +286,87 @@ it.layer(getTestDB())("a coding agent's instructions", (it) => {
         expect(coderText).toContain("where the developer works through a task with coding agents");
         expect(coderText).toContain("Work on a branch named");
         expect(coderText).toContain("Save screenshots under");
+      }),
+  );
+
+  it.effect(
+    "managerInstructions includes the resolved working style and safety line only when asks are on",
+    () =>
+      Effect.sync(() => {
+        const place = { name: "Product", repositories: ["acme/app"] };
+        const checkWithMe = managerInstructions(place, true, WORKING_STYLE.CHECK_WITH_ME);
+        const balanced = managerInstructions(place, true, WORKING_STYLE.BALANCED);
+        const autonomous = managerInstructions(place, true, WORKING_STYLE.AUTONOMOUS);
+        const noAsks = managerInstructions(place, false, WORKING_STYLE.AUTONOMOUS);
+
+        expect(checkWithMe).toContain("Your working style is Check with me.");
+        expect(checkWithMe).toContain("Whatever your working style");
+        expect(balanced).toContain("Your working style is Balanced.");
+        expect(balanced).toContain("Whatever your working style");
+        expect(autonomous).toContain("Your working style is Autonomous.");
+        expect(autonomous).toContain("Whatever your working style");
+        expect(noAsks).not.toContain("Your working style is");
+        expect(noAsks).not.toContain("Whatever your working style");
+      }),
+  );
+
+  it.effect(
+    "coding agent instructions include the matching working style merge line for each style",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const task = yield* startTask(userId, { name: "Working style" });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Working style\n",
+          prompt: null,
+          repository: "acme/app",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          machine: AGENT_MACHINE.VERCEL,
+        });
+
+        const agent = Option.getOrThrow(started).agent;
+        const standing = yield* standingOfAgent(Option.some(agent));
+
+        const base = {
+          authorship: undefined,
+          workspace: "acme",
+          developerName: undefined,
+          standing,
+          harness: RUNNER_HARNESS.CLAUDE_CODE,
+        };
+
+        expect(agentCoderInstructions(agent, base)).toContain(
+          "Leave the merge to your Manager: never arm auto-merge.",
+        );
+        expect(
+          agentCoderInstructions(agent, { ...base, workingStyle: WORKING_STYLE.BALANCED }),
+        ).toContain(
+          "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change",
+        );
+        expect(
+          agentCoderInstructions(agent, { ...base, workingStyle: WORKING_STYLE.AUTONOMOUS }),
+        ).toContain(
+          "Arm auto-merge with `gh pr merge --auto` once it is ready, unless it is a risky change",
+        );
+
+        const managerAgent = { ...agent, kind: AGENT_KIND.MANAGER, title: "Product" };
+        const managerStanding = yield* standingOfAgent(Option.some(managerAgent));
+
+        expect(
+          agentCoderInstructions(managerAgent, {
+            ...base,
+            standing: managerStanding,
+            workingStyle: WORKING_STYLE.BALANCED,
+          }),
+        ).toContain("Your working style is Balanced.");
       }),
   );
 });

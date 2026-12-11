@@ -36,13 +36,19 @@ import {
   APP_SETTING_SCHEMA,
   type AppSettingField,
   isPermissionMode,
+  isWorkingStyle,
   SETTINGS_PAGE as SCHEMA_SETTINGS_PAGE,
   SETTING_SECTION,
   type SettingsRowsInput,
+  WORKING_STYLE,
+  type WorkingStyle,
 } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW, searchAnchorProps } from "@repo/settings/settings-anchors";
 import {
+  AutonomousStyleIcon,
+  BalancedStyleIcon,
   CHOICE_BAR_LOOK,
+  CheckWithMeIcon,
   ChoiceBar,
   HarnessMark,
   SavedTick,
@@ -305,6 +311,22 @@ function DefaultRows({
   );
 }
 
+const WORKING_STYLE_GLYPH = {
+  [WORKING_STYLE.CHECK_WITH_ME]: CheckWithMeIcon,
+  [WORKING_STYLE.BALANCED]: BalancedStyleIcon,
+  [WORKING_STYLE.AUTONOMOUS]: AutonomousStyleIcon,
+} as const satisfies Record<WorkingStyle, () => React.JSX.Element>;
+
+function workingStyleGlyph(field: AppSettingField, token: string): React.ReactNode {
+  if (field !== APP_SETTING_SCHEMA.workingStyle.field || !isWorkingStyle(token)) {
+    return undefined;
+  }
+
+  const Glyph = WORKING_STYLE_GLYPH[token];
+
+  return <Glyph />;
+}
+
 function modeGlyph(field: AppSettingField, token: string): React.ReactNode {
   if (field !== APP_SETTING_SCHEMA.agentPermissionMode.field || !isPermissionMode(token)) {
     return undefined;
@@ -367,6 +389,19 @@ function AgentsSection({
   );
 }
 
+function ManagersSection({ view }: { view: SettingsRowsInput }): React.JSX.Element {
+  return (
+    <SettingsSection {...settingsSectionHead(SECTION.MANAGERS)}>
+      <SchemaSettingRows
+        page={SCHEMA_SETTINGS_PAGE.AGENTS}
+        section={SETTING_SECTION.MANAGERS}
+        view={view}
+        icons={workingStyleGlyph}
+      />
+    </SettingsSection>
+  );
+}
+
 export function AgentsPage({
   signedIn,
   view,
@@ -384,6 +419,7 @@ export function AgentsPage({
     <>
       <AgentAuthSection signedIn={signedIn} onKeys={onKeys} />
       {signedIn && view !== undefined ? <VoiceSection view={view} /> : null}
+      {signedIn && view !== undefined ? <ManagersSection view={view} /> : null}
       <AgentsSection signedIn={signedIn} ownKeys={ownKeys} view={view} />
       {signedIn ? <AlwaysAllowedSection /> : null}
     </>

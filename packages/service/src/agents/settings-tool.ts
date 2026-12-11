@@ -17,7 +17,13 @@ import {
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
-import { SETTING_TIER } from "@repo/settings";
+import {
+  APP_SETTING_SCHEMA,
+  isWorkingStyle,
+  isWorkingStyleLoosening,
+  SETTING_TIER,
+  type SettingTier,
+} from "@repo/settings";
 import {
   SETTING_REACH,
   type SettingValue,
@@ -272,6 +278,23 @@ function connected(reach: SettingReach, setting: TieredSetting) {
   });
 }
 
+function changeTier(
+  setting: TieredSetting,
+  change: NonNullable<InboxSetupAsk["change"]>,
+): SettingTier {
+  if (
+    setting.key === APP_SETTING_SCHEMA.workingStyle.field &&
+    isWorkingStyle(change.from) &&
+    isWorkingStyle(change.to)
+  ) {
+    return isWorkingStyleLoosening(change.from, change.to)
+      ? SETTING_TIER.ASK
+      : SETTING_TIER.JUST_DO;
+  }
+
+  return setting.tier;
+}
+
 const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   call: AgentCall,
   reach: SettingReach,
@@ -321,7 +344,10 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const change = { from, to: value };
 
-  if (setting.tier === SETTING_TIER.ASK) return yield* cardPosted(call, setting, sandbox, change);
+  if (changeTier(setting, change) === SETTING_TIER.ASK) {
+    return yield* cardPosted(call, setting, sandbox, change);
+  }
+
   yield* settingWrite(reach, setting, value);
 
   return {
