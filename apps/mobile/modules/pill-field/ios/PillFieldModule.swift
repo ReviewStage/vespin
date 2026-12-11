@@ -1226,7 +1226,11 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     guard pastesPictures else { return true }
 
     keepPastedPictures(plan, from: board) { [weak self] uris, pasted in
-      self?.onPastePictures(["uris": uris, "dropped": pasted])
+      guard let self else {
+        uris.compactMap { URL(string: $0) }.forEach { try? FileManager.default.removeItem(at: $0) }
+        return
+      }
+      self.onPastePictures(["uris": uris, "dropped": pasted])
     }
     return true
   }

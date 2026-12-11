@@ -10,7 +10,7 @@ struct PastedItem {
 
 struct PastePlan {
   let pictures: [Int]
-  let files: [URL]
+  let paths: Int
   let words: String
 }
 
@@ -27,49 +27,34 @@ private func bareLink(_ words: String) -> URL? {
   return url
 }
 
-private func pictureFile(_ words: String) -> URL? {
-  guard let url = bareLink(words), url.isFileURL,
-    UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
-  else { return nil }
+private func picturePath(_ words: String) -> Bool {
+  guard let url = bareLink(words), url.isFileURL else { return false }
 
-  return url
+  return UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true
 }
 
-func pastePlan(_ items: [PastedItem]) -> PastePlan? {
-  let pictures = items.indices.filter { index in items[index].types.contains { type in conforms(type, to: .image) } }
-  let files = items.indices
-    .filter { index in !pictures.contains(index) }
-    .compactMap { index in items[index].words.flatMap(pictureFile) }
-  guard !pictures.isEmpty || !files.isEmpty else { return nil }
+private func textType(of types: [String]) -> String? {
+  types.first { $0 == UTType.utf8PlainText.identifier }
+    ?? types.first { conforms($0, to: .plainText) }
+    ?? types.first { conforms($0, to: .url) }
+}
 
-  let words = items.indices.compactMap { index -> String? in
-    guard let words = items[index].words else { return nil }
-    let drops = pictures.contains(index) ? bareLink(words) != nil : pictureFile(words) != nil
+private func decoded(_ data: Data, as type: String) -> String? {
+  let encoding: String.Encoding = conforms(type, to: .utf16PlainText) ? .utf16 : .utf8
 
-    return drops ? nil : words
-  }
-
-  return PastePlan(pictures: pictures, files: pictures.isEmpty ? files : [], words: words.joined(separator: "\n"))
+  return String(data: data, encoding: encoding)
 }
 
 private func wordsOf(_ board: UIPasteboard, item: Int, types: [String]) -> String? {
-  let type = types.first { conforms($0, to: .plainText) } ?? types.first { conforms($0, to: .url) }
-  guard let type, let value = board.values(forPasteboardType: type, inItemSet: IndexSet(integer: item))?.first
+  guard let type = textType(of: types),
+    let value = board.values(forPasteboardType: type, inItemSet: IndexSet(integer: item))?.first
   else { return nil }
 
   switch value {
   case let words as String: return words
   case let url as URL: return url.absoluteString
-  case let data as Data: return String(data: data, encoding: .utf8)
+  case let data as Data: return decoded(data, as: type)
   default: return nil
-  }
-}
-
-func pastedItems(_ board: UIPasteboard) -> [PastedItem] {
-  let typesByItem = board.types(forItemSet: nil) ?? []
-
-  return typesByItem.enumerated().map { item, types in
-    PastedItem(types: types, words: wordsOf(board, item: item, types: types))
   }
 }
 
@@ -103,18 +88,40 @@ private func keep(_ image: UIImage) -> String? {
   }
 }
 
+func pastePlan(_ items: [PastedItem]) -> PastePlan? {
+  let pictures = items.indices.filter { index in items[index].types.contains { type in conforms(type, to: .image) } }
+  let paths = items.indices
+    .filter { index in !pictures.contains(index) && items[index].words.map(picturePath) == true }
+  guard !pictures.isEmpty || !paths.isEmpty else { return nil }
+
+  let words = items.indices.compactMap { index -> String? in
+    guard let words = items[index].words else { return nil }
+    let drops = pictures.contains(index) ? bareLink(words) != nil : picturePath(words)
+
+    return drops ? nil : words
+  }
+
+  return PastePlan(pictures: pictures, paths: pictures.isEmpty ? paths.count : 0, words: words.joined(separator: "\n"))
+}
+
+func pastedItems(_ board: UIPasteboard) -> [PastedItem] {
+  let typesByItem = board.types(forItemSet: nil) ?? []
+
+  return typesByItem.enumerated().map { item, types in
+    PastedItem(types: types, words: wordsOf(board, item: item, types: types))
+  }
+}
+
 func keepPastedPictures(
   _ plan: PastePlan,
   from board: UIPasteboard,
   then tell: @escaping (_ uris: [String], _ pasted: Int) -> Void
 ) {
   let images = plan.pictures.map { pictureOf(board, item: $0) }
-  let files = plan.files
-  let pasted = images.count + files.count
+  let pasted = images.count + plan.paths
 
   DispatchQueue.global(qos: .userInitiated).async {
-    let read = images + files.map { UIImage(contentsOfFile: $0.path) }
-    let uris = read.compactMap { $0.flatMap(keep) }
+    let uris = images.compactMap { $0.flatMap(keep) }
     DispatchQueue.main.async { tell(uris, pasted) }
   }
 }
