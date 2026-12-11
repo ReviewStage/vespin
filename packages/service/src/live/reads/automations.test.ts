@@ -2,11 +2,31 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
+import {
+  attachRunAgent,
+  createAutomation,
+  recordAutomationRun,
+} from "@repo/database/models/automation-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { agentTable } from "@repo/database/schemas/agent";
 import { member, organization, user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { messages, turns } from "@repo/database/schemas/storage";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openRunningTurn,
+} from "@repo/database/testing";
+import {
+  AUTOMATION_RUN_STANDING,
+  automationRunStanding,
+} from "@repo/features/automation-list-model";
 import {
   AUTOMATION_WORKSPACE_RUNS_READ,
+  AUTOMATIONS_READ,
+  automationsOfLiveRows,
   automationWorkspaceRunsOfLiveRows,
 } from "@repo/features/automation-live";
 import {
@@ -14,12 +34,16 @@ import {
   AUTOMATION_DEFAULT_GUARDS,
   AUTOMATION_FIRING,
   AUTOMATION_SCOPE,
+  AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
   type AutomationScope,
 } from "@repo/features/automation-wire";
+import { MESSAGE_CHANNEL, MESSAGE_ROLE, TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
+import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { automationWorkspaceRunsRead } from "./automations.js";
+import { automationsRead, automationWorkspaceRunsRead } from "./automations.js";
 
 const openAccount = Effect.gen(function* () {
   const db = yield* Database;
@@ -75,6 +99,178 @@ const ranOnce = (
       firedAt,
     });
   });
+
+interface Conversing {
+  readonly userId: string;
+  readonly conversationId: string;
+}
+
+let seq = 0;
+
+const settledTurn = (on: Conversing) =>
+  Effect.gen(function* () {
+    const at = new Date(0);
+
+    const [turn] = yield* Database.use((db) =>
+      db
+        .insert(turns)
+        .values({
+          ...on,
+          origin: TURN_ORIGIN.TYPED,
+          status: TURN_STATUS.SETTLED,
+          queuedAt: at,
+          startedAt: at,
+          settledAt: at,
+        })
+        .returning({ id: turns.id }),
+    );
+
+    if (turn === undefined) return yield* Effect.die("the turn was not written");
+
+    return turn.id;
+  });
+
+const sentRunLine = (on: Conversing, runId: string, turnId: string | null) =>
+  Effect.gen(function* () {
+    seq += 1;
+    const at = new Date(seq * 1_000);
+
+    yield* Database.use((db) =>
+      db.insert(messages).values({
+        ...on,
+        seq: 100_000 + seq,
+        turnId,
+        clientId: sentLineId(runId),
+        role: MESSAGE_ROLE.USER,
+        parts: [{ type: "text", text: "Sweep the inbox." }],
+        metadata: { channel: MESSAGE_CHANNEL.AUTOMATION },
+        placedAt: at,
+        finishedAt: at,
+        sender: MESSAGE_SENDER.AUTOMATION,
+        senderName: "Inbox sweep",
+      }),
+    );
+  });
+
+const runHandedToManager = Effect.gen(function* () {
+  const reader = yield* openAccount;
+  const workspace = yield* openWorkspace(reader);
+  const manager = yield* openManagerAgent(reader, workspace);
+
+  const made = Option.getOrThrow(
+    yield* createAutomation(reader, {
+      organizationId: workspace,
+      name: "Inbox sweep",
+      trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+      action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Sweep the inbox." },
+      guards: AUTOMATION_DEFAULT_GUARDS,
+      nextRunAt: null,
+      webhookSecretHash: null,
+      targetKind: AUTOMATION_TARGET.SAME_AGENT,
+      targetAgentId: manager.id,
+    }),
+  );
+
+  const run = Option.getOrThrow(
+    yield* recordAutomationRun(made, {
+      dedupeKey: randomUUID(),
+      firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+      firedAt: new Date(1_000),
+    }),
+  );
+
+  yield* attachRunAgent(run.id, manager.id);
+
+  return {
+    reader,
+    workspace,
+    runId: run.id,
+    on: { userId: reader, conversationId: manager.conversationId },
+  };
+});
+
+const childOfRun = (userId: string, workspace: string, runId: string) =>
+  Effect.gen(function* () {
+    const agentId = yield* openAgentOnOwnTask(userId, workspace);
+
+    const originId = yield* recordOrigin({
+      source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId },
+      requesterUserId: null,
+    });
+
+    yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId }, [
+      { originId, how: ORIGIN_LINK_HOW.INHERITED },
+    ]);
+
+    const [row] = yield* Database.use((db) =>
+      db
+        .select({ conversationId: agentTable.conversationId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    );
+
+    if (row === undefined) return yield* Effect.die("the child agent just written is gone");
+
+    return { userId, conversationId: row.conversationId };
+  });
+
+const lastRunStanding = (reader: string, workspace: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const { automations } = Option.getOrThrow(
+      automationsRead.statements({ userId: reader, workspaceId: workspace }),
+    );
+
+    const rows = yield* Schema.decodeUnknownEffect(AUTOMATIONS_READ.rows)({
+      automations: yield* sql.unsafe(automations.sql, [...automations.params]),
+    });
+
+    const [only] = automationsOfLiveRows(rows, 5_000, "https://vespin.test");
+
+    return automationRunStanding(only?.lastRun ?? null);
+  });
+
+it.layer(getTestDB())("an automation run handed to a Manager", (it) => {
+  it.effect("rests while the Manager answers a chat line after the run's own turn settled", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      yield* sentRunLine(on, runId, yield* settledTurn(on));
+      yield* openRunningTurn(on, [{ member: reader }]);
+
+      assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.REST);
+    }),
+  );
+
+  it.effect("works while the turn that took the run's line runs", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      yield* sentRunLine(on, runId, yield* openRunningTurn(on, []));
+
+      assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.WORKING);
+    }),
+  );
+
+  it.effect("works while the run's line waits behind the Manager's running chat turn", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      yield* openRunningTurn(on, [{ member: reader }]);
+      yield* sentRunLine(on, runId, null);
+
+      assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.WORKING);
+    }),
+  );
+
+  it.effect("works while an agent the run started runs, after its own turn settled", () =>
+    Effect.gen(function* () {
+      const { reader, workspace, runId, on } = yield* runHandedToManager;
+      yield* sentRunLine(on, runId, yield* settledTurn(on));
+      yield* openRunningTurn(yield* childOfRun(reader, workspace, runId), []);
+
+      assert.equal(yield* lastRunStanding(reader, workspace), AUTOMATION_RUN_STANDING.WORKING);
+    }),
+  );
+});
 
 it.layer(getTestDB())("the automations' live reads", (it) => {
   it.effect(
