@@ -101,6 +101,14 @@ import {
   voiceOptionLabel,
   voiceTag,
 } from "./voice-choice.js";
+import {
+  isWorkingStyle,
+  WORKING_STYLE_DEFAULT,
+  WORKING_STYLE_DETAIL,
+  WORKING_STYLE_HINT,
+  WORKING_STYLE_LABEL,
+  WORKING_STYLE_LIST,
+} from "./working-style.js";
 import { isWorkspaceOrderJson } from "./workspace-order.js";
 import { isZoomPercent, ZOOM_ACTUAL_SIZE, ZOOM_PERCENTS } from "./zoom.js";
 
@@ -397,6 +405,24 @@ export const APP_SETTING_SCHEMA = {
     order: 450,
     sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
+    visible: accountDrawn,
+  }),
+  workingStyle: choiceSetting({
+    field: "workingStyle",
+    id: APP_SETTING_ID.WORKING_STYLE,
+    label: "Working style",
+    detail: WORKING_STYLE_DETAIL,
+    values: WORKING_STYLE_LIST,
+    token: (choice) => choice,
+    optionLabel: (choice) => WORKING_STYLE_LABEL[choice],
+    optionHint: (choice) => WORKING_STYLE_HINT[choice],
+    guard: (value: UnparsedWireValue) => optional(value, isWorkingStyle),
+    default: WORKING_STYLE_DEFAULT,
+    page: SETTINGS_PAGE.AGENTS,
+    section: SETTING_SECTION.MANAGERS,
+    order: 50,
+    sideEffect: SETTING_SIDE_EFFECT.NONE,
+    tier: SETTING_TIER.ASK,
     visible: accountDrawn,
   }),
   agentPermissionMode: choiceSetting({

@@ -254,6 +254,7 @@ export {
   sectionEmoji,
   sectionGlyph,
   UNASSIGNED_UNDER,
+  WORKING_STYLE_GLYPH,
 } from "./glyph.js";
 
 export { BUZZ, type Buzz, buzz } from "./haptics.js";

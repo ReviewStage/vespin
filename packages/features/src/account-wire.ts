@@ -6,6 +6,7 @@ const OWN_PART_FIELDS = {
   agentEnter: EffectSchema.optionalKey(EffectSchema.Unknown),
   commitAuthor: EffectSchema.optionalKey(EffectSchema.Unknown),
   agentPermissionMode: EffectSchema.optionalKey(EffectSchema.Unknown),
+  workingStyle: EffectSchema.optionalKey(EffectSchema.Unknown),
   setupFinished: EffectSchema.optionalKey(EffectSchema.Unknown),
   setupPlace: EffectSchema.optionalKey(EffectSchema.Unknown),
   soundWhen: EffectSchema.optionalKey(EffectSchema.Unknown),

@@ -136,6 +136,7 @@ export const SECTION = {
   PREFERENCES_GENERAL: "preferences-general",
   PREFERENCES_AGENTS: "preferences-agents",
   PRIVACY: "privacy",
+  MANAGERS: "managers",
   NEW_AGENTS: "new-agents",
   ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
@@ -319,6 +320,11 @@ const SETTINGS_SECTIONS = {
     head: "Run actions",
     words: `run action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
+  },
+  [SECTION.MANAGERS]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Managers",
   },
   [SECTION.NEW_AGENTS]: {
     found: SECTION_FOUND.ROWS,

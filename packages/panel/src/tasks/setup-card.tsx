@@ -28,7 +28,12 @@ import {
   setupResultCard,
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
-import { type SettingsRowsInput, settingFieldForId, settingIdVisible } from "@repo/settings";
+import {
+  APP_SETTING_SCHEMA,
+  type SettingsRowsInput,
+  settingFieldForId,
+  settingIdVisible,
+} from "@repo/settings";
 import {
   isPreferenceSettingKey,
   settingValueLabel,
@@ -144,7 +149,11 @@ function leadingOf(card: SetupCardView): ReactNode {
 
   if (card.act === SETUP_ACT.DOWNLOAD) return <GLYPH.DESKTOP />;
 
-  return SETTLED.has(card.standing) ? <GLYPH.DONE /> : <GLYPH.SETTINGS />;
+  if (SETTLED.has(card.standing)) return <GLYPH.DONE />;
+
+  if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
+
+  return <GLYPH.SETTINGS />;
 }
 
 function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {

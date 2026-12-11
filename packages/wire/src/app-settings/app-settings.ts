@@ -9,6 +9,7 @@ export const APP_SETTING_ID = {
   AGENT_ENTER: "agent_enter",
   COMMIT_AUTHOR: "commit_author",
   AGENT_PERMISSION_MODE: "agent_permission_mode",
+  WORKING_STYLE: "working_style",
   QUIET_DURING_MEETINGS: "quiet_during_meetings",
   ANNOUNCE_SESSIONS: "announce_sessions",
   SHOW_IN_DOCK: "show_in_dock",
