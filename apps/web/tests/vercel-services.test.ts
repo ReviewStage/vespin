@@ -137,7 +137,7 @@ test("every path the web app is served at sends its own Content Security Policy 
     assert.ok(directives.get("img-src")?.includes("'self'"), path);
     assert.deepEqual(
       directives.get("connect-src"),
-      ["'self'", "https://*.ingest.us.sentry.io"],
+      ["'self'", "https://*.ingest.us.sentry.io", "https://vercel.com/api/blob/"],
       path,
     );
     assert.equal(headers.get("x-frame-options"), "DENY", path);

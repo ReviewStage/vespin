@@ -10,6 +10,7 @@ import {
   type AgentStatus,
   type AgentUsage,
   hasWordsOrFiles,
+  type UploadedAttachment,
 } from "@repo/features/agent-wire";
 import { FAILURE_REASON, remedyLabel, retriesBesideRemedy } from "@repo/features/failure-remedy";
 import { harnessOfProvider } from "@repo/features/harness-spec";
@@ -35,6 +36,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { uploadedAttachment } from "../attachment-upload.js";
 import { useConnected } from "../connection.js";
 import type { MenuEntry } from "../desktop/action-menu.js";
 import { modEnterSends } from "../enter-sends.js";
@@ -51,7 +53,13 @@ import { type AgentServersControl, serversMenuPanel } from "./agent-servers.js";
 import { type NewAgentTalk, useAgentTalk } from "./agent-talk.js";
 import { useWordsOf } from "./box-words.js";
 import { MENTION_MENU_SIDE, type MentionMenuSide } from "./mention-picker.js";
-import { FOLD_WIDTH, MessageBox, OVERFLOW_PRESS, useMessageBox } from "./message-box.js";
+import {
+  FOLD_WIDTH,
+  MessageBox,
+  type MessageBoxControl,
+  OVERFLOW_PRESS,
+  useMessageBox,
+} from "./message-box.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
 import type { SkillSource } from "./skill-picker.js";
 import { useMentionBox } from "./task-mentions.js";
@@ -165,6 +173,7 @@ export function AgentComposer({
   closedRemedy,
   inPlace = false,
   takesFiles = true,
+  uploadsMedia = false,
   wording,
   sendSays,
   over,
@@ -213,6 +222,7 @@ export function AgentComposer({
   sendsEmpty?: boolean;
   closedRemedy?: ReactNode;
   takesFiles?: boolean;
+  uploadsMedia?: boolean;
   inPlace?: boolean;
   wording?: ComposerWords | undefined;
   sendSays?: string | undefined;
@@ -282,7 +292,7 @@ export function AgentComposer({
   const heldFiles = composer.held.attachments;
   const holdsWords = useWordsOf(words, (text) => hasWordsOrFiles(text.trim(), heldFiles));
 
-  const box = useMessageBox({
+  const box: MessageBoxControl<UploadedAttachment> = useMessageBox({
     draft: words,
     setDraft: (text) => composer.updateHeld((now) => ({ ...now, text })),
     placeholder: closed
@@ -297,6 +307,7 @@ export function AgentComposer({
     maxLength,
     held,
     takesFiles,
+    upload: uploadsMedia ? uploadedAttachment : undefined,
     holder: {
       attachments: composer.held.attachments,
       update: (next) =>

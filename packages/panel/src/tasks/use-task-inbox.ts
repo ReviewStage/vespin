@@ -10,7 +10,12 @@ import {
   type AgentInboxMessageParams,
   INBOX_SCOPE_KIND,
 } from "@repo/features/agent-view";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import {
+  type AgentAttachment,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
+  type MessageAttachment,
+} from "@repo/features/agent-wire";
 import {
   type InboxFields,
   inboxAskingThread,
@@ -157,7 +162,7 @@ function outboxUndelivered(
         taskId,
         itemId: askedOn(row),
         text: row.text,
-        attachments: sentAttachments(row) ?? [],
+        attachments: inlineAttachmentsOf(sentAttachments(row) ?? []),
         files: row.attachments.length,
         ...(row.answers === null ? undefined : { answers: row.answers }),
         at: row.createdAt,
@@ -470,16 +475,24 @@ function draftOfUndelivered(item: InboxItem, reply: UndeliveredReply): Draft {
   return keptDraft(undeliveredDraft(item.thread ?? [], reply), item.revision);
 }
 
+function heldLength(file: MessageAttachment): number {
+  return isUploadedAttachment(file) ? file.byteCount : file.data.length;
+}
+
 function sameFiles(now: Draft["attachments"], back: Draft["attachments"]): boolean {
   return (
     now === back ||
     (now.length === back.length &&
-      now.every(
-        (file, at) =>
-          file.name === back[at]?.name &&
-          file.mediaType === back[at]?.mediaType &&
-          file.data.length === back[at]?.data.length,
-      ))
+      now.every((file, at) => {
+        const other = back[at];
+
+        return (
+          other !== undefined &&
+          file.name === other.name &&
+          file.mediaType === other.mediaType &&
+          heldLength(file) === heldLength(other)
+        );
+      }))
   );
 }
 
@@ -1116,7 +1129,7 @@ function useInboxCardDrafts(
             choices: kept.choices,
             values: kept.values,
             note: kept.text,
-            attachments: kept.attachments,
+            attachments: inlineAttachmentsOf(kept.attachments),
             steps: kept.steps,
             press: kept.press,
           };

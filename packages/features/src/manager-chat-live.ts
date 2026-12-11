@@ -1,6 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema, Equal, Struct } from "effect";
-import { AGENT_BOUNDS } from "./agent-wire.js";
+import { AGENT_BOUNDS, type UploadedAttachment } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import { inboxOfLiveRows, SCOPE_INBOX_PARTS } from "./inbox-live.js";
 import {
@@ -215,11 +215,9 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
 
 export type ManagerChatAttachment = typeof managerChatAttachmentSchema.Type;
 
-interface SendingChatFile {
-  readonly name: string;
-  readonly mediaType: string;
-  readonly data: string;
-}
+type SendingChatFile =
+  | { readonly name: string; readonly mediaType: string; readonly data: string }
+  | UploadedAttachment;
 
 export function sendingChatAttachments(
   files: readonly SendingChatFile[] | undefined,
@@ -227,7 +225,7 @@ export function sendingChatAttachments(
   return (files ?? []).map((file) => ({
     name: file.name,
     mediaType: file.mediaType,
-    url: `data:${file.mediaType};base64,${file.data}`,
+    url: "upload" in file ? "" : `data:${file.mediaType};base64,${file.data}`,
   }));
 }
 

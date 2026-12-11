@@ -11,7 +11,7 @@ import type {
   SendingMessage,
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_MACHINE, type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -120,7 +120,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import { chatSlackAuthor, useMemberDirectory, usePerson } from "../member-directory.js";
-import { keepPictureRead } from "../picture-query.js";
+import { keepHeldUpload, keepPictureRead } from "../picture-query.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { useSteadyDoor } from "../steady-door.js";
 import { useToast } from "../toast.js";
@@ -611,7 +611,9 @@ function filesOf(
 
   const files = message.attachments.map((file) => {
     const id = crypto.randomUUID();
-    keepPictureRead(client, agentId, id, fileUrl(file));
+
+    if (isUploadedAttachment(file)) keepHeldUpload(agentId, id, file);
+    else keepPictureRead(client, agentId, id, fileUrl(file));
 
     return { name: file.name, mediaType: file.mediaType, id };
   });

@@ -232,6 +232,7 @@ export function DraftAgentTab({
         )}
         <AgentComposer
           status={AGENT_STATUS.STARTING}
+          uploadsMedia
           sendsEmpty={fork !== undefined}
           startsGoal={fork === undefined}
           composer={composer}

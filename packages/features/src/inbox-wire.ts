@@ -14,7 +14,7 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
-  agentMessageRequestSchema,
+  agentAttachmentsSchema,
   fromMessageSchema,
   hasWordsOrFiles,
 } from "./agent-wire.js";
@@ -1076,7 +1076,7 @@ export const inboxCloseRequestSchema = EffectSchema.Struct({
   text: EffectSchema.optionalKey(
     EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
   ),
-  attachments: agentMessageRequestSchema.fields.attachments,
+  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
 }).check(
   EffectSchema.makeFilter(
     ({ id, clientKey, text, attachments }) =>
@@ -1115,7 +1115,7 @@ export function inboxClosedMessage(item: Pick<InboxItem, "key" | "title">, note 
 export const inboxMessageRequestSchema = EffectSchema.Struct({
   id: EffectSchema.optionalKey(chosenIdSchema),
   text: EffectSchema.Trim.check(EffectSchema.isMaxLength(INBOX_BOUNDS.MAX_MESSAGE_CHARS)),
-  attachments: agentMessageRequestSchema.fields.attachments,
+  attachments: EffectSchema.optionalKey(agentAttachmentsSchema),
   clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   revision: EffectSchema.optionalKey(countedNumber),
