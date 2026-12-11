@@ -222,7 +222,7 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
       const userId = yield* memberAwayPhone;
       yield* pushSettledTurn(yield* failedTurnOf(userId));
       const refused = yield* refusedTurnsOf(userId);
-      yield* Effect.forEach(refused, pushSettledTurn, { discard: true });
+      yield* Effect.forEach(refused, (turn) => pushSettledTurn(turn), { discard: true });
 
       assert.deepEqual(
         [sender.sent.length, refused.map((turn) => turn.status)],

@@ -13,7 +13,7 @@ import {
   type QueuedMessageRow,
   refuseQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
-import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import type { Agent } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import { latestTurnsOfReached } from "@repo/database/models/message-reads";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -26,6 +26,7 @@ import { Clock, DateTime, Effect, Option } from "effect";
 import { recordServerEvent, SERVER_EVENT } from "../../events/server-events.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { handedForOf } from "../agent-reach.js";
+import { type AgentOfSettledTurn, agentOfSettledTurn } from "./agent-of-settled-turn.js";
 import { CARRY_ON_OUTCOME, carriedOn, decidedCarryOn } from "./carry-on.js";
 import { type QueueSessions, routedSessions } from "./runtime-sessions.js";
 import { statusOfStanding } from "./status.js";
@@ -240,8 +241,9 @@ const PAUSE_OF_TURN: ReadonlyMap<string, QueuePause> = new Map([
 export const queueAfterSettle = Effect.fn("web/queueAfterSettle")(function* (
   turn: Pick<SettledAgentTurn, "userId" | "conversationId" | "switchPending">,
   pendingSwitch: PendingSwitchStep,
+  agentOfTurn: AgentOfSettledTurn = agentOfSettledTurn(turn),
 ) {
-  const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId).pipe(
+  const agent = yield* agentOfTurn.pipe(
     Effect.catchCause((cause) =>
       Effect.as(Effect.logWarning("agent-queue: an agent read failed", cause), Option.none()),
     ),

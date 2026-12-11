@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { latestTurnsOfReached, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { latestTurnsOfReached } from "@repo/database/models/agent-store";
 import {
   type ArchivableRunAgent,
   runArchivableAgentsOf,
@@ -15,6 +15,10 @@ import {
   type AutomaticArchiveReason,
   archivedUnmovedAgent,
 } from "../agents/agent-change.js";
+import {
+  type AgentOfSettledTurn,
+  agentOfSettledTurn,
+} from "../agents/coder-host/agent-of-settled-turn.js";
 import { statusOfStanding } from "../agents/coder-host/status.js";
 import { discardedOrLogged } from "../agents/device-discard.js";
 import { releasedAtNextSweep } from "../agents/session-sandboxes.js";
@@ -145,9 +149,10 @@ export function reconsiderRunArchive(
 
 export function reconsiderRunArchiveAfterTurn(
   turn: SettledAgentTurn,
+  agentOfTurn: AgentOfSettledTurn = agentOfSettledTurn(turn),
 ): Effect.Effect<void, never, DatabaseServices> {
   return logged(
-    Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
+    Effect.flatMap(agentOfTurn, (agent) =>
       Option.isSome(agent) && agent.value.automationRunId !== null
         ? archivedRunOf(agent.value.id)
         : Effect.void,

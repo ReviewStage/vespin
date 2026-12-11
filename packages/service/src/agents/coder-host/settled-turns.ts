@@ -15,6 +15,7 @@ import { pushSettledTurn } from "../../push/inbox-pushes.js";
 import { refreshLiveActivitiesOfTurn } from "../../push/live-activities.js";
 import { postTurnToSlack } from "../../slack/slack-agent-starts.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
+import { type AgentOfSettledTurn, agentOfSettledTurn } from "./agent-of-settled-turn.js";
 import { queueAfterSettle } from "./agent-queue.js";
 import { routedSessions } from "./runtime-sessions.js";
 import { reportToStarter } from "./starter-report.js";
@@ -42,35 +43,35 @@ export const settledTurnListener: Layer.Layer<
 
     const apns = yield* Effect.serviceOption(ApnsSender);
 
-    const reported = (turn: SettledAgentTurn) =>
+    const reported = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
       afterResponse(
         "a started agent's final message",
-        reportToStarter(routedSessions, turn).pipe(
+        reportToStarter(routedSessions, turn, agent).pipe(
           Effect.provideContext(reach),
           outsideTransaction,
         ),
       );
 
-    const posted = (turn: SettledAgentTurn) =>
+    const posted = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
       afterResponse(
         "an agent's turn on Slack",
-        postTurnToSlack(turn).pipe(Effect.provideContext(reach), outsideTransaction),
+        postTurnToSlack(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
       );
 
-    const postedOnGitHub = (turn: SettledAgentTurn) =>
+    const postedOnGitHub = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
       afterResponse(
         "an agent's turn on GitHub",
-        postTurnToGitHub(turn).pipe(Effect.provideContext(reach), outsideTransaction),
+        postTurnToGitHub(turn, agent).pipe(Effect.provideContext(reach), outsideTransaction),
       );
 
-    const pushed = (turn: SettledAgentTurn) =>
+    const pushed = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
       afterResponse(
         "a settled turn's push",
         Option.match(apns, {
           onNone: () => Effect.void,
           onSome: (sender) =>
             outsideTransaction(
-              pushSettledTurn(turn).pipe(Effect.provideService(ApnsSender, sender)),
+              pushSettledTurn(turn, agent).pipe(Effect.provideService(ApnsSender, sender)),
             ),
         }),
       );
@@ -87,16 +88,16 @@ export const settledTurnListener: Layer.Layer<
         }),
       );
 
-    const archived = (turn: SettledAgentTurn) =>
+    const archived = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
       afterResponse(
         "a finished automation run's archive",
-        outsideTransaction(reconsiderRunArchiveAfterTurn(turn)),
+        outsideTransaction(reconsiderRunArchiveAfterTurn(turn, agent)),
       );
 
-    const handedOn = (turn: SettledAgentTurn) =>
+    const handedOn = (turn: SettledAgentTurn, agent: AgentOfSettledTurn) =>
       afterResponse(
         "a coding agent's queue",
-        queueAfterSettle(turn, agentAfterPendingSwitch).pipe(
+        queueAfterSettle(turn, agentAfterPendingSwitch, agent).pipe(
           Effect.provideContext(reach),
           outsideTransaction,
         ),
@@ -104,18 +105,20 @@ export const settledTurnListener: Layer.Layer<
 
     return {
       heard: (turn) =>
-        Effect.all(
-          [
-            turnEndCounted(turn),
-            reported(turn),
-            posted(turn),
-            postedOnGitHub(turn),
-            pushed(turn),
-            refreshed(turn),
-            archived(turn),
-            handedOn(turn),
-          ],
-          { discard: true },
+        Effect.flatMap(Effect.cached(agentOfSettledTurn(turn)), (agent) =>
+          Effect.all(
+            [
+              turnEndCounted(turn),
+              reported(turn, agent),
+              posted(turn, agent),
+              postedOnGitHub(turn, agent),
+              pushed(turn, agent),
+              refreshed(turn),
+              archived(turn, agent),
+              handedOn(turn, agent),
+            ],
+            { discard: true },
+          ),
         ),
     };
   }),

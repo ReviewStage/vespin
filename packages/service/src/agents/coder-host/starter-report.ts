@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
@@ -30,6 +30,7 @@ import type { GitHubApp } from "../../github/github-app.js";
 import { settledTaskRefusal } from "../../tasks/task-finish.js";
 import { workspaceStepOf, writtenMention } from "../written-mentions.js";
 import { MAX_MESSAGE_WORDS_CHARS } from "./agent-message.js";
+import { type AgentOfSettledTurn, agentOfSettledTurn } from "./agent-of-settled-turn.js";
 import { AGENT_WAKEUP } from "./agent-wakeup-bounds.js";
 import { agentLineSender, steerAgent } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -141,10 +142,11 @@ const starterOf = (agent: Agent) =>
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
+  agentOfTurn: AgentOfSettledTurn = agentOfSettledTurn(turn),
 ): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox> {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;
-    const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
+    const agent = yield* agentOfTurn;
 
     if (Option.isNone(agent)) return;
     const starter = yield* starterOf(agent.value);
