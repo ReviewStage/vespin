@@ -34,6 +34,7 @@ import {
   type InstalledSkillDraft,
   type InstalledSkillSummary,
   SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -52,6 +53,7 @@ import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
@@ -458,15 +460,24 @@ const SOURCE_SKILLS = [
 ] as const;
 
 function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
-  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
-  const found = SOURCE_SKILLS.find((each) => each.name === named);
+  const paste = parseSkillPaste(text);
+  const asked = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste.skills : [];
+  const named = SOURCE_SKILLS.filter((each) => asked.includes(each.name));
+  const offered = named.length === 0 ? SOURCE_SKILLS : named;
+
+  const found =
+    chosen === undefined
+      ? offered.length === 1
+        ? offered[0]
+        : undefined
+      : SOURCE_SKILLS.find((each) => each.name === chosen);
 
   if (found === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
       owner: "acme",
       repo: "agent-skills",
-      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({ name, description, path })),
+      skills: offered.map(({ name, description, path }) => ({ name, description, path })),
     };
   }
 

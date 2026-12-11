@@ -52,7 +52,7 @@ export const SKILLS_LINE = {
   CREATING: "Creating",
   SAVE: "Save",
   SAVING: "Saving",
-  CHOOSE: "Choose a skill",
+  CHOOSE: "Pick one skill to prefill",
   SKILL_FOR: "Who can use it",
   LEFT_OUT:
     "This skill's scripts aren't included; commit it to your repo's .claude/skills or .agents/skills to use them",

@@ -37,6 +37,7 @@ import {
   BUTTON_VARIANT,
   Button,
   CHOICE_BAR_LOOK,
+  CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
   ChoiceBar,
@@ -177,20 +178,26 @@ function DraftShown({
       );
     case DRAFT_STATE.CHOOSE:
       return (
-        <ChoiceList
-          legend={SKILLS_LINE.CHOOSE}
-          select={CHOICE_SELECT.ONE}
-          options={state.skills.map((skill) => ({
-            value: skill.name,
-            label: skill.name,
-            detail: skill.description,
-            replayMasked: true,
-          }))}
-          value={NONE_CHOSEN}
-          onChange={([picked]) => {
-            if (picked !== undefined) onChoose(picked);
-          }}
-        />
+        <FormField label={SKILLS_LINE.CHOOSE}>
+          {(field) => (
+            <ChoiceList
+              legend={SKILLS_LINE.CHOOSE}
+              describedBy={field["aria-describedby"]}
+              select={CHOICE_SELECT.ONE}
+              look={CHOICE_LOOK.MARKED}
+              options={state.skills.map((skill) => ({
+                value: skill.name,
+                label: skill.name,
+                detail: skill.description,
+                replayMasked: true,
+              }))}
+              value={NONE_CHOSEN}
+              onChange={([picked]) => {
+                if (picked !== undefined) onChoose(picked);
+              }}
+            />
+          )}
+        </FormField>
       );
   }
 }
@@ -337,7 +344,8 @@ export function SkillFormDialog({
   }
 
   const busy = writing.running;
-  const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING;
+  const waiting = state?.kind === DRAFT_STATE.READING || state?.kind === DRAFT_STATE.CHOOSE;
+  const sendable = formSendable(form) && !waiting;
   const leftOutWords = leftOutLine(leftOut);
   const drops = filled === undefined ? undefined : dropsLine(filled);
   const unread = editing !== undefined && filled === undefined;

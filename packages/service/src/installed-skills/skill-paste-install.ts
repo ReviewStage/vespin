@@ -219,15 +219,15 @@ export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
   switch (paste.kind) {
     case SKILL_PASTE_KIND.SOURCE: {
       const source = yield* readSource(userId, workspaceId, paste, undefined);
-      const [named, ...more] = paste.skills;
-      const wanted = chosen ?? (more.length === 0 ? named : undefined);
+      const named = source.skills.filter((each) => paste.skills.includes(each.name));
+      const offered = named.length === 0 ? source.skills : named;
 
       const found =
-        wanted === undefined
-          ? source.skills.length === 1
-            ? source.skills[0]
+        chosen === undefined
+          ? offered.length === 1
+            ? offered[0]
             : undefined
-          : source.skills.find((each) => each.name === wanted);
+          : source.skills.find((each) => each.name === chosen);
 
       if (found !== undefined) return yield* draftOfFound(found);
 
@@ -235,7 +235,7 @@ export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
         kind: SKILL_DRAFT_KIND.CHOOSE,
         owner: source.repository.owner,
         repo: source.repository.name,
-        skills: source.skills.map((each) => ({
+        skills: offered.map((each) => ({
           name: each.name,
           ...(each.description === "" ? undefined : { description: each.description }),
           path: each.folder.path,
