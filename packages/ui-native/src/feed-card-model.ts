@@ -1,3 +1,11 @@
+import {
+  cardNewFrom,
+  type NewLine,
+  type NewLineMessage,
+  newLineAt,
+} from "@repo/features/new-line-model";
+import type { ShownHolds, ShownReply } from "@repo/features/shown-replies-model";
+
 export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
 
 export type FeedFoot = (typeof FEED_FOOT)[keyof typeof FEED_FOOT];
@@ -46,4 +54,60 @@ export function rowsHoldingField<Row extends KeyedRow>(
   });
 
   return landedAfter(kept, next);
+}
+
+export interface FeedCardSlice<Reply extends ShownReply> {
+  readonly shown: readonly Reply[];
+  readonly skipped: number;
+  readonly newAboveRoot: boolean;
+  readonly newAt: number | undefined;
+}
+
+export function feedCardSlice<Reply extends ShownReply>({
+  key,
+  ready,
+  root,
+  replies,
+  lineOf,
+  lineNow,
+  openAskId,
+  earlierOpen,
+  holds,
+}: {
+  readonly key: string;
+  readonly ready: boolean;
+  readonly root: NewLineMessage | undefined;
+  readonly replies: readonly Reply[];
+  readonly lineOf: (reply: Reply) => NewLineMessage;
+  readonly lineNow: NewLine;
+  readonly openAskId?: string | undefined;
+  readonly earlierOpen: boolean;
+  readonly holds?: ShownHolds | undefined;
+}): FeedCardSlice<Reply> {
+  const lineReplies = replies.map(lineOf);
+  const newFrom = cardNewFrom(root, lineReplies, lineNow);
+  const from = newFrom ?? replies.length;
+  const tail = replies.slice(Math.max(0, from - 1));
+
+  const latest =
+    holds === undefined
+      ? tail
+      : holds.shown(key, ready, tail, { count: tail.length, partial: true });
+
+  const askedAt = openAskId === undefined ? -1 : replies.findIndex((each) => each.id === openAskId);
+
+  const folded = Math.max(0, replies.length - latest.length);
+  const askFloor = askedAt < 0 ? folded : askedAt;
+  const skipped = earlierOpen ? 0 : Math.min(folded, askFloor);
+  const shown = replies.slice(skipped);
+
+  const newAt =
+    newFrom === undefined || newFrom === 0 ? undefined : newLineAt(shown.map(lineOf), lineNow);
+
+  return {
+    shown,
+    skipped,
+    newAboveRoot: root !== undefined && newFrom === 0,
+    newAt,
+  };
 }

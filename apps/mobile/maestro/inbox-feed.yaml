@@ -129,7 +129,22 @@ env:
       BELOW: "Merge #128 now\\?"
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible: "1 more reply"
+- assertNotVisible: "Which pull request is it\\?"
 - takeScreenshot: inbox-feed-manager-thread
+- tapOn: "1 more reply"
+- extendedWaitUntil:
+    visible: "Which pull request is it\\?"
+    timeout: 5000
+- assertNotVisible: "1 more reply"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-feed-manager-thread-expanded
+- runFlow:
+    file: subflows/slow-reveal.yaml
+    env:
+      ID: "feed-card-composer-field"
+      BELOW: "Merge #128 now\\?"
 - tapOn:
     id: "feed-card-composer-field"
     below: "Merge #128 now\\?"
