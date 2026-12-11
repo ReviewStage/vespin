@@ -8,6 +8,7 @@ export const EXPERIMENT = {
   REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
+  INBOX_FOCUS_VIEW: "inbox-focus-view",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -111,6 +112,15 @@ export const EXPERIMENTS = [
     name: "Inbox view",
     detail:
       "Try a prototype Inbox view. Your Inbox opens on the one you choose, and its head switches between them.",
+    owner: "Dean",
+    since: "2026-12-11",
+  },
+  {
+    key: EXPERIMENT.INBOX_FOCUS_VIEW,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Inbox Focus view",
+    detail: "Open the Inbox on Focus, one card at a time.",
     owner: "Dean",
     since: "2026-12-11",
   },
