@@ -296,10 +296,9 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         return UNANSWERED;
       }
 
-      const unverified = new Set(held.unverified.map((item) => item.id));
       const apart = new Set(held.apart.map((item) => item.id));
       older.gone(span.gone);
-      held.unverified = span.unverified.filter((item) => unverified.has(item.id));
+      held.unverified = span.unverified.filter((item) => !apart.has(item.id));
       held.apart = span.unverified.filter((item) => apart.has(item.id));
       older.took(span.window.rows, held.unverified.length > 0);
       held.window = span.window;

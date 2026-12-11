@@ -2246,6 +2246,7 @@ const RENAME_ITEM = olderItem("7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e", "rename-fl
 const STANDUP_ITEM = olderItem("8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f", "standup", 41);
 const DEMO_ITEM = olderItem("9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a", "demo", 42);
 const RETRO_ITEM = olderItem("0e1f2a3b-4c5d-4e6f-9a7b-8c9d0e1f2a3b", "retro", 43);
+const TRIAGE_ITEM = olderItem("1f2a3b4c-5d6e-4f7a-8b9c-0d1e2f3a4b5c", "triage", 41.5);
 
 function olderPage(items: readonly InboxItem[], next?: string) {
   return {
@@ -2363,6 +2364,35 @@ it.effect(
       yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
 
       assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [RENAME_ITEM.id]);
+    }),
+);
+
+it.effect(
+  "an older item a workspace's earlier pages drew, past where coming back re-reads them, is still let go of by the page that reaches it",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealItems(LIVE_ANSWERED);
+      yield* harness.open;
+      yield* settled;
+      const personal = { workspaceId: "workspace-personal" };
+
+      harness.answerOlder(undefined, olderPage([DEMO_ITEM], "page-2"));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+
+      harness.answerOlder(undefined, olderPage([RENAME_ITEM], "page-2"));
+      harness.answerOlder("page-2", olderPage([STANDUP_ITEM], "page-3"));
+      harness.answerOlder("page-3", olderPage([TRIAGE_ITEM], "page-4"));
+      harness.answerOlder("page-4", olderPage([RETRO_ITEM]));
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE(personal);
+      yield* harness.acts.AGENTS_INBOX_OLDER_PAGE({ ...personal, before: "page-4" });
+
+      assert.deepEqual(olderTold(harness.olderItems().at(-1)).ids, [
+        RENAME_ITEM.id,
+        STANDUP_ITEM.id,
+        TRIAGE_ITEM.id,
+        RETRO_ITEM.id,
+      ]);
     }),
 );
 
