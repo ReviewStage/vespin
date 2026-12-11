@@ -301,8 +301,22 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           "an item settling later joins the window it holds and pushes none of it older",
         );
 
-        yield* Effect.forEach([INBOX_ITEMS_READ.path, INBOX_OLDER_READ.path], (path) =>
-          askRead(`${path}?${LIVE_POLL.PAGE}=`, owner, recent, HOSTED_HTTP_STATUS.BAD_REQUEST),
+        const fresh = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+          yield* askRead(
+            `${INBOX_ITEMS_READ.path}?${LIVE_POLL.SYNC}=&${LIVE_POLL.PAGE}=`,
+            owner,
+            recent,
+          ),
+        );
+
+        assert.notEqual(fresh.settledSince, undefined, "a first page draws the boundary");
+
+        const next = fresh.queries.stamps.sync?.next;
+        assert.ok(next !== undefined);
+
+        yield* Effect.forEach(
+          [`${INBOX_ITEMS_READ.path}?${LIVE_POLL.SYNC}=${next}`, INBOX_OLDER_READ.path],
+          (path) => askRead(path, owner, recent, HOSTED_HTTP_STATUS.BAD_REQUEST),
         );
       }),
   );

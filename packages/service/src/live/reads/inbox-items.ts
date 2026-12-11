@@ -133,7 +133,8 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   serve: (params, query, request) =>
     Effect.gen(function* () {
       const settledFrom = params[INBOX_RECENT.SETTLED_FROM];
-      const continued = (query[LIVE_POLL.SYNC] ?? "") !== "" || query[LIVE_POLL.PAGE] !== undefined;
+      const continued =
+        (query[LIVE_POLL.SYNC] ?? "") !== "" || (query[LIVE_POLL.PAGE] ?? "") !== "";
 
       if (continued && settledFrom === "" && recentClient(request)) {
         return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
