@@ -83,8 +83,17 @@ env:
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
       dueReminder: "true"
 - extendedWaitUntil:
-    visible: "3 replies.*"
+    visible:
+      id: "composer-field"
     timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "3 replies.*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
 - tapOn: "3 replies.*"
 - extendedWaitUntil:
     visible: "Which pull request is it?"
