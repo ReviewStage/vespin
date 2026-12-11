@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
 import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { isRecord } from "@repo/wire";
 import { Deferred, Effect, Fiber } from "effect";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
 
 import {
@@ -459,5 +460,67 @@ it.effect("a Later item put answered late never draws over a newer row the follo
       held.rows.map((row) => (isRecord(row) ? [row.id, row.completedAt] : row)),
       [[item.id, NOW]],
     );
+  }),
+);
+
+it.effect("composer drafts follow streams cloud rows and put/remove forward to the service", () =>
+  Effect.gen(function* () {
+    const { acts, client, live, composerDrafts } = yield* subject();
+
+    const draft: ComposerDraftRow = {
+      id: "draft-1",
+      workspaceId: "workspace-1",
+      placeKey: "agent:agent-1",
+      place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: "task-1", agentId: "agent-1" },
+      text: "Check the logs",
+      choices: null,
+      values: null,
+      steps: null,
+      press: null,
+      revision: null,
+      updatedAt: NOW,
+    };
+
+    live.composerDrafts.set({ drafts: [draft] });
+    yield* acts.COMPOSER_DRAFTS_FOLLOW.hold(undefined);
+    yield* settled;
+
+    const told = composerDrafts().at(-1);
+    expect(isRecord(told)).toBe(true);
+    const held = isRecord(told) ? told["user-dana"] : undefined;
+    expect(isRecord(held) && Array.isArray(held.rows) ? held.rows : undefined).toEqual([draft]);
+
+    const putSpy = vi
+      .spyOn(client, "putComposerDraft")
+      .mockImplementation(() => Effect.succeed({ draft, txid: "1" }));
+
+    const removeSpy = vi
+      .spyOn(client, "removeComposerDraft")
+      .mockImplementation(() =>
+        Effect.succeed({ workspaceId: draft.workspaceId, placeKey: draft.placeKey, txid: "2" }),
+      );
+
+    const written = yield* acts.COMPOSER_DRAFT_PUT({
+      workspaceId: draft.workspaceId,
+      placeKey: draft.placeKey,
+      place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: "task-1", agentId: "agent-1" },
+      text: draft.text,
+      updatedAt: NOW,
+    });
+
+    const removed = yield* acts.COMPOSER_DRAFT_REMOVE({
+      workspaceId: draft.workspaceId,
+      placeKey: draft.placeKey,
+      updatedAt: NOW + 1,
+    });
+
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(removeSpy).toHaveBeenCalledTimes(1);
+    expect(written).toEqual({ draft, txid: "1" });
+    expect(removed).toEqual({
+      workspaceId: draft.workspaceId,
+      placeKey: draft.placeKey,
+      txid: "2",
+    });
   }),
 );
