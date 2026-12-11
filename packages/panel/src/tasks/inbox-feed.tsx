@@ -1487,6 +1487,7 @@ function TaskThreadBody({
 }
 
 export interface FeedCardRanked {
+  readonly mark: ReactNode;
   readonly need: string | undefined;
   readonly why?: ReactNode;
 }
@@ -1552,6 +1553,7 @@ function TaskThreadCard({
       onOpenPlace={openPlace}
       unread={entry.unread}
       need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
+      mark={ranked?.mark}
       reminder={feedReminderMark(entry, removeDue)}
       standing={standing}
       fold={fold}

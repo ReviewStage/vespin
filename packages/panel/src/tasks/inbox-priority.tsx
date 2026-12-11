@@ -307,7 +307,7 @@ function ItemCard({
       item={row}
       whole={drawing.whole.get(row.id)}
       doors={drawing.doors}
-      ranked={{ need: reason }}
+      ranked={{ mark: null, need: reason }}
     />
   );
 }
