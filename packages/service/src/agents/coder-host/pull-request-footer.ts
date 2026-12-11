@@ -114,16 +114,31 @@ const chatLineSlackLink = (readerId: string, managerId: string, root: string) =>
     return yield* bot.permalink(thread.value.channelId, thread.value.threadTs);
   });
 
+const chatLineOf = (
+  readers: readonly string[],
+  source: { readonly managerId: string; readonly chatId: string },
+) =>
+  Effect.gen(function* () {
+    for (const readerId of new Set(readers)) {
+      const line = yield* readManagerChatMessage(readerId, source.managerId, source.chatId);
+
+      if (Option.isSome(line)) return Option.some({ readerId, line: line.value });
+    }
+
+    return Option.none();
+  });
+
 const chatOrigin = (
-  readerId: string,
+  readers: readonly string[],
   step: string,
   source: { readonly managerId: string; readonly chatId: string },
 ): FooterEffect<OriginReading> =>
   Effect.gen(function* () {
-    const line = yield* readManagerChatMessage(readerId, source.managerId, source.chatId);
+    const found = yield* chatLineOf(readers, source);
 
-    if (Option.isNone(line)) return NOTHING_READ;
-    const root = line.value.threadRoot ?? line.value.id;
+    if (Option.isNone(found)) return NOTHING_READ;
+    const { readerId, line } = found.value;
+    const root = line.threadRoot ?? line.id;
     const slack = yield* chatLineSlackLink(readerId, source.managerId, root);
 
     const startedFrom = Option.match(slack, {
@@ -137,7 +152,7 @@ const chatOrigin = (
       }),
     });
 
-    return { startedFrom, requesterName: line.value.authorName };
+    return { startedFrom, requesterName: line.authorName };
   });
 
 const runOrigin = (step: string, runId: string): FooterEffect<OriginReading> =>
@@ -156,7 +171,7 @@ const runOrigin = (step: string, runId: string): FooterEffect<OriginReading> =>
   }));
 
 function readOrigin(
-  agent: Agent,
+  callerId: string,
   step: string,
   first: SubjectOrigin | undefined,
 ): FooterEffect<OriginReading> {
@@ -177,7 +192,11 @@ function readOrigin(
     }
 
     case ORIGIN_KIND.MEMBER_MESSAGE:
-      return chatOrigin(first.requesterUserId ?? agent.userId, step, first.source);
+      return chatOrigin(
+        first.requesterUserId === null ? [callerId] : [first.requesterUserId, callerId],
+        step,
+        first.source,
+      );
     case ORIGIN_KIND.AUTOMATION_RUN:
       return runOrigin(step, first.source.runId);
   }
@@ -190,7 +209,9 @@ const requesterName = (agent: Agent, first: SubjectOrigin | undefined) =>
     if (requester === null) return undefined;
     const names = yield* readAccountNames([requester]);
 
-    return names.get(requester);
+    const name = names.get(requester);
+
+    return name === undefined || name.trim() === "" ? undefined : name;
   });
 
 const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined> =>
@@ -200,7 +221,7 @@ const footerOf = (userId: string, agent: Agent): FooterEffect<string | undefined
     const step = yield* workspaceStepOf(userId, agent.organizationId);
 
     const [first] = yield* readAgentOriginsUngated(agent.id);
-    const read = yield* readOrigin(agent, step, first);
+    const read = yield* readOrigin(userId, step, first);
     const name = (yield* requesterName(agent, first)) ?? read.requesterName;
     const requestedBy = name === undefined || name.trim() === "" ? undefined : plainText(name);
 
