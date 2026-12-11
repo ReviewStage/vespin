@@ -357,7 +357,13 @@ export function useAgentComposer(
       apps: true,
       servers: true,
     },
-    taskId === undefined ? undefined : { taskId },
+    taskId !== undefined
+      ? { taskId }
+      : agent === undefined
+        ? undefined
+        : agent.repository === null
+          ? { workspaceId: agent.workspaceId }
+          : { workspaceId: agent.workspaceId, repository: agent.repository },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
     commands,
   );

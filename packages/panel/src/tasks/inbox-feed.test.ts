@@ -20,16 +20,28 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { ManagerThreadView } from "@repo/features/manager-threads-live";
-import { IDLE_TASKS_VIEW, type ListedTasksView, TASKS_READ } from "@repo/features/tasks-view";
+import { TASK_SKILL_SOURCE } from "@repo/features/task-wire";
+import {
+  IDLE_TASKS_VIEW,
+  type ListedTasksView,
+  TASKS_READ,
+  type TasksSkillsParams,
+} from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Effect } from "effect";
 import { act } from "react";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { handState, signedInAs } from "../testing/app-state.js";
 import { drawAppWindow, layAppState, letAppWindowGo, settleWindow } from "../testing/app-window.js";
-import { composerEditor, editorBundleLanded, installEditorLayout } from "../testing/composer.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+  typeInComposer,
+} from "../testing/composer.js";
 import { testQueryClientNow } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 
@@ -678,4 +690,108 @@ test("a card answering the reader's own line draws that line's picture and menti
   );
 
   assert.equal(presses.length, 1, "the pill is the line's one press and its one stop");
+});
+
+test("inbox feed composers offer /skill suggestions and draw skill chips for task-backed and Manager cards", async () => {
+  const repoTasks: ListedTasksView = {
+    ...TASKS,
+    tasks: TASKS.tasks.map((task) => ({ ...task, repository: "acme/app" })),
+    taskAgents: [
+      { ...AGENT, repository: "acme/app" },
+      { ...MANAGER, taskId: null, repository: null },
+    ],
+  };
+
+  const taskAsk: InboxItem = {
+    ...SENDER,
+    thread: [
+      ...(SENDER.thread ?? []),
+      {
+        id: "f1b2c3d4-0000-4000-8000-000000000004",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: "Let's run /grill-me first.",
+        createdAt: 6_500,
+      },
+    ],
+  };
+
+  const baseManagerThread = managerThread(9, "Should we cut the release now?", APART);
+
+  const managerLine: ManagerThreadView = {
+    ...baseManagerThread,
+    root: {
+      ...baseManagerThread.root,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: READER,
+      authorName: "Dana Reyes",
+      text: "Should we cut the release now? Use /grill-me first.",
+    },
+  };
+
+  handInbox([taskAsk], [managerLine], true, repoTasks, [managerLine.root]);
+
+  const asked: TasksSkillsParams[] = [];
+
+  fakeActPort({
+    [ACT_KIND.TASKS_SKILLS]: async (params) => {
+      asked.push(params);
+
+      return {
+        skills: {
+          repository: "repository" in params ? (params.repository ?? null) : null,
+          branch: null,
+          skills: [
+            {
+              name: "grill-me",
+              description: "Interview about the plan.",
+              source: TASK_SKILL_SOURCE.WORKSPACE,
+            },
+          ],
+        },
+      };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const taskCard = cardTitled(taskAsk.title);
+  typeInComposer(taskCard, "/grill");
+  await settleWindow();
+
+  expect(asked).toContainEqual({ workspaceId: ACME.id, repository: "acme/app" });
+
+  const taskOption = [...document.querySelectorAll<HTMLElement>("[role='option']")].find((each) =>
+    each.textContent?.includes("/grill-me"),
+  );
+
+  expect(taskOption).toBeDefined();
+  pressInComposer(taskCard, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(taskCard).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(taskCard.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
+
+  const managerCard = cardTitled("Release manager");
+  typeInComposer(managerCard, "/grill");
+  await settleWindow();
+
+  expect(asked).toContainEqual({ workspaceId: ACME.id });
+
+  const managerOption = [...document.querySelectorAll<HTMLElement>("[role='option']")].find(
+    (each) => each.textContent?.includes("/grill-me"),
+  );
+
+  expect(managerOption).toBeDefined();
+  pressInComposer(managerCard, "Enter");
+  await settleWindow();
+
+  expect(composerEditor(managerCard).querySelector("[data-skill-ref]")?.textContent).toContain(
+    "/grill-me",
+  );
+  expect(managerCard.querySelectorAll("[data-skill-ref]").length).toBeGreaterThanOrEqual(2);
 });

@@ -97,7 +97,7 @@ export function useChatEdit(box: ChatEditBox): ChatEdit {
 export interface ChatEditBox {
   readonly agentId: string;
   readonly keywords?: readonly string[] | undefined;
-  readonly skills?: SkillSource | undefined;
+  readonly skills: SkillSource | undefined;
 }
 
 const noop = () => undefined;

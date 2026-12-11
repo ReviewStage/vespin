@@ -797,7 +797,11 @@ export function ThreadComposer({
       pictures: { attached: pictures, pending: reservations.pending, detach },
     },
     { ...place, agentId: item.agentId },
-    place.taskId === undefined ? undefined : { taskId: place.taskId },
+    place.taskId !== undefined
+      ? { taskId: place.taskId }
+      : place.repository === null
+        ? { workspaceId: place.workspaceId }
+        : { workspaceId: place.workspaceId, repository: place.repository },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
   );
 
