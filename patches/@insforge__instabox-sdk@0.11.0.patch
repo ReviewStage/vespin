@@ -1,104 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index ee11c8fec85febd9b7992caa4522fad1d46b775c..4fc6c2e17c3c5b318a5b986f91624a440ed46f78 100644
+index ee11c8fec85febd9b7992caa4522fad1d46b775c..65d1d1b855505b199152ac9754a98a7adbdad0fe 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -246,7 +246,8 @@ mkdir -- "$d"
- cat > "$d/cmd"
- date +%s.%N > "$d/started"
- cat /proc/sys/kernel/random/boot_id > "$d/boot"
--setsid -f bash -c "$W" instabox-job "$d" < /dev/null > "$d/out" 2>&1
-+if [ -n "$E" ]; then setsid -f bash -c "$W" instabox-job "$d" < /dev/null > "$d/out" 2> "$d/err"
-+else setsid -f bash -c "$W" instabox-job "$d" < /dev/null > "$d/out" 2>&1; fi
- i=0
- while [ ! -s "$d/pid" ]; do
-   i=$((i+1))
-@@ -270,6 +271,19 @@ if [ "$max" -gt 0 ]; then
-   dd if="$d/out" iflag=skip_bytes,count_bytes skip="$off" count="$max" bs=65536 status=none | base64 -w0
- fi
- `;
-+var JOB_PID = `[ -d "$d" ] || { echo ${JOB_NO_SUCH}; exit 0; }
-+i=0
-+while [ ! -s "$d/pid" ]; do
-+  i=$((i+1))
-+  if [ "$i" -gt 200 ]; then echo "the job has no pid" >&2; exit 1; fi
-+  sleep 0.05
-+done
-+cat -- "$d/pid"
-+`;
-+var JOB_ERR_MAX = 1048576;
-+var JOB_ERR = `[ -f "$d/err" ] || exit 0
-+tail -c ${JOB_ERR_MAX} -- "$d/err" | base64 -w0
-+`;
- function jobScript(job, vars, script) {
-   let s = `J=${JOBS_DIR}
- d=$J/${shellQuote(job)}
-@@ -560,7 +574,7 @@ ${value}`;
-     }
-     if (cmd.includes("\0")) throw new InstaboxError("the command contains a NUL byte", { code: "bad_request" });
-     const jobId = randomSuffix(8);
--    const r = await this.exec(jobScript(jobId, { W: JOB_WRAPPER }, JOB_START), {
-+    const r = await this.exec(jobScript(jobId, { E: opts.separateStderr ? "1" : "", W: JOB_WRAPPER }, JOB_START), {
-       cwd: opts.cwd,
-       envs: opts.envs,
-       timeoutMs: opts.timeoutMs,
-@@ -582,10 +596,30 @@ ${value}`;
-     return {
-       pid,
-       jobId,
--      kill: async () => (await this.exec(`kill -s TERM -- -${pid}`)).exitCode === 0,
-+      kill: (signal) => this.killJob(jobId, pid, signal),
-       wait: (w) => this.waitJob(jobId, w)
-     };
-   }
-+  /** Attaches to a background job by its ID, as `instabox jobs wait` does; throws `not_found` when the sandbox has no such job. */
-+  async connect(jobId, opts = {}) {
-+    if (!/^[A-Za-z0-9_-]+$/.test(jobId)) throw new InstaboxError("a job ID is letters, digits, - and _", { code: "bad_request" });
-+    const r = await this.exec(jobScript(jobId, {}, JOB_PID), { noHistory: true, signal: opts.signal });
-+    const head = r.stdout.trim();
-+    if (r.exitCode !== 0) throw new InstaboxError(`reading job ${jobId} failed in the sandbox`, { code: "job_read_failed" });
-+    if (head === JOB_NO_SUCH) throw new InstaboxError(`no job ${jobId} in the sandbox`, { status: 404, code: "not_found" });
-+    const pid = Number.parseInt(head, 10);
-+    if (!/^\d+$/.test(head) || !Number.isSafeInteger(pid) || pid <= 0)
-+      throw new InstaboxError("exec returned an invalid background PID", { code: "invalid_response" });
-+    return { pid, jobId, kill: (signal) => this.killJob(jobId, pid, signal), wait: (w) => this.waitJob(jobId, w) };
-+  }
-+  /** Signals a job's process group unless the job has already exited: SIGTERM unless `signal` says SIGKILL. */
-+  async killJob(jobId, pid, signal = "SIGTERM") {
-+    if (signal !== "SIGTERM" && signal !== "SIGKILL") throw new InstaboxError("a job is killed with SIGTERM or SIGKILL", { code: "bad_request" });
-+    const script = `[ -s "$d/exit" ] && exit 1
-+kill -s ${signal.slice(3)} -- -${pid}
-+`;
-+    return (await this.exec(jobScript(jobId, {}, script), { noHistory: true })).exitCode === 0;
-+  }
-   /** One read of a job: its status and up to `max` bytes of output from `off`, waiting up to `w` seconds. */
-   async readJob(jobId, off, max, w, signal) {
-     const r = await this.exec(jobScript(jobId, { off: String(off), max: String(max), w: String(w) }, JOB_READ), {
-@@ -608,6 +642,14 @@ ${value}`;
-     if (m) return { status: "exited", exitCode: Number(m[1]), bytes };
-     return { status: head === "running" ? "running" : "lost", bytes };
-   }
-+  /** The last `JOB_ERR_MAX` bytes of a job's stderr, when it was started with `separateStderr`. */
-+  async readJobErr(jobId, signal) {
-+    const r = await this.exec(jobScript(jobId, {}, JOB_ERR), { noHistory: true, signal });
-+    if (r.exitCode !== 0) throw new InstaboxError(`reading job ${jobId}'s stderr failed in the sandbox`, { code: "job_read_failed" });
-+    const text = r.stdout.trim();
-+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) throw invalid("job stderr that is not base64");
-+    return new TextDecoder().decode(base64ToBytes(text));
-+  }
-   /** `readJob` for the wait loop. Reads change nothing, so a transient error is retried for up to 2 minutes. */
-   async pollJob(jobId, off, w, until, signal) {
-     let delay = 1e3;
-@@ -659,7 +701,8 @@ ${value}`;
-             { code: "job_lost" }
-           );
-         }
--        const r = { stdout, stderr: "", exitCode: read.exitCode, timedOut: false, truncated: false };
-+        const stderr = await this.readJobErr(jobId, signal);
-+        const r = { stdout, stderr, exitCode: read.exitCode, timedOut: false, truncated: false };
-         if (r.exitCode !== 0) throw new CommandExitError(r);
-         return r;
-       }
-@@ -1718,28 +1761,29 @@ var Files = class {
+@@ -1718,28 +1718,29 @@ var Files = class {
    async write(path, data, opts = {}) {
      const bytes = asBytes(data);
      if (bytes) {
@@ -134,7 +38,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..4fc6c2e17c3c5b318a5b986f91624a44
      } catch (err) {
        if (err instanceof InstaboxError && err.code === "not_a_file") {
          const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
-@@ -1902,7 +1946,7 @@ var Files = class {
+@@ -1902,7 +1903,7 @@ var Files = class {
        });
      }
    }
@@ -143,7 +47,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..4fc6c2e17c3c5b318a5b986f91624a44
      const p = arg(path);
      const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
      const b64 = bytesToBase64(bytes);
-@@ -1917,7 +1961,8 @@ var Files = class {
+@@ -1917,7 +1918,8 @@ var Files = class {
          const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
          if (r2.exitCode !== 0) throw writeError(r2, path);
        }
@@ -153,7 +57,7 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..4fc6c2e17c3c5b318a5b986f91624a44
        if (r.exitCode !== 0) throw writeError(r, path);
      } catch (err) {
        await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
-@@ -2133,6 +2178,12 @@ var Files = class {
+@@ -2133,6 +2135,12 @@ var Files = class {
      return r.exitCode === 0;
    }
  };
@@ -167,54 +71,10 @@ index ee11c8fec85febd9b7992caa4522fad1d46b775c..4fc6c2e17c3c5b318a5b986f91624a44
    return shellQuote(path.startsWith("-") ? `./${path}` : path);
  }
 diff --git a/dist/index.d.cts b/dist/index.d.cts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..1c86373a86b752df3378cd84475cb432d026466a 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..1ce1951784a497a8229b120637a0597e640d40c3 100644
 --- a/dist/index.d.cts
 +++ b/dist/index.d.cts
-@@ -585,6 +585,11 @@ interface CommandOptions {
-      * `InstaboxError` with code `background_unsupported`, naming what is missing.
-      */
-     background?: boolean;
-+    /**
-+     * With `background: true`, keep the job's stderr apart from its stdout: `wait()` then resolves
-+     * `stdout` with stdout alone and `stderr` with the last 1 MiB of stderr.
-+     */
-+    separateStderr?: boolean;
-     /**
-      * Stops the command: the request is closed, which kills the command in the sandbox, and `run` throws
-      * `InstaboxError` with code `aborted`. With `background: true` it only aborts the start.
-@@ -612,12 +617,13 @@ interface CommandHandle {
-      * `instabox jobs wait`, `instabox jobs ls`.
-      */
-     jobId: string;
--    /** Sends SIGTERM to the command and every process it started. Returns false if they had all exited. */
--    kill(): Promise<boolean>;
-+    /** Sends SIGTERM, or `signal`, to the command and every process it started. Returns false if they had all exited. */
-+    kill(signal?: 'SIGTERM' | 'SIGKILL'): Promise<boolean>;
-     /**
-      * Waits for the command to end, calling `onStdout` with its output as it is written. Resolves with
-      * `{ stdout, stderr: '', exitCode, timedOut: false, truncated: false }`, `stdout` holding the whole
--     * log (stdout and stderr together); throws `CommandExitError` on a non-zero exit, and `InstaboxError`
-+     * log (stdout and stderr together), or with `separateStderr` stdout alone and `stderr` its last
-+     * 1 MiB; throws `CommandExitError` on a non-zero exit, and `InstaboxError`
-      * with code `job_lost` when the job ended without an exit code (the sandbox restarted).
-      */
-     wait(opts?: CommandWaitOptions): Promise<CommandResult>;
-@@ -677,6 +683,14 @@ declare class Commands {
-     private pollJob;
-     /** Follows a job's output until it ends. */
-     private waitJob;
-+    /** The last 1 MiB of a job's stderr, when it was started with `separateStderr`. */
-+    private readJobErr;
-+    /** Attaches to a background job by its ID, as `instabox jobs wait` does; throws `not_found` when the sandbox has no such job. */
-+    connect(jobId: string, opts?: {
-+        signal?: AbortSignal;
-+    }): Promise<CommandHandle>;
-+    /** Signals a job's process group: SIGTERM unless `signal` says SIGKILL. */
-+    private killJob;
- }
- 
- interface ComputerUseTool {
-@@ -750,6 +764,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+@@ -750,6 +750,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
  interface WriteOptions {
      /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
      signal?: AbortSignal;
@@ -224,54 +84,10 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..1c86373a86b752df3378cd84475cb432
  interface ReadStreamOptions {
      /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 64e0d22385c25776d4916edd27987a82ec370c2e..1c86373a86b752df3378cd84475cb432d026466a 100644
+index 64e0d22385c25776d4916edd27987a82ec370c2e..1ce1951784a497a8229b120637a0597e640d40c3 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -585,6 +585,11 @@ interface CommandOptions {
-      * `InstaboxError` with code `background_unsupported`, naming what is missing.
-      */
-     background?: boolean;
-+    /**
-+     * With `background: true`, keep the job's stderr apart from its stdout: `wait()` then resolves
-+     * `stdout` with stdout alone and `stderr` with the last 1 MiB of stderr.
-+     */
-+    separateStderr?: boolean;
-     /**
-      * Stops the command: the request is closed, which kills the command in the sandbox, and `run` throws
-      * `InstaboxError` with code `aborted`. With `background: true` it only aborts the start.
-@@ -612,12 +617,13 @@ interface CommandHandle {
-      * `instabox jobs wait`, `instabox jobs ls`.
-      */
-     jobId: string;
--    /** Sends SIGTERM to the command and every process it started. Returns false if they had all exited. */
--    kill(): Promise<boolean>;
-+    /** Sends SIGTERM, or `signal`, to the command and every process it started. Returns false if they had all exited. */
-+    kill(signal?: 'SIGTERM' | 'SIGKILL'): Promise<boolean>;
-     /**
-      * Waits for the command to end, calling `onStdout` with its output as it is written. Resolves with
-      * `{ stdout, stderr: '', exitCode, timedOut: false, truncated: false }`, `stdout` holding the whole
--     * log (stdout and stderr together); throws `CommandExitError` on a non-zero exit, and `InstaboxError`
-+     * log (stdout and stderr together), or with `separateStderr` stdout alone and `stderr` its last
-+     * 1 MiB; throws `CommandExitError` on a non-zero exit, and `InstaboxError`
-      * with code `job_lost` when the job ended without an exit code (the sandbox restarted).
-      */
-     wait(opts?: CommandWaitOptions): Promise<CommandResult>;
-@@ -677,6 +683,14 @@ declare class Commands {
-     private pollJob;
-     /** Follows a job's output until it ends. */
-     private waitJob;
-+    /** The last 1 MiB of a job's stderr, when it was started with `separateStderr`. */
-+    private readJobErr;
-+    /** Attaches to a background job by its ID, as `instabox jobs wait` does; throws `not_found` when the sandbox has no such job. */
-+    connect(jobId: string, opts?: {
-+        signal?: AbortSignal;
-+    }): Promise<CommandHandle>;
-+    /** Signals a job's process group: SIGTERM unless `signal` says SIGKILL. */
-+    private killJob;
- }
- 
- interface ComputerUseTool {
-@@ -750,6 +764,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
+@@ -750,6 +750,8 @@ type WriteData = string | Uint8Array | ArrayBuffer | ReadableStream<Uint8Array>
  interface WriteOptions {
      /** Stops the transfer: `write` throws `InstaboxError` with code `aborted`, and the file is left as it was. */
      signal?: AbortSignal;
@@ -281,106 +97,10 @@ index 64e0d22385c25776d4916edd27987a82ec370c2e..1c86373a86b752df3378cd84475cb432
  interface ReadStreamOptions {
      /** Stops the transfer: the promise rejects, or the stream errors, with `InstaboxError` code `aborted`. */
 diff --git a/dist/index.js b/dist/index.js
-index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..b9649b34bcffed46a631f374c1816edbb6ceb824 100644
+index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..ba1f68ffc2ab26e567cc78426bd555c43ad92859 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -190,7 +190,8 @@ mkdir -- "$d"
- cat > "$d/cmd"
- date +%s.%N > "$d/started"
- cat /proc/sys/kernel/random/boot_id > "$d/boot"
--setsid -f bash -c "$W" instabox-job "$d" < /dev/null > "$d/out" 2>&1
-+if [ -n "$E" ]; then setsid -f bash -c "$W" instabox-job "$d" < /dev/null > "$d/out" 2> "$d/err"
-+else setsid -f bash -c "$W" instabox-job "$d" < /dev/null > "$d/out" 2>&1; fi
- i=0
- while [ ! -s "$d/pid" ]; do
-   i=$((i+1))
-@@ -214,6 +215,19 @@ if [ "$max" -gt 0 ]; then
-   dd if="$d/out" iflag=skip_bytes,count_bytes skip="$off" count="$max" bs=65536 status=none | base64 -w0
- fi
- `;
-+var JOB_PID = `[ -d "$d" ] || { echo ${JOB_NO_SUCH}; exit 0; }
-+i=0
-+while [ ! -s "$d/pid" ]; do
-+  i=$((i+1))
-+  if [ "$i" -gt 200 ]; then echo "the job has no pid" >&2; exit 1; fi
-+  sleep 0.05
-+done
-+cat -- "$d/pid"
-+`;
-+var JOB_ERR_MAX = 1048576;
-+var JOB_ERR = `[ -f "$d/err" ] || exit 0
-+tail -c ${JOB_ERR_MAX} -- "$d/err" | base64 -w0
-+`;
- function jobScript(job, vars, script) {
-   let s = `J=${JOBS_DIR}
- d=$J/${shellQuote(job)}
-@@ -504,7 +518,7 @@ ${value}`;
-     }
-     if (cmd.includes("\0")) throw new InstaboxError("the command contains a NUL byte", { code: "bad_request" });
-     const jobId = randomSuffix(8);
--    const r = await this.exec(jobScript(jobId, { W: JOB_WRAPPER }, JOB_START), {
-+    const r = await this.exec(jobScript(jobId, { E: opts.separateStderr ? "1" : "", W: JOB_WRAPPER }, JOB_START), {
-       cwd: opts.cwd,
-       envs: opts.envs,
-       timeoutMs: opts.timeoutMs,
-@@ -526,10 +540,30 @@ ${value}`;
-     return {
-       pid,
-       jobId,
--      kill: async () => (await this.exec(`kill -s TERM -- -${pid}`)).exitCode === 0,
-+      kill: (signal) => this.killJob(jobId, pid, signal),
-       wait: (w) => this.waitJob(jobId, w)
-     };
-   }
-+  /** Attaches to a background job by its ID, as `instabox jobs wait` does; throws `not_found` when the sandbox has no such job. */
-+  async connect(jobId, opts = {}) {
-+    if (!/^[A-Za-z0-9_-]+$/.test(jobId)) throw new InstaboxError("a job ID is letters, digits, - and _", { code: "bad_request" });
-+    const r = await this.exec(jobScript(jobId, {}, JOB_PID), { noHistory: true, signal: opts.signal });
-+    const head = r.stdout.trim();
-+    if (r.exitCode !== 0) throw new InstaboxError(`reading job ${jobId} failed in the sandbox`, { code: "job_read_failed" });
-+    if (head === JOB_NO_SUCH) throw new InstaboxError(`no job ${jobId} in the sandbox`, { status: 404, code: "not_found" });
-+    const pid = Number.parseInt(head, 10);
-+    if (!/^\d+$/.test(head) || !Number.isSafeInteger(pid) || pid <= 0)
-+      throw new InstaboxError("exec returned an invalid background PID", { code: "invalid_response" });
-+    return { pid, jobId, kill: (signal) => this.killJob(jobId, pid, signal), wait: (w) => this.waitJob(jobId, w) };
-+  }
-+  /** Signals a job's process group unless the job has already exited: SIGTERM unless `signal` says SIGKILL. */
-+  async killJob(jobId, pid, signal = "SIGTERM") {
-+    if (signal !== "SIGTERM" && signal !== "SIGKILL") throw new InstaboxError("a job is killed with SIGTERM or SIGKILL", { code: "bad_request" });
-+    const script = `[ -s "$d/exit" ] && exit 1
-+kill -s ${signal.slice(3)} -- -${pid}
-+`;
-+    return (await this.exec(jobScript(jobId, {}, script), { noHistory: true })).exitCode === 0;
-+  }
-   /** One read of a job: its status and up to `max` bytes of output from `off`, waiting up to `w` seconds. */
-   async readJob(jobId, off, max, w, signal) {
-     const r = await this.exec(jobScript(jobId, { off: String(off), max: String(max), w: String(w) }, JOB_READ), {
-@@ -552,6 +586,14 @@ ${value}`;
-     if (m) return { status: "exited", exitCode: Number(m[1]), bytes };
-     return { status: head === "running" ? "running" : "lost", bytes };
-   }
-+  /** The last `JOB_ERR_MAX` bytes of a job's stderr, when it was started with `separateStderr`. */
-+  async readJobErr(jobId, signal) {
-+    const r = await this.exec(jobScript(jobId, {}, JOB_ERR), { noHistory: true, signal });
-+    if (r.exitCode !== 0) throw new InstaboxError(`reading job ${jobId}'s stderr failed in the sandbox`, { code: "job_read_failed" });
-+    const text = r.stdout.trim();
-+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) throw invalid("job stderr that is not base64");
-+    return new TextDecoder().decode(base64ToBytes(text));
-+  }
-   /** `readJob` for the wait loop. Reads change nothing, so a transient error is retried for up to 2 minutes. */
-   async pollJob(jobId, off, w, until, signal) {
-     let delay = 1e3;
-@@ -603,7 +645,8 @@ ${value}`;
-             { code: "job_lost" }
-           );
-         }
--        const r = { stdout, stderr: "", exitCode: read.exitCode, timedOut: false, truncated: false };
-+        const stderr = await this.readJobErr(jobId, signal);
-+        const r = { stdout, stderr, exitCode: read.exitCode, timedOut: false, truncated: false };
-         if (r.exitCode !== 0) throw new CommandExitError(r);
-         return r;
-       }
-@@ -1662,28 +1705,29 @@ var Files = class {
+@@ -1662,28 +1662,29 @@ var Files = class {
    async write(path, data, opts = {}) {
      const bytes = asBytes(data);
      if (bytes) {
@@ -416,7 +136,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..b9649b34bcffed46a631f374c1816edb
      } catch (err) {
        if (err instanceof InstaboxError && err.code === "not_a_file") {
          const dir = await this.commands.exec(`test -d ${arg(path)}`).catch(() => void 0);
-@@ -1846,7 +1890,7 @@ var Files = class {
+@@ -1846,7 +1847,7 @@ var Files = class {
        });
      }
    }
@@ -425,7 +145,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..b9649b34bcffed46a631f374c1816edb
      const p = arg(path);
      const tmp = arg(`${path}.instabox-${Math.random().toString(36).slice(2, 10)}.tmp`);
      const b64 = bytesToBase64(bytes);
-@@ -1861,7 +1905,8 @@ var Files = class {
+@@ -1861,7 +1862,8 @@ var Files = class {
          const r2 = await this.commands.exec(`${prefix}printf '%s' '${chunks[i]}' | base64 -d ${redirect} ${tmp}`);
          if (r2.exitCode !== 0) throw writeError(r2, path);
        }
@@ -435,7 +155,7 @@ index 4b66f3ff9bf6861a4409ef537af12bf50a9993ce..b9649b34bcffed46a631f374c1816edb
        if (r.exitCode !== 0) throw writeError(r, path);
      } catch (err) {
        await this.commands.exec(`rm -f -- ${tmp}`).catch(() => {
-@@ -2077,6 +2122,12 @@ var Files = class {
+@@ -2077,6 +2079,12 @@ var Files = class {
      return r.exitCode === 0;
    }
  };

@@ -1,7 +1,16 @@
 diff --git a/dist/index.js b/dist/index.js
-index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..013fbc5138f6d63a930c36a6de55bf5ea22b95bf 100644
+index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..6dd8612806da5405cb4dc3aaf9664a54ac4eca51 100644
 --- a/dist/index.js
 +++ b/dist/index.js
+@@ -112,7 +112,7 @@ async function sailboxApi(config, method, path) {
+   const body = text ? JSON.parse(text) : void 0;
+   if (!response.ok && response.status !== 404) {
+     const message = body?.error?.message ?? text;
+-    throw new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`);
++    throw Object.assign(new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`), { status: response.status, body });
+   }
+   return { status: response.status, body };
+ }
 @@ -180,6 +180,7 @@ function validateCreateOptions(options) {
      "envs",
      "image",
@@ -22,9 +31,18 @@ index 0610de7cc8eaadb9c4c00e40d9b0f89493379fdf..013fbc5138f6d63a930c36a6de55bf5e
    if (options?.volumes !== void 0) {
      if (!Array.isArray(options.volumes)) throw new Error("Sail volumes must be an array of volume mounts.");
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 2d8a1cc1611d220a676ecda28e218c18167cf770..266d6511f5f5acce8865e04699168eb05106f799 100644
+index 2d8a1cc1611d220a676ecda28e218c18167cf770..a009b323e715075a991e616ddfb57b15bdac56bd 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
+@@ -94,7 +94,7 @@ async function sailboxApi(config, method, path) {
+   const body = text ? JSON.parse(text) : void 0;
+   if (!response.ok && response.status !== 404) {
+     const message = body?.error?.message ?? text;
+-    throw new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`);
++    throw Object.assign(new Error(`Sail ${method} ${path} failed (${response.status}): ${message}`), { status: response.status, body });
+   }
+   return { status: response.status, body };
+ }
 @@ -162,6 +162,7 @@ function validateCreateOptions(options) {
      "envs",
      "image",

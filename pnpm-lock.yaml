@@ -298,7 +298,7 @@ patchedDependencies:
     hash: cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc
     path: patches/@computesdk__instabox@1.0.2.patch
   '@computesdk/sail@1.0.35':
-    hash: 4b5edf3cadf9fe9e72016f2390066f2c90184c678e3ca4b26f736d3e8425ce11
+    hash: 7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de
     path: patches/@computesdk__sail@1.0.35.patch
   '@computesdk/vercel@1.7.67':
     hash: d1d0ebc23d0a072e1b5482282a15c84565ffe4b68fa739e07356e14b44081c36
@@ -310,8 +310,11 @@ patchedDependencies:
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
     path: patches/@formatjs__intl-datetimeformat@8.0.3.patch
   '@insforge/instabox-sdk@0.11.0':
-    hash: 6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0
+    hash: 1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8
     path: patches/@insforge__instabox-sdk@0.11.0.patch
+  '@sailresearch/sdk@0.18.3':
+    hash: d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44
+    path: patches/@sailresearch__sdk@0.18.3.patch
   '@sentry/browser@11.8.0':
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
     path: patches/@sentry__browser@11.8.0.patch
@@ -1607,19 +1610,19 @@ importers:
         version: 1.0.2(patch_hash=cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc)
       '@computesdk/sail':
         specifier: 'catalog:'
-        version: 1.0.35(patch_hash=4b5edf3cadf9fe9e72016f2390066f2c90184c678e3ca4b26f736d3e8425ce11)
+        version: 1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)
       '@computesdk/vercel':
         specifier: 'catalog:'
         version: 1.7.67(patch_hash=d1d0ebc23d0a072e1b5482282a15c84565ffe4b68fa739e07356e14b44081c36)
       '@insforge/instabox-sdk':
         specifier: 'catalog:'
-        version: 0.11.0(patch_hash=6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0)
+        version: 0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
       '@sailresearch/sdk':
         specifier: 'catalog:'
-        version: 0.18.3
+        version: 0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)
       '@vercel/sandbox':
         specifier: 'catalog:'
         version: 4.1.0
@@ -12936,7 +12939,7 @@ snapshots:
   '@computesdk/instabox@1.0.2(patch_hash=cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc)':
     dependencies:
       '@computesdk/provider': 2.1.35
-      '@insforge/instabox-sdk': 0.11.0(patch_hash=6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0)
+      '@insforge/instabox-sdk': 0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)
       computesdk: 4.1.29(patch_hash=5191267432beab7f0716a02c5377466b73aea757d12daf5fbc9ce174c0b60882)
 
   '@computesdk/provider@2.1.35':
@@ -12945,10 +12948,10 @@ snapshots:
       computesdk: 4.1.29(patch_hash=5191267432beab7f0716a02c5377466b73aea757d12daf5fbc9ce174c0b60882)
       daemond: 0.1.11
 
-  '@computesdk/sail@1.0.35(patch_hash=4b5edf3cadf9fe9e72016f2390066f2c90184c678e3ca4b26f736d3e8425ce11)':
+  '@computesdk/sail@1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)':
     dependencies:
       '@computesdk/provider': 2.1.35
-      '@sailresearch/sdk': 0.18.3
+      '@sailresearch/sdk': 0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)
       computesdk: 4.1.29(patch_hash=5191267432beab7f0716a02c5377466b73aea757d12daf5fbc9ce174c0b60882)
 
   '@computesdk/vercel@1.7.67(patch_hash=d1d0ebc23d0a072e1b5482282a15c84565ffe4b68fa739e07356e14b44081c36)':
@@ -13925,7 +13928,7 @@ snapshots:
       '@types/node': 26.6.11
     optional: true
 
-  '@insforge/instabox-sdk@0.11.0(patch_hash=6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0)': {}
+  '@insforge/instabox-sdk@0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)': {}
 
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
@@ -15314,7 +15317,7 @@ snapshots:
   '@sailresearch/sdk-win32-x64-msvc@0.18.3':
     optional: true
 
-  '@sailresearch/sdk@0.18.3':
+  '@sailresearch/sdk@0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)':
     dependencies:
       '@types/node': 22.20.8
     optionalDependencies:

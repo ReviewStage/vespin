@@ -152,6 +152,7 @@ patchedDependencies:
   "@expo/ui@58.0.27": patches/@expo__ui@58.0.27.patch
   "@formatjs/intl-datetimeformat@8.0.3": patches/@formatjs__intl-datetimeformat@8.0.3.patch
   "@insforge/instabox-sdk@0.11.0": patches/@insforge__instabox-sdk@0.11.0.patch
+  "@sailresearch/sdk@0.18.3": patches/@sailresearch__sdk@0.18.3.patch
   "@sentry/browser@11.8.0": patches/@sentry__browser@11.8.0.patch
   "@shopify/flash-list@2.3.2": patches/@shopify__flash-list@2.3.2.patch
   "@tanstack/browser-db-sqlite-persistence@1.0.0-rc.1.5": patches/@tanstack__browser-db-sqlite-persistence@1.0.0-rc.1.5.patch
