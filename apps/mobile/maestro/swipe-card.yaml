@@ -56,7 +56,7 @@ appId: dev.vespin.ios
 - assertVisible: "Picked Wait for the fix"
 - swipe:
     from:
-      text: "Recommended"
+      text: "Cut it now, Recommended.*"
     direction: LEFT
 - assertVisible: "Gone left off"
 - tapOn: "Undo"
