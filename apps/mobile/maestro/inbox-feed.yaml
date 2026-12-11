@@ -98,6 +98,7 @@ env:
             - waitForAnimationToEnd:
                 timeout: 5000
 - assertVisible: ".*Ship without it.*"
+- assertNotVisible: "Undo"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-ask
