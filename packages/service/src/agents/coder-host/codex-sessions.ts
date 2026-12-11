@@ -2,9 +2,11 @@ import {
   CODEX_EFFORT,
   type CodexConfig,
   type CodexEffort,
+  GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
@@ -14,7 +16,12 @@ import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import {
+  type AgentApiKey,
+  agentApiKeyOf,
+  GATEWAY_UNREACHED,
+  keyEnvironmentOn,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
@@ -32,6 +39,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
+  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   subscriptionStanding,
@@ -58,11 +66,14 @@ type SwapTarget = Pick<PlaceholderSwap, "domain" | "path">;
 
 const OPENAI_API: SwapTarget = { domain: "api.openai.com" };
 
-function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
+function apiKeyCredential(
+  key: Redacted.Redacted<string>,
+  target: SwapTarget = OPENAI_API,
+): RunnerCredential {
   return {
     variable: RUNNER_ENV.OPENAI_API_KEY,
     value: key,
-    target: OPENAI_API,
+    target,
     header: BEARER_HEADER,
     scheme: BEARER_SCHEME,
     slot: LAUNCH_SWAP.OPENAI_KEY,
@@ -102,6 +113,22 @@ function homeOf(layout: Pick<MachineLayout, "codexHome">): Readonly<Record<strin
   return layout.codexHome === undefined ? {} : { [CODEX_HOME_ENV]: layout.codexHome };
 }
 
+function apiKeyLaunch(
+  { key, baseUrl }: AgentApiKey,
+  layout: Pick<MachineLayout, "codexHome">,
+): HarnessLaunch {
+  if (baseUrl === undefined) return { env: homeOf(layout), credentials: [apiKeyCredential(key)] };
+
+  return {
+    env: {
+      ...homeOf(layout),
+      [GATEWAY_ENV.OPENAI_BASE_URL]: baseUrl,
+      [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
+    },
+    credentials: [apiKeyCredential(key, { domain: new URL(baseUrl).hostname })],
+  };
+}
+
 export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId, tokenUrl } = options;
 
@@ -126,11 +153,18 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
-    agent: SandboxedAgent,
+    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
   ) =>
     Effect.gen(function* () {
       const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
-      const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, environment, keyId);
+
+      const key = yield* agentApiKeyOf(
+        userId,
+        PROVIDER_KEY_PROVIDER.OPENAI,
+        environment,
+        yield* keyReachOf(userId, agent),
+        keyId,
+      );
 
       if (key === undefined) {
         return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
@@ -143,9 +177,14 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         });
       }
 
-      const launch: HarnessLaunch = { env: homeOf(layout), credentials: [apiKeyCredential(key)] };
+      if (key === GATEWAY_UNREACHED) {
+        return yield* new LaunchRefused({
+          reason: "API key's gateway unreached",
+          keyRefusal: KEY_REFUSAL.GATEWAY_UNREACHED,
+        });
+      }
 
-      return launch;
+      return apiKeyLaunch(key, layout);
     });
 
   const planEnv = (subscriptionId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>

@@ -1142,7 +1142,14 @@ const runLaunch = Effect.fn("agent-runner/runLaunch")(function* (read: ReadLaunc
     Deferred.await(refused),
   );
 
-  const context = { lines, env: harnessEnvOf(env), bearer, sink, cutOff, trace };
+  const context = {
+    lines,
+    env: harnessEnvOf(env, config.harness ?? RUNNER_HARNESS.CLAUDE_CODE),
+    bearer,
+    sink,
+    cutOff,
+    trace,
+  };
 
   const outcome: LaunchOutcome =
     config.harness === RUNNER_HARNESS.CODEX

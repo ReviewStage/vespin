@@ -172,9 +172,8 @@ const beforeNamed = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const titledByModel = (parent: ConversationTarget) =>
-  Effect.map(
-    listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY),
-    (rows) => rows.length > 0,
+  Effect.map(listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
+    rows.some((row) => row.baseUrl === null),
   );
 
 function titleAwaitedOf(parent: ConversationTarget, childConversationId?: string): TitleAwaited {

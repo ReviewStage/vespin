@@ -41,6 +41,7 @@ import {
   type DeviceSetup,
 } from "@repo/features/device-agent-wire";
 import { HARNESS_SPEC, harnessOfProvider, planPayerOfHarness } from "@repo/features/harness-spec";
+import { hostVersionMeets } from "@repo/features/host-wire";
 import {
   type MacOffer,
   MODEL_PROVIDER,
@@ -65,8 +66,12 @@ import { Clock, Data, Duration, Effect, Option, type Redacted, Result } from "ef
 import type * as HttpClient from "effect/http/HttpClient";
 import {
   type AccountKeyEnvironment,
+  agentApiKeyOf,
+  GATEWAY_UNREACHED,
+  KEY_REACH,
+  type KeyReach,
   keyEnvironmentOn,
-  ownApiKeyOf,
+  keyReachedFrom,
   previewKeysOf,
 } from "../../accounts/own-api-key.js";
 import { refreshStalePlanUsage, usageStale } from "../../accounts/plan-usage-refresh.js";
@@ -127,6 +132,8 @@ const MACHINE_LOGIN = {
   NAME: "this machine's sign-in",
   UNNAMED_RESET_HOLD: Duration.hours(1),
 } as const;
+
+const GATEWAY_HOST_FLOOR = "0.23.0";
 
 const ON_MACHINE_LOGIN: TurnPayer = { payer: AGENT_PAYER.MAC_SIGN_IN, subscriptionId: undefined };
 
@@ -221,9 +228,11 @@ const apiKeyOnHostVm = Effect.fnUntraced(function* (
   StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable,
   DatabaseServices
 > {
-  const key = yield* ownApiKeyOf(userId, provider, environment);
+  const key = yield* agentApiKeyOf(userId, provider, environment, KEY_REACH.CLOUD, undefined);
 
-  if (key === undefined) return yield* Effect.fail(new AgentCredentialMissing({ provider }));
+  if (key === undefined || key === GATEWAY_UNREACHED) {
+    return yield* Effect.fail(new AgentCredentialMissing({ provider }));
+  }
 
   if (key === PROVIDER_KEY_UNREADABLE) return yield* Effect.fail(new AgentApiKeyUnreadable());
 });
@@ -464,11 +473,35 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
+export const keyReachOf = (
+  userId: string,
+  agent: Pick<Agent, "deviceId"> & SandboxedAgent,
+): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
+  if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
+
+  if (agent.deviceId === null || agent.deviceId === undefined) {
+    return Effect.succeed(KEY_REACH.NO_GATEWAY);
+  }
+
+  return Effect.map(deviceLayout(userId, agent.deviceId), (standing) => {
+    const version = Option.getOrUndefined(standing)?.version;
+
+    return version !== null &&
+      version !== undefined &&
+      hostVersionMeets(version, GATEWAY_HOST_FLOOR)
+      ? KEY_REACH.MACHINE
+      : KEY_REACH.NO_GATEWAY;
+  });
+};
+
 const signsInOwnGithub = (userId: string, deviceId: string) =>
   deviceRegistered(userId, deviceId, DEVICE_CAPABILITY.GITHUB_SIGN_IN);
 
 const byPlace = (a: ProviderKeyRow, b: ProviderKeyRow): number =>
   a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime();
+
+const isGateway = (row: ProviderKeyRow | undefined): boolean =>
+  row !== undefined && row.baseUrl !== null;
 
 const keysOf = (provider: ModelProvider, rows: AccountKeyRows): readonly ProviderKeyRow[] =>
   rows
@@ -478,10 +511,12 @@ const keysOf = (provider: ModelProvider, rows: AccountKeyRows): readonly Provide
 const payersOf = Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
+  reach: KeyReach = KEY_REACH.CLOUD,
 ): Effect.fn.Return<
   {
     readonly rows: AccountKeyRows;
     readonly plans: readonly ProviderKeyRow[];
+    readonly keys: readonly ProviderKeyRow[];
     readonly ordered: readonly ProviderKeyRow[];
     readonly environment: HostedEnvironmentValues | undefined;
     readonly now: number;
@@ -493,9 +528,10 @@ const payersOf = Effect.fnUntraced(function* (
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
-  const ordered = [...plans, ...keysOf(provider, rows)].toSorted(byPlace);
+  const keys = keysOf(provider, rows).filter(keyReachedFrom(reach));
+  const ordered = [...plans, ...keys].toSorted(byPlace);
 
-  return { rows, plans, ordered, environment, now };
+  return { rows, plans, keys, ordered, environment, now };
 });
 
 function firstPayerRow(
@@ -533,11 +569,11 @@ export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   const stood = yield* payersOf(userId, provider);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
-  const { rows, plans, ordered, environment, now } = asked
+  const { rows, plans, keys, ordered, environment, now } = asked
     ? yield* payersOf(userId, provider)
     : stood;
 
-  const first = firstPayerRow(ordered, now) ?? keysOf(provider, rows)[0];
+  const first = firstPayerRow(ordered, now) ?? keys[0];
 
   if (first !== undefined) return rowPayer(provider, first);
 
@@ -586,7 +622,8 @@ const machineOrderOf = Effect.fnUntraced(function* (
     return { loginLimitedUntil, handed: [], rows: [], now };
   }
 
-  const { rows, ordered } = yield* payersOf(userId, provider);
+  const reach = yield* keyReachOf(userId, { machine: AGENT_MACHINE.DEVICE, deviceId });
+  const { rows, ordered } = yield* payersOf(userId, provider, reach);
   const handed = ordered.filter((row) => HANDED_TO_MACHINE.has(row.kind));
 
   return { loginLimitedUntil, handed, rows, now };
@@ -647,6 +684,8 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<UsageLimitMove | undefined, StoreFailure, DatabaseServices> {
   const { rows, ordered, environment, now } = yield* payersOf(userId, provider);
   const limited = rows.find((row) => row.id === limitedSubscriptionId);
+
+  if (isGateway(limited)) return undefined;
   const from = limited === undefined ? PLAN_NAME[provider] : payerNameOf(provider, rows, limited);
   const next = firstPayerRow(ordered, now, limitedSubscriptionId);
 
@@ -720,6 +759,8 @@ export const machineRoomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function*
   if (!onLogin && loginLimitedUntil === undefined) {
     return { moved: { from, to: MACHINE_LOGIN.NAME } };
   }
+
+  if (isGateway(cutShortRow)) return {};
 
   const next = firstPayerRow(handed, now, passedOver);
 

@@ -4,10 +4,12 @@ import { it } from "@effect/vitest";
 import { AGENT_USER, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
   type ClaudeCodeConfig,
+  GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
@@ -25,6 +27,7 @@ import { deviceAgentLinesWaiting } from "@repo/database/models/device-agent-stor
 import { recordDeviceLoginLimit } from "@repo/database/models/device-login-limit-store";
 import { registerDevice } from "@repo/database/models/device-store";
 import { hostSandboxNamed } from "@repo/database/models/host-sandboxes";
+import { recordHostVersion } from "@repo/database/models/host-store";
 import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-key-seal";
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
@@ -491,13 +494,17 @@ interface SentRule {
   readonly transform?: readonly { readonly headers: Readonly<Record<string, string>> }[];
 }
 
-const anthropicSwaps = (api: ReturnType<typeof runnerSandboxApi>, session: string | undefined) => {
+const anthropicSwaps = (
+  api: ReturnType<typeof runnerSandboxApi>,
+  session: string | undefined,
+  host = "api.anthropic.com",
+) => {
   // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
   const sent = api.policies.filter((each) => each.session === session).at(-1)?.policy as
     | { readonly allow?: Readonly<Record<string, readonly SentRule[]>> }
     | undefined;
 
-  return (sent?.allow?.["api.anthropic.com"] ?? []).flatMap((rule) =>
+  return (sent?.allow?.[host] ?? []).flatMap((rule) =>
     (rule.match?.headers ?? []).map(({ key, value }) => ({
       header: key.exact,
       at: value.exact,
@@ -901,6 +908,173 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           token: undefined,
         });
         assert.deepEqual(onMac.policies, []);
+      }),
+  );
+
+  it.effect(
+    "an Anthropic key's gateway is the CLI's base URL with the key as its bearer token: a cloud agent passes over a gateway only the member's machine reaches and holds the public one's token at that gateway's firewall, and a Mac is handed the first gateway's token itself only where its host is new enough to keep it",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const { userId, agent } = yield* openAgentWithoutPlan;
+        const ring = parseKeyRing(Redacted.make(RING));
+        assert.ok(Result.isSuccess(ring));
+
+        const owner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        const onMachine = { url: "http://192.168.1.20:8317", token: "machine-gateway-token" };
+
+        const onCloud = {
+          host: "gateway.example.test",
+          url: "https://gateway.example.test",
+          token: "cloud-gateway-token",
+        };
+
+        for (const [gateway, add] of [
+          [onMachine, false],
+          [onCloud, true],
+        ] as const) {
+          yield* saveProviderKey(
+            userId,
+            owner.provider,
+            owner.kind,
+            sealProviderKey(ring.success, owner, Redacted.make(gateway.token)),
+            "…oken",
+            null,
+            new Date(0),
+            null,
+            { baseUrl: gateway.url, add },
+          );
+        }
+
+        const api = runnerSandboxApi();
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Go."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const command = api.commands.at(-1);
+        assert.ok(command !== undefined);
+        const placeholder = command.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN];
+        assert.ok(placeholder !== undefined && placeholder.length > 20);
+        assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], onCloud.url);
+        assert.equal(command.env[RUNNER_ENV.API_KEY], undefined);
+        assert.deepEqual(anthropicSwaps(api, api.sandboxes[0]?.currentSessionId, onCloud.host), [
+          { header: "authorization", at: `Bearer ${placeholder}`, sets: `Bearer ${onCloud.token}` },
+        ]);
+        assert.deepEqual(anthropicSwaps(api, api.sandboxes[0]?.currentSessionId), []);
+        const visible = JSON.stringify([api.commands, api.sandboxes]);
+        assert.equal(visible.includes(onCloud.token), false);
+        assert.equal(visible.includes(onMachine.token), false);
+
+        yield* saveProviderKey(
+          userId,
+          owner.provider,
+          owner.kind,
+          sealProviderKey(ring.success, owner, Redacted.make("plain-key-after-the-gateways")),
+          "…ways",
+          null,
+          new Date(0),
+          null,
+          { add: true },
+        );
+
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+        const mac = runnerSandboxApi();
+
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(mac.layer));
+
+        const macSessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(machines),
+          Effect.provide(services(mac)),
+        );
+
+        const launchedOnMac = (version: string | undefined) =>
+          Effect.gen(function* () {
+            const deviceId = randomUUID();
+            const capabilities = [DEVICE_CAPABILITY.ACCOUNT_CREDENTIALS];
+            yield* registerDevice(userId, {
+              id: deviceId,
+              name: "Studio",
+              ...DEVICE_LAYOUT,
+              capabilities,
+            });
+
+            if (version !== undefined) yield* recordHostVersion(deviceId, version);
+
+            yield* recordDeviceLoginLimit(userId, deviceId, CONVERSATION_RUNTIME.CLAUDE_CODE, {
+              resetsAt: new Date(Duration.toMillis(Duration.hours(1))),
+              named: true,
+            });
+
+            const onMac = yield* createAgent(userId, {
+              taskId: task.id,
+              idempotencyKey: `start-${deviceId}`,
+              model: "anthropic/claude-opus-5.5",
+              effort: "high",
+              descriptionSnapshot: "# Teammate invitations\n",
+              prompt: null,
+              repository: null,
+              runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+              payer: AGENT_PAYER.MAC_SIGN_IN,
+              machine: AGENT_MACHINE.DEVICE,
+              deviceId,
+            });
+
+            assert.ok(Option.isSome(onMac));
+
+            const sent = yield* deliveredOpen(
+              macSessions,
+              yield* writtenLine(onMac.value.agent, "Go."),
+            );
+
+            if (sent.outcome === SESSION_SEND_OUTCOME.FAILED) return { refused: sent.keyRefusal };
+
+            const [launch] = yield* deviceAgentLinesWaiting(userId, deviceId);
+            assert.ok(launch?.kind === DEVICE_AGENT_LINE_KIND.LAUNCH);
+
+            const claimed = Option.getOrThrow(
+              yield* claimedDeviceAgentLine(userId, deviceId, launch.id).pipe(
+                Effect.provide(Layer.succeed(HostedEnvironment, NO_KEYS)),
+              ),
+            );
+
+            assert.ok("secrets" in claimed);
+
+            const { env } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(
+              claimed.secrets,
+            );
+
+            return {
+              handed: [
+                env[GATEWAY_ENV.ANTHROPIC_BASE_URL],
+                env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN],
+                env[RUNNER_ENV.GATEWAY],
+              ],
+              key: env[RUNNER_ENV.API_KEY],
+            };
+          });
+
+        const passedOver = {
+          handed: [undefined, undefined, undefined],
+          key: "plain-key-after-the-gateways",
+        };
+
+        assert.deepEqual(yield* launchedOnMac("0.23.0"), {
+          handed: [onMachine.url, onMachine.token, RUNNER_GATEWAY.HANDED],
+          key: undefined,
+        });
+        assert.deepEqual(yield* launchedOnMac("0.22.1"), passedOver);
+        assert.deepEqual(yield* launchedOnMac(undefined), passedOver);
+        assert.deepEqual(mac.policies, []);
       }),
   );
 

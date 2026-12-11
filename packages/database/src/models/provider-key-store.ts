@@ -401,6 +401,7 @@ const updatePlanStatus = SqlSchema.void({
         .where(
           and(
             targetRow(db, write),
+            isNull(accountProviderKey.baseUrl),
             ne(accountProviderKey.status, PROVIDER_KEY_STATUS.UNREADABLE),
             lte(accountProviderKey.createdAt, write.savedBy),
             ...(write.status === PROVIDER_KEY_STATUS.VERIFIED
