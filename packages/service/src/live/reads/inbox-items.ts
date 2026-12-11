@@ -133,6 +133,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
   serve: (params, query, request) =>
     Effect.gen(function* () {
       const settledFrom = params[INBOX_RECENT.SETTLED_FROM];
+
       const continued =
         (query[LIVE_POLL.SYNC] ?? "") !== "" || (query[LIVE_POLL.PAGE] ?? "") !== "";
 
