@@ -262,6 +262,7 @@ it.layer(SUITE)("titleAgent for automation runs", (it) => {
         const fallbackTask = Option.getOrThrow(
           yield* readTaskHeader(owner, defined(failedAgent.taskId)),
         );
+
         expect(fallbackTask.name).toBe("Bugfix trigger · Dec 11, 20:34 UTC");
 
         const editedAgentId = yield* startWebhookRun(automation, WEBHOOK_PAYLOAD, firedAt);
