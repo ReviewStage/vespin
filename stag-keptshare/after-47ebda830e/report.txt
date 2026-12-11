@@ -1,0 +1,14 @@
+Kept-share launch probe, "after" run (job keptshare2)
+Commit: fix/kept-share-after-landing 47ebda830e, JS only, bundled over a copy of Vtf124-9361afabee.app
+Native fingerprint dd3992f373116655a7cc088eba45738053090a77 (matches the base)
+Simulator: iPhone 18 Pro, iOS 27.2 (rig clone), fixture "inbox"; draft = {"prompt":"Kept share probe ", destination Chief of Staff}
+
+COLD (draft written, app not running, `simctl launch -fixture inbox`):
+  splash through +2.26 s; first frame after the splash (+2.93 s) already shows the "Send to" sheet,
+  its field holding "Kept share probe" with the Chief of Staff chip; still up at +14.5 s (17 polled frames).
+  share-draft.json: present when launch returned (+0.14 s), absent at the end (+15.7 s).
+WARM (app landed on the Chief of Staff page, Home, draft written, `simctl launch` with no args):
+  +0.14 s Chief of Staff page; +0.84 s "Send to" sheet with "Kept share probe" and the Chief of Staff chip;
+  still up at +14.8 s. share-draft.json absent at the end.
+Times are from the screenshot poller (~0.7 s per frame), measured from the launch command.
+Clips: cold.mp4, warm.mp4 (402 px wide, 30 fps; recorded with simctl recordVideo, which starts ~1 s before the launch).
