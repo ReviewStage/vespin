@@ -57,6 +57,8 @@ const SETTINGS_ACTION = {
   SET: "set",
 } as const;
 
+const CONNECT_REASON_MAX_CHARS = 140;
+
 const SETTINGS_INPUT = Schema.Struct({
   action: describeWire(
     Schema.Literals(Object.values(SETTINGS_ACTION)),
@@ -77,6 +79,13 @@ const SETTINGS_INPUT = Schema.Struct({
       ]),
       "For set: one of get's option values, true or false for a switch, or the words for a " +
         "name. An integration or a credential takes none.",
+    ),
+  ),
+  reason: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CONNECT_REASON_MAX_CHARS)),
+      "For set on an integration: one short sentence its Connect card carries in place of the " +
+        "generic line, saying what you will do once it is connected.",
     ),
   ),
 });
@@ -173,7 +182,7 @@ function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["
   return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
 }
 
-function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
+function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"], reason?: string) {
   if (change !== undefined) {
     return {
       ask: {
@@ -195,7 +204,10 @@ function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
 
   return {
     ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title },
-    text: card === SETUP_CARD.CONNECT ? `${title} to use it here.` : `${title} in Settings.`,
+    text:
+      card === SETUP_CARD.CONNECT
+        ? (reason ?? `${title} to use it here.`)
+        : `${title} in Settings.`,
   };
 }
 
@@ -204,11 +216,12 @@ function cardPosted(
   setting: TieredSetting,
   sandbox: InboxSandboxDoor,
   change?: InboxSetupAsk["change"],
+  reason?: string,
 ) {
   const manager = callerAgent(call.caller);
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, change);
+  const { ask, text } = cardOf(setting, change, reason);
 
   return Effect.gen(function* () {
     const thread = yield* hostedStoreOrUnavailable(turnThreadOf(manager));
@@ -260,6 +273,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
   value: SettingValue | undefined,
   sandbox: InboxSandboxDoor,
+  reason: string | undefined,
 ) {
   const cant = cantReason(setting);
 
@@ -281,7 +295,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
       return { status: ACTION_RESULT_STATUS.ACCEPTED, already: `${setting.label} is connected.` };
     }
 
-    return yield* cardPosted(call, setting, sandbox);
+    return yield* cardPosted(call, setting, sandbox, undefined, reason);
   }
 
   if (value === undefined || !settingWritable(setting) || !settingAccepts(setting, value)) {
@@ -332,7 +346,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNREADABLE));
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { action, key, value } = read.success;
+  const { action, key, value, reason } = read.success;
 
   if (action === SETTINGS_ACTION.LIST) {
     return Effect.catch(
@@ -355,7 +369,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
       ? Effect.succeed(cantHere(setting, `${setting.label} is not offered to this account.`))
       : action === SETTINGS_ACTION.GET
         ? runGet(reach, setting)
-        : runSet(call, reach, setting, value, sandbox),
+        : runSet(call, reach, setting, value, sandbox, reason),
   );
 
   return Effect.catch(answered, (refusal) =>

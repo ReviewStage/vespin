@@ -37,6 +37,7 @@ import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -1473,6 +1474,36 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
           },
           { listed: false, set: SETUP_RESULT.CANT, cards: 0 },
         );
+      }),
+  );
+
+  it.effect(
+    "a Connect card the Manager gives a reason posts that reason in place of the generic line",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        const reason = "Connect Gmail and I'll watch your inbox for the invite replies.";
+        const set = yield* settings({ action: "set", key: "gmail", reason });
+        assert.equal(set.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(set));
+
+        const posted = yield* db
+          .select({ text: inboxMessage.text, ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(posted, [
+          {
+            text: reason,
+            ask: {
+              type: INBOX_ASK.SETUP,
+              card: SETUP_CARD.CONNECT,
+              key: "gmail",
+              title: "Connect Gmail",
+              status: INBOX_ASK_STATUS.OPEN,
+            },
+          },
+        ]);
       }),
   );
 
