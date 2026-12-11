@@ -92,6 +92,9 @@ named for what it does.
 - **Cards are reserved** for things a person acts on or reads as a unit: an
   ask, a call's approval, a tool-call group, a link card, and the pull
   request. Everything else is a plain row.
+- **The composer never jumps mid-typing.** It stands on one row while it is
+  unfocused and empty, and opens to two rows (the field above its chips) once
+  it takes focus or holds a draft, keeping its focus and caret.
 - **Words match the panel's**: times come from `@repo/features/time-format`,
   status names from the panel.
 
