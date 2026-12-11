@@ -1,18 +1,19 @@
-import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
 import { SETUP_SCRIPT_TARGET } from "@repo/features/workspace-sandbox-setup-wire";
 import { SETTINGS_SECTION, SETTINGS_VIEW } from "@repo/settings/settings-views";
 import { SetupChangeCard, SetupChangeChip, SetupRepositoryChip } from "@repo/ui";
 import { PlayIcon, ScrollTextIcon } from "@repo/ui/icons";
 import type { UnparsedWireValue } from "@repo/wire";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { useOpenSettings } from "../open-settings.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
+import { PierreDiff, useDiffLook } from "./file-diff.js";
 import { runActionGlyph } from "./run-action-shells.js";
 import {
   RUN_ACTION_CHANGE,
   type RunActionChange,
   SETUP_CARD_KIND,
+  type SetupDiff,
   type SetupRunActionCard,
   type SetupScriptCard,
   setupCallCard,
@@ -36,16 +37,33 @@ const RUN_ACTION_ASKED = {
   [RUN_ACTION_CHANGE.REMOVED]: "Asked to remove a run action",
 } as const satisfies Record<RunActionChange, string>;
 
-const RUN_ACTION_ROW = {
-  [RUN_ACTION_CHANGE.ADDED]: CODE_ROW.ADDED,
-  [RUN_ACTION_CHANGE.CHANGED]: CODE_ROW.CONTEXT,
-  [RUN_ACTION_CHANGE.REMOVED]: CODE_ROW.REMOVED,
-} as const satisfies Record<RunActionChange, CodeRow>;
+const DIFF_CLASS =
+  "diff-view setup-call-diff flex-none overflow-y-visible bg-card-code select-text";
 
 const SCRIPT_SECTION = {
   [SETUP_SCRIPT_TARGET.INSTALL]: SETTINGS_SECTION.ENVIRONMENT_INSTALL,
   [SETUP_SCRIPT_TARGET.SETUP]: SETTINGS_SECTION.ENVIRONMENT_SETUP,
 } as const;
+
+function SetupCallDiff({ diff }: { diff: SetupDiff }): ReactNode {
+  const look = useDiffLook(false);
+
+  const whole = useMemo(
+    () => ({ before: diff.before, after: diff.after }),
+    [diff.before, diff.after],
+  );
+
+  if (diff.before === "" && diff.after === "") return null;
+
+  return (
+    <PierreDiff
+      patch={`diff --git a/${diff.name} b/${diff.name}\n--- a/${diff.name}\n+++ b/${diff.name}\n`}
+      look={look}
+      whole={whole}
+      className={DIFF_CLASS}
+    />
+  );
+}
 
 function ScriptCard({
   card,
@@ -65,8 +83,7 @@ function ScriptCard({
           <SetupRepositoryChip repository={card.repository} pictures={pictures} />
         )
       }
-      code={card.lines.map((line) => line.text).join("\n")}
-      rows={card.lines.map((line) => line.row)}
+      body={<SetupCallDiff diff={card.diff} />}
       copied={card.script === "" ? undefined : card.script}
       refusal={card.refusal}
       onSettings={onSettings}
@@ -91,11 +108,8 @@ function RunActionCard({
           {card.label ?? SETUP_CALL_CARD_WORDS.UNNAMED_ACTION}
         </SetupChangeChip>
       }
-      code={card.command ?? ""}
+      body={<SetupCallDiff diff={card.diff} />}
       copied={card.command}
-      rows={(card.command ?? "")
-        .split("\n")
-        .map(() => (card.refusal === undefined ? RUN_ACTION_ROW[card.change] : CODE_ROW.CONTEXT))}
       refusal={card.refusal}
       onSettings={onSettings}
       copy={copyThroughShell}

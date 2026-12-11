@@ -9,13 +9,25 @@ import {
   SetupChangeCard,
   SetupChangeChip,
   SetupRepositoryChip,
+  TEXT_ELEMENT,
+  TEXT_FONT,
+  TEXT_VARIANT,
   TerminalIcon,
+  Text,
   TextButton,
 } from "@repo/ui";
 import { PlayIcon, ScrollTextIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
+
+function SetupChangeBody({ children }: { children: string }): React.JSX.Element {
+  return (
+    <Text as={TEXT_ELEMENT.DIV} font={TEXT_FONT.MONO} variant={TEXT_VARIANT.CAPTION}>
+      {children}
+    </Text>
+  );
+}
 
 const copyToClipboard = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 
@@ -184,9 +196,8 @@ function CodeCards(): React.JSX.Element {
           glyph={<ScrollTextIcon />}
           title="Setup script"
           chip={<SetupRepositoryChip repository="acme/relay" pictures={false} />}
-          code={SUGGESTION.join("\n")}
-          rows={[CODE_ROW.REMOVED, CODE_ROW.ADDED, CODE_ROW.ADDED]}
-          copied={SUGGESTION.slice(1).join("\n")}
+          body={<SetupChangeBody>{SHORT}</SetupChangeBody>}
+          copied={SHORT}
           onSettings={() => {}}
           copy={copyToClipboard}
         />
@@ -194,10 +205,12 @@ function CodeCards(): React.JSX.Element {
           glyph={<PlayIcon />}
           title="Asked to add a run action"
           chip={<SetupChangeChip glyph={<PlayIcon />}>Storybook</SetupChangeChip>}
-          code="pnpm storybook"
-          rows={[CODE_ROW.CONTEXT]}
+          body={<SetupChangeBody>pnpm storybook</SetupChangeBody>}
           copied="pnpm storybook"
-          refusal="Not saved: only an owner or an admin saves the cloud setup."
+          refusal={{
+            line: "Not saved",
+            reason: "Not saved: only an owner or an admin saves the cloud setup.",
+          }}
           onSettings={() => {}}
           copy={copyToClipboard}
         />

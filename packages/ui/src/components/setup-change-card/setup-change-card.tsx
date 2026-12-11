@@ -1,12 +1,14 @@
-import type { CodeRow } from "@repo/features/code-fence";
 import type { ReactNode } from "react";
 import { GLYPH } from "../../icons/icons.js";
+import { ReplayMask } from "../../session-replay-marks.js";
+import { AVATAR_SIZE } from "../avatar/avatar.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { CHIP_LOOK, CHIP_SIZE, ChipName, StaticChip } from "../chip/chip.js";
 import { CODE_CARD_TITLE, CodeCard } from "../code-card/code-card.js";
-import { RepositoryName } from "../repository/repository.js";
+import { RepositoryCard, RepositoryPicture } from "../repository/repository.js";
 import { TEXT_ELEMENT, TEXT_TONE, Text } from "../text/text.js";
 import { TEXT_VARIANT } from "../text/text-role.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export const SETUP_CHANGE_CARD_WORDS = {
   SETTINGS: "Open in Settings › Cloud environment",
@@ -20,6 +22,11 @@ const SETUP_CHANGE_STATE = {
 const TITLE_CLASS = "ui-setup-change-card-title flex min-w-0 items-center gap-icon-gap";
 
 const REFUSAL_CLASS = "ui-setup-change-card-refusal flex min-w-0 items-center gap-icon-gap";
+
+export interface SetupChangeRefusal {
+  readonly line: string;
+  readonly reason: string;
+}
 
 export function SetupChangeChip({
   glyph,
@@ -44,9 +51,33 @@ export function SetupRepositoryChip({
   pictures: boolean;
 }): React.JSX.Element {
   return (
-    <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
-      <RepositoryName repository={repository} pictures={pictures} />
-    </StaticChip>
+    <Tooltip
+      label={repository}
+      card={<RepositoryCard repository={repository} pictures={pictures} />}
+    >
+      <StaticChip look={CHIP_LOOK.PILL} size={CHIP_SIZE.COMPACT}>
+        <RepositoryPicture repository={repository} pictures={pictures} size={AVATAR_SIZE.GLYPH} />
+        <ChipName>
+          <ReplayMask>{repository}</ReplayMask>
+        </ChipName>
+      </StaticChip>
+    </Tooltip>
+  );
+}
+
+function RefusalLine({ refusal }: { refusal: SetupChangeRefusal }): React.JSX.Element {
+  return (
+    <Tooltip label={refusal.reason}>
+      <Text
+        as={TEXT_ELEMENT.SPAN}
+        variant={TEXT_VARIANT.CAPTION}
+        tone={TEXT_TONE.DANGER}
+        className={REFUSAL_CLASS}
+      >
+        <GLYPH.FAILED aria-hidden="true" />
+        {refusal.line}
+      </Text>
+    </Tooltip>
   );
 }
 
@@ -54,8 +85,7 @@ export function SetupChangeCard({
   glyph,
   title,
   chip,
-  code,
-  rows,
+  body,
   copied,
   refusal,
   onSettings,
@@ -64,10 +94,9 @@ export function SetupChangeCard({
   glyph: ReactNode;
   title: string;
   chip?: ReactNode;
-  code: string;
-  rows: readonly CodeRow[];
+  body: ReactNode;
   copied: string | undefined;
-  refusal?: string | undefined;
+  refusal?: SetupChangeRefusal | undefined;
   onSettings: () => void;
   copy: (text: string) => Promise<void>;
 }): React.JSX.Element {
@@ -82,29 +111,15 @@ export function SetupChangeCard({
         </span>
       }
       label={title}
-      code={code}
-      rows={rows}
+      body={body}
       copied={copied}
-      copyable={copied !== undefined}
       data={{
         "data-setup-change":
           refusal === undefined ? SETUP_CHANGE_STATE.SAVED : SETUP_CHANGE_STATE.REFUSED,
       }}
       foot={
         <>
-          {refusal === undefined ? (
-            <span />
-          ) : (
-            <Text
-              as={TEXT_ELEMENT.SPAN}
-              variant={TEXT_VARIANT.CAPTION}
-              tone={TEXT_TONE.DANGER}
-              className={REFUSAL_CLASS}
-            >
-              <GLYPH.FAILED aria-hidden="true" />
-              {refusal}
-            </Text>
-          )}
+          {refusal === undefined ? <span /> : <RefusalLine refusal={refusal} />}
           <Button
             variant={BUTTON_VARIANT.QUIET}
             size={BUTTON_SIZE.COMPACT}

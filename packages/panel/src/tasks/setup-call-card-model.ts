@@ -1,12 +1,10 @@
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
 import {
   type LooseTaskSectionIcon,
   looseTaskSectionIconSchema,
 } from "@repo/features/task-section-wire";
 import { SETUP_SCRIPT_TARGET } from "@repo/features/workspace-sandbox-setup-wire";
 import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
-import { diffLines } from "diff";
 import { Array as Arr, Option, Schema } from "effect";
 
 export const SETUP_CARD_KIND = {
@@ -24,18 +22,24 @@ export type RunActionChange = (typeof RUN_ACTION_CHANGE)[keyof typeof RUN_ACTION
 
 type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
-interface SetupScriptLine {
-  readonly text: string;
-  readonly row: CodeRow;
+interface SetupRefusal {
+  readonly line: string;
+  readonly reason: string;
+}
+
+export interface SetupDiff {
+  readonly name: string;
+  readonly before: string;
+  readonly after: string;
 }
 
 export interface SetupScriptCard {
   readonly kind: typeof SETUP_CARD_KIND.SCRIPT;
   readonly target: SetupScriptTarget;
   readonly repository: string | undefined;
-  readonly lines: readonly SetupScriptLine[];
+  readonly diff: SetupDiff;
   readonly script: string;
-  readonly refusal: string | undefined;
+  readonly refusal: SetupRefusal | undefined;
 }
 
 export interface SetupRunActionCard {
@@ -45,18 +49,23 @@ export interface SetupRunActionCard {
   readonly label: string | undefined;
   readonly command: string | undefined;
   readonly icon: LooseTaskSectionIcon | undefined;
-  readonly refusal: string | undefined;
+  readonly diff: SetupDiff;
+  readonly refusal: SetupRefusal | undefined;
 }
 
 export type SetupCallCard = SetupScriptCard | SetupRunActionCard;
 
-const SETUP_SCRIPT_SKIPPED = "…";
-
-const KEPT_CONTEXT = 2;
+const DIFF_NAME = {
+  [SETUP_SCRIPT_TARGET.INSTALL]: "install.sh",
+  [SETUP_SCRIPT_TARGET.SETUP]: "setup.sh",
+  RUN_ACTION: "run-action.sh",
+} as const;
 
 const MOST_DIFFED_LINES = 2000;
 
 const REJECTED = "rejected";
+
+const REFUSED_LINE = "Not saved";
 
 const OPERATION_CHANGE: ReadonlyMap<string, RunActionChange> = new Map([
   ["add", RUN_ACTION_CHANGE.ADDED],
@@ -80,67 +89,30 @@ function recordAt(value: WireValue | undefined, key: string): WireRecord | undef
   return isRecord(field) ? field : undefined;
 }
 
-function refusalOf(output: WireValue | undefined): string | undefined {
-  return stringAt(output, "status") === REJECTED ? (stringAt(output, "reason") ?? "") : undefined;
-}
+function refusalOf(output: WireValue | undefined): SetupRefusal | undefined {
+  if (stringAt(output, "status") !== REJECTED) return undefined;
+  const reason = stringAt(output, "reason") ?? "";
+  const [head = ""] = reason.split(":", 1);
 
-function splitLines(text: string): string[] {
-  return text.replace(/\n$/u, "").split("\n");
-}
-
-function diffRows(before: string, after: string): SetupScriptLine[] {
-  return diffLines(before, after).flatMap((part) =>
-    part.value === ""
-      ? []
-      : splitLines(part.value).map((text) => ({
-          text,
-          row: part.added ? CODE_ROW.ADDED : part.removed ? CODE_ROW.REMOVED : CODE_ROW.CONTEXT,
-        })),
-  );
-}
-
-function plainRows(text: string): SetupScriptLine[] {
-  return splitLines(text).map((line) => ({ text: line, row: CODE_ROW.CONTEXT }));
-}
-
-function nearChanges(lines: readonly SetupScriptLine[]): boolean[] {
-  const distance = lines.map(() => Number.POSITIVE_INFINITY);
-  let last = Number.NEGATIVE_INFINITY;
-
-  lines.forEach((line, at) => {
-    if (line.row !== CODE_ROW.CONTEXT) last = at;
-    distance[at] = at - last;
-  });
-  last = Number.POSITIVE_INFINITY;
-
-  for (let at = lines.length - 1; at >= 0; at -= 1) {
-    if (lines[at]?.row !== CODE_ROW.CONTEXT) last = at;
-    distance[at] = Math.min(distance[at] ?? Number.POSITIVE_INFINITY, last - at);
-  }
-
-  return distance.map((each) => each <= KEPT_CONTEXT);
-}
-
-function compacted(lines: readonly SetupScriptLine[]): SetupScriptLine[] {
-  if (lines.every((line) => line.row === CODE_ROW.CONTEXT)) return [...lines];
-  const kept = nearChanges(lines);
-  const near = (at: number) => kept[at] === true;
-
-  return lines.flatMap((line, at) => {
-    if (near(at)) return [line];
-
-    return near(at - 1) || at === 0 ? [{ text: SETUP_SCRIPT_SKIPPED, row: CODE_ROW.CONTEXT }] : [];
-  });
+  return { line: head === reason || head === "" ? REFUSED_LINE : head, reason };
 }
 
 function lineCount(text: string): number {
   return text.split("\n").length;
 }
 
-function diffedRows(before: string, after: string): SetupScriptLine[] {
-  if (lineCount(before) + lineCount(after) > MOST_DIFFED_LINES) return plainRows(after);
+function ended(text: string): string {
+  return text === "" || text.endsWith("\n") ? text : `${text}\n`;
+}
 
-  return compacted(diffRows(before, after));
+function diffed(name: string, before: string, after: string): SetupDiff {
+  const shown = ended(after);
+
+  if (lineCount(before) + lineCount(after) > MOST_DIFFED_LINES) {
+    return { name, before: shown, after: shown };
+  }
+
+  return { name, before: ended(before), after: shown };
 }
 
 function scriptCard(input: WireValue | undefined, output: WireValue | undefined): SetupScriptCard {
@@ -148,17 +120,24 @@ function scriptCard(input: WireValue | undefined, output: WireValue | undefined)
   const script = stringAt(input, "script") ?? "";
   const replaced = isRecord(output) ? output.replaced : undefined;
 
+  const target =
+    stringAt(input, "target") === SETUP_SCRIPT_TARGET.INSTALL
+      ? SETUP_SCRIPT_TARGET.INSTALL
+      : SETUP_SCRIPT_TARGET.SETUP;
+
   return {
     kind: SETUP_CARD_KIND.SCRIPT,
-    target:
-      stringAt(input, "target") === SETUP_SCRIPT_TARGET.INSTALL
-        ? SETUP_SCRIPT_TARGET.INSTALL
-        : SETUP_SCRIPT_TARGET.SETUP,
+    target,
     repository: stringAt(output, "repository"),
-    lines:
+    diff: diffed(
+      DIFF_NAME[target],
       refusal !== undefined || replaced === undefined
-        ? plainRows(script)
-        : diffedRows(isWireString(replaced) ? replaced : "", script),
+        ? script
+        : isWireString(replaced)
+          ? replaced
+          : "",
+      script,
+    ),
     script,
     refusal,
   };
@@ -184,16 +163,32 @@ function runActionCard(
   output: WireValue | undefined,
 ): SetupRunActionCard {
   const edit = recordAt(input, "edit");
-  const action = listedAction(output) ?? recordAt(output, "replaced") ?? edit;
+  const replaced = recordAt(output, "replaced");
+  const action = listedAction(output) ?? replaced ?? edit;
+
+  const change =
+    OPERATION_CHANGE.get(stringAt(edit, "operation") ?? "") ?? RUN_ACTION_CHANGE.CHANGED;
+
+  const refusal = refusalOf(output);
+  const command = stringAt(action, "command");
+  const shown = command ?? "";
 
   return {
     kind: SETUP_CARD_KIND.RUN_ACTION,
-    change: OPERATION_CHANGE.get(stringAt(edit, "operation") ?? "") ?? RUN_ACTION_CHANGE.CHANGED,
+    change,
     repository: stringAt(output, "repository"),
     label: stringAt(action, "label"),
-    command: stringAt(action, "command"),
+    command,
     icon: isRecord(action) ? Option.getOrUndefined(readIcon(action.icon)) : undefined,
-    refusal: refusalOf(output),
+    diff:
+      refusal !== undefined
+        ? diffed(DIFF_NAME.RUN_ACTION, shown, shown)
+        : diffed(
+            DIFF_NAME.RUN_ACTION,
+            change === RUN_ACTION_CHANGE.ADDED ? "" : (stringAt(replaced, "command") ?? shown),
+            change === RUN_ACTION_CHANGE.REMOVED ? "" : shown,
+          ),
+    refusal,
   };
 }
 

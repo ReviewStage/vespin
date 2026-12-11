@@ -65,7 +65,7 @@ import {
 import { adoptShadowStyles } from "./inline-styles.js";
 import { markLineIndents } from "./line-indents.js";
 import { pressedOnCode, selectedLines, selectionRect } from "./text-selection.js";
-import { wholeOf } from "./whole-diff.js";
+import { openableOf, wholeOf } from "./whole-diff.js";
 
 const MAX_LINE_DIFF_LENGTH = 1000;
 
@@ -416,6 +416,7 @@ function optionsOf(props: DiffViewProps): FileDiffOptions<string, undefined> {
   return {
     ...sharedOptions(props.look),
     hunkSeparators: props.excerpt === true ? "simple" : "line-info-basic",
+    ...(props.whole !== undefined && { expansionLineCount: GAP_LINES }),
     disableFileHeader: true,
     onPostRender: (node: HTMLElement, _instance, phase: PostRenderPhase) => {
       if (phase !== "unmount" && node.shadowRoot !== null && props.look.wrap)
@@ -444,11 +445,20 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
   const release = adoptShadowStyles(root, lookSheets().fill);
   typeset(container, props.look);
   const highlighting = props.pooled === true ? listHighlighting(props.look) : undefined;
-  const read = highlighting === undefined ? getSingularPatch : readPatch;
+  const readPatchOf = highlighting === undefined ? getSingularPatch : readPatch;
+
+  const read = (next: DiffViewProps) => {
+    const patched = readPatchOf(next.patch);
+
+    return next.whole === undefined ? patched : openableOf(patched, next.whole);
+  };
+
   const view = new PierreFileDiff<string, undefined>(optionsOf(props), highlighting?.pool);
+  const stopGaps = watchGapControls(root);
   let patch = props.patch;
+  let whole = props.whole;
   let look = props.look;
-  let fileDiff = read(patch);
+  let fileDiff = read(props);
   view.render({
     fileDiff,
     fileContainer: container,
@@ -458,9 +468,10 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
 
   return {
     update: (next) => {
-      if (next.patch !== patch) {
+      if (next.patch !== patch || next.whole !== whole) {
         patch = next.patch;
-        fileDiff = read(patch);
+        whole = next.whole;
+        fileDiff = read(next);
       }
 
       if (highlighting !== undefined && !sameLook(next.look, look))
@@ -477,6 +488,7 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
       view.setSelectedLines(next.selected ?? null);
     },
     unmount: () => {
+      stopGaps();
       view.cleanUp();
       release();
       container.remove();
