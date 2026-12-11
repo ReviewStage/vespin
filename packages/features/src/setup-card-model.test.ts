@@ -39,6 +39,7 @@ describe("setupAskCard", () => {
       act?: SetupAct;
       quiet: boolean;
       dismissable: boolean;
+      gear?: boolean;
     };
   }>([
     {
@@ -78,6 +79,20 @@ describe("setupAskCard", () => {
       reply: INBOX_REPLY.APPROVED,
       shows: { title: "Sandbox size set to 8", quiet: false, dismissable: false },
     },
+    {
+      name: "a waiting hand-off opens Settings from its act alone, with no gear beside it",
+      card: SETUP_CARD.HAND_OFF,
+      key: "api-key-openai",
+      title: "Add your OpenAI key",
+      reply: undefined,
+      shows: {
+        title: "Add your OpenAI key",
+        act: SETUP_ACT.OPEN_SETTINGS,
+        quiet: false,
+        dismissable: true,
+        gear: false,
+      },
+    },
   ])("$name", ({ card, key, title, reply, shows }) => {
     const drawn = setupAskCard(ask(card, key, title, reply !== undefined), reply, {
       account: "ada@example.com",
@@ -89,7 +104,8 @@ describe("setupAskCard", () => {
       act: drawn.act,
       quiet: drawn.quiet,
       dismissable: drawn.dismissable,
-    }).toEqual({ account: undefined, act: undefined, ...shows });
+      gear: drawn.gear,
+    }).toEqual({ account: undefined, act: undefined, gear: true, ...shows });
   });
 });
 

@@ -85,6 +85,7 @@ export interface SetupCardView {
   readonly act: SetupAct | undefined;
   readonly quiet: boolean;
   readonly dismissable: boolean;
+  readonly gear: boolean;
 }
 
 export interface SetupCardWords {
@@ -121,7 +122,7 @@ function changeWords(facts: SetupCardFacts, words: SetupCardWords): string | und
 function cardOf(
   facts: SetupCardFacts,
   standing: SetupStanding,
-  rest: Omit<SetupCardView, "key" | "provider" | "standing" | "account"> & {
+  rest: Omit<SetupCardView, "key" | "provider" | "standing" | "account" | "gear"> & {
     readonly account?: string | undefined;
   },
 ): SetupCardView {
@@ -135,6 +136,7 @@ function cardOf(
     act: rest.act,
     quiet: rest.quiet,
     dismissable: rest.dismissable,
+    gear: rest.act !== SETUP_ACT.OPEN_SETTINGS,
   };
 }
 
