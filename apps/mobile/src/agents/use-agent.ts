@@ -467,6 +467,24 @@ export function useAgentBodyHeldAtFirst(
   return body;
 }
 
+export function useCardManagerChat(agentId: string): AppHostRead<AppManagerChat> | undefined {
+  const acts = useHostActs();
+  const follow = useHostFollow();
+
+  useEffect(
+    () =>
+      follow(
+        () => acts[ACT_KIND.AGENTS_MANAGER_CHAT_FOLLOW]({ agentId }),
+        () => undefined,
+      ),
+    [acts, follow, agentId],
+  );
+
+  const select = useMemo(() => selectManagerChat(agentId), [agentId]);
+
+  return useQuery({ ...appStateQuery, select }).data;
+}
+
 export function useManagerChatRetry(agentId: string): () => void {
   const acts = useHostActs();
 
