@@ -211,17 +211,17 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       if (holding?.userId !== userId || holding.workspaceId !== workspaceId) {
         const left = holding?.userId === userId ? holding : undefined;
 
-        const carried =
-          left === undefined
-            ? []
-            : rowsJoined(rowsJoined(left.window?.rows ?? [], left.unverified), left.apart);
+        if (left !== undefined) {
+          const drawn = [...(left.window?.rows ?? []), ...left.unverified, ...left.apart];
+          older.gone(drawn.map((row) => row.id));
+        }
 
         holding = {
           userId,
           workspaceId,
           window: undefined,
           holders: { tasks: [], agents: [] },
-          unverified: carried,
+          unverified: [],
           apart: [],
         };
       }
