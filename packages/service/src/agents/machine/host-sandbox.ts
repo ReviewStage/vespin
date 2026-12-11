@@ -556,6 +556,10 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       if (read.outcome === SANDBOX_OUTCOME.MISSING) return yield* new SandboxGone({ call });
 
       if (read.outcome === SANDBOX_OUTCOME.FAILED) {
+        yield* Effect.logWarning("a host failed a sandbox request").pipe(
+          Effect.annotateLogs({ call, kind, reason: stderrTail(read.reason, []) }),
+        );
+
         return yield* Effect.fail(unavailable(call, SAID.FAILED));
       }
 
