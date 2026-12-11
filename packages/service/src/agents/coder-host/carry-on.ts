@@ -23,9 +23,10 @@ import { MESSAGE_CHANNEL, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import type { GitHubApp } from "../../github/github-app.js";
 import { afterResponse } from "../../http/after-response.js";
 import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
+import { runsInSandbox, type SandboxedAgent } from "../machine/in-sandbox.js";
 import { agentLogIds } from "./agent-log.js";
 import type { QueueSessions } from "./runtime-sessions.js";
-import { hostLostOf } from "./status.js";
+import { hostLostOf, hostVmLapsedOf } from "./status.js";
 import { resendLostLines, STEER_DELIVERY, steerAgentWritten } from "./steer.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
 
@@ -55,7 +56,7 @@ type CarryOnTurn = Pick<
 >;
 
 interface CarryOnInput {
-  readonly agent: Pick<Agent, "archivedAt" | "machine">;
+  readonly agent: Pick<Agent, "archivedAt" | "machine" | "sandboxProvider">;
   readonly turn: CarryOnTurn | undefined;
   readonly unanswered: number;
   readonly queued: boolean;
@@ -98,17 +99,18 @@ function carryOnPrompt(reason: CarryOnReason, sentMeanwhile: boolean): string {
 }
 
 function cutOffReasonOf(
-  agent: Pick<Agent, "machine">,
+  agent: SandboxedAgent,
   turn: CarryOnTurn | undefined,
 ): CarryOnReason | undefined {
   if (turn?.status !== TURN_STATUS.FAILED) return undefined;
-  const onMac = agent.machine === AGENT_MACHINE.DEVICE;
 
   if (turn.failure === TURN_FAILURE.RUNNER_LOST) {
-    return onMac ? CARRY_ON_REASON.HOST_RESTART : CARRY_ON_REASON.RUNNER_LOST;
+    return runsInSandbox(agent) ? CARRY_ON_REASON.RUNNER_LOST : CARRY_ON_REASON.HOST_RESTART;
   }
 
-  return hostLostOf(turn) === undefined ? undefined : CARRY_ON_REASON.HOST_RESTART;
+  return hostLostOf(turn) === undefined && !hostVmLapsedOf(turn)
+    ? undefined
+    : CARRY_ON_REASON.HOST_RESTART;
 }
 
 function carryOnDecision(input: CarryOnInput): CarryOnDecision {

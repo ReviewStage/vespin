@@ -153,7 +153,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
-import { runsInSandbox, takesWorkspaceSetup } from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
@@ -190,6 +190,7 @@ import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-c
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
+import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
@@ -2259,8 +2260,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(waiting)) return true;
         const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
-        return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
+        const retriesFor = runsOnHostVm(agent)
+          ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR
+          : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
+
+        return waited < Duration.toMillis(retriesFor);
       }).pipe(Effect.orElseSucceed(() => true));
+
+    const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
+      agent.machine !== AGENT_MACHINE.DEVICE
+        ? Effect.fail(failure)
+        : Effect.flatMap(reconciledBeforeWrite(agent), (settled) =>
+            settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
+          );
 
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
@@ -2613,6 +2625,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
+            Effect.catch((failure) => settledIfDeviceAway(agent.value, failure)),
             Effect.catch((failure) =>
               Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
                 left

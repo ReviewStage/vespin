@@ -20,6 +20,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { conversationUsageOf } from "@repo/database/models/conversation-usage";
 import { latestDeviceAgentLaunch } from "@repo/database/models/device-agent-store";
+import { devicesNamed } from "@repo/database/models/device-store";
 import { childConversationId } from "@repo/database/models/ids";
 import {
   type LatestTurn,
@@ -44,7 +45,6 @@ import {
   AGENT_CURSOR_START,
   AGENT_DELEGATE_TOOL,
   AGENT_LAUNCH,
-  AGENT_MACHINE,
   AGENT_PAYER,
   AGENT_SENDER,
   AGENT_STATUS,
@@ -59,6 +59,7 @@ import {
   type AgentSubagentTitle,
   type AgentSwitchReach,
   type AgentUsage,
+  type HostAsleep,
   type TurnRecord,
 } from "@repo/features/agent-wire";
 import { DEVICE_LAUNCH_STEPS, type DeviceLaunchUnstarted } from "@repo/features/device-agent-wire";
@@ -78,7 +79,7 @@ import {
 } from "../../core.js";
 import { heldUntil } from "../../http/held-read.js";
 import { ModelCatalog, type OfferedModel } from "../../providers/model-catalog.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import { runsInSandbox, runsOnHostVm } from "../machine/in-sandbox.js";
 import { queueOnPage } from "./agent-queue-page.js";
 import { macOffers, unconnectedProviders } from "./agent-runtime-choice.js";
 import { CODER } from "./bounds.js";
@@ -89,6 +90,7 @@ import {
   agentRunStartedAt,
   agentStatusOf,
   hostLostOf,
+  hostVmLapsedOf,
   launchStoppedOf,
   launchUnstartedOf,
   statusClockEdge,
@@ -128,6 +130,7 @@ export interface TranscriptPage {
   readonly runStartedAt?: number;
   readonly failureReason?: AgentFailure;
   readonly hostLost?: { readonly host: string };
+  readonly hostAsleep?: HostAsleep;
   readonly usage?: AgentUsage;
   readonly payer?: AgentPayer;
   readonly payerSubscriptionId?: string;
@@ -166,6 +169,15 @@ const bootOnPage = (row: AgentBootRow): AgentBoot => ({
   ...(row.step === undefined ? undefined : { step: row.step }),
 });
 
+const hostAsleepOn = (deviceId: string | null | undefined): TranscriptEffect<HostAsleep> =>
+  deviceId == null
+    ? Effect.succeed({})
+    : Effect.map(devicesNamed([deviceId]), (devices) => {
+        const host = devices.get(deviceId)?.name;
+
+        return host === undefined ? {} : { host };
+      });
+
 const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart, own?: OwnAgent) =>
   Effect.gen(function* () {
     const { turns, booted } = yield* Effect.all(
@@ -194,12 +206,17 @@ const statusNow = (target: ConversationTarget, { createdAt, blank }: AgentStart,
       status === AGENT_STATUS.FAILED &&
       (turn !== undefined || bootRow?.phase !== BOOT_PHASE.FAILED);
 
+    const onHostVm = own !== undefined && runsOnHostVm(own);
     const failureReason = failed ? agentFailureOf(turn) : undefined;
-    const hostLost = failed ? hostLostOf(turn) : undefined;
+    const hostLost = failed && !onHostVm ? hostLostOf(turn) : undefined;
+
+    const hostAsleep =
+      failed && onHostVm && hostVmLapsedOf(turn) ? yield* hostAsleepOn(own.deviceId) : undefined;
+
     const graceEdge = statusClockEdge(turn, standing);
     const boot = bootRow === undefined ? undefined : bootOnPage(bootRow);
 
-    return { status, runStartedAt, failureReason, hostLost, turn, graceEdge, boot };
+    return { status, runStartedAt, failureReason, hostLost, hostAsleep, turn, graceEdge, boot };
   });
 
 const launchOf = (
@@ -208,13 +225,11 @@ const launchOf = (
   turn: NewestTurn,
   status: AgentStatus,
 ): TranscriptEffect<AgentLaunch | undefined> => {
-  if (own?.machine === AGENT_MACHINE.DEVICE && status === AGENT_STATUS.FAILED) {
-    return Effect.succeed(launchStoppedOf(turn));
-  }
+  if (own === undefined || runsInSandbox(own)) return Effect.succeed(undefined);
 
-  if (own?.machine !== AGENT_MACHINE.DEVICE || !agentAtWork(status)) {
-    return Effect.succeed(undefined);
-  }
+  if (status === AGENT_STATUS.FAILED) return Effect.succeed(launchStoppedOf(turn));
+
+  if (!agentAtWork(status)) return Effect.succeed(undefined);
 
   return Effect.map(latestDeviceAgentLaunch(target.userId, own.id), (newest) => {
     if (Option.isNone(newest)) return undefined;
@@ -509,9 +524,7 @@ const withUsage = (
     );
 
     const launchUnstarted =
-      launch !== undefined &&
-      own?.machine === AGENT_MACHINE.DEVICE &&
-      page.status === AGENT_STATUS.FAILED
+      launch !== undefined && page.status === AGENT_STATUS.FAILED
         ? launchUnstartedOf(turn)
         : undefined;
 
@@ -572,7 +585,7 @@ export interface TranscriptHeadPage {
 function pageOfStanding(
   messages: readonly TranscriptMessage[],
   cursor: MessageCursor,
-  { status, runStartedAt, failureReason, hostLost, boot }: Standing,
+  { status, runStartedAt, failureReason, hostLost, hostAsleep, boot }: Standing,
 ): TranscriptPage {
   return {
     messages,
@@ -581,6 +594,7 @@ function pageOfStanding(
     runStartedAt,
     ...(failureReason === undefined ? undefined : { failureReason }),
     ...(hostLost === undefined ? undefined : { hostLost }),
+    ...(hostAsleep === undefined ? undefined : { hostAsleep }),
     ...(boot === undefined ? undefined : { boot }),
   };
 }
@@ -928,7 +942,7 @@ export function transcriptNewest<A, E, R>(
       { concurrency: CODER.READ_CONCURRENCY },
     );
 
-    const { status, runStartedAt, failureReason, hostLost, turn, boot } = standing;
+    const { status, runStartedAt, failureReason, hostLost, hostAsleep, turn, boot } = standing;
 
     const unlisted: TranscriptPage = {
       messages: [],
@@ -937,6 +951,7 @@ export function transcriptNewest<A, E, R>(
       runStartedAt,
       ...(failureReason === undefined ? undefined : { failureReason }),
       ...(hostLost === undefined ? undefined : { hostLost }),
+      ...(hostAsleep === undefined ? undefined : { hostAsleep }),
       ...(boot === undefined ? undefined : { boot }),
     };
 
