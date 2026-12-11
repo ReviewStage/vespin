@@ -786,14 +786,16 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         );
 
         const taken = sandboxes.state.snapshots.at(-1)?.id;
+        const recorded = yield* inProduction(recordedSandbox(sessionId));
         assert.ok(first !== undefined && taken !== undefined && taken !== first);
         assert.deepEqual(
           {
             standing: sandboxes.state.sandboxes.has(resumed.name),
-            savedAs: (yield* inProduction(recordedSandbox(sessionId)))?.savedAs,
+            savedAs: recorded?.savedAs,
+            deleted: recorded?.deleted,
             gone: [...sandboxes.state.goneSnapshots],
           },
-          { standing: row.standing, savedAs: taken, gone: [first] },
+          { standing: row.standing, savedAs: taken, deleted: !row.standing, gone: [first] },
         );
       }),
   );

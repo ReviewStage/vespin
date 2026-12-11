@@ -2074,9 +2074,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         );
       });
 
-    const launchedWithoutMessage = (sessionId: string, agent: Agent) =>
+    const launchedWithoutMessage = (
+      sessionId: string,
+      agent: Agent,
+      standing?: Option.Option<FoundPlace>,
+    ) =>
       Effect.gen(function* () {
-        const found = yield* machine.findPlace(userId, sessionId);
+        const found = standing ?? (yield* machine.findPlace(userId, sessionId));
 
         if (Option.isNone(found) || found.value.agentId !== agent.id) return undefined;
 
@@ -2186,7 +2190,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         }
 
         if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
-        yield* launchedWithoutMessage(sessionId, agent);
+        yield* launchedWithoutMessage(sessionId, agent, found);
       });
 
     const launchFailed =

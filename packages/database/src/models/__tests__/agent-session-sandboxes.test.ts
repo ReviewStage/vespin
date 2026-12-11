@@ -29,6 +29,7 @@ import {
   instanceSnapshotOf,
   markSessionSnapshotTaking,
   openedSessionSandbox,
+  recordSessionInstanceDeleted,
   recordSessionSnapshot,
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -132,37 +133,47 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       }),
   );
 
-  it.effect("opened anew moves the record to the new instance and keeps its saved snapshot", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* openSession;
-      const made: string[] = [];
-      const first = yield* openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made));
-      const at = new Date("2026-12-04T12:05:00Z");
-      const expiresAt = new Date("2027-01-03T12:05:00Z");
-      yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, {
-        id: "snap_saved",
-        at,
-        expiresAt,
-      });
+  it.effect(
+    "opened anew moves the record to the new instance, keeps its saved snapshot, and drops the old instance's deleted mark",
+    () =>
+      Effect.gen(function* () {
+        const { ask } = yield* openSession;
+        const made: string[] = [];
+        const first = yield* openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made));
+        const at = new Date("2026-12-04T12:05:00Z");
+        const expiresAt = new Date("2027-01-03T12:05:00Z");
+        yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, {
+          id: "snap_saved",
+          at,
+          expiresAt,
+        });
+        const deletedAt = new Date("2026-12-04T12:06:00Z");
+        yield* recordSessionInstanceDeleted(first.opened.instanceId, deletedAt);
 
-      const moved = yield* openedSessionSandbox(ask, FIXTURE_HOME, () =>
-        openedOrMinted(made)(undefined),
-      );
+        assert.deepEqual(
+          Option.map(yield* sessionSandboxOf(ask.sessionId), (stored) => stored.instanceDeletedAt),
+          Option.some(deletedAt),
+        );
 
-      assert.equal(moved.replaced, first.opened.instanceId);
-      assert.deepEqual(
-        yield* sessionSandboxOf(ask.sessionId),
-        Option.some({
-          agentId: ask.agentId,
-          provider: FIXTURE_PROVIDER,
-          namespace: "",
-          instanceId: made[1],
-          snapshotId: "snap_saved",
-          snapshotAt: at,
-          snapshotExpiresAt: expiresAt,
-        }),
-      );
-    }),
+        const moved = yield* openedSessionSandbox(ask, FIXTURE_HOME, () =>
+          openedOrMinted(made)(undefined),
+        );
+
+        assert.equal(moved.replaced, first.opened.instanceId);
+        assert.deepEqual(
+          yield* sessionSandboxOf(ask.sessionId),
+          Option.some({
+            agentId: ask.agentId,
+            provider: FIXTURE_PROVIDER,
+            namespace: "",
+            instanceId: made[1],
+            instanceDeletedAt: null,
+            snapshotId: "snap_saved",
+            snapshotAt: at,
+            snapshotExpiresAt: expiresAt,
+          }),
+        );
+      }),
   );
 
   it.effect(
@@ -225,6 +236,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           provider: FIXTURE_PROVIDER,
           namespace: "",
           instanceId: made[0],
+          instanceDeletedAt: null,
           snapshotId: null,
           snapshotAt: null,
           snapshotExpiresAt: null,
@@ -294,6 +306,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
             provider: "vercel",
             namespace: "",
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
+            instanceDeletedAt: null,
             snapshotId: null,
             snapshotAt: null,
             snapshotExpiresAt: null,
