@@ -3,6 +3,11 @@ import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_REPLY, type InboxItem, type InboxReplyKind } from "@repo/features/inbox-wire";
 import {
+  INTEGRATION_REFUSED,
+  INTEGRATION_ROW_WORDS,
+} from "@repo/features/integration-settings-words";
+import {
+  INTEGRATION_NAME,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationProviderFromWire,
@@ -23,6 +28,7 @@ import {
   settingPlaceOf,
   settingValueLabel,
 } from "@repo/settings/setting-tiers";
+import { settingsViewNamed } from "@repo/settings/settings-views";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -36,7 +42,7 @@ import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
-import { useIntegrationGrant } from "../integration-grant.js";
+import { GRANT_OUTCOME, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
 import { landOnSettingsRow } from "../settings-search.js";
@@ -70,13 +76,16 @@ function connectedAccount(
 function useGear(key: string): (() => void) | undefined {
   const openSettings = useOpenSettings();
   const place = settingPlaceOf(key);
+  const page = settingsViewNamed(key);
 
-  if (place === undefined) return undefined;
+  if (place !== undefined) {
+    return () => {
+      openSettings(place.link);
+      landOnSettingsRow(place.anchor);
+    };
+  }
 
-  return () => {
-    openSettings(place.link);
-    landOnSettingsRow(place.anchor);
-  };
+  return page === undefined ? undefined : () => openSettings({ page });
 }
 
 function leadingOf(card: SetupCardView): ReactNode {
@@ -136,7 +145,25 @@ function SetupCardDrawn({ card, doors }: { card: SetupCardView; doors: SetupDoor
   );
 }
 
-type SetupConnect = { readonly connect: (() => void) | undefined; readonly busy: boolean };
+type SetupConnect = {
+  readonly connect: (() => void) | undefined;
+  readonly busy: boolean;
+  readonly rejection: string | undefined;
+};
+
+function rejectionOf(
+  provider: IntegrationProvider,
+  outcome: (typeof GRANT_OUTCOME)[keyof typeof GRANT_OUTCOME],
+): string | undefined {
+  switch (outcome) {
+    case GRANT_OUTCOME.BEGUN:
+      return undefined;
+    case GRANT_OUTCOME.NOT_OPENED:
+      return INTEGRATION_ROW_WORDS.NOT_OPENED;
+    case GRANT_OUTCOME.REFUSED:
+      return INTEGRATION_REFUSED.CONNECT(INTEGRATION_NAME[provider]);
+  }
+}
 
 function useConnect(
   statuses: IntegrationStatuses,
@@ -144,14 +171,20 @@ function useConnect(
 ): SetupConnect {
   const grant = useIntegrationGrant(statuses);
   const [busy, setBusy] = useState(false);
+  const [rejection, setRejection] = useState<string | undefined>(undefined);
 
-  if (provider === undefined) return { connect: undefined, busy: false };
+  if (provider === undefined) return { connect: undefined, busy: false, rejection: undefined };
 
   return {
     busy,
+    rejection,
     connect: () => {
       setBusy(true);
-      void grant.begin(provider).finally(() => setBusy(false));
+      setRejection(undefined);
+      void grant
+        .begin(provider)
+        .then((outcome) => setRejection(rejectionOf(provider, outcome)))
+        .finally(() => setBusy(false));
     },
   };
 }
@@ -207,7 +240,7 @@ export function SetupAskCard({
 
   return (
     <SetupCardDrawn
-      card={card}
+      card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       doors={{
         onAct: actOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
