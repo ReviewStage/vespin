@@ -125,17 +125,20 @@ function reveal(strip: HTMLElement, tab: HTMLElement, glide = true): void {
   const pill = tab.closest<HTMLElement>(".ui-tab") ?? tab;
   const before = pill.previousElementSibling;
   const style = getComputedStyle(strip);
+  const startRoom = Number.parseFloat(style.paddingLeft) || 0;
+  const endRoom = Number.parseFloat(style.paddingRight) || 0;
 
   const start =
     before instanceof HTMLElement
       ? before.offsetLeft + before.offsetWidth + (Number.parseFloat(style.columnGap) || 0)
-      : Number.parseFloat(style.paddingLeft) || 0;
+      : startRoom;
 
-  const end = start + pill.offsetWidth;
+  const shownFrom = start - startRoom;
+  const shownTo = start + pill.offsetWidth + endRoom;
 
-  if (start < strip.scrollLeft) scrollStrip(strip, start - strip.scrollLeft, glide);
-  else if (end > strip.scrollLeft + strip.clientWidth) {
-    scrollStrip(strip, end - strip.scrollLeft - strip.clientWidth, glide);
+  if (shownFrom < strip.scrollLeft) scrollStrip(strip, shownFrom - strip.scrollLeft, glide);
+  else if (shownTo > strip.scrollLeft + strip.clientWidth) {
+    scrollStrip(strip, shownTo - strip.scrollLeft - strip.clientWidth, glide);
   }
 }
 
