@@ -8,7 +8,9 @@ export const REPLAY_PRIVATE = "replay-private";
 
 export const REPLAY_MASKED = { [MASK]: "" } as const;
 
-const PRIVATE = `.${REPLAY_PRIVATE}, pre, code, textarea, [contenteditable]:not([contenteditable="false"])`;
+const PRIVATE = `.${REPLAY_PRIVATE}, title, pre, code, textarea, [contenteditable]:not([contenteditable="false"])`;
+
+const EITHER_MARK = `[${UNMASK}], [${MASK}]`;
 
 const IGNORED_INPUT = "ph-ignore-input";
 
@@ -63,7 +65,7 @@ export function ReplayWords({
 
   if (unmasked === true && !masked) return <ReplayUnmask>{children}</ReplayUnmask>;
 
-  return masked || unmasked === false ? <ReplayMask>{children}</ReplayMask> : <>{children}</>;
+  return masked ? <ReplayMask>{children}</ReplayMask> : <>{children}</>;
 }
 
 function hostOf(element: Element): Element | undefined {
@@ -76,6 +78,8 @@ export function showsInReplay(element: Element | null | undefined): boolean {
   if (element === null || element === undefined) return false;
 
   if (element.closest(PRIVATE) !== null) return false;
+
+  if (element.closest(EITHER_MARK)?.hasAttribute(MASK) === true) return false;
   const host = hostOf(element);
 
   return host === undefined || showsInReplay(host);

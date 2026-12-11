@@ -30,6 +30,7 @@ import {
   TextButton,
   Tooltip,
 } from "@repo/ui";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { ChevronRightIcon } from "lucide-react";
 import {
   type ComponentProps,
@@ -365,7 +366,7 @@ function PathParts({ path }: { path: string }): React.JSX.Element {
   const cut = path.lastIndexOf("/") + 1;
 
   return (
-    <>
+    <ReplayPrivate>
       {cut === 0 ? null : (
         <OneLine className="diff-list-folder text-muted-foreground" words={path.slice(0, cut)}>
           <bdi>{path.slice(0, cut)}</bdi>
@@ -377,7 +378,7 @@ function PathParts({ path }: { path: string }): React.JSX.Element {
       >
         <bdi>{path.slice(cut)}</bdi>
       </OneLine>
-    </>
+    </ReplayPrivate>
   );
 }
 

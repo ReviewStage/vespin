@@ -4,7 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { PRODUCT_PLATFORM } from "@repo/features/analytics";
-import { REPLAY_PRIVATE, ReplayPrivate } from "@repo/ui/session-replay-marks";
+import {
+  REPLAY_PRIVATE,
+  ReplayMask,
+  ReplayPrivate,
+  ReplayUnmask,
+} from "@repo/ui/session-replay-marks";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
@@ -101,6 +106,12 @@ test("the recorder is handed a text masking that shows every word but those unde
       null,
       h("b", null, "Move to"),
       h(ReplayPrivate, null, h("i", null, "Fix the login")),
+      h(
+        ReplayMask,
+        null,
+        h("s", null, "Inbox excerpt"),
+        h(ReplayUnmask, null, h("em", null, "Needs you")),
+      ),
       h("pre", null, h("span", null, "const key = 1;")),
       h("div", { contentEditable: true, suppressContentEditableWarning: true }, "Typed"),
     ),
@@ -114,6 +125,8 @@ test("the recorder is handed a text masking that shows every word but those unde
 
   assert.equal(mask("Move to", at("b")), "Move to");
   assert.equal(mask("Fix the login", at("i")), "*** *** *****");
+  assert.equal(mask("Inbox excerpt", at("s")), "***** *******");
+  assert.equal(mask("Needs you", at("em")), "Needs you");
   assert.equal(mask("const key", at("pre span")), "***** ***");
   assert.equal(mask("Typed", at("[contenteditable]")), "*****");
   assert.equal(mask("Files", tree), "Files");

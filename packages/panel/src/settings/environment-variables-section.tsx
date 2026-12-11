@@ -129,6 +129,7 @@ const isVariableName = Schema.is(workspaceVariableNameSchema);
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
 
 const WORDS = {
+  NAMED_TWICE: "This name is used twice.",
   CAPTION: VARIABLE_WORDS.CAPTION,
   ADD: "Add variables",
   ADD_ANOTHER: "Add another",
@@ -230,7 +231,7 @@ function nameProblem(name: string, others: readonly string[]): string | undefine
 
   if (!isVariableName(name)) return WORDS.NAME_SPELLING;
 
-  if (others.includes(name)) return `${name} is named twice.`;
+  if (others.includes(name)) return WORDS.NAMED_TWICE;
 
   return undefined;
 }
