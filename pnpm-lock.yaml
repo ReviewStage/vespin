@@ -250,33 +250,33 @@ catalogs:
       version: 19.3.0
 
 overrides:
+  '@effect/platform-node-shared>ws': 8.23.2
+  '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
+  '@expo/xcpretty>js-yaml': 4.3.2
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
+  '@sentry/cli>undici': 6.29.2
+  '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
+  app-builder-lib>js-yaml: 4.3.2
+  body-parser@>=2.0.0 <2.4.0: 2.4.0
+  brace-expansion@>=1.0.0 <1.1.22: 1.1.22
+  brace-expansion@>=2.0.0 <2.1.8: 2.1.8
+  brace-expansion@>=5.0.0 <5.0.12: 5.0.13
+  builder-util>js-yaml: 4.3.2
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
+  dmg-builder>js-yaml: 4.3.2
   dompurify@>=3.0.0 <3.5.1: 3.5.1
+  electron-updater>js-yaml: 4.3.2
+  glob@>=13.0.0 <13.0.7: 13.0.7
+  hono@<4.13.16: 4.13.18
+  node-gyp>undici: 6.29.2
+  plist>@xmldom/xmldom@<0.8.15: 0.8.15
+  smol-toml@<1.9.0: 1.9.1
+  source-map-js@>=1.0.0 <1.2.2: 1.2.2
   undici@>=6.0.0 <6.29.2: 6.29.2
   undici@>=7.0.0 <7.30.4: 7.30.4
   undici@>=8.0.0 <8.14.1: 8.14.1
-  body-parser@>=2.0.0 <2.4.0: 2.4.0
-  zod@>=4.0.0 <4.6.6: 4.6.7
-  source-map-js@>=1.0.0 <1.2.2: 1.2.2
-  smol-toml@<1.9.0: 1.9.1
-  hono@<4.13.16: 4.13.18
-  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
-  brace-expansion@>=5.0.0 <5.0.12: 5.0.13
-  brace-expansion@>=1.0.0 <1.1.22: 1.1.22
-  brace-expansion@>=2.0.0 <2.1.8: 2.1.8
-  plist>@xmldom/xmldom@<0.8.15: 0.8.15
-  '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
-  '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
-  app-builder-lib>js-yaml: 4.3.2
-  builder-util>js-yaml: 4.3.2
-  dmg-builder>js-yaml: 4.3.2
-  electron-updater>js-yaml: 4.3.2
-  '@expo/xcpretty>js-yaml': 4.3.2
-  node-gyp>undici: 6.29.2
-  '@sentry/cli>undici': 6.29.2
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
-  glob@>=13.0.0 <13.0.7: 13.0.7
-  '@effect/platform-node-shared>ws': 8.23.2
   ws@>=8.0.0 <8.23.2: 8.23.2
+  zod@>=4.0.0 <4.6.6: 4.6.7
 
 pnpmfileChecksum: sha256-cclYvQoos9eDijYvR8MkPSld71hyPPTGKHZRvBBdMlw=
 
@@ -284,6 +284,9 @@ patchedDependencies:
   '@better-auth/oauth-provider@1.7.30':
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
+  '@computesdk/vercel@1.7.67':
+    hash: 970896f0ba952e30d2d877422b1c57b9ad04af356178c2fc1a19b3f7e8e6eb4a
+    path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
     hash: 1cb81b490fa1d1a215c067e7ce1bad8583177d3edc175453f7dd6c5ad4e520c0
     path: patches/@expo__ui@58.0.27.patch
@@ -1582,7 +1585,7 @@ importers:
     dependencies:
       '@computesdk/vercel':
         specifier: 'catalog:'
-        version: 1.7.67
+        version: 1.7.67(patch_hash=970896f0ba952e30d2d877422b1c57b9ad04af356178c2fc1a19b3f7e8e6eb4a)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
@@ -12864,7 +12867,7 @@ snapshots:
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       daemond: 0.1.11
 
-  '@computesdk/vercel@1.7.67':
+  '@computesdk/vercel@1.7.67(patch_hash=970896f0ba952e30d2d877422b1c57b9ad04af356178c2fc1a19b3f7e8e6eb4a)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0

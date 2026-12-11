@@ -1,7 +1,7 @@
 import { vercel } from "@computesdk/vercel";
-import { Duration, Layer } from "effect";
+import { Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
-import { SANDBOX_UNEXTENDED_LIFETIME, Sandbox } from "../sandbox.js";
+import { Sandbox } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { deploymentCredential } from "./vercel-credential.js";
 
@@ -10,12 +10,10 @@ const SANDBOX_PROVIDERS = {
     open: () =>
       vercel(
         Object.assign(deploymentCredential(), {
-          timeout: Duration.toMillis(SANDBOX_UNEXTENDED_LIFETIME),
           ports: [SANDBOX_ROUTED_PORT],
           daemonSsePort: false as const,
         }),
       ),
-    lifetime: SANDBOX_UNEXTENDED_LIFETIME,
     ids: SANDBOX_IDS.LABELED,
     vcpus: 2,
   },
@@ -34,7 +32,6 @@ export function activeSandboxLayer(): Layer.Layer<Sandbox> {
   return Layer.sync(Sandbox, () =>
     computeSandbox(entry.open(), {
       name: ACTIVE_SANDBOX_PROVIDER,
-      lifetime: entry.lifetime,
       ids: entry.ids,
       vcpus: entry.vcpus,
     }),

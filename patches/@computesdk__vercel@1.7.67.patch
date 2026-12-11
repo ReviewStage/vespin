@@ -1,0 +1,82 @@
+diff --git a/dist/index.js b/dist/index.js
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..23122bab8aee9485e34e19e77eb8be1d07abc638 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -129,6 +129,15 @@ var resolveVercelSize = (_config, profile, options) => {
+   const diskMiB = native?.runtime !== void 0 ? VERCEL_RUNTIME_DISK_MIB : VERCEL_DISK_MIB;
+   return { status: "supported", nativeOptions: { resources: { vcpus } }, resolved: { vcpus, memoryMiB, diskMiB } };
+ };
++var sessionEndOf = (sandbox) => {
++  let session;
++  try {
++    session = sandbox.currentSession();
++  } catch {
++    return sandbox.createdAt.getTime() + (sandbox.timeout ?? 3e5);
++  }
++  return (session.startedAt ?? session.createdAt).getTime() + session.timeout;
++};
+ var hasFailover = (value) => Array.isArray(value) ? value.length > 0 : value !== void 0;
+ var vercel = (0, import_provider.defineProvider)({
+   name: "vercel",
+@@ -267,6 +276,11 @@ var vercel = (0, import_provider.defineProvider)({
+         return track(resumed, creds);
+       },
+       pauseCapabilities: { memory: false, createOptions: { persistent: true } },
++      lifetime: { maxMs: 864e5 },
++      extendLifetime: async (sandbox, ms) => {
++        const by = Date.now() + ms - sessionEndOf(sandbox);
++        if (by > 0) await sandbox.currentSession().extendTimeout(by);
++      },
+       runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
+       streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
+       getInfo: async (sandbox) => {
+@@ -276,7 +290,7 @@ var vercel = (0, import_provider.defineProvider)({
+           provider: "vercel",
+           status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
+           createdAt: sandbox.createdAt,
+-          timeout: sandbox.timeout ?? 3e5,
++          timeout: sessionEndOf(sandbox) - sandbox.createdAt.getTime(),
+           metadata: { vercelSandboxName: sandbox.name, vercelStatus: status }
+         };
+       },
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..73efa2fe37b66ad2dafe9e79e61fcfcaaae81a6e 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -105,6 +105,15 @@ var resolveVercelSize = (_config, profile, options) => {
+   const diskMiB = native?.runtime !== void 0 ? VERCEL_RUNTIME_DISK_MIB : VERCEL_DISK_MIB;
+   return { status: "supported", nativeOptions: { resources: { vcpus } }, resolved: { vcpus, memoryMiB, diskMiB } };
+ };
++var sessionEndOf = (sandbox) => {
++  let session;
++  try {
++    session = sandbox.currentSession();
++  } catch {
++    return sandbox.createdAt.getTime() + (sandbox.timeout ?? 3e5);
++  }
++  return (session.startedAt ?? session.createdAt).getTime() + session.timeout;
++};
+ var hasFailover = (value) => Array.isArray(value) ? value.length > 0 : value !== void 0;
+ var vercel = defineProvider({
+   name: "vercel",
+@@ -243,6 +252,11 @@ var vercel = defineProvider({
+         return track(resumed, creds);
+       },
+       pauseCapabilities: { memory: false, createOptions: { persistent: true } },
++      lifetime: { maxMs: 864e5 },
++      extendLifetime: async (sandbox, ms) => {
++        const by = Date.now() + ms - sessionEndOf(sandbox);
++        if (by > 0) await sandbox.currentSession().extendTimeout(by);
++      },
+       runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
+       streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
+       getInfo: async (sandbox) => {
+@@ -252,7 +266,7 @@ var vercel = defineProvider({
+           provider: "vercel",
+           status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
+           createdAt: sandbox.createdAt,
+-          timeout: sandbox.timeout ?? 3e5,
++          timeout: sessionEndOf(sandbox) - sandbox.createdAt.getTime(),
+           metadata: { vercelSandboxName: sandbox.name, vercelStatus: status }
+         };
+       },
