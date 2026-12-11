@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import { COMMAND_GONE, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
@@ -216,5 +217,25 @@ it.effect("written files land with their bytes and mode", () =>
       memory.state.files.map(({ file }) => file),
       [{ path: "/home/agent/.config/it's.bin", contents, mode: 0o600 }],
     );
+  }),
+);
+
+it.effect.each([
+  {
+    by: "get-or-create",
+    handedBack: (service: SandboxService) => service.getOrCreate({ ...CREATE_ASK, id: NAME }),
+  },
+  { by: "resume", handedBack: (service: SandboxService) => service.resume(NAME) },
+])("a running sandbox a $by hands back seconds before its timeout is extended", ({ handedBack }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const ranFor = Duration.toMillis(Duration.minutes(28));
+    const left = Duration.toMillis(Duration.seconds(5));
+    const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
+    yield* TestClock.setTime(ranFor - left);
+
+    yield* handedBack(memory.service);
+
+    assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
   }),
 );

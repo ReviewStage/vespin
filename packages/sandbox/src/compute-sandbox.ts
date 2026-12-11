@@ -484,7 +484,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       if (Option.isSome(found)) {
         const { instance, info } = found.value;
 
-        if (isRunning(info)) return { sandbox: openedOf(instance, info), created: false };
+        if (isRunning(info)) {
+          yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
+
+          return { sandbox: openedOf(instance, info), created: false };
+        }
 
         const woken = yield* resumedOf(SANDBOX_CALL.GET_OR_CREATE, instance).pipe(
           Effect.map(Option.some),
@@ -612,20 +616,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { exitCode: BOUND_PASSED_EXIT, stdout: "", stderr: "the command outlasted its bound" };
     });
 
-  const touched = (name: string, bound: TouchBound) =>
+  const extended = (
+    call: SandboxCall,
+    instance: ProviderInstance,
+    info: InstanceInfo,
+    bound: TouchBound,
+  ) =>
     Effect.gen(function* () {
-      if (lifetime?.extendable !== true) return false;
-
-      const found = yield* standing(SANDBOX_CALL.TOUCH, name).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
-      );
-
-      if (Option.isNone(found)) return false;
-      const { instance, info } = found.value;
       const extend = instance.extendLifetime;
 
-      if (!isRunning(info) || extend === undefined) {
+      if (lifetime?.extendable !== true || !isRunning(info) || extend === undefined) {
         return false;
       }
 
@@ -644,9 +644,21 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       if (allowed - endsAt <= Duration.toMillis(TOUCH.LEAST)) return false;
 
-      return yield* called(SANDBOX_CALL.TOUCH, () => extend.call(instance, allowed - now)).pipe(
-        Effect.as(true),
+      return yield* called(call, () => extend.call(instance, allowed - now)).pipe(Effect.as(true));
+    });
+
+  const touched = (name: string, bound: TouchBound) =>
+    Effect.gen(function* () {
+      if (lifetime?.extendable !== true) return false;
+
+      const found = yield* standing(SANDBOX_CALL.TOUCH, name).pipe(
+        Effect.map(Option.some),
+        Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
       );
+
+      if (Option.isNone(found)) return false;
+
+      return yield* extended(SANDBOX_CALL.TOUCH, found.value.instance, found.value.info, bound);
     });
 
   return {
@@ -666,7 +678,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       neutral(
         Effect.flatMap(standing(SANDBOX_CALL.RESUME, name), ({ instance, info }) =>
           isRunning(info)
-            ? Effect.succeed(openedOf(instance, info))
+            ? Effect.as(extended(SANDBOX_CALL.RESUME, instance, info, {}), openedOf(instance, info))
             : resumedOf(SANDBOX_CALL.RESUME, instance),
         ),
       ),

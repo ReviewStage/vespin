@@ -81,8 +81,6 @@ export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AW
 
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
-export const SANDBOX_UNEXTENDED_LIFETIME = Duration.hours(5);
-
 const RESUME_WAIT = { POLL: Duration.seconds(1) } as const;
 
 function loggedIfUnconfirmed<R>(
