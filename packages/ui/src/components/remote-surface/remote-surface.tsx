@@ -3,12 +3,14 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
   useCallback,
   useEffect,
   useRef,
   type WheelEvent,
 } from "react";
+import { TEXT_VARIANT, Text } from "../text/text.js";
 
 export const REMOTE_POINTER_ACTION = {
   DOWN: "down",
@@ -92,6 +94,7 @@ export function RemoteSurface({
   onWheel,
   onKey,
   onPaste,
+  onRefused,
   picking,
 }: {
   label: string;
@@ -103,6 +106,7 @@ export function RemoteSurface({
   onWheel: (input: RemoteWheel) => void;
   onKey: (input: RemoteKey) => boolean;
   onPaste: (text: string) => void;
+  onRefused?: ((point: RemotePoint) => void) | undefined;
   picking?: RemotePicking | undefined;
 }): React.JSX.Element {
   const own = useRef<HTMLCanvasElement | null>(null);
@@ -156,7 +160,11 @@ export function RemoteSurface({
       return;
     }
 
-    if (!driving) return;
+    if (!driving) {
+      if (action === REMOTE_POINTER_ACTION.DOWN && event.button === 0) onRefused?.(at(event));
+
+      return;
+    }
 
     if (action === REMOTE_POINTER_ACTION.DOWN) event.currentTarget.focus();
     const moved = action === REMOTE_POINTER_ACTION.MOVE;
@@ -233,3 +241,31 @@ export function RemoteSurface({
     />
   );
 }
+
+export function RemoteNotice({
+  at,
+  action,
+  children,
+}: {
+  at?: RemotePoint | undefined;
+  action?: ReactNode;
+  children: string;
+}): React.JSX.Element {
+  return (
+    <>
+      {at === undefined ? null : (
+        <span className="ui-remote-notice-ring" style={{ left: at.x, top: at.y }} />
+      )}
+      <div
+        className="ui-remote-notice"
+        data-at={at === undefined ? undefined : ""}
+        data-action={action === undefined ? undefined : ""}
+        style={at === undefined ? undefined : { left: at.x, top: at.y }}
+      >
+        <Text variant={TEXT_VARIANT.CAPTION}>{children}</Text>
+        {action}
+      </div>
+    </>
+  );
+}
+
