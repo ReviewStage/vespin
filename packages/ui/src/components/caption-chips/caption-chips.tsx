@@ -76,8 +76,7 @@ export function CaptionChipsFold({
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {lead}{" "}
           <TextButton aria-expanded={open} lines={TEXT_BUTTON_LINES.TWO} onClick={onToggle}>
-            {summary}
-            <DisclosureChevron open={open} />
+            {summary} <DisclosureChevron open={open} />
           </TextButton>
         </Text>
         {open ? children : null}
