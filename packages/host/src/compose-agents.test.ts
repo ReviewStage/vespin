@@ -2721,9 +2721,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const harness = yield* subject();
-      const newest = threadsRows(threadsDown(151, 101));
+      const newest = threadsRows(newestThreads());
+      const claimed = `root-${OLDER_ROOT}`;
 
-      const claiming = threadsRows(threadsDown(60, 60)).threads.map((thread) => ({
+      const claiming = threadsRows(threadsDown(OLDER_ROOT, OLDER_ROOT)).threads.map((thread) => ({
         ...thread,
         replyCount: 1,
         mentionsUnread: true,
@@ -2731,27 +2732,27 @@ it.effect(
 
       harness.live.managerThreads.set({
         threads: [...newest.threads, ...claiming],
-        messages: [...newest.messages, rootRow("root-60", 60), MENTIONING_REPLY],
+        messages: [...newest.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
       });
       yield* harness.open;
       yield* harness.acts.AGENTS_MANAGER_THREADS_FOLLOW.hold(undefined);
       yield* settled;
-      const mentioned = threadReasonOf(harness, "root-60");
-      const older = threadsRows(threadsDown(101, 51));
+      const mentioned = threadReasonOf(harness, claimed);
+      const older = threadsRows(olderThreads());
 
       harness.live.managerThreadsOlder.set({
         threads: older.threads.map((thread) =>
-          thread.rootId === "root-60" ? (claiming[0] ?? thread) : thread,
+          thread.rootId === claimed ? (claiming[0] ?? thread) : thread,
         ),
         messages: [...older.messages, MENTIONING_REPLY],
       });
 
-      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: 102 });
-      const moved = threadsRows(threadsDown(152, 102));
+      yield* harness.acts.AGENTS_MANAGER_THREADS_OLDER({ before: NEWEST_BEFORE });
+      const moved = threadsRows(newestThreads(NEWEST_SEQ + 1));
 
       harness.live.managerThreads.set({
         threads: [...moved.threads, ...claiming],
-        messages: [...moved.messages, rootRow("root-60", 60), MENTIONING_REPLY],
+        messages: [...moved.messages, rootRow(claimed, OLDER_ROOT), MENTIONING_REPLY],
       });
 
       yield* nextPoll;
@@ -2759,13 +2760,13 @@ it.effect(
 
       harness.live.managerThreads.set(newest);
       yield* nextPoll;
-      const read = threadReasonOf(harness, "root-60");
+      const read = threadReasonOf(harness, claimed);
 
       assert.deepEqual(
         { mentioned, scrolled, read },
         {
           mentioned: FEED_NEED_WORDS[FEED_NEED.MENTION],
-          scrolled: threadRoots(152, 52),
+          scrolled: threadRoots(NEWEST_SEQ + 1, OLDER_BEFORE),
           read: undefined,
         },
       );
