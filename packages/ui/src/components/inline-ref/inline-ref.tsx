@@ -313,7 +313,12 @@ function InlineRefRoot({
     drawnLabel === undefined ? (
       <MarkedWords words={label} mark={mark} />
     ) : (
-      <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
+      <>
+        <span className="ui-visually-hidden">{label}</span>
+        <span inert aria-hidden="true">
+          <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
+        </span>
+      </>
     );
 
   const face = (

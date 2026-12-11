@@ -634,13 +634,13 @@ test("an inbox with nothing handled yet pages its workspace's older items until 
   assert.deepEqual(asked, [{ workspaceId: ACME.id }, { before: "older", workspaceId: ACME.id }]);
 });
 
-test("a card answering the reader's own line draws that line's picture and mention as chips in its pill", async () => {
+test("a card answering the reader's own line draws that line's picture and mention as chips in its pill, which stays one press", async () => {
   const line: ManagerChatLiveMessage = {
     ...managerThread(5, "", APART).root,
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: READER,
     authorName: "Dana Reyes",
-    text: `[Picture 1] Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) why the logo is off`,
+    text: `[Picture 1] Ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id}) about [the logo](https://example.com/logo)`,
     attachments: [{ id: "picture-logo", mediaType: "image/png", name: "Picture 1" }],
   };
 
@@ -672,4 +672,10 @@ test("a card answering the reader's own line draws that line's picture and menti
     );
 
   assert.deepEqual(chips(pill), ["picture Picture 1", "agent Digest"]);
+
+  const presses = [...pill.querySelectorAll("button, a[href], [tabindex]")].filter(
+    (press) => press.closest("[inert]") === null,
+  );
+
+  assert.equal(presses.length, 1, "the pill is the line's one press and its one stop");
 });

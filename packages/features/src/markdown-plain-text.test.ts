@@ -13,3 +13,11 @@ test("a clipped line counts a link and a picture by the words they show, and nev
   assert.equal(clippedMarkdownLine(line, 20), "[Picture 1] Ask…");
   assert.equal(clippedMarkdownLine("[Picture 1] shipped", 50), "[Picture 1] shipped");
 });
+
+test("a clipped line keeps a mention whose label escapes a bracket whole, and hard-cuts a word longer than the line", () => {
+  const mention = "[@Fix \\[beta\\] rounding now](https://vespin.dev/acme/task/42)";
+
+  assert.equal(clippedMarkdownLine(`See ${mention} today`, 30), `See ${mention}…`);
+  assert.equal(clippedMarkdownLine("x".repeat(60), 10), `${"x".repeat(9)}…`);
+  assert.equal(clippedMarkdownLine(`${"y".repeat(30)} tail`, 10), `${"y".repeat(9)}…`);
+});

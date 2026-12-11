@@ -6,7 +6,9 @@ const BULLET = "• ";
 
 const CLIP_TRAIL = /[\s.,;:!?…]+$/u;
 
-const MARKDOWN_LINK = /!?\[([^\]\n]*)\]\([^)\s]*(?:\s"[^"]*")?\)/gu;
+const MARKDOWN_LINK = /!?\[((?:\\.|[^\]\\\n])*)\]\([^)\s]*(?:\s"[^"]*")?\)/gu;
+
+const ESCAPE = /\\(.)/gu;
 
 const BLANK = /\s/u;
 
@@ -98,7 +100,7 @@ function shownSpans(text: string): ReadonlyMap<number, ShownSpan> {
   const links = [...text.matchAll(MARKDOWN_LINK)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,
-    shown: (match[1] ?? "").length,
+    shown: (match[1] ?? "").replace(ESCAPE, "$1").length,
   }));
 
   const markers = fileMarkers(text)
@@ -110,27 +112,39 @@ function shownSpans(text: string): ReadonlyMap<number, ShownSpan> {
   return new Map([...links, ...markers].map((span) => [span.start, span]));
 }
 
-function clipAt(text: string, cut: number | undefined): string {
-  return cut === undefined ? text : `${text.slice(0, cut).replace(CLIP_TRAIL, "")}…`;
+function clipAt(text: string, cut: number): string {
+  return `${text.slice(0, cut).replace(CLIP_TRAIL, "")}…`;
 }
 
 export function clippedMarkdownLine(text: string, bound: number): string {
   const spans = shownSpans(text);
   let shown = 0;
-  let cut: number | undefined;
+  let blank: number | undefined;
+  let hard = 0;
   let at = 0;
 
   while (at < text.length) {
     const span = spans.get(at);
+    const next = span === undefined ? at + 1 : span.end;
+    const width = span === undefined ? 1 : span.shown;
+    const isBlank = span === undefined && BLANK.test(text.charAt(at));
 
-    if (span === undefined && BLANK.test(text.charAt(at))) {
-      if (shown > bound) return clipAt(text, cut ?? at);
-      cut = at;
+    if (shown + width > bound) {
+      if (isBlank) return clipAt(text, at);
+
+      if (blank !== undefined) return clipAt(text, blank);
+
+      return clipAt(text, span === undefined || at > 0 ? hard : next);
     }
 
-    shown += span === undefined ? 1 : span.shown;
-    at = span === undefined ? at + 1 : span.end;
+    if (isBlank) blank = at;
+
+    shown += width;
+
+    if (shown < bound) hard = next;
+
+    at = next;
   }
 
-  return shown > bound ? clipAt(text, cut) : text;
+  return text;
 }

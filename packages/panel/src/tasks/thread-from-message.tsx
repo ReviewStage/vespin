@@ -1,7 +1,8 @@
 import type { FromMessage } from "@repo/features/agent-wire";
+import { markersAsNames } from "@repo/features/file-marker";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { clippedMarkdownLine, clippedWords } from "@repo/features/markdown-plain-text";
+import { clippedWords } from "@repo/features/markdown-plain-text";
 import { plainWords } from "@repo/features/plain-words";
 import { heldValue } from "@repo/host/held-read";
 import { CAPTION_CHIPS_PLACE, CaptionChips } from "@repo/ui";
@@ -61,14 +62,17 @@ function FromOwnMessage({
   );
 
   const words =
-    message === undefined ? href : clippedWords(plainWords(message.text), SNIPPET_CHARS);
+    message === undefined
+      ? href
+      : clippedWords(plainWords(markersAsNames(message.text)), SNIPPET_CHARS);
 
   const drawn =
     message === undefined ? undefined : (
       <SentMessageWords
+        agentId={from.agentId}
         files={chatFileChips(message)}
-        words={clippedMarkdownLine(message.text, SNIPPET_CHARS)}
-        line
+        words={message.text}
+        clip={SNIPPET_CHARS}
       />
     );
 

@@ -63,6 +63,7 @@ import { useKnownNames } from "./use-known-names.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
 
 export interface CardMessageWords {
+  readonly agentId: string;
   readonly text: string;
   readonly typed: boolean;
   readonly files: readonly MessageFileChip[];
@@ -468,6 +469,10 @@ function useFoundMessage(agentId: string, messageId: string, seat: MessageSeat |
   });
 }
 
+function saysAnything(found: FoundMessage): boolean {
+  return found.text.trim() !== "" || (found.typed && found.files.length > 0);
+}
+
 function MessageCard({
   found,
   agent,
@@ -489,13 +494,13 @@ function MessageCard({
         actor={found.sender}
         corner={found.at === undefined ? undefined : <Time at={found.at} now={now} hint={false} />}
       />
-      {excerpt === "" ? null : drawWords === undefined ? (
+      {drawWords !== undefined && saysAnything(found) ? (
+        <HoverCardNote blocks>
+          <ReplayMask>{drawWords({ ...found, agentId: agent.id })}</ReplayMask>
+        </HoverCardNote>
+      ) : excerpt === "" ? null : (
         <HoverCardNote>
           <ReplayMask>{excerpt}</ReplayMask>
-        </HoverCardNote>
-      ) : (
-        <HoverCardNote blocks>
-          <ReplayMask>{drawWords(found)}</ReplayMask>
         </HoverCardNote>
       )}
       <HoverCardRule />

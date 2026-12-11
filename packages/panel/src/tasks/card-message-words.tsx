@@ -5,7 +5,7 @@ import { TranscriptWords } from "./transcript-blocks.js";
 
 export function cardMessageWords(message: CardMessageWords): ReactNode {
   return message.typed ? (
-    <SentMessageWords files={message.files} words={message.text} />
+    <SentMessageWords agentId={message.agentId} files={message.files} words={message.text} />
   ) : (
     <TranscriptWords text={message.text} />
   );
