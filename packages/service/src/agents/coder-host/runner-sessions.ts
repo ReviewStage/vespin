@@ -16,7 +16,12 @@ import {
 } from "@repo/agent-runner/protocol";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
-import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
+import {
+  AGENT_SANDBOX_HOLD_KIND,
+  agentSandboxHeld,
+  agentSandboxHolds,
+  WORK_BEATS,
+} from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
 import {
   type Agent,
@@ -92,7 +97,7 @@ import {
   SandboxGone,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { TURN_STATUS, type WireValue } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -2766,13 +2771,39 @@ export interface UnheldSandbox {
   readonly sessionId: string;
 }
 
-const runnerRetiredIfIdle = (userId: string, agentId: string) =>
+const STOP_HELD_BY = {
+  ...AGENT_SANDBOX_HOLD_KIND,
+  TURN_AT_WORK: "turn at work",
+  LINE_WAITING: "line waiting",
+} as const;
+
+type StopHeldBy = (typeof STOP_HELD_BY)[keyof typeof STOP_HELD_BY];
+
+const stopDeclined = (sandboxName: string, heldBy: readonly StopHeldBy[]) =>
+  Effect.logInfo(`a sandbox stop was declined: held by ${heldBy.join(", ")}`).pipe(
+    Effect.annotateLogs({ sandbox: sandboxName }),
+  );
+
+const runnerRetiredIfIdle = (
+  userId: string,
+  agentId: string,
+  declined: (heldBy: readonly StopHeldBy[]) => Effect.Effect<void>,
+) =>
   holdingAgentLines(
     agentId,
     Effect.gen(function* () {
-      if (yield* runnerMayBeAtWork(agentId)) return Option.none();
+      if (yield* runnerMayBeAtWork(agentId)) {
+        yield* declined([STOP_HELD_BY.TURN_AT_WORK]);
 
-      if (Option.isSome(yield* runnerLineWaitingSince(userId, agentId))) return Option.none();
+        return Option.none();
+      }
+
+      if (Option.isSome(yield* runnerLineWaitingSince(userId, agentId))) {
+        yield* declined([STOP_HELD_BY.LINE_WAITING]);
+
+        return Option.none();
+      }
+
       const routing = yield* readAgentRouting(userId, agentId);
       yield* recordAgentRunnerToken(userId, agentId, null);
 
@@ -2795,15 +2826,25 @@ const stoppedHolding = (
     if (running === undefined) return false;
     const sandboxName = agentSandboxName(sessionId);
 
-    if (yield* agentSandboxHeld(sandboxName, new Date(yield* Clock.currentTimeMillis), beats)) {
+    const now = new Date(yield* Clock.currentTimeMillis);
+    const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
+
+    if (yield* agentSandboxHeld(sandboxName, now, beats)) {
+      if (onHostVm) {
+        yield* stopDeclined(sandboxName, yield* agentSandboxHolds(sandboxName, now, beats));
+      }
+
       return false;
     }
+
+    const declined = (heldBy: readonly StopHeldBy[]) =>
+      onHostVm ? stopDeclined(sandboxName, heldBy) : Effect.void;
 
     const place = recordOf(found.value, userId, agentId);
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
-        const retired = yield* runnerRetiredIfIdle(userId, agentId);
+        const retired = yield* runnerRetiredIfIdle(userId, agentId, declined);
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;

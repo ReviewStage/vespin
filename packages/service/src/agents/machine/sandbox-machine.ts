@@ -503,6 +503,7 @@ function foundOf(
     launch: own === undefined ? undefined : markOf(own),
     // SAFETY: what is kept is this machine's own to read back in `discard` and `resume`; no caller reads it.
     kept: kept as KeptPlace & MachineKept,
+    ...(sandbox.provider === undefined ? undefined : { sandboxProvider: sandbox.provider }),
   };
 }
 

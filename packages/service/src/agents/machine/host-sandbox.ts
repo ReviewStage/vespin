@@ -220,6 +220,7 @@ function listedOf(row: HostSandboxRow, running: boolean): ListedSandbox {
     status: running ? SANDBOX_STATUS.RUNNING : SANDBOX_STATUS.STOPPED,
     running: running ? runningOf(row) : undefined,
     tags: row.tags,
+    provider: SANDBOX_PROVIDER.HOST,
   };
 }
 
