@@ -1,4 +1,4 @@
-import { readingUnknownAs } from "@repo/wire";
+import { optionalReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import {
   ACCOUNT_INBOX_OUTSIDE,
@@ -12,6 +12,7 @@ import {
   accountInboxTaskSchema,
   accountTasklessEntrySchema,
 } from "./account-inbox-wire.js";
+import { fromMessageSchema } from "./agent-wire.js";
 import { refuses } from "./contract/base.js";
 import {
   addressedToOf,
@@ -39,7 +40,13 @@ import {
   liveRows,
   ORDER,
 } from "./live-read.js";
-import { ACCOUNT_INBOX_ITEMS, INBOX_THREADS, LIVE_READ, LIVE_USER_QUERY } from "./live-wire.js";
+import {
+  ACCOUNT_INBOX_ITEMS,
+  INBOX_RECENT,
+  INBOX_THREADS,
+  LIVE_READ,
+  LIVE_USER_QUERY,
+} from "./live-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import { TASK_LIST_READ } from "./task-list-live.js";
@@ -259,11 +266,13 @@ const inboxLiveFileSchema = EffectSchema.Struct({
 const {
   snoozedUntil: _beforeRemindAt,
   thread: _thread,
+  fromMessage: _fromMessage,
   ...liveItemFields
 } = inboxItemSchema.fields;
 
 const inboxLiveRowSchema = EffectSchema.Struct({
   ...liveItemFields,
+  fromMessage: optionalReadingUnknown(EffectSchema.NullOr(fromMessageSchema)),
   startedBy: EffectSchema.String,
   startedByName: EffectSchema.NullOr(EffectSchema.String),
   waitsOn: EffectSchema.optionalKey(EffectSchema.String),
@@ -421,6 +430,7 @@ function inboxItemOfLiveRow(
     remindMessageId,
     setAside,
     snoozedUntil: _snoozedUntil,
+    fromMessage,
     ...item
   } = row;
 
@@ -448,6 +458,7 @@ function inboxItemOfLiveRow(
     ...(closedBy === null || closedByName === null
       ? undefined
       : { closedBy: { userId: closedBy, name: closedByName } }),
+    ...(fromMessage == null ? undefined : { fromMessage }),
     ...(thread.length === 0 ? undefined : { thread: thread.map(message) }),
     ...(settledAt === null ? undefined : { settledAt }),
     ...(markedUnread === true ? { markedUnread } : undefined),
@@ -526,7 +537,9 @@ export const INBOX_ITEMS_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     [ACCOUNT_INBOX_ITEMS.SINCE]: LIVE_PARAM.OPTIONAL_TEXT,
     [INBOX_THREADS.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
+    [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
+    recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
     wordless: LIVE_PARAM.SERVED,
   },
@@ -538,6 +551,7 @@ export const INBOX_ITEMS_READ = liveRead({
     stamps: liveRows({ row: inboxItemStampRowSchema, key: "id", order: latestOrder("id") }),
     ...SCOPE_INBOX_PARTS,
   },
+  beside: { settledSince: EffectSchema.optionalKey(countedNumber) },
   heldOn: ACCOUNT_INBOX_ITEMS.HELD_ON,
 });
 
@@ -551,7 +565,10 @@ export const INBOX_OLDER_READ = liveRead({
   params: {
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     before: LIVE_PARAM.OPTIONAL_TEXT,
+    [INBOX_RECENT.SETTLED_FROM]: LIVE_PARAM.OPTIONAL_TEXT,
+    workspaceId: LIVE_PARAM.OPTIONAL_TEXT,
     settledSince: LIVE_PARAM.SERVED,
+    recent: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
     wordless: LIVE_PARAM.SERVED,

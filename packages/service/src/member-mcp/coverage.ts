@@ -391,7 +391,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     leave: INTERNAL,
     register: INTERNAL,
     beat: INTERNAL,
-    liveAgents: INTERNAL,
     lines: INTERNAL,
     claimLine: INTERNAL,
     lineStep: INTERNAL,
@@ -399,6 +398,9 @@ export const MEMBER_MCP_EXCLUSIONS = {
     requests: INTERNAL,
     claimRequest: INTERNAL,
     answerRequest: INTERNAL,
+    sandboxRequests: INTERNAL,
+    claimSandboxRequest: INTERNAL,
+    answerSandboxRequest: INTERNAL,
   },
   liveActivities: { startToken: INTERNAL, activityToken: INTERNAL, ended: INTERNAL },
   machineCommands: {

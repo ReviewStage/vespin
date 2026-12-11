@@ -1,0 +1,368 @@
+import { AGENT_TOOL } from "@repo/features/agent-tools";
+import {
+  INBOX_ASK,
+  INBOX_BOUNDS,
+  type InboxSetupAsk,
+  SETUP_CARD,
+  type SetupCard,
+} from "@repo/features/inbox-wire";
+import { INTEGRATION_ROW_STATUS } from "@repo/features/integration-row-wire";
+import {
+  INTEGRATION_GRANT,
+  INTEGRATION_GRANT_OF,
+  INTEGRATION_PROVIDER_LIST,
+  INTEGRATION_STATUS,
+} from "@repo/features/integration-wire";
+import { MENTION_KIND } from "@repo/features/mention-link";
+import { PRODUCT_NAME } from "@repo/features/product-name";
+import { SETUP_RESULT } from "@repo/features/tool-call-model";
+import { SETTING_TIER } from "@repo/settings";
+import {
+  SETTING_REACH,
+  type SettingValue,
+  settingValueLabel,
+  TIERED_SETTINGS,
+  type TieredSetting,
+  tieredSettingOf,
+} from "@repo/settings/setting-tiers";
+import { SETTINGS_PAGE_TITLE } from "@repo/settings/settings-views";
+import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
+import { describeWire } from "@repo/wire/effect";
+import { Effect, Result, Schema } from "effect";
+import {
+  roleRefusal,
+  type SettingReach,
+  settingAccepts,
+  settingChoices,
+  settingRead,
+  settingWritable,
+  settingWrite,
+  workspaceRefusal,
+} from "../accounts/setting-writes.js";
+import { answeredWorkspace } from "../accounts/workspace-access.js";
+import { HOSTED_API_ERROR } from "../core.js";
+import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { githubIntegrationStatus } from "../integrations/github-integration.js";
+import { accountIntegrationConnect } from "../integrations/integration-connect.js";
+import { readIntegrationConnections } from "../integrations/integration-store.js";
+import { type AgentCall, agentToolRejected, callerAgent } from "./agent-tools.js";
+import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
+import { turnThreadOf } from "./coder-host/manager-chat-row.js";
+import { type ChatSend, sentToUser } from "./coder-host/send-to-user-tool.js";
+import { workspaceStepOf, writtenMention } from "./written-mentions.js";
+
+const SETTINGS_ACTION = {
+  LIST: "list",
+  GET: "get",
+  SET: "set",
+} as const;
+
+const SETTINGS_INPUT = Schema.Struct({
+  action: describeWire(
+    Schema.Literals(Object.values(SETTINGS_ACTION)),
+    "list names every setting you reach; get reads one, with its options; set changes one.",
+  ),
+  key: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_LABEL_CHARS)),
+      "The setting's key, as list answers it, for get and set.",
+    ),
+  ),
+  value: Schema.optionalKey(
+    describeWire(
+      Schema.Union([
+        Schema.String.check(Schema.isMaxLength(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
+        Schema.Finite,
+        Schema.Boolean,
+      ]),
+      "For set: one of get's option values, true or false for a switch, or the words for a " +
+        "name. An integration or a credential takes none.",
+    ),
+  ),
+});
+
+const readInput = Schema.decodeUnknownResult(SETTINGS_INPUT);
+
+export const SETTINGS_TOOL = {
+  name: AGENT_TOOL.SETTINGS,
+  description:
+    `Read and change the member's ${PRODUCT_NAME} settings and integrations, as Settings would. ` +
+    "Each setting's tier decides what set does, never you: just-do changes it at once and " +
+    "answers it done, with Undo on its card; ask posts a card in your chat, and nothing " +
+    "changes until they press Change; click-elsewhere posts a card that opens the sign-in or " +
+    "the field, since a secret never passes through you (an integration's key is its " +
+    "provider, such as gmail); never, or a setting their role cannot change, answers " +
+    "can't-here with where it lives. A card's answer reaches you as a message. Offer a " +
+    "setting only when they ask for it, or right after a call failed for lack of it.",
+  inputSchema: SETTINGS_INPUT,
+} as const;
+
+const SETTINGS_REFUSAL = {
+  UNREADABLE: "Not run: the input could not be read; check it against the tool's schema.",
+  NO_KEY: "Not run: get and set name a setting's key, as list answers it.",
+  UNKNOWN: "Not run: no setting has that key; list names them.",
+  NOT_TAKEN: "Not set: the setting does not take that value; get lists what it takes.",
+  NO_MANAGER: "Not run: only a Manager changes settings.",
+  UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
+} as const;
+
+const WAITING = "The card waits on their click; their answer reaches you as a message.";
+
+function settingRow(setting: TieredSetting) {
+  return {
+    key: setting.key,
+    label: setting.label,
+    page: SETTINGS_PAGE_TITLE[setting.place.link.page],
+    tier: setting.tier,
+  };
+}
+
+function cantHere(setting: TieredSetting, reason: string) {
+  return {
+    status: ACTION_RESULT_STATUS.REJECTED,
+    reason,
+    setup: { kind: SETUP_RESULT.CANT, key: setting.key, title: setting.label, reason },
+  };
+}
+
+function whereItLives(setting: TieredSetting): string {
+  return `Settings › ${SETTINGS_PAGE_TITLE[setting.place.link.page]}`;
+}
+
+function providerOf(setting: TieredSetting) {
+  return INTEGRATION_PROVIDER_LIST.find((each) => each === setting.key);
+}
+
+const offeredSettings = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string) {
+  const connect = yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId));
+
+  return (setting: TieredSetting) => {
+    const provider = providerOf(setting);
+
+    return (
+      provider === undefined ||
+      INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN ||
+      connect[provider].configured
+    );
+  };
+});
+
+function cantReason(setting: TieredSetting): string | undefined {
+  if (setting.tier === SETTING_TIER.NEVER) {
+    return `${setting.label} is done in ${whereItLives(setting)}, not here.`;
+  }
+
+  if (setting.reach === SETTING_REACH.DEVICE) {
+    return `${setting.label} is kept on each device, in ${whereItLives(setting)}.`;
+  }
+
+  return undefined;
+}
+
+function words(setting: TieredSetting, value: SettingValue): string {
+  return settingValueLabel(setting.key, value);
+}
+
+const isTyped = Schema.is(Schema.String);
+
+function changeWords(setting: TieredSetting, change: NonNullable<InboxSetupAsk["change"]>): string {
+  if (setting.options === undefined && isTyped(change.to)) {
+    return `Change ${setting.label} to what this card shows?`;
+  }
+
+  return `Change ${setting.label} to ${words(setting, change.to)}? It is ${words(setting, change.from)} now.`;
+}
+
+function cardOf(setting: TieredSetting, change?: InboxSetupAsk["change"]) {
+  if (change !== undefined) {
+    return {
+      ask: {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key: setting.key,
+        title: `Change ${setting.label}`,
+        change,
+      },
+      text: changeWords(setting, change),
+    };
+  }
+
+  const card: SetupCard =
+    setting.reach === SETTING_REACH.INTEGRATION ? SETUP_CARD.CONNECT : SETUP_CARD.HAND_OFF;
+
+  const title =
+    card === SETUP_CARD.CONNECT ? `Connect ${setting.label}` : `Add your ${setting.label}`;
+
+  return {
+    ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title },
+    text: card === SETUP_CARD.CONNECT ? `${title} to use it here.` : `${title} in Settings.`,
+  };
+}
+
+function cardPosted(
+  call: AgentCall,
+  setting: TieredSetting,
+  sandbox: InboxSandboxDoor,
+  change?: InboxSetupAsk["change"],
+) {
+  const manager = callerAgent(call.caller);
+
+  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
+  const { ask, text } = cardOf(setting, change);
+
+  return Effect.gen(function* () {
+    const thread = yield* hostedStoreOrUnavailable(turnThreadOf(manager));
+
+    const step = yield* hostedStoreOrUnavailable(
+      workspaceStepOf(manager.userId, manager.organizationId),
+    );
+
+    const send: ChatSend = {
+      text,
+      title: ask.title,
+      ask,
+      to: writtenMention({ kind: MENTION_KIND.PERSON, userId: manager.userId }, "member", step),
+      ...(thread === undefined ? undefined : { thread_ts: thread }),
+    };
+
+    const posted = yield* sentToUser(call, send, unparsedWire(send), sandbox);
+
+    return posted.ask === undefined ? posted : { ...posted, waiting: WAITING };
+  });
+}
+
+function connected(reach: SettingReach, setting: TieredSetting) {
+  const provider = providerOf(setting);
+
+  if (
+    provider !== undefined &&
+    INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
+  ) {
+    return Effect.map(
+      githubIntegrationStatus(reach.userId),
+      (status) => status === INTEGRATION_STATUS.CONNECTED,
+    );
+  }
+
+  return Effect.map(hostedStoreOrUnavailable(readIntegrationConnections(reach.userId)), (rows) => {
+    const accounts = rows.filter((row) => row.provider === setting.key);
+
+    return (
+      accounts.length > 0 &&
+      accounts.every((row) => row.status === INTEGRATION_ROW_STATUS.CONNECTED)
+    );
+  });
+}
+
+const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
+  call: AgentCall,
+  reach: SettingReach,
+  setting: TieredSetting,
+  value: SettingValue | undefined,
+  sandbox: InboxSandboxDoor,
+) {
+  const cant = cantReason(setting);
+
+  if (cant !== undefined) return cantHere(setting, cant);
+
+  if (setting.role !== undefined) {
+    const workspace = yield* answeredWorkspace(reach.userId, reach.workspaceId);
+
+    const refusal = workspaceRefusal(setting, workspace);
+
+    if (refusal !== undefined) return cantHere(setting, refusal);
+  }
+
+  if (setting.tier === SETTING_TIER.CLICK_ELSEWHERE) {
+    const already =
+      setting.reach === SETTING_REACH.INTEGRATION && (yield* connected(reach, setting));
+
+    if (already) {
+      return { status: ACTION_RESULT_STATUS.ACCEPTED, already: `${setting.label} is connected.` };
+    }
+
+    return yield* cardPosted(call, setting, sandbox);
+  }
+
+  if (value === undefined || !settingWritable(setting) || !settingAccepts(setting, value)) {
+    return agentToolRejected(SETTINGS_REFUSAL.NOT_TAKEN);
+  }
+
+  const from = (yield* settingRead(reach, setting)) ?? "";
+
+  if (from === value) {
+    return {
+      status: ACTION_RESULT_STATUS.ACCEPTED,
+      already: `${setting.label} is ${words(setting, value)}.`,
+    };
+  }
+
+  const change = { from, to: value };
+
+  if (setting.tier === SETTING_TIER.ASK) return yield* cardPosted(call, setting, sandbox, change);
+  yield* settingWrite(reach, setting, value);
+
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    setup: { kind: SETUP_RESULT.DONE, key: setting.key, title: setting.label, change },
+  };
+});
+
+const runGet = /* @__PURE__ */ Effect.fnUntraced(function* (
+  reach: SettingReach,
+  setting: TieredSetting,
+) {
+  const value = yield* settingRead(reach, setting);
+  const choices = settingChoices(setting);
+
+  return {
+    status: ACTION_RESULT_STATUS.ACCEPTED,
+    setting: {
+      ...settingRow(setting),
+      ...(value === undefined ? undefined : { value }),
+      ...(choices === undefined ? undefined : { options: choices }),
+    },
+  };
+});
+
+export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: InboxSandboxDoor) {
+  const read = readInput(input);
+  const manager = callerAgent(call.caller);
+
+  if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNREADABLE));
+
+  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
+  const { action, key, value } = read.success;
+
+  if (action === SETTINGS_ACTION.LIST) {
+    return Effect.catch(
+      Effect.map(offeredSettings(manager.userId), (offered) => ({
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        settings: TIERED_SETTINGS.filter(offered).map(settingRow),
+      })),
+      () => Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNAVAILABLE)),
+    );
+  }
+
+  if (key === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_KEY));
+  const setting = tieredSettingOf(key);
+
+  if (setting === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNKNOWN));
+  const reach = { userId: manager.userId, workspaceId: manager.organizationId };
+
+  const answered = Effect.flatMap(offeredSettings(reach.userId), (offered) =>
+    !offered(setting)
+      ? Effect.succeed(cantHere(setting, `${setting.label} is not offered to this account.`))
+      : action === SETTINGS_ACTION.GET
+        ? runGet(reach, setting)
+        : runSet(call, reach, setting, value, sandbox),
+  );
+
+  return Effect.catch(answered, (refusal) =>
+    Effect.succeed(
+      refusal.error === HOSTED_API_ERROR.NOT_PERMITTED
+        ? cantHere(setting, roleRefusal(setting))
+        : agentToolRejected(SETTINGS_REFUSAL.UNAVAILABLE),
+    ),
+  );
+}

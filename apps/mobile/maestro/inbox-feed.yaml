@@ -170,6 +170,7 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Inbox
+      SCOPE: Needs you
 - extendedWaitUntil:
     visible: "Needs you.*\\d+"
     timeout: 30000

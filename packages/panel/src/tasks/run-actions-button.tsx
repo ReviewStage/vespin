@@ -1,5 +1,6 @@
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary } from "@repo/features/agent-wire";
 import {
+  agentShellPlace,
   primaryRunAction,
   RUN_ACTION_WORDS,
   repositoryRunActions,
@@ -229,7 +230,7 @@ export interface RunOffer {
 }
 
 export function useRunActions(
-  agent: Pick<AgentSummary, "id" | "machine" | "mac"> | undefined,
+  agent: Pick<AgentSummary, "id" | "machine" | "mac" | "interactiveUnavailable"> | undefined,
   shown: boolean,
   onShowShell: ((terminal: ShownShell) => void) | undefined,
 ): RunOffer | undefined {
@@ -237,15 +238,16 @@ export function useRunActions(
   const [busy, setBusy] = useState(false);
   const openSettings = useOpenSettings();
   const agentId = agent?.id ?? "";
-  const local = agent?.machine === AGENT_MACHINE.DEVICE;
+  const runPlace = agent === undefined ? undefined : agentShellPlace(agent);
+  const local = runPlace === RUN_ACTION_PLACE.LOCAL;
 
   const macShells = useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true;
 
   const thisMac = useThisMac()?.deviceId;
 
   const reached =
-    agent !== undefined &&
-    (!local || (macShells && thisMac !== undefined && agent.mac?.deviceId === thisMac));
+    runPlace !== undefined &&
+    (!local || (macShells && thisMac !== undefined && agent?.mac?.deviceId === thisMac));
 
   const { place, actions: kept } = useRepositoryRunActions(agentId, reached);
   const actions = runActionsIn(kept, local ? RUN_ACTION_PLACE.LOCAL : RUN_ACTION_PLACE.CLOUD);

@@ -3,25 +3,34 @@ import {
   type ClaudeCodeConfig,
   EFFORT,
   type Effort,
+  GATEWAY_ENV,
   INPUT_LINE,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { openProviderKey, PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
-import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import {
+  type AgentApiKey,
+  agentApiKeyOf,
+  GATEWAY_UNREACHED,
+  keyEnvironmentOn,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import { LaunchRefused, type MachineLayout } from "../machine/agent-machine.js";
+import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, type SessionTurn } from "../sessions/agent-sessions.js";
 import { BEARER_PREFIX } from "../workspace-mcp/bearer.js";
 import {
   deploymentKeyRing,
+  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   recordedPayer,
@@ -43,6 +52,11 @@ const ANTHROPIC_API = "api.anthropic.com";
 const CLI_CREDENTIAL = {
   PLAN: { variable: RUNNER_ENV.CLAUDE_TOKEN, header: "authorization", scheme: BEARER_PREFIX },
   API_KEY: { variable: RUNNER_ENV.API_KEY, header: "x-api-key", scheme: "" },
+  GATEWAY: {
+    variable: GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN,
+    header: "authorization",
+    scheme: BEARER_PREFIX,
+  },
 } as const;
 
 type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
@@ -50,6 +64,7 @@ type CliCredential = (typeof CLI_CREDENTIAL)[keyof typeof CLI_CREDENTIAL];
 function launchCredential(
   sent: CliCredential,
   credential: Redacted.Redacted<string>,
+  domain = ANTHROPIC_API,
 ): HarnessLaunch {
   return {
     env: {},
@@ -57,13 +72,28 @@ function launchCredential(
       {
         variable: sent.variable,
         value: credential,
-        target: { domain: ANTHROPIC_API },
+        target: { domain },
         header: sent.header,
         scheme: sent.scheme,
         slot: LAUNCH_SWAP.CLAUDE,
       },
     ],
   };
+}
+
+function gatewayLaunch(baseUrl: string, token: Redacted.Redacted<string>): HarnessLaunch {
+  const launch = launchCredential(CLI_CREDENTIAL.GATEWAY, token, new URL(baseUrl).hostname);
+
+  return {
+    ...launch,
+    env: { [GATEWAY_ENV.ANTHROPIC_BASE_URL]: baseUrl, [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED },
+  };
+}
+
+function apiKeyLaunch({ key, baseUrl }: AgentApiKey): HarnessLaunch {
+  return baseUrl === undefined
+    ? launchCredential(CLI_CREDENTIAL.API_KEY, key)
+    : gatewayLaunch(baseUrl, key);
 }
 
 const ON_MACHINE_LOGIN: HarnessLaunch = { env: {} };
@@ -77,10 +107,17 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
 
   const apiKeyCredential = Effect.fnUntraced(function* (
     keyId: string | undefined,
-    machine: AgentMachineKind | undefined,
+    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
   ) {
-    const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
-    const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.ANTHROPIC, environment, keyId);
+    const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
+
+    const key = yield* agentApiKeyOf(
+      userId,
+      PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      environment,
+      yield* keyReachOf(userId, agent),
+      keyId,
+    );
 
     if (key === undefined) {
       return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
@@ -93,7 +130,14 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
       });
     }
 
-    return launchCredential(CLI_CREDENTIAL.API_KEY, key);
+    if (key === GATEWAY_UNREACHED) {
+      return yield* new LaunchRefused({
+        reason: "API key's gateway unreached",
+        keyRefusal: KEY_REFUSAL.GATEWAY_UNREACHED,
+      });
+    }
+
+    return apiKeyLaunch(key);
   });
 
   const planCredential = Effect.fnUntraced(function* (subscriptionId: string | undefined) {
@@ -196,7 +240,7 @@ export function claudeCodeAdapter(options: RunnerSessionsOptions): LaunchAdapter
         if (turn.payer === AGENT_PAYER.MAC_SIGN_IN) return ON_MACHINE_LOGIN;
 
         return yield* turn.payer === AGENT_PAYER.API_KEY
-          ? apiKeyCredential(turn.subscriptionId, agent.machine)
+          ? apiKeyCredential(turn.subscriptionId, agent)
           : planCredential(turn.subscriptionId);
       }),
     config,

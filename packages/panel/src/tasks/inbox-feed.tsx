@@ -100,6 +100,7 @@ import {
   splittingReadThrough,
 } from "@repo/features/new-line-model";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
+import { setupThreadCard } from "@repo/features/setup-card-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ShownHolds, type ShownReply, shownHolds } from "@repo/features/shown-replies-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
@@ -261,6 +262,7 @@ import {
   type ManagerAsks,
   ManagerAsksProvider,
   useMessageResolve,
+  withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { type ChatPin, useChatPin } from "./manager-chat-pins.js";
@@ -279,12 +281,14 @@ import {
   useDueLaterClear,
   useMessageLaters,
 } from "./message-later.js";
+import { SetupAskCard } from "./setup-card.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
   SharedMentionsProvider,
 } from "./task-mentions.js";
+import { ThreadFromMessage } from "./thread-from-message.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
@@ -1342,7 +1346,13 @@ function TaskThreadBody({
       />
     ) : null;
 
+  const setup = setupThreadCard(thread);
+
   const underOf = (message: InboxMessage) => {
+    if (item !== undefined && message.id === setup?.messageId) {
+      return <SetupAskCard item={item} found={setup} inbox={inbox} readerId={readerId} />;
+    }
+
     if (message.id === askedAt) return askUnder;
     const held = setAsideAsks.get(message.id);
 
@@ -1428,6 +1438,7 @@ function TaskThreadBody({
     <InboxPictures itemId={item.id} control={images}>
       {frame(
         <div ref={scope} className="contents">
+          <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
           {root !== undefined && newFrom === 0 ? (
             <NewRule unread={lineUnread} lands={allReplies} />
           ) : null}
@@ -1443,7 +1454,7 @@ function TaskThreadBody({
           {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
           {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
         </div>,
-        !boxed || inbox === undefined ? null : (
+        !boxed || inbox === undefined || setup !== undefined ? null : (
           <ItemReplyBox
             inbox={inbox}
             agents={agents}
@@ -1853,7 +1864,13 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadPage, readerId],
   );
 
-  const { manager, asks } = useManagerAsks(read.agentId, tasks, agents);
+  const { manager, asks: boardAsks } = useManagerAsks(read.agentId, tasks, agents);
+  const threadAsks = threadPage?.asks;
+
+  const asks = useMemo(
+    () => withThreadAsks(boardAsks, threadAsks, read.agentId),
+    [boardAsks, threadAsks, read.agentId],
+  );
 
   const { line: newLine } = useNewLine(
     entry.key,

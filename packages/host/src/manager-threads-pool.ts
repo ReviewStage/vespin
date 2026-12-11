@@ -1,5 +1,5 @@
 import { LIVE_SIGNED_OUT } from "@repo/features/live-wire";
-import { MANAGER_THREADS_PAGE } from "@repo/features/manager-threads-live";
+import { MANAGER_THREADS_PAGE, threadClaimsReader } from "@repo/features/manager-threads-live";
 import { MANAGER_THREAD_ROWS_READ } from "@repo/features/messages-live";
 import {
   type EntityPool,
@@ -120,11 +120,19 @@ function confirmed(
 
   return marks.done === true || floor === undefined
     ? threads
-    : threads.filter((thread) => thread.latestSeq >= floor);
+    : threads.filter((thread) => thread.latestSeq >= floor || threadClaimsReader(thread));
 }
 
 function fullPage(answered: readonly ThreadRow[]): boolean {
   return answered.length > MANAGER_THREADS_PAGE;
+}
+
+function pagedFloorOf(answered: readonly ThreadRow[]): number | undefined {
+  const newest = answered.toSorted((one, other) => other.latestSeq - one.latestSeq);
+
+  return lowestOf(
+    newest.filter((thread, rank) => rank <= MANAGER_THREADS_PAGE || !threadClaimsReader(thread)),
+  );
 }
 
 function idsOf(threads: readonly ThreadRow[]): readonly string[] {
@@ -137,14 +145,14 @@ function wholeLanding(
   next: string | undefined,
 ): Landing {
   const carried = new Set(idsOf(answered));
-  const floor = fullPage(answered) ? lowestOf(answered) : undefined;
+  const floor = fullPage(answered) ? pagedFloorOf(answered) : undefined;
   const left = kept.filter((thread) => !carried.has(thread.rootMessageId));
   const cursor = next === undefined ? undefined : { cursor: next };
 
   if (floor === undefined) return { gone: idsOf(left), marks: { ...cursor, done: true } };
 
   return {
-    gone: idsOf(left.filter((thread) => thread.latestSeq >= floor)),
+    gone: idsOf(left.filter((thread) => thread.latestSeq >= floor || threadClaimsReader(thread))),
     marks: { ...cursor, floor },
   };
 }
@@ -181,7 +189,7 @@ function cappedLanding(
   const cursor = marks.cursor === undefined ? undefined : { cursor: marks.cursor };
 
   return {
-    gone: idsOf(newest.slice(THREADS_KEPT)),
+    gone: idsOf(newest.slice(THREADS_KEPT).filter((thread) => !threadClaimsReader(thread))),
     marks: { ...cursor, floor: Math.max(marks.floor ?? cut, cut) },
   };
 }

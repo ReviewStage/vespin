@@ -1,8 +1,8 @@
 import { TOPIC } from "@repo/database/sync/notification";
 import { INBOX_OLDER_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
-import { ACCOUNT_INBOX_ITEMS } from "@repo/features/live-wire";
+import { INBOX_RECENT } from "@repo/features/live-wire";
 import { isUuid } from "@repo/wire";
-import { Clock, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
   accountOlderItemsKeyed,
@@ -13,7 +13,7 @@ import {
 import { instantParam } from "../../sync/live-param.js";
 import { bindLiveRead } from "../live-read-binding.js";
 import { wordlessShownTo } from "../manager-chat-rows.js";
-import { itemsReaderOf } from "./inbox-items.js";
+import { itemsReaderOf, itemsWindowFor, recentClient, settledFromAdmitted } from "./inbox-items.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 import { inboxHoldersStatements, TASK_LIST_TABLES } from "./tasks.js";
 
@@ -46,33 +46,51 @@ function keysOf(pageKeys: string): readonly string[] {
 
 const encodeKeys = Schema.encodeSync(PageKeys);
 
+function namedWorkspace(workspaceId: string | undefined): string | undefined {
+  return workspaceId === undefined || workspaceId === "" ? undefined : workspaceId;
+}
+
 export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
   reads: [...new Set([...SCOPE_INBOX_READS, ...TASK_LIST_TABLES])],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params) => {
     const reader = itemsReaderOf(params);
     const keys = keysOf(params.pageKeys);
+    const workspaceId = namedWorkspace(params.workspaceId);
 
     return {
-      ...accountOlderItemsPageStatements(reader, keys),
-      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys)),
+      ...accountOlderItemsPageStatements(reader, keys, workspaceId),
+      ...inboxHoldersStatements(reader.userId, accountOlderItemsKeyed(reader, keys, workspaceId)),
     };
   },
-  serve: ({ userId, before }, _query, request) =>
+  serve: (
+    { userId, before, workspaceId, [INBOX_RECENT.SETTLED_FROM]: settledFrom },
+    _query,
+    request,
+  ) =>
     Effect.gen(function* () {
       const past = pastOf(before);
       const wordless = wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "";
 
       if (Option.isNone(past)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      const now = yield* Clock.currentTimeMillis;
-      const settledSince = String(now - ACCOUNT_INBOX_ITEMS.SETTLED_WINDOW_MILLIS);
+      yield* settledFromAdmitted(settledFrom);
+
+      if (recentClient(request) && settledFrom === "") {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const window = yield* itemsWindowFor(request, userId, settledFrom);
 
       const page = yield* hostedStoreOrUnavailable(
-        accountOlderItemsPage(itemsReaderOf({ userId, settledSince, wordless }), past.value),
+        accountOlderItemsPage(
+          itemsReaderOf({ userId, ...window, wordless }),
+          past.value,
+          namedWorkspace(workspaceId),
+        ),
       );
 
       return {
-        settledSince,
+        ...window,
         pageKeys: encodeKeys(page.keys),
         pageNext: page.end === undefined ? "" : encodePast(page.end),
         wordless,

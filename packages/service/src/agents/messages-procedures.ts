@@ -75,7 +75,7 @@ import {
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import { editChatAnswerInSlack, postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -113,7 +113,7 @@ import {
   transcriptPast,
 } from "./coder-host/transcript.js";
 import { reactionNamed } from "./reaction-emoji.js";
-import { agentBesideOf, transcriptHeadOfPage } from "./transcript-head.js";
+import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
 import { handedFilesOrNone } from "./uploaded-files.js";
 
 const ORPC_BAD_REQUEST = "BAD_REQUEST";
@@ -172,9 +172,8 @@ const beforeNamed = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const titledByModel = (parent: ConversationTarget) =>
-  Effect.map(
-    listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY),
-    (rows) => rows.length > 0,
+  Effect.map(listProviderKeyRows(parent.userId, PROVIDER_KEY_KIND.API_KEY), (rows) =>
+    rows.some((row) => row.baseUrl === null),
   );
 
 function titleAwaitedOf(parent: ConversationTarget, childConversationId?: string): TitleAwaited {
@@ -231,6 +230,14 @@ function titleEdgeOf(parent: ConversationTarget, childConversationId?: string): 
 
 function readsNow(wait: string | undefined): boolean {
   return wait === TRANSCRIPT_NOW_QUERY.NONE;
+}
+
+function seenBy<P extends { readonly page: TranscriptPage }>(
+  read: P,
+  reader: string,
+  agent: Pick<Agent, "userId">,
+): P {
+  return { ...read, page: pageSeenBy(read.page, reader, agent.userId) };
 }
 
 function transcriptAnswer(
@@ -376,6 +383,7 @@ const itemMessageEdit = /* @__PURE__ */ Effect.fnUntraced(function* (
           undoInboxMessageEdit(edited).pipe(Effect.tapError(logStoreFailure), Effect.ignore),
         ),
       );
+      yield* afterResponse("an answer's Slack edit", editChatAnswerInSlack(messageId));
 
       return { changed: true };
   }
@@ -450,7 +458,7 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
       return {
         ...transcriptAnswer(
-          page,
+          seenBy({ page }, context.userId, agent).page,
           Option.match(titled, {
             onNone: () => agent.title,
             onSome: (now: Agent) => now.title,
@@ -940,8 +948,12 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           { concurrency: "unbounded" },
         );
 
-      const newest = yield* hostedStoreOrUnavailable(
-        transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
+      const newest = seenBy(
+        yield* hostedStoreOrUnavailable(
+          transcriptNewest(target, CODER_TOOL_SET, standing, afterRows, agent),
+        ),
+        context.userId,
+        agent,
       );
 
       const { rewound } = newest;

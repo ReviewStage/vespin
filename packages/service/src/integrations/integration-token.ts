@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { INTEGRATION_ROW_STATUS } from "@repo/database/integration-vocabulary";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   INTEGRATION_GRANT,
   INTEGRATION_GRANT_OF,
@@ -31,12 +32,13 @@ interface UnavailableSentences {
 export function integrationUnavailable(provider: IntegrationProvider): UnavailableSentences {
   const name = INTEGRATION_NAME[provider];
   const signedIn = INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN;
+  const card = ` A Manager offers them a Connect card with ${AGENT_TOOL.SETTINGS} set, key ${provider}.`;
 
   return {
     NOT_CONNECTED: signedIn
-      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`
-      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`,
-    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.`,
+      ? `${name} is not connected for this account. The developer can sign in with GitHub in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`
+      : `${name} is not connected for this account. The developer can connect it in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`,
+    EXPIRED: `${name}'s sign-in for this account has expired. The developer can connect it again in ${PRODUCT_NAME}'s Settings › Connected accounts; carry on without it.${card}`,
     NOT_CONFIGURED: `${name} is not set up on this deployment of ${PRODUCT_NAME}; carry on without it.`,
     UNREACHABLE: `${name}'s sign-in service could not be reached just now. Try once more later, or carry on without it.`,
   };

@@ -1,6 +1,12 @@
 import type { UsageLimitAgent } from "@repo/wire/ui-messages";
 import { noticeHarnessOf, usageLimitAgentOf } from "./agent-runtime-models.js";
-import { AGENT_FAILURE, AGENT_KIND, AGENT_STATUS, type ListedAgent } from "./agent-wire.js";
+import {
+  AGENT_FAILURE,
+  AGENT_KIND,
+  AGENT_STATUS,
+  agentWorksForPerson,
+  type ListedAgent,
+} from "./agent-wire.js";
 import { RESOLVE } from "./inbox-ask-words.js";
 import {
   INBOX_PREVIEW_TAIL,
@@ -140,6 +146,7 @@ export type FeedAgent = Pick<
   | "kind"
   | "status"
   | "startedBy"
+  | "worksFor"
   | "settledAt"
   | "archivedAt"
   | "readThrough"
@@ -684,7 +691,7 @@ function failedForReader(
     readerId !== undefined &&
     agent.kind !== AGENT_KIND.MANAGER &&
     agent.status === AGENT_STATUS.FAILED &&
-    agent.startedBy?.userId === readerId &&
+    agentWorksForPerson(agent, readerId) &&
     agent.archivedAt === undefined &&
     agent.settledAt !== undefined
   );

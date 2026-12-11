@@ -97,6 +97,7 @@ export const GLYPH = {
   HEADING: lucide(LUCIDE_SYMBOL.HEADING),
   CHANGES: lucide(LUCIDE_SYMBOL.FILE_DIFF),
   CHECKS: catalogLucide("ClipboardCheck"),
+  SKIP: catalogLucide("ArrowRight"),
   CHAPTERS: catalogLucide("BookBookmark"),
   ISSUE: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   FILE: lucide(LUCIDE_SYMBOL.FILE),

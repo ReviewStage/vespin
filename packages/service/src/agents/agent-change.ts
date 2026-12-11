@@ -29,7 +29,12 @@ import {
   type RuntimeChoiceRefusal,
   runtimeChoiceRefusal,
 } from "@repo/features/agent-runtime-models";
-import { AGENT_ARCHIVER, type AgentPayer, type AgentRuntime } from "@repo/features/agent-wire";
+import {
+  AGENT_ARCHIVER,
+  AGENT_KIND,
+  type AgentPayer,
+  type AgentRuntime,
+} from "@repo/features/agent-wire";
 import type { ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
@@ -42,12 +47,20 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { refreshAgentLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import {
+  refreshAgentLiveActivitiesAfterResponse,
+  refreshAgentThreadsAfterResponse,
+  refreshManagedLiveActivitiesAfterResponse,
+} from "../push/live-activities.js";
 import { runnerChoiceApplied } from "./coder-host/runtime-sessions.js";
 import { idleStandingAgents, stoppedForGood } from "./coder-host/stop.js";
 import { harnessOfModel, switchedAgent } from "./coder-host/switch.js";
 import { queuedTurnRepublished } from "./coder-host/turn-delivery.js";
-import { discardedOrLogged } from "./device-discard.js";
+import {
+  discardedOrLogged,
+  hostVmsDeletedAfterResponse,
+  hostVmsDeletedOrLogged,
+} from "./device-discard.js";
 import { archivedInBackground, type SandboxDeleteReach } from "./session-sandboxes.js";
 
 export const AUTOMATIC_ARCHIVE_REASON = {
@@ -181,13 +194,21 @@ function shownOnLiveActivities(changes: AgentChanges, choice?: ModelChoice): boo
   return choice !== undefined || changes.title !== undefined || changes.face !== undefined;
 }
 
+const liveActivitiesShowingRefreshed = (agent: Agent) =>
+  Effect.andThen(
+    refreshAgentLiveActivitiesAfterResponse(agent),
+    agent.kind === AGENT_KIND.MANAGER
+      ? refreshManagedLiveActivitiesAfterResponse(agent.id)
+      : Effect.void,
+  );
+
 const changesOrGone = (userId: string, agent: Agent, changes: AgentChanges, choice?: ModelChoice) =>
   writtenChanges(userId, agent, changes, choice).pipe(
     Effect.map(Option.some),
     Effect.catchTag("AgentChangeLost", () => Effect.succeed(Option.none<AgentCommitted>())),
     Effect.tap((written) =>
       Option.isSome(written) && shownOnLiveActivities(changes, choice)
-        ? refreshAgentLiveActivitiesAfterResponse(agent)
+        ? liveActivitiesShowingRefreshed(agent)
         : Effect.void,
     ),
   );
@@ -303,6 +324,8 @@ export const archivedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (!archived || Option.isNone(written)) return written;
   yield* archivedInBackground(reach, [agent]);
+  yield* reach.keepAwake(hostVmsDeletedOrLogged(agent));
+  yield* refreshAgentThreadsAfterResponse([agent.id]);
 
   if (written.value.archivedNow) {
     yield* recordServerEvent(
@@ -327,11 +350,23 @@ export const doneTaskArchive = (archivedBy: StoredArchive, stopped: ReadonlySet<
 export const archivedWithTaskLetGo = (
   reach: SandboxDeleteReach,
   archived: readonly TaskArchivedAgent[],
-) => (archived.length > 0 ? archivedInBackground(reach, archived) : Effect.void);
+) =>
+  archived.length > 0
+    ? Effect.andThen(
+        archivedInBackground(reach, archived),
+        reach.keepAwake(Effect.forEach(archived, hostVmsDeletedOrLogged, { discard: true })),
+      )
+    : Effect.void;
 
 export const archivedWithDoneTask = (userId: string, taskId: string, agentId: string) =>
   Effect.flatMap(archiveAgentOfDoneTask(userId, taskId, agentId, idleStandingAgents), (archived) =>
-    Effect.forEach(archived, discardedOrLogged, { discard: true }),
+    Effect.andThen(
+      Effect.forEach(archived, discardedOrLogged, { discard: true }),
+      Effect.andThen(
+        hostVmsDeletedAfterResponse(archived),
+        refreshAgentThreadsAfterResponse(archived.map(({ id }) => id)),
+      ),
+    ),
   );
 
 export const archivedUnmovedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -341,6 +376,8 @@ export const archivedUnmovedAgent = /* @__PURE__ */ Effect.fnUntraced(function* 
 ) {
   const archivedBy = { by: AGENT_ARCHIVER.APP, userId: agent.userId, reason } as const;
   const archived = yield* archiveUnmovedAgent(agent.userId, agent.id, seenSeq, archivedBy);
+
+  if (archived) yield* refreshAgentThreadsAfterResponse([agent.id]);
   const discarded = archived ? yield* discardedOrLogged(agent) : true;
 
   return { archived, discarded };

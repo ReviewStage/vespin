@@ -54,6 +54,7 @@ function refusalReport(
 interface HostServiceStanding {
   readonly asking: Stream.Stream<boolean>;
   readonly secretRefused: Effect.Effect<void>;
+  readonly removed: Effect.Effect<boolean>;
   readonly client: (client: HttpClient.HttpClient) => HttpClient.HttpClient;
 }
 
@@ -208,5 +209,10 @@ export const hostServiceStanding = Effect.fnUntraced(function* (options: HostSta
       ),
     );
 
-  return { asking, client, secretRefused: Deferred.await(refused) } satisfies HostServiceStanding;
+  return {
+    asking,
+    client,
+    secretRefused: Deferred.await(refused),
+    removed: Deferred.isDone(refused),
+  } satisfies HostServiceStanding;
 });

@@ -26,7 +26,6 @@ import {
   type ChatAskQuiet,
   type ChatAskResolve,
   type ChatThreadAsk,
-  chatAsksByMessage,
   chatLineAnswer,
   chatLineOpens,
   chatLineSettled,
@@ -183,6 +182,7 @@ import {
   ManagerAsksProvider,
   useChatAsks,
   useMessageResolve,
+  withThreadAsks,
 } from "./manager-chat-ask.js";
 import { type ChatEdit, useChatEdit } from "./manager-chat-edit.js";
 import { useManagerChatLooks, useManagerThreadLooks } from "./manager-chat-looks.js";
@@ -213,6 +213,7 @@ import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
 import type { MadeThing } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
+import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -358,10 +359,12 @@ function ManagerMessage({
   line,
   doors,
   work,
+  setups,
 }: {
   line: ManagerChatLine;
   doors: ChatDoors;
   work: ReactNode | null;
+  setups?: ReactNode;
 }): ReactNode {
   const { message, place } = line;
   const thread = threadOf(message, doors);
@@ -419,6 +422,7 @@ function ManagerMessage({
             under={
               <>
                 <ChatMessageAsk messageId={message.id} />
+                {setups}
                 <ChatReactions message={message} react={doors.react} agent={doors.manager} />
                 <MessageMadeChips made={madeUnder(message, doors)} />
                 {workDrawn ? (
@@ -1001,27 +1005,6 @@ interface ManagerChatTabDoors {
   readonly threads?: AgentThreads | undefined;
 }
 
-function withThreadAsks(
-  asks: ManagerAsks | undefined,
-  thread: readonly InboxItem[] | undefined,
-  managerId: string,
-): ManagerAsks | undefined {
-  if (asks === undefined || thread === undefined || thread.length === 0) return asks;
-  const byMessage = new Map(asks.byMessage);
-
-  let moved = false;
-
-  for (const [message, item] of chatAsksByMessage(thread, managerId)) {
-    const held = byMessage.get(message);
-
-    if (held !== undefined && held.revision >= item.revision) continue;
-    byMessage.set(message, item);
-    moved = true;
-  }
-
-  return moved ? { ...asks, byMessage } : asks;
-}
-
 function useManagerChatBox({
   agent,
   control,
@@ -1268,7 +1251,16 @@ function useManagerChatBox({
 
   const drawLine = (line: ManagerChatLine, drawn: ChatDoors): ReactNode =>
     line.message.authorKind === MANAGER_CHAT_AUTHOR.AGENT ? (
-      <ManagerMessage line={line} doors={drawn} work={workOf(line)} />
+      <ManagerMessage
+        line={line}
+        doors={drawn}
+        work={workOf(line)}
+        setups={
+          line.work === undefined ? null : (
+            <SetupResultCards parts={view.work.get(line.work) ?? []} />
+          )
+        }
+      />
     ) : (
       <PersonMessage line={line} doors={drawn} />
     );
@@ -1449,7 +1441,15 @@ function ManagerChatTabBody({
   const ended =
     transcript.pages === 0 || standing.working || bootHolds(transcript.boot?.phase)
       ? undefined
-      : endLineParts(standing.status, standing.failure, starter, continuable, transcript.hostLost);
+      : endLineParts(
+          standing.status,
+          standing.failure,
+          starter,
+          continuable,
+          transcript.hostLost,
+          undefined,
+          transcript.hostAsleep,
+        );
 
   const before = chat?.before;
 

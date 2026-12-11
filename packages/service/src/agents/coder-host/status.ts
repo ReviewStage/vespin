@@ -45,8 +45,10 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { SANDBOX_SIZE, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
+import { sandboxLacks } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { KEY_REFUSAL, PLAN_REFUSAL, RUNTIME_REFUSAL } from "../sessions/agent-sessions.js";
 import { CODER_REFUSAL, HANDOVER_REFUSAL } from "./bounds.js";
@@ -129,6 +131,9 @@ export function hostAwayDetail(hostName: string): string {
   return `${hostName}${HOST_AWAY_DETAIL}`;
 }
 
+export const HOST_VM_AWAY_DETAIL =
+  "The Mac this agent runs on is asleep or offline. Send a message to carry on once it's back.";
+
 const LAUNCH_STOPPED_DETAIL = "the agent's host settled its launch unstarted at the step ";
 
 const LAUNCH_UNSTARTED_DETAIL = ", because of ";
@@ -160,6 +165,7 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
       REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
       REPOSITORY_REFUSAL.NO_FIREWALL,
       REPOSITORY_REFUSAL.CHECKOUT_FAILED,
+      HOST_VM_AWAY_DETAIL,
     ],
   ],
   [AGENT_FAILURE.MACHINE_SIGN_IN, [CODER_REFUSAL.MACHINE_SIGNED_OUT, CURSOR_SIGNED_OUT_DETAIL]],
@@ -168,7 +174,13 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
   [AGENT_FAILURE.PLAN_UNREADABLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREADABLE]]],
   [AGENT_FAILURE.PLAN_UNREACHABLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREACHABLE]]],
   [AGENT_FAILURE.PLAN_INELIGIBLE, [HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.INELIGIBLE]]],
-  [AGENT_FAILURE.CREDENTIAL_MISSING, [HANDOVER_REFUSAL.KEY[KEY_REFUSAL.MISSING]]],
+  [
+    AGENT_FAILURE.CREDENTIAL_MISSING,
+    [
+      HANDOVER_REFUSAL.KEY[KEY_REFUSAL.MISSING],
+      HANDOVER_REFUSAL.KEY[KEY_REFUSAL.GATEWAY_UNREACHED],
+    ],
+  ],
   [AGENT_FAILURE.MACHINE_REMOVED, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.DEVICE_REMOVED]]],
   [AGENT_FAILURE.MACHINE_AWAY, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.DEVICE_AWAY]]],
   [AGENT_FAILURE.NOT_REACHED_HERE, [HANDOVER_REFUSAL.RUNTIME[RUNTIME_REFUSAL.NOT_HERE]]],
@@ -201,6 +213,16 @@ export function hostLostOf(
   const host = detail.slice(0, -HOST_AWAY_DETAIL.length);
 
   return host.length > 0 ? { host } : undefined;
+}
+
+export function hostVmLapsedOf(
+  turn: Pick<AgentLatestTurn, "status" | "failure" | "failureDetail"> | undefined,
+): boolean {
+  return (
+    turn?.status === TURN_STATUS.FAILED &&
+    turn.failure === TURN_FAILURE.MODEL &&
+    turn.failureDetail === HOST_VM_AWAY_DETAIL
+  );
 }
 
 export function launchStoppedDetail(
@@ -410,6 +432,13 @@ function summaryFields(
       ? { machine: agent.machine }
       : { sandboxVcpus: standing.sandboxVcpus ?? SANDBOX_SIZE.VCPUS }),
     ...(mac === undefined ? undefined : { mac }),
+    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS) ? { portsUnavailable: true } : undefined),
+    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE)
+      ? { interactiveUnavailable: true }
+      : undefined),
+    ...(sandboxLacks(agent, SANDBOX_CAPABILITY.DRIVE_FORK)
+      ? { takeoverUnavailable: true }
+      : undefined),
     createdAt: agent.createdAt.getTime(),
     status: statusOfStanding(agent, standing, now),
     turnId: standing.turn?.id ?? null,

@@ -21,7 +21,12 @@ import {
   type PicturesCut,
   trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
-import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
+import {
+  INBOX_BOUNDS,
+  INBOX_TOOL,
+  type InboxAskPosted,
+  inboxThreadPostInputSchema,
+} from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
@@ -377,6 +382,19 @@ export function runSendToUser(
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
 
+  return sentToUser(call, read.success, input, sandbox);
+}
+
+export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
+  readonly ask?: InboxAskPosted | undefined;
+};
+
+export function sentToUser(
+  call: AgentCall,
+  send: ChatSend,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   const manager = callerAgent(call.caller);
 
   if (manager?.kind !== AGENT_KIND.MANAGER) {
@@ -384,7 +402,7 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces } = read.success;
+  const { text, thread_ts: threadTs, ask, to, title, replaces } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));

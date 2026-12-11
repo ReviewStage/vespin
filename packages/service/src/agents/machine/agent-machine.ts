@@ -8,6 +8,7 @@ import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
 import type { CommandExit, SandboxError, SandboxFile } from "@repo/sandbox";
+import type { SandboxProviderKey } from "@repo/wire";
 import {
   type Brand,
   Context,
@@ -15,7 +16,7 @@ import {
   type Duration,
   type Effect,
   type Option,
-  type Redacted,
+  Redacted,
 } from "effect";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { AgentImage, AgentImageMissing } from "../coder-host/agent-image.js";
@@ -97,6 +98,7 @@ export interface FoundPlace {
   readonly runner: RecordedRunner | undefined;
   readonly launch: RunnerMark | undefined;
   readonly kept: MachineKept;
+  readonly sandboxProvider?: SandboxProviderKey | undefined;
 }
 
 interface ResumedPlace {
@@ -130,6 +132,13 @@ export interface RunnerCredential {
 export interface DeliveredCredentials {
   readonly env: Readonly<Record<string, string>>;
   readonly swaps: LaunchSwaps;
+}
+
+export function handedAsValues(credentials: readonly RunnerCredential[]): DeliveredCredentials {
+  return {
+    env: Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)])),
+    swaps: new Map(),
+  };
 }
 
 export const RESTORE_OUTCOME = {

@@ -199,7 +199,8 @@
         "sidebar",
         "setup",
         "share-page",
-        "sign-in"
+        "sign-in",
+        "swipe-card"
       ]
     },
     {
@@ -239,7 +240,8 @@
         "transcript-open",
         "portrait-detail",
         "sidebar",
-        "manager-chat-dock"
+        "manager-chat-dock",
+        "swipe-card"
       ]
     },
     {
@@ -427,7 +429,6 @@
       "paths": [
         "apps/mobile/src/later/",
         "apps/mobile/src/screens/later-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/later.tsx",
         "packages/ui-native/src/later-row.tsx"
       ],
       "flows": ["later", "message-reminder"]
@@ -717,6 +718,15 @@
         "packages/ui-native/src/pill-"
       ],
       "flows": ["pill-field"]
+    },
+    {
+      "paths": [
+        "apps/mobile/modules/swipe-card/",
+        "apps/mobile/src/screens/swipe-card-screen.tsx",
+        "apps/mobile/src/app/(app)/swipe-card.tsx",
+        "packages/ui-native/src/swipe-card"
+      ],
+      "flows": ["swipe-card"]
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/"],

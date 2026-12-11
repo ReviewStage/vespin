@@ -1,6 +1,7 @@
 import { DUE_CHECK_KIND } from "@repo/database/models/due-checks";
 import { agentBootChecks, turnDeadlineChecks } from "../agents/coder-host/reconcile.js";
 import { WAITED_TURN_DUE_CHECK } from "../agents/coder-host/waited-turn-due-check.js";
+import { HOST_VM_IDLE_CHECK } from "../agents/machine/host-sandbox.js";
 import { heldPushDueCheck, laterReminderDueCheck } from "../push/inbox-pushes.js";
 import { liveActivityDueCheck } from "../push/live-activities.js";
 import { attachmentBlobPurgeDueCheck } from "../storage/attachment-blob-purge.js";
@@ -19,4 +20,5 @@ export const DUE_CHECK_HANDLERS: DueCheckHandlers = {
   [DUE_CHECK_KIND.ATTACHMENT_BLOB_PURGE]: attachmentBlobPurgeDueCheck,
   [DUE_CHECK_KIND.LATER_REMINDER]: laterReminderDueCheck,
   [DUE_CHECK_KIND.QUIET_TASK]: quietTaskDueCheck,
+  [DUE_CHECK_KIND.HOST_VM_IDLE]: HOST_VM_IDLE_CHECK,
 };

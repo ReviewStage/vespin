@@ -1,3 +1,4 @@
+import { DEVICE_LEASE } from "@repo/features/agent-wire";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { Duration } from "effect";
 import { MAINTENANCE_RECONCILE } from "../../maintenance/maintenance-bounds.js";
@@ -12,6 +13,7 @@ export const TURN_DELIVERY = {
   PUBLISH_WAIT: Duration.seconds(5),
   FAILED_AGAIN: Duration.seconds(15),
   LAUNCH_RETRIES_FOR: Duration.minutes(2),
+  HOST_LAUNCH_RETRIES_FOR: Duration.sum(Duration.millis(DEVICE_LEASE.MS), Duration.minutes(1)),
   UNSENT_PICKUP_WITHIN: Duration.sum(
     Duration.millis(TURN_DEADLINE.PICKUP_MS),
     MAINTENANCE_RECONCILE.PERIOD,

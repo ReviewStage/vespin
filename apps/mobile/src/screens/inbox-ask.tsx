@@ -354,7 +354,7 @@ function AskControls({
     );
   }
 
-  if (ask.fields === undefined) return null;
+  if (ask.type === INBOX_ASK.SETUP || ask.fields === undefined) return null;
 
   const fields = cardFields(ask.fields, draft);
 

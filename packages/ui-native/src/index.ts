@@ -662,6 +662,16 @@ export { SteppedBack } from "./stepped-back.js";
 export { SUGGESTION_LOOK, type SuggestionLook } from "./suggestion-look.js";
 
 export {
+  SWIPE_SIDE,
+  SWIPE_WAY,
+  SwipeCard,
+  type SwipeCardFace,
+  type SwipeCardHandle,
+  type SwipeSide,
+  type SwipeWay,
+} from "./swipe-card.js";
+
+export {
   askForName,
   askForWords,
   askToChoose,
@@ -699,6 +709,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  CatchUpCard,
+  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,

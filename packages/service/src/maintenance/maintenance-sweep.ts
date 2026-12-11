@@ -15,9 +15,9 @@ type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | Sandbox>;
 
 interface MaintenanceSweeps {
   keepSandboxesUp: (now: number, late: LateCatches) => SweepRead<number>;
-  refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
+  stopIdleHostSandboxes: (now: number) => SweepRead<number>;
   purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
   nudgeQuietTasks: (now: number, late: LateCatches) => SweepRead<number>;
 }
@@ -34,9 +34,9 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 
 interface MaintenanceSweepAnswer {
   keptUp: Swept<number>;
-  liveActivities: Swept<number>;
   awayHosts: Swept<number>;
   commandsAway: Swept<number>;
+  idleHostSandboxes: Swept<number>;
   attachmentBlobs: Swept<number>;
   quietTasks: Swept<number>;
 }
@@ -99,14 +99,14 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     keptUp: yield* counted("keepSandboxesUp", DUE_BASIS.ROW, (late) =>
       sweeps.keepSandboxesUp(now, late),
     ),
-    liveActivities: yield* counted("refreshLiveActivities", DUE_BASIS.ROW, (late) =>
-      sweeps.refreshLiveActivities(now, late),
-    ),
     awayHosts: yield* counted("markAwayHosts", DUE_BASIS.ROW, (late) =>
       sweeps.markAwayHosts(now, late),
     ),
     commandsAway: yield* counted("markCommandsAway", DUE_BASIS.ROW, (late) =>
       sweeps.markCommandsAway(now, late),
+    ),
+    idleHostSandboxes: yield* counted("stopIdleHostSandboxes", DUE_BASIS.NONE, () =>
+      sweeps.stopIdleHostSandboxes(now),
     ),
     attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.ROW, (late) =>
       sweeps.purgeAttachmentBlobs(now, late),

@@ -1,5 +1,4 @@
-import type { ListedAgent } from "./agent-wire.js";
-import { agentWorksForPerson } from "./person-page-model.js";
+import { agentWorksForPerson, type ListedAgent } from "./agent-wire.js";
 import { agentRowUnread, type UnreadPlace, type UnreadTask } from "./sidebar-agents-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { isChiefOfStaff, isManager } from "./workspace-managers-model.js";

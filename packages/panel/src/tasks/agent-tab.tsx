@@ -10,7 +10,7 @@ import {
   goalRuns,
   readGoal,
 } from "@repo/features/agent-goal-model";
-import { movedTo } from "@repo/features/agent-notice-words";
+import { folderFallbackWords, movedTo } from "@repo/features/agent-notice-words";
 import {
   AGENT_PART,
   type AgentPart,
@@ -166,6 +166,7 @@ import {
   ConnectionLostNotice,
   DisclosureChevron,
   DocumentIcon,
+  FolderFallbackLine,
   GlyphSlot,
   INLINE_REF_LOOK,
   InlineRef,
@@ -1137,6 +1138,8 @@ function AgentPartView({
       return <AgentMovedLine mark={part.mark} />;
     case AGENT_PART.GOAL:
       return <GoalNoticeView notice={part.notice} />;
+    case AGENT_PART.FOLDER_FALLBACK:
+      return <FolderFallbackLine words={folderFallbackWords(part.notice)} />;
     case AGENT_PART.TEXT:
       return (
         <div {...{ [REPLY_SCOPE]: "" }}>
@@ -3316,6 +3319,7 @@ function AgentTabView({
                                                 runtime: agent.runtime,
                                                 unstarted: transcript.launchUnstarted,
                                               },
+                                          transcript.hostAsleep,
                                         )
                                   }
                                   endReason={endLineReason(standing.failure, starter)}

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
+import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { addSound } from "@repo/database/models/account-sounds";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { beginAgentBoot } from "@repo/database/models/agent-boot-store";
@@ -72,6 +73,7 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { setWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { storeWriter } from "@repo/database/models/writer";
 import { accountViewChoice } from "@repo/database/schemas";
 import { agentDelegationTable, agentTable } from "@repo/database/schemas/agent";
 import { agentBrowserTab } from "@repo/database/schemas/agent-browser-tab";
@@ -142,7 +144,12 @@ import {
   DESCRIPTION_COMMENT_ACTION,
   DESCRIPTION_COMMENT_ACTOR,
 } from "@repo/features/description-comment-wire";
-import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_ARCH,
+  DEVICE_LAUNCH_STEP,
+  DEVICE_LAUNCH_UNSTARTED,
+  DEVICE_PLATFORM,
+} from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
@@ -157,6 +164,7 @@ import { INTEGRATION_STATUSES_READ, integrationLiveRowsOf } from "@repo/features
 import { INTEGRATION_PROVIDER, INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import type { AnyLiveRead } from "@repo/features/live-read";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL,
@@ -237,7 +245,7 @@ import {
   TURN_STATUS,
   type WireBoundaryInput,
 } from "@repo/wire";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   Clock,
   Deferred,
@@ -254,6 +262,8 @@ import {
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { HOST_VM_AWAY_DETAIL, launchStoppedDetail } from "../agents/coder-host/status.js";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -279,6 +289,7 @@ import {
   type InstallationFixture,
   repositoryIdOf,
 } from "../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import {
   CONNECTOR_ASKED_NOTHING,
@@ -287,7 +298,6 @@ import {
 } from "../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { saveWorkspaceVariables } from "../workspace-environment/workspace-environment.js";
-import { FirstPagesHealedAt } from "./live-pages.js";
 import { liveProcedures } from "./live-procedures.js";
 import { WithheldHealedAt } from "./live-read-binding.js";
 import { agentOriginRead } from "./reads/agent-origin.js";
@@ -1289,6 +1299,101 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
         const idleWorker = askTranscript({ ...asked, agentId: idle.id, call: "call-7" });
         assert.deepEqual(yield* headOf(idleWorker), { status: AGENT_STATUS.CANCELED, title: null });
       }),
+  );
+
+  it.effect(
+    "a host VM agent whose Mac went to sleep heads its transcript with the Mac's name for its owner, and with no name for a teammate",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openUser;
+        const teammate = yield* openUser;
+        const task = yield* startTask(owner, { name: "Teammate invitations" });
+        yield* joinWorkspace(task.workspaceId, teammate);
+
+        const started = yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: null,
+          prompt: "Fix the invitations.",
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const { agent } = Option.getOrThrow(started);
+
+        yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        const turnId = randomUUID();
+        const target = { userId: owner, conversationId: agent.conversationId };
+        yield* writer.enqueueTurn(target, {
+          turnId,
+          origin: TURN_ORIGIN.TYPED,
+          runtimeTurnId: "turn_0",
+        });
+
+        yield* settleRunnerLostTurns(
+          writer,
+          agent.conversationId,
+          yield* Clock.currentTimeMillis,
+          HOST_VM_AWAY_DETAIL,
+        );
+
+        const asleepFor = (bearer: string) =>
+          Effect.map(
+            askTranscript({ bearer, agentId: agent.id, head: TRANSCRIPT_HEAD.ASKED }),
+            ({ body }) =>
+              Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head?.hostAsleep,
+          );
+
+        assert.deepEqual(
+          [yield* asleepFor(owner), yield* asleepFor(teammate)],
+          [{ host: "Studio Mac" }, {}],
+        );
+      }),
+  );
+
+  it.effect("a host VM agent's failed turn heads its transcript with no Mac launch line", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Teammate invitations" });
+
+      const started = yield* createAgent(owner, {
+        taskId: task.id,
+        idempotencyKey: randomUUID(),
+        model: "anthropic/claude-opus-5.5",
+        effort: "high",
+        repository: "acme/relay",
+        descriptionSnapshot: null,
+        prompt: "Fix the invitations.",
+        runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      });
+
+      const { agent } = Option.getOrThrow(started);
+      yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
+      const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+      const target = { userId: owner, conversationId: agent.conversationId };
+      yield* writer.enqueueTurn(target, { origin: TURN_ORIGIN.TYPED, runtimeTurnId: "turn_0" });
+
+      yield* settleRunnerLostTurns(
+        writer,
+        agent.conversationId,
+        yield* Clock.currentTimeMillis,
+        launchStoppedDetail(DEVICE_LAUNCH_STEP.FETCHING, DEVICE_LAUNCH_UNSTARTED.GITHUB_SIGN_IN),
+      );
+
+      const { body } = yield* askTranscript({
+        bearer: owner,
+        agentId: agent.id,
+        head: TRANSCRIPT_HEAD.ASKED,
+      });
+
+      const head = Schema.decodeUnknownSync(AGENT_TRANSCRIPT_READ.answer)(body).head;
+
+      assert.deepEqual([head?.launch, head?.launchUnstarted], [undefined, undefined]);
+    }),
   );
 
   const delegatedAt = (agent: { readonly conversationId: string; readonly userId: string }) =>
@@ -2682,7 +2787,6 @@ const askHeld = (
   paging?: {
     readonly page?: string;
     readonly build?: Readonly<Record<string, string>>;
-    readonly healedAt?: number;
   },
   withheldHealedAt = 0,
 ) =>
@@ -2692,7 +2796,6 @@ const askHeld = (
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
       hub === undefined ? Layer.empty : Layer.succeed(Sync, hub),
-      Layer.succeed(FirstPagesHealedAt, paging?.healedAt ?? 0),
       Layer.succeed(WithheldHealedAt, withheldHealedAt),
     );
 
@@ -3086,6 +3189,72 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
         assert.deepEqual(
           [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone],
           [[itemId], undefined, [itemId], undefined],
+        );
+      }),
+  );
+
+  it.effect(
+    "an unread item past the window a recent build holds is carried to it until it is read, then answered gone, and one handed to a teammate is answered with its new owner",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-10-15T09:00:00Z"));
+        const dana = yield* openUser;
+        const eli = yield* openUser;
+        const read = yield* openItem(dana);
+        const handed = yield* openItem(dana);
+        const now = yield* Clock.currentTimeMillis;
+        const settledAt = new Date(now - 2 * 86_400_000);
+        const settledFrom = String(now - 86_400_000);
+        const db = yield* Database;
+
+        const [handedRow] = yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.CLOSED, updatedAt: settledAt, settledAt })
+          .where(inArray(inboxItem.id, [read, handed]))
+          .returning({
+            id: inboxItem.id,
+            taskId: inboxItem.taskId,
+            workspaceId: inboxItem.organizationId,
+          })
+          .pipe(Effect.map((rows) => rows.filter((row) => row.id === handed)));
+
+        assert.ok(handedRow?.taskId != null);
+        yield* joinWorkspace(handedRow.workspaceId, eli);
+
+        const build = {
+          [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const ask = (sync: string) =>
+          Effect.map(
+            askHeld(
+              dana,
+              `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=${settledFrom}`,
+              sync,
+              undefined,
+              { build },
+            ),
+            (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+          );
+
+        const whole = yield* ask("");
+        assert.deepEqual(idsOf(whole.stamps), [read, handed].toSorted());
+        const past = whole.stamps.sync?.next;
+        assert.ok(past !== undefined);
+
+        yield* markInboxItemRead(dana, read);
+        yield* db.update(task).set({ assigneeId: eli }).where(eq(task.id, handedRow.taskId));
+        const moved = yield* ask(past);
+
+        // SAFETY: an items part's rows are the read's own rows, each naming whom it waits on.
+        const waitsOn = (moved.items.rows ?? []).map(
+          (row) => (row as { readonly waitsOn: string }).waitsOn,
+        );
+
+        assert.deepEqual(
+          [idsOf(moved.stamps), moved.stamps.gone, idsOf(moved.items), moved.items.gone, waitsOn],
+          [[handed], [read], [handed], [read], [eli]],
         );
       }),
   );

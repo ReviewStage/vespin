@@ -173,6 +173,7 @@ import {
 } from "../accounts/workspace-operations.js";
 import {
   BROWSER_TAKEOVER_HOLD_MS,
+  type BrowserUnsupported,
   handBackAgentBrowserTab,
   listAgentBrowserTabs,
   openAgentBrowserTab,
@@ -274,7 +275,7 @@ import {
   SAVE_MEMORY_TOOL,
   SEARCH_MEMORY_TOOL,
 } from "../agents/memory-tools.js";
-import { runListPortsShared, runSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
+import { runListPortsShared, runMemberSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
 import { ranRunAction, stoppedRunAction } from "../agents/run-actions.js";
 import {
   TASK_REF_INPUT,
@@ -2505,7 +2506,9 @@ const LIST_AGENT_PORTS_TOOL = memberMcpTool({
     "can see, by its id, such as a dev server it started, the lowest first, and the port it " +
     `shares by link now, if any, with that link, to choose one to share with ` +
     `${MEMBER_MCP_TOOL.SHARE_AGENT_PORT}. A sandbox that is not running is never woken: it ` +
-    "answers running false with no ports, as does an agent on a Mac. Answers `accepted` with " +
+    "answers running false with no ports, as does an agent on a Mac outside a VM, while an " +
+    "agent in a VM on a Mac is refused, since its ports can't be reached yet. Answers " +
+    "`accepted` with " +
     "whether the sandbox is running, its ports, labels saying what serves each port where it " +
     "could be read (such as `storybook dev`), and the port shared with its link, or shared " +
     "null, or `rejected` and why.",
@@ -2528,7 +2531,7 @@ const SHARE_AGENT_PORT_TOOL = memberMcpTool({
   input: ShareAgentPortInputSchema,
   annotations: IDEMPOTENT_CHANGE,
   run: ({ agentId, port }) =>
-    Effect.flatMap(memberPortsReach(agentId), (reach) => runSharePort(reach, { port })),
+    Effect.flatMap(memberPortsReach(agentId), (reach) => runMemberSharePort(reach, { port })),
 });
 
 const BROWSER_TAB_REFUSAL = {
@@ -2545,6 +2548,7 @@ const BROWSER_TAB_REFUSAL = {
   NOT_AN_ADDRESS: "Not opened: give an http or https address.",
   UNAVAILABLE:
     "Not run: the agent's browser could not be reached just now. The call may be made again.",
+  UNSUPPORTED: "Not opened: the browser isn't available yet on that agent's machine.",
 } as const;
 
 const BROWSER_TAB_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
@@ -2579,8 +2583,14 @@ function memberBrowserTab(tab: AgentBrowserTab, userId: string) {
   };
 }
 
+function browserTabRefusalWords(refusal: HostedRefusal | BrowserUnsupported): string {
+  if ("_tag" in refusal) return BROWSER_TAB_REFUSAL.UNSUPPORTED;
+
+  return BROWSER_TAB_REFUSAL_WORDS.get(refusal.error) ?? BROWSER_TAB_REFUSAL.UNAVAILABLE;
+}
+
 const browserTabAnswer = <A, R>(
-  operation: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
+  operation: (userId: string) => Effect.Effect<A, HostedRefusal | BrowserUnsupported, R>,
   answered: (answer: A, userId: string) => WireRecord,
 ) =>
   Effect.gen(function* () {
@@ -2588,13 +2598,7 @@ const browserTabAnswer = <A, R>(
 
     return yield* operation(member.userId).pipe(
       Effect.map((answer) => answered(answer, member.userId)),
-      Effect.catch((refusal) =>
-        Effect.succeed(
-          agentToolRejected(
-            BROWSER_TAB_REFUSAL_WORDS.get(refusal.error) ?? BROWSER_TAB_REFUSAL.UNAVAILABLE,
-          ),
-        ),
-      ),
+      Effect.catch((refusal) => Effect.succeed(agentToolRejected(browserTabRefusalWords(refusal)))),
     );
   });
 
