@@ -24,7 +24,7 @@ let draftedThreads = new Map<string, ReadonlySet<string>>();
 
 function threadsHeld(agentId: string): ReadonlySet<string> {
   const worded = [...(unsentReplies.get(agentId)?.entries() ?? [])].flatMap(([thread, draft]) =>
-    draft.words === "" ? [] : [thread],
+    draft.words.trim() === "" ? [] : [thread],
   );
 
   const pictured = [...(unsentReplyPictures.get(agentId)?.keys() ?? [])];

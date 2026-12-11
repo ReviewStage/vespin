@@ -91,31 +91,11 @@ env:
 - assertVisible: "Left before it ships.*"
 - assertNotVisible: "3 replies"
 - takeScreenshot: manager-thread-empty
-- tapOn:
-    id: "thread-composer-field"
-- inputText: "Holding this until Thursday"
-- runFlow: subflows/lower-keyboard.yaml
 - runFlow:
     file: subflows/leave-thread.yaml
 - extendedWaitUntil:
-    visible: "1 draft.*"
+    visible: "4 replies.*"
     timeout: 10000
-- tapOn: "4 replies.*"
-- runFlow:
-    file: subflows/thread-stands.yaml
-- tapOn:
-    id: "thread-composer-field"
-- inputText: "Also check the changelog"
-- runFlow: subflows/lower-keyboard.yaml
-- runFlow:
-    file: subflows/leave-thread.yaml
-- extendedWaitUntil:
-    visible: "4 replies & 1 draft.*"
-    timeout: 10000
-- assertVisible: "1 draft.*"
-- waitForAnimationToEnd:
-    timeout: 5000
-- takeScreenshot: manager-thread-drafted
 - runFlow:
     file: subflows/scroll-in.yaml
     env:
@@ -133,6 +113,54 @@ env:
     timeout: 10000
 - assertVisible: ".*Release plan.*"
 - assertNotVisible: "Thread"
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "4 replies.*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- tapOn: "4 replies.*"
+- runFlow:
+    file: subflows/thread-stands.yaml
+- tapOn:
+    id: "thread-composer-field"
+- inputText: "Also check the changelog"
+- runFlow: subflows/lower-keyboard.yaml
+- runFlow:
+    file: subflows/leave-thread.yaml
+- extendedWaitUntil:
+    visible: "4 replies & 1 draft.*"
+    timeout: 10000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Next, someone should write the weekly digest email.*"
+      BESIDE: ${FLOATING_TABS}
+- longPressOn: "Next, someone should write the weekly digest email.*"
+- tapOn: "Reply in thread"
+- runFlow:
+    file: subflows/thread-stands.yaml
+- tapOn:
+    id: "thread-composer-field"
+- inputText: "Holding this until Thursday"
+- runFlow: subflows/lower-keyboard.yaml
+- runFlow:
+    file: subflows/leave-thread.yaml
+- extendedWaitUntil:
+    visible: "Reply in thread, 1 draft.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-thread-drafted
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "4 replies & 1 draft.*"
+      DIRECTION: UP
+      BESIDE: ${FLOATING_TABS}
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: manager-thread-drafted-replies
 - scrollUntilVisible:
     element: "invite-preview.png"
     direction: UP
