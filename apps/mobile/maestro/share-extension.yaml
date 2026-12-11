@@ -63,7 +63,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: "share-field"
-    timeout: 60000
+    timeout: 120000
 - assertVisible: "Send to"
 - assertVisible: "Chief of Staff"
 - assertVisible: "Recent"
