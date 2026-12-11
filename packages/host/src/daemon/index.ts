@@ -1,5 +1,7 @@
 export { hostDeviceWhen, readHostDevice, writeHostDevice } from "../host-device-record.js";
 
+export { SMOLVM_EGRESS_ACTION } from "../node/smolvm-client.js";
+
 export { readSetupStatus, SETUP_STEP, type SetupStatus } from "../setup-status.js";
 
 export {
@@ -9,6 +11,8 @@ export {
 } from "./app-host-command.js";
 
 export { cursorLogin } from "./cursor-login.js";
+
+export { GATEWAY_RELAY_PORTS, gatewayRelay, HOST_VM_GUEST_HOST_NAME } from "./gateway-relay.js";
 
 export { HOST_DAEMON_END, hostDaemon, hostRefusedRest } from "./host-daemon.js";
 

@@ -162,11 +162,23 @@ interface SmolvmAnswer {
 }
 
 export const SMOLVM_EGRESS_ACTION = {
+  ALLOW: "allow",
   DENY: "deny",
 } as const;
 
+export const SMOLVM_TRANSPORT = {
+  TCP: "tcp",
+} as const;
+
+export interface SmolvmPortRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface SmolvmEgressRule {
+  readonly transport?: (typeof SMOLVM_TRANSPORT)[keyof typeof SMOLVM_TRANSPORT];
   readonly cidr: string;
+  readonly ports?: SmolvmPortRange;
   readonly action: (typeof SMOLVM_EGRESS_ACTION)[keyof typeof SMOLVM_EGRESS_ACTION];
 }
 

@@ -9,6 +9,7 @@ import { composeLocalAgents } from "../compose-local-agents.js";
 import { composeSandboxRequests } from "../compose-sandbox-requests.js";
 import { LocalAgentPlatform, type LocalAgentPlatformSeam, Reporter } from "../effect/seams.js";
 import { type HostDevice, hostDeviceWhen, markHostDeviceRefused } from "../host-device-record.js";
+import { gatewayRelay } from "./gateway-relay.js";
 import { hostKeepAwake } from "./host-keep-awake.js";
 import { hostRunnersLeftStopped } from "./host-runners-left.js";
 import { hostServiceStanding } from "./host-standing.js";
@@ -77,6 +78,7 @@ export const hostDaemon = Effect.fnUntraced(function* (options: HostDaemonOption
           client,
           socket: vms.socket,
           arch: platform.deviceArch,
+          relay: yield* gatewayRelay(),
           serve: vms.serve,
           switchedOn: standing.asking,
         }).pipe(Effect.updateService(HttpClient.HttpClient, standing.client));

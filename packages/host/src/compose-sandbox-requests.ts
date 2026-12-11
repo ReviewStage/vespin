@@ -35,6 +35,7 @@ import {
 } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import { type GatewayRelay, gatewayEnvRelayed } from "./daemon/gateway-relay.js";
 import { HOST_VM_EGRESS_RULES, type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { Reporter } from "./effect/seams.js";
 import {
@@ -141,6 +142,7 @@ interface SandboxRequestsDependencies {
   readonly client: SandboxRequestsClient;
   readonly socket: string;
   readonly arch: DeviceArch;
+  readonly relay: GatewayRelay;
   readonly serve: Stream.Stream<HostVmsServe>;
   readonly switchedOn: Stream.Stream<boolean>;
 }
@@ -259,8 +261,9 @@ const keepsHostVmEgressRules = (machine: SmolvmMachine) => {
         rule !== undefined &&
         rule.cidr === kept.cidr &&
         rule.action === kept.action &&
-        rule.transport === undefined &&
-        rule.ports === undefined
+        rule.transport === kept.transport &&
+        rule.ports?.start === kept.ports?.start &&
+        rule.ports?.end === kept.ports?.end
       );
     })
   );
@@ -438,7 +441,13 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
   return { followed, forgotten, forgottenCommands } satisfies CommandFollowing;
 };
 
-const commandAnswers = (socket: string, following: CommandFollowing) => {
+const commandAnswers = (socket: string, following: CommandFollowing, relay: GatewayRelay) => {
+  const execEnv = (env: Readonly<Record<string, string>>) =>
+    Effect.mapError(
+      gatewayEnvRelayed(relay, env),
+      (refused) => new VmStepFailed({ reason: refused.reason }),
+    );
+
   const ownerIds = (name: string, owner: string) =>
     Effect.flatMap(
       smolvmExec(socket, name, { command: ["sh", "-c", OWNER_IDS, "sh", owner], user: ROOT }),
@@ -534,13 +543,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
         const { args } = request;
 
         return Effect.map(
-          smolvmExec(socket, name, {
-            command: args.command,
-            user: args.user,
-            env: args.env,
-            cwd: args.cwd,
-            timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
-          }),
+          Effect.flatMap(execEnv(args.env), (env) =>
+            smolvmExec(socket, name, {
+              command: args.command,
+              user: args.user,
+              env,
+              cwd: args.cwd,
+              timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
+            }),
+          ),
           (exec) =>
             done({
               kind: SANDBOX_REQUEST_KIND.RUN,
@@ -554,13 +565,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       case SANDBOX_REQUEST_KIND.START_COMMAND: {
         const { args } = request;
 
-        return smolvmExecSessionStart(socket, name, {
-          execId: args.commandId,
-          command: args.command,
-          user: args.user,
-          env: args.env,
-          cwd: args.cwd,
-        }).pipe(
+        return Effect.flatMap(execEnv(args.env), (env) =>
+          smolvmExecSessionStart(socket, name, {
+            execId: args.commandId,
+            command: args.command,
+            user: args.user,
+            env,
+            cwd: args.cwd,
+          }),
+        ).pipe(
           Effect.andThen(following.followed(name, args.commandId)),
           Effect.as(done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND })),
         );
@@ -629,7 +642,12 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
   };
 };
 
-const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing) => {
+const vmAnswers = (
+  socket: string,
+  arch: DeviceArch,
+  following: CommandFollowing,
+  relay: GatewayRelay,
+) => {
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
       exec.exitCode === 0
@@ -938,7 +956,7 @@ const vmAnswers = (socket: string, arch: DeviceArch, following: CommandFollowing
       }),
     );
 
-  const commandAnswered = commandAnswers(socket, following);
+  const commandAnswered = commandAnswers(socket, following, relay);
 
   const stepAnswered = (
     name: string,
@@ -977,7 +995,7 @@ export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
 ): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, serve, switchedOn } = dependencies;
+    const { deviceId, client, socket, arch, relay, serve, switchedOn } = dependencies;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
 
@@ -1086,7 +1104,7 @@ export function composeSandboxRequests(
       yield* Effect.forkScoped(Stream.runForEach(serve, servedNow));
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
-      const outcomeOf = vmAnswers(socket, arch, commandFollowing(socket, followers));
+      const outcomeOf = vmAnswers(socket, arch, commandFollowing(socket, followers), relay);
       yield* Effect.forkScoped(followed(answering, outcomeOf));
     }).pipe(Effect.provideContext(services));
 

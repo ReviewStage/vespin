@@ -29,6 +29,7 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { composeSandboxRequests } from "./compose-sandbox-requests.js";
+import type { GatewayOrigin, GatewayRelay } from "./daemon/gateway-relay.js";
 import { type HostVmsServe, SMOLVM_SERVE_STATE } from "./daemon/host-vms.js";
 import { reporterLayer } from "./effect/seams.js";
 import { SMOLVM_MACHINE_STATE, SMOLVM_STREAM } from "./node/smolvm-client.js";
@@ -103,6 +104,18 @@ const HOST_VM_DENIED = [
   "ff00::/8",
   "255.255.255.255/32",
 ].map((cidr) => ({ cidr, action: "deny" }));
+
+const RELAY_PORT = 29_470;
+
+const HOST_VM_RELAYED = [
+  ...["100.96.0.1/32", "127.0.0.1/32"].map((cidr) => ({
+    transport: "tcp",
+    cidr,
+    ports: { start: 29_470, end: 29_473 },
+    action: "allow",
+  })),
+  ...HOST_VM_DENIED,
+];
 
 interface FakeMachine {
   readonly name: string;
@@ -277,7 +290,7 @@ const sessionAnswer = (
 };
 
 const egressOf = (vm: FakeVm, name: string) => {
-  const rules = vm.rules.get(name) ?? HOST_VM_DENIED;
+  const rules = vm.rules.get(name) ?? HOST_VM_RELAYED;
 
   return Array.isArray(rules) && rules.length === 0 ? {} : { egressRules: rules };
 };
@@ -545,7 +558,17 @@ interface Asked {
 
 interface AnsweringOptions extends FakeSmolvmOptions {
   readonly heard?: string[];
+  readonly relayed?: GatewayOrigin[];
 }
+
+const fakeRelay = (relayed: GatewayOrigin[] = []): GatewayRelay => ({
+  portOf: (origin) =>
+    Effect.sync(() => {
+      relayed.push(origin);
+
+      return RELAY_PORT;
+    }),
+});
 
 const answeringAll = (
   vm: FakeVm,
@@ -599,6 +622,7 @@ const answeringAll = (
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      relay: fakeRelay(options.relayed),
       serve: Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: false }),
       switchedOn: Stream.make(true),
     });
@@ -757,6 +781,7 @@ const hosting = (queued: readonly Queued[], options: HostingOptions = {}) =>
       client,
       socket,
       arch: DEVICE_ARCH.ARM64,
+      relay: fakeRelay(),
       serve:
         options.serve ??
         Stream.make({ state: SMOLVM_SERVE_STATE.ANSWERING, restarted: options.restarted ?? true }),
@@ -836,7 +861,7 @@ describe("composeSandboxRequests", () => {
         memoryMb: 8192,
         network: true,
         env: { NO_COLOR: "1" },
-        egressRules: HOST_VM_DENIED,
+        egressRules: HOST_VM_RELAYED,
       });
 
       const [, made] = calls.filter((call) => call.path.endsWith("/exec"));
@@ -947,11 +972,11 @@ describe("composeSandboxRequests", () => {
     { kind: SANDBOX_REQUEST_KIND.START, standing: SMOLVM_MACHINE_STATE.STOPPED },
     { kind: SANDBOX_REQUEST_KIND.RESUME, standing: SMOLVM_MACHINE_STATE.PAUSED },
   ] as const)(
-    "refuses to wake a VM made before the local-network rules, keeping it ($kind)",
+    "refuses to wake a VM made before the gateway relay's rules, keeping it ($kind)",
     ({ kind, standing }) =>
       Effect.gen(function* () {
         const vm = fakeVm();
-        vm.rules.set(SANDBOX, []);
+        vm.rules.set(SANDBOX, HOST_VM_DENIED);
 
         const { outcomes, calls } = yield* answeringAll(vm, [{ kind, args: {} }], standing);
 
@@ -1358,6 +1383,87 @@ describe("composeSandboxRequests", () => {
           timeoutSeconds: 2,
         },
       ]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "points plain http on this machine at its relay port, keeping the path",
+      url: "http://127.0.0.1:8317/v1",
+      relayed: [{ host: "127.0.0.1", port: 8317 }],
+      sent: "http://host.smolvm.internal:29470/v1",
+    },
+    {
+      name: "points plain http on the tailnet at its relay port",
+      url: "http://box.tail1234.ts.net",
+      relayed: [{ host: "box.tail1234.ts.net", port: 80 }],
+      sent: "http://host.smolvm.internal:29470",
+    },
+    {
+      name: "leaves a public gateway as it is",
+      url: "https://gateway.example.com/v1",
+      relayed: [],
+      sent: "https://gateway.example.com/v1",
+    },
+  ])("$name in a command's env", ({ url, relayed, sent }) =>
+    Effect.gen(function* () {
+      const seen: GatewayOrigin[] = [];
+      const env = { OPENAI_BASE_URL: url, OPENAI_API_KEY: "sk-test" };
+
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.RUN,
+            args: { command: ["git", "status"], user: "agent", env, timeoutMs: 1_000 },
+          },
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: { commandId: COMMAND_ID, command: ["node", "runner.js"], user: "agent", env },
+          },
+        ],
+        "running",
+        { relayed: seen },
+      );
+
+      expect(outcomes.map((outcome) => outcome.outcome)).toEqual([
+        SANDBOX_OUTCOME.DONE,
+        SANDBOX_OUTCOME.DONE,
+      ]);
+      expect(seen).toEqual([...relayed, ...relayed]);
+      expect(calls.filter((call) => call.method === "POST").map((call) => call.body)).toEqual([
+        expect.objectContaining({ env: { OPENAI_BASE_URL: sent, OPENAI_API_KEY: "sk-test" } }),
+        expect.objectContaining({ env: { OPENAI_BASE_URL: sent, OPENAI_API_KEY: "sk-test" } }),
+      ]);
+    }),
+  );
+
+  it.effect("refuses a command whose gateway is https on this machine's network", () =>
+    Effect.gen(function* () {
+      const { outcomes, calls } = yield* answeringAll(
+        fakeVm(),
+        [
+          {
+            kind: SANDBOX_REQUEST_KIND.START_COMMAND,
+            args: {
+              commandId: COMMAND_ID,
+              command: ["node", "runner.js"],
+              user: "agent",
+              env: { ANTHROPIC_BASE_URL: "https://box.tail1234.ts.net:8317" },
+            },
+          },
+        ],
+        "running",
+      );
+
+      expect(outcomes).toEqual([
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          reason:
+            "a VM reaches a gateway on this machine's network only over plain http; give its URL as http",
+        },
+      ]);
+      expect(calls).toEqual([]);
     }),
   );
 

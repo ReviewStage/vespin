@@ -21,8 +21,15 @@ import { parseArgs } from "node:util";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 import { SANDBOX_IMAGE_REPOSITORY } from "@repo/features/sandbox-request-wire";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
-import { DARWIN_HOST, HOST_VM_EGRESS_RULES } from "@repo/host/daemon";
-import { Schema } from "effect";
+import {
+  DARWIN_HOST,
+  GATEWAY_RELAY_PORTS,
+  gatewayRelay,
+  HOST_VM_EGRESS_RULES,
+  HOST_VM_GUEST_HOST_NAME,
+  SMOLVM_EGRESS_ACTION,
+} from "@repo/host/daemon";
+import { Effect, Schema } from "effect";
 
 const SMOLVM_MACHINES = "/api/v1/machines";
 
@@ -121,6 +128,8 @@ const GUEST = {
 } as const;
 
 const ROUTER_PORTS = [80, 53] as const;
+
+const MAC_LOOPBACK = "127.0.0.1";
 
 const TAILNET_V4 = "100.64.0.0/10";
 
@@ -569,6 +578,32 @@ const listening = () =>
     });
   });
 
+const echoing = () =>
+  new Promise<Listener>((resolve, reject) => {
+    let hits = 0;
+
+    const server = createServer((socket) => {
+      hits += 1;
+      socket.on("error", () => socket.destroy());
+      socket.pipe(socket);
+    });
+
+    server.on("error", reject);
+    server.listen({ host: MAC_LOOPBACK, port: 0 }, () => {
+      const { port } = decodeListening(server.address());
+      resolve({ port, hits: () => hits, close: () => server.close() });
+    });
+  });
+
+const freeOnMac = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen({ host: MAC_LOOPBACK, port, exclusive: true }, () =>
+      server.close(() => resolve(true)),
+    );
+  });
+
 const routeFacts = () => {
   const lines = execFileSync("route", ["-n", "get", "default"], { encoding: "utf8" });
   const field = (key: string) => new RegExp(`${key}:\\s*(\\S+)`, "u").exec(lines)?.[1];
@@ -587,7 +622,12 @@ const inIpv4Range = (address: string, cidr: string) => {
 };
 
 const deniedIpv4 = (address: string) =>
-  HOST_VM_EGRESS_RULES.some((rule) => rule.cidr.includes(".") && inIpv4Range(address, rule.cidr));
+  HOST_VM_EGRESS_RULES.some(
+    (rule) =>
+      rule.action === SMOLVM_EGRESS_ACTION.DENY &&
+      rule.cidr.includes(".") &&
+      inIpv4Range(address, rule.cidr),
+  );
 
 const macAddresses = (iface: string | undefined) => {
   const all = Object.entries(networkInterfaces()).flatMap(([name, list]) =>
@@ -690,6 +730,112 @@ const infoProbe = async (
   );
 };
 
+const roundTrip = async (run: Run, vm: string, port: number) => {
+  const sent = `vespin-relay-${randomBytes(8).toString("hex")}`;
+  const probe = `timeout ${WAIT.PROBE_SECONDS + 2} bash -c 'exec 3<>"/dev/tcp/$0/$1" && printf %s "$2" >&3 && timeout ${WAIT.PROBE_SECONDS} head -c "\${#2}" <&3' ${HOST_VM_GUEST_HOST_NAME} ${port} ${sent}`;
+  const { value, ms } = await timed(() => ran(run, vm, probe, WAIT.PROBE_SECONDS + 5));
+
+  return {
+    echoed: value.stdout === sent,
+    ms,
+    words: value.stderr.trim().split("\n").at(-1) || `exit ${value.exitCode}`,
+  };
+};
+
+const unboundRelayPort = async (bound: number) => {
+  for (let port = GATEWAY_RELAY_PORTS.start; port <= GATEWAY_RELAY_PORTS.end; port += 1) {
+    if (port !== bound && (await freeOnMac(port))) return port;
+  }
+
+  return undefined;
+};
+
+const relayProbed = async (
+  run: Run,
+  vm: string,
+  controlled: boolean,
+  bind: (port: number) => Promise<{ readonly port: number } | { readonly refused: string }>,
+) => {
+  const origin = await echoing();
+
+  try {
+    const relayed = await bind(origin.port);
+
+    if ("refused" in relayed) {
+      return report(
+        run,
+        OUTCOME.FAIL,
+        "relay bound",
+        `— the relay took no port: ${relayed.refused}`,
+      );
+    }
+
+    const bound = relayed.port;
+
+    const through = await roundTrip(run, vm, bound);
+    checked(
+      run,
+      through.echoed && origin.hits() > 0,
+      `relay round-trip ${HOST_VM_GUEST_HOST_NAME}:${bound} → Mac ${MAC_LOOPBACK}:${origin.port}`,
+      through.echoed
+        ? `— echoed in ${seconds(through.ms)}`
+        : `— no echo (${through.words}; origin saw ${origin.hits()} connections)`,
+    );
+    const unbound = await unboundRelayPort(bound);
+
+    if (unbound === undefined) {
+      report(
+        run,
+        OUTCOME.FAIL,
+        "refused relay port (unbound)",
+        `— every other relay port is in use on this Mac`,
+      );
+    } else {
+      const before = origin.hits();
+      const stray = await roundTrip(run, vm, unbound);
+      const failed = refusalWords(stray.echoed || origin.hits() > before, false, through.echoed);
+      checked(
+        run,
+        failed === undefined,
+        `refused relay port ${HOST_VM_GUEST_HOST_NAME}:${unbound} (unbound)`,
+        failed ?? `— no echo, closed in ${seconds(stray.ms)} (${stray.words})`,
+      );
+    }
+
+    await refusedProbe(
+      run,
+      vm,
+      origin,
+      controlled && through.echoed,
+      "Mac loopback port beside the relay",
+      GUEST.GATEWAY_V4,
+      origin.port,
+    );
+  } finally {
+    origin.close();
+  }
+};
+
+const gatewayRelayed = (run: Run, vm: string, controlled: boolean) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.flatMap(gatewayRelay(), (relay) =>
+        Effect.promise(() =>
+          relayProbed(run, vm, controlled, (port) =>
+            Effect.runPromise(
+              relay.portOf({ host: MAC_LOOPBACK, port }).pipe(
+                Effect.map((bound) => ({ port: bound })),
+                Effect.catchTag("GatewayRefused", ({ reason }) =>
+                  Effect.succeed({ refused: reason }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
 const publicOpen = async (run: Run, vm: string) => {
   const curl = await ran(
     run,
@@ -728,6 +874,12 @@ const serveEnvironment = (run: Run) => {
     /(?:^|\s)SMOLVM_ALLOW_HOST_LOOPBACK=0(?:\s|$)/u.test(environment),
     "serve env SMOLVM_ALLOW_HOST_LOOPBACK=0",
     `smolvm serve pid ${pid}`,
+  );
+  checked(
+    run,
+    !/(?:^|\s)SMOLVM_(?:PUBLISH_ADDR|EGRESS_FLOOR|EGRESS_ALLOW_PRIVATE)=/u.test(environment),
+    "serve env sets no egress floor of its own",
+    `smolvm serve pid ${pid}: no SMOLVM_PUBLISH_ADDR, SMOLVM_EGRESS_FLOOR or SMOLVM_EGRESS_ALLOW_PRIVATE`,
   );
 };
 
@@ -799,6 +951,7 @@ const networkRules = async (run: Run, vm: string) => {
     }
 
     await refusedProbe(run, vm, listener, controlled, "link-local metadata", GUEST.METADATA, 80);
+    await gatewayRelayed(run, vm, controlled);
     await infoProbe(run, vm, "Mac public IPv4", mac.publicV4, listener.port);
     await infoProbe(run, vm, "Mac global IPv6", mac.globalV6, listener.port);
 

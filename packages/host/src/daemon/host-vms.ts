@@ -14,6 +14,7 @@ import { ChildProcess, type ChildProcessSpawner } from "effect/process";
 import { Reporter } from "../effect/seams.js";
 import {
   SMOLVM_EGRESS_ACTION,
+  SMOLVM_TRANSPORT,
   type SmolvmEgressRule,
   smolvmBootId,
   smolvmDelete,
@@ -21,6 +22,7 @@ import {
   smolvmHealth,
   smolvmMachineNames,
 } from "../node/smolvm-client.js";
+import { GATEWAY_RELAY_PORTS } from "./gateway-relay.js";
 import {
   SMOLVM_SERVE_ROUTE,
   type SmolvmPlaces,
@@ -56,9 +58,22 @@ const HOST_VM_DENIED_RANGES = [
   "255.255.255.255/32",
 ] as const;
 
-export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = HOST_VM_DENIED_RANGES.map(
-  (cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY }),
-);
+const HOST_VM_GUEST_GATEWAY = "100.96.0.1";
+
+const HOST_LOOPBACK = "127.0.0.1";
+
+const relayAllowed = (address: string): SmolvmEgressRule => ({
+  transport: SMOLVM_TRANSPORT.TCP,
+  cidr: `${address}/32`,
+  ports: GATEWAY_RELAY_PORTS,
+  action: SMOLVM_EGRESS_ACTION.ALLOW,
+});
+
+export const HOST_VM_EGRESS_RULES: readonly SmolvmEgressRule[] = [
+  relayAllowed(HOST_VM_GUEST_GATEWAY),
+  relayAllowed(HOST_LOOPBACK),
+  ...HOST_VM_DENIED_RANGES.map((cidr) => ({ cidr, action: SMOLVM_EGRESS_ACTION.DENY })),
+];
 
 const SERVE_UP_WITHIN = Duration.seconds(60);
 
