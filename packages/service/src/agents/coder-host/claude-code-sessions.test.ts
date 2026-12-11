@@ -87,6 +87,7 @@ import {
   macSeenNow,
   requestOf,
 } from "../../testing/host-mac-fake.js";
+import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import { sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchBearer,
