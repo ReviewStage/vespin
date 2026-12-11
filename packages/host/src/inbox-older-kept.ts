@@ -26,6 +26,7 @@ export interface OlderPageRead {
 }
 
 const keptInboxOlderSchema = Schema.Struct({
+  workspaceId: Schema.optionalKey(Schema.String),
   rows: Schema.Array(placedInboxItemSchema),
   before: Schema.optionalKey(Schema.String),
   starts: Schema.optionalKey(
@@ -45,6 +46,7 @@ type OlderPageAnswer =
 export interface InboxOlderKeep {
   readonly page: (
     userId: string,
+    workspaceId: string | undefined,
     before: string | undefined,
     read: (before: string | undefined) => Effect.Effect<OlderPageRead | undefined>,
     drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>,
@@ -130,6 +132,7 @@ function windowOfStanding(
 
 interface Holding {
   readonly userId: string;
+  readonly workspaceId: string | undefined;
   window: OlderWindow | undefined;
   holders: Holders;
   unverified: readonly PlacedInboxItem[];
@@ -162,15 +165,20 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
         return now !== undefined && reachedRow(now, holders) ? now : undefined;
       });
 
-      return kept.keep(held.userId, { ...run, holders: holdersOf(run.rows, holders) });
+      return kept.keep(held.userId, {
+        ...(held.workspaceId === undefined ? undefined : { workspaceId: held.workspaceId }),
+        ...run,
+        holders: holdersOf(run.rows, holders),
+      });
     });
 
   const drawKept = (held: Holding, drawHolders: (rows: TaskListLiveRows) => Effect.Effect<void>) =>
     Effect.gen(function* () {
       const stored = kept === undefined ? undefined : yield* kept.loaded(held.userId);
 
-      if (stored === undefined || holding !== held) return;
-      const { holders, ...window } = stored;
+      if (stored === undefined || holding !== held || stored.workspaceId !== held.workspaceId)
+        return;
+      const { holders, workspaceId: _workspaceId, ...window } = stored;
       const drawn = windowOfStanding(window, (row) => (reachedRow(row, holders) ? row : undefined));
 
       if (drawn.rows.length === 0) return;
@@ -198,11 +206,12 @@ export function inboxOlderKeep(dependencies: InboxOlderKeepDependencies): InboxO
       return landed;
     });
 
-  const page: InboxOlderKeep["page"] = (userId, before, read, drawHolders) =>
+  const page: InboxOlderKeep["page"] = (userId, workspaceId, before, read, drawHolders) =>
     Effect.gen(function* () {
-      if (holding?.userId !== userId) {
+      if (holding?.userId !== userId || holding.workspaceId !== workspaceId) {
         holding = {
           userId,
+          workspaceId,
           window: undefined,
           holders: { tasks: [], agents: [] },
           unverified: [],

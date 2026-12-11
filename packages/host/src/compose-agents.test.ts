@@ -2291,7 +2291,7 @@ function olderReadTwoPages(stateRoot: string) {
 }
 
 it.effect(
-  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, and All pages on past them",
+  "All's older items read before a relaunch draw at once with the task they stand on, the pages read again let go of one deleted since without moving the rest, All pages on past them, and another workspace pages from its own first page",
   () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("compose-agents-older-");
@@ -2328,6 +2328,13 @@ it.effect(
       assert.deepEqual(
         after.asked.filter((each) => each.startsWith("inbox-older:")),
         ["inbox-older:", "inbox-older:page-2", "inbox-older:page-3"],
+      );
+
+      yield* after.acts.AGENTS_INBOX_OLDER_PAGE({ workspaceId: "workspace-elsewhere" });
+      assert.deepEqual(
+        after.asked.filter((each) => each.startsWith("inbox-older:")).slice(3),
+        ["inbox-older:"],
+        "another workspace pages from its own first page, never past All's",
       );
       yield* after.quit;
     }).pipe(Effect.provide(localPlatform)),

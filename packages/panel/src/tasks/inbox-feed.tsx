@@ -3260,8 +3260,7 @@ function OpenedFeed({
   if (landed && handledReachable && shown && !olderReached) setOlderReached(true);
 
   const pagingOlder = olderReached && shown;
-  const inboxOlder = useInboxOlderPages(readerId, pagingOlder);
-  const handledChained = handledOpen || (handledReachable && inboxOlder.landed === 0);
+  const inboxOlder = useInboxOlderPages(readerId, workspaceId, pagingOlder);
 
   const cards = useMemo(() => openCards(laidOut, sectionsOpen), [laidOut, sectionsOpen]);
 
@@ -3510,9 +3509,9 @@ function OpenedFeed({
   const olderNear = useCallback(
     (near: boolean) => {
       if (near && pagingThreads) olderThreads?.();
-      olderItemsAtEnd(near && handledChained);
+      olderItemsAtEnd(near && handledReachable);
     },
-    [pagingThreads, olderThreads, olderItemsAtEnd, handledChained],
+    [pagingThreads, olderThreads, olderItemsAtEnd, handledReachable],
   );
 
   const olderReach =

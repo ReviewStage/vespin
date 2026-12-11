@@ -580,13 +580,15 @@ test("an inbox landing after the window draws, with Handled folded, reads nothin
   assert.deepEqual(asked, []);
 });
 
-test("an inbox with nothing handled yet reads its older page with no Handled to open", async () => {
+test("an inbox with nothing handled yet pages its workspace's older items until one draws, with no Handled to open", async () => {
   handInbox([SUBJECT]);
-  const asked: (string | undefined)[] = [];
+  const asked: { readonly before?: string; readonly workspaceId?: string }[] = [];
 
   fakeActPort({
-    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async ({ before }) => {
-      asked.push(before);
+    [ACT_KIND.AGENTS_INBOX_OLDER_PAGE]: async (page) => {
+      asked.push(page);
+
+      if (page.before === undefined) return { next: "older" };
       await layAppState(() => ({ [LIVE_READ.INBOX_OLDER]: itemsRead([RENAMED]) }));
 
       return {};
@@ -597,5 +599,5 @@ test("an inbox with nothing handled yet reads its older page with no Handled to 
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
 
-  assert.deepEqual(asked, [undefined]);
+  assert.deepEqual(asked, [{ workspaceId: ACME.id }, { before: "older", workspaceId: ACME.id }]);
 });

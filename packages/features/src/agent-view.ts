@@ -1362,6 +1362,7 @@ export type AgentInboxReadAllView = typeof agentInboxReadAllViewSchema.Type;
 
 export const agentInboxOlderPageParamsSchema = EffectSchema.Struct({
   before: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  workspaceId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type AgentInboxOlderPageParams = typeof agentInboxOlderPageParamsSchema.Type;

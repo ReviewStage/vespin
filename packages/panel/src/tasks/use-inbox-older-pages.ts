@@ -10,12 +10,22 @@ export interface InboxOlderPages {
   readonly landed: number;
 }
 
-export function useInboxOlderPages(readerId: string | undefined, shown: boolean): InboxOlderPages {
+export function useInboxOlderPages(
+  readerId: string | undefined,
+  workspaceId: string | undefined,
+  shown: boolean,
+): InboxOlderPages {
   const [failed, setFailed] = useState(false);
   const [landed, setLanded] = useState(0);
 
-  const [{ paging, onAtEnd }] = useState(() => {
-    const ask = inboxOlderPageAsk((page) => askAct(ACT_KIND.AGENTS_INBOX_OLDER_PAGE, page));
+  const [{ paging, onAtEnd, workspaces }] = useState(() => {
+    const workspaceScopes = new Set<string>();
+
+    const ask = inboxOlderPageAsk(
+      (page) => askAct(ACT_KIND.AGENTS_INBOX_OLDER_PAGE, page),
+      (scope) => (workspaceScopes.has(scope) ? scope : undefined),
+    );
+
     let refused = false;
 
     const paged = settledPaging<string>(
@@ -36,11 +46,12 @@ export function useInboxOlderPages(readerId: string | undefined, shown: boolean)
       paged.onRunEnd(reached);
     };
 
-    return { paging: paged, onAtEnd: atEnd };
+    return { paging: paged, onAtEnd: atEnd, workspaces: workspaceScopes };
   });
 
   useEffect(() => {
-    paging.show(shown ? readerId : undefined);
+    if (workspaceId !== undefined) workspaces.add(workspaceId);
+    paging.show(shown ? (workspaceId ?? readerId) : undefined);
   });
 
   useEffect(() => () => paging.show(undefined), [paging]);
