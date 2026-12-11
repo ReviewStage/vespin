@@ -1,3 +1,4 @@
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_STATUS } from "@repo/features/agent-wire";
 import {
   INBOX_ASK,
@@ -22,6 +23,8 @@ import {
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
+import { SOUND_WHEN } from "@repo/settings";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppManagerChat, AppTranscript } from "./app-state.js";
 
@@ -63,7 +66,7 @@ const SETUP_CASES: readonly SetupCase[] = [
     said: "Bigger sandboxes cost the workspace more, so it's your call.",
     ask: {
       card: SETUP_CARD.CONFIRM,
-      key: "environment-sandbox",
+      key: SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX,
       title: "Sandbox size",
       change: { from: 2, to: 8 },
     },
@@ -74,7 +77,7 @@ const SETUP_CASES: readonly SetupCase[] = [
     said: "Codex agents need your OpenAI key. Add it in Settings, so it never passes through this chat.",
     ask: {
       card: SETUP_CARD.HAND_OFF,
-      key: "api-key-openai",
+      key: SETTINGS_SEARCH_ROW.API_KEY_OPENAI,
       title: "Add your OpenAI key",
       detail: "Settings › Agents › OpenAI",
     },
@@ -134,7 +137,7 @@ const SETUP_CASES: readonly SetupCase[] = [
       card: SETUP_CARD.CONFIRM,
       key: "agentPermissionMode",
       title: "Default permissions",
-      change: { from: "ask", to: "auto" },
+      change: { from: AGENT_PERMISSION_MODE.ASK, to: AGENT_PERMISSION_MODE.AUTO },
     },
     reply: INBOX_REPLY.APPROVED,
   },
@@ -145,11 +148,11 @@ const RESULTS: readonly SetupResult[] = [
     kind: SETUP_RESULT.DONE,
     key: "soundWhen",
     title: "Play a sound",
-    change: { from: "off", to: "always" },
+    change: { from: SOUND_WHEN.OFF, to: SOUND_WHEN.ALWAYS },
   },
   {
     kind: SETUP_RESULT.CANT,
-    key: "delete-account",
+    key: SETTINGS_SEARCH_ROW.DELETE_ACCOUNT,
     title: "Delete account",
     reason: "Deleting your account is done in Settings, not from a chat.",
   },
