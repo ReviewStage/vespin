@@ -242,3 +242,53 @@ it.effect(
       });
     }).pipe(Effect.provide([NodeFileSystem.layer, NodePath.layer])),
 );
+
+it.effect(
+  "a picture refused under the header the account has since renewed is answered under the renewed bearer, with no second renewal to wait on",
+  () =>
+    Effect.gen(function* () {
+      vi.spyOn(globalThis, "fetch").mockImplementation(accountService);
+
+      const phone = yield* signedInAccount({
+        kernel: hostKernelOver({
+          stateRoot: yield* temporaryDirectoryScoped("account-picture-renewed-"),
+          runMode: runModeFor({ capture: false, fixture: false }),
+          accountBaseUrl: ACCOUNT_BASE_URL,
+          now: () => 0,
+          createId: () => "id",
+          report: () => undefined,
+          emit: () => undefined,
+        }),
+        machine: Layer.succeed(AppIdentity, {
+          appVersion: "0.0.0-test",
+          packaged: false,
+          platform: PRODUCT_PLATFORM.IOS,
+        }),
+        screensInProcess: true,
+      });
+
+      assert.deepEqual(yield* phone.acts.ACCOUNT_PICTURE_HEADER(undefined), {
+        origin: SERVICE_BASE_URL,
+        headers: { authorization: "Bearer access-1", accept: "video/mp4" },
+      });
+
+      yield* Effect.ignore(phone.session.token.refreshAccount());
+
+      assert.deepEqual(
+        yield* phone.acts.ACCOUNT_PICTURE_SOURCE({
+          owner: PICTURE_OWNER.AGENT,
+          agentId: "agent-1",
+          pictureId: "picture-1",
+          renew: true,
+        }),
+        {
+          uri: `${SERVICE_BASE_URL}/api/agents/agent-1/pictures/picture-1`,
+          headers: { authorization: "Bearer access-2", accept: "video/mp4" },
+        },
+      );
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => vi.restoreAllMocks())),
+      Effect.provideService(FetchHttpClient.Fetch, accountService),
+      Effect.provide([NodeFileSystem.layer, NodePath.layer]),
+    ),
+);
