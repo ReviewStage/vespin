@@ -299,7 +299,7 @@ export const SIDE_PANEL_HOLDER = {
   INBOX: "inbox",
 } as const;
 
-export type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER];
+type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER];
 
 function sameReadPlace(a: FileReadPlace, b: FileReadPlace): boolean {
   if ("taskId" in a) return "taskId" in b && a.taskId === b.taskId;
