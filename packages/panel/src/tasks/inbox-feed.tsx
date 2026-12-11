@@ -1929,6 +1929,7 @@ function ManagerThreadCard({
     skills,
     managerAgents,
   } = useManagerAsks(read.agentId, tasks, agents);
+
   const threadAsks = threadPage?.asks;
 
   const asks = useMemo(
