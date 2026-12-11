@@ -22,6 +22,7 @@ import {
   inboxThreadSlideOf,
   inboxThreadWithOlder,
   inboxTodoTicks,
+  SETUP_CARD,
   standingAsk,
 } from "./inbox-wire.js";
 
@@ -118,6 +119,24 @@ test.each([
     assert.equal(inboxThreadSend(thread, draft, false)?.answers, undefined);
   },
 );
+
+test("words on a setup ask stay a message, even from the member it waits on", () => {
+  const ask = {
+    type: INBOX_ASK.SETUP,
+    card: SETUP_CARD.CONNECT,
+    key: "gmail",
+    title: "Connect Gmail",
+    status: INBOX_ASK_STATUS.OPEN,
+  } satisfies InboxReadAsk;
+
+  const thread = [{ ...said(1), id: ASK_ID, ask }];
+  const draft = { ...EMPTY_INBOX_DRAFT, note: "Which account?" };
+
+  assert.deepEqual(inboxThreadSend(thread, draft, true), {
+    text: "Which account?",
+    attachments: [],
+  });
+});
 
 test("a pick whose ask is not loaded still draws its chip, from the answer alone", () => {
   const answered = answeredAsk(undefined, {
