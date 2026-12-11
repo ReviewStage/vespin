@@ -108,7 +108,7 @@ import type { RunnerSessionsOptions } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { agentFailureOf } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
-import { TurnQueue, type TurnQueueService } from "./turn-delivery.js";
+import { TURN_SENT, TurnQueue, type TurnQueueService } from "./turn-delivery.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -1363,7 +1363,12 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const published: QueuedAgentTurn[] = [];
 
         const queue: TurnQueueService = {
-          publish: (turn) => Effect.sync(() => void published.push(turn)),
+          publish: (turn) =>
+            Effect.sync(() => {
+              published.push(turn);
+
+              return TURN_SENT.SENT;
+            }),
         };
 
         yield* changedAgent(userId, agent, { permissionMode: AGENT_PERMISSION_MODE.ASK }).pipe(

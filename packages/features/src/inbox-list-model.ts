@@ -81,14 +81,19 @@ export const SEARCHING_OLDER_INBOX = "Searching older items…";
 
 export const INBOX_NOT_READ = "The inbox could not be read.";
 
-export type InboxKnownAsk = Extract<InboxReadAsk, { type: InboxAsk["type"] }>;
+const DRAWN_ASKS: readonly string[] = [INBOX_ASK.DECIDE, INBOX_ASK.DO, INBOX_ASK.ANSWER];
+
+export type InboxKnownAsk = Extract<
+  InboxReadAsk,
+  { type: Exclude<InboxAsk["type"], typeof INBOX_ASK.SETUP> }
+>;
 
 export type InboxDecideAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.DECIDE }>;
 
 export type InboxDoAsk = Extract<InboxKnownAsk, { type: typeof INBOX_ASK.DO }>;
 
 export function knownAsk(ask: InboxReadAsk): ask is InboxKnownAsk {
-  return Object.values<string>(INBOX_ASK).includes(ask.type);
+  return DRAWN_ASKS.includes(ask.type);
 }
 
 export function awaitsNod(row: Pick<InboxRow, "status" | "digest">): boolean {

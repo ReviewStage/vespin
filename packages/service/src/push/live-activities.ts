@@ -13,6 +13,7 @@ import {
   listRunningAgentTurns,
   type RunningAgentTurn,
   readAgentManagers,
+  readNextSnoozeEnd,
   recordAgentsWidgetPushed,
   recordLiveActivityEnded,
   recordLiveActivityPushed,
@@ -41,6 +42,7 @@ import {
   type DueCheckHandler,
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
+import { afterResponse } from "../http/after-response.js";
 import { inboxWaitingCount } from "../inbox/inbox-store.js";
 import { type LateCatches, lateAmong } from "../maintenance/late-catch.js";
 import {
@@ -93,7 +95,7 @@ const NOTHING_SHOWN: LiveActivityContentState = { running: 0, waiting: 0, agents
 
 interface ShownState {
   readonly state: LiveActivityContentState;
-  readonly cutAt: number | null;
+  readonly changesAt: number | null;
 }
 
 interface LiveActivityNext {
@@ -230,7 +232,9 @@ function shownStateOf(
       ...(yield* managerRowsOf(userId, running)),
     };
 
-    return { state, cutAt: cutOf(running) };
+    const snoozeEnds = yield* readNextSnoozeEnd(userId, new Date(now));
+
+    return { state, changesAt: earliestOf([cutOf(running), snoozeEnds?.getTime() ?? null]) };
   });
 }
 
@@ -308,11 +312,15 @@ function activityEnds(activity: ActivityRead & { readonly startedAt: Date }, now
   return started + Duration.toMillis(LIVE_ACTIVITY_PUSH.LIFETIME);
 }
 
-function standingDue(activity: ActivityRead, cutAt: number | null, now: number): LiveActivityNext {
+function standingDue(
+  activity: ActivityRead,
+  changesAt: number | null,
+  now: number,
+): LiveActivityNext {
   if (activity.startedAt === null) return NOTHING_DUE;
   const ends = activityEnds({ ...activity, startedAt: activity.startedAt }, now);
 
-  return { dueAt: cutAt === null ? ends : Math.min(ends, cutAt), failed: false };
+  return { dueAt: changesAt === null ? ends : Math.min(ends, changesAt), failed: false };
 }
 
 function failedAt(now: number): LiveActivityNext {
@@ -400,7 +408,7 @@ function startOn(
 
         const started = { startedAt: claimedAt, activityToken: null, sentAt: claimedAt };
 
-        return standingDue(started, shown.cutAt, now);
+        return standingDue(started, shown.changesAt, now);
       }
 
       if (delivery === APNS_DELIVERY.FAILED) return failedAt(now);
@@ -529,7 +537,7 @@ function refreshPhone(
 
     if (!wanted) return yield* endOn(userId, phone, read, state, now);
     const sentState = JSON.stringify(state);
-    const standing = standingDue(phone, shown.cutAt, now);
+    const standing = standingDue(phone, shown.changesAt, now);
 
     if (phone.startedAt === null || phone.activityToken === null || sentState === phone.sentState) {
       return standing;
@@ -620,10 +628,10 @@ function refreshWidgetOn(
 ): Effect.Effect<LiveActivityNext, StoreFailure, DatabaseServices | ApnsSender> {
   return Effect.gen(function* () {
     if (phone.notify === PUSH_NOTIFY.NEVER) return NOTHING_DUE;
-    const { state, cutAt } = shown;
+    const { state, changesAt } = shown;
     const sentState = JSON.stringify(state);
     const pushAt = widgetPushAt(phone, state, sentState, now);
-    const settled = { dueAt: cutAt, failed: false };
+    const settled = { dueAt: changesAt, failed: false };
 
     if (pushAt === null) return settled;
 
@@ -720,14 +728,15 @@ function refreshedLiveActivity(
   });
 }
 
-const armedFor = (userId: string, dueAt: number) =>
+const outsideTransaction = <A, E>(work: Effect.Effect<A, E, DatabaseServices>) =>
   Effect.flatMap(SqlClient.SqlClient, (client) =>
-    armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }).pipe(
-      Effect.updateContext((context: Context.Context<DatabaseServices>) =>
-        Context.omit(client.transactionService)(context),
-      ),
+    Effect.updateContext(work, (context: Context.Context<DatabaseServices>) =>
+      Context.omit(client.transactionService)(context),
     ),
   );
+
+const armedFor = (userId: string, dueAt: number) =>
+  outsideTransaction(armDueCheck({ kind: DUE_CHECK_KIND.LIVE_ACTIVITY, id: userId, dueAt }));
 
 function refreshedAndArmed(
   userId: string,
@@ -772,6 +781,27 @@ export function refreshLiveActivitiesOfTurn(turn: {
       { discard: true },
     );
   });
+}
+
+export function refreshLiveActivitiesAfterResponse(
+  userIds: readonly (string | null)[],
+): Effect.Effect<void, never, DatabaseServices> {
+  const members = [...new Set(userIds.filter((userId) => userId !== null))];
+
+  return afterResponse(
+    "a changed live activity's refresh",
+    outsideTransaction(Effect.forEach(members, refreshedOrLogged, { discard: true })),
+  );
+}
+
+export function refreshAgentLiveActivitiesAfterResponse(agent: {
+  readonly userId: string;
+  readonly conversationId: string;
+}): Effect.Effect<void, never, DatabaseServices> {
+  return afterResponse(
+    "a changed agent's live activities",
+    outsideTransaction(refreshLiveActivitiesOfTurn(agent)),
+  );
 }
 
 export const liveActivityDueCheck: DueCheckHandler = {

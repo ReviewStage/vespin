@@ -20,6 +20,7 @@ export const MAINTENANCE_SWEEP = {
 export const MAINTENANCE_RECONCILE = {
   MAX_DURATION_SECONDS: 300,
   CRONTAB: "*/10 * * * *",
+  PERIOD: Duration.minutes(10),
   TIMER_GRACE: Duration.minutes(2),
   OVERDUE_PER_KIND: 1_000,
   TURN_QUEUED_FOR: Duration.minutes(2),

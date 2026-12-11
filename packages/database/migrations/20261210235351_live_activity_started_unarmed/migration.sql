@@ -1,0 +1,1 @@
+CREATE INDEX "live_activity_started_unarmed_idx" ON "live_activity" ("started_at") WHERE "started_at" is not null and "refresh_due_at" is null;

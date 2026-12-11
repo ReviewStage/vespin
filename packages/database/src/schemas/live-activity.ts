@@ -23,5 +23,8 @@ export const liveActivity = pgTable(
     index("live_activity_refresh_due_at_idx")
       .on(table.refreshDueAt)
       .where(sql`${table.refreshDueAt} is not null`),
+    index("live_activity_started_unarmed_idx")
+      .on(table.startedAt)
+      .where(sql`${table.startedAt} is not null and ${table.refreshDueAt} is null`),
   ],
 );

@@ -1,13 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
-import { pruneSyncLog } from "@repo/database/models/sync-log";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
-import { resumeWaitedTurns } from "../agents/coder-host/steer.js";
-import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
@@ -58,10 +55,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     request,
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
-    pruneSyncLog: (now) => pruneSyncLog(new Date(now)),
-    republishTurns: republishQueuedTurns,
     keepSandboxesUp: keepRunningSandboxesUp,
-    resumeWaitedTurns,
     releaseHeldPushes,
     refreshLiveActivities: (_now, late) => refreshLiveActivities(late),
     markAwayHosts: (now, late) =>

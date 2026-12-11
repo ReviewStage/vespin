@@ -66,7 +66,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
   { name: "pruneSyncLog", caught: syncLogPruned },
   {
     name: "republishTurns",
-    caught: (now) => republishQueuedTurns(now, undefined, MAINTENANCE_RECONCILE.TURN_QUEUED_FOR),
+    caught: (now) => republishQueuedTurns(now, MAINTENANCE_RECONCILE.TURN_QUEUED_FOR),
   },
   {
     name: "releaseSandboxes",
