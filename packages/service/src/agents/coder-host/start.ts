@@ -99,6 +99,7 @@ import {
   SERVER_AGENT_START_FAILURE,
   SERVER_AGENT_STARTER,
   SERVER_EVENT,
+  SERVER_HOST_VMS_UNREPORTED,
   type ServerAgentStarter,
   type ServerAgentStartFailure,
 } from "../../events/server-events.js";
@@ -746,6 +747,12 @@ const deviceSandboxOf = Effect.fnUntraced(function* (
   }
 
   if ((yield* DeviceWithoutVms) === HOST_VM_FALLBACK.FOLDER) {
+    yield* recordServerEvent(
+      SERVER_EVENT.HOST_FOLDER_FALLBACK,
+      { userId },
+      { reason: machine?.vmsUnavailable ?? SERVER_HOST_VMS_UNREPORTED },
+    );
+
     return {
       sandboxProvider: null,
       folderFallback: { deviceId, name, vmsUnavailable: machine?.vmsUnavailable ?? null },

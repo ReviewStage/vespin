@@ -41,6 +41,11 @@ import { USER_ROLE } from "../../admin/admin-access.js";
 import { MESSAGE_CHANNEL } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
 import {
+  recordingProductAnalytics,
+  SERVER_EVENT,
+  SERVER_HOST_VMS_UNREPORTED,
+} from "../../events/server-events.js";
+import {
   credentialMissing,
   HOSTED_REFUSAL,
   localAgentRefused,
@@ -500,6 +505,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
         const { agentSessions } = fakeAgentSessions();
+        const analytics = recordingProductAnalytics();
         const runsVms = randomUUID();
         const unreported = randomUUID();
         const noKvm = randomUUID();
@@ -550,7 +556,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
               ...ask,
               choice: model === undefined ? undefined : { model, effort: "high" },
               runsOn: { machine: AGENT_MACHINE.DEVICE, deviceId },
-            }).pipe(Effect.provide(services));
+            }).pipe(Effect.provide(Layer.merge(services, analytics.layer)));
 
             const started = yield* start;
             yield* start;
@@ -602,6 +608,14 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
             ],
           ],
           "each folder agent's conversation holds the reason once, though its Start was sent twice, and names no Mac, so no reader of it, a teammate included, is handed the Mac's name",
+        );
+
+        assert.deepEqual(
+          analytics.recorded
+            .filter((event) => event.name === SERVER_EVENT.HOST_FOLDER_FALLBACK)
+            .map((event) => event.properties),
+          [{ reason: SERVER_HOST_VMS_UNREPORTED }, { reason: DEVICE_VMS_UNAVAILABLE.NO_KVM }],
+          "each folder fallback is counted with why the Mac ran no VM",
         );
       }),
   );
