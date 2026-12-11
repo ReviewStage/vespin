@@ -642,7 +642,8 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
-      {item.answer === undefined ? null : (
+      {item.answer === undefined ||
+      (item.answer.stamp === undefined && item.answer.ask === undefined) ? null : (
         <InlineHost matchContents={{ vertical: true }}>
           <MessageAnswer
             message={chatAnswerParts(item.answer, {
