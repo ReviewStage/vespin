@@ -444,6 +444,7 @@ export type AgentClient = Pick<
   | "markInboxItemRead"
   | "remindInboxItem"
   | "inboxItemHome"
+  | "rankInboxNow"
   | "markInboxItemUnread"
   | "markInboxItemReadMark"
   | "markInboxRead"
@@ -2582,6 +2583,7 @@ function composed(
     AGENTS_INBOX_READ_STATE: inboxEither(leanWrites.readState, wholeWrites.readState),
     AGENTS_INBOX_REMIND: inboxEither(leanWrites.remind, wholeWrites.remind),
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
+    AGENTS_INBOX_RANK_NOW: (request) => asked(client.rankInboxNow(request)),
     AGENTS_INBOX_OLDER_PAGE: ({ before, workspaceId }) => olderPage(before, workspaceId),
     AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
       threadOlder(itemId, before, workspaceId, continues),

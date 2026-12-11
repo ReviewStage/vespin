@@ -58,7 +58,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { inboxThreadTab } from "@repo/ui/tab-strip-model";
-import { type ReactNode, useMemo, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
@@ -113,7 +113,7 @@ function usePriorityState(
   now: number,
   landed: boolean,
   shown: boolean,
-): readonly [PriorityState | undefined, (state: PriorityState) => void] {
+): readonly [PriorityState | undefined, Dispatch<SetStateAction<PriorityState | undefined>>] {
   const [state, setState] = useState<PriorityState | undefined>(undefined);
   const [wasShown, setWasShown] = useState(shown);
 
@@ -174,6 +174,46 @@ function useDoAll(): (rows: readonly InboxRow[], choice: string) => Promise<void
       tone: STATUS_TONE.DANGER,
       failure: { surface: FAILURE_SURFACE.INBOX_ANSWER, cause: refused },
     });
+  };
+}
+
+function useRankNow(
+  workspaceId: string | undefined,
+  setState: Dispatch<SetStateAction<PriorityState | undefined>>,
+): (asked: PriorityState) => void {
+  const { mutateAsync: rankNow } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_RANK_NOW));
+
+  const stopAsking = () =>
+    setState((state) => (state === undefined ? state : { ...state, asking: undefined }));
+
+  return (asked) => {
+    setState(asked);
+
+    if (asked.asking === undefined || workspaceId === undefined) return;
+
+    void rankNow({ workspaceId })
+      .catch(unreached)
+      .then((answer) => {
+        if ("failure" in answer) {
+          stopAsking();
+          showToast({
+            replayUnmasked: true,
+            words: messageFailureWords(answer.failure),
+            tone: STATUS_TONE.DANGER,
+            failure: { surface: FAILURE_SURFACE.INBOX_RANK, cause: answer },
+          });
+
+          return;
+        }
+
+        if (answer.queued) return;
+        stopAsking();
+        showToast({
+          replayUnmasked: true,
+          words: PRIORITY_WORDS.NOT_QUEUED,
+          tone: STATUS_TONE.ATTENTION,
+        });
+      });
   };
 }
 
@@ -510,7 +550,8 @@ export function InboxPriority({
     [state, rows, now],
   );
 
-  const reprioritize = () => setState(priorityReprioritized(rows, Date.now()));
+  const rankNow = useRankNow(tasks.workspace?.id, setState);
+  const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
   const empty = rows.length === 0;
 
   const body = (() => {

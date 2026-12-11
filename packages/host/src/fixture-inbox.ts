@@ -4207,77 +4207,76 @@ const PRIORITY_RANKING = {
   rankedAt: LANDED - 12 * MINUTE,
 } as const;
 
-const RANKED_ASKS: ReadonlyMap<string, Omit<InboxPriority, "rankingId" | "rankedAt">> = new Map([
-  [
-    fixtureId(60),
-    { position: 1, tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks today's release" },
-  ],
-  [
-    fixtureId(2),
-    { position: 2, tier: INBOX_PRIORITY_TIER.NOW, reason: "Blocks the invites preview" },
-  ],
-  [
-    fixtureId(61),
-    { position: 3, tier: INBOX_PRIORITY_TIER.NEXT, reason: "Sets what the release ships" },
-  ],
-  [
-    fixtureId(1),
-    { position: 4, tier: INBOX_PRIORITY_TIER.NEXT, reason: "Teammate invitations waits on it" },
-  ],
-  [
-    fixtureId(11),
-    { position: 5, tier: INBOX_PRIORITY_TIER.NEXT, reason: "The digest can't send until then" },
-  ],
-  [
-    fixtureId(22),
-    {
-      position: 6,
-      tier: INBOX_PRIORITY_TIER.LATER,
-      reason: "One rounding rule settles both",
-      bundle: "Rounding rules",
-    },
-  ],
-  [
-    fixtureId(23),
-    {
-      position: 7,
-      tier: INBOX_PRIORITY_TIER.LATER,
-      reason: "One rounding rule settles both",
-      bundle: "Rounding rules",
-    },
-  ],
-  [
-    fixtureId(12),
-    { position: 8, tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" },
-  ],
-  [
-    fixtureId(3),
-    { position: 9, tier: INBOX_PRIORITY_TIER.LATER, reason: "Needed before the rate limit" },
-  ],
-  [
-    fixtureId(6),
-    { position: 10, tier: INBOX_PRIORITY_TIER.LATER, reason: "A design call, no deadline" },
-  ],
-  [
-    fixtureId(10),
-    { position: 11, tier: INBOX_PRIORITY_TIER.LATER, reason: "A recording to review" },
-  ],
-]);
+type FixtureRank = Omit<InboxPriority, "rankingId" | "rankedAt" | "position">;
 
-const rankedItems = new WeakMap<readonly InboxItem[], readonly InboxItem[]>();
+const ROUNDING_RULES = {
+  tier: INBOX_PRIORITY_TIER.LATER,
+  reason: "One rounding rule settles both",
+  bundle: "Rounding rules",
+} as const;
+
+const RANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
+  [fixtureId(60), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks today's release" }],
+  [fixtureId(2), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Blocks the invites preview" }],
+  [fixtureId(61), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Sets what the release ships" }],
+  [fixtureId(1), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Teammate invitations waits on it" }],
+  [fixtureId(11), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "The digest can't send until then" }],
+  [fixtureId(22), ROUNDING_RULES],
+  [fixtureId(23), ROUNDING_RULES],
+  [fixtureId(12), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
+  [fixtureId(3), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Needed before the rate limit" }],
+  [fixtureId(6), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A design call, no deadline" }],
+  [fixtureId(10), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A recording to review" }],
+];
+
+const RERANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
+  ...RANKED_IN_ORDER.slice(0, 2),
+  [fixtureId(4), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Members can be added twice" }],
+  ...RANKED_IN_ORDER.slice(2, 7),
+  [fixtureId(24), ROUNDING_RULES],
+  ...RANKED_IN_ORDER.slice(7, 8),
+  [fixtureId(5), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
+  ...RANKED_IN_ORDER.slice(8),
+];
+
+function numbered(
+  ranks: readonly (readonly [string, FixtureRank])[],
+): ReadonlyMap<string, Omit<InboxPriority, "rankingId" | "rankedAt">> {
+  return new Map(ranks.map(([itemId, rank], at) => [itemId, { ...rank, position: at + 1 }]));
+}
+
+const RANKED_ASKS = numbered(RANKED_IN_ORDER);
+
+const RERANKED_ASKS = numbered(RERANKED_IN_ORDER);
+
+const RERANKING_ID = "8e3d1a4f-2b6c-4d7e-9f80-3a5b6c7d8e91";
+
+let rerankedAt: number | undefined;
+
+const rankedItems = new WeakMap<
+  readonly InboxItem[],
+  Map<number | undefined, readonly InboxItem[]>
+>();
 
 function ranked(items: readonly InboxItem[]): readonly InboxItem[] {
-  const kept = rankedItems.get(items);
+  const byRanking = rankedItems.get(items) ?? new Map<number | undefined, readonly InboxItem[]>();
+  rankedItems.set(items, byRanking);
+  const kept = byRanking.get(rerankedAt);
 
   if (kept !== undefined) return kept;
 
-  const made = items.map((each) => {
-    const rank = RANKED_ASKS.get(each.id);
+  const ranking =
+    rerankedAt === undefined
+      ? { ranks: RANKED_ASKS, at: PRIORITY_RANKING }
+      : { ranks: RERANKED_ASKS, at: { rankingId: RERANKING_ID, rankedAt: rerankedAt } };
 
-    return rank === undefined ? each : { ...each, priority: { ...PRIORITY_RANKING, ...rank } };
+  const made = items.map((each) => {
+    const rank = ranking.ranks.get(each.id);
+
+    return rank === undefined ? each : { ...each, priority: { ...ranking.at, ...rank } };
   });
 
-  rankedItems.set(items, made);
+  byRanking.set(rerankedAt, made);
 
   return made;
 }
@@ -6029,6 +6028,11 @@ const ANSWERS: StagedAnswers = {
     const replied = { ...thread, entries: [...thread.entries, reply] };
 
     return { thread: keepChanged(replied) };
+  },
+  [ACT_KIND.AGENTS_INBOX_RANK_NOW]: () => {
+    rerankedAt ??= Date.now();
+
+    return { queued: true };
   },
   [ACT_KIND.AGENTS_INBOX_READ_ALL]: () => ({
     marked: [...INBOXES.values()].flat().filter(({ unread }) => unread === true).length,
