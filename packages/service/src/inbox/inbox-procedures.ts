@@ -357,7 +357,7 @@ export const answerAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   const asked = answered.value.ask;
 
   const mirrored =
-    outcome === INBOX_ASK_ANSWER.TAKEN && sent.inSlack !== true
+    sent.inSlack !== true
       ? afterResponse("an answer's Slack post", postChatAnswerToSlack(itemId))
       : Effect.void;
 

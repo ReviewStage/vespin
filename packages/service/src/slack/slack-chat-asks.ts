@@ -7,6 +7,7 @@ import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { answerPicksNothing } from "@repo/features/inbox-list-model";
 import {
+  answeredAsk,
   answerWords,
   fieldValueWords,
   INBOX_ASK,
@@ -21,7 +22,6 @@ import {
   type InboxReadAsk,
   inboxWaitsOn,
   knownAsk,
-  threadAnswered,
 } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -414,11 +414,7 @@ function askMessageOf(item: InboxItem): InboxMessage | undefined {
   return (item.thread ?? []).findLast((message) => message.ask !== undefined);
 }
 
-function answerStampLine(
-  ask: InboxReadAsk,
-  answers: InboxAnswers,
-  thread: readonly InboxMessage[],
-): readonly SlackBlock[] {
+function answerStampLine(ask: InboxReadAsk, answers: InboxAnswers): readonly SlackBlock[] {
   const known = knownAsk(ask);
   const picked = (answers.choices ?? []).length > 0 || (answers.steps ?? []).length > 0;
   const shown = known?.type === INBOX_ASK.DECIDE || known?.type === INBOX_ASK.DO;
@@ -430,7 +426,7 @@ function answerStampLine(
 
   if (drawnByPicks || answerPicksNothing(answers)) return [];
 
-  return contextBlock(answerWords(threadAnswered(thread, answers)), undefined);
+  return contextBlock(answerWords(answeredAsk(ask, answers)), undefined);
 }
 
 function heldBlocks(ask: InboxReadAsk, answers: InboxAnswers): readonly SlackBlock[] {
@@ -485,14 +481,8 @@ function heldBlocks(ask: InboxReadAsk, answers: InboxAnswers): readonly SlackBlo
   return [];
 }
 
-export function chatAnswerBlocks(item: InboxItem, answerId: string): readonly SlackBlock[] {
-  const thread = item.thread ?? [];
-  const answers = thread.find((message) => message.id === answerId)?.answers;
-  const asked = thread.find((message) => message.id === answers?.ask)?.ask;
-
-  if (answers === undefined || asked === undefined) return [];
-
-  return [...heldBlocks(asked, answers), ...answerStampLine(asked, answers, thread)];
+export function chatAnswerBlocks(ask: InboxReadAsk, answers: InboxAnswers): readonly SlackBlock[] {
+  return [...heldBlocks(ask, answers), ...answerStampLine(ask, answers)];
 }
 
 export function slackAnswerer(

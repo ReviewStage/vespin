@@ -13,8 +13,6 @@ import { chatAnswerBlocks, chatAskBlocks } from "./slack-chat-asks.js";
 
 const ASK_ID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 
-const ANSWER_ID = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
-
 const STEPS = ["Press Mark done.", "Check the settled post."];
 
 function answeredItem(ask: InboxReadAsk, answers: Omit<InboxAnswers, "ask">): InboxItem {
@@ -38,7 +36,7 @@ function answeredItem(ask: InboxReadAsk, answers: Omit<InboxAnswers, "ask">): In
         ask,
       },
       {
-        id: ANSWER_ID,
+        id: "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
         author: INBOX_MESSAGE_AUTHOR.MEMBER,
         text: "",
         answers: { ask: ASK_ID, ...answers },
@@ -89,7 +87,7 @@ it.each([
     unsaid: ["own words", "~"],
   },
 ])("draws the member's answer of $name", ({ ask, answers, drawn, unsaid }) => {
-  const blocks = JSON.stringify(chatAnswerBlocks(answeredItem(ask, answers), ANSWER_ID));
+  const blocks = JSON.stringify(chatAnswerBlocks(ask, { ask: ASK_ID, ...answers }));
 
   for (const words of drawn) expect(blocks).toContain(words);
 

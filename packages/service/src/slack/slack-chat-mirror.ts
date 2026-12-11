@@ -12,16 +12,20 @@ import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { AGENT_ATTACHMENT_TYPE, type AgentAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  inboxAnswersSchema,
+  inboxReadAskSchema,
+} from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { readInboxItem } from "../inbox/inbox-store.js";
 import {
   type SlackAgentBot,
   type SlackBlock,
@@ -120,29 +124,33 @@ const findMirroredChatAsk = SqlSchema.findOneOption({
     ),
 });
 
+const ASK_MESSAGE = alias(inboxMessage, "answered_ask");
+
 const ChatAnswerSchema = Schema.Struct({
-  id: Schema.String,
-  itemId: Schema.String,
   userId: Schema.String,
   agentId: Schema.String,
   chatId: Schema.String,
   authorName: Schema.String,
   text: Schema.String,
+  answers: inboxAnswersSchema,
+  ask: Schema.NullOr(inboxReadAskSchema),
 });
 
 type ChatAnswer = typeof ChatAnswerSchema.Type;
 
 function chatAnswerColumns() {
   return {
-    id: inboxMessage.id,
-    itemId: sql<string>`${inboxMessage.itemId}`,
     userId: inboxItem.userId,
     agentId: sql<string>`${inboxMessage.agentId}`,
     chatId: sql<string>`${inboxMessage.chatId}`,
     authorName: sql<string>`${inboxMessage.authorName}`,
     text: inboxMessage.text,
+    answers: inboxMessage.answers,
+    ask: ASK_MESSAGE.ask,
   };
 }
+
+const answeredAskJoin = sql`${ASK_MESSAGE.id}::text = ${inboxMessage.answers}->>'ask'`;
 
 const chatAnswerHeld = and(
   isNotNull(inboxMessage.chatId),
@@ -159,6 +167,7 @@ const findLatestChatAnswer = SqlSchema.findOneOption({
         .select(chatAnswerColumns())
         .from(inboxMessage)
         .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .leftJoin(ASK_MESSAGE, answeredAskJoin)
         .where(and(eq(inboxMessage.itemId, itemId), chatAnswerHeld))
         .orderBy(desc(inboxMessage.createdAt))
         .limit(1),
@@ -174,6 +183,7 @@ const findChatAnswer = SqlSchema.findOneOption({
         .select(chatAnswerColumns())
         .from(inboxMessage)
         .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+        .leftJoin(ASK_MESSAGE, answeredAskJoin)
         .where(and(eq(inboxMessage.id, messageId), chatAnswerHeld)),
     ),
 });
@@ -460,13 +470,8 @@ function updateChatReplyInSlack(
   );
 }
 
-function answerBlocksOf(answer: ChatAnswer) {
-  return Effect.map(readInboxItem(answer.userId, answer.itemId), (stored) =>
-    Option.match(stored, {
-      onNone: () => [],
-      onSome: ({ item }) => chatAnswerBlocks(item, answer.id),
-    }),
-  );
+function answerBlocksOf({ ask, answers }: ChatAnswer): readonly SlackBlock[] {
+  return ask === null ? [] : chatAnswerBlocks(ask, answers);
 }
 
 export function postChatAnswerToSlack(
@@ -487,7 +492,7 @@ export function postChatAnswerToSlack(
     const manager = yield* readAgent(userId, agentId);
 
     if (Option.isNone(manager)) return;
-    const blocks = yield* answerBlocksOf(answer.value);
+    const blocks = answerBlocksOf(answer.value);
 
     yield* postChatReplyToSlack(manager.value, threadRoot, text, {
       member: authorName,
@@ -521,7 +526,7 @@ export function editChatAnswerInSlack(
       const bot = yield* posterOf(manager.value, organizationId, managerApp);
 
       if (Option.isNone(bot) || !bot.value.connected) return;
-      const blocks = yield* answerBlocksOf(answer.value);
+      const blocks = answerBlocksOf(answer.value);
 
       const content = yield* chatReplyContent(
         bot.value,
