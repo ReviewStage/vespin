@@ -27,12 +27,14 @@ import {
   type RecordingFailure,
   recordingCaptionSchema,
 } from "@repo/features/recording-wire";
-import { mp4Dimensions } from "@repo/features/video-signature";
+import { mp4Dimensions, webmDimensions } from "@repo/features/video-signature";
 import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Data, Effect, Option, Predicate, Result, Schema } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
 import { type KeptPictureNote, keepPictureNote } from "../storage/attachment-keeps.js";
+import { reserveAttachmentUpload, withAttachmentUploads } from "../storage/attachment-uploads.js";
+import { RECORDING_START_EXIT } from "./browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import {
@@ -317,7 +319,6 @@ const COMPUTER_TOOL_REFUSAL = {
     "Not run: your sandbox's desktop numbers no elements, so it takes no element_index, " +
     "set_value, or perform_secondary_action. Act on a point instead, by its x and y in the " +
     "pixels of the app's last get_app_state screenshot.",
-  RECORDING: "Not run: record and stop_recording do not run on your sandbox's desktop yet.",
   NO_WINDOW: "list_apps lists the desktop's windows by id, class, and title.",
   AGAIN: "The call may be made again.",
 } as const;
@@ -337,8 +338,8 @@ export const COMPUTER_TOOL = {
     `Launch apps on it yourself from your shell with DISPLAY=${SANDBOX_DISPLAY}, and an ` +
     `Electron app with ${DESKTOP_ELECTRON_FLAGS.join(" ")}; list_apps lists its windows, and ` +
     "`app` names one by its id, class, or title. It works by pixels alone: element numbers, " +
-    "set_value, and perform_secondary_action are refused there, and so are record and " +
-    "stop_recording for now. " +
+    "set_value, and perform_secondary_action are refused there, and record films the whole " +
+    "display, the named app brought to the front. " +
     "On the developer's Mac, it works in the background while they keep working, and " +
     "get_app_state also numbers the window's elements: act on an element by the number the " +
     "app's last get_app_state gave it, since an app in the background, a browser above all, " +
@@ -351,7 +352,7 @@ export const COMPUTER_TOOL = {
     "browser, where you have it, for localhost and public pages. Use it for what only an " +
     "app's window there shows or takes, a browser on the developer's Mac among them, such as " +
     "a page that needs their own signed-in session. To show the developer a flow you drove in " +
-    "an app on their Mac, the iOS Simulator above all, record it: record starts a video of " +
+    "an app, the iOS Simulator on their Mac above all, record it: record starts a video of " +
     "the app's window, your cursor drawn over it while it records, " +
     `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, and ` +
     "stop_recording, with a caption, and in machine the machine's id where record's answer " +
@@ -592,6 +593,11 @@ function keptMacRecording(
   });
 }
 
+const DESKTOP_RECORDING_REFUSAL = {
+  NO_ENCODER: "your sandbox carries no video encoder, so its desktop cannot be recorded",
+  NOT_STARTED: "the recorder could not grab your sandbox's desktop; try record again",
+} as const;
+
 const DESKTOP_COMPUTER = {
   SHOT_MEDIA_TYPE: "image/png",
   SCROLL_TICKS_PER_PAGE: 5,
@@ -632,10 +638,6 @@ function namesElement(input: ComputerInput): boolean {
 }
 
 function desktopMisfit(input: ComputerInput): string | undefined {
-  if (input.action === COMPUTER_ACTION.RECORD || input.action === COMPUTER_ACTION.STOP_RECORDING) {
-    return COMPUTER_TOOL_REFUSAL.RECORDING;
-  }
-
   return namesElement(input) ? COMPUTER_TOOL_REFUSAL.ELEMENTS : undefined;
 }
 
@@ -888,6 +890,77 @@ function desktopDone(
   });
 }
 
+function desktopRecord(
+  scene: DesktopScene,
+): Effect.Effect<ComputerRan | MachineCommandAnswer, DesktopFailure> {
+  return Effect.gen(function* () {
+    const started = yield* scene.desktop.startRecording(
+      scene.sessionId,
+      COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+      COMPUTER_RECORDING_BOUNDS.MAX_BYTES,
+    );
+
+    if (!started.ok) {
+      return recordingNotRun(
+        started.exitCode === RECORDING_START_EXIT.NO_ENCODER
+          ? DESKTOP_RECORDING_REFUSAL.NO_ENCODER
+          : DESKTOP_RECORDING_REFUSAL.NOT_STARTED,
+      );
+    }
+
+    if (started.running) return recordingNotRun(RECORDING_WORDS[RECORDING_FAILURE.RUNNING]);
+
+    return {
+      status: MACHINE_COMMAND_STATUS.RAN,
+      done: COMPUTER_ACTION.RECORD,
+      app: desktopApp(scene.window),
+      maxSeconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+    };
+  });
+}
+
+function desktopStopRecording(
+  transcript: ConversationTarget,
+  desktop: SandboxDesktopService,
+  sessionId: string,
+  caption: string | undefined,
+): Effect.Effect<ComputerRan | MachineCommandAnswer, DesktopFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const reserved = yield* reserveAttachmentUpload;
+
+    const read = yield* desktop
+      .stopRecording(sessionId, COMPUTER_RECORDING_BOUNDS.MAX_BYTES, reserved)
+      .pipe(
+        Effect.catchTag("BlobStoreFailure", (failure) =>
+          Effect.andThen(logStoreFailure(failure), Effect.fail(RECORDING_WORDS.UNKEPT)),
+        ),
+      );
+
+    if (!read.ok) return yield* Effect.fail(COMPUTER_RECORDING_REFUSAL[read.reason]);
+    const dimensions = webmDimensions(read.bytes);
+
+    if (dimensions === undefined) {
+      return yield* Effect.fail(COMPUTER_RECORDING_REFUSAL[RECORDING_FAILURE.ENCODER]);
+    }
+
+    const kept = yield* keepRecording(
+      transcript,
+      {
+        bytes: read.bytes,
+        contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+        ...dimensions,
+        stored: read.stored,
+      },
+      { seconds: read.seconds, caption, path: read.path },
+    );
+
+    return { status: MACHINE_COMMAND_STATUS.RAN, ...kept };
+  }).pipe(
+    withAttachmentUploads,
+    Effect.catchIf(Predicate.isString, (words) => Effect.succeed(recordingNotRun(words))),
+  );
+}
+
 function desktopNotRun(failure: DesktopFailure): MachineCommandAnswer {
   if (Predicate.isTagged(failure, "DesktopUnreachable")) {
     return machineCommandNotRun(`Not run: ${failure.message}. ${COMPUTER_TOOL_REFUSAL.AGAIN}`);
@@ -919,12 +992,20 @@ function runDesktopComputer(
 
     if (action.op === COMPUTER_ACTION.LIST_APPS) return yield* desktopApps(desktop, sessionId);
 
-    if (!("app" in action)) return machineCommandNotRun(COMPUTER_TOOL_REFUSAL.RECORDING);
+    if (action.op === COMPUTER_ACTION.STOP_RECORDING) {
+      return yield* desktopStopRecording(transcript, desktop, sessionId, input.caption);
+    }
+
     const scene = yield* sceneOf(desktop, sessionId, action.app);
 
-    return action.op === COMPUTER_ACTION.GET_APP_STATE
-      ? yield* desktopState(transcript, scene)
-      : yield* desktopDone(transcript, scene, action);
+    switch (action.op) {
+      case COMPUTER_ACTION.GET_APP_STATE:
+        return yield* desktopState(transcript, scene);
+      case COMPUTER_ACTION.RECORD:
+        return yield* desktopRecord(scene);
+      default:
+        return yield* desktopDone(transcript, scene, action);
+    }
   }).pipe(Effect.catch((failure: DesktopFailure) => Effect.succeed(desktopNotRun(failure))));
 }
 

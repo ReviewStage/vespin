@@ -14,6 +14,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
+import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -35,12 +36,14 @@ import {
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
+import type { RecordingStart } from "../browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
   type DesktopPoint,
   SandboxDesktop,
   type SandboxDesktopService,
 } from "../desktop/sandbox-desktop.js";
+import type { SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import {
   WORKSPACE_INTEGRATION_MCP_PATH,
@@ -107,7 +110,12 @@ const HELLO_WINDOW = { id: "0x00a00003", pid: 4242, wmClass: "hello.Hello", titl
 
 const HELLO_BOUNDS = { x: 100, y: 50, width: 400, height: 300 };
 
-function desktopFake() {
+interface DesktopRecorderFake {
+  readonly start?: RecordingStart;
+  readonly stop?: SandboxRecordingRead;
+}
+
+function desktopFake(recorder: DesktopRecorderFake = {}) {
   const clicks: { readonly session: string; readonly at: DesktopPoint }[] = [];
   const touched: string[] = [];
 
@@ -124,6 +132,10 @@ function desktopFake() {
     scroll: () => touch("scroll"),
     typeText: () => touch("type"),
     pressKey: () => touch("key"),
+    startRecording: () =>
+      Effect.as(touch("record"), recorder.start ?? { ok: true, running: false }),
+    stopRecording: () =>
+      Effect.as(touch("stop"), recorder.stop ?? { ok: false, reason: RECORDING_FAILURE.NONE }),
   };
 
   return { layer: Layer.succeed(SandboxDesktop, service), clicks, touched };
@@ -472,6 +484,35 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
 
       assert.equal(refused.isError, true);
       assert.deepEqual(desktop.clicks, []);
+    }),
+  );
+
+  it.effect.each([
+    {
+      called: "record while one runs",
+      recorder: { start: { ok: true, running: true } },
+      arguments: { action: COMPUTER_ACTION.RECORD, app: "hello" },
+      reason: /already runs/u,
+    },
+    {
+      called: "stop_recording with none running",
+      recorder: {},
+      arguments: { action: COMPUTER_ACTION.STOP_RECORDING },
+      reason: /no recording runs/u,
+    },
+  ] as const)("the sandbox's desktop refuses $called", ({ recorder, arguments: called, reason }) =>
+    Effect.gen(function* () {
+      const desktop = desktopFake(recorder);
+      const client = yield* cloudAgentWith(desktop.layer);
+
+      const refused = yield* Effect.promise(() =>
+        client.callTool({ name: AGENT_TOOL.COMPUTER, arguments: called }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      assert.equal(refused.isError, true);
+      assert.match(firstJson(refused).reason, reason);
     }),
   );
 
