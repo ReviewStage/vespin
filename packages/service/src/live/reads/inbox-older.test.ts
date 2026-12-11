@@ -178,9 +178,14 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
         const [elsewhereItem] = yield* postAll(elsewhere.agent, ["elsewhere"]);
         assert.ok(elsewhereItem !== undefined);
         yield* settleAt([sharedItem, hiddenItem, elsewhereItem], longAgo);
+        yield* markInboxItemRead(owner, sharedItem);
+        yield* markInboxItemRead(owner, hiddenItem);
+        yield* markInboxItemRead(outsider, elsewhereItem);
+
+        const held = `${INBOX_OLDER_READ.path}?${INBOX_RECENT.SETTLED_FROM}=${now - DAY}`;
 
         const read = (userId: string) =>
-          Effect.map(askRead(INBOX_OLDER_READ.path, userId, {}), (body) =>
+          Effect.map(askRead(held, userId, {}), (body) =>
             pageOf(Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(body)),
           );
 
@@ -216,7 +221,7 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
 
         const readIn = (workspaceId: string) =>
           Effect.map(
-            askRead(`${INBOX_OLDER_READ.path}?workspaceId=${workspaceId}`, owner, {}),
+            askRead(`${held}&workspaceId=${workspaceId}`, owner, {}),
             (body) => pageOf(Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(body)).stamps,
           );
 
