@@ -24,7 +24,7 @@
     );
     position: relative;
     min-width: calc(2 * var(--ui-space-8) + var(--ui-control-icon));
-    max-width: min(var(--ui-tab-max-width), 100%);
+    max-width: min(var(--ui-tab-max-width), 60%);
     flex: 0 0 auto;
     color: var(--ui-color-text-muted);
     transition:
