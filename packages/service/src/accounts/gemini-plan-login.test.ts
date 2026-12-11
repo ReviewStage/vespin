@@ -25,7 +25,7 @@ import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
-const IMAGE = "agent-image:test";
+const BASE = { snapshotId: "snap_base", holdsUser: true } as const;
 
 const SIGN_IN_URL =
   "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test&state=abc";
@@ -149,7 +149,7 @@ const openAccounts = (writesLogin = true, installs = true) =>
         Effect.succeed(
           Option.fromNullishOr(incoming.headers.get("authorization")?.replace(/^Bearer /u, "")),
         ),
-      agentImageReference: Effect.succeed(IMAGE),
+      agentBase: (create) => create(BASE),
     });
 
     const ask = (

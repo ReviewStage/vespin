@@ -43,6 +43,7 @@ import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
   eventsRoute,
@@ -445,8 +446,7 @@ const accountWith = (harness: Harness, onMac: boolean, fallback: Fallback) =>
           environment,
           NO_GITHUB,
           Layer.succeed(AgentImage, {
-            reference: Effect.succeed("agent-image:fixture"),
-            runner: Effect.succeed([]),
+            ...fixtureAgentImage(),
           }),
         ),
       ),

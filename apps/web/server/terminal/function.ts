@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { workspaceSeams } from "@repo/database/models/workspace-seams";
-import { agentImageFromDirectory } from "@repo/service/agents/coder-host/agent-image";
+import { agentImageFromDirectory } from "@repo/service/agents/base-snapshots";
 import { agentSandboxLayer } from "@repo/service/agents/terminal/agent-sandbox";
 import { auth } from "@repo/service/auth/auth";
 import { authDeployment } from "@repo/service/auth/auth-deployment";

@@ -54,6 +54,7 @@ import {
   sealCodexDeviceCredentials,
 } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import {
   launchBearer,
@@ -76,7 +77,6 @@ import { CODER_TOOL_SET } from "./tool-set.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-const IMAGE = "agent-image:fixture";
 const EVENTS_URL = "https://app.test/api/agents/runner-events";
 const LINES_URL = "https://app.test/api/agents/runner-lines";
 const TRANSCRIPTS_URL = "https://app.test/api/agents/runner-transcripts";
@@ -164,8 +164,7 @@ function services(
     GITHUB_APP_WITH_TOKENS.pipe(Layer.provide(http)),
     Layer.succeed(HostedEnvironment, NO_KEYS),
     Layer.succeed(AgentImage, {
-      reference: Effect.succeed(IMAGE),
-      runner: Effect.succeed([]),
+      ...fixtureAgentImage(),
     }),
   );
 }
