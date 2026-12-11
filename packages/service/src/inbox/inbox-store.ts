@@ -917,9 +917,13 @@ const findOpenAsk = SqlSchema.findOneOption({
 });
 
 const findOpenSetupAsks = SqlSchema.findAll({
-  Request: Schema.Struct({ userId: Schema.String, key: Schema.String }),
+  Request: Schema.Struct({
+    userId: Schema.String,
+    key: Schema.String,
+    workspaceId: Schema.NullOr(Schema.String),
+  }),
   Result: Schema.Struct({ itemId: Schema.String, askId: Schema.String }),
-  execute: ({ userId, key }) =>
+  execute: ({ userId, key, workspaceId }) =>
     Database.use((db) =>
       db
         .select({ itemId: inboxItem.id, askId: inboxMessage.id })
@@ -932,6 +936,7 @@ const findOpenSetupAsks = SqlSchema.findAll({
             ASK_KEPT_OPEN,
             sql`${inboxMessage.ask} ->> 'type' = ${INBOX_ASK.SETUP}`,
             sql`${inboxMessage.ask} ->> 'key' = ${key}`,
+            workspaceId === null ? undefined : eq(inboxItem.organizationId, workspaceId),
           ),
         ),
     ),
@@ -940,8 +945,9 @@ const findOpenSetupAsks = SqlSchema.findAll({
 export function readOpenSetupAsks(
   userId: string,
   key: string,
+  workspaceId: string | null,
 ): InboxStoreEffect<readonly { readonly itemId: string; readonly askId: string }[]> {
-  return findOpenSetupAsks({ userId, key });
+  return findOpenSetupAsks({ userId, key, workspaceId });
 }
 
 const findAnsweringMessage = SqlSchema.findOneOption({
@@ -4089,7 +4095,7 @@ const KEY_NAMES_ANOTHER_MESSAGE = "The key names another message of the thread."
 
 export type InboxAnswerRefusal = typeof inboxAnswersRefusal;
 
-interface InboxAskAnswered {
+export interface InboxAskAnswered {
   readonly item: InboxItem;
   readonly outcome: InboxAskAnswer;
   readonly refusal?: string;

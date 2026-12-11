@@ -176,6 +176,7 @@ import {
   type SetupReach,
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
+import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
 import {
   CREATE_SECTION_TOOL,
   DELETE_SECTION_TOOL,
@@ -626,6 +627,7 @@ const CATALOG = [
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];

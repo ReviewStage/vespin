@@ -27,6 +27,7 @@ import {
   onboardingSurveyStored,
   ownPreferenceFromWire,
 } from "@repo/settings";
+import { isPreferenceSettingKey } from "@repo/settings/setting-tiers";
 import type { UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { Effect, Result, Schema } from "effect";
@@ -39,6 +40,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { settleSetupAsks } from "../inbox/setup-asks.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
 import {
   type AccountFastOffer,
@@ -386,6 +388,11 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);
+  yield* Effect.forEach(
+    Object.keys(write).filter(isPreferenceSettingKey),
+    (key) => settleSetupAsks(userId, key),
+    { discard: true },
+  );
 
   if (write.setupFinished === true) {
     yield* afterResponse("Chiefs of Staff at setup's finish", chiefsOfStaffEnsured(userId));
