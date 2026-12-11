@@ -357,6 +357,10 @@ final class KeyboardWatch {
   }
 }
 
+private final class OfferHost: UIHostingController<OfferListView> {
+  override var canBecomeFirstResponder: Bool { false }
+}
+
 final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   let model = OfferModel()
   var onLetGo: (() -> Void)?
@@ -364,8 +368,8 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
   private var heightKept: AnyCancellable?
   private var under = false
 
-  private lazy var host: UIHostingController<OfferListView> = {
-    let host = UIHostingController(rootView: OfferListView(model: model))
+  private lazy var host: OfferHost = {
+    let host = OfferHost(rootView: OfferListView(model: model))
     host.view.backgroundColor = .clear
     return host
   }()
