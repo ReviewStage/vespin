@@ -403,3 +403,37 @@ it.effect("a sandbox Vercel says has no snapshot to resume is cleared and create
     assert.deepEqual(state, { deleted: true, created: true });
   }),
 );
+
+it.effect("a running session handed back seconds before its timeout is extended past a lease", () =>
+  Effect.gen(function* () {
+    const ranFor = 28 * 60_000;
+    const left = 5_000;
+    yield* TestClock.setTime(CREATED_AT + ranFor - left);
+    const extended: number[] = [];
+
+    const api = yield* apiOver(async (url, init) => {
+      const path = new URL(url).pathname;
+
+      if (path.endsWith(`/sessions/${SESSION}/extend-timeout`)) {
+        const { duration } = JSON.parse(String(init.body));
+        extended.push(duration);
+
+        return Response.json(
+          sessionAnswered({
+            id: SESSION,
+            status: "running",
+            createdAt: CREATED_AT,
+            timeout: ranFor + duration,
+          }),
+        );
+      }
+
+      return Response.json(sandboxFound({ ...RUNNING_SANDBOX, timeout: ranFor }));
+    });
+
+    const { vcpus: _vcpus, ...unsized } = CREATE_ASK;
+    yield* api.getOrCreate(unsized);
+
+    assert.deepEqual(extended, [5 * 60_000 - left]);
+  }),
+);
