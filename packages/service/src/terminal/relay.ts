@@ -7,8 +7,8 @@ import {
 import {
   type InteractiveShell,
   ptyExitSchema,
+  SANDBOX_TOUCH_EVERY,
   type SandboxError,
-  touchedWhileOpen,
 } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -73,7 +73,8 @@ export interface RelayDependencies {
   readonly connect: (
     shell: InteractiveShell,
   ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
-  readonly touch: (sessionId: string) => Effect.Effect<void, SandboxError>;
+  readonly holdSandbox: (sessionId: string, holder: string) => Effect.Effect<void>;
+  readonly releaseSandbox: (sessionId: string, holder: string) => Effect.Effect<void>;
   readonly claimRenewal: (
     conversationId: string,
     sandboxSessionId: string,
@@ -267,6 +268,21 @@ const CLOSE_OF_END = {
   [PIPE_END.EXITED]: TERMINAL_RELAY_CLOSE.EXITED,
 } as const satisfies Record<Exclude<PipeEnd, typeof PIPE_END.DEVICE_LEFT>, number>;
 
+function heldWhileAttached(
+  deps: RelayDependencies,
+  sessionId: string,
+): Effect.Effect<void, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const holder = crypto.randomUUID();
+    yield* Effect.addFinalizer(() => deps.releaseSandbox(sessionId, holder));
+    yield* Effect.forkScoped(
+      Effect.repeat(deps.holdSandbox(sessionId, holder), {
+        schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY),
+      }),
+    );
+  });
+}
+
 export function relayTerminal(
   device: RelaySocket,
   ask: RelayAsk,
@@ -301,7 +317,7 @@ export function relayTerminal(
       );
     }
 
-    yield* touchedWhileOpen(deps.touch(agent.sessionId));
+    yield* heldWhileAttached(deps, agent.sessionId);
     const fromDevice = yield* Queue.make<RelayFrame, Cause.Done>();
     const held = yield* Ref.make<number | undefined>(0);
     const overheld = yield* Deferred.make<void>();

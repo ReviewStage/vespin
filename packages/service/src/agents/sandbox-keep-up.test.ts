@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
-import { recordAgentSandboxTerminalOpened } from "@repo/database/models/agent-sandbox-holds";
+import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { turns } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
@@ -85,7 +86,11 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
       for (const { name, endsIn } of kept) {
         sandboxes.stand({ name, expiresAt: now + endsIn * MINUTE });
         yield* recordAgentSandboxOpen(agentId, { sandboxName: name, ...use });
-        yield* recordAgentSandboxTerminalOpened(name, "terminal-1", new Date(now));
+        yield* recordAgentSandboxBeat(
+          name,
+          { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "relay" },
+          new Date(now),
+        );
       }
 
       yield* keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer));

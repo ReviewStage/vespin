@@ -7,7 +7,6 @@ import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schema
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
 import {
-  AGENT_SANDBOX_HOLD_KIND,
   agentSandboxHeld,
   agentSandboxHolds,
   recordAgentSandboxBeat,
@@ -69,19 +68,33 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
       }),
   );
 
-  it.effect("a sandbox's holds name its open terminal and its fresh beats, and no stale one", () =>
+  it.effect(
+    "a terminal left running holds its sandbox only while a relay attached to it beats",
+    () =>
+      Effect.gen(function* () {
+        const sandboxName = yield* openSandbox;
+        yield* recordAgentSandboxTerminalOpened(sandboxName, "terminal-1", after(0));
+
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(1_000)), false);
+
+        assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.TERMINAL, 1_000), true);
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000), WORK_BEATS), true);
+      }),
+  );
+
+  it.effect("a sandbox's holds name its fresh beats, and no stale one", () =>
     Effect.gen(function* () {
       const sandboxName = yield* openSandbox;
       yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.VIEW, 0);
       yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 60_000);
-      yield* recordAgentSandboxTerminalOpened(sandboxName, "terminal-1", after(60_000));
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.TERMINAL, 60_000);
 
       assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000)), [
-        AGENT_SANDBOX_HOLD_KIND.TERMINAL,
-        AGENT_SANDBOX_HOLD_KIND.CHAT,
+        AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+        AGENT_SANDBOX_BEAT_KIND.CHAT,
       ]);
       assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000), WORK_BEATS), [
-        AGENT_SANDBOX_HOLD_KIND.TERMINAL,
+        AGENT_SANDBOX_BEAT_KIND.TERMINAL,
       ]);
     }),
   );
