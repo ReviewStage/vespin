@@ -146,7 +146,7 @@ import {
 } from "./diff-list.js";
 import { useDiffLook, useSplitRoom } from "./file-diff.js";
 import { useSaveText } from "./file-menu.js";
-import { FileTreePane, FileTreePaneSkeleton } from "./file-tree-pane.js";
+import { FileTreePane } from "./file-tree-pane.js";
 import {
   barMenuItems,
   FileViewBar,
@@ -1603,9 +1603,11 @@ export function ChangesSkeleton({
 function ChangedFilesSkeleton({
   count,
   label,
+  boxRef,
 }: {
   count: number;
   label?: string | undefined;
+  boxRef?: ((element: HTMLDivElement | null) => void) | undefined;
 }): React.JSX.Element {
   const look = useDiffLook(false);
 
@@ -1633,7 +1635,7 @@ function ChangedFilesSkeleton({
   return label === undefined ? (
     cards
   ) : (
-    <Fill className="changes-skeleton-list">
+    <Fill className="changes-skeleton-list" ref={boxRef}>
       <SkeletonRegion label={label} delay>
         {cards}
       </SkeletonRegion>
@@ -1758,8 +1760,8 @@ export function AgentChangesTab({
   useTabActions(
     phone &&
       shown &&
-      pullRequest?.url !== undefined &&
-      shownFileOf(changed.files, list.current) !== undefined
+      (reading ||
+        (pullRequest?.url !== undefined && shownFileOf(changed.files, list.current) !== undefined))
       ? host === undefined
         ? [
             [paneToggleAction(room), settings.action, foldAllAction(list)],
@@ -1853,8 +1855,16 @@ export function AgentChangesTab({
     return frame(
       null,
       <>
-        <ChangedFilesSkeleton label={CHANGES_WORDS.READING} count={count} />
-        <FileTreePaneSkeleton {...treeFrame} rows={count} search={search} />
+        <ChangedFilesSkeleton label={CHANGES_WORDS.READING} count={count} boxRef={setDiffBox} />
+        <FileTreePane
+          {...treeFrame}
+          file={shownFile?.path ?? ""}
+          only={changed.paths}
+          listFolder={changed.folders}
+          search={search}
+          onOpen={choose}
+          reading={count}
+        />
       </>,
       undefined,
     );
