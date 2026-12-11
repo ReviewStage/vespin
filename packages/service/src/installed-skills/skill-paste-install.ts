@@ -222,9 +222,11 @@ export const draftOfPaste = /* @__PURE__ */ Effect.fnUntraced(function* (
       const named = source.skills.filter((each) => paste.skills.includes(each.name));
       const offered = named.length === 0 ? source.skills : named;
 
+      const unasked = named.length === 0 && paste.skills.length > 0;
+
       const found =
         chosen === undefined
-          ? offered.length === 1
+          ? offered.length === 1 && !unasked
             ? offered[0]
             : undefined
           : source.skills.find((each) => each.name === chosen);

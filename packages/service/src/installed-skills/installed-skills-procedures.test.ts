@@ -348,9 +348,16 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
           "skills/grilling/SKILL.md": skillFile("grilling", "Grill a plan."),
           "skills/review/SKILL.md": skillFile("review", "Review a pull request."),
         });
+        const solo = fakeRepository("acme", "solo");
+        commitTo(solo, "main", { "SKILL.md": skillFile("solo", "The one skill.") });
         const owner = yield* openGithubUser();
         const workspace = yield* openWorkspace(owner);
-        const ask = yield* routes(githubReaching([], undefined, {}, repositoryScript(kit)));
+        const kitScript = repositoryScript(kit);
+        const soloScript = repositoryScript(solo);
+
+        const ask = yield* routes(
+          githubReaching([], undefined, {}, (sent) => kitScript(sent) ?? soloScript(sent)),
+        );
 
         const drafted = (text: string) =>
           Effect.map(ask(`${SKILLS}/draft`, owner, preview(workspace, text)), (answer) =>
@@ -367,6 +374,12 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
 
         const one = yield* drafted("npx skills add acme/kit --skill review --skill missing");
         assert.deepEqual(one.kind === SKILL_DRAFT_KIND.DRAFT ? one.form.name : one, "review");
+
+        const other = yield* drafted("npx skills add acme/solo --skill missing");
+        assert.deepEqual(
+          other.kind === SKILL_DRAFT_KIND.CHOOSE ? other.skills.map(({ name }) => name) : other,
+          ["solo"],
+        );
       }),
   );
 

@@ -465,9 +465,11 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
   const named = SOURCE_SKILLS.filter((each) => asked.includes(each.name));
   const offered = named.length === 0 ? SOURCE_SKILLS : named;
 
+  const unasked = named.length === 0 && asked.length > 0;
+
   const found =
     chosen === undefined
-      ? offered.length === 1
+      ? offered.length === 1 && !unasked
         ? offered[0]
         : undefined
       : SOURCE_SKILLS.find((each) => each.name === chosen);

@@ -344,8 +344,7 @@ export function SkillFormDialog({
   }
 
   const busy = writing.running;
-  const waiting = state?.kind === DRAFT_STATE.READING || state?.kind === DRAFT_STATE.CHOOSE;
-  const sendable = formSendable(form) && !waiting;
+  const sendable = formSendable(form) && state?.kind !== DRAFT_STATE.READING;
   const leftOutWords = leftOutLine(leftOut);
   const drops = filled === undefined ? undefined : dropsLine(filled);
   const unread = editing !== undefined && filled === undefined;
