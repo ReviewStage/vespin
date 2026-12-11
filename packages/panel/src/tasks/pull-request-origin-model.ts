@@ -35,7 +35,7 @@ export type OriginRoot =
       readonly at: number;
     };
 
-export interface OriginStart {
+interface OriginStart {
   readonly by: string;
   readonly agentId: string;
   readonly taskId: string | undefined;
