@@ -1,4 +1,4 @@
-import { Data, type Duration, type Effect, type Redacted } from "effect";
+import { Data, type Duration, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -60,20 +60,6 @@ export interface SandboxCapabilities {
   readonly volumes: boolean;
 }
 
-export interface ProviderActivity {
-  readonly hold: (instanceId: string, leaseId: string, ttlSeconds: number) => Promise<void>;
-  readonly release: (instanceId: string, leaseId: string) => Promise<boolean>;
-}
-
-export interface SandboxActivity {
-  readonly hold: (
-    name: string,
-    leaseId: string,
-    ttl: Duration.Duration,
-  ) => Effect.Effect<void, SandboxError>;
-  readonly release: (name: string, leaseId: string) => Effect.Effect<void, SandboxError>;
-}
-
 export const SNAPSHOT_PROGRESS = {
   TAKING: "taking",
   TAKEN: "taken",
@@ -111,7 +97,6 @@ export const SANDBOX_CALL = {
   ROUTE: "route",
   PAUSE: "pause",
   RESUME: "resume",
-  ACTIVITY: "activity",
   VOLUME: "volume",
 } as const;
 
@@ -281,8 +266,6 @@ export interface SandboxRoute {
   readonly url: string;
   readonly token: Redacted.Redacted<string> | undefined;
 }
-
-export type SandboxRouteHolds = (route: URL, id: string, port: number) => boolean;
 
 export interface ListedSandbox {
   readonly name: string;

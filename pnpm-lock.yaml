@@ -295,8 +295,11 @@ patchedDependencies:
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
   '@computesdk/instabox@1.0.2':
-    hash: c141d61f52493bae797385d3495f973c94583e44716ea7539bc8bc6902801730
+    hash: cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc
     path: patches/@computesdk__instabox@1.0.2.patch
+  '@computesdk/sail@1.0.35':
+    hash: 4b5edf3cadf9fe9e72016f2390066f2c90184c678e3ca4b26f736d3e8425ce11
+    path: patches/@computesdk__sail@1.0.35.patch
   '@computesdk/vercel@1.7.67':
     hash: d1d0ebc23d0a072e1b5482282a15c84565ffe4b68fa739e07356e14b44081c36
     path: patches/@computesdk__vercel@1.7.67.patch
@@ -307,7 +310,7 @@ patchedDependencies:
     hash: 03c611dff8a1c2edea6cb22898ef1964b12e66e81daa933eafef074085f425f3
     path: patches/@formatjs__intl-datetimeformat@8.0.3.patch
   '@insforge/instabox-sdk@0.11.0':
-    hash: 0d2b819be1e24fe9d00999fb756a95d3782ad6e21f0f2f4cd11f056a114238a1
+    hash: 6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0
     path: patches/@insforge__instabox-sdk@0.11.0.patch
   '@sentry/browser@11.8.0':
     hash: af32b6645b074a081cae42956870b6c779240a52fac319191531b3724c5be619
@@ -1601,16 +1604,16 @@ importers:
     dependencies:
       '@computesdk/instabox':
         specifier: 'catalog:'
-        version: 1.0.2(patch_hash=c141d61f52493bae797385d3495f973c94583e44716ea7539bc8bc6902801730)
+        version: 1.0.2(patch_hash=cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc)
       '@computesdk/sail':
         specifier: 'catalog:'
-        version: 1.0.35
+        version: 1.0.35(patch_hash=4b5edf3cadf9fe9e72016f2390066f2c90184c678e3ca4b26f736d3e8425ce11)
       '@computesdk/vercel':
         specifier: 'catalog:'
         version: 1.7.67(patch_hash=d1d0ebc23d0a072e1b5482282a15c84565ffe4b68fa739e07356e14b44081c36)
       '@insforge/instabox-sdk':
         specifier: 'catalog:'
-        version: 0.11.0(patch_hash=0d2b819be1e24fe9d00999fb756a95d3782ad6e21f0f2f4cd11f056a114238a1)
+        version: 0.11.0(patch_hash=6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
@@ -12930,10 +12933,10 @@ snapshots:
 
   '@computesdk/cmd@0.4.2': {}
 
-  '@computesdk/instabox@1.0.2(patch_hash=c141d61f52493bae797385d3495f973c94583e44716ea7539bc8bc6902801730)':
+  '@computesdk/instabox@1.0.2(patch_hash=cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc)':
     dependencies:
       '@computesdk/provider': 2.1.35
-      '@insforge/instabox-sdk': 0.11.0(patch_hash=0d2b819be1e24fe9d00999fb756a95d3782ad6e21f0f2f4cd11f056a114238a1)
+      '@insforge/instabox-sdk': 0.11.0(patch_hash=6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0)
       computesdk: 4.1.29(patch_hash=5191267432beab7f0716a02c5377466b73aea757d12daf5fbc9ce174c0b60882)
 
   '@computesdk/provider@2.1.35':
@@ -12942,7 +12945,7 @@ snapshots:
       computesdk: 4.1.29(patch_hash=5191267432beab7f0716a02c5377466b73aea757d12daf5fbc9ce174c0b60882)
       daemond: 0.1.11
 
-  '@computesdk/sail@1.0.35':
+  '@computesdk/sail@1.0.35(patch_hash=4b5edf3cadf9fe9e72016f2390066f2c90184c678e3ca4b26f736d3e8425ce11)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@sailresearch/sdk': 0.18.3
@@ -13922,7 +13925,7 @@ snapshots:
       '@types/node': 26.6.11
     optional: true
 
-  '@insforge/instabox-sdk@0.11.0(patch_hash=0d2b819be1e24fe9d00999fb756a95d3782ad6e21f0f2f4cd11f056a114238a1)': {}
+  '@insforge/instabox-sdk@0.11.0(patch_hash=6e5d370552c2782ef8ff2cedcc89365bd367e2d01bb06309665755f104167ec0)': {}
 
   '@isaacs/fs-minipass@4.0.1':
     dependencies:

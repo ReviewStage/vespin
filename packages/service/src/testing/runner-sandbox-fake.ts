@@ -20,7 +20,7 @@ import { recordNativeHanded } from "@repo/database/models/agent-store";
 import { acceptRunnerLine } from "@repo/database/models/runner-line-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { runnerLine } from "@repo/database/schemas/runner-line";
-import { type ComputeSandboxConfig, SANDBOX_STATUS } from "@repo/sandbox";
+import { SANDBOX_STATUS } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   type MemoryCommand,
@@ -123,7 +123,6 @@ export function runnerSandboxApi(
     MemorySandboxHooks,
     "machines" | "pauses" | "snapshotLeaves" | "snapshotKeepsSource" | "snapshotsPending"
   > = {},
-  config: Pick<ComputeSandboxConfig, "activity"> = {},
 ) {
   const hooks: Hooks = {};
   const failCreate = { remaining: 0 };
@@ -132,65 +131,62 @@ export function runnerSandboxApi(
   const commands: FakeCommand[] = [];
   const runs: FakeRun[] = [];
 
-  const memory = memorySandbox(
-    {
-      ...plan,
-      refuse: (call, name, ask) => {
-        if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
-          failCreate.remaining -= 1;
+  const memory = memorySandbox({
+    ...plan,
+    refuse: (call, name, ask) => {
+      if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
+        failCreate.remaining -= 1;
 
-          return { status: NOT_FOUND, message: "the create was refused" };
-        }
+        return { status: NOT_FOUND, message: "the create was refused" };
+      }
 
-        if (call === MEMORY_CALL.GET && unreadable.has(name)) {
-          return { status: READ_FAILED, message: "the read failed" };
-        }
+      if (call === MEMORY_CALL.GET && unreadable.has(name)) {
+        return { status: READ_FAILED, message: "the read failed" };
+      }
 
-        if (call === MEMORY_CALL.START && failStart.remaining > 0 && ask !== undefined) {
-          failStart.remaining -= 1;
-          commands.push(
-            commandView({
-              id: `refused_${commands.length}`,
-              name,
-              running: "",
-              tags: {},
-              ask,
-              detached: true,
-              exit: null,
-              stdout: "",
-              stderr: "",
-              signals: [],
-              input: [],
-            }),
-          );
+      if (call === MEMORY_CALL.START && failStart.remaining > 0 && ask !== undefined) {
+        failStart.remaining -= 1;
+        commands.push(
+          commandView({
+            id: `refused_${commands.length}`,
+            name,
+            running: "",
+            tags: {},
+            ask,
+            detached: true,
+            exit: null,
+            stdout: "",
+            stderr: "",
+            signals: [],
+            input: [],
+          }),
+        );
 
-          return { status: failStart.status, message: "the command's start was refused" };
-        }
+        return { status: failStart.status, message: "the command's start was refused" };
+      }
 
-        return undefined;
-      },
-      run: async (command) => {
-        const { ask } = command;
-        runs.push(runView(command));
-        await hooks.onRun?.(ask.env ?? {}, ask.command, ask.args);
-
-        return {
-          exitCode: hooks.runExit?.(ask.args) ?? 0,
-          stdout: hooks.runStdout?.(ask.args) ?? "",
-          stderr: "",
-        };
-      },
-      start: async (command) => {
-        const started = commandView(command);
-        commands.push(started);
-        await hooks.onStart?.(started);
-      },
-      written: (file) => {
-        hooks.onWrite?.(new Map([[file.path, new TextDecoder().decode(file.contents)]]));
-      },
+      return undefined;
     },
-    config,
-  );
+    run: async (command) => {
+      const { ask } = command;
+      runs.push(runView(command));
+      await hooks.onRun?.(ask.env ?? {}, ask.command, ask.args);
+
+      return {
+        exitCode: hooks.runExit?.(ask.args) ?? 0,
+        stdout: hooks.runStdout?.(ask.args) ?? "",
+        stderr: "",
+      };
+    },
+    start: async (command) => {
+      const started = commandView(command);
+      commands.push(started);
+      await hooks.onStart?.(started);
+    },
+    written: (file) => {
+      hooks.onWrite?.(new Map([[file.path, new TextDecoder().decode(file.contents)]]));
+    },
+  });
 
   const { state } = memory;
 

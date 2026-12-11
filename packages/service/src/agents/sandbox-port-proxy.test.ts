@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, request, type Server } from "node:http";
 import {
   type AddressInfo,
@@ -16,7 +16,7 @@ import { getTestDB } from "@repo/database/testing";
 import { SANDBOX_PORT_AUTH } from "@repo/sandbox";
 import { MEMORY_PORT_ACCESS, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Deferred, Duration, Effect, Exit, Fiber, Predicate, Redacted, Ref } from "effect";
+import { Deferred, Duration, Effect, Exit, Fiber, Predicate, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import type { TestContext } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
@@ -33,7 +33,6 @@ import {
   proxyFetch,
   proxyRequest,
   proxySocket,
-  UndeclaredRouteOrigins,
 } from "./sandbox-port-proxy.js";
 
 const BEARER = "sandbox-bearer-0123456789abcdefghijklmnopq";
@@ -396,11 +395,7 @@ const instaboxGateway = (
     }),
   );
 
-const instaboxBox = (
-  t: TestContext,
-  routesDeclared: boolean = true,
-  routeLocked: PortRouteLock = unlocked,
-) =>
+const instaboxBox = (t: TestContext, routeLocked: PortRouteLock = unlocked) =>
   Effect.gen(function* () {
     const box = yield* runningProxy(t, false);
     const revoked = new Set<string>();
@@ -433,10 +428,7 @@ const instaboxBox = (
           }
         },
       },
-      {
-        portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
-        routeHolds: (route) => routesDeclared && route.origin === `http://127.0.0.1:${gateway}`,
-      },
+      { portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE },
     );
 
     const minted = () => sandbox.state.published.flatMap(({ token }) => token ?? []);
@@ -487,7 +479,7 @@ it.effect(
         const sessionId = `wrun_${randomUUID()}`;
         const routeLocked = sessionRouteLock(sessionId, yield* Effect.context<DatabaseServices>());
         const target = yield* upstream;
-        const instabox = yield* instaboxBox(t, true, routeLocked);
+        const instabox = yield* instaboxBox(t, routeLocked);
 
         const opened = yield* instabox.open();
         assert.equal(yield* hostReached(opened, target), `127.0.0.1:${target}`);
@@ -629,30 +621,4 @@ it.effect(
         assert.deepEqual(yield* upgraded(plain), intact);
       }),
     ).pipe(Effect.provideService(PortProxyKey, FIXTURE_KEY)),
-);
-
-it.effect(
-  "a freshly minted route outside the provider's declared origin is refused once, and never minted again",
-  (t) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const instabox = yield* instaboxBox(t, false);
-
-        const first = yield* Effect.flip(instabox.open());
-        const second = yield* Effect.flip(instabox.open());
-
-        assert.deepEqual(
-          [first, second].map((refused) => refused.message),
-          [first, first].map(
-            () =>
-              "the sandbox's port proxy refused: the provider's route did not have the origin its entry declares",
-          ),
-        );
-        assert.equal(instabox.minted().length, 1);
-        assert.equal(existsSync(instabox.routeFile), false);
-      }),
-    ).pipe(
-      Effect.provideService(PortProxyKey, FIXTURE_KEY),
-      Effect.provideServiceEffect(UndeclaredRouteOrigins, Ref.make<ReadonlySet<string>>(new Set())),
-    ),
 );

@@ -36,7 +36,6 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
-import { stopTurn } from "@repo/database/models/turn-state";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -1211,57 +1210,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(reset.outcome, SESSION_RESET_OUTCOME.NO_ACTIVE_SESSION);
       assert.equal(api.sandboxes[0]?.deleted, false);
       assert.equal((yield* launchLines(api.commands[0])).length, 2);
-    }),
-  );
-
-  it.effect("a Stop its runner never answers lets the stopped turn's activity lease go", () =>
-    Effect.gen(function* () {
-      const released: (readonly [string, string])[] = [];
-
-      const api = runnerSandboxApi(
-        {},
-        {
-          activity: {
-            hold: async () => undefined,
-            release: async (instanceId, leaseId) => {
-              released.push([instanceId, leaseId]);
-
-              return true;
-            },
-          },
-        },
-      );
-
-      const { userId, agent } = yield* openAgent;
-      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
-
-      const opened = yield* deliveredOpen(
-        sessions,
-        yield* writtenLine(agent, "Fix the invitations."),
-      );
-
-      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-      yield* runnerTook(agent.id);
-      const turn = (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId);
-      assert.ok(turn !== undefined);
-
-      yield* stopTurn(
-        { userId, conversationId: agent.conversationId },
-        { turnId: turn.id, at: new Date(yield* Clock.currentTimeMillis), key: null, by: null },
-      );
-
-      const after = keptAfterResponse();
-
-      const canceled = yield* sessions
-        .cancel(opened.sessionId, turn.id)
-        .pipe(Effect.provide(after.layer));
-
-      const forced = yield* Effect.forkChild(Effect.andThen(after.run, after.run));
-      yield* TestClock.adjust(CODER.STOP_CONFIRM);
-      yield* Fiber.join(forced);
-
-      assert.equal(canceled.outcome, SESSION_CANCEL_OUTCOME.ACCEPTED);
-      assert.deepEqual(released, [[api.sandboxes[0]?.name, turn.id]]);
     }),
   );
 

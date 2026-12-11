@@ -243,10 +243,7 @@ it.layer(getTestDB())("an agent's base snapshot", (it) => {
 it.layer(getTestDB())("a plan-sized provider's base snapshot", (it) => {
   it.effect("is the one build every asked size opens", (t) =>
     Effect.gen(function* () {
-      const sandbox = memorySandbox(
-        {},
-        { createOptions: { tags: true, restoreEnv: true, sizes: false } },
-      );
+      const sandbox = memorySandbox({ fixedSize: true });
 
       const image = yield* imageOf(yield* deployed(t, "plan-sized"), sandbox);
       yield* Effect.ignore(image.base(8));

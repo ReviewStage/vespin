@@ -10,8 +10,6 @@ import { Effect } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { chooseSandboxSize, readSandboxSize } from "./workspace-sandbox-size.js";
 
-const PLAN_SIZED = { createOptions: { tags: true, restoreEnv: true, sizes: false } } as const;
-
 const signedUp = Effect.gen(function* () {
   const id = `user-${randomUUID()}`;
   yield* Database.use((db) => db.insert(user).values({ id, name: id, email: `${id}@app.test` }));
@@ -49,6 +47,6 @@ it.layer(getTestDB())("a workspace's sandbox size", (it) => {
         HOSTED_REFUSAL.SANDBOX_SIZE_FIXED,
       );
       assert.equal((yield* readSandboxSize(owner, workspaceId)).sizable, false);
-    }).pipe(Effect.provideService(SandboxRegistry, memorySandbox({}, PLAN_SIZED).registry)),
+    }).pipe(Effect.provideService(SandboxRegistry, memorySandbox({ fixedSize: true }).registry)),
   );
 });

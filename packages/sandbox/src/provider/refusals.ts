@@ -13,14 +13,13 @@ import {
   SailError,
 } from "@sailresearch/sdk";
 import { APIError } from "@vercel/sandbox";
-import { Duration, Option, Schema } from "effect";
+import { Option, Schema } from "effect";
 import {
   answeredRefusal,
   answeredStatusRefusal,
   errorWords,
   type ProviderRefusal,
   REFUSAL,
-  type RefusalWait,
   refused,
 } from "../refusal.js";
 
@@ -104,13 +103,6 @@ function instaboxWaitedOut(cause: InstaboxQuotaError): boolean {
   );
 }
 
-function instaboxWait(cause: InstaboxQuotaError): RefusalWait | undefined {
-  if (cause.status !== INSTABOX_TOO_MANY_REQUESTS) return undefined;
-  const seconds = cause.retryAfterSeconds;
-
-  return { after: seconds === undefined ? undefined : Duration.seconds(seconds) };
-}
-
 function vercelAnswered(status: number, code: string | undefined): ProviderRefusal {
   if (code === VERCEL_CODE.SNAPSHOT_NOT_FOUND) return refused(REFUSAL.SNAPSHOT_GONE);
 
@@ -179,15 +171,9 @@ export function instaboxRefusal(cause: unknown): ProviderRefusal {
   }
 
   if (cause instanceof InstaboxQuotaError) {
-    if (!instaboxWaitedOut(cause)) {
-      return { code: REFUSAL.PLAN_LIMIT, retryable: false, limit: cause.code };
-    }
-
-    const wait = instaboxWait(cause);
-
-    return wait === undefined
+    return instaboxWaitedOut(cause)
       ? refused(REFUSAL.UNAVAILABLE, true)
-      : { code: REFUSAL.UNAVAILABLE, retryable: true, wait };
+      : { code: REFUSAL.PLAN_LIMIT, retryable: false, limit: cause.code };
   }
 
   if (cause instanceof InstaboxError) {

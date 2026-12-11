@@ -10,7 +10,7 @@ import {
   type SandboxRunning,
   type SandboxService,
 } from "@repo/sandbox";
-import { Context, Data, Duration, Effect, Option, Redacted, Ref, Schema, type Scope } from "effect";
+import { Context, Data, Duration, Effect, Option, Redacted, Schema, type Scope } from "effect";
 import { WebSocket } from "ws";
 import { authSecrets } from "../auth/auth-deployment.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
@@ -46,13 +46,6 @@ export const PORT_PROXY = {
 const PORT_PROXY_START_EXIT = { NOT_STARTED: 6 } as const;
 
 const ROUTE_REFUSED: ReadonlySet<number> = new Set([401, 403]);
-
-const UNDECLARED_ROUTE_ORIGIN = "the provider's route did not have the origin its entry declares";
-
-export const UndeclaredRouteOrigins = Context.Reference<Ref.Ref<ReadonlySet<string>>>(
-  "@repo/service/UndeclaredRouteOrigins",
-  { defaultValue: () => Ref.makeUnsafe<ReadonlySet<string>>(new Set()) },
-);
 
 const KeptRoute = Schema.fromJsonString(
   Schema.Struct({ url: Schema.String, token: Schema.String, seal: Schema.String }),
@@ -318,7 +311,6 @@ function keptRoute(
     read.exitCode !== 0
       ? Option.none()
       : Option.flatMap(keptRouteOf(read.stdout.trim()), ({ url, token, seal }) =>
-          api.routeHolds(running, PORT_PROXY.PORT, url) &&
           sealHolds(routeSeal(key, running, url, token), seal)
             ? Option.some({ port: PORT_PROXY.PORT, url, token: Redacted.make(token) })
             : Option.none(),
@@ -394,23 +386,10 @@ function tokenRoute(
 
         if (Option.isSome(standing)) return standing.value;
 
-        const undeclared = yield* UndeclaredRouteOrigins;
-
-        if ((yield* Ref.get(undeclared)).has(api.provider)) {
-          return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
-        }
-
         const minted = yield* api.route(running, PORT_PROXY.PORT);
 
         if (minted.token === undefined) {
           return yield* new PortProxyRefused({ detail: "the private route came without a token" });
-        }
-
-        if (!api.routeHolds(running, PORT_PROXY.PORT, minted.url)) {
-          yield* Ref.update(undeclared, (providers) => new Set([...providers, api.provider]));
-          yield* Effect.logError(UNDECLARED_ROUTE_ORIGIN, { provider: api.provider });
-
-          return yield* new PortProxyRefused({ detail: UNDECLARED_ROUTE_ORIGIN });
         }
 
         yield* secretWritten(

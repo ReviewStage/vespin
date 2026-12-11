@@ -13,7 +13,6 @@ const COLLECTIONS = new Set([
   "snapshots",
   "templates",
   "ports",
-  "activity-leases",
   "connections",
   "gpu-queue",
   "sandboxes",
@@ -27,16 +26,6 @@ const SPAN_ATTRIBUTE = {
   PATH: "url.path",
   STATUS: "http.response.status_code",
 } as const;
-
-interface ProviderRequestReading {
-  readonly path: string;
-  readonly body: unknown;
-}
-
-interface ProviderFetchOptions {
-  readonly readsBody?: (path: string) => boolean;
-  readonly attributesOf?: (reading: ProviderRequestReading) => Readonly<Record<string, string>>;
-}
 
 type RequestEnd = (attributes: Readonly<Record<string, string | number>>, failed: boolean) => void;
 
@@ -65,24 +54,7 @@ function requestOf(input: RequestInfo | URL, init: RequestInit | undefined) {
   return { method, path: pathTemplateOf(url.pathname) };
 }
 
-async function bodyAttributes(
-  response: Response,
-  path: string,
-  options: ProviderFetchOptions,
-): Promise<Readonly<Record<string, string>>> {
-  if (options.attributesOf === undefined || options.readsBody?.(path) !== true) return {};
-
-  try {
-    return options.attributesOf({ path, body: await response.clone().json() });
-  } catch {
-    return {};
-  }
-}
-
-export function providerFetch(
-  fetched: typeof fetch,
-  options: ProviderFetchOptions = {},
-): typeof fetch {
+export function providerFetch(fetched: typeof fetch): typeof fetch {
   return async (input, init) => {
     const start = requestStarts.getStore();
 
@@ -92,13 +64,7 @@ export function providerFetch(
 
     try {
       const response = await fetched(input, init);
-      end(
-        {
-          [SPAN_ATTRIBUTE.STATUS]: response.status,
-          ...(await bodyAttributes(response, path, options)),
-        },
-        response.status >= 500,
-      );
+      end({ [SPAN_ATTRIBUTE.STATUS]: response.status }, response.status >= 500);
 
       return response;
     } catch (failure) {

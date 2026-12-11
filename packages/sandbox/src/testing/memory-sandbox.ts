@@ -70,7 +70,6 @@ export function memorySandboxEntry(
     snapshotCreated: memorySnapshotCreated,
     vcpusOf: undefined,
     snapshotProgressOf: instaboxSnapshotProgressOf,
-    createOptions: { tags: true, restoreEnv: true, sizes: true },
     declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,

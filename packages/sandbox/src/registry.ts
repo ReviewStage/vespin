@@ -17,7 +17,6 @@ import {
 } from "effect";
 import {
   computeSandbox,
-  type SandboxCreateOptions,
   type SandboxFileBytes,
   type SandboxSessionReader,
   type SandboxSnapshotExpiry,
@@ -31,7 +30,6 @@ import type { NativeCommands } from "./native-commands.js";
 import type { RefusalClassifier } from "./refusal.js";
 import type { SandboxService } from "./sandbox.js";
 import {
-  type ProviderActivity,
   PUT_AWAY,
   type PutAway,
   SANDBOX_CAPABILITY,
@@ -39,7 +37,6 @@ import {
   type SandboxCapability,
   type SandboxIds,
   type SandboxPortAuth,
-  type SandboxRouteHolds,
   SandboxUnavailable,
   SandboxUnsupported,
 } from "./vocabulary.js";
@@ -86,15 +83,10 @@ export interface SandboxProviderEntry {
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly snapshotSourceOf?: SnapshotSourceReader;
   readonly snapshotProgressOf?: SnapshotProgressReader;
-  readonly createOptions: SandboxCreateOptions;
   readonly declared: SandboxProviderDeclared;
-  readonly routeHolds?: SandboxRouteHolds;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
-  readonly swapRemovedForSnapshot?: boolean;
-  readonly activity?: ProviderActivity;
-  readonly callBound?: number;
   readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
   readonly volumeStands?: SandboxVolumeReader;
 }
@@ -182,14 +174,9 @@ function openedOver(
     snapshotCreated: entry.snapshotCreated,
     snapshotSourceOf: entry.snapshotSourceOf,
     snapshotProgressOf: entry.snapshotProgressOf,
-    createOptions: entry.createOptions,
     putAway: entry.putAway,
-    swapRemovedForSnapshot: entry.swapRemovedForSnapshot,
-    activity: entry.activity,
     commands: entry.commands,
-    callBound: entry.callBound,
     portAuth: entry.declared.portAuth,
-    routeHolds: entry.routeHolds,
     snapshotExpiry: cappedSnapshotExpiry(entry.snapshotExpiry, options.cap),
     volumeStands: entry.volumeStands,
   });

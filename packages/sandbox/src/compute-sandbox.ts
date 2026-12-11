@@ -11,20 +11,7 @@ import {
   type ProviderInstance,
   type SnapshotCapabilities,
 } from "computesdk";
-import {
-  Cause,
-  Data,
-  Duration,
-  Effect,
-  Fiber,
-  Layer,
-  Option,
-  Predicate,
-  Redacted,
-  Schedule,
-  Schema,
-  Semaphore,
-} from "effect";
+import { Cause, Data, Duration, Effect, Layer, Option, Predicate, Redacted, Schema } from "effect";
 import {
   BOUND_PASSED_EXIT,
   COMMAND_SIGNAL,
@@ -34,13 +21,7 @@ import {
   type NativeProcess,
 } from "./native-commands.js";
 import { providerRequestsTraced } from "./provider-requests.js";
-import {
-  type ProviderRefusal,
-  REFUSAL,
-  type RefusalClassifier,
-  type RefusalWait,
-  refused,
-} from "./refusal.js";
+import { type ProviderRefusal, REFUSAL, type RefusalClassifier, refused } from "./refusal.js";
 import { BeforeSandboxDelete, Sandbox, type SandboxService } from "./sandbox.js";
 import { scrubbedOutput } from "./scrubbed-output.js";
 import { isShellTierJob, shellTierAttached } from "./shell-tier-jobs.js";
@@ -51,7 +32,6 @@ import {
   type CommandInput,
   type ListedSandbox,
   type OpenedSandbox,
-  type ProviderActivity,
   PUT_AWAY,
   type PutAway,
   SANDBOX_CALL,
@@ -59,7 +39,6 @@ import {
   SANDBOX_IDS,
   SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
-  type SandboxActivity,
   type SandboxCall,
   type SandboxCapabilities,
   type SandboxCapability,
@@ -76,7 +55,6 @@ import {
   SandboxPlanLimit,
   type SandboxPortAuth,
   type SandboxRoute,
-  type SandboxRouteHolds,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -121,29 +99,10 @@ const BOUND_PASSED_SAID = "the command outlasted its bound";
 
 const SHELL_TIER_ENV_FOLDER = "/tmp/.sandbox-env";
 
-const WAIT_SLICE = Duration.seconds(30);
-
-const POLL_SHARE = 0.5;
-
-const WAITED_OUT = {
-  FIRST: Duration.millis(250),
-  RETRIES: 4,
-  LONGEST: Duration.seconds(60),
-} as const;
-
 const STALE_FILES = {
   OLDER_THAN_MINUTES: 10,
   BOUND: Duration.seconds(10),
 } as const;
-
-const SWAP_REMOVAL = {
-  STEPS: [
-    { command: "sudo", args: ["-n", "swapoff", "-a"] },
-    { command: "sudo", args: ["-n", "rm", "-f", "/data/swapfile"] },
-    { command: "sudo", args: ["-n", "touch", "/etc/instabox/no-swap"] },
-  ],
-  BOUND: Duration.minutes(1),
-} as const satisfies { readonly STEPS: readonly CommandAsk[]; readonly BOUND: Duration.Duration };
 
 const STALE_FILES_SWEEP: CommandAsk = {
   command: "find",
@@ -191,7 +150,6 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
   [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
   [SANDBOX_CALL.RESUME]: "web/sandboxResume",
-  [SANDBOX_CALL.ACTIVITY]: "web/sandboxActivity",
   [SANDBOX_CALL.VOLUME]: "web/sandboxVolume",
 } as const satisfies Record<SandboxCall, string>;
 
@@ -217,31 +175,6 @@ class LeftBehind extends Data.TaggedError("LeftBehind")<{
   readonly refused: Refused;
   readonly instanceId: string;
 }> {}
-
-function waitOf({ refusal }: Refused): RefusalWait | undefined {
-  return refusal.code === REFUSAL.UNSUPPORTED ? undefined : refusal.wait;
-}
-
-function retriedWithin(refusal: Refused, elapsed: number, backoff: Duration.Duration): boolean {
-  const wait = waitOf(refusal);
-
-  return (
-    wait !== undefined &&
-    Duration.isLessThanOrEqualTo(
-      Duration.sum(Duration.millis(elapsed), wait.after ?? backoff),
-      WAITED_OUT.LONGEST,
-    )
-  );
-}
-
-const WAITED_OUT_RETRY = Schedule.max([
-  Schedule.jittered(Schedule.exponential(WAITED_OUT.FIRST)),
-  Schedule.recurs(WAITED_OUT.RETRIES),
-]).pipe(
-  Schedule.setInputType<Refused>(),
-  Schedule.while(({ input, elapsed, duration }) => retriedWithin(input, elapsed, duration)),
-  Schedule.modifyDelay(({ input, duration }) => Effect.succeed(waitOf(input)?.after ?? duration)),
-);
 
 function said(text: string): string {
   return cutText(
@@ -429,18 +362,6 @@ export type SnapshotProgressReader = (read: SnapshotProgressRead) => Promise<Sna
 
 export type SandboxVolumeReader = (name: string) => Promise<boolean>;
 
-export interface SandboxCreateOptions {
-  readonly tags: boolean;
-  readonly restoreEnv: boolean;
-  readonly sizes: boolean;
-}
-
-const PROVIDER_CREATE_OPTIONS: SandboxCreateOptions = {
-  tags: true,
-  restoreEnv: true,
-  sizes: true,
-};
-
 interface Standing {
   readonly instance: ProviderInstance;
   readonly info: InstanceInfo;
@@ -460,7 +381,6 @@ export interface SandboxSnapshotExpiry {
 
 export interface ComputeSandboxConfig {
   readonly name?: string;
-  readonly createOptions?: SandboxCreateOptions;
   readonly classify: RefusalClassifier;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader | undefined;
@@ -473,12 +393,8 @@ export interface ComputeSandboxConfig {
   readonly lifetime?: Duration.Duration | undefined;
   readonly lifetimeCap?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
-  readonly swapRemovedForSnapshot?: boolean | undefined;
-  readonly activity?: ProviderActivity | undefined;
   readonly commands: NativeCommands;
-  readonly callBound?: number | undefined;
   readonly portAuth?: SandboxPortAuth;
-  readonly routeHolds?: SandboxRouteHolds | undefined;
   readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
   readonly volumeStands?: SandboxVolumeReader | undefined;
 }
@@ -520,61 +436,35 @@ function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never
 
 export function computeSandbox(provider: Provider, config: ComputeSandboxConfig): SandboxService {
   const providerName = config.name ?? provider.name;
-  const taken = config.createOptions ?? PROVIDER_CREATE_OPTIONS;
-  const offered = capabilitiesOf(provider, config.commands.stdin);
-  const capabilities = { ...offered, sizes: taken.sizes && offered.sizes };
+  const capabilities = capabilitiesOf(provider, config.commands.stdin);
   const putAway = putAwayOf(capabilities, config.putAway);
   const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
 
   const pausable = putAway === PUT_AWAY.PAUSE ? provider.instances.pause?.createOptions : undefined;
 
-  const bound = config.callBound === undefined ? undefined : Semaphore.makeUnsafe(config.callBound);
-
-  const pollBound =
-    config.callBound === undefined
-      ? undefined
-      : Semaphore.makeUnsafe(Math.max(1, Math.floor(config.callBound * POLL_SHARE)));
-
-  const heldToBound = <A>(effect: Effect.Effect<A, Refused>) =>
-    bound === undefined
-      ? effect
-      : Effect.uninterruptibleMask((restore) =>
-          Effect.andThen(
-            restore(bound.take(1)),
-            Effect.flatMap(Effect.forkDetach(Effect.ensuring(effect, bound.release(1))), (sent) =>
-              restore(Fiber.join(sent)),
-            ),
-          ),
-        );
-
-  const polled = <A>(effect: Effect.Effect<A, Refused>) =>
-    pollBound === undefined ? effect : pollBound.withPermit(effect);
-
   const called = <A>(
     call: SandboxCall,
     run: (signal: AbortSignal) => Promise<A>,
   ): Effect.Effect<A, Refused> =>
-    heldToBound(
-      Effect.flatMap(
-        REQUESTS_TRACED.has(call) ? providerRequestsTraced : REQUESTS_UNTRACED,
-        (traced) =>
-          Effect.tryPromise({
-            try: (signal) => traced(() => run(signal)),
-            catch: (cause) =>
-              cause instanceof Refused
-                ? cause
-                : cause instanceof CommandGone
-                  ? gone(call, cause.detail)
-                  : isSizeUnsupported(cause)
-                    ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
-                    : new Refused({
-                        call,
-                        refusal: config.classify(cause),
-                        detail: causeDetail(cause),
-                      }),
-          }),
-      ),
-    ).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]), Effect.retry(WAITED_OUT_RETRY));
+    Effect.flatMap(
+      REQUESTS_TRACED.has(call) ? providerRequestsTraced : REQUESTS_UNTRACED,
+      (traced) =>
+        Effect.tryPromise({
+          try: (signal) => traced(() => run(signal)),
+          catch: (cause) =>
+            cause instanceof Refused
+              ? cause
+              : cause instanceof CommandGone
+                ? gone(call, cause.detail)
+                : isSizeUnsupported(cause)
+                  ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
+                  : new Refused({
+                      call,
+                      refusal: config.classify(cause),
+                      detail: causeDetail(cause),
+                    }),
+        }),
+    ).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
 
   const instanceOf = (call: SandboxCall, name: string) =>
     Effect.flatMap(
@@ -664,8 +554,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ...pausable,
       name: ask.label,
       ...source,
-      ...(restoring && !taken.restoreEnv ? undefined : { envs: { ...ask.env } }),
-      ...(taken.tags ? { metadata: { ...ask.tags } } : undefined),
+      envs: { ...ask.env },
+      metadata: { ...ask.tags },
       ...(sized ? { sizeClass } : undefined),
       ...(capped === undefined ? undefined : { timeout: Duration.toMillis(capped) }),
       ...(ask.volumes === undefined || ask.volumes.length === 0
@@ -682,7 +572,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         return yield* unavailable(call, `no size has ${ask.vcpus} vCPUs`);
       }
 
-      const sizeClass = taken.sizes ? asked : undefined;
+      const sizeClass = capabilities.sizes ? asked : undefined;
 
       if (sizeClass !== undefined && !("snapshotId" in ask.from) && !sizeHeld(sizeClass, {})) {
         return yield* unsupported(call, SANDBOX_CAPABILITY.SIZES);
@@ -741,27 +631,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.flatMap(unmade(instanceId), (gone) =>
       Effect.fail(gone ? refused : new LeftBehind({ refused, instanceId })),
     );
-
-  const swapRemovalStep = (instance: ProviderInstance, step: CommandAsk) =>
-    ranOn(instance, step, SWAP_REMOVAL.BOUND).pipe(
-      Effect.flatMap(({ exitCode }) =>
-        exitCode === 0
-          ? Effect.void
-          : Effect.fail(
-              unavailable(
-                SANDBOX_CALL.SNAPSHOT,
-                `removing swap failed: ${[step.command, ...step.args].join(" ")} exited ${exitCode}`,
-              ),
-            ),
-      ),
-    );
-
-  const swapRemoved = (instance: ProviderInstance) =>
-    config.swapRemovedForSnapshot === true
-      ? Effect.forEach(SWAP_REMOVAL.STEPS, (step) => swapRemovalStep(instance, step), {
-          discard: true,
-        })
-      : Effect.void;
 
   const volumes = Effect.fromNullishOr(provider.volume).pipe(
     Effect.mapError(() => unsupported(SANDBOX_CALL.VOLUME, SANDBOX_CAPABILITY.VOLUMES)),
@@ -838,25 +707,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
     });
 
-  const endedInSlice = (process: NativeProcess, within: Duration.Duration) =>
-    polled(called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal)));
-
-  const endedBySlices = (
-    process: NativeProcess,
-    within: Duration.Duration,
-  ): Effect.Effect<Option.Option<number | undefined>, Refused> => {
-    const slice = Duration.min(within, WAIT_SLICE);
-    const left = Duration.subtract(within, slice);
-
-    return Effect.flatMap(endedInSlice(process, slice), (ended) =>
-      Option.isSome(ended) || Duration.isLessThanOrEqualTo(left, Duration.zero)
-        ? Effect.succeed(ended)
-        : endedBySlices(process, left),
-    );
-  };
-
   const endedWithin = (process: NativeProcess, within: Duration.Duration) =>
-    endedBySlices(process, within).pipe(
+    called(SANDBOX_CALL.CMD, (signal) => process.ended(within, signal)).pipe(
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
       Effect.map(Option.flatten),
     );
@@ -985,19 +837,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     );
 
-  const activityOver = (activity: ProviderActivity): SandboxActivity => ({
-    hold: (name, leaseId, ttl) =>
-      neutral(
-        Effect.asVoid(
-          called(SANDBOX_CALL.ACTIVITY, () =>
-            activity.hold(name, leaseId, Math.round(Duration.toSeconds(ttl))),
-          ),
-        ),
-      ),
-    release: (name, leaseId) =>
-      neutral(Effect.asVoid(called(SANDBOX_CALL.ACTIVITY, () => activity.release(name, leaseId)))),
-  });
-
   const snapshotsOf = () =>
     Effect.suspend(() => {
       const snapshots = provider.snapshot;
@@ -1014,7 +853,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       yield* staleFilesSwept(instance);
 
-      yield* swapRemoved(instance);
       const expiry = config.snapshotExpiry;
 
       if (expiry !== undefined) {
@@ -1043,8 +881,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     defaultVcpus: config.vcpus,
     capabilities,
     portAuth,
-    routeHolds: (target, port, url) =>
-      URL.canParse(url) && (config.routeHolds?.(new URL(url), nameOf(target), port) ?? false),
     putAway:
       putAway === undefined
         ? Effect.fail(
@@ -1054,7 +890,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             }),
           )
         : Effect.succeed(putAway),
-    activity: config.activity === undefined ? undefined : activityOver(config.activity),
     lifetime: config.lifetime,
     snapshotRetention: config.snapshotExpiry?.after,
     get: (name) =>

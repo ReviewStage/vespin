@@ -4,7 +4,6 @@ import type { SandboxService } from "./sandbox.js";
 import {
   SANDBOX_CALL,
   SANDBOX_IDS,
-  type SandboxActivity,
   type SandboxCall,
   type SandboxCreate,
   type SandboxError,
@@ -143,16 +142,6 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     );
   };
 
-  const activityWithin = (activity: SandboxActivity | undefined): SandboxActivity | undefined =>
-    activity === undefined
-      ? undefined
-      : {
-          hold: (name, leaseId, ttl) =>
-            within(SANDBOX_CALL.ACTIVITY, name, () => activity.hold(name, leaseId, ttl)),
-          release: (name, leaseId) =>
-            within(SANDBOX_CALL.ACTIVITY, name, () => activity.release(name, leaseId)),
-        };
-
   const ownVolume = <A>(name: string, act: () => Effect.Effect<A, SandboxError>) => {
     if (scope.holds(name)) return act();
 
@@ -243,7 +232,6 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
         () => Effect.andThen(sandbox.deleteSnapshot(snapshotId), snapshotForgotten(snapshotId)),
         () => Effect.void,
       ),
-    activity: activityWithin(sandbox.activity),
     snapshotSource: (target) =>
       within(SANDBOX_CALL.SNAPSHOT, target, () => sandbox.snapshotSource(target)),
     snapshotStarted: (target, source) =>

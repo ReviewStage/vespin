@@ -1,7 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { ConfigProvider, Duration, Effect, Layer } from "effect";
-import { cloudSandboxEntries } from "./provider/sandbox-provider.js";
 import {
   putAwayChecked,
   SANDBOX_PLACEMENT,
@@ -99,31 +98,6 @@ it.effect.each([
       ["SandboxUnsupported", capability, SANDBOX_PROVIDER.VERCEL],
     );
   }),
-);
-
-it.effect(
-  "Instabox's route holds at the machine's documented host, its id without the m_ prefix, and at no other machine's",
-  () =>
-    Effect.gen(function* () {
-      const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
-        deploymentDefault: SANDBOX_PROVIDER.INSTABOX,
-        unextendedCap: Duration.hours(1),
-      });
-
-      const instabox = yield* registry.open({
-        kind: SANDBOX_PLACEMENT.CLOUD,
-        provider: SANDBOX_PROVIDER.INSTABOX,
-        organizationId: "organization",
-      });
-
-      assert.deepEqual(
-        [
-          "https://9400-abc123.instabox.dev/?_token=ibp_fixture",
-          "https://9400-def456.instabox.dev/?_token=ibp_fixture",
-        ].map((url) => instabox.routeHolds("m_abc123", 9400, url)),
-        [true, false],
-      );
-    }),
 );
 
 it.effect.each([

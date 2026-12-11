@@ -60,7 +60,6 @@ import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
-import { lapsedTurnActivitiesReleased } from "../turn-activity.js";
 import { agentLogIds } from "./agent-log.js";
 import { CODER } from "./bounds.js";
 import { holdingRunnerIfFree } from "./runner-lease.js";
@@ -454,7 +453,6 @@ const reconcileAgent = /* @__PURE__ */ Effect.fn("web/reconcileAgent")(function*
     );
 
     const settled = Option.getOrElse(reaped, (): readonly string[] => []);
-    yield* lapsedTurnActivitiesReleased(agent, settled);
 
     late?.add(lateAmong(lapsed.filter((turn) => settled.includes(turn.id)).map(lapsedSince), now));
 

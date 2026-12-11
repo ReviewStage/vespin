@@ -131,6 +131,7 @@ export interface MemorySandboxHooks {
   readonly snapshotsPending?: boolean;
   readonly idOf?: (label: string) => string;
   readonly restoreKeepsSize?: boolean;
+  readonly fixedSize?: boolean;
   readonly machines?: number;
   readonly unseen?: (name: string) => boolean;
   readonly keepsNoSnapshots?: boolean;
@@ -698,9 +699,11 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
   const provider = defineProvider<MemoryHandle>({
     name: MEMORY_PROVIDER,
     sizes: (_config, profile, options) =>
-      hooks.restoreKeepsSize === true && options?.snapshotId !== undefined
-        ? { status: "unsupported", reason: "a restore keeps its snapshot's size" }
-        : { status: "supported", nativeOptions: { vcpus: profile.vcpus } },
+      hooks.fixedSize === true
+        ? { status: "unsupported", reason: "every box takes the plan's size" }
+        : hooks.restoreKeepsSize === true && options?.snapshotId !== undefined
+          ? { status: "unsupported", reason: "a restore keeps its snapshot's size" }
+          : { status: "supported", nativeOptions: { vcpus: profile.vcpus } },
     methods: {
       instances: {
         create: async (_config, options) => {

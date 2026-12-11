@@ -7,7 +7,6 @@ import {
   PermissionDeniedError,
   SailError,
 } from "@sailresearch/sdk";
-import { Duration } from "effect";
 import { REFUSAL } from "../refusal.js";
 import { instaboxRefusal, sailRefusal } from "./refusals.js";
 
@@ -58,26 +57,12 @@ it.each([
   {
     said: "a limit that waiting resolves is taken again",
     error: new InstaboxQuotaError("too many in flight", { status: 429, code: "concurrency_limit" }),
-    answered: { code: REFUSAL.UNAVAILABLE, retryable: true, wait: { after: undefined } },
-  },
-  {
-    said: "a start over the plan's rate is taken again after the seconds it names",
-    error: new InstaboxQuotaError("too many starts", {
-      status: 429,
-      code: "rate_limited",
-      retryable: true,
-      retryAfterSeconds: 12,
-    }),
-    answered: {
-      code: REFUSAL.UNAVAILABLE,
-      retryable: true,
-      wait: { after: Duration.seconds(12) },
-    },
+    answered: { code: REFUSAL.UNAVAILABLE, retryable: true },
   },
   {
     said: "a bare 429 with no limit code is taken again, never read as a plan limit",
     error: new InstaboxQuotaError("Too Many Requests", { status: 429, code: "http_429" }),
-    answered: { code: REFUSAL.UNAVAILABLE, retryable: true, wait: { after: undefined } },
+    answered: { code: REFUSAL.UNAVAILABLE, retryable: true },
   },
   {
     said: "a refused key is the deployment's credential, never taken again",

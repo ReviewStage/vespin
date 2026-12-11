@@ -170,7 +170,6 @@ import {
   type SessionTurn,
 } from "../sessions/agent-sessions.js";
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
-import { turnActivitiesReleased } from "../turn-activity.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
 import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -2008,7 +2007,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
             const now = yield* Clock.currentTimeMillis;
             yield* settleRunnerLostTurns(writer, conversationId, now, undefined, new Set([turnId]));
-            yield* turnActivitiesReleased(sessionId, conversationId, [turnId]);
           }),
         ),
       );

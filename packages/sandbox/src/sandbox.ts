@@ -9,7 +9,6 @@ import type {
   ListedSandbox,
   OpenedSandbox,
   PutAway,
-  SandboxActivity,
   SandboxCapabilities,
   SandboxCreate,
   SandboxError,
@@ -36,7 +35,6 @@ export interface SandboxService {
   readonly capabilities: SandboxCapabilities;
   readonly portAuth: SandboxPortAuth;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
-  readonly activity?: SandboxActivity | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
@@ -45,7 +43,6 @@ export interface SandboxService {
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox | undefined, SandboxError>;
   readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
   readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
-  readonly routeHolds: (target: SandboxTarget, port: number, url: string) => boolean;
   readonly route: (
     target: SandboxTarget,
     port: number,

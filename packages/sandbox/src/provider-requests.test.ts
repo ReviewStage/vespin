@@ -20,12 +20,8 @@ it.effect(
         },
       });
 
-      const fetched = providerFetch(
-        async () => Response.json({ state: "running", phase: "placed", token: "secret" }),
-        {
-          readsBody: (path) => path.startsWith("/v1/operations/"),
-          attributesOf: () => ({ "provider.state": "running" }),
-        },
+      const fetched = providerFetch(async () =>
+        Response.json({ state: "running", phase: "placed", token: "secret" }),
       );
 
       yield* Effect.gen(function* () {
@@ -71,7 +67,6 @@ it.effect(
               "http.request.method": "GET",
               "url.path": "/v1/operations/{id}",
               "http.response.status_code": 200,
-              "provider.state": "running",
             },
           },
           {
