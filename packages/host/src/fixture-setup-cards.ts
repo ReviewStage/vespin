@@ -14,6 +14,7 @@ import {
   type InboxReplyKind,
   SETUP_CARD,
 } from "@repo/features/inbox-wire";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import {
   INTEGRATION_PROVIDER,
@@ -139,6 +140,34 @@ const SETUP_CASES: readonly SetupCase[] = [
       key: "agentPermissionMode",
       title: "Default permissions",
       change: { from: AGENT_PERMISSION_MODE.ASK, to: AGENT_PERMISSION_MODE.AUTO },
+    },
+    reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e211",
+    n: 9,
+    said: "release-notes writes the changelog the way your team does. Install it for your agents?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
+      title: "release-notes",
+      detail: "For you at 4f2c9d1, from acme/skills/release-notes",
+      change: {
+        from: "",
+        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d/release-notes --skill release-notes",
+      },
+    },
+  },
+  {
+    chatId: "c0a1e212",
+    n: 10,
+    said: "pr-style is superseded by the workspace's own review skill. Remove it?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: SKILL_SETUP_KEY.REMOVE,
+      title: "pr-style",
+      detail: "Installed for you from acme/skills/pr-style",
+      change: { from: "8d0f3b52-6a1e-4c7d-9b2a-5e4f3c2d1b0a", to: "" },
     },
     reply: INBOX_REPLY.APPROVED,
   },

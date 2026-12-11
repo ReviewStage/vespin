@@ -80,6 +80,27 @@ describe("setupAskCard", () => {
       shows: { title: "Sandbox size set to 8", quiet: false, dismissable: false },
     },
     {
+      name: "a waiting confirm whose key names a verb offers that verb, not Change",
+      card: SETUP_CARD.CONFIRM,
+      key: "skill-install-personal",
+      title: "release-notes",
+      reply: undefined,
+      shows: {
+        title: "Install release-notes",
+        act: SETUP_ACT.INSTALL,
+        quiet: false,
+        dismissable: true,
+      },
+    },
+    {
+      name: "an applied confirm whose key names a verb says it was done",
+      card: SETUP_CARD.CONFIRM,
+      key: "skill-remove",
+      title: "release-notes",
+      reply: INBOX_REPLY.APPROVED,
+      shows: { title: "release-notes removed", quiet: false, dismissable: false },
+    },
+    {
       name: "a waiting hand-off opens Settings from its act alone, with no gear beside it",
       card: SETUP_CARD.HAND_OFF,
       key: "api-key-openai",

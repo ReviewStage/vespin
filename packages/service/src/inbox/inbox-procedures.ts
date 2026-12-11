@@ -30,7 +30,6 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
-import { confirmedSetupWrite } from "../accounts/setting-writes.js";
 import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
@@ -98,6 +97,7 @@ import {
   threadSettled,
   waiterRefreshedAround,
 } from "./member-answer.js";
+import { confirmedSetupWrite } from "./setup-confirms.js";
 
 export type InboxTitleModelOf = () => Effect.Effect<
   LanguageModel | undefined,

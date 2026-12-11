@@ -223,16 +223,15 @@ function cardOf(setting: TieredSetting, workspaceId: string, change?: InboxSetup
   };
 }
 
-function cardPosted(
+export function setupCardPosted(
   call: AgentCall,
-  setting: TieredSetting,
+  ask: InboxSetupAsk,
+  text: string,
   sandbox: InboxSandboxDoor,
-  change?: InboxSetupAsk["change"],
 ) {
   const manager = callerAgent(call.caller);
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, manager.organizationId, change);
 
   return Effect.gen(function* () {
     const thread = yield* hostedStoreOrUnavailable(turnThreadOf(manager));
@@ -253,6 +252,20 @@ function cardPosted(
 
     return posted.ask === undefined ? posted : { ...posted, waiting: WAITING };
   });
+}
+
+function cardPosted(
+  call: AgentCall,
+  setting: TieredSetting,
+  sandbox: InboxSandboxDoor,
+  change?: InboxSetupAsk["change"],
+) {
+  const manager = callerAgent(call.caller);
+
+  if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
+  const { ask, text } = cardOf(setting, manager.organizationId, change);
+
+  return setupCardPosted(call, ask, text, sandbox);
 }
 
 function connected(reach: SettingReach, setting: TieredSetting) {

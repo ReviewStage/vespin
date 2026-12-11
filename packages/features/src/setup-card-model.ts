@@ -13,6 +13,7 @@ import {
   type InboxReplyKind,
   SETUP_CARD,
 } from "./inbox-wire.js";
+import { SKILL_SETUP_KEY } from "./installed-skill-wire.js";
 import {
   INTEGRATION_NAME,
   type IntegrationProvider,
@@ -42,6 +43,12 @@ export const SETUP_ACT = {
   CHANGE: "change",
   OPEN_SETTINGS: "open-settings",
   UNDO: "undo",
+  INSTALL: "install",
+  REMOVE: "remove",
+  REVOKE: "revoke",
+  DISCONNECT: "disconnect",
+  INVITE: "invite",
+  CANCEL: "cancel",
 } as const;
 
 export type SetupAct = (typeof SETUP_ACT)[keyof typeof SETUP_ACT];
@@ -52,6 +59,12 @@ export const SETUP_ACT_WORDS = {
   [SETUP_ACT.CHANGE]: "Change",
   [SETUP_ACT.OPEN_SETTINGS]: "Open in Settings",
   [SETUP_ACT.UNDO]: "Undo",
+  [SETUP_ACT.INSTALL]: "Install",
+  [SETUP_ACT.REMOVE]: "Remove",
+  [SETUP_ACT.REVOKE]: "Revoke",
+  [SETUP_ACT.DISCONNECT]: "Disconnect",
+  [SETUP_ACT.INVITE]: "Invite",
+  [SETUP_ACT.CANCEL]: "Cancel",
 } as const satisfies Record<SetupAct, string>;
 
 export const SETUP_CARD_WORDS = {
@@ -74,6 +87,29 @@ const DISMISSED_LINE = {
   [SETUP_CARD.CONFIRM]: "You dismissed this. Nothing changed.",
   [SETUP_CARD.HAND_OFF]: "You dismissed this.",
 } as const satisfies Record<SetupCardKind, string>;
+
+type VerbAct =
+  | typeof SETUP_ACT.INSTALL
+  | typeof SETUP_ACT.REMOVE
+  | typeof SETUP_ACT.REVOKE
+  | typeof SETUP_ACT.DISCONNECT
+  | typeof SETUP_ACT.INVITE
+  | typeof SETUP_ACT.CANCEL;
+
+const VERB_DONE = {
+  [SETUP_ACT.INSTALL]: "installed",
+  [SETUP_ACT.REMOVE]: "removed",
+  [SETUP_ACT.REVOKE]: "revoked",
+  [SETUP_ACT.DISCONNECT]: "disconnected",
+  [SETUP_ACT.INVITE]: "invited",
+  [SETUP_ACT.CANCEL]: "canceled",
+} as const satisfies Record<VerbAct, string>;
+
+const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
+  [SKILL_SETUP_KEY.INSTALL_PERSONAL, SETUP_ACT.INSTALL],
+  [SKILL_SETUP_KEY.INSTALL_WORKSPACE, SETUP_ACT.INSTALL],
+  [SKILL_SETUP_KEY.REMOVE, SETUP_ACT.REMOVE],
+]);
 
 export interface SetupCardView {
   readonly key: string;
@@ -140,7 +176,23 @@ function cardOf(
   };
 }
 
+function verbOf(facts: SetupCardFacts): VerbAct | undefined {
+  return facts.card === SETUP_CARD.CONFIRM ? CONFIRM_KEY_VERB.get(facts.key) : undefined;
+}
+
 function openCard(facts: SetupCardFacts, words: SetupCardWords): SetupCardView {
+  const verb = verbOf(facts);
+
+  if (verb !== undefined) {
+    return cardOf(facts, SETUP_STANDING.OPEN, {
+      title: `${SETUP_ACT_WORDS[verb]} ${facts.title}`,
+      detail: facts.detail,
+      act: verb,
+      quiet: false,
+      dismissable: true,
+    });
+  }
+
   return cardOf(facts, SETUP_STANDING.OPEN, {
     title: facts.title,
     detail: facts.card === SETUP_CARD.CONFIRM ? changeWords(facts, words) : facts.detail,
@@ -188,6 +240,17 @@ function settledCard(
 
   const applied = reply === INBOX_REPLY.APPROVED;
   const change = facts.change;
+  const verb = verbOf(facts);
+
+  if (applied && verb !== undefined) {
+    return cardOf(facts, SETUP_STANDING.APPLIED, {
+      title: `${facts.title} ${VERB_DONE[verb]}`,
+      detail: facts.detail,
+      act: undefined,
+      quiet: false,
+      dismissable: false,
+    });
+  }
 
   const title =
     applied && change !== undefined
