@@ -132,7 +132,13 @@ onFlowComplete:
       - eraseText
       - inputText: "rounding"
       - assertVisible: "Ledger rounding"
-      - tapOn: "People"
+      - swipe:
+          from:
+            id: "Agents"
+          direction: LEFT
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "People"
       - waitForAnimationToEnd
       - assertNotVisible: "Ledger rounding"
       - takeScreenshot: search-scope-people
