@@ -1,3 +1,4 @@
+import type { SetupDestination } from "@repo/features/inbox-wire";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER_LIST,
@@ -37,7 +38,12 @@ import {
   type ManagingRole,
   SETTINGS_SEARCH_ROW,
 } from "./settings-anchors.js";
-import { SETTINGS_SECTION, type SettingsLink } from "./settings-views.js";
+import {
+  SETTINGS_SECTION,
+  type SettingsLink,
+  settingsSubNamed,
+  settingsViewNamed,
+} from "./settings-views.js";
 import { SOUND_WHEN } from "./sound-when.js";
 
 export const SETTING_REACH = {
@@ -169,6 +175,37 @@ export function tieredSettingOf(key: string): TieredSetting | undefined {
 
 export function settingPlaceOf(key: string): SettingPlace | undefined {
   return BY_KEY.get(key)?.place;
+}
+
+export interface SetupPlace {
+  readonly link: SettingsLink;
+  readonly anchor?: string | undefined;
+}
+
+interface SetupAskPlace {
+  readonly key: string;
+  readonly destination?: SetupDestination | undefined;
+}
+
+function destinationPlace(destination: SetupDestination): SetupPlace | undefined {
+  const page = settingsViewNamed(destination.page);
+
+  if (page === undefined) return undefined;
+  const sub = settingsSubNamed(page, destination.sub);
+
+  return {
+    link: { page, ...(sub === undefined ? undefined : { sub }) },
+    anchor: destination.anchor,
+  };
+}
+
+export function setupPlaceOf({ key, destination }: SetupAskPlace): SetupPlace | undefined {
+  const place =
+    (destination === undefined ? undefined : destinationPlace(destination)) ?? settingPlaceOf(key);
+
+  if (place === undefined || destination?.workspaceId === undefined) return place;
+
+  return { ...place, link: { ...place.link, workspaceId: destination.workspaceId } };
 }
 
 export function isPreferenceSettingKey(key: string): key is AccountPreferenceField {

@@ -1,7 +1,12 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_REPLY, type InboxItem, type InboxReplyKind } from "@repo/features/inbox-wire";
+import {
+  INBOX_REPLY,
+  type InboxItem,
+  type InboxReplyKind,
+  type SetupDestination,
+} from "@repo/features/inbox-wire";
 import {
   INTEGRATION_REFUSED,
   INTEGRATION_ROW_WORDS,
@@ -26,8 +31,8 @@ import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
 import { type SettingsRowsInput, settingFieldForId, settingIdVisible } from "@repo/settings";
 import {
   isPreferenceSettingKey,
-  settingPlaceOf,
   settingValueLabel,
+  setupPlaceOf,
 } from "@repo/settings/setting-tiers";
 import { settingsViewNamed } from "@repo/settings/settings-views";
 import { appSettingsView } from "@repo/settings/wire";
@@ -60,6 +65,11 @@ const SETTLED: ReadonlySet<string> = new Set([
   SETUP_STANDING.DONE,
 ]);
 
+interface SetupDestined {
+  readonly key: string;
+  readonly destination?: SetupDestination | undefined;
+}
+
 interface SetupDoors {
   readonly onAct?: (() => void) | undefined;
   readonly onDismiss?: (() => void) | undefined;
@@ -87,25 +97,28 @@ const selectSettingsVisibility = memoizedSelect(
     }),
 );
 
-function rowDrawn(anchor: string, view: SettingsRowsInput | undefined): boolean {
+function rowDrawn(anchor: string | undefined, view: SettingsRowsInput | undefined): boolean {
+  if (anchor === undefined) return false;
+
   if (settingFieldForId(anchor) === undefined) return true;
 
   return view !== undefined && settingIdVisible(anchor, view);
 }
 
-function useGear(key: string): (() => void) | undefined {
+function useGear(asked: SetupDestined): (() => void) | undefined {
   const openSettings = useOpenSettings();
   const view = useAppStateSlice(selectSettingsVisibility);
-  const place = settingPlaceOf(key);
-  const page = settingsViewNamed(key);
+  const place = setupPlaceOf(asked);
+  const page = settingsViewNamed(asked.key);
 
   if (place !== undefined) {
-    const drawn = rowDrawn(place.anchor, view);
+    const { anchor } = place;
+    const drawn = rowDrawn(anchor, view);
 
     return () => {
       openSettings(place.link);
 
-      if (drawn) landOnSettingsRow(place.anchor);
+      if (drawn && anchor !== undefined) landOnSettingsRow(anchor);
     };
   }
 
@@ -142,8 +155,16 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
   );
 }
 
-function SetupCardDrawn({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
-  const onSettings = useGear(card.key);
+function SetupCardDrawn({
+  card,
+  destination,
+  doors,
+}: {
+  card: SetupCardView;
+  destination?: SetupDestination | undefined;
+  doors: SetupDoors;
+}): ReactNode {
+  const onSettings = useGear({ key: card.key, destination });
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
@@ -225,7 +246,7 @@ export function SetupAskCard({
   readerId: string | undefined;
 }): ReactNode {
   const statuses = useIntegrationStatuses();
-  const openSettings = useGear(found?.ask.key ?? "");
+  const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
   const [sent, setSent] = useState<InboxReplyKind | undefined>(undefined);
 
   const card =
@@ -265,6 +286,7 @@ export function SetupAskCard({
   return (
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
+      destination={found?.ask.destination}
       doors={{
         onAct: actOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,

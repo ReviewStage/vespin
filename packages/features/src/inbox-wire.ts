@@ -557,11 +557,23 @@ export const SETUP_WORDS = {
   detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
 };
 
+const setupWireName = filledText(INBOX_BOUNDS.MAX_LABEL_CHARS);
+
+export const setupDestinationSchema = EffectSchema.Struct({
+  page: setupWireName,
+  sub: EffectSchema.optionalKey(setupWireName),
+  anchor: EffectSchema.optionalKey(setupWireName),
+  workspaceId: EffectSchema.optionalKey(setupWireName),
+});
+
+export type SetupDestination = typeof setupDestinationSchema.Type;
+
 const SETUP_FIELDS = {
   type: EffectSchema.Literal(INBOX_ASK.SETUP),
   card: EffectSchema.Literals(Object.values(SETUP_CARD)),
   ...SETUP_WORDS,
   change: EffectSchema.optionalKey(setupChangeSchema),
+  destination: EffectSchema.optionalKey(setupDestinationSchema),
 };
 
 function answerFields<F extends EffectSchema.Top>(field: F) {

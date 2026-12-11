@@ -1573,6 +1573,28 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     }),
   );
 
+  it.effect("a hand-off card names the Settings place it opens and the Manager's workspace", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, settings } = yield* managerOpened;
+
+      yield* settings({ action: "set", key: SETTINGS_SEARCH_ROW.ENVIRONMENT_VARIABLES });
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const { ask } = Option.getOrThrow(yield* readOpenAsk(owner, itemId));
+
+      assert.deepEqual(ask.type === INBOX_ASK.SETUP ? ask.destination : undefined, {
+        page: "environment",
+        anchor: "environment-variables",
+        workspaceId: manager.organizationId,
+      });
+    }),
+  );
+
   it.effect(
     "an integration not offered to the member's account is left out of list, and its set posts no Connect card",
     () =>
