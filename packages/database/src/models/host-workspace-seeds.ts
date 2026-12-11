@@ -133,6 +133,17 @@ const upsertFailures = SqlSchema.void({
     ),
 });
 
+const emptyLostSeed = SqlSchema.void({
+  Request: Schema.Struct({ ...SeedKeySchema.fields, base: Schema.String }),
+  execute: ({ base, ...key }) =>
+    Database.use((db) =>
+      db
+        .update(hostWorkspaceSeedTable)
+        .set({ repositories: [] })
+        .where(and(ownedSeed(key), eq(hostWorkspaceSeedTable.base, base))),
+    ),
+});
+
 const deleteLandedFailures = SqlSchema.void({
   Request: Schema.Struct({ ...SeedKeySchema.fields, repositories: Schema.Array(Schema.String) }),
   execute: ({ repositories, ...key }) =>
@@ -187,6 +198,13 @@ export function recordHostWorkspaceSeedPublished({
       return true;
     }),
   );
+}
+
+export function recordHostWorkspaceSeedLost(
+  key: HostWorkspaceSeedKey,
+  base: string,
+): HostWorkspaceSeedEffect<void> {
+  return emptyLostSeed({ ...key, base });
 }
 
 export function recordHostWorkspaceSeedFailures(

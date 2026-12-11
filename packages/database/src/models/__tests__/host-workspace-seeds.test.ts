@@ -6,6 +6,7 @@ import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
   recordHostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedLost,
   recordHostWorkspaceSeedPublished,
 } from "../host-workspace-seeds.js";
 
@@ -44,6 +45,35 @@ it.layer(getTestDB())("a Mac's workspace seeds", (it) => {
           sizeBytes: 6_000_000_000,
           publishedAt: REBUILT,
         }),
+      );
+    }),
+  );
+
+  it.effect("forget what a lost base held, but not a newer base published since", () =>
+    Effect.gen(function* () {
+      const { owner } = yield* openAccounts;
+      const host = yield* openHost(owner);
+
+      yield* recordHostWorkspaceSeedPublished({
+        ...host,
+        generation: 2,
+        base: "seed-2.raw",
+        repositories: ["acme/relay"],
+        sizeBytes: 1_000,
+        at: REBUILT,
+      });
+      yield* recordHostWorkspaceSeedLost(host, "seed-1.raw");
+
+      assert.deepEqual(
+        Option.map(yield* hostWorkspaceSeed(host), (seed) => seed.repositories),
+        Option.some(["acme/relay"]),
+      );
+
+      yield* recordHostWorkspaceSeedLost(host, "seed-2.raw");
+
+      assert.deepEqual(
+        Option.map(yield* hostWorkspaceSeed(host), (seed) => [seed.generation, seed.repositories]),
+        Option.some([2, []]),
       );
     }),
   );
