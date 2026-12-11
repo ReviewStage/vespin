@@ -215,6 +215,7 @@
     "./inbox-undelivered": "./src/inbox-undelivered.js",
     "./inbox-feed-model": "./src/inbox-feed-model.js",
     "./inbox-deck-model": "./src/inbox-deck-model.js",
+    "./inbox-priority-model": "./src/inbox-priority-model.js",
     "./new-line-model": "./src/new-line-model.js",
     "./new-above-model": "./src/new-above-model.js",
     "./feed-view-dwell": "./src/feed-view-dwell.js",
