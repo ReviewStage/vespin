@@ -199,8 +199,8 @@ function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
   return {
     agent,
     nested: dms.list.byManager.get(agent.id) ?? NO_AGENTS,
-    open: !folds.group(agent.id),
-    onOpenChange: (open) => folds.onGroup(agent.id, !open),
+    open: folds.managerOpen(agent.id),
+    onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
   };
 }
 
