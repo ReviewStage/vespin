@@ -1892,24 +1892,45 @@ export function accountItemsCarried(reader: AccountItemsReader): SQL {
   return and(itemVisibleTo(reader.userId), withinWindow(reader)) ?? sql`true`;
 }
 
-function withinWindow({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
+function settledWithin({ userId, settledSince, unreadCarried }: AccountItemsReader): SQL {
+  if (unreadCarried === UNREAD_CARRIED.NONE) {
+    return sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`;
+  }
+
+  return (
+    or(
+      isNotNull(remindAtFor(userId)),
+      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}) >= ${settledSince}`,
+    ) ?? sql`true`
+  );
+}
+
+function withinWindow(reader: AccountItemsReader): SQL {
   return (
     or(
       eq(inboxItem.status, INBOX_STATUS.OPEN),
-      sql`greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)}) >= ${settledSince}`,
-      unreadCarriedFor(userId, unreadCarried),
+      settledWithin(reader),
+      unreadCarriedFor(reader.userId, reader.unreadCarried),
     ) ?? sql`true`
   );
 }
 
 export function accountSettledFrom(userId: string): InboxStoreEffect<number> {
-  const key = sql<number>`floor(extract(epoch from greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt}, ${remindAtFor(userId)})) * 1000)::float8`;
+  const key = sql<number>`floor(extract(epoch from greatest(${inboxItem.updatedAt}, ${inboxItem.settledAt})) * 1000)::float8`;
+  const carried = unreadCarriedFor(userId, UNREAD_CARRIED.WAITING_ON_READER);
 
   const read = Database.use((db) =>
     db
       .select({ key })
       .from(inboxItem)
-      .where(and(itemVisibleTo(userId), ne(inboxItem.status, INBOX_STATUS.OPEN)))
+      .where(
+        and(
+          itemVisibleTo(userId),
+          ne(inboxItem.status, INBOX_STATUS.OPEN),
+          isNull(remindAtFor(userId)),
+          carried === undefined ? undefined : sql`not coalesce(${carried}, false)`,
+        ),
+      )
       .orderBy(desc(key))
       .offset(INBOX_RECENT.SETTLED_COUNT - 1)
       .limit(1),

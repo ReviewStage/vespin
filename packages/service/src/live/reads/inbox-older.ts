@@ -66,6 +66,11 @@ export const inboxOlderRead = bindLiveRead(INBOX_OLDER_READ, {
       if (Option.isNone(past)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
       yield* settledFromAdmitted(settledFrom);
       const window = yield* itemsWindowFor(request, userId, settledFrom);
+      const unpinned = window.recent === INBOX_RECENT.SERVED && settledFrom === "";
+
+      if (past.value !== undefined && unpinned) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
 
       const page = yield* hostedStoreOrUnavailable(
         accountOlderItemsPage(itemsReaderOf({ userId, ...window, wordless }), past.value),

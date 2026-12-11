@@ -23,7 +23,12 @@ import { Clock, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
-import { type InboxAgent, markInboxItemRead, postInboxThread } from "../../inbox/inbox-store.js";
+import {
+  type InboxAgent,
+  markInboxItemRead,
+  postInboxThread,
+  remindInboxItem,
+} from "../../inbox/inbox-store.js";
 import { hostedAnswer } from "../../testing/hosted-route.js";
 import { liveProcedures } from "../live-procedures.js";
 
@@ -284,6 +289,69 @@ it.layer(getTestDB())("the account's older inbox items", (it) => {
           { live: held.live, older: held.older },
           { live: [...newest, unread, later].toSorted(), older: [read] },
           "an item settling later joins the window it holds and pushes none of it older",
+        );
+      }),
+  );
+
+  it.effect(
+    "count only settled items nothing else carries toward a recent client's newest 25",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW);
+        const owner = yield* openUser;
+        const now = yield* Clock.currentTimeMillis;
+        const { agent } = yield* openAgent(owner);
+
+        const [old, oldest, unread, reminded] = yield* postAll(agent, [
+          "old",
+          "oldest",
+          "unread",
+          "reminded",
+        ]);
+
+        assert.ok(
+          old !== undefined &&
+            oldest !== undefined &&
+            unread !== undefined &&
+            reminded !== undefined,
+        );
+
+        const newest = yield* postAll(
+          agent,
+          Array.from({ length: INBOX_RECENT.SETTLED_COUNT - 1 }, (_, index) => `newer-${index}`),
+        );
+
+        yield* Effect.forEach(newest, (id, index) =>
+          settleAt([id], new Date(now - DAY - index * 60_000)),
+        );
+        yield* settleAt([unread], new Date(now - 60_000));
+        yield* settleAt([old], new Date(now - 3 * DAY));
+        yield* settleAt([reminded], new Date(now - 5 * DAY));
+        yield* settleAt([oldest], new Date(now - 6 * DAY));
+        yield* Effect.forEach([old, oldest, reminded, ...newest], (id) =>
+          markInboxItemRead(owner, id),
+        );
+        yield* remindInboxItem(owner, reminded, new Date(now + 30 * DAY));
+
+        const recent = {
+          ...clientHeaders({ platform: CLIENT_PLATFORM.DESKTOP, version: "1.0.0" }),
+          [CLIENT_HEADER.API_VERSION]: String(INBOX_RECENT.API_VERSION),
+        };
+
+        const live = Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(
+          yield* askRead(INBOX_ITEMS_READ.path, owner, recent),
+        );
+
+        const older = Schema.decodeUnknownSync(INBOX_OLDER_READ.answer)(
+          yield* askRead(INBOX_OLDER_READ.path, owner, recent),
+        );
+
+        assert.deepEqual(
+          {
+            live: idsOf(live.queries.stamps).toSorted(),
+            older: idsOf(older.queries.stamps).toSorted(),
+          },
+          { live: [...newest, unread, reminded, old].toSorted(), older: [oldest] },
         );
       }),
   );
