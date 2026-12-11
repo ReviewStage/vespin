@@ -16,10 +16,10 @@ working through a task with coding agents.
 | `pnpm lint:fix` | Formatting and safe lint fixes |
 | `pnpm --filter @repo/mobile ios -- --device "iPhone 18 Pro"` | Run the iOS app on a simulator, from a Mac with Xcode (`apps/mobile/AGENTS.md`) |
 
-CI runs the portable check on Linux; `ios-simulators.yml` runs the iOS
-Maestro flows a PR affects (reported, not required). Nothing tests the
-desktop app on a Mac. No push builds a Vercel Preview (`vercel deploy`).
-Releases are dated in America/New_York; see `.github/RELEASE.md`.
+CI runs the portable check on Linux, and `ios-simulators.yml` the iOS flows a
+PR affects; nothing tests the desktop app on a Mac. No push builds a Vercel
+Preview (`vercel deploy`). Releases are dated in America/New_York
+(`.github/RELEASE.md`).
 
 ## Layout
 
@@ -27,7 +27,10 @@ Application logic lives in `packages/`; an app holds only what is specific to
 its platform or deployment (Electron processes, page roots, Vercel routes,
 build scripts). The panel every client mounts is `packages/panel`, the hosted
 service `packages/service`, its contract and clients `packages/features`, and
-wire values `packages/wire`.
+wire values `packages/wire`. A `.ts` module or component that imports no app
+module and no platform library (`electron`, `react-dom`, the DOM, `@vercel/*`)
+is logic and belongs in a package, unless it is an entry, a runtime edge, or
+deployment or test support.
 
 Controls and shared UI shapes live in `packages/ui` (DOM) and
 `packages/ui-native` (iOS, wrapping `@expo/ui`'s SwiftUI). Product-domain and
@@ -49,13 +52,13 @@ never hand-build one. A missing control or variant is added there.
 ## Never
 
 - Never let a credential or account secret reach a Gateway answer or event, a
-  counted event, a trace, or a fixture. `[check: scripts/repository-checks.sh]`
-  refuses a tracked literal shaped like a provider's credential; nothing else
-  scans for secrets.
+  counted event, a trace, a log line, an error report, or a fixture.
+  `[check: scripts/repository-checks.sh]` refuses a tracked literal shaped like
+  a provider's credential; nothing else scans for secrets.
 - Member content (messages, command and tool output, integration results,
-  screenshots, Slack messages, webhook bodies) may reach the agent it is for,
-  its model, transcript and traces, and members who can open its task; never
-  a counted event or a fixture.
+  Slack messages, webhook bodies) may reach the agent it is for, its model,
+  transcript and traces, and members who can open its task; never a counted
+  event or a fixture. Captures of a member's Mac never reach a trace.
 - Stored files are shown only to those who can open what they belong to, and
   become unreachable once it is deleted. Saved secrets are sealed at rest.
   Disconnecting a Google account purges its results, as Google requires.
@@ -88,40 +91,41 @@ installed for weeks. A change a released client cannot read takes three steps:
    (`packages/service/src/orpc/handler.ts`).
 
 Adding a value to a closed set is not a shape change: clients read closed
-sets through `@repo/wire`'s tolerant readers (`lenient-read.ts`).
-`[check: scripts/repository-checks.sh]` refuses a strict closed set beyond
-`strict-read-sets.json`'s baseline, and a floor past what the newest `v*`,
-`host-v*`, `cli-v*`, or `ios-v*` tag sends.
+sets through `@repo/wire`'s tolerant readers (`lenient-read.ts`); gate the
+value on `HOSTED_API_VERSION` where an older build would draw its fallback
+wrongly. `[check: scripts/repository-checks.sh]` refuses a strict closed set
+beyond `strict-read-sets.json`'s baseline, and a floor past what the newest
+`v*`, `host-v*`, `cli-v*`, or `ios-v*` tag sends. `[review]` Before step 3,
+confirm each release is published and a TestFlight build from after step 1
+is with testers; a dispatched iOS release has no tag for the check to read.
 
 ## Testing
 
 Write a test only where it catches a regression nothing else would.
-`[check: …]` marks a rule a check enforces; `[review]`, one reviewers hold.
+`[check: …]` marks a rule a check enforces, `[review]` one reviewers hold.
 
-- `[review]` Run the test files you touched (`pnpm exec vitest run <path>`),
-  then push; CI runs the rest. Say in the PR what you ran.
+- `[review]` Run the test files you touched (`pnpm exec vitest run <path>`);
+  CI runs the rest. Say in the PR what you ran.
 - `[review]` Name the regression first; extend an existing test before adding
   one. A bug fix comes with the one test that fails without it.
 - `[review]` Test behavior seen through the public export, with expected values
   from the requirement; never private state, call counts, or markup shape.
 - `[check: vespin/no-source-read-in-test]` A rule about source text is a lint
   rule in `tools/oxlint/vespin/`, never a test that reads source files.
-- `[check: vespin/no-node-test]` Tests run on vitest; assert with its
-  `expect`, not `node:assert`.
+- `[check: vespin/no-node-test]` Tests run on vitest, never `node:test`.
+  `[review]` Assert with its `expect`, not `node:assert`.
 - `[review]` A test owns its world: a temp directory (`temporaryDirectory`), its
   own database (`getTestDB()`), and `TestClock`; never the network, a live
   provider, or real time. Effect tests use `it.effect` and `TestClock.adjust`.
 - `[check: packages/wire/src/testing/file-time-cap.ts]` A test file finishes
   within 90 s on CI; a single test in about a second.
-- `[check: no-module-mocking]` Never `vi.mock` a module; pass the dependency
-  through a seam or `vi.spyOn` it.
+- `[check: no-module-mocking]` Never `vi.mock` a module; use a seam or `vi.spyOn`.
 - `[review]` A query over account rows is covered by a test that one user
   cannot read another's, in the model's tests or the
   `packages/database/src/models/__tests__/isolation-*.test.ts` suites.
 - `[check: vespin/no-focused-or-skipped-test]` Never weaken a test to pass
   it. Goldens are rewritten only with `APP_UPDATE_FIXTURES=1`.
-- `[check: scripts/repository-checks.sh]` Every workspace's
-  `vitest.config.ts` is on the root projects list.
+- `[check: scripts/repository-checks.sh]` Every `vitest.config.ts` is listed.
 
 ## Code style
 
@@ -131,7 +135,6 @@ Full rules in `docs/STYLE.md`.
   and search `node_modules/effect/src` for anything it doesn't cover.
 - `[check: scripts/repository-checks.sh]` American English, except stored
   values and names an outside API owns.
-- Every dependency and abstraction earns its place. Keep functions short.
 - `[check: vespin/no-comments]` No comments, except those a tool reads
   (`tools/strip-comments/src/rules.ts`), such as `// SAFETY:` above an `as`.
 - UI uses `@repo/ui`'s components and `--ui-*` tokens (`packages/ui/README.md`):

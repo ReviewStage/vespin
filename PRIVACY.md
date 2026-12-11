@@ -25,8 +25,10 @@ GitHub authorizes the Vespin GitHub App, whose tokens we store encrypted.
 
 We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
-attachments, and saved memories. Every member of a workspace can see its
-content. Content is not end-to-end encrypted, and our operators can read it.
+attachments, and saved memories. Members of a workspace can see its content,
+except tasks on repositories their GitHub access doesn't reach and other
+members' private agents. Content is not end-to-end encrypted, and our
+operators can read it.
 
 ### Agent conversations
 
@@ -46,14 +48,16 @@ conversation and the call's length.
 Through your workspace's GitHub App installation, agents read and write the
 repositories it grants, working on checkouts in cloud sandboxes or on your own
 machines. If an agent adds screenshots to a pull request, they become
-repository content on GitHub, visible to anyone who can read the repository.
+repository content on GitHub, visible to anyone who can read the repository,
+and stay in its history after they are deleted in Vespin.
 
 ### Credentials and environment variables
 
 API keys, tokens, plan sign-ins, and workspace environment variables you save
 are encrypted with AES-256-GCM and never included in logs, analytics, error
-reports, or recordings. We send them only to the sandbox or machine that runs
-your agent, where the agent and its commands can read them.
+reports, or recordings. We send a key to its provider to check it, and to the
+sandbox or machine that runs your agent, where the agent and its commands can
+read it.
 
 ### Integrations
 
@@ -63,13 +67,15 @@ whatever that grant allows without asking you first. What the integration
 returns goes to the agent's model and transcript. If your workspace adds
 Vespin's Slack bot, agents can read and post in the channels it is in,
 private ones included, and what they read lands in transcripts that every
-member who can open the task can read.
+member who can open the task can read. Your replies and attachments in a
+thread mirrored to Slack are posted there for that channel's readers.
 
 ### Your Mac and your own machines
 
 If you allow it, agents can run commands and use apps on your Mac. **Command
-output and anything an allowed app's window shows are sent to the agent's
-model and stored in its transcript, unredacted.** Agents running on your own
+output and screenshots of an allowed app's window are sent to the agent's
+model and stored in its transcript, unredacted**; recordings of an app are
+stored in the transcript only. Agents running on your own
 machines use that machine's existing logins, including its GitHub sign-in, and
 act with everything that sign-in can reach.
 
@@ -80,8 +86,9 @@ including what you type, titles, file paths, or prompts. Session replays
 record app UI and navigation to help us diagnose bugs. Text you type, secrets,
 and your workspace content (tasks, messages, transcripts, code, terminal
 output, and connected tool data) are masked before a recording leaves your
-device. Turning off Settings › Account › "Share usage data" stops both on that
-device.
+device. Mac and web replays go to PostHog under your account's id, name, and
+email; iOS replays go to Sentry under your account's id. Turning off Settings ›
+Account › "Share usage data" stops both on that device.
 
 ### Error and performance data
 
@@ -98,14 +105,18 @@ write. Setup answers are shared with our team without your name or email.
 
 If you turn on notifications, your system or phone shows the agent's or task's
 name and the question asked, and keeps them under its own settings. Push
-notifications to the iOS app go through Apple, with your device's push token.
+notifications to the iOS app go through Apple, which receives your device's
+push token and each notification's text, which can include Inbox messages,
+and, if you allow Live Activities, your running agents' titles.
 
 ### Information stored on your devices
 
 To open quickly and work offline, the apps keep a local copy of your recent
-workspace data on your device, protected by your device's storage encryption
-and deleted when you sign out. The iOS app may also add tasks and threads to
-your device's Spotlight index, which never leaves the device.
+workspace data on your device, deleted when you sign out. On iPhone it is
+protected by Data Protection; on a Mac, by your account's file permissions
+and, where you turn it on, FileVault. The iOS app adds tasks and threads to
+your device's Spotlight index, which stays on the device, and offers the item
+you're viewing to your other Apple devices through Handoff.
 
 ## 3\. Legal basis for processing
 
@@ -145,8 +156,9 @@ data with:
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
 - **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Neon
-  (database), PostHog (usage data and session replays), Sentry (error
-  monitoring), Resend (email), Metronome and Stripe (billing), and Slack.
+  (database), PostHog (usage data and Mac and web session replays), Sentry
+  (error monitoring and iOS session replays), Resend (email), Metronome and
+  Stripe (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
 - **Workspace members:** content in a workspace is visible to its members.
 - **Legal requirements:** where required by law, regulation, or legal process.
@@ -161,14 +173,17 @@ authorities of a breach as required by law.
 ## 7\. Data retention
 
 We retain your data while your account is active. Deleting a task, agent, or
-conversation deletes its content and attachments. Sandboxes and drives are
-deleted shortly after an agent is archived, or after 7 days of inactivity.
+conversation deletes its content at once, and its attachments are purged from
+storage shortly after. Sandboxes and drives are deleted shortly after an agent
+is archived, or after 7 days of inactivity; if a cleanup fails, a copy may
+remain.
 
-When you delete your account, we delete your account data, your personal
-workspaces and their content, and revoke your GitHub, Google, and integration
-grants. Content you added to shared workspaces stays with the workspace
-without your name. We ask PostHog and Resend to erase your data; Sentry
-reports expire under Sentry's retention.
+When you delete your account, we delete your account data and your personal
+workspaces and their content, and ask GitHub, Google, and your integrations to
+revoke our access; if a provider can't be reached, you can revoke it there.
+Content you added to shared workspaces stays with the workspace without your
+name. We ask PostHog and Resend to erase your data; Sentry reports expire
+under Sentry's retention.
 
 ## 8\. Your rights and choices
 
@@ -216,7 +231,8 @@ Vespin's use of information received from Google APIs adheres to the
 including the Limited Use requirements. We use your Google sign-in only to
 identify your account. Data from Gmail, Google Calendar, and Google Drive is
 used only for the work you or your automations ask an agent to do. Agents can
-read and label mail and write drafts, but never send mail.
+read and label mail and write drafts, but never send mail, and can read,
+create, change, and delete Calendar events and answer invitations.
 
 We don't transfer Google data except to provide the features you use, to
 comply with the law, or in a merger or acquisition with notice to you. We
