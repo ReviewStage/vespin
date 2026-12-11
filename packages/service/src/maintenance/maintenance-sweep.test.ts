@@ -19,83 +19,33 @@ function sweepRequest(
 }
 
 interface Recorded {
-  syncLog: number[];
-  turns: number[];
-  republished: number[];
   putAway: number[];
-  resumed: number[];
-  heldPushes: number[];
-  liveActivities: number[];
   awayHosts: number[];
   commandsAway: number[];
-  machineAsks: number[];
-  sandboxReleases: number[];
   deletedSandboxes: number[];
   sandboxRecords: number[];
   attachmentBlobs: number[];
+  quietTasks: number[];
 }
 
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
-    syncLog: [],
-    turns: [],
-    republished: [],
     putAway: [],
-    resumed: [],
-    heldPushes: [],
-    liveActivities: [],
     awayHosts: [],
     commandsAway: [],
-    machineAsks: [],
-    sandboxReleases: [],
     deletedSandboxes: [],
     sandboxRecords: [],
     attachmentBlobs: [],
+    quietTasks: [],
   };
 
   const options: MaintenanceSweepOptions = {
     request: sweepRequest(),
     cronSecret: CRON_SECRET,
     monitor: { run: (sweep) => sweep },
-    pruneSyncLog: (now) =>
-      Effect.sync(() => {
-        recorded.syncLog.push(now);
-
-        return 5;
-      }),
-    reconcileAgents: (now) =>
-      Effect.sync(() => {
-        recorded.turns.push(now);
-
-        return 0;
-      }),
-    republishTurns: (now) =>
-      Effect.sync(() => {
-        recorded.republished.push(now);
-
-        return 0;
-      }),
     putAwaySandboxes: (now) =>
       Effect.sync(() => {
         recorded.putAway.push(now);
-
-        return 0;
-      }),
-    resumeWaitedTurns: (now) =>
-      Effect.sync(() => {
-        recorded.resumed.push(now);
-
-        return 0;
-      }),
-    releaseHeldPushes: (now) =>
-      Effect.sync(() => {
-        recorded.heldPushes.push(now);
-
-        return 0;
-      }),
-    refreshLiveActivities: (now) =>
-      Effect.sync(() => {
-        recorded.liveActivities.push(now);
 
         return 0;
       }),
@@ -110,18 +60,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
         recorded.commandsAway.push(now);
 
         return 0;
-      }),
-    pruneMachineAsks: (now) =>
-      Effect.sync(() => {
-        recorded.machineAsks.push(now);
-
-        return 0;
-      }),
-    releaseSandboxes: (now) =>
-      Effect.sync(() => {
-        recorded.sandboxReleases.push(now);
-
-        return { due: 0, published: 0 };
       }),
     releaseDeletedSandboxes: (now) =>
       Effect.sync(() => {
@@ -138,6 +76,12 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     purgeAttachmentBlobs: (now) =>
       Effect.sync(() => {
         recorded.attachmentBlobs.push(now);
+
+        return 0;
+      }),
+    nudgeQuietTasks: (now) =>
+      Effect.sync(() => {
+        recorded.quietTasks.push(now);
 
         return 0;
       }),
@@ -163,20 +107,13 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.equal(answer.status, 503);
     assert.equal(answer.body.error, HOSTED_API_ERROR.UNAVAILABLE);
     assert.deepEqual(recorded, {
-      syncLog: [],
-      turns: [],
-      republished: [],
       putAway: [],
-      resumed: [],
-      heldPushes: [],
-      liveActivities: [],
       awayHosts: [],
       commandsAway: [],
-      machineAsks: [],
-      sandboxReleases: [],
       deletedSandboxes: [],
       sandboxRecords: [],
       attachmentBlobs: [],
+      quietTasks: [],
     });
   }),
 );
@@ -192,36 +129,22 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.equal(wrongAnswer.body.error, HOSTED_API_ERROR.INVALID_TOKEN);
     assert.equal(missingAnswer.status, 401);
     assert.deepEqual(wrong.recorded, {
-      syncLog: [],
-      turns: [],
-      republished: [],
       putAway: [],
-      resumed: [],
-      heldPushes: [],
-      liveActivities: [],
       awayHosts: [],
       commandsAway: [],
-      machineAsks: [],
-      sandboxReleases: [],
       deletedSandboxes: [],
       sandboxRecords: [],
       attachmentBlobs: [],
+      quietTasks: [],
     });
     assert.deepEqual(missing.recorded, {
-      syncLog: [],
-      turns: [],
-      republished: [],
       putAway: [],
-      resumed: [],
-      heldPushes: [],
-      liveActivities: [],
       awayHosts: [],
       commandsAway: [],
-      machineAsks: [],
-      sandboxReleases: [],
       deletedSandboxes: [],
       sandboxRecords: [],
       attachmentBlobs: [],
+      quietTasks: [],
     });
   }),
 );

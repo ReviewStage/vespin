@@ -155,10 +155,12 @@ function removeDraftPictures(kept: readonly ShareDraftPictureFile[] = []): void 
   for (const name of SHARE_DRAFT_PICTURE_FILES) if (!kept.includes(name)) removeAppGroupFile(name);
 }
 
-function useOpenDraft(accountId: string | undefined): void {
+export function useOpenKeptShare(tabInFront: boolean): void {
+  const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
+  const accountId = signedInAccountId(account);
   const router = useRouter();
   useEffect(() => {
-    if (accountId === undefined) return undefined;
+    if (accountId === undefined || !tabInFront) return undefined;
 
     const open = () => {
       const kept = readAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
@@ -198,10 +200,10 @@ function useOpenDraft(accountId: string | undefined): void {
     });
 
     return () => listening.remove();
-  }, [accountId, router]);
+  }, [accountId, tabInFront, router]);
 }
 
-export function useShareSheet(updateNeeded: boolean): void {
+export function useShareSheetSignOut(): void {
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const accountId = signedInAccountId(account);
   const signedInBefore = useRef<string | undefined>(undefined);
@@ -214,5 +216,4 @@ export function useShareSheet(updateNeeded: boolean): void {
 
     signedInBefore.current = accountId;
   }, [accountId]);
-  useOpenDraft(updateNeeded ? undefined : accountId);
 }

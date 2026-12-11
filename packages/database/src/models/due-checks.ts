@@ -13,6 +13,8 @@ export const DUE_CHECK_KIND = {
   HELD_PUSH: "held-push",
   ATTACHMENT_BLOB_PURGE: "attachment-blob-purge",
   LATER_REMINDER: "later-reminder",
+  QUIET_TASK: "quiet-task",
+  HOST_VM_IDLE: "host-vm-idle",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];
@@ -38,7 +40,9 @@ const outsideBareTransaction = (caller: string) =>
 
     if (Option.isSome(yield* Effect.serviceOption(client.transactionService))) {
       return yield* Effect.die(
-        new Error(`${caller}: a transaction transactionArmingDueChecks did not open never arms.`),
+        new Error(
+          `${caller} failed: due checks can only be armed inside transactionArmingDueChecks, not another open transaction`,
+        ),
       );
     }
 

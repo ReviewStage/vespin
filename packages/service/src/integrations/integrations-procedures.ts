@@ -32,6 +32,7 @@ import {
   hostedCarriesBearer,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { type SetupSettleServices, settleSetupAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   GITHUB_GRANT_REFUSAL,
@@ -47,9 +48,15 @@ import {
   type IntegrationConnect,
   revokeIntegrationGrant,
 } from "./integration-connect.js";
-import { purgeConnectionResults } from "./integration-result-purge.js";
+import { purgeConnectionResults, RESULTS_PURGED_ON } from "./integration-result-purge.js";
 import type { IntegrationAccountKey, IntegrationConnectionRow } from "./integration-store.js";
-import { type AccountNameRead, INTEGRATION, type IntegrationDefinition } from "./integrations.js";
+import { expiredAfterPurge } from "./integration-token.js";
+import {
+  type AccountNameRead,
+  INTEGRATION,
+  type IntegrationDefinition,
+  integrationDialect,
+} from "./integrations.js";
 import {
   type IntegrationAccountSeams,
   type IntegrationsAppSeams,
@@ -178,7 +185,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly completed: boolean; readonly accountName?: string },
   HostedRefusal,
-  DatabaseServices
+  SetupSettleServices
 > {
   const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: true }));
 
@@ -200,6 +207,7 @@ const settledSignIn = /* @__PURE__ */ Effect.fnUntraced(function* (
   );
 
   if (completed) {
+    yield* settleSetupAsks(row.userId, row.provider);
     yield* recordServerEvent(
       SERVER_EVENT.INTEGRATION_CONNECTION_CREATE,
       { userId: row.userId },
@@ -227,7 +235,7 @@ const standingStatus = /* @__PURE__ */ Effect.fnUntraced(function* (
   seams: IntegrationAccountSeams,
   connector: ConnectorService,
   row: IntegrationConnectionRow | undefined,
-): Effect.fn.Return<Standing, HostedRefusal, DatabaseServices> {
+): Effect.fn.Return<Standing, HostedRefusal, SetupSettleServices> {
   if (row === undefined) return { status: INTEGRATION_STATUS.DISCONNECTED };
 
   if (row.status === INTEGRATION_ROW_STATUS.CONNECTED)
@@ -287,6 +295,7 @@ const providerAccountName = /* @__PURE__ */ Effect.fnUntraced(function* (
             read.TOOL,
             read.ARGUMENTS,
             ACCOUNT_NAME_TOOL_TIMEOUT,
+            integrationDialect(provider),
           ),
         );
 
@@ -316,7 +325,14 @@ const labeledRow = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (ACCOUNT_NAME !== undefined && held !== undefined && held.connectedAt === grant) return row;
   const issued = yield* Effect.result(connector.token(row.connectSubject, { fresh: false }));
 
-  if (Result.isFailure(issued)) return row;
+  if (Result.isFailure(issued)) {
+    if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(row.userId, row.connectionName));
+    }
+
+    return row;
+  }
+
   const { accountName, token } = issued.success;
 
   const named =
@@ -350,7 +366,7 @@ const providerStanding = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: IntegrationProvider,
   rows: readonly IntegrationConnectionRow[],
   settles: boolean,
-): Effect.fn.Return<ProviderStanding, HostedRefusal, DatabaseServices | HttpClient.HttpClient> {
+): Effect.fn.Return<ProviderStanding, HostedRefusal, SetupSettleServices> {
   const held = providerRows(rows, provider);
 
   const settled = yield* Effect.forEach(
@@ -397,7 +413,7 @@ export const statusesAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   IntegrationStatusesRead,
   HostedRefusal,
-  DatabaseServices | IntegrationConnect | GitHubApp | HttpClient.HttpClient
+  SetupSettleServices | IntegrationConnect | GitHubApp
 > {
   const connect = yield* hostedStoreOrUnavailable(accountIntegrationConnect(userId));
   heldReadsSwept(unnamed, seams.now());
@@ -409,20 +425,21 @@ export const statusesAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     accounts: [],
   };
 
+  const standingOf = (
+    provider: IntegrationProvider,
+  ): Effect.Effect<ProviderStanding, HostedRefusal, SetupSettleServices | GitHubApp> =>
+    INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
+      ? Effect.map(
+          githubIntegrationStatus(userId),
+          (status): ProviderStanding => ({ status, accounts: [] }),
+        )
+      : connect[provider].configured
+        ? providerStanding(seams, unnamed, connect[provider], provider, rows, settles)
+        : Effect.succeed(unavailable);
+
   const standings = yield* Effect.forEach(
     INTEGRATION_PROVIDER_LIST,
-    (provider) =>
-      Effect.map(
-        INTEGRATION_GRANT_OF[provider] === INTEGRATION_GRANT.GITHUB_SIGN_IN
-          ? Effect.map(
-              githubIntegrationStatus(userId),
-              (status): ProviderStanding => ({ status, accounts: [] }),
-            )
-          : connect[provider].configured
-            ? providerStanding(seams, unnamed, connect[provider], provider, rows, settles)
-            : Effect.succeed(unavailable),
-        (standing) => ({ provider, ...standing }),
-      ),
+    (provider) => Effect.map(standingOf(provider), (standing) => ({ provider, ...standing })),
     { concurrency: "unbounded" },
   );
 
@@ -525,6 +542,10 @@ const toolsToken = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (Result.isSuccess(issued)) return Result.succeed(issued.success.token);
 
   if (issued.failure.reason === INTEGRATION_CONNECT_FAILURE.NOT_AUTHORIZED) {
+    if (row.status === INTEGRATION_ROW_STATUS.CONNECTED) {
+      yield* hostedStoreOrUnavailable(expiredAfterPurge(userId, row.connectionName));
+    }
+
     return Result.fail(GRANT_REFUSED);
   }
 
@@ -666,10 +687,15 @@ function purgedDisconnect(
   HostedRefusal,
   DatabaseServices
 > {
-  return Effect.as(hostedStoreOrUnavailable(purgeConnectionResults(userId, connectionName)), {
-    status: INTEGRATION_STATUS.DISCONNECTED,
-    ...(txid === undefined ? undefined : { txid }),
-  });
+  return Effect.as(
+    hostedStoreOrUnavailable(
+      purgeConnectionResults(userId, connectionName, RESULTS_PURGED_ON.DISCONNECT),
+    ),
+    {
+      status: INTEGRATION_STATUS.DISCONNECTED,
+      ...(txid === undefined ? undefined : { txid }),
+    },
+  );
 }
 
 export const disconnectAccount = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -757,7 +783,11 @@ export const toolsAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   const definition: IntegrationDefinition = INTEGRATION[provider];
 
   const listed = yield* Effect.result(
-    listMcpTools(definition.MCP_URL, bearerCredential(Redacted.value(issued.success))),
+    listMcpTools(
+      definition.MCP_URL,
+      bearerCredential(Redacted.value(issued.success)),
+      integrationDialect(provider),
+    ),
   );
 
   if (Result.isFailure(listed)) {

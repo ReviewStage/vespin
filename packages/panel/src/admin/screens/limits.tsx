@@ -29,6 +29,7 @@ import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { TASK_BOUNDS } from "@repo/features/task-wire";
 import { workingTime } from "@repo/features/time-format";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
+import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { readFailedWords } from "@repo/features/words";
 import { COLLECTION_STATE, SearchField, TEXT_FONT, TEXT_TONE, Text } from "@repo/ui";
 import {
@@ -232,6 +233,11 @@ const LIMIT_GROUPS: readonly LimitGroup[] = [
         "AGENT_BOUNDS.MAX_IMAGE_BYTES",
       ),
       limit(
+        "Video or audio file on a message from the desktop or web app",
+        formatBytes(MAX_MEDIA_FILE_BYTES),
+        "MAX_MEDIA_FILE_BYTES",
+      ),
+      limit(
         "PDF on a message",
         formatBytes(AGENT_BOUNDS.MAX_PDF_BYTES),
         "AGENT_BOUNDS.MAX_PDF_BYTES",
@@ -248,9 +254,9 @@ const LIMIT_GROUPS: readonly LimitGroup[] = [
       ),
       limit("Picture", formatBytes(PICTURE_BOUNDS.MAX_BYTES), "PICTURE_BOUNDS.MAX_BYTES"),
       limit(
-        "Recording posted to a thread",
-        formatBytes(INBOX_BOUNDS.MAX_VIDEO_BYTES),
-        "INBOX_BOUNDS.MAX_VIDEO_BYTES",
+        "Video or sound clip an agent shares",
+        formatBytes(MAX_MEDIA_FILE_BYTES),
+        "MAX_MEDIA_FILE_BYTES",
       ),
       limit(
         "Recording sent from the app",
@@ -258,14 +264,9 @@ const LIMIT_GROUPS: readonly LimitGroup[] = [
         "PICTURE_BOUNDS.MAX_SENT_VIDEO_BYTES",
       ),
       limit(
-        "Picture an agent shows",
-        formatBytes(CONVERSATION_PICTURE_BOUNDS.MAX_BYTES),
-        "CONVERSATION_PICTURE_BOUNDS.MAX_BYTES",
-      ),
-      limit(
-        "Pictures an agent shows, per conversation",
-        formatBytes(CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION),
-        "CONVERSATION_PICTURE_BOUNDS.MAX_BYTES_PER_CONVERSATION",
+        "Picture kept in a transcript",
+        formatBytes(CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES),
+        "CONVERSATION_PICTURE_BOUNDS.MAX_IMAGE_BYTES",
       ),
       limit(
         "Dictated clip",
@@ -464,7 +465,7 @@ const unwrapped = (sections: React.JSX.Element) => sections;
 
 export function LimitsScreen({ account, onSignOut, frame }: AdminScreenShell): React.JSX.Element {
   const { reads, gate } = useAdminDoors();
-  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate() });
+  const read = useQuery({ ...adminCatalogQuery(reads), enabled: !gate.heldAtGate?.() });
   const withdraw = useAdminSignOut(onSignOut);
 
   return adminReadView({

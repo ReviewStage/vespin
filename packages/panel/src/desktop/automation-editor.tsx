@@ -170,7 +170,7 @@ import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { GLYPH } from "@repo/ui/icons";
 import { inputProblem, UNREPORTED } from "@repo/ui/reported-failure";
-import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayPrivate, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { rejectionWords, useAsyncAction } from "@repo/ui/use-async-action";
 import { useDisclosure } from "@repo/ui/use-disclosure";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -1196,12 +1196,14 @@ const sentryEventOf = optionValue(SENTRY_EVENTS);
 function SentryRows({
   draft,
   sentry,
+  canInstall,
   withheld,
   problems,
   onDraft,
 }: {
   draft: AutomationDraft;
   sentry: SentryOffer;
+  canInstall: boolean;
   withheld: boolean;
   problems: DraftProblems;
   onDraft: (patch: Partial<AutomationDraft>) => void;
@@ -1221,6 +1223,9 @@ function SentryRows({
     return (
       <SettingsRow
         label={<ReplayUnmask>{SENTRY_WORDS.NOT_INSTALLED}</ReplayUnmask>}
+        description={
+          canInstall ? undefined : <ReplayUnmask>{SENTRY_WORDS.ASK_TO_INSTALL}</ReplayUnmask>
+        }
         error={
           sentry.refusal === undefined
             ? undefined
@@ -1234,18 +1239,20 @@ function SentryRows({
               }
         }
       >
-        {() => (
-          <ReplayUnmask>
-            <Button
-              variant={BUTTON_VARIANT.PRIMARY}
-              busy={sentry.installing}
-              busyLabel="Opening Sentry"
-              onClick={sentry.onInstall}
-            >
-              {SENTRY_WORDS.INSTALL}
-            </Button>
-          </ReplayUnmask>
-        )}
+        {() =>
+          canInstall ? (
+            <ReplayUnmask>
+              <Button
+                variant={BUTTON_VARIANT.PRIMARY}
+                busy={sentry.installing}
+                busyLabel="Opening Sentry"
+                onClick={sentry.onInstall}
+              >
+                {SENTRY_WORDS.INSTALL}
+              </Button>
+            </ReplayUnmask>
+          ) : null
+        }
       </SettingsRow>
     );
   }
@@ -2091,6 +2098,7 @@ function EditorForm({
               <SentryRows
                 draft={draft}
                 sentry={sentry}
+                canInstall={workspace !== undefined && managesWorkspace(workspace)}
                 withheld={sentryWithheld(sentry, automation, draft)}
                 problems={problems}
                 onDraft={onDraft}
@@ -2105,17 +2113,19 @@ function EditorForm({
         title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.PROMPT}</ReplayUnmask>}
         frame={SETTINGS_SECTION_FRAME.NONE}
       >
-        <AutomationPrompt
-          workspace={workspace}
-          repository={draft.repository}
-          disabledServers={draft.disabledServers}
-          label="Prompt"
-          rows={PROMPT_ROWS}
-          value={draft.prompt}
-          invalid={problems[DRAFT_FIELD.PROMPT] !== undefined}
-          onChange={(text) => onDraft({ prompt: text })}
-          onSave={onSave}
-        />
+        <ReplayPrivate>
+          <AutomationPrompt
+            workspace={workspace}
+            repository={draft.repository}
+            disabledServers={draft.disabledServers}
+            label="Prompt"
+            rows={PROMPT_ROWS}
+            value={draft.prompt}
+            invalid={problems[DRAFT_FIELD.PROMPT] !== undefined}
+            onChange={(text) => onDraft({ prompt: text })}
+            onSave={onSave}
+          />
+        </ReplayPrivate>
         {problems[DRAFT_FIELD.PROMPT] === undefined ? null : (
           <ErrorState failure={UNREPORTED.INPUT}>
             <ReplayUnmask>{problems[DRAFT_FIELD.PROMPT]}</ReplayUnmask>

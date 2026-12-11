@@ -102,6 +102,9 @@ require_own_account() {
   if [ "$(uname -s)" = "Darwin" ] && [ "$(id -u)" -eq 0 ]; then
     fail "Run it from the Mac account whose agents Vespin host should run, not as root: curl -fsSL $ORIGIN/install.sh | sh"
   fi
+  if [ "$(id -u)" -eq 0 ]; then
+    fail "Run it as the account whose agents Vespin host should run, not as root, which runs no VMs: curl -fsSL $ORIGIN/install.sh | sh"
+  fi
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] || fail "This account has no home folder to install Vespin host into (HOME is ${HOME:-not set})."
 }
 
@@ -497,7 +500,7 @@ main() {
     require_macos_version "$(sw_vers -productVersion 2>/dev/null || true)"
   fi
   if [ "$kernel" = "Darwin" ] && app_runs_host "$(id -u)"; then
-    printf 'The Vespin app runs this Mac'"'"'s host. Manage it in Vespin › Settings › Machines.\n'
+    printf 'The Vespin app runs this Mac'"'"'s host. Manage it in Vespin › Settings › Your machines.\n'
     return 0
   fi
   require_own_account
@@ -540,6 +543,7 @@ main() {
   fi
   printf 'To remove it: %s uninstall\n' "$TYPED_LINK"
   if [ "$ON_WSL" = true ]; then
+    printf 'Under WSL, %s runs agents in folders only: smolvm runs no VMs under WSL.\n' "$PRODUCT"
     printf 'Under WSL, Windows stops %s about 15 seconds after its last WSL window closes: keep one open, or set [general] instanceIdleTimeout=-1 in %%UserProfile%%\\.wslconfig (WSL 2.5 or later).\n' "$UNIT"
   fi
 }

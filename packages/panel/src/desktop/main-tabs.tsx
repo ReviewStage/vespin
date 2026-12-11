@@ -2,9 +2,9 @@ import type { AgentFork } from "@repo/features/agent-fork-model";
 import {
   AGENT_BOUNDS,
   AGENT_STATUS,
-  type AgentAttachment,
   type AgentStatus,
   type AgentSummary,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { LINK_DESTINATION, type NumberedAddress } from "@repo/features/link-grammar";
 import { machineAsksByAgent } from "@repo/features/machine-ask-live";
@@ -21,7 +21,6 @@ import {
   InlineEdit,
   PlusIcon,
   TABS_GROUND,
-  TABS_MARK,
   TOOLBAR_INSET,
   TOOLBAR_LOOK,
   Toolbar,
@@ -30,6 +29,7 @@ import {
   useMenu,
 } from "@repo/ui";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import {
   agentTab,
   draftTab,
@@ -587,7 +587,7 @@ export function TaskTopbar({
     <>
       <Toolbar
         lead={details === undefined ? look?.icon : undefined}
-        title={renaming ? (rename.asked ?? task.name) : task?.name}
+        title={renaming ? (rename.asked ?? task.name) : <ReplayPrivate>{task?.name}</ReplayPrivate>}
         titleEdit={
           renaming
             ? {
@@ -728,7 +728,6 @@ export function MainTabBars({
           <TabStrip
             label="Agents"
             ground={TABS_GROUND.GROUND}
-            mark={TABS_MARK.UNDERLINE}
             onMove={(from, to) => {
               const entry = strip[from];
 
@@ -838,7 +837,7 @@ export function MainTabContent({
   cards: TaskCards;
   onFork?: ((fork: AgentFork) => void) | undefined;
   onContinue?:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
   onSuggest?: SuggestDoor | undefined;
   threads?: AgentThreads | undefined;

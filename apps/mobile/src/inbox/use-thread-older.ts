@@ -76,7 +76,7 @@ export function useThreadOlder(
 
     if (workspaceId === undefined) return;
     slid({ workspaceId, itemId, from, top: slides.top, messages: slides.messages }).catch(
-      (cause: unknown) => console.error("Keeping the thread's earlier messages did not go.", cause),
+      (cause: unknown) => console.error("Failed to store the thread's earlier messages.", cause),
     );
   }, [slides, from, itemId, workspaceId, slid]);
 

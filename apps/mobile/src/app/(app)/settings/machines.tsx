@@ -114,7 +114,7 @@ function MachinesPage({ accountId }: { readonly accountId: string }) {
           readFailed
           retry={() =>
             void acts[ACT_KIND.HOSTS_RETRY]().catch((cause: unknown) =>
-              console.error("Reading the machines again did not go.", cause),
+              console.error("Failed to refetch machines.", cause),
             )
           }
         />

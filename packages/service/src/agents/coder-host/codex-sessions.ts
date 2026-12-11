@@ -2,19 +2,26 @@ import {
   CODEX_EFFORT,
   type CodexConfig,
   type CodexEffort,
+  GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import type { Agent } from "@repo/database/models/agent-store";
 import { PROVIDER_KEY_UNREADABLE } from "@repo/database/models/provider-key-seal";
-import { AGENT_PAYER, type AgentMachineKind } from "@repo/features/agent-wire";
+import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER, MODEL_SPEED } from "@repo/features/models-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { Duration, Effect, type Redacted } from "effect";
 import { CHATGPT_ACCESS, refreshChatGptAccess } from "../../accounts/chatgpt-credentials.js";
-import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
+import {
+  type AgentApiKey,
+  agentApiKeyOf,
+  GATEWAY_UNREACHED,
+  keyEnvironmentOn,
+} from "../../accounts/own-api-key.js";
 import { HostedEnvironment } from "../../environment.js";
 import { providerModelOf } from "../../providers/model-catalog.js";
 import {
@@ -22,6 +29,7 @@ import {
   type MachineLayout,
   type RunnerCredential,
 } from "../machine/agent-machine.js";
+import type { SandboxedAgent } from "../machine/in-sandbox.js";
 import {
   KEY_REFUSAL,
   PLAN_REFUSAL,
@@ -30,6 +38,7 @@ import {
 } from "../sessions/agent-sessions.js";
 import {
   deploymentKeyRing,
+  keyReachOf,
   launchPayerOf,
   planStandsAhead,
   subscriptionStanding,
@@ -86,6 +95,22 @@ function homeOf(layout: Pick<MachineLayout, "codexHome">): Readonly<Record<strin
   return layout.codexHome === undefined ? {} : { [CODEX_HOME_ENV]: layout.codexHome };
 }
 
+function apiKeyLaunch(
+  { key, baseUrl }: AgentApiKey,
+  layout: Pick<MachineLayout, "codexHome">,
+): HarnessLaunch {
+  if (baseUrl === undefined) return { env: homeOf(layout), credentials: [apiKeyCredential(key)] };
+
+  return {
+    env: {
+      ...homeOf(layout),
+      [GATEWAY_ENV.OPENAI_BASE_URL]: baseUrl,
+      [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
+    },
+    credentials: [apiKeyCredential(key)],
+  };
+}
+
 export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const { userId, tokenUrl } = options;
 
@@ -110,11 +135,18 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
   const apiKeyEnv = (
     keyId: string | undefined,
     layout: Pick<MachineLayout, "codexHome">,
-    machine: AgentMachineKind | undefined,
+    agent: Pick<Agent, "deviceId"> & SandboxedAgent,
   ) =>
     Effect.gen(function* () {
-      const environment = keyEnvironmentOn(machine, yield* HostedEnvironment);
-      const key = yield* ownApiKeyOf(userId, PROVIDER_KEY_PROVIDER.OPENAI, environment, keyId);
+      const environment = keyEnvironmentOn(agent, yield* HostedEnvironment);
+
+      const key = yield* agentApiKeyOf(
+        userId,
+        PROVIDER_KEY_PROVIDER.OPENAI,
+        environment,
+        yield* keyReachOf(userId, agent),
+        keyId,
+      );
 
       if (key === undefined) {
         return yield* new LaunchRefused({ reason: "no API key", keyRefusal: KEY_REFUSAL.MISSING });
@@ -127,9 +159,14 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
         });
       }
 
-      const launch: HarnessLaunch = { env: homeOf(layout), credentials: [apiKeyCredential(key)] };
+      if (key === GATEWAY_UNREACHED) {
+        return yield* new LaunchRefused({
+          reason: "API key's gateway unreached",
+          keyRefusal: KEY_REFUSAL.GATEWAY_UNREACHED,
+        });
+      }
 
-      return launch;
+      return apiKeyLaunch(key, layout);
     });
 
   const planEnv = (subscriptionId: string | undefined, layout: Pick<MachineLayout, "codexHome">) =>
@@ -146,7 +183,7 @@ export function codexAdapter(options: RunnerSessionsOptions): LaunchAdapter {
       }
 
       return yield* turn.payer === AGENT_PAYER.API_KEY
-        ? apiKeyEnv(turn.subscriptionId, layout, agent.machine)
+        ? apiKeyEnv(turn.subscriptionId, layout, agent)
         : planEnv(turn.subscriptionId, layout);
     });
 

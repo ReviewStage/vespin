@@ -7,8 +7,7 @@ import {
   type SandboxState,
   TERMINAL_RELAY_CLOSE,
 } from "@repo/features/terminal-wire";
-import { SandboxUnavailable } from "@repo/sandbox";
-import { type Cause, Clock, Deferred, Effect, Option, Queue, Redacted, Stream } from "effect";
+import { type Cause, Deferred, Effect, Option, Queue, Redacted, Stream } from "effect";
 import type { AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
 import {
   type RelayAgent,
@@ -64,12 +63,9 @@ function world(options: {
   readonly tokensRefused?: number;
   readonly tokensWait?: Deferred.Deferred<void>;
   readonly memberToken?: boolean;
-  readonly touchesUnconfirmed?: number;
 }) {
-  let touchesAsked = 0;
   let credentialAt: number | undefined;
   const policies: string[] = [];
-  const touched: { readonly sessionId: string; readonly at: number }[] = [];
   const claims: number[] = [];
 
   const asked = {
@@ -79,7 +75,6 @@ function world(options: {
     released: 0,
     claims,
     policies,
-    touched,
   };
 
   const sandbox: AgentSandboxService = {
@@ -163,18 +158,7 @@ function world(options: {
 
         if (credentialAt === claimedAt.getTime()) credentialAt = undefined;
       }),
-    touch: (sessionId) =>
-      Effect.suspend(() => {
-        touchesAsked += 1;
-
-        if (touchesAsked <= (options.touchesUnconfirmed ?? 0)) {
-          return Effect.fail(new SandboxUnavailable({}));
-        }
-
-        return Effect.flatMap(Clock.currentTimeMillis, (at) =>
-          Effect.sync(() => void touched.push({ sessionId, at })),
-        );
-      }),
+    holdSandbox: () => Effect.void,
   };
 
   const renewElsewhere = (at: number) =>

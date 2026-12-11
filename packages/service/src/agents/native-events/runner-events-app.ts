@@ -41,12 +41,7 @@ import {
   storeWriter,
 } from "@repo/database/models/writer";
 import { CONVERSATION_RUNTIME, type ConversationRuntime } from "@repo/database/storage-vocabulary";
-import {
-  AGENT_MACHINE,
-  AGENT_PAYER,
-  type AgentMachineKind,
-  type AgentPayer,
-} from "@repo/features/agent-wire";
+import { AGENT_PAYER, type AgentMachineKind, type AgentPayer } from "@repo/features/agent-wire";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   PROVIDER_KEY_KIND,
@@ -56,7 +51,13 @@ import {
   type ProviderKeyProvider,
 } from "@repo/features/provider-key-wire";
 import { SANDBOX_LEASE_TTL, type SandboxRegistry } from "@repo/sandbox";
-import { CARRY_ON_REASON, HTTP_METHOD, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import {
+  CARRY_ON_REASON,
+  HTTP_METHOD,
+  type SandboxProviderKey,
+  type UnparsedWireValue,
+  WireValueSchema,
+} from "@repo/wire";
 import {
   Cause,
   Clock,
@@ -113,6 +114,7 @@ import { turnRetried } from "../coder-host/steer.js";
 import { CODER_TOOL_SET } from "../coder-host/tool-set.js";
 import { queuedTurnRepublished } from "../coder-host/turn-delivery.js";
 import { compactNativeTurnHanded } from "../coder-host/turn-message.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { recordedSandboxUse, SANDBOX_USE_EVERY } from "../sandbox-use.js";
 import { turnActivityKept } from "../turn-activity.js";
 import { admitRunnerRequest, runnerTokenDigest } from "../workspace-mcp/bearer.js";
@@ -181,6 +183,7 @@ interface Applying {
   readonly target: ConversationTarget;
   readonly agentId: string;
   readonly model: string;
+  readonly harness: PostingHarness;
   readonly reasoningEffort: string;
   readonly writer: StoreWriter;
   readonly read: NativeReader;
@@ -188,6 +191,7 @@ interface Applying {
   readonly subscriptionId: string | undefined;
   readonly brief: string;
   readonly machine: AgentMachineKind | undefined;
+  readonly sandboxProvider: SandboxProviderKey | null | undefined;
   readonly deviceId: string | null | undefined;
 }
 
@@ -705,7 +709,7 @@ function roomAfterLimitOf(applying: Applying, loginResetsAt: number | undefined)
 
     if (provider === undefined || applying.payer === undefined) return {};
 
-    if (applying.machine === AGENT_MACHINE.DEVICE) {
+    if (!runsInSandbox(applying)) {
       const { payer, subscriptionId } = applying;
       const cutShort = { payer, subscriptionId };
 
@@ -799,6 +803,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
         attempt: launch,
         queuedTurnId,
         model: applying.model,
+        harness: applying.harness,
         ownKey: applying.payer === AGENT_PAYER.API_KEY,
         machineLogin: applying.payer === AGENT_PAYER.MAC_SIGN_IN,
         movedAfterLimit: afterLimit?.moved,
@@ -1163,6 +1168,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     target,
     agentId: agent.value.id,
     model: agent.value.model,
+    harness,
     reasoningEffort: agent.value.effort,
     writer,
     read: reader,
@@ -1170,6 +1176,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
     subscriptionId: Option.getOrUndefined(routing)?.subscriptionId ?? undefined,
     brief: agent.value.prompt ?? agent.value.descriptionSnapshot ?? "",
     machine: agent.value.machine,
+    sandboxProvider: agent.value.sandboxProvider,
     deviceId: agent.value.deviceId,
   };
 

@@ -1,4 +1,4 @@
-import { type HostedDeviceAgentClient, OWN_ENROLL_FAILURE } from "@repo/features";
+import { HostedDeviceAgentClient, OWN_ENROLL_FAILURE } from "@repo/features";
 import type { ThisMacHostSetAnswerView } from "@repo/features/agent-view";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { HOST_RELEASE } from "@repo/features/host-release";
@@ -29,8 +29,14 @@ import { type AppThisMacHost, type AppThisMacHosts, NO_KEYS_HELD } from "./app-s
 import type { AccountComposer } from "./compose-account.js";
 import type { Composer } from "./composer.js";
 import type { AGENT_ACTS } from "./contract/index.js";
-import { appHostCommandLinked, COMMAND_LINK_OUTCOME } from "./daemon/app-host-command.js";
+import {
+  appHostCommandLinked,
+  COMMAND_LINK_OUTCOME,
+  HOST_VMS_COMMAND,
+  type HostVmsCommand,
+} from "./daemon/app-host-command.js";
 import { HOST_LEAVE_OUTCOME } from "./daemon/host-leave.js";
+import { hostServiceStanding } from "./daemon/host-standing.js";
 import { uninstallBundledHost } from "./daemon/host-uninstall.js";
 import { keepsQuitting, type LaunchdJob, lastRunFailure } from "./daemon/launchd-job.js";
 import { Reporter, THIS_MAC_AGENT_STATUS, ThisMacHost } from "./effect/seams.js";
@@ -39,6 +45,7 @@ import type { HOST_PLATFORM_CONCERN, PlatformConcernMethods } from "./host-conce
 import {
   type HostDevice,
   hostDeviceMoves,
+  markHostDeviceRefused,
   readHostDevice,
   removeHostDevice,
   writeHostDevice,
@@ -255,6 +262,13 @@ export function composeThisMacHost(
     );
 
     const registered = Effect.gen(function* () {
+      if (!(yield* host.inApplications)) {
+        return yield* Effect.fail<FailedStep>({
+          step: "register it",
+          reason: "outside Applications",
+        });
+      }
+
       const done = yield* host.register;
 
       if (Result.isFailure(done))
@@ -271,6 +285,33 @@ export function composeThisMacHost(
         return yield* Effect.fail<FailedStep>({ step: "unregister it", reason: done.failure });
     });
 
+    const serveGone = Effect.flatMap(host.serveUnregistered, (done) =>
+      Result.isFailure(done)
+        ? Effect.sync(() => report(`this Mac's host: smolVM was not unregistered: ${done.failure}`))
+        : Effect.void,
+    );
+
+    const vmsRanReported = (command: HostVmsCommand) =>
+      Effect.flatMap(host.vmsRan(command), (done) =>
+        Result.isFailure(done)
+          ? Effect.sync(() => {
+              report(`this Mac's host: ${command} failed: ${done.failure}`);
+
+              return false;
+            })
+          : Effect.succeed(true),
+      );
+
+    const vmsReleased = (command: HostVmsCommand) =>
+      vmsRanReported(command).pipe(Effect.ensuring(serveGone));
+
+    const noneListed = Effect.map(host.vmsRan(HOST_VMS_COMMAND.CHECK), Result.isSuccess);
+
+    const vmsGoneAfter = (command: HostVmsCommand) =>
+      Effect.flatMap(vmsRanReported(command), (released) =>
+        command === HOST_VMS_COMMAND.DELETE ? Effect.succeed(released) : noneListed,
+      ).pipe(Effect.ensuring(serveGone));
+
     const uninstalled = (removeAgentFolders: boolean) =>
       Effect.gen(function* () {
         const done = yield* host.uninstall(!removeAgentFolders);
@@ -281,23 +322,25 @@ export function composeThisMacHost(
         return HOST_LEAVE_OUTCOME.LEFT;
       });
 
-    const removed = (removeAgentFolders: boolean) =>
+    const removed = (removeAgentFolders: boolean, vms: HostVmsCommand) =>
       host.registers
-        ? Effect.andThen(
-            unregistered,
-            Effect.exit(
-              uninstallBundledHost({
-                stateRoot: host.stateRoot,
-                home: host.home,
-                version: HOST_RELEASE?.VERSION ?? "0.0.0",
-                removeAgentFolders,
-              }),
+        ? Effect.andThen(unregistered, vmsGoneAfter(vms)).pipe(
+            Effect.flatMap((vmsGone) =>
+              Effect.exit(
+                uninstallBundledHost({
+                  stateRoot: host.stateRoot,
+                  home: host.home,
+                  version: HOST_RELEASE?.VERSION ?? "0.0.0",
+                  removeAgentFolders,
+                  vmsGone,
+                }),
+              ),
             ),
           )
         : Effect.exit(uninstalled(removeAgentFolders));
 
     const removedRefused = Effect.gen(function* () {
-      const exit = yield* removed(false);
+      const exit = yield* removed(false, HOST_VMS_COMMAND.DELETE);
 
       if (Exit.isFailure(exit)) {
         return yield* Effect.fail<FailedStep>({
@@ -308,6 +351,26 @@ export function composeThisMacHost(
 
       report("this Mac's host was removed, as the service refused it");
     });
+
+    const removedSaid = (record: HostDevice) =>
+      Effect.gen(function* () {
+        const standing = yield* hostServiceStanding({
+          serviceOrigin: record.serviceOrigin,
+          version: HOST_RELEASE?.VERSION ?? "0.0.0",
+          report: () => undefined,
+        });
+
+        const device = new HostedDeviceAgentClient({
+          serviceBaseUrl: record.serviceOrigin,
+          credential: { authorization: () => Effect.succeed(`Bearer ${record.deviceSecret}`) },
+        });
+
+        yield* device
+          .beat(record.deviceId)
+          .pipe(Effect.updateService(HttpClient.HttpClient, standing.client));
+
+        return yield* standing.removed;
+      });
 
     const oneAtATime = (yield* Semaphore.make(1)).withPermits(1);
 
@@ -376,6 +439,11 @@ export function composeThisMacHost(
     const turnedOn = oneAtATime(
       Effect.gen(function* () {
         if (HOST_RELEASE === undefined || !host.runsHost) return UNDONE;
+
+        if (host.registers && !(yield* host.inApplications)) {
+          return { ...UNDONE, outsideApplications: { appName: host.appName } };
+        }
+
         const record = yield* readHostDevice(host.stateRoot);
 
         if (Option.isSome(record) && !ownService(record.value)) return UNDONE;
@@ -411,7 +479,9 @@ export function composeThisMacHost(
           const record = Option.filter(device, (kept) => kept.refused !== true);
 
           if (Option.isSome(record) && !(yield* accountOwns(record.value))) return ANOTHER_ACCOUNTS;
-          const exit = yield* removed(deleteFolders);
+          const refused = Option.exists(device, (kept) => kept.refused === true);
+          const vms = deleteFolders || refused ? HOST_VMS_COMMAND.DELETE : HOST_VMS_COMMAND.STOP;
+          const exit = yield* removed(deleteFolders, vms);
 
           if (Exit.isSuccess(exit)) {
             report("this Mac's host was removed");
@@ -458,7 +528,19 @@ export function composeThisMacHost(
         if (status === THIS_MAC_AGENT_STATUS.NOT_REGISTERED) return;
 
         if (status === THIS_MAC_AGENT_STATUS.NOT_FOUND) return;
+
+        if (yield* removedSaid(record.value)) {
+          yield* markHostDeviceRefused(host.stateRoot, record.value.deviceSecret).pipe(
+            Effect.mapError((): FailedStep => ({ step: "save its record" })),
+          );
+          yield* removedRefused;
+          MutableRef.set(ownedHere, undefined);
+
+          return;
+        }
+
         yield* unregistered;
+        yield* vmsReleased(HOST_VMS_COMMAND.STOP);
         MutableRef.set(ownedHere, undefined);
         report("this Mac's host was stopped, since its account signed out");
       }),

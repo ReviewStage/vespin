@@ -56,6 +56,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LATER_READ } from "@repo/features/later-live";
 import {
+  INBOX_RECENT,
   INBOX_THREADS,
   LIVE_FIRST_PAGE,
   LIVE_POLL_URL,
@@ -87,7 +88,7 @@ import {
 import { type EntityPool, entityPool } from "@repo/sync";
 import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Duration, Effect, Predicate } from "effect";
+import { Duration, Effect, Option, Predicate, Schema, type Scope, type Stream } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type AppAgentTurnChanges,
@@ -111,8 +112,8 @@ import {
   type PullRequestClient,
 } from "../compose-agents.js";
 import { type LoopStallsSeam, PlatformLoopStalls } from "../effect/seams.js";
-import type { HeldKeptStore } from "../held-kept.js";
-import type { InboxKeeping } from "../inbox-collections.js";
+import type { HeldKeptStore, Reaches } from "../held-kept.js";
+import type { InboxKeeping, PlacedInboxItem } from "../inbox-collections.js";
 import { KEPT_CONTENT_CHARACTERS, keptContent } from "../kept-content.js";
 import type { KeptWords } from "../kept-words.js";
 import type { TurnsPool } from "../turns-pool.js";
@@ -247,10 +248,15 @@ const SAID = {
 
 type CommittedIn = { readonly txid?: string };
 
+const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown));
+
 function fakeService() {
   const asked: string[] = [];
   const itemsAsked: (string | undefined)[] = [];
   const itemsPaged: boolean[] = [];
+  const settledFromAsked: (string | undefined)[] = [];
+  let settledSince = 0;
+  let itemsGate: Effect.Effect<void> = Effect.void;
   const queueChanges: AgentQueueChange[] = [];
   let scope: typeof LIVE_ANSWERED | { readonly failure: "not-found" } | undefined;
   let scopeBySync: ((sync: string) => Effect.Effect<unknown>) | undefined;
@@ -309,7 +315,7 @@ function fakeService() {
     })),
   };
 
-  const olderPages = new Map<string, OlderPage>();
+  const olderPages = new Map<string, { page: OlderPage; gate: Effect.Effect<void> }>();
 
   const searchHits = new Map<
     string,
@@ -531,6 +537,7 @@ function fakeService() {
         readonly before?: string;
         readonly query?: string;
         readonly [INBOX_THREADS.QUERY]?: string;
+        readonly [INBOX_RECENT.SETTLED_FROM]?: string;
       },
       poll?: { readonly after?: string | undefined },
     ) =>
@@ -598,19 +605,31 @@ function fakeService() {
           case ACCOUNT_INBOX_READ.name:
             return accountInboxLive(params.userId, poll !== undefined, poll?.after);
           case INBOX_ITEMS_READ.name:
-            return accountItemsLive(
-              params.userId,
-              params.sync,
-              params[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED,
-              params.page,
+            settledFromAsked.push(params[INBOX_RECENT.SETTLED_FROM]);
+
+            return Effect.map(
+              Effect.andThen(
+                itemsGate,
+                accountItemsLive(
+                  params.userId,
+                  params.sync,
+                  params[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED,
+                  params.page,
+                ),
+              ),
+              (answer) =>
+                Option.match(decodeFields(answer), {
+                  onNone: () => answer,
+                  onSome: (fields) => ("failure" in fields ? fields : { ...fields, settledSince }),
+                }),
             );
           case INBOX_OLDER_READ.name: {
             asked.push(`inbox-older:${params.before ?? ""}`);
-            const page = olderPages.get(params.before ?? "");
+            const older = olderPages.get(params.before ?? "");
 
-            return Effect.succeed(
-              page === undefined ? { failure: AGENT_CALL_FAILURE.UNANSWERED } : olderAnswer(page),
-            );
+            return older === undefined
+              ? Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED })
+              : Effect.as(older.gate, olderAnswer(older.page));
           }
 
           case INBOX_SEARCH_READ.name: {
@@ -689,6 +708,7 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
+    attachmentUpload: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     messagesNow: (agentId, after, callId) =>
       Effect.andThen(
         Effect.suspend(() => pageGate),
@@ -750,6 +770,12 @@ function fakeService() {
         asked.push(`chatEdit:${agentId}:${messageId}:${request.text}`);
 
         return editAnswer;
+      }),
+    chatVersions: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`chatVersions:${agentId}:${messageId}`);
+
+        return { versions: [] };
       }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {
@@ -1246,6 +1272,10 @@ function fakeService() {
     asked,
     itemsAsked,
     itemsPaged,
+    settledFromAsked,
+    answerSettledSince: (at: number) => {
+      settledSince = at;
+    },
     queueChanges,
     live,
     sealTranscript: (
@@ -1326,14 +1356,21 @@ function fakeService() {
     sealAccount: (next: typeof LIVE_ANSWERED | typeof LIVE_SIGNED_OUT | undefined) => {
       accountLive = next;
     },
-    answerOlder: (before: string | undefined, page: OlderPage) => {
-      olderPages.set(before ?? "", page);
+    answerOlder: (
+      before: string | undefined,
+      page: OlderPage,
+      gate: Effect.Effect<void> = Effect.void,
+    ) => {
+      olderPages.set(before ?? "", { page, gate });
     },
     answerSearch: (query: string, page: OlderPage, gate: Effect.Effect<void> = Effect.void) => {
       searchHits.set(query, { page, gate });
     },
     sealItems: (next: typeof LIVE_ANSWERED | undefined) => {
       itemsLive = next;
+    },
+    gateItems: (gate: Effect.Effect<void>) => {
+      itemsGate = gate;
     },
     pageItems: (
       pages:
@@ -1617,6 +1654,9 @@ export function subject(
       agentId: string,
     ) => (AgentSummary & { readonly workspaceId?: string | undefined }) | undefined;
     tasksListed?: (taskIds: readonly string[]) => readonly TaskSummary[];
+    reaches?: Reaches;
+    itemHome?: (row: PlacedInboxItem) => string | undefined;
+    taskListMoves?: Effect.Effect<Stream.Stream<unknown>, never, Scope.Scope>;
     repositoriesMoved?: Effect.Effect<void>;
     pool?: EntityPool;
     inboxKeeping?: () => InboxKeeping;
@@ -1696,6 +1736,11 @@ export function subject(
       ...(options.listed === undefined ? undefined : { listed: options.listed }),
       ...(options.agentListed === undefined ? undefined : { agentListed: options.agentListed }),
       ...(options.tasksListed === undefined ? undefined : { tasksListed: options.tasksListed }),
+      ...(options.reaches === undefined ? undefined : { reaches: options.reaches }),
+      ...(options.itemHome === undefined ? undefined : { itemHome: options.itemHome }),
+      ...(options.taskListMoves === undefined
+        ? undefined
+        : { taskListMoves: options.taskListMoves }),
       coldMarked: () =>
         readableOutside()
           ? (rows) =>
@@ -1772,6 +1817,8 @@ export function subject(
       asked: service.asked,
       itemsAsked: service.itemsAsked,
       itemsPaged: service.itemsPaged,
+      settledFromAsked: service.settledFromAsked,
+      answerSettledSince: service.answerSettledSince,
       queueChanges: service.queueChanges,
       startCommits: service.startCommits,
       leaveStartsUnanswered: service.leaveStartsUnanswered,
@@ -1808,6 +1855,7 @@ export function subject(
       answerScopeBySync: service.answerScopeBySync,
       sealAccount: service.sealAccount,
       sealItems: service.sealItems,
+      gateItems: service.gateItems,
       pageItems: service.pageItems,
       answerOlder: service.answerOlder,
       answerSearch: service.answerSearch,

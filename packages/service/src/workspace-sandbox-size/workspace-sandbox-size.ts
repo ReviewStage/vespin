@@ -7,6 +7,7 @@ import {
 import { sandboxMemoryGb } from "@repo/features/sandbox-size";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import { SANDBOX_LEASE_TTL, SandboxRegistry } from "@repo/sandbox";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { SandboxVcpus } from "@repo/wire";
 import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
@@ -19,6 +20,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
+import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
 
 const MOVE_CONCURRENCY = 4;
 
@@ -66,7 +68,7 @@ export const chooseSandboxSize = Effect.fn("web/chooseSandboxSize")(function* (
   return { vcpus, sizable: true };
 });
 
-export const sandboxesMovedTo = (workspaceId: string, from: number, to: number) =>
+const sandboxesMovedTo = (workspaceId: string, from: number, to: number) =>
   from === to
     ? Effect.void
     : afterResponse(
@@ -96,3 +98,16 @@ export const sandboxesMovedTo = (workspaceId: string, from: number, to: number) 
           );
         }),
       );
+
+export const sandboxResized = Effect.fn("web/sandboxResized")(function* (
+  userId: string,
+  workspaceId: string,
+  vcpus: SandboxVcpus,
+) {
+  const standing = yield* readSandboxSize(userId, workspaceId);
+  const chosen = yield* chooseSandboxSize(userId, workspaceId, vcpus);
+  yield* sandboxesMovedTo(workspaceId, standing.vcpus, chosen.vcpus);
+  yield* settleWorkspaceSetupAsks(userId, workspaceId, SETTINGS_SEARCH_ROW.ENVIRONMENT_SANDBOX);
+
+  return chosen;
+});

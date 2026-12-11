@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
+import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
@@ -31,11 +32,13 @@ import { readEither } from "@repo/wire/effect";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
+  Cause,
   Clock,
   ConfigProvider,
   type Context,
   Effect,
   Layer,
+  Logger,
   Option,
   Redacted,
   Result,
@@ -74,6 +77,14 @@ import { workspacesApp } from "./workspaces-app.js";
 import { workspacesProcedures } from "./workspaces-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
+
+const LOGGED: string[] = [];
+
+const LOG_RECORDER = Logger.layer([
+  Logger.make(({ message, cause }) => {
+    LOGGED.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
+  }),
+]);
 
 const countedProperties = (userId: string, name: string) =>
   ANALYTICS.recorded
@@ -208,6 +219,7 @@ const answered = <A>(
       ANALYTICS.layer,
       INVITATION_MAIL,
       RECORDED_RESETS,
+      LOG_RECORDER,
     );
 
     if (HOSTED_PATHS.has(new URL(request.url).pathname)) {
@@ -642,6 +654,41 @@ it.effect("an installation connected to one workspace is refused for a second", 
       assert.equal(githubOf(workspaces, second.id), null);
     }).pipe(Effect.provide(database));
   }),
+);
+
+it.effect(
+  "a workspace's first installation keeps only its most recently pushed repository checked",
+  () =>
+    Effect.gen(function* () {
+      const { seams, database } = yield* openWorkspacePlugin;
+      yield* Effect.gen(function* () {
+        const ada = yield* openGithubAccount("Ada Lovelace");
+
+        const github = githubReaching([
+          {
+            ...ACME,
+            repositories: [
+              { owner: "acme", name: "ledger", pushedAt: "2026-11-01T00:00:00Z" },
+              { owner: "acme", name: "relay", pushedAt: "2026-12-01T00:00:00Z" },
+              { owner: "acme", name: "atlas", pushedAt: "2026-10-01T00:00:00Z" },
+            ],
+          },
+        ]);
+
+        const workspace = yield* createAs(seams, github, ada, "Acme");
+        const state = yield* connectState(seams, github, ada, workspace.id);
+
+        const linked = yield* landedAt(seams, github, {
+          installation_id: String(ACME.id),
+          setup_action: "install",
+          state,
+        });
+
+        assert.equal(linked, GITHUB_INSTALL_STATUS.CONNECTED);
+        const unchecked = yield* uncheckedAppRepositoryNames(workspace.id);
+        assert.deepEqual([...unchecked].sort(), ["acme/atlas", "acme/ledger"]);
+      }).pipe(Effect.provide(database));
+    }),
 );
 
 type WorkspacePluginApi = Effect.Success<typeof openWorkspacePlugin>["api"];
@@ -1696,6 +1743,30 @@ it.effect(
         assert.deepEqual(unverifiedAddress.body, { refused: "unverified" });
         assert.equal(noSession.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
         assert.deepEqual(spentWhenExpired.body, { refused: "spent" });
+
+        const offerRefusals = (userId: string) =>
+          countedProperties(userId, SERVER_EVENT.WORKSPACE_INVITE_REFUSE);
+
+        assert.deepEqual(
+          [offerRefusals(alan), offerRefusals(kim), offerRefusals(una)],
+          [
+            [{ refusal: "spent" }, { refusal: "spent" }],
+            [{ refusal: "not-recipient" }],
+            [{ refusal: "unverified" }],
+          ],
+        );
+
+        for (const refusal of ["spent", "not-recipient", "unverified"]) {
+          assert.ok(
+            LOGGED.some((line) =>
+              line.startsWith(JSON.stringify(["an invitation offer was refused", { refusal }])),
+            ),
+          );
+        }
+
+        for (const kept of [alanAddress, `${una}@app.test`, forAlan.id, forUna.id, canceled.id]) {
+          assert.ok(LOGGED.every((line) => !line.includes(kept)));
+        }
       }).pipe(Effect.provide(plugin.database));
     }),
 );

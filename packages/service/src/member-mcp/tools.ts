@@ -173,6 +173,7 @@ import {
 } from "../accounts/workspace-operations.js";
 import {
   BROWSER_TAKEOVER_HOLD_MS,
+  type BrowserUnsupported,
   handBackAgentBrowserTab,
   listAgentBrowserTabs,
   openAgentBrowserTab,
@@ -274,7 +275,7 @@ import {
   SAVE_MEMORY_TOOL,
   SEARCH_MEMORY_TOOL,
 } from "../agents/memory-tools.js";
-import { runListPortsShared, runSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
+import { runListPortsShared, runMemberSharePort, SHARE_PORT_TOOL } from "../agents/port-tools.js";
 import { ranRunAction, stoppedRunAction } from "../agents/run-actions.js";
 import {
   TASK_REF_INPUT,
@@ -2506,7 +2507,9 @@ const LIST_AGENT_PORTS_TOOL = memberMcpTool({
     "can see, by its id, such as a dev server it started, the lowest first, and the port it " +
     `shares by link now, if any, with that link, to choose one to share with ` +
     `${MEMBER_MCP_TOOL.SHARE_AGENT_PORT}. A sandbox that is not running is never woken: it ` +
-    "answers running false with no ports, as does an agent on a Mac. Answers `accepted` with " +
+    "answers running false with no ports, as does an agent on a Mac outside a VM, while an " +
+    "agent in a VM on a Mac is refused, since its ports can't be reached yet. Answers " +
+    "`accepted` with " +
     "whether the sandbox is running, its ports, labels saying what serves each port where it " +
     "could be read (such as `storybook dev`), and the port shared with its link, or shared " +
     "null, or `rejected` and why.",
@@ -2530,7 +2533,7 @@ const SHARE_AGENT_PORT_TOOL = memberMcpTool({
   annotations: IDEMPOTENT_CHANGE,
   needsPreviewLinks: true,
   run: ({ agentId, port }) =>
-    Effect.flatMap(memberPortsReach(agentId), (reach) => runSharePort(reach, { port })),
+    Effect.flatMap(memberPortsReach(agentId), (reach) => runMemberSharePort(reach, { port })),
 });
 
 const BROWSER_TAB_REFUSAL = {
@@ -2547,6 +2550,7 @@ const BROWSER_TAB_REFUSAL = {
   NOT_AN_ADDRESS: "Not opened: give an http or https address.",
   UNAVAILABLE:
     "Not run: the agent's browser could not be reached just now. The call may be made again.",
+  UNSUPPORTED: "Not opened: the browser isn't available yet on that agent's machine.",
 } as const;
 
 const BROWSER_TAB_REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
@@ -2581,8 +2585,14 @@ function memberBrowserTab(tab: AgentBrowserTab, userId: string) {
   };
 }
 
+function browserTabRefusalWords(refusal: HostedRefusal | BrowserUnsupported): string {
+  if ("_tag" in refusal) return BROWSER_TAB_REFUSAL.UNSUPPORTED;
+
+  return BROWSER_TAB_REFUSAL_WORDS.get(refusal.error) ?? BROWSER_TAB_REFUSAL.UNAVAILABLE;
+}
+
 const browserTabAnswer = <A, R>(
-  operation: (userId: string) => Effect.Effect<A, HostedRefusal, R>,
+  operation: (userId: string) => Effect.Effect<A, HostedRefusal | BrowserUnsupported, R>,
   answered: (answer: A, userId: string) => WireRecord,
 ) =>
   Effect.gen(function* () {
@@ -2590,13 +2600,7 @@ const browserTabAnswer = <A, R>(
 
     return yield* operation(member.userId).pipe(
       Effect.map((answer) => answered(answer, member.userId)),
-      Effect.catch((refusal) =>
-        Effect.succeed(
-          agentToolRejected(
-            BROWSER_TAB_REFUSAL_WORDS.get(refusal.error) ?? BROWSER_TAB_REFUSAL.UNAVAILABLE,
-          ),
-        ),
-      ),
+      Effect.catch((refusal) => Effect.succeed(agentToolRejected(browserTabRefusalWords(refusal)))),
     );
   });
 
@@ -4377,7 +4381,7 @@ const connectionProvider = (connection: string): string =>
 const LIST_INTEGRATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATIONS,
   description:
-    "List the member's own integrations, as Settings › Integrations shows them: where each " +
+    "List the member's own integrations, as Settings › Connected accounts shows them: where each " +
     "provider stands for them (connected, pending, expired, disconnected, or unavailable on " +
     "this deployment), every account they hold, each by its connection name, its provider, " +
     "its label, and where it stands, the providers they may add another account at, and any " +
@@ -4415,7 +4419,7 @@ const CONNECT_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.CONNECT_INTEGRATION,
   description:
     "Begin connecting one of the member's integrations, as their Connect in Settings › " +
-    "Integrations does, and answer the link they open in their own browser to sign in to the " +
+    "Connected accounts does, and answer the link they open in their own browser to sign in to the " +
     "provider: nothing is connected until they finish it there, so hand them the link, and " +
     `read where it stands afterwards with ${MEMBER_MCP_TOOL.LIST_INTEGRATIONS}. Answers ` +
     "`accepted` with the link and the connection name of the account it signs in, or " +
@@ -4433,7 +4437,7 @@ const LIST_INTEGRATION_TOOLS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_INTEGRATION_TOOLS,
   description:
     "List the tools one of the member's connected integration accounts offers their agents, " +
-    "by its connection name, as Settings › Integrations lists them: each tool's name, which " +
+    "by its connection name, as Settings › Connected accounts lists them: each tool's name, which " +
     "an agent calls it by, and what it does as the provider's server describes it. Where the " +
     "server listed none, such as a grant the provider no longer honors, it answers why " +
     `instead, which ${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} may mend. Answers \`accepted\` with ` +
@@ -4455,7 +4459,7 @@ const RENAME_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.RENAME_INTEGRATION,
   description:
     "Rename one of the member's integration accounts, by its connection name, as their " +
-    "Rename in Settings › Integrations does: the label they know it by. Answers `accepted` " +
+    "Rename in Settings › Connected accounts does: the label they know it by. Answers `accepted` " +
     "with the account as it then stands, or `rejected` and why.",
   input: RenameIntegrationInputSchema,
   annotations: IDEMPOTENT_CHANGE,
@@ -4471,7 +4475,7 @@ const DISCONNECT_INTEGRATION_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_INTEGRATION,
   description:
     "Disconnect one of the member's integration accounts, by its connection name, as their " +
-    "Disconnect in Settings › Integrations does: their agents lose its tools from their next " +
+    "Disconnect in Settings › Connected accounts does: their agents lose its tools from their next " +
     "step, and the provider's grant is revoked; every other account stands. GitHub, whose " +
     `grant is the member's own GitHub sign-in, is refused. Connecting it again takes ` +
     `${MEMBER_MCP_TOOL.CONNECT_INTEGRATION} and the member's browser. Answers \`accepted\` with ` +
@@ -4523,7 +4527,7 @@ const LIST_SENTRY_INSTALLATIONS_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.LIST_SENTRY_INSTALLATIONS,
   description:
     "List the Sentry organizations a workspace the member belongs to has linked through " +
-    `${PRODUCT_NAME}'s Sentry integration, as its Settings › Integrations shows them: whether ` +
+    `${PRODUCT_NAME}'s Sentry integration, as its Settings › Workspace shows them: whether ` +
     "this deployment offers the integration, and each installation by its id and the " +
     `organization it is on, where known. ${WORKSPACE_WORDS} Linking one takes the member's ` +
     "browser, in the app. Answers `accepted` with them, or `rejected` and why.",
@@ -4544,7 +4548,7 @@ const DISCONNECT_SENTRY_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.DISCONNECT_SENTRY,
   description:
     "Disconnect one of a workspace's Sentry installations, by its id, as its Disconnect in " +
-    "Settings › Integrations does: its issues and alerts start no automation of the workspace " +
+    "Settings › Workspace does: its issues and alerts start no automation of the workspace " +
     "from then on, though the integration stays installed on the Sentry organization until " +
     "it is uninstalled there. Only an owner or an admin of the workspace may. " +
     `${WORKSPACE_WORDS} Answers \`accepted\` with the installations left, or \`rejected\` and why.`,

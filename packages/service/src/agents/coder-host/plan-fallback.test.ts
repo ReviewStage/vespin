@@ -69,6 +69,7 @@ import {
   AgentCredentialMissing,
   agentRuntimeChoice,
   nextTurnPayerOf,
+  roomAfterLimit,
   unconnectedProviders,
 } from "./agent-runtime-choice.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
@@ -791,6 +792,51 @@ it.layer(SUITE)("a Claude plan's room", (it) => {
           [onFreshReading, onReadAfresh],
           [AGENT_PAYER.CLAUDE_SUBSCRIPTION, AGENT_PAYER.API_KEY],
         );
+      }),
+  );
+});
+
+it.layer(SUITE)("a limit on an Anthropic account with a gateway key", (it) => {
+  it.effect(
+    "moves a cloud turn onto no gateway only the member's machine reaches, and off no gateway whose limit is never recorded",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Fixture", email: `${userId}@app.test` }),
+        );
+        const plan = yield* HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].savePlan(userId, false);
+
+        const owner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        const savedGateway = (baseUrl: string) =>
+          saveProviderKey(
+            userId,
+            owner.provider,
+            owner.kind,
+            sealProviderKey(rigKeyRing(), owner, Redacted.make(`fixture-${randomUUID()}`)),
+            "…ture",
+            null,
+            new Date(0),
+            null,
+            { baseUrl, add: true },
+          );
+
+        const roomAfter = (limited: string) =>
+          roomAfterLimit(userId, MODEL_PROVIDER.ANTHROPIC, limited).pipe(
+            Effect.provideService(HostedEnvironment, RIG_ENVIRONMENT),
+          );
+
+        yield* savedGateway("http://192.168.1.20:8317");
+        const offPlan = yield* roomAfter(plan);
+        const gateway = yield* savedGateway("https://gateway.example.test");
+        const offGateway = yield* roomAfter(gateway);
+
+        assert.deepEqual([offPlan, offGateway], [undefined, undefined]);
       }),
   );
 });

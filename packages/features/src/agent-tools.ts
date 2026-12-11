@@ -83,8 +83,10 @@ export const AGENT_TOOL = {
   READ_CHAT_THREAD: "chat_read_thread",
   SEARCH_CHAT: "chat_search",
   REACT_CHAT: "chat_react",
+  REACT_TO_AGENT: "react_to_agent",
   EDIT_CHAT: "chat_edit",
   CREATE_MANAGER: "create_manager",
+  SETTINGS: "settings",
   SLEEP: "sleep",
 } as const;
 

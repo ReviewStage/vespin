@@ -29,6 +29,7 @@ import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
 import {
   instaboxStateOf,
   sailStateOf,
+  vercelSessionKept,
   vercelSessionOf,
   vercelSnapshotCreated,
   vercelStateOf,
@@ -130,6 +131,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   files: vercelFileBytes,
   stateOf: vercelStateOf,
   sessionOf: vercelSessionOf,
+  sessionKept: vercelSessionKept,
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
   snapshotSourceOf: vercelSnapshotSourceOf,

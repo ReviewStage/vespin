@@ -17,10 +17,12 @@ import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Predicate, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
 import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
-import { recordingProductAnalytics } from "../events/server-events.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
+import { keptAfterResponse } from "../http/after-response.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
@@ -59,10 +61,17 @@ const ENVIRONMENT: HostedEnvironmentValues = {
   previewApiKeys: {},
 };
 
+const ANALYTICS = recordingProductAnalytics();
+
+const countedRejections = (userId: string) =>
+  ANALYTICS.recorded
+    .filter((event) => event.userId === userId && event.name === SERVER_EVENT.PROVIDER_KEY_REJECT)
+    .map((event) => event.properties);
+
 const loginCommand = (commands: readonly MemoryCommand[]) =>
   commands.find((command) => command.detached);
 
-const agySandbox = (writesLogin: boolean) => {
+const agySandbox = (writesLogin: boolean, installs: boolean) => {
   const sandbox = memorySandbox({
     run: (command) => {
       const script = command.ask.args.at(-1) ?? "";
@@ -83,7 +92,8 @@ const agySandbox = (writesLogin: boolean) => {
         return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
       }
 
-      if (script === agyInstallScript()) return { exitCode: 0, stdout: "", stderr: "" };
+      if (script === agyInstallScript())
+        return { exitCode: installs ? 0 : 1, stdout: "", stderr: "" };
 
       return { exitCode: 1, stdout: "", stderr: "" };
     },
@@ -109,7 +119,7 @@ const baseRebuiltWhenGone: AgentBaseSeam = (create) =>
 const baseRefused: AgentBaseSeam = () =>
   Effect.fail(new SandboxUnavailable({ retryable: true, detail: BASE_REFUSED }));
 
-const openAccounts = (writesLogin = true, agentBase = baseGiven) =>
+const openAccounts = (writesLogin = true, agentBase = baseGiven, installs = true) =>
   Effect.gen(function* () {
     const db = yield* Database;
     const [owner, other] = [`user-${randomUUID()}`, `user-${randomUUID()}`];
@@ -133,7 +143,8 @@ const openAccounts = (writesLogin = true, agentBase = baseGiven) =>
       });
     }
 
-    const sandbox = agySandbox(writesLogin);
+    const sandbox = agySandbox(writesLogin, installs);
+    const deferred = keptAfterResponse();
     const logged: string[] = [];
 
     const procedures = providerKeysProcedures({
@@ -150,6 +161,7 @@ const openAccounts = (writesLogin = true, agentBase = baseGiven) =>
       body?: WireBoundaryInput,
       method = "POST",
       sandboxes: Layer.Layer<SandboxRegistry> = sandbox.layer,
+      later = false,
     ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {
@@ -162,8 +174,9 @@ const openAccounts = (writesLogin = true, agentBase = baseGiven) =>
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(HostedEnvironment, ENVIRONMENT),
           sandboxes,
-          recordingProductAnalytics().layer,
+          ANALYTICS.layer,
           Logger.layer([recorder]),
+          later ? deferred.layer : Layer.empty,
         );
 
         const request = new Request(new URL(path, ORIGIN), {
@@ -183,7 +196,7 @@ const openAccounts = (writesLogin = true, agentBase = baseGiven) =>
         return { status: response.status, body: answered, text };
       });
 
-    return { owner, other, sandbox, ask, logged };
+    return { owner, other, sandbox, ask, logged, deferred };
   });
 
 const PATH = {
@@ -355,5 +368,58 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       );
       assert.deepEqual(sandbox.state.made, []);
     }),
+  );
+  it.effect.each([
+    { path: "refused when agy exits", exits: true, waited: "0 millis", rejection: "refused" },
+    { path: "expired", exits: false, waited: "11 minutes", rejection: "expired" },
+  ] as const)(
+    "a login $path is logged and counted once, by its provider, kind and rejection alone",
+    ({ exits, waited, rejection }) =>
+      Effect.gen(function* () {
+        const { owner, sandbox, ask, logged } = yield* openAccounts();
+        const loginId = String((yield* ask(owner, PATH.START)).body.loginId);
+        const login = loginCommand(sandbox.state.commands) ?? assert.fail("agy never started");
+
+        if (exits) login.exit = 1;
+        yield* TestClock.adjust(waited);
+
+        const polls = [
+          yield* ask(owner, PATH.POLL, { loginId }),
+          yield* ask(owner, PATH.POLL, { loginId }),
+        ];
+
+        const counted = { provider: "google", kind: "gemini_plan", rejection };
+        assert.deepEqual(
+          polls.map((poll) => poll.body.outcome),
+          [rejection, rejection],
+        );
+        assert.deepEqual(countedRejections(owner), [counted]);
+        assert.equal(
+          logged.filter((line) =>
+            line.startsWith(JSON.stringify(["a provider key was rejected", counted])),
+          ).length,
+          1,
+        );
+        assert.ok(logged.every((line) => !line.includes(loginId) && !line.includes(SIGN_IN_URL)));
+      }),
+  );
+  it.effect(
+    "a login canceled before its sandbox fails to start is never counted as refused, and one left standing is",
+    () =>
+      Effect.gen(function* () {
+        const { owner, ask, deferred } = yield* openAccounts(true, baseGiven, false);
+        const provisioned = Effect.andThen(deferred.run, deferred.run);
+        const canceled = yield* ask(owner, PATH.START, undefined, "POST", undefined, true);
+        yield* ask(owner, PATH.CANCEL, { loginId: String(canceled.body.loginId) });
+        yield* provisioned;
+        const afterCancel = countedRejections(owner);
+        yield* ask(owner, PATH.START, undefined, "POST", undefined, true);
+        yield* provisioned;
+
+        assert.deepEqual(afterCancel, []);
+        assert.deepEqual(countedRejections(owner), [
+          { provider: "google", kind: "gemini_plan", rejection: "refused" },
+        ]);
+      }),
   );
 });

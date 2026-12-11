@@ -1,8 +1,10 @@
-import type { DatabaseServices } from "@repo/database/core/query";
-import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { ATTACHMENT_BODY, type StoredAttachment } from "@repo/database/models/attachment-body";
-import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
+import {
+  type PictureToKeep,
+  readConversationPicture,
+} from "@repo/database/models/conversation-pictures";
 import {
   readManagerChatMessage,
   readManagerChatMessageByKey,
@@ -10,24 +12,32 @@ import {
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
+import { descriptionAttachmentOf } from "@repo/features/description-attachment-link";
 import {
   INBOX_PICTURE_IN_WORDS,
   inboxPictureDestination,
   inboxSandboxPicturePaths,
-  withoutPictures,
+  type PicturesCut,
+  trimmedWithoutPictures,
 } from "@repo/features/inbox-attachment-link";
-import { INBOX_BOUNDS, INBOX_TOOL, inboxThreadPostInputSchema } from "@repo/features/inbox-wire";
+import {
+  INBOX_BOUNDS,
+  INBOX_TOOL,
+  type InboxAskPosted,
+  inboxThreadPostInputSchema,
+} from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
-import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
-import type { SlackBot } from "../../slack/slack-bot.js";
+import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
 import { postChatReplyToSlack } from "../../slack/slack-chat-mirror.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import { keepStoredPictures, pictureToKeep } from "../../storage/attachment-keeps.js";
@@ -39,6 +49,7 @@ import {
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
+import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import {
   askWords,
   INBOX_REFUSAL,
@@ -54,7 +65,6 @@ import {
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
 import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
-import { TRANSCRIPT_FULL_WORDS } from "./show-media.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
@@ -75,7 +85,6 @@ const SEND_TO_USER_REFUSAL = {
   NO_INBOX:
     "Not sent: the member your asks would wait on keeps no Inbox, so a message takes no ask; ask in its words instead.",
   ASK_REFUSED: (reason: string) => `Not sent: its ask was refused. ${reason}`,
-  FULL: `Not sent: ${TRANSCRIPT_FULL_WORDS}`,
 } as const;
 
 const SEND_TO_USER_INPUT = Schema.Struct({
@@ -125,6 +134,7 @@ const SEND_TO_USER_WORDS =
   "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
   "unless what you say needs them. " +
   pictureWords({ pdf: false }) +
+  "Draw the picture a message is about in it, since its reader never sees a transcript. " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
@@ -172,26 +182,24 @@ function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_I
   return Result.fail(SEND_TO_USER_REFUSAL.UNREADABLE);
 }
 
-const stampedSaid = (managerId: string, answer: WireRecord) =>
-  Clock.currentTimeMillis.pipe(
-    Effect.flatMap((now) => stampAgentSaid(managerId, new Date(now))),
-    Effect.tapError(logStoreFailure),
-    Effect.ignore,
-    Effect.as(answer),
-  );
-
 function titleOf(text: string): string {
   const line = (text.split("\n").find((each) => each.trim() !== "") ?? text).replace(/\s+/gu, " ");
 
   return cutLine(line.trim(), INBOX_BOUNDS.MAX_TITLE_CHARS);
 }
 
-function chatWordsOf(text: string): string {
-  const read = new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]);
+function chatWordsOf(text: string, cut: ReadonlySet<string>): PicturesCut {
+  return cut.size === 0
+    ? { text, places: new Map() }
+    : trimmedWithoutPictures(text, (destination) => cut.has(destination));
+}
 
-  return read.size === 0
-    ? text
-    : withoutPictures(text, (destination) => read.has(destination)).trim();
+function placedAttachment(picture: ChatPicture, places: PicturesCut["places"]) {
+  const at = places.get(picture.path);
+
+  return at === undefined || !("id" in picture.attachment)
+    ? picture.attachment
+    : { ...picture.attachment, at };
 }
 
 function altsOf(text: string): ReadonlyMap<string, string> {
@@ -288,6 +296,60 @@ function chatAttachmentsOf(
   });
 }
 
+const SLACK_PICTURE_NAME = "picture";
+
+const SLACK_EXTENSION: ReadonlyMap<string, string> = new Map(Object.entries(MEDIA_EXTENSION));
+
+function slackPictureOf(
+  conversationId: string,
+  attachment: ManagerChatAttachment,
+  number: number,
+): Effect.Effect<readonly SlackUpload[], StoreFailure | BlobStoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const extension = SLACK_EXTENSION.get(attachment.mediaType);
+
+    if (!("id" in attachment) || extension === undefined) return [];
+    const stored = yield* readConversationPicture(conversationId, attachment.id);
+
+    if (Option.isNone(stored)) return [];
+    const bytes = yield* attachmentBytes(stored.value.body);
+
+    if (Option.isNone(bytes) || bytes.value.byteLength > SANDBOX_DOOR_MAX_BYTES) return [];
+    const title = attachment.caption ?? attachment.name;
+
+    return [
+      {
+        name: `${SLACK_PICTURE_NAME}-${number}.${extension}`,
+        ...(title === undefined || title === "" ? undefined : { title }),
+        bytes: bytes.value,
+      },
+    ];
+  });
+}
+
+function sharedInSlack(text: string, pictures: readonly ChatPicture[]): readonly ChatPicture[] {
+  return pictures
+    .flatMap((each) =>
+      descriptionAttachmentOf(each.path) === undefined
+        ? [{ each, at: text.indexOf(each.path) }]
+        : [],
+    )
+    .sort((one, other) => one.at - other.at)
+    .map(({ each }) => each);
+}
+
+function slackPicturesOf(conversationId: string, pictures: readonly ChatPicture[]) {
+  return Effect.map(
+    Effect.forEach(pictures, (picture, index) =>
+      slackPictureOf(conversationId, picture.attachment, index + 1).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed((): readonly SlackUpload[] => []),
+      ),
+    ),
+    (each) => each.flat(),
+  );
+}
+
 function posterOf(manager: Agent): ThreadPoster {
   const { userId, taskId, id: agentId, organizationId, conversationId, managerRole } = manager;
 
@@ -320,6 +382,19 @@ export function runSendToUser(
 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(read.failure));
 
+  return sentToUser(call, read.success, input, sandbox);
+}
+
+export type ChatSend = Omit<typeof SEND_TO_USER_INPUT.Type, "ask"> & {
+  readonly ask?: InboxAskPosted | undefined;
+};
+
+export function sentToUser(
+  call: AgentCall,
+  send: ChatSend,
+  input: UnparsedWireValue,
+  sandbox: InboxSandboxDoor,
+): Effect.Effect<WireRecord, never, DatabaseServices | SlackBot> {
   const manager = callerAgent(call.caller);
 
   if (manager?.kind !== AGENT_KIND.MANAGER) {
@@ -327,7 +402,7 @@ export function runSendToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces } = read.success;
+  const { text, thread_ts: threadTs, ask, to, title, replaces } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -397,18 +472,19 @@ export function runSendToUser(
         ? Option.some([])
         : yield* chatAttachmentsOf(target, text, files, asked !== undefined);
 
-    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.FULL);
+    if (Option.isNone(chatPictures)) return agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT);
 
     const pictures = Option.getOrElse(chatPictures, () => []);
-    const attachments = pictures.map((each) => each.attachment);
-    const kept = new Set(pictures.map((each) => each.path));
 
-    const words =
+    const cut = chatWordsOf(
+      text,
       asked === undefined
-        ? kept.size === 0
-          ? text
-          : withoutPictures(text, (destination) => kept.has(destination)).trim()
-        : chatWordsOf(text);
+        ? new Set(pictures.map((each) => each.path))
+        : new Set([...inboxSandboxPicturePaths(text), ...keptAddressesIn(text)]),
+    );
+
+    const attachments = pictures.map((each) => placedAttachment(each, cut.places));
+    const words = cut.text;
 
     const written = yield* writeManagerSaid(manager, { ...said, text: words, attachments });
 
@@ -433,11 +509,12 @@ export function runSendToUser(
       (yield* postChatReplyToSlack(manager, written.threadRoot, words, {
         manager: true,
         messageId: written.id,
+        pictures: slackPicturesOf(manager.conversationId, sharedInSlack(text, pictures)),
       }));
 
     const mirrored: WireRecord = inSlack ? { ...answer, slack: SLACK_MIRRORED } : answer;
 
-    if (posted === undefined) return yield* stampedSaid(manager.id, mirrored);
+    if (posted === undefined) return mirrored;
 
     const withAsk: WireRecord =
       posted.status === ACTION_RESULT_STATUS.ACCEPTED
@@ -448,7 +525,7 @@ export function runSendToUser(
           }
         : { ...mirrored, ask_refused: posted.reason };
 
-    return yield* stampedSaid(manager.id, withAsk);
+    return withAsk;
   }).pipe(
     withAttachmentUploads,
     Effect.tapError(logStoreFailure),

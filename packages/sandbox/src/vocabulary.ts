@@ -1,3 +1,4 @@
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Data, type Duration, type Effect, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
@@ -38,6 +39,10 @@ export const SANDBOX_CAPABILITY = {
   PUT_AWAY: "putAway",
   STDIN: "stdin",
   VOLUMES: "volumes",
+  PORTS: "ports",
+  INTERACTIVE: "interactive",
+  DRIVE_FORK: "drive-fork",
+  EGRESS_SWAP: "egress-swap",
 } as const;
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
@@ -118,16 +123,17 @@ export const SANDBOX_CALL = {
 export type SandboxCall = (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL];
 
 function asked(call: SandboxCall | undefined): string {
-  return call === undefined ? "the sandbox" : `the sandbox's ${call}`;
+  return call === undefined ? "Sandbox call" : `Sandbox ${call} call`;
 }
 
 export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
   readonly detail?: string;
+  readonly hostRemoved?: true;
 }> {
   override get message(): string {
-    const answer = `${asked(this.call)} was unavailable`;
+    const answer = `${asked(this.call)} failed: sandbox unavailable`;
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
@@ -137,7 +143,7 @@ export class SandboxGone extends Data.TaggedError("SandboxGone")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} found what it named gone`;
+    return `${asked(this.call)} failed: sandbox not found`;
   }
 }
 
@@ -146,7 +152,7 @@ export class SnapshotGone extends Data.TaggedError("SnapshotGone")<{
   readonly detail?: string;
 }> {
   override get message(): string {
-    const answer = `${asked(this.call)} found the snapshot it opens from gone`;
+    const answer = `${asked(this.call)} failed: snapshot not found`;
 
     return this.detail === undefined ? answer : `${answer}: ${this.detail}`;
   }
@@ -156,7 +162,7 @@ export class SandboxEnding extends Data.TaggedError("SandboxEnding")<{
   readonly call?: SandboxCall;
 }> {
   override get message(): string {
-    return `${asked(this.call)} met the sandbox stopping`;
+    return `${asked(this.call)} failed: sandbox is stopping`;
   }
 }
 
@@ -165,8 +171,7 @@ export class ImageNotReady extends Data.TaggedError("ImageNotReady")<{
   readonly buildingForMinutes?: number;
 }> {
   override get message(): string {
-    if (this.buildingForMinutes === undefined)
-      return `${asked(this.call)} met an image not yet ready`;
+    if (this.buildingForMinutes === undefined) return `${asked(this.call)} failed: image not ready`;
 
     return `the sandbox image is still building (started ${this.buildingForMinutes} min ago); send the message again in a few minutes`;
   }
@@ -195,21 +200,38 @@ export class SandboxCredentialRefused extends Data.TaggedError("SandboxCredentia
   }
 }
 
+export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
+  readonly call?: SandboxCall;
+}> {
+  override get message(): string {
+    return `${asked(this.call)} failed: sandbox name already taken`;
+  }
+}
+
+const CLOUD_CAPABILITIES: ReadonlySet<SandboxCapability> = new Set(Object.values(SANDBOX_CAPABILITY));
+
+const PROVIDER_CAPABILITIES: Readonly<Record<SandboxProviderKey, ReadonlySet<SandboxCapability>>> =
+  {
+    [SANDBOX_PROVIDER.VERCEL]: CLOUD_CAPABILITIES,
+    [SANDBOX_PROVIDER.SAIL]: CLOUD_CAPABILITIES,
+    [SANDBOX_PROVIDER.INSTABOX]: CLOUD_CAPABILITIES,
+    [SANDBOX_PROVIDER.HOST]: new Set(),
+  };
+
+export function sandboxProviderCan(
+  provider: SandboxProviderKey,
+  capability: SandboxCapability,
+): boolean {
+  return PROVIDER_CAPABILITIES[provider].has(capability);
+}
+
 export class SandboxUnsupported extends Data.TaggedError("SandboxUnsupported")<{
   readonly call?: SandboxCall;
   readonly capability: SandboxCapability;
   readonly provider: string;
 }> {
   override get message(): string {
-    return `the sandbox provider \`${this.provider}\` does not support ${this.capability}`;
-  }
-}
-
-export class SandboxNameTaken extends Data.TaggedError("SandboxNameTaken")<{
-  readonly call?: SandboxCall;
-}> {
-  override get message(): string {
-    return `${asked(this.call)} found the name taken`;
+    return `${asked(this.call)} is not supported on ${this.provider}: no ${this.capability}`;
   }
 }
 

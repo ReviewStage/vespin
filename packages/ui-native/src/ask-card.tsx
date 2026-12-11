@@ -19,23 +19,24 @@ import {
   accessibilityHidden,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityValue,
   buttonStyle,
   fixedSize,
   foregroundStyle,
   frame,
   hidden,
   keyboardType,
-  layoutPriority,
-  lineLimit,
-  minimumScaleFactor,
   onGeometryChange,
   padding,
   textFieldStyle,
   textSelection,
 } from "@expo/ui/swift-ui/modifiers";
 import { RECOMMENDED } from "@repo/features/inbox-list-model";
-import { fieldValueWords, INBOX_ASK, type InboxAsk } from "@repo/features/inbox-wire";
+import {
+  answerOfBoolean,
+  BOOLEAN_ANSWER,
+  INBOX_ASK,
+  type InboxAsk,
+} from "@repo/features/inbox-wire";
 import { linkLabels } from "@repo/features/mention-link";
 import { FIELD_WORDS } from "@repo/features/words";
 import { Predicate } from "effect";
@@ -51,6 +52,7 @@ import {
 import { Pressable } from "react-native";
 import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
+import { RecommendedTag } from "./ask-recommended-tag.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { Card, cardLook } from "./card.js";
 import { font } from "./font.js";
@@ -79,6 +81,7 @@ export const ASK_GLYPH = {
   [INBOX_ASK.DECIDE]: GLYPH.DECIDE,
   [INBOX_ASK.DO]: GLYPH.DO,
   [INBOX_ASK.ANSWER]: GLYPH.ANSWER,
+  [INBOX_ASK.SETUP]: GLYPH.PLUG,
 } as const satisfies Record<InboxAsk["type"], Glyph>;
 
 export const ROW_MARK = {
@@ -148,8 +151,6 @@ export type AnswerField = {
   readonly maxLength?: number | undefined;
 };
 
-function heldStill(): void {}
-
 export type AskAct = {
   readonly label: string;
   readonly symbol: Glyph;
@@ -163,8 +164,6 @@ export type AskStep = {
   readonly words: string;
   readonly code: readonly string[];
 };
-
-const TAG_SMALLEST = 0.5;
 
 export function AskRows({
   marked,
@@ -200,25 +199,6 @@ export function AskRows({
   );
 }
 
-export function RecommendedTag() {
-  const colors = useColors();
-
-  return (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.TIME }),
-        foregroundStyle(colors.TEXT_MUTED),
-        lineLimit(1),
-        minimumScaleFactor(TAG_SMALLEST),
-        layoutPriority(1),
-        fixedSize({ horizontal: true, vertical: false }),
-      ]}
-    >
-      {RECOMMENDED}
-    </Text>
-  );
-}
-
 export function AskActs({
   acts,
   rows,
@@ -246,7 +226,7 @@ export function AskActs({
         look={look}
         selected={act.pressed === true}
         disabled={act.onPress === undefined}
-        onPress={act.onPress ?? heldStill}
+        onPress={act.onPress}
       />
     );
 
@@ -358,6 +338,37 @@ export type AskHead = {
   readonly words: string;
 };
 
+export function GlyphPress({
+  glyph,
+  label,
+  testId,
+  onPress,
+}: {
+  readonly glyph: Glyph;
+  readonly label: string;
+  readonly testId: string;
+  readonly onPress: () => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <SwiftUIButton
+      onPress={onPress}
+      modifiers={[buttonStyle("plain"), accessibilityLabel(label), accessibilityIdentifier(testId)]}
+    >
+      <Image
+        {...glyphImage(glyph)}
+        size={MARK_SIZE.GLYPH}
+        color={colors.TEXT_MUTED}
+        modifiers={[
+          frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      />
+    </SwiftUIButton>
+  );
+}
+
 export function ResolvableAsk({
   head,
   resolve,
@@ -367,8 +378,6 @@ export function ResolvableAsk({
   readonly resolve: AskResolve | undefined;
   readonly children: ReactNode;
 }) {
-  const colors = useColors();
-
   return (
     <VStack
       alignment="leading"
@@ -389,24 +398,12 @@ export function ResolvableAsk({
         </VStack>
         {resolve === undefined ? null : (
           <Overlay.Content>
-            <SwiftUIButton
+            <GlyphPress
+              glyph={GLYPH.CLOSE}
+              label={resolve.label}
+              testId={RESOLVE_ASK_ID}
               onPress={resolve.onPress}
-              modifiers={[
-                buttonStyle("plain"),
-                accessibilityLabel(resolve.label),
-                accessibilityIdentifier(RESOLVE_ASK_ID),
-              ]}
-            >
-              <Image
-                {...glyphImage(GLYPH.CLOSE)}
-                size={MARK_SIZE.GLYPH}
-                color={colors.TEXT_MUTED}
-                modifiers={[
-                  frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE, alignment: "trailing" }),
-                  SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-                ]}
-              />
-            </SwiftUIButton>
+            />
           </Overlay.Content>
         )}
       </Overlay>
@@ -664,17 +661,20 @@ function SelectOptionRow({
   );
 }
 
-function SelectRows({
+function OptionRows({
   field,
-  onChange,
+  options,
+  picked,
+  onPick,
 }: {
   readonly field: AnswerField;
-  readonly onChange: (value: string) => void;
+  readonly options: readonly string[];
+  readonly picked: string | undefined;
+  readonly onPick: (option: string | undefined) => void;
 }) {
   const wordsInset = useWordsInset();
   const rowPadding = useAskRowPadding();
   const colors = useColors();
-  const picked = Predicate.isString(field.value) ? field.value : "";
 
   return (
     <VStack alignment="leading" spacing={0}>
@@ -686,14 +686,14 @@ function SelectRows({
           ink={colors.TEXT_MUTED}
         />
       </VStack>
-      {(field.options ?? []).map((option, index) => (
+      {options.map((option, index) => (
         <Fragment key={option}>
           {index === 0 ? null : <CardDivider inset={wordsInset.BARE} />}
           <SelectOptionRow
             option={option}
             recommended={option === field.recommended}
             picked={option === picked}
-            onPress={() => onChange(option === picked ? "" : option)}
+            onPress={() => onPick(option === picked ? undefined : option)}
           />
         </Fragment>
       ))}
@@ -701,42 +701,37 @@ function SelectRows({
   );
 }
 
-function BooleanRow({
+function SelectRows({
   field,
   onChange,
 }: {
   readonly field: AnswerField;
-  readonly onChange: (value: boolean) => void;
+  readonly onChange: (value: string) => void;
 }) {
-  const rowPadding = useAskRowPadding();
-  const colors = useColors();
-  const ticked = field.value === true;
-  const optional = !field.required;
-  const heard = optional ? `${field.label}, ${FIELD_WORDS.OPTIONAL}` : field.label;
-
   return (
-    <SwiftUIButton
-      onPress={() => onChange(!ticked)}
-      modifiers={[buttonStyle("plain"), accessibilityLabel(ticked ? `${heard}, ${TICKED}` : heard)]}
-    >
-      <HStack
-        spacing={GLYPH_GAP.ROW}
-        alignment="top"
-        modifiers={[
-          padding(rowPadding),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      >
-        <TickMark ticked={ticked} />
-        <FieldWords
-          label={field.label}
-          optional={optional}
-          textStyle={TYPE_ROLE.ROW_TITLE}
-          ink={colors.TEXT}
-        />
-        <Spacer />
-      </HStack>
-    </SwiftUIButton>
+    <OptionRows
+      field={field}
+      options={field.options ?? []}
+      picked={Predicate.isString(field.value) ? field.value : undefined}
+      onPick={(option) => onChange(option ?? "")}
+    />
+  );
+}
+
+function BooleanRows({
+  field,
+  onChange,
+}: {
+  readonly field: AnswerField;
+  readonly onChange: (value: string | boolean) => void;
+}) {
+  return (
+    <OptionRows
+      field={field}
+      options={Object.values(BOOLEAN_ANSWER)}
+      picked={Predicate.isBoolean(field.value) ? answerOfBoolean(field.value) : undefined}
+      onPick={(option) => onChange(option === undefined ? "" : option === BOOLEAN_ANSWER.YES)}
+    />
   );
 }
 
@@ -745,34 +740,7 @@ function HeldFieldRow({ field }: { readonly field: AnswerField }) {
   const colors = useColors();
   const ink = useSteppedBack() ? colors.TEXT_MUTED : colors.TEXT;
 
-  if (field.kind === ANSWER_FIELD.BOOLEAN) {
-    const ticked = field.value === true;
-
-    return (
-      <HStack
-        spacing={GLYPH_GAP.ROW}
-        modifiers={[
-          padding(rowPadding),
-          SwiftModifiers.accessibilityElement("combine"),
-          accessibilityLabel(field.label),
-          ...(Predicate.isBoolean(field.value)
-            ? [accessibilityValue(fieldValueWords(field.value))]
-            : []),
-        ]}
-      >
-        <TickMark ticked={ticked} />
-        <FieldWords
-          label={field.label}
-          optional={!field.required}
-          textStyle={TYPE_ROLE.ROW_TITLE}
-          ink={ink}
-        />
-        <Spacer />
-      </HStack>
-    );
-  }
-
-  const words = Predicate.isString(field.value) ? field.value : "";
+  const words = Predicate.isBoolean(field.value) ? answerOfBoolean(field.value) : field.value;
 
   return (
     <VStack
@@ -839,7 +807,7 @@ function OpenFields({
         const change = (value: string | boolean) => onChange(field.label, value);
 
         if (field.kind === ANSWER_FIELD.BOOLEAN) {
-          return <BooleanRow key={field.label} field={field} onChange={change} />;
+          return <BooleanRows key={field.label} field={field} onChange={change} />;
         }
 
         if (field.kind === ANSWER_FIELD.SELECT) {

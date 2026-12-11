@@ -196,7 +196,7 @@ const revokeCommand = Command.make(
     yes: Flag.Boolean("yes").pipe(
       Flag.withAlias("y"),
       Flag.withDefault(false),
-      Flag.withDescription("Revoke without asking; required where stdin is no terminal"),
+      Flag.withDescription("Revoke without asking; required when stdin is not a terminal"),
     ),
   },
   ({ client, yes }) =>

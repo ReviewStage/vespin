@@ -368,6 +368,30 @@ const writeRequeued = SqlSchema.void({
     ),
 });
 
+const writeWaitingWordsSwapped = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    written: Schema.String,
+    missed: Schema.String,
+  }),
+  execute: ({ userId, agentId, written, missed }) =>
+    Database.use((db) =>
+      db
+        .update(runnerLine)
+        .set({ text: sql`replace(${runnerLine.text}, ${written}, ${missed})` })
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            isNotNull(runnerLine.lineId),
+            isNull(runnerLine.acceptedAt),
+            isNotNull(runnerLine.files),
+          ),
+        ),
+    ),
+});
+
 const findWaitingFiles = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({ files: Schema.Array(RunnerLineFileSchema) }),
@@ -542,6 +566,14 @@ export function waitingRunnerFiles(
   return Effect.map(findWaitingFiles({ userId, agentId }), (rows) =>
     rows.flatMap((row) => row.files),
   );
+}
+
+export function swapWaitingRunnerWords(
+  userId: string,
+  agentId: string,
+  swap: { readonly written: string; readonly missed: string },
+): RunnerLineEffect<void> {
+  return writeWaitingWordsSwapped({ userId, agentId, ...swap });
 }
 
 export function pendingRunnerHanded(

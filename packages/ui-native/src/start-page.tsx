@@ -14,9 +14,9 @@ import {
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityAddTraits,
+  accessibilityElement,
   accessibilityIdentifier,
   accessibilityLabel,
-  accessibilityRemoveTraits,
   buttonStyle,
   controlSize,
   disabled,
@@ -29,7 +29,9 @@ import {
   scrollDismissesKeyboard,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import type { TaskStatus } from "@repo/features/task-wire";
 import type { ReactNode } from "react";
 import { useAnnounced, useScaledSize } from "./accessibility.js";
 import { COMPOSER_CALL } from "./call.js";
@@ -59,7 +61,7 @@ import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { dropPictures } from "./interactions.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
-import { HarnessMark, RepositoryPicture } from "./marks.js";
+import { AgentTile, HarnessMark, RepositoryPicture, TaskStatusMark } from "./marks.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
@@ -88,17 +90,38 @@ export type ChipMenu = {
   readonly submenus?: readonly BarMenu[] | undefined;
 };
 
+export type ChipPlace =
+  | {
+      readonly face?: ManagerFaceValue | undefined;
+      readonly harness?: ModelProvider | undefined;
+      readonly status?: undefined;
+    }
+  | { readonly status: TaskStatus; readonly face?: undefined; readonly harness?: undefined };
+
 type ChipLead =
   | {
       readonly symbol?: Glyph | undefined;
       readonly repository?: undefined;
       readonly harness?: undefined;
+      readonly place?: undefined;
     }
-  | { readonly repository: string; readonly symbol?: undefined; readonly harness?: undefined }
+  | {
+      readonly repository: string;
+      readonly symbol?: undefined;
+      readonly harness?: undefined;
+      readonly place?: undefined;
+    }
   | {
       readonly harness: ModelProvider;
       readonly symbol?: undefined;
       readonly repository?: undefined;
+      readonly place?: undefined;
+    }
+  | {
+      readonly place: ChipPlace | undefined;
+      readonly symbol?: undefined;
+      readonly repository?: undefined;
+      readonly harness?: undefined;
     };
 
 type MenuChipProps = ChipLead & {
@@ -122,10 +145,27 @@ type MenuChipProps = ChipLead & {
       }
   );
 
-function ChipLabel({ label, symbol, repository }: ChipLead & { readonly label: string }) {
+function PlaceMark({ place, size }: { readonly place: ChipPlace; readonly size: number }) {
+  const tile = useScaledSize(size);
+
+  if (place.status !== undefined) return <TaskStatusMark status={place.status} />;
+
+  return <AgentTile face={place.face} harness={place.harness} size={tile} />;
+}
+
+function ChipLabel({ label, symbol, repository, place }: ChipLead & { readonly label: string }) {
   const markSize = useScaledSize(MARK_SIZE.FACE);
   const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
   const words = <Text modifiers={[type, lineLimit(1)]}>{label}</Text>;
+
+  if (place !== undefined) {
+    return (
+      <HStack spacing={GLYPH_GAP.REGULAR}>
+        <PlaceMark place={place} size={MARK_SIZE.LEAD} />
+        {words}
+      </HStack>
+    );
+  }
 
   if (repository !== undefined) {
     return (
@@ -146,9 +186,11 @@ function ChipLabel({ label, symbol, repository }: ChipLead & { readonly label: s
   );
 }
 
-function ChipMark({ symbol, repository, harness }: ChipLead) {
+function ChipMark({ symbol, repository, harness, place }: ChipLead) {
   const markSize = useScaledSize(MARK_SIZE.PROVIDER);
   const type = font({ textStyle: TYPE_ROLE.ROW_TITLE });
+
+  if (place !== undefined) return <PlaceMark place={place} size={MARK_SIZE.PROVIDER} />;
 
   if (harness !== undefined) return <HarnessMark provider={harness} size={markSize} />;
 
@@ -207,19 +249,17 @@ export function MenuChip(props: MenuChipProps) {
 
   if (menu === undefined) {
     return (
-      <SwiftUIButton
-        onPress={() => undefined}
+      <HStack
         modifiers={[
-          ...chipStyle(look),
-          tint(colors.TEXT),
-          disabled(true),
-          accessibilityRemoveTraits(["isButton"]),
+          foregroundStyle(colors.TEXT),
+          accessibilityElement("ignore"),
+          accessibilityLabel(label),
           accessibilityAddTraits(["isStaticText"]),
           ...found,
         ]}
       >
         {content}
-      </SwiftUIButton>
+      </HStack>
     );
   }
 
@@ -313,6 +353,8 @@ function GroupChoices({ group }: { readonly group: ChipMenuGroup }) {
 }
 
 function leadOf(props: ChipLead): ChipLead {
+  if (props.place !== undefined) return { place: props.place };
+
   if (props.harness !== undefined) return { harness: props.harness };
 
   if (props.repository !== undefined) return { repository: props.repository };
@@ -408,6 +450,7 @@ function StartSheetPage(props: StartPageProps) {
             testId={testIds.field}
             onSend={props.onStart}
             sendAsk={props.startAsk}
+            onDropPictures={onDropPictures}
           />
           {notes.map((note) => (
             <StartNote key={note} words={note} />
@@ -491,6 +534,7 @@ function StartFittedPage(props: StartPageProps) {
               testId={testIds.field}
               onSend={props.onStart}
               sendAsk={props.startAsk}
+              onDropPictures={onDropPictures}
             />
             {notes.map((note) => (
               <StartNote key={note} words={note} />

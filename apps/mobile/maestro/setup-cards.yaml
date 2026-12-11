@@ -1,0 +1,75 @@
+appId: dev.vespin.ios
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+      agent: d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192
+- extendedWaitUntil:
+    visible: "Agents you start ask for approval before each step.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-settled
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Commands for your Mac need the.*"
+      DIRECTION: UP
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-waiting
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "I need Google Calendar to put the release review.*"
+      DIRECTION: UP
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-connect
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Turned on a sound for when something needs you.*"
+      DIRECTION: UP
+- assertVisible: ".*Play a sound.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-chat-results
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox-asks
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
+- extendedWaitUntil:
+    visible: "Needs you.*[1-9][0-9]*"
+    timeout: 30000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Sandbox size"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: setup-feed
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "5e7c0a12-6d9f-4ab7-92df-000000000001"
+- extendedWaitUntil:
+    visible: "I need Google Calendar to put the release review.*"
+    timeout: 5000
+- assertVisible: "Not now"
+- assertVisible: "Open in Settings"
+- takeScreenshot: setup-thread-connect
+- runFlow:
+    file: subflows/open-item.yaml
+    env:
+      ITEM: "5e7c0a12-6d9f-4ab7-92df-000000000005"
+- extendedWaitUntil:
+    visible: "I need Gmail to watch your inbox.*"
+    timeout: 5000
+- assertVisible: ".*Gmail connected.*"
+- takeScreenshot: setup-thread-connected

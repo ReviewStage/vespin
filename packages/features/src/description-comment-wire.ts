@@ -5,7 +5,7 @@ import {
   optionalReadingUnknown,
 } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
-import { AGENT_BOUNDS, agentMessageRequestSchema } from "./agent-wire.js";
+import { AGENT_BOUNDS, agentAttachmentsSchema } from "./agent-wire.js";
 import { pageVersionNumberSchema } from "./page-wire.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { TASK_BOUNDS } from "./task-wire.js";
@@ -102,7 +102,7 @@ const descriptionCommentFileSchema = EffectSchema.Struct({
 
 export type DescriptionCommentFile = typeof descriptionCommentFileSchema.Type;
 
-const descriptionCommentFilesSchema = agentMessageRequestSchema.fields.attachments;
+const descriptionCommentFilesSchema = EffectSchema.optionalKey(agentAttachmentsSchema);
 
 const descriptionCommentEntrySchema = EffectSchema.Struct({
   id: wireUuidSchema,

@@ -10,6 +10,7 @@ import {
   Snapshot as VercelSnapshot,
 } from "@vercel/sandbox";
 import { Duration, Effect, Predicate } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, vi } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
 import { onInstance } from "../native-commands.js";
@@ -418,6 +419,23 @@ it.effect("reopening a Vercel sandbox mid-snapshot meets it ending, never deleti
     );
 
     assert.deepEqual(failed(failure), { tag: "SandboxEnding", retryable: undefined });
+  }),
+);
+
+it.effect("a running Vercel session handed back seconds before its timeout is extended past a use", () =>
+  Effect.gen(function* () {
+    const left = 5_000;
+    yield* TestClock.setTime(AT + SESSION.timeout - left);
+    const box = runningBox();
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(box);
+    const extended = vi.spyOn(box.currentSession(), "extendTimeout").mockResolvedValue();
+
+    yield* (yield* vercelSandbox).getOrCreate({ ...CREATE_ASK, id: NAME });
+
+    assert.deepEqual(
+      extended.mock.calls.map(([duration]) => duration),
+      [45 * 60_000 - left],
+    );
   }),
 );
 

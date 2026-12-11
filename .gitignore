@@ -23,6 +23,7 @@ vite.config.ts.timestamp-*
 # dist and out. .build/ is the repository's own scratch: evidence.sh reads the
 # icon there.
 .build/
+apps/host/smolvm/
 dist-server/
 dist-functions/
 dist-workflows/

@@ -135,6 +135,7 @@ export {
   Composer,
   type ComposerDictation,
   ComposerFoot,
+  ComposerInCard,
   type ComposerMenu,
   type ComposerPills,
   type ComposerSaving,
@@ -192,6 +193,8 @@ export {
   MentionFoot,
 } from "./document-page.js";
 
+export { EditHistorySheet } from "./edit-history-sheet.js";
+
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
@@ -215,15 +218,11 @@ export {
   FeedNotice,
   type FeedPlaceMark,
   type FeedReadFailure,
+  FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
 
-export {
-  FEED_REPLIES_SHOWN,
-  type FeedCardBody,
-  type FeedThread,
-  feedCardBody,
-} from "./feed-card-model.js";
+export { FEED_FOOT, type FeedFoot, feedFootOf } from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
@@ -260,9 +259,11 @@ export { BUZZ, type Buzz, buzz } from "./haptics.js";
 
 export {
   HELD_ANSWER,
+  HELD_OFFER,
   type HeldAnswer,
   type HeldCall,
   HeldCallBanner,
+  type HeldOffer,
 } from "./held-call.js";
 
 export {
@@ -274,6 +275,8 @@ export {
 } from "./held-menu.js";
 
 export { changeSignal, type HeldValue, heldValue, useHeldValue } from "./held-value.js";
+
+export { type HomeTileShown, HomeTiles } from "./home-tiles.js";
 
 export { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 
@@ -615,6 +618,8 @@ export {
   stepOf,
 } from "./settled-ask.js";
 
+export { SetupCard, type SetupCardAct, type SetupCardMark } from "./setup-card.js";
+
 export {
   type BarAction,
   type BarFootItem,
@@ -661,6 +666,16 @@ export { SteppedBack } from "./stepped-back.js";
 export { SUGGESTION_LOOK, type SuggestionLook } from "./suggestion-look.js";
 
 export {
+  SWIPE_SIDE,
+  SWIPE_WAY,
+  SwipeCard,
+  type SwipeCardFace,
+  type SwipeCardHandle,
+  type SwipeSide,
+  type SwipeWay,
+} from "./swipe-card.js";
+
+export {
   askForName,
   askForWords,
   askToChoose,
@@ -698,6 +713,8 @@ export {
 } from "./task-rows.js";
 
 export {
+  CatchUpCard,
+  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,
@@ -738,6 +755,7 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  type EditedMessage,
   GAP_STANDING,
   type GapReads,
   type GapStanding,
@@ -765,6 +783,7 @@ export {
   rowsNear,
   type SaidFile,
   type ShownFile,
+  sentByAgentIds,
   shownFiles,
   shownMediaIds,
   shownPictureIds,

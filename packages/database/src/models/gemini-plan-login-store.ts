@@ -129,14 +129,16 @@ const writeCodeSent = SqlSchema.void({
     ),
 });
 
-const settleLogin = SqlSchema.void({
+const settleLogin = SqlSchema.findAll({
   Request: Schema.Struct({ ...OwnerSchema.fields, outcome: SettledSchema }),
+  Result: Schema.Struct({ loginId: Schema.String }),
   execute: ({ outcome, ...owner }) =>
     Database.use((db) =>
       db
         .update(accountGeminiPlanLogin)
         .set({ outcome })
-        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome))),
+        .where(and(ownLogin(owner), isNull(accountGeminiPlanLogin.outcome)))
+        .returning({ loginId: accountGeminiPlanLogin.loginId }),
     ),
 });
 
@@ -245,8 +247,8 @@ export function recordGeminiPlanLoginCodeSent(
 export function settleGeminiPlanLogin(
   owner: GeminiPlanLoginOwner,
   outcome: GeminiPlanLoginSettled,
-): TaskStoreEffect<void> {
-  return settleLogin({ ...owner, outcome });
+): TaskStoreEffect<boolean> {
+  return Effect.map(settleLogin({ ...owner, outcome }), (rows) => rows.length > 0);
 }
 
 export function dropGeminiPlanLogin(

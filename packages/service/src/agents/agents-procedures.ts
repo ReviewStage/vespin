@@ -81,6 +81,7 @@ import {
   writeReceiptMiddleware,
 } from "../orpc/base.js";
 import type { ModelChoiceRefused } from "../providers/model-catalog.js";
+import { pushedManagerSlackApp } from "../slack/slack-manager-app-procedures.js";
 import { agentChoiceWritten, archivedAgent, changedAgent, hostedChange } from "./agent-change.js";
 import {
   clearedAgentById,
@@ -136,7 +137,7 @@ import type { TypedTurn } from "./sessions/agent-sessions.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
-  reachedAgentSession,
+  reachedShellSession,
   sandboxOrUpstream,
   shellRefusal,
   startedWaking,
@@ -189,6 +190,21 @@ const listedSummaries = /* @__PURE__ */ Effect.fnUntraced(function* (
     ),
   };
 });
+
+function managerSlackAppPushed(
+  userId: string,
+  changed: Option.Option<AgentCommitted>,
+  request: Request,
+) {
+  const agent = Option.getOrUndefined(changed)?.agent;
+
+  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.void;
+
+  return afterResponse(
+    "a Manager's Slack app push",
+    pushedManagerSlackApp(userId, agent, new URL(request.url).origin),
+  );
+}
 
 const committedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -342,7 +358,7 @@ const doneThread = /* @__PURE__ */ Effect.fnUntraced(function* (
 });
 
 const reachedSession = (userId: string, id: string) =>
-  Effect.map(reachedAgentSession(userId, id), ({ sessionId }) => sessionId);
+  Effect.map(reachedShellSession(userId, id), ({ sessionId }) => sessionId);
 
 export const agentChangesOf = (
   userId: string,
@@ -569,10 +585,11 @@ export function agentsProcedures(
       }
 
       if ("title" in body) {
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { title: body.title })),
-        );
+        const changed = yield* hostedChange(changedAgent(userId, agent, { title: body.title }));
+
+        yield* managerSlackAppPushed(userId, changed, context.request);
+
+        return yield* committedAgent(userId, changed);
       }
 
       if ("archived" in body) {
@@ -632,11 +649,11 @@ export function agentsProcedures(
         }
 
         const { face } = body;
+        const changed = yield* hostedChange(changedAgent(userId, agent, { face }));
 
-        return yield* committedAgent(
-          userId,
-          yield* hostedChange(changedAgent(userId, agent, { face })),
-        );
+        yield* managerSlackAppPushed(userId, changed, context.request);
+
+        return yield* committedAgent(userId, changed);
       }
 
       if ("instructions" in body) {
@@ -731,9 +748,6 @@ export function agentsProcedures(
     clear: signedIn.clear.effect(function* ({ input, context }) {
       return { agent: yield* clearedAgentById(writer, context.userId, input.id) };
     }),
-    move: signedIn.move.effect(function* () {
-      return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
-    }),
     rewind: signedIn.rewind.effect(function* ({ input, context }) {
       return {
         agent: yield* inSandbox(
@@ -812,7 +826,7 @@ export function agentsProcedures(
       return listed;
     }),
     openTerminal: signedIn.openTerminal.effect(function* ({ input, context }) {
-      const { sessionId, agent, machine } = yield* reachedAgentSession(
+      const { sessionId, agent, machine } = yield* reachedShellSession(
         context.userId,
         input.params.id,
       );

@@ -43,6 +43,8 @@ import {
   isUuid,
   optionalReadingUnknown,
   SANDBOX_PROVIDER_KEYS,
+  type SandboxProviderKey,
+  StoredSandboxProviderSchema,
   TURN_OPEN,
   TURN_STATUS,
   TURN_TERMINAL,
@@ -167,6 +169,7 @@ export interface Agent {
   readonly createdAt: Date;
   readonly machine?: AgentMachineKind;
   readonly deviceId?: string | null;
+  readonly sandboxProvider?: SandboxProviderKey | null;
   readonly permissionMode?: AgentPermissionMode;
 }
 
@@ -251,6 +254,7 @@ export type NewAgent = AgentPlace & {
   readonly payer?: AgentPayer | undefined;
   readonly machine?: AgentMachineKind | undefined;
   readonly deviceId?: string | undefined;
+  readonly sandboxProvider?: SandboxProviderKey | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly kind?: AgentKind | undefined;
   readonly face?: ManagerFace | undefined;
@@ -311,6 +315,7 @@ const AGENT_COLUMNS = {
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
+  sandboxProvider: agentTable.sandboxProvider,
   permissionMode: agentTable.permissionMode,
 };
 
@@ -352,6 +357,7 @@ const AGENT_LINE_COLUMNS = {
   createdAt: agentTable.createdAt,
   machine: agentTable.machine,
   deviceId: agentTable.deviceId,
+  sandboxProvider: agentTable.sandboxProvider,
   permissionMode: agentTable.permissionMode,
 } as const;
 
@@ -477,6 +483,7 @@ const AgentRowSchema = Schema.Struct({
   createdAt: InstantColumnSchema,
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
   deviceId: Schema.NullOr(Schema.String),
+  sandboxProvider: StoredSandboxProviderSchema,
   permissionMode: agentPermissionModeSchema,
 });
 
@@ -658,6 +665,7 @@ const insertAgent = SqlSchema.findOne({
     kind: Schema.Literals(Object.values(AGENT_KIND)),
     machine: Schema.Literals(Object.values(AGENT_MACHINE)),
     deviceId: Schema.NullOr(Schema.String),
+    sandboxProvider: Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
     permissionMode: agentPermissionModeSchema,
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     instructions: Schema.NullOr(Schema.String),
@@ -696,6 +704,7 @@ const insertAgent = SqlSchema.findOne({
           kind: write.kind,
           machine: write.machine,
           deviceId: write.deviceId,
+          sandboxProvider: write.sandboxProvider,
           permissionMode: write.permissionMode,
           managerRole: write.managerRole,
           servesUserId: write.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF ? write.userId : null,
@@ -2363,6 +2372,7 @@ const AGENT_HEADER_COLUMNS = {
   title: agentTable.title,
   archivedAt: agentTable.archivedAt,
   machine: agentTable.machine,
+  sandboxProvider: agentTable.sandboxProvider,
 } as const;
 
 const AgentHeaderRowSchema = Schema.Struct({
@@ -2374,6 +2384,7 @@ const AgentHeaderRowSchema = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   archivedAt: Schema.NullOr(InstantColumnSchema),
   machine: Schema.Literals(Object.values(AGENT_MACHINE)),
+  sandboxProvider: StoredSandboxProviderSchema,
 });
 
 const findAgentHeaderOfConversation = SqlSchema.findOneOption({
@@ -2502,6 +2513,7 @@ export function createAgent(
           kind: started.kind ?? AGENT_KIND.CODER,
           machine: started.machine ?? AGENT_MACHINE.VERCEL,
           deviceId: started.deviceId ?? null,
+          sandboxProvider: started.sandboxProvider ?? null,
           permissionMode: started.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
           managerRole: started.managerRole ?? null,
           instructions:
@@ -3637,7 +3649,7 @@ export function readAgentOfConversation(
 export type AgentHeader = Pick<
   Agent,
   "id" | "userId" | "organizationId" | "taskId" | "repository" | "title" | "archivedAt"
-> & { readonly machine: AgentMachineKind };
+> & { readonly machine: AgentMachineKind; readonly sandboxProvider: SandboxProviderKey | null };
 
 export function readAgentHeaderOfConversation(
   userId: string,

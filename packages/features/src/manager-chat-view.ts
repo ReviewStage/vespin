@@ -2,6 +2,7 @@ import { waitingOnYouWords } from "./agent-approval-model.js";
 import { AGENT_PART, type AgentPart, agentParts, isShownSet } from "./agent-parts.js";
 import { isChatSendTool } from "./agent-tools.js";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
+import { type WordChange, wordChanges } from "./description-diff.js";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "./inbox-wire.js";
 import type { ChatLineAnswer } from "./manager-chat-ask.js";
 import {
@@ -30,6 +31,7 @@ export const CHAT_THREAD_WORDS = {
   TITLE: "Thread",
   GONE: "This thread is no longer in the chat.",
   SLACK: "Slack",
+  DRAFT: "1 draft",
 } as const;
 
 export const CHAT_NEW_WORDS = "New";
@@ -52,6 +54,7 @@ export interface ChatSendingMark {
   readonly sentAt: number;
   readonly sentBy?: string;
   readonly threadRoot?: string;
+  readonly refused?: unknown;
 }
 
 interface ChatSendingPlaces {
@@ -106,24 +109,38 @@ export function chatMessageLanding(
 
 export type ChatRunMark = Pick<
   ManagerChatLiveMessage,
-  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored"
->;
+  "authorKind" | "authorUserId" | "createdAt" | "slackMirrored" | "slackWritten" | "slackMessageUrl"
+> & {
+  readonly authorHandle?: string | undefined;
+};
 
 function sameSender(a: ChatRunMark, b: ChatRunMark): boolean {
   if (a.authorKind !== b.authorKind) return false;
 
-  if (a.authorKind === MANAGER_CHAT_AUTHOR.AGENT) return true;
+  if (a.authorUserId !== null && b.authorUserId !== null) return a.authorUserId === b.authorUserId;
 
-  return a.authorUserId !== null && a.authorUserId === b.authorUserId;
+  if (a.authorHandle !== undefined && b.authorHandle !== undefined) {
+    return a.authorHandle === b.authorHandle;
+  }
+
+  return a.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+}
+
+function slackMarked(mark: ChatRunMark): boolean {
+  return mark.slackWritten === true || mark.slackMessageUrl !== undefined;
 }
 
 function continuesRun(before: ChatRunMark, next: ChatRunMark): boolean {
   if (next.slackMirrored === true) return false;
 
+  if (slackMarked(before) || slackMarked(next)) return false;
+
   return sameSender(before, next) && next.createdAt - before.createdAt <= CHAT_RUN_GAP_MS;
 }
 
-function sendingMark(message: ChatSendingMark): ChatRunMark {
+function sendingMark(message: ChatSendingMark): ChatRunMark | undefined {
+  if (message.refused !== undefined) return undefined;
+
   return {
     authorKind: MANAGER_CHAT_AUTHOR.PERSON,
     authorUserId: message.sentBy ?? null,
@@ -135,7 +152,7 @@ export function inboxRunMark(message: InboxMessage): ChatRunMark {
   return message.author === INBOX_MESSAGE_AUTHOR.MEMBER
     ? {
         authorKind: MANAGER_CHAT_AUTHOR.PERSON,
-        authorUserId: message.member?.userId ?? null,
+        authorUserId: message.slackAuthor === undefined ? (message.member?.userId ?? null) : null,
         createdAt: message.createdAt,
       }
     : { authorKind: MANAGER_CHAT_AUTHOR.AGENT, authorUserId: null, createdAt: message.createdAt };
@@ -149,16 +166,33 @@ export function chatRunOpens(drawn: readonly (ChatRunMark | undefined)[]): reado
   });
 }
 
-function placesOf(run: readonly ChatRunMark[]): readonly ChatRunPlace[] {
+function placesOf(run: readonly (ChatRunMark | undefined)[]): readonly ChatRunPlace[] {
   return run.map((mark, index) => {
     const before = run[index - 1];
     const after = run[index + 1];
+
+    if (mark === undefined) return CHAT_RUN_ALONE;
 
     return {
       opens: before === undefined || !continuesRun(before, mark),
       closes: after === undefined || !continuesRun(mark, after),
     };
   });
+}
+
+export function chatSendingPlaces(
+  before: ChatRunMark | undefined,
+  sending: readonly ChatSendingMark[],
+): ReadonlyMap<string, ChatRunPlace> {
+  const held = before === undefined ? [] : [before];
+  const places = placesOf([...held, ...sending.map(sendingMark)]);
+
+  return new Map(
+    sending.map((message, index) => [
+      message.clientKey,
+      places[held.length + index] ?? CHAT_RUN_ALONE,
+    ]),
+  );
 }
 
 function turnWork(
@@ -181,6 +215,14 @@ function turnWork(
 
 export function repliesWords(count: number): string {
   return countWords(count, REPLY_NOUN);
+}
+
+export function threadButtonWords(count: number, drafted: boolean): string {
+  if (!drafted) return count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count);
+
+  return count === 0
+    ? CHAT_THREAD_WORDS.DRAFT
+    : `${repliesWords(count)} & ${CHAT_THREAD_WORDS.DRAFT}`;
 }
 
 export const MANAGER_CHAT_REACTION_FACES = {
@@ -240,11 +282,54 @@ export function chatPinnedWords(message: {
     : CHAT_PIN_WORDS.PINNED_BY;
 }
 
+export const EDIT_HISTORY_READ = {
+  READING: "reading",
+  FAILED: "failed",
+  READ: "read",
+} as const;
+
+export interface EditVersion {
+  readonly text: string;
+  readonly writtenAt: number;
+}
+
+export type EditHistoryRead =
+  | { readonly state: typeof EDIT_HISTORY_READ.READING }
+  | { readonly state: typeof EDIT_HISTORY_READ.FAILED }
+  | { readonly state: typeof EDIT_HISTORY_READ.READ; readonly versions: readonly EditVersion[] };
+
+export function editHistoryVersions(
+  current: EditVersion,
+  earlier: readonly EditVersion[],
+): readonly EditVersion[] {
+  return earlier.length === 0 ? [] : [current, ...earlier];
+}
+
+export function editVersionChanges(
+  versions: readonly EditVersion[],
+  at: number,
+): readonly WordChange[] | undefined {
+  const version = versions[at];
+  const before = versions[at + 1];
+
+  if (version === undefined || before === undefined) return undefined;
+
+  return wordChanges(before.text, version.text);
+}
+
 export const CHAT_EDIT_WORDS = {
   EDITED: "(edited)",
   SAVE: "Save",
   CANCEL: "Cancel",
   REFUSED: "Could not edit the message.",
+  HISTORY: "Edit history",
+  HISTORY_SHOW: "Edited. Show earlier versions",
+  HISTORY_FAILED: "Could not read the earlier versions.",
+  HISTORY_NONE: "No earlier versions were kept for this message.",
+  HISTORY_ORIGINAL: "Original",
+  HISTORY_CLOSE: "Close",
+  HISTORY_OLDER: "Older version",
+  HISTORY_NEWER: "Newer version",
 } as const;
 
 export const CHAT_ADD_REACTION_WORDS = "Add reaction";
@@ -387,9 +472,7 @@ export function managerChatView(
   ): readonly ManagerChatLine[] => {
     const places = placesOf([...run, ...after.map(sendingMark)]);
 
-    for (const [index, message] of after.entries()) {
-      placed.set(message.clientKey, places[run.length + index] ?? CHAT_RUN_ALONE);
-    }
+    for (const [key, place] of chatSendingPlaces(run.at(-1), after)) placed.set(key, place);
 
     return run.map((message, index): ManagerChatLine => {
       const place = places[index] ?? CHAT_RUN_ALONE;

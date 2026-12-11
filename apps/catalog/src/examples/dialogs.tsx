@@ -1,23 +1,40 @@
 import {
+  MANAGER_TEMPLATE_DRAFT,
+  MANAGER_TEMPLATES,
+  type ManagerTemplate,
+} from "@repo/features/manager-templates";
+import {
   BUTTON_VARIANT,
   Button,
+  CHOICE_DENSITY,
+  CHOICE_LOOK,
+  ChoiceList,
+  type ChoiceOption,
   CloseIcon,
   DIALOG_SIZE,
   DIALOG_TONE,
+  DISCLOSURE_BODY,
   Dialog,
   DialogActions,
   DialogCard,
+  DialogColumns,
+  Disclosure,
+  DisclosureBody,
+  DisclosureSummary,
   FormField,
   IconButton,
   ImageIcon,
   Inline,
   ProductMark,
+  Stack,
   TEXT_ELEMENT,
+  TEXT_TONE,
   TEXT_VARIANT,
   Text,
   TextArea,
   TextField,
 } from "@repo/ui";
+import { MANAGER_FACE_SIZE, ManagerFace, ManagerFaceNewSeat } from "@repo/ui/manager-face";
 import { useId, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -169,6 +186,111 @@ function PageSheetDialog({ open, onClose }: DialogBody): React.JSX.Element {
   );
 }
 
+const SCRATCH = "scratch";
+
+type StartFrom = typeof SCRATCH | ManagerTemplate;
+
+const START_OPTIONS: readonly ChoiceOption<StartFrom>[] = [
+  {
+    value: SCRATCH,
+    label: "Start from scratch",
+    mark: <ManagerFaceNewSeat size={MANAGER_FACE_SIZE.MESSAGE} />,
+  },
+  ...MANAGER_TEMPLATES.map((template) => {
+    const draft = MANAGER_TEMPLATE_DRAFT[template];
+
+    return {
+      value: template,
+      label: draft.name,
+      mark: <ManagerFace face={draft.face} size={MANAGER_FACE_SIZE.MESSAGE} />,
+      below: (
+        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+          {draft.charter}
+        </Text>
+      ),
+    };
+  }),
+];
+
+function SplitDialog({ open, onClose }: DialogBody): React.JSX.Element {
+  const [from, setFrom] = useState<StartFrom>(SCRATCH);
+  const [name, setName] = useState("");
+  const [machine, setMachine] = useState("Cloud");
+  const [notes, setNotes] = useState("");
+  const field = useRef<HTMLInputElement | null>(null);
+
+  const startFrom = (next: StartFrom | undefined) => {
+    const picked = next ?? SCRATCH;
+    setFrom(picked);
+    setName(picked === SCRATCH ? "" : MANAGER_TEMPLATE_DRAFT[picked].name);
+  };
+
+  return (
+    <Dialog
+      open={open}
+      size={DIALOG_SIZE.SPLIT}
+      title="New Manager"
+      subtitle="Start from scratch or a template."
+      initialFocus={field}
+      onDismiss={onClose}
+      actions={
+        <DialogActions
+          onCancel={onClose}
+          act={{
+            verb: "Create",
+            tone: DIALOG_TONE.PRIMARY,
+            running: "Creating",
+            disabled: name.trim() === "",
+            onPress: onClose,
+          }}
+        />
+      }
+    >
+      <DialogColumns
+        start={
+          <ChoiceList<StartFrom>
+            legend="Start from"
+            look={CHOICE_LOOK.ROWS}
+            density={CHOICE_DENSITY.COMPACT}
+            value={[from]}
+            options={START_OPTIONS}
+            onChange={([next]) => startFrom(next)}
+          />
+        }
+        end={
+          <>
+            <FormField
+              label="Name"
+              description={name.trim() === "" ? "Give it a name to create it." : undefined}
+            >
+              {(entry) => (
+                <TextField
+                  ref={field}
+                  field={entry}
+                  placeholder="Name your Manager"
+                  value={name}
+                  onChange={setName}
+                />
+              )}
+            </FormField>
+            <Disclosure>
+              <DisclosureSummary>Advanced</DisclosureSummary>
+              <DisclosureBody inset={DISCLOSURE_BODY.FLUSH}>
+                <Stack>
+                  <FormField label="Machine">
+                    {(entry) => <TextField field={entry} value={machine} onChange={setMachine} />}
+                  </FormField>
+                  <TextArea label="Notes" value={notes} onChange={setNotes} rows={8} />
+                </Stack>
+              </DisclosureBody>
+            </Disclosure>
+          </>
+        }
+      />
+    </Dialog>
+  );
+}
+
 function PictureDialog({ open, onClose }: DialogBody): React.JSX.Element {
   const titleId = useId();
 
@@ -240,6 +362,7 @@ function Dialogs(): React.JSX.Element {
         <Opener label="Send feedback…" Body={NoteDialog} />
         <Opener label="New task…" Body={ComposerDialog} />
         <Opener label="New task as a sheet…" Body={PageSheetDialog} />
+        <Opener label="New Manager in two columns…" Body={SplitDialog} />
         <Opener label="Open picture…" Body={PictureDialog} />
         <Opener label="Open picture large…" Body={WindowPictureDialog} />
       </Inline>

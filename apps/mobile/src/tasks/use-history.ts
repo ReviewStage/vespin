@@ -26,7 +26,7 @@ export interface TaskHistory {
 }
 
 function retryLost(cause: unknown): void {
-  console.error("Reading the version history again did not go.", cause);
+  console.error("Failed to refetch version history.", cause);
 }
 
 export interface NewestVersion {

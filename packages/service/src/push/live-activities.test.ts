@@ -1,29 +1,60 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgent } from "@repo/database/models/agent-store";
 import {
   LIVE_ACTIVITY_TOKEN,
   registerLiveActivityToken,
 } from "@repo/database/models/live-activity-store";
+import { linkOrigins, recordOrigin } from "@repo/database/models/origins";
 import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
+import { createTask, updateTaskCommitted } from "@repo/database/models/task-store";
+import { storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
+import { liveActivity } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
+import { task as taskTable } from "@repo/database/schemas/task";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
-import { getTestDB, openInboxItem, startTask } from "@repo/database/testing";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  getTestDB,
+  joinWorkspace,
+  openAccount,
+  openInboxItem,
+  openManagerAgent,
+  openWorkspace,
+  startTask,
+  takeChatLine,
+} from "@repo/database/testing";
+import { AGENT_ARCHIVER, AGENT_KIND } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { agentsPushStateOf } from "@repo/features/inbox-push-wire";
-import { liveActivityContentStateSchema } from "@repo/features/live-activity-wire";
+import { INBOX_ASK } from "@repo/features/inbox-wire";
+import {
+  type LiveActivityContentState,
+  liveActivityContentStateSchema,
+} from "@repo/features/live-activity-wire";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
+import { TASK_STATUS } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { archivedAgent, changedAgent } from "../agents/agent-change.js";
+import { postToInbox } from "../agents/coder-host/inbox.js";
+import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
+import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { deploymentSandboxDeletes } from "../agents/session-sandboxes.js";
+import { unparsedWire } from "../core.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
+import { remindAsMember } from "../inbox/inbox-procedures.js";
+import { taskChangeSettled } from "../tasks/task-change.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
 import {
   APNS_DELIVERY,
@@ -35,6 +66,7 @@ import {
 import {
   LIVE_ACTIVITY_CAUSE,
   liveActivityDueCheck,
+  refreshLiveActivitiesOfTurn,
   refreshLiveActivity,
 } from "./live-activities.js";
 
@@ -42,6 +74,32 @@ const BUNDLE_ID = "dev.vespin.ios";
 
 const activityPushes = (sent: readonly ApnsNotification[]) =>
   sent.filter((notification) => notification.pushType === APNS_PUSH_TYPE.LIVE_ACTIVITY);
+
+const shownOn = <A>(
+  sent: readonly ApnsNotification[],
+  shown: (state: LiveActivityContentState) => A,
+) =>
+  activityPushes(sent).map((notification) => {
+    const { aps } = notification.payload;
+
+    return [
+      aps.event,
+      shown(Schema.decodeUnknownSync(liveActivityContentStateSchema)(aps["content-state"])),
+    ];
+  });
+
+const managerNames = (state: LiveActivityContentState) =>
+  state.managers?.map((manager) => manager.name);
+
+const noSandbox: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox was opened"));
+
+const person = (userId: string) =>
+  `[@Ada](${encodeMention({ kind: MENTION_KIND.PERSON, userId }, { workspace: "acme", repository: null })})`;
+
+const timedLayer = Layer.provideMerge(
+  dueCheckListener,
+  Layer.mergeAll(noNetwork, memorySandbox().layer),
+);
 
 const openUser = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -95,7 +153,7 @@ const runningAgent = (userId: string, title: string, place: ManagedPlace = {}) =
     yield* db.update(agentTable).set({ title }).where(eq(agentTable.id, agent.id));
     const { startedAt, settle } = yield* runningTurn(userId, agent.conversationId);
 
-    return { agentId: agent.id, workspaceId: task.workspaceId, startedAt, settle };
+    return { agentId: agent.id, taskId: task.id, workspaceId: task.workspaceId, startedAt, settle };
   });
 
 const runningTurn = (userId: string, conversationId: string) =>
@@ -125,6 +183,22 @@ const runningTurn = (userId: string, conversationId: string) =>
     return { startedAt: now.getTime(), settle };
   });
 
+const agentOn = (userId: string, taskId: string, title: string) =>
+  Effect.map(
+    createAgent(userId, {
+      taskId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: "acme/relay",
+      descriptionSnapshot: `# ${title}\n`,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      title,
+    }),
+    (started) => Option.getOrThrow(started).agent,
+  );
+
 const openManager = (userId: string, title: string) =>
   Effect.gen(function* () {
     const { workspaceId } = yield* startTask(userId, { name: `${title}'s desk` });
@@ -146,7 +220,118 @@ const openManager = (userId: string, title: string) =>
     return Option.getOrThrow(started).agent;
   });
 
+const agentAsked = (
+  ownerId: string,
+  asked: { readonly taskId: string; readonly originId: string; readonly startedBy: string },
+  title: string,
+) =>
+  Effect.gen(function* () {
+    const started = yield* createAgent(ownerId, {
+      taskId: asked.taskId,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      repository: "acme/relay",
+      descriptionSnapshot: `# ${title}\n`,
+      prompt: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      startedByAgentId: asked.startedBy,
+      title,
+    });
+
+    const { agent } = Option.getOrThrow(started);
+
+    yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: agent.id }, [
+      { originId: asked.originId, how: ORIGIN_LINK_HOW.INHERITED },
+    ]);
+
+    return agent;
+  });
+
 it.layer(getTestDB())("a member's live activity", (it) => {
+  it.effect(
+    "lists the worker a teammate's Manager's agent started on the member's ask, only to that member and never on a task they cannot open",
+    () => {
+      const sender = recordingApnsSender();
+
+      const shownTo = (token: string) =>
+        activityPushes(sender.sent).flatMap((notification) => {
+          if (notification.device.token !== token) return [];
+
+          const { running, agents } = Schema.decodeUnknownSync(liveActivityContentStateSchema)(
+            notification.payload.aps["content-state"],
+          );
+
+          return [[running, agents.map((agent) => agent.title)]];
+        });
+
+      return Effect.gen(function* () {
+        const maker = yield* openAccount;
+        const asker = yield* openAccount;
+        const stranger = yield* openAccount;
+        const workspaceId = yield* openWorkspace(maker);
+        yield* joinWorkspace(workspaceId, asker);
+        yield* openWorkspace(stranger);
+        const phones = [yield* phoneOf(asker), yield* phoneOf(maker), yield* phoneOf(stranger)];
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "c3c3c3c3", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "c3c3c3c3" },
+          requesterUserId: asker,
+        });
+
+        const { id: taskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the widget",
+        });
+
+        const lead = yield* agentAsked(
+          maker,
+          { taskId, originId, startedBy: manager.id },
+          "Lead the fix",
+        );
+
+        const worker = yield* agentAsked(
+          maker,
+          { taskId, originId, startedBy: lead.id },
+          "Write the fix",
+        );
+
+        yield* runningTurn(maker, worker.conversationId);
+
+        const { id: hiddenTaskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the private widget",
+        });
+
+        yield* (yield* Database)
+          .update(taskTable)
+          .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+          .where(eq(taskTable.id, hiddenTaskId));
+
+        const hidden = yield* agentAsked(
+          maker,
+          { taskId: hiddenTaskId, originId, startedBy: lead.id },
+          "Patch the private widget",
+        );
+
+        yield* runningTurn(maker, hidden.conversationId);
+
+        yield* refreshLiveActivitiesOfTurn({
+          userId: maker,
+          conversationId: worker.conversationId,
+        });
+        yield* refreshLiveActivity(stranger, LIVE_ACTIVITY_CAUSE.ASKED);
+
+        assert.deepEqual(
+          phones.map(({ startToken }) => shownTo(startToken)),
+          [[[1, ["Write the fix"]]], [], []],
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
   it.effect(
     "the busiest Manager's row lists its own newest agents, never itself or another's",
     () => {
@@ -360,6 +545,351 @@ it.layer(getTestDB())("a member's live activity", (it) => {
       );
     }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
   });
+
+  it.effect(
+    "a snoozed thread leaves the waiting count at once and comes back when its snooze ends",
+    () => {
+      const sender = recordingApnsSender();
+
+      const waitingShown = () =>
+        activityPushes(sender.sent).map((notification) => {
+          const { aps } = notification.payload;
+
+          return [aps.event, aps["content-state"]?.waiting];
+        });
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        const { phone } = yield* phoneOf(owner);
+        const { agentId, workspaceId } = yield* runningAgent(owner, "Agent at work");
+        const itemId = yield* openInboxItem(owner, workspaceId, null, agentId, true);
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+        yield* TestClock.adjust(Duration.minutes(1));
+
+        const snoozedUntil =
+          (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+
+        yield* remindAsMember(owner, itemId, snoozedUntil);
+        assert.deepEqual(waitingShown(), [
+          [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+        ]);
+
+        yield* TestClock.adjust(Duration.hours(1));
+        assert.deepEqual(waitingShown(), [
+          [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 1],
+        ]);
+      }).pipe(
+        Effect.provide(
+          Layer.provideMerge(
+            dueCheckListener,
+            Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "a refresh that pushed a state gone by the time it recorded it sends the standing state once the throttle ends, though another refresh moved its deadline later",
+    () => {
+      let meanwhile: Effect.Effect<void, never, DatabaseServices> | undefined;
+
+      const sender = recordingApnsSender(() => {
+        const changed = meanwhile;
+        meanwhile = undefined;
+
+        return changed === undefined
+          ? APNS_DELIVERY.DELIVERED
+          : Effect.as(changed, APNS_DELIVERY.DELIVERED);
+      });
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        const { phone } = yield* phoneOf(owner);
+        yield* runningAgent(owner, "First agent");
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        const second = yield* runningAgent(owner, "Second agent");
+
+        meanwhile = Effect.gen(function* () {
+          yield* second.settle;
+          yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+          const later = (yield* Clock.currentTimeMillis) + Duration.toMillis(Duration.hours(1));
+          yield* (yield* Database).update(liveActivity).set({ refreshDueAt: new Date(later) });
+        }).pipe(Effect.orDie);
+
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* TestClock.adjust(Duration.seconds(29));
+
+        assert.deepEqual(
+          shownOn(sender.sent, (state) => state.running),
+          [
+            [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+            [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 2],
+            [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 1],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.provideMerge(timedLayer, sender.layer)));
+    },
+  );
+
+  it.effect("a task moved under another Manager regroups its running agent at once", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      const release = yield* openManager(owner, "Release desk");
+      const triage = yield* openManager(owner, "Triage desk");
+
+      const { taskId } = yield* runningAgent(owner, "Cut the release", {
+        managerAgentId: release.id,
+      });
+
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* TestClock.adjust(Duration.minutes(1));
+
+      const changed = yield* updateTaskCommitted(owner, taskId, { managerAgentId: triage.id });
+      yield* taskChangeSettled(deploymentSandboxDeletes, owner, Option.getOrThrow(changed));
+
+      assert.deepEqual(shownOn(sender.sent, managerNames), [
+        [APNS_LIVE_ACTIVITY_EVENT.START, ["Release desk"]],
+        [APNS_LIVE_ACTIVITY_EVENT.UPDATE, ["Triage desk"]],
+      ]);
+    }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+  });
+
+  it.effect(
+    "a Manager's new name reaches a teammate whose agent works under it on their own task",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const maker = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(maker);
+        yield* joinWorkspace(workspaceId, teammate);
+        const { phone } = yield* phoneOf(teammate);
+        const manager = yield* openManagerAgent(maker, workspaceId);
+
+        const { id: taskId } = yield* createTask(teammate, {
+          organizationId: workspaceId,
+          name: "Fix the widget",
+          managerAgentId: manager.id,
+        });
+
+        const worker = yield* agentOn(teammate, taskId, "Write the fix");
+        yield* runningTurn(teammate, worker.conversationId);
+        yield* refreshLiveActivity(teammate, LIVE_ACTIVITY_CAUSE.ROUTINE);
+        yield* registerLiveActivityToken(teammate, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* TestClock.adjust(Duration.minutes(1));
+
+        yield* changedAgent(maker, manager, { title: "Ship desk" });
+
+        assert.deepEqual(shownOn(sender.sent, managerNames).slice(1), [
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, ["Ship desk"]],
+        ]);
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
+  it.effect(
+    "a task moved to a workspace its asker is not in ends the asker's activity at once",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const maker = yield* openAccount;
+        const asker = yield* openAccount;
+        const workspaceId = yield* openWorkspace(maker);
+        const elsewhere = yield* openWorkspace(maker);
+        yield* joinWorkspace(workspaceId, asker);
+        const { phone } = yield* phoneOf(asker);
+        const manager = yield* openManagerAgent(maker, workspaceId);
+        yield* takeChatLine(manager, { member: asker, chatId: "d4d4d4d4", turnId: null });
+
+        const originId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "d4d4d4d4" },
+          requesterUserId: asker,
+        });
+
+        const { id: taskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the widget",
+        });
+
+        const worker = yield* agentAsked(
+          maker,
+          { taskId, originId, startedBy: manager.id },
+          "Write the fix",
+        );
+
+        yield* runningTurn(maker, worker.conversationId);
+        yield* refreshLiveActivity(asker, LIVE_ACTIVITY_CAUSE.ASKED);
+        yield* registerLiveActivityToken(asker, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* TestClock.adjust(Duration.minutes(1));
+
+        const changed = yield* updateTaskCommitted(maker, taskId, { organizationId: elsewhere });
+        yield* taskChangeSettled(deploymentSandboxDeletes, maker, Option.getOrThrow(changed));
+
+        assert.deepEqual(
+          shownOn(sender.sent, (state) => state.running),
+          [
+            [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+            [APNS_LIVE_ACTIVITY_EVENT.END, 0],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
+  it.effect("a task marked done takes its threads out of the waiting count at once", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      const { agentId, taskId, workspaceId } = yield* runningAgent(owner, "Agent at work");
+      yield* openInboxItem(owner, workspaceId, taskId, agentId, true);
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* TestClock.adjust(Duration.minutes(1));
+
+      const changed = yield* updateTaskCommitted(owner, taskId, { status: TASK_STATUS.DONE });
+      yield* taskChangeSettled(deploymentSandboxDeletes, owner, Option.getOrThrow(changed));
+
+      assert.deepEqual(
+        shownOn(sender.sent, (state) => state.waiting),
+        [
+          [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+        ],
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+  });
+
+  it.effect("an archived agent's threads leave the waiting count at once", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const owner = yield* openUser;
+      const { phone } = yield* phoneOf(owner);
+      const { taskId, workspaceId } = yield* runningAgent(owner, "Agent at work");
+      const idle = yield* agentOn(owner, taskId, "Idle agent");
+      yield* (yield* runningTurn(owner, idle.conversationId)).settle;
+      yield* openInboxItem(owner, workspaceId, taskId, idle.id, true);
+      yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ROUTINE);
+      yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+      yield* TestClock.adjust(Duration.minutes(1));
+
+      yield* archivedAgent(
+        deploymentSandboxDeletes,
+        storeWriter({ tools: CODER_TOOL_SET }),
+        owner,
+        Option.getOrThrow(yield* readAgent(owner, idle.id)),
+        true,
+        { by: AGENT_ARCHIVER.MEMBER, userId: owner },
+      );
+
+      assert.deepEqual(
+        shownOn(sender.sent, (state) => state.waiting),
+        [
+          [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+          [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+        ],
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+  });
+
+  it.effect(
+    "a thread an agent addresses to a teammate leaves the member it waited on at once",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const maker = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(maker);
+        yield* joinWorkspace(workspaceId, teammate);
+        const { phone } = yield* phoneOf(maker);
+
+        const { id: taskId } = yield* createTask(maker, {
+          organizationId: workspaceId,
+          name: "Fix the widget",
+        });
+
+        const agent = yield* agentOn(maker, taskId, "Write the fix");
+        yield* runningTurn(maker, agent.conversationId);
+
+        const poster = {
+          userId: maker,
+          taskId,
+          agentId: agent.id,
+          organizationId: workspaceId,
+          conversationId: agent.conversationId,
+        };
+
+        const posted = (
+          to: string,
+          thread: {
+            readonly title?: string;
+            readonly ask?: { readonly type: typeof INBOX_ASK.ANSWER };
+          },
+        ) =>
+          postToInbox(
+            poster,
+            unparsedWire({ to: person(to), key: "base", body: "Rebase onto main?", ...thread }),
+            noSandbox,
+          );
+
+        yield* posted(maker, { title: "Which base?", ask: { type: INBOX_ASK.ANSWER } });
+        yield* registerLiveActivityToken(maker, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+        yield* TestClock.adjust(Duration.minutes(1));
+
+        yield* posted(teammate, {});
+
+        assert.deepEqual(
+          shownOn(sender.sent, (state) => state.waiting),
+          [
+            [APNS_LIVE_ACTIVITY_EVENT.START, 1],
+            [APNS_LIVE_ACTIVITY_EVENT.UPDATE, 0],
+          ],
+        );
+      }).pipe(Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)));
+    },
+  );
+
+  it.effect(
+    "the reconcile finds a member whose phone reported a running activity the service never armed",
+    () => {
+      const grace = Duration.toMillis(Duration.minutes(2));
+
+      return Effect.gen(function* () {
+        const owner = yield* openUser;
+        const phone = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX };
+        yield* registerPushDevice(owner, { ...phone, bundleId: BUNDLE_ID });
+        const reported = yield* Clock.currentTimeMillis;
+        yield* registerLiveActivityToken(owner, phone, LIVE_ACTIVITY_TOKEN.ACTIVITY, token());
+
+        const overdueOwned = (now: number) =>
+          Effect.map(liveActivityDueCheck.overdue(now, grace, 1_000), (items) =>
+            items.filter((item) => item.id === owner),
+          );
+
+        assert.deepEqual(yield* overdueOwned(reported + grace - 1), []);
+        assert.deepEqual(yield* overdueOwned(reported + grace), [{ id: owner, dueAt: reported }]);
+      }).pipe(Effect.provide(Layer.mergeAll(noNetwork, memorySandbox().layer)));
+    },
+  );
 
   it.effect(
     "the reconcile finds a member whose activity was due for rotation past the grace",

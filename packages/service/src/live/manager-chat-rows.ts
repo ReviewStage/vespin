@@ -5,7 +5,7 @@ import { inboxItem } from "@repo/database/schemas/inbox";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
-import { slackAgentThread } from "@repo/database/schemas/slack-installation";
+import { slackAgentThread, slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
 import { presentedClient } from "@repo/features/client-identity";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
@@ -170,17 +170,58 @@ const SLACK_THREAD_URL = sql<string | null>`(
   limit 1
 )`;
 
-const SLACK_AUTHOR_PICTURE = sql<string | null>`(
-  select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
-  where ${chatColumns.authorUserId} is null
-    and ${messages.metadata} ->> 'by' is not null
+const SLACK_WRITTEN = sql<boolean>`(${chatColumns.threadRoot} is not null and exists (
+  select 1 from ${messages}
+  where ${messages.id} = ${chatColumns.lineId}
+    and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+))`;
+
+const SLACK_POSTED_URL = sql<string | null>`(
+  select 'https://slack.com/archives/' || ${slackChatMessage.channelId} || '/p' || replace(${slackChatMessage.ts}, '.', '')
+    || coalesce((
+      select '?thread_ts=' || ${slackAgentThread.threadTs} || '&cid=' || ${slackAgentThread.channelId}
+      from ${slackAgentThread}
+      where ${slackAgentThread.agentId} = ${chatColumns.agentId}
+        and ${slackAgentThread.chatRoot} = ${chatColumns.threadRoot}
+        and ${slackAgentThread.channelId} = ${slackChatMessage.channelId}
+      limit 1
+    ), '')
+  from ${slackChatMessage}
+  where ${slackChatMessage.agentId} = ${chatColumns.agentId}
+    and ${slackChatMessage.chatId} = ${chatColumns.id}
+)`;
+
+const SLACK_WRITTEN_URL = sql<string | null>`(
+  select ${messages.metadata} ->> 'url' from ${messages}
+  where ${chatColumns.threadRoot} is not null
     and ${messages.id} = ${chatColumns.lineId}
     and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
 )`;
 
+const SLACK_MESSAGE_URL = sql<string | null>`coalesce(${SLACK_POSTED_URL}, ${SLACK_WRITTEN_URL})`;
+
+const SLACK_AUTHOR_PICTURE = sql<string | null>`case
+  when ${inboxMessage.slackAuthor} is not null then coalesce(${inboxMessage.slackAuthor} ->> 'picture', '')
+  else (
+    select coalesce(${messages.metadata} ->> 'by_avatar', '') from ${messages}
+    where ${chatColumns.authorUserId} is null
+      and ${messages.metadata} ->> 'by' is not null
+      and ${messages.id} = ${chatColumns.lineId}
+      and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+  )
+end`;
+
+export const SHOWN_AUTHOR_USER_ID = sql<
+  string | null
+>`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
+
+export const SLACK_AUTHOR_NAME = sql<string | null>`${inboxMessage.slackAuthor} ->> 'name'`;
+
 export const SLACK_THREAD_COLUMNS = {
   slackMirrored: SLACK_MIRRORED,
   slackThreadUrl: SLACK_THREAD_URL,
+  slackWritten: SLACK_WRITTEN,
+  slackMessageUrl: SLACK_MESSAGE_URL,
   slackAuthorPicture: SLACK_AUTHOR_PICTURE,
 };
 
@@ -191,8 +232,8 @@ export function managerChatMessageColumns(userId: string) {
       seq: sql<number>`(${chatColumns.seq})::float8`,
       clientKey: chatColumns.clientKey,
       authorKind: chatColumns.authorKind,
-      authorUserId: chatColumns.authorUserId,
-      authorName: chatColumns.authorName,
+      authorUserId: SHOWN_AUTHOR_USER_ID,
+      authorName: sql<string>`coalesce(${SLACK_AUTHOR_NAME}, ${chatColumns.authorName})`,
       text: chatColumns.text,
       attachments: sql<readonly ManagerChatAttachment[]>`${chatColumns.attachments}`,
       threadRoot: chatColumns.threadRoot,

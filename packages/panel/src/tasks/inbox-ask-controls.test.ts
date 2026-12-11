@@ -57,3 +57,47 @@ test("an answered field shows an email address as its words, not as a link", asy
   assert.equal(field?.querySelector("a"), null);
   act(() => root.unmount());
 });
+
+test("an answer in the member's own words folds the unpicked ask behind a line that opens to it", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  const thread: readonly InboxMessage[] = [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Merge #128 now, or wait for the audit log line?",
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.ANSWERED,
+      },
+      createdAt: 1,
+    },
+  ];
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ThreadAnswer, {
+          thread,
+          answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED },
+        }),
+      ),
+    ),
+  );
+
+  const fold = page.querySelector("summary");
+  assert.equal(fold?.textContent, "2 options, none picked");
+  assert.equal(page.textContent?.includes("Merge now"), false);
+
+  await act(async () => fold?.click());
+
+  assert.equal(page.textContent?.includes("Merge now"), true);
+  assert.equal(page.textContent?.includes("Wait"), true);
+  act(() => root.unmount());
+  page.remove();
+});

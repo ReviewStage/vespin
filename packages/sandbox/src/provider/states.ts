@@ -2,8 +2,9 @@ import type { MachineState } from "@insforge/instabox-sdk";
 import { Sailbox, type SailboxStatusFilter } from "@sailresearch/sdk";
 import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import type { ProviderInstance } from "computesdk";
-import { Option, Schema } from "effect";
+import { Duration, Option, Schema } from "effect";
 import type {
+  SandboxSessionKeeper,
   SandboxSessionReader,
   SandboxStateReader,
   SnapshotCreatedReader,
@@ -45,6 +46,13 @@ const STATUS_OF_VERCEL_STATE = {
 } as const satisfies Record<VercelSandbox["status"], SandboxStatus>;
 
 const VERCEL_SNAPSHOT_CREATED = "created";
+
+const VERCEL_SESSION_RUNNING = "running";
+
+const VERCEL_SESSION_EXTENSION = {
+  LEAST: Duration.seconds(30),
+  LONGEST_RUN: Duration.hours(24),
+} as const;
 
 const vercelSnapshotReported = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
 
@@ -89,6 +97,24 @@ export const vercelStateOf: SandboxStateReader = (instance) => {
 
 export const vercelSessionOf: SandboxSessionReader = (instance) =>
   vercelSandboxOf(instance)?.currentSession().sessionId;
+
+export const vercelSessionKept: SandboxSessionKeeper = async (instance, now, least, signal) => {
+  const session = vercelSandboxOf(instance)?.currentSession();
+
+  if (session === undefined || session.status !== VERCEL_SESSION_RUNNING) return;
+  const startedAt = (session.startedAt ?? session.createdAt).getTime();
+
+  const wanted = Math.min(
+    now + Duration.toMillis(least),
+    startedAt + Duration.toMillis(VERCEL_SESSION_EXTENSION.LONGEST_RUN),
+  );
+
+  const extension = wanted - (startedAt + session.timeout);
+
+  if (extension > Duration.toMillis(VERCEL_SESSION_EXTENSION.LEAST)) {
+    await session.extendTimeout(extension, { signal });
+  }
+};
 
 export const vercelSnapshotCreated: SnapshotCreatedReader = (taken) =>
   Option.getOrUndefined(vercelSnapshotReported(taken.metadata))?.status === VERCEL_SNAPSHOT_CREATED;

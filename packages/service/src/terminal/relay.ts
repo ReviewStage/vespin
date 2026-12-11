@@ -71,7 +71,7 @@ export interface RelayDependencies {
   readonly connect: (
     session: TerminalSession,
   ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
-  readonly touch: (sessionId: string) => Effect.Effect<void, SandboxError>;
+  readonly holdSandbox: (sessionId: string, terminalId: string) => Effect.Effect<void>;
   readonly claimRenewal: (
     conversationId: string,
     sandboxSessionId: string,
@@ -105,18 +105,6 @@ const readResize = readEither(terminalRelayResizeSchema);
 const readPtyExit = readEither(PtyExitSchema);
 
 const SANDBOX_USE_EVERY = Duration.minutes(1);
-
-function usedWhileOpen(
-  use: Effect.Effect<void, SandboxError>,
-): Effect.Effect<void, never, Scope.Scope> {
-  const logged = Effect.catch(use, (failure) =>
-    Effect.logWarning(`a sandbox was not touched: ${failure.message}`),
-  );
-
-  return Effect.asVoid(
-    Effect.forkScoped(Effect.repeat(logged, { schedule: Schedule.spaced(SANDBOX_USE_EVERY) })),
-  );
-}
 
 function setCredential(
   deps: RelayDependencies,
@@ -281,6 +269,20 @@ const CLOSE_OF_END = {
   [PIPE_END.EXITED]: TERMINAL_RELAY_CLOSE.EXITED,
 } as const satisfies Record<Exclude<PipeEnd, typeof PIPE_END.DEVICE_LEFT>, number>;
 
+function heldWhileAttached(
+  deps: RelayDependencies,
+  sessionId: string,
+  terminalId: string,
+): Effect.Effect<void, never, Scope.Scope> {
+  return Effect.asVoid(
+    Effect.forkScoped(
+      Effect.repeat(deps.holdSandbox(sessionId, terminalId), {
+        schedule: Schedule.spaced(SANDBOX_USE_EVERY),
+      }),
+    ),
+  );
+}
+
 export function relayTerminal(
   device: RelaySocket,
   ask: RelayAsk,
@@ -319,7 +321,7 @@ export function relayTerminal(
       );
     }
 
-    yield* usedWhileOpen(deps.touch(agent.sessionId));
+    yield* heldWhileAttached(deps, agent.sessionId, ask.terminalId);
     const fromDevice = yield* Queue.make<RelayFrame, Cause.Done>();
     const held = yield* Ref.make<number | undefined>(0);
     const overheld = yield* Deferred.make<void>();

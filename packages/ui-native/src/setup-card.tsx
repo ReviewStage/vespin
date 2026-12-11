@@ -1,0 +1,137 @@
+import { HStack, Image, ViewThatFits, VStack } from "@expo/ui/swift-ui";
+import {
+  accessibilityHidden,
+  accessibilityIdentifier,
+  fixedSize,
+} from "@expo/ui/swift-ui/modifiers";
+import { SETUP_CARD_WORDS } from "@repo/features/setup-card-model";
+import type { ReactNode } from "react";
+import { useScaledSize } from "./accessibility.js";
+import { GlyphPress } from "./ask-card.js";
+import { AskNote } from "./ask-note.js";
+import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { Card } from "./card.js";
+import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import type { IntegrationMarkAsset } from "./integration-marks.js";
+import { ConnectionBody, type ConnectionLine, ConnectionMark } from "./settings-form.js";
+import { useColors } from "./tokens/colors.js";
+import { MARK_SIZE, SPACE } from "./tokens/space.js";
+
+const SETUP_CARD_ID = "setup-card";
+
+const SETUP_PRESS = {
+  SETTINGS: { label: SETUP_CARD_WORDS.SETTINGS, testId: "setup-settings" },
+  DISMISS: { label: SETUP_CARD_WORDS.NOT_NOW, testId: "setup-dismiss" },
+} as const;
+
+export type SetupCardMark =
+  | { readonly asset: IntegrationMarkAsset; readonly glyph?: undefined }
+  | { readonly glyph: Glyph; readonly asset?: undefined };
+
+export interface SetupCardAct {
+  readonly label: string;
+  readonly quiet?: boolean | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onPress: () => void;
+}
+
+function SetupLead({ mark }: { readonly mark: SetupCardMark }) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.CONNECTION);
+
+  if (mark.asset !== undefined) return <ConnectionMark mark={mark.asset} />;
+
+  return (
+    <Image
+      {...glyphImage(mark.glyph)}
+      size={size}
+      color={colors.TEXT_MUTED}
+      modifiers={[accessibilityHidden()]}
+    />
+  );
+}
+
+function SetupActButton({ act }: { readonly act: SetupCardAct }) {
+  return (
+    <Button
+      label={act.label}
+      look={act.quiet === true ? BUTTON_LOOK.PLAIN : BUTTON_LOOK.BORDERED}
+      size={BUTTON_SIZE.SMALL}
+      disabled={act.disabled}
+      onPress={act.onPress}
+    />
+  );
+}
+
+function SetupPresses({
+  act,
+  onSettings,
+  onDismiss,
+}: {
+  readonly act: SetupCardAct | undefined;
+  readonly onSettings: (() => void) | undefined;
+  readonly onDismiss: (() => void) | undefined;
+}) {
+  if (act === undefined && onSettings === undefined && onDismiss === undefined) return null;
+
+  return (
+    <HStack spacing={SPACE.S1} modifiers={[fixedSize()]}>
+      {act === undefined ? null : <SetupActButton act={act} />}
+      {onSettings === undefined ? null : (
+        <GlyphPress glyph={GLYPH.SETTINGS} {...SETUP_PRESS.SETTINGS} onPress={onSettings} />
+      )}
+      {onDismiss === undefined ? null : (
+        <GlyphPress glyph={GLYPH.CLOSE} {...SETUP_PRESS.DISMISS} onPress={onDismiss} />
+      )}
+    </HStack>
+  );
+}
+
+export function SetupCard({
+  mark,
+  title,
+  lines,
+  settled,
+  act,
+  onSettings,
+  onDismiss,
+  note,
+}: {
+  readonly mark: SetupCardMark;
+  readonly title: string;
+  readonly lines: readonly ConnectionLine[];
+  readonly settled: boolean;
+  readonly act?: SetupCardAct | undefined;
+  readonly onSettings?: (() => void) | undefined;
+  readonly onDismiss?: (() => void) | undefined;
+  readonly note?: string | undefined;
+}) {
+  const body = (end: ReactNode) => (
+    <ConnectionBody
+      lead={<SetupLead mark={mark} />}
+      name={title}
+      lines={lines}
+      end={end}
+      muted={settled}
+    />
+  );
+
+  const inRow = body(<SetupPresses act={act} onSettings={onSettings} onDismiss={onDismiss} />);
+
+  return (
+    <Card modifiers={[accessibilityIdentifier(SETUP_CARD_ID)]}>
+      {act === undefined ? (
+        inRow
+      ) : (
+        <ViewThatFits axes="horizontal">
+          {inRow}
+          <VStack alignment="leading" spacing={SPACE.S2}>
+            {body(<SetupPresses act={undefined} onSettings={onSettings} onDismiss={onDismiss} />)}
+            <SetupActButton act={act} />
+          </VStack>
+        </ViewThatFits>
+      )}
+      {note === undefined ? null : <AskNote words={note} />}
+    </Card>
+  );
+}

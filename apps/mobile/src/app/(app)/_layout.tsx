@@ -20,7 +20,7 @@ import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
 import { appStateQuery } from "../../host/app-state-query.js";
-import { launchPillField, launchSharePage } from "../../host/launch-arguments.js";
+import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
 import { useRefusedStartsKept } from "../../inbox/use-thread-answer.js";
 import { useInboxWidget } from "../../inbox-widget/use-inbox-widget.js";
@@ -35,7 +35,7 @@ import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
-import { ShareSheetSnapshot, useShareSheet } from "../../share-sheet.js";
+import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding } from "../../split-columns.js";
 import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
@@ -129,7 +129,7 @@ function RootKept({
   useNoticeForAccount();
   useOfflineNotice();
   useRefusedStartsKept();
-  useShareSheet(updateNeeded);
+  useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);
 
   return null;
@@ -149,7 +149,9 @@ export default function GuardedScreens() {
   const app = signedIn && !updateNeeded;
   const gate = useSetupGate(app);
   const tabsStand = app && gate === SETUP_GATE.NONE;
-  useHoldPlacesStanding(tabsStand && !launchSharePage() && !launchPillField());
+  useHoldPlacesStanding(
+    tabsStand && !launchSharePage() && !launchPillField() && !launchSwipeCard(),
+  );
 
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const colors = useColors();
@@ -240,6 +242,9 @@ export default function GuardedScreens() {
           />
           <Stack.Protected guard={launchPillField()}>
             <Stack.Screen name="pill-field" options={{ headerShown: true, title: "Pill field" }} />
+          </Stack.Protected>
+          <Stack.Protected guard={launchSwipeCard()}>
+            <Stack.Screen name="swipe-card" options={{ headerShown: false }} />
           </Stack.Protected>
           <Stack.Protected guard={launchSharePage()}>
             <Stack.Screen name="share-page" options={{ presentation: sheetPresentation }} />

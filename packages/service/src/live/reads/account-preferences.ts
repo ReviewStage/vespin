@@ -8,7 +8,7 @@ import {
   accountSoundSync,
 } from "@repo/database/sync/tables";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { bindLiveRead, liveRowsStatement } from "../live-read-binding.js";
 
 export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
@@ -27,6 +27,7 @@ export const accountPreferencesRead = bindLiveRead(ACCOUNT_PREFERENCES_READ, {
           slackNotifications: accountPreference.slackNotifications,
           runsOnMachine: accountPreference.runsOnMachine,
           runsOnDeviceId: accountPreference.runsOnDeviceId,
+          storedDigest: sql<string>`md5((to_jsonb(${accountPreference}) - 'updated_at')::text)`,
         },
       },
       (selection) =>

@@ -308,6 +308,7 @@ export interface TabLook {
   glyphless?: boolean | undefined;
   label: string;
   labelReplayUnmasked?: boolean | undefined;
+  labelReplayPrivate?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;

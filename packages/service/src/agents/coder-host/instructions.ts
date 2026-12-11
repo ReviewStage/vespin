@@ -5,19 +5,21 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
-  AGENT_MACHINE,
   type AgentBrief,
   type AgentRunsOnRequest,
   type ManagerRole,
 } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-grammar";
 import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import { andList } from "@repo/features/words";
 import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
+import { runsInSandbox } from "../machine/in-sandbox.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { offers } from "../tool-catalog/catalog.js";
 import { type AgentStanding, TOOL_GATE } from "../tool-catalog/gates.js";
@@ -49,6 +51,33 @@ function replyLine(standing: AgentStanding): string {
   }
 
   return `Your Manager reads what you send it with \`${AGENT_TOOL.MESSAGE_AGENT}\`, not your last message, so report to it there; a member who writes to you here reads your last message before you stop as your reply.`;
+}
+
+function unconnectedLines(
+  standing: AgentStanding,
+  unconnected: readonly IntegrationProvider[],
+): readonly string[] {
+  const [first] = unconnected;
+
+  if (first === undefined) return [];
+  const names = andList(unconnected.map((provider) => INTEGRATION_NAME[provider]));
+  const said = `The developer hasn't connected these integrations, so you have no tools for them: ${names}.`;
+
+  if (offers(standing, AGENT_TOOL.SETTINGS)) {
+    return [
+      `${said} When the work needs one, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`; never apologize or hand the developer manual steps.`,
+    ];
+  }
+
+  if (standing.open.has(TOOL_GATE.UNMANAGED)) {
+    return [
+      `${said} When the work needs one, ask the developer once to connect it; never apologize or hand them manual steps.`,
+    ];
+  }
+
+  return [
+    `${said} When the work needs one, ask your Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\` to send the developer its Connect card; never apologize or hand the developer manual steps.`,
+  ];
 }
 
 function asksInChat(standing: AgentStanding): boolean {
@@ -378,6 +407,7 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
+    `When I message you, answer me first, before the work. A quick question gets its answer straight away. Longer work gets one short \`${AGENT_TOOL.SEND_TO_USER}\` line before your first other tool call saying what you're about to do, like "On it: checking X", then the result as a new message once it's done. A plain acknowledgment with nothing to add stays a \`${AGENT_TOOL.REACT_CHAT}\` reaction.`,
     `You may keep and search workspace memory, make automations aimed at yourself, and message other Managers; make another Manager (\`${AGENT_TOOL.CREATE_MANAGER}\`), from a starter template where one fits, only when a member asks you for one.`,
     `Only a message, an automation, or a wakeup starts your turn; nothing else does. So when you take on something to watch, that watch is a check you own: read \`${AGENT_TOOL.LIST_AUTOMATIONS}\` with your own agentId, and where none already wakes you for it, make the automation that does with \`${AGENT_TOOL.CREATE_AUTOMATION}\`, its runs landing on your own agentId: a GitHub event for a pull request, a schedule for a routine check.`,
     `Keep a memory for yourself alone (\`scope: "manager"\`) when it bears only on how you work or on the people you manage; keep it for the workspace when any agent would need it.`,
@@ -411,6 +441,7 @@ export interface AgentInstructionsContext {
   readonly wakesOff?: readonly GitHubWake[] | undefined;
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
+  readonly unconnected?: readonly IntegrationProvider[] | undefined;
   readonly place?:
     | {
         readonly checkoutPath: string;
@@ -452,7 +483,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     agent.githubAccess === GITHUB_ACCESS.TOKEN,
     context.harness,
     {
-      local: agent.machine === AGENT_MACHINE.DEVICE,
+      local: !runsInSandbox(agent),
       checkoutPath: context.place?.checkoutPath ?? SANDBOX_MACHINE.checkoutPath,
       sharedFiles: context.place?.sharedFiles ?? SANDBOX_MACHINE.sharedFiles,
     },
@@ -460,19 +491,21 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     context.wakesOff,
   );
 
-  if (agent.kind !== AGENT_KIND.MANAGER) return coder;
+  const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
+
+  if (agent.kind !== AGENT_KIND.MANAGER) return told;
 
   const repositories =
     context.repositories ?? (agent.repository === null ? [] : [agent.repository]);
 
-  return `${coder}\n${managerInstructions(
+  return `${told}\n${managerInstructions(
     {
       name: agent.title,
       repositories,
       role: agent.managerRole,
       workspaceRepositories: context.repositories,
       instructions: agent.instructions,
-      inSandbox: agent.machine !== AGENT_MACHINE.DEVICE,
+      inSandbox: runsInSandbox(agent),
     },
     asksInChat(context.standing),
   )}`;

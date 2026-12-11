@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { stampAgentSaid } from "@repo/database/models/agent-chat-reads";
 import { type Agent, RUNNING_TURN_STATUSES } from "@repo/database/models/agent-store";
 import {
   MANAGER_CHAT_OUTCOME,
@@ -40,7 +41,7 @@ export type ManagerSaid =
 
 const TURN_MESSAGES = 100;
 
-export const runningTurnOf = (manager: Agent) =>
+export const runningTurnOf = (manager: Pick<Agent, "userId" | "conversationId">) =>
   Effect.map(latestTurnsOf(manager.userId, [manager.conversationId]), (turns) => {
     const turn = turns.get(manager.conversationId);
 
@@ -73,7 +74,15 @@ export function writeManagerSaid(
       });
 
       if (outcome.status === MANAGER_CHAT_OUTCOME.DONE) {
-        const { id, threadRoot } = outcome.message;
+        const { id, threadRoot, createdAt } = outcome.message;
+
+        const saidAt =
+          outcome.repeated === true ? createdAt : new Date(yield* Clock.currentTimeMillis);
+
+        yield* stampAgentSaid(manager.id, saidAt).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        );
 
         return {
           kind: MANAGER_SAID.KEPT,

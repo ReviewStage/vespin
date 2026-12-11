@@ -21,7 +21,7 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
   { "/": IOS_OAUTH_CALLBACK_PATH, comment: "The sign-in's return." },
   {
     "/": `${HOST_WIRE.CONNECT_PATH}/*`,
-    comment: "A machine's pairing, which Settings › Machines approves or denies.",
+    comment: "A machine's pairing, which Settings › Your machines approves or denies.",
   },
   { "/": "/*/task/*/inbox/*", comment: "A thread on a task's Inbox." },
   { "/": "/*/agent/*/inbox/*", comment: "A thread on an agent's Inbox." },
@@ -416,6 +416,10 @@ const RENAMED_ROUTES: readonly { readonly was: RegExp; readonly now: string }[] 
   { was: /^(\/\([^()/]+\))?\/tasks\/agent(?=[/?#]|$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
   { was: /^\/\(dms\)(?=[/?#]|$)/u, now: `/(${IOS_TAB.AGENTS})` },
   { was: /^(\/\([^()/]+\))?\/dms(?=[?#]|\/?$)/u, now: `$1${IOS_ROUTE.AGENTS}` },
+  {
+    was: /^(\/\([^()/]+\))?\/settings\/integrations(?=\/?(?:[?#]|$))/u,
+    now: "$1/settings/connected-accounts",
+  },
 ];
 
 export function iosRouteRenamed(route: string): string {

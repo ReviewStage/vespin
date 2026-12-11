@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   AGY_FOLDER,
+  CLAUDE_CODE_PIN,
   CODEX_PIN,
   CURSOR_SDK_ENTRY,
   RUNNER_DIRECTORY,
@@ -24,6 +25,7 @@ import { withSessionClaim } from "@repo/database/models/session-claims";
 import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
+import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   CLOUD_SETUP_SCRIPT,
@@ -115,6 +117,7 @@ import {
 } from "../sandbox-placement.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
+  recordedBootStep,
   recordedSandboxBooted,
   recordedSandboxBootFailed,
   recordedSandboxBooting,
@@ -146,6 +149,7 @@ import {
   type RunnerRecord,
   type SandboxSetup,
 } from "./agent-machine.js";
+import { runsOnHostVm } from "./in-sandbox.js";
 import { LAUNCH_STEP, launchStepsSummed, launchStepTimed } from "./launch-steps.js";
 import {
   copyUploaded,
@@ -163,6 +167,7 @@ import {
   WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
+import { fetchesMissed, fetchFileAsk, fileFetched, fileFetches } from "./stored-file-fetch.js";
 
 const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
@@ -193,6 +198,12 @@ const SANDBOX_LAYOUT: MachineLayout = {
   linesRead: true,
   diskSessions: false,
   permissionModes: true,
+  fetchesFiles: true,
+};
+
+const HOST_VM_LAYOUT: MachineLayout = {
+  ...SANDBOX_LAYOUT,
+  claudeExecutable: CLAUDE_CODE_PIN.LINK,
 };
 
 const RUNNER_SCRIPT = `${RUNNER_DIRECTORY}/${RUNNER_UNIT.BUNDLE}`;
@@ -723,6 +734,17 @@ function lifecycleOver(
 
     writeHomeFiles: (place, files) => homeFilesWritten(api, place, files),
 
+    fetchFiles: (place, files) =>
+      Effect.flatMap(fileFetches(files), (fetches) =>
+        fetchesMissed(fetches, (fetch) => {
+          const ask = fetchFileAsk(fetch, REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE);
+
+          return ask === undefined
+            ? Effect.succeed(false)
+            : Effect.map(api.run(place, ask), fileFetched);
+        }),
+      ),
+
     writeLine: () => Effect.die(new Error("a sandbox's runner reads its lines from the service")),
 
     wrote: () => Effect.succeed(false),
@@ -941,6 +963,10 @@ function machineOver(
     Effect.gen(function* () {
       const sandbox = checkoutIn(opened);
       yield* workspaceHanded(opened);
+      yield* Effect.provideContext(
+        recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
+        context,
+      );
       yield* checkedOutAs(checkout.agent, sandbox, checkout.read, from);
 
       yield* setUp(
@@ -1150,13 +1176,14 @@ function machineOver(
   return {
     ...lifecycleOver(api, context),
 
-    layout: () => Effect.succeed(SANDBOX_LAYOUT),
+    layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
     open: (ask, use) =>
       launchStepsSummed((launching) =>
         Effect.gen(function* () {
           const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
           yield* recordedSandboxBooting(ask.agent.id, sandboxName);
+          yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
           const agent = ask.agent;
 
           const identifying = yield* Effect.forkChild(
@@ -1205,6 +1232,7 @@ function machineOver(
             ),
           );
 
+          yield* recordedBootStep(agent.id, BOOT_STEP.AGENT);
           yield* launching;
 
           return yield* use(
@@ -1429,6 +1457,8 @@ export function sandboxLifecycle(
 
     writeHomeFiles: (place, files) => at(place.session, (on) => on.writeHomeFiles(place, files)),
 
+    fetchFiles: (place, files) => at(place.session, (on) => on.fetchFiles(place, files)),
+
     writeLine: () => Effect.die(new Error("a sandbox's runner reads its lines from the service")),
 
     wrote: () => Effect.succeed(false),
@@ -1481,7 +1511,7 @@ export function sandboxMachine(
   return {
     ...sandboxLifecycle(context),
 
-    layout: () => Effect.succeed(SANDBOX_LAYOUT),
+    layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
     open: (ask, use) => placing(ask.agent.id, (machine) => machine.open(ask, use)),
 

@@ -20,12 +20,9 @@ import {
   type BrowserKeptScreenshot,
   browserAgentActionsSchema,
 } from "@repo/features/browser-agent-actions";
-import {
-  CONVERSATION_MEDIA_TYPE,
-  CONVERSATION_PICTURE_BOUNDS,
-} from "@repo/features/conversation-picture-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { RECORDING_FAILURE } from "@repo/features/recording-wire";
-import { webmDimensions } from "@repo/features/video-signature";
+import { MAX_MEDIA_FILE_BYTES, webmDimensions } from "@repo/features/video-signature";
 import { cutText, isRecord, isWireArray, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { DateTime, Duration, Effect, Predicate, Result, Schema } from "effect";
@@ -37,7 +34,7 @@ import {
 } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "../recording-keep.js";
-import { AgentBrowser, type BrowserUnreachable } from "./agent-browser.js";
+import { AgentBrowser, BROWSER_UNREACHABLE, type BrowserUnreachable } from "./agent-browser.js";
 import {
   type BrowserCursor,
   type BrowserRecorder,
@@ -129,6 +126,7 @@ export const BROWSER_TOOL_REFUSAL = {
   UNREACHABLE: "Not run: your browser could not be reached:",
   UNAVAILABLE: "Not run: the browser could not be reached just now. The call may be made again.",
   NO_SANDBOX: "Not run: your sandbox could not be opened. The call may be made again.",
+  UNSUPPORTED: "Not run: the browser isn't available yet on the Mac you run on.",
 } as const;
 
 const ACTION_FIELD_WORDS: ReadonlyMap<unknown, string> = new Map([
@@ -164,7 +162,6 @@ export interface BrowserCall {
   readonly browserSession: string;
   readonly conversationId: string;
   readonly transcript: ConversationTarget;
-  readonly openSandbox: () => PromiseLike<void>;
 }
 
 export function browserNotRun(reason: string): BrowserToolResult {
@@ -387,7 +384,7 @@ const RECORDING_REFUSAL = {
   NOT_STARTED: "the recorder could not reach the browser; try record again",
   [RECORDING_FAILURE.EMPTY]: "the browser drew nothing while it was recorded",
   [RECORDING_FAILURE.UNREACHABLE]: "the recorder could not reach the browser",
-  [RECORDING_FAILURE.TOO_LARGE]: recordingTooLarge(CONVERSATION_PICTURE_BOUNDS.MAX_BYTES),
+  [RECORDING_FAILURE.TOO_LARGE]: recordingTooLarge(MAX_MEDIA_FILE_BYTES),
 } as const;
 
 function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | DatabaseServices> {
@@ -401,7 +398,7 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
         .startRecording(
           call.browserSession,
           BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS,
-          CONVERSATION_PICTURE_BOUNDS.MAX_BYTES,
+          MAX_MEDIA_FILE_BYTES,
         )
         .pipe(Effect.mapError(unreachable));
 
@@ -423,7 +420,7 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
         const reserved = yield* reserveAttachmentUpload;
 
         const read = yield* browser
-          .stopRecording(call.browserSession, CONVERSATION_PICTURE_BOUNDS.MAX_BYTES, reserved)
+          .stopRecording(call.browserSession, MAX_MEDIA_FILE_BYTES, reserved)
           .pipe(
             Effect.catchTags({
               BrowserUnreachable: (failure) => Effect.fail(unreachable(failure)),
@@ -519,12 +516,6 @@ export function runBrowserTool(
   const { actions } = read.success;
 
   return Effect.gen(function* () {
-    const opened = yield* Effect.result(
-      Effect.tryPromise({ try: async () => call.openSandbox(), catch: () => "not opened" }),
-    );
-
-    if (Result.isFailure(opened)) return browserNotRun(BROWSER_TOOL_REFUSAL.NO_SANDBOX);
-
     const ran = yield* Effect.result(
       Effect.scoped(
         Effect.gen(function* () {
@@ -548,6 +539,10 @@ export function runBrowserTool(
     if (Result.isFailure(ran)) {
       if (!Predicate.isTagged(ran.failure, "BrowserUnreachable"))
         return yield* Effect.fail(ran.failure);
+
+      if (ran.failure.reason === BROWSER_UNREACHABLE.UNSUPPORTED) {
+        return browserNotRun(BROWSER_TOOL_REFUSAL.UNSUPPORTED);
+      }
 
       return browserNotRun(`${BROWSER_TOOL_REFUSAL.UNREACHABLE} ${ran.failure.message}.`);
     }

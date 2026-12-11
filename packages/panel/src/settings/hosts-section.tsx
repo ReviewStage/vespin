@@ -1,4 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import type { ThisMacHostSetAnswerView } from "@repo/features/agent-view";
 import { DEVICE_STANDING } from "@repo/features/agent-wire";
 import { DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
 import type { HostLine } from "@repo/features/host-live";
@@ -188,12 +189,32 @@ const THIS_MAC_REMOVE = {
   running: "Removing",
 } as const;
 
+function turnOnFailedWords(answer: ThisMacHostSetAnswerView | undefined): string {
+  if (answer === undefined || !("failure" in answer)) return THIS_MAC_WORDS.TURN_ON_FAILED;
+
+  if (answer.anotherAccount === true) return ANOTHER_ACCOUNTS_WORDS;
+
+  return answer.outsideApplications === undefined
+    ? THIS_MAC_WORDS.TURN_ON_FAILED
+    : `Move ${answer.outsideApplications.appName} to your Applications folder and open it from there, then turn on this Mac.`;
+}
+
 type DeleteFoldersWordsResult = { readonly label: string; readonly detail: string };
 
+const KEPT_VMS_WORDS =
+  "Left unchecked, its VMs are stopped and kept, and a paused one stays paused, keeping its memory on disk.";
+
 function deleteFoldersWords(count: number): DeleteFoldersWordsResult {
+  if (count === 0) {
+    return {
+      label: "Delete any VMs it ran agents in",
+      detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
+    };
+  }
+
   return {
-    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents`,
-    detail: "Work in them that wasn't pushed goes with them.",
+    label: `Delete its agents' ${count === 1 ? "folder" : `${count} folders`} in ~/.vespin/agents and any VMs it ran agents in`,
+    detail: `Work in them that wasn't pushed goes with them. ${KEPT_VMS_WORDS}`,
   };
 }
 
@@ -565,9 +586,8 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
       .catch(() => undefined)
       .then((answer) => {
         if (answer !== undefined && !("failure" in answer)) return;
-        const anotherAccounts = answer !== undefined && answer.anotherAccount === true;
         showToast({
-          words: anotherAccounts ? ANOTHER_ACCOUNTS_WORDS : THIS_MAC_WORDS.TURN_ON_FAILED,
+          words: turnOnFailedWords(answer),
           replayUnmasked: true,
           tone: STATUS_TONE.DANGER,
           failure: { surface: FAILURE_SURFACE.THIS_MAC_SET, cause: answer },
@@ -582,7 +602,7 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
     send: () =>
       turnThisMacOff({
         on: false,
-        deleteFolders: deleteFolders || agentFolders === 0,
+        deleteFolders,
       }),
     answered: (answer) => {
       if ("failure" in answer) {
@@ -868,15 +888,13 @@ export function HostsSection({ signedIn }: { signedIn: boolean }): React.JSX.Ele
         confirm={turningOff}
         question={{ ...THIS_MAC_REMOVE, loss: CONFIRM_LOSS.IRREVERSIBLE, replayUnmasked: true }}
       >
-        {agentFolders === 0 ? null : (
-          <Checkbox
-            checked={deleteFolders}
-            onChange={setDeleteFolders}
-            detail={deleteFoldersWords(agentFolders).detail}
-          >
-            {deleteFoldersWords(agentFolders).label}
-          </Checkbox>
-        )}
+        <Checkbox
+          checked={deleteFolders}
+          onChange={setDeleteFolders}
+          detail={deleteFoldersWords(agentFolders).detail}
+        >
+          {deleteFoldersWords(agentFolders).label}
+        </Checkbox>
       </ConfirmDialog>
       {connecting === undefined || !signedIn ? null : (
         <HostConnectDialog key={connecting} code={connecting} onClose={closeConnect} />

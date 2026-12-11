@@ -1,8 +1,7 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Cause, Clock, Data, Effect, Predicate, type Redacted } from "effect";
-import type { SandboxReleaseSweep } from "../agents/session-sandboxes.js";
+import { Cause, Clock, Data, Effect, type Redacted } from "effect";
 import {
   bearerMatchesSecret,
   errorResponse,
@@ -15,20 +14,13 @@ import { type LateCatches, lateCatches } from "./late-catch.js";
 type SweepRead<A> = Effect.Effect<A, unknown, DatabaseServices | SandboxRegistry>;
 
 interface MaintenanceSweeps {
-  pruneSyncLog: (now: number) => SweepRead<number>;
-  reconcileAgents: (now: number, late: LateCatches) => SweepRead<number>;
-  republishTurns: (now: number, late: LateCatches) => SweepRead<number>;
   putAwaySandboxes: (now: number) => SweepRead<number>;
-  resumeWaitedTurns: (now: number, late: LateCatches) => SweepRead<number>;
-  releaseHeldPushes: (now: number, late: LateCatches) => SweepRead<number>;
-  refreshLiveActivities: (now: number, late: LateCatches) => SweepRead<number>;
   markAwayHosts: (now: number, late: LateCatches) => SweepRead<number>;
   markCommandsAway: (now: number, late: LateCatches) => SweepRead<number>;
-  pruneMachineAsks: (now: number) => SweepRead<number>;
-  releaseSandboxes: (now: number) => SweepRead<SandboxReleaseSweep>;
   releaseDeletedSandboxes: (now: number) => SweepRead<number>;
   pruneSandboxRecords: (now: number) => SweepRead<number>;
   purgeAttachmentBlobs: (now: number, late: LateCatches) => SweepRead<number>;
+  nudgeQuietTasks: (now: number, late: LateCatches) => SweepRead<number>;
 }
 
 interface SweepMonitor {
@@ -42,20 +34,13 @@ export interface MaintenanceSweepOptions extends MaintenanceSweeps {
 }
 
 interface MaintenanceSweepAnswer {
-  syncLog: Swept<number>;
-  turns: Swept<number>;
-  republished: Swept<number>;
   putAway: Swept<number>;
-  resumed: Swept<number>;
-  heldPushes: Swept<number>;
-  liveActivities: Swept<number>;
   awayHosts: Swept<number>;
   commandsAway: Swept<number>;
-  machineAsks: Swept<number>;
-  sandboxReleases: Swept<SandboxReleaseSweep>;
   deletedSandboxes: Swept<number>;
   sandboxRecords: Swept<number>;
   attachmentBlobs: Swept<number>;
+  quietTasks: Swept<number>;
 }
 
 const SWEEP_FAILED = { failed: true } as const;
@@ -82,20 +67,17 @@ const DUE_BASIS = {
 
 type DueBasis = (typeof DUE_BASIS)[keyof typeof DUE_BASIS];
 
-const actedOf = (swept: number | SandboxReleaseSweep | typeof SWEEP_FAILED): number =>
-  Predicate.isNumber(swept) ? swept : "published" in swept ? swept.published : 0;
-
-const counted = <A extends number | SandboxReleaseSweep>(
+const counted = (
   name: string,
   basis: DueBasis,
-  run: (late: LateCatches) => SweepRead<A>,
-): SweepRead<Swept<A>> =>
+  run: (late: LateCatches) => SweepRead<number>,
+): SweepRead<Swept<number>> =>
   Effect.gen(function* () {
     const late = lateCatches();
     const swept = yield* isolated(name, run(late));
 
     if (swept !== SWEEP_FAILED) {
-      const acted = actedOf(swept);
+      const acted = swept;
 
       yield* Effect.logInfo("a maintenance sweep job ran").pipe(
         Effect.annotateLogs({
@@ -116,34 +98,12 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   return {
-    syncLog: yield* counted("pruneSyncLog", DUE_BASIS.NONE, () => sweeps.pruneSyncLog(now)),
-    turns: yield* counted("reconcileAgents", DUE_BASIS.ROW, (late) =>
-      sweeps.reconcileAgents(now, late),
-    ),
-    republished: yield* counted("republishTurns", DUE_BASIS.ROW, (late) =>
-      sweeps.republishTurns(now, late),
-    ),
     putAway: yield* counted("putAwaySandboxes", DUE_BASIS.NONE, () => sweeps.putAwaySandboxes(now)),
-    resumed: yield* counted("resumeWaitedTurns", DUE_BASIS.ROW, (late) =>
-      sweeps.resumeWaitedTurns(now, late),
-    ),
-    heldPushes: yield* counted("releaseHeldPushes", DUE_BASIS.ROW, (late) =>
-      sweeps.releaseHeldPushes(now, late),
-    ),
-    liveActivities: yield* counted("refreshLiveActivities", DUE_BASIS.ROW, (late) =>
-      sweeps.refreshLiveActivities(now, late),
-    ),
     awayHosts: yield* counted("markAwayHosts", DUE_BASIS.ROW, (late) =>
       sweeps.markAwayHosts(now, late),
     ),
     commandsAway: yield* counted("markCommandsAway", DUE_BASIS.ROW, (late) =>
       sweeps.markCommandsAway(now, late),
-    ),
-    machineAsks: yield* counted("pruneMachineAsks", DUE_BASIS.NONE, () =>
-      sweeps.pruneMachineAsks(now),
-    ),
-    sandboxReleases: yield* counted("releaseSandboxes", DUE_BASIS.NONE, () =>
-      sweeps.releaseSandboxes(now),
     ),
     deletedSandboxes: yield* counted("releaseDeletedSandboxes", DUE_BASIS.NONE, () =>
       sweeps.releaseDeletedSandboxes(now),
@@ -153,6 +113,9 @@ const sweepAll = /* @__PURE__ */ Effect.fn("web/sweepAll")(function* (
     ),
     attachmentBlobs: yield* counted("purgeAttachmentBlobs", DUE_BASIS.ROW, (late) =>
       sweeps.purgeAttachmentBlobs(now, late),
+    ),
+    quietTasks: yield* counted("nudgeQuietTasks", DUE_BASIS.ROW, (late) =>
+      sweeps.nudgeQuietTasks(now, late),
     ),
   };
 });

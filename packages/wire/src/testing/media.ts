@@ -53,3 +53,12 @@ export function m4aBytes(): Uint8Array {
     ...mp4Box("moov", mp4Box("trak", mp4Box("mdia", handler))),
   ]);
 }
+
+export function mp4Padded(mp4: Uint8Array, byteCount: number): Uint8Array {
+  const padded = new Uint8Array(byteCount);
+  padded.set(mp4);
+  new DataView(padded.buffer).setUint32(mp4.length, byteCount - mp4.length);
+  padded.set(ascii("free"), mp4.length + 4);
+
+  return padded;
+}

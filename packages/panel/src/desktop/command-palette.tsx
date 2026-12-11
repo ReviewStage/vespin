@@ -7,7 +7,7 @@ import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { holderName, type InboxAnyHolder, type InboxListed } from "@repo/features/inbox-list-model";
 import { formatCount } from "@repo/features/number-format";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
-import { cardTitle } from "@repo/features/plain-words";
+import { storedTitle } from "@repo/features/plain-words";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SEARCH_FOUND_KIND, SHOW_ALL } from "@repo/features/search-found-model";
 import { GO_TO, GO_TO_TITLE, GO_TO_WORDS, type GoTo } from "@repo/features/search-go-to-model";
@@ -56,6 +56,7 @@ import {
   SETTINGS_PAGE_LIST,
   type SettingsSubPage,
   type SettingsView,
+  settingsPageFormerTitles,
   settingsSubNamed,
 } from "@repo/settings/settings-views";
 import {
@@ -447,6 +448,7 @@ interface PaletteRow {
   loose?: boolean | undefined;
   onChoose: () => void;
   replayMasked?: boolean | undefined;
+  replayPrivate?: boolean | undefined;
 }
 
 type RowWords = Pick<PaletteRow, "label" | "terms" | "taskKey" | "keywords" | "loose">;
@@ -663,6 +665,7 @@ function fileRow(path: string, open: (path: string) => void): PaletteRow {
   return {
     ...fileLook(path),
     replayMasked: true,
+    replayPrivate: true,
     loose: true,
     card: <FileCard path={path} />,
     onChoose: () => open(path),
@@ -797,6 +800,7 @@ function taskRows(
 
       return {
         replayMasked: true,
+        replayPrivate: true,
         icon: tabLook({ kind: TAB_KIND.PLAN, name: task.name, status: task.status }).icon,
         detail:
           madeBy === null
@@ -838,14 +842,18 @@ interface PanelOfferDoors {
 function paletteEntries(entry: AddEntry): readonly AddEntry[] {
   const { submenu, ...row } = entry.row;
 
+  if (row.disabled !== undefined) return [];
+
   if (submenu === undefined) return [entry];
 
-  return submenu.rows.map((choice) => ({
-    row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
-    endMark: isValidElement(choice.end) ? choice.end : undefined,
-    card: choice.card,
-    onPick: () => submenu.onPick(choice.id),
-  }));
+  return submenu.rows
+    .filter((choice) => choice.disabled === undefined)
+    .map((choice) => ({
+      row: { ...row, detail: choice.label, terms: [row.label, choice.label] },
+      endMark: isValidElement(choice.end) ? choice.end : undefined,
+      card: choice.card,
+      onPick: () => submenu.onPick(choice.id),
+    }));
 }
 
 function agentRows(
@@ -878,16 +886,11 @@ function agentRows(
     onPick: () => tasks.onShowAgent(taskId, entry.row.id),
   }));
 
-  const holder = holdsTaskPanel(tasks, inboxStanding)
-    ? SIDE_PANEL_HOLDER.TASK
-    : SIDE_PANEL_HOLDER.INBOX;
+  const pages = tasks.pages ?? [];
 
-  const inboxHeld = holder === SIDE_PANEL_HOLDER.INBOX;
-  const pages = (inboxHeld ? tasks.inboxView.pages : tasks.pages) ?? [];
-
-  const places = opensTaskItems(tasks, inboxStanding)
+  const places = holdsTaskPanel(tasks, inboxStanding)
     ? panelOffers({
-        holder,
+        holder: SIDE_PANEL_HOLDER.TASK,
         taskId,
         panel: tasks.sidePanel,
         agents: taskAgents,
@@ -1068,7 +1071,7 @@ function inboxWords(
   wordsOf: InboxSearch["wordsOf"],
   links: PlainLinkNames,
 ): RowWords {
-  const title = cardTitle(item.title, links);
+  const title = storedTitle(item.title, links);
 
   return { label: title, terms: [title, holderName(holder)], keywords: wordsOf(item) };
 }
@@ -1159,10 +1162,14 @@ function commandLabel(command: AppCommand, experiments: ExperimentChoices): stri
   return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
 }
 
+function placeName(command: AppCommand, label: string): string {
+  return command === APP_COMMAND.HOME ? label : label.toLowerCase();
+}
+
 function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
   const label = commandLabel(command, experiments);
 
-  return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
+  return PLACE_COMMANDS.has(command) ? `Go to ${placeName(command, label)}` : label;
 }
 
 function actionRows(
@@ -1270,15 +1277,6 @@ type InboxStanding = Pick<InboxView, "open" | "chosen">;
 
 function holdsTaskPanel(tasks: TasksControl, inbox: InboxStanding): boolean {
   return tasks.agentView.agentId === undefined && !inbox.open;
-}
-
-function opensTaskItems(tasks: TasksControl, inbox: InboxStanding): boolean {
-  if (holdsTaskPanel(tasks, inbox)) return true;
-
-  if (tasks.agentView.agentId !== undefined || !inbox.open) return false;
-  const { chosen } = inbox;
-
-  return chosen !== undefined && "taskId" in chosen && chosen.taskId === tasks.activeTaskId;
 }
 
 function copyLinkRows(
@@ -1474,7 +1472,7 @@ function settingsPageRows(
       icon,
       label: title,
       terms: [title],
-      keywords: [title, SETTINGS_WORD],
+      keywords: [title, SETTINGS_WORD, ...settingsPageFormerTitles(page)],
       onChoose: () => open(page),
     };
   });
@@ -1586,6 +1584,7 @@ function paletteItem(
     hint: end,
     card: row.card,
     replayMasked: row.replayMasked,
+    replayPrivate: row.replayPrivate,
     words: row.label,
     onSelect: row.onChoose,
   };
@@ -1625,7 +1624,7 @@ function PaletteFilters({
           items={filters.map((each) => ({ value: each, label: FILTER_LABEL[each] }))}
           value={filter}
           onChange={onFilter}
-          look={CHOICE_BAR_LOOK.FILL}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
           size={CHOICE_BAR_SIZE.COMPACT}
           focus={CHOICE_BAR_FOCUS.NONE}
         />
@@ -1987,7 +1986,7 @@ const PaletteBody = memo(function PaletteBody({
   const repository = (taskId === undefined ? undefined : rows.task(taskId))?.repository ?? null;
 
   const filesOpen =
-    opensTaskItems(tasks, inboxStanding) && taskId !== undefined && repository !== null;
+    holdsTaskPanel(tasks, inboxStanding) && taskId !== undefined && repository !== null;
 
   const filesAsked = open && filesOpen && (filter === PALETTE_FILTER.FILES || tokens.length > 0);
 

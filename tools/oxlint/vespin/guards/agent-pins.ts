@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -10,6 +11,8 @@ const RUNNER = "packages/agent-runner";
 const HOST_DOCKERFILE = "apps/web/agent-image/host.Dockerfile";
 const PROVISION = "apps/web/agent-image/provision.sh";
 const CLOUD_PROVISION = "apps/web/agent-image/cloud-provision.sh";
+const HOST_IMAGE_PIN = "apps/web/agent-image/host-image.json";
+const HOST_IMAGE_SOURCES = [HOST_DOCKERFILE, PROVISION, "apps/web/agent-image/tmux.conf"];
 
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
@@ -59,6 +62,8 @@ interface AgentPins {
   readonly provisionPins: Readonly<Record<string, string>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
   readonly hostDockerfile: string;
+  readonly hostImageSources: string;
+  readonly pinnedHostImageSources: string;
 }
 
 function pinProblems(pins: AgentPins): readonly string[] {
@@ -134,6 +139,11 @@ function pinProblems(pins: AgentPins): readonly string[] {
       );
     }
   }
+  differ(
+    `${HOST_IMAGE_PIN}'s sources against the host image's sources: dispatch CI on main, whose Publish the host agent image job prints the pin`,
+    pins.pinnedHostImageSources,
+    pins.hostImageSources,
+  );
   return problems;
 }
 
@@ -145,6 +155,12 @@ function assignedValues(root: string, file: string, assignment: RegExp): Record<
     values[name] = value;
   }
   return values;
+}
+
+function hostImageSources(root: string): string {
+  const digest = createHash("sha256");
+  for (const file of HOST_IMAGE_SOURCES) digest.update(readFileSync(path.join(root, file)));
+  return digest.digest("hex");
 }
 
 function nodeDownloads(pins: Record<string, unknown>): NodeDownload[] {
@@ -249,6 +265,11 @@ async function readPins(root: string): Promise<AgentPins> {
     provisionPins: assignedValues(root, PROVISION, /^readonly ([A-Z_]+)=(\S+)$/gmu),
     hostNodeDownloads: nodeDownloads(pins),
     hostDockerfile: readFileSync(path.join(root, HOST_DOCKERFILE), "utf8"),
+    hostImageSources: hostImageSources(root),
+    pinnedHostImageSources: text(
+      readJson(root, HOST_IMAGE_PIN).sources,
+      `${HOST_IMAGE_PIN}'s sources`,
+    ),
   };
 }
 

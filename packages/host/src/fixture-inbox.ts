@@ -126,6 +126,7 @@ import { laterRowOn } from "@repo/features/later-words";
 import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { MachineAskLine } from "@repo/features/machine-ask-live";
+import type { MachineUsage } from "@repo/features/machine-command-wire";
 import type { MachineLine } from "@repo/features/machine-live";
 import {
   chatEditPressed,
@@ -282,6 +283,12 @@ import {
 } from "./fixture-orchestrator-agent.js";
 import { fixtureChanges, fixtureGeneratedChapters } from "./fixture-pull-requests.js";
 import {
+  fixtureSetupChat,
+  fixtureSetupIntegrations,
+  fixtureSetupItems,
+  fixtureSetupTranscript,
+} from "./fixture-setup-cards.js";
+import {
   FIXTURE_IDS,
   FIXTURE_MANAGER_PAGE,
   FIXTURE_PAGE,
@@ -408,7 +415,12 @@ const MANAGER_ASKED = {
 } as const;
 
 function fromManagerChat(chatId: string): NonNullable<TaskSummary["fromMessage"]> {
-  return { agentId: AGENT.MANAGER, chatId, how: FROM_MESSAGE_HOW.NAMED };
+  return {
+    agentId: AGENT.MANAGER,
+    chatId,
+    how: FROM_MESSAGE_HOW.NAMED,
+    requesterUserId: ADA.userId,
+  };
 }
 
 const MODEL = "anthropic/claude-opus-5.5";
@@ -595,7 +607,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
         },
       ),
     ],
-    { unread: true },
+    { unread: true, fromMessage: fromManagerChat(MANAGER_ASKED.INVITES) },
   ),
   item(2, AGENT.INVITES, "preview-migration", "Run the memberships migration on preview?", [
     agentSaid(
@@ -1037,11 +1049,16 @@ const AGENT_INBOXES = {
       "c81f0b37",
       "Merge #128 now?",
       [
-        agentSaid(620, 114 * MINUTE, "Merge #128 now, or wait for the audit log line?", {
-          type: INBOX_ASK.DECIDE,
-          options: [{ label: "Merge now" }, { label: "Wait" }],
-          status: INBOX_ASK_STATUS.ANSWERED,
-        }),
+        agentSaid(
+          620,
+          114 * MINUTE,
+          "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
+          {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Merge now" }, { label: "Wait" }],
+            status: INBOX_ASK_STATUS.ANSWERED,
+          },
+        ),
         adaSaid(621, 112 * MINUTE, "Merge it, the dialog looks right.", {
           ask: fixtureId(620),
           reply: INBOX_REPLY.CHOSE,
@@ -1212,9 +1229,12 @@ const ASKS_MANAGER_ITEMS: readonly InboxItem[] = [
 
 const DEVICE_ITEMS = [...DEVICE_INBOXES.values(), AGENT_INBOXES[AGENT.MANAGER]].flat();
 
+const SETUP_STARTED = LANDED - 3 * HOUR;
+
 const ASKS_AGENT_INBOXES = {
   ...AGENT_INBOXES,
   [AGENT.MANAGER]: [...AGENT_INBOXES[AGENT.MANAGER], ...ASKS_MANAGER_ITEMS],
+  [AGENT.CHIEF_OF_STAFF]: fixtureSetupItems(AGENT.CHIEF_OF_STAFF, ADA, SETUP_STARTED),
 } satisfies Readonly<Record<string, readonly InboxItem[]>>;
 
 const LARGE_THREADS = 600;
@@ -1938,6 +1958,36 @@ const HOSTS: readonly HostLine[] = [
   },
 ];
 
+const RUNNING_ON_HOST: ReadonlyMap<string, NonNullable<WorkspaceMachine["running"]>> = new Map([
+  [
+    HOSTS[0]?.id ?? "",
+    [
+      { id: AGENT.INVITES, name: "Build teammate invitations", taskId: TASK.INVITES },
+      { id: AGENT.DIGEST, name: "Send the weekly digest", taskId: TASK.DIGEST },
+    ],
+  ],
+]);
+
+const USAGE_ON_HOST: ReadonlyMap<string, MachineUsage> = new Map([
+  [HOSTS[0]?.id ?? "", { cpu: 34, memory: 72 }],
+]);
+
+function usageOnHost(host: (typeof HOSTS)[number]): { usage: MachineUsage } | undefined {
+  const usage = USAGE_ON_HOST.get(host.id);
+
+  return host.away === true || usage === undefined ? undefined : { usage };
+}
+
+const GRACE_MACHINE: WorkspaceMachine = {
+  id: "5c2e8a71-4b9d-4f36-a0e2-7d1b3c5e9f48",
+  name: "Grace's Mac Studio",
+  platform: DEVICE_PLATFORM.DARWIN,
+  userId: GRACE.userId,
+  online: true,
+  running: [{ id: AGENT.FLAKE_CHECK, name: "Find why the rounding test flakes", taskId: null }],
+  usage: { cpu: 93, memory: 58 },
+};
+
 const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
   host.platform === undefined
     ? []
@@ -1948,9 +1998,19 @@ const ADA_MACHINES: readonly WorkspaceMachine[] = HOSTS.flatMap((host) =>
           platform: host.platform,
           userId: ADA.userId,
           online: host.away !== true,
+          running: RUNNING_ON_HOST.get(host.id) ?? [],
+          ...usageOnHost(host),
         },
       ],
 );
+
+const WORKSPACE_MACHINES: readonly WorkspaceMachine[] = [...ADA_MACHINES, GRACE_MACHINE];
+
+function workspaceMachinesOf(userId: string | undefined): readonly WorkspaceMachine[] {
+  return userId === undefined
+    ? WORKSPACE_MACHINES
+    : WORKSPACE_MACHINES.filter((machine) => machine.userId === userId);
+}
 
 const MACHINES: readonly MachineLine[] = HOSTS.map((host, index) => ({
   id: host.id,
@@ -2989,7 +3049,7 @@ const MANAGER_CHAT: AppManagerChat = {
       authorKind: MANAGER_CHAT_AUTHOR.AGENT,
       authorUserId: null,
       authorName: "Release manager",
-      text: "#128, Invite a teammate by email. Its checks pass, and it waits on your review.",
+      text: "Merge #128 now, or wait for the audit log line? Its checks pass, and it waits on your review.",
       attachments: [
         {
           id: FIXTURE_DIALOG_PICTURE_ID,
@@ -3490,6 +3550,14 @@ function stagedTranscripts(
         { ...held[agentId], [OWN_TRANSCRIPT]: { rows } },
       ]),
     ),
+    ...(profile === RUN_PROFILE.INBOX_ASKS
+      ? {
+          [AGENT.CHIEF_OF_STAFF]: {
+            ...held[AGENT.CHIEF_OF_STAFF],
+            [OWN_TRANSCRIPT]: { rows: fixtureSetupTranscript(ADA, SETUP_STARTED) },
+          },
+        }
+      : undefined),
   };
 
   STAGED_TRANSCRIPTS.set(held, staged);
@@ -4036,7 +4104,12 @@ function stagedInboxAppState(
                   ? TOP_RELEASE_MANAGER.chat
                   : reactedManagerChat(),
       },
-      [AGENT.CHIEF_OF_STAFF]: { rows: CHIEF_OF_STAFF_CHAT },
+      [AGENT.CHIEF_OF_STAFF]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_ASKS
+            ? fixtureSetupChat(CHIEF_OF_STAFF_CHAT, ADA, SETUP_STARTED)
+            : CHIEF_OF_STAFF_CHAT,
+      },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
@@ -4061,13 +4134,20 @@ function stagedInboxAppState(
     [LIVE_READ.SHOWN_AGENTS]: Object.fromEntries(
       stagedAgents().map((agent) => [agent.id, { rows: stagedAgentPage(agent) }]),
     ),
-    [LIVE_READ.INTEGRATIONS]: { [ADA.userId]: { rows: INTEGRATIONS } },
+    [LIVE_READ.INTEGRATIONS]: {
+      [ADA.userId]: {
+        rows:
+          state.run.profile === RUN_PROFILE.INBOX_ASKS
+            ? fixtureSetupIntegrations(INTEGRATIONS)
+            : INTEGRATIONS,
+      },
+    },
     [LIVE_READ.INTEGRATION_TOOLS]: INTEGRATION_TOOLS,
     [LIVE_READ.WORKSPACE_MEMBERS]: { [FIXTURE_IDS.WORKSPACE]: { rows: MEMBERS } },
     [LIVE_READ.PERSON_MACHINES]: {
       [FIXTURE_IDS.WORKSPACE]: {
-        [ADA.userId]: { rows: ADA_MACHINES },
-        [GRACE.userId]: { rows: [] },
+        [ADA.userId]: { rows: workspaceMachinesOf(ADA.userId) },
+        [GRACE.userId]: { rows: workspaceMachinesOf(GRACE.userId) },
       },
     },
     [LIVE_READ.MEMORIES]: {
@@ -5273,6 +5353,12 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.AGENTS_PICTURE]: ({ pictureId, playable }) => fixtureAgentPicture(pictureId, playable),
   [ACT_KIND.AGENTS_PART]: ({ agentId, messageId, index }) =>
     fixtureThinkingPart(agentId, messageId, index),
+  [ACT_KIND.AGENTS_CHAT_VERSIONS]: ({ messageId }) => ({
+    versions:
+      messageId === MANAGER_ASKED.INVITES
+        ? [{ text: "Get the invitations work ready to ship.", writtenAt: MANAGER_STARTED }]
+        : [],
+  }),
   [ACT_KIND.ACCOUNT_PICTURE_SOURCE]: (picture) => fixturePictureSource(picture),
   [ACT_KIND.ACCOUNT_PICTURE_HEADER]: () => ({ failure: PICTURE_SOURCE_FAILURE.UNOFFERED }),
   [ACT_KIND.AGENTS_TRANSCRIPT_OLDER]: () => ({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
@@ -5508,7 +5594,9 @@ const ANSWERS: StagedAnswers = {
       : asked.repository === INVITES_TREE.repository)
       ? { folder: INVITES_TREE }
       : { failure: TASK_CALL_FAILURE.UNANSWERED },
-  [ACT_KIND.WORKSPACE_MACHINES_READ]: () => ({ machines: ADA_MACHINES }),
+  [ACT_KIND.WORKSPACE_MACHINES_READ]: ({ workspaceId, userId }) => ({
+    machines: workspaceId === FIXTURE_IDS.WORKSPACE ? workspaceMachinesOf(userId) : [],
+  }),
   [ACT_KIND.HOSTS_ALLOWED_APPS]: () => ({ machines: [] }),
   [ACT_KIND.HOSTS_APP_ICON]: () => ({}),
   [ACT_KIND.AGENTS_BOOT]: ({ agentId }) => {

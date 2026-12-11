@@ -254,6 +254,7 @@ export const PRODUCT_SETTINGS_VIEW = {
   MEMORY: "memory",
   AGENTS: "agents",
   HOSTS: "hosts",
+  MACHINES: "machines",
   INTEGRATIONS: "integrations",
   MCP: "mcp",
   CLI: "cli",
@@ -295,6 +296,7 @@ export const PRODUCT_SURFACE = {
   SUBAGENT: "subagent",
   PERSON: "person",
   AUTOMATIONS: "automations",
+  MACHINES: "machines",
   BOARD: "board",
   ADMIN: "admin",
   SETTINGS: "settings",
@@ -343,6 +345,7 @@ export const PRODUCT_EXPERIMENT = {
   CHAT: "chat",
   FACTORY: "factory",
   AUTOMATIONS: "automations",
+  MACHINES: "machines",
   CODE_REVIEW: "code-review",
   VIDEO_CALLS: "video-calls",
   MEMORY: "memory",
@@ -365,6 +368,7 @@ export const PRODUCT_EXPERIMENT = {
   MERGE_QUEUE: "merge-queue",
   TURN_CHANGES: "turn-changes",
   REPLY_BUTTONS: "reply-buttons",
+  QUIET_TASK_NUDGES: "quiet-task-nudges",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
@@ -380,6 +384,7 @@ export const PRODUCT_EXPERIMENT = {
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
   MANAGER_ACTS_FOR_ASKER: "manager-acts-for-asker",
   STARTER_TASKS: "starter-tasks",
+  HOST_VMS: "host-vms",
 } as const;
 
 export type ProductExperiment =

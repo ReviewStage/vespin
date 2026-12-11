@@ -147,7 +147,7 @@ import { useWorkspaceRepositories } from "./use-start.js";
 const NO_TASK_IDS: readonly string[] = [];
 
 function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not go.`, error);
+  return (error) => console.error(`${what} failed.`, error);
 }
 
 export function useTasksWorkspace(): Workspace | undefined {
@@ -1023,7 +1023,7 @@ export interface TaskOverview {
 }
 
 function documentRetryLost(cause: unknown): void {
-  console.error("Reading the description again did not go.", cause);
+  console.error("Failed to refetch the description.", cause);
 }
 
 const listedOnce = new Set<string>();

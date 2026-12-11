@@ -9,21 +9,14 @@ import type {
   Ref,
   RefObject,
 } from "react";
-import {
-  Children,
-  isValidElement,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "../../cn.js";
-import { cssCustomProperties } from "../../css.js";
 import { CloseIcon } from "../../icons/lucide-glyphs.js";
 import { joinRefs } from "../../join-refs.js";
 import { ReplayWords } from "../../session-replay-marks.js";
 import type { StatusTone } from "../../status-tone.js";
+import { UNDERLINE_BAR } from "../../underline-bar.js";
 import { useClipped } from "../../use-clipped.js";
 import { ANNOUNCE, announce } from "../announcer/announcer.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
@@ -47,7 +40,7 @@ const ANCHORED = '[data-anchored="true"]';
 const STRIP =
   "ui-tabs relative flex min-w-0 items-center gap-list-gap overscroll-x-contain [scrollbar-width:none]";
 
-const PILL = "ui-tab flex items-center rounded-control text-label font-label";
+const TAB_BOX = "ui-tab flex items-center rounded-control text-label font-label";
 
 const TAB_BUTTON =
   "ui-tab-button relative flex min-w-0 flex-[1_1_auto] items-center gap-icon-gap h-control m-0 [border:0] rounded-[inherit] bg-transparent bg-none text-inherit [font:inherit]";
@@ -68,17 +61,9 @@ const UNREAD_TAB_NOTE = "New result";
 export const TABS_GROUND = {
   WELL: "well",
   GROUND: "ground",
-  FRAME: "frame",
 } as const;
 
 export type TabsGround = (typeof TABS_GROUND)[keyof typeof TABS_GROUND];
-
-export const TABS_MARK = {
-  PILL: "pill",
-  UNDERLINE: "underline",
-} as const;
-
-export type TabsMark = (typeof TABS_MARK)[keyof typeof TABS_MARK];
 
 export const TABS_FOLD = {
   GLYPH: "glyph",
@@ -183,7 +168,6 @@ function movableTabs(strip: HTMLElement | null): HTMLElement[] {
 export function Tabs({
   label,
   ground = TABS_GROUND.WELL,
-  mark = TABS_MARK.PILL,
   fold = TABS_FOLD.GLYPH,
   onMove,
   onFocusChange,
@@ -192,7 +176,6 @@ export function Tabs({
 }: {
   label: string;
   ground?: TabsGround | undefined;
-  mark?: TabsMark | undefined;
   fold?: TabsFold | undefined;
   onMove?: TabMove | undefined;
   onFocusChange?: ((focused: boolean) => void) | undefined;
@@ -208,7 +191,6 @@ export function Tabs({
   });
 
   const stripRef = useMemo(() => joinRefs(strip, roving.ref), [roving.ref]);
-  const count = Children.toArray(children).filter(isValidElement).length;
   const closedAt = useRef<number | undefined>(undefined);
   const revealed = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -308,9 +290,7 @@ export function Tabs({
       aria-label={label}
       className={STRIP}
       data-ground={ground}
-      data-mark={mark}
       data-fold={fold}
-      style={cssCustomProperties({ "--ui-tab-count": count })}
       onKeyDown={keyDown}
       onPointerDown={onPointerDown}
       onWheel={wheel}
@@ -334,6 +314,7 @@ export function Tab({
   icon,
   label,
   labelReplayUnmasked = false,
+  labelReplayPrivate = false,
   detail,
   detailTone,
   endMark,
@@ -355,6 +336,7 @@ export function Tab({
   icon?: React.JSX.Element | undefined;
   label: string;
   labelReplayUnmasked?: boolean | undefined;
+  labelReplayPrivate?: boolean | undefined;
   detail?: string | undefined;
   detailTone?: StatusTone | undefined;
   endMark?: React.JSX.Element | undefined;
@@ -415,7 +397,9 @@ export function Tab({
         className="ui-tab-label overflow-hidden whitespace-nowrap"
         data-overflow={String(clipped)}
       >
-        <ReplayWords unmasked={labelReplayUnmasked}>{label}</ReplayWords>
+        <ReplayWords unmasked={labelReplayUnmasked} privately={labelReplayPrivate}>
+          {label}
+        </ReplayWords>
         {detail === undefined ? null : (
           <>
             {" "}
@@ -453,13 +437,12 @@ export function Tab({
 
   return (
     <div
-      className={PILL}
+      className={cn(TAB_BOX, selected && UNDERLINE_BAR)}
       data-selected={String(selected)}
       data-closable={String(onClose !== undefined)}
       data-anchored={String(anchored)}
       data-unread={String(unread)}
       data-marked={String(endMark !== undefined)}
-      data-glyph={String(icon !== undefined)}
     >
       {editor === undefined ? (
         hung
@@ -505,6 +488,7 @@ export function TabCard({
   icon,
   label,
   labelReplayUnmasked = false,
+  labelReplayPrivate = false,
   detail,
   detailIcon,
   endMark,
@@ -517,6 +501,7 @@ export function TabCard({
   icon: ReactNode;
   label: string;
   labelReplayUnmasked?: boolean | undefined;
+  labelReplayPrivate?: boolean | undefined;
   detail?: string | undefined;
   detailIcon?: ReactNode;
   endMark?: ReactNode;
@@ -563,7 +548,9 @@ export function TabCard({
       <div className="ui-tab-card-name flex min-w-0 items-center gap-icon-gap px-0.5 whitespace-nowrap [--ui-glyph-size:var(--ui-menu-glyph)] [&>:is(svg,img)]:size-menu-glyph [&>:is(svg,img)]:flex-none [&>.ui-text]:min-w-0 [&>.ui-text]:flex-auto [&>.ui-text]:overflow-hidden [&>.ui-text]:text-ellipsis">
         {icon}
         <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL}>
-          <ReplayWords unmasked={labelReplayUnmasked}>{label}</ReplayWords>
+          <ReplayWords unmasked={labelReplayUnmasked} privately={labelReplayPrivate}>
+            {label}
+          </ReplayWords>
         </Text>
       </div>
       <div className="ui-tab-card-detail flex items-center gap-icon-gap-compact whitespace-nowrap [&>.ui-text]:min-w-0 [&>.ui-text]:overflow-hidden [&>.ui-text]:text-ellipsis">

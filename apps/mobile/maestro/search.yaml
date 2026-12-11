@@ -13,7 +13,7 @@ onFlowComplete:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 - runFlow:
     when:
@@ -132,7 +132,13 @@ onFlowComplete:
       - eraseText
       - inputText: "rounding"
       - assertVisible: "Ledger rounding"
-      - tapOn: "People"
+      - swipe:
+          from:
+            id: "Agents"
+          direction: LEFT
+      - waitForAnimationToEnd
+      - tapOn:
+          id: "People"
       - waitForAnimationToEnd
       - assertNotVisible: "Ledger rounding"
       - takeScreenshot: search-scope-people
@@ -177,11 +183,11 @@ onFlowComplete:
 - eraseText
 - inputText: "machine"
 - scrollUntilVisible:
-    element: "Machines"
+    element: "Your machines"
     direction: DOWN
 - waitForAnimationToEnd
 - takeScreenshot: search-settings-found
-- tapOn: "Machines"
+- tapOn: "Your machines"
 - extendedWaitUntil:
     visible: "Ada's MacBook Pro"
     timeout: 10000

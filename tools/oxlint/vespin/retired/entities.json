@@ -133,7 +133,7 @@
       }
     },
     {
-      "glyph": "HardHat",
+      "glyph": "Orbit",
       "allow": [
         "packages/panel/src/entities/",
         "packages/ui/src/icons/",

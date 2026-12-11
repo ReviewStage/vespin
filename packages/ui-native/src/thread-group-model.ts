@@ -1,6 +1,8 @@
-const RUN_REACH_MS = 5 * 60 * 1000;
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { type ChatRunMark, chatRunOpens } from "@repo/features/manager-chat-view";
 
 type Grouped = {
+  readonly id: string;
   readonly writer: {
     readonly name: string;
     readonly agent: boolean;
@@ -12,58 +14,83 @@ type Grouped = {
   readonly settles?: string | undefined;
 };
 
-function sameWriter(last: Grouped["writer"], next: Grouped["writer"]): boolean {
-  if (last.agent !== next.agent) return false;
+type Breaks = {
+  readonly alone: string | undefined;
+  readonly leads: readonly string[];
+  readonly asking: string | undefined;
+};
 
-  if (last.id !== undefined && next.id !== undefined) return last.id === next.id;
-
-  return last.name === next.name;
+function runMark({ writer, at }: Grouped): ChatRunMark {
+  return writer.agent
+    ? {
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorHandle: writer.id ?? writer.name,
+        createdAt: at,
+      }
+    : {
+        authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+        authorUserId: writer.id ?? null,
+        authorHandle: writer.name,
+        createdAt: at,
+      };
 }
 
-function joins(last: Grouped, next: Grouped): boolean {
-  if ((last.after?.length ?? 0) > 0) return false;
-
-  if (last.settles !== undefined || next.settles !== undefined) return false;
-
-  if ((last.pending === true) !== (next.pending === true)) return false;
-
+function breaksAfter(last: Grouped, breaks: Breaks): boolean {
   return (
-    sameWriter(last.writer, next.writer) && next.at >= last.at && next.at - last.at <= RUN_REACH_MS
+    last.id === breaks.alone ||
+    last.id === breaks.asking ||
+    (last.after?.length ?? 0) > 0 ||
+    last.settles !== undefined
   );
 }
 
-export function threadRuns<Message extends Grouped & { readonly id: string }>(
+function breaksBefore(next: Grouped, breaks: Breaks): boolean {
+  return (
+    next.id === breaks.alone ||
+    breaks.leads.includes(next.id) ||
+    next.id === breaks.asking ||
+    next.settles !== undefined
+  );
+}
+
+function joins(last: Grouped | undefined, next: Grouped, breaks: Breaks): boolean {
+  if (last === undefined) return false;
+
+  if (breaksAfter(last, breaks) || breaksBefore(next, breaks)) return false;
+
+  if (next.at < last.at) return false;
+
+  return (last.pending === true) === (next.pending === true);
+}
+
+export function threadRuns<Message extends Grouped>(
   messages: readonly Message[],
   alone?: string | undefined,
-  leads?: string | undefined,
+  leads: readonly string[] = [],
   asking?: string | undefined,
 ): readonly (readonly Message[])[] {
+  const breaks = { alone, leads, asking };
+  const opens = chatRunOpens(messages.map(runMark));
   const runs: Message[][] = [];
 
-  for (const message of messages) {
+  messages.forEach((message, index) => {
     const run = runs.at(-1);
-    const last = run?.at(-1);
 
-    const joinsRun =
-      run !== undefined &&
-      last !== undefined &&
-      last.id !== alone &&
-      last.id !== asking &&
-      message.id !== alone &&
-      message.id !== leads &&
-      message.id !== asking &&
-      joins(last, message);
-
-    if (joinsRun) run.push(message);
-    else runs.push([message]);
-  }
+    if (run !== undefined && opens[index] === false && joins(run.at(-1), message, breaks)) {
+      run.push(message);
+    } else {
+      runs.push([message]);
+    }
+  });
 
   return runs;
 }
 
-export function newestRuns<Message>(
+export function newestRuns<Message extends { readonly id: string }>(
   runs: readonly (readonly Message[])[],
   least: number,
+  holding?: string | undefined,
 ): readonly (readonly Message[])[] {
   let held = 0;
   let from = runs.length;
@@ -73,5 +100,8 @@ export function newestRuns<Message>(
     held += runs[from]?.length ?? 0;
   }
 
-  return from === 0 ? runs : runs.slice(from);
+  const holds = runs.findIndex((run) => run.some((message) => message.id === holding));
+  const start = holds === -1 ? from : Math.min(from, holds);
+
+  return start === 0 ? runs : runs.slice(start);
 }

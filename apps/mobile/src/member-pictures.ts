@@ -71,7 +71,7 @@ export function useHeldMembers(workspaceId: string | undefined): HeldMembers {
   const retry = useCallback(() => {
     if (workspaceId === undefined) return;
     acts[ACT_KIND.WORKSPACE_MEMBERS_RETRY]({ workspaceId }).catch((cause: unknown) =>
-      console.error("Reading the members again did not go.", cause),
+      console.error("Failed to refetch members.", cause),
     );
   }, [acts, workspaceId]);
 

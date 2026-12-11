@@ -270,7 +270,7 @@ export function DashboardScreen({
 
   const read = useQuery({
     ...adminMetricsQuery(reads, windowedReadQuery(hideAdmins, windowDays)),
-    enabled: !gate.heldAtGate(),
+    enabled: !gate.heldAtGate?.(),
   });
 
   const withdraw = useAdminSignOut(onSignOut);

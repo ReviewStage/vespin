@@ -55,8 +55,8 @@ export const hostRunnerUnitFiles = (arch: LinuxArch): readonly string[] => [
 ];
 
 export const CLAUDE_CODE_PIN = {
-  SDK_VERSION: "0.3.337",
-  VERSION: "2.1.337",
+  SDK_VERSION: "0.3.341",
+  VERSION: "2.1.341",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/claude-agent-sdk`,
   BINARY: "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
   LINK: "/usr/local/bin/claude",
@@ -65,14 +65,14 @@ export const CLAUDE_CODE_PIN = {
 export const CLAUDE_EXECUTABLE = `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY}`;
 
 export const CODEX_PIN = {
-  VERSION: "0.174.0",
+  VERSION: "0.175.0",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/codex`,
   LINK: "/usr/local/bin/codex",
   HOME: `/home/${AGENT_USER}/.codex`,
 } as const;
 
 export const CURSOR_SDK_PIN = {
-  VERSION: "1.5.5",
+  VERSION: "1.5.6",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/cursor-sdk`,
   ENTRY: "node_modules/@cursor/sdk/dist/esm/index.js",
 } as const;
@@ -186,10 +186,56 @@ export const NODE_MAC_PIN: AgentToolPin = {
   BINARY: "bin/node",
 };
 
+export const SMOLVM_VERSION = "1.40.5";
+
+const SMOLVM_RELEASE = `https://github.com/smol-machines/smolvm/releases/download/v${SMOLVM_VERSION}`;
+
+const SMOLVM_MEMBERS = [
+  "smolvm-bin",
+  "lib",
+  "agent-rootfs",
+  "storage-template.ext4.zst",
+  "overlay-template.ext4.zst",
+] as const;
+
+export const SMOLVM_LINUX_PINS: LinuxToolPins = {
+  x64: {
+    NAME: "smolvm",
+    VERSION: SMOLVM_VERSION,
+    ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-linux-x86_64.tar.gz`,
+    SHA256: "0e6270efcf0650bc6ead73e1e7ec745a0d2d1b53e58c957a1373654b96b6fa15",
+    BYTES: 59_438_332,
+    ROOT: `smolvm-${SMOLVM_VERSION}-linux-x86_64`,
+    MEMBERS: SMOLVM_MEMBERS,
+    BINARY: "smolvm-bin",
+  },
+  arm64: {
+    NAME: "smolvm",
+    VERSION: SMOLVM_VERSION,
+    ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-linux-arm64.tar.gz`,
+    SHA256: "e6ad6ac3a6bea9ffa879082ce91531f39e4c11e2551f6fc5a15be388655a46be",
+    BYTES: 56_793_733,
+    ROOT: `smolvm-${SMOLVM_VERSION}-linux-arm64`,
+    MEMBERS: SMOLVM_MEMBERS,
+    BINARY: "smolvm-bin",
+  },
+};
+
+export const SMOLVM_MAC_PIN: AgentToolPin = {
+  NAME: "smolvm",
+  VERSION: SMOLVM_VERSION,
+  ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-darwin-arm64.tar.gz`,
+  SHA256: "ca469fcffefb8d24f63e15d0d996b49c5ad641c92d3d2c8c4228fae8d964f36a",
+  BYTES: 47_946_254,
+  ROOT: `smolvm-${SMOLVM_VERSION}-darwin-arm64`,
+  MEMBERS: [...SMOLVM_MEMBERS, "overlay-default.ext4.zst"],
+  BINARY: "smolvm-bin",
+};
+
 const HOST_CLI_VERSION = {
-  CLAUDE_CODE: "0.3.337",
-  CODEX: "0.174.0",
-  CURSOR_SDK: "1.5.5",
+  CLAUDE_CODE: "0.3.341",
+  CODEX: "0.175.0",
+  CURSOR_SDK: "1.5.6",
   GH: "2.103.3",
 } as const;
 
@@ -197,29 +243,29 @@ export const CLAUDE_CODE_MAC_PIN: AgentToolPin = {
   NAME: "claude",
   VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
   ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-darwin-arm64/-/claude-agent-sdk-darwin-arm64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-  SHA256: "d85cd6c114191a9655018e6a8bbfd5a0e086a7b86029a676e73622c30dcfe8d8",
-  BYTES: 186_567_869,
+  SHA256: "4e7900ab349f6d7b43b1b5ef09b9c4b3370d2aa54c647e034d3ba588fc2b3bbb",
+  BYTES: 147_104_526,
   ROOT: "package",
   MEMBERS: ["claude"],
   BINARY: "claude",
   TEAM: "Q6L2SF6YDW",
-  FILES: { claude: "75b51a9f6ec341865954479a8ea2096e4831222816712b51bb32ace1ee45657f" },
+  FILES: { claude: "d8764aa714ef64a5b11dfc56015586a1c93f9d013444c721a86d9bc8b1fbebcd" },
 };
 
 export const CODEX_MAC_PIN: AgentToolPin = {
   NAME: "codex",
   VERSION: HOST_CLI_VERSION.CODEX,
   ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-darwin-arm64.tgz`,
-  SHA256: "e5a1b67b210b12e19e9c4b2e6d4718900bf11c2807e893f50e18c7fec930c543",
-  BYTES: 138_086_783,
+  SHA256: "8eb92d17b9bbab3bf8edbbf6cda926cdf0a312db184e3cd5ed77c3ee951360be",
+  BYTES: 138_533_890,
   ROOT: "package/vendor/aarch64-apple-darwin",
   MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
   BINARY: "bin/codex",
   TEAM: "2DC432GLL2",
   FILES: {
-    "bin/codex": "5a636cfee64f3f39399a37ba9808fdeb737c6d90c5534dfa90deab7b8b9126c7",
-    "bin/codex-code-mode-host": "24a9270b23b65f641f97a07ff2c33eee455b9a3be4e5891a716f04414129c3e2",
-    "codex-path/rg": "ec2f4783fe6e36050a8b466c997ebb2046ee2a8555c25c18a08cbdde1362df68",
+    "bin/codex": "6cfdeff82cf52e5495ccb87d4a319c212f8e1f547c80eb085fba5845598a28b8",
+    "bin/codex-code-mode-host": "11fd2919782f46e83848918fa8acb1850530f74cb944dfa8b4b16132587b153e",
+    "codex-path/rg": "749b03bbae23dafb5a30f367d7bdc21051203139b910e8359262112550e31972",
   },
 };
 
@@ -230,8 +276,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
   NAME: "cursor-sdk",
   VERSION: HOST_CLI_VERSION.CURSOR_SDK,
   ARCHIVE: npmArchive("@cursor/sdk", `sdk-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`),
-  SHA256: "a9d041aef6fd154c2ec1f9c58334767db323823838c6f881db28b8c8db302b95",
-  BYTES: 5_398_578,
+  SHA256: "a7ccf3a776e6b1647e5c4a1b9551d1389576bf0f6ed2b2bef7c24baf6a681a0d",
+  BYTES: 5_580_890,
   ROOT: "package",
   MEMBERS: ["package.json", "dist"],
   BINARY: "dist/esm/index.js",
@@ -241,15 +287,15 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox",
   ],
   FILES: {
-    "dist/esm/index.js": "de20b3b418c56aa4d06fb5e0d4f2c1972091f726957fb7752cd228911a6e5436",
+    "dist/esm/index.js": "2138d82fc6ad2e080ac306d2e97e7f9df5d1e3efced1ae822d0c292599bd3da9",
     "node_modules/@cursor/sdk-darwin-arm64/bin/rg":
-      "6eb125934d6b0803376f6cc1a107710f55fc2a4ad63f44b27d1761b4e98e8f00",
+      "738e0d24b8c3233a48c82a7449662f0dc92f1770a99ac182a6aabcc82f33196c",
     "node_modules/@cursor/sdk-darwin-arm64/bin/cursorsandbox":
-      "bd30d20f385a180664ea14b343285381f533deed008f05994726d9298981a563",
+      "02d80985de6e6183fd6710aff959a4be6dc097f94b956a1393b422b2e0afe6bf",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter/binding.node":
-      "567da2f4213b211b832d2c1c78e179111933e8da28342ad1754129f79ec72386",
+      "03dd26237662997d70eda7893f7bd0d8c4ee4c64c5f516a91def60b0a841a237",
     "node_modules/@cursor/sdk-darwin-arm64/vendor/tree-sitter-bash/binding.node":
-      "37f335d4a173b7c997c88ba21a7eea3ca55ea06b2e5b3126d3a3669ca717672c",
+      "4df32dbfd5e0e88140962b76962e93b4808ee5143f05f791ce0f548926c20fe3",
   },
   PARTS: [
     {
@@ -257,8 +303,8 @@ export const CURSOR_SDK_MAC_PIN: AgentToolPin = {
         "@cursor/sdk-darwin-arm64",
         `sdk-darwin-arm64-${HOST_CLI_VERSION.CURSOR_SDK}.tgz`,
       ),
-      SHA256: "30ddcf4c3819ef569fff0fcf923901bf32c80f18647c5ef3c05bc8e3b72e8201",
-      BYTES: 3_524_327,
+      SHA256: "a6790ace7ffb56591215a8888081b7cf5627c73b7c03354bff9dddbbfa16eff6",
+      BYTES: 3_406_010,
       ROOT: "package",
       INTO: "node_modules/@cursor/sdk-darwin-arm64",
     },
@@ -304,23 +350,23 @@ export const CLAUDE_CODE_LINUX_PINS: LinuxToolPins = {
     NAME: "claude",
     VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
     ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude-agent-sdk-linux-x64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-    SHA256: "c84566f0c5b307dea0c7acb44f1a6a2d0fd6850599e723dbebb100e99754f2fb",
-    BYTES: 196_161_342,
+    SHA256: "560349daa467195230024651fed27787e5b6a27e92fc7773e45547000bee1d2d",
+    BYTES: 152_620_365,
     ROOT: "package",
     MEMBERS: ["claude"],
     BINARY: "claude",
-    FILES: { claude: "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282" },
+    FILES: { claude: "7ed575937424744e244f16560d71438c1f4e77f3d1487b24d153d2750eb4baaa" },
   },
   arm64: {
     NAME: "claude",
     VERSION: HOST_CLI_VERSION.CLAUDE_CODE,
     ARCHIVE: `https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-arm64/-/claude-agent-sdk-linux-arm64-${HOST_CLI_VERSION.CLAUDE_CODE}.tgz`,
-    SHA256: "601a0656cc6454410606a93fc905d4f9d913e487c53bdf4c3a040b1857e94850",
-    BYTES: 194_088_945,
+    SHA256: "8df28c3fcaf3126292d313b026a77805280bb712ea495d5b399ddbbb7c51ad29",
+    BYTES: 156_638_644,
     ROOT: "package",
     MEMBERS: ["claude"],
     BINARY: "claude",
-    FILES: { claude: "1159d8c5981163c3c988f8f543f0314ae2decee19d9c97926bad203ce93fb5ca" },
+    FILES: { claude: "b406fb810df10643416b6699bcab0c64a4bb6c7a766b5c09a591ae0f7d3f6b91" },
   },
 };
 
@@ -329,15 +375,15 @@ export const CODEX_LINUX_PINS: LinuxToolPins = {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-x64.tgz`,
-    SHA256: "8e5c8e15326c377a93e4fc713120dfe3c3bb0f29582ec89d053ac8c36fb29052",
-    BYTES: 152_999_284,
+    SHA256: "ed34e2289ae637f7bf2bb7a128d6598ff8e14f1ee2b6949256bedd57d16fcce7",
+    BYTES: 153_619_436,
     ROOT: "package/vendor/x86_64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "3ad531ae35b6619a9a6545d8d337aefb6efe9a63c7595da813a2c1e837944c1f",
+      "bin/codex": "fa832e9d70ff4dd36ae29ac1fa3bfa58f37d4a54e5c0ebfa7b05829bdadf28b0",
       "bin/codex-code-mode-host":
-        "97fccc459ee93f9592217edeb50b203165f7a30792d817afbe5759ce159c02b1",
+        "8c1cefb32e25105532f6d2b39a846a5579a291b0b4b1ccd0622250a8c299af3a",
       "codex-path/rg": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
       "codex-resources/bwrap": "512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425",
     },
@@ -346,15 +392,15 @@ export const CODEX_LINUX_PINS: LinuxToolPins = {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-arm64.tgz`,
-    SHA256: "f31e3687226ad881b746dae00d8398c00883c694c69b5f8672bcf1ef0534b4f2",
-    BYTES: 155_233_583,
+    SHA256: "7acd68a257913d62da95f547c90f5cfe6cab14c4c23e174186a6035f90217423",
+    BYTES: 155_974_079,
     ROOT: "package/vendor/aarch64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "33a9518a5c8a23bb9e6706f57dae81db0dd48c2f7defd024edb3e060411806f7",
+      "bin/codex": "923388e6efdfe5aad451cbbbbbdb6942e4cb56d760f440a7c412ace24e77a752",
       "bin/codex-code-mode-host":
-        "a3b6ddf0fd15f6d67ece389ff59d3f68813f7bb6d699c76c99cf9e297d6f7f03",
+        "4b92001cf0b513370e4c51e7770cefc3f7400e01fe521546c28f795f60691684",
       "codex-path/rg": "f27e3e91d65cb9c31bbc607444a9d315ad5657ac4f2794991832d5d1f9e8b2f7",
       "codex-resources/bwrap": "0d784834f1674ff02aee25b42f2cbcfd27c5305863806cd6475d0eac8e33c378",
     },

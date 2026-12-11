@@ -1,11 +1,11 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { cn } from "../cn.js";
+import { REPLAY_PRIVATE } from "../session-replay-marks.js";
 
 export const TOOLTIP_GAP = 6;
 export const TOOLTIP_MARGIN = 6;
 
-export const TOOLTIP_SURFACE =
-  "ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]";
+export const TOOLTIP_SURFACE = `${REPLAY_PRIVATE} ui-tooltip font-sans text-tag font-tag origin-(--transform-origin) animate-tooltip-in data-leaving:pointer-events-none data-leaving:animate-tooltip-leave in-data-[ui-profile=desktop]:[-webkit-app-region:no-drag]`;
 
 function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
   return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;

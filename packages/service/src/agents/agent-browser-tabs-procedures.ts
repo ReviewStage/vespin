@@ -3,7 +3,7 @@ import type { BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, type Layer } from "effect";
 import type { HttpClient } from "effect/http";
-import { pathUuid, type UserIdResolver } from "../http/http-effect.js";
+import { HOSTED_REFUSAL, pathUuid, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import {
   handBackAgentBrowserTab,
@@ -33,6 +33,11 @@ const taskPlace = (taskId: string): BrowserTabsPlace => ({ taskId });
 
 const agentPlace = (agentId: string): BrowserTabsPlace => ({ agentId });
 
+const hostedOpen = (userId: string, open: Parameters<typeof openAgentBrowserTab>[1]) =>
+  openAgentBrowserTab(userId, open).pipe(
+    Effect.catchTag("BrowserUnsupported", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
+  );
+
 export function agentBrowserTabsProcedures(seams: AgentBrowserTabsProcedureSeams) {
   const member = hosted.agentBrowserTabs.use(accountMiddleware(seams.resolveUserId));
 
@@ -47,7 +52,7 @@ export function agentBrowserTabsProcedures(seams: AgentBrowserTabsProcedureSeams
       const agentId = yield* pathUuid(input.params.id);
 
       return yield* Effect.provide(
-        openAgentBrowserTab(context.userId, { agentId, address: input.body.address }),
+        hostedOpen(context.userId, { agentId, address: input.body.address }),
         seams.agentBrowser,
       );
     }),
@@ -55,7 +60,7 @@ export function agentBrowserTabsProcedures(seams: AgentBrowserTabsProcedureSeams
       const taskId = yield* pathUuid(input.params.id);
 
       return yield* Effect.provide(
-        openAgentBrowserTab(context.userId, { ...input.body, taskId }),
+        hostedOpen(context.userId, { ...input.body, taskId }),
         seams.agentBrowser,
       );
     }),

@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 type OpenedFollow = AsyncIteratorObject<unknown, unknown, unknown>;
 
 function refused(what: string): (cause: unknown) => void {
-  return (error) => console.error(`${what} did not go.`, error);
+  return (error) => console.error(`${what} failed.`, error);
 }
 
 function holdFollow(open: () => Promise<OpenedFollow>): () => void {

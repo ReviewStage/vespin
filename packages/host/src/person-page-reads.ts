@@ -36,6 +36,10 @@ const personPageSchema = Schema.Struct({
   }),
 });
 
+function withoutUsage(machines: readonly WorkspaceMachine[]): readonly WorkspaceMachine[] {
+  return machines.map(({ usage: _usage, ...machine }) => machine);
+}
+
 export function keptPersonMachines({
   store,
   readerId,
@@ -49,8 +53,8 @@ export function keptPersonMachines({
         keyOf: ({ workspaceId, userId }: PersonMachinesKey) =>
           JSON.stringify([readerId() ?? "", workspaceId, userId]),
         schema: workspaceMachinesAnswerSchema.fields.machines,
-        keptOf: (machines: readonly WorkspaceMachine[]) => machines,
-        rowsOf: (machines): readonly WorkspaceMachine[] => machines,
+        keptOf: withoutUsage,
+        rowsOf: withoutUsage,
       });
 }
 
@@ -160,7 +164,10 @@ export function personSet(personId: string): PersonSet {
     );
 
     const theirs = [...agents.values()]
-      .filter((agent) => agent.starterId === personId && agent.archivedAt === null)
+      .filter(
+        (agent) =>
+          (agent.worksFor ?? [agent.starterId]).includes(personId) && agent.archivedAt === null,
+      )
       .toSorted((a, b) =>
         newestFirst({ id: a.id, at: a.createdAt }, { id: b.id, at: b.createdAt }),
       );

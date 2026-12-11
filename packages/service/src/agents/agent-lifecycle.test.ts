@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Database } from "@repo/database/core/query";
+import {
+  agentSandboxHeld,
+  recordAgentSandboxBeat,
+} from "@repo/database/models/agent-sandbox-holds";
+import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
+import { agentTable } from "@repo/database/schemas/agent";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
+import { user } from "@repo/database/schemas/auth";
+import { conversations } from "@repo/database/schemas/storage";
+import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { AGENT_CHAT } from "@repo/features/agent-wire";
+import { Sandbox } from "@repo/sandbox";
+import { eq } from "drizzle-orm";
+import { Effect, Layer } from "effect";
+import { HttpClient } from "effect/http";
+import { warmedAgent } from "./agent-lifecycle.js";
+import { agentSandboxName } from "./agent-sandbox-open.js";
+
+const BEAT_AT = new Date("2026-12-10T05:00:00Z");
+
+const UNREACHED = Layer.mergeAll(
+  Layer.mock(Sandbox)({}),
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("unreached")),
+  ),
+);
+
+it.layer(getTestDB())("warming an agent", (it) => {
+  it.effect("hiding an archived agent's panel releases its chat hold", () =>
+    Effect.gen(function* () {
+      const db = yield* Database;
+      const owner = `user-${randomUUID()}`;
+      yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
+      const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+      const sessionId = randomUUID();
+      const sandboxName = agentSandboxName(sessionId);
+
+      const [row] = yield* db
+        .select({ conversationId: agentTable.conversationId })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId));
+
+      assert.ok(row);
+      const { conversationId } = row;
+
+      yield* db
+        .update(conversations)
+        .set({ runtimeSessionId: sessionId })
+        .where(eq(conversations.id, conversationId));
+      yield* recordAgentSandboxOpen(agentId, {
+        sandboxName,
+        at: BEAT_AT,
+        writtenBefore: BEAT_AT,
+      });
+      const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
+      yield* recordAgentSandboxBeat(sandboxName, beat, BEAT_AT);
+      yield* db.update(agentTable).set({ archivedAt: BEAT_AT }).where(eq(agentTable.id, agentId));
+      assert.equal(yield* agentSandboxHeld(sandboxName, BEAT_AT), true);
+
+      yield* warmedAgent(owner, agentId, { chat: AGENT_CHAT.HIDDEN, holder: beat.holder }).pipe(
+        Effect.provide(UNREACHED),
+      );
+
+      assert.equal(yield* agentSandboxHeld(sandboxName, BEAT_AT), false);
+    }),
+  );
+});

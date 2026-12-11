@@ -11,11 +11,13 @@ import {
   chatThreadAsk,
 } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
+import { setupItemAsked } from "@repo/features/setup-card-model";
 import type { ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
 import { messagesMedia, useOpenOptionPage, useOpenThreadOnWeb } from "../inbox/message-files.js";
+import { SetupItemCard } from "../inbox/setup-cards.js";
 import { useInboxThread, useThreadsMedia } from "../inbox/use-inbox.js";
 import { pendingThreadFile } from "../inbox/use-thread-answer.js";
 import {
@@ -251,6 +253,10 @@ export function useChatAskDrawing({
     (messageId: string, composed = false) => {
       const row = rows.get(messageId);
       const answerable = thread === undefined || composed;
+      const item = row === undefined ? undefined : rowItem(row, keptOf(row.id));
+
+      if (item !== undefined && setupItemAsked(item) !== undefined)
+        return <SetupItemCard itemId={item.id} item={item} />;
 
       if (
         answerable &&

@@ -57,6 +57,14 @@ const SEAL_PURPOSE = {
     DATA_KEY: "luke/slack-config-refresh-token/data-key",
     SECRET: "luke/slack-config-refresh-token/token",
   },
+  SANDBOX_REQUEST_ARGS: {
+    DATA_KEY: "luke/sandbox-request/args-data-key",
+    SECRET: "luke/sandbox-request/args",
+  },
+  SANDBOX_REQUEST_OUTCOME: {
+    DATA_KEY: "luke/sandbox-request/outcome-data-key",
+    SECRET: "luke/sandbox-request/outcome",
+  },
 } as const;
 
 type SealPurpose = (typeof SEAL_PURPOSE)[keyof typeof SEAL_PURPOSE];
@@ -161,6 +169,12 @@ const decodeSealedColumn = Schema.decodeUnknownResult(Schema.fromJsonString(Seal
 export interface MacLaunchOwner {
   readonly userId: string;
   readonly agentId: string;
+}
+
+export interface SandboxRequestOwner {
+  readonly userId: string;
+  readonly deviceId: string;
+  readonly requestId: string;
 }
 
 export interface DeviceLoginOwner {
@@ -464,6 +478,70 @@ export function openMacLaunchSecrets(
   );
 
   return secrets === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(secrets);
+}
+
+function sandboxRequestNames(owner: SandboxRequestOwner): SealNames {
+  return [owner.userId, owner.deviceId, owner.requestId];
+}
+
+function openSealedColumn(
+  ring: KeyRing,
+  purpose: SealPurpose,
+  names: SealNames,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  const read = decodeSealedColumn(column);
+
+  if (Result.isFailure(read)) return Result.fail(PROVIDER_KEY_UNREADABLE);
+  const opened = openSecret(ring, purpose, names, read.success, read.success.sealed);
+
+  return opened === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(opened);
+}
+
+export function sealSandboxRequestArgs(
+  ring: KeyRing,
+  owner: SandboxRequestOwner,
+  args: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(
+    sealSecret(ring, SEAL_PURPOSE.SANDBOX_REQUEST_ARGS, sandboxRequestNames(owner), args),
+  );
+}
+
+export function openSandboxRequestArgs(
+  ring: KeyRing,
+  owner: SandboxRequestOwner,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(
+    ring,
+    SEAL_PURPOSE.SANDBOX_REQUEST_ARGS,
+    sandboxRequestNames(owner),
+    column,
+  );
+}
+
+export function sealSandboxRequestOutcome(
+  ring: KeyRing,
+  owner: SandboxRequestOwner,
+  outcome: Redacted.Redacted<string>,
+): string {
+  return encodeSealedColumn(
+    sealSecret(ring, SEAL_PURPOSE.SANDBOX_REQUEST_OUTCOME, sandboxRequestNames(owner), outcome),
+  );
+}
+
+export function openSandboxRequestOutcome(
+  ring: KeyRing,
+  owner: SandboxRequestOwner,
+  column: string,
+): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
+  return openSealedColumn(
+    ring,
+    SEAL_PURPOSE.SANDBOX_REQUEST_OUTCOME,
+    sandboxRequestNames(owner),
+    column,
+  );
 }
 
 export function sealChatGptDeviceCodes(

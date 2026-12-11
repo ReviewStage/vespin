@@ -23,6 +23,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_EVENT,
+  RUNNER_GATEWAY,
   RUNNER_PLACE,
   type RunnerConfig,
   type RunnerEvent,
@@ -466,6 +467,41 @@ it.effect(
       assert.equal(env?.ANTHROPIC_AUTH_TOKEN, undefined);
       assert.equal(env?.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, undefined);
       assert.equal(cli.options?.permissionMode, "bypassPermissions");
+    }),
+);
+
+it.effect(
+  "runs a host's Claude Code on the gateway its launch was handed for the key, past the gateway its user's settings name and the headers its shell names",
+  () =>
+    Effect.gen(function* () {
+      const home = mkdtempSync(join(tmpdir(), "agent-runner-home-"));
+      yield* Effect.addFinalizer(() => Effect.sync(() => rmSync(home, { recursive: true })));
+      mkdirSync(join(home, ".claude"));
+
+      writeFileSync(
+        join(home, ".claude", "settings.json"),
+        JSON.stringify({ env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:8317" } }),
+      );
+
+      const { cli, write, run } = yield* launch(SHORT_TURN, fakeService(), {
+        [RUNNER_ENV.BEARER]: BEARER,
+        PATH: "/usr/bin",
+        [RUNNER_ENV.PLACE]: RUNNER_PLACE.HOST,
+        [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
+        HOME: home,
+        ANTHROPIC_BASE_URL: "http://192.168.1.20:8317",
+        ANTHROPIC_AUTH_TOKEN: "handed-gateway-token",
+        ANTHROPIC_CUSTOM_HEADERS: "X-Shell-Route: prod",
+      });
+
+      yield* write(CONFIG);
+      yield* write(FIRST_MESSAGE);
+      yield* Fiber.join(run);
+
+      const env = cli.options?.env;
+      assert.equal(env?.ANTHROPIC_BASE_URL, "http://192.168.1.20:8317");
+      assert.equal(env?.ANTHROPIC_AUTH_TOKEN, "handed-gateway-token");
+      assert.equal(env?.ANTHROPIC_CUSTOM_HEADERS, undefined);
     }),
 );
 

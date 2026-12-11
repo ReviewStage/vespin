@@ -3,12 +3,13 @@ import {
   AGENT_KIND,
   AGENT_MACHINE,
   AGENT_SOURCE,
-  type AgentAttachment,
   type AgentBrief,
   type AgentSummary,
+  type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
 import type { ModelChoice } from "@repo/features/models-wire";
+import { agentShellPlace } from "@repo/features/run-actions-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import type { DraftSuggestion } from "@repo/features/suggestion-model";
 import {
@@ -18,6 +19,7 @@ import {
   type TranscriptCopy,
 } from "@repo/features/transcript-copy";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
+import { RUN_ACTION_PLACE } from "@repo/features/workspace-sandbox-setup-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { POPOVER_WIDTH, STATUS_TONE } from "@repo/ui";
@@ -286,7 +288,7 @@ export function useAgentTerminalDoors(
 export interface AgentDraftDoors {
   readonly onFork: ((fork: AgentFork) => void) | undefined;
   readonly onContinue:
-    | ((agentId: string, words: string, attachments: readonly AgentAttachment[]) => void)
+    | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
   readonly onSuggest: SuggestDoor | undefined;
 }
@@ -303,7 +305,7 @@ export function useAgentDraftDoors(
   const onContinue = useSteadyDoor(
     archived
       ? undefined
-      : (agentId: string, words: string, attachments: readonly AgentAttachment[]) =>
+      : (agentId: string, words: string, attachments: readonly MessageAttachment[]) =>
           onOpenDraft(agents.onContinueDraft(agentId, words, attachments)),
   );
 
@@ -372,7 +374,9 @@ export function useAgentActions(
   const onThisMac = thisMac?.deviceId !== undefined && agent.mac?.deviceId === thisMac.deviceId;
 
   const terminal =
-    local && macTerminal && onThisMac ? () => openMacTerminal({ agentId: agent.id }) : undefined;
+    agentShellPlace(agent) === RUN_ACTION_PLACE.LOCAL && macTerminal && onThisMac
+      ? () => openMacTerminal({ agentId: agent.id })
+      : undefined;
 
   const changeFace = (face: ManagerFace) => {
     void agents.onFace(agent.id, face).then((answer) => {

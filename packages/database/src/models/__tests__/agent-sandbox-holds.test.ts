@@ -6,7 +6,14 @@ import { Database } from "../../core/query.js";
 import { AGENT_SANDBOX_BEAT_KIND, type AgentSandboxBeatKind } from "../../schemas/agent-sandbox.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
-import { agentSandboxHeld, recordAgentSandboxBeat, WORK_BEATS } from "../agent-sandbox-holds.js";
+import {
+  agentSandboxHeld,
+  agentSandboxHolds,
+  recordAgentSandboxBeat,
+  recordAgentSandboxTerminalEnded,
+  recordAgentSandboxTerminalOpened,
+  WORK_BEATS,
+} from "../agent-sandbox-holds.js";
 import { recordAgentSandboxOpen } from "../agent-sandboxes.js";
 
 const OPENED = new Date("2026-12-08T18:00:00Z");
@@ -28,12 +35,13 @@ const beatAt = (sandboxName: string, kind: AgentSandboxBeatKind, ms: number) =>
   recordAgentSandboxBeat(sandboxName, { kind, holder: "panel" }, after(ms));
 
 it.layer(getTestDB())("a sandbox's holds", (it) => {
-  it.effect("an open chat whose beat came early and then late still holds its sandbox", () =>
+  it.effect("an open chat's beat a little early is written and holds its sandbox two minutes", () =>
     Effect.gen(function* () {
       const sandboxName = yield* openSandbox;
 
       assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 0), true);
-      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 59_700), false);
+      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 30_000), false);
+      assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 59_700), true);
 
       assert.equal(yield* agentSandboxHeld(sandboxName, after(120_500)), true);
       assert.equal(yield* agentSandboxHeld(sandboxName, after(180_500)), false);
@@ -59,5 +67,40 @@ it.layer(getTestDB())("a sandbox's holds", (it) => {
         assert.equal(yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.COPY, 0), true);
         assert.equal(yield* agentSandboxHeld(sandboxName, after(90_000), WORK_BEATS), true);
       }),
+  );
+
+  it.effect(
+    "a terminal holds its sandbox only while a relay attached to it beats, and not once ended",
+    () =>
+      Effect.gen(function* () {
+        const sandboxName = yield* openSandbox;
+        yield* recordAgentSandboxTerminalOpened(sandboxName, "terminal-1", after(0));
+
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(1_000)), false);
+
+        const attached = { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: "terminal-1" };
+        assert.equal(yield* recordAgentSandboxBeat(sandboxName, attached, after(1_000)), true);
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000), WORK_BEATS), true);
+
+        yield* recordAgentSandboxTerminalEnded(sandboxName, "terminal-1");
+        assert.equal(yield* agentSandboxHeld(sandboxName, after(60_000)), false);
+      }),
+  );
+
+  it.effect("a sandbox's holds name its fresh beats, and no stale one", () =>
+    Effect.gen(function* () {
+      const sandboxName = yield* openSandbox;
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.VIEW, 0);
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.CHAT, 60_000);
+      yield* beatAt(sandboxName, AGENT_SANDBOX_BEAT_KIND.TERMINAL, 60_000);
+
+      assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000)), [
+        AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+        AGENT_SANDBOX_BEAT_KIND.CHAT,
+      ]);
+      assert.deepEqual(yield* agentSandboxHolds(sandboxName, after(150_000), WORK_BEATS), [
+        AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+      ]);
+    }),
   );
 });

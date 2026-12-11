@@ -13,6 +13,7 @@ import {
 } from "computesdk";
 import {
   Cause,
+  Clock,
   Data,
   Duration,
   Effect,
@@ -406,6 +407,13 @@ export type SandboxSessionReader = (
   info: InstanceInfo,
 ) => string | undefined;
 
+export type SandboxSessionKeeper = (
+  instance: ProviderInstance,
+  now: number,
+  least: Duration.Duration,
+  signal: AbortSignal,
+) => Promise<void>;
+
 export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export type SnapshotCreatedReader = (taken: TakenSnapshot) => boolean;
@@ -472,6 +480,8 @@ export interface ComputeSandboxConfig {
   readonly stateOf?: SandboxStateReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader | undefined;
+  readonly sessionKept?: SandboxSessionKeeper | undefined;
+  readonly sessionLeastLeft?: Duration.Duration | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly files: SandboxFileBytes;
   readonly snapshotSourceOf?: SnapshotSourceReader | undefined;
@@ -811,9 +821,24 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
     );
 
-  const upOf = ({ instance, info, status }: Standing) =>
+  const keptUp = (call: SandboxCall, instance: ProviderInstance) => {
+    const keep = config.sessionKept;
+    const least = config.sessionLeastLeft;
+
+    return keep === undefined || least === undefined
+      ? Effect.void
+      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          called(call, (signal) => keep(instance, now, least, signal)),
+        );
+  };
+
+  const upOf = (call: SandboxCall, { instance, info, status }: Standing) =>
     Effect.gen(function* () {
-      if (UP_STATUSES.has(status)) return Option.some(openedOf(instance, info));
+      if (UP_STATUSES.has(status)) {
+        yield* keptUp(call, instance);
+
+        return Option.some(openedOf(instance, info));
+      }
 
       const resumed =
         putAway === PUT_AWAY.PAUSE &&
@@ -832,7 +857,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const stands = yield* found(SANDBOX_CALL.RESUME, name);
 
-      return Option.isSome(stands) ? Option.getOrUndefined(yield* upOf(stands.value)) : undefined;
+      return Option.isSome(stands) ? Option.getOrUndefined(yield* upOf(SANDBOX_CALL.RESUME, stands.value)) : undefined;
     });
 
   const gotOrCreated = (ask: SandboxGetOrCreate) =>
@@ -845,7 +870,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           return yield* ending(SANDBOX_CALL.GET_OR_CREATE);
         }
 
-        const up = yield* upOf(stands.value);
+        const up = yield* upOf(SANDBOX_CALL.GET_OR_CREATE, stands.value);
 
         if (Option.isSome(up)) return { sandbox: up.value, created: false };
 

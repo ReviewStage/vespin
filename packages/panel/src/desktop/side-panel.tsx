@@ -1,4 +1,5 @@
 import type { AgentBrowserTab, BrowserTabsPlace } from "@repo/features/agent-browser-tab-wire";
+import { notOnHostYetWords } from "@repo/features/agent-failure-words";
 import {
   AGENT_MACHINE,
   AGENT_STATUS,
@@ -65,7 +66,6 @@ import {
   SearchableMenu,
   SidePanelIcon,
   SpinnerRegion,
-  TABS_MARK,
   TabNotice,
   TEXT_TONE,
   TEXT_VARIANT,
@@ -78,7 +78,7 @@ import {
 } from "@repo/ui";
 import { ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayPrivate, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
   agentTab,
@@ -112,10 +112,12 @@ import { absurd, Predicate } from "effect";
 import {
   Activity,
   type ComponentProps,
+  createContext,
   Fragment,
   memo,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -341,28 +343,30 @@ function BesideTaskCrumb({
   onOpen: () => void;
 }): React.JSX.Element {
   return (
-    <Breadcrumbs
-      label={BESIDE_WORDS.PATH}
-      crumbs={[
-        {
-          label: task.name,
-          glyph: <PlanGlyph status={task.status} />,
-          end: ONE_LINE_END.ELLIPSIS,
-          hint: task.name,
-          card: (
-            <TaskChipCard
-              taskId={task.id}
-              fallback={
-                <HoverCard data-task-card="">
-                  <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
-                </HoverCard>
-              }
-            />
-          ),
-          onPress: onOpen,
-        },
-      ]}
-    />
+    <ReplayPrivate>
+      <Breadcrumbs
+        label={BESIDE_WORDS.PATH}
+        crumbs={[
+          {
+            label: task.name,
+            glyph: <PlanGlyph status={task.status} />,
+            end: ONE_LINE_END.ELLIPSIS,
+            hint: task.name,
+            card: (
+              <TaskChipCard
+                taskId={task.id}
+                fallback={
+                  <HoverCard data-task-card="">
+                    <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
+                  </HoverCard>
+                }
+              />
+            ),
+            onPress: onOpen,
+          },
+        ]}
+      />
+    </ReplayPrivate>
   );
 }
 
@@ -438,13 +442,19 @@ export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePa
   return HOLDER_KINDS[holder];
 }
 
+const SIDE_COLUMN = ".side-panel";
+
 export interface ColumnFocus {
   readonly onArea: (area: HTMLDivElement | null) => (() => void) | undefined;
   readonly focus: Column;
   readonly setFocus: (column: Column) => void;
 }
 
-export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boolean): ColumnFocus {
+export function useColumnFocus(
+  keys: ColumnKeysHeard,
+  take: (ask: number) => boolean,
+  side: string = SIDE_COLUMN,
+): ColumnFocus {
   const [focus, setFocus] = useState<Column>(COLUMN.MAIN);
   const shown = useKeptShown();
   useLayoutEffect(
@@ -464,22 +474,25 @@ export function useColumnFocus(keys: ColumnKeysHeard, take: (ask: number) => boo
     [keys, take, shown],
   );
 
-  const onArea = useCallback((area: HTMLDivElement | null) => {
-    if (area === null) return undefined;
+  const onArea = useCallback(
+    (area: HTMLDivElement | null) => {
+      if (area === null) return undefined;
 
-    const hear = (event: Event) => {
-      const side = event.target instanceof Element && event.target.closest(".side-panel") !== null;
-      setFocus(side ? COLUMN.SIDE : COLUMN.MAIN);
-    };
+      const hear = (event: Event) => {
+        const held = event.target instanceof Element && event.target.closest(side) !== null;
+        setFocus(held ? COLUMN.SIDE : COLUMN.MAIN);
+      };
 
-    area.addEventListener("pointerdown", hear);
-    area.addEventListener("focusin", hear);
+      area.addEventListener("pointerdown", hear);
+      area.addEventListener("focusin", hear);
 
-    return () => {
-      area.removeEventListener("pointerdown", hear);
-      area.removeEventListener("focusin", hear);
-    };
-  }, []);
+      return () => {
+        area.removeEventListener("pointerdown", hear);
+        area.removeEventListener("focusin", hear);
+      };
+    },
+    [side],
+  );
 
   return { onArea, focus, setFocus };
 }
@@ -497,6 +510,7 @@ interface CloudBrowserOffer {
   readonly agentId: string;
   readonly agent: AgentSummary;
   readonly owner: CloudBrowserOwner;
+  readonly unavailable: string | undefined;
 }
 
 interface ListedCloudBrowser {
@@ -705,6 +719,13 @@ function agentRowCard(
   });
 }
 
+function interactiveUnavailable(agent: AgentSummary, me: string | undefined): string | undefined {
+  if (agent.interactiveUnavailable !== true) return undefined;
+  const own = me !== undefined && agent.startedBy?.userId === me;
+
+  return notOnHostYetWords(own ? agent.mac?.name : undefined);
+}
+
 function browserEntries(
   browsers: Parameters<typeof panelEntries>[0]["browsers"],
   cards: PanelCards | undefined,
@@ -735,16 +756,22 @@ function browserEntries(
   const base = { id: ADD_SECTION.BROWSER, ...look, section: ADD_SECTION.BROWSER };
 
   if (more.length === 0) {
-    const row = { ...base, terms: [only.owner.name] };
+    const row = {
+      ...base,
+      terms: [only.owner.name],
+      disabled: only.unavailable,
+      replayMasked: only.unavailable !== undefined,
+    };
 
     return [...listed, { row, onPick: () => browsers.onAgent(only.agentId) }];
   }
 
   const submenu = {
     label: "Open the tab in",
-    rows: browsers.agents.map(({ agentId, agent, owner }) => ({
+    rows: browsers.agents.map(({ agentId, agent, owner, unavailable }) => ({
       id: agentId,
       label: owner.name,
+      disabled: unavailable,
       icon: owner.icon,
       end: agentEndMark(agent, true),
       card: agentRowCard(agent, owner.name, cards),
@@ -908,10 +935,18 @@ export function panelOffers(input: {
     holder === SIDE_PANEL_HOLDER.INBOX
       ? []
       : (agents.agents ?? [])
-          .filter((agent) => agent.machine !== AGENT_MACHINE.DEVICE)
+          .filter(
+            (agent) =>
+              agent.machine !== AGENT_MACHINE.DEVICE || agent.interactiveUnavailable === true,
+          )
           .filter((agent) => mine(agent.id))
           .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
-          .map((agent) => ({ agentId: agent.id, agent, owner: ownerOf(agent.id) }));
+          .map((agent) => ({
+            agentId: agent.id,
+            agent,
+            owner: ownerOf(agent.id),
+            unavailable: interactiveUnavailable(agent, agents.me),
+          }));
 
   return panelEntries({
     panel,
@@ -1420,8 +1455,6 @@ function PanelTabs({
         : null}
       <TabStrip
         label="Panel"
-        sheet
-        mark={panel.fullScreen ? undefined : TABS_MARK.UNDERLINE}
         onMove={(from, to) => {
           const entry = strip[from];
 
@@ -1568,6 +1601,8 @@ const panelToggleRoomStore = createStore<HTMLElement | null>(null);
 export function usePanelToggleRoom(): (room: HTMLElement | null) => void {
   return useCallback((room: HTMLElement | null) => panelToggleRoomStore.setState(() => room), []);
 }
+
+const PanelBarRoomContext = createContext<HTMLElement | null | undefined>(undefined);
 
 const fullScreenRoomStore = createStore<HTMLElement | null>(null);
 
@@ -1915,6 +1950,8 @@ function KeptPageTabs({
   onOpenTarget: (target: ToolTarget) => void;
   onTabActions: (tab: SidePanelTab, actions: TabActionGroups | undefined) => void;
 }): React.JSX.Element {
+  const barRoom = useContext(PanelBarRoomContext);
+
   return (
     <>
       {pages.map(({ tab: pageTab, line: page, place }) => {
@@ -1927,6 +1964,7 @@ function KeptPageTabs({
                 place={place}
                 page={page}
                 beside={shown ? beside : undefined}
+                bar={barRoom === undefined ? undefined : { room: barRoom, shown }}
                 findActive={shown && findActive}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
@@ -2258,18 +2296,6 @@ export const SidePanelToggle = memo(function SidePanelToggle({
     </>
   );
 });
-
-export function SidePanelChord({
-  panel,
-  disabled,
-}: {
-  panel: SidePanelControl;
-  disabled: boolean;
-}): null {
-  useAppCommand(APP_COMMAND.TOGGLE_SIDE_PANEL, disabled ? undefined : panel.onToggle);
-
-  return null;
-}
 
 function FullScreenToggle({
   fullScreen,
@@ -2946,6 +2972,7 @@ function PanelFrame({
 }): React.JSX.Element {
   const room = useSelector(fullScreenRoomStore);
   const beside = useKeptShownNow() ? room : null;
+  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -2978,15 +3005,18 @@ function PanelFrame({
       >
         <div className="side-panel-bar">
           {tabs}
+          <div ref={setBarRoom} className="contents" />
           {beside === null ? fullScreenToggle : null}
         </div>
         {head}
         {panel.fullScreen ? banner : null}
-        {onLeavingHere === undefined ? (
-          children
-        ) : (
-          <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
-        )}
+        <PanelBarRoomContext value={barRoom}>
+          {onLeavingHere === undefined ? (
+            children
+          ) : (
+            <OnLeavingHere leaving={onLeavingHere}>{children}</OnLeavingHere>
+          )}
+        </PanelBarRoomContext>
         {panel.fullScreen ? null : <ResizeEdge edge={edge} />}
       </aside>
       {beside === null || fullScreenToggle === null ? null : createPortal(fullScreenToggle, beside)}

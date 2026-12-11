@@ -5,6 +5,7 @@ import {
   eq,
   exists,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -34,6 +35,8 @@ import {
 } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { sandboxNamespaceRecordTable } from "../schemas/sandbox-namespace-record.js";
+import { device } from "../schemas/device.js";
+import { HOST_SANDBOX_STATE, hostSandboxTable } from "../schemas/host-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import {
@@ -163,6 +166,12 @@ const sessionsNaming = (db: DatabaseClient, placed?: SQL) =>
     .from(agentSessionSandboxTable)
     .where(and(eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName), placed));
 
+function releaseWanted(bounds: AgentSandboxReleaseBounds, releasing: boolean) {
+  return releasing
+    ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
+    : and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), releaseDue(bounds));
+}
+
 const findReleasable = SqlSchema.findAll({
   Request: Schema.Struct({
     ...BoundsSchema.fields,
@@ -170,19 +179,25 @@ const findReleasable = SqlSchema.findAll({
     providers: Schema.Array(Schema.String),
     limit: Schema.Int,
     releasing: Schema.Boolean,
+    seenSince: Schema.Date,
   }),
   Result: Schema.Struct({ sandboxName: Schema.String, state: StateSchema }),
-  execute: ({ namespace, providers, limit, releasing, ...bounds }) =>
+  execute: ({ namespace, providers, limit, releasing, seenSince, ...bounds }) =>
     Database.use((db) =>
       db
         .select({ sandboxName: agentSandboxTable.sandboxName, state: agentSandboxTable.state })
         .from(agentSandboxTable)
+        .leftJoin(hostSandboxTable, eq(hostSandboxTable.name, agentSandboxTable.sandboxName))
+        .leftJoin(device, eq(device.id, hostSandboxTable.deviceId))
         .where(
           and(
-            releasing
-              ? eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING)
-              : and(eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE), releaseDue(bounds)),
+            releaseWanted(bounds, releasing),
             or(
+              isNull(hostSandboxTable.name),
+              and(isNull(device.removedAt), gte(device.lastSeenAt, seenSince)),
+            ),
+            or(
+              isNotNull(hostSandboxTable.name),
               exists(
                 sessionsNaming(
                   db,
@@ -214,8 +229,70 @@ const findReleasable = SqlSchema.findAll({
             ),
           ),
         )
-        .orderBy(asc(agentSandboxTable.usedAt))
+        .orderBy(
+          ...(releasing ? [sql`${agentSandboxTable.releaseAttemptedAt} asc nulls first`] : []),
+          asc(agentSandboxTable.usedAt),
+        )
         .limit(limit),
+    ),
+});
+
+function deletedHostDue(bounds: AgentSandboxReleaseBounds) {
+  return and(
+    or(releaseWanted(bounds, false), releaseWanted(bounds, true)),
+    exists(
+      queryBuilder
+        .select({ name: hostSandboxTable.name })
+        .from(hostSandboxTable)
+        .where(
+          and(
+            eq(hostSandboxTable.name, agentSandboxTable.sandboxName),
+            eq(hostSandboxTable.desiredState, HOST_SANDBOX_STATE.DELETED),
+          ),
+        ),
+    ),
+  );
+}
+
+const settleDeletedHostReleases = SqlSchema.findAll({
+  Request: Schema.Struct({ ...BoundsSchema.fields, limit: Schema.Int }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ limit, ...bounds }) =>
+    Database.use((db) =>
+      db
+        .update(agentSandboxTable)
+        .set({ state: AGENT_SANDBOX_STATE.RELEASED, bootingSince: null })
+        .where(
+          and(
+            inArray(
+              agentSandboxTable.sandboxName,
+              queryBuilder
+                .select({ sandboxName: agentSandboxTable.sandboxName })
+                .from(agentSandboxTable)
+                .where(deletedHostDue(bounds))
+                .orderBy(asc(agentSandboxTable.usedAt))
+                .limit(limit),
+            ),
+            deletedHostDue(bounds),
+          ),
+        )
+        .returning({ sandboxName: agentSandboxTable.sandboxName }),
+    ),
+});
+
+const markReleaseAttempted = SqlSchema.void({
+  Request: Schema.Struct({ sandboxNames: Schema.Array(Schema.String), at: Schema.Date }),
+  execute: ({ sandboxNames, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentSandboxTable)
+        .set({ releaseAttemptedAt: at })
+        .where(
+          and(
+            inArray(agentSandboxTable.sandboxName, [...sandboxNames]),
+            eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.RELEASING),
+          ),
+        ),
     ),
 });
 
@@ -631,16 +708,47 @@ export function releasableAgentSandboxes(
   scope: SandboxReleaseScope,
   bounds: AgentSandboxReleaseBounds,
   limit: number,
+  seenSince: Date,
 ): SandboxUseEffect<
   ReadonlyArray<{ readonly sandboxName: string; readonly state: AgentSandboxState }>
 > {
   return Effect.map(
     Effect.all([
-      findReleasable({ ...scope, ...bounds, limit, releasing: false }),
-      findReleasable({ ...scope, ...bounds, limit, releasing: true }),
+      findReleasable({ ...scope, ...bounds, limit, releasing: false, seenSince }),
+      findReleasable({ ...scope, ...bounds, limit, releasing: true, seenSince }),
     ]),
     ([due, releasing]) => [...due, ...releasing],
   );
+}
+
+export function settleDeletedHostSandboxReleases(
+  bounds: AgentSandboxReleaseBounds,
+  limit: number,
+): SandboxUseEffect<number> {
+  const settled = Effect.gen(function* () {
+    const rows = yield* settleDeletedHostReleases({ ...bounds, limit });
+
+    yield* Effect.forEach(
+      rows,
+      ({ sandboxName }) =>
+        Effect.andThen(
+          forgetTurnSnapshotsOfSandbox(sandboxName),
+          forgetAgentSandboxHolds(sandboxName),
+        ),
+      { discard: true },
+    );
+
+    return rows.length;
+  });
+
+  return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(settled));
+}
+
+export function recordAgentSandboxReleasesAttempted(
+  sandboxNames: readonly string[],
+  at: Date,
+): SandboxUseEffect<void> {
+  return sandboxNames.length === 0 ? Effect.void : markReleaseAttempted({ sandboxNames, at });
 }
 
 export function markAgentSandboxReleasing(

@@ -3,10 +3,12 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import {
   type CodexConfig,
+  GATEWAY_ENV,
   INPUT_LINE,
   type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
@@ -59,10 +61,11 @@ import {
   readCodexConfig,
   runnerSandboxApi,
 } from "../../testing/runner-sandbox-fake.js";
+import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
-import { RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
+import { KEY_REFUSAL, RUNTIME_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { codexSessions } from "./codex-sessions.js";
@@ -563,6 +566,94 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           SESSION_SEND_OUTCOME.FAILED,
         );
         assert.deepEqual(gone.commands, []);
+      }),
+  );
+  it.effect(
+    "a cloud agent on OpenAI API keys passes over a key whose gateway only the member's machine reaches, launches on the next key's public gateway with a placeholder held at that gateway alone, and is refused as unreached once that key is gone",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const token = "gateway-token-fixture";
+        const gateway = { host: "gateway.example.test", url: "https://gateway.example.test/v1" };
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
+        );
+        const task = yield* startTask(userId, { name: "Teammate invitations" });
+
+        yield* saveWorkspaceVariables(ring(), userId, {
+          workspaceId: task.workspaceId,
+          secret: false,
+          variables: [
+            { name: GATEWAY_ENV.OPENAI_BASE_URL, value: "https://elsewhere.example.test/v1" },
+          ],
+        });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: "start-gateway",
+          model: "openai/gpt-6.1-sol",
+          effort: "xhigh",
+          descriptionSnapshot: "# Teammate invitations\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CODEX,
+          payer: AGENT_PAYER.API_KEY,
+        });
+
+        assert.ok(Option.isSome(started));
+        const agent = started.value.agent;
+
+        const owner = {
+          userId,
+          provider: PROVIDER_KEY_PROVIDER.OPENAI,
+          kind: PROVIDER_KEY_KIND.API_KEY,
+        };
+
+        const saved = (key: string, baseUrl: string, add: boolean) =>
+          saveProviderKey(
+            userId,
+            owner.provider,
+            owner.kind,
+            sealProviderKey(ring(), owner, Redacted.make(key)),
+            "…ture",
+            null,
+            new Date(0),
+            null,
+            { baseUrl, add },
+          );
+
+        yield* saved("host-only-token", "http://localhost:8317/v1", false);
+        const publicKey = yield* saved(token, gateway.url, true);
+
+        const api = runnerSandboxApi();
+        const sessions = yield* sessionsFor(userId).pipe(Effect.provide(services(api)));
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        const [command] = api.commands;
+        assert.ok(command !== undefined);
+        const placeholder = command.env[RUNNER_ENV.OPENAI_API_KEY];
+        assert.ok(placeholder !== undefined && placeholder.length > 20);
+        assert.equal(command.env[GATEWAY_ENV.OPENAI_BASE_URL], gateway.url);
+        assert.equal(command.env[RUNNER_ENV.GATEWAY], RUNNER_GATEWAY.HANDED);
+        assert.deepEqual(openAiRules(api, gateway.host), [swapRule(placeholder, token)]);
+        assert.equal(openAiRules(api), undefined);
+        const visible = JSON.stringify([command, api.sandboxes]);
+        assert.equal(visible.includes(token), false);
+        assert.equal(visible.includes("host-only-token"), false);
+
+        yield* removeProviderKey(userId, owner.provider, owner.kind, publicKey);
+        const unreached = runnerSandboxApi();
+        const without = yield* sessionsFor(userId).pipe(Effect.provide(services(unreached)));
+        const refused = yield* deliveredOpen(without, yield* writtenLine(agent, "Go."));
+        assert.ok(refused.outcome === SESSION_SEND_OUTCOME.FAILED);
+        assert.equal(refused.keyRefusal, KEY_REFUSAL.GATEWAY_UNREACHED);
+        assert.deepEqual(unreached.commands, []);
       }),
   );
 });

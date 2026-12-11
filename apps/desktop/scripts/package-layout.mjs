@@ -33,8 +33,9 @@ export const NATIVE_HELPERS = [
   },
 ];
 
+const LAUNCH_AGENTS_FOLDER = "Library/LaunchAgents";
+
 export const BUNDLED_HOST = {
-  label: "dev.vespin.host",
   launcher: {
     source: "HostLauncher.swift",
     binary: "vespin-host",
@@ -43,7 +44,21 @@ export const BUNDLED_HOST = {
   launcherPath: "MacOS/vespin-host",
   nodePath: "Helpers/node",
   libPath: "host/lib",
-  plistPath: "Library/LaunchAgents/dev.vespin.host.plist",
+  smolvm: {
+    path: "host/smolvm",
+    binary: "smolvm-bin",
+    data: [".tar", ".zst"],
+  },
+  stagedPlist: "host-launch-agent.plist",
+  smolvmService: {
+    launcher: {
+      source: "SmolvmLauncher.swift",
+      binary: "vespin-host-smolvm",
+      frameworks: ["Foundation"],
+    },
+    launcherPath: "MacOS/vespin-host-smolvm",
+    stagedPlist: "smolvm-launch-agent.plist",
+  },
 };
 
 export const LIQUID_GLASS_ADDON = {
@@ -59,12 +74,16 @@ export const NODE_PTY = {
   binaries: ["pty.node", "spawn-helper"],
 };
 
-export function packagedAppPath(repoRoot) {
+export function launchAgentPlistPath(label) {
+  return `${LAUNCH_AGENTS_FOLDER}/${label}.plist`;
+}
+
+export function packagedAppPath(repoRoot, appName = "Vespin") {
   return path.join(
     repoRoot,
     "artifacts",
     "release-builder",
     `mac-${PACKAGED_ARCHITECTURE}`,
-    "Vespin.app",
+    `${appName}.app`,
   );
 }

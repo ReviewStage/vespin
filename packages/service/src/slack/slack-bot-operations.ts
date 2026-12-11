@@ -147,15 +147,6 @@ export const readSlackBot = Effect.fn("web/readSlackBot")(function* (
   return yield* workspaceSlackBot(workspace, userId);
 });
 
-export const connectSlackBot = Effect.fn("web/connectSlackBot")(function* (
-  userId: string,
-  workspaceId: string,
-): Effect.fn.Return<WorkspaceSlackBot, HostedRefusal, DatabaseServices> {
-  yield* managedWorkspace(userId, workspaceId);
-
-  return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-});
-
 export const installSlackBot = Effect.fn("web/installSlackBot")(function* (
   userId: string,
   workspaceId: string,

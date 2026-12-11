@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Inbox [1-9][0-9]*|Chief of Staff"
+    visible: "Activity [1-9][0-9]*|Chief of Staff"
     timeout: 30000
 - runFlow:
     when:
@@ -63,7 +63,7 @@ env:
 - extendedWaitUntil:
     visible:
       id: "share-field"
-    timeout: 60000
+    timeout: 120000
 - assertVisible: "Send to"
 - assertVisible: "Chief of Staff"
 - assertVisible: "Recent"

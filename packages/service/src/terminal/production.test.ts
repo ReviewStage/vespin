@@ -14,11 +14,12 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { HostedEnvironment } from "../environment.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { NO_GITHUB, openGithubUser, openTokenMember } from "../testing/github-app-fake.js";
+import { movedOntoHostVm } from "../testing/host-vm-agent.js";
 import { relayDependencies } from "./production.js";
 
 const REPOSITORY = "acme/api";
@@ -81,5 +82,18 @@ it.layer(SUITE)("the Terminal's reach", (it) => {
         assert.ok(Option.isSome(yield* readVisibleAgent(reader, own)));
         assert.ok(Option.isSome(yield* reach(reader, own)));
       }),
+  );
+
+  it.effect("an agent in a VM on its Mac is refused its Terminal before anything runs there", () =>
+    Effect.gen(function* () {
+      const starter = yield* openGithubUser();
+      const workspace = yield* openWorkspace(starter);
+      const inVm = yield* openAgentOnOwnTask(starter, workspace);
+      yield* movedOntoHostVm(starter, inVm, "Studio Mac");
+
+      const { reach } = yield* relayDependencies;
+
+      assert.ok(Result.isFailure(yield* Effect.result(reach(starter, inVm))));
+    }),
   );
 });

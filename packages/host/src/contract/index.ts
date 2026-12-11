@@ -218,7 +218,33 @@ export const HOST_ACTS: HostActs = {
   ...WORKSPACE_FOLLOWS,
 };
 
-export const actContract = {
+type ActContract = typeof accountActsContract &
+  typeof accountAskActsContract &
+  typeof agentActsContract &
+  typeof agentInboxActsContract &
+  typeof automationActsContract &
+  typeof browserLiveActsContract &
+  typeof chaptersActsContract &
+  typeof cliActsContract &
+  typeof installedSkillActsContract &
+  typeof integrationActsContract &
+  typeof macAppActsContract &
+  typeof machineCommandActsContract &
+  typeof macPhotoActsContract &
+  typeof macResourcesActsContract &
+  typeof macShellActsContract &
+  typeof macTerminalActsContract &
+  typeof poolActsContract &
+  typeof portForwardActsContract &
+  typeof pullRequestActsContract &
+  typeof settingsActsContract &
+  typeof tasksActsContract &
+  typeof terminalActsContract &
+  typeof updateActsContract &
+  typeof windowSurfaceActsContract &
+  typeof workspaceActsContract;
+
+export const actContract: ActContract = {
   ...accountActsContract,
   ...accountAskActsContract,
   ...agentActsContract,
@@ -246,7 +272,7 @@ export const actContract = {
   ...workspaceActsContract,
 } satisfies Record<PortActKind, AnyContractProcedure>;
 
-export const actPortContract = {
+export const actPortContract: typeof actContract & typeof pushesContract = {
   ...actContract,
   ...pushesContract,
 };

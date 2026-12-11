@@ -26,7 +26,7 @@ import {
   functionPublicPath,
 } from "../server/function-layout.js";
 import { workflowFunction } from "../server/workflow-bundle.js";
-import { agentImageContext, shippedBesideFunctions } from "./agent-image.js";
+import { agentImageContext, hostImagePin, shippedBesideFunctions } from "./agent-image.js";
 
 const WEB = join(import.meta.dirname, "..");
 
@@ -102,7 +102,7 @@ const release =
     ? process.env.VERCEL_GIT_COMMIT_SHA
     : undefined;
 
-const agentImage = shippedBesideFunctions(await agentImageContext());
+const agentImage = shippedBesideFunctions(await agentImageContext(), await hostImagePin());
 
 const workflow = await workflowFunction(WEB);
 

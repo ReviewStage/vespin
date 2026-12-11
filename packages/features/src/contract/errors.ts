@@ -1,4 +1,5 @@
 import type { ErrorMapItem } from "@orpc/contract";
+import { optionalReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
 import { approvalSettledDataSchema } from "../agent-approval-wire.js";
 import { localAgentRefusalSchema, refusedDeviceSchema } from "../agent-wire.js";
@@ -30,7 +31,7 @@ const credentialMissingDataSchema = EffectSchema.Struct({
 });
 
 const localAgentRefusedDataSchema = EffectSchema.Struct({
-  localAgentRefusal: EffectSchema.optionalKey(localAgentRefusalSchema),
+  localAgentRefusal: optionalReadingUnknown(localAgentRefusalSchema),
   refusedDevice: EffectSchema.optionalKey(refusedDeviceSchema),
 });
 
@@ -143,4 +144,5 @@ export const HOSTED_ERRORS = {
   [HOSTED_API_ERROR.ALLOWED_COMMANDS_FULL]: {},
   [HOSTED_API_ERROR.ID_TAKEN]: {},
   [HOSTED_API_ERROR.SANDBOX_SIZE_FIXED]: {},
+  [HOSTED_API_ERROR.UPLOAD_NOT_KEPT]: {},
 } as const satisfies Record<HostedApiError, ErrorMapItem>;

@@ -1,15 +1,10 @@
-import type { Plugin, Rollup } from "vite";
+import type { Plugin, Rolldown } from "vite";
 
 const NODE_MODULES = "/node_modules/";
 
 const RUNTIME_CHUNK = "runtime";
 
-const CIRCULAR_CHUNK = "CIRCULAR_CHUNK";
-
-const RUNTIME_MODULES: ReadonlySet<string> = new Set([
-  "\0vite/preload-helper.js",
-  "\0commonjsHelpers.js",
-]);
+const PRELOAD_HELPER = "\0vite/preload-helper.js";
 
 const VENDOR_GROUP = {
   REACT: "vendor-react",
@@ -18,7 +13,6 @@ const VENDOR_GROUP = {
   DATA: "vendor-data",
   MARKDOWN: "vendor-markdown",
   TEXT: "vendor-text",
-  SHARED: "vendor-shared",
 } as const;
 
 type VendorGroup = (typeof VENDOR_GROUP)[keyof typeof VENDOR_GROUP];
@@ -66,64 +60,14 @@ function packageOf(id: string): string | undefined {
   return first.startsWith("@") ? `${first}/${second}` : first;
 }
 
-function listedGroups(id: string): Set<VendorGroup> {
-  const listed = BOOT_PACKAGES.get(packageOf(id) ?? "");
-
-  return new Set(listed === undefined ? [] : [listed]);
+function vendorGroup(name: VendorGroup): Rolldown.CodeSplittingGroup {
+  return { name, test: (id) => BOOT_PACKAGES.get(packageOf(id) ?? "") === name };
 }
 
-function spreadGroups(
-  meta: Rollup.ManualChunkMeta,
-  groups: ReadonlyMap<string, Set<VendorGroup>>,
-): boolean {
-  let grew = false;
-
-  for (const [id, own] of groups) {
-    if (BOOT_PACKAGES.has(packageOf(id) ?? "")) continue;
-
-    for (const importer of meta.getModuleInfo(id)?.importers ?? []) {
-      for (const group of groups.get(importer) ?? []) {
-        grew ||= !own.has(group);
-        own.add(group);
-      }
-    }
-  }
-
-  return grew;
-}
-
-function bootGroupsOf(meta: Rollup.ManualChunkMeta): ReadonlyMap<string, ReadonlySet<VendorGroup>> {
-  const groups = new Map(
-    [...meta.getModuleIds()].flatMap((id) =>
-      packageOf(id) === undefined ? [] : [[id, listedGroups(id)] as const],
-    ),
-  );
-
-  while (spreadGroups(meta, groups));
-
-  return groups;
-}
-
-function vendorChunkOf(): Rollup.GetManualChunk {
-  let groupsOf: ReadonlyMap<string, ReadonlySet<VendorGroup>> | undefined;
-
-  return (id, meta) => {
-    if (RUNTIME_MODULES.has(id)) return RUNTIME_CHUNK;
-
-    groupsOf ??= bootGroupsOf(meta);
-
-    const groups = [...(groupsOf.get(id) ?? [])];
-
-    if (groups.length === 0) return undefined;
-
-    return groups.length === 1 ? groups[0] : VENDOR_GROUP.SHARED;
-  };
-}
-
-function failOnCircularChunk(warning: Rollup.RollupLog, warn: Rollup.LoggingFunction): void {
-  if (warning.code === CIRCULAR_CHUNK) throw new Error(warning.message);
-  warn(warning);
-}
+const CHUNK_GROUPS: readonly Rolldown.CodeSplittingGroup[] = [
+  { name: RUNTIME_CHUNK, test: (id) => id === PRELOAD_HELPER },
+  ...[...new Set(BOOT_PACKAGES.values())].map(vendorGroup),
+];
 
 export function vendorChunks(): Plugin {
   return {
@@ -134,10 +78,7 @@ export function vendorChunks(): Plugin {
         ? undefined
         : {
             build: {
-              rollupOptions: {
-                onwarn: failOnCircularChunk,
-                output: { manualChunks: vendorChunkOf() },
-              },
+              rolldownOptions: { output: { codeSplitting: { groups: [...CHUNK_GROUPS] } } },
             },
           },
   };

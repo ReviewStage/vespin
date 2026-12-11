@@ -10,9 +10,13 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Inbox
+      SCOPE: Needs you
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: activity-needs-you
+- tapOn: "All"
 - waitForAnimationToEnd
 - takeScreenshot: activity-list
 - runFlow:
@@ -30,3 +34,25 @@ env:
 - assertNotVisible: "Add a note"
 - waitForAnimationToEnd
 - takeScreenshot: activity-answered
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/back.yaml
+      - extendedWaitUntil:
+          visible: "Needs you.*"
+          timeout: 10000
+      - runFlow:
+          file: subflows/slow-search.yaml
+          env:
+            ELEMENT: "Ship invites without the audit log line\\?"
+            TIMES: "20"
+      - tapOn: "Ship invites without the audit log line\\?"
+      - extendedWaitUntil:
+          visible: "Thread"
+          timeout: 30000
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 10000
+      - takeScreenshot: activity-manager-ask-thread

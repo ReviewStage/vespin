@@ -4,6 +4,7 @@ import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
   type InboxMessage,
+  type InboxSlackAuthor,
   threadAnswered,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
@@ -17,13 +18,14 @@ import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { chatPinnedWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { CatalogModel } from "@repo/features/models-wire";
-import { ChannelMessage, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
+import { ChannelMessage, type EditHistory, type LaterMark, TIME_LOOK, Time } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import type { ComponentProps, ReactNode } from "react";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
 import { namedCloser, useMemberDirectory, usePerson } from "../member-directory.js";
 import { AgentActorRef, type AgentSubject } from "./agent-ref.js";
+import { useChatEditHistory } from "./chat-edit-history.js";
 import {
   type ChatMarks,
   type ChatMessageActions,
@@ -31,6 +33,7 @@ import {
   useMessageActions,
 } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import type { ChatRowActions } from "./chat-row-actions.js";
 import { filesByName } from "./file-chips.js";
 import { ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
@@ -63,6 +66,7 @@ export type FeedWriter =
   | {
       readonly kind: typeof FEED_WRITER.PERSON;
       readonly who: { readonly userId: string; readonly name: string } | undefined;
+      readonly slackAuthor?: InboxSlackAuthor | undefined;
     };
 
 interface WriterParts {
@@ -93,8 +97,9 @@ function AgentFace({
 
 function usePersonParts(
   who: { readonly userId: string; readonly name: string } | undefined,
+  slackAuthor: InboxSlackAuthor | undefined,
 ): WriterParts {
-  const person = usePerson(who);
+  const person = usePerson(who, slackAuthor);
 
   return {
     avatar: <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />,
@@ -103,7 +108,10 @@ function usePersonParts(
 }
 
 function useWriterParts(writer: FeedWriter): WriterParts {
-  const person = usePersonParts(writer.kind === FEED_WRITER.PERSON ? writer.who : undefined);
+  const person = usePersonParts(
+    writer.kind === FEED_WRITER.PERSON ? writer.who : undefined,
+    writer.kind === FEED_WRITER.PERSON ? writer.slackAuthor : undefined,
+  );
 
   if (writer.kind === FEED_WRITER.PERSON) return person;
   const { subject, models, onOpen } = writer;
@@ -125,6 +133,7 @@ export function FeedMessage({
   at,
   continues = false,
   edited = false,
+  history,
   later,
   pinned,
   pinnedBy,
@@ -139,6 +148,7 @@ export function FeedMessage({
   settled?: SettledSaid | undefined;
   continues?: boolean | undefined;
   edited?: boolean | undefined;
+  history?: EditHistory | undefined;
   later?: LaterMark | undefined;
   pinned?: string | undefined;
   pinnedBy?: ReactNode;
@@ -163,11 +173,14 @@ export function FeedMessage({
         held={actions.held}
         under={under}
         edited={edited}
+        history={history}
         later={later}
         pinned={pinned}
         pinnedBy={pinnedBy}
       >
-        {children}
+        <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
+          {children}
+        </div>
       </ChannelMessage>
       {actions.menu}
     </>
@@ -235,7 +248,11 @@ export function AskAnswerMessage({
     <InboxPictures itemId={item.id} control={images}>
       <FeedMessage
         messageId={message.id}
-        writer={{ kind: FEED_WRITER.PERSON, who: message.member }}
+        writer={{
+          kind: FEED_WRITER.PERSON,
+          who: message.member,
+          slackAuthor: message.slackAuthor,
+        }}
         at={message.createdAt}
         continues={continues}
         settled={settled}
@@ -339,12 +356,23 @@ function AskedPictures({
 export function ChatRowAnswered({
   line,
   body,
+  editor,
 }: {
   line: ChatLineAnswer & { readonly message: ManagerChatLiveMessage };
   body: SentMessageBody;
+  editor: ReactNode | undefined;
 }): React.JSX.Element {
   const asks = useChatAsks();
   const answers = line.message.answers ?? undefined;
+
+  if (editor !== undefined) {
+    return (
+      <>
+        {body.files}
+        {editor}
+      </>
+    );
+  }
 
   if (answers === undefined) {
     return (
@@ -470,7 +498,7 @@ export function HeldItemMessage({
 
   const writer: FeedWriter = byAgent
     ? { kind: FEED_WRITER.AGENT, ...agent }
-    : { kind: FEED_WRITER.PERSON, who: message.member };
+    : { kind: FEED_WRITER.PERSON, who: message.member, slackAuthor: message.slackAuthor };
 
   return (
     <FeedMessage
@@ -500,6 +528,7 @@ export function HeldItemMessage({
 }
 
 export function ChatThreadMessage({
+  agentId,
   message,
   answer = NO_ANSWER,
   writer,
@@ -508,14 +537,17 @@ export function ChatThreadMessage({
   actions,
   under,
 }: {
+  agentId: string;
   message: ManagerChatLiveMessage;
   answer?: ChatLineAnswer | undefined;
   writer: FeedWriter;
   continues?: boolean | undefined;
   later?: LaterMark | undefined;
-  actions: ChatMessageActions;
+  actions: ChatRowActions;
   under: ReactNode;
 }): React.JSX.Element {
+  const history = useChatEditHistory(agentId, message);
+
   return (
     <ChatMessageBody message={message}>
       {(body) => (
@@ -526,24 +558,14 @@ export function ChatThreadMessage({
           continues={continues}
           settled={chatLineSettled(answer)}
           edited={message.editedAt !== null}
+          history={history}
           later={later}
           pinned={chatPinnedWords(message)}
           pinnedBy={chatPinnedBy(message)}
           actions={actions}
           under={under}
         >
-          <ChatRowAnswered
-            line={{ ...answer, message }}
-            body={{
-              files: body.files,
-              words:
-                body.words === null ? null : (
-                  <div className="contents" {...{ [REPLY_SCOPE]: "" }}>
-                    {body.words}
-                  </div>
-                ),
-            }}
-          />
+          <ChatRowAnswered line={{ ...answer, message }} body={body} editor={actions.editor} />
         </FeedMessage>
       )}
     </ChatMessageBody>

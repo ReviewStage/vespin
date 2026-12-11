@@ -6,6 +6,7 @@ import { MP4_TYPE } from "@repo/features/video-signature";
 import {
   isFinalRefusal,
   isRefusedForGood,
+  SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxRegistry,
@@ -55,6 +56,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
+import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
 import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
 import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -107,6 +109,7 @@ export const BROWSER_UNREACHABLE = {
   NO_CHROMIUM: "no-chromium",
   NOT_STARTED: "not-started",
   BRIDGE_FAILED: "bridge-failed",
+  UNSUPPORTED: "unsupported",
 } as const;
 
 export type BrowserUnreachableReason =
@@ -124,6 +127,7 @@ const UNREACHABLE_MESSAGE = {
   [BROWSER_UNREACHABLE.NO_CHROMIUM]: "the agent's sandbox carries no browser",
   [BROWSER_UNREACHABLE.NOT_STARTED]: "the browser did not start in the agent's sandbox",
   [BROWSER_UNREACHABLE.BRIDGE_FAILED]: "the browser in the agent's sandbox could not be reached",
+  [BROWSER_UNREACHABLE.UNSUPPORTED]: "the browser isn't available yet on the agent's machine",
 } as const satisfies Record<BrowserUnreachableReason, string>;
 
 export class BrowserUnreachable extends Data.TaggedError("BrowserUnreachable")<{
@@ -425,6 +429,10 @@ function ownScope<A, E>(
   });
 }
 
+export function hostsNoBrowser(agent: SandboxedAgent): boolean {
+  return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
+}
+
 export function agentBrowserOver(
   api: SandboxService,
   dialer: CdpDialerService,
@@ -613,9 +621,13 @@ export function agentBrowserOver(
               sessionRouteLock(sessionId, context),
             ).pipe(
               Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
-              Effect.mapError((failure) =>
-                Predicate.isTagged(failure, "BrowserUnreachable") ? failure : sandboxUnavailable(),
-              ),
+              Effect.mapError((failure) => {
+                if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
+
+                return Predicate.isTagged(failure, "SandboxUnsupported")
+                  ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+                  : sandboxUnavailable();
+              }),
             );
 
             const link = yield* dialer

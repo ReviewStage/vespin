@@ -43,7 +43,7 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Inbox"
+    visible: "Activity"
     timeout: 30000
 - assertNotVisible: "Release manager"
 - runFlow:

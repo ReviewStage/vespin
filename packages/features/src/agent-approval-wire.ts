@@ -75,6 +75,12 @@ export const APPROVAL_STATUS_OF_ANSWER = {
   [APPROVAL_ANSWER.DENY]: APPROVAL_STATUS.DENIED,
 } as const satisfies Record<ApprovalAnswer, ApprovalStatus>;
 
+export const CONNECTION_CHOICE = {
+  ALLOW_ONCE: "ALLOW_ONCE",
+  ALLOW_OWNER_ALWAYS: "ALLOW_OWNER_ALWAYS",
+  DENY_ONCE: "DENY_ONCE",
+} as const;
+
 export const APPROVAL_BOUNDS = {
   MAX_TEXT_CHARS: 2_000,
   MAX_INPUT_BYTES: 64_000,
@@ -102,6 +108,8 @@ export const agentPendingApprovalSchema = EffectSchema.Struct({
   input: EffectSchema.Record(EffectSchema.String, WireValueSchema),
   askedAt: countedNumber,
   commandPrefix: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
+  connection: EffectSchema.optionalKey(EffectSchema.String),
+  choices: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
 });
 
 export type AgentPendingApproval = typeof agentPendingApprovalSchema.Type;

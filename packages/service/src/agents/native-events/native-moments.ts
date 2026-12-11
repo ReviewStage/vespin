@@ -142,7 +142,11 @@ export type NativeMoment =
   | { readonly kind: typeof NATIVE_MOMENT.USAGE; readonly usage: RunUsage }
   | { readonly kind: typeof NATIVE_MOMENT.CONTEXT; readonly usage: NativeContextUsage }
   | { readonly kind: typeof NATIVE_MOMENT.USAGE_TOTAL; readonly total: RunUsage }
-  | { readonly kind: typeof NATIVE_MOMENT.RESULT; readonly failure?: string }
+  | {
+      readonly kind: typeof NATIVE_MOMENT.RESULT;
+      readonly failure?: string;
+      readonly planExcludesModel?: true;
+    }
   | { readonly kind: typeof NATIVE_MOMENT.REFUSED; readonly detail: string }
   | {
       readonly kind: typeof NATIVE_MOMENT.COMPACTED;

@@ -15,6 +15,12 @@ export interface ToolResultPurge {
   readonly sessionMarks: readonly string[];
 }
 
+export interface ToolPartHolder {
+  readonly userId: string;
+  readonly type: string;
+  readonly connection: string | null;
+}
+
 export interface ToolResultsPurged {
   readonly parts: number;
   readonly pictures: number;
@@ -33,10 +39,43 @@ const ownedBy = (userId: string) =>
     eq(conversations.userId, userId),
   )})`;
 
-const findHoldingMessages = SqlSchema.findAll({
+const holdingParts = (partTypes: readonly string[]) =>
+  or(...partTypes.map((type) => sql`${messages.parts} @> ${JSON.stringify([{ type }])}::jsonb`));
+
+const findHoldingConversations = SqlSchema.findAll({
   Request: Schema.Struct({ userId: Schema.String, partTypes: Schema.Array(Schema.String) }),
-  Result: HoldingRow,
+  Result: Schema.Struct({ conversationId: Schema.String }),
   execute: ({ userId, partTypes }) =>
+    Database.use((db) =>
+      db
+        .selectDistinct({ conversationId: messages.conversationId })
+        .from(messages)
+        .where(and(eq(messages.userId, userId), ownedBy(userId), holdingParts(partTypes)))
+        .orderBy(messages.conversationId),
+    ),
+});
+
+const lockOwnedConversation = SqlSchema.findAll({
+  Request: Schema.Struct({ userId: Schema.String, conversationId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, conversationId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.id, conversationId), eq(conversations.userId, userId)))
+        .for("update"),
+    ),
+});
+
+const findHoldingMessages = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    partTypes: Schema.Array(Schema.String),
+  }),
+  Result: HoldingRow,
+  execute: ({ userId, conversationId, partTypes }) =>
     Database.use((db) =>
       db
         .select({ id: messages.id, conversationId: messages.conversationId, parts: messages.parts })
@@ -44,12 +83,8 @@ const findHoldingMessages = SqlSchema.findAll({
         .where(
           and(
             eq(messages.userId, userId),
-            ownedBy(userId),
-            or(
-              ...partTypes.map(
-                (type) => sql`${messages.parts} @> ${JSON.stringify([{ type }])}::jsonb`,
-              ),
-            ),
+            eq(messages.conversationId, conversationId),
+            holdingParts(partTypes),
           ),
         ),
     ),
@@ -133,6 +168,10 @@ const deletePictures = SqlSchema.findAll({
           and(
             eq(attachment.conversationId, conversationId),
             inArray(sql`${attachment.id}::text`, ids),
+            sql`not exists (select 1 from ${messages} where ${and(
+              eq(messages.conversationId, attachment.conversationId),
+              sql`strpos(${messages.parts}::text, ${attachment.id}::text) > 0`,
+            )})`,
             sql`exists (select 1 from ${conversations} where ${and(
               eq(conversations.id, attachment.conversationId),
               eq(conversations.userId, userId),
@@ -142,6 +181,33 @@ const deletePictures = SqlSchema.findAll({
         .returning({ id: attachment.id }),
     ),
 });
+
+const findToolPartHolders = SqlSchema.findAll({
+  Request: Schema.Struct({ partTypes: Schema.Array(Schema.String) }),
+  Result: Schema.Struct({
+    userId: Schema.String,
+    type: Schema.String,
+    connection: Schema.NullOr(Schema.String),
+  }),
+  execute: ({ partTypes }) =>
+    Effect.flatMap(
+      SqlClient.SqlClient,
+      (client) => client`
+        select distinct messages.user_id as "userId", part ->> 'type' as "type",
+            part -> 'input' ->> 'connection' as "connection"
+          from messages cross join lateral jsonb_array_elements(messages.parts) part
+          where (${client.or(
+            partTypes.map((type) => client`messages.parts @> ${JSON.stringify([{ type }])}::jsonb`),
+          )})
+            and part ->> 'type' in ${client.in(partTypes)}`,
+    ),
+});
+
+export function listToolPartHolders(
+  partTypes: readonly string[],
+): Effect.Effect<readonly ToolPartHolder[], StoreFailure, DatabaseServices> {
+  return partTypes.length === 0 ? Effect.succeed([]) : findToolPartHolders({ partTypes });
+}
 
 interface RewrittenParts {
   readonly parts: readonly WireValue[];
@@ -175,19 +241,22 @@ function purgedParts(
   return { parts: kept, purged, pictureIds };
 }
 
-export function purgeToolResults(
-  userId: string,
-  purge: ToolResultPurge,
-): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
-  const run = Effect.gen(function* () {
-    const holding =
-      purge.partTypes.length === 0
-        ? []
-        : yield* findHoldingMessages({ userId, partTypes: purge.partTypes });
+function purgeConversation(userId: string, purge: ToolResultPurge, conversationId: string) {
+  return Effect.gen(function* () {
+    const asked = { userId, conversationId, partTypes: purge.partTypes };
+    const unlocked = yield* findHoldingMessages(asked);
 
-    const touched = new Set<string>();
+    if (!unlocked.some((row) => purgedParts(row.parts, purge.purgedPart).purged > 0)) {
+      return { parts: 0, pictures: 0 };
+    }
+
+    const locked = yield* lockOwnedConversation({ userId, conversationId });
+
+    if (locked.length === 0) return { parts: 0, pictures: 0 };
+    const holding = yield* findHoldingMessages(asked);
+
     let parts = 0;
-    let pictures = 0;
+    const pictureIds = new Set<string>();
 
     for (const row of holding) {
       const rewritten = purgedParts(row.parts, purge.purgedPart);
@@ -196,21 +265,44 @@ export function purgeToolResults(
       yield* replaceParts({
         userId,
         id: row.id,
-        conversationId: row.conversationId,
+        conversationId,
         parts: JSON.stringify(rewritten.parts),
       });
       parts += rewritten.purged;
-      touched.add(row.conversationId);
 
-      if (rewritten.pictureIds.length > 0) {
-        const deleted = yield* deletePictures({
-          userId,
-          conversationId: row.conversationId,
-          ids: rewritten.pictureIds,
-        });
+      for (const id of rewritten.pictureIds) pictureIds.add(id);
+    }
 
-        pictures += deleted.length;
-      }
+    const deleted =
+      pictureIds.size === 0
+        ? []
+        : yield* deletePictures({ userId, conversationId, ids: [...pictureIds] });
+
+    return { parts, pictures: deleted.length };
+  });
+}
+
+export function purgeToolResults(
+  userId: string,
+  purge: ToolResultPurge,
+): Effect.Effect<ToolResultsPurged, StoreFailure, DatabaseServices> {
+  const run = Effect.gen(function* () {
+    const holding =
+      purge.partTypes.length === 0
+        ? []
+        : yield* findHoldingConversations({ userId, partTypes: purge.partTypes });
+
+    const touched = new Set<string>();
+    let parts = 0;
+    let pictures = 0;
+
+    for (const { conversationId } of holding) {
+      const purged = yield* purgeConversation(userId, purge, conversationId);
+
+      if (purged.parts === 0) continue;
+      parts += purged.parts;
+      pictures += purged.pictures;
+      touched.add(conversationId);
     }
 
     const marked =

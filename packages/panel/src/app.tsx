@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
-import { FEEDBACK_KIND, type FeedbackKind } from "@repo/features/feedback";
+import { FEEDBACK_KIND, type FeedbackKind, type FeedbackWorkspace } from "@repo/features/feedback";
 import {
   type AccountLink,
   LINK_DESTINATION,
@@ -73,7 +73,7 @@ import { MachineAskCard } from "./machine-ask-card.js";
 import { MachineCommandAskDialog } from "./machine-command-ask.js";
 import { useMutationCalls } from "./mutation-calls.js";
 import { useOfflineRefusedToast } from "./offline-refused-toast.js";
-import { OpenFeedbackProvider } from "./open-feedback.js";
+import { OpenConnectionRequestProvider, OpenFeedbackProvider } from "./open-feedback.js";
 import { OpenSettingsProvider } from "./open-settings.js";
 import { OpenAiKeyProvider } from "./openai-key.js";
 import { PANEL_TAB, type PanelTab } from "./panel-tabs.js";
@@ -293,9 +293,11 @@ interface DrawnTaskInput {
   settingsRoute: RefObject<SettingsRoute | undefined>;
   feedbackKind: FeedbackKind | undefined;
   feedbackAbout: Experiment | undefined;
+  feedbackWorkspace: FeedbackWorkspace | undefined;
   setFeedbackKind: ComponentProps<typeof FeedbackDialog>["onKind"];
   closeFeedback: () => void;
   openFeedbackAbout: (about: Experiment) => void;
+  openConnectionRequest: (workspace: FeedbackWorkspace | undefined) => void;
   placeLeave: PlaceLeave;
   goSettings: (link: SettingsLink, landed?: () => void) => void;
   countTasksTab: () => void;
@@ -327,9 +329,11 @@ function DrawnTask({
   settingsRoute,
   feedbackKind,
   feedbackAbout,
+  feedbackWorkspace,
   setFeedbackKind,
   closeFeedback,
   openFeedbackAbout,
+  openConnectionRequest,
   placeLeave,
   goSettings,
   countTasksTab,
@@ -673,70 +677,73 @@ function DrawnTask({
               <OpenPersonProvider value={openPerson}>
                 <PreloadPersonProvider value={preloadPerson}>
                   <OpenFeedbackProvider value={openFeedbackAbout}>
-                    <RepositoryRemedyProvider value={repositoryRemedies}>
-                      <GitHubConnectProvider value={gitHubConnect}>
-                        <ListedAutomations tasks={tasks}>
-                          <ViewingAs />
-                          <ServiceReachedByWindow>
-                            <div
-                              ref={stage.ref}
-                              className="app-stage"
-                              data-capture={String(run.captureMode)}
-                              data-surface="desktop"
-                              style={cssCustomProperties({
-                                "--sidebar-width": `${sidebar.width}px`,
-                              })}
-                            >
-                              <ShellRoomContext value={room}>
-                                <div className="desktop-stage">
-                                  <MessageRevealProvider value={messageReveal}>
-                                    <ThreadRevealProvider value={threadReveal}>
-                                      <StandingCallProvider
-                                        onShowAgent={tasks.onShowAgent}
-                                        onOpenOwnAgent={tasks.agentView.onOpen}
-                                      >
-                                        <SidebarPinnedContext value={!sidebar.collapsed}>
-                                          <SettingsShell
-                                            gates={gates}
-                                            tab={tab}
-                                            onTabChange={changeTab}
-                                            tasks={tasks}
-                                            sidebar={sidebar}
-                                            room={room}
-                                            settingsStep={settingsStep}
-                                            doors={settingsDoors}
-                                          />
-                                        </SidebarPinnedContext>
-                                      </StandingCallProvider>
-                                    </ThreadRevealProvider>
-                                  </MessageRevealProvider>
-                                </div>
-                              </ShellRoomContext>
-                              <FeedbackDialog
-                                kind={feedbackKind}
-                                about={feedbackAbout}
-                                account={account}
-                                onKind={setFeedbackKind}
-                                onClose={closeFeedback}
-                              />
-                              <WindowNotices />
-                              <ShellRoomContext value={room}>
-                                <SettingsPalette
-                                  available={!accountGated}
-                                  tab={tab}
-                                  onTabChange={changeTab}
-                                  tasks={tasks}
-                                  doors={settingsDoors}
+                    <OpenConnectionRequestProvider value={openConnectionRequest}>
+                      <RepositoryRemedyProvider value={repositoryRemedies}>
+                        <GitHubConnectProvider value={gitHubConnect}>
+                          <ListedAutomations tasks={tasks}>
+                            <ViewingAs />
+                            <ServiceReachedByWindow>
+                              <div
+                                ref={stage.ref}
+                                className="app-stage"
+                                data-capture={String(run.captureMode)}
+                                data-surface="desktop"
+                                style={cssCustomProperties({
+                                  "--sidebar-width": `${sidebar.width}px`,
+                                })}
+                              >
+                                <ShellRoomContext value={room}>
+                                  <div className="desktop-stage">
+                                    <MessageRevealProvider value={messageReveal}>
+                                      <ThreadRevealProvider value={threadReveal}>
+                                        <StandingCallProvider
+                                          onShowAgent={tasks.onShowAgent}
+                                          onOpenOwnAgent={tasks.agentView.onOpen}
+                                        >
+                                          <SidebarPinnedContext value={!sidebar.collapsed}>
+                                            <SettingsShell
+                                              gates={gates}
+                                              tab={tab}
+                                              onTabChange={changeTab}
+                                              tasks={tasks}
+                                              sidebar={sidebar}
+                                              room={room}
+                                              settingsStep={settingsStep}
+                                              doors={settingsDoors}
+                                            />
+                                          </SidebarPinnedContext>
+                                        </StandingCallProvider>
+                                      </ThreadRevealProvider>
+                                    </MessageRevealProvider>
+                                  </div>
+                                </ShellRoomContext>
+                                <FeedbackDialog
+                                  kind={feedbackKind}
+                                  about={feedbackAbout}
+                                  workspace={feedbackWorkspace}
+                                  account={account}
+                                  onKind={setFeedbackKind}
+                                  onClose={closeFeedback}
                                 />
-                              </ShellRoomContext>
-                              <ShellRoomContext value={room}>
-                                <FollowedTabSwitcher available={!accountGated} tasks={tasks} />
-                              </ShellRoomContext>
-                            </div>
-                          </ServiceReachedByWindow>
-                        </ListedAutomations>
-                      </GitHubConnectProvider>
-                    </RepositoryRemedyProvider>
+                                <WindowNotices />
+                                <ShellRoomContext value={room}>
+                                  <SettingsPalette
+                                    available={!accountGated}
+                                    tab={tab}
+                                    onTabChange={changeTab}
+                                    tasks={tasks}
+                                    doors={settingsDoors}
+                                  />
+                                </ShellRoomContext>
+                                <ShellRoomContext value={room}>
+                                  <FollowedTabSwitcher available={!accountGated} tasks={tasks} />
+                                </ShellRoomContext>
+                              </div>
+                            </ServiceReachedByWindow>
+                          </ListedAutomations>
+                        </GitHubConnectProvider>
+                      </RepositoryRemedyProvider>
+                    </OpenConnectionRequestProvider>
                   </OpenFeedbackProvider>
                 </PreloadPersonProvider>
               </OpenPersonProvider>
@@ -777,12 +784,19 @@ function AppWindow(): React.JSX.Element {
   const settingsRoute = useRef<SettingsRoute | undefined>(undefined);
   const [feedbackKind, setFeedbackKind] = useState<FeedbackKind>();
   const [feedbackAbout, setFeedbackAbout] = useState<Experiment>();
+  const [feedbackWorkspace, setFeedbackWorkspace] = useState<FeedbackWorkspace>();
 
   const closeFeedback = useCallback(() => setFeedbackKind(undefined), []);
 
   const openFeedbackAbout = useCallback((about: Experiment) => {
     setFeedbackAbout(about);
     setFeedbackKind(FEEDBACK_KIND.FEEDBACK);
+  }, []);
+
+  const openConnectionRequest = useCallback((workspace: FeedbackWorkspace | undefined) => {
+    setFeedbackAbout(undefined);
+    setFeedbackWorkspace(workspace);
+    setFeedbackKind(FEEDBACK_KIND.CONNECTION);
   }, []);
 
   usePrefetchBundles();
@@ -831,7 +845,7 @@ function AppWindow(): React.JSX.Element {
   });
 
   const openIntegrations = useCallback(
-    () => openSettings({ page: SETTINGS_VIEW.INTEGRATIONS }),
+    () => openSettings({ page: SETTINGS_VIEW.CONNECTED_ACCOUNTS }),
     [openSettings],
   );
 
@@ -949,9 +963,11 @@ function AppWindow(): React.JSX.Element {
       settingsRoute={settingsRoute}
       feedbackKind={feedbackKind}
       feedbackAbout={feedbackAbout}
+      feedbackWorkspace={feedbackWorkspace}
       setFeedbackKind={setFeedbackKind}
       closeFeedback={closeFeedback}
       openFeedbackAbout={openFeedbackAbout}
+      openConnectionRequest={openConnectionRequest}
       placeLeave={placeLeave}
       goSettings={goSettings}
       countTasksTab={countTasksTab}

@@ -47,6 +47,8 @@ export const FIND_DETAIL_ATTRIBUTE = "data-find-detail";
 
 export const FIND_DETAILS_LEFT_OUT = `[${FIND_DETAIL_ATTRIBUTE}]`;
 
+export const FIND_SCOPE_ATTRIBUTE = "data-find-scope";
+
 const WATCHED: MutationObserverInit = { childList: true, subtree: true, characterData: true };
 
 const BLOCK_BREAK = "\n";
@@ -64,7 +66,7 @@ interface ReadText {
 }
 
 export interface FindPainting {
-  readonly ranges: readonly Range[];
+  readonly ranges: readonly StaticRange[];
   readonly at: number;
 }
 
@@ -83,6 +85,7 @@ function unread(element: Element, skipped: string | undefined): boolean {
     UNREAD_TAGS.has(element.tagName) ||
     hiddenFromFind(element) ||
     element.hasAttribute(FIND_SKIP_ATTRIBUTE) ||
+    element.hasAttribute(FIND_SCOPE_ATTRIBUTE) ||
     (skipped !== undefined && element.matches(skipped))
   );
 }
@@ -179,9 +182,44 @@ function inFlatTree(node: Node): Node {
   return node;
 }
 
-function startsBefore(a: Range, b: Range): boolean {
+function nodeLength(node: Node): number {
+  return node instanceof CharacterData ? node.length : node.childNodes.length;
+}
+
+let measuring: Range | undefined;
+
+export function placed(live: Range, range: StaticRange): Range {
+  live.setStart(
+    range.startContainer,
+    Math.min(range.startOffset, nodeLength(range.startContainer)),
+  );
+  live.setEnd(range.endContainer, Math.min(range.endOffset, nodeLength(range.endContainer)));
+
+  return live;
+}
+
+function measuredOver<T>(range: StaticRange, read: (live: Range) => T): T {
+  measuring ??= document.createRange();
+
+  try {
+    return read(placed(measuring, range));
+  } finally {
+    measuring.setStart(document, 0);
+    measuring.collapse(true);
+  }
+}
+
+export function rectOf(range: StaticRange): DOMRect {
+  return measuredOver(range, (live) => live.getBoundingClientRect());
+}
+
+function startsBefore(a: StaticRange, b: Range): boolean {
   if (a.startContainer.getRootNode() === b.startContainer.getRootNode()) {
-    return a.compareBoundaryPoints(Range.START_TO_START, b) < 0;
+    return measuredOver(a, (at) => {
+      at.collapse(true);
+
+      return at.comparePoint(b.startContainer, b.startOffset) > 0;
+    });
   }
 
   const drawnOne = inFlatTree(a.startContainer);
@@ -218,14 +256,16 @@ function runAt(runs: readonly TextRun[], offset: number): TextRun {
   return run;
 }
 
-function rangeOver(read: ReadText, start: number, end: number): Range {
+function rangeOver(read: ReadText, start: number, end: number): StaticRange {
   const first = runAt(read.runs, start);
   const last = runAt(read.runs, end - 1);
-  const range = document.createRange();
-  range.setStart(first.node, start - first.start);
-  range.setEnd(last.node, end - last.start);
 
-  return range;
+  return new StaticRange({
+    startContainer: first.node,
+    startOffset: start - first.start,
+    endContainer: last.node,
+    endOffset: end - last.start,
+  });
 }
 
 function highlightOf(name: FindHighlight): Highlight {
@@ -250,12 +290,12 @@ function scrollsAlong(element: Element, axis: "x" | "y"): boolean {
     : element.scrollWidth > element.clientWidth;
 }
 
-function scrollToRange(range: Range, root: Element): void {
+function scrollToRange(range: StaticRange, root: Element): void {
   let element = parentAcross(range.startContainer);
 
   while (element !== null) {
     const box = element.getBoundingClientRect();
-    const target = range.getBoundingClientRect();
+    const target = rectOf(range);
 
     if (scrollsAlong(element, "y") && (target.top < box.top || target.bottom > box.bottom)) {
       element.scrollTop += target.top - box.top - (box.height - target.height) / 2;
@@ -303,11 +343,11 @@ export function releaseFolds(folds: Set<HTMLDetailsElement>): void {
   closeFolds(folds, new Set());
 }
 
-export function findRanges(root: Element, query: string, leftOut?: string): Range[] {
+export function findRanges(root: Element, query: string, leftOut?: string): StaticRange[] {
   if (query.length === 0) return [];
   const read = readText(root, leftOut);
   const pattern = new RegExp(query.replace(PATTERN_SYNTAX, "\\$&"), "giu");
-  const ranges: Range[] = [];
+  const ranges: StaticRange[] = [];
 
   for (const match of read.text.matchAll(pattern)) {
     ranges.push(rangeOver(read, match.index, match.index + match[0].length));
@@ -316,7 +356,7 @@ export function findRanges(root: Element, query: string, leftOut?: string): Rang
   return ranges;
 }
 
-function viewOf(range: Range, root: Element, seen: Map<Element, Element>): Element {
+function viewOf(range: StaticRange, root: Element, seen: Map<Element, Element>): Element {
   const start = parentAcross(range.startContainer) ?? root;
   const known = seen.get(start);
 
@@ -334,7 +374,7 @@ function viewOf(range: Range, root: Element, seen: Map<Element, Element>): Eleme
 }
 
 export function matchFrom(
-  ranges: readonly Range[],
+  ranges: readonly StaticRange[],
   anchor: Range | undefined,
   root: Element,
 ): number {
@@ -343,8 +383,7 @@ export function matchFrom(
 
   const after = ranges.findIndex((range) =>
     anchor === undefined
-      ? range.getBoundingClientRect().bottom >=
-        viewOf(range, root, seen).getBoundingClientRect().top
+      ? rectOf(range).bottom >= viewOf(range, root, seen).getBoundingClientRect().top
       : !startsBefore(range, anchor),
   );
 
@@ -367,7 +406,7 @@ export function repaint(previous: FindPainting, next: FindPainting): void {
   if (now !== undefined) current.add(now);
 }
 
-export function reveal(range: Range, root: Element, folds?: Set<HTMLDetailsElement>): void {
+export function reveal(range: StaticRange, root: Element, folds?: Set<HTMLDetailsElement>): void {
   const around = new Set<Element>();
 
   for (

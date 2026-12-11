@@ -19,10 +19,11 @@ const TEST_KIND = "test-deadline";
 interface FakeRows {
   readonly deadlines: Map<string, number>;
   readonly acted: string[];
+  readonly missed: Set<string>;
 }
 
 function fakeRows(): FakeRows {
-  return { deadlines: new Map(), acted: [] };
+  return { deadlines: new Map(), acted: [], missed: new Set() };
 }
 
 function handlerOver(rows: FakeRows): DueCheckHandler {
@@ -31,7 +32,7 @@ function handlerOver(rows: FakeRows): DueCheckHandler {
       Effect.gen(function* () {
         const deadline = rows.deadlines.get(id);
 
-        if (deadline === undefined) return DUE_CHECK_SETTLED;
+        if (deadline === undefined || rows.missed.has(id)) return DUE_CHECK_SETTLED;
 
         if (deadline > (yield* Clock.currentTimeMillis)) return dueCheckMoved(deadline);
         rows.deadlines.delete(id);
@@ -146,6 +147,29 @@ it.layer(getTestDB())("a due check", (it) => {
         yield* TestClock.adjust(Duration.seconds(1));
         assert.equal(caught, 1);
         assert.deepEqual(rows.acted, ["lost"]);
+      }),
+    ),
+  );
+
+  it.effect("delivered but left overdue is delivered again by the next catch-up", () =>
+    withRows((rows) =>
+      Effect.gen(function* () {
+        const id = yield* armedAfter(rows, Duration.minutes(1));
+        rows.missed.add(id);
+
+        yield* TestClock.adjust(Duration.minutes(1));
+        rows.missed.delete(id);
+        yield* TestClock.adjust(Duration.minutes(3));
+
+        const caught = yield* republishOverdueDueChecks(
+          yield* Clock.currentTimeMillis,
+          Duration.toMillis(Duration.minutes(2)),
+          10,
+        );
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.equal(caught, 1);
+        assert.deepEqual(rows.acted, [id]);
       }),
     ),
   );

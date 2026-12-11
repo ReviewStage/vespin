@@ -5,8 +5,6 @@ export const SWIFT_TARGET_TRIPLE = `${PACKAGED_ARCHITECTURE}-apple-macos${MACOS_
 export const LICENSE_RESOURCE_NAME = "VESPIN-LICENSE.txt";
 export const NOTICE_RESOURCE_NAME = "VESPIN-NOTICE.txt";
 
-export const APP_ID = "dev.vespin.app";
-
 export const MICROPHONE_USAGE_DESCRIPTION =
   "Vespin uses the microphone for dictation and voice. What you dictate or say is sent to OpenAI.";
 
@@ -27,6 +25,11 @@ export const SHELL_ACCESS_USAGE_DESCRIPTIONS = Object.freeze({
 export const BUNDLED_HOST_ENTITLEMENTS = Object.freeze({
   launcher: Object.freeze([]),
   node: Object.freeze(["com.apple.security.cs.allow-jit"]),
+  smolvm: Object.freeze([
+    "com.apple.security.hypervisor",
+    "com.apple.security.cs.allow-jit",
+    "com.apple.security.cs.disable-library-validation",
+  ]),
 });
 
 export const SIGNING_MODE = {
@@ -39,12 +42,12 @@ export const MAC_SIGNING_TEAM_ID = Object.freeze({
   STAGE: "7V5AN2FMDV",
 });
 
-export function macAppDesignatedRequirement(teamIds) {
+export function macAppDesignatedRequirement({ appId, teamIds }) {
   const anyTeam = teamIds
     .map((teamId) => `certificate leaf[subject.OU] = "${teamId}"`)
     .join(" or ");
 
-  return `designated => identifier "${APP_ID}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and (${anyTeam})`;
+  return `designated => identifier "${appId}" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and (${anyTeam})`;
 }
 
 export function swiftCompilerArguments(source, output, frameworks = ["AppKit"]) {
@@ -90,4 +93,4 @@ export function replayProjectKeyDefine(env) {
 export const APP_UPDATE_FEED_URL =
   "https://github.com/ReviewStage/vespin/releases/latest/download/";
 
-export const APP_UPDATE_CACHE_DIR_NAME = `${APP_ID}.updater`;
+export const APP_UPDATE_CACHE_DIR_NAME = "dev.vespin.app.updater";

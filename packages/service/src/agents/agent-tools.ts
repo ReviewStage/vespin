@@ -42,10 +42,12 @@ import {
   type AgentPermissionMode,
   agentPermissionModeSchema,
 } from "@repo/features/agent-approval-wire";
+import { folderFallbackWords } from "@repo/features/agent-notice-words";
 import type { AgentQueue } from "@repo/features/agent-queue-wire";
 import { START_NOTE_HEADING } from "@repo/features/agent-replay";
 import {
   harnessNameOf,
+  noticeHarnessOf,
   runtimeChoiceRefusalWords,
   runtimeModels,
   usageLimitAgentOf,
@@ -75,7 +77,10 @@ import {
   type RefusedDevice,
   startBranchSchema,
 } from "@repo/features/agent-wire";
-import { deviceAgentRegisterRequestSchema } from "@repo/features/device-agent-wire";
+import {
+  DEVICE_VMS_UNAVAILABLE_WHY,
+  deviceAgentRegisterRequestSchema,
+} from "@repo/features/device-agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
@@ -106,7 +111,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxRegistry } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -137,7 +142,6 @@ import {
   ModelCatalog,
   ModelChoiceRefused,
   type OfferedModel,
-  providerModelOf,
   validateModelChoice,
 } from "../providers/model-catalog.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
@@ -183,6 +187,7 @@ import {
   standingsOf as turnStandingsOf,
 } from "./coder-host/stop.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
+import { sandboxLacks } from "./machine/in-sandbox.js";
 import { deploymentSandboxDeletes } from "./session-sandboxes.js";
 import type { AgentSessions } from "./sessions/agent-sessions.js";
 import {
@@ -411,7 +416,7 @@ export const START_AGENT_REFUSAL = {
     "Not started: the API key that would pay for it is saved but cannot be read here; its starter saves it again in Settings › Agents.",
   BILLING_REQUIRED: `Not started: the workspace has used its free cloud usage for the month and has no billing set up, or its last payment failed; an owner or admin sets up or manages billing in Settings › Billing, or start it on a member's Mac.`,
   DEVICE_REMOVED: `Not started: the machine it would run on was removed. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add the machine again.`,
-  NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Machines.`,
+  NO_DEVICES: `Not started: the member has no device registered to run agents on. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or ask the member to add a machine in Settings › Your machines.`,
   NO_SOURCE:
     "Not started: no agent of your workspace has that id to start from; " +
     `${AGENT_TOOL.LIST_AGENTS} names them.`,
@@ -434,6 +439,8 @@ export const START_AGENT_REFUSAL = {
     "Not started: you can't continue an agent that started you, directly or through the agents " +
     "between you, since your reports would still go to the agent the continue stops; tell its " +
     "starter, or ask a member to continue it.",
+  SOURCE_IN_HOST_VM:
+    "Not started: continuing or forking an agent that runs in a VM on a Mac isn't available yet.",
   SOURCE_RUNNING:
     "Not started: that agent is still starting or working, and a continue would take over work " +
     "it is still doing. Wait until it ends, message it, or fork it at a messageId to try another " +
@@ -470,9 +477,13 @@ const LOCAL_AGENT_REFUSAL_WORDS = {
   [LOCAL_AGENT_REFUSAL.SETUP_FAILED]: `Not started: the device it would run on couldn't set up local agents, since its download of Claude Code, Codex, or GitHub's CLI failed. It tries again by itself, so try again in a few minutes, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.GITHUB_SIGN_IN]: `Not started: the device it would run on has a vespin-host too old to work in a repository on its own GitHub sign-in. Ask the member to update that host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
   [LOCAL_AGENT_REFUSAL.PERMISSION_MODES]: `Not started: the agent's permission mode asks before it acts, and the device it would run on has a vespin-host too old to ask, which would run it with full access. Ask the member to update ${PRODUCT_NAME} on that machine, or to switch the agent to Full access.`,
-  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.PAUSED]: `Not started: the device it would run on is paused, so it is never picked for a new agent. Its agents already there keep running. Ask the member to turn on Run agents here when picked in Settings › Your machines, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
+  [LOCAL_AGENT_REFUSAL.VMS_UNREPORTED]: `Not started: the device it would run on has not yet reported whether it can run VMs. Try again in a moment; if it keeps saying so, ask the member to update its host, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`,
 } as const satisfies Record<
-  Exclude<LocalAgentRefusal, typeof LOCAL_AGENT_REFUSAL.NOT_OWNER>,
+  Exclude<
+    LocalAgentRefusal,
+    typeof LOCAL_AGENT_REFUSAL.NOT_OWNER | typeof LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE
+  >,
   string
 >;
 
@@ -481,6 +492,17 @@ function notOwnerWords(device: RefusedDevice | undefined): string {
   const who = device?.owner ?? "its owner";
 
   return `Not started: it would run on ${where}, and ${who} cannot see where the agent would work, so it would be theirs on a task they cannot open. Ask them to join it, or start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}.`;
+}
+
+function vmsUnavailableWords(device: RefusedDevice | undefined): string {
+  const where = device === undefined ? "the device it would run on" : device.name;
+
+  const why =
+    device?.vmsUnavailable === undefined
+      ? ""
+      : `: ${DEVICE_VMS_UNAVAILABLE_WHY[device.vmsUnavailable]}`;
+
+  return `Not started: VMs unavailable on ${where}${why}. Start it in the cloud with runsOn ${IN_THE_CLOUD_WORDS}, or on another machine.`;
 }
 
 function listedDevice(device: Pick<Device, "id" | "name" | "lastSeenAt">, now: number): string {
@@ -1287,9 +1309,7 @@ const LIST_TASKS_INPUT = Schema.Struct({
       "Only the tasks whose name holds these words, whatever their case; leave it out for all.",
     ),
   ),
-  status: Schema.optionalKey(
-    describeWire(taskStatusSchema, "Only the tasks that stand here; leave it out for all."),
-  ),
+  status: Schema.optionalKey(describeWire(taskStatusSchema, "Filter by status; omit for all.")),
   assignee: Schema.optionalKey(
     describeWire(
       taskAssigneeWrittenSchema,
@@ -1347,9 +1367,14 @@ function usageLimitWords(notice: UsageLimitNotice): string {
 
 function heldWords(agent: Agent, turn: AgentLatestTurn | undefined): string | undefined {
   if (turn?.waitsUntil == null) return undefined;
-  const limited = usageLimitAgentOf(providerModelOf(agent.model)?.provider);
+  const harness = noticeHarnessOf(undefined, agent.model);
 
-  return usageLimitWords({ agent: limited, resetsAt: turn.waitsUntil.getTime() });
+  if (harness === undefined) return undefined;
+
+  return usageLimitWords({
+    agent: usageLimitAgentOf(harness),
+    resetsAt: turn.waitsUntil.getTime(),
+  });
 }
 
 interface EntryWords {
@@ -1600,6 +1625,10 @@ function withReset(words: string, refusal: HostedRefusal): string {
 export function startRefusalWords(refusal: HostedRefusal): string {
   if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.NOT_OWNER) {
     return notOwnerWords(refusal.refusedDevice);
+  }
+
+  if (refusal.localAgentRefusal === LOCAL_AGENT_REFUSAL.VMS_UNAVAILABLE) {
+    return vmsUnavailableWords(refusal.refusedDevice);
   }
 
   if (refusal.localAgentRefusal !== undefined) {
@@ -2145,6 +2174,10 @@ const sourceLanding = (
       return Result.fail(START_AGENT_REFUSAL.SOURCE_OTHER_TASK);
     }
 
+    if (sandboxLacks(source, SANDBOX_CAPABILITY.DRIVE_FORK)) {
+      return Result.fail(START_AGENT_REFUSAL.SOURCE_IN_HOST_VM);
+    }
+
     const place = placeOfAgent(source);
 
     if (from.messageId !== undefined) {
@@ -2514,10 +2547,20 @@ export function runStartAgent(
         return agentToolRejected(startFromRefusalWords(refusal, from));
       }
 
+      const { agent, folderFallback } = started.success;
+
       return {
         status: ACTION_RESULT_STATUS.ACCEPTED,
-        agent: yield* startedReading(started.success.agent, yield* offeredModels, ownTask),
-        ...earlierContinuations(landing?.success.continuedBy, started.success.agent.id),
+        agent: yield* startedReading(agent, yield* offeredModels, ownTask),
+        ...earlierContinuations(landing?.success.continuedBy, agent.id),
+        ...(folderFallback === undefined
+          ? undefined
+          : {
+              notice: folderFallbackWords(
+                folderFallback,
+                userId === agent.userId ? folderFallback.name : undefined,
+              ),
+            }),
       };
     }),
   );

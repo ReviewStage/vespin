@@ -87,7 +87,7 @@ function agents() {
       }),
     sandbox,
     connect: unused,
-    touch: unused,
+    holdSandbox: unused,
     claimRenewal: unused,
     renewedAt: unused,
     releaseRenewal: unused,

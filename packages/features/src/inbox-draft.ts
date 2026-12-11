@@ -6,7 +6,6 @@ import { type InboxDoAsk, inboxLineAsk, knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_BOUNDS,
-  INBOX_FIELD,
   INBOX_REPLY,
   type InboxAnswers,
   type InboxAsk,
@@ -50,10 +49,7 @@ export function withValue(
 
 function sentValues(form: Pick<InboxForm, "fields">, draft: InboxDraft): readonly InboxFormValue[] {
   return form.fields.flatMap((field) => {
-    const held = fieldValueOf(draft, field.label);
-
-    const value =
-      held === undefined ? (field.type === INBOX_FIELD.BOOLEAN ? false : undefined) : held;
+    const value = fieldValueOf(draft, field.label);
 
     if (value === undefined) return [];
     const sent = isWireString(value) ? value.trim() : value;
@@ -63,9 +59,7 @@ function sentValues(form: Pick<InboxForm, "fields">, draft: InboxDraft): readonl
 }
 
 function formFilledIn(form: Pick<InboxForm, "fields">, draft: InboxDraft): boolean {
-  const held = new Set(draft.values.map((value) => value.label));
-
-  return sentValues(form, draft).some((value) => held.has(value.label));
+  return sentValues(form, draft).length > 0;
 }
 
 export function inboxMissing(
@@ -232,6 +226,8 @@ function pickedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | u
             values: sentValues({ fields: ask.fields }, draft),
           }
         : undefined;
+    case INBOX_ASK.SETUP:
+      return draft.press === undefined ? undefined : { ask: id, reply: draft.press };
   }
 }
 
@@ -242,7 +238,14 @@ function attachedAnswers(
 ): InboxAnswers | undefined {
   const picked = pickedAnswers(asking, draft);
 
-  if (picked !== undefined || !wordsAnswer || !knownAsk(asking.ask)) return picked;
+  if (
+    picked !== undefined ||
+    !wordsAnswer ||
+    !knownAsk(asking.ask) ||
+    asking.ask.type === INBOX_ASK.SETUP
+  ) {
+    return picked;
+  }
 
   return draft.note.trim() === "" && draft.attachments.length === 0
     ? undefined

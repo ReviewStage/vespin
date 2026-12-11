@@ -26,7 +26,9 @@ import {
   NavItem,
   ResizeEdge,
   ScrollArea,
+  SETTINGS_PAGE_WIDTH,
   SettingsPage,
+  type SettingsPageWidth,
   Stack,
   TEXT_ELEMENT,
   TEXT_VARIANT,
@@ -69,6 +71,7 @@ import {
   settingsSearchStops,
 } from "../settings-search.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectStoredExperimentChoices, useAppStateSlice } from "../use-app-state.js";
 import { ActionMenu } from "./action-menu.js";
 import { awayPlaceOf } from "./back-place.js";
@@ -94,7 +97,7 @@ function pageDescription(view: SettingsView): ReactNode {
   switch (view) {
     case SETTINGS_VIEW.AGENTS:
       return <ReplayUnmask>Plans and API keys are used in the order listed.</ReplayUnmask>;
-    case SETTINGS_VIEW.INTEGRATIONS:
+    case SETTINGS_VIEW.CONNECTED_ACCOUNTS:
       return <ReplayUnmask>Apps your agents can use.</ReplayUnmask>;
     case SETTINGS_VIEW.HOSTS:
       return <ReplayUnmask>Macs and servers that run your agents and their commands.</ReplayUnmask>;
@@ -108,6 +111,10 @@ function pageDescription(view: SettingsView): ReactNode {
     default:
       return undefined;
   }
+}
+
+function pageWidth(view: SettingsView): SettingsPageWidth {
+  return view === SETTINGS_VIEW.MACHINES ? SETTINGS_PAGE_WIDTH.WIDE : SETTINGS_PAGE_WIDTH.MEASURE;
 }
 
 const PAGE_ACTIONS = "Settings page actions";
@@ -259,6 +266,7 @@ export function DesktopSettings({
   step,
   history,
   settings,
+  tasks,
   onExit,
 }: {
   sidebar: SidebarCollapse;
@@ -266,6 +274,7 @@ export function DesktopSettings({
   step: SettingsStep;
   history: SettingsHistory;
   settings: SettingsPanelProps;
+  tasks: TasksControl;
   onExit: () => void;
 }): React.JSX.Element {
   const [query, setQuery] = useState("");
@@ -275,7 +284,7 @@ export function DesktopSettings({
   const page = useRef<HTMLElement>(null);
   const roving = useRovingKeys<HTMLDivElement>();
 
-  if (integrationsQuery !== "" && settings.view !== SETTINGS_VIEW.INTEGRATIONS) {
+  if (integrationsQuery !== "" && settings.view !== SETTINGS_VIEW.CONNECTED_ACCOUNTS) {
     setIntegrationsQuery("");
   }
 
@@ -352,7 +361,7 @@ export function DesktopSettings({
 
     const provider = INTEGRATION_PROVIDER_LIST.find((each) => each === entry.id);
 
-    if (entry.page === SETTINGS_VIEW.INTEGRATIONS && provider) {
+    if (entry.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider) {
       setIntegrationsQuery(integrationNamed(provider, query) ? query : "");
     }
 
@@ -388,7 +397,7 @@ export function DesktopSettings({
   const onList = split.single ? step.onList : undefined;
 
   const pageSearched =
-    settings.view === SETTINGS_VIEW.INTEGRATIONS &&
+    settings.view === SETTINGS_VIEW.CONNECTED_ACCOUNTS &&
     settings.account.status === ACCOUNT_STATUS.SIGNED_IN &&
     !hidden.item;
 
@@ -493,10 +502,12 @@ export function DesktopSettings({
             )
           }
           look={onList === undefined ? TOOLBAR_LOOK.WINDOW : TOOLBAR_LOOK.PHONE}
+          width={pageWidth(settings.view)}
         >
           <SettingsPanel
             {...settings}
             integrationsFilter={{ query: integrationsQuery, onQueryChange: setIntegrationsQuery }}
+            tasks={tasks}
           />
         </SettingsPage>
       </section>

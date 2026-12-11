@@ -260,6 +260,7 @@ function machineCommandsDevice(
   return {
     ...ids,
     machine: host.machine,
+    usage: host.usage,
     settings: Effect.map(stored, (values) => ({
       commandMode: values.macCommands ?? APP_SETTING_SCHEMA.macCommands.default,
       alwaysAllowedApps: computerUseAppsOf(values.computerUseApps),
@@ -778,6 +779,7 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         threadsApart: yield* ReadsThreadsApart,
         inboxKeeping: () => inboxKeeping,
         inboxKeepingKnown: keeping.known,
+        accountSettingsMoved: Effect.suspend(() => settings.reconcileAccountPreferences()),
         retryInboxRows: Effect.suspend(() => {
           const value = accountId();
 
@@ -820,6 +822,10 @@ export function hostAssemblyLayer<const Chosen extends HostPlatformConcern>(
         coldMarked: tasks.coldMarked,
         tasksListed,
         reaches: tasks.reaches,
+        itemHome: (row) =>
+          (row.taskId === null ? undefined : tasksListed([row.taskId])[0]?.workspaceId) ??
+          agentListed(row.agentId)?.workspaceId,
+        taskListMoves: tasks.taskListMoves,
         pool,
         messagesOn: () => switches.on(SYNC_FAMILY.MESSAGES.switch),
         messagesStood: messages.stood,

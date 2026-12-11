@@ -5,6 +5,18 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      flavor:
+        description: Which app to build; a preview build is only uploaded as a rehearsal artifact
+        type: choice
+        options:
+          - release
+          - preview
+        default: release
+      account_origin:
+        description: The Vercel Preview address a preview build signs in to (preview only)
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -66,6 +78,9 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Resolve release version
+        env:
+          APP_BUILD_FLAVOR: ${{ inputs.flavor }}
+          APP_FLAVOR_ACCOUNT_ORIGIN: ${{ inputs.account_origin }}
         run: |
           VERSION=$(node -p "require('./apps/desktop/package.json').version")
           if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF" != "refs/tags/v$VERSION" ]]; then
@@ -76,13 +91,18 @@ jobs:
           {
             echo "VERSION=$VERSION"
             node -e '
-              import("./apps/desktop/scripts/release-config.mjs").then((config) => {
+              Promise.all([
+                import("./apps/desktop/scripts/release-config.mjs"),
+                import("./apps/desktop/scripts/app-flavor.mjs"),
+              ]).then(([config, { resolveAppFlavor }]) => {
                 const version = process.argv[1];
+                const flavor = resolveAppFlavor(process.env);
                 const distDirectory = config.builderReleaseArtifactDirectory(process.cwd());
-                const zipName = config.releaseZipFileName(version);
-                const dmgName = config.releaseDmgFileName(version);
+                const zipName = config.releaseZipFileName(version, flavor.artifactName);
+                const dmgName = config.releaseDmgFileName(version, flavor.artifactName);
                 process.stdout.write(
                   [
+                    `BUILD_FLAVOR=${flavor.flavor}`,
                     `DIST_DIR=${distDirectory}`,
                     `ASSET_NAME=${zipName}`,
                     `CHECKSUM_NAME=${zipName}.sha256`,
@@ -91,7 +111,8 @@ jobs:
                     `DMG_CHECKSUM_NAME=${dmgName}.sha256`,
                     `LATEST_DMG_ASSET_NAME=${config.RELEASE_LATEST_DMG_FILE_NAME}`,
                     `UPDATE_FEED_ASSET_NAME=${config.RELEASE_UPDATE_FEED_FILE_NAME}`,
-                    `APP_PATH=${distDirectory}/mac-arm64/Vespin.app`,
+                    `APP_PATH=${distDirectory}/mac-arm64/${flavor.appName}.app`,
+                    `APP_EXECUTABLE=${flavor.appName}`,
                     `UPDATE_FEED_PATH=${distDirectory}/${config.RELEASE_UPDATE_FEED_FILE_NAME}`,
                     "",
                   ].join("\n"),
@@ -108,6 +129,8 @@ jobs:
 
       - name: Build signed, notarized release artifacts
         env:
+          APP_BUILD_FLAVOR: ${{ inputs.flavor }}
+          APP_FLAVOR_ACCOUNT_ORIGIN: ${{ inputs.account_origin }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
@@ -131,7 +154,7 @@ jobs:
           grep -q "Authority=Developer ID Application" <<< "$codesign_details"
           grep -Eq "flags=.*\(.*runtime.*\)" <<< "$codesign_details"
 
-          architectures=$(lipo -archs "$APP_PATH/Contents/MacOS/Vespin")
+          architectures=$(lipo -archs "$APP_PATH/Contents/MacOS/$APP_EXECUTABLE")
           if [[ "$architectures" != "arm64" ]]; then
             echo "error: expected an arm64-only application, found: $architectures" >&2
             exit 1
@@ -170,7 +193,39 @@ jobs:
           grep -q "source=Notarized Developer ID" <<< "$assessment"
           ./scripts/release/validate-staple.sh "$APP_PATH"
 
+      - name: Verify preview DMG and archive
+        if: ${{ env.BUILD_FLAVOR == 'preview' }}
+        run: |
+          for artifact_path in \
+            "$DIST_DIR/$ASSET_NAME" \
+            "$DIST_DIR/$CHECKSUM_NAME" \
+            "$DIST_DIR/$DMG_ASSET_NAME" \
+            "$DIST_DIR/$DMG_CHECKSUM_NAME"; do
+            if [[ ! -f "$artifact_path" ]]; then
+              echo "error: missing preview artifact: $artifact_path" >&2
+              exit 1
+            fi
+          done
+
+          for unexpected_path in "$DIST_DIR/$LATEST_DMG_ASSET_NAME" "$UPDATE_FEED_PATH"; do
+            if [[ -e "$unexpected_path" ]]; then
+              echo "error: a preview build must not write $unexpected_path" >&2
+              exit 1
+            fi
+          done
+
+          codesign --verify --strict "$DIST_DIR/$DMG_ASSET_NAME"
+          spctl --assess --type open --context context:primary-signature -vv "$DIST_DIR/$DMG_ASSET_NAME"
+          ./scripts/release/validate-staple.sh "$DIST_DIR/$DMG_ASSET_NAME"
+          hdiutil verify "$DIST_DIR/$DMG_ASSET_NAME"
+          (
+            cd "$DIST_DIR"
+            shasum -a 256 -c "$CHECKSUM_NAME"
+            shasum -a 256 -c "$DMG_CHECKSUM_NAME"
+          )
+
       - name: Verify DMG, archive, and update manifest
+        if: ${{ env.BUILD_FLAVOR == 'release' }}
         run: |
           for artifact_path in \
             "$DIST_DIR/$ASSET_NAME" \
@@ -214,7 +269,7 @@ jobs:
         run: ./scripts/release/publish-github.sh
 
       - name: Preserve rehearsal artifacts
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && env.BUILD_FLAVOR == 'release' }}
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: vespin-${{ env.VERSION }}-macos-arm64-rehearsal
@@ -226,6 +281,19 @@ jobs:
             ${{ env.DIST_DIR }}/${{ env.DMG_CHECKSUM_NAME }}
             ${{ env.DIST_DIR }}/${{ env.LATEST_DMG_ASSET_NAME }}
             ${{ env.DIST_DIR }}/${{ env.UPDATE_FEED_ASSET_NAME }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Preserve preview rehearsal artifacts
+        if: ${{ github.event_name == 'workflow_dispatch' && env.BUILD_FLAVOR == 'preview' }}
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: vespin-preview-${{ env.VERSION }}-macos-arm64-rehearsal
+          path: |
+            ${{ env.DIST_DIR }}/${{ env.ASSET_NAME }}
+            ${{ env.DIST_DIR }}/${{ env.CHECKSUM_NAME }}
+            ${{ env.DIST_DIR }}/${{ env.DMG_ASSET_NAME }}
+            ${{ env.DIST_DIR }}/${{ env.DMG_CHECKSUM_NAME }}
           if-no-files-found: error
           retention-days: 14
 

@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readNativeProjection } from "@repo/database/models/native-projection-store";
-import type { IntegrationProvider } from "@repo/features/integration-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { isRecord, type WireRecord } from "@repo/wire";
 import { DateTime, Duration, Effect, Option, Result, Schema } from "effect";
@@ -21,10 +21,10 @@ import {
 } from "../custom-mcp/custom-mcp-door.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
+import { CONNECTION_CONFIRM, memberChoice } from "./connection-confirm.js";
 import type { IntegrationConnect } from "./integration-connect.js";
 import {
   grantAccessToken,
-  type IntegrationAdmission,
   type IntegrationGrantRef,
   integrationGrant,
   integrationUnavailable,
@@ -33,13 +33,17 @@ import { readStoredTools, storeTools } from "./integration-tool-store.js";
 import {
   INTEGRATION,
   type IntegrationDefinition,
+  integrationDialect,
   integrationInstructions,
 } from "./integrations.js";
 import {
   bearerCredential,
   callMcpTool,
+  confirmationAnswered,
   listMcpToolSchemas,
   MCP_TOOLS_FAILURE,
+  type McpCallRound,
+  type McpConfirmation,
   type McpToolCall,
   type McpToolSchema,
   McpToolsFailure,
@@ -70,10 +74,6 @@ function refused(error: string, extra: Partial<ConnectionRefusal> = {}): Connect
   return { status: ACTION_RESULT_STATUS.REJECTED, error, ...extra };
 }
 
-function admissionOf(admitted: AdmittedConversation): IntegrationAdmission {
-  return Effect.succeed(Result.succeed(admitted));
-}
-
 function turnMentionsOf(
   admitted: AdmittedConversation,
 ): Effect.Effect<readonly string[], never, DatabaseServices> {
@@ -96,16 +96,17 @@ function turnMentionsOf(
 interface Handed {
   readonly connections: readonly HandedConnection[];
   readonly customServers: readonly HandedCustomServer[];
+  readonly unconnected: readonly IntegrationProvider[];
 }
 
-const NONE_HANDED: Handed = { connections: [], customServers: [] };
+const NONE_HANDED: Handed = { connections: [], customServers: [], unconnected: [] };
 
 function handedServers(
   admitted: AdmittedConversation,
 ): Effect.Effect<Handed, never, ConnectionDoorServices> {
   return Effect.map(
     Effect.flatMap(turnMentionsOf(admitted), (mentioned) =>
-      turnServers(admissionOf(admitted), CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
+      turnServers(admitted, CONNECTION_POLICY.AGENT_SWITCHES, mentioned),
     ),
     (standing) => (standing.on ? standing : NONE_HANDED),
   );
@@ -161,7 +162,7 @@ function connectionGrant(
   ConnectionDoorServices
 > {
   return Effect.map(
-    integrationGrant(accountOf(connection), admissionOf(admitted)),
+    integrationGrant(accountOf(connection), admitted),
     Result.mapError((sentence) => refusedFor(connection, sentence)),
   );
 }
@@ -232,7 +233,7 @@ const decodeFailedAnswer = Schema.decodeUnknownOption(
 function answerRefusesCredential(provider: IntegrationProvider, call: McpToolCall): boolean {
   const { REFUSED_CREDENTIAL_ANSWER: pattern }: IntegrationDefinition = INTEGRATION[provider];
 
-  if (pattern === undefined || !call.called) return false;
+  if (pattern === undefined || !("result" in call)) return false;
 
   return Option.exists(decodeFailedAnswer(call.result), ({ content }) =>
     content.some(({ text }) => text !== undefined && pattern.test(text)),
@@ -299,6 +300,12 @@ export function nativeAgentConnections(
   ]);
 }
 
+export function nativeAgentUnconnected(
+  admitted: AdmittedConversation,
+): Effect.Effect<readonly IntegrationProvider[], never, ConnectionDoorServices> {
+  return Effect.map(handedServers(admitted), ({ unconnected }) => unconnected);
+}
+
 function providerTools(
   name: string,
   connection: HandedConnection,
@@ -309,7 +316,7 @@ function providerTools(
     const url = INTEGRATION[connection.provider].MCP_URL;
 
     const read = yield* onGrantToken(connection, grant, (token) =>
-      listMcpToolSchemas(url, bearerCredential(token)),
+      listMcpToolSchemas(url, bearerCredential(token), integrationDialect(connection.provider)),
     );
 
     if (Result.isFailure(read)) {
@@ -409,11 +416,25 @@ function customServerCall(
   );
 }
 
+function confirmingOf(
+  read: Result.Result<Result.Result<McpToolCall, McpToolsFailure>, ConnectionRefusal>,
+): McpConfirmation | undefined {
+  if (Result.isFailure(read) || Result.isFailure(read.success)) return undefined;
+  const call = read.success.success;
+
+  return "confirming" in call ? call.confirming : undefined;
+}
+
+function unconfirmedWords(provider: IntegrationProvider): string {
+  return `Not run: ${INTEGRATION_NAME[provider]} asked the member to confirm this call and no one allowed it within ${Duration.toMinutes(CONNECTION_CONFIRM.WITHIN)} minutes. Nothing was done; ask the member, then call it again.`;
+}
+
 export function callConnectionTool(
   admitted: AdmittedConversation,
   name: string,
   tool: string,
   input: WireRecord,
+  toolUseId?: string,
 ): Effect.Effect<ConnectionCall, never, ConnectionDoorServices | HostedEnvironment> {
   return Effect.gen(function* () {
     const handed = yield* handedServers(admitted);
@@ -442,11 +463,29 @@ export function callConnectionTool(
 
     const { provider } = connection.value;
 
-    const read = yield* onGrantToken(connection.value, grant.success, (token) =>
-      Effect.flatMap(callMcpTool(url, bearerCredential(token), tool, input), (call) =>
-        refusedInAnswer(provider, call),
-      ),
-    );
+    const round = (answers: McpCallRound) =>
+      onGrantToken(connection.value, grant.success, (token) =>
+        Effect.flatMap(callMcpTool(url, bearerCredential(token), tool, input, answers), (call) =>
+          refusedInAnswer(provider, call),
+        ),
+      );
+
+    const first = yield* round({ dialect: integrationDialect(provider) });
+    const confirming = confirmingOf(first);
+
+    const choice =
+      confirming === undefined
+        ? undefined
+        : yield* memberChoice(
+            admitted,
+            { connectionName: connection.value.connectionName, provider, tool, input, toolUseId },
+            confirming,
+          );
+
+    const read =
+      confirming === undefined || choice === undefined
+        ? first
+        : yield* round(confirmationAnswered(confirming, choice));
 
     if (Result.isFailure(read)) return Result.fail(read.failure);
     const call = read.success;
@@ -460,6 +499,10 @@ export function callConnectionTool(
 
     if (!call.success.called) {
       return Result.fail(refused(`Connection "${name}" has no tool named "${tool}".`));
+    }
+
+    if ("confirming" in call.success) {
+      return Result.fail(refused(unconfirmedWords(provider), { connection: name }));
     }
 
     const { result } = call.success;

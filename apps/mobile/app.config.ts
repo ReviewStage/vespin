@@ -290,7 +290,7 @@ const LIVE_ACTIVITY: AppExtension = {
   SYMBOLS: [
     "Inbox",
     "TaskStatusDone",
-    "HardHat",
+    "Orbit",
     "Split",
     "SquareCheck",
     "PenLine",
@@ -370,6 +370,7 @@ const SHARE_EXTENSION: AppExtension = {
       "rich-pasteboard",
       "share-token",
       "diff-view",
+      "swipe-card",
       "app-returns",
       "file-protection",
       "expo-video",
@@ -387,7 +388,7 @@ const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audi
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.10";
+const VERSION = "0.1.11";
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
@@ -1185,6 +1186,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       },
       infoPlist: {
         ITSAppUsesNonExemptEncryption: false,
+        CADisableMinimumFrameDurationOnPhone: true,
         UIBackgroundModes: ["audio"],
         NSSupportsLiveActivities: true,
         NSUserActivityTypes: ["dev.vespin.viewing"],

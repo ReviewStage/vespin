@@ -59,6 +59,7 @@ import {
   agentWarmAnswerViewSchema,
   agentWarmParamsSchema,
   agentWorkspaceListParamsSchema,
+  attachmentUploadAnswerViewSchema,
   chaptersProviderAnswerViewSchema,
   chaptersProviderWriteParamsSchema,
   hostDoneAnswerViewSchema,
@@ -80,6 +81,8 @@ import {
   managerChatThreadOlderParamsSchema,
   managerChatThreadParamsSchema,
   managerChatUnsendParamsSchema,
+  managerChatVersionsAnswerViewSchema,
+  managerChatVersionsParamsSchema,
   managerThreadsOlderParamsSchema,
   replyButtonAnswerViewSchema,
   replyButtonParamsSchema,
@@ -88,6 +91,7 @@ import {
   thisMacHostSetAnswerViewSchema,
   thisMacHostSetParamsSchema,
 } from "@repo/features/agent-view";
+import { attachmentUploadRequestSchema } from "@repo/features/agent-wire";
 import {
   HOST_PAIRING_CALL_FAILURE,
   hostPairingApproveViewSchema,
@@ -324,6 +328,14 @@ export const AGENT_ACTS = declaredActs({
     unanswered: AGENT_UNANSWERED,
     byHand: true,
   }),
+  AGENTS_ATTACHMENT_UPLOAD: hostAct({
+    input: attachmentUploadRequestSchema,
+    output: attachmentUploadAnswerViewSchema,
+    refusal: "Could not upload the file on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
   AGENTS_CHAT_SEND: hostAct({
     input: agentChatSendParamsSchema,
     output: agentChatSendAnswerViewSchema,
@@ -354,6 +366,14 @@ export const AGENT_ACTS = declaredActs({
     refusal: "Could not edit the message on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: AGENT_UNANSWERED,
+  }),
+  AGENTS_CHAT_VERSIONS: hostAct({
+    input: managerChatVersionsParamsSchema,
+    output: managerChatVersionsAnswerViewSchema,
+    refusal: "Could not read the message's earlier versions on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: AGENT_UNANSWERED,
   }),
   AGENTS_CHAT_THREAD_DELETE: hostAct({

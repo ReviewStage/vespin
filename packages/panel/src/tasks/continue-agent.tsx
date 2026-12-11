@@ -1,5 +1,5 @@
 import { CONTINUE_LABEL } from "@repo/features/agent-continue-model";
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, MessageAttachment } from "@repo/features/agent-wire";
 import {
   FAILURE_REASON,
   type Failure,
@@ -22,6 +22,7 @@ import {
   TEXT_TONE,
   Text,
   TextButton,
+  Tooltip,
   useMenu,
 } from "@repo/ui";
 import { ACTOR_KIND } from "@repo/ui/actor-model";
@@ -37,7 +38,7 @@ import { useAnnounceShown } from "../use-announce-shown.js";
 import { COMPOSER_ROOM_CLASS } from "./agent-composer.js";
 import { CONTINUED_IN, modelLabel, modelsRunOn } from "./agent-model.js";
 import { AgentActorRef, type AgentSubject, agentSubject, NOTHING_HELD } from "./agent-ref.js";
-import { useContinueDoor } from "./fork-action.js";
+import { useContinueDoor, useTakeoverUnavailable } from "./fork-action.js";
 import { ModelMenu, settledChoice } from "./model-menu.js";
 import { refusalOffer } from "./refusal-offer.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -60,7 +61,7 @@ const CONTINUED_COPY = {
 
 interface Carried {
   readonly words: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
 }
 
 export interface ContinueCarry {
@@ -121,6 +122,27 @@ function useContinueStart(
   return { busy: starting.running, note, start, letGo };
 }
 
+function UnavailableContinue({
+  label,
+  words,
+}: {
+  label: string;
+  words: string;
+}): React.JSX.Element {
+  return (
+    <Tooltip label={`${label}: ${words}`}>
+      <Button
+        variant={BUTTON_VARIANT.OUTLINE}
+        icon={<ArrowRightIcon aria-hidden="true" />}
+        disabled
+        focusableWhenDisabled
+      >
+        {label}
+      </Button>
+    </Tooltip>
+  );
+}
+
 function ContinueNote({ note }: { note: Failure | undefined }): React.JSX.Element | null {
   return note === undefined ? null : <span className="text-danger">{note.text}</span>;
 }
@@ -138,6 +160,7 @@ export function ContinueAgent({
 }): React.JSX.Element | null {
   const { busy, note, start, letGo } = useContinueStart(agentId, control, carry);
   const opensDraft = useContinueDoor();
+  const unavailable = useTakeoverUnavailable();
 
   const press = () => {
     if (opensDraft !== undefined && control.continueAgent !== undefined) {
@@ -152,6 +175,8 @@ export function ContinueAgent({
   };
 
   if (control.continueAgent === undefined) return null;
+
+  if (unavailable !== undefined) return <UnavailableContinue label={label} words={unavailable} />;
 
   return (
     <span className="inline-flex flex-wrap items-center gap-x-control-gap gap-y-tight-gap">
@@ -185,6 +210,7 @@ export function RefusalContinue({
   const menuId = useId();
   const root = useRef<HTMLSpanElement>(null);
   const remedy = useRepositoryRemedy();
+  const unavailable = useTakeoverUnavailable();
 
   const models = modelsRunOn(
     control.models,
@@ -192,6 +218,11 @@ export function RefusalContinue({
   );
 
   if (control.continueAgent === undefined || models === undefined) return null;
+
+  if (unavailable !== undefined) {
+    return <UnavailableContinue label={CONTINUE_LABEL} words={unavailable} />;
+  }
+
   const offer = refusalOffer(models, agent);
   const choice = picked ?? offer.choice;
 

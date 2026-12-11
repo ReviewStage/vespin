@@ -30,7 +30,6 @@ import {
   Folder,
   Hand,
   HardDrive,
-  HardHat,
   Heading1,
   Heading2,
   Heading3,
@@ -56,6 +55,7 @@ import {
   Minus,
   Monitor,
   MousePointerClick,
+  Orbit,
   PanelLeft,
   PanelRight,
   Pause,
@@ -136,7 +136,7 @@ export const CommentsIcon = lucideGlyph(MessageSquare, "icon-button-glyph");
 
 export const WaveformIcon = lucideGlyph(AudioLines, "icon-button-glyph");
 
-export const AgentPlaceholderIcon = lucideGlyph(HardHat, "settings-icon text-muted-foreground");
+export const AgentPlaceholderIcon = lucideGlyph(Orbit, "settings-icon text-muted-foreground");
 
 export const BoldIcon = lucideGlyph(Bold, "icon-button-glyph");
 
@@ -220,7 +220,7 @@ export const FullDiskAccessIcon = lucideGlyph(HardDrive, "settings-icon");
 
 export const ComputerUseIcon = lucideGlyph(MousePointerClick, "settings-icon");
 
-export const RunAgentsIcon = lucideGlyph(HardHat, "settings-icon");
+export const RunAgentsIcon = lucideGlyph(Orbit, "settings-icon");
 
 export const AccessibilityIcon = lucideGlyph(PersonStanding, "settings-icon");
 

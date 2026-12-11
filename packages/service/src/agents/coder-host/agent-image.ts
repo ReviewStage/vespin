@@ -6,6 +6,8 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import type { ImageNotReady, Sandbox, SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Context, Data, Effect, type Ref } from "effect";
 
+export const AGENT_HOST_IMAGE_FILE = "host-image.txt";
+
 export const AGENT_RUNNER_FOLDER = "agent-runner";
 
 export const PROVISION_FOLDER = "provision";

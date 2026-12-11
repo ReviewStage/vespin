@@ -18,8 +18,6 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { TRANSCRIPT_COPY } from "@repo/features/transcript-copy";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
-  BACK_BUTTON_LOOK,
-  BackButton,
   BUTTON_SIZE,
   CHOICE_BAR_LOOK,
   ChoiceBar,
@@ -30,10 +28,8 @@ import {
   IconButton,
   type InlineEditHandle,
   moreLabel,
-  NO_BACK_KEY,
   NOT_FOUND_THING,
   NotFound,
-  PANE_BAR_SIZE,
   PaneBar,
   SideSplit,
   TOOLBAR_CORNERS,
@@ -51,7 +47,6 @@ import {
   pageTab,
   STRIP_TAB_KIND,
   type StripTab,
-  TAB_WORDS,
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
@@ -133,6 +128,7 @@ import {
   useSidePanelDrawing,
 } from "./side-panel.js";
 import { useTabViews } from "./strip-tabs.js";
+import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const NOT_READ = "This agent could not be read.";
 
@@ -148,11 +144,9 @@ const NO_OPEN_AGENTS: readonly string[] = [];
 
 const THREAD_PANE_CHAT_MIN = 400;
 
-const THREAD_PANE_WORDS = {
-  RESIZE: "Resize thread",
-  CLOSE: "Close thread",
-  BACK: "Messages",
-  BACK_PLACE: "messages",
+const THREAD_PANE_BACK = {
+  label: THREAD_PANE_WORDS.BACK,
+  place: THREAD_PANE_WORDS.BACK_PLACE,
 } as const;
 
 type AgentFound =
@@ -747,50 +741,26 @@ function OwnAgentPage({
 
   const threadPane =
     summary === undefined || besideThread === undefined ? null : (
-      <FindScope
-        className="manager-thread-pane flex min-h-0 min-w-0 flex-1 flex-col"
-        data-thread-pane=""
-        active={tasks.shown && !sideFocused && split.sideHeld}
-        subject={{ task: "", tab: threadTab(besideThread, agent.id) }}
+      <ThreadPane
+        tab={threadTab(besideThread, agent.id)}
+        alone={split.alone}
+        findable={tasks.shown && !sideFocused && split.sideHeld}
+        standing={
+          <ThreadStanding
+            tasks={tasks}
+            agents={agents}
+            inbox={inbox}
+            holder={holder}
+            managerId={agent.id}
+            workspaceId={agent.workspaceId}
+            root={besideThread}
+            keys={tasks.shown && !sideFocused && split.sideHeld}
+          />
+        }
+        detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
+        back={THREAD_PANE_BACK}
+        onClose={closeThread}
       >
-        <PaneBar
-          size={PANE_BAR_SIZE.HEAD}
-          start={
-            <>
-              {split.alone ? (
-                <BackButton
-                  look={BACK_BUTTON_LOOK.GLYPH}
-                  label={THREAD_PANE_WORDS.BACK}
-                  place={THREAD_PANE_WORDS.BACK_PLACE}
-                  command={NO_BACK_KEY}
-                  onBack={closeThread}
-                />
-              ) : undefined}
-              <ThreadStanding
-                tasks={tasks}
-                agents={agents}
-                inbox={inbox}
-                holder={holder}
-                managerId={agent.id}
-                workspaceId={agent.workspaceId}
-                root={besideThread}
-                keys={tasks.shown && !sideFocused && split.sideHeld}
-              />
-            </>
-          }
-          title={TAB_WORDS.THREAD}
-          titleReplayUnmasked
-          detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
-          end={
-            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
-              <IconButton
-                icon={<GLYPH.CLOSE />}
-                label={THREAD_PANE_WORDS.CLOSE}
-                onClick={closeThread}
-              />
-            </Tooltip>
-          }
-        />
         <OptionKeysContext.Provider
           value={tasks.shown && !sideFocused && split.sideHeld ? optionKeys : undefined}
         >
@@ -807,7 +777,7 @@ function OwnAgentPage({
             takesFocus={besideThread !== reopened.current || split.alone}
           />
         </OptionKeysContext.Provider>
-      </FindScope>
+      </ThreadPane>
     );
 
   const thread =

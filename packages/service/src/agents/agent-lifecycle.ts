@@ -1,12 +1,13 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, deleteAgent } from "@repo/database/models/agent-store";
+import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import type { StoreWriter } from "@repo/database/models/writer";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CHAT, type AgentChatHold, type AgentSummary } from "@repo/features/agent-wire";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { SandboxRegistry } from "@repo/sandbox";
+import type { Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import {
@@ -22,6 +23,7 @@ import { sandboxLetGo } from "./coder-host/runner-sessions.js";
 import { runnerWarmed } from "./coder-host/runtime-sessions.js";
 import { startedBlank } from "./coder-host/status.js";
 import { standsStopped, statusOf, stoppedForGood, summaryOf } from "./coder-host/stop.js";
+import { hostVmsDeletedWithAgents } from "./device-discard.js";
 import { type Retiring, retiredBeforeDelete, retiringReach } from "./retire-sessions.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
@@ -71,7 +73,7 @@ export const deletedStoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient
+  DatabaseServices | HttpClient.HttpClient | Sandbox
 > {
   const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
@@ -86,7 +88,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient
+  DatabaseServices | HttpClient.HttpClient | Sandbox
 > {
   const deleted = yield* hostedStoreOrUnavailable(
     deleteAgent(userId, agent.id, {
@@ -98,6 +100,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (deleted === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
 
   if (Option.isNone(deleted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  yield* hostVmsDeletedWithAgents([agent]);
 
   return { deleted: true as const, txid: deleted.value.txid };
 });
@@ -161,20 +164,25 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 > {
   const { agent } = yield* reachedAgentById(account, id);
 
+  if (hold?.chat === AGENT_CHAT.HIDDEN) {
+    const [session] = yield* hostedStoreOrUnavailable(
+      standingSessionsOf(agent.userId, [agent.conversationId]),
+    );
+
+    if (session === undefined) return;
+    const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
+    yield* withRecordedSandbox(session.sessionId, (sandboxName) =>
+      recordedSandboxBeatReleased(sandboxName, beat),
+    );
+
+    return yield* sandboxLetGo(session.sessionId);
+  }
+
   if (agent.archivedAt !== null) return;
 
   if (hold === undefined) return yield* runnerWarmed(agent);
   const { sessionId } = yield* reachedAgentSession(account, id);
   const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
-
-  if (hold.chat === AGENT_CHAT.HIDDEN) {
-    if (sessionId === undefined) return;
-    yield* withRecordedSandbox(sessionId, (sandboxName) =>
-      recordedSandboxBeatReleased(sandboxName, beat),
-    );
-
-    return yield* sandboxLetGo(sessionId);
-  }
 
   if (sessionId === undefined) {
     yield* Effect.logInfo("a chat beat found no session for its agent");

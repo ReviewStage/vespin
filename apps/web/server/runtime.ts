@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { sandboxRegistryLayer } from "@repo/sandbox";
 import { cloudSandboxEntries } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
@@ -7,9 +10,11 @@ import {
   deploymentSandboxLayer,
 } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
+import { hostSandboxLayer } from "@repo/service/agents/machine/host-sandbox";
 import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { webSqlClient } from "@repo/service/db/sql-client";
+import { hostedEnvironment } from "@repo/service/environment";
 import { AfterResponse } from "@repo/service/http/after-response";
 import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry";
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
@@ -22,15 +27,22 @@ const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
 });
 
+const HOST_IMAGE_FILE = "host-image.txt";
+
+const hostImage = Effect.tryPromise(() =>
+  readFile(join(dirname(fileURLToPath(import.meta.url)), HOST_IMAGE_FILE), "utf8"),
+).pipe(Effect.map((pinned) => pinned.trim()));
+
 const registryLayer = sandboxRegistryLayer(cloudSandboxEntries, {
   unextendedCap: SANDBOX_UNEXTENDED_CAP,
   cap: deploymentSandboxCap(process.env),
 });
 
-const sandboxLayer = Layer.merge(
-  deploymentSandboxLayer(registryLayer, process.env).pipe(Layer.provide(webSqlClient)),
+const sandboxLayer = Layer.mergeAll(
+  deploymentSandboxLayer(registryLayer, process.env),
+  hostSandboxLayer(hostImage),
   vercelSandboxSessionsLayer,
-);
+).pipe(Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)));
 
 type WebLayerError = WebServicesError | Layer.Error<typeof sandboxLayer>;
 

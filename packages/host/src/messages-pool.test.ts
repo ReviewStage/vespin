@@ -1086,7 +1086,7 @@ it.effect(
 );
 
 it.effect(
-  "a send with attachments draws at once and is never queued, so one the service never answered is kept failed",
+  "a send with attachments draws at once and is never queued, so one the service never answered is kept failed with its uploaded video's reference to send again",
   () =>
     Effect.gen(function* () {
       const follow = yield* scripted(join(yield* folder, "pool.sqlite"));
@@ -1100,17 +1100,30 @@ it.effect(
       };
 
       const file = { name: "shot.png", mediaType: "image/png", data: "AAAA" } as const;
-      const sending = yield* Effect.forkChild(chat.writes.sent({ ...SENT, attachments: [file] }));
+
+      const video = {
+        name: "recording.mp4",
+        mediaType: "video/mp4",
+        upload: "signed-upload",
+        byteCount: 52_428_800,
+      } as const;
+
+      const sending = yield* Effect.forkChild(
+        chat.writes.sent({ ...SENT, attachments: [file, video] }),
+      );
+
       const laid = yield* chat.until(holdsSent);
+
       assert.deepEqual(
         laid[0]?.attachments.map(({ name }) => name),
-        ["shot.png"],
+        ["shot.png", "recording.mp4"],
       );
 
       yield* Queue.offer(chat.answers, unanswered);
       assert.deepEqual(yield* Fiber.join(sending), unanswered);
       const kept = yield* chat.until((rows) => rows[0]?.refused !== undefined);
       assert.equal(kept[0]?.id, SENT_KEY);
+      assert.deepEqual(kept[0]?.uploads, [video]);
       assert.equal(follow.pool.queued().length, 0);
       yield* follow.close;
     }),

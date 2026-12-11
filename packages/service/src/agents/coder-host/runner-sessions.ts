@@ -20,6 +20,7 @@ import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/aban
 import {
   agentSandboxBeatsOf,
   agentSandboxHeld,
+  agentSandboxHolds,
   WORK_BEATS,
 } from "@repo/database/models/agent-sandbox-holds";
 import { agentSandboxRelease } from "@repo/database/models/agent-sandboxes";
@@ -60,6 +61,7 @@ import {
   queueRunnerLine,
   requeueRunnerLine,
   runnerLineWaitingSince,
+  swapWaitingRunnerWords,
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
@@ -74,7 +76,7 @@ import {
   AGENT_SANDBOX_BEAT_KIND,
   type AgentSandboxBeatKind,
 } from "@repo/database/schemas/agent-sandbox";
-import type { RunnerLineFile } from "@repo/database/schemas/runner-line";
+import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   AGENT_PERMISSION_MODE,
@@ -83,6 +85,7 @@ import {
 import { BOOT_FAILURE, type BootFailure } from "@repo/features/agent-boot";
 import {
   AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
@@ -103,7 +106,7 @@ import {
   type SandboxRegistry,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { TURN_STATUS, type WireValue } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS, type WireValue } from "@repo/wire";
 import type { UserContent } from "ai";
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core";
 import {
@@ -118,6 +121,7 @@ import {
   Option,
   Predicate,
   Redacted,
+  Ref,
   Result,
   Schedule,
   Schema,
@@ -134,7 +138,15 @@ import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
 import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
-import { writtenFileLine, writtenTextLine } from "../attached-files.js";
+import {
+  type FileWordsSwap,
+  missedFileSwap,
+  type StoredFileBody,
+  storedFileOf,
+  unreachedFileLine,
+  writtenFileLine,
+  writtenTextLine,
+} from "../attached-files.js";
 import {
   AgentMachine,
   type AgentMachineService,
@@ -154,6 +166,7 @@ import {
   type SandboxSetup,
 } from "../machine/agent-machine.js";
 import { deploymentLifecycle } from "../machine/agent-machines.js";
+import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -192,6 +205,7 @@ import { COMMAND_ROUTE, type CommandRoute, routeBesideReplay } from "./harness-c
 import { NATIVE_SESSION_PREFIX } from "./native-runtime.js";
 import { nativeSkillFiles } from "./native-skills.js";
 import { permissionModeOf } from "./permission-mode.js";
+import { reconciledBeforeWrite } from "./reconcile.js";
 import { restartReplayOf, switchReplayOf } from "./replay.js";
 import { fileBlocksBytes, REPLAY_FIT } from "./replay-summary.js";
 import { holdingRunner, holdingRunnerIfFree } from "./runner-lease.js";
@@ -293,9 +307,12 @@ type MessageLine = Extract<InputLine, { readonly type: typeof INPUT_LINE.MESSAGE
   readonly uuid: string;
 };
 
+type RunnerFile = SandboxFile | StoredRunnerLineFile;
+
 interface RunnerMessage {
   readonly line: MessageLine;
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
+  readonly fetches: boolean;
   readonly attachments: string;
   readonly turn: SessionTurn;
   readonly spoken: boolean;
@@ -354,11 +371,11 @@ interface OpenedLine {
   readonly line: InputLine;
   readonly handed: Option.Option<WireValue>;
   readonly taken: Effect.Effect<void, never, DatabaseServices>;
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
 }
 
 interface CarriedLine {
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
   readonly handed: Option.Option<WireValue>;
 }
 
@@ -377,22 +394,57 @@ function attachmentFileName(name: string, at: number): string {
 
 type RunnerContentResult = {
   readonly content: readonly ContentBlock[];
-  readonly files: readonly SandboxFile[];
+  readonly files: readonly RunnerFile[];
 };
 
-function runnerContent(
-  message: string | UserContent,
-  harness: string,
-  lineId: string,
-  attachments: string,
-): RunnerContentResult {
-  if (Predicate.isString(message)) return { content: [{ type: "text", text: message }], files: [] };
-  const files: SandboxFile[] = [];
+interface RunnerFiles {
+  readonly harness: string;
+  readonly lineId: string;
+  readonly attachments: string;
+  readonly fetches: boolean;
+}
 
-  const content = message.flatMap((part, at): ContentBlock[] => {
+function storedFileBlock(
+  part: Extract<UserContent[number], { readonly type: "file" }>,
+  path: string,
+  stored: StoredFileBody,
+  fetches: boolean,
+): ContentBlock {
+  const name = part.filename ?? "a file";
+
+  return {
+    type: "text" as const,
+    text:
+      fetches || stored.byteCount <= AGENT_BOUNDS.MAX_FILE_BYTES
+        ? writtenFileLine(name, part.mediaType, path, stored.byteCount)
+        : unreachedFileLine(name, part.mediaType, stored.byteCount),
+  };
+}
+
+function runnerContent(message: string | UserContent, at: RunnerFiles): RunnerContentResult {
+  if (Predicate.isString(message)) {
+    return { content: [{ type: "text", text: message }], files: [] };
+  }
+
+  const files: RunnerFile[] = [];
+
+  const content = message.flatMap((part, index): ContentBlock[] => {
     if (part.type === "text") return [{ type: "text" as const, text: part.text }];
 
     if (part.type !== "file" && part.type !== "image") return [];
+    const kept = part.type === "file" ? storedFileOf(part.providerOptions) : undefined;
+
+    if (part.type === "file" && kept !== undefined) {
+      const path = `${at.attachments}/${at.lineId}/${attachmentFileName(part.filename ?? "", index)}`;
+      const block = storedFileBlock(part, path, kept, at.fetches);
+
+      if (at.fetches || kept.byteCount <= AGENT_BOUNDS.MAX_FILE_BYTES) {
+        files.push({ path, mode: ATTACHMENT_FILE_MODE, ...kept });
+      }
+
+      return [block];
+    }
+
     const mediaType = part.type === "file" ? part.mediaType : (part.mediaType ?? "");
     const data = part.type === "file" ? part.data : part.image;
     const base64 = base64Of(data);
@@ -416,12 +468,12 @@ function runnerContent(
       return [
         {
           type: "text" as const,
-          text: `[${name} (${mediaType}) was attached but cannot be passed to ${harness}]`,
+          text: `[${name} (${mediaType}) was attached but cannot be passed to ${at.harness}]`,
         },
       ];
     }
 
-    const path = `${attachments}/${lineId}/${attachmentFileName(name, at)}`;
+    const path = `${at.attachments}/${at.lineId}/${attachmentFileName(name, index)}`;
     const contents = new Uint8Array(Buffer.from(base64, "base64"));
     files.push({ path, contents, mode: ATTACHMENT_FILE_MODE });
 
@@ -431,7 +483,7 @@ function runnerContent(
         text:
           mediaType === AGENT_ATTACHMENT_TYPE.TEXT
             ? writtenTextLine(name, path, contents)
-            : writtenFileLine(name, mediaType, path, contents),
+            : writtenFileLine(name, mediaType, path, contents.byteLength),
       },
     ];
   });
@@ -543,7 +595,7 @@ type VariableStamp = readonly [name: string, setAt: number];
 
 function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL) return [];
+    if (!takesWorkspaceSetup(agent, machine)) return [];
     const listed = yield* listWorkspaceVariables(agent.organizationId);
 
     return listed.map((each): VariableStamp => [each.name, each.updatedAt.getTime()]);
@@ -552,7 +604,7 @@ function workspaceVariableStampsOf(agent: Agent, machine: AgentMachineKind) {
 
 function sandboxSetupOf(agent: Agent, machine: AgentMachineKind) {
   return Effect.gen(function* () {
-    if (machine !== AGENT_MACHINE.VERCEL || agent.repository === null) return undefined;
+    if (!takesWorkspaceSetup(agent, machine) || agent.repository === null) return undefined;
 
     const [install, repository] = yield* Effect.all(
       [
@@ -608,7 +660,13 @@ const RESUME_WHILE_ENDING = {
   while: sandboxEnding,
 };
 
-function carriedFile(file: SandboxFile): RunnerLineFile {
+function isStoredRunnerFile(file: RunnerFile | RunnerLineFile): file is StoredRunnerLineFile {
+  return "blobKey" in file;
+}
+
+function carriedFile(file: RunnerFile): RunnerLineFile {
+  if (isStoredRunnerFile(file)) return file;
+
   return {
     path: file.path,
     contents: Buffer.from(file.contents).toString("base64"),
@@ -616,16 +674,58 @@ function carriedFile(file: SandboxFile): RunnerLineFile {
   };
 }
 
-const writtenFile = (file: RunnerLineFile) =>
-  Effect.gen(function* () {
-    if ("contents" in file) {
-      return Option.some<SandboxFile>({
-        path: file.path,
-        contents: new Uint8Array(Buffer.from(file.contents, "base64")),
-        mode: file.mode,
-      });
-    }
+function wordsMissed(words: string, missed: readonly string[]): string {
+  return missed.reduce((text, path) => {
+    const swap = missedFileSwap(path);
 
+    return text.replaceAll(swap.written, swap.missed);
+  }, words);
+}
+
+function contentMissed(
+  content: readonly ContentBlock[],
+  missed: readonly string[],
+): ContentBlock[] {
+  return content.map((block) =>
+    block.type === "text" ? { ...block, text: wordsMissed(block.text, missed) } : block,
+  );
+}
+
+function lineMissed(line: InputLine, missed: readonly string[]): InputLine {
+  if (missed.length === 0 || line.type !== INPUT_LINE.MESSAGE) return line;
+
+  return { ...line, content: contentMissed(line.content, missed) };
+}
+
+function messageMissed(message: RunnerMessage, missed: readonly string[]): RunnerMessage {
+  if (missed.length === 0) return message;
+
+  return {
+    ...message,
+    line: { ...message.line, content: contentMissed(message.line.content, missed) },
+  };
+}
+
+function jsonWords(words: string): string {
+  return JSON.stringify(words).slice(1, -1);
+}
+
+function jsonSwap(swap: FileWordsSwap): FileWordsSwap {
+  return { written: jsonWords(swap.written), missed: jsonWords(swap.missed) };
+}
+
+function waitingFileOf(file: RunnerLineFile): RunnerFile {
+  if (isStoredRunnerFile(file)) return file;
+
+  return {
+    path: file.path,
+    contents: new Uint8Array(Buffer.from(file.contents, "base64")),
+    mode: file.mode,
+  };
+}
+
+const readBack = (file: StoredRunnerLineFile) =>
+  Effect.gen(function* () {
     const store = yield* BlobStore;
     const bytes = yield* store.get(file.blobKey);
 
@@ -878,10 +978,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               .config(agent, layout, resumed.resume, firstSequence, rewindBefore)
               .pipe(Effect.withSpan("web/runnerConfig"));
 
-            const warmForMs =
-              kind === AGENT_MACHINE.DEVICE
-                ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
-                : undefined;
+            const warmForMs = !runsInSandbox(agent)
+              ? Duration.toMillis(Duration.sum(CODER.RUNNER_WARM, CODER.RUNNER_WARM_SLACK))
+              : undefined;
 
             return {
               config: {
@@ -928,13 +1027,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const githubMinting = yield* Effect.forkDetach(
           Effect.exit(
-            repositoryToken === undefined
-              ? launchGitHubCredential(target, agent)
-              : Effect.flatMap(repositoryToken, (read) =>
-                  read === undefined
-                    ? launchGitHubCredential(target, agent)
-                    : Effect.succeed(repositoryCredentialOf(read)),
-                ),
+            !runsInSandbox(agent)
+              ? Effect.succeed(undefined)
+              : repositoryToken === undefined
+                ? launchGitHubCredential(target, agent)
+                : Effect.flatMap(repositoryToken, (read) =>
+                    read === undefined
+                      ? launchGitHubCredential(target, agent)
+                      : Effect.succeed(repositoryCredentialOf(read)),
+                  ),
           ),
         );
 
@@ -1005,12 +1106,18 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           discard: true,
         }).pipe(Effect.withSpan("web/runnerStartReady"));
 
+        const missedFiles = yield* Ref.make<readonly string[]>([]);
+
         const ready = Effect.all(
           [
             first === undefined
               ? Effect.void
-              : filesWritten(place.running, first, made.opening?.files),
-            layout.linesRead ? waitingFilesWritten(agent, place.running) : Effect.void,
+              : Effect.flatMap(filesWritten(place.running, first, made.opening?.files), (missed) =>
+                  Ref.set(missedFiles, missed),
+                ),
+            layout.linesRead
+              ? waitingFilesWritten(agent, place.running, layout.fetchesFiles)
+              : Effect.void,
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
             made.homeFiles.length === 0
               ? Effect.void
@@ -1040,7 +1147,10 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           firstLines: () =>
             Effect.gen(function* () {
               const config = { ...made.config, ...(trace === undefined ? undefined : { trace }) };
-              const opened = made.opening === undefined ? [] : [made.opening.line];
+              const missed = yield* Ref.get(missedFiles);
+
+              const opened =
+                made.opening === undefined ? [] : [lineMissed(made.opening.line, missed)];
 
               if (layout.linesRead) {
                 const configQueued = yield* queueRunnerLine(userId, {
@@ -1134,16 +1244,17 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const messageLine = (message: SessionMessage<Turn>, layout: MachineLayout): RunnerMessage => {
       const uuid = message.lineId ?? randomUUID();
 
-      const { content, files } = runnerContent(
-        message.message,
-        HARNESS_SPEC[harness.harness].name,
-        uuid,
-        layout.attachments,
-      );
+      const { content, files } = runnerContent(message.message, {
+        harness: HARNESS_SPEC[harness.harness].name,
+        lineId: uuid,
+        attachments: layout.attachments,
+        fetches: layout.fetchesFiles,
+      });
 
       return {
         line: { type: INPUT_LINE.MESSAGE, uuid, content },
         files,
+        fetches: layout.fetchesFiles,
         attachments: layout.attachments,
         turn: message.turn,
         spoken: message.spoken === true,
@@ -1409,25 +1520,48 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (own !== undefined) yield* markSessionBroken(userId, agent.conversationId, own);
       });
 
+    const runnerFilesWritten = (
+      place: MachinePlace,
+      files: readonly RunnerFile[],
+      fetches: boolean,
+    ) =>
+      Effect.gen(function* () {
+        const stored = files.filter(isStoredRunnerFile);
+        const fetched = fetches ? stored : [];
+        const read = fetches ? [] : stored;
+        const readBacks = yield* Effect.forEach(read, readBack, { concurrency: "unbounded" });
+        const unread = read.filter((_, index) => Option.isNone(readBacks[index] ?? Option.none()));
+
+        const written = [
+          ...files.filter((file): file is SandboxFile => !isStoredRunnerFile(file)),
+          ...Arr.getSomes(readBacks),
+        ];
+
+        if (written.length > 0) yield* machine.writeFiles(place, written);
+
+        const missed = fetched.length > 0 ? yield* machine.fetchFiles(place, fetched) : [];
+
+        return [...unread.map((file) => file.path), ...missed];
+      });
+
     const filesWritten = (
       place: MachinePlace,
       message: RunnerMessage,
-      named: readonly SandboxFile[] = [],
-    ) => {
-      const files = [...message.files, ...named];
+      named: readonly RunnerFile[] = [],
+    ) => runnerFilesWritten(place, [...message.files, ...named], message.fetches);
 
-      return files.length === 0 ? Effect.void : machine.writeFiles(place, files);
-    };
-
-    const waitingFilesWritten = (agent: Agent, place: MachinePlace) =>
+    const waitingFilesWritten = (agent: Agent, place: MachinePlace, fetches: boolean) =>
       Effect.gen(function* () {
         const kept = yield* waitingRunnerFiles(userId, agent.id);
 
         if (kept.length === 0) return;
-        const read = yield* Effect.forEach(kept, writtenFile, { concurrency: "unbounded" });
-        const files = Arr.getSomes(read);
+        const missed = yield* runnerFilesWritten(place, kept.map(waitingFileOf), fetches);
 
-        if (files.length > 0) yield* machine.writeFiles(place, files);
+        yield* Effect.forEach(
+          missed,
+          (path) => swapWaitingRunnerWords(userId, agent.id, jsonSwap(missedFileSwap(path))),
+          { discard: true },
+        );
       });
 
     const failed = (call: string) => (failure: { readonly _tag: string }) =>
@@ -1870,13 +2004,12 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
           const reads = running.mark.linesRead === true;
 
-          const [ahead, opened, uploaded] = yield* Effect.all(
+          const [ahead, landed] = yield* Effect.all(
             [
               harness.ahead(agent),
-              openedLine(agent, sessionId, sent, false),
               filesWritten(runnerPlace, sent).pipe(
-                Effect.as(true),
-                Effect.catchIf(sandboxEnding, () => Effect.succeed(false)),
+                Effect.map(Option.some),
+                Effect.catchIf(sandboxEnding, () => Effect.succeedNone),
               ),
               signInRenewed(agent, runnerPlace).pipe(
                 Effect.catch((failure) =>
@@ -1887,6 +2020,18 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               ),
             ],
             { concurrency: "unbounded" },
+          );
+
+          const uploaded = Option.isSome(landed);
+
+          const opened = yield* openedLine(
+            agent,
+            sessionId,
+            messageMissed(
+              sent,
+              Option.getOrElse(landed, () => []),
+            ),
+            false,
           );
 
           const lines = [...ahead.lines, opened.line];
@@ -2244,8 +2389,19 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         if (Option.isNone(waiting)) return true;
         const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
-        return waited < Duration.toMillis(TURN_DELIVERY.LAUNCH_RETRIES_FOR);
+        const retriesFor = runsOnHostVm(agent)
+          ? TURN_DELIVERY.HOST_LAUNCH_RETRIES_FOR
+          : TURN_DELIVERY.LAUNCH_RETRIES_FOR;
+
+        return waited < Duration.toMillis(retriesFor);
       }).pipe(Effect.orElseSucceed(() => true));
+
+    const settledIfDeviceAway = <E>(agent: Agent, failure: E) =>
+      agent.machine !== AGENT_MACHINE.DEVICE
+        ? Effect.fail(failure)
+        : Effect.flatMap(reconciledBeforeWrite(agent), (settled) =>
+            settled.length > 0 ? Effect.succeed(TURN_HANDOVER.FAILED) : Effect.fail(failure),
+          );
 
     const heldForReset = (agent: Agent, failure: { readonly _tag: string }) =>
       Effect.gen(function* () {
@@ -2262,6 +2418,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const held = yield* writer.holdQueuedTurns(
           { userId, conversationId: agent.conversationId },
           new Date(failure.planResetsAt),
+          Duration.toMillis(TURN_DELIVERY.WAITED_PICKUP_WITHIN),
         );
 
         return Result.isSuccess(held) && held.success.length > 0;
@@ -2597,6 +2754,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             deliveredHolding(sessionId, agent.value),
           ).pipe(
             Effect.map(Option.getOrElse((): TurnHandover => TURN_HANDOVER.BUSY)),
+            Effect.catch((failure) => settledIfDeviceAway(agent.value, failure)),
             Effect.catch((failure) =>
               Effect.flatMap(launchRetriesLeft(agent.value, failure), (left) =>
                 left
@@ -2737,13 +2895,39 @@ export interface UnheldSandbox {
   readonly sessionId: string;
 }
 
-const runnerRetiredIfIdle = (userId: string, agentId: string) =>
+const STOP_HELD_BY = {
+  ...AGENT_SANDBOX_BEAT_KIND,
+  TURN_AT_WORK: "turn at work",
+  LINE_WAITING: "line waiting",
+} as const;
+
+type StopHeldBy = (typeof STOP_HELD_BY)[keyof typeof STOP_HELD_BY];
+
+const stopDeclined = (sandboxName: string, heldBy: readonly StopHeldBy[]) =>
+  Effect.logInfo(`a sandbox stop was declined: held by ${heldBy.join(", ")}`).pipe(
+    Effect.annotateLogs({ sandbox: sandboxName }),
+  );
+
+const runnerRetiredIfIdle = (
+  userId: string,
+  agentId: string,
+  declined: (heldBy: readonly StopHeldBy[]) => Effect.Effect<void>,
+) =>
   holdingAgentLines(
     agentId,
     Effect.gen(function* () {
-      if (yield* runnerMayBeAtWork(agentId)) return Option.none();
+      if (yield* runnerMayBeAtWork(agentId)) {
+        yield* declined([STOP_HELD_BY.TURN_AT_WORK]);
 
-      if (Option.isSome(yield* runnerLineWaitingSince(userId, agentId))) return Option.none();
+        return Option.none();
+      }
+
+      if (Option.isSome(yield* runnerLineWaitingSince(userId, agentId))) {
+        yield* declined([STOP_HELD_BY.LINE_WAITING]);
+
+        return Option.none();
+      }
+
       const routing = yield* readAgentRouting(userId, agentId);
       yield* recordAgentRunnerToken(userId, agentId, null);
 
@@ -2803,18 +2987,27 @@ const stoppedHolding = (
     const recorded = yield* recordedSandboxName(sessionId);
     const now = new Date(yield* Clock.currentTimeMillis);
 
+    const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
+
     for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
       const holds = yield* agentSandboxHeld(held, now, beats);
       yield* putAwayHoldLogged(held, now, holds);
 
-      if (holds) return false;
+      if (holds) {
+        if (onHostVm) yield* stopDeclined(held, yield* agentSandboxHolds(held, now, beats));
+
+        return false;
+      }
     }
+
+    const declined = (heldBy: readonly StopHeldBy[]) =>
+      onHostVm ? stopDeclined(sandboxName, heldBy) : Effect.void;
 
     const place = recordOf(found.value, userId, agentId);
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
-        const retired = yield* runnerRetiredIfIdle(userId, agentId);
+        const retired = yield* runnerRetiredIfIdle(userId, agentId, declined);
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;

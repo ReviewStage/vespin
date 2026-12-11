@@ -6,7 +6,9 @@ import type {
   DeviceCapability,
   DeviceMachine,
   DevicePlatform,
+  DeviceVmsUnavailable,
 } from "@repo/features/device-agent-wire";
+import type { MachineUsage } from "@repo/features/machine-command-wire";
 import type { ListenOnLoopback, OpenTerminalSocket } from "@repo/features/relay-socket";
 import {
   type ConfigProvider,
@@ -27,6 +29,7 @@ import type { HttpClient } from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
 import type { AccountSourceSeam } from "../account-source.js";
 import type { ComputerUseHelperSeam } from "../computer-use-helper.js";
+import type { HostVmsCommand } from "../daemon/app-host-command.js";
 import type { LaunchdJob } from "../daemon/launchd-job.js";
 import type { MatchMirror } from "../mirror-match-remote.js";
 import type { RunMode as RunModeFacts } from "../run-mode.js";
@@ -192,6 +195,7 @@ export interface LocalAgentPlatformSeam {
   readonly devicePlatform: DevicePlatform;
   readonly deviceArch: DeviceArch;
   readonly deviceCapabilities: readonly DeviceCapability[];
+  readonly deviceVmsUnavailable?: DeviceVmsUnavailable | undefined;
   readonly worktreeScript: (input: {
     readonly home: string;
     readonly repository: string;
@@ -228,12 +232,19 @@ export interface ThisMacHostSeam {
   readonly launcher: string;
   readonly runsHost: boolean;
   readonly registers: boolean;
+  readonly appName: string;
+  readonly inApplications: Effect.Effect<boolean>;
   readonly machine: Effect.Effect<
     {
       readonly name: string;
       readonly platform: DevicePlatform;
       readonly arch: DeviceArch;
     } & DeviceMachine
+  >;
+  readonly usage: Effect.Effect<
+    MachineUsage | undefined,
+    never,
+    ChildProcessSpawner.ChildProcessSpawner
   >;
   readonly status: Effect.Effect<ThisMacAgentStatus>;
   readonly job: Effect.Effect<
@@ -252,6 +263,10 @@ export interface ThisMacHostSeam {
     never,
     ChildProcessSpawner.ChildProcessSpawner
   >;
+  readonly vmsRan: (
+    command: HostVmsCommand,
+  ) => Effect.Effect<Result.Result<void, string>, never, ChildProcessSpawner.ChildProcessSpawner>;
+  readonly serveUnregistered: Effect.Effect<Result.Result<void, string>>;
   readonly loaded: Effect.Effect<boolean, never, ChildProcessSpawner.ChildProcessSpawner>;
   readonly install: (
     script: string,

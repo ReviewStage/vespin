@@ -49,7 +49,7 @@ export function adminFrame(
         label="Admin sections"
         items={APP_SECTIONS}
         value={adminSectionOf(view)}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
+        look={CHOICE_BAR_LOOK.UNDERLINE}
         onChange={(tab) => onOpen(adminSectionView(tab))}
       />
     ),

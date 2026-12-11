@@ -8,7 +8,7 @@ import {
   type InboxSearch,
 } from "./inbox-list-model.js";
 import { agentName } from "./model-label.js";
-import { cardTitle } from "./plain-words.js";
+import { storedTitle } from "./plain-words.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import { type SearchSubject, searchHit } from "./search-score.js";
 import { searchTokens } from "./search-tokens.js";
@@ -37,7 +37,7 @@ export type SearchSection = (typeof SEARCH_SECTION)[keyof typeof SEARCH_SECTION]
 
 export const SEARCH_FOUND_TITLE = {
   [SEARCH_SECTION.TASKS]: "Tasks",
-  [SEARCH_SECTION.INBOX]: "Inbox",
+  [SEARCH_SECTION.INBOX]: "Activity",
   [SEARCH_SECTION.AGENTS]: "Agents",
   [SEARCH_SECTION.PEOPLE]: "People",
   [SEARCH_SECTION.AUTOMATIONS]: "Automations",
@@ -88,8 +88,8 @@ export const SHOW_ALL = "Show all";
 const SEARCH_FOUND_NOUN = {
   [SEARCH_SECTION.TASKS]: TERM.TASK,
   [SEARCH_SECTION.INBOX]: {
-    one: `Inbox ${TERM.INBOX_ITEM.one}`,
-    many: `Inbox ${TERM.INBOX_ITEM.many}`,
+    one: `Activity ${TERM.INBOX_ITEM.one}`,
+    many: `Activity ${TERM.INBOX_ITEM.many}`,
   },
   [SEARCH_SECTION.AGENTS]: TERM.AGENT,
   [SEARCH_SECTION.PEOPLE]: TERM.MEMBER,
@@ -196,7 +196,7 @@ export function inboxSearchSubject(
   wordsOf: InboxSearch["wordsOf"],
 ): SearchSubject {
   return {
-    label: cardTitle(item.title),
+    label: storedTitle(item.title),
     lines: [holderName(holder)],
     keywords: wordsOf(item),
   };

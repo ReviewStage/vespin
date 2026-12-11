@@ -97,7 +97,11 @@ const SANDBOX_NAME = "agent-sandbox-";
 
 const MINTED_TAIL = /^[0-9a-f]{32}$/u;
 
-const AGENT_TAG = "agentId";
+export const AGENT_TAG = "agentId";
+
+export function agentTag(tags: Readonly<Record<string, string>> | undefined): string | undefined {
+  return tags?.[AGENT_TAG];
+}
 
 export const SESSION_TAG = "sessionId";
 

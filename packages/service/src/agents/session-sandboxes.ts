@@ -5,8 +5,10 @@ import {
   agentSandboxRelease,
   markAgentSandboxReleasing,
   recordAgentSandboxesUnused,
+  recordAgentSandboxReleasesAttempted,
   releasableAgentSandboxes,
   settleAgentSandboxRelease,
+  settleDeletedHostSandboxReleases,
 } from "@repo/database/models/agent-sandboxes";
 import {
   forgetSessionSandboxDrainingProvider,
@@ -24,6 +26,7 @@ import {
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
+import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   isSandboxError,
@@ -34,6 +37,7 @@ import {
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
+  Array as Arr,
   Clock,
   Config,
   ConfigProvider,
@@ -406,11 +410,14 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     const releases = yield* SandboxReleases;
     const registry = yield* SandboxRegistry;
     const bounds = releaseBounds(now);
+    const seenSince = new Date(now - MAC_PRESENCE.FRESH_MS);
+    const settled = yield* settleDeletedHostSandboxReleases(bounds, SANDBOX_RELEASE.SWEEP_LIMIT);
 
     const rows = yield* releasableAgentSandboxes(
       { namespace: registry.namespace, providers: registry.cloudProviders },
       bounds,
       SANDBOX_RELEASE.SWEEP_LIMIT,
+      seenSince,
     );
 
     const sent = yield* Effect.forEach(
@@ -421,25 +428,26 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
             state === AGENT_SANDBOX_STATE.LIVE &&
             !(yield* markAgentSandboxReleasing(sandboxName, bounds))
           ) {
-            return false;
+            return Option.none<string>();
           }
 
           yield* releases.publish(sandboxName);
 
-          return true;
+          return Option.some(sandboxName);
         }),
       { concurrency: SANDBOX_RELEASE.PUBLISH_CONCURRENCY },
     );
 
-    const published = sent.filter(Boolean).length;
+    const published = Arr.getSomes(sent);
+    yield* recordAgentSandboxReleasesAttempted(published, new Date(now));
 
-    if (rows.length > 0) {
+    if (rows.length > 0 || settled > 0) {
       yield* Effect.logInfo(
-        `${published} unused sandboxes' releases published of ${rows.length} read`,
+        `${published.length} unused sandboxes' releases published of ${rows.length} read, ${settled} host VMs already deleted settled`,
       );
     }
 
-    return { due: rows.length, published };
+    return { due: rows.length, published: published.length };
   },
 );
 

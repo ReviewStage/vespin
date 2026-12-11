@@ -109,6 +109,7 @@ export const SECTION = {
   WORKSPACE_PULL_REQUESTS: SETTINGS_SEARCH_ROW.WORKSPACE_PULL_REQUESTS,
   GITHUB_ACCOUNTS: "workspace-github-accounts",
   SLACK_CHANNELS: "workspace-slack-channels",
+  SLACK_CONFIG_TOKENS: "slack-config-tokens",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
   USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
@@ -206,6 +207,10 @@ const SETTINGS_SECTIONS = {
   [SECTION.SLACK_CHANNELS]: {
     found: SECTION_FOUND.PAGE,
     head: "Channels",
+  },
+  [SECTION.SLACK_CONFIG_TOKENS]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Your Slack app configuration tokens",
   },
   [SECTION.USAGE_OVERVIEW]: {
     found: SECTION_FOUND.HEAD,
@@ -353,7 +358,7 @@ const SETTINGS_SECTIONS = {
   },
   [SECTION.CUSTOM_MCP_SERVERS]: {
     found: SECTION_FOUND.HEAD,
-    page: SETTINGS_VIEW.INTEGRATIONS,
+    page: SETTINGS_VIEW.CONNECTED_ACCOUNTS,
     head: CUSTOM_MCP_WORDS.SECTION,
     words: "custom mcp server servers remote url add header api key authorization tools own",
     drawn: (input) => input.accountDrawn,

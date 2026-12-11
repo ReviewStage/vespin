@@ -4,6 +4,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type QueryError } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
+import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "./task-stalls.js";
 
 type WakeupEffect<A> = Effect.Effect<A, QueryError | Schema.SchemaError, DatabaseServices>;
 
@@ -95,7 +96,10 @@ export function bookAgentWakeup(agentId: string, wakeup: AgentWakeup): WakeupEff
 }
 
 export function cancelAgentWakeup(agentId: string): WakeupEffect<void> {
-  return deleteOfAgent({ agentId });
+  return Effect.andThen(
+    deleteOfAgent({ agentId }),
+    quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId),
+  );
 }
 
 export function agentWakeupBooked(agentId: string, dueSince: Date): WakeupEffect<boolean> {

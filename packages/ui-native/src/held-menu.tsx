@@ -28,6 +28,7 @@ import {
 } from "./keep-model.js";
 import { LongPressMenu, ROW_ACTION_TONE, type RowAction } from "./list-row.js";
 import { NativeText as Text } from "./native-text.js";
+import { OwnPresses } from "./press.js";
 import { useRecycledRowState } from "./recycled-row.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { NativeSelectableWords } from "./selectable-words-native.js";
@@ -657,9 +658,9 @@ export function MessageWords({
   if (selecting === undefined) return children;
 
   return (
-    <View style={inset === undefined ? undefined : { padding: inset }}>
+    <OwnPresses style={inset === undefined ? undefined : { padding: inset }}>
       <SelectedWords words={selecting.words} onDone={selecting.done} />
-    </View>
+    </OwnPresses>
   );
 }
 

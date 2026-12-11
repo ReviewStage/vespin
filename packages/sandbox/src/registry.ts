@@ -19,6 +19,7 @@ import {
   computeSandbox,
   type SandboxCreateOptions,
   type SandboxFileBytes,
+  type SandboxSessionKeeper,
   type SandboxSessionReader,
   type SandboxSnapshotExpiry,
   type SandboxStateReader,
@@ -85,6 +86,7 @@ export interface SandboxProviderEntry {
   readonly stateOf: SandboxStateReader | undefined;
   readonly vcpusOf: SandboxVcpusReader | undefined;
   readonly sessionOf?: SandboxSessionReader;
+  readonly sessionKept?: SandboxSessionKeeper;
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly snapshotSourceOf?: SnapshotSourceReader;
   readonly snapshotProgressOf?: SnapshotProgressReader;
@@ -182,6 +184,8 @@ function openedOver(
     stateOf: entry.stateOf,
     vcpusOf: entry.vcpusOf,
     sessionOf: entry.sessionOf,
+    sessionKept: entry.sessionKept,
+    sessionLeastLeft: cappedLifetime(options.unextendedCap, options.cap),
     snapshotCreated: entry.snapshotCreated,
     snapshotSourceOf: entry.snapshotSourceOf,
     snapshotProgressOf: entry.snapshotProgressOf,

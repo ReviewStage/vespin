@@ -4,6 +4,7 @@ import {
   credentialRenewedAt,
   releaseCredentialRenewal,
 } from "@repo/database/models/sandbox-terminal-lease";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
@@ -12,12 +13,13 @@ import type { HttpClient } from "effect/http";
 import { recordedSandboxName } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
-import { recordedSandboxUse } from "../agents/sandbox-use.js";
+import { recordedHeldSandboxUse } from "../agents/sandbox-use.js";
 import { AgentSandbox, agentSandboxLayer } from "../agents/terminal/agent-sandbox.js";
-import { relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
+import { hostsNoShell, relayReachedAgent } from "../agents/terminal/sandbox-reach.js";
 import { workspaceEnvironmentOf } from "../agents/workspace-environment.js";
 import type { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
+import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import type { RelayDependencies } from "./relay.js";
 
@@ -53,6 +55,8 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
 
             if (Option.isNone(reached)) return Option.none();
             const { agent, sessionId } = reached.value;
+
+            if (hostsNoShell(agent)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
             const target = { userId: agent.userId, conversationId: agent.conversationId };
 
             return Option.some({
@@ -70,10 +74,19 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
         ),
       sandbox,
       connect: () => Effect.fail(new SandboxUnavailable({ detail: TERMINAL_STREAM_UNAVAILABLE })),
-      touch: (sessionId) =>
+      holdSandbox: (sessionId, terminalId) =>
         run(
           Effect.flatMap(recordedSandboxName(sessionId), (sandboxName) =>
-            sandboxName === undefined ? Effect.void : recordedSandboxUse(sandboxName),
+            sandboxName === undefined
+              ? Effect.void
+              : recordedHeldSandboxUse(sandboxName, {
+                  kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
+                  holder: terminalId,
+                }),
+          ).pipe(
+            Effect.catch((failure) =>
+              Effect.logWarning(`a terminal's sandbox was not held: ${failure.message}`),
+            ),
           ),
         ),
       claimRenewal: (conversationId, sandboxSessionId, now, renewedBefore) =>

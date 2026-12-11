@@ -55,6 +55,7 @@ export type PlanRefusal = (typeof PLAN_REFUSAL)[keyof typeof PLAN_REFUSAL];
 export const KEY_REFUSAL = {
   MISSING: "missing",
   UNREADABLE: "unreadable",
+  GATEWAY_UNREACHED: "gateway_unreached",
 } as const;
 
 export type KeyRefusal = (typeof KEY_REFUSAL)[keyof typeof KEY_REFUSAL];

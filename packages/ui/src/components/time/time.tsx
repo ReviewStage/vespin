@@ -34,7 +34,12 @@ export type TimeLook = (typeof TIME_LOOK)[keyof typeof TIME_LOOK];
 
 const SECOND_LOOKS: readonly TimeLook[] = [TIME_LOOK.DURATION, TIME_LOOK.LEFT];
 
-const HINTED_LOOKS: readonly TimeLook[] = [TIME_LOOK.SINCE, TIME_LOOK.AGO];
+const HINTED_LOOKS: readonly TimeLook[] = [
+  TIME_LOOK.SINCE,
+  TIME_LOOK.AGO,
+  TIME_LOOK.DAY,
+  TIME_LOOK.CLOCK,
+];
 
 interface TimeProps {
   at: number;

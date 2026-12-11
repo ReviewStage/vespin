@@ -41,11 +41,13 @@ import {
   startTask,
 } from "@repo/database/testing";
 import { AGENT_ATTACHMENT_TYPE, AGENT_PAYER } from "@repo/features/agent-wire";
-import { INBOX_ASK, INBOX_ASK_STATUS, type INBOX_REPLY } from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_ASK_STATUS, INBOX_REPLY } from "@repo/features/inbox-wire";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TASK_STATUS, UNTITLED_TASK_NAME } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { MESSAGE_CHANNEL, TURN_STATUS, type WireRecord } from "@repo/wire";
+import { m4aBytes, mp4Bytes } from "@repo/wire/testing";
 import { and, eq, isNotNull } from "drizzle-orm";
 import {
   Clock,
@@ -54,7 +56,6 @@ import {
   Effect,
   Layer,
   Option,
-  Predicate,
   Redacted,
   Result,
   Schema,
@@ -71,7 +72,7 @@ import { unparsedWire } from "../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { type AfterResponse, keptAfterResponse } from "../http/after-response.js";
 import { HOSTED_API_ERROR, HOSTED_HTTP_STATUS } from "../http/http.js";
-import { postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
+import { editInboxMessage, postInboxThread, readInboxItem } from "../inbox/inbox-store.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { fakeAgentSessions } from "../testing/agents-app-support.js";
@@ -83,10 +84,11 @@ import {
   openGithubUser,
 } from "../testing/github-app-fake.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
+import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
-import { postChatReplyToSlack } from "./slack-chat-mirror.js";
+import { editChatAnswerInSlack, postChatReplyToSlack } from "./slack-chat-mirror.js";
 import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 
@@ -182,7 +184,7 @@ function fakeSlack(
   };
 }
 
-const FILE_TRANSFER = { send: () => Effect.void, read: () => Effect.succeed(new Uint8Array()) };
+const FILE_TRANSFER = slackFileTransferFake();
 
 function slackRequest(
   contentType: string,
@@ -243,7 +245,10 @@ const ownerEmail = (owner: string) =>
 function askButton(
   item: string,
   ask: string,
-  picked: { readonly choice?: string; readonly reply?: typeof INBOX_REPLY.DONE },
+  picked: {
+    readonly choice?: string;
+    readonly reply?: typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.ANSWERED;
+  },
 ) {
   return {
     action_id: randomUUID(),
@@ -324,11 +329,12 @@ const answerOn =
     bot: Layer.Layer<SlackBot>,
     request: Request,
     after: Layer.Layer<AfterResponse> | Layer.Layer<never> = Layer.empty,
+    blobs: Layer.Layer<never> = memoryBlobStore().layer,
   ) =>
     Effect.gen(function* () {
       const services = Layer.mergeAll(
         memorySandbox().layer,
-        memoryBlobStore().layer,
+        blobs,
         Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
         Layer.succeed(Database, yield* Database),
         Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -504,6 +510,106 @@ function managerRequest(
     `/api/slack/managers/${leaf}?id=${agentId}`,
   );
 }
+
+function slackEdit(
+  slackUserId: string,
+  edit: {
+    readonly ts: string;
+    readonly threadTs: string;
+    readonly before: string;
+    readonly after: string;
+  },
+): Request {
+  const editedTs = "1700000099.000100";
+
+  return slackEvent({
+    type: "event_callback",
+    team_id: "T0001",
+    event_id: `Ev${randomUUID()}`,
+    authorizations: [{ user_id: "UBOT" }],
+    event: {
+      type: "message",
+      subtype: "message_changed",
+      hidden: true,
+      channel: "C0001",
+      channel_type: "channel",
+      ts: editedTs,
+      message: {
+        type: "message",
+        user: slackUserId,
+        text: edit.after,
+        ts: edit.ts,
+        thread_ts: edit.threadTs,
+        edited: { user: slackUserId, ts: editedTs },
+      },
+      previous_message: {
+        type: "message",
+        user: slackUserId,
+        text: edit.before,
+        ts: edit.ts,
+        thread_ts: edit.threadTs,
+      },
+    },
+  });
+}
+
+const openThreadAgent = (threadTs: string) =>
+  Effect.gen(function* () {
+    const owner = yield* openGithubUser();
+    yield* connectAgentApiKeys(owner);
+    const task = yield* startTask(owner, { name: "Login flake" });
+
+    const started = yield* createAgent(owner, {
+      taskId: task.id,
+      idempotencyKey: randomUUID(),
+      model: "anthropic/claude-opus-5.5",
+      effort: "high",
+      descriptionSnapshot: "# Login flake\n",
+      prompt: null,
+      repository: null,
+      runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      payer: AGENT_PAYER.API_KEY,
+    });
+
+    assert.ok(Option.isSome(started));
+    const agent = started.value.agent;
+    yield* claimRuntimeSession(
+      { userId: owner, conversationId: agent.conversationId },
+      `wrun_${randomUUID()}`,
+      yield* DateTime.nowAsDate,
+    );
+    yield* linkSlackInstallation({
+      organizationId: task.workspaceId,
+      teamId: "T0001",
+      teamName: "Team",
+      userId: owner,
+    });
+    yield* recordSlackAgentThread({
+      organizationId: task.workspaceId,
+      channelId: "C0001",
+      threadTs,
+      agentId: agent.id,
+      userId: owner,
+      origin: SLACK_THREAD_ORIGIN.START,
+    });
+
+    return { owner, agent, slackUserId: `U-${yield* ownerEmail(owner)}` };
+  });
+
+const conversationWords = (conversationId: string) =>
+  Effect.map(
+    Effect.flatMap(Database, (database) =>
+      database
+        .select({ parts: messages.parts })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+        .orderBy(messages.seq),
+    ),
+    (rows) =>
+      rows.map(({ parts }) =>
+        parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
+      ),
+  );
 
 it.layer(SUITE)("our Slack route", (it) => {
   it.effect("a Manager's app takes events and presses only when signed with its own secret", () =>
@@ -899,43 +1005,66 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a reply in the DM thread of an ask sent before chat asks starts nothing and says to answer in Vespin",
+    "Send on a to-do answers with the steps ticked across its groups of ten in Slack; with none ticked, or once the ask is answered, it answers nothing and tells only the presser why",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
 
       return Effect.gen(function* () {
-        const dmThread = "1700000000.000060";
-        const { owner, askId, slackUserId } = yield* openAskedMember(bot);
-        yield* (yield* Database)
-          .update(inboxMessage)
-          .set({ slackDm: { channel: "D0001", ts: PRESSED_TS, to: owner, thread: dmThread } })
-          .where(eq(inboxMessage.id, askId));
+        const { owner, item, askId, slackUserId } = yield* openAskedMember(bot, {
+          type: INBOX_ASK.DO,
+          steps: Array.from({ length: 12 }, (_, at) => `Step ${at + 1}`),
+        });
 
-        const kept = keptAfterResponse();
-        yield* answer(
-          bot,
-          threadReply(slackUserId, "A month.", "1700000004.000100", dmThread, {
-            channel: "D0001",
-            type: "im",
-          }),
-          kept.layer,
-        );
-        yield* kept.run;
+        const send = askButton(item.id, askId, { reply: INBOX_REPLY.ANSWERED });
 
-        const agents = yield* (yield* Database)
-          .select({ id: agentTable.id })
-          .from(agentTable)
-          .where(eq(agentTable.userId, owner));
+        const group = (places: readonly number[]) => ({
+          picks: {
+            type: "checkboxes",
+            selected_options: places.map((place) => ({ value: String(place) })),
+          },
+        });
 
-        assert.equal(agents.length, 1);
-        assert.deepEqual(
-          calls.flatMap((call) =>
-            call.method === "chat.postMessage" && call.args.thread_ts === dmThread
-              ? [call.args.text]
-              : [],
+        const ticking = (places: readonly number[]) => ({
+          first: group(places.filter((place) => place < 10)),
+          second: group(places.filter((place) => place >= 10)),
+        });
+
+        const pressed = (places: readonly number[]) => {
+          const kept = keptAfterResponse();
+
+          return answer(
+            bot,
+            press(send, slackUserId, SIGNING_SECRET, ticking(places)),
+            kept.layer,
+          ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
+        };
+
+        const answered = Effect.map(readInboxItem(owner, item.id), (stored) =>
+          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+            m.answers === undefined ? [] : [m.answers],
           ),
-          ["Replies here no longer reach this ask, so I didn't act on that. Answer it in Vespin."],
+        );
+
+        yield* pressed([]);
+        const afterNone = yield* answered;
+        yield* pressed([0, 11]);
+        yield* pressed([1]);
+
+        const notes = calls.flatMap((call) =>
+          call.method === "chat.postEphemeral" && call.args.user === slackUserId
+            ? [call.args.text]
+            : [],
+        );
+
+        assert.deepEqual(afterNone, []);
+        assert.deepEqual(notes, [
+          "Tick the steps you did, then press Send.",
+          "This ask is no longer open, so your tap didn't answer it.",
+        ]);
+        assert.deepEqual(
+          (yield* answered)?.map(({ reply, steps }) => ({ reply, steps })),
+          [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
         );
       });
     },
@@ -1161,9 +1290,18 @@ it.layer(SUITE)("our Slack route", (it) => {
           mirroredPosts.map(({ args }) => JSON.stringify(args.blocks).includes("Open in Vespin")),
           [true, false],
         );
+
+        const answered = yield* database
+          .select({ id: chatColumns.id, author: chatColumns.authorUserId })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), eq(inboxMessage.threadRoot, root)))
+          .orderBy(inboxMessage.seq);
+
+        const answerId = answered.find(({ author }) => author === null)?.id ?? "";
+
         assert.match(
           JSON.stringify(mirroredPosts[0]?.args.blocks),
-          new RegExp(`/agent/${manager.id}\\|Open in Vespin`),
+          new RegExp(`/agent/${manager.id}/message/${answerId}\\|Open in Vespin`),
         );
         const beforePicture = calls.length;
         const picturesSlack = fakeSlack(calls, "1700000003.000100");
@@ -1222,6 +1360,36 @@ it.layer(SUITE)("our Slack route", (it) => {
           ],
           "a shared picture is in the one message under the member's name, its placeholder gone; one Slack refused keeps its own; a picture sent without words is shared alone",
         );
+        const beforeFiles = calls.length;
+
+        yield* postChatReplyToSlack(named, root, "[File: spec.pdf] [File: demo.mp4] Both here", {
+          member: "Ada Lovelace",
+          attachments: [
+            { name: "spec.pdf", mediaType: AGENT_ATTACHMENT_TYPE.PDF, data: "JVBERi0=" },
+            { name: "demo.mp4", mediaType: AGENT_ATTACHMENT_TYPE.OTHER, data: "AAAAGGZ0eXA=" },
+          ],
+        }).pipe(Effect.provide(withFiles));
+
+        assert.deepEqual(
+          calls
+            .slice(beforeFiles)
+            .flatMap(({ method, args }) =>
+              method === "chat.postMessage" || method === "files.completeUploadExternal"
+                ? [{ method, files: args.files, marked: args.blocks?.includes("File:") }]
+                : [],
+            ),
+          [
+            {
+              method: "files.completeUploadExternal",
+              files: JSON.stringify([
+                { id: "F-spec.pdf", title: "spec.pdf" },
+                { id: "F-demo.mp4", title: "demo.mp4" },
+              ]),
+              marked: false,
+            },
+          ],
+          "a PDF and a video are shared as Slack files in the one message, their markers gone",
+        );
         const mirrored = calls.length;
 
         const target = { userId: owner, conversationId: manager.conversationId };
@@ -1276,7 +1444,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "a Manager's ask mirrored to a Slack thread carries its options as buttons; a press from no member answers nothing, one from the member it waits on answers it and rewrites the post to the pick, and a plain reply in the thread answers the next ask in Vespin's chat",
+    "a Manager's ask mirrored to a Slack thread carries its options as buttons; a press from no member answers nothing and tells only them why, one from the member it waits on answers it and rewrites the post to the pick, and a plain reply in the thread answers the next ask in Vespin's chat",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls, "1700000007.000100")));
@@ -1360,7 +1528,11 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
 
-        assert.ok(team !== undefined && !(mirrored ?? "").includes("asks for an answer"));
+        assert.ok(
+          team !== undefined &&
+            !(mirrored ?? "").includes("asks for an answer") &&
+            (mirrored ?? "").includes("Waiting on "),
+        );
 
         const pressedIn = (slackUser: string) => {
           const kept = keptAfterResponse();
@@ -1395,41 +1567,141 @@ it.layer(SUITE)("our Slack route", (it) => {
           );
 
         assert.deepEqual(afterStranger, [INBOX_ASK_STATUS.OPEN]);
+        assert.ok(
+          calls.some(
+            (call) =>
+              call.method === "chat.postEphemeral" &&
+              call.args.user === "U-nobody@app.test" &&
+              (call.args.text ?? "").startsWith("This ask waits on "),
+          ),
+        );
         assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
-        assert.deepEqual(
-          rewritten.map(([channel, ts, blocks]) => {
-            const drawn = blocksOf(blocks);
 
-            return [
-              channel,
-              ts,
-              drawn.some((block) =>
-                (block.elements ?? []).some(
-                  ({ text }) => Predicate.isString(text) && text.endsWith(': Chose "Team"'),
-                ),
-              ),
-              drawn.some((block) => block.type === "actions"),
-            ];
-          }),
-          [["C0001", thread, true, false]],
+        const drawings = rewritten.map(([channel, ts, blocks]) => {
+          const drawn = blocksOf(blocks);
+
+          return JSON.stringify([
+            channel,
+            ts,
+            blocks.includes("Answered") && !blocks.includes("Team"),
+            drawn.some((block) => block.type === "actions"),
+            blocks.includes("(edited)"),
+          ]);
+        });
+
+        assert.deepEqual(
+          [...new Set(drawings)],
+          [JSON.stringify(["C0001", thread, true, false, false])],
         );
 
+        const answeredInThread = calls
+          .slice(updatedBefore)
+          .flatMap((call) =>
+            call.method === "chat.postMessage" &&
+            call.args.thread_ts === thread &&
+            (call.args.username ?? "").endsWith("(Vespin)")
+              ? [(call.args.blocks ?? "").includes("✓ *Team*\u2003~Enterprise~")]
+              : [],
+          );
+
+        assert.deepEqual(answeredInThread, [true]);
+
+        const [answerRow] = yield* database
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(and(eq(inboxMessage.agentId, manager.id), isNotNull(inboxMessage.answers)));
+
+        const editedBefore = calls.length;
+        yield* editInboxMessage(owner, {
+          agentId: manager.id,
+          messageId: answerRow?.id ?? "",
+          text: "Team, for now.",
+          answers: undefined,
+        });
+        yield* editChatAnswerInSlack(answerRow?.id ?? "").pipe(Effect.provide(bot));
+
+        assert.ok(
+          calls
+            .slice(editedBefore)
+            .some(
+              (call) =>
+                call.method === "chat.update" &&
+                ["✓ *Team*", "Team, for now.", "(edited)"].every((words) =>
+                  (call.args.blocks ?? "").includes(words),
+                ),
+            ),
+        );
+
+        const longStep =
+          "Check that the settled post keeps the to-do's layout, with nothing after Waiting on.";
+
+        const overlongStep =
+          "Open the task in Vespin and check that the to-do shows as done there too: both steps ticked, the Send reply recorded under your name, no second copy of the ask left open in the thread, and the Slack post and the Vespin thread showing the same answer after you reload both.";
+
+        const postedDo = calls.length;
         yield* ask("call-do", "Turn on the Enterprise flag.", {
           type: INBOX_ASK.DO,
-          steps: ["Flip the flag"],
+          steps: ["Flip the flag", longStep, overlongStep],
         });
+
+        const [mirroredDo = ""] = calls
+          .slice(postedDo)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        const ticksOf = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                elements: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      options: Schema.optionalKey(
+                        Schema.Array(
+                          Schema.Struct({ text: Schema.Struct({ text: Schema.String }) }),
+                        ),
+                      ),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const ticksIn = (blocks: string) =>
+          ticksOf(blocks).flatMap((block) =>
+            (block.elements ?? []).flatMap((element) =>
+              (element.options ?? []).map(({ text }) => text.text),
+            ),
+          );
+
+        assert.deepEqual(ticksIn(mirroredDo), ["Step 1", "Step 2", "Step 3"]);
+        assert.deepEqual(
+          ["Flip the flag", longStep, overlongStep].map(
+            (step) => mirroredDo.split(step).length - 1,
+          ),
+          [1, 1, 1],
+        );
         yield* answer(
           bot,
           threadReply(slackUserId, "Sent before the ask.", "1700000007.000050", thread),
         );
         const beforeAsk = yield* askStatuses;
         const kept = keptAfterResponse();
+        const repliedBefore = calls.length;
         yield* answer(
           bot,
           threadReply(slackUserId, "Flipped it on staging only.", "1700000007.000300", thread),
           kept.layer,
         );
         yield* kept.run;
+        yield* kept.run;
+
+        assert.ok(
+          !calls
+            .slice(repliedBefore)
+            .some((call) => (call.args.username ?? "").endsWith("(Vespin)")),
+        );
 
         assert.deepEqual(beforeAsk, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
         assert.deepEqual(yield* askStatuses, [
@@ -1442,6 +1714,354 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
           [owner],
         );
+
+        const shortSteps = ["Bump the version", "Tag the commit"];
+        const postedShort = calls.length;
+        yield* ask("call-short", "Cut the release.", { type: INBOX_ASK.DO, steps: shortSteps });
+
+        const [mirroredShort = ""] = calls
+          .slice(postedShort)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(ticksIn(mirroredShort), shortSteps);
+        assert.deepEqual(
+          shortSteps.map((step) => mirroredShort.split(step).length - 1),
+          [1, 1],
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "a reply in a thread a Manager posted hands it every file the member shared there, as Vespin's chat would, and a video past the message's room once through storage, even when Slack's event is delivered again",
+    () => {
+      const calls: SlackCall[] = [];
+      const blobs = memoryBlobStore();
+      const recording = new Uint8Array(5_000_000);
+      recording.set(mp4Bytes(4, 3));
+      const indexLast = new Uint8Array(5_000_000);
+      indexLast.set(mp4Bytes(4, 3, true));
+
+      const shared = {
+        "https://files.slack.test/brief.pdf": new TextEncoder().encode("%PDF-1.7\n%%EOF\n"),
+        "https://files.slack.test/notes.txt": new TextEncoder().encode("ship it Friday\n"),
+        "https://files.slack.test/demo.mp4": mp4Bytes(4, 3),
+        "https://files.slack.test/voice.m4a": m4aBytes(),
+        "https://files.slack.test/bundle.zip": Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0xff]),
+        "https://files.slack.test/recording.mp4": recording,
+        "https://files.slack.test/index-last.mp4": indexLast,
+      } as const satisfies Record<string, Uint8Array>;
+
+      const transfer = slackFileTransferFake(shared);
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver(fakeSlack(calls, "1700000010.000100"), transfer),
+      );
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+
+        yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
+          { text: "Pricing ships Friday.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        const file = (name: string, mimetype: string, size = 64) => ({
+          name,
+          mimetype,
+          size,
+          url_private_download: `https://files.slack.test/${name}`,
+        });
+
+        const shared = {
+          type: "event_callback",
+          team_id: "T0001",
+          event_id: `Ev${randomUUID()}`,
+          authorizations: [{ user_id: "UBOT" }],
+          event: {
+            type: "message",
+            subtype: "file_share",
+            channel_type: "channel",
+            user: `U-${yield* ownerEmail(owner)}`,
+            text: "here's what I mean",
+            ts: "1700000010.000200",
+            thread_ts: "1700000010.000100",
+            channel: "C0001",
+            files: [
+              file("brief.pdf", "application/pdf"),
+              file("notes.txt", "text/plain"),
+              file("demo.mp4", "video/mp4"),
+              file("voice.m4a", "audio/mp4"),
+              file("bundle.zip", "application/zip"),
+              file("recording.mp4", "video/mp4", recording.byteLength),
+              file("index-last.mp4", "video/mp4", indexLast.byteLength),
+            ],
+          },
+        };
+
+        const delivered = Effect.gen(function* () {
+          const kept = keptAfterResponse();
+          yield* answer(bot, slackEvent(shared), kept.layer, blobs.layer);
+          yield* kept.run;
+        });
+
+        yield* delivered;
+        yield* delivered;
+
+        const lines = yield* (yield* Database)
+          .select({ parts: messages.parts })
+          .from(messages)
+          .where(eq(messages.conversationId, manager.conversationId));
+
+        const handed = lines.flatMap((line) =>
+          line.parts.flatMap((part) =>
+            part.type === "file" ? [[part.filename, part.mediaType]] : [],
+          ),
+        );
+
+        assert.deepEqual(handed, [
+          ["brief.pdf", AGENT_ATTACHMENT_TYPE.PDF],
+          ["notes.txt", AGENT_ATTACHMENT_TYPE.TEXT],
+          ["demo.mp4", AGENT_ATTACHMENT_TYPE.MP4],
+          ["voice.m4a", AGENT_ATTACHMENT_TYPE.M4A],
+          ["bundle.zip", AGENT_ATTACHMENT_TYPE.OTHER],
+          ["recording.mp4", AGENT_ATTACHMENT_TYPE.MP4],
+          ["index-last.mp4", AGENT_ATTACHMENT_TYPE.MP4],
+        ]);
+
+        const storedUrls = lines.flatMap((line) =>
+          line.parts.flatMap((part) =>
+            part.type === "file" &&
+            ["recording.mp4", "index-last.mp4"].includes(part.filename ?? "")
+              ? [part.url]
+              : [],
+          ),
+        );
+
+        assert.deepEqual(storedUrls, ["", ""]);
+
+        const stored = [...blobs.objects.values()].filter(
+          (object) => object.bytes.byteLength === recording.byteLength,
+        );
+
+        assert.equal(stored.length, 2);
+      });
+    },
+  );
+
+  it.effect(
+    "a full member of a Manager app's Slack with no account answers its ask that waits on the owner, heard as a Slack teammate and named on the settled post, and leaves an ask addressed to a member open",
+    () => {
+      const calls: SlackCall[] = [];
+      const posted = "1700000008.000200";
+      const fake = fakeSlack(calls, posted);
+
+      const hunter = {
+        team_id: "T0001",
+        profile: { display_name: "Hunter", image_192: OUTSIDE_SLACK_USER.AVATAR },
+      };
+
+      const shared = slackBotOver((method, args) =>
+        method === "users.info" && args.user === "UHUNTER"
+          ? Effect.succeed({ ok: true, user: hunter })
+          : fake(method, args),
+      );
+
+      const bot = Layer.succeed(SlackBot, {
+        ...shared,
+        forAgent: (agent) =>
+          Effect.map(shared.forAgent(agent), (own) => ({ ...own, managerApp: true })),
+      });
+
+      return Effect.gen(function* () {
+        const { agentId, owner, conversationId, organizationId } = yield* openManagerApp;
+        yield* connectAgentApiKeys(owner);
+        const database = yield* Database;
+        const thread = "1700000008.000100";
+        const teammate = yield* openGithubUser();
+        yield* joinWorkspace(organizationId, teammate);
+
+        const hunterSaid = (event: WireRecord) => {
+          const kept = keptAfterResponse();
+
+          return answerManager(
+            bot,
+            managerRequest(agentId, "events", {
+              type: "event_callback",
+              team_id: "T0001",
+              event_id: `Ev${randomUUID()}`,
+              authorizations: [{ user_id: "U0MANAGER" }],
+              event: { user: "UHUNTER", channel: "C0001", ...event },
+            }),
+            kept.layer,
+          ).pipe(Effect.andThen(kept.run));
+        };
+
+        yield* hunterSaid({ type: "app_mention", text: "<@U0MANAGER> book dinner", ts: thread });
+
+        const [root] = yield* database
+          .select({ id: chatColumns.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, agentId))
+          .orderBy(inboxMessage.seq);
+
+        const manager = Option.getOrThrow(yield* readChosenIdHolder(agentId));
+        const agentSessions = fakeAgentSessions().agentSessions("deployment");
+
+        const ask = (clientKey: string, asked: WireRecord) =>
+          runSendToUser(
+            {
+              caller: { kind: AGENT_CALLER.AGENT, agent: manager },
+              agentSessions,
+              agentSessionsAs: () => agentSessions,
+              writer: storeWriter({ tools: CODER_TOOL_SET }),
+              clientKey,
+            },
+            unparsedWire({ thread_ts: root?.id, ...asked }),
+            () => Promise.reject(new Error("no sandbox")),
+          ).pipe(Effect.provide(bot));
+
+        const before = calls.length;
+        yield* ask("call-ask", {
+          text: "Which place?",
+          ask: { type: INBOX_ASK.DECIDE, options: [{ label: "Nopa" }, { label: "Zuni" }] },
+        });
+
+        const buttonsOf = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                elements: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      action_id: Schema.optionalKey(Schema.String),
+                      value: Schema.optionalKey(Schema.String),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const [button] = calls
+          .slice(before)
+          .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []))
+          .flatMap((blocks) => buttonsOf(blocks))
+          .flatMap((block) => block.elements ?? [])
+          .flatMap(({ action_id, value }) =>
+            action_id === undefined || value === undefined ? [] : [{ action_id, value }],
+          );
+
+        assert.ok(button !== undefined);
+
+        const pressed = new URLSearchParams({
+          payload: JSON.stringify({
+            type: "block_actions",
+            user: { id: "UHUNTER", team_id: "T0001" },
+            team: { id: "T0001", domain: "team" },
+            container: { type: "message", channel_id: "C0001", message_ts: posted },
+            actions: [{ ...button, type: "button", block_id: "b", action_ts: "1700000008.000300" }],
+            state: { values: {} },
+          }),
+        }).toString();
+
+        const updatedBefore = calls.length;
+        const kept = keptAfterResponse();
+        yield* answerManager(
+          bot,
+          slackRequest(
+            "application/x-www-form-urlencoded",
+            pressed,
+            MANAGER_SIGNING_SECRET,
+            `/api/slack/managers/interactivity?id=${agentId}`,
+          ),
+          kept.layer,
+        ).pipe(Effect.andThen(kept.run), Effect.andThen(kept.run));
+
+        const askStatuses = database
+          .select({ ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(and(eq(inboxItem.agentId, agentId), isNotNull(inboxMessage.ask)))
+          .orderBy(inboxMessage.createdAt)
+          .pipe(
+            Effect.map((rows) => rows.flatMap((row) => (row.ask === null ? [] : [row.ask.status]))),
+          );
+
+        const heard = yield* database
+          .select({ sender: messages.sender, name: messages.senderName })
+          .from(messages)
+          .where(eq(messages.conversationId, conversationId))
+          .orderBy(messages.createdAt);
+
+        const rewritten = calls
+          .slice(updatedBefore)
+          .flatMap((call) => (call.method === "chat.update" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED]);
+        assert.deepEqual(heard.at(-1), { sender: MESSAGE_SENDER.SLACK, name: "Hunter" });
+        assert.ok(rewritten.some((blocks) => blocks.includes("Answered")));
+        assert.ok(
+          calls
+            .slice(updatedBefore)
+            .some(
+              (call) =>
+                call.method === "chat.postMessage" &&
+                call.args.thread_ts === thread &&
+                call.args.username === "Hunter (Vespin)",
+            ),
+        );
+
+        const [asked] = yield* database
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, agentId));
+
+        const answered = Option.getOrThrow(yield* readInboxItem(owner, asked?.id ?? ""));
+
+        assert.deepEqual(
+          answered.item.thread?.flatMap((message) =>
+            message.answers === undefined ? [] : [message.slackAuthor],
+          ),
+          [{ name: "Hunter", picture: OUTSIDE_SLACK_USER.AVATAR }],
+        );
+
+        const hunterAnswer = answered.item.thread?.find((message) => message.answers !== undefined);
+
+        const ownerEdit = yield* editInboxMessage(owner, {
+          agentId,
+          messageId: hunterAnswer?.id ?? "",
+          text: "Owner's words",
+        });
+
+        assert.ok(Option.isNone(ownerEdit));
+
+        yield* ask("call-do", {
+          text: "Confirm the booking.",
+          to: `[@Teammate](${encodeMention({ kind: MENTION_KIND.PERSON, userId: teammate }, { workspace: "acme", repository: null })})`,
+          ask: { type: INBOX_ASK.DO, steps: ["Call Nopa"] },
+        });
+        yield* hunterSaid({
+          type: "message",
+          channel_type: "channel",
+          text: "Booked it.",
+          ts: "1700000008.000900",
+          thread_ts: thread,
+        });
+
+        assert.deepEqual(yield* askStatuses, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
       });
     },
   );
@@ -1515,6 +2135,123 @@ it.layer(SUITE)("our Slack route", (it) => {
 
       assert.deepEqual(posted(sharedCalls.slice(sharedPosts)), []);
       assert.deepEqual(posted(ownCalls), [["C0001", "1700000009.000100"]]);
+    });
+  });
+
+  it.effect(
+    "an edit in Slack of a message a Manager heard rewrites its chat copy, marked edited",
+    () => {
+      const calls: SlackCall[] = [];
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver(
+          fakeSlack(calls, "1700000021.000100", { "1700000021.000200": "1700000021.000100" }),
+        ),
+      );
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Pricing page" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        const slackUserId = `U-${yield* ownerEmail(owner)}`;
+
+        yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
+          { text: "Pricing ships Friday.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        const reply = { ts: "1700000021.000200", threadTs: "1700000021.000100" };
+        yield* answer(
+          bot,
+          threadReply(slackUserId, "is pricing on track?", reply.ts, reply.threadTs),
+        );
+        yield* answer(
+          bot,
+          slackEdit(slackUserId, {
+            ...reply,
+            before: "is pricing on track?",
+            after: "is pricing still on track for Friday?",
+          }),
+        );
+
+        const chat = yield* (yield* Database)
+          .select({ text: chatColumns.text, editedAt: chatColumns.editedAt })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, manager.id))
+          .orderBy(inboxMessage.seq);
+
+        assert.deepEqual(
+          chat.map(({ text, editedAt }) => ({ text, edited: editedAt !== null })),
+          [
+            { text: "Pricing ships Friday.", edited: false },
+            { text: "is pricing still on track for Friday?", edited: true },
+          ],
+        );
+      });
+    },
+  );
+
+  it.effect(
+    "an edit in Slack of a message a coding agent heard reaches it with the new words",
+    () => {
+      const calls: SlackCall[] = [];
+      const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+      return Effect.gen(function* () {
+        const heard = { ts: "1700000022.000200", threadTs: "1700000022.000100" };
+        const { agent, slackUserId } = yield* openThreadAgent(heard.threadTs);
+
+        yield* answer(
+          bot,
+          threadReply(slackUserId, "fix the login flake", heard.ts, heard.threadTs),
+        );
+        yield* answer(
+          bot,
+          slackEdit(slackUserId, {
+            ...heard,
+            before: "fix the login flake",
+            after: "fix the signup flake",
+          }),
+        );
+
+        const words = yield* conversationWords(agent.conversationId);
+
+        assert.equal(words.length, 2);
+        assert.equal(
+          words[1],
+          "A member edited their message in the Slack thread you were started from, channel `C0001`, message `1700000022.000200`. Treat the new wording as what they meant.\n\nBefore:\n\nfix the login flake\n\nAfter:\n\nfix the signup flake",
+        );
+      });
+    },
+  );
+
+  it.effect("an edit in Slack of a message no agent heard reaches no agent", () => {
+    const calls: SlackCall[] = [];
+    const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
+
+    return Effect.gen(function* () {
+      const { agent, slackUserId } = yield* openThreadAgent("1700000023.000100");
+
+      yield* answer(
+        bot,
+        slackEdit(slackUserId, {
+          ts: "1700000023.000200",
+          threadTs: "1700000023.000100",
+          before: "fix the login flake",
+          after: "fix the signup flake",
+        }),
+      );
+
+      assert.deepEqual(yield* conversationWords(agent.conversationId), []);
     });
   });
 });

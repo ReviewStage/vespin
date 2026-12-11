@@ -1,4 +1,7 @@
 import {
+  ALWAYS_ALLOW,
+  type AlwaysAllow,
+  alwaysAllowOf,
   answerFailedOf,
   HELD_WORDS,
   type HeldAsk as HeldAskOf,
@@ -31,8 +34,10 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
   APPROVAL_ACTION,
+  APPROVAL_OFFER,
   type ApprovalAction,
   ApprovalActions,
+  type ApprovalOffer,
   AskFirstIcon,
   AutoApproveIcon,
   BUTTON_VARIANT,
@@ -372,6 +377,8 @@ function answeredAsk(ask: HeldAsk, answered: ApprovalActAnswer, agentId: string)
 
 const NO_ASKS: readonly AgentPendingApproval[] = [];
 
+const NO_FOLDED: ReadonlySet<string> = new Set();
+
 function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): React.JSX.Element {
   const [words, setWords] = useState("");
 
@@ -416,6 +423,12 @@ function DenyNoteBox({ busy, maxLength, onDeny, onCancel }: DenyNoteDoors): Reac
   );
 }
 
+const OFFER_OF_ALWAYS = {
+  [ALWAYS_ALLOW.NONE]: APPROVAL_OFFER.ONCE,
+  [ALWAYS_ALLOW.AGENT]: APPROVAL_OFFER.ONCE_OR_ALWAYS,
+  [ALWAYS_ALLOW.SENDERS]: APPROVAL_OFFER.ONCE_OR_SENDERS,
+} as const satisfies Record<AlwaysAllow, ApprovalOffer>;
+
 function heldCallOf(ask: ApprovalView): HeldCall {
   return {
     status: ask.settled ?? HELD_WORDS.WAITING,
@@ -433,6 +446,7 @@ function heldCallOf(ask: ApprovalView): HeldCall {
               ? undefined
               : allowedCommandWords(ask.approval.commandPrefix)
           }
+          offer={OFFER_OF_ALWAYS[alwaysAllowOf(ask.approval)]}
           onAnswer={ask.onAnswer}
         />
       ) : undefined,
@@ -492,9 +506,29 @@ export function looseApprovals(
   );
 }
 
-export function heldCallPart(
-  approval: AgentPendingApproval,
-): Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }> {
+export function useTurnAsks(
+  asks: readonly ApprovalView[],
+  working: boolean,
+): readonly ApprovalView[] {
+  const [folded, setFolded] = useState<ReadonlySet<string>>(NO_FOLDED);
+
+  const ended = working
+    ? []
+    : asks.filter((ask) => ask.settled !== undefined && !folded.has(ask.approval.id));
+
+  if (ended.length > 0) setFolded(new Set([...folded, ...ended.map((ask) => ask.approval.id)]));
+
+  return useMemo(
+    () =>
+      asks.filter((ask) => ask.settled === undefined || (working && !folded.has(ask.approval.id))),
+    [asks, folded, working],
+  );
+}
+
+export function heldCallPart({
+  approval,
+  settled,
+}: ApprovalView): Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }> {
   const { tool, input } = drawnCall({
     tool: approval.toolName,
     input: approval.input,
@@ -505,7 +539,7 @@ export function heldCallPart(
     kind: AGENT_PART.TOOL,
     tool,
     callId: approval.toolUseId,
-    state: TOOL_STATE.INPUT_AVAILABLE,
+    state: settled === undefined ? TOOL_STATE.INPUT_AVAILABLE : TOOL_STATE.OUTPUT_AVAILABLE,
     input,
     output: undefined,
     errorText: undefined,
