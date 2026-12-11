@@ -9,9 +9,6 @@ export const COMPOSER_DRAFT_PLACE = {
   INBOX: "inbox",
 } as const;
 
-export type ComposerDraftPlaceKind =
-  (typeof COMPOSER_DRAFT_PLACE)[keyof typeof COMPOSER_DRAFT_PLACE];
-
 const COMPOSER_DRAFT_PLACE_UNKNOWN = "unknown";
 
 export const COMPOSER_DRAFT_BOUNDS = {
@@ -91,8 +88,6 @@ export const composerDraftPlaceRowSchema = readingUnknownAs(
   { kind: COMPOSER_DRAFT_PLACE_UNKNOWN },
 );
 
-export type ComposerDraftPlaceRow = typeof composerDraftPlaceRowSchema.Type;
-
 export const composerDraftPutRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   placeKey: composerDraftPlaceKeySchema,
@@ -128,8 +123,6 @@ export const composerDraftPutRequestSchema = EffectSchema.Struct({
   updatedAt: composerDraftInstantSchema,
 });
 
-export type ComposerDraftPutRequest = typeof composerDraftPutRequestSchema.Type;
-
 export const composerDraftRowFields = {
   id: EffectSchema.String,
   workspaceId: EffectSchema.String,
@@ -146,7 +139,7 @@ export const composerDraftRowFields = {
   updatedAt: countedNumber,
 };
 
-export const composerDraftRowSchema = EffectSchema.Struct(composerDraftRowFields);
+const composerDraftRowSchema = EffectSchema.Struct(composerDraftRowFields);
 
 export type ComposerDraftRow = typeof composerDraftRowSchema.Type;
 
@@ -154,19 +147,13 @@ export const composerDraftListedSchema = EffectSchema.Struct({
   drafts: EffectSchema.Array(composerDraftRowSchema),
 });
 
-export type ComposerDraftListed = typeof composerDraftListedSchema.Type;
-
 export const composerDraftWrittenSchema = EffectSchema.Struct({
   draft: composerDraftRowSchema,
   txid: EffectSchema.optionalKey(EffectSchema.String),
 });
-
-export type ComposerDraftWritten = typeof composerDraftWrittenSchema.Type;
 
 export const composerDraftRemovedSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.String,
   placeKey: EffectSchema.String,
   txid: EffectSchema.optionalKey(EffectSchema.String),
 });
-
-export type ComposerDraftRemoved = typeof composerDraftRemovedSchema.Type;
