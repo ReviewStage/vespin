@@ -4,7 +4,7 @@ const MARK_SLOT = "relative flex w-ui-8 flex-none justify-center self-stretch";
 
 const MARK = "relative z-1 flex h-lh items-center";
 
-const DOT = "size-ui-8 rounded-full bg-border-strong";
+const DOT = "size-ui-8 rounded-full border border-border-strong bg-background";
 
 const CONNECTOR =
   "absolute top-[0.5lh] -bottom-[0.5lh] left-1/2 w-px -translate-x-1/2 bg-border group-last/timeline-entry:hidden";
