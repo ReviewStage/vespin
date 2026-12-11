@@ -1,8 +1,4 @@
-import {
-  type AgentAttachment,
-  isUploadedAttachment,
-  type UploadedAttachment,
-} from "@repo/features/agent-wire";
+import { isUploadedAttachment, type UploadedAttachment } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
@@ -49,7 +45,7 @@ import {
 import { ActionMenu, type MenuEntry } from "../desktop/action-menu.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import type { KeystrokeSpanName } from "../panel-spans.js";
-import { useSteadyDoor, useSteadyDoors, useSteadyList } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   type AttachedFiles,
   type AttachedFilesOptions,
@@ -62,7 +58,7 @@ import {
   type AttachPicker,
   attachmentRow,
 } from "./attach-files-button.js";
-import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
+import { attachmentChips } from "./attached-file-chips.js";
 import { type BoxWords, useWordsOf } from "./box-words.js";
 import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
@@ -145,7 +141,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
 interface Drawn<Uploaded extends UploadedAttachment> {
   readonly options: MessageBoxOptions<Uploaded>;
   readonly words: BoxWords;
-  readonly inWords: BoxFiles<Uploaded>;
+  readonly inWords: BoxFiles;
   readonly module: DescriptionEditorModule | undefined;
   readonly pickers: ComposerPickers;
   readonly takesFocus: boolean;
@@ -311,8 +307,7 @@ export function ComposerActions({ children }: { children: ReactNode }): React.JS
   );
 }
 
-interface BoxFiles<Uploaded extends UploadedAttachment> {
-  readonly beside: readonly (AgentAttachment | Uploaded)[];
+interface BoxFiles {
   readonly field: ComposerFieldFiles | undefined;
   readonly viewer: ReactNode;
 }
@@ -327,17 +322,16 @@ function useBoxFiles<Uploaded extends UploadedAttachment>(
   takes: boolean,
   words: BoxWords,
   files: AttachedFiles<Uploaded>,
-): BoxFiles<Uploaded> {
+): BoxFiles {
   const { attachments } = files;
   const chips = attachmentChips(attachments);
   const markers = useWordsOf(words, (text) => (takes ? markersOf(text) : ""));
   const shown = useWordFiles(chips, markers);
   const names = useMemo(() => new Set(attachments.map((file) => file.name)), [attachments]);
 
-  if (!takes) return { beside: attachments, field: undefined, viewer: null };
+  if (!takes) return { field: undefined, viewer: null };
 
   return {
-    beside: attachments.filter((_, at) => shown.beside.some((chip) => chip === chips[at])),
     field: {
       names,
       chip: shown.chip,
@@ -564,18 +558,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   const dictateStart = useSteadyDoor(dictation.start);
   const steady = useSteadyDoors({ send, stop, talk });
   const attach = useSteadyDoor(files.attach);
-  const beside = useSteadyList(inWords.beside);
-  const besideChips = useMemo(() => attachmentChips(beside), [beside]);
-
-  const removeBeside = useSteadyDoor(
-    held
-      ? undefined
-      : (index: number) => {
-          const file = beside[index];
-
-          if (file !== undefined) files.remove(files.attachments.indexOf(file));
-        },
-  );
 
   const offers: readonly OverflowOffer[] = [
     ...(takesFiles
@@ -624,16 +606,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
       onSubmit={options.onSubmit}
     >
       {head}
-      <ComposerBody
-        files={
-          takesFiles ? (
-            <>
-              <AttachedFileChips files={besideChips} onRemove={removeBeside} />
-              {inWords.viewer}
-            </>
-          ) : undefined
-        }
-      >
+      <ComposerBody>
         <BoxField
           box={box}
           onEnter={() => {
@@ -641,6 +614,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           }}
         />
       </ComposerBody>
+      {takesFiles ? inWords.viewer : null}
       <BoxFoot
         words={words}
         limit={options.maxLength}

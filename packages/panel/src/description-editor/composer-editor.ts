@@ -50,7 +50,14 @@ import {
   type Schema,
   Slice,
 } from "@tiptap/pm/model";
-import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+  EditorState,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
@@ -1290,9 +1297,17 @@ function laidInQuote(
   return false;
 }
 
+function inlineEnd(editor: Editor): number {
+  const { $to } = editor.state.selection;
+
+  if ($to.parent.inlineContent) return $to.pos;
+
+  return Selection.findFrom($to, -1, true)?.to ?? $to.pos;
+}
+
 function marked(editor: Editor, state: ComposerState, maxLength: number): ComposerMark {
   const mark = Symbol("mark");
-  state.marks.set(mark, editor.state.selection.to);
+  state.marks.set(mark, inlineEnd(editor));
 
   return {
     insert: (words) => {

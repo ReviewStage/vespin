@@ -295,7 +295,6 @@ export interface AttachedFiles<Uploaded extends UploadedAttachment = never> {
   readonly adopt: (files: readonly PendingFile[]) => readonly string[] | undefined;
   readonly known: (name: string) => Held<Uploaded> | undefined;
   readonly pasteText: (words: string) => boolean;
-  readonly remove: (index: number) => void;
   readonly now: () => readonly Held<Uploaded>[];
   readonly set: (attachments: readonly Held<Uploaded>[]) => void;
   readonly drop: FileDrop;
@@ -370,8 +369,21 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       (file) => chipped.includes(file.name) && !marked.has(file.name),
     );
 
+    const unplaced =
+      latest.current.inWords === undefined
+        ? []
+        : read.attachments.filter((file) => !chipped.includes(file.name) && !marked.has(file.name));
+
     for (const file of out) stashed.current.set(file.name, file);
-    const kept = { ...read, attachments: read.attachments.filter((file) => !out.includes(file)) };
+
+    const kept = {
+      attachments: read.attachments.filter(
+        (file) => !out.includes(file) && !unplaced.includes(file),
+      ),
+      refusal:
+        read.refusal ?? (unplaced[0] === undefined ? undefined : REFUSAL.NO_ROOM(unplaced[0].name)),
+    };
+
     const taken = withFiles(heldNow(), kept, most);
     holderNow().update((now) => withFiles(now, kept, most).attachments);
     onRefusal(taken.refusal);
@@ -456,17 +468,15 @@ export function useAttachedFiles<Uploaded extends UploadedAttachment = never>(
       const read = { attachments: [file], refusal: undefined };
 
       if (withFiles(heldNow(), read, most).refusal !== undefined) return false;
+      const { inWords } = latest.current;
+
+      if (inWords !== undefined && inWords.place()?.([file.name]) !== true) return false;
       latest.current.onRefusal(undefined);
       minted.current.add(file.name);
+      placed.current.add(file.name);
       holderNow().update((now) => withFiles(now, read, most).attachments);
 
-      if (latest.current.inWords?.place()?.([file.name]) === true) placed.current.add(file.name);
-
       return true;
-    },
-    remove: (index) => {
-      latest.current.onRefusal(undefined);
-      holderNow().update((was) => was.filter((_, at) => at !== index));
     },
     now: heldNow,
     set: (next) => {
