@@ -365,6 +365,16 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
     : said;
 }
 
+function requestSecrets(request: SandboxRequest): readonly string[] {
+  if ("env" in request.args && request.args.env !== undefined) {
+    return Object.values(request.args.env);
+  }
+
+  return "files" in request.args
+    ? request.args.files.map((file) => new TextDecoder().decode(file.contents).trim())
+    : [];
+}
+
 function envAs(user: string, env: Readonly<Record<string, string>> | undefined) {
   const home = user === HOST_SANDBOX.ROOT ? "/root" : `/home/${user}`;
 
@@ -557,7 +567,11 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
       if (read.outcome === SANDBOX_OUTCOME.FAILED) {
         yield* Effect.logWarning("a host failed a sandbox request").pipe(
-          Effect.annotateLogs({ call, kind, reason: stderrTail(read.reason, []) }),
+          Effect.annotateLogs({
+            call,
+            kind,
+            reason: stderrTail(read.reason, requestSecrets(request)),
+          }),
         );
 
         return yield* Effect.fail(unavailable(call, SAID.FAILED));
