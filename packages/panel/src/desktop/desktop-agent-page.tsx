@@ -917,10 +917,10 @@ function OwnAgentPage({
                 </Fill>
               )}
             </Fill>
-            {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+            {drawing.panel === undefined ? null : (
               <SidePanel
                 {...drawing}
-                panel={drawing.panel ?? sidePanel}
+                panel={drawing.panel}
                 unread={NO_UNREAD}
                 holder={SIDE_PANEL_HOLDER.INBOX}
                 taskId=""
@@ -938,7 +938,7 @@ function OwnAgentPage({
                 taskOfTab={tasks}
                 thread={thread}
               />
-            ) : null}
+            )}
           </div>
         </OpenAddressesHere>
       </ManagerAsksProvider>

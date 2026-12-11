@@ -8,8 +8,6 @@ import {
   DownloadIcon,
   IconButton,
   ONE_LINE_END,
-  PANE_BAR_FRAME,
-  PANE_BAR_SIZE,
   PaneBar,
   PaneBarActions,
   type PaneBarMenu,
@@ -93,15 +91,6 @@ function PaneBars(): React.JSX.Element {
           mark={<TerminalIcon aria-hidden="true" />}
           title="acme/relay"
           detail="· this Mac · Connected"
-        />
-      </CatalogSection>
-      <CatalogSection id="pane-bar-bare" title="A bare head drawn inside another bar">
-        <PaneBar
-          frame={PANE_BAR_FRAME.BARE}
-          size={PANE_BAR_SIZE.HEAD}
-          mark={<CodeIcon aria-hidden="true" />}
-          title={PAGE_TITLE}
-          menu={PAGE_MENU}
         />
       </CatalogSection>
       <CatalogSection

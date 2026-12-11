@@ -425,7 +425,7 @@ function tabTaskOf(
   }
 }
 
-const NO_KINDS: readonly FixedSidePanelTab[] = [];
+const NO_OFFERS: readonly AddEntry[] = [];
 
 const NO_TERMINALS: readonly TerminalStripTab[] = [];
 const NO_LOCALS: readonly LocalStripTab[] = [];
@@ -442,15 +442,6 @@ function terminalRowKey(kind: TerminalKind, agentId: string): string {
   ofKind.set(agentId, made);
 
   return made;
-}
-
-const HOLDER_KINDS = {
-  [SIDE_PANEL_HOLDER.TASK]: DRAWN_KINDS,
-  [SIDE_PANEL_HOLDER.INBOX]: NO_KINDS,
-} as const satisfies Record<SidePanelHolder, readonly FixedSidePanelTab[]>;
-
-export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePanelTab[] {
-  return HOLDER_KINDS[holder];
 }
 
 const SIDE_COLUMN = ".side-panel";
@@ -948,7 +939,6 @@ function panelEntries(input: {
 }
 
 export function panelOffers(input: {
-  holder: SidePanelHolder;
   account: string | undefined;
   taskId: string;
   panel: SidePanelControl;
@@ -962,8 +952,8 @@ export function panelOffers(input: {
   plan?: PlanStanding | undefined;
   cards: PanelCards;
 }): AddEntry[] {
-  const { holder, account, taskId, panel, agents, onNewTerminal, cards } = input;
-  const only = holder === SIDE_PANEL_HOLDER.TASK ? panel.agent : undefined;
+  const { account, taskId, panel, agents, onNewTerminal, cards } = input;
+  const only = panel.agent;
   const mine = (agentId: string) => only === undefined || agentId === only;
 
   const ownerOf = (agentId: string): CloudBrowserOwner => {
@@ -978,29 +968,25 @@ export function panelOffers(input: {
     };
   };
 
-  const cloudOffers: readonly CloudBrowserOffer[] =
-    holder === SIDE_PANEL_HOLDER.INBOX
-      ? []
-      : (agents.agents ?? [])
-          .filter(
-            (agent) =>
-              agent.machine !== AGENT_MACHINE.DEVICE || agent.interactiveUnavailable === true,
-          )
-          .filter((agent) => mine(agent.id))
-          .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
-          .map((agent) => ({
-            agentId: agent.id,
-            agent,
-            owner: ownerOf(agent.id),
-            unavailable: interactiveUnavailable(agent, agents.me),
-          }));
+  const cloudOffers: readonly CloudBrowserOffer[] = (agents.agents ?? [])
+    .filter(
+      (agent) => agent.machine !== AGENT_MACHINE.DEVICE || agent.interactiveUnavailable === true,
+    )
+    .filter((agent) => mine(agent.id))
+    .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
+    .map((agent) => ({
+      agentId: agent.id,
+      agent,
+      owner: ownerOf(agent.id),
+      unavailable: interactiveUnavailable(agent, agents.me),
+    }));
 
   return panelEntries({
     panel,
-    kinds: offeredPanelKinds(holder),
+    kinds: DRAWN_KINDS,
     changes: changesOffers(input.pullRequests, agents),
     pages: input.pages,
-    ...(onNewTerminal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
+    ...(onNewTerminal === undefined
       ? undefined
       : {
           terminals: {
@@ -1008,7 +994,7 @@ export function panelOffers(input: {
             onNew: onNewTerminal,
           },
         }),
-    ...(input.onNewLocal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
+    ...(input.onNewLocal === undefined
       ? undefined
       : {
           locals: {
@@ -2415,14 +2401,6 @@ function FullScreenToggle({
   );
 }
 
-function PanelItemClose({ onClose }: { onClose: () => void }): React.JSX.Element {
-  return (
-    <Tooltip label={PANEL_ITEM_CLOSE} command={APP_COMMAND.CLOSE_TAB}>
-      <IconButton icon={<CloseIcon />} label={PANEL_ITEM_CLOSE} onClick={onClose} />
-    </Tooltip>
-  );
-}
-
 export interface SidePanelDrawing {
   panel: SidePanelControl | undefined;
   edge: ResizeEdgeHandle;
@@ -2780,10 +2758,7 @@ function SidePanelBody({
 
   const tabId = useId();
   const panelId = useId();
-
-  const wiring: PanelWiring | undefined =
-    listing || single ? undefined : { tab: tabId, panel: panelId };
-
+  const wiring: PanelWiring | undefined = listing ? undefined : { tab: tabId, panel: panelId };
   const openTerminal = useOpenTerminal(panel, noFocusMove);
   const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, panel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(taskId);
@@ -2799,7 +2774,6 @@ function SidePanelBody({
   );
 
   const offers = panelOffers({
-    holder,
     account,
     taskId,
     panel,
@@ -2838,11 +2812,15 @@ function SidePanelBody({
       switched={switched}
       close={
         !single || listing || tab === undefined ? undefined : (
-          <PanelItemClose
-            onClose={
-              openTabs.length > 1 ? () => closeTab(tab) : closesPanel(() => closeTab(tab), panel)
-            }
-          />
+          <Tooltip label="Close" command={APP_COMMAND.CLOSE_TAB}>
+            <IconButton
+              icon={<CloseIcon />}
+              label="Close"
+              onClick={
+                openTabs.length > 1 ? () => closeTab(tab) : closesPanel(() => closeTab(tab), panel)
+              }
+            />
+          </Tooltip>
         )
       }
       onLeavingHere={carryToAgent}
@@ -2887,7 +2865,7 @@ function SidePanelBody({
           terminals={terminals}
           locals={locals}
           cloudBrowsers={cloudBrowsers}
-          offers={offers}
+          offers={single ? NO_OFFERS : offers}
           held={drawnTranscripts}
           wiring={wiring}
           handed={handed}
@@ -3007,8 +2985,6 @@ const TABS = "Tabs";
 const PANEL_THING = "Panel";
 
 const PANEL_LABEL = "Panel";
-
-const PANEL_ITEM_CLOSE = "Close";
 
 function PanelPhoneHead({
   back,
@@ -3132,7 +3108,6 @@ function PanelFrame({
         data-full-screen={String(panel.fullScreen)}
         data-holder={holder}
         data-pane-switch={switched ? "" : undefined}
-        data-expand-beside={beside === null || fullScreenToggle === null ? undefined : ""}
         data-popover-room=""
         style={panel.fullScreen ? undefined : { width: panel.width }}
       >
