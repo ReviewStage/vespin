@@ -175,6 +175,7 @@ export const fromMessageSchema = EffectSchema.Struct({
   chatId: EffectSchema.String,
   how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
   threadRoot: EffectSchema.optionalKey(EffectSchema.String),
+  requesterUserId: optionalReadingUnknown(EffectSchema.String),
 });
 
 export type FromMessage = typeof fromMessageSchema.Type;

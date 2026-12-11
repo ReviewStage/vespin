@@ -388,7 +388,7 @@ export function threadFromMessage(
 
   const said = queryBuilder
     .select({
-      said: sql`jsonb_build_object('agentId', ${origin.agentId}, 'chatId', ${origin.chatId}, 'how', ${how})`,
+      said: sql`jsonb_strip_nulls(jsonb_build_object('agentId', ${origin.agentId}, 'chatId', ${origin.chatId}, 'how', ${how}, 'requesterUserId', ${origin.requesterUserId}))`,
     })
     .from(originLink)
     .innerJoin(origin, eq(origin.id, originLink.originId))
