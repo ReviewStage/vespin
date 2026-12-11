@@ -3,7 +3,8 @@ import {
   RESTORE_FILES_SHORT_WORDS,
   RESTORE_FILES_WORDS,
 } from "@repo/features/agent-rewind-model";
-import type { AgentAttachment, AgentTranscriptMessage } from "@repo/features/agent-wire";
+import type { AgentTranscriptMessage, MessageAttachment } from "@repo/features/agent-wire";
+import { FAILURE_REASON } from "@repo/features/failure-remedy";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   Checkbox,
@@ -15,6 +16,7 @@ import {
 import { neverBusyAct } from "@repo/ui/confirm-state";
 import { Equal } from "effect";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { uploadedAttachment } from "../attachment-upload.js";
 import {
   DRAFT_PLACE,
   type EditPlace,
@@ -23,12 +25,13 @@ import {
   useDraftWriter,
 } from "../composer-drafts.js";
 import { confirmFailure } from "../failure-report.js";
+import { fittedAttachments } from "../use-attached-files.js";
 import { type LineAttachment, useLineAttachments } from "./agent-pictures.js";
 import { useHandedWords } from "./box-words.js";
 import { EditInPlaceComposer } from "./edit-in-place-composer.js";
 import type { HeldUpdate } from "./refused-send.js";
 import type { SkillSource } from "./skill-picker.js";
-import type { AgentComposerControl } from "./use-agent-composer.js";
+import type { AgentComposerControl, ComposerNote } from "./use-agent-composer.js";
 
 function sendQuestion(
   takes: string | undefined,
@@ -53,16 +56,14 @@ export interface EditComposerDoors {
   readonly onCancel: () => void;
   readonly onSend: (
     words: string,
-    attachments: readonly AgentAttachment[],
+    attachments: readonly MessageAttachment[],
     restoreFiles: boolean,
   ) => void;
 }
 
-const noop = () => undefined;
-
 function unheld(
   line: readonly LineAttachment[],
-  files: readonly AgentAttachment[],
+  files: readonly MessageAttachment[],
 ): readonly LineAttachment[] {
   const free = [...files];
 
@@ -77,10 +78,10 @@ function unheld(
 }
 
 function joined(
-  files: readonly AgentAttachment[],
+  files: readonly MessageAttachment[],
   line: readonly LineAttachment[],
   dropped: readonly string[],
-): readonly AgentAttachment[] {
+): readonly MessageAttachment[] {
   const joining = unheld(
     line.filter((each) => !dropped.includes(each.key)),
     files,
@@ -105,7 +106,7 @@ export function EditComposer({
   const [resumed] = useState(() => kept !== EMPTY_DRAFT);
   const [draft, setDraft] = useState(() => (resumed ? kept.text : words));
 
-  const [attachments, setAttachments] = useState<readonly AgentAttachment[]>(() =>
+  const [attachments, setAttachments] = useState<readonly MessageAttachment[]>(() =>
     resumed
       ? joined(kept.attachments, line.attachments, kept.dropped ?? [])
       : line.attachments.map((each) => each.attachment),
@@ -115,7 +116,7 @@ export function EditComposer({
   held.current = { ...held.current, text: draft, attachments };
   const offered = useRef(new Set(line.attachments.map((each) => each.key)));
 
-  const keep = (text: string, files: readonly AgentAttachment[]) => {
+  const keep = (text: string, files: readonly MessageAttachment[]) => {
     const dropped = [
       ...held.current.dropped.filter((key) => !line.attachments.some((each) => each.key === key)),
       ...unheld(line.attachments, files)
@@ -168,10 +169,37 @@ export function EditComposer({
   const [restoreFiles, setRestoreFiles] = useState(false);
   const restoring = edit.restorable && restoreFiles;
   const asks = edit.cuts || restoring;
+  const [fitting, setFitting] = useState(false);
+  const [note, setNote] = useState<ComposerNote | undefined>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const send = () => {
-    writer.update(place, () => EMPTY_DRAFT);
-    edit.onSend(draft, attachments, restoring);
+    setFitting(true);
+    setNote(undefined);
+    void fittedAttachments(attachments, uploadedAttachment).then((fitted) => {
+      if (!mounted.current) return;
+      setFitting(false);
+
+      if (fitted.refusal !== undefined) {
+        setNote({
+          reason: FAILURE_REASON.OTHER,
+          text: fitted.refusal,
+          cause: FAILURE_REASON.OTHER,
+        });
+
+        return;
+      }
+
+      writer.update(place, () => EMPTY_DRAFT);
+      edit.onSend(draft, fitted.attachments, restoring);
+    });
   };
 
   const confirm = useConfirmDialog(
@@ -180,19 +208,21 @@ export function EditComposer({
     confirmFailure(FAILURE_SURFACE.MESSAGE_EDIT),
   );
 
+  const submit = () => {
+    if (line.reading || fitting) return;
+
+    if (asks) confirm.ask();
+    else send();
+  };
+
   const composer: AgentComposerControl = {
     held: { words: useHandedWords(draft), attachments },
     updateHeld,
-    sending: false,
-    note: undefined,
+    sending: fitting,
+    note,
     closed: undefined,
-    send: () => {
-      if (line.reading) return;
-
-      if (asks) confirm.ask();
-      else send();
-    },
-    retry: noop,
+    send: submit,
+    retry: submit,
     sent: [],
   };
 
@@ -204,7 +234,7 @@ export function EditComposer({
         keywords={edit.keywords}
         skills={edit.skills}
         takesFiles
-        sendable={!line.reading}
+        sendable={!line.reading && !fitting}
         tools={(narrow) =>
           edit.restorable ? (
             <Checkbox checked={restoreFiles} onChange={setRestoreFiles}>

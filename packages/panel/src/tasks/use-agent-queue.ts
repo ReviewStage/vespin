@@ -9,11 +9,14 @@ import {
   AGENT_BOUNDS,
   type AgentAttachment,
   type AgentQueueChange,
-  agentAttachmentsSchema,
   agentAttachmentTypeOf,
   hasWordsOrFiles,
+  isUploadedAttachment,
+  type MessageAttachment,
+  messageAttachmentsSchema,
   QUEUE_CHANGE,
 } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   QUEUE_EDIT_SEND,
@@ -34,9 +37,11 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import { Option, Schema } from "effect";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sendMutation } from "../act-mutations.js";
+import { uploadedAttachment } from "../attachment-upload.js";
 import { keepPictureRead, pictureNow, pictureQuery } from "../picture-query.js";
 import { useToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
+import { fittedAttachments } from "../use-attached-files.js";
 import type { AgentPictureDoor } from "./agent-pictures.js";
 import { putBackRefused } from "./refused-send.js";
 import { fileUrl, type HeldComposer } from "./use-agent-composer.js";
@@ -45,7 +50,7 @@ const UNANSWERED: AgentQueueAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERE
 
 const NO_MESSAGES: readonly QueuedMessage[] = [];
 
-function filesOf(change: AgentQueueChange): readonly AgentAttachment[] {
+function filesOf(change: AgentQueueChange): readonly MessageAttachment[] {
   if (change.change !== QUEUE_CHANGE.ADD && change.change !== QUEUE_CHANGE.EDIT) return [];
 
   return change.attachments ?? [];
@@ -62,14 +67,14 @@ function keepLandedFiles(
   owner: string,
   queue: AgentQueue,
   messageId: string,
-  attachments: readonly AgentAttachment[],
+  attachments: readonly MessageAttachment[],
 ): void {
   const landed = queue.messages.find((message) => message.id === messageId);
 
   for (const [index, file] of (landed?.files ?? []).entries()) {
     const held = attachments[index];
 
-    if (file.id === undefined || held === undefined) continue;
+    if (file.id === undefined || held === undefined || isUploadedAttachment(held)) continue;
 
     if (pictureNow(client, owner, file.id).kind !== PICTURE_STATE.READY) {
       keepPictureRead(client, owner, file.id, fileUrl(held));
@@ -129,7 +134,8 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
 
     const drawnAs = files.map((file) => {
       const id = crypto.randomUUID();
-      keepPictureRead(queryClient, agentId, id, fileUrl(file));
+
+      if (!isUploadedAttachment(file)) keepPictureRead(queryClient, agentId, id, fileUrl(file));
 
       return id;
     });
@@ -190,30 +196,57 @@ export function useAgentQueue(agentId: string, queue: AgentQueue | undefined): A
   return { messages, listed, paused: queue?.paused, change, move, remove };
 }
 
-function readQueuedFiles(
+interface QueuedFilesRead {
+  readonly attachments: readonly MessageAttachment[];
+  readonly refusal: string | undefined;
+}
+
+function readQueuedFile(
+  client: QueryClient,
+  file: NonNullable<QueuedMessage["files"]>[number],
+  door: AgentPictureDoor,
+): Promise<AgentAttachment | undefined> {
+  const { name, mediaType, id } = file;
+
+  if (id === undefined) return Promise.resolve(undefined);
+
+  return client.fetchQuery(pictureQuery(door.owner, id, door.read)).then(
+    (read) =>
+      read.kind === PICTURE_STATE.READY
+        ? {
+            name,
+            mediaType: agentAttachmentTypeOf(mediaType),
+            data: read.url.slice(read.url.indexOf(",") + 1),
+          }
+        : undefined,
+    () => undefined,
+  );
+}
+
+async function readQueuedFiles(
   client: QueryClient,
   message: QueuedMessage,
   door: AgentPictureDoor,
-): Promise<readonly AgentAttachment[] | undefined> {
+): Promise<QueuedFilesRead> {
   const files = message.files ?? [];
+  const read = await Promise.all(files.map((file) => readQueuedFile(client, file, door)));
+  const unread = files.find((_, at) => read[at] === undefined);
 
-  return Promise.all(
-    files.map(({ name, mediaType, id }) => {
-      if (id === undefined) return undefined;
+  if (unread !== undefined) {
+    return { attachments: [], refusal: ATTACHMENT_REFUSAL.UNREADABLE(unread.name) };
+  }
 
-      return client.fetchQuery(pictureQuery(door.owner, id, door.read)).then(
-        (read) =>
-          read.kind === PICTURE_STATE.READY
-            ? {
-                name,
-                mediaType: agentAttachmentTypeOf(mediaType),
-                data: read.url.slice(read.url.indexOf(",") + 1),
-              }
-            : undefined,
-        () => undefined,
-      );
-    }),
-  ).then((read) => Option.getOrUndefined(Schema.decodeUnknownOption(agentAttachmentsSchema)(read)));
+  const fitted = await fittedAttachments(
+    read.filter((file) => file !== undefined),
+    uploadedAttachment,
+  );
+
+  if (fitted.refusal !== undefined) return { attachments: [], refusal: fitted.refusal };
+
+  return Option.match(Schema.decodeUnknownOption(messageAttachmentsSchema)(fitted.attachments), {
+    onNone: () => ({ attachments: [], refusal: ATTACHMENT_REFUSAL.TOO_MUCH }),
+    onSome: (attachments) => ({ attachments, refusal: undefined }),
+  });
 }
 
 export interface QueueEditing {
@@ -232,6 +265,7 @@ export function useQueueEditing(
   files: AgentPictureDoor,
 ): QueueEditing {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [stashed, setStashed] = useState<QueueEditStash | undefined>();
   const held = useRef<string | undefined>(undefined);
   held.current = stashed?.id;
@@ -333,8 +367,16 @@ export function useQueueEditing(
         if (held.current !== message.id) return;
         reading.current = undefined;
 
-        if (read === undefined) return cancelOf(stash);
-        composer.updateHeld((now) => ({ ...now, attachments: [...read, ...now.attachments] }));
+        if (read.refusal !== undefined) {
+          toast({ words: read.refusal, tone: STATUS_TONE.ATTENTION });
+
+          return cancelOf(stash);
+        }
+
+        composer.updateHeld((now) => ({
+          ...now,
+          attachments: [...read.attachments, ...now.attachments],
+        }));
       });
     },
     save: () => sendEdit(QUEUE_EDIT_SEND.SAVE),

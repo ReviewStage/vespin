@@ -1,3 +1,4 @@
+import { inlineAttachmentsOf } from "@repo/features/agent-wire";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
 import {
   addressedToOf,
@@ -86,7 +87,7 @@ export function pendingOf(row: PooledMessage): PendingInboxReply {
   return {
     key: sentKey(row),
     text: row.text,
-    attachments: sentAttachments(row) ?? [],
+    attachments: inlineAttachmentsOf(sentAttachments(row) ?? []),
     ...(row.answers === null ? undefined : { answers: row.answers }),
     at: row.createdAt,
   };

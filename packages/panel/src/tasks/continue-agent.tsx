@@ -1,5 +1,5 @@
 import { CONTINUE_LABEL } from "@repo/features/agent-continue-model";
-import type { AgentAttachment, AgentSummary } from "@repo/features/agent-wire";
+import type { AgentSummary, MessageAttachment } from "@repo/features/agent-wire";
 import {
   FAILURE_REASON,
   type Failure,
@@ -60,7 +60,7 @@ const CONTINUED_COPY = {
 
 interface Carried {
   readonly words: string;
-  readonly attachments: readonly AgentAttachment[];
+  readonly attachments: readonly MessageAttachment[];
 }
 
 export interface ContinueCarry {
