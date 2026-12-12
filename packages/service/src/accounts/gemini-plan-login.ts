@@ -25,15 +25,17 @@ import {
 } from "@repo/features/provider-key-wire";
 import {
   type CommandExit,
+  type ImageNotReady,
   SANDBOX_CAPABILITY,
   Sandbox,
   type SandboxError,
+  type SandboxUnavailable,
   SandboxUnsupported,
 } from "@repo/sandbox";
-import { Data, DateTime, Duration, Effect, Match, Option, Predicate, Redacted } from "effect";
-import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { Data, DateTime, Duration, Effect, Match, Option, Redacted } from "effect";
+import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
 import { leftBehindAsCause } from "../agents/sandbox-left-behind.js";
-import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
+import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
 import { providerKeyRejected } from "./provider-key-rejected.js";
@@ -89,10 +91,6 @@ class LoginCommandFailed extends Data.TaggedError("LoginCommandFailed")<{
   readonly exitCode: number;
 }> {}
 
-class LoginStartFailed extends Data.TaggedError("LoginStartFailed")<{
-  readonly said: string;
-}> {}
-
 type LoginFailure = LoginCommandFailed | SandboxError;
 
 export interface GeminiPlanPoll {
@@ -139,17 +137,14 @@ function fileOf(line: string | undefined): string | undefined {
   return bytes.length === 0 || bytes.length > MAX_FILE_BYTES ? undefined : bytes.toString("utf8");
 }
 
-const UNTAGGED_FAILURE = "an untagged failure";
-
-function failureSaid(failure: LoginFailure | LoginStartFailed): string {
+function failureSaid(failure: LoginFailure): string {
   return Match.value(failure).pipe(
     Match.tag("LoginCommandFailed", (failed) => `${failed.step} exited ${failed.exitCode}`),
-    Match.tag("LoginStartFailed", (failed) => failed.said),
-    Match.orElse((failed) => failed._tag),
+    Match.orElse((failed) => `${failed._tag}: ${failed.message}`),
   );
 }
 
-const loginFailureLogged = (what: string) => (failure: LoginFailure | LoginStartFailed) =>
+const loginFailureLogged = (what: string) => (failure: LoginFailure) =>
   Effect.logWarning(`A Google AI plan login's ${what} failed: ${failureSaid(failure)}`);
 
 const agyExitLogged = (exit: Option.Option<CommandExit>) =>
@@ -188,11 +183,23 @@ const sandboxDeleted = (sandboxName: string) =>
 const sandboxDeletedLater = (sandboxName: string) =>
   afterResponse("A Google AI plan login's sandbox delete", sandboxDeleted(sandboxName));
 
-const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
+const baseRefused = (failure: SandboxUnavailable | ImageNotReady) =>
+  Effect.as(
+    Effect.logWarning(`A Google AI plan login found no agent base: ${failure.message}`),
+    Option.none<AgentSnapshotSource>(),
+  );
+
+const loginBase = (fromBase: AgentBaseSeam) =>
+  fromBase(Effect.succeed).pipe(
+    Effect.map(Option.some),
+    Effect.catchTags({ SandboxUnavailable: baseRefused, ImageNotReady: baseRefused }),
+  );
+
+const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentBaseSeam) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
 
-    const { name } = yield* fromBase((from) =>
+    const created = (from: AgentSnapshotSource) =>
       leftBehindAsCause(
         api.create({
           label,
@@ -201,7 +208,10 @@ const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
           env: {},
           lifetime: LOGIN_LIFETIME,
         }),
-      ),
+      );
+
+    const { name } = yield* created(base).pipe(
+      Effect.catchTag("SnapshotGone", () => fromBase(created)),
     );
 
     const commandId = yield* Effect.andThen(
@@ -219,18 +229,14 @@ const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
     return { name, commandId };
   });
 
-const loginProvisioned = (owner: GeminiPlanLoginOwner, label: string, fromBase: AgentBaseSeam) =>
+const loginProvisioned = (
+  owner: GeminiPlanLoginOwner,
+  label: string,
+  base: AgentSnapshotSource,
+  fromBase: AgentBaseSeam,
+) =>
   Effect.gen(function* () {
-    const started = yield* loginStarted(label, fromBase).pipe(
-      Effect.mapError(
-        (cause) =>
-          new LoginStartFailed({
-            said:
-              Predicate.hasProperty(cause, "_tag") && Predicate.isString(cause._tag)
-                ? cause._tag
-                : UNTAGGED_FAILURE,
-          }),
-      ),
+    const started = yield* loginStarted(label, base, fromBase).pipe(
       Effect.tapError(loginFailureLogged("sandbox start")),
       Effect.option,
     );
@@ -266,6 +272,10 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
     });
   }
 
+  const base = yield* loginBase(fromBase);
+
+  if (Option.isNone(base)) return Option.none<GeminiPlanLoginStartAnswer>();
+
   const owner: GeminiPlanLoginOwner = { userId, loginId: randomUUID() };
   const sandboxName = sandboxNameOf(owner.loginId);
   const now = yield* DateTime.nowAsDate;
@@ -274,7 +284,7 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
   yield* afterResponse(
     "A Google AI plan login's sandbox",
-    loginProvisioned(owner, sandboxName, fromBase),
+    loginProvisioned(owner, sandboxName, base.value, fromBase),
   );
 
   const start: GeminiPlanLoginStartAnswer = {
@@ -283,8 +293,8 @@ export const startGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* 
     expiresAt: expiresAt.getTime(),
   };
 
-  return start;
-}, onDeploymentSandbox);
+  return Option.some(start);
+}, onAccountSandbox);
 
 const signInKept = (
   owner: GeminiPlanLoginOwner,
@@ -403,7 +413,7 @@ export const pollGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
       return answer(GEMINI_PLAN_LOGIN.SIGNING_IN);
     }),
   );
-}, onDeploymentSandbox);
+}, onAccountSandbox);
 
 export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
@@ -452,7 +462,7 @@ export const sendGeminiPlanLoginCode = /* @__PURE__ */ Effect.fnUntraced(functio
       return GEMINI_PLAN_LOGIN.SIGNING_IN;
     }),
   );
-}, onDeploymentSandbox);
+}, onAccountSandbox);
 
 export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function* (
   owner: GeminiPlanLoginOwner,
@@ -460,7 +470,7 @@ export const cancelGeminiPlanLogin = /* @__PURE__ */ Effect.fnUntraced(function*
   const dropped = yield* dropGeminiPlanLogin(owner);
 
   if (Option.isSome(dropped)) yield* sandboxDeletedLater(dropped.value);
-}, onDeploymentSandbox);
+}, onAccountSandbox);
 
 export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
@@ -468,4 +478,4 @@ export const geminiPlanLoginsDropped = /* @__PURE__ */ Effect.fnUntraced(functio
 ) {
   const dropped = yield* dropGeminiPlanLogins(userId, subscriptionId);
   yield* Effect.forEach(dropped, sandboxDeletedLater, { discard: true });
-}, onDeploymentSandbox);
+}, onAccountSandbox);
