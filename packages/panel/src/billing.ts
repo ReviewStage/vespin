@@ -188,7 +188,7 @@ export function useBillingUsage(
   return asked.failed ? asked : { ...asked, usage: query.data ?? heldValue(held) };
 }
 
-export function billingIsLive(status: BillingStatusAnswer | undefined): boolean {
+function billingIsLive(status: BillingStatusAnswer | undefined): boolean {
   return status?.live === true;
 }
 

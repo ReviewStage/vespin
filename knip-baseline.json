@@ -1,16 +1,13 @@
 {
   "exports": {
     "packages/agent-runner/src/cursor-store.ts": ["StoreUnkept"],
-    "packages/features/src/manager-chat-live.ts": ["managerChatReactionCountSchema"],
     "packages/features/src/task-list-live.ts": ["agentsSummaryOf"],
     "packages/features/src/tool-call-model.ts": ["machineNotRunOf", "patchFiles"],
-    "packages/panel/src/billing.ts": ["billingIsLive"],
     "packages/service/src/agents/coder-host/runner-lease.ts": ["RunnerLeaseBusy"],
     "packages/service/src/agents/coder-host/runner-sessions.ts": ["sandboxStoppedIfUnheld"],
     "packages/service/src/agents/deployment-sandboxes.ts": ["deploymentSandboxNamespace"],
     "packages/service/src/agents/workspace-mcp/bearer.ts": ["presentedLaunch"],
-    "packages/service/src/github/github-app.ts": ["GitHubAppNotConfigured"],
-    "packages/ui-native/src/composer.tsx": ["ADD_LABEL", "AddMenuItems", "AddPress"]
+    "packages/service/src/github/github-app.ts": ["GitHubAppNotConfigured"]
   },
   "types": {
     "packages/features/src/analytics/product-events.ts": ["ProductPageVersion"],
@@ -36,7 +33,6 @@
     "packages/service/src/agents/terminal/agent-sandbox.ts": ["PreviewStanding"],
     "packages/service/src/events/server-events.ts": ["ProductAnalyticsValues"],
     "packages/service/src/testing/native-harness-fake.ts": ["HeardCall"],
-    "packages/ui-native/src/markdown-model.ts": ["PictureBlock"],
     "packages/ui-native/src/markdown.tsx": ["MarkdownLook"],
     "packages/ui-native/src/transcript-model.ts": ["RuleLook"]
   }

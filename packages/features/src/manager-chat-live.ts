@@ -52,7 +52,7 @@ export const isOfferedReaction = EffectSchema.is(
 
 export const MANAGER_CHAT_REACTION_NAMES = 10;
 
-export const managerChatReactionCountSchema = EffectSchema.Struct({
+const managerChatReactionCountSchema = EffectSchema.Struct({
   kind: managerChatReactionKindSchema,
   count: countedNumber,
   reacted: EffectSchema.Boolean,
