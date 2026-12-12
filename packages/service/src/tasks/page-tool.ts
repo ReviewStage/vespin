@@ -94,7 +94,9 @@ const PAGE_AUTHORING_WORDS =
 const PAGE_LAYOUT_WORDS =
   "It renders at its whole height on the transcript's ground and opens in the side panel: keep `html` and `body` " +
   "transparent with no outer card, border, or side padding, and no `vh` units or `height: 100%` (give charts a " +
-  `fixed pixel height). Add \`${PAGE_WIDE_CLASS}\` to wide elements—or \`body\`—to break past reading width. ` +
+  `fixed pixel height). Add \`class="${PAGE_WIDE_CLASS}"\` to wide elements—or \`body\`—to break past reading width; ` +
+  `the host already injects the full-width breakout CSS for \`.${PAGE_WIDE_CLASS}\`, so just add the class and do not ` +
+  `write custom \`.${PAGE_WIDE_CLASS}\` breakout rules (\`100vw\`, \`margin-left: 50%\`, \`translateX(-50%)\`). ` +
   `Theme CSS variables (with \`color-scheme\` set): ${THEME_VARIABLES_SAID}. ` +
   `Use \`${PAGE_THEME_VARIABLE.ACCENT_FOREGROUND}\` on \`${PAGE_THEME_VARIABLE.ACCENT}\` fills, and ` +
   `\`${PAGE_THEME_VARIABLE.ACCENT_TEXT}\` for accent text on the page ground. `;

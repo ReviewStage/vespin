@@ -136,6 +136,10 @@ describe("showPageToolOf", () => {
       expect(description).toContain("Lead with the verdict or takeaway");
       expect(description).toContain("<details>");
       expect(description).toContain("@layer");
+      expect(description).toContain('class="page-wide"');
+      expect(description).toContain("100vw");
+      expect(description).toContain("margin-left: 50%");
+      expect(description).toContain("translateX(-50%)");
     }
   });
 });
