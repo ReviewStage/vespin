@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { SANDBOX_PROVIDER, SANDBOX_RECORD_KIND } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
@@ -9,9 +11,11 @@ import { HOST_SANDBOX_STATE, hostSandboxTable } from "../../schemas/host-sandbox
 import {
   getTestDB,
   hostSandboxOn,
+  openAccount,
   openAccounts,
   openAgentOnOwnTask,
   openHost,
+  openWorkspace,
 } from "../../testing/index.js";
 import {
   agentSandboxRelease,
@@ -21,7 +25,9 @@ import {
   releasableAgentSandboxes,
   settleDeletedHostSandboxReleases,
 } from "../agent-sandboxes.js";
+import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import { recordHostSandbox } from "../host-sandboxes.js";
+import { recordSandboxInNamespace } from "../sandbox-namespace-records.js";
 
 const USED = new Date("2026-12-08T18:00:00Z");
 
@@ -32,6 +38,12 @@ const DUE = { usedBy: DUE_AT, archivedBy: DUE_AT } as const;
 const SEEN_SINCE = new Date(0);
 
 const LIMIT = 1_000;
+
+const PREVIEW = "pv1a2b3c-";
+
+const OWN_RUN = randomUUID();
+
+const PRODUCTION_SCOPE = { namespace: "", providers: [SANDBOX_PROVIDER.VERCEL] } as const;
 
 const openedOn = (
   host: { userId: string; deviceId: string; organizationId: string },
@@ -54,9 +66,28 @@ const openedOn = (
 const releasing = (sandboxName: string) =>
   Effect.map(markAgentSandboxReleasing(sandboxName, DUE), (marked) => assert.ok(marked));
 
-const readNames = Effect.map(releasableAgentSandboxes(DUE, LIMIT, SEEN_SINCE), (rows) =>
-  rows.map((row) => row.sandboxName),
+const readNames = Effect.map(
+  releasableAgentSandboxes(PRODUCTION_SCOPE, DUE, LIMIT, SEEN_SINCE),
+  (rows) => rows.map((row) => row.sandboxName),
 );
+
+const sandboxUsedIn = (provider: string, namespace: string, sessionRecorded = true) =>
+  Effect.gen(function* () {
+    const userId = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+    const sandboxName = `${namespace}sandbox-${OWN_RUN}-${randomUUID()}`;
+
+    if (sessionRecorded) {
+      yield* adoptedSessionSandbox(
+        { sessionId: `wrun_${randomUUID()}`, agentId, recordedAt: USED },
+        { provider, namespace, instanceId: sandboxName },
+      );
+    }
+
+    yield* recordAgentSandboxOpen(agentId, { sandboxName, at: USED, writtenBefore: USED });
+
+    return sandboxName;
+  });
 
 it.layer(getTestDB())("an agent's sandbox release", (it) => {
   it.effect("reads no host VM whose Mac was removed, live or releasing, and one on a Mac", () =>
@@ -133,6 +164,50 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
 
       assert.ok(read.indexOf(triedFirst) >= 0);
       assert.ok(read.indexOf(triedFirst) < read.indexOf(triedLast));
+    }),
+  );
+
+  it.effect("reads only the sandboxes of its own namespace on its own providers", () =>
+    Effect.gen(function* () {
+      const preview = yield* sandboxUsedIn(SANDBOX_PROVIDER.VERCEL, PREVIEW);
+      const production = yield* sandboxUsedIn(SANDBOX_PROVIDER.VERCEL, "");
+      const productionBeforeSessions = yield* sandboxUsedIn(SANDBOX_PROVIDER.VERCEL, "", false);
+      yield* sandboxUsedIn(SANDBOX_PROVIDER.SAIL, PREVIEW);
+      yield* sandboxUsedIn(SANDBOX_PROVIDER.SAIL, "");
+      const replaced = yield* sandboxUsedIn(SANDBOX_PROVIDER.VERCEL, "", false);
+
+      yield* recordSandboxInNamespace(
+        {
+          provider: SANDBOX_PROVIDER.VERCEL,
+          namespace: PREVIEW,
+          kind: SANDBOX_RECORD_KIND.SANDBOX,
+          id: replaced,
+        },
+        USED,
+      );
+
+      const dueIn = (namespace: string) =>
+        Effect.map(
+          releasableAgentSandboxes(
+            { namespace, providers: [SANDBOX_PROVIDER.VERCEL] },
+            DUE,
+            LIMIT,
+            SEEN_SINCE,
+          ),
+          (rows) =>
+            rows
+              .map((row) => row.sandboxName)
+              .filter((name) => name.includes(OWN_RUN))
+              .sort(),
+        );
+
+      assert.deepEqual(
+        { preview: yield* dueIn(PREVIEW), production: yield* dueIn("") },
+        {
+          preview: [preview, replaced].sort(),
+          production: [production, productionBeforeSessions, replaced].sort(),
+        },
+      );
     }),
   );
 });

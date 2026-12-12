@@ -49,7 +49,7 @@ const registryLayer = sandboxRegistryLayer(sandboxEntries, {
 }).pipe(Layer.provide(hostLayer));
 
 const sandboxLayer = Layer.mergeAll(
-  deploymentSandboxLayer(registryLayer, process.env),
+  deploymentSandboxLayer(registryLayer, process.env).pipe(Layer.provide(webSqlClient)),
   vercelSandboxSessionsLayer,
   hostLayer,
 );
