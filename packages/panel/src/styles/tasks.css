@@ -490,11 +490,15 @@
   line-height: var(--ui-space-20);
 }
 
+.changes-skeleton-list {
+  background: var(--side-panel-ground);
+}
+
 .changes-skeleton {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-12);
-  padding: var(--ui-space-12) var(--ui-list-inset);
+  gap: var(--changes-skeleton-gap, var(--ui-space-12));
+  padding: var(--changes-skeleton-gap, var(--ui-space-12)) var(--ui-list-inset);
   overflow: clip;
   background: var(--side-panel-ground);
 }
@@ -508,7 +512,35 @@
 }
 
 .changes-skeleton-head {
+  box-sizing: border-box;
+  height: var(--changes-skeleton-head, auto);
   border-bottom: 1px solid var(--ui-color-border);
+  border-start-start-radius: var(--ui-control-radius);
+  border-start-end-radius: var(--ui-control-radius);
+}
+
+.changes-skeleton-head > .diff-list-head {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+.changes-skeleton .code-lines-skeleton {
+  font-size: var(--changes-skeleton-font, var(--ui-type-caption-size));
+  line-height: var(--changes-skeleton-line, var(--ui-space-20));
+}
+
+.diff-list-viewed-skeleton {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.file-tree-skeleton {
+  display: flex;
+  flex-direction: column;
+  padding: var(--ui-space-6) var(--ui-space-12);
+  font-size: var(--ui-type-caption-size);
+  line-height: var(--ui-space-24);
 }
 
 .file-tree-host {

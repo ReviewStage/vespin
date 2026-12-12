@@ -3218,6 +3218,7 @@ function PullRequestTabBody({
                       lineComments={{ pending: pendingReview, onWritten: written }}
                       reads={changes}
                       reveal={threadJumps.filesReveal}
+                      fileCount={published?.changedFiles}
                     />
                   </HandTabActionsContext>
                 </PendingSurfaceProvider>
