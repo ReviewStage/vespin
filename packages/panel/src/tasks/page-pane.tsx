@@ -764,14 +764,12 @@ function PagePaneBody({
   place,
   page,
   findActive,
-  beside,
   bar,
   comments,
 }: {
   place: PagePlace;
   page: PageLine;
   findActive: boolean;
-  beside?: ReactNode;
   bar?:
     | { readonly room: HTMLElement | null; readonly shown: boolean; readonly menu: boolean }
     | undefined;
@@ -1058,22 +1056,17 @@ function PagePaneBody({
           settings.sheet
         ) : bar === undefined ? (
           <PaneBar
-            {...("agentId" in place ? { title: page.title } : { path: beside })}
+            title={"agentId" in place ? page.title : undefined}
             menu={barMenu}
             actions={tools}
           />
-        ) : (
-          <>
-            {beside === undefined || beside === null ? null : <PaneBar path={beside} />}
-            {bar.room === null
-              ? null
-              : createPortal(
-                  <Activity mode={bar.shown ? "visible" : "hidden"}>
-                    <PaneBarActions actions={tools} menu={barMenu} />
-                  </Activity>,
-                  bar.room,
-                )}
-          </>
+        ) : bar.room === null ? null : (
+          createPortal(
+            <Activity mode={bar.shown ? "visible" : "hidden"}>
+              <PaneBarActions actions={tools} menu={barMenu} />
+            </Activity>,
+            bar.room,
+          )
         )}
         <div className="page-view-row relative flex min-h-0 flex-1">
           {showingSource ? (

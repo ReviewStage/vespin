@@ -603,7 +603,6 @@ const DrawnInbox = memo(function DrawnInbox({
                   focused={sideFocused}
                   onOpenTarget={openTarget}
                   phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
-                  taskOfTab={tasks}
                 />
               )}
             </div>

@@ -942,7 +942,6 @@ function OwnAgentPage({
                 focused={sideFocused}
                 onOpenTarget={openTarget}
                 phone={away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }}
-                taskOfTab={tasks}
                 thread={thread}
               />
             )}
