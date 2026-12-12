@@ -1,10 +1,5 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import type { AppInboxItems } from "@repo/host/app-state";
-import { heldValue } from "@repo/host/held-read";
-import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
-import { useMemo } from "react";
-import { useTaskListCollections } from "../task-list-collections.js";
 import {
   MADE_TREE,
   type MadeAgentRow,
@@ -14,7 +9,12 @@ import {
   type MessagesMade,
   messagesMade,
   NOTHING_MADE,
-} from "./message-made-model.js";
+} from "@repo/features/message-made-model";
+import type { AppInboxItems } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
+import { useMemo } from "react";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NO_IDS: readonly string[] = [];

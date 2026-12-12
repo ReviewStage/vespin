@@ -85,6 +85,7 @@ import {
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
+import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { usePlaceAddress } from "../agents/use-suggestions.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -327,6 +328,14 @@ export function ManagerThread({
   const whole = useWholeParts(id);
   const openLink = useOpenLink(shown?.workspaceId);
   const messageLink = useMessageLink(id, shown?.workspaceId);
+  const chatMade = useMessagesMade(id);
+  const workspaceStepOf = useWorkspaceStepOf();
+
+  const messageMade = useCallback(
+    (messageId: string) => chatMade.own.get(messageId),
+    [chatMade.own],
+  );
+
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const reacting = useChatReact(id);
 
@@ -709,6 +718,8 @@ export function ManagerThread({
           messageMore={messageActs.more}
           messageGroups={reminders.groups}
           messageReminded={reminders.reminded}
+          messageMade={messageMade}
+          workspaceStepOf={workspaceStepOf}
           look={TRANSCRIPT_LOOK.CHANNEL}
           channel={chatFaces?.faces}
           onReact={onReact}

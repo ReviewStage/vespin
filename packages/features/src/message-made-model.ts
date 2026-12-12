@@ -1,4 +1,8 @@
-import type { FromMessage } from "@repo/features/agent-wire";
+import type { FromMessage } from "./agent-wire.js";
+
+export const MADE_LEAD_WORDS = "Started";
+export const MADE_SHOWN_INLINE = 3;
+export const MADE_LINES_BEFORE_MORE = 4;
 
 export const MADE_KIND = {
   TASK: "task",
@@ -75,7 +79,7 @@ export interface MadePullRequest {
   readonly taskId: string | null;
 }
 
-interface MessageMadeRows {
+export interface MessageMadeRows {
   readonly managerId: string;
   readonly rolled?: boolean;
   readonly tree?: MadeTree;
@@ -469,4 +473,40 @@ export function madeLines(
   drawn: (thing: MadeThing) => boolean,
 ): readonly MadeLine[] {
   return made.flatMap((thing) => linesOf(thing, drawn));
+}
+
+const KIND_ORDER = [
+  MADE_KIND.TASK,
+  MADE_KIND.AGENT,
+  MADE_KIND.PULL_REQUEST,
+  MADE_KIND.THREAD,
+] as const;
+
+const KIND_COUNT_WORDS = {
+  [MADE_KIND.TASK]: { one: "task", many: "tasks" },
+  [MADE_KIND.AGENT]: { one: "agent", many: "agents" },
+  [MADE_KIND.PULL_REQUEST]: { one: "PR", many: "PRs" },
+  [MADE_KIND.THREAD]: { one: "ask", many: "asks" },
+} as const satisfies Record<MadeThing["kind"], { one: string; many: string }>;
+
+export function madeCountsWords(every: readonly MadeThing[]): string {
+  return KIND_ORDER.flatMap((kind) => {
+    const count = every.filter((thing) => thing.kind === kind).length;
+    const words = KIND_COUNT_WORDS[kind];
+
+    return count === 0 ? [] : [`${count} ${count === 1 ? words.one : words.many}`];
+  }).join(", ");
+}
+
+export function madeThingKey(thing: MadeThing): string {
+  switch (thing.kind) {
+    case MADE_KIND.TASK:
+      return thing.taskId;
+    case MADE_KIND.AGENT:
+      return thing.agentId;
+    case MADE_KIND.PULL_REQUEST:
+      return thing.url;
+    case MADE_KIND.THREAD:
+      return thing.itemId;
+  }
 }

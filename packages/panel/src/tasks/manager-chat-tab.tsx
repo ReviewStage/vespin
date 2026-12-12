@@ -58,6 +58,7 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MessageFileChip } from "@repo/features/message-files";
+import type { MadeThing } from "@repo/features/message-made-model";
 import { messageLinksIn, QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import {
   type NewLineMark,
@@ -216,7 +217,6 @@ import { chatLaterSubject, type MessageLaters, useMessageLaters } from "./messag
 import { CHAT_MESSAGE_GONE, useMessageAsked, useMessageReveal } from "./message-links.js";
 import { type ChatMade, useMessagesMade } from "./message-made.js";
 import { MessageMadeChips } from "./message-made-chips.js";
-import type { MadeThing } from "./message-made-model.js";
 import { REPLY_SCOPE, ReplyToSelection, useBoxReplyDoor } from "./reply-to-selection.js";
 import { SetupResultCards } from "./setup-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";

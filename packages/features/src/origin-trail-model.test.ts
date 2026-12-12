@@ -1,13 +1,14 @@
-import { FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
-import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { describe, expect, it } from "vitest";
+import { FROM_MESSAGE_HOW } from "./agent-wire.js";
 import {
   ORIGIN_ROOT,
   type OriginAgent,
   originTrailOf,
   slackOriginOf,
   taskOriginTrailOf,
-} from "./pull-request-origin-model.js";
+  taskRequesterOf,
+} from "./origin-trail-model.js";
+import { DESCRIPTION_ACTOR } from "./task-wire.js";
 
 const ASKED = { agentId: "chief", chatId: "chat-1", how: FROM_MESSAGE_HOW.NAMED };
 
@@ -249,5 +250,72 @@ describe("slackOriginOf", () => {
 
   it("leaves a non-Slack Manager chat message unmarked", () => {
     expect(slackOriginOf({}, {})).toEqual({ fromSlack: false, href: undefined });
+  });
+});
+
+describe("taskRequesterOf", () => {
+  const names = new Map([
+    ["dean", "Dean"],
+    ["grace", "Grace"],
+  ]);
+
+  const nameOf = (userId: string) => names.get(userId);
+
+  it("prefers fromMessage.slackAuthor over requesterUserId, ownerId, and createdBy", () => {
+    expect(
+      taskRequesterOf(
+        {
+          ownerId: "dean",
+          createdBy: { userId: "dean", name: "Dean" },
+          fromMessage: {
+            agentId: "mgr",
+            chatId: "c1",
+            how: FROM_MESSAGE_HOW.NAMED,
+            requesterUserId: "grace",
+            slackAuthor: { name: "Hunter" },
+          },
+        },
+        nameOf,
+      ),
+    ).toEqual({ name: "Hunter", slack: true });
+  });
+
+  it("prefers fromMessage.requesterUserId over ownerId and createdBy", () => {
+    expect(
+      taskRequesterOf(
+        {
+          ownerId: "dean",
+          createdBy: { userId: "dean", name: "Dean" },
+          fromMessage: {
+            agentId: "mgr",
+            chatId: "c1",
+            how: FROM_MESSAGE_HOW.NAMED,
+            requesterUserId: "grace",
+          },
+        },
+        nameOf,
+      ),
+    ).toEqual({ name: "Grace", userId: "grace" });
+  });
+
+  it("falls back to ownerId then createdBy when fromMessage has no requester", () => {
+    expect(
+      taskRequesterOf(
+        {
+          ownerId: "dean",
+          createdBy: { userId: "old", name: "Old Name" },
+        },
+        nameOf,
+      ),
+    ).toEqual({ name: "Dean", userId: "dean" });
+
+    expect(
+      taskRequesterOf(
+        {
+          createdBy: { userId: "old", name: "Old Name" },
+        },
+        nameOf,
+      ),
+    ).toEqual({ name: "Old Name", userId: "old" });
   });
 });
