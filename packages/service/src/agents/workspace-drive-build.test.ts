@@ -871,20 +871,25 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a drive step the provider refuses for good reports the build broken on its first attempt",
-  () =>
-    Effect.gen(function* () {
-      const { reported, recorder } = brokenReports();
+it.effect.each([
+  {
+    said: "the provider refuses for good",
+    failure: new SandboxCredentialRefused({ detail: "token expired" }),
+  },
+  {
+    said: "a sandbox call says is never worth taking again",
+    failure: new SandboxUnavailable({ retryable: false, detail: "not this deployment's sandbox" }),
+  },
+])("a drive step $said reports the build broken on its first attempt", ({ failure }) =>
+  Effect.gen(function* () {
+    const { reported, recorder } = brokenReports();
 
-      yield* Effect.exit(
-        driveStepTried(
-          "workspace-1",
-          { attempt: 1, maxAttempts: 4 },
-          Effect.fail(new SandboxCredentialRefused({ detail: "token expired" })),
-        ).pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder]))),
-      );
+    yield* Effect.exit(
+      driveStepTried("workspace-1", { attempt: 1, maxAttempts: 4 }, Effect.fail(failure)).pipe(
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+      ),
+    );
 
-      assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxCredentialRefused" }]);
-    }),
+    assert.deepEqual(reported, [{ broken: "fill_failed", detail: failure._tag }]);
+  }),
 );

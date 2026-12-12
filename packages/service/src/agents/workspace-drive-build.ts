@@ -12,7 +12,7 @@ import {
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { causeKind } from "@repo/runtime/effect";
 import {
-  isRefusedForGood,
+  isFinalRefusal,
   Sandbox,
   type SandboxRunning,
   type SandboxService,
@@ -677,7 +677,7 @@ export const driveStepTried = <A, E, R>(
     Effect.tapCause((cause) => {
       if (Cause.hasInterruptsOnly(cause)) return Effect.void;
 
-      const endsBuild = Option.exists(Cause.findErrorOption(cause), isRefusedForGood);
+      const endsBuild = Option.exists(Cause.findErrorOption(cause), isFinalRefusal);
 
       if (tried.attempt >= tried.maxAttempts || endsBuild) {
         return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
