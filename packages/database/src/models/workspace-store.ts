@@ -284,6 +284,13 @@ const findMemberWorkspaceIds = SqlSchema.findAll({
     ),
 });
 
+const findEveryWorkspaceId = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: OrganizationIdSchema,
+  execute: () =>
+    Database.use((db) => db.select({ organizationId: organization.id }).from(organization)),
+});
+
 const findWorkspacesWithTasks = SqlSchema.findAll({
   Request: Schema.String,
   Result: Schema.Struct({ organizationId: Schema.String }),
@@ -895,6 +902,12 @@ export function visibleManagerIds(userId: string): WorkspaceStoreEffect<readonly
 
 export function memberWorkspaceIds(userId: string): WorkspaceStoreEffect<readonly string[]> {
   return Effect.map(findMemberWorkspaceIds(userId), (rows) =>
+    rows.map((row) => row.organizationId),
+  );
+}
+
+export function everyWorkspaceId(): WorkspaceStoreEffect<readonly string[]> {
+  return Effect.map(findEveryWorkspaceId(undefined), (rows) =>
     rows.map((row) => row.organizationId),
   );
 }

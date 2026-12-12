@@ -38,6 +38,10 @@ readonly CLAUDE_BINARY=/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/cl
 readonly CURSOR_PLATFORM_MANIFEST=/opt/agent/cursor-sdk/node_modules/@cursor/sdk-linux-x64/package.json
 readonly SERVICE_START_POLICY=/usr/sbin/policy-rc.d
 readonly GH_STACK_FOLDER=/usr/local/lib/gh-stack
+readonly SHARED_FILES=/tmp/shared
+readonly STATE_FOLDER=/workspace/.agent
+readonly AGY_HOME_FOLDER=.gemini/antigravity-cli
+readonly AGY_SESSIONS=(conversations brain)
 
 export DEBIAN_FRONTEND=noninteractive
 export HOME=/root
@@ -384,6 +388,24 @@ provision_agent_user() {
   chmod 0700 "$home"
 }
 
+provision_agent_layout() {
+  local home="/home/$AGENT_USER" cache folder browser
+  rm -rf -- "$SHARED_FILES"
+  ln -s "$STATE_FOLDER/shared" "$SHARED_FILES"
+  install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 0700 "$home/$(dirname "$AGY_HOME_FOLDER")" "$home/$AGY_HOME_FOLDER"
+  for folder in "${AGY_SESSIONS[@]}"; do
+    rm -rf -- "${home:?}/$AGY_HOME_FOLDER/$folder"
+    ln -s "$STATE_FOLDER/agy/$folder" "$home/$AGY_HOME_FOLDER/$folder"
+    chown -h "$AGENT_USER:$AGENT_USER" "$home/$AGY_HOME_FOLDER/$folder"
+  done
+  cache="$home/.cache/ms-playwright"
+  install -d -o "$AGENT_USER" -g "$AGENT_USER" -m 0755 "$home/.cache" "$cache"
+  for browser in "$PLAYWRIGHT_BROWSERS"/*; do
+    ln -sfn "$browser" "$cache/$(basename "$browser")"
+    chown -h "$AGENT_USER:$AGENT_USER" "$cache/$(basename "$browser")"
+  done
+}
+
 provision_workspace() {
   local owner
   owner="$(machine_user)"
@@ -400,5 +422,8 @@ step provision_gh
 step provision_docker_wrapper
 step provision_agent_sudo
 step provision_runner
-if [ "$agent_user" = made ]; then step provision_agent_user; fi
+if [ "$agent_user" = made ]; then
+  step provision_agent_user
+  step provision_agent_layout
+fi
 step provision_workspace

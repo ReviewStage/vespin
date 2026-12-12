@@ -24,6 +24,7 @@ import { vi } from "vitest";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { agentSandboxOf, openAgentSandbox, reopenedOf } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
+import { ownDriveOf } from "./drive-era.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 import { recordedSandboxUse } from "./sandbox-use.js";
 import {
@@ -321,6 +322,27 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
       );
     }),
   );
+
+  it.effect(
+    "on a provider that keeps snapshots deletes the sandbox but keeps its own drive, which may still hold work never moved onto a disk",
+    () =>
+      Effect.gen(function* () {
+        const sandboxes = memorySandbox();
+        const name = `box_${randomUUID()}`;
+        sandboxes.stand({ name });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+        const agentId = yield* openAgent();
+        yield* savedOn(agentId, name, `snap_saved_${randomUUID()}`);
+        yield* unusedSince(agentId, name);
+
+        yield* releasedUnused(sandboxes);
+
+        assert.deepEqual(
+          { deleted: sandboxes.state.deleted, drives: [...sandboxes.state.volumes] },
+          { deleted: [name], drives: [ownDriveOf(name)] },
+        );
+      }),
+  );
 });
 
 it.effect(
@@ -465,6 +487,7 @@ it.layer(getTestDB())("a deleted workspace's sandboxes", (it) => {
         { sessionSandboxes: sessionSandboxesLayer, keepAwake: (work) => work },
         [{ sessionId, provider: MEMORY_PROVIDER, instanceId: box }],
         [],
+        { provider: MEMORY_PROVIDER, names: [] },
       ).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
 
       assert.equal(sandboxes.state.sandboxes.has(box), true);

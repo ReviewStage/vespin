@@ -45,6 +45,8 @@ it.effect("a namespace refuses another deployment's sandbox before the provider 
     });
 
     const production = memory.stand({ name: "agent-sandbox-production" });
+    const drive = `${production.name}-drive`;
+    memory.state.volumes.add(drive);
     const namespaced = namespacedSandbox(memory.service, previewScope);
 
     const refusals = yield* Effect.all(
@@ -54,14 +56,26 @@ it.effect("a namespace refuses another deployment's sandbox before the provider 
         namespaced.delete(production.name),
         namespaced.run(production.name, { command: "true", args: [] }),
         namespaced.touch(production.name),
+        namespaced.volumeStands(drive),
+        namespaced.deleteVolume(drive),
+        namespaced.getOrCreate({
+          label: LABEL,
+          from: { blank: true },
+          tags: {},
+          env: {},
+          volumes: [{ volume: drive, at: "/workspace" }],
+        }),
       ].map(Effect.flip),
     );
 
     assert.deepEqual(
       refusals.map((refusal) => [refusal._tag, "retryable" in refusal && refusal.retryable]),
-      Array.from({ length: 5 }, () => ["SandboxUnavailable", false]),
+      Array.from({ length: 8 }, () => ["SandboxUnavailable", false]),
     );
+    assert.deepEqual(yield* namespaced.volumeNames, []);
     assert.deepEqual(asked, []);
+    assert.deepEqual(memory.state.deletedVolumes, []);
+    assert.deepEqual([...memory.state.sandboxes.keys()], [production.name]);
     assert.deepEqual(memory.state.deleted, []);
     assert.deepEqual(memory.state.snapshots, []);
   }),
