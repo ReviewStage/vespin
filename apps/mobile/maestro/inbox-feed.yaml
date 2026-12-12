@@ -149,6 +149,8 @@ env:
     id: "feed-card-composer-field"
     below: "Merge #128 now\\?"
     index: 0
+- waitForAnimationToEnd:
+    timeout: 5000
 - inputText: "@gra"
 - extendedWaitUntil:
     visible: "Grace Hopper"
