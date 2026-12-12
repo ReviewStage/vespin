@@ -230,7 +230,6 @@ test("the field focuses on an agent opened from one whose field was disabled", (
 });
 
 function editorIn(host: HTMLElement): TiptapEditorHTMLElement {
-  // SAFETY: Tiptap's editable root is the one contenteditable element its host holds.
   const element = host.querySelector<TiptapEditorHTMLElement>("[contenteditable]");
   assert.ok(element);
 

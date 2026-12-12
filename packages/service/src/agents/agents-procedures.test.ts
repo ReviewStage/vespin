@@ -208,7 +208,6 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
           ...(init.method === undefined ? undefined : { method: init.method }),
           ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
         }),
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
         (answered) => ({ status: answered.status, body: JSON.parse(answered.text) }),
       );
 
