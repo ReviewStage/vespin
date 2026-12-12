@@ -1,6 +1,20 @@
-import type { FromMessage, ListedAgent } from "@repo/features/agent-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import type { TaskSummary } from "@repo/features/task-wire";
+import type { FromMessage, ListedAgent } from "./agent-wire.js";
+import type { ManagerChatLiveMessage } from "./manager-chat-live.js";
+import type { TaskSummary } from "./task-wire.js";
+
+export const ORIGIN_WORDS = {
+  TITLE: "Origin",
+  STEPS: "How this pull request started",
+  TASK_STEPS: "How this task started",
+  AGENT_STEPS: "How this agent started",
+  FROM: "from",
+  VIA: "via",
+  WROTE_TO: "wrote to",
+  STARTED: "started",
+  IN: "in",
+  OPENED: "opened this pull request",
+  CREATED_TASK: "created this task",
+} as const;
 
 export type OriginAgent = Pick<
   ListedAgent,
@@ -208,4 +222,42 @@ export function slackOriginOf(
     from.slackAuthor !== undefined || message?.slackWritten === true || href !== undefined;
 
   return { fromSlack, href };
+}
+
+export interface TaskRequester {
+  readonly name: string;
+  readonly userId?: string | undefined;
+  readonly slack?: boolean | undefined;
+}
+
+export function taskRequesterOf(
+  task: Pick<TaskSummary, "createdBy" | "ownerId" | "fromMessage">,
+  nameOf: (userId: string) => string | undefined,
+): TaskRequester | undefined {
+  const { fromMessage, ownerId, createdBy } = task;
+
+  if (fromMessage?.slackAuthor !== undefined) {
+    return { name: fromMessage.slackAuthor.name, slack: true };
+  }
+
+  const requesterId = fromMessage?.requesterUserId;
+
+  if (requesterId !== undefined) {
+    const name =
+      nameOf(requesterId) ?? (createdBy?.userId === requesterId ? createdBy.name : undefined);
+
+    return name === undefined ? undefined : { name, userId: requesterId };
+  }
+
+  if (ownerId !== undefined) {
+    const name = nameOf(ownerId);
+
+    if (name !== undefined) return { name, userId: ownerId };
+  }
+
+  if (createdBy !== undefined) {
+    return { name: nameOf(createdBy.userId) ?? createdBy.name, userId: createdBy.userId };
+  }
+
+  return undefined;
 }

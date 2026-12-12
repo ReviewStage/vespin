@@ -1077,6 +1077,18 @@
         "packages/ui-native/src/text.tsx"
       ],
       "flows": ["accessibility", "accessibility-ax3", "ipad-accessibility"]
+    },
+    {
+      "paths": [
+        "packages/features/src/message-made-model.ts",
+        "packages/features/src/origin-trail-model.ts",
+        "packages/ui-native/src/entity-link-chip.tsx",
+        "packages/ui-native/src/message-made-chips.tsx",
+        "packages/ui-native/src/origin-section.tsx",
+        "apps/mobile/src/agents/use-messages-made.ts",
+        "apps/mobile/src/tasks/use-origin-trail.ts"
+      ],
+      "flows": ["spawn-trail", "manager-chat", "manager-thread", "tasks", "pull-request"]
     }
   ]
 }

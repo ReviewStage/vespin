@@ -14,6 +14,7 @@ import {
   chatWorkWords,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { MadeThing } from "@repo/features/message-made-model";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
@@ -101,6 +102,7 @@ import {
 import { AgentTile, IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
+import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
   FaceHost,
   MESSAGE_SEAT,
@@ -717,6 +719,15 @@ function ChannelSaid({
         </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
+      {drawing.messageMade === undefined || drawing.workspaceStepOf === undefined ? null : (
+        <OwnPresses>
+          <MessageMadeChips
+            made={drawing.messageMade(item.place.row)}
+            stepOf={drawing.workspaceStepOf}
+            onOpenLink={drawing.onOpenLink}
+          />
+        </OwnPresses>
+      )}
       {thread === undefined || open === undefined ? null : (
         <ThreadReplies
           thread={thread}
@@ -1687,6 +1698,8 @@ interface RowDrawing {
   readonly messageMore?: ((item: MessageItem) => readonly HeldAct[]) | undefined;
   readonly messageGroups?: ((item: MessageItem) => readonly LongPressGroup[]) | undefined;
   readonly messageReminded?: ((item: MessageItem) => MessageReminded | undefined) | undefined;
+  readonly messageMade?: ((messageId: string) => readonly MadeThing[] | undefined) | undefined;
+  readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   readonly onEndPress?: ((press: EndPress) => void) | undefined;
   readonly onOpenTurnChanges?: ((files: TurnFiles) => void) | undefined;

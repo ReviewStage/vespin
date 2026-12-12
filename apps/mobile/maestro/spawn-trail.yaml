@@ -1,0 +1,55 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+      agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
+- extendedWaitUntil:
+    visible: "Clear the release backlog.*"
+    timeout: 30000
+- assertVisible: "Started .*task.*"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: spawn-trail-chat
+- tapOn: "Started .*task.*"
+- extendedWaitUntil:
+    visible: "Show .* more"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: spawn-trail-expanded
+- tapOn: "Show .* more"
+- extendedWaitUntil:
+    visible: "Show less"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: spawn-trail-all
+- tapOn: "Show less"
+- extendedWaitUntil:
+    visible: "Show .* more"
+    timeout: 5000
+- runFlow:
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Next, someone should write the weekly digest email.*"
+      DIRECTION: UP
+      PARTIAL: "true"
+- tapOn: ".*Weekly digest email.*"
+- extendedWaitUntil:
+    visible: "Origin"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: task-origin-collapsed
+- tapOn:
+    id: "origin-trail-toggle"
+- extendedWaitUntil:
+    visible: "created this task"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: task-origin-expanded

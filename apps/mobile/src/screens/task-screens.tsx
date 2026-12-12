@@ -59,6 +59,7 @@ import {
 import { LIST_READ, LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { managerCardCounts } from "@repo/features/manager-overview-model";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
+import { ORIGIN_ROOT, ORIGIN_WORDS, taskRequesterOf } from "@repo/features/origin-trail-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
@@ -191,6 +192,7 @@ import {
   managerPreview,
   menuWithout,
   NoSelection,
+  OriginSection,
   PATH_PART,
   PartedSections,
   ProblemLine,
@@ -254,6 +256,7 @@ import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/fac
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
+import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -318,6 +321,7 @@ import {
 } from "../tasks/use-inline-description.js";
 import { useLinkStandings } from "../tasks/use-link-standings.js";
 import { useListRead } from "../tasks/use-list-read.js";
+import { useOriginMessage, useTaskOriginTrail } from "../tasks/use-origin-trail.js";
 import {
   askSubTaskAdd,
   type QuickAdd,
@@ -2017,6 +2021,14 @@ function OverviewHead({
   const following = useFollowingChip(task);
   const members = useListedMembers(task.workspaceId);
 
+  const memberName = useMemo(() => {
+    const byId = new Map(members.map((member) => [member.userId, member.name] as const));
+
+    return (userId: string) => byId.get(userId);
+  }, [members]);
+
+  const requester = taskRequesterOf(task, memberName);
+
   const photoOf = useMenuPhotos(
     pictureOf,
     useMemo(() => members.map(({ userId }) => userId), [members]),
@@ -2041,10 +2053,32 @@ function OverviewHead({
       following={following}
       menus={standingMenus(overview, members, photoOf)}
       createdBy={
-        task.createdBy === undefined
+        requester === undefined
           ? undefined
-          : `${WORDS.CREATED_BY} ${task.createdBy.name}${LINE_PART}${provenanceText(task.createdAt, now)}`
+          : `${WORDS.CREATED_BY} ${requester.name}${LINE_PART}${provenanceText(task.createdAt, now)}`
       }
+    />
+  );
+}
+
+function OverviewOrigin({ overview }: { readonly overview: TaskOverview }) {
+  const { task } = overview;
+  const held = useTaskOriginTrail(task);
+  const stepOf = useWorkspaceStepOf();
+  const openLink = useOpenLink(task.workspaceId);
+  const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
+  const message = useOriginMessage(from);
+
+  if (held === undefined) return null;
+
+  return (
+    <OriginSection
+      trail={held.trail}
+      workspace={stepOf(held.workspaceId)}
+      endedAt={task.createdAt}
+      endedWords={ORIGIN_WORDS.CREATED_TASK}
+      message={message}
+      onOpenLink={openLink}
     />
   );
 }
@@ -3583,6 +3617,7 @@ function OverviewPage({
       <ListSection>
         <OverviewHead overview={overview} onUnderBar={onHeadUnderBar} />
       </ListSection>
+      <OverviewOrigin overview={overview} />
       <OverviewRelations overview={overview} />
       <OverviewAgents overview={overview} asking={asking} />
       <OverviewArchived overview={overview} asking={asking} />

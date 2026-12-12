@@ -1,10 +1,5 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
-import type { AppInboxItems } from "@repo/host/app-state";
-import { heldValue } from "@repo/host/held-read";
-import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
-import { useMemo } from "react";
-import { useTaskListCollections } from "../task-list-collections.js";
 import {
   MADE_TREE,
   type MadeAgentRow,
@@ -12,9 +7,15 @@ import {
   type MadeTaskRow,
   type MadeThreadRow,
   type MessagesMade,
+  madeThreadRowsOf,
   messagesMade,
   NOTHING_MADE,
-} from "./message-made-model.js";
+} from "@repo/features/message-made-model";
+import type { AppInboxItems } from "@repo/host/app-state";
+import { heldValue } from "@repo/host/held-read";
+import { eq, inArray, useLiveQuery } from "@tanstack/react-db";
+import { useMemo } from "react";
+import { useTaskListCollections } from "../task-list-collections.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
 const NO_IDS: readonly string[] = [];
@@ -145,26 +146,19 @@ function useMadeThreads(managerId: string | undefined): readonly MadeThreadRow[]
 
     const managerWorkspace = managerId === undefined ? undefined : agentWorkspaces.get(managerId);
 
-    return posted.flatMap(({ item, taskId }) => {
-      const workspaceId =
-        (taskId === null ? undefined : taskWorkspaces.get(taskId)) ??
-        agentWorkspaces.get(item.agentId) ??
-        managerWorkspace;
-
-      return workspaceId === undefined
-        ? []
-        : [
-            {
-              id: item.id,
-              title: item.title,
-              workspaceId,
-              createdAt: item.postedAt,
-              fromMessage: item.fromMessage,
-              agentId: item.agentId,
-              taskId,
-            },
-          ];
-    });
+    return madeThreadRowsOf(
+      posted.map(({ item, taskId }) => ({
+        id: item.id,
+        title: item.title,
+        postedAt: item.postedAt,
+        fromMessage: item.fromMessage,
+        agentId: item.agentId,
+        taskId,
+      })),
+      taskWorkspaces,
+      agentWorkspaces,
+      managerWorkspace,
+    );
   }, [posted, placedTasks, placedAgents, managerId]);
 }
 
