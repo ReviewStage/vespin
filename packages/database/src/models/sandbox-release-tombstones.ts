@@ -54,6 +54,17 @@ const findDue = SqlSchema.findAll({
     ),
 });
 
+const insertSnapshotTombstone = SqlSchema.void({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    snapshotId: Schema.String,
+    dueAt: Schema.Date,
+  }),
+  execute: (tombstone) =>
+    Database.use((db) => db.insert(sandboxReleaseTombstoneTable).values(tombstone)),
+});
+
 const deleteTombstone = SqlSchema.void({
   Request: Schema.String,
   execute: (id) =>
@@ -79,6 +90,17 @@ export function dueSandboxReleaseTombstones(
   limit: number,
 ): TombstoneEffect<readonly SandboxReleaseTombstone[]> {
   return reach.providers.length === 0 ? Effect.succeed([]) : findDue({ ...reach, dueBy, limit });
+}
+
+export interface DeferredSnapshotRelease {
+  readonly provider: string;
+  readonly namespace: string;
+  readonly snapshotId: string;
+  readonly dueAt: Date;
+}
+
+export function deferSnapshotRelease(release: DeferredSnapshotRelease): TombstoneEffect<void> {
+  return insertSnapshotTombstone(release);
 }
 
 export function dropSandboxReleaseTombstone(id: string): TombstoneEffect<void> {
