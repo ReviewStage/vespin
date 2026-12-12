@@ -720,6 +720,9 @@ export const roomAfterLimit = /* @__PURE__ */ Effect.fnUntraced(function* (
   limitedSubscriptionId: string | undefined,
 ): Effect.fn.Return<UsageLimitMove | undefined, StoreFailure, DatabaseServices> {
   const { rows, ordered, environment, now } = yield* payersOf(userId, provider);
+
+  if (limitedSubscriptionId === undefined && (yield* paysOnStandIn(userId, provider, environment)))
+    return undefined;
   const limited = rows.find((row) => row.id === limitedSubscriptionId);
 
   if (isGateway(limited)) return undefined;
@@ -743,6 +746,9 @@ export const soonestResetBeside = /* @__PURE__ */ Effect.fnUntraced(function* (
   const rows = yield* keyRowsOf(userId, undefined);
   const environment = yield* deploymentEnvironment;
   const now = yield* Clock.currentTimeMillis;
+
+  if (limitedSubscriptionId === undefined && (yield* paysOnStandIn(userId, provider, environment)))
+    return undefined;
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   const resets = plans.flatMap((row) => {
@@ -963,6 +969,11 @@ export const providerPayerKinds = /* @__PURE__ */ Effect.fnUntraced(function* (
     const plan = keptPlans(userId, provider, ring, rows).length > 0;
 
     const key = yield* keepsApiKey(userId, provider, rows, environment);
+
+    if (yield* paysOnStandIn(userId, provider, environment)) {
+      kinds.set(provider, [PAYER_KIND.API_KEY, ...(plan ? [PAYER_KIND.SUBSCRIPTION] : [])]);
+      continue;
+    }
 
     kinds.set(provider, [
       ...(plan ? [PAYER_KIND.SUBSCRIPTION] : []),

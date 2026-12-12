@@ -84,6 +84,7 @@ import {
   agentRuntimeChoice,
   launchPayerOf,
   nextTurnPayerOf,
+  providerPayerKinds,
   roomAfterLimit,
   unconnectedProviders,
 } from "./agent-runtime-choice.js";
@@ -1067,7 +1068,7 @@ it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
 
 it.layer(SUITE)("an admin's agent on a Preview", (it) => {
   it.effect(
-    "pays in the cloud with the deployment's stand-in key ahead of a Claude plan saved first and sealed under production's ring, while a deployment with no stand-in keeps the plan first",
+    "pays in the cloud with the deployment's stand-in key ahead of a Claude plan saved first and sealed under production's ring, offers its models as on a key, and names no move when the stand-in's limit cuts a turn short, while a deployment with no stand-in keeps the plan first",
     () =>
       Effect.gen(function* () {
         const userId = `user-${randomUUID()}`;
@@ -1107,9 +1108,14 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
               undefined,
             );
 
+            const kinds = yield* providerPayerKinds(userId);
+            const moved = yield* roomAfterLimit(userId, MODEL_PROVIDER.ANTHROPIC, undefined);
+
             return {
               choice: choice.payer,
               turn: turn.payer,
+              kinds: kinds.get(MODEL_PROVIDER.ANTHROPIC),
+              moved,
               key: Predicate.hasProperty(key, "key") ? Redacted.value(key.key) : key,
             };
           }).pipe(
@@ -1122,11 +1128,15 @@ it.layer(SUITE)("an admin's agent on a Preview", (it) => {
         expect(yield* paidOn(preview)).toEqual({
           choice: AGENT_PAYER.API_KEY,
           turn: AGENT_PAYER.API_KEY,
+          kinds: ["api_key", "subscription"],
+          moved: undefined,
           key: standIn,
         });
         expect(yield* paidOn(RIG_ENVIRONMENT)).toEqual({
           choice: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
           turn: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          kinds: ["subscription"],
+          moved: { from: "Claude plan", to: "Claude plan" },
           key: undefined,
         });
       }),

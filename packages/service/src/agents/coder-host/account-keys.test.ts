@@ -14,7 +14,7 @@ import {
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Redacted, Result } from "effect";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 import { keyEnvironmentOn, ownApiKeyOf } from "../../accounts/own-api-key.js";
 import { USER_ROLE } from "../../admin/admin-access.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
@@ -186,8 +186,9 @@ test("a Preview's stand-in key reaches an admin's cloud agent ahead of any key o
     }),
   );
 
-  assert.ok(Redacted.isRedacted(ahead));
-  assert.equal(Redacted.value(ahead), "sk-ant-preview-stand-in-1111");
+  expect(Redacted.isRedacted(ahead) ? Redacted.value(ahead) : ahead).toBe(
+    "sk-ant-preview-stand-in-1111",
+  );
   assert.equal(await onMac(SANDBOX_PROVIDER.HOST), undefined);
   assert.equal(await onMac(null), undefined);
 });
