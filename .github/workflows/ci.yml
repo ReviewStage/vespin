@@ -430,12 +430,28 @@ jobs:
       - run: |
           pr=$(sed -nE 's#.*/pr-([0-9]+)-[0-9a-f]+$#\1#p' <<< "$HEAD_REF")
           test -n "$pr" || { echo "No pull request named in $HEAD_REF"; exit 1; }
-          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha)
+          read -r head pr_base < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq '[.head.sha, .base.sha] | @tsv')
           git fetch --quiet --filter=blob:none origin "pull/$pr/head"
           actual=$(git rev-parse "$GROUP_SHA^{tree}")
           base_tree=$(git rev-parse "$BASE_SHA^{tree}")
           merge_base=$(git merge-base "$BASE_SHA" "$head")
-          for commit in $(git rev-list --reverse --topo-order "$BASE_SHA..$head"); do
+          parent_pr=$(git log -1 --format=%s "$BASE_SHA" | sed -nE 's/.*\(#([0-9]+)\)$/\1/p')
+          parent_head=
+          if [ -n "$parent_pr" ]; then
+            parent_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$parent_pr" --jq .head.sha 2>/dev/null || true)
+          fi
+          for candidate in "$pr_base" "$parent_head"; do
+            if [ -n "$candidate" ] \
+              && [ "$candidate" != "$head" ] \
+              && git merge-base --is-ancestor "$candidate" "$head" 2>/dev/null \
+              && git merge-base --is-ancestor "$merge_base" "$candidate" 2>/dev/null \
+              && tree=$(git merge-tree --write-tree --merge-base="$merge_base" "$BASE_SHA" "$candidate" 2>/dev/null) \
+              && [ "$tree" = "$base_tree" ]; then
+              merge_base=$candidate
+              break
+            fi
+          done
+          for commit in $(git rev-list --reverse --topo-order "$merge_base..$head"); do
             [ "$commit" = "$head" ] && continue
             if tree=$(git merge-tree --write-tree --merge-base="$merge_base" "$BASE_SHA" "$commit" 2>/dev/null) && [ "$tree" = "$base_tree" ]; then
               merge_base=$commit
