@@ -432,10 +432,26 @@ jobs:
           test -n "$pr" || { echo "No pull request named in $HEAD_REF"; exit 1; }
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha)
           git fetch --quiet --filter=blob:none origin "pull/$pr/head"
-          expected=$(git merge-tree --write-tree "$BASE_SHA" "$head" | head -n 1)
           actual=$(git rev-parse "$GROUP_SHA^{tree}")
-          echo "PR #$pr head $head: expected tree $expected, merge group tree $actual"
-          test "$expected" = "$actual"
+          if expected=$(git merge-tree --write-tree "$BASE_SHA" "$head" 2>/dev/null) && [ "$expected" = "$actual" ]; then
+            echo "PR #$pr head $head: expected tree $expected, merge group tree $actual"
+            exit 0
+          fi
+          base_tree=$(git rev-parse "$BASE_SHA^{tree}")
+          merge_base=$(git merge-base "$BASE_SHA" "$head")
+          for commit in $(git rev-list --topo-order "$BASE_SHA..$head"); do
+            if tree=$(git merge-tree --write-tree "$BASE_SHA" "$commit" 2>/dev/null) && [ "$tree" = "$base_tree" ]; then
+              merge_base=$commit
+              break
+            fi
+          done
+          if expected=$(git merge-tree --write-tree --merge-base="$merge_base" "$BASE_SHA" "$head" 2>/dev/null); then
+            echo "PR #$pr head $head (merge base $merge_base): expected tree $expected, merge group tree $actual"
+            test "$expected" = "$actual"
+          else
+            echo "PR #$pr head $head (merge base $merge_base): merge-tree conflicted against $BASE_SHA"
+            exit 1
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_REF: ${{ github.event.merge_group.head_ref }}
