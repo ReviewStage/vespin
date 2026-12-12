@@ -19,6 +19,7 @@
     "@computesdk/instabox": "catalog:",
     "@computesdk/sail": "catalog:",
     "@computesdk/vercel": "catalog:",
+    "@insforge/instabox-sdk": "catalog:",
     "@repo/wire": "workspace:*",
     "@sailresearch/sdk": "catalog:",
     "@vercel/sandbox": "catalog:",
