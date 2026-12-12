@@ -1,4 +1,9 @@
 @layer components {
+  .ui-video-player-bar {
+    --ui-slider-segment-track: color-mix(in srgb, var(--ui-color-on-veil) 32%, transparent);
+    --ui-slider-segment-fill: var(--ui-color-on-veil);
+  }
+
   .ui-video-player-flash {
     animation: ui-video-player-flash-out var(--ui-duration-exit) var(--ui-motion-exit)
       var(--ui-flash-delay) forwards;

@@ -540,6 +540,10 @@ export * from "./components/upload-cover/upload-cover.js";
 
 export * from "./components/usage-meters/usage-meters.js";
 
+export * from "./components/video-player/recording-marks.js";
+
+export * from "./components/video-player/recording-step-rail.js";
+
 export * from "./components/video-player/video-player.js";
 
 export * from "./components/visually-hidden/visually-hidden.js";
