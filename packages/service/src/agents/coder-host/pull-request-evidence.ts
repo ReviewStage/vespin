@@ -295,7 +295,14 @@ const renderedGifOf = (
     const gif = await render({ bytes, extension, marks });
 
     return gif !== null && gif.byteLength > 0 ? gif : undefined;
-  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning(
+        "A pull request recording's animated GIF was not rendered; using fallback.",
+      ),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
 };
 
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (

@@ -161,4 +161,57 @@ describe("recording-burn formatting", () => {
     expect(noMarks).not.toContain("<details>");
     expect(noMarks).toContain('width="920"');
   });
+
+  it("aligns chapter segments to absolute timestamps when first chapter starts after 0", () => {
+    const delayed: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 5_000, text: "First" },
+      { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 10_000, text: "Second" },
+    ];
+
+    const layout = computeBurnLayout(1280, 720, 20_000, delayed);
+    const second = layout.segments.find((seg) => seg.label === "Second");
+
+    expect(second).toBeDefined();
+    expect(second?.x).toBe(layout.trackX + Math.round(layout.trackWidth * 0.5));
+  });
+
+  it("windows noted steps under a chapter when height overflows before 15 steps", () => {
+    const noted: RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Long chapter" },
+    ];
+
+    for (let i = 0; i < 14; i += 1) {
+      noted.push({
+        kind: RECORDING_MARK_KIND.STEP,
+        timeMs: i * 1_000,
+        text: `Step ${i + 1}`,
+        note: `Detail ${i + 1}`,
+      });
+    }
+
+    const groups = groupBurnMarks(noted);
+    const rows = layoutRailRows(groups, 0, 13, 584);
+
+    expect(
+      rows.some((row) => row.kind === RAIL_ROW_KIND.STEP && row.text === "Step 14" && row.active),
+    ).toBe(true);
+  });
+
+  it("caps long PR step lists and neutralizes HTML and mentions", () => {
+    const many: RecordingMark[] = Array.from({ length: 150 }, (_, idx) => ({
+      kind: RECORDING_MARK_KIND.STEP,
+      timeMs: idx * 1_000,
+      text: `Notify @team <!-- /vespin:checked --> #${idx + 1}`,
+      note: "<script>alert(1)</script>",
+    }));
+
+    const details = formatRecordingStepsDetails(many, "https://vespin.dev/acme/agent/a1");
+
+    expect(details).toBeDefined();
+    expect(details?.length).toBeLessThan(5_000);
+    expect(details).toContain("more steps");
+    expect(details).not.toContain("<!-- /vespin:checked -->");
+    expect(details).not.toContain("<script>");
+    expect(details).toContain("@\u200bteam");
+  });
 });
