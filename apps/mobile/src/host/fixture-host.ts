@@ -63,6 +63,9 @@ import {
   dueThreadReminders,
   FIXTURE_LATER,
   FIXTURE_RECORDING_ID,
+  type FixtureRanks,
+  fixtureFirstRanks,
+  fixtureRerankedRanks,
   fixtureResetPlan,
   type InboxReadMarks,
   type InboxReminders,
@@ -70,6 +73,7 @@ import {
   inboxActAnswer,
   inboxAppState,
   inboxAutomationsAppState,
+  inboxPriorityAppState,
   inboxReadMarksAppState,
   inboxRemindersAppState,
   inboxSentFile,
@@ -405,6 +409,46 @@ const SUGGESTION_ON = new WeakSet<object>();
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const INBOX_PRIORITY = new WeakSet<object>();
+
+const PRIORITY_INBOX_ON = {
+  [EXPERIMENT.INBOX_VIEWS]: true,
+  [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
+} as const;
+
+const PRIORITY_RANKS = new WeakMap<object, FixtureRanks>();
+
+function withPriorityInbox(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+  on: boolean,
+): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!on || settings === undefined) return held;
+  const ranks = PRIORITY_RANKS.get(state) ?? fixtureFirstRanks(held);
+
+  PRIORITY_RANKS.set(state, ranks);
+  const ranked = inboxPriorityAppState(held, ranks);
+  const { experiments } = settings;
+
+  if (experiments[EXPERIMENT.INBOX_PRIORITY_VIEW] === true && ranked === held) return held;
+
+  return {
+    ...ranked,
+    settings: { ...settings, experiments: { ...experiments, ...PRIORITY_INBOX_ON } },
+  };
+}
+
+function landedRanked(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+): AppStateSnapshot {
+  const ranks = INBOX_PRIORITY.has(state) ? PRIORITY_RANKS.get(state) : undefined;
+
+  return ranks === undefined ? held : inboxPriorityAppState(held, ranks);
+}
 
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
@@ -813,6 +857,7 @@ export function stageFixture(
   pullRequestChips = false,
   emptyTasks = false,
   noChiefOfStaff = false,
+  inboxPriority = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
 
@@ -821,6 +866,8 @@ export function stageFixture(
   if (emptyTasks) EMPTY_TASKS.add(state);
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+
+  if (inboxPriority) INBOX_PRIORITY.add(state);
 
   if (dueReminder && !THREAD_REMINDERS.has(state)) {
     THREAD_REMINDERS.set(state, dueThreadReminders());
@@ -846,7 +893,12 @@ export function stageFixture(
   const stagedInbox = inboxAppState(held, FIXTURE_WORKSPACE_IDS);
 
   if (stagedInbox === held) return;
-  const inbox = pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state));
+
+  const inbox = withPriorityInbox(
+    state,
+    pullRequestChipsAppState(stagedInbox, PULL_REQUEST_CHIPS.has(state)),
+    INBOX_PRIORITY.has(state),
+  );
 
   const parts = queuedAppState(
     olderPageAppState(
@@ -874,15 +926,18 @@ export function stageFixture(
   );
 
   const sendsKept = threadRemindersAppState(
-    landedThreadsAppState(
-      chatSentAppState(
-        sendsAppState(
-          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+    landedRanked(
+      state,
+      landedThreadsAppState(
+        chatSentAppState(
+          sendsAppState(
+            streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+            KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+          ),
+          KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
         ),
-        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+        LANDED_THREADS.get(state) ?? 0,
       ),
-      LANDED_THREADS.get(state) ?? 0,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
@@ -1259,6 +1314,17 @@ function sentFileRead(
   const { attachmentId } = act.payload;
 
   return inboxSentFile(SENT_REPLIES.get(state) ?? NO_SENT_REPLIES, attachmentId);
+}
+
+function rankNow(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  act: PortActCall,
+): PortActResult<typeof ACT_KIND.AGENTS_INBOX_RANK_NOW> | undefined {
+  if (act.kind !== ACT_KIND.AGENTS_INBOX_RANK_NOW || !INBOX_PRIORITY.has(state)) return undefined;
+  PRIORITY_RANKS.set(state, fixtureRerankedRanks(state.snapshot(), Date.now()));
+  stageFixture(state);
+
+  return { queued: true };
 }
 
 function keepReminder(
@@ -1721,6 +1787,10 @@ export function fixtureActs(
         const sentFile = sentFileRead(state, act);
 
         if (sentFile !== undefined) return Promise.resolve(sentFile);
+
+        const reranked = rankNow(state, act);
+
+        if (reranked !== undefined) return Promise.resolve(reranked);
 
         const staged = inboxActAnswer(profile, act.kind, act.payload);
 

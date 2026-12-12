@@ -89,7 +89,7 @@
       },
       {
         "name": "iPad Pro 11-inch (M5)@27.2",
-        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work"],
+        "flows": ["ipad-", "sidebar", "portrait-detail", "start-work", "inbox-priority"],
         "paths": [
           "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/_layout.tsx",
           "packages/ui-native/src/frozen-when-hidden.tsx",
@@ -388,6 +388,7 @@
       ],
       "flows": [
         "activity",
+        "inbox-priority",
         "inbox",
         "thread-latest",
         "agent",
@@ -405,6 +406,7 @@
       ],
       "flows": [
         "inbox-feed",
+        "inbox-priority",
         "inbox-feed-large",
         "inbox-feed-landing-focus",
         "inbox-feed-inline-answer",
@@ -419,8 +421,18 @@
         "inbox-feed-landing-focus",
         "inbox-feed-inline-answer",
         "activity",
-        "catch-up"
+        "catch-up",
+        "inbox-priority"
       ]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/inbox/use-inbox-priority.ts",
+        "apps/mobile/src/screens/inbox-priority.tsx",
+        "packages/features/src/inbox-priority-model.ts",
+        "packages/settings/src/inbox-view.ts"
+      ],
+      "flows": ["inbox-priority"]
     },
     {
       "paths": ["packages/ui-native/src/glass-bar.tsx"],

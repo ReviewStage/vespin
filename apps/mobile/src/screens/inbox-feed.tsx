@@ -78,6 +78,7 @@ import { SetupAskCard } from "../inbox/setup-cards.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
 import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
+import type { PriorityMark } from "../inbox/use-inbox-priority.js";
 import { useThreadAnswer } from "../inbox/use-thread-answer.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
@@ -247,6 +248,7 @@ function entryKey(entry: PhoneFeedEntry): string {
 
 interface FeedDoors {
   readonly readerId: string | undefined;
+  readonly marks: ReadonlyMap<string, PriorityMark> | undefined;
   readonly pictureOf: PictureOf;
   readonly onOpenItem: (id: string) => void;
   readonly inView: (key: string) => (inView: boolean) => void;
@@ -374,6 +376,7 @@ function TaskThreadCard({
   );
 
   const reminder = feedReminderMark(entry, removeDue?.onPress);
+  const ranked = doors.marks?.get(entry.key);
 
   return (
     <FeedCard
@@ -382,7 +385,7 @@ function TaskThreadCard({
       mark={holderMark(holder)}
       standing={feedStanding(entry, doors)}
       unread={entry.unread}
-      need={needWords(entry, reminder)}
+      need={ranked?.reason ?? needWords(entry, reminder)}
       reminder={reminder}
       latest={latest}
       onInView={doors.inView(entry.key)}
@@ -548,6 +551,7 @@ function ManagerThreadCard({
   const chatElsewhere = useThreadBoxClaimed(agentId, rootId);
   const askElsewhere = useThreadBoxClaimed(asking?.item.agentId ?? agentId, asking?.item.id ?? "");
   const elsewhere = chatElsewhere || askElsewhere;
+  const ranked = doors.marks?.get(entry.key);
 
   return (
     <FeedCard
@@ -556,7 +560,7 @@ function ManagerThreadCard({
       mark={{ face: thread.managerFace ?? undefined }}
       standing={feedStanding(entry, doors)}
       unread={entry.unread}
-      need={needWords(entry, reminder)}
+      need={ranked?.reason ?? needWords(entry, reminder)}
       reminder={reminder}
       latest={latest}
       onInView={doors.inView(entry.key)}
@@ -812,9 +816,15 @@ export function InboxFeedList({
   failure,
   onAtEnd,
   scopes,
+  order,
+  notice,
+  marks,
 }: {
   readonly sections: readonly FeedListSection<PhoneFeedEntry>[];
   readonly scopes?: ListScopes | undefined;
+  readonly order?: ListScopes | undefined;
+  readonly notice?: ReactNode | undefined;
+  readonly marks?: ReadonlyMap<string, PriorityMark> | undefined;
   readonly readerId: string | undefined;
   readonly workspaceId: string | undefined;
   readonly onOpenItem: (id: string) => void;
@@ -858,6 +868,7 @@ export function InboxFeedList({
         entry={entry}
         doors={{
           readerId,
+          marks,
           pictureOf,
           onOpenItem,
           inView,
@@ -868,7 +879,7 @@ export function InboxFeedList({
         }}
       />
     ),
-    [readerId, pictureOf, onOpenItem, inView, opened, remind, reminders, settle],
+    [readerId, marks, pictureOf, onOpenItem, inView, opened, remind, reminders, settle],
   );
 
   const asked = useNotificationAsked();
@@ -887,6 +898,8 @@ export function InboxFeedList({
       onAtEnd={onAtEnd}
       scope={workspaceId}
       scopes={scopes}
+      order={order}
+      notice={notice}
       testId={INBOX_FEED_ID}
     />
   );

@@ -210,6 +210,7 @@ export {
 export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-model.js";
 
 export {
+  FEED_NOTICE_TONE,
   FeedAskFoot,
   FeedCard,
   type FeedCardStanding,
