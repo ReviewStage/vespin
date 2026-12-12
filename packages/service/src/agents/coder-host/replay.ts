@@ -59,6 +59,7 @@ import {
   isRecord,
   isSettledToolPartState,
   isStoredToolPart,
+  isWireArray,
   isWireString,
   MESSAGE_AUTHOR,
   MESSAGE_ROLE,
@@ -197,9 +198,9 @@ function patchFiles(input: UnparsedWireValue): readonly string[] {
 }
 
 function changedFiles(input: UnparsedWireValue): readonly string[] {
-  const changes = isRecord(input) && Array.isArray(input.changes) ? input.changes : [];
+  const changes = isRecord(input) && isWireArray(input.changes) ? input.changes : [];
 
-  return changes.flatMap((change: UnparsedWireValue) => {
+  return changes.flatMap((change) => {
     if (!isRecord(change) || !isWireString(change.path)) return [];
     const moved = isRecord(change.kind) ? change.kind.move_path : undefined;
 
@@ -208,11 +209,9 @@ function changedFiles(input: UnparsedWireValue): readonly string[] {
 }
 
 function diffFiles(input: UnparsedWireValue): readonly string[] {
-  const diffs = isRecord(input) && Array.isArray(input.diffs) ? input.diffs : [];
+  const diffs = isRecord(input) && isWireArray(input.diffs) ? input.diffs : [];
 
-  return diffs.flatMap((diff: UnparsedWireValue) =>
-    isRecord(diff) && isWireString(diff.path) ? [diff.path] : [],
-  );
+  return diffs.flatMap((diff) => (isRecord(diff) && isWireString(diff.path) ? [diff.path] : []));
 }
 
 function patchedFiles(name: string, input: UnparsedWireValue): readonly string[] {
