@@ -35,12 +35,25 @@ import { fixtureToken } from "@repo/sandbox/vercel/testing";
 import { TURN_STATUS, type WireRecord, type WireValue } from "@repo/wire";
 import { HTTP_STATUS, jsonResponse, noNetwork, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { Clock, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { spentResetCredit } from "../../accounts/chatgpt-reset-credits.js";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
+import { agentApiKeyOf, KEY_REACH } from "../../accounts/own-api-key.js";
+import { USER_ROLE } from "../../admin/admin-access.js";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
@@ -69,6 +82,7 @@ import { AgentImage } from "./agent-image.js";
 import {
   AgentCredentialMissing,
   agentRuntimeChoice,
+  launchPayerOf,
   nextTurnPayerOf,
   roomAfterLimit,
   unconnectedProviders,
@@ -1047,6 +1061,74 @@ it.layer(SUITE)("an account whose only credential is a ChatGPT plan", (it) => {
           [unconnected.has(MODEL_PROVIDER.CURSOR), unconnected.has(MODEL_PROVIDER.OPENAI)],
           [true, false],
         );
+      }),
+  );
+});
+
+it.layer(SUITE)("an admin's agent on a Preview", (it) => {
+  it.effect(
+    "pays in the cloud with the deployment's stand-in key ahead of a Claude plan saved first and sealed under production's ring, while a deployment with no stand-in keeps the plan first",
+    () =>
+      Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* Effect.flatMap(Database, (db) =>
+          db.insert(user).values({
+            id: userId,
+            name: "Test User",
+            email: `${userId}@app.test`,
+            role: USER_ROLE.ADMIN,
+          }),
+        );
+        yield* HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].savePlan(userId, false);
+        const standIn = "sk-ant-preview-stand-in-1111";
+
+        const preview = {
+          ...RIG_ENVIRONMENT,
+          providerKeyEncryptionKeys: Redacted.make(`1:${Buffer.alloc(32, 9).toString("base64")}`),
+          previewApiKeys: { [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make(standIn) },
+        };
+
+        const cloudAgent = { id: randomUUID(), deviceId: null, machine: AGENT_MACHINE.VERCEL };
+
+        const paidOn = (environment: typeof RIG_ENVIRONMENT) =>
+          Effect.gen(function* () {
+            const choice = yield* agentRuntimeChoice(
+              userId,
+              HARNESS[CONVERSATION_RUNTIME.CLAUDE_CODE].model,
+            );
+
+            const turn = yield* launchPayerOf(userId, cloudAgent, MODEL_PROVIDER.ANTHROPIC);
+
+            const key = yield* agentApiKeyOf(
+              userId,
+              PROVIDER_KEY_PROVIDER.ANTHROPIC,
+              environment,
+              KEY_REACH.CLOUD,
+              undefined,
+            );
+
+            return {
+              choice: choice.payer,
+              turn: turn.payer,
+              key: Predicate.hasProperty(key, "key") ? Redacted.value(key.key) : key,
+            };
+          }).pipe(
+            Effect.provideService(HostedEnvironment, environment),
+            Effect.provide(
+              recordingHttpClient(() => jsonResponse({}, HTTP_STATUS.SERVER_ERROR)).layer,
+            ),
+          );
+
+        expect(yield* paidOn(preview)).toEqual({
+          choice: AGENT_PAYER.API_KEY,
+          turn: AGENT_PAYER.API_KEY,
+          key: standIn,
+        });
+        expect(yield* paidOn(RIG_ENVIRONMENT)).toEqual({
+          choice: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          turn: AGENT_PAYER.CLAUDE_SUBSCRIPTION,
+          key: undefined,
+        });
       }),
   );
 });
