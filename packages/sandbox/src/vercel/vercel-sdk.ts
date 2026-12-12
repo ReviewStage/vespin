@@ -92,7 +92,11 @@ const STATUS_OF_VERCEL: ReadonlyMap<string, SandboxStatus> = new Map([
   ["stopped", SANDBOX_STATUS.STOPPED],
 ]);
 
-const TOUCH = { LEAST: Duration.seconds(30), LONGEST_RUN: Duration.hours(24) } as const;
+const TOUCH = {
+  LEAST: Duration.seconds(30),
+  LONGEST_RUN: Duration.hours(24),
+  MINIMUM_EXTENSION: Duration.seconds(1),
+} as const;
 
 const SANDBOX_API = {
   PAGE: 50,
@@ -487,16 +491,22 @@ async function leaseTimed(
   signal: AbortSignal,
 ): Promise<SdkSandbox> {
   const lease = Duration.toMillis(SANDBOX_STOP_AFTER);
+  const needsUpdate = sandbox.timeout !== undefined && sandbox.timeout !== lease;
   const session = sandbox.currentSession();
+  const running = STATUS_OF_VERCEL.get(session.status) === SANDBOX_STATUS.RUNNING;
+  const touched = running ? touchExtension(session, now, {}) : undefined;
+
+  const toLease =
+    running && needsUpdate && session.timeout < lease
+      ? Math.max(lease - session.timeout, Duration.toMillis(TOUCH.MINIMUM_EXTENSION))
+      : undefined;
 
   const extension =
-    STATUS_OF_VERCEL.get(session.status) === SANDBOX_STATUS.RUNNING
-      ? touchExtension(session, now, {})
-      : undefined;
+    touched === undefined ? toLease : toLease === undefined ? touched : Math.max(touched, toLease);
 
   if (extension !== undefined) await session.extendTimeout(extension, { signal });
 
-  if (sandbox.timeout === undefined || sandbox.timeout === lease) return sandbox;
+  if (!needsUpdate) return sandbox;
   await sandbox.update({ timeout: lease }, { signal });
 
   return sandbox;
