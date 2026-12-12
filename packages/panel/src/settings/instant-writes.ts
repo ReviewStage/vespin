@@ -13,16 +13,16 @@ export function rejectedWith(reason: string): ActionResult {
 export function useRefusalToast(
   surface: FailureSurface,
   about?: FailureAbout,
-): (result: ActionResult) => void {
+): (result: ActionResult, overrideAbout?: FailureAbout) => void {
   const toast = useToast();
 
   return useCallback(
-    (result) => {
+    (result, overrideAbout) => {
       if (result.status === ACTION_RESULT_STATUS.ACCEPTED) return;
       toast({
         words: result.reason,
         tone: STATUS_TONE.DANGER,
-        failure: { surface, cause: result, about },
+        failure: { surface, cause: result, about: overrideAbout ?? about },
       });
     },
     [toast, surface, about],

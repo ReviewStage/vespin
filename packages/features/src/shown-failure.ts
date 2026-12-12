@@ -326,6 +326,10 @@ export interface FailureAbout {
   readonly inboxItemId?: string | undefined;
   readonly automationId?: string | undefined;
   readonly pullRequest?: number | undefined;
+  readonly provider?: string | undefined;
+  readonly credentialKind?: string | undefined;
+  readonly rejectionStage?: string | undefined;
+  readonly rejectionReason?: string | undefined;
 }
 
 interface FailureState {
@@ -416,6 +420,10 @@ const ABOUT_ATTRIBUTE = {
   inboxItemId: "inbox_item.id",
   automationId: "automation.id",
   pullRequest: "pull_request.number",
+  provider: "provider",
+  credentialKind: "credential.kind",
+  rejectionStage: "rejection.stage",
+  rejectionReason: "rejection.reason",
 } as const satisfies { readonly [Key in keyof Required<FailureAbout>]: string };
 
 const ERROR_ATTRIBUTE = {

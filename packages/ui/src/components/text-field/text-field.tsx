@@ -249,6 +249,25 @@ export function TextField({
       data-size={size}
       {...entryAttributes(props)}
       value={props.value ?? ""}
+      onPaste={
+        onPasted !== undefined &&
+        props.type !== TEXT_FIELD_TYPE.NUMBER &&
+        !props.readOnly &&
+        !props.disabled
+          ? (event) => {
+              const pasted = event.clipboardData.getData("text/plain");
+
+              if (pasted === "") return;
+              const input = event.currentTarget;
+              const start = input.selectionStart ?? input.value.length;
+              const end = input.selectionEnd ?? input.value.length;
+              const next = `${input.value.slice(0, start)}${pasted}${input.value.slice(end)}`;
+              event.preventDefault();
+              props.onChange(next.replace(/[\r\n]+/gu, " "));
+              onPasted(next);
+            }
+          : undefined
+      }
       onChange={(event) => {
         if (props.type !== TEXT_FIELD_TYPE.NUMBER) {
           props.onChange(event.target.value);

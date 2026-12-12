@@ -66,6 +66,10 @@ const ABOUT_KEYS = [
   "inboxItemId",
   "automationId",
   "pullRequest",
+  "provider",
+  "credentialKind",
+  "rejectionStage",
+  "rejectionReason",
 ] as const satisfies readonly (keyof FailureAbout)[];
 
 interface KeptFailure {
@@ -215,9 +219,10 @@ export function refusedShown(
   words: ReactNode,
   surface: FailureSurface,
   about?: FailureAbout,
+  cause: unknown = FAILURE_CONDITION.REFUSED,
 ): ShownError | undefined {
   if (words === undefined || words === null || words === false || words === "") return undefined;
-  const failure = failureShown({ surface, cause: FAILURE_CONDITION.REFUSED, about, refused: true });
+  const failure = failureShown({ surface, cause, about, refused: true });
 
   return { words, failure };
 }

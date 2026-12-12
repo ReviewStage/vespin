@@ -14,6 +14,16 @@ import {
   type MirrorFailure,
   type MirrorStep,
 } from "../mirror-steps.js";
+import {
+  CREDENTIAL_SAVE_KIND,
+  type CredentialSaveKind,
+  KEY_REJECTION_STAGE,
+  type KeyRejectionStage,
+  PASTED_KEY_REJECTION,
+  type PastedKeyRejection,
+  PROVIDER_KEY_PROVIDER,
+  type ProviderKeyProvider,
+} from "../provider-key-wire.js";
 import { SYNC_SWITCHES, type SyncSwitch } from "../sync-families.js";
 
 export const PRODUCT_EVENT = {
@@ -55,6 +65,7 @@ export const PRODUCT_EVENT = {
   SETUP_STEP: "setup:step",
   COMMAND_PALETTE_PICK: "command_palette:pick",
   MENTION_PICKER_PICK: "mention_picker:pick",
+  PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -85,6 +96,7 @@ export const PRODUCT_SURFACE_EVENT = {
   SETUP_STEP: PRODUCT_EVENT.SETUP_STEP,
   COMMAND_PALETTE_PICK: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
   MENTION_PICKER_PICK: PRODUCT_EVENT.MENTION_PICKER_PICK,
+  PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -214,6 +226,10 @@ export const PRODUCT_EVENT_PROPERTY = {
   MENTION_KIND: "mention_kind",
   MENTION_SOURCE: "mention_source",
   HAD_QUERY: "had_query",
+  PROVIDER: "provider",
+  CREDENTIAL_KIND: "credential_kind",
+  REJECTION_STAGE: "rejection_stage",
+  REJECTION_REASON: "rejection_reason",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -1210,6 +1226,10 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: ProductMentionKind;
   [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: ProductMentionSource;
   [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: boolean;
+  [PRODUCT_EVENT_PROPERTY.PROVIDER]: ProviderKeyProvider;
+  [PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND]: CredentialSaveKind;
+  [PRODUCT_EVENT_PROPERTY.REJECTION_STAGE]: KeyRejectionStage;
+  [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: PastedKeyRejection;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1330,6 +1350,10 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Object.values(PRODUCT_PALETTE_FILTER),
   [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Object.values(PRODUCT_MENTION_KIND),
   [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: Object.values(PRODUCT_MENTION_SOURCE),
+  [PRODUCT_EVENT_PROPERTY.PROVIDER]: Object.values(PROVIDER_KEY_PROVIDER),
+  [PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND]: Object.values(CREDENTIAL_SAVE_KIND),
+  [PRODUCT_EVENT_PROPERTY.REJECTION_STAGE]: Object.values(KEY_REJECTION_STAGE),
+  [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: Object.values(PASTED_KEY_REJECTION),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1451,6 +1475,12 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.MENTION_KIND,
     PRODUCT_EVENT_PROPERTY.MENTION_SOURCE,
     PRODUCT_EVENT_PROPERTY.HAD_QUERY,
+  ],
+  [PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT]: [
+    PRODUCT_EVENT_PROPERTY.PROVIDER,
+    PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND,
+    PRODUCT_EVENT_PROPERTY.REJECTION_STAGE,
+    PRODUCT_EVENT_PROPERTY.REJECTION_REASON,
   ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 

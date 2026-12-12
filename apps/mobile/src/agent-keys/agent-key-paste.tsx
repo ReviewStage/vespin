@@ -3,13 +3,13 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   keyRejectionWords,
+  pastedKeyRejectionWords,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
 import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_REJECTION,
-  pastedKeyFits,
+  validatePastedKey,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -72,12 +72,15 @@ export function AgentKeyPaste({
         keyRejectionWords(provider, rejection);
 
   const send = () => {
-    const key = pasted.trim();
+    const trimmed = pasted.trim();
 
-    if (key === "") return;
+    if (trimmed === "") return;
 
-    if (!pastedKeyFits(key)) {
-      save.refuse(refused(PROVIDER_KEY_REJECTION.INVALID));
+    const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
+    const checked = validatePastedKey(trimmed, { provider, kind: keyKind });
+
+    if (!checked.ok) {
+      save.refuse(pastedKeyRejectionWords({ provider, kind: keyKind }, checked));
 
       return;
     }
@@ -85,8 +88,8 @@ export function AgentKeyPaste({
     const sent = () =>
       acts[ACT_KIND.PROVIDER_KEYS_SAVE](
         token
-          ? { provider, kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, key, add: true }
-          : { provider, key },
+          ? { provider, kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, key: checked.key, add: true }
+          : { provider, key: checked.key },
       );
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>
