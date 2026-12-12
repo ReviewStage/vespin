@@ -25,7 +25,7 @@ import { MACHINE_COMMAND_BOUNDS } from "@repo/features/machine-command-wire";
 import { MEMORY_BOUNDS } from "@repo/features/memory-wire";
 import { formatBytes, formatCount } from "@repo/features/number-format";
 import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
-import { SANDBOX_SIZE, SANDBOX_VCPU_SIZES } from "@repo/features/sandbox-size";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { TASK_BOUNDS } from "@repo/features/task-wire";
 import { workingTime } from "@repo/features/time-format";
 import { TURN_DEADLINE } from "@repo/features/turn-deadline";
@@ -38,6 +38,7 @@ import {
   DATA_TABLE_MIN_WIDTH,
   DataTable,
 } from "@repo/ui/data-table";
+import { SANDBOX_VCPU_SIZES } from "@repo/wire";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useAdminDoors } from "../admin-doors.js";

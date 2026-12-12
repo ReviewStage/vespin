@@ -1,4 +1,7 @@
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Duration } from "effect";
+
+export const DRIVE_BUILD_STARTED_BEFORE_PROVIDERS = SANDBOX_PROVIDER.VERCEL;
 
 export const DRIVE_BUILD_BOUNDS = {
   ROUNDS: 3,

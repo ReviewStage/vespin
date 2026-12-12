@@ -1,4 +1,4 @@
-import { DEVICE_ARCH, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS, type SandboxProviderKey } from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
 import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
@@ -30,7 +30,7 @@ import {
   memorySnapshotCreated,
 } from "./memory-provider.js";
 
-const MEMORY_VCPUS = 2;
+const MEMORY_VCPUS = SANDBOX_VCPUS.TWO;
 
 export interface MemorySandbox {
   readonly layer: Layer.Layer<Sandbox | SandboxRegistry>;

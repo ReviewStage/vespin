@@ -52,7 +52,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { CALL_KIND, CALL_WORDS as ROW_CALL_WORDS } from "@repo/features/turn-rows";
-import { cutText, sameRepository } from "@repo/wire";
+import { cutText, type SandboxProviderKey, sameRepository } from "@repo/wire";
 import { type FileUIPart, isFileUIPart, isTextUIPart } from "ai";
 import { Effect, Option, Schema } from "effect";
 import {
@@ -605,7 +605,7 @@ export type SourceWork =
   | {
       readonly on: typeof TAKEN_ON.SNAPSHOT;
       readonly snapshotId: string;
-      readonly provider: string;
+      readonly provider: SandboxProviderKey;
       readonly namespace: string;
     }
   | { readonly on: typeof TAKEN_ON.COPY; readonly copy: SnapshotOutcome };

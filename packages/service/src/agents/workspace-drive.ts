@@ -17,16 +17,15 @@ import {
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
 import { Sandbox, SandboxRegistry } from "@repo/sandbox";
-import type { SandboxProviderKey } from "@repo/wire";
+import type { SandboxProviderKey, SandboxVcpus } from "@repo/wire";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { offeredVcpus, sandboxHome } from "./sandbox-home.js";
+import { forkStartSnapshot, sandboxHome } from "./sandbox-home.js";
 import {
   agentSandboxPlacement,
   onProviderSandbox,
@@ -99,9 +98,7 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
 }
 
 export const workspaceSeedVcpus = (workspaceId: string) =>
-  Effect.flatMap(Sandbox, (api) =>
-    readWorkspaceSandboxVcpus(workspaceId, offeredVcpus(api.defaultVcpus)),
-  );
+  Effect.flatMap(Sandbox, (api) => readWorkspaceSandboxVcpus(workspaceId, api.defaultVcpus));
 
 const seedStandingAt = (workspaceId: string, vcpus: SandboxVcpus) =>
   Effect.gen(function* () {
@@ -308,10 +305,6 @@ export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(func
 
   if (agent.machine === AGENT_MACHINE.DEVICE || !seeding) return;
   const { namespace } = yield* SandboxRegistry;
-  const from = agent.startedFrom;
-  const forked = from?.snapshot !== undefined && (from.snapshotNamespace ?? "") === namespace;
-
-  if (forked) return;
 
   const placement = yield* Effect.option(
     agentSandboxPlacement(agent.id).pipe(
@@ -322,5 +315,8 @@ export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(func
   );
 
   if (Option.isNone(placement)) return;
+  const home = { provider: placement.value.provider, namespace };
+
+  if (forkStartSnapshot(agent.startedFrom, home) !== undefined) return;
   yield* launchDriveBuilt(agent.organizationId, placement.value.provider);
 });

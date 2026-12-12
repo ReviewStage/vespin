@@ -6,6 +6,7 @@ import type {
 import {
   DRIVE_BASE_MISSING,
   DRIVE_BUILD_BOUNDS,
+  DRIVE_BUILD_STARTED_BEFORE_PROVIDERS,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "@repo/service/agents/workspace-drive-build-vocabulary";
@@ -21,7 +22,7 @@ function pollDelay(poll: number): number {
 
 async function driveBuildOpened(
   workspaceId: string,
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
   whenBaseMissing: DriveBaseMissing,
 ): Promise<DriveBuilder | DriveWaitingForBase | null> {
   "use step";
@@ -37,7 +38,7 @@ function waitingForBase(
 
 async function builderOnceBaseReady(
   workspaceId: string,
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
 ): Promise<DriveBuilder | null> {
   let opened = await driveBuildOpened(workspaceId, provider, DRIVE_BASE_MISSING.WAIT);
 
@@ -71,7 +72,7 @@ async function driveRoundPolled(builder: DriveBuilder, round: DriveRound): Promi
 
 async function driveBuildClosed(
   workspaceId: string,
-  provider: SandboxProviderKey | undefined,
+  provider: SandboxProviderKey,
   built: DriveBuilt | null,
 ): Promise<void> {
   "use step";
@@ -87,8 +88,10 @@ export async function workspaceDriveBuild(
 
   let built: DriveBuilt | null = null;
 
+  const placed = provider ?? DRIVE_BUILD_STARTED_BEFORE_PROVIDERS;
+
   try {
-    const builder = await builderOnceBaseReady(workspaceId, provider);
+    const builder = await builderOnceBaseReady(workspaceId, placed);
 
     if (builder === null) return;
     built = { builder, landed: [] };
@@ -108,6 +111,6 @@ export async function workspaceDriveBuild(
       if (copying.builderGone) return;
     }
   } finally {
-    await driveBuildClosed(workspaceId, provider, built);
+    await driveBuildClosed(workspaceId, placed, built);
   }
 }

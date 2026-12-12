@@ -60,7 +60,7 @@ import {
   sandboxProviderCan,
   UP_STATUSES,
 } from "@repo/sandbox";
-import { type SandboxProviderKey, sandboxProviderOf } from "@repo/wire";
+import { SANDBOX_PROVIDER_KEYS, type SandboxProviderKey } from "@repo/wire";
 import {
   Clock,
   DateTime,
@@ -83,10 +83,9 @@ import { homeOf } from "./sandbox-home.js";
 import { leftBehindAsCause } from "./sandbox-left-behind.js";
 import {
   agentPlacedSandbox,
-  agentSandboxPlacement,
+  agentSandboxPlaced,
   onAgentSandbox,
   onSessionSandbox,
-  sessionPlacedSandbox,
 } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import {
@@ -215,6 +214,7 @@ const listedById = (api: SandboxLookup, name: string) => {
 };
 
 export interface RecordedSandbox {
+  readonly provider: string;
   readonly name: string;
   readonly agentId: string;
   readonly savedAs: string | undefined;
@@ -229,6 +229,7 @@ const recordedWhere = (
     Effect.map((stored) =>
       Option.isSome(stored) && held(stored.value)
         ? {
+            provider: stored.value.provider,
             name: stored.value.instanceId,
             agentId: stored.value.agentId,
             savedAs: stored.value.snapshotId ?? undefined,
@@ -246,7 +247,7 @@ const recordedIn = (home: SandboxHome, sessionId: string) =>
   );
 
 function heldBy(registry: SandboxRegistryService, stored: SandboxHome): boolean {
-  const provider = sandboxProviderOf(stored.provider);
+  const provider = SANDBOX_PROVIDER_KEYS.find((key) => key === stored.provider);
   const entry = provider === undefined ? undefined : registry.entry(provider);
 
   if (entry !== undefined && "service" in entry) {
@@ -418,7 +419,7 @@ export const isRecordedSandbox = (
 
 export interface PutAwaySnapshot {
   readonly snapshotId: string;
-  readonly provider: string;
+  readonly provider: SandboxProviderKey;
 }
 
 export const putAwaySnapshotOf = (
@@ -437,12 +438,15 @@ export const putAwaySnapshotOf = (
       return undefined;
     }
 
-    const placed = yield* sessionPlacedSandbox(sessionId);
-    const standing = yield* listedById(placed, recorded.name);
+    const registry = yield* SandboxRegistry;
+    const provider = registry.cloudProviders.find((key) => key === recorded.provider);
 
-    return standing === undefined
-      ? { snapshotId: recorded.savedAs, provider: placed.provider }
-      : undefined;
+    if (provider === undefined) return undefined;
+    const standing = yield* listedById(yield* registry.cloud(provider), recorded.name);
+
+    if (standing !== undefined) return undefined;
+
+    return { snapshotId: recorded.savedAs, provider };
   });
 
 const isPutAway = (
@@ -718,7 +722,7 @@ const createdFrom = (
     };
 
     const placed = Effect.flatMap(SandboxRegistry, (registry) =>
-      Effect.flatMap(agentSandboxPlacement(of.agentId), registry.open),
+      Effect.flatMap(agentSandboxPlaced(of.agentId), registry.open),
     );
 
     const { api, opened, replaced, stepAnnotations } = yield* Effect.flatMap(placed, (api) =>
@@ -785,7 +789,7 @@ const ownDriveMoved = (api: SandboxService, place: SandboxRunning) =>
   });
 
 const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
-  snapshotStillNeeded(snapshotId).pipe(
+  snapshotStillNeeded(api.provider, snapshotId).pipe(
     Effect.flatMap((needed) => (needed ? Effect.void : deletedSnapshotOrLogged(api, snapshotId))),
     Effect.catch((failure) =>
       Effect.logWarning(`an agent's earlier saved sandbox was not released: ${failure._tag}`),

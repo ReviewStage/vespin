@@ -69,7 +69,8 @@ export interface StoredStartedFrom {
   readonly branch?: string;
   readonly snapshot?: string;
   readonly snapshotNamespace?: string;
-  readonly snapshotProvider?: string;
+  readonly snapshotProvider?: SandboxProviderKey;
+  readonly sourceUnreachable?: true;
   readonly session?: string;
   readonly cutBefore?: string;
 }
