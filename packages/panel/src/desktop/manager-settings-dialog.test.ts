@@ -159,7 +159,10 @@ test("Manager instructions hide Save and Cancel at rest and discard edits on Can
   expect(buttonNamed("Save")).toBeDefined();
 
   act(() => {
-    instructionsField().dispatchEvent(new FocusEvent("blur", { bubbles: true }));
+    const field = instructionsField();
+    field.focus();
+    field.blur();
+    field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   });
   expect(onInstructions).not.toHaveBeenCalled();
   expect(buttonNamed("Save")).toBeDefined();
