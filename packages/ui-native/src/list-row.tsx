@@ -462,9 +462,12 @@ export function rowPlacement(
     readonly rule?: boolean | undefined;
   } = {},
 ) {
-  if (system)
+  if (system) {
+    const across = inset.margin - ROW_INSET.FILL;
+    const verticalFill = sidebarVertical ?? ROW_INSET.VERTICAL;
+
     return [
-      listRowBackground(selected ? colors.SELECTED : "clear"),
+      listRowBackground("clear"),
       ...(sidebarVertical === undefined
         ? []
         : [
@@ -475,7 +478,26 @@ export function rowPlacement(
               bottom: sidebarVertical,
             }),
           ]),
+      ...(selected
+        ? [
+            padding({
+              leading: across,
+              trailing: across + reach,
+              vertical: verticalFill,
+            }),
+            background(
+              colors.SELECTED,
+              SwiftModifiers.shapes.roundedRectangle({ cornerRadius: RADIUS.L }),
+            ),
+            padding({
+              leading: -across,
+              trailing: -(across + reach),
+              vertical: -verticalFill,
+            }),
+          ]
+        : []),
     ];
+  }
 
   const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
@@ -1303,14 +1325,12 @@ const RowDisclosedContext = createContext(false);
 const DISCLOSURE_CHEVRON_ROOM = SPACE.S2;
 
 export function RowDisclosure({
-  id,
   open,
   onOpenChange,
   label,
   sidebarVertical,
   children,
 }: {
-  readonly id?: string | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly label: ReactNode;
@@ -1320,8 +1340,6 @@ export function RowDisclosure({
   const colors = useColors();
   const inset = useRowInset();
   const system = useContext(RowSystemLookContext);
-  const sidebarPicked = useContext(RowSidebarPickedContext);
-  const sidebarSelected = system && id !== undefined && sidebarPicked === id;
 
   return (
     <DisclosureGroup
@@ -1329,11 +1347,7 @@ export function RowDisclosure({
       onIsExpandedChange={onOpenChange}
       modifiers={[
         ...(system
-          ? rowPlacement(colors, inset, {
-              selected: sidebarSelected,
-              system,
-              sidebarVertical,
-            })
+          ? rowPlacement(colors, inset, { system, sidebarVertical })
           : [
               listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
               listRowBackground("clear"),

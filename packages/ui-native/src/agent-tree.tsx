@@ -45,7 +45,6 @@ function AgentTreeRows<Agent>({
 
   return (
     <RowDisclosure
-      id={keyOf(top.agent)}
       open={top.open}
       onOpenChange={top.onOpenChange}
       label={row(top.agent)}
