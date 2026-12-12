@@ -11,6 +11,20 @@ readonly GH_STACK_VERSION=v0.2.1
 readonly GH_STACK_SHA256=ffe9d48b6342faffc3b0cb420202ff1df32e24faf32693debd7423274bbdf859
 readonly NODE_VERSION=v24.23.0
 readonly PNPM_VERSION=11.29.0
+readonly DOCKER_APT_KEY_SHA256=1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570
+
+readonly REQUIRED_PACKAGES=(
+  python3 python3-pip python-is-python3 tmux gh
+  curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg
+  poppler-utils libheif-examples
+  xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
+)
+readonly OPTIONAL_PACKAGES=(libheif-plugin-libde265)
+readonly GTK_PACKAGES=(libgtk-3-0t64 libgtk-3-0)
+readonly NODE_BUNDLED_PACKAGES=(npm corepack)
+readonly DOCKER_CE_PACKAGES=(docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)
+readonly -A DOCKER_CE_PLUGINS=([docker-buildx-plugin]=docker-buildx [docker-compose-plugin]=docker-compose)
+readonly DOCKER_PLUGIN_FOLDERS=(/usr/libexec/docker/cli-plugins /usr/lib/docker/cli-plugins)
 
 readonly DEFAULT_USER=ubuntu
 readonly DEFAULT_HOME=/vercel
@@ -57,22 +71,89 @@ hold_service_starts() {
   trap 'rm -f "$SERVICE_START_POLICY"' EXIT
 }
 
+provision_hostname() {
+  local name
+  name="$(uname -n)"
+  if ! grep -Eq "[[:space:]]${name}([[:space:]]|\$)" /etc/hosts; then
+    printf '127.0.1.1 %s\n' "$name" >> /etc/hosts
+  fi
+}
+
+apt_locatable() {
+  local policy
+  policy="$(LC_ALL=C apt-cache policy "$1" 2> /dev/null)"
+  grep -Eq '^[[:space:]]+Candidate: [^(]' <<< "$policy"
+}
+
+apt_candidate_major() {
+  LC_ALL=C apt-cache policy "$1" 2> /dev/null | sed -nE 's/^[[:space:]]+Candidate: ([0-9]+:)?([0-9]+).*/\2/p'
+}
+
+apt_first_locatable() {
+  local package
+  for package in "$@"; do
+    if apt_locatable "$package"; then
+      echo "$package"
+      return
+    fi
+  done
+  echo "provision.sh: apt can locate none of: $*" >&2
+  return 1
+}
+
 apt_install() {
   apt-get update
   apt-get install -y --no-install-recommends "$@"
   rm -rf /var/lib/apt/lists/*
 }
 
-provision_node() {
-  if command -v node > /dev/null && command -v npm > /dev/null; then return; fi
-  local work
+node_meets_pin() {
+  command -v node > /dev/null && command -v npm > /dev/null || return 1
+  local have want
+  have="$(node --version)"
+  have="${have#v}"
+  want="${NODE_VERSION#v}"
+  [ "$(printf '%s\n' "$want" "$have" | sort -V | head -n 1)" = "$want" ]
+}
+
+npm_runs_under_node() {
+  local npm_node empty
+  npm_node="$(npm version --json | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).node)')"
+  if [ "$npm_node" != "$(node -p process.versions.node)" ]; then
+    echo "provision.sh: npm runs under node $npm_node, not $(node --version)" >&2
+    return 1
+  fi
+  empty="$(mktemp -d)"
+  install -d "$empty/lib/node_modules"
+  npm ls --global --depth=0 --prefix "$empty" > /dev/null
+  rm -rf "$empty"
+}
+
+provision_pinned_node() {
+  local work bundled
   work="$(mktemp -d)"
   local archive="node-${NODE_VERSION}-linux-x64.tar.xz"
   curl --fail --silent --show-error --location --output "$work/$archive" "https://nodejs.org/dist/${NODE_VERSION}/${archive}"
   curl --fail --silent --show-error --location --output "$work/SHASUMS256.txt" "https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt"
   (cd "$work" && grep " ${archive}\$" SHASUMS256.txt | sha256sum --check --status)
+  for bundled in "${NODE_BUNDLED_PACKAGES[@]}"; do rm -rf "/usr/local/lib/node_modules/${bundled}"; done
   tar -xJf "$work/$archive" -C /usr/local --strip-components=1 --exclude=CHANGELOG.md --exclude=LICENSE --exclude=README.md
   rm -rf "$work"
+  hash -r
+  node_meets_pin
+}
+
+provision_node() {
+  node_meets_pin || provision_pinned_node
+  npm_runs_under_node
+}
+
+machine_user() {
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && id -u "$SUDO_USER" > /dev/null 2>&1; then
+    printf '%s' "$SUDO_USER"
+  else
+    printf '%s' "$DEFAULT_USER"
+  fi
 }
 
 provision_default_user() {
@@ -101,17 +182,98 @@ provision_base() {
 }
 
 provision_packages() {
-  apt_install \
-    python3 python3-pip python-is-python3 tmux gh \
-    curl jq ripgrep unzip zstd procps bind9-dnsutils ffmpeg \
-    poppler-utils libheif-examples libheif-plugin-libde265
-  install -m 0644 "$SOURCE/tmux.conf" /etc/tmux.conf
-  local compose=docker-compose-v2
   apt-get update
-  if ! apt-cache show "$compose" > /dev/null 2>&1; then compose=docker-compose; fi
+  local optional=() package
+  for package in "${OPTIONAL_PACKAGES[@]}"; do
+    if apt_locatable "$package"; then
+      optional+=("$package")
+    else
+      echo "provision.sh: optional package $package is not in this machine's apt sources, skipped"
+    fi
+  done
+  apt_install "${REQUIRED_PACKAGES[@]}" "${optional[@]}"
+  install -m 0644 "$SOURCE/tmux.conf" /etc/tmux.conf
+  provision_docker
+}
+
+package_installed() {
+  [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2> /dev/null)" = installed ]
+}
+
+docker_plugin_present() {
+  local package="$1" folder
+  if package_installed "$package"; then return; fi
+  for folder in "${DOCKER_PLUGIN_FOLDERS[@]}"; do
+    if [ -x "$folder/${DOCKER_CE_PLUGINS[$package]}" ]; then return; fi
+  done
+  return 1
+}
+
+provision_docker_ce_plugins() {
+  local missing=() package
+  for package in "${!DOCKER_CE_PLUGINS[@]}"; do
+    if ! docker_plugin_present "$package"; then missing+=("$package"); fi
+  done
+  if [ "${#missing[@]}" -eq 0 ]; then return; fi
+  apt-get update
+  for package in "${missing[@]}"; do
+    if ! apt_locatable "$package"; then
+      echo "provision.sh: apt has no candidate for $package, adding Docker's apt source"
+      add_docker_source
+      break
+    fi
+  done
+  apt_install "${missing[@]}"
+}
+
+distribution_compose() {
+  if apt_locatable docker-compose-v2; then
+    echo docker-compose-v2
+  elif [ "$(apt_candidate_major docker-compose)" -ge 2 ] 2> /dev/null; then
+    echo docker-compose
+  fi
+}
+
+provision_distribution_docker() {
+  local compose
+  compose="$(distribution_compose)"
   apt_install docker.io "$compose" docker-buildx
   if [ ! -x /usr/bin/docker ]; then apt_install docker-cli; fi
+}
+
+add_docker_source() {
+  local id codename
+  id="$(. /etc/os-release && echo "$ID")"
+  codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+  install -d -m 0755 /etc/apt/keyrings
+  curl --fail --silent --show-error --location --output /etc/apt/keyrings/docker.asc \
+    "https://download.docker.com/linux/${id}/gpg"
+  echo "${DOCKER_APT_KEY_SHA256}  /etc/apt/keyrings/docker.asc" | sha256sum --check --status
+  chmod 0644 /etc/apt/keyrings/docker.asc
+  printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
+    "$(dpkg --print-architecture)" "$id" "$codename" > /etc/apt/sources.list.d/docker.list
+}
+
+provision_docker_repository() {
+  add_docker_source
+  apt_install "${DOCKER_CE_PACKAGES[@]}"
+}
+
+provision_docker() {
+  if package_installed docker-ce || package_installed containerd.io; then
+    provision_docker_ce_plugins
+  else
+    apt-get update
+    if apt_locatable docker-buildx && [ -n "$(distribution_compose)" ]; then
+      provision_distribution_docker
+    else
+      provision_docker_repository
+    fi
+  fi
+  /usr/bin/docker buildx version > /dev/null
+  /usr/bin/docker compose version > /dev/null
   usermod -aG docker "$DEFAULT_USER"
+  usermod -aG docker "$(machine_user)"
   install -d -m 0755 /etc/docker
   printf '{\n  "data-root": "/workspace/.agent/docker"\n}\n' > /etc/docker/daemon.json
   chmod 0644 /etc/docker/daemon.json
@@ -120,7 +282,10 @@ provision_packages() {
 provision_playwright() {
   npm install --global --prefix /usr/local --no-audit --no-fund "playwright@${PLAYWRIGHT_VERSION}"
   PLAYWRIGHT_BROWSERS_PATH=0 playwright install --with-deps chromium
-  apt_install libgtk-3-0t64 xdotool openbox x11-utils wmctrl xclip dbus-daemon dbus-x11
+  apt-get update
+  local gtk
+  gtk="$(apt_first_locatable "${GTK_PACKAGES[@]}")"
+  apt_install "$gtk"
   chmod -R a+rX "$PLAYWRIGHT_BROWSERS"
   ls -d "$PLAYWRIGHT_BROWSERS"/chromium-*
   npm cache clean --force
@@ -209,6 +374,7 @@ provision_agent_user() {
   local group
   group="$(id -gn "$DEFAULT_USER")"
   usermod -aG "$group" "$AGENT_USER"
+  usermod -aG "$(id -gn "$(machine_user)")" "$AGENT_USER"
   usermod -aG docker "$AGENT_USER"
   local home="/home/$AGENT_USER"
   for folder in "${AGENT_HOME_FOLDERS[@]}"; do
@@ -219,10 +385,13 @@ provision_agent_user() {
 }
 
 provision_workspace() {
-  install -d -o "$DEFAULT_USER" -g "$(id -gn "$DEFAULT_USER")" -m 0755 /workspace
+  local owner
+  owner="$(machine_user)"
+  install -d -o "$owner" -g "$(id -gn "$owner")" -m 0755 /workspace
 }
 
 hold_service_starts
+step provision_hostname
 step provision_base
 step provision_packages
 step provision_playwright
