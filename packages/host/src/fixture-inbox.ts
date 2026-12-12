@@ -173,6 +173,7 @@ import {
 } from "@repo/features/picture-source-wire";
 import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { TASK_SECTION_GLYPH, TASK_SECTION_ICON_KIND } from "@repo/features/task-section-wire";
 import {
@@ -516,10 +517,53 @@ const TURN_END = {
   RECORDING: "e7d80a8b-c3f4-401d-b8d5-6f708192a3b4",
 } as const;
 
-function turnEndMedia(attachmentId: string, caption: string, recording = false) {
+const INVITE_FLOW_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Send invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open workspace members" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 400,
+    text: "Enter Grace's email and send",
+    note: "Pending badge appears",
+  },
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 900, text: "Accept invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 900, text: "Open invite link from email" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 1_400,
+    text: "Confirm workspace joined",
+    note: "Redirects to Inbox",
+  },
+];
+
+const FOLLOW_UP_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Needs you" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Tick first follow-up" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 700,
+    text: "Tick second follow-up",
+    note: "Dock transitions to Done",
+  },
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 1_300, text: "Done" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_300, text: "Confirm archive button shows" },
+];
+
+function turnEndMedia(
+  attachmentId: string,
+  caption: string,
+  recording = false,
+  marks?: readonly RecordingMark[],
+) {
   const mediaType = recording ? CONVERSATION_MEDIA_TYPE.WEBM : AGENT_ATTACHMENT_TYPE.PNG;
 
-  return { type: INBOX_OPTION_MEDIA.FILE, attachmentId, mediaType, caption } as const;
+  return {
+    type: INBOX_OPTION_MEDIA.FILE,
+    attachmentId,
+    mediaType,
+    caption,
+    ...(marks === undefined ? undefined : { marks }),
+  } as const;
 }
 
 const TURN_END_OPTIONS = [
@@ -542,7 +586,7 @@ const TURN_END_OPTIONS = [
     detail: "Needs you, then Done.",
     media: [
       turnEndMedia(TURN_END.DOCK, "The dock at rest"),
-      turnEndMedia(TURN_END.RECORDING, "Ticking two follow-ups", true),
+      turnEndMedia(TURN_END.RECORDING, "Ticking two follow-ups", true, FOLLOW_UP_MARKS),
       {
         type: INBOX_OPTION_MEDIA.LINK,
         url: "https://preview.example.com/dock",
@@ -821,6 +865,7 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             attachmentId: RECORDED.VIDEO,
             name: "invite-flow.webm",
             mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
+            marks: INVITE_FLOW_MARKS,
           },
         ],
       },

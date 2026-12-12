@@ -11,6 +11,7 @@ import {
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
@@ -338,6 +339,16 @@ function transcriptMessages(
                   width: 320,
                   height: 180,
                   byteCount: 5120,
+                  marks: [
+                    { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+                    { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open email link" },
+                    {
+                      kind: RECORDING_MARK_KIND.STEP,
+                      timeMs: 900,
+                      text: "Click Accept invite",
+                      note: "Joins workspace",
+                    },
+                  ],
                 },
               },
             ],

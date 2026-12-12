@@ -6,6 +6,7 @@ import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
@@ -1560,6 +1561,7 @@ function PictureBlock({
     <Video
       source={video.source}
       label={label}
+      marks={video.marks}
       onOpenElsewhere={video.onOpenElsewhere}
       onRetry={video.onRetry}
     />
@@ -1863,6 +1865,7 @@ export interface MarkdownVideo {
   readonly source: PictureRef | null | undefined;
   readonly label: string;
   readonly audio?: boolean | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
   readonly onOpenElsewhere?: (() => void) | undefined;
   readonly onRetry?: (() => void) | undefined;
 }

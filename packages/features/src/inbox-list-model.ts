@@ -51,6 +51,7 @@ import type { ManagerFace } from "./manager-face.js";
 import { insideCode } from "./mention-link.js";
 import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-chip-model.js";
 import { plainWords } from "./plain-words.js";
+import type { RecordingMark } from "./recording-wire.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
 import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
@@ -1393,6 +1394,7 @@ export interface InboxMessageMedia extends CarriedSize {
   readonly attachmentId: string;
   readonly name: string;
   readonly mediaType: string;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 export interface InboxThreadMessage {
@@ -1523,12 +1525,13 @@ export function inboxThreadMessages(
 
       if (drawnInPlace || onCard.has(file.attachmentId)) return [];
 
-      const shown = {
+      const shown: InboxMessageMedia = {
         kind,
         attachmentId: file.attachmentId,
         name: file.name,
         mediaType: file.mediaType,
         ...carriedSize(file),
+        ...(file.marks === undefined ? undefined : { marks: file.marks }),
       };
 
       if (kind !== INBOX_MEDIA.PICTURE || !markers.has(file.name) || named.has(file.name)) {

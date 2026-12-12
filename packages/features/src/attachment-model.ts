@@ -1,6 +1,7 @@
 import { AGENT_ATTACHMENT_TYPE, base64Bytes } from "./agent-wire.js";
 import { isAudioType } from "./conversation-picture-wire.js";
 import { formatBytes } from "./number-format.js";
+import type { RecordingMark } from "./recording-wire.js";
 import { countWords } from "./words.js";
 
 const PEEK_CHARS = 1_000;
@@ -10,6 +11,7 @@ export interface FileChip {
   readonly mediaType: string;
   readonly url: string;
   readonly alt?: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 export const ATTACHMENT_VIEW = {
