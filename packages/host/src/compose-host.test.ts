@@ -877,7 +877,7 @@ describe("the account's local database", () => {
     retiring: () => void,
   ) =>
     Layer.build(
-      hostStandingLayer.pipe(
+      hostStandingBesideOpeningLayer.pipe(
         Layer.provideMerge(hostAssemblyLayer([])),
         Layer.provide(
           Layer.mergeAll(
@@ -906,6 +906,7 @@ describe("the account's local database", () => {
           Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
             listed ||= JSON.stringify(payload).includes(ACME_TASK.id);
           });
+          yield* Context.get(built, HostOpeningTag).begin;
           yield* settled(() => listed && retired > 0);
         }),
       );
@@ -923,6 +924,7 @@ describe("the account's local database", () => {
           Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
             if (isRecord(payload)) listStatus = payload.listStatus;
           });
+          yield* Context.get(built, HostOpeningTag).begin;
           yield* settled(() => stood.length > 0);
         }),
       );
