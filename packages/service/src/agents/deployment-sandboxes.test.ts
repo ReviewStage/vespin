@@ -116,7 +116,7 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
     () =>
       Effect.gen(function* () {
         const production = watchedSandbox(PRODUCTION_SANDBOX, SANDBOX_IDS.OPAQUE);
-        const snapshotId = yield* production.service.snapshot(PRODUCTION_SANDBOX);
+        const { id: snapshotId } = yield* production.service.snapshot(PRODUCTION_SANDBOX);
         const made = production.state.made.length;
 
         const answers = yield* Effect.flatMap(previewSandbox(production), (preview) =>
@@ -144,7 +144,7 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
       const preview = yield* previewSandbox(sandbox);
 
       const made = yield* preview.create({ ...BLANK_CREATE, label: "made" });
-      const snapshotId = yield* preview.snapshot(made.name);
+      const { id: snapshotId } = yield* preview.snapshot(made.name);
 
       const restored = yield* preview.create({
         ...BLANK_CREATE,
