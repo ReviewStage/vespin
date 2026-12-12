@@ -49,13 +49,9 @@ const STATUS_SAID = /\bstatus(?: code)? (\d{3})\b/iu;
 
 const SNAPSHOT_NOT_FOUND = "snapshot_not_found";
 
-const SNAPSHOT_SAID = /snapshot/iu;
-
 const ENDING_SAID = /stopping|snapshotting/iu;
 
 const QUOTA_SAID = /quota|credit|spend|subscription|payment|billing/iu;
-
-const CAUSE_DEPTH = 3;
 
 const EnvelopeSchema = Schema.Struct({
   error: Schema.Struct({
@@ -80,8 +76,6 @@ const bodyOf = Schema.decodeUnknownOption(Schema.Struct({ body: Schema.Unknown }
 
 const jsonOf = Schema.decodeUnknownOption(Schema.Struct({ json: Schema.Unknown }));
 
-const textOf = Schema.decodeUnknownOption(Schema.Struct({ text: Schema.String }));
-
 const envelopeOf = Schema.decodeUnknownOption(EnvelopeSchema);
 
 function carriedStatusOf(cause: unknown): number | undefined {
@@ -99,20 +93,7 @@ export function refused(code: AnsweredCode, retryable = false): ProviderRefusal 
 }
 
 function errorWords(cause: unknown): string {
-  const parts: string[] = [];
-  let at: unknown = cause;
-  let depth = 0;
-
-  while (at !== undefined && at !== null && depth < CAUSE_DEPTH) {
-    if (at instanceof Error && at.message !== "") parts.push(at.message);
-    const text = Option.getOrUndefined(textOf(at))?.text;
-
-    if (text !== undefined && text !== "") parts.push(text);
-    at = at instanceof Error ? at.cause : undefined;
-    depth += 1;
-  }
-
-  return parts.join(" ");
+  return cause instanceof Error ? cause.message : "";
 }
 
 function statusOf(cause: unknown, words: string): number | undefined {
@@ -153,10 +134,6 @@ function planLimitOf(
 }
 
 function statusRefusal(status: number, said: string, retryable: boolean): ProviderRefusal {
-  if (status === ANSWERED.GONE && SNAPSHOT_SAID.test(said)) {
-    return refused(REFUSAL.SNAPSHOT_GONE);
-  }
-
   if (GONE_STATUSES.has(status)) {
     return refused(REFUSAL.GONE);
   }
