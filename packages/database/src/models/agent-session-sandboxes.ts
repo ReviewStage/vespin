@@ -336,11 +336,14 @@ const startNamespace = sql<string>`coalesce(${agentTable.startedFrom}->>'snapsho
 
 const findStartSnapshot = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, namespace: Schema.String }),
-  Result: Schema.Struct({ snapshotId: Schema.String }),
+  Result: Schema.Struct({ snapshotId: Schema.String, provider: Schema.NullOr(Schema.String) }),
   execute: ({ agentId, namespace }) =>
     Database.use((db) =>
       db
-        .select({ snapshotId: sql<string>`${startSnapshot}` })
+        .select({
+          snapshotId: sql<string>`${startSnapshot}`,
+          provider: sql<string | null>`${agentTable.startedFrom}->>'snapshotProvider'`,
+        })
         .from(agentTable)
         .where(
           and(eq(agentTable.id, agentId), isNotNull(startSnapshot), eq(startNamespace, namespace)),
@@ -355,7 +358,9 @@ const clearStartSnapshot = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentTable)
-        .set({ startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace'` })
+        .set({
+          startedFrom: sql`${agentTable.startedFrom} - 'snapshot' - 'snapshotNamespace' - 'snapshotProvider'`,
+        })
         .where(and(eq(agentTable.id, agentId), eq(startSnapshot, snapshotId))),
     ),
 });
@@ -552,14 +557,16 @@ export function snapshotStillNeeded(
   });
 }
 
+export interface AgentStartSnapshot {
+  readonly snapshotId: string;
+  readonly provider: string | null;
+}
+
 export function agentStartSnapshotOf(
   agentId: string,
   namespace: string,
-): SessionSandboxEffect<Option.Option<string>> {
-  return Effect.map(
-    findStartSnapshot({ agentId, namespace }),
-    Option.map((row) => row.snapshotId),
-  );
+): SessionSandboxEffect<Option.Option<AgentStartSnapshot>> {
+  return findStartSnapshot({ agentId, namespace });
 }
 
 export function forgetAgentStartSnapshot(

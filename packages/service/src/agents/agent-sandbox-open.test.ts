@@ -25,13 +25,14 @@ import {
 } from "@repo/sandbox";
 import {
   MEMORY_CALL,
+  MEMORY_PROVIDER,
   type MemorySandbox,
   memorySandbox,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Fiber, Redacted } from "effect";
+import { Clock, Effect, Exit, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
@@ -48,6 +49,8 @@ import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js"
 import { githubCredentialSetup } from "./github-credential.js";
 
 const PRODUCTION = memorySandbox().service;
+
+const CLAIM_HELD_UNTIL = new Date("2100-01-01T00:00:00Z");
 
 const PROVIDER_ID = "sb_fixture0123";
 
@@ -72,7 +75,15 @@ const forkedFrom = (sourceId: string, snapshot: string) =>
     yield* Database.use((db) =>
       db
         .update(agentTable)
-        .set({ startedFrom: { agentId: sourceId, steps: 1, totalSteps: 1, snapshot } })
+        .set({
+          startedFrom: {
+            agentId: sourceId,
+            steps: 1,
+            totalSteps: 1,
+            snapshot,
+            snapshotProvider: MEMORY_PROVIDER,
+          },
+        })
         .where(eq(agentTable.id, fork.agentId)),
     );
 
@@ -278,7 +289,7 @@ const putAway = (sandboxes: MemorySandbox, sessionId: string, name: string) =>
       name,
       running: standing.running,
       session: sessionId,
-    });
+    }).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
   });
 
 it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
@@ -518,6 +529,33 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
       }),
   );
 
+  it.effect("waits for its session's claim before it takes a snapshot", () =>
+    Effect.gen(function* () {
+      const { sessionId, name } = yield* openRecordedSandbox;
+      const sandboxes = memorySandbox();
+      sandboxes.stand({ name });
+      yield* Database.use((db) =>
+        db
+          .insert(sessionClaimTable)
+          .values({ sessionId, holder: randomUUID(), heldUntil: CLAIM_HELD_UNTIL }),
+      );
+
+      const putting = yield* Effect.forkChild(Effect.exit(putAway(sandboxes, sessionId, name)));
+
+      while (putting.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+      const ended = yield* Fiber.join(putting);
+
+      assert.deepEqual(
+        {
+          failed: Exit.isFailure(ended),
+          snapshots: sandboxes.state.snapshots.length,
+          standing: sandboxes.state.sandboxes.has(name),
+        },
+        { failed: true, snapshots: 0, standing: true },
+      );
+    }),
+  );
+
   it.effect(
     "on a provider that keeps snapshots and could also pause is saved and deleted, never paused",
     () =>
@@ -563,7 +601,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
             ),
         };
 
-        yield* putAwaySandbox(watched, { ...resumed, session: sessionId });
+        yield* putAwaySandbox(watched, { ...resumed, session: sessionId }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        );
 
         const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(first !== undefined && second !== undefined && second !== first);
@@ -632,7 +672,9 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
             ),
         };
 
-        yield* putAwaySandbox(chatting, { ...resumed, session: sessionId });
+        yield* putAwaySandbox(chatting, { ...resumed, session: sessionId }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+        );
 
         const dropped = sandboxes.state.snapshots.at(-1)?.id;
         assert.ok(first !== undefined && dropped !== undefined && dropped !== first);
