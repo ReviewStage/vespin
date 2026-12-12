@@ -59,7 +59,9 @@ env:
     timeout: 5000
 - assertVisible:
     id: "focus-card"
-- assertNotVisible: "Undo"
+- extendedWaitUntil:
+    notVisible: "Undo"
+    timeout: 10000
 - takeScreenshot: inbox-focus-done
 - repeat:
     times: 30

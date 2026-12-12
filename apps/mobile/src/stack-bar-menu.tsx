@@ -148,7 +148,7 @@ export function barMenuItem(menu: BarMenu, rail: boolean): NativeStackHeaderItem
 export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
   if (!rail)
     return (
-      <Stack.Toolbar.View>
+      <Stack.Toolbar.View key={menu.label}>
         <StackBarMenu menu={menu} />
       </Stack.Toolbar.View>
     );
@@ -157,6 +157,7 @@ export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {
 
   return (
     <Stack.Toolbar.Menu
+      key={menu.label}
       icon={glyphSymbol(menu.symbol)}
       accessibilityLabel={item.label}
       disabled={item.disabled === true}

@@ -152,7 +152,6 @@ import {
   type ComponentProps,
   type ComponentType,
   createContext,
-  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -1423,11 +1422,7 @@ export const InboxFeedBar = memo(function InboxFeedBar({
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {subject.map((item) =>
-          isBarMenu(item) ? (
-            <Fragment key={item.label}>{stackBarMenu(item, rail)}</Fragment>
-          ) : (
-            stackAct(item, colors.TEXT)
-          ),
+          isBarMenu(item) ? stackBarMenu(item, rail) : stackAct(item, colors.TEXT),
         )}
         {menu === undefined ? null : stackBarMenu(menu, rail)}
       </Stack.Toolbar>
