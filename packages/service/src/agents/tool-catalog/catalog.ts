@@ -250,7 +250,6 @@ export interface CatalogTool<Name extends string = string> {
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
   readonly deferredFor?: ToolGate;
-  readonly unlistedFor?: ToolGate;
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
@@ -266,14 +265,7 @@ interface ToolSpec<Name extends string> {
 
 type Served = Pick<
   CatalogTool,
-  | "gates"
-  | "alwaysLoad"
-  | "deferredFor"
-  | "unlistedFor"
-  | "content"
-  | "watched"
-  | "refused"
-  | "variant"
+  "gates" | "alwaysLoad" | "deferredFor" | "content" | "watched" | "refused" | "variant"
 >;
 
 function served<const Name extends string>(
@@ -503,7 +495,7 @@ const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 const CATALOG = [
   served(INBOX_TOOLS.POST, postThreadDoor, {
     ...OWN_THREADS_LOADED,
-    unlistedFor: TOOL_GATE.MANAGER,
+    deferredFor: TOOL_GATE.MANAGER,
     variant: (_experiments, open) =>
       open.has(TOOL_GATE.MANAGER)
         ? MANAGER_POST_THREAD_TOOL
@@ -685,11 +677,7 @@ function shutGate(tool: CatalogTool, standing: AgentStanding): ToolGate | undefi
 export function offers(standing: AgentStanding, tool: ServedTool): boolean {
   const served = TOOL_CATALOG.get(tool);
 
-  if (served === undefined) return true;
-
-  if (served.unlistedFor !== undefined && standing.open.has(served.unlistedFor)) return false;
-
-  return shutGate(served, standing) === undefined;
+  return served === undefined || shutGate(served, standing) === undefined;
 }
 
 export function listedTool(
