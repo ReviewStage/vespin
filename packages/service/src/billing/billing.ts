@@ -430,7 +430,23 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
   );
 
   const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(workspace.id, member));
+
+  const earliestAgent = yield* hostedStoreOrUnavailable(
+    earliestWorkspaceAgent(workspace.id, member),
+  );
+
+  const earliestUsage = yield* hostedStoreOrUnavailable(
+    earliestWorkspaceUsage(workspace.id, member),
+  );
+
+  const earliest =
+    earliestAgent === undefined
+      ? earliestUsage
+      : earliestUsage === undefined
+        ? earliestAgent
+        : earliestAgent <= earliestUsage
+          ? earliestAgent
+          : earliestUsage;
 
   return {
     month: read.month,

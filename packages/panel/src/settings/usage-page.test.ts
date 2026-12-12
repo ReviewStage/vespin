@@ -659,7 +659,10 @@ test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, resp
   await vi.waitFor(() => {
     expect(container.textContent).toContain("Cloud sandbox hours");
     expect(container.textContent).toContain("5 h");
-    expect(container.textContent).toContain("Billed at cost in Settings › Billing");
+    expect(container.textContent).toContain("Settings › Billing");
+    expect(
+      container.querySelector('[title="Billed at cost in Settings › Billing"]'),
+    ).not.toBeNull();
   });
 
   const sandboxToggle = Array.from(container.querySelectorAll("button")).find(

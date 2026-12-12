@@ -699,6 +699,20 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             billedMinutes: 30,
           },
         ]);
+
+        const priorCharge = {
+          ...sessionCharge(acme, owner, 50_000),
+          occurredAt: new Date("2026-09-15T12:00:00Z"),
+        };
+
+        yield* recordUsageCharges([priorCharge]);
+
+        const withPrior = yield* billingTokens(owner, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+        }).pipe(Effect.provide(catalog));
+
+        expect(withPrior.months).toContain("2026-09");
       }),
   );
 
