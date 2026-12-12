@@ -18,25 +18,16 @@
   ],
   "packages/panel/src/desktop/agent-list-row.tsx": [
     "packages/panel/src/desktop/agent-actions.tsx",
-    "packages/panel/src/desktop/sidebar-sections.tsx",
-    "packages/panel/src/desktop/task-actions.tsx",
-    "packages/panel/src/desktop/task-card.tsx",
-    "packages/panel/src/desktop/task-row-parts.tsx",
-    "packages/panel/src/tasks/pull-request-card.tsx"
+    "packages/panel/src/desktop/sidebar-sections.tsx"
   ],
-  "packages/panel/src/desktop/manager-row.tsx": [
-    "packages/panel/src/desktop/agent-list-row.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx"
-  ],
+  "packages/panel/src/desktop/manager-row.tsx": ["packages/panel/src/desktop/agent-list-row.tsx"],
   "packages/panel/src/desktop/sidebar-agent-rows.tsx": [
     "packages/panel/src/desktop/agent-list-row.tsx",
-    "packages/panel/src/desktop/manager-row.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx"
+    "packages/panel/src/desktop/manager-row.tsx"
   ],
   "packages/panel/src/desktop/sidebar-sections.tsx": [
     "packages/panel/src/desktop/sidebar-agent-rows.tsx"
   ],
-  "packages/panel/src/desktop/strip-tabs.tsx": ["packages/panel/src/desktop/agent-actions.tsx"],
   "packages/panel/src/desktop/tab-card.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/agent-ref.tsx",
@@ -44,24 +35,6 @@
     "packages/panel/src/tasks/chip-cards.tsx",
     "packages/panel/src/tasks/page-card.tsx",
     "packages/panel/src/tasks/pull-request-card.tsx"
-  ],
-  "packages/panel/src/desktop/task-actions.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/desktop/task-row-parts.tsx",
-    "packages/panel/src/tasks/description-body.tsx",
-    "packages/panel/src/tasks/edit-ref.tsx",
-    "packages/panel/src/tasks/following-chip.tsx",
-    "packages/panel/src/tasks/task-standing.tsx"
-  ],
-  "packages/panel/src/desktop/task-card.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx",
-    "packages/panel/src/tasks/chip-cards.tsx",
-    "packages/panel/src/tasks/task-standing.tsx"
-  ],
-  "packages/panel/src/desktop/task-row-parts.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/task-standing.tsx"
   ],
   "packages/panel/src/entities/entity-card.tsx": [
     "packages/panel/src/actor-ref.tsx",
@@ -88,11 +61,6 @@
     "packages/panel/src/links-at-hand.ts"
   ],
   "packages/panel/src/tasks/add-to-description.tsx": ["packages/panel/src/tasks/task-mentions.tsx"],
-  "packages/panel/src/tasks/agent-menu-row.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx",
-    "packages/panel/src/tasks/mentioned-agent-card.tsx"
-  ],
   "packages/panel/src/tasks/agent-pictures.tsx": [
     "packages/panel/src/tasks/add-to-description.tsx"
   ],
@@ -112,38 +80,6 @@
     "packages/panel/src/tasks/page-card.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/comment-editor.tsx": ["packages/panel/src/tasks/markdown-editor.tsx"],
-  "packages/panel/src/tasks/composer-pickers.tsx": [
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/mention-picker.tsx",
-    "packages/panel/src/tasks/skill-chip.tsx",
-    "packages/panel/src/tasks/skill-picker.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
-  "packages/panel/src/tasks/computer-permission-note.tsx": [
-    "packages/panel/src/tasks/transcript-blocks.tsx"
-  ],
-  "packages/panel/src/tasks/description-body.tsx": [
-    "packages/panel/src/tasks/description-document-editor.tsx",
-    "packages/panel/src/tasks/document-frame.tsx",
-    "packages/panel/src/tasks/edit-ref.tsx",
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/task-standing.tsx",
-    "packages/panel/src/tasks/use-description-editing.ts"
-  ],
-  "packages/panel/src/tasks/description-document-editor.tsx": [
-    "packages/panel/src/tasks/editor-pictures.tsx",
-    "packages/panel/src/tasks/markdown-editor.tsx",
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx",
-    "packages/panel/src/tasks/use-description-editing.ts"
-  ],
-  "packages/panel/src/tasks/document-frame.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/tasks/edit-ref.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/agent-ref.tsx"
-  ],
-  "packages/panel/src/tasks/editor-pictures.tsx": ["packages/panel/src/tasks/document-frame.tsx"],
   "packages/panel/src/tasks/following-chip.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/member-rows.tsx"
@@ -169,30 +105,12 @@
   ],
   "packages/panel/src/tasks/machine-not-run.tsx": ["packages/panel/src/actor-ref.tsx"],
   "packages/panel/src/tasks/manager-card.tsx": ["packages/panel/src/tasks/agent-tab-card.tsx"],
-  "packages/panel/src/tasks/markdown-editor.tsx": [
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/mention-picker.tsx"
-  ],
   "packages/panel/src/tasks/mention-chip.tsx": [
     "packages/panel/src/entities/entity-card.tsx",
     "packages/panel/src/entities/entity-mark.tsx",
     "packages/panel/src/tasks/chip-cards.tsx",
     "packages/panel/src/tasks/inbox-item-chip.tsx",
     "packages/panel/src/tasks/pull-request-card.tsx",
-    "packages/panel/src/tasks/workspace-machines.tsx"
-  ],
-  "packages/panel/src/tasks/mention-picker.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/entities/entity-card.tsx",
-    "packages/panel/src/entities/entity-mark.tsx",
-    "packages/panel/src/member-rows.tsx",
-    "packages/panel/src/tasks/agent-menu-row.tsx",
-    "packages/panel/src/tasks/agent-pictures.tsx",
-    "packages/panel/src/tasks/computer-permission-note.tsx",
-    "packages/panel/src/tasks/inbox-item-chip.tsx",
-    "packages/panel/src/tasks/inbox-item-parts.tsx",
-    "packages/panel/src/tasks/page-card.tsx",
-    "packages/panel/src/tasks/task-standing.tsx",
     "packages/panel/src/tasks/workspace-machines.tsx"
   ],
   "packages/panel/src/tasks/mentioned-agent-card.tsx": [
@@ -202,22 +120,7 @@
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/message-box.tsx": ["packages/panel/src/tasks/composer-pickers.tsx"],
-  "packages/panel/src/tasks/page-card.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/page-pane.tsx"
-  ],
-  "packages/panel/src/tasks/page-pane.tsx": [
-    "packages/panel/src/desktop/strip-tabs.tsx",
-    "packages/panel/src/tasks/page-review.tsx"
-  ],
-  "packages/panel/src/tasks/page-review.tsx": ["packages/panel/src/tasks/review-panel.tsx"],
-  "packages/panel/src/tasks/pending-comments.tsx": [
-    "packages/panel/src/actor-ref.tsx",
-    "packages/panel/src/tasks/pull-request-people.tsx",
-    "packages/panel/src/tasks/pull-request-thread-actions.tsx",
-    "packages/panel/src/tasks/reply-form.tsx"
-  ],
+  "packages/panel/src/tasks/page-card.tsx": ["packages/panel/src/actor-ref.tsx"],
   "packages/panel/src/tasks/pull-request-card.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/agent-published.tsx",
@@ -225,24 +128,11 @@
     "packages/panel/src/tasks/pull-request-people.tsx"
   ],
   "packages/panel/src/tasks/pull-request-people.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/tasks/pull-request-thread-actions.tsx": [
-    "packages/panel/src/tasks/comment-editor.tsx"
-  ],
   "packages/panel/src/tasks/reply-button-link.tsx": [
     "packages/panel/src/tasks/fork-action.tsx",
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/reply-form.tsx": ["packages/panel/src/tasks/comment-editor.tsx"],
-  "packages/panel/src/tasks/review-panel.tsx": [
-    "packages/panel/src/tasks/message-box.tsx",
-    "packages/panel/src/tasks/pending-comments.tsx"
-  ],
-  "packages/panel/src/tasks/skill-chip.tsx": [
-    "packages/panel/src/tasks/agent-pictures.tsx",
-    "packages/panel/src/tasks/transcript-blocks.tsx"
-  ],
-  "packages/panel/src/tasks/skill-picker.tsx": ["packages/panel/src/tasks/mention-picker.tsx"],
   "packages/panel/src/tasks/strip-tab-kinds.ts": [
     "packages/panel/src/tasks/tab-look.tsx",
     "packages/panel/src/tasks/use-main-tabs.ts",
@@ -265,7 +155,6 @@
     "packages/panel/src/tasks/reply-button-link.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/use-description-editing.ts": ["packages/panel/src/tasks/edit-ref.tsx"],
   "packages/panel/src/tasks/use-main-tabs.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
   "packages/panel/src/tasks/use-side-panel.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
   "packages/panel/src/tasks/workspace-machines.tsx": ["packages/panel/src/actor-ref.tsx"],
