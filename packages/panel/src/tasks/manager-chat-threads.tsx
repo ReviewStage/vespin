@@ -28,8 +28,19 @@ import { useOpenLink } from "./use-open-link.js";
 
 export const THREAD_WORDS = CHAT_THREAD_WORDS;
 
-function PersonFace({ userId, name }: { userId: string | null; name: string }): ReactNode {
-  const actor = usePerson(userId === null ? undefined : { userId, name });
+function PersonFace({
+  userId,
+  name,
+  picture,
+}: {
+  userId: string | null;
+  name: string;
+  picture: string | undefined;
+}): ReactNode {
+  const actor = usePerson(
+    userId === null ? undefined : { userId, name },
+    userId === null && picture !== undefined ? { name, picture } : undefined,
+  );
 
   return <ActorMark actor={actor} size={ACTOR_SIZE.ROW} />;
 }
@@ -46,7 +57,7 @@ function replierFaces(
         <ManagerFace face={face} size={MANAGER_FACE_SIZE.ROW} />
       )
     ) : (
-      <PersonFace userId={replier.userId} name={replier.name} />
+      <PersonFace userId={replier.userId} name={replier.name} picture={replier.picture} />
     ),
   );
 }
