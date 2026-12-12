@@ -13,7 +13,7 @@ import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
 import { Sandbox } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
-import { AGENT_TAG, agentTag } from "./agent-sandbox-open.js";
+import { AGENT_TAG } from "./agent-sandbox-open.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
 import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
 
@@ -50,7 +50,7 @@ const byAgent = (rows: readonly HostSandbox[]) => {
   const grouped = new Map<string | undefined, HostSandbox[]>();
 
   for (const row of rows) {
-    const agentId = agentTag(row.tags);
+    const agentId = row.tags[AGENT_TAG];
     grouped.set(agentId, [...(grouped.get(agentId) ?? []), row]);
   }
 

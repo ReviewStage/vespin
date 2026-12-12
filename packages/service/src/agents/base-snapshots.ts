@@ -1,21 +1,22 @@
 import { createHash } from "node:crypto";
+import { BASE_SNAPSHOT_STATE } from "@repo/database/base-snapshot-vocabulary";
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type BaseSnapshotKey,
   baseSnapshotBuildFailed,
+  baseSnapshotBuildOf,
   baseSnapshotBuilt,
   baseSnapshotExpired,
   claimBaseSnapshotBuild,
   readyBaseSnapshotFor,
 } from "@repo/database/models/base-snapshots";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
   ImageNotReady,
+  isSandboxError,
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
-  SNAPSHOTS_KEPT,
   touchedWhileOpen,
 } from "@repo/sandbox";
 import { send } from "@vercel/queue";
@@ -68,6 +69,8 @@ const IMAGE_MISSING = "the agents' image could not be read";
 
 const BASE_UNREAD = "the base snapshot could not be read";
 
+const BUILD_REFUSED = "the sandbox image could not be built";
+
 const buildMessageSchema = Schema.Struct({ provisionHash: Schema.String, vcpus: Schema.Number });
 
 type BaseSnapshotMessage = typeof buildMessageSchema.Type;
@@ -104,13 +107,22 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
     Sandbox,
     (sandbox): BaseSnapshotKey => ({
       provider: sandbox.provider,
+      namespace: sandbox.namespace,
       provisionHash: provision.hash,
-      vcpus: vcpus ?? SANDBOX_SIZE.VCPUS,
+      vcpus: vcpus ?? sandbox.defaultVcpus,
     }),
   );
 
 const staleBefore = (now: Date) =>
   new Date(now.getTime() - Duration.toMillis(BASE_SNAPSHOT_BUILD.STALE_AFTER));
+
+const buildFailure = (failure: { readonly _tag: string }) => {
+  if (failure instanceof BaseSnapshotUnprovisioned) {
+    return `provisioning exited ${failure.exitCode}`;
+  }
+
+  return isSandboxError(failure) ? failure.message : failureKind(failure);
+};
 
 const filesUnder = (folder: string, files: readonly ImageFile[]) =>
   files.map((file) => ({
@@ -128,19 +140,12 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       ...filesUnder(`${PROVISION_DIRECTORY}/${AGENT_RUNNER_FOLDER}`, runner),
     ]);
 
-    const ran = yield* api
-      .run(running, {
-        command: "sudo",
-        args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
-        cwd: "/",
-      })
-      .pipe(
-        Effect.timeoutOrElse({
-          duration: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
-          orElse: () =>
-            Effect.fail(new SandboxUnavailable({ detail: "provisioning outlasted its bound" })),
-        }),
-      );
+    const ran = yield* api.run(running, {
+      command: "sudo",
+      args: ["-n", "bash", `${PROVISION_DIRECTORY}/${PROVISION_FILE.SCRIPT}`],
+      cwd: "/",
+      within: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
+    });
 
     if (ran.exitCode !== 0) {
       return yield* new BaseSnapshotUnprovisioned({
@@ -149,7 +154,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       });
     }
 
-    return yield* api.snapshot(running, BASE_SNAPSHOT_BUILD.EXPIRES_AFTER);
+    return yield* api.snapshot(running);
   }).pipe(Effect.scoped);
 
 const builtSnapshot = (
@@ -160,19 +165,18 @@ const builtSnapshot = (
 ) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
-    const name = buildSandboxName(key, claimedAt);
     const runner = yield* files.runner;
 
     const created = yield* api.create({
-      name,
+      label: buildSandboxName(key, claimedAt),
       from: { blank: true },
       tags: { [BUILD_TAG.PURPOSE]: BUILD_TAG.BASE_SNAPSHOT },
       vcpus: key.vcpus,
       env: {},
     });
 
-    return yield* provisioned({ name, running: created.running }, provision, runner).pipe(
-      Effect.ensuring(Effect.ignore(api.delete(name, SNAPSHOTS_KEPT))),
+    return yield* provisioned(created, provision, runner).pipe(
+      Effect.ensuring(Effect.ignore(api.delete(created.name))),
     );
   }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
 
@@ -205,7 +209,7 @@ const consumeBaseSnapshotBuild = (
           ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.stderrTail}`
           : `a base snapshot build failed: ${failureKind(built.failure)}`,
       );
-      yield* baseSnapshotBuildFailed(key, claimedAt, settledAt);
+      yield* baseSnapshotBuildFailed(key, claimedAt, settledAt, buildFailure(built.failure));
 
       return QUEUE_ACKNOWLEDGED;
     }
@@ -284,6 +288,33 @@ export const baseSnapshotBuildsFromEnvironment = Layer.effect(
   ),
 );
 
+const waitedOn = (key: BaseSnapshotKey) =>
+  Effect.gen(function* () {
+    const build = yield* baseSnapshotBuildOf(key).pipe(
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: BASE_UNREAD })),
+    );
+
+    const now = yield* DateTime.nowAsDate;
+
+    if (Option.isNone(build)) return yield* new ImageNotReady({});
+    const { state, failure, buildStartedAt, updatedAt } = build.value;
+
+    if (state === BASE_SNAPSHOT_STATE.FAILED && updatedAt > staleBefore(now)) {
+      return yield* new SandboxUnavailable({
+        retryable: false,
+        detail: failure === null ? BUILD_REFUSED : `${BUILD_REFUSED}: ${failure}`,
+      });
+    }
+
+    if (state !== BASE_SNAPSHOT_STATE.BUILDING) return yield* new ImageNotReady({});
+
+    return yield* new ImageNotReady({
+      buildingForMinutes: Math.floor(
+        Duration.toMinutes(Duration.millis(now.getTime() - buildStartedAt.getTime())),
+      ),
+    });
+  });
+
 const chosenBase = (provision: Provision, vcpus: number | undefined) =>
   Effect.gen(function* () {
     const key = yield* keyFor(provision, vcpus);
@@ -303,16 +334,22 @@ const chosenBase = (provision: Provision, vcpus: number | undefined) =>
       );
     }
 
-    if (Option.isNone(chosen)) return yield* new ImageNotReady({});
+    if (Option.isNone(chosen)) return yield* waitedOn(key);
 
-    return { snapshotId: chosen.value.snapshotId, holdsUser: true } satisfies AgentSnapshotSource;
+    return { snapshotId: chosen.value.snapshotId } satisfies AgentSnapshotSource;
   });
 
 const expiredRebuilt = (provision: Provision, snapshotId: string) =>
   Effect.gen(function* () {
     const sandbox = yield* Sandbox;
     const now = new Date(yield* Clock.currentTimeMillis);
-    const expired = yield* baseSnapshotExpired(sandbox.provider, snapshotId, now);
+
+    const expired = yield* baseSnapshotExpired(
+      { provider: sandbox.provider, namespace: sandbox.namespace },
+      snapshotId,
+      now,
+    );
+
     const builds = yield* BaseSnapshotBuilds;
 
     yield* Effect.forEach(

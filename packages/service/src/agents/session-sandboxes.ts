@@ -36,9 +36,9 @@ import {
 import { AUTH_DEPLOYMENT_ENVIRONMENT, DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
-import { SESSION_TAG } from "./agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
+import { sandboxHome } from "./sandbox-home.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const ARCHIVE_DELETE = {
@@ -62,19 +62,13 @@ export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionS
 
 function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   return {
-    deleteFor: ({ sessionId, instanceId, savedAs }) =>
+    deleteFor: ({ instanceId, savedAs }) =>
       Effect.gen(function* () {
-        const tagged = (yield* api.listTagged(SESSION_TAG, sessionId)).map(
-          (sandbox) => sandbox.name,
-        );
-
-        const names = new Set(instanceId === undefined ? tagged : [instanceId, ...tagged]);
-
-        for (const name of names) yield* api.delete(name);
+        if (instanceId !== undefined) yield* api.delete(instanceId);
 
         if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
 
-        return names.size;
+        return instanceId === undefined ? 0 : 1;
       }),
   };
 }
@@ -114,7 +108,6 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
 });
 
 export interface WorkspaceSeedLeft {
-  readonly builder: string;
   readonly snapshotId: string | undefined;
 }
 
@@ -132,15 +125,9 @@ const seedPartDeleted = <E extends { readonly _tag: string }, R>(
 
 const seedDeleted = (seed: WorkspaceSeedLeft) =>
   Effect.flatMap(Sandbox, (sandbox) =>
-    Effect.all(
-      [
-        seedPartDeleted(sandbox.delete(seed.builder)),
-        seed.snapshotId === undefined
-          ? Effect.void
-          : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
-      ],
-      { concurrency: 2, discard: true },
-    ),
+    seed.snapshotId === undefined
+      ? Effect.void
+      : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
   );
 
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -250,7 +237,7 @@ const releasedHolding = (sandboxName: string) =>
 
     const api = yield* Sandbox;
     yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
-    const saved = yield* instanceSnapshotOf(row.value.agentId, sandboxName);
+    const saved = yield* instanceSnapshotOf(yield* sandboxHome, row.value.agentId, sandboxName);
 
     if (Option.isSome(saved)) {
       yield* api.deleteSnapshot(saved.value.snapshotId);

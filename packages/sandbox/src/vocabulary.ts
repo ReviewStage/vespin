@@ -1,5 +1,5 @@
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
-import { Data, type Redacted } from "effect";
+import { Data, type Duration } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -15,6 +15,8 @@ export const UP_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
   SANDBOX_STATUS.RUNNING,
 ]);
 
+export const SANDBOX_ROUTED_PORT = 9400;
+
 export const COMMAND_GONE = "gone";
 
 export type CommandExit = number | null | typeof COMMAND_GONE;
@@ -26,19 +28,15 @@ export const SANDBOX_CALL = {
   CMD: "cmd",
   LOGS: "logs",
   KILL: "kill",
-  TAGS: "tags",
   GET: "get",
-  LIST: "list",
-  SESSIONS: "sessions",
+  RESUME: "resume",
   DELETE: "delete",
-  STOP: "stop",
   RUN: "run",
   TOUCH: "touch",
   NETWORK_POLICY: "network-policy",
-  INTERACTIVE: "interactive",
+  PAUSE: "pause",
   SNAPSHOT: "snapshot",
-  PORTS: "ports",
-  RESIZE: "resize",
+  ROUTE: "route",
 } as const;
 
 export type SandboxCall = (typeof SANDBOX_CALL)[keyof typeof SANDBOX_CALL];
@@ -86,9 +84,24 @@ export class SandboxEnding extends Data.TaggedError("SandboxEnding")<{
 
 export class ImageNotReady extends Data.TaggedError("ImageNotReady")<{
   readonly call?: SandboxCall;
+  readonly buildingForMinutes?: number;
 }> {
   override get message(): string {
-    return `${asked(this.call)} failed: image not ready`;
+    if (this.buildingForMinutes === undefined) return `${asked(this.call)} failed: image not ready`;
+
+    return `the sandbox image is still building (started ${this.buildingForMinutes} min ago); send the message again in a few minutes`;
+  }
+}
+
+export class SandboxPlanLimit extends Data.TaggedError("SandboxPlanLimit")<{
+  readonly call?: SandboxCall;
+  readonly code: string;
+  readonly detail?: string;
+}> {
+  override get message(): string {
+    const refused = `the sandbox provider refused: plan limit (\`${this.code}\`)`;
+
+    return this.detail === undefined ? refused : `${refused}: ${this.detail}`;
   }
 }
 
@@ -140,7 +153,8 @@ export type SandboxError =
   | SnapshotGone
   | SandboxEnding
   | ImageNotReady
-  | SandboxNameTaken;
+  | SandboxNameTaken
+  | SandboxPlanLimit;
 
 const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SandboxUnavailable",
@@ -148,6 +162,7 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
   "SnapshotGone",
   "SandboxEnding",
   "ImageNotReady",
+  "SandboxPlanLimit",
   "SandboxNameTaken",
   "SandboxUnsupported",
 ]);
@@ -155,10 +170,6 @@ const SANDBOX_ERROR_TAGS: ReadonlySet<string> = new Set([
 export function isSandboxError(failure: { readonly _tag: string }): failure is SandboxError {
   return SANDBOX_ERROR_TAGS.has(failure._tag);
 }
-
-export const SNAPSHOTS_KEPT = { snapshots: true } as const;
-
-export type SnapshotsKept = typeof SNAPSHOTS_KEPT;
 
 export interface SandboxRoute {
   readonly port: number;
@@ -169,40 +180,9 @@ export interface ListedSandbox {
   readonly name: string;
   readonly status?: SandboxStatus | undefined;
   readonly running?: string | undefined;
-  readonly tags?: Readonly<Record<string, string>> | undefined;
-  readonly snapshotId?: string | undefined;
   readonly createdAt?: number | undefined;
-  readonly timeout?: number | undefined;
   readonly vcpus?: number | undefined;
-  readonly expiresAt?: number | undefined;
-  readonly routes?: readonly SandboxRoute[] | undefined;
   readonly provider?: SandboxProviderKey | undefined;
-}
-
-export const SESSION_END = {
-  STOPPED: "stopped",
-  FAILED: "failed",
-  ABORTED: "aborted",
-} as const;
-
-export type SessionEnd = (typeof SESSION_END)[keyof typeof SESSION_END];
-
-export interface SandboxSession {
-  readonly id: string;
-  readonly sandboxName: string | undefined;
-  readonly ended: SessionEnd | undefined;
-  readonly status: string;
-  readonly region: string;
-  readonly vcpus: number;
-  readonly memoryMb: number;
-  readonly createdAt: number;
-  readonly startedAt: number | undefined;
-  readonly stoppedAt: number | undefined;
-  readonly durationMs: number | undefined;
-  readonly activeCpuMs: number | undefined;
-  readonly networkTransfer:
-    | { readonly ingressBytes: number; readonly egressBytes: number }
-    | undefined;
 }
 
 export interface OpenedSandbox extends ListedSandbox {
@@ -216,15 +196,17 @@ export interface SandboxRunning {
 
 export type SandboxTarget = string | SandboxRunning;
 
+export const SANDBOX_IDS = {
+  LABELED: "labeled",
+  OPAQUE: "opaque",
+} as const;
+
+export type SandboxIds = (typeof SANDBOX_IDS)[keyof typeof SANDBOX_IDS];
+
 export interface CommandRun {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-}
-
-export interface InteractiveShell {
-  readonly url: string;
-  readonly token: Redacted.Redacted;
 }
 
 interface HeaderRule {
@@ -242,32 +224,31 @@ export interface CommandAsk {
   readonly args: readonly string[];
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string>>;
+  readonly within?: Duration.Duration;
 }
 
 export type DetachedCommandAsk = CommandAsk &
   ({ readonly sudo: boolean } | { readonly user: string });
 
-export type SandboxSource =
-  | { readonly blank: true }
-  | { readonly image: string }
-  | { readonly snapshotId: string };
-
-export interface SandboxUser {
-  readonly name: string;
-  readonly homeFolders: readonly string[];
-}
+export type SandboxSource = { readonly blank: true } | { readonly snapshotId: string };
 
 export interface SandboxCreate {
-  readonly name: string;
+  readonly label: string;
   readonly provider?: SandboxProviderKey;
   readonly from: SandboxSource;
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus?: number;
   readonly env: Readonly<Record<string, string>>;
-  readonly user?: SandboxUser;
 }
 
-export type SandboxGetOrCreate = SandboxCreate;
+export interface SandboxGetOrCreate extends SandboxCreate {
+  readonly id?: string | undefined;
+}
+
+export interface SandboxGotOrCreated {
+  readonly sandbox: OpenedSandbox;
+  readonly created: boolean;
+}
 
 export interface SandboxFile {
   readonly path: string;

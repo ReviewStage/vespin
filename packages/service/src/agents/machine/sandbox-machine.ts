@@ -22,7 +22,6 @@ import {
 } from "@repo/database/models/agent-runner-record";
 import { forgetSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
-import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
@@ -33,7 +32,6 @@ import {
   type CloudSetupScript,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
-  type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
@@ -58,17 +56,14 @@ import {
   Predicate,
   Redacted,
   Result,
-  Tracer,
 } from "effect";
-import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
+  type AgentSandbox,
   agentSandboxOf,
   agentSandboxTags,
-  agentTag,
   isRecordedSandbox,
-  legacySandboxOf,
   openAgentSandbox,
   putAwaySandbox,
   recordedSandboxName,
@@ -108,6 +103,7 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
+import { offeredVcpus } from "../sandbox-home.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedBootStep,
@@ -158,7 +154,6 @@ import {
 import {
   handoverWarned,
   repositorySandboxOver,
-  runUnder,
   type SandboxRunner,
   WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
@@ -310,8 +305,9 @@ function setupExits(
 
 const workspaceVcpusOf = (
   agent: Agent,
+  unchosen: SandboxVcpus,
 ): Effect.Effect<SandboxVcpus | undefined, never, DatabaseServices> =>
-  readWorkspaceSandboxVcpus(agent.organizationId).pipe(
+  readWorkspaceSandboxVcpus(agent.organizationId, unchosen).pipe(
     Effect.catch((failure) =>
       Effect.as(
         Effect.logWarning(`an agent's sandbox size was not read: ${failure._tag}`),
@@ -323,8 +319,6 @@ const workspaceVcpusOf = (
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
 
 const HOME_NOT_WRITTEN = "the agent's home files could not be written";
-
-const OWNER_NOT_RECORDED = "the sandbox's workspace could not be recorded";
 
 const READ_EXIT = { NO_FILE: 3 } as const;
 
@@ -384,7 +378,7 @@ interface CreateAttempt {
 const FROM_IMAGE: CreateAttempt = { from: CREATED_FROM.IMAGE, snapshot: undefined };
 
 function heldSnapshot(snapshotId: string): AgentSnapshotSource {
-  return { snapshotId, holdsUser: true };
+  return { snapshotId };
 }
 
 function seedBaseOf(attempt: CreateAttempt): string | undefined {
@@ -452,7 +446,7 @@ function recordedIn(
 
 function runnerInSession(
   session: string,
-  sandbox: ListedSandbox,
+  sandbox: AgentSandbox,
   record: AgentRunnerRecord,
 ): RecordedRunner | undefined {
   const { sandboxSessionId, commandId } = record;
@@ -474,13 +468,13 @@ function runnerInSession(
 
 interface KeptPlace {
   readonly userId: string;
-  readonly sandbox: ListedSandbox;
+  readonly sandbox: AgentSandbox;
 }
 
 function foundOf(
   userId: string,
   session: string,
-  sandbox: ListedSandbox,
+  sandbox: AgentSandbox,
   record: Option.Option<AgentRunnerRecord>,
 ): FoundPlace {
   const own = Option.getOrUndefined(
@@ -497,7 +491,7 @@ function foundOf(
   return {
     machine: AGENT_MACHINE.VERCEL,
     session,
-    agentId: agentTag(sandbox.tags),
+    agentId: sandbox.agentId,
     name: nameOfSandbox(sandbox.name),
     running,
     runner: own === undefined ? undefined : runnerInSession(session, sandbox, own),
@@ -654,9 +648,6 @@ export function sandboxLifecycle(
 
     discard: (found) =>
       Effect.gen(function* () {
-        const legacy = yield* legacySandboxOf(api, found.session, found.name);
-
-        if (legacy !== undefined) yield* api.delete(legacy.name);
         yield* api.delete(found.name);
         yield* savedSnapshotDeleted(api, found.session);
         yield* recordedSandboxDiscarded(found.name);
@@ -665,7 +656,7 @@ export function sandboxLifecycle(
 
         if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
         yield* forgetSessionSandbox(found.session, recorded ?? found.name);
-      }),
+      }).pipe(Effect.provideService(Sandbox, api)),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
 
@@ -919,6 +910,15 @@ export function sandboxMachine(
       );
     });
 
+  const setUpFailedDeleted = (name: string) =>
+    api
+      .delete(name)
+      .pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(`a sandbox whose set-up failed was not deleted: ${failure._tag}`),
+        ),
+      );
+
   const gotOn = (
     agent: Agent,
     sessionId: string,
@@ -927,63 +927,38 @@ export function sandboxMachine(
   ) =>
     Effect.gen(function* () {
       const context = yield* Effect.context<DatabaseServices>();
-      const parent = yield* Effect.serviceOption(Tracer.ParentSpan);
       const later = yield* Effect.serviceOption(AfterResponse);
-      let refused: CheckoutRefused | undefined;
-      const vcpus = yield* workspaceVcpusOf(agent);
-      const sandboxName = yield* settledSandboxName(sessionId, agent.id);
 
-      yield* recordSandboxOwner({
-        sandboxName,
-        organizationId: agent.organizationId,
+      const { sandbox, created } = yield* openAgentSandbox({
+        sessionId,
         agentId: agent.id,
-        userId: agent.userId,
-        createdAt: yield* DateTime.nowAsDate,
-      }).pipe(
-        Effect.andThen(bookSandboxUsageCheck(sandboxName)),
-        Effect.mapError(
-          () => new SandboxUnavailable({ retryable: true, detail: OWNER_NOT_RECORDED }),
-        ),
-      );
+        tags: agentSandboxTags(sessionId, agent),
+        vcpus: yield* workspaceVcpusOf(agent, offeredVcpus(api.defaultVcpus)),
+        ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
+        provider: agent.sandboxProvider ?? undefined,
+        ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
+        ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
+      }).pipe(Effect.provideService(Sandbox, api));
 
-      const { sandbox, created } = yield* openAgentSandbox(
-        {
-          sessionId,
-          name: sandboxName,
-          tags: agentSandboxTags(sessionId, agent),
-          vcpus,
-          ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
-          ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
-          ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
-          ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
-        },
-        (opened) =>
-          runUnder(
-            run,
-            parent,
-            (checkout === undefined
-              ? workspaceHanded(runningOf(opened))
-              : checkedOutIn(context, later, checkout, attempt, runningOf(opened))
-            ).pipe(
-              Effect.tapError((failure) =>
-                Effect.sync(() => {
-                  if (failure instanceof CheckoutRefused) refused = failure;
-                }),
-              ),
-            ),
-          ),
-      ).pipe(
-        Effect.provideService(Sandbox, api),
-        Effect.mapError((failure) => refused ?? failure),
-      );
+      const opened = runningOf(sandbox);
+
+      if (created) {
+        yield* recordedSandboxBooting(agent.id, opened.name);
+
+        yield* (
+          checkout === undefined
+            ? workspaceHanded(opened)
+            : checkedOutIn(context, later, checkout, attempt, opened)
+        ).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)));
+      }
 
       yield* recordedSandboxOpen(
         agent.id,
-        sandboxName,
+        opened.name,
         created && attempt.from !== CREATED_FROM.SAVED,
       );
 
-      return { ...runningOf(sandbox), created, from: attempt.from };
+      return { ...opened, created, from: attempt.from };
     });
 
   const openedFromFirst = (
@@ -1042,7 +1017,10 @@ export function sandboxMachine(
         SANDBOX_CAPABILITY.SNAPSHOT,
       );
 
-      const source = snapshots ? agent.startedFrom?.snapshot : undefined;
+      const source =
+        snapshots && (agent.startedFrom?.snapshotNamespace ?? "") === api.namespace
+          ? agent.startedFrom?.snapshot
+          : undefined;
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1205,6 +1183,7 @@ export function sandboxMachine(
         Effect.tapError(() =>
           withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
         ),
+        Effect.provideService(Sandbox, api),
       ),
 
     resume: (found, agent) =>
@@ -1252,6 +1231,7 @@ export function sandboxMachine(
             recordedSandboxBootFailed(sandboxName),
           ),
         ),
+        Effect.provideService(Sandbox, api),
       ),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>

@@ -4,9 +4,9 @@ import { it } from "@effect/vitest";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Effect, Layer, Option } from "effect";
 import {
@@ -32,7 +32,7 @@ const SANDBOX_NAME = "agent-sandbox-copy-fixture";
 const recordedSandbox = (agentId: string) =>
   adoptedSessionSandbox(
     { sessionId: SESSION, agentId, recordedAt: new Date(0) },
-    { provider: SANDBOX_PROVIDER.VERCEL, instanceId: SANDBOX_NAME },
+    { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
   );
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
@@ -89,6 +89,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(yield* held, false);
         yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
           Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
+          Effect.provide(sandbox.layer),
         );
 
         assert.equal(yield* held, true);
@@ -116,6 +117,12 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.ok(written?.ask.args.every((arg) => !arg.includes("Authorization")));
         const detached = sandbox.state.commands.find((each) => each.detached);
         assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
+        assert.ok(detached !== undefined && "user" in detached.ask);
+        assert.equal(detached.ask.user, "agent");
+        assert.equal(
+          sandbox.state.sent.some((line) => line.includes("Authorization")),
+          false,
+        );
 
         const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));

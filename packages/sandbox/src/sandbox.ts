@@ -1,11 +1,9 @@
 import { Context, Duration, Effect, Schedule, type Scope } from "effect";
-import type { WebSocket } from "ws";
 import {
   type CommandAsk,
   type CommandExit,
   type CommandRun,
   type DetachedCommandAsk,
-  type InteractiveShell,
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_STATUS,
@@ -13,37 +11,31 @@ import {
   type SandboxError,
   type SandboxFile,
   type SandboxGetOrCreate,
+  type SandboxGotOrCreated,
+  type SandboxIds,
   type SandboxRoute,
   type SandboxRunning,
-  type SandboxSession,
   type SandboxTarget,
-  type SnapshotsKept,
 } from "./vocabulary.js";
 
 export interface SandboxService {
   readonly provider: string;
-  readonly listTagged: (
-    tag: string,
-    value: string,
-  ) => Effect.Effect<readonly ListedSandbox[], SandboxError>;
-  readonly sessionsOf: (name: string) => Effect.Effect<readonly SandboxSession[], SandboxError>;
+  readonly namespace: string;
+  readonly ids: SandboxIds;
+  readonly defaultVcpus: number;
+  readonly untouchedLifetime: Duration.Duration | undefined;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
-    onCreate?: (created: OpenedSandbox) => Promise<void>,
-  ) => Effect.Effect<OpenedSandbox, SandboxError>;
-  readonly delete: (name: string, keeping?: SnapshotsKept) => Effect.Effect<void, SandboxError>;
-  readonly stop: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
-  readonly updateTags: (
-    name: string,
-    tags: Readonly<Record<string, string>>,
-  ) => Effect.Effect<void, SandboxError>;
-  readonly updatePorts: (
-    name: string,
-    ports: readonly number[],
-  ) => Effect.Effect<readonly SandboxRoute[], SandboxError>;
+  ) => Effect.Effect<SandboxGotOrCreated, SandboxError>;
+  readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
+  readonly route: (
+    target: SandboxTarget,
+    port: number,
+  ) => Effect.Effect<SandboxRoute, SandboxError>;
   readonly run: (target: SandboxTarget, ask: CommandAsk) => Effect.Effect<CommandRun, SandboxError>;
   readonly start: (
     target: SandboxTarget,
@@ -64,16 +56,7 @@ export interface SandboxService {
     target: SandboxTarget,
     files: readonly SandboxFile[],
   ) => Effect.Effect<void, SandboxError>;
-  readonly openInteractive: (
-    target: SandboxTarget,
-  ) => Effect.Effect<InteractiveShell, SandboxError>;
-  readonly connectPty: (
-    shell: InteractiveShell,
-  ) => Effect.Effect<WebSocket, SandboxError, Scope.Scope>;
-  readonly snapshot: (
-    target: SandboxTarget,
-    expiresAfter: Duration.Duration,
-  ) => Effect.Effect<string, SandboxError>;
+  readonly snapshot: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
   readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
 }
@@ -85,9 +68,10 @@ export interface TouchBound {
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
 
-export const EndedSessionsOnDelete = Context.Reference<
-  (sessions: readonly SandboxSession[]) => Effect.Effect<void>
->("@repo/sandbox/EndedSessionsOnDelete", { defaultValue: () => () => Effect.void });
+export const BeforeSandboxDelete = Context.Reference<(name: string) => Effect.Effect<void>>(
+  "@repo/sandbox/BeforeSandboxDelete",
+  { defaultValue: () => () => Effect.void },
+);
 
 export const SANDBOX_LEASE_TTL = Duration.minutes(5);
 

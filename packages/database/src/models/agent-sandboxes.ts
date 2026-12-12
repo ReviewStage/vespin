@@ -35,6 +35,7 @@ import { device } from "../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../schemas/host-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
+import type { SandboxHome } from "./agent-session-sandboxes.js";
 import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -447,13 +448,15 @@ export type IdleAgentSandbox = typeof IdleSandboxSchema.Type;
 
 const findIdle = SqlSchema.findAll({
   Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
     usedBy: Schema.Date,
-    usedAfter: Schema.Date,
+    usedAfter: Schema.UndefinedOr(Schema.Date),
     limit: Schema.Int,
     providers: Schema.Array(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
   }),
   Result: IdleSandboxSchema,
-  execute: ({ usedBy, usedAfter, limit, providers }) =>
+  execute: ({ provider, namespace, usedBy, usedAfter, limit, providers }) =>
     Database.use((db) =>
       db
         .select({
@@ -469,6 +472,8 @@ const findIdle = SqlSchema.findAll({
           and(
             eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
             eq(agentSessionSandboxTable.instanceId, agentSandboxTable.sandboxName),
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
           ),
         )
         .where(
@@ -476,7 +481,7 @@ const findIdle = SqlSchema.findAll({
             eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
             isNull(agentSandboxTable.bootingSince),
             lte(agentSandboxTable.usedAt, usedBy),
-            gt(agentSandboxTable.usedAt, usedAfter),
+            usedAfter === undefined ? undefined : gt(agentSandboxTable.usedAt, usedAfter),
             inArray(sql`coalesce(${agentTable.sandboxProvider}, ${DEFAULT_SANDBOX_PROVIDER})`, [
               ...providers,
             ]),
@@ -518,6 +523,10 @@ export function recordAgentSandboxDiscarded(sandboxName: string): SandboxUseEffe
     Effect.andThen(forgetTurnSnapshotsOfSandbox(sandboxName), forgetAgentSandboxHolds(sandboxName)),
     markReleased({ sandboxName }),
   );
+}
+
+export function recordAgentSandboxReplaced(sandboxName: string): SandboxUseEffect<void> {
+  return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
 }
 
 export function recordAgentSandboxOpen(
@@ -628,10 +637,11 @@ export function runningAgentSandboxesOf(
 }
 
 export function idleAgentSandboxes(
+  home: SandboxHome,
   usedBy: Date,
-  usedAfter: Date,
+  usedAfter: Date | undefined,
   limit: number,
   providers: readonly SandboxProviderKey[],
 ): SandboxUseEffect<readonly IdleAgentSandbox[]> {
-  return findIdle({ usedBy, usedAfter, limit, providers });
+  return findIdle({ ...home, usedBy, usedAfter, limit, providers });
 }

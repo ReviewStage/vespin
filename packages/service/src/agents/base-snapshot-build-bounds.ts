@@ -7,7 +7,6 @@ export const BASE_SNAPSHOT_BUILD = {
   MAX_DURATION_SECONDS: FUNCTION_DURATION_LIMIT_SECONDS,
   PROVISION_DEADLINE: Duration.minutes(10),
   STALE_AFTER: Duration.minutes(15),
-  EXPIRES_AFTER: Duration.days(30),
   RETENTION: Duration.hours(1),
   FAILED_AGAIN: Duration.seconds(30),
   PUBLISH_WAIT: Duration.seconds(5),

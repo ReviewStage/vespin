@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { vercelSandboxLayer } from "@repo/sandbox/vercel";
+import { activeSandboxLayer } from "@repo/sandbox/provider";
+import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
 import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
@@ -15,7 +16,6 @@ import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
@@ -32,14 +32,12 @@ const hostImage = Effect.tryPromise(() =>
   readFile(join(dirname(fileURLToPath(import.meta.url)), HOST_IMAGE_FILE), "utf8"),
 ).pipe(Effect.map((pinned) => pinned.trim()));
 
-const sandboxLayer = providedSandboxLayer(
-  deploymentSandboxLayer(
-    vercelSandboxLayer.pipe(Layer.provide(FetchHttpClient.layer)),
-    process.env,
+const sandboxLayer = Layer.merge(
+  providedSandboxLayer(deploymentSandboxLayer(activeSandboxLayer(), process.env)).pipe(
+    Layer.provideMerge(hostSandboxLayer(hostImage)),
+    Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
   ),
-).pipe(
-  Layer.provideMerge(hostSandboxLayer(hostImage)),
-  Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
+  vercelSandboxSessionsLayer,
 );
 
 const driveBuildsLayer =
