@@ -238,6 +238,54 @@ const findWaiting = SqlSchema.findOneOption({
     ),
 });
 
+const findFirstWaiting = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ lineId: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ lineId: sql<string>`${runnerLine.lineId}` })
+        .from(runnerLine)
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            isNotNull(runnerLine.lineId),
+            isNull(runnerLine.acceptedAt),
+            awaitsOpenTurn(),
+          ),
+        )
+        .orderBy(asc(runnerLine.seq))
+        .limit(1),
+    ),
+});
+
+const writeNoted = SqlSchema.void({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    lineId: Schema.String,
+    note: Schema.String,
+  }),
+  execute: ({ userId, agentId, lineId, note }) =>
+    Database.use((db) =>
+      db
+        .update(runnerLine)
+        .set({
+          text: sql`jsonb_set(${runnerLine.text}::jsonb, '{content}', jsonb_build_array(jsonb_build_object('type', 'text', 'text', ${note}::text)) || (${runnerLine.text}::jsonb -> 'content'))::text`,
+        })
+        .where(
+          and(
+            eq(runnerLine.userId, userId),
+            eq(runnerLine.agentId, agentId),
+            eq(runnerLine.lineId, lineId),
+            isNull(runnerLine.acceptedAt),
+            sql`not ((${runnerLine.text}::jsonb -> 'content') @> jsonb_build_array(jsonb_build_object('type', 'text', 'text', ${note}::text)))`,
+          ),
+        ),
+    ),
+});
+
 const deleteHandedOn = SqlSchema.void({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   execute: ({ userId, agentId }) =>
@@ -455,6 +503,24 @@ export function runnerLineWaitingSince(
     findWaiting({ userId, agentId }),
     Option.map((row) => row.createdAt),
   );
+}
+
+export function firstWaitingRunnerLine(
+  userId: string,
+  agentId: string,
+): RunnerLineEffect<Option.Option<string>> {
+  return Effect.map(
+    findFirstWaiting({ userId, agentId }),
+    Option.map((row) => row.lineId),
+  );
+}
+
+export function notedRunnerLine(
+  userId: string,
+  agentId: string,
+  read: { readonly lineId: string; readonly note: string },
+): RunnerLineEffect<void> {
+  return holdingAgentLines(agentId, writeNoted({ userId, agentId, ...read }));
 }
 
 export function clearRunnerLines(userId: string, agentId: string): RunnerLineEffect<void> {
