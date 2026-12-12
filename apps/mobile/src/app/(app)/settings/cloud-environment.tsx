@@ -24,6 +24,7 @@ import { loadingWords } from "@repo/features/words";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { WorkspaceSandboxSetupAnswer } from "@repo/features/workspace-sandbox-setup-wire";
+import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot, AppWorkspaceVariable } from "@repo/host/app-state";
@@ -276,32 +277,34 @@ function CloudEnvironmentPage({
     <>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
-          <ReadSection
-            title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
-            read={size}
-            reading={loadingWords("the sandbox size")}
-            failed={SANDBOX_SIZE_WORDS.READ_FAILED}
-            footer={() =>
-              manages
-                ? SANDBOX_SIZE_WORDS.CAPTION
-                : `${SANDBOX_SIZE_WORDS.CAPTION} ${SANDBOX_SIZE_WORDS.LOCKED}.`
-            }
-            rows={() =>
-              manages ? (
-                <MenuPickRow
-                  label={SANDBOX_SIZE_WORDS.SIZE}
-                  options={SIZE_OPTIONS}
-                  picked={String(shownSize ?? SANDBOX_SIZE.VCPUS)}
-                  onPick={chooseSize}
-                />
-              ) : (
-                <ValueRow
-                  label={SANDBOX_SIZE_WORDS.SIZE}
-                  value={sandboxSizeWords(shownSize ?? SANDBOX_SIZE.VCPUS)}
-                />
-              )
-            }
-          />
+          {size.data !== undefined && !sandboxSizable(size.data) ? null : (
+            <ReadSection
+              title={CLOUD_ENVIRONMENT_HEAD.SANDBOX}
+              read={size}
+              reading={loadingWords("the sandbox size")}
+              failed={SANDBOX_SIZE_WORDS.READ_FAILED}
+              footer={() =>
+                manages
+                  ? SANDBOX_SIZE_WORDS.CAPTION
+                  : `${SANDBOX_SIZE_WORDS.CAPTION} ${SANDBOX_SIZE_WORDS.LOCKED}.`
+              }
+              rows={() =>
+                manages ? (
+                  <MenuPickRow
+                    label={SANDBOX_SIZE_WORDS.SIZE}
+                    options={SIZE_OPTIONS}
+                    picked={String(shownSize ?? SANDBOX_SIZE.VCPUS)}
+                    onPick={chooseSize}
+                  />
+                ) : (
+                  <ValueRow
+                    label={SANDBOX_SIZE_WORDS.SIZE}
+                    value={sandboxSizeWords(shownSize ?? SANDBOX_SIZE.VCPUS)}
+                  />
+                )
+              }
+            />
+          )}
           <ReadSection
             title={CLOUD_ENVIRONMENT_HEAD.VARIABLES}
             read={environment}
