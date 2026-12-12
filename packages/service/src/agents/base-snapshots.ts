@@ -17,8 +17,10 @@ import {
   Sandbox,
   type SandboxRunning,
   SandboxUnavailable,
+  scrubbedOutput,
   touchedWhileOpen,
 } from "@repo/sandbox";
+import { cutText } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Cause,
@@ -61,7 +63,23 @@ const PROVISION_DIRECTORY = "/tmp/agent-provision";
 
 const PROVISION_FILE_MODE = 0o644;
 
-const STDERR_TAIL = 2000;
+const OUTPUT_TAIL = 4000;
+
+const STDERR_LINES = 20;
+
+const FAILED_LINE_CHARS = 500;
+
+const OUTPUT_LINE_BREAK = /\r\n|\r|\n/u;
+
+const PROGRESS_LINE = /■|\d+% of /u;
+
+const STEP_LINE = /^== step: (.+)$/u;
+
+const FAILED_COMMAND_LINE = /^provision\.sh: line \d+: /u;
+
+const NO_STEP = "before any step";
+
+const PACKAGE_FAILURE_LINE = /^(?:E: .*|dpkg: error processing package .*)$/gmu;
 
 const BASE_GONE_TRIES = 8;
 
@@ -79,7 +97,9 @@ const decodeBuildMessage = Schema.decodeUnknownEffect(buildMessageSchema);
 
 class BaseSnapshotUnprovisioned extends Data.TaggedError("BaseSnapshotUnprovisioned")<{
   readonly exitCode: number;
-  readonly stderrTail: string;
+  readonly step: string | undefined;
+  readonly stderrLines: readonly string[];
+  readonly stdoutTail: string;
 }> {}
 
 interface BaseSnapshotBuildsService {
@@ -116,10 +136,67 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
 const staleBefore = (now: Date) =>
   new Date(now.getTime() - Duration.toMillis(BASE_SNAPSHOT_BUILD.STALE_AFTER));
 
+export const builderDeleted = (name: string): Effect.Effect<void, never, Sandbox> =>
+  Effect.flatMap(Sandbox, (api) => api.delete(name)).pipe(
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Effect.logWarning(`the builder sandbox ${name} was not deleted: ${causeKind(cause)}`),
+    ),
+  );
+
+function outputLines(output: string): readonly string[] {
+  return scrubbedOutput(output)
+    .split(OUTPUT_LINE_BREAK)
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== "" && !PROGRESS_LINE.test(line));
+}
+
+function unprovisioned(ran: {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}): BaseSnapshotUnprovisioned {
+  const stdout = outputLines(ran.stdout);
+
+  return new BaseSnapshotUnprovisioned({
+    exitCode: ran.exitCode,
+    step: stdout.findLast((line) => STEP_LINE.test(line))?.match(STEP_LINE)?.[1],
+    stderrLines: outputLines(ran.stderr).slice(-STDERR_LINES),
+    stdoutTail: stdout.join("\n").slice(-OUTPUT_TAIL),
+  });
+}
+
+const unprovisionedLogged = (failure: BaseSnapshotUnprovisioned) =>
+  Effect.gen(function* () {
+    const step = failure.step ?? NO_STEP;
+
+    yield* Effect.logWarning(
+      `a base snapshot's provisioning exited ${failure.exitCode} in ${step}; stderr: ${failure.stderrLines.join(" | ")}`,
+    );
+    yield* Effect.logWarning(`a base snapshot's provisioning output: ${failure.stdoutTail}`);
+    yield* packageFailureLogged(`${failure.stdoutTail}\n${failure.stderrLines.join("\n")}`);
+  });
+
+const packageFailureLogged = (outputTail: string) => {
+  const lines = outputTail.match(PACKAGE_FAILURE_LINE) ?? [];
+
+  return lines.length === 0
+    ? Effect.void
+    : Effect.logWarning(`a base snapshot's package install failed: ${lines.join(" | ")}`);
+};
+
+const unprovisionedSaid = (failure: BaseSnapshotUnprovisioned) => {
+  const said = `provisioning exited ${failure.exitCode} in ${failure.step ?? NO_STEP}`;
+
+  const line =
+    failure.stderrLines.find((each) => FAILED_COMMAND_LINE.test(each)) ??
+    failure.stderrLines.at(-1);
+
+  return line === undefined ? said : `${said}: ${cutText(line, FAILED_LINE_CHARS)}`;
+};
+
 const buildFailure = (failure: { readonly _tag: string }) => {
-  if (failure instanceof BaseSnapshotUnprovisioned) {
-    return `provisioning exited ${failure.exitCode}`;
-  }
+  if (failure instanceof BaseSnapshotUnprovisioned) return unprovisionedSaid(failure);
 
   return isSandboxError(failure) ? failure.message : failureKind(failure);
 };
@@ -147,12 +224,7 @@ const provisioned = (running: SandboxRunning, provision: Provision, runner: read
       within: BASE_SNAPSHOT_BUILD.PROVISION_DEADLINE,
     });
 
-    if (ran.exitCode !== 0) {
-      return yield* new BaseSnapshotUnprovisioned({
-        exitCode: ran.exitCode,
-        stderrTail: ran.stderr.slice(-STDERR_TAIL),
-      });
-    }
+    if (ran.exitCode !== 0) return yield* unprovisioned(ran);
 
     return yield* api.snapshot(running);
   }).pipe(Effect.scoped);
@@ -176,7 +248,7 @@ const builtSnapshot = (
     });
 
     return yield* provisioned(created, provision, runner).pipe(
-      Effect.ensuring(Effect.ignore(api.delete(created.name))),
+      Effect.ensuring(builderDeleted(created.name)),
     );
   }).pipe(Effect.withSpan("web/buildBaseSnapshot"));
 
@@ -204,11 +276,10 @@ const consumeBaseSnapshotBuild = (
     const settledAt = yield* DateTime.nowAsDate;
 
     if (Result.isFailure(built)) {
-      yield* Effect.logWarning(
-        Predicate.isTagged(built.failure, "BaseSnapshotUnprovisioned")
-          ? `a base snapshot's provisioning exited ${built.failure.exitCode}: ${built.failure.stderrTail}`
-          : `a base snapshot build failed: ${failureKind(built.failure)}`,
-      );
+      yield* Predicate.isTagged(built.failure, "BaseSnapshotUnprovisioned")
+        ? unprovisionedLogged(built.failure)
+        : Effect.logWarning(`a base snapshot build failed: ${failureKind(built.failure)}`);
+
       yield* baseSnapshotBuildFailed(key, claimedAt, settledAt, buildFailure(built.failure));
 
       return QUEUE_ACKNOWLEDGED;
