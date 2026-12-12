@@ -84,11 +84,14 @@ onFlowComplete:
 - eraseText
 - inputText: "rounding"
 - assertVisible: "Fix ledger rounding"
+- pressKey: Enter
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
       id: "task-row"
     direction: DOWN
+    centerElement: true
 - waitForAnimationToEnd
 - tapOn:
     text: "Ledger rounding"
