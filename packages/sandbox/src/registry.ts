@@ -11,6 +11,7 @@ import {
 } from "./compute-sandbox.js";
 import type { NativeCommands } from "./native-commands.js";
 import type { SandboxService } from "./sandbox.js";
+import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import {
   PUT_AWAY,
   type PutAway,
@@ -220,7 +221,12 @@ function preferenceRefused(entry: SandboxProviderEntry): SandboxCapability | und
   if (entry.putAway === undefined) return undefined;
   const needs = PREFERENCE_NEEDS[entry.putAway];
 
-  return capabilitiesOf(entry.open(probedPlacement(entry)))[needs] ? undefined : needs;
+  return capabilitiesOf(
+    entry.open(probedPlacement(entry)),
+    (entry.commands ?? SHELL_TIER_COMMANDS).stdin,
+  )[needs]
+    ? undefined
+    : needs;
 }
 
 export function putAwayChecked(
