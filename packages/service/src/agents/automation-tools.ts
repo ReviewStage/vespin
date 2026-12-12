@@ -30,6 +30,7 @@ import {
   automationCreateRequestSchema,
   automationScopeSchema,
   GITHUB_TRIGGER_EVENT,
+  type GitHubTriggerEvent,
   githubTriggerSchema,
   scheduleTriggerSchema,
   sentryTriggerSchema,
@@ -190,82 +191,64 @@ const GITHUB_TRIGGER_FLAG = {
 
 type GitHubTriggerFlag = (typeof GITHUB_TRIGGER_FLAG)[keyof typeof GITHUB_TRIGGER_FLAG];
 
-const {
-  kind: githubKind,
-  labels,
-  branches,
-  defaultBranch,
-  moments,
-  tags,
-} = githubTriggerSchema.fields;
-
-const GITHUB_FILTERS = { kind: githubKind, labels, branches, defaultBranch, moments, tags };
-
-const SENDERS = { [GITHUB_TRIGGER_FLAG.SENDERS]: githubTriggerSchema.fields.senders.schema };
-const DRAFTS = { [GITHUB_TRIGGER_FLAG.DRAFTS]: Schema.Boolean };
-const FORKS = { [GITHUB_TRIGGER_FLAG.FORKS]: Schema.Boolean };
-const PRERELEASES = { [GITHUB_TRIGGER_FLAG.PRERELEASES]: Schema.Boolean };
-
-const toolGithubTriggerSchema = Schema.Union([
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([
-      GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED,
-      GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED,
-      GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED,
-    ]),
-    ...SENDERS,
-    ...DRAFTS,
-    ...FORKS,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED]),
-    ...SENDERS,
-    ...FORKS,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([
-      GITHUB_TRIGGER_EVENT.ISSUE_OPENED,
-      GITHUB_TRIGGER_EVENT.ISSUE_LABELED,
-      GITHUB_TRIGGER_EVENT.PUSH,
-    ]),
-    ...SENDERS,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([GITHUB_TRIGGER_EVENT.RELEASE_PUBLISHED]),
-    ...SENDERS,
-    ...PRERELEASES,
-  }),
-  Schema.Struct({
-    ...GITHUB_FILTERS,
-    event: Schema.Literals([GITHUB_TRIGGER_EVENT.CHECK_FAILED]),
-  }),
-]);
-
 const GITHUB_FLAGS: readonly GitHubTriggerFlag[] = Object.values(GITHUB_TRIGGER_FLAG);
 
-const GITHUB_EVENT_FLAGS: ReadonlyMap<string, readonly GitHubTriggerFlag[]> = new Map(
-  toolGithubTriggerSchema.members.flatMap((variant) =>
-    variant.fields.event.literals.map((event) => [
-      event,
-      GITHUB_FLAGS.filter((flag) => flag in variant.fields),
-    ]),
+const GITHUB_EVENT_FLAGS: Readonly<Record<GitHubTriggerEvent, readonly GitHubTriggerFlag[]>> = {
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_OPENED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.DRAFTS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_LABELED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.DRAFTS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_UPDATED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.DRAFTS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.PULL_REQUEST_MERGED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.FORKS,
+  ],
+  [GITHUB_TRIGGER_EVENT.ISSUE_OPENED]: [GITHUB_TRIGGER_FLAG.SENDERS],
+  [GITHUB_TRIGGER_EVENT.ISSUE_LABELED]: [GITHUB_TRIGGER_FLAG.SENDERS],
+  [GITHUB_TRIGGER_EVENT.PUSH]: [GITHUB_TRIGGER_FLAG.SENDERS],
+  [GITHUB_TRIGGER_EVENT.RELEASE_PUBLISHED]: [
+    GITHUB_TRIGGER_FLAG.SENDERS,
+    GITHUB_TRIGGER_FLAG.PRERELEASES,
+  ],
+  [GITHUB_TRIGGER_EVENT.CHECK_FAILED]: [],
+};
+
+const GITHUB_EVENT_FLAGS_BY_NAME: ReadonlyMap<string, readonly GitHubTriggerFlag[]> = new Map(
+  Object.entries(GITHUB_EVENT_FLAGS),
+);
+
+const toolGithubTriggerSchema = githubTriggerSchema.pipe(
+  Schema.check(
+    Schema.makeFilter((trigger) => {
+      const takes = GITHUB_EVENT_FLAGS[trigger.event];
+
+      return GITHUB_FLAGS.every((flag) =>
+        takes.includes(flag) ? trigger[flag] !== undefined : !(flag in trigger),
+      );
+    }),
   ),
 );
 
 function eventsTaking(flag: GitHubTriggerFlag): string {
   return Object.values(GITHUB_TRIGGER_EVENT)
-    .filter((event) => GITHUB_EVENT_FLAGS.get(event)?.includes(flag) === true)
+    .filter((event) => GITHUB_EVENT_FLAGS[event].includes(flag))
     .join(", ");
 }
 
 const TRIGGER = describeWire(
   Schema.Union([
     ...scheduleTriggerSchema.members,
-    ...toolGithubTriggerSchema.members,
+    toolGithubTriggerSchema,
     sentryTriggerSchema,
     slackTriggerSchema,
   ]),
@@ -576,7 +559,7 @@ function githubFlagsRefused(input: UnparsedWireValue): WireRecord | undefined {
 
   if (!isRecord(trigger) || trigger.kind !== AUTOMATION_TRIGGER.GITHUB) return undefined;
   const event = trigger.event;
-  const takes = Predicate.isString(event) ? GITHUB_EVENT_FLAGS.get(event) : undefined;
+  const takes = Predicate.isString(event) ? GITHUB_EVENT_FLAGS_BY_NAME.get(event) : undefined;
 
   if (takes === undefined) return undefined;
   const missing = takes.filter((flag) => trigger[flag] === undefined);

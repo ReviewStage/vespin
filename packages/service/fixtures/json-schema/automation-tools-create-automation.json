@@ -1,0 +1,413 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 12000,
+      "description": "Each run's first message; make it stand alone, since no one watches a run."
+    },
+    "trigger": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "schedule"
+              ]
+            },
+            "cron": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "timezone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "kind",
+            "cron",
+            "timezone"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "schedule"
+              ]
+            },
+            "at": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$"
+            },
+            "timezone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "timezone"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "github"
+              ]
+            },
+            "event": {
+              "type": "string",
+              "enum": [
+                "pull-request-opened",
+                "pull-request-labeled",
+                "pull-request-updated",
+                "issue-opened",
+                "issue-labeled",
+                "check-failed",
+                "push",
+                "pull-request-merged",
+                "release-published"
+              ]
+            },
+            "labels": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 10
+            },
+            "branches": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 10
+            },
+            "defaultBranch": {
+              "type": "boolean"
+            },
+            "senders": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "people",
+                  "app-agents",
+                  "other-bots"
+                ]
+              }
+            },
+            "moments": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "opened",
+                  "ready",
+                  "pushed"
+                ]
+              }
+            },
+            "drafts": {
+              "type": "boolean"
+            },
+            "forks": {
+              "type": "boolean"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "maxItems": 10
+            },
+            "prereleases": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "event"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "integration"
+              ]
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "sentry"
+              ]
+            },
+            "event": {
+              "type": "string",
+              "enum": [
+                "alert-triggered",
+                "issue-created"
+              ]
+            },
+            "filters": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "maxItems": 10
+                },
+                "environment": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "maxItems": 10
+                },
+                "level": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "debug",
+                      "info",
+                      "warning",
+                      "error",
+                      "fatal"
+                    ]
+                  },
+                  "maxItems": 10
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "kind",
+            "provider",
+            "event"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "integration"
+              ]
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "slack"
+              ]
+            },
+            "event": {
+              "type": "string",
+              "enum": [
+                "message-posted"
+              ]
+            },
+            "filters": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "maxItems": 10
+                }
+              },
+              "required": [],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "kind",
+            "provider",
+            "event"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "cron: five fields in an IANA timezone, at most every fifteen minutes; or at, a date and time on that zone's clock, to run once, after which it is paused. GitHub: senders names whose events fire it, of people, app-agents (our agents), and other-bots (for pull-request-merged, whose pull request it is), on every event but check-failed; drafts on pull-request-opened, -labeled, and -updated, forks on every pull-request event, and prereleases on release-published say whether a draft, a fork's pull request, or a prerelease fires it. moments (pull-request-updated only) left out is every moment; tags match a release's tag exactly. Sentry: prefer alert-triggered, fired by an alert rule whose action is \"Send a notification via Vespin\"; issue-created fires on every new issue and ignores environment, which Sentry leaves off it. A filter matches any of its values, and every filter given must. Slack: message-posted fires on each new top-level message, a person's or another app's, in a channel the workspace's Slack bot is in; channel names channels by name or id. Webhooks are made only on the automations page."
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 140,
+        "pattern": "^[A-Za-z0-9](?:-?[A-Za-z0-9])*\\/[A-Za-z0-9_.-]+$"
+      },
+      "maxItems": 10,
+      "description": "owner/name, reached by the workspace's GitHub installation; runs start in the first. [] for none, which a GitHub trigger cannot take."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Catalog id from list_models, given with effort."
+    },
+    "effort": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "disabledServers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "maxItems": 32,
+      "description": "MCP servers each run's agent is not handed, by server name (`linear` for `mcp__linear__…`); the whole list."
+    },
+    "agentId": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 36
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Hand every run to this agent, by its list_agents id, so runs share its memory; null for a new agent each run, the default."
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "personal",
+        "workspace"
+      ],
+      "description": "personal is for the creator's own use and workspace is shared with every member; any member may change, run, or delete either."
+    },
+    "archiveSuccessful": {
+      "type": "boolean",
+      "description": "Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open."
+    },
+    "slackDelivery": {
+      "type": "boolean",
+      "description": "Send each run's result to the developer on Slack from Vespin's bot, so the run's agent needs no Slack of its own; the workspace must have the bot connected."
+    },
+    "runsOn": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "machine": {
+              "type": "string",
+              "enum": [
+                "vercel"
+              ]
+            }
+          },
+          "required": [
+            "machine"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "machine": {
+              "type": "string",
+              "enum": [
+                "device"
+              ]
+            },
+            "deviceId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36
+            }
+          },
+          "required": [
+            "machine",
+            "deviceId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "machine": {
+              "type": "string",
+              "enum": [
+                "device"
+              ]
+            },
+            "device": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "machine",
+            "device"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Where each run's agent starts: {\"machine\":\"vercel\"} for the cloud, or {\"machine\":\"device\",\"device\":\"<name>\"} for one of the automation's creator's own devices (a Mac or a host) by its name, or {\"machine\":\"device\",\"deviceId\":\"<id>\"} by its id; list_machines lists each place with the runsOn to pass. A run that fires while its device is offline fails. It places each agent a run starts: a run handed to the one agent named runs where that agent already runs."
+    }
+  },
+  "required": [
+    "name",
+    "prompt",
+    "trigger",
+    "repositories",
+    "model",
+    "effort",
+    "scope",
+    "archiveSuccessful",
+    "slackDelivery",
+    "runsOn"
+  ],
+  "additionalProperties": false
+}
