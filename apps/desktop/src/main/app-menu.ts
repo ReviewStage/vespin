@@ -370,7 +370,7 @@ function menuGate(
       shortcutShown(command, choices, capabilities) &&
       ((shortcutWorkspaceExperiment(command) === undefined && !shortcutOfInbox(command)) ||
         offered?.includes(command) === true),
-    named: (command) => shortcutLabel(command, choices),
+    named: (command) => shortcutLabel(command),
   };
 }
 
