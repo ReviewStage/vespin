@@ -34,7 +34,6 @@ import {
 import {
   INBOX_ASK,
   INBOX_MESSAGE_AUTHOR,
-  type InboxItem,
   type InboxMessage,
   inboxThreadWithOlder,
   openAskOf,
@@ -79,7 +78,6 @@ import {
   selectManagerChatThread,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
-import { INBOX_WHOLE } from "@repo/host/inbox-rows";
 import {
   ASK_GLYPH,
   chatCardPictures,
@@ -117,7 +115,7 @@ import {
 } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
-import { useChosenInbox } from "../inbox/inbox-groups.js";
+import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
 import { useThreadMessages } from "../inbox/inbox-rows.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
@@ -306,7 +304,6 @@ interface FeedDoors {
   readonly newLines: NewLineHolds;
   readonly shownReplies: ShownHolds;
   readonly earlierOpened: Set<string>;
-  readonly wholeById: ReadonlyMap<string, InboxItem>;
 }
 
 type FeedSettleAction = (entry: PhoneFeedEntry) => RowAction | undefined;
@@ -421,7 +418,7 @@ function TaskThreadCard({
   const { data: told } = useQuery({ ...appStateQuery, select: selectInboxHoldings });
   const stored = told?.stored === true;
   const storedMessages = useThreadMessages(stored ? item.id : undefined);
-  const wholeMessages = doors.wholeById.get(item.id)?.thread;
+  const wholeMessages = useChosenInboxItemThread(stored ? undefined : item.id);
 
   const baseThread = useMemo(
     () => inboxThreadOfRow(item.digest, stored ? storedMessages : wholeMessages),
@@ -1225,13 +1222,6 @@ export function InboxFeedList({
 }) {
   const pictureOf = useMemberPictures();
   const onOpenLink = useOpenLink(workspaceId);
-  const { whole } = useChosenInbox(INBOX_WHOLE);
-
-  const wholeById = useMemo(
-    () => new Map(whole.flatMap((group) => group.items.map((item) => [item.id, item] as const))),
-    [whole],
-  );
-
   const [newLines] = useState(newLineHolds);
   const [shownReplies] = useState(shownHolds);
   const [earlierOpened] = useState(() => new Set<string>());
@@ -1278,7 +1268,6 @@ export function InboxFeedList({
           newLines,
           shownReplies,
           earlierOpened,
-          wholeById,
         }}
       />
     ),
@@ -1295,7 +1284,6 @@ export function InboxFeedList({
       newLines,
       shownReplies,
       earlierOpened,
-      wholeById,
     ],
   );
 
