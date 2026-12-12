@@ -1,5 +1,5 @@
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
-import { Data, type Duration } from "effect";
+import { Data, type Duration, type Redacted } from "effect";
 
 export const SANDBOX_STATUS = {
   STARTING: "starting",
@@ -268,6 +268,7 @@ export function isSandboxError(failure: { readonly _tag: string }): failure is S
 export interface SandboxRoute {
   readonly port: number;
   readonly url: string;
+  readonly token: Redacted.Redacted<string> | undefined;
 }
 
 export interface ListedSandbox {

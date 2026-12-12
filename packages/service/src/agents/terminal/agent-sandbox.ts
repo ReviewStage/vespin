@@ -37,7 +37,7 @@ import {
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
-import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
+import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
@@ -576,7 +576,7 @@ function agentSandboxOver(
 
         return {
           kind: PREVIEW_STANDING.READY,
-          proxy: yield* heldPortProxy(api, running),
+          proxy: yield* heldPortProxy(api, running, sessionRouteLock(sessionId, context)),
           port: PREVIEW_RELAY_PORT,
         };
       }),
@@ -591,7 +591,7 @@ function agentSandboxOver(
 
         if (stale || port !== undefined) {
           yield* droppedPortProxy(running);
-          yield* heldPortProxy(api, running);
+          yield* heldPortProxy(api, running, sessionRouteLock(sessionId, context));
         }
 
         if (port === undefined) return { kind: PREVIEW_STANDING.NONE };

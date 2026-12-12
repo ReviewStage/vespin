@@ -123,6 +123,21 @@ export interface MemorySandboxHooks {
   readonly fixedLifetime?: boolean;
   readonly keepsNoSnapshots?: boolean;
   readonly pauses?: boolean;
+  readonly routedAt?: (name: string, port: number) => string;
+}
+
+export const MEMORY_PORT_ACCESS = {
+  PUBLIC: "public",
+  PRIVATE: "private",
+} as const;
+
+export type MemoryPortAccess = (typeof MEMORY_PORT_ACCESS)[keyof typeof MEMORY_PORT_ACCESS];
+
+export interface MemoryPublishedPort {
+  readonly name: string;
+  readonly port: number;
+  readonly access: MemoryPortAccess;
+  readonly token: string | undefined;
 }
 
 export interface MemorySandboxState {
@@ -139,6 +154,7 @@ export interface MemorySandboxState {
   readonly sent: string[];
   readonly started: { last: number };
   readonly sessions: { opened: number };
+  readonly published: MemoryPublishedPort[];
 }
 
 interface MemoryHandle {
@@ -268,6 +284,40 @@ export interface MemoryProvider {
 
 export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): MemoryProvider {
   const nextCommand = counter("cmd_");
+  const nextToken = counter("ibp_memory_");
+
+  const publishedUrl = (
+    name: string,
+    ask: { readonly port: number; readonly public?: boolean; readonly newToken?: boolean },
+  ) => {
+    const standing = state.published.findLast(
+      (each) => each.name === name && each.port === ask.port,
+    );
+
+    const access =
+      ask.public === true
+        ? MEMORY_PORT_ACCESS.PUBLIC
+        : ask.public === false || ask.newToken === true
+          ? MEMORY_PORT_ACCESS.PRIVATE
+          : (standing?.access ?? MEMORY_PORT_ACCESS.PUBLIC);
+
+    const minted =
+      access === MEMORY_PORT_ACCESS.PRIVATE &&
+      (ask.newToken === true || standing?.access !== MEMORY_PORT_ACCESS.PRIVATE);
+
+    const token = minted ? nextToken() : standing?.token;
+    state.published.push({ name, port: ask.port, access, token });
+    const url = hooks.routedAt?.(name, ask.port) ?? `https://${name}-${ask.port}.memory`;
+
+    if (access === MEMORY_PORT_ACCESS.PUBLIC) return url;
+
+    if (!minted) throw new Error(`port ${ask.port} of ${name} is already private`);
+    const tokened = new URL(url);
+    tokened.searchParams.set("_token", token ?? "");
+
+    return tokened.href;
+  };
+
   const files = new Map<string, Map<string, string>>();
 
   const thrown = (refusing: MemoryRefusal | undefined) => {
@@ -604,7 +654,8 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
 
           return infoOf(handle);
         },
-        getUrl: async (handle, { port }) => `https://${upOf(handle).name}-${port}.memory`,
+        replacesUrlTokens: true,
+        getUrl: async (handle, ask) => publishedUrl(upOf(handle).name, ask),
         ...(hooks.fixedLifetime === true
           ? undefined
           : {

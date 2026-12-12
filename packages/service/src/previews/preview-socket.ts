@@ -2,6 +2,7 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders } from "node:http"
 import https from "node:https";
 import type { Duplex } from "node:stream";
 import { Clock, Duration, Effect, FiberSet, type Scope } from "effect";
+import { proxiedOver } from "../agents/sandbox-port-proxy.js";
 import { PREVIEW_ORIGIN_HEADER } from "../agents/terminal/preview-relay.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
@@ -148,7 +149,7 @@ const passedThrough = (
 
     const asking = client.request(target, {
       method: request.method,
-      headers: { ...upstreamHeaders(request, upgrade.origin), ...upstream.headers },
+      headers: proxiedOver(upstreamHeaders(request, upgrade.origin), upstream.headers),
     });
 
     const deadline = setTimeout(() => {

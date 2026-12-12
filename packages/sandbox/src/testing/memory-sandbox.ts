@@ -126,6 +126,7 @@ export function memorySandbox(
     sent: [],
     started: { last: 0 },
     sessions: { opened: 0 },
+    published: [],
   };
 
   const clock = { now: () => Date.now() };
