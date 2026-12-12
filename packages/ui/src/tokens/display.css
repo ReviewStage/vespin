@@ -1,4 +1,15 @@
 [data-ui-profile="web"] {
+  --ui-parallel-accent: #ffea16;
+  --ui-parallel-ground: #060606;
+  --ui-parallel-edge: #323232;
+  --ui-parallel-width: 92rem;
+  --ui-parallel-brand: 1.4rem;
+  --ui-parallel-title: min(7.65vw, 7.65rem);
+  --ui-parallel-title-narrow: 15.2vw;
+  --ui-parallel-heading: clamp(3.5rem, 5.8vw, 6rem);
+  --ui-parallel-lead: clamp(1rem, 1.38vw, 1.375rem);
+  --ui-parallel-display: "Barlow Condensed", var(--ui-font-sans);
+
   --ui-display-hero-size: 2.25rem;
   --ui-display-hero-size-narrow: 1.75rem;
   --ui-display-hero-leading: 1.1;

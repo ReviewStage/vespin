@@ -1,155 +1,266 @@
 import { REPOSITORY_URL } from "@repo/features/desktop-download";
-import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { EntityGlyph } from "@repo/panel/entities/entity-glyph";
 import {
+  ANNOUNCE,
+  Announcer,
+  ArrowUpRightIcon,
   BUTTON_VARIANT,
+  Button,
   ButtonLink,
-  ComputerUseIcon,
-  LANDING_SCENE,
-  LandingBackedBy,
-  LandingMore,
-  type LandingMoreItem,
-  LandingPage,
-  LandingSection,
+  HarnessMark,
+  InboxIcon,
   MARK_PROVIDER,
   ProviderMark,
-  TerminalIcon,
-  WaveformIcon,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
+  TextLink,
+  useAnnounce,
 } from "@repo/ui";
-import { KanbanIcon, LightbulbIcon, ServerIcon, TargetIcon } from "@repo/ui/icons";
+import { useId, useState } from "react";
 import {
   SITE_PAGE,
-  SiteBarDownload,
   SiteDownload,
   SiteFooterLinks,
   SiteNavigation,
   WEB_APP_URL,
 } from "./SiteChrome";
+import "./parallel.css";
 
-const LANDING_CAST = {
-  member: { name: "Charles Pan", picture: "/assets/charles-pan.jpeg" },
-  teammate: { name: "Dean Stratakos", picture: "/assets/dean-stratakos.jpeg" },
-};
+const AGENT_NAMES = {
+  [MODEL_PROVIDER.ANTHROPIC]: "Claude Code",
+  [MODEL_PROVIDER.OPENAI]: "Codex",
+  [MODEL_PROVIDER.CURSOR]: "Cursor",
+  [MODEL_PROVIDER.GOOGLE]: "Gemini",
+} as const;
 
-const MORE_FEATURES: readonly LandingMoreItem[] = [
+const BRIEFS = [
   {
-    id: "computer",
-    icon: <ComputerUseIcon />,
-    title: "Computer use",
-    words: "Agents can see and use the Mac apps you allow.",
+    name: "Search",
+    tasks: {
+      [MODEL_PROVIDER.ANTHROPIC]: "Build the search palette and keyboard shortcuts.",
+      [MODEL_PROVIDER.OPENAI]: "Index project titles and descriptions.",
+      [MODEL_PROVIDER.CURSOR]: "Limit results to projects the user can access.",
+      [MODEL_PROVIDER.GOOGLE]: "Test ranking with typos and partial matches.",
+    },
+    owner: MODEL_PROVIDER.OPENAI,
+    question: "Should search include archived projects?",
+    choices: [
+      { label: "Only active", result: "Index only active project titles and descriptions." },
+      {
+        label: "Include archived",
+        result: "Index active and archived projects with status labels.",
+      },
+    ],
   },
   {
-    id: "goal",
-    icon: <TargetIcon />,
-    title: "Goal mode",
-    words: "Set a goal with /goal and the agent keeps going until it's met.",
+    name: "Checkout",
+    tasks: {
+      [MODEL_PROVIDER.ANTHROPIC]: "Reproduce a duplicate charge on a slow connection.",
+      [MODEL_PROVIDER.OPENAI]: "Make payment retries reuse the same order.",
+      [MODEL_PROVIDER.CURSOR]: "Disable the pay button while a charge is pending.",
+      [MODEL_PROVIDER.GOOGLE]: "Test a timeout after the payment succeeds.",
+    },
+    owner: MODEL_PROVIDER.CURSOR,
+    question: "Where should customers land after a successful retry?",
+    choices: [
+      { label: "Receipt", result: "Lock the pay button and open the receipt on success." },
+      { label: "Order history", result: "Lock the pay button and show the paid order in history." },
+    ],
   },
   {
-    id: "voice",
-    icon: <WaveformIcon />,
-    title: "Voice mode",
-    words: "Call an agent and talk a task through out loud.",
+    name: "Invites",
+    tasks: {
+      [MODEL_PROVIDER.ANTHROPIC]: "Build an invite form that accepts multiple emails.",
+      [MODEL_PROVIDER.OPENAI]: "Create single-use links that expire in a week.",
+      [MODEL_PROVIDER.CURSOR]: "Add a pending invites list to team settings.",
+      [MODEL_PROVIDER.GOOGLE]: "Test revoked links and expired invitations.",
+    },
+    owner: MODEL_PROVIDER.OPENAI,
+    question: "Who can invite new teammates?",
+    choices: [
+      { label: "Admins", result: "Allow only admins to create single-use invite links." },
+      { label: "All members", result: "Allow all members to create single-use invite links." },
+    ],
   },
-  {
-    id: "mcp",
-    icon: <TerminalIcon />,
-    title: "MCP and CLI",
-    words: `Drive ${PRODUCT_NAME} from your favorite harness.`,
-  },
-  {
-    id: "host",
-    icon: <ServerIcon />,
-    title: "Bring your own host",
-    words: "Run agents on your own Macs and Linux machines, or in our cloud.",
-  },
-  {
-    id: "tasks",
-    icon: <KanbanIcon />,
-    title: "Task management",
-    words: "Tasks with descriptions, sub-tasks, and statuses your agents keep current.",
-  },
-  {
-    id: "memory",
-    icon: <LightbulbIcon />,
-    title: "Memory",
-    words: "Agents remember your conventions, like how you name branches or write migrations.",
-  },
-  {
-    id: "automations",
-    icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
-    title: "Automations",
-    words: "Start agents on a schedule, on GitHub and Sentry events, or from a webhook.",
-  },
-];
+] as const;
 
-const Y_COMBINATOR_PAGE = "https://www.ycombinator.com/companies/vespin";
+function AssignmentBoard({ brief }: { brief: (typeof BRIEFS)[number] }): React.JSX.Element {
+  const [answer, setAnswer] = useState<string>();
+  const taskId = useId();
+  useAnnounce(ANNOUNCE.POLITE, answer ? `${AGENT_NAMES[brief.owner]} updated. ${answer}` : "");
+
+  return (
+    <>
+      <ul className="parallel-lanes">
+        {Object.values(MODEL_PROVIDER).map((provider) => (
+          <li key={provider}>
+            <strong>
+              <HarnessMark provider={provider} />
+              {AGENT_NAMES[provider]}
+            </strong>
+            <p id={provider === brief.owner ? taskId : undefined}>
+              {provider === brief.owner && answer ? <em>{answer}</em> : brief.tasks[provider]}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <div className="parallel-inbox">
+        <div>
+          <span className="parallel-label">
+            <InboxIcon /> Inbox
+          </span>
+          <p>{brief.question}</p>
+        </div>
+        <div className="parallel-actions">
+          {brief.choices.map(({ label, result }) => (
+            <Button
+              key={label}
+              aria-controls={taskId}
+              pressed={answer === result}
+              variant={answer === result ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
+              onClick={() => setAnswer(result)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function TaskDemo(): React.JSX.Element {
+  const [brief, setBrief] = useState<(typeof BRIEFS)[number]>(BRIEFS[0]);
+  const boardId = useId();
+  useAnnounce(ANNOUNCE.POLITE, brief.question);
+
+  return (
+    <section className="parallel-demo" aria-label="Example workflow">
+      <div className="parallel-picker">
+        <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+          See how work splits
+        </Text>
+        <div className="parallel-actions">
+          {BRIEFS.map((option) => (
+            <Button
+              key={option.name}
+              aria-controls={boardId}
+              pressed={brief === option}
+              variant={brief === option ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.QUIET}
+              onClick={() => setBrief(option)}
+            >
+              {option.name}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div id={boardId}>
+        <AssignmentBoard key={brief.name} brief={brief} />
+      </div>
+    </section>
+  );
+}
 
 export function App(): React.JSX.Element {
   return (
-    <LandingPage
-      bar={<SiteNavigation current={{ page: SITE_PAGE.HOME }} />}
-      barCall={<SiteBarDownload />}
-      badge={<LandingBackedBy href={Y_COMBINATOR_PAGE} />}
-      title="The unified workspace for teams and agents."
-      lead="Designed to keep every task moving, day and night."
-      actions={
-        <>
-          <SiteDownload />
-          <ButtonLink variant={BUTTON_VARIANT.OUTLINE} href={WEB_APP_URL}>
-            Continue on web
-          </ButtonLink>
-        </>
-      }
-      close={{
-        title: `Try ${PRODUCT_NAME} today.`,
-        actions: (
-          <>
+    <div className="parallel">
+      <Announcer />
+      <header>
+        <SiteNavigation current={{ page: SITE_PAGE.HOME }} />
+      </header>
+      <main>
+        <section className="parallel-hero">
+          <div>
+            <TextLink href={REPOSITORY_URL}>
+              <span className="parallel-label parallel-source">
+                Open source on GitHub <ArrowUpRightIcon />
+              </span>
+            </TextLink>
+            <Text as={TEXT_ELEMENT.H1} variant={TEXT_VARIANT.INHERIT}>
+              Coding agents
+              <br />
+              in parallel<span>.</span>
+            </Text>
+            <p>
+              Give your Chief of Staff a task. {PRODUCT_NAME} coordinates your coding agents and
+              brings their questions and pull requests to one Inbox.
+            </p>
+            <div className="parallel-actions">
+              <SiteDownload />
+              <ButtonLink
+                href={WEB_APP_URL}
+                variant={BUTTON_VARIANT.OUTLINE}
+                endIcon={<ArrowUpRightIcon />}
+              >
+                Continue on web
+              </ButtonLink>
+            </div>
+          </div>
+          <div className="parallel-art">
+            <img
+              src="/assets/parallel-stack.webp"
+              alt=""
+              width="1254"
+              height="1254"
+              fetchPriority="high"
+            />
+          </div>
+        </section>
+        <TaskDemo />
+        <section className="parallel-details">
+          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+            Your team.
+            <br />
+            Your setup<span>.</span>
+          </Text>
+          <dl>
+            <div>
+              <dt>Start where you work</dt>
+              <dd>
+                Send a Slack thread, use the CLI, or open {PRODUCT_NAME}. Your Chief of Staff breaks
+                the request into tasks.
+              </dd>
+            </div>
+            <div>
+              <dt>Give each area a Manager</dt>
+              <dd>
+                Managers remember how your team works, from naming branches to testing migrations.
+                They pass that context to agents on each task.
+              </dd>
+            </div>
+            <div>
+              <dt>Choose where agents run</dt>
+              <dd>
+                Use cloud sandboxes, your Mac, or a Linux host. Connect your existing subscriptions
+                or API keys.
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section className="parallel-close">
+          <Text as={TEXT_ELEMENT.H2} variant={TEXT_VARIANT.INHERIT}>
+            Start your first task<span>.</span>
+          </Text>
+          <div className="parallel-actions">
             <SiteDownload />
             <ButtonLink
-              variant={BUTTON_VARIANT.OUTLINE}
               href={REPOSITORY_URL}
+              variant={BUTTON_VARIANT.OUTLINE}
               icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
             >
               GitHub
             </ButtonLink>
-          </>
-        ),
-      }}
-      footer={<SiteFooterLinks current={{ page: SITE_PAGE.HOME }} />}
-      cast={LANDING_CAST}
-    >
-      <LandingSection
-        title="Chief of Staff"
-        lead="One chat for all your work."
-        scene={LANDING_SCENE.CHIEF}
-      />
-      <LandingSection
-        title="Managers"
-        lead="Owners that remember their area, so you don't repeat yourself."
-        scene={LANDING_SCENE.MANAGERS}
-      />
-      <LandingSection
-        title="Monitor all your agents with one inbox."
-        lead="Agents only post to your inbox when something needs your attention."
-        scene={LANDING_SCENE.INBOX}
-      />
-      <LandingSection
-        title="Start agents from Slack or your terminal."
-        lead={`Mention @${PRODUCT_NAME} in a thread, or run the vespin CLI.`}
-        scene={LANDING_SCENE.STARTS}
-      />
-      <LandingSection
-        title="Bring your own subscriptions and keys."
-        lead="Run agents on your Claude, Codex, or Google AI plan, or bring your own API keys."
-        scene={LANDING_SCENE.KEYS}
-      />
-      <LandingSection
-        title="Check in from anywhere."
-        lead="Use the Mac app at your desk, or the web app on your phone."
-        scene={LANDING_SCENE.DEVICES}
-      />
-      <LandingMore title="And much more." items={MORE_FEATURES} />
-    </LandingPage>
+          </div>
+        </section>
+      </main>
+      <footer>
+        <TextLink href="https://www.ycombinator.com/companies/vespin">
+          Backed by Y Combinator
+        </TextLink>
+        <SiteFooterLinks current={{ page: SITE_PAGE.HOME }} />
+      </footer>
+    </div>
   );
 }
