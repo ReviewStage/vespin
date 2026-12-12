@@ -216,15 +216,20 @@ function windowedSteps(
     steps.findIndex((item) => item.index === activeStepIndex),
   );
 
+  const anchor = steps[activePos];
+
+  if (anchor === undefined) return [];
+
   let start = activePos;
   let end = activePos;
-  let used = stepHeightOf(steps[activePos].step);
+  let used = stepHeightOf(anchor.step);
 
   while (start > 0 || end < steps.length - 1) {
     let grew = false;
+    const nextItem = steps[end + 1];
 
-    if (end < steps.length - 1) {
-      const nextH = stepHeightOf(steps[end + 1].step) + BURN_LAYOUT.ROW_GAP;
+    if (nextItem !== undefined) {
+      const nextH = stepHeightOf(nextItem.step) + BURN_LAYOUT.ROW_GAP;
 
       if (used + nextH <= maxHeight) {
         end += 1;
@@ -233,8 +238,10 @@ function windowedSteps(
       }
     }
 
-    if (start > 0) {
-      const prevH = stepHeightOf(steps[start - 1].step) + BURN_LAYOUT.ROW_GAP;
+    const prevItem = steps[start - 1];
+
+    if (prevItem !== undefined) {
+      const prevH = stepHeightOf(prevItem.step) + BURN_LAYOUT.ROW_GAP;
 
       if (used + prevH <= maxHeight) {
         start -= 1;
@@ -514,7 +521,7 @@ export function computeBurnLayout(
     const startMs = boundaries[i];
     const endMs = boundaries[i + 1];
 
-    if (endMs <= startMs) continue;
+    if (startMs === undefined || endMs === undefined || endMs <= startMs) continue;
     const activeChapterIndex = activeChapterAt(chapters, startMs);
     const activeStepIndex = activeStepAt(steps, startMs);
     const rows = layoutRailRows(groups, activeChapterIndex, activeStepIndex, canvasHeight);
