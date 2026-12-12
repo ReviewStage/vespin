@@ -21,6 +21,7 @@ import {
   presentationDetents,
   presentationDragIndicator,
   scrollContentBackground,
+  scrollDismissesKeyboard,
   searchable,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
@@ -260,6 +261,7 @@ function ModelChoiceList(props: ModelChoices & { readonly onDone?: (() => void) 
           modifiers={[
             scrollContentBackground("hidden"),
             background(colors.GROUPED),
+            scrollDismissesKeyboard("interactively"),
             navigationTitle(CHOICE_WORDS.MODEL),
             navigationBarTitleDisplayMode("inline"),
             searchable(field, {

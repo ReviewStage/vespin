@@ -25,6 +25,7 @@ import {
   padding,
   refreshable,
   scrollContentBackground,
+  scrollDismissesKeyboard,
   scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
@@ -418,6 +419,7 @@ export function FeedList<Entry>({
                 listStyle("plain"),
                 scrollContentBackground("hidden"),
                 background(colors.GROUND),
+                scrollDismissesKeyboard("interactively"),
                 stackScrollEdge({ inline: true }),
                 scrollEdgeEffectStyle("hard", "top"),
                 holdsPlace(
