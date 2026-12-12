@@ -5,10 +5,7 @@ import {
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import {
-  readManagerChatMessage,
-  readManagerChatMessageByKey,
-} from "@repo/database/models/manager-chat-messages";
+import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-messages";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -32,9 +29,9 @@ import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
-import { describeWire, readEither } from "@repo/wire/effect";
+import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
-import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
+import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
@@ -58,19 +55,16 @@ import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
 import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
-  INBOX_REFUSAL,
-  type InboxWriteResult,
   openAskStanding,
   pictureWords,
   postChatAsk,
-  postToInbox,
   readableBodyFiles,
   readyChatAsk,
   type ThreadPoster,
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
-import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
+import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
@@ -113,10 +107,6 @@ const SEND_TO_USER_INPUT = Schema.Struct({
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
-const readPost = readEither(inboxThreadPostInputSchema, { excess: EXCESS_KEYS.DROP });
-
-const ASK_KEYS = ["ask", "to", "title", "replaces"] as const;
-
 const CHAT_THREAD_WORDS =
   "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
 
@@ -156,17 +146,6 @@ export function sendToUserToolOf(on: { readonly inboxOn: boolean }) {
 
   return { ...SEND_TO_USER_TOOL, description: SEND_TO_USER_WORDS };
 }
-
-export const MANAGER_POST_THREAD_TOOL = {
-  name: INBOX_TOOL.POST,
-  description:
-    `Ask in your chat, as ${AGENT_TOOL.SEND_TO_USER} with an ask does; where ${AGENT_TOOL.SEND_TO_USER} takes ask, to, and title, use it instead. ` +
-    "body is sent as a message of your chat, in the thread of the message whose id key names, else at the chat's root, " +
-    "with ask, to, and title on it as on that message: its ask waits on them in their Inbox, keyed by the message's id from then on. " +
-    "A post without ask is a plain message. Where key names an Inbox thread you posted before, the post goes on that thread instead. " +
-    "The call answers with the message's id and its ask, or with that thread.",
-  inputSchema: inboxThreadPostInputSchema,
-} as const;
 
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   const read = readInput(input);
@@ -362,16 +341,6 @@ function posterOf(manager: Agent): ThreadPoster {
   };
 }
 
-function chatSendOf(post: WireRecord, threadTs: string | undefined): WireRecord {
-  const asked = post.ask === undefined ? [] : ASK_KEYS.filter((key) => post[key] !== undefined);
-
-  return {
-    text: post.body ?? null,
-    ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
-    ...Object.fromEntries(asked.map((key) => [key, post[key] ?? null])),
-  };
-}
-
 export function runSendToUser(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -543,41 +512,6 @@ export function sentToUser(
     return withAsk;
   }).pipe(
     withAttachmentUploads,
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
-  );
-}
-
-export function runManagerPost(
-  call: AgentCall,
-  input: UnparsedWireValue,
-  sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord | InboxWriteResult, never, DatabaseServices | SlackBot> {
-  const read = readPost(input);
-  const manager = callerAgent(call.caller);
-
-  if (Result.isFailure(read) || !isRecord(input)) {
-    return Effect.succeed(agentToolRejected(INBOX_REFUSAL.UNREADABLE_POST));
-  }
-
-  if (manager?.kind !== AGENT_KIND.MANAGER) {
-    return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.NOT_MANAGER));
-  }
-
-  const { key } = read.success;
-  const poster = posterOf(manager);
-
-  return Effect.gen(function* () {
-    const message = yield* readManagerChatMessage(manager.userId, manager.id, key);
-
-    if (Option.isSome(message)) return yield* runSendToUser(call, chatSendOf(input, key), sandbox);
-
-    const standing = yield* agentInboxItemOfKey(poster, key);
-
-    if (Option.isSome(standing)) return yield* postToInbox(poster, input, sandbox);
-
-    return yield* runSendToUser(call, chatSendOf(input, yield* turnThreadOf(manager)), sandbox);
-  }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
   );
