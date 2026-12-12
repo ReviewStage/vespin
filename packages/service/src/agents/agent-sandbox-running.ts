@@ -9,7 +9,12 @@ import {
   type SandboxService,
 } from "@repo/sandbox";
 import { type Context, Data, Duration, Effect, Match, Predicate, Schedule } from "effect";
-import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "./agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  openAgentSandboxPromptly,
+  reopenedOf,
+  snapshotTakingStands,
+} from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 
 const RESUME = {
@@ -81,7 +86,16 @@ export function runningAgentSandbox(
 
     if (sandbox === undefined) return yield* unreachable(SANDBOX_UNREACHABLE.NOT_OPENED);
 
-    if (sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined) {
+    const taking = snapshotTakingStands(api, sessionId).pipe(
+      Effect.provideContext(context),
+      Effect.mapError(sandboxUnavailable),
+    );
+
+    if (
+      sandbox.status === SANDBOX_STATUS.RUNNING &&
+      sandbox.running !== undefined &&
+      !(yield* taking)
+    ) {
       return { name: sandbox.name, running: sandbox.running };
     }
 
