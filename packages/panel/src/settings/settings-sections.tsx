@@ -136,6 +136,7 @@ export const SECTION = {
   PREFERENCES_GENERAL: "preferences-general",
   PREFERENCES_AGENTS: "preferences-agents",
   PRIVACY: "privacy",
+  MANAGERS: "managers",
   NEW_AGENTS: "new-agents",
   ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
@@ -225,7 +226,7 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.USAGE,
     head: "Where tokens went",
     words:
-      "usage breakdown tokens by model repository repositories repo agent agents top member members people input output cached turns agents started pull requests merged prs",
+      "usage breakdown tokens by model repository repositories repo source sources interactive manager managers automation automations agent agents top member members people input output cached turns agents started pull requests merged prs",
     drawn: workspaceShown,
   },
   [SECTION.USAGE_ACTIVITY]: {
@@ -319,6 +320,11 @@ const SETTINGS_SECTIONS = {
     head: "Run actions",
     words: `run action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
+  },
+  [SECTION.MANAGERS]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Managers",
   },
   [SECTION.NEW_AGENTS]: {
     found: SECTION_FOUND.ROWS,

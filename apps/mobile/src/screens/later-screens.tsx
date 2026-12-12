@@ -95,6 +95,7 @@ export function LaterList({
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands
       scopes={scopes}
       empty={empty}
       onRefresh={later.retry}

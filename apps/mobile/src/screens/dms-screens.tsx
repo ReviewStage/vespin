@@ -194,13 +194,14 @@ function sectionMenu(
 }
 
 function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
-  const { folds } = dms;
+  const { folds, shown } = dms;
+  const nested = dms.list.byManager.get(agent.id) ?? NO_AGENTS;
 
   return {
     agent,
-    nested: dms.list.byManager.get(agent.id) ?? NO_AGENTS,
-    open: !folds.group(agent.id),
-    onOpenChange: (open) => folds.onGroup(agent.id, !open),
+    nested,
+    open: folds.managerOpen(agent.id) || nested.some((each) => each.id === shown),
+    onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
   };
 }
 
@@ -310,13 +311,12 @@ export function AgentListSections() {
     <AgentTree
       groups={agentGroups(dms, placing, askIcon, acts)}
       keyOf={(agent) => agent.id}
-      row={(agent, fold) => (
+      row={(agent) => (
         <AgentListRow
           line={{
             agent,
             unread: dms.unread(agent),
             needsYou: dms.needsYou(agent.id),
-            fold,
           }}
           asking={asking}
         />
@@ -366,6 +366,7 @@ function DmsRows() {
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands
       onSelect={(id) => {
         if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));

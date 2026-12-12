@@ -70,6 +70,7 @@ export const ACCOUNT_PREFERENCE_FIELDS = [
   APP_SETTING_SCHEMA.agentEnter.field,
   APP_SETTING_SCHEMA.commitAuthor.field,
   APP_SETTING_SCHEMA.agentPermissionMode.field,
+  APP_SETTING_SCHEMA.workingStyle.field,
   APP_SETTING_SCHEMA.setupFinished.field,
   APP_SETTING_SCHEMA.setupPlace.field,
   APP_SETTING_SCHEMA.soundWhen.field,

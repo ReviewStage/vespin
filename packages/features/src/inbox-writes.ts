@@ -4,6 +4,7 @@ import { type InboxRow, inboxRowDrawn } from "./inbox-digest.js";
 import {
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_STATUS_MOVES,
   type InboxAnswers,
@@ -65,6 +66,17 @@ export function acknowledgedNow(
     ...(reader === undefined ? undefined : { answeredBy: reader }),
     settledAt: now,
     unread: false,
+  };
+}
+
+export function handedOffNow(
+  item: InboxItem,
+  reader: InboxReader | undefined,
+  now: number,
+): InboxItem {
+  return {
+    ...closedNow(item, reader, now),
+    closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
   };
 }
 

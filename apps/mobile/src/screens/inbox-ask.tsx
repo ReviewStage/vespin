@@ -213,16 +213,22 @@ function OpenAskControls({
   );
 }
 
+export type AskSeen = (ask: InboxKnownAsk, draft: InboxDraft) => InboxDraft;
+
 function ThreadAskCard({
   item,
   answer,
   doors,
+  seen,
 }: {
   readonly item: InboxItem;
   readonly answer: ThreadAnswer;
   readonly doors: OptionMediaDoors;
+  readonly seen: AskSeen | undefined;
 }): ReactNode {
-  const { draft } = useThreadDraft(answer);
+  const { draft: stored } = useThreadDraft(answer);
+  const ask = openAsk(item);
+  const draft = seen === undefined || ask === undefined ? stored : seen(ask, stored);
 
   return <OpenAskControls item={item} answer={answer} draft={draft} doors={doors} />;
 }
@@ -239,6 +245,7 @@ export function threadAsking(
   item: InboxItem,
   answer: ThreadAnswer,
   doors: OptionMediaDoors,
+  seen?: AskSeen,
 ): ThreadAsking | undefined {
   const setup = setupThreadCard(item.thread ?? []);
 
@@ -257,7 +264,7 @@ export function threadAsking(
   return {
     messageId: asking.message.id,
     head,
-    card: <ThreadAskCard item={item} answer={answer} doors={doors} />,
+    card: <ThreadAskCard item={item} answer={answer} doors={doors} seen={seen} />,
   };
 }
 
@@ -276,7 +283,7 @@ export function ThreadAskInChat({
 
   return (
     <Card>
-      <ThreadAskCard item={listed.item} answer={answer} doors={doors} />
+      <ThreadAskCard item={listed.item} answer={answer} doors={doors} seen={undefined} />
     </Card>
   );
 }
@@ -797,7 +804,11 @@ export function ThreadComposer({
       pictures: { attached: pictures, pending: reservations.pending, detach },
     },
     { ...place, agentId: item.agentId },
-    place.taskId === undefined ? undefined : { taskId: place.taskId },
+    place.taskId !== undefined
+      ? { taskId: place.taskId }
+      : place.repository === null
+        ? { workspaceId: place.workspaceId }
+        : { workspaceId: place.workspaceId, repository: place.repository },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
   );
 

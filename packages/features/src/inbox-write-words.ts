@@ -54,6 +54,19 @@ export const NOT_RESOLVED = {
   [INBOX_STATUS.CLOSED]: "This item was already resolved.",
 } as const satisfies Record<InboxStatus, string>;
 
+export const HAND_OFF_WORDS = {
+  ACT: "Let CoS handle",
+  HANDED: "Handed to Chief of Staff",
+  NO_CHIEF: "Chief of Staff isn't ready yet. Try again in a moment.",
+  NOT_YOURS: "Only the member this waits on can hand it to Chief of Staff.",
+} as const;
+
+export const NOT_HANDED_OFF = {
+  [INBOX_STATUS.OPEN]: "The agent changed this item before you handed it off.",
+  [INBOX_STATUS.ANSWERED]: "This item was already answered.",
+  [INBOX_STATUS.CLOSED]: "This item was already resolved.",
+} as const satisfies Record<InboxStatus, string>;
+
 export const NOT_ACKNOWLEDGED = "The agent changed this item first, so it is still open.";
 
 export const TOOK_BACK = {

@@ -1,5 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import type { MessageAttachment } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
@@ -283,7 +283,7 @@ export function SendingReplyWords({
   uploading = true,
 }: {
   text: string;
-  attachments: readonly AgentAttachment[];
+  attachments: readonly MessageAttachment[];
   uploading?: boolean;
 }): React.JSX.Element {
   const marked = markedPictureFiles(text, attachmentChips(attachments));

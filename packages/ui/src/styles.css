@@ -4,6 +4,7 @@
 @import "./components/layout/layout.css";
 @import "./components/scroll-area/scroll-area.css";
 @import "./components/card-press/card-press.css";
+@import "./components/card-stack/card-stack.css";
 @import "./components/list-row/list-row.css";
 @import "./components/row-menu/row-menu.css";
 @import "./components/task-row/task-row.css";

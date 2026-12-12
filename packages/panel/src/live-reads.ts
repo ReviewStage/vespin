@@ -195,6 +195,7 @@ const LIVE_FOLLOWS: Readonly<Partial<Record<LiveReadName, LiveFollow>>> = {
   [LIVE_READ.MACHINE_ASKS]: () => askAct(ACT_KIND.MACHINE_ASKS_FOLLOW),
   [LIVE_READ.VIEW_CHOICES]: () => askAct(ACT_KIND.VIEW_CHOICES_FOLLOW),
   [LIVE_READ.LATER]: () => askAct(ACT_KIND.LATER_FOLLOW),
+  [LIVE_READ.COMPOSER_DRAFTS]: () => askAct(ACT_KIND.COMPOSER_DRAFTS_FOLLOW),
   [LIVE_READ.AGENT_ORIGINS]: ([agentId = ""]) =>
     askAct(ACT_KIND.AGENTS_ORIGIN_FOLLOW, { agentId: String(agentId) }),
   [LIVE_READ.AGENT_TURN_CHANGES]: ([agentId = "", messageId = ""]) =>
@@ -411,6 +412,7 @@ const LIVE_QUERY_READS = [
   LIVE_READ.MACHINE_ASKS,
   LIVE_READ.VIEW_CHOICES,
   LIVE_READ.LATER,
+  LIVE_READ.COMPOSER_DRAFTS,
   LIVE_READ.THIS_MAC_HOST,
   LIVE_READ.AGENT_ORIGINS,
   LIVE_READ.AGENT_TURN_CHANGES,
@@ -818,6 +820,9 @@ export const viewChoicesQuery = (accountId: string | undefined) =>
 
 export const laterQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.LATER, accountIds(accountId));
+
+export const composerDraftsQuery = (accountId: string | undefined) =>
+  liveReadQuery(LIVE_READ.COMPOSER_DRAFTS, accountIds(accountId));
 
 export const thisMacHostQuery = (accountId: string | undefined) =>
   liveReadQuery(LIVE_READ.THIS_MAC_HOST, accountIds(accountId));

@@ -2,6 +2,7 @@ import { RETRY_LINE } from "@repo/features/agent-end-line";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND, type Entity } from "@repo/features/entity-kind";
+import type { DeckCard } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
@@ -33,10 +34,12 @@ import {
   feedReminderMark,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
+  itemEntry,
   limitGroupedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
+  holderRepository,
   holderTask,
   holderWorkspaceId,
   INBOX_EARLIER_WORDS,
@@ -289,12 +292,16 @@ import {
   useMessageLaters,
 } from "./message-later.js";
 import { PlaceMark } from "./place-mark.js";
+import { PlaceSkillFiles } from "./place-skill-files.js";
+import { usePlaceSkills } from "./repository-skills.js";
 import { SetupAskCard } from "./setup-card.js";
+import type { SkillSource } from "./skill-picker.js";
 import { useFeedTitle } from "./stored-title.js";
 import {
   AgentPlaceMentions,
   HolderPlaceMentions,
   SharedMentionsProvider,
+  type SharedOpenFile,
 } from "./task-mentions.js";
 import { ThreadFromMessage } from "./thread-from-message.js";
 import { useMessagesOpenSpan } from "./thread-rows.js";
@@ -447,7 +454,7 @@ function threadWriteRefused(words: string) {
   };
 }
 
-function useFeedActs(marks: InboxReadMarks): FeedActs {
+export function useFeedActs(marks: InboxReadMarks): FeedActs {
   const { mutate: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
@@ -788,7 +795,7 @@ function newerItem(
   return other.updatedAt > one.updatedAt ? other : one;
 }
 
-interface CardDoors {
+export interface CardDoors {
   readonly tasks: TasksControl;
   readonly agents: AgentsControl;
   readonly acts: FeedActs;
@@ -966,11 +973,13 @@ export function FeedThreadsProvider({
   readerId,
   agents,
   tasks,
+  onOpenFile,
   children,
 }: {
   readerId: string | undefined;
   agents: AgentsControl;
   tasks: TasksControl;
+  onOpenFile?: SharedOpenFile | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const [claimed, setClaimed] = useState(NO_CLAIMS);
@@ -997,6 +1006,7 @@ export function FeedThreadsProvider({
       naming={naming}
       me={readerId}
       onOpenTask={tasks.onShowMention}
+      onOpenFile={onOpenFile}
     >
       <ItemInboxesContext value={inboxes}>
         {[...claimed].map(([itemId, held]) => (
@@ -1032,7 +1042,10 @@ interface TaskThreadProps {
 function HeldTaskThread({
   inboxes,
   ...props
-}: TaskThreadProps & { inboxes: FeedItemInboxes }): React.JSX.Element {
+}: TaskThreadProps & {
+  inboxes: FeedItemInboxes;
+  skills: SkillSource | undefined;
+}): React.JSX.Element {
   const itemId = props.row.id;
   const { boxed } = props;
   const held = useRef<ItemHeld>({ holder: props.holder, agentId: props.row.agentId });
@@ -1053,7 +1066,9 @@ function HeldTaskThread({
   return <TaskThreadBody {...props} inbox={inbox} />;
 }
 
-function OwnTaskThread(props: TaskThreadProps): React.JSX.Element {
+function OwnTaskThread(
+  props: TaskThreadProps & { skills: SkillSource | undefined },
+): React.JSX.Element {
   const inbox = useTaskInbox(
     itemInboxInput(
       { holder: props.holder, agentId: props.row.agentId },
@@ -1068,14 +1083,17 @@ function OwnTaskThread(props: TaskThreadProps): React.JSX.Element {
 function TaskThread(props: TaskThreadProps): React.JSX.Element {
   const inboxes = useContext(ItemInboxesContext);
   const { holder } = props;
+  const skills = usePlaceSkills(holderWorkspaceId(holder), holderRepository(holder));
 
   return (
     <HolderPlaceMentions holder={holder}>
-      {inboxes === undefined ? (
-        <OwnTaskThread {...props} />
-      ) : (
-        <HeldTaskThread {...props} inboxes={inboxes} />
-      )}
+      <PlaceSkillFiles source={skills}>
+        {inboxes === undefined ? (
+          <OwnTaskThread {...props} skills={skills} />
+        ) : (
+          <HeldTaskThread {...props} inboxes={inboxes} skills={skills} />
+        )}
+      </PlaceSkillFiles>
     </HolderPlaceMentions>
   );
 }
@@ -1093,8 +1111,10 @@ function TaskThreadBody({
   boxed,
   frame,
   inbox,
+  skills,
 }: TaskThreadProps & {
   inbox: TaskInboxControl | undefined;
+  skills: SkillSource | undefined;
 }): React.JSX.Element {
   const readerId = tasks.me;
   const reader = useReaderAuthor(readerId);
@@ -1455,6 +1475,7 @@ function TaskThreadBody({
             item={item}
             ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
             agent={agentRow}
+            skills={skills}
             keywords={answerKeywords(holder, item)}
             replyScope={scope}
           />
@@ -1465,16 +1486,24 @@ function TaskThreadBody({
   );
 }
 
+export interface FeedCardRanked {
+  readonly mark: ReactNode;
+  readonly need: string | undefined;
+  readonly why?: ReactNode;
+}
+
 function TaskThreadCard({
   entry,
   whole,
   doors,
   near,
+  ranked,
 }: {
   entry: FeedTaskThread<InboxAnyHolder, InboxRow>;
   whole: InboxItem | undefined;
   doors: CardDoors;
   near: boolean;
+  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts, onViewThread } = doors;
   const { holder } = entry;
@@ -1523,7 +1552,8 @@ function TaskThreadCard({
       glyph={<PlaceMark entity={holderEntity(holder, entry.item.agentId)} name={place} />}
       onOpenPlace={openPlace}
       unread={entry.unread}
-      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
+      mark={ranked?.mark}
       reminder={feedReminderMark(entry, removeDue)}
       standing={standing}
       fold={fold}
@@ -1543,6 +1573,7 @@ function TaskThreadCard({
           frame={(messages, box) => (
             <>
               {messages}
+              {ranked?.why}
               <ReplyBoxPart>{box}</ReplyBoxPart>
             </>
           )}
@@ -1747,6 +1778,8 @@ function managerCardLines(
 interface ManagerAsksRead {
   readonly manager: ListedAgent | undefined;
   readonly asks: ManagerAsks | undefined;
+  readonly skills: SkillSource | undefined;
+  readonly managerAgents: AgentsControl;
 }
 
 function useManagerAsks(
@@ -1758,13 +1791,20 @@ function useManagerAsks(
   const { agents: listed } = useTaskListCollections();
   const manager = useTaskListRow(listed, managerId);
 
+  const skills = usePlaceSkills(
+    manager?.workspaceId ?? tasks.workspace?.id,
+    manager?.repository ?? null,
+  );
+
+  const managerAgents = useMemo(() => ({ ...agents, readSkills: skills }), [agents, skills]);
+
   const inbox = useTaskInbox({
     taskId: undefined,
     agentId: managerId,
     shown: tasks.shown,
     waiting: false,
     readerId,
-    agents,
+    agents: managerAgents,
   });
 
   const { open, settled } = inbox.board;
@@ -1777,15 +1817,15 @@ function useManagerAsks(
         : {
             byMessage: chatAsksByMessage([...open, ...settled], managerId),
             inbox,
-            agents,
+            agents: managerAgents,
             readerId,
             workspaceId: manager.workspaceId,
             onResolve,
           },
-    [manager, open, settled, managerId, inbox, agents, readerId, onResolve],
+    [manager, open, settled, managerId, inbox, managerAgents, readerId, onResolve],
   );
 
-  return { manager, asks };
+  return { manager, asks, skills, managerAgents };
 }
 
 export function FeedManagerThreadTab({
@@ -1799,27 +1839,29 @@ export function FeedManagerThreadTab({
   agents: AgentsControl;
   opened?: ThreadOpening | undefined;
 }): React.JSX.Element | null {
-  const { manager, asks } = useManagerAsks(tab.manager, tasks, agents);
+  const { manager, asks, skills, managerAgents } = useManagerAsks(tab.manager, tasks, agents);
 
   if (manager === undefined) return null;
 
   return (
     <ManagerAsksProvider value={asks}>
       <AgentPlaceMentions agent={manager}>
-        <LazyBoundary
-          key={tab.thread}
-          fallback={<ManagerThreadTabSkeleton />}
-          loaded={managerChatLoaded}
-          landedFailure={LANDED_FAILURE.PASSED_UP}
-        >
-          <MANAGER_THREAD_TAB
-            agent={manager}
-            control={agents}
-            shown={tasks.shown}
-            root={tab.thread}
-            opened={opened}
-          />
-        </LazyBoundary>
+        <PlaceSkillFiles source={skills}>
+          <LazyBoundary
+            key={tab.thread}
+            fallback={<ManagerThreadTabSkeleton />}
+            loaded={managerChatLoaded}
+            landedFailure={LANDED_FAILURE.PASSED_UP}
+          >
+            <MANAGER_THREAD_TAB
+              agent={manager}
+              control={managerAgents}
+              shown={tasks.shown}
+              root={tab.thread}
+              opened={opened}
+            />
+          </LazyBoundary>
+        </PlaceSkillFiles>
       </AgentPlaceMentions>
     </ManagerAsksProvider>
   );
@@ -1897,7 +1939,13 @@ function ManagerThreadCard({
     [entry.thread, chat?.messages, threadPage, readerId],
   );
 
-  const { manager, asks: boardAsks } = useManagerAsks(read.agentId, tasks, agents);
+  const {
+    manager,
+    asks: boardAsks,
+    skills,
+    managerAgents,
+  } = useManagerAsks(read.agentId, tasks, agents);
+
   const threadAsks = threadPage?.asks;
 
   const asks = useMemo(
@@ -1975,8 +2023,8 @@ function ManagerThreadCard({
   const pin = useChatPin(thread.agentId);
 
   const editBox = useMemo(
-    () => ({ agentId: thread.agentId, keywords: agents.keywords, skills: agents.readSkills }),
-    [thread.agentId, agents.keywords, agents.readSkills],
+    () => ({ agentId: thread.agentId, keywords: agents.keywords, skills }),
+    [thread.agentId, agents.keywords, skills],
   );
 
   const edit = useChatEdit(editBox);
@@ -2202,7 +2250,7 @@ function ManagerThreadCard({
         >
           <MANAGER_THREAD_BOX
             agent={manager}
-            control={agents}
+            control={managerAgents}
             shown={false}
             root={thread.rootId}
             messages={messages}
@@ -2253,9 +2301,11 @@ function ManagerThreadCard({
     >
       <CardOptionKeys current={current}>
         {manager === undefined ? (
-          body
+          <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
         ) : (
-          <AgentPlaceMentions agent={manager}>{body}</AgentPlaceMentions>
+          <AgentPlaceMentions agent={manager}>
+            <PlaceSkillFiles source={skills}>{body}</PlaceSkillFiles>
+          </AgentPlaceMentions>
         )}
       </CardOptionKeys>
     </FeedCard>
@@ -2447,16 +2497,24 @@ function FeedEntryCard({
   whole,
   doors,
   near,
+  ranked,
 }: {
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
   near: boolean;
+  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
       return (
-        <TaskThreadCard entry={entry} whole={whole.get(entry.item.id)} doors={doors} near={near} />
+        <TaskThreadCard
+          entry={entry}
+          whole={whole.get(entry.item.id)}
+          doors={doors}
+          near={near}
+          ranked={ranked}
+        />
       );
     case FEED_ENTRY.MANAGER_THREAD:
       return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
@@ -2469,6 +2527,20 @@ function FeedEntryCard({
     default:
       return absurd(entry);
   }
+}
+
+export function InboxFocusCard({
+  card,
+  whole,
+  doors,
+  ranked,
+}: {
+  card: DeckCard<InboxAnyHolder, InboxRow>;
+  whole: ReadonlyMap<string, InboxItem>;
+  doors: CardDoors;
+  ranked?: FeedCardRanked | undefined;
+}): React.JSX.Element {
+  return <FeedEntryCard entry={card} whole={whole} doors={doors} near ranked={ranked} />;
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';
@@ -2675,7 +2747,48 @@ function InboxSections({
   );
 }
 
-function InboxFeedSkeleton(): React.JSX.Element {
+export function useCardDoors({
+  tasks,
+  agents,
+  marks,
+  onViewThread,
+}: Pick<CardDoors, "tasks" | "agents" | "onViewThread"> & {
+  marks: InboxReadMarks;
+}): CardDoors {
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+
+  return useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread }),
+    [tasks, agents, acts, resolve, onViewThread],
+  );
+}
+
+export function FeedItemCard({
+  holder,
+  item,
+  whole,
+  doors,
+  ranked,
+}: {
+  holder: InboxAnyHolder;
+  item: InboxRow;
+  whole: InboxItem | undefined;
+  doors: CardDoors;
+  ranked?: FeedCardRanked | undefined;
+}): React.JSX.Element {
+  const now = useMinute();
+  const readerId = doors.tasks.me;
+
+  const entry = useMemo(
+    () => itemEntry(holder, item, readerId, now),
+    [holder, item, readerId, now],
+  );
+
+  return <TaskThreadCard entry={entry} whole={whole} doors={doors} near ranked={ranked} />;
+}
+
+export function InboxFeedSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={FEED_WORDS.READING}>
       <FeedCards>

@@ -32,6 +32,18 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: agents-list
 - scrollUntilVisible:
+    element: "Release manager"
+    direction: DOWN
+- assertNotVisible: "Send the weekly digest"
+- waitForAnimationToEnd
+- takeScreenshot: agents-list-managers-collapsed
+- runFlow:
+    file: subflows/row-menu.yaml
+    env:
+      ROW: "Release manager"
+      ITEM: "Show agents"
+- tapOn: "Show agents"
+- scrollUntilVisible:
     element: "Send the weekly digest"
     direction: DOWN
 - assertVisible: "Managers(, 1)?"
@@ -115,13 +127,13 @@ env:
           direction: DOWN
       - longPressOn: "Release manager"
       - extendedWaitUntil:
-          visible: "Hide agents"
+          visible: "Copy link"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: managers-menu-pin
       - tapOn:
           text: "Pin"
-          below: "Hide agents"
+          below: "Open"
           above: "Copy link"
       - runFlow:
           when:

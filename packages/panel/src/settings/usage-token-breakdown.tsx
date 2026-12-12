@@ -1,5 +1,11 @@
-import type { BillingActivityAnswer, BillingTokensAnswer } from "@repo/features/billing-wire";
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingTokenSource,
+  type BillingTokensAnswer,
+} from "@repo/features/billing-wire";
 import { type DayRange, sameRange } from "@repo/features/day-range";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
 import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
@@ -25,6 +31,7 @@ import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { billingActivityQuery } from "../billing.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
@@ -33,6 +40,7 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
 const BREAKDOWN = {
   MODEL: "model",
   REPOSITORY: "repository",
+  SOURCE: "source",
   AGENT: "agent",
   MEMBER: "member",
 } as const;
@@ -42,9 +50,22 @@ type Breakdown = (typeof BREAKDOWN)[keyof typeof BREAKDOWN];
 const BREAKDOWN_LABEL = {
   [BREAKDOWN.MODEL]: "Model",
   [BREAKDOWN.REPOSITORY]: "Repository",
+  [BREAKDOWN.SOURCE]: "Source",
   [BREAKDOWN.AGENT]: "Agent",
   [BREAKDOWN.MEMBER]: "Member",
 } as const satisfies Record<Breakdown, string>;
+
+const SOURCE_LABEL = {
+  [BILLING_TOKEN_SOURCE.INTERACTIVE]: "Interactive",
+  [BILLING_TOKEN_SOURCE.MANAGER]: "Managers",
+  [BILLING_TOKEN_SOURCE.AUTOMATION]: "Automations",
+} as const satisfies Record<BillingTokenSource, string>;
+
+const SOURCE_NOUN = {
+  [BILLING_TOKEN_SOURCE.INTERACTIVE]: TERM.AGENT,
+  [BILLING_TOKEN_SOURCE.MANAGER]: TERM.MANAGER,
+  [BILLING_TOKEN_SOURCE.AUTOMATION]: TERM.AGENT,
+} as const satisfies Record<BillingTokenSource, (typeof TERM)[keyof typeof TERM]>;
 
 const WORDS = {
   SWITCH: "Break tokens down by",
@@ -168,8 +189,22 @@ function ModelMark({ model }: { model: string | null }): React.JSX.Element {
   );
 }
 
-function modelLines(answer: BillingTokensAnswer): readonly ShareLine[] {
-  return totalsBy(answer.rows, (row) => row.model).map(([model, total]) => ({
+function SourceMark({ source }: { source: BillingTokenSource }): React.JSX.Element {
+  return (
+    <SettingsRowMark>
+      {source === BILLING_TOKEN_SOURCE.MANAGER ? (
+        <GLYPH.MANAGER />
+      ) : source === BILLING_TOKEN_SOURCE.AUTOMATION ? (
+        <EntityGlyph kind={ENTITY_KIND.AUTOMATION} />
+      ) : (
+        <EntityGlyph kind={ENTITY_KIND.AGENT} />
+      )}
+    </SettingsRowMark>
+  );
+}
+
+function modelLines(rows: readonly TokenRow[]): readonly ShareLine[] {
+  return totalsBy(rows, (row) => row.model).map(([model, total]) => ({
     key: model ?? WORDS.UNKNOWN_MODEL,
     mark: <ModelMark model={model} />,
     label: model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model),
@@ -199,8 +234,31 @@ function repositoryLines(
     }));
 }
 
-function agentLines(answer: BillingTokensAnswer, named: Named): readonly ShareLine[] {
-  return answer.agents.map((row) => ({
+function sourceLines(answer: BillingTokensAnswer): readonly ShareLine[] {
+  return (answer.sources ?? [])
+    .toSorted((a, b) => tokensOf(b) - tokensOf(a))
+    .map((row) => ({
+      key: row.source,
+      mark: <SourceMark source={row.source} />,
+      label: SOURCE_LABEL[row.source],
+      detail: detailOf([
+        countWords(row.agents, SOURCE_NOUN[row.source], { grouped: true }),
+        countWords(row.turns, TERM.TURN, { grouped: true }),
+        countsWords(row),
+      ]),
+      tokens: tokensOf(row),
+    }));
+}
+
+function agentLines(
+  answer: BillingTokensAnswer,
+  named: Named,
+  member: string | undefined,
+): readonly ShareLine[] {
+  const agents =
+    member === undefined ? answer.agents : answer.agents.filter((row) => row.userId === member);
+
+  return agents.map((row) => ({
     key: row.agentId,
     mark: undefined,
     label: (
@@ -212,7 +270,7 @@ function agentLines(answer: BillingTokensAnswer, named: Named): readonly ShareLi
     ),
     detail: detailOf([
       row.repository ?? WORDS.NO_REPOSITORY,
-      named.nameOf?.(row.userId),
+      member === undefined ? named.nameOf?.(row.userId) : undefined,
       countsWords(row),
     ]),
     tokens: tokensOf(row),
@@ -245,16 +303,20 @@ function memberLines(
 function linesOf(
   breakdown: Breakdown,
   answer: BillingTokensAnswer,
+  rows: readonly TokenRow[],
   activity: BillingActivityAnswer | undefined,
   named: Named,
+  member: string | undefined,
 ): readonly ShareLine[] {
   switch (breakdown) {
     case BREAKDOWN.MODEL:
-      return modelLines(answer);
+      return modelLines(rows);
     case BREAKDOWN.REPOSITORY:
       return repositoryLines(answer, activity, named.pictures);
+    case BREAKDOWN.SOURCE:
+      return sourceLines(answer);
     case BREAKDOWN.AGENT:
-      return agentLines(answer, named);
+      return agentLines(answer, named, member);
     case BREAKDOWN.MEMBER:
       return named.nameOf === undefined ? [] : memberLines(answer, activity, named, named.nameOf);
   }
@@ -296,6 +358,7 @@ export function UsageTokenBreakdown({
   workspaceStep,
   range,
   manages,
+  member,
   answer,
   nameOf,
 }: {
@@ -303,11 +366,12 @@ export function UsageTokenBreakdown({
   workspaceStep: string;
   range: DayRange;
   manages: boolean;
+  member?: string | undefined;
   answer: BillingTokensAnswer;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages));
+  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const pictures = useRepositoryPictures();
 
   const activityRead =
@@ -316,12 +380,29 @@ export function UsageTokenBreakdown({
       : undefined;
 
   const offered = Object.values(BREAKDOWN).filter(
-    (each) => each !== BREAKDOWN.MEMBER || nameOf !== undefined,
+    (each) =>
+      (each !== BREAKDOWN.MEMBER || (nameOf !== undefined && member === undefined)) &&
+      (each !== BREAKDOWN.SOURCE || answer.sources !== undefined),
   );
 
   const breakdown = offered.includes(chosen) ? chosen : BREAKDOWN.MODEL;
-  const lines = linesOf(breakdown, answer, activityRead, { workspaceStep, nameOf, pictures });
-  const total = answer.rows.reduce((sum, row) => sum + tokensOf(row), 0);
+
+  const rows =
+    member === undefined ? answer.rows : answer.rows.filter((row) => row.userId === member);
+
+  const lines = linesOf(
+    breakdown,
+    answer,
+    rows,
+    activityRead,
+    { workspaceStep, nameOf, pictures },
+    member,
+  );
+
+  const total =
+    breakdown === BREAKDOWN.SOURCE
+      ? lines.reduce((sum, line) => sum + line.tokens, 0)
+      : rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
   return (
     <SettingsSection

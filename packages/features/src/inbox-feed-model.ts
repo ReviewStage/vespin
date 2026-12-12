@@ -656,7 +656,7 @@ function managerEntry<Holder, Item extends InboxRow>(
   };
 }
 
-function itemEntry<Holder, Item extends InboxRow>(
+export function itemEntry<Holder, Item extends InboxRow>(
   holder: Holder,
   item: Item,
   readerId: string | undefined,

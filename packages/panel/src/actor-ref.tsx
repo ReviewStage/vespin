@@ -850,6 +850,7 @@ export function ActorRef({
   size = ACTOR_SIZE.INLINE,
   byName = false,
   chip = false,
+  carded = true,
 }: {
   actor: Actor;
   card?: ReactNode;
@@ -861,6 +862,7 @@ export function ActorRef({
   size?: ActorSize;
   byName?: boolean;
   chip?: boolean;
+  carded?: boolean;
 }): React.JSX.Element {
   const door = useActorDoor(actor);
   const open = onOpen ?? door;
@@ -879,6 +881,7 @@ export function ActorRef({
       state={githubBot(actor) ? <BotBadge actor={actor} /> : undefined}
       heard={leftWithFace(actor) ? LEFT_WORDS : undefined}
       onPress={open === undefined ? undefined : () => open()}
+      hint={carded ? undefined : false}
       hintLabel={actorName(actor)}
       card={card ?? actorCard(actor)}
       data-actor-ref=""

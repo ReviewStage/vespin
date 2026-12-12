@@ -22,6 +22,38 @@ export const PRIORITY_GROUP = {
 
 type PriorityGroup = (typeof PRIORITY_GROUP)[keyof typeof PRIORITY_GROUP];
 
+export const PRIORITY_GROUP_WORDS = {
+  [PRIORITY_GROUP.NOW]: "Now",
+  [PRIORITY_GROUP.UNRANKED]: "Not ranked yet",
+  [PRIORITY_GROUP.NEXT]: "Next",
+  [PRIORITY_GROUP.LATER]: "Later · Batched",
+} as const satisfies Record<PriorityGroup, string>;
+
+export const PRIORITY_ORDER = {
+  PRIORITY: "priority",
+  RECENT: "recent",
+} as const;
+
+export type PriorityOrder = (typeof PRIORITY_ORDER)[keyof typeof PRIORITY_ORDER];
+
+export const PRIORITY_ORDER_WORDS = {
+  [PRIORITY_ORDER.PRIORITY]: "Priority",
+  [PRIORITY_ORDER.RECENT]: "Recent",
+} as const satisfies Record<PriorityOrder, string>;
+
+export const PRIORITY_WORDS = {
+  ORDER: "Order",
+  RANKED: "Ranked by Chief of Staff",
+  NOT_RANKED: "Chief of Staff hasn't ranked these yet",
+  HOLDS: "Order holds while you're here",
+  REPRIORITIZE: "Re-prioritize",
+  RANKING: "Ranking…",
+  NOT_QUEUED: "Chief of Staff has nothing new to rank here",
+  NEEDS_YOU: "Needs you",
+  HANDLED: "Handled",
+  DO_ALL: "Do all",
+} as const;
+
 const GROUP_ORDER = [
   PRIORITY_GROUP.NOW,
   PRIORITY_GROUP.UNRANKED,

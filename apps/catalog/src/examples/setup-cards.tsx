@@ -1,4 +1,5 @@
 import { BUTTON_SIZE, BUTTON_VARIANT, Button, GAP, ProviderMark, SetupCard, Stack } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -36,6 +37,31 @@ function SetupCards(): React.JSX.Element {
           actions={
             <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.QUIET} onClick={NOTHING}>
               Connect
+            </Button>
+          }
+          onSettings={NOTHING}
+        />
+        <SetupCard
+          label="Change Working style"
+          leading={<GLYPH.MANAGER />}
+          title="Change Working style"
+          description="Check with me → Balanced"
+          actions={
+            <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.OUTLINE} onClick={NOTHING}>
+              Change
+            </Button>
+          }
+          onSettings={NOTHING}
+          onDismiss={NOTHING}
+        />
+        <SetupCard
+          label="Working style: Check with me"
+          leading={<GLYPH.DONE />}
+          title="Working style: Check with me"
+          description="Was Balanced"
+          actions={
+            <Button size={BUTTON_SIZE.COMPACT} variant={BUTTON_VARIANT.OUTLINE} onClick={NOTHING}>
+              Undo
             </Button>
           }
           onSettings={NOTHING}

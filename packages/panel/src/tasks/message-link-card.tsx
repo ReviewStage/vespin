@@ -31,7 +31,7 @@ const MESSAGE_SOURCE_WORDS = {
   CHAT_WITH: "Chat with",
 } as const;
 
-const LINKED_PREVIEW = {
+export const LINKED_PREVIEW = {
   READING: "reading",
   SHOWN: "shown",
   REFUSED: "refused",
@@ -100,22 +100,29 @@ const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey 
         : false,
   });
 
-function useLinkedPreview(target: string): LinkedPreview {
-  const linked = linkedMessageOf(target);
-  const holder = useContext(QuoteHolder);
+export function useMessagePreview(
+  linked: LinkedMessageKey | undefined,
+  enabled = true,
+  holder: LinkedMessageKey | undefined = undefined,
+): LinkedPreview {
+  const active = enabled && linked !== undefined;
 
   const { data, isPending } = useQuery({
     ...messagePreviewQuery(linked ?? NO_MESSAGE, holder),
-    enabled: linked !== undefined,
+    enabled: active,
   });
 
-  if (linked === undefined) return REFUSED;
+  if (!active) return REFUSED;
 
   if (isPending) return { state: LINKED_PREVIEW.READING };
 
   return data !== undefined && "preview" in data
     ? { state: LINKED_PREVIEW.SHOWN, linked, preview: data.preview }
     : REFUSED;
+}
+
+function useLinkedPreview(target: string): LinkedPreview {
+  return useMessagePreview(linkedMessageOf(target), true, useContext(QuoteHolder));
 }
 
 function sourceWords(preview: MessagePreview): string {

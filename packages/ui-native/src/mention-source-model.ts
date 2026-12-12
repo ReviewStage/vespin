@@ -1,3 +1,4 @@
+import type { AgentSummary } from "@repo/features/agent-wire";
 import type { MachineAllowedAppsAnswer } from "@repo/features/host-wire";
 import { MENTION_SIGIL } from "@repo/features/link-grammar";
 import {
@@ -7,6 +8,7 @@ import {
   type MentionCandidate,
   type MentionOffered,
   type MentionOfferFrom,
+  type MentionOfferKind,
   type MentionOfferRow,
   type MentionPaths,
   type MentionServer,
@@ -19,10 +21,12 @@ import {
   serverCandidates,
 } from "@repo/features/mention-offer";
 import { mentionPill, type Pill } from "@repo/features/pill-words";
+import { managersFirst } from "@repo/features/workspace-managers-model";
 
 export interface SharedAgentMention extends MentionCandidate {
   readonly taskId: string | undefined;
   readonly archived: boolean;
+  readonly summary?: Pick<AgentSummary, "kind" | "managerRole" | "taskId"> | undefined;
 }
 
 export interface SharedThreadMention extends MentionCandidate {
@@ -70,8 +74,16 @@ export const MENTION_PICK = {
 } as const;
 
 export type MentionPick =
-  | { readonly kind: typeof MENTION_PICK.REWRITE; readonly words: string }
-  | { readonly kind: typeof MENTION_PICK.PILL; readonly pill: Pill };
+  | {
+      readonly kind: typeof MENTION_PICK.REWRITE;
+      readonly words: string;
+      readonly offerKind?: MentionOfferKind | undefined;
+    }
+  | {
+      readonly kind: typeof MENTION_PICK.PILL;
+      readonly pill: Pill;
+      readonly offerKind: MentionOfferKind;
+    };
 
 export function offeredRowId(row: MentionOfferRow): string {
   return isKindChoice(row) ? row.query : row.id;
@@ -116,7 +128,10 @@ export function placeMentionSources(
       ...place.pullRequests,
       ...place.pages,
     ],
-    agents: offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
+    agents: managersFirst(
+      offeredAgents(ownAgents, [...place.found, ...shared.agents], agentId, place.typed),
+      (agent) => agent.summary,
+    ),
     tasks: offeredTasks(shared.tasks, taskId),
     people: shared.people,
     pages: [...place.pages, ...(place.pagesElsewhere ?? [])],
@@ -168,7 +183,11 @@ export function mentionPickOf(
     return { kind: MENTION_PICK.REWRITE, words: `${MENTION_SIGIL}${row.walk}` };
 
   if (row.kind === MENTION_OFFER_KIND.SKILL)
-    return { kind: MENTION_PICK.REWRITE, words: `${row.target} ` };
+    return { kind: MENTION_PICK.REWRITE, words: `${row.target} `, offerKind: row.kind };
 
-  return { kind: MENTION_PICK.PILL, pill: mentionPill(row.written ?? row.name, row.target) };
+  return {
+    kind: MENTION_PICK.PILL,
+    pill: mentionPill(row.written ?? row.name, row.target),
+    offerKind: row.kind,
+  };
 }

@@ -248,6 +248,7 @@ import {
 } from "./pull-request-comment-box.js";
 import { PullRequestDescription } from "./pull-request-description.js";
 import { PullRequestLabels } from "./pull-request-labels.js";
+import { PullRequestOrigin } from "./pull-request-origin.js";
 import { HeaderReviewers, OpenedLine, ReviewStanding, useNamer } from "./pull-request-people.js";
 import {
   LabelPicker,
@@ -2281,7 +2282,12 @@ function ConversationView({
   kept,
   landing,
   shown: viewShown,
+  origin,
 }: {
+  origin: {
+    readonly pullRequest: RepositoryPullRequestParams;
+    readonly openerId: string | undefined;
+  };
   pictures: GitHubPictureScope;
   parts: OverviewParts;
   url: string | undefined;
@@ -2349,6 +2355,11 @@ function ConversationView({
       gutter={SCROLL_GUTTER.STABLE}
     >
       <div className="pull-request-page px-pull-request-page pt-section-gap text-body text-foreground wrap-anywhere [--pull-request-page-measure:var(--ui-page-measure)]">
+        <PullRequestOrigin
+          pullRequest={origin.pullRequest}
+          openerId={origin.openerId}
+          openedAt={landed(parts.pullRequest)?.createdAt}
+        />
         <DescriptionPart
           part={parts.pullRequest}
           onRead={parts.ask.pullRequest}
@@ -2590,9 +2601,9 @@ export function PullRequestTab({
   taskId,
   ...props
 }: PullRequestTabProps): React.JSX.Element {
-  const published = useMemo(
+  const opened = useMemo(
     () =>
-      [...control.pullRequests.values()].find((each) => {
+      [...control.pullRequests].find(([, each]) => {
         const address = pullRequestAddressOf(each.url);
 
         return address !== undefined && samePullRequestAddress(address, pullRequest);
@@ -2600,12 +2611,14 @@ export function PullRequestTab({
     [control.pullRequests, pullRequest],
   );
 
+  const published = opened?.[1];
+
   const source = usePullRequestSourceOf(pullRequest, { taskId }, published);
 
   return (
     <PullRequestSourceProvider value={source}>
       <WritePlaceProvider value={source.place}>
-        <PullRequestTabBody {...props} source={source} />
+        <PullRequestTabBody {...props} source={source} openerId={opened?.[0]} />
       </WritePlaceProvider>
     </PullRequestSourceProvider>
   );
@@ -2785,8 +2798,10 @@ function PullRequestTabBody({
   view,
   onView,
   onActions,
+  openerId,
 }: Omit<PullRequestTabProps, "control" | "pullRequest" | "taskId"> & {
   source: PullRequestSource;
+  openerId: string | undefined;
 }): React.JSX.Element {
   const id = useId();
 
@@ -3130,6 +3145,7 @@ function PullRequestTabBody({
                     kept={kept}
                     landing={threadJumps.conversationLanding ?? anchors.landing}
                     shown={view === PULL_REQUEST_VIEW.CONVERSATION}
+                    origin={{ pullRequest, openerId }}
                   />
                 </Fill>
                 <Fill

@@ -69,6 +69,7 @@ import {
   Plus,
   Rewind,
   RotateCw,
+  Scale,
   ScreenShare,
   Search,
   SearchX,
@@ -89,9 +90,11 @@ import {
   Type,
   Unlink,
   User,
+  UserCheck,
   Volume2,
   VolumeOff,
   X,
+  Zap,
 } from "lucide-react";
 
 import React from "react";
@@ -127,6 +130,12 @@ export const FullAccessIcon = lucideGlyph(ShieldAlert, "ui-glyph text-attention"
 export const AskFirstIcon = lucideGlyph(Hand, "ui-glyph");
 
 export const AutoApproveIcon = lucideGlyph(ShieldEllipsis, "ui-glyph");
+
+export const CheckWithMeIcon = lucideGlyph(UserCheck, "ui-glyph");
+
+export const BalancedStyleIcon = lucideGlyph(Scale, "ui-glyph");
+
+export const AutonomousStyleIcon = lucideGlyph(Zap, "ui-glyph");
 
 export const CircleCheckIcon = lucideGlyph(CircleCheck, "ui-glyph");
 

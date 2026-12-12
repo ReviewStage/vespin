@@ -82,6 +82,7 @@ interface AnswerBoxProps {
   skills: SkillSource | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
+  takesFocus?: boolean | undefined;
   onQuoteDoor?: ((door: ((words: string) => void) | undefined) => void) | undefined;
   onQuoted?: (() => void) | undefined;
   onUnarchiveAgent: () => Promise<ActionResult>;
@@ -98,6 +99,7 @@ function AnswerCard({
   skills,
   keywords,
   replyScope,
+  takesFocus = false,
   onQuoteDoor,
   onQuoted,
   onUnarchiveAgent,
@@ -266,7 +268,7 @@ function AnswerCard({
               : INBOX_BOX_WORDS.SEND,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
-        takesFocus={false}
+        takesFocus={takesFocus}
         over={
           archived ? <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} /> : undefined
         }

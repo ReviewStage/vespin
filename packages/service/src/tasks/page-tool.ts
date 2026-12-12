@@ -84,19 +84,20 @@ const THEME_VARIABLES_SAID = Object.values(PAGE_THEME_VARIABLE)
   .map((variable) => `\`${variable}\``)
   .join(", ");
 
+const PAGE_AUTHORING_WORDS =
+  "Lead with the verdict or takeaway so the reader gets it in 30 seconds. " +
+  "Prefer a visual, comparison, or table over long prose, and tuck deep evidence into `<details>` or tabs. " +
+  "Plain semantic HTML (`h1`–`h4`, `table`, `<details>`, `blockquote`, `code`, `pre`, `a`, `mark`) is styled " +
+  "in the app's light and dark theme out of the box in a low-priority `@layer`, so skip CSS boilerplate unless " +
+  "you want custom layout or visuals—your own `<style>` overrides anything. ";
+
 const PAGE_LAYOUT_WORDS =
-  "It is drawn at its whole height on the transcript's own ground, and opens in the side panel: give " +
-  "`html`, `body`, and the outermost element no background color, and add no outer card, border, banner title, " +
-  "or side padding; a box that needs a ground of its own gets one inside. The body stands centered at reading width; " +
-  "give an element that needs the room, such as a wide chart or a board of many columns, the class " +
-  `\`${PAGE_WIDE_CLASS}\`, or the body itself for a page wide throughout. A wide flex row or grid ` +
-  "centers what it holds unless it sets its own `justify-content`, and scrolls from its start where it overflows. " +
-  "Draw with the app's theme, handed as CSS variables in its light or dark, " +
-  `\`color-scheme\` set to match: ${THEME_VARIABLES_SAID}. ` +
-  `Words on a \`${PAGE_THEME_VARIABLE.ACCENT}\` fill, such as a selected button or tag, take \`${PAGE_THEME_VARIABLE.ACCENT_FOREGROUND}\`. ` +
-  `\`${PAGE_THEME_VARIABLE.ACCENT_TEXT}\` is accent-colored words on the page's own ground, never on \`${PAGE_THEME_VARIABLE.ACCENT}\`. ` +
-  "Let the content set the height: no `vh` units or `height: 100%` on `html` or `body`, and a " +
-  "chart a fixed height in pixels. ";
+  "It renders at its whole height on the transcript's ground and opens in the side panel: keep `html` and `body` " +
+  "transparent with no outer card, border, or side padding, and no `vh` units or `height: 100%` (give charts a " +
+  `fixed pixel height). Add \`${PAGE_WIDE_CLASS}\` to wide elements—or \`body\`—to break past reading width. ` +
+  `Theme CSS variables (with \`color-scheme\` set): ${THEME_VARIABLES_SAID}. ` +
+  `Use \`${PAGE_THEME_VARIABLE.ACCENT_FOREGROUND}\` on \`${PAGE_THEME_VARIABLE.ACCENT}\` fills, and ` +
+  `\`${PAGE_THEME_VARIABLE.ACCENT_TEXT}\` for accent text on the page ground. `;
 
 export const CODER_SHOW_PAGE_TOOL = {
   name: AGENT_TOOL.SHOW_PAGE,
@@ -105,12 +106,12 @@ export const CODER_SHOW_PAGE_TOOL = {
     "sort, a mockup, or a comparison to click through, when it says more than words would: one self-contained " +
     "HTML file in your sandbox, its scripts and styles inline and libraries only from https://cdnjs.cloudflare.com, " +
     "passed by its `path`. " +
+    PAGE_AUTHORING_WORDS +
     PAGE_LAYOUT_WORDS +
-    "Make it read well on a phone: a viewport meta tag, a layout that reflows to one column, wide tables, code, " +
-    "and charts that scroll inside their own box, and tap targets big enough for a finger. It runs sealed off: it cannot " +
-    "fetch, post, open links or windows, store anything, or load images from the web, so put its " +
-    "data in the page. Never put a secret in a page. Show the page or pictures of it with " +
-    `\`${AGENT_TOOL.SHOW_MEDIA}\`, never both. Call it again with the \`page\` it answered to ` +
+    "Make it read well on a phone: reflow to one column, keep wide elements scrolling in their own box, and use " +
+    "finger-sized tap targets. It runs sealed off: it cannot fetch, post, open links or windows, store anything, " +
+    "or load images from the web, so inline its data. Never put a secret in a page. Show the page or pictures of " +
+    `it with \`${AGENT_TOOL.SHOW_MEDIA}\`, never both. Call it again with the \`page\` it answered to ` +
     "replace that page with a new version rather than making another.",
   inputSchema: CODER_SHOW_PAGE_INPUT,
 } as const;

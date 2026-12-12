@@ -45,7 +45,7 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { useTaskListCollections, useTaskListRowAs } from "../task-list-collections.js";
 import { AGENTS_LISTED } from "../use-app-state.js";
 import { agentActor, agentName } from "./agent-model.js";
-import { type MentionDoors, mentionLinkDrawer } from "./mention-chip.js";
+import { type MentionDoors, mentionLinkDrawer, type OpenFileLines } from "./mention-chip.js";
 import type {
   MentionAgentsReader,
   MentionableAgent,
@@ -53,6 +53,7 @@ import type {
 } from "./mention-picker.js";
 import { type AgentsControl, agentsNow, type HeldAgents } from "./use-agents.js";
 import { useOpenTask } from "./use-open-link.js";
+import type { FileReads } from "./use-side-panel.js";
 import { useAgentsListed, workspaceAgentsNow } from "./use-workspace-agents.js";
 import { workspaceAgentSearchQueryOptions } from "./workspace-agent-search.js";
 
@@ -188,6 +189,12 @@ export function useTasklessMentions(
   );
 }
 
+export type SharedOpenFile = (
+  path: string,
+  lines: OpenFileLines | undefined,
+  reads: FileReads,
+) => void;
+
 interface SharedMentions {
   readonly workspaceId: string | undefined;
   readonly readAgents: MentionAgentsReader | undefined;
@@ -195,6 +202,7 @@ interface SharedMentions {
   readonly me: string | undefined;
   readonly slugOf: (workspaceId: string) => string;
   readonly onOpenTask: MentionDoors["onOpenTask"];
+  readonly onOpenFile: SharedOpenFile | undefined;
 }
 
 interface WorkspaceSlug {
@@ -210,6 +218,7 @@ export function SharedMentionsProvider({
   naming,
   me,
   onOpenTask,
+  onOpenFile,
   children,
 }: {
   workspace: WorkspaceSlug | undefined;
@@ -217,6 +226,7 @@ export function SharedMentionsProvider({
   naming: MentionNaming;
   me: string | undefined;
   onOpenTask: MentionDoors["onOpenTask"];
+  onOpenFile?: SharedOpenFile | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const workspaceId = workspace?.id;
@@ -235,8 +245,9 @@ export function SharedMentionsProvider({
         workspaces.find((each) => each.id === id)?.slug ??
         id,
       onOpenTask,
+      onOpenFile,
     }),
-    [workspaceId, listedSlug, readAgents, models, me, workspaces, onOpenTask],
+    [workspaceId, listedSlug, readAgents, models, me, workspaces, onOpenTask, onOpenFile],
   );
 
   return <SharedMentionsContext value={value}>{children}</SharedMentionsContext>;
@@ -265,6 +276,13 @@ export function AgentPlaceMentions({
             { workspace: shared.slugOf(workspaceId), workspaceId, repository, everyRepository },
             shared.onOpenTask,
             shared.workspaceId === workspaceId ? shared.readAgents : undefined,
+            shared.onOpenFile === undefined || repository === null
+              ? undefined
+              : (path, lines) =>
+                  shared.onOpenFile?.(path, lines, {
+                    place: { workspaceId, repository },
+                    repository,
+                  }),
           ),
     [shared, workspaceId, repository, everyRepository],
   );
@@ -326,7 +344,17 @@ function TaskPlaceMentions({
               agents: listedTaskAgents(collections, task.id, shared.models, shared.me),
               readAgents: shared.workspaceId === task.workspaceId ? shared.readAgents : undefined,
             },
-            { onOpenTask: shared.onOpenTask, onOpenFile: undefined },
+            {
+              onOpenTask: shared.onOpenTask,
+              onOpenFile:
+                shared.onOpenFile === undefined
+                  ? undefined
+                  : (path, lines) =>
+                      shared.onOpenFile?.(path, lines, {
+                        place: { taskId: task.id },
+                        repository: task.repository,
+                      }),
+            },
             asked ? undefined : askText,
           ),
     [shared, collections, task, text, asked, askText],

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import type { LiveStatement } from "@repo/database/core/live-statement";
 import { Database } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
@@ -15,6 +15,7 @@ import {
 import { followAgent, unfollowAgent } from "@repo/database/models/agent-follower-store";
 import { reactAgentMessage } from "@repo/database/models/agent-message-reactions";
 import { createAgent, renameAgent } from "@repo/database/models/agent-store";
+import { ensureChiefOfStaff } from "@repo/database/models/chief-of-staff";
 import {
   actOnDescriptionCommentThread,
   DESCRIPTION_COMMENT_OUTCOME,
@@ -33,6 +34,7 @@ import {
 } from "@repo/database/models/host-pairing-store";
 import { enrollOwnDevice, removeHost } from "@repo/database/models/host-store";
 import { childConversationId } from "@repo/database/models/ids";
+import { keepInboxRanking } from "@repo/database/models/inbox-rankings";
 import {
   type InstalledSkillOwner,
   installSkill,
@@ -154,8 +156,18 @@ import {
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { HOSTS_READ, hostsOfLiveRows } from "@repo/features/host-live";
 import { HOST_PAIRING_POLL_STATUS } from "@repo/features/host-wire";
-import { INBOX_ITEMS_READ, INBOX_THREAD_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
-import { INBOX_ASK, INBOX_BOUNDS, INBOX_STATUS } from "@repo/features/inbox-wire";
+import {
+  INBOX_ITEMS_READ,
+  INBOX_PRIORITY_SERVED,
+  INBOX_THREAD_READ,
+  TASK_INBOX_READ,
+} from "@repo/features/inbox-live";
+import {
+  INBOX_ASK,
+  INBOX_BOUNDS,
+  INBOX_PRIORITY_TIER,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import {
   INSTALLED_SKILLS_READ,
   installedSkillsOfLiveRows,
@@ -5885,6 +5897,104 @@ it.layer(getTestDB())("the agent views' reads in delta mode", (it) => {
         yield* TestClock.adjust(Duration.seconds(25));
         const deleted = yield* Fiber.join(heldPages);
         assert.deepEqual(deltaOf(deleted.pages), { whole: true, rows: [], gone: [] });
+      }),
+  );
+});
+
+const RANKED_BEFORE = 23;
+
+const askItemsAs = (bearer: string, sync: string, apiVersion: number) =>
+  Effect.map(
+    askHeld(bearer, `/api/live/inbox-items?${INBOX_RECENT.SETTLED_FROM}=1`, sync, undefined, {
+      build: {
+        [CLIENT_HEADER.CLIENT]: "desktop/1.0.0",
+        [CLIENT_HEADER.API_VERSION]: String(apiVersion),
+      },
+    }),
+    (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
+  );
+
+const CHIEF_CHOICE = {
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+  permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+};
+
+it.layer(getTestDB())("the inbox items' priority, by the client's API version", (it) => {
+  it.effect(
+    "joins the Chief of Staff's rank onto open items from version 24, and leaves an older client's answer and hold as they were",
+    () =>
+      Effect.gen(function* () {
+        const dana = yield* openUser;
+        const task = yield* startTask(dana, { name: "Teammate invitations" });
+        const agentId = yield* openTaskAgent(dana, task.workspaceId, task.id);
+
+        const posted = yield* postInboxThread(
+          { userId: dana, taskId: task.id, agentId },
+          {
+            key: "review",
+            title: "Review the invite flow",
+            body: "It is up.",
+            ask: { type: INBOX_ASK.DO, steps: [] },
+          },
+        );
+
+        const itemId = Result.getOrThrow(posted).id;
+
+        const chiefId = Option.getOrThrow(
+          yield* ensureChiefOfStaff({ userId: dana, workspaceId: task.workspaceId }, CHIEF_CHOICE),
+        );
+
+        const olderBefore = yield* askItemsAs(dana, "", RANKED_BEFORE);
+        const olderPast = olderBefore.items.sync?.next;
+        const ranked = yield* askItemsAs(dana, "", INBOX_PRIORITY_SERVED.API_VERSION);
+        const rankedPast = ranked.items.sync?.next;
+
+        expect(olderPast).toBeDefined();
+        expect(rankedPast).toBeDefined();
+        expect(ranked.items.rows).toEqual([
+          expect.objectContaining({ id: itemId, priority: null }),
+        ]);
+
+        const kept = yield* keepInboxRanking(dana, chiefId, [
+          {
+            itemId,
+            tier: INBOX_PRIORITY_TIER.NOW,
+            reason: "Unblocks release",
+            why: "Invites ship today",
+          },
+        ]);
+
+        const held = yield* Effect.forkChild(askItemsAs(dana, olderPast ?? "", RANKED_BEFORE));
+        yield* TestClock.adjust(Duration.seconds(25));
+        const olderHeld = yield* Fiber.join(held);
+
+        expect(Object.values(olderHeld).flatMap((part) => idsOf(part))).toEqual([]);
+
+        const olderAfter = yield* askItemsAs(dana, "", RANKED_BEFORE);
+        const rowsBefore = olderBefore.items.rows;
+        const rowsAfter = olderAfter.items.rows;
+
+        expect(JSON.stringify(rowsAfter)).toBe(JSON.stringify(rowsBefore));
+        expect(Object.keys(rowsAfter?.[0] ?? {})).not.toContain("priority");
+
+        const moved = yield* askItemsAs(dana, rankedPast ?? "", INBOX_PRIORITY_SERVED.API_VERSION);
+
+        expect(idsOf(moved.stamps)).toEqual([itemId]);
+        expect(moved.items.rows).toEqual([
+          expect.objectContaining({
+            id: itemId,
+            priority: {
+              rankingId: kept.rankingId,
+              rankedAt: kept.rankedAt.getTime(),
+              position: 0,
+              tier: INBOX_PRIORITY_TIER.NOW,
+              reason: "Unblocks release",
+              why: "Invites ship today",
+            },
+          }),
+        ]);
       }),
   );
 });

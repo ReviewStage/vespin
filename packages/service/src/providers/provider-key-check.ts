@@ -55,6 +55,7 @@ const CHECK_TIMEOUT = Duration.seconds(10);
 const ANTHROPIC_KEY_PREFIX = "sk-ant-";
 const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "crsr_";
+const GOOGLE_KEY_PREFIX = "AIza";
 
 export const PROVIDER_KEY_CHECK = {
   ACCEPTED: "accepted",
@@ -151,14 +152,15 @@ function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
   const anthropic = key.startsWith(ANTHROPIC_KEY_PREFIX);
   const openai = !anthropic && key.startsWith(OPENAI_KEY_PREFIX);
   const cursor = key.startsWith(CURSOR_KEY_PREFIX);
+  const google = key.startsWith(GOOGLE_KEY_PREFIX);
 
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return openai || cursor;
+      return openai || cursor || google;
     case PROVIDER_KEY_PROVIDER.OPENAI:
-      return anthropic || cursor;
+      return anthropic || cursor || google;
     case PROVIDER_KEY_PROVIDER.CURSOR:
-      return anthropic || openai;
+      return anthropic || openai || google;
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return anthropic || openai || cursor;
   }

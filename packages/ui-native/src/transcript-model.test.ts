@@ -8,12 +8,14 @@ import {
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
+  saidFileNames,
   sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
@@ -314,6 +316,53 @@ describe("a member's picture in a Manager's chat", () => {
     const pictures = row?.kind === TRANSCRIPT_ITEM.SAID ? row.wordPictures : undefined;
 
     expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
+  });
+
+  it("keeps an inline picture as a file pill when edited and saves its marker unescaped", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(11),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "[Picture 1] Can we add this?",
+      attachments: [
+        { id: "picture-1", mediaType: "image/png", name: "Picture 1", width: 1280, height: 800 },
+      ],
+    };
+
+    const [row] = rowsOf([message]);
+
+    expect(row?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (row?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    const runs = typedPillRuns(row.words, saidFileNames(row));
+
+    expect(runs).toEqual([
+      {
+        kind: PILL_RUN.PILL,
+        pill: { kind: PILL_KIND.FILE, name: "Picture 1", markdown: "[Picture 1]" },
+      },
+      { kind: PILL_RUN.WORDS, text: " Can we add this?" },
+    ]);
+
+    const edited = typedRunsMarkdown(
+      runs.map((run) =>
+        run.kind === PILL_RUN.WORDS ? { ...run, text: " Can we add this soon?" } : run,
+      ),
+    );
+
+    expect(edited).toBe("[Picture 1] Can we add this soon?");
+
+    const [after] = rowsOf([{ ...message, text: edited, editedAt: 12_000 }]);
+
+    expect(after?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (after?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    expect(after.drawn).toBeUndefined();
+    expect(after.pictures).toEqual([]);
+    expect(after.wordPictures?.has("Picture 1")).toBe(true);
   });
 });
 
