@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
   useContext,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,6 +38,7 @@ import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-d
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
 import {
@@ -51,6 +53,7 @@ import {
 import { type InboxResolver, resolveAction } from "./inbox-close.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { SetupAskCard } from "./setup-card.js";
+import type { SkillSource } from "./skill-picker.js";
 import { agentDraftPlace, type UnheardWords } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useKeptThread } from "./use-inbox-items.js";
@@ -255,8 +258,10 @@ export function ItemReplyBox({
   item,
   ask,
   agent,
+  skills,
   keywords,
   replyScope,
+  takesFocus,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -264,8 +269,10 @@ export function ItemReplyBox({
   item: InboxItem;
   ask: ReaderAsk | undefined;
   agent: AgentSummary | undefined;
+  skills: SkillSource | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
+  takesFocus?: boolean | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -282,25 +289,27 @@ export function ItemReplyBox({
 
   const question =
     ask === undefined || wordsAlone ? undefined : (
-      <DraftQuestion pane={pane}>
-        <AskControls
-          ask={ask}
-          title={item.title}
-          doors={{
-            draft: inbox.draftOf(item),
-            disabled: false,
-            text: {
-              self: item.agentId,
-              agent,
-              skills: agents.readSkills,
-              keywords,
-              onEnter: () => sendFromPane(pane.current),
-            },
-            onDraft,
-          }}
-          numbered={keys !== undefined}
-        />
-      </DraftQuestion>
+      <ComposerFocusApart>
+        <DraftQuestion pane={pane}>
+          <AskControls
+            ask={ask}
+            title={item.title}
+            doors={{
+              draft: inbox.draftOf(item),
+              disabled: false,
+              text: {
+                self: item.agentId,
+                agent,
+                skills,
+                keywords,
+                onEnter: () => sendFromPane(pane.current),
+              },
+              onDraft,
+            }}
+            numbered={keys !== undefined}
+          />
+        </DraftQuestion>
+      </ComposerFocusApart>
     );
 
   return (
@@ -313,9 +322,10 @@ export function ItemReplyBox({
         agents={agents}
         thread={inboxAskingThread(item)}
         controls={question}
-        skills={agents.readSkills}
+        skills={skills}
         keywords={keywords}
         replyScope={replyScope}
+        takesFocus={takesFocus}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       />
     </div>
@@ -335,6 +345,7 @@ function AskBox({
   agent,
   replyScope,
   inThread,
+  takesFocus,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -342,6 +353,7 @@ function AskBox({
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
+  takesFocus?: boolean | undefined;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -383,8 +395,10 @@ function AskBox({
         item={item}
         ask={ask}
         agent={agent}
+        skills={agents.readSkills}
         keywords={agents.keywords}
         replyScope={replyScope}
+        takesFocus={takesFocus}
       />
     </InboxPictures>
   );
@@ -420,6 +434,7 @@ export function ChatThreadBox({
   chatBox,
   inThread,
   askAt,
+  takesFocus,
 }: {
   messages: readonly string[];
   shown: boolean;
@@ -428,6 +443,7 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   inThread: ThreadSender;
   askAt?: HTMLElement | null | undefined;
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -459,22 +475,25 @@ export function ChatThreadBox({
     setStanding(wanted);
   });
 
-  if (moves) return null;
-
-  if (asks === undefined || asking === undefined) return chatBox;
-
   return (
-    <MovingBox at={askAt}>
-      <AskBox
-        key={asking.item.id}
-        asks={asks}
-        item={asking.item}
-        ask={asking.ask}
-        agent={agent}
-        replyScope={replyScope}
-        inThread={inThread}
-      />
-    </MovingBox>
+    <ComposerFocusCarry>
+      {moves ? null : asks === undefined || asking === undefined ? (
+        chatBox
+      ) : (
+        <MovingBox at={askAt}>
+          <AskBox
+            key={asking.item.id}
+            asks={asks}
+            item={asking.item}
+            ask={asking.ask}
+            agent={agent}
+            replyScope={replyScope}
+            inThread={inThread}
+            takesFocus={takesFocus}
+          />
+        </MovingBox>
+      )}
+    </ComposerFocusCarry>
   );
 }
 
@@ -523,12 +542,12 @@ function MovingBox({
     if (was.isConnected) was.focus();
   }, [at, box]);
 
-  useLayoutEffect(() => () => box.remove(), [box]);
+  useEffect(() => () => box.remove(), [box]);
 
   return (
     <>
-      {at === undefined ? <div ref={foot} className="contents" /> : null}
       {createPortal(children, box)}
+      {at === undefined ? <div ref={foot} className="contents" /> : null}
     </>
   );
 }

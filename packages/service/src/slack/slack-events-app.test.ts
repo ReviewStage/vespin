@@ -83,8 +83,10 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
+import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { recordingHarness } from "../testing/native-harness-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
+import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
@@ -349,6 +351,8 @@ const answerOn =
           },
         ]),
         HARNESS.layer,
+        integrationConnectOf(() => ({ ...CONNECTOR_ASKED_NOTHING, configured: false })),
+        Layer.succeed(SentryApp, sentryAppService(undefined, [])),
         bot,
         after,
         ConfigProvider.layer(

@@ -7,7 +7,6 @@ export { type ActivityFace, type ActivityOption, ActivityRow } from "./activity-
 export { ARCHIVED_SEND_LABEL, archivedChip } from "./agent-end.js";
 
 export {
-  AGENTS_FOLD,
   AgentTree,
   type AgentTreeGroup,
   type AgentTreeTop,
@@ -85,6 +84,8 @@ export {
 export { Card } from "./card.js";
 
 export type { CaretAtWord } from "./caret-at-word.js";
+
+export { CatchUpDeck, CatchUpEnd, CatchUpFace, CatchUpSlot } from "./catch-up-deck.js";
 
 export { ChangedFileRow } from "./changed-file-row.js";
 
@@ -253,6 +254,7 @@ export {
   sectionEmoji,
   sectionGlyph,
   UNASSIGNED_UNDER,
+  WORKING_STYLE_GLYPH,
 } from "./glyph.js";
 
 export { BUZZ, type Buzz, buzz } from "./haptics.js";

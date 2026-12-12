@@ -66,6 +66,7 @@ import { useAppCommand } from "../app-commands.js";
 import { appPlatform } from "../app-platform.js";
 import { CallAgentShown, CallCardDock } from "../call/standing-call.js";
 import { useCoarsePointer } from "../coarse-pointer.js";
+import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
@@ -567,6 +568,10 @@ function titleSubject(
     return { signedIn, subject: "Tasks", workspace: tasks.workspace };
   }
 
+  if (place === ROUTED_PLACE.DRAFTS) {
+    return { signedIn, subject: DRAFTS_AND_SENT_WORDS, workspace: tasks.workspace };
+  }
+
   if (place === ROUTED_PLACE.UNKNOWN_WORKSPACE)
     return { signedIn, subject: NOT_FOUND_TITLE, workspace: undefined };
 
@@ -1032,6 +1037,7 @@ export function DesktopShell({
     place === ROUTED_PLACE.PERSON ||
     inAutomations ||
     place === ROUTED_PLACE.BOARD ||
+    place === ROUTED_PLACE.DRAFTS ||
     place === ROUTED_PLACE.ADMIN ||
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 
@@ -1289,7 +1295,8 @@ export function ShellPlaces(): React.JSX.Element {
 
   const agentPageShown = tasks.agentView.agentId !== undefined && !inboxOpen;
 
-  const panelToggle = (descriptionToggle || agentPageShown) && room !== SHELL_ROOM.NARROW;
+  const singleItemOpen = (agentPageShown || inboxOpen) && tasks.sidePanel.strip.length > 0;
+  const panelToggle = (descriptionToggle || singleItemOpen) && room !== SHELL_ROOM.NARROW;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
@@ -1375,6 +1382,7 @@ export function ShellPlaces(): React.JSX.Element {
                   room,
                   tasks.shown,
                   tasks.sidePanel.open,
+                  tasks.sidePanel.tab,
                   tasks.sidePanel.fullScreen,
                   tasks.sidePanel.width,
                   tasks.typedNames,

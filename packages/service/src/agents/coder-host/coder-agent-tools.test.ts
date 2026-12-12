@@ -127,6 +127,7 @@ import {
   modelCatalogOf,
   type OfferedModel,
 } from "../../providers/model-catalog.js";
+import { SlackApp, slackAppService } from "../../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepPictureNote } from "../../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
@@ -508,6 +509,7 @@ const UNREACHED = Layer.mergeAll(
   integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
+  Layer.succeed(SlackApp, slackAppService(undefined, [])),
 );
 
 function callAsAgent(

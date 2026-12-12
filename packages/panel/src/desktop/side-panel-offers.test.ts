@@ -5,7 +5,7 @@ import { AGENT_MACHINE, AGENT_STATUS, type AgentSummary } from "@repo/features/a
 import { test } from "vitest";
 import { NOTHING_HELD } from "../tasks/agent-ref.js";
 import { agentsControl, tasksControl } from "../testing/tasks-control.js";
-import { ADD_SECTION, panelOffers, SIDE_PANEL_HOLDER } from "./side-panel.js";
+import { ADD_SECTION, panelOffers } from "./side-panel.js";
 
 const OWNER = "user-owner";
 
@@ -30,7 +30,6 @@ function offersFor(me: string) {
   const agents = agentsControl({ me, agents: [HOST_AGENT] });
 
   const offers = panelOffers({
-    holder: SIDE_PANEL_HOLDER.TASK,
     account: me,
     taskId: TASK_ID,
     panel: tasksControl().sidePanel,

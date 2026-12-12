@@ -31,6 +31,10 @@
     opacity: var(--ui-disabled-opacity);
   }
 
+  .ui-menu-item-count {
+    font-variant-numeric: tabular-nums;
+  }
+
   .ui-menu-item-detail {
     color: var(--ui-color-text-muted);
     font-size: var(--ui-type-caption-size);

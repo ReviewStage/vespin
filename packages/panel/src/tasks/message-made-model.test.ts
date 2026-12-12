@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
 import { test } from "vitest";
-import { MADE_KIND, messagesMade } from "./message-made-model.js";
+import { MADE_KIND, madeLines, messagesMade } from "./message-made-model.js";
 
 const MANAGER = "manager";
 const OTHER_MANAGER = "other-manager";
@@ -367,5 +367,50 @@ test("a thread joins the message it came from, under what posted it or on its ow
         ],
       ],
     ]),
+  );
+});
+
+test("each started task or agent is its own line, followed by the PRs and asks it opened", () => {
+  const shipPull = { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" } as const;
+  const subPull = { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/2" } as const;
+
+  const ask = {
+    kind: MADE_KIND.THREAD,
+    itemId: "ask",
+    title: "Ship it?",
+    agentId: "agent-elsewhere",
+    taskId: null,
+    workspaceId: HOME,
+  } as const;
+
+  const subAgent = {
+    kind: MADE_KIND.AGENT,
+    agentId: "agent-sub",
+    workspaceId: HOME,
+    under: [subPull],
+  } as const;
+
+  const subTask = {
+    kind: MADE_KIND.TASK,
+    taskId: "task-sub",
+    workspaceId: HOME,
+    under: [subAgent],
+  };
+
+  const shipTask = {
+    kind: MADE_KIND.TASK,
+    taskId: "task-ship",
+    workspaceId: HOME,
+    under: [shipPull, subTask],
+  } as const;
+
+  assert.deepEqual(
+    madeLines([shipTask, ask], () => true),
+    [
+      { thing: shipTask, follows: [shipPull] },
+      { thing: subTask, follows: [] },
+      { thing: subAgent, follows: [subPull] },
+      { thing: ask, follows: [] },
+    ],
   );
 });

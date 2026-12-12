@@ -21,7 +21,7 @@ import { device } from "@repo/database/schemas/device";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { AGENT_MACHINE, MAC_PRESENCE } from "@repo/features/agent-wire";
-import { DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
+import { DEVICE_CAPABILITY, DEVICE_VMS_UNAVAILABLE } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_REQUEST_BOUNDS,
@@ -204,6 +204,37 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.ok(frames.length > 1);
       assert.ok(frames.every((frame) => frame.length <= SANDBOX_REQUEST_BOUNDS.STDIN_FRAME_BYTES));
       assert.equal(Buffer.concat(frames).toString("utf8"), text);
+    }),
+  );
+
+  it.effect("makes a VM from its Mac's workspace seed only on a Mac that takes seeds", () =>
+    Effect.gen(function* () {
+      const { api, ask, mac, answering, deviceId } = yield* openHostAgent(true);
+      const seeded = { ...ask, drive: { fork: { base: "ws-acme-g3.qcow2" }, at: "/workspace" } };
+
+      const seedsOf = () =>
+        mac.seen.flatMap((each) => {
+          const request = requestOf(each);
+
+          return request.kind === SANDBOX_REQUEST_KIND.CREATE ? [request.args.seed] : [];
+        });
+
+      yield* answeredUntilDone(api.create(seeded), answering);
+      yield* Database.use((db) =>
+        db
+          .update(device)
+          .set({ capabilities: [DEVICE_CAPABILITY.RUNS_VMS, DEVICE_CAPABILITY.VM_SEEDS] })
+          .where(eq(device.id, deviceId)),
+      );
+      yield* answeredUntilDone(
+        api.create({ ...seeded, name: `agent-sandbox-${randomUUID()}` }),
+        answering,
+      );
+
+      assert.deepEqual(seedsOf(), [
+        undefined,
+        { base: "ws-acme-g3.qcow2", mountPath: "/workspace" },
+      ]);
     }),
   );
 
@@ -1228,7 +1259,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         yield* capabilityOf(api.openInteractive(ask.name)),
         yield* capabilityOf(api.snapshot(ask.name, Duration.days(1))),
         yield* capabilityOf(
-          api.create({ ...ask, drive: { fork: { base: "workspace" }, at: "/workspace" } }),
+          api.create({ ...ask, drive: { fork: { ownedBy: "workspace" }, at: "/workspace" } }),
         ),
         yield* capabilityOf(
           api.updateNetworkPolicy(

@@ -116,7 +116,11 @@ import {
   withClosedTab,
   withUndrawnPassed,
 } from "./closed-tabs.js";
-import { useCloudBrowserDrafts, useCloudBrowserTabs } from "./cloud-browser-tabs.js";
+import {
+  useCloudBrowserDrafts,
+  useCloudBrowserTabs,
+  useCloudDesktops,
+} from "./cloud-browser-tabs.js";
 import type { SectionReveal } from "./description-body.js";
 import type { RevisionSource } from "./description-history-model.js";
 import type { MessageReveal } from "./message-links.js";
@@ -366,6 +370,8 @@ const NO_PENDING_TASKS: readonly string[] = [];
 const NO_PAGES: readonly PageLine[] = [];
 
 const NO_HOLDS: TaskHolds = {};
+
+const INBOX_PANEL_STOP = "inbox";
 
 const NO_IDS: readonly string[] = [];
 
@@ -805,6 +811,7 @@ export function useTasksTab(input: {
 
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudPlace !== undefined);
   const cloudDrafts = useCloudBrowserDrafts(cloudPlace, cloudPlace !== undefined);
+  const cloudDesktops = useCloudDesktops(cloudPlace, cloudPlace !== undefined);
 
   const cloudBrowsers = useMemo(
     () =>
@@ -812,8 +819,8 @@ export function useTasksTab(input: {
         ? NO_IDS
         : cloudListed === undefined
           ? undefined
-          : [...cloudListed.map((each) => each.id), ...cloudDrafts.map((each) => each.id)],
-    [cloudPlace, cloudListed, cloudDrafts],
+          : [...cloudListed, ...cloudDrafts, ...cloudDesktops].map((each) => each.id),
+    [cloudPlace, cloudListed, cloudDrafts, cloudDesktops],
   );
 
   const panelTaskId =
@@ -857,9 +864,11 @@ export function useTasksTab(input: {
   const cloudBrowserAgents = useMemo(
     () =>
       new Map(
-        [...(cloudListed ?? []), ...cloudDrafts].map((each) => [each.id, each.agentId] as const),
+        [...(cloudListed ?? []), ...cloudDrafts, ...cloudDesktops].map(
+          (each) => [each.id, each.agentId] as const,
+        ),
       ),
-    [cloudListed, cloudDrafts],
+    [cloudListed, cloudDrafts, cloudDesktops],
   );
 
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
@@ -871,14 +880,10 @@ export function useTasksTab(input: {
       ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
-            id: inboxTask,
+            id: undefined,
             holds: NO_HOLDS,
             bare: true,
-            files: panelFileReads,
-            pages: panelPages,
-            stop: inboxChosen?.itemId,
-            agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: true,
+            stop: listedWorkspace?.id ?? INBOX_PANEL_STOP,
           }
         : {
             id: viewed.activeTaskId,

@@ -15,6 +15,7 @@ export const DUE_CHECK_KIND = {
   LATER_REMINDER: "later-reminder",
   QUIET_TASK: "quiet-task",
   HOST_VM_IDLE: "host-vm-idle",
+  INBOX_RANK: "inbox-rank",
 } as const;
 
 export type DueCheckKind = (typeof DUE_CHECK_KIND)[keyof typeof DUE_CHECK_KIND];

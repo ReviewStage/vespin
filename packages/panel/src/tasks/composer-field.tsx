@@ -78,6 +78,12 @@ function typingElsewhere(): boolean {
   );
 }
 
+function nothingFocused(): boolean {
+  const active = document.activeElement;
+
+  return active === null || active === document.body;
+}
+
 interface DrawnChip {
   readonly element: HTMLElement;
   readonly chip:
@@ -159,6 +165,12 @@ const IDLE_MOST = 3;
 const LENT_MOST = 12;
 
 const ComposerPoolContext = createContext<ComposerPool | undefined>(undefined);
+
+interface FocusCarry {
+  carried: boolean;
+}
+
+const FocusCarryContext = createContext<FocusCarry | undefined>(undefined);
 
 function sameFit(one: FieldFit, other: FieldFit): boolean {
   return (
@@ -279,6 +291,16 @@ export function ComposerPoolProvider({ children }: { children: ReactNode }): Rea
   if (outer !== undefined) return children;
 
   return <OwnComposerPool>{children}</OwnComposerPool>;
+}
+
+export function ComposerFocusCarry({ children }: { children: ReactNode }): React.JSX.Element {
+  const [carry] = useState<FocusCarry>(() => ({ carried: false }));
+
+  return <FocusCarryContext value={carry}>{children}</FocusCarryContext>;
+}
+
+export function ComposerFocusApart({ children }: { children: ReactNode }): React.JSX.Element {
+  return <FocusCarryContext value={undefined}>{children}</FocusCarryContext>;
 }
 
 function retired(handle: ComposerEditorHandle): void {
@@ -424,6 +446,7 @@ export function ComposerField({
   const keystrokes = useKeystrokeSpans(keystrokeSpan);
   const shared = useContext(ComposerPoolContext);
   const pool = owner === undefined ? undefined : shared;
+  const carry = useContext(FocusCarryContext);
 
   const roomHost = useCallback(
     (element: HTMLDivElement | null) => {
@@ -496,7 +519,10 @@ export function ComposerField({
     const shown = emitted.current;
     emitted.current = now.draft;
     const doors = { latest, emitted, draw };
-    const focus = now.focus ?? (now.takesFocus && !typingElsewhere());
+    const claimed = carry?.carried === true;
+
+    if (carry !== undefined) carry.carried = false;
+    const focus = now.focus ?? ((now.takesFocus || claimed) && !typingElsewhere());
     const room = host.current;
 
     const fit = {
@@ -510,7 +536,8 @@ export function ComposerField({
 
     const kept = owner === undefined ? undefined : pool?.reclaim({ owner, host: room }, fit);
     const taken = kept ?? (owner === undefined ? undefined : pool?.take(fit, owner));
-    const field = taken ?? mountedField(room, doors, fit, focus);
+    const placed = room.isConnected;
+    const field = taken ?? mountedField(room, doors, fit, focus && placed);
     field.doors.current = doors;
 
     if (taken !== undefined && owner !== undefined) {
@@ -528,14 +555,22 @@ export function ComposerField({
       }
     }
 
-    const focused =
-      focus && taken !== undefined && owner !== undefined
-        ? afterPaint(() => taken.handle.focus())
-        : undefined;
+    const deferred = focus && (taken !== undefined || !placed);
+    let pending = deferred && claimed;
+
+    const focused = deferred
+      ? afterPaint(() => {
+          if (!pending || nothingFocused()) field.handle.focus();
+          pending = false;
+        })
+      : undefined;
 
     editor.current = field.handle;
 
     return () => {
+      const handsOn = room.contains(document.activeElement) || (pending && nothingFocused());
+
+      if (carry !== undefined && handsOn) carry.carried = true;
       focused?.();
       editor.current = undefined;
 
@@ -547,7 +582,7 @@ export function ComposerField({
 
       pool.lend({ field, owner, host: room });
     };
-  }, [module, editor, maxLength, label, enterWrites, owner, pool, draw]);
+  }, [module, editor, maxLength, label, enterWrites, owner, pool, draw, carry]);
 
   const shown = useKeptShown();
   useLayoutEffect(

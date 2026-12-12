@@ -79,6 +79,7 @@ import {
 } from "./interactions.js";
 import { KIND_BADGE_HEARD, KindBadge, type KindBadgeKind } from "./kind-badge.js";
 import { type RowInset, useRowInset } from "./layout-margin.js";
+import { AGENT_TILE_LOOK } from "./mark-look.js";
 import {
   AgentTile,
   Avatar,
@@ -360,7 +361,6 @@ type TaskRowProps = RowActs &
     readonly at?: number | undefined;
     readonly taskKey?: string | undefined;
     readonly fold?: RowFold | undefined;
-    readonly foldWords?: FoldWords | undefined;
     readonly depth?: number | undefined;
   };
 
@@ -1475,7 +1475,7 @@ export function TaskRow(props: TaskRowProps) {
   const lead = useScaledSize(look.column.width);
   const column = useNestColumn(look);
   const needsYou = props.needsYou ?? 0;
-  const folds = foldActions(fold, props.foldWords ?? SUB_TASK_FOLD);
+  const folds = foldActions(fold, SUB_TASK_FOLD);
 
   const indent = depth * column + look.column.gutter + lead - LEAD_COLUMN.ROW.span;
 
@@ -1555,6 +1555,7 @@ export function TaskRow(props: TaskRowProps) {
               face={props.agent.face}
               size={lead}
               working={props.agent.working}
+              look={AGENT_TILE_LOOK.BARE}
             />
           )
         }

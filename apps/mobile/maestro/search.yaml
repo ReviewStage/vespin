@@ -43,7 +43,7 @@ onFlowComplete:
 - takeScreenshot: search-go-to
 - eraseText
 - inputText: "rounding"
-- assertVisible: "Ledger rounding"
+- assertVisible: "Fix ledger rounding"
 - assertNotVisible: "Weekly digest email"
 - runFlow:
     when:
@@ -52,14 +52,18 @@ onFlowComplete:
       - repeat:
           times: 10
           while:
-            notVisible: "Fix ledger rounding"
+            notVisible:
+              text: "Ledger rounding"
+              id: "task-row"
           commands:
             - swipe:
                 start: "40%, 42%"
                 end: "40%, 12%"
                 duration: 1200
 - scrollUntilVisible:
-    element: "Fix ledger rounding"
+    element:
+      text: "Ledger rounding"
+      id: "task-row"
     direction: DOWN
 - takeScreenshot: search-results
 - eraseText
@@ -79,12 +83,12 @@ onFlowComplete:
 - takeScreenshot: search-older-found
 - eraseText
 - inputText: "rounding"
-- assertVisible: "Ledger rounding"
+- assertVisible: "Fix ledger rounding"
 - scrollUntilVisible:
     element:
       text: "Ledger rounding"
       id: "task-row"
-    direction: UP
+    direction: DOWN
 - waitForAnimationToEnd
 - tapOn:
     text: "Ledger rounding"
@@ -108,8 +112,8 @@ onFlowComplete:
               leftOf: "Created by .*"
           commands:
             - swipe:
-                start: "41%, 75%"
-                end: "41%, 45%"
+                start: "41%, 45%"
+                end: "41%, 75%"
                 duration: 1200
             - waitForAnimationToEnd
       - tapOn:
@@ -131,7 +135,7 @@ onFlowComplete:
       - tapOn: "grace"
       - eraseText
       - inputText: "rounding"
-      - assertVisible: "Ledger rounding"
+      - assertVisible: "Fix ledger rounding"
       - swipe:
           from:
             id: "Agents"
@@ -140,7 +144,7 @@ onFlowComplete:
       - tapOn:
           id: "People"
       - waitForAnimationToEnd
-      - assertNotVisible: "Ledger rounding"
+      - assertNotVisible: "Fix ledger rounding"
       - takeScreenshot: search-scope-people
 - runFlow:
     when:

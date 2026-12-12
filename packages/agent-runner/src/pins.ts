@@ -65,7 +65,7 @@ export const CLAUDE_CODE_PIN = {
 export const CLAUDE_EXECUTABLE = `${CLAUDE_CODE_PIN.DIRECTORY}/${CLAUDE_CODE_PIN.BINARY}`;
 
 export const CODEX_PIN = {
-  VERSION: "0.175.0",
+  VERSION: "0.177.1",
   DIRECTORY: `${SANDBOX_TOOLS_DIRECTORY}/codex`,
   LINK: "/usr/local/bin/codex",
   HOME: `/home/${AGENT_USER}/.codex`,
@@ -186,7 +186,7 @@ export const NODE_MAC_PIN: AgentToolPin = {
   BINARY: "bin/node",
 };
 
-export const SMOLVM_VERSION = "1.40.5";
+export const SMOLVM_VERSION = "1.40.14";
 
 const SMOLVM_RELEASE = `https://github.com/smol-machines/smolvm/releases/download/v${SMOLVM_VERSION}`;
 
@@ -203,8 +203,8 @@ export const SMOLVM_LINUX_PINS: LinuxToolPins = {
     NAME: "smolvm",
     VERSION: SMOLVM_VERSION,
     ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-linux-x86_64.tar.gz`,
-    SHA256: "0e6270efcf0650bc6ead73e1e7ec745a0d2d1b53e58c957a1373654b96b6fa15",
-    BYTES: 59_438_332,
+    SHA256: "01809ff86c722bf92d5403e11e9ea1925cc92d023cb81b4f40ce9c932808ed9e",
+    BYTES: 59_612_630,
     ROOT: `smolvm-${SMOLVM_VERSION}-linux-x86_64`,
     MEMBERS: SMOLVM_MEMBERS,
     BINARY: "smolvm-bin",
@@ -213,8 +213,8 @@ export const SMOLVM_LINUX_PINS: LinuxToolPins = {
     NAME: "smolvm",
     VERSION: SMOLVM_VERSION,
     ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-linux-arm64.tar.gz`,
-    SHA256: "e6ad6ac3a6bea9ffa879082ce91531f39e4c11e2551f6fc5a15be388655a46be",
-    BYTES: 56_793_733,
+    SHA256: "cc0779d31649f01cd67b2b5190e6d108236e03b4c211eac33f4a3271d7872c21",
+    BYTES: 56_952_269,
     ROOT: `smolvm-${SMOLVM_VERSION}-linux-arm64`,
     MEMBERS: SMOLVM_MEMBERS,
     BINARY: "smolvm-bin",
@@ -225,8 +225,8 @@ export const SMOLVM_MAC_PIN: AgentToolPin = {
   NAME: "smolvm",
   VERSION: SMOLVM_VERSION,
   ARCHIVE: `${SMOLVM_RELEASE}/smolvm-${SMOLVM_VERSION}-darwin-arm64.tar.gz`,
-  SHA256: "ca469fcffefb8d24f63e15d0d996b49c5ad641c92d3d2c8c4228fae8d964f36a",
-  BYTES: 47_946_254,
+  SHA256: "3d4cfd9c79562cec6a554585182f4acdc91f5cc2bf69da1cb6c053d88a76f5ac",
+  BYTES: 48_146_728,
   ROOT: `smolvm-${SMOLVM_VERSION}-darwin-arm64`,
   MEMBERS: [...SMOLVM_MEMBERS, "overlay-default.ext4.zst"],
   BINARY: "smolvm-bin",
@@ -234,7 +234,7 @@ export const SMOLVM_MAC_PIN: AgentToolPin = {
 
 const HOST_CLI_VERSION = {
   CLAUDE_CODE: "0.3.341",
-  CODEX: "0.175.0",
+  CODEX: "0.177.1",
   CURSOR_SDK: "1.5.6",
   GH: "2.103.3",
 } as const;
@@ -256,16 +256,16 @@ export const CODEX_MAC_PIN: AgentToolPin = {
   NAME: "codex",
   VERSION: HOST_CLI_VERSION.CODEX,
   ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-darwin-arm64.tgz`,
-  SHA256: "8eb92d17b9bbab3bf8edbbf6cda926cdf0a312db184e3cd5ed77c3ee951360be",
-  BYTES: 138_533_890,
+  SHA256: "7005e10cf41dde67993db63053be3c791be5ae1eb4bc09b5bf13b7d6bb49705b",
+  BYTES: 141_246_582,
   ROOT: "package/vendor/aarch64-apple-darwin",
   MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
   BINARY: "bin/codex",
   TEAM: "2DC432GLL2",
   FILES: {
-    "bin/codex": "6cfdeff82cf52e5495ccb87d4a319c212f8e1f547c80eb085fba5845598a28b8",
-    "bin/codex-code-mode-host": "11fd2919782f46e83848918fa8acb1850530f74cb944dfa8b4b16132587b153e",
-    "codex-path/rg": "749b03bbae23dafb5a30f367d7bdc21051203139b910e8359262112550e31972",
+    "bin/codex": "fc5f968354111f6318ab7efacac8562c464e9bbf0ea5610a10a88b71a56b2989",
+    "bin/codex-code-mode-host": "7b8a39001b59bf3f841420526b0ea403571ee00be43b600a06b7af9e914f4f5c",
+    "codex-path/rg": "3dfa6d5f21014529a88ce574b423ddeb96d9bfa3710d252213d9e9aae939af80",
   },
 };
 
@@ -375,15 +375,15 @@ export const CODEX_LINUX_PINS: LinuxToolPins = {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-x64.tgz`,
-    SHA256: "ed34e2289ae637f7bf2bb7a128d6598ff8e14f1ee2b6949256bedd57d16fcce7",
-    BYTES: 153_619_436,
+    SHA256: "26b4b7fdce1219ec28debee321fa1472d18272c08a2ca1c8d041f81dd9c23eb1",
+    BYTES: 156_468_311,
     ROOT: "package/vendor/x86_64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "fa832e9d70ff4dd36ae29ac1fa3bfa58f37d4a54e5c0ebfa7b05829bdadf28b0",
+      "bin/codex": "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40",
       "bin/codex-code-mode-host":
-        "8c1cefb32e25105532f6d2b39a846a5579a291b0b4b1ccd0622250a8c299af3a",
+        "c44160dedf11941afb996a4d320058faf6eb5635d62ac74421f2ca1fb6286871",
       "codex-path/rg": "a60f4ad2206cb0234c077d9789231fd8a0f9895ff2e2dbbb3d2c944dc14b2613",
       "codex-resources/bwrap": "512b7d47b27de10e13e86525a03d43c1a85422021b013bb15dc6384ae51f6425",
     },
@@ -392,17 +392,17 @@ export const CODEX_LINUX_PINS: LinuxToolPins = {
     NAME: "codex",
     VERSION: HOST_CLI_VERSION.CODEX,
     ARCHIVE: `https://registry.npmjs.org/@openai/codex/-/codex-${HOST_CLI_VERSION.CODEX}-linux-arm64.tgz`,
-    SHA256: "7acd68a257913d62da95f547c90f5cfe6cab14c4c23e174186a6035f90217423",
-    BYTES: 155_974_079,
+    SHA256: "b2bbde9e66367ec499d9b59dbeac1757f5634ac2f1c68f40c52a9dcb1a832756",
+    BYTES: 158_898_875,
     ROOT: "package/vendor/aarch64-unknown-linux-musl",
     MEMBERS: ["bin", "codex-path", "codex-resources", "codex-package.json"],
     BINARY: "bin/codex",
     FILES: {
-      "bin/codex": "923388e6efdfe5aad451cbbbbbdb6942e4cb56d760f440a7c412ace24e77a752",
+      "bin/codex": "c8d97fa26b48408d81bf4ec6b942010de8e0eedd6f6827426ad42d28d334cafb",
       "bin/codex-code-mode-host":
-        "4b92001cf0b513370e4c51e7770cefc3f7400e01fe521546c28f795f60691684",
+        "416e39c521e448107f21d1c8c6264f95dd746faee868260dff133989f9fc430b",
       "codex-path/rg": "f27e3e91d65cb9c31bbc607444a9d315ad5657ac4f2794991832d5d1f9e8b2f7",
-      "codex-resources/bwrap": "0d784834f1674ff02aee25b42f2cbcfd27c5305863806cd6475d0eac8e33c378",
+      "codex-resources/bwrap": "63fa49a6599f55609c7af004362d1da6d30dddeda992445e0f69f7269b6c78e3",
     },
   },
 };

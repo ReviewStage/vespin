@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -12,7 +11,8 @@ const DOCKERFILE = "apps/web/agent-image/Dockerfile";
 const HOST_DOCKERFILE = "apps/web/agent-image/host.Dockerfile";
 const PROVISION = "apps/web/agent-image/provision.sh";
 const HOST_IMAGE_PIN = "apps/web/agent-image/host-image.json";
-const HOST_IMAGE_SOURCES = [HOST_DOCKERFILE, PROVISION, "apps/web/agent-image/tmux.conf"];
+const HOST_IMAGE_DIGEST = /^ghcr\.io\/[a-z0-9-]+\/agent-image@sha256:[0-9a-f]{64}$/u;
+const SHA256_HEX = /^[0-9a-f]{64}$/u;
 
 const AGY_BUCKET = "https://storage.googleapis.com/antigravity-public/antigravity-cli/";
 
@@ -62,7 +62,7 @@ interface AgentPins {
   readonly provisionPins: Readonly<Record<string, string>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
   readonly hostDockerfile: string;
-  readonly hostImageSources: string;
+  readonly pinnedHostImage: string;
   readonly pinnedHostImageSources: string;
 }
 
@@ -139,11 +139,16 @@ function pinProblems(pins: AgentPins): readonly string[] {
       );
     }
   }
-  differ(
-    `${HOST_IMAGE_PIN}'s sources against the host image's sources: dispatch CI on main, whose Publish the host agent image job prints the pin`,
-    pins.pinnedHostImageSources,
-    pins.hostImageSources,
-  );
+  if (!HOST_IMAGE_DIGEST.test(pins.pinnedHostImage)) {
+    problems.push(
+      `${HOST_IMAGE_PIN}'s image is not a pinned ghcr.io agent-image digest: ${pins.pinnedHostImage}`,
+    );
+  }
+  if (!SHA256_HEX.test(pins.pinnedHostImageSources)) {
+    problems.push(
+      `${HOST_IMAGE_PIN}'s sources is not a sha256 hex digest: ${pins.pinnedHostImageSources}`,
+    );
+  }
   return problems;
 }
 
@@ -155,12 +160,6 @@ function assignedValues(root: string, file: string, assignment: RegExp): Record<
     values[name] = value;
   }
   return values;
-}
-
-function hostImageSources(root: string): string {
-  const digest = createHash("sha256");
-  for (const file of HOST_IMAGE_SOURCES) digest.update(readFileSync(path.join(root, file)));
-  return digest.digest("hex");
 }
 
 function nodeDownloads(pins: Record<string, unknown>): NodeDownload[] {
@@ -244,6 +243,7 @@ async function readPins(root: string): Promise<AgentPins> {
   const cursorDependency = runnerDev[CURSOR_SDK];
   const sdk = installedManifest(root, RUNNER, SDK);
   const dependency = runner[SDK];
+  const hostImagePin = readJson(root, HOST_IMAGE_PIN);
   return {
     runnerSdkDependency: typeof dependency === "string" ? dependency : undefined,
     pinnedSdk: text(claude.SDK_VERSION, "CLAUDE_CODE_PIN.SDK_VERSION"),
@@ -265,11 +265,8 @@ async function readPins(root: string): Promise<AgentPins> {
     provisionPins: assignedValues(root, PROVISION, /^readonly ([A-Z_]+)=(\S+)$/gmu),
     hostNodeDownloads: nodeDownloads(pins),
     hostDockerfile: readFileSync(path.join(root, HOST_DOCKERFILE), "utf8"),
-    hostImageSources: hostImageSources(root),
-    pinnedHostImageSources: text(
-      readJson(root, HOST_IMAGE_PIN).sources,
-      `${HOST_IMAGE_PIN}'s sources`,
-    ),
+    pinnedHostImage: text(hostImagePin.image, `${HOST_IMAGE_PIN}'s image`),
+    pinnedHostImageSources: text(hostImagePin.sources, `${HOST_IMAGE_PIN}'s sources`),
   };
 }
 

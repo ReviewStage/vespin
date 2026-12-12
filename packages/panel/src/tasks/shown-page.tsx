@@ -20,6 +20,7 @@ import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState
 import { appPlatform } from "../app-platform.js";
 import { readKept, writeKept } from "../kept-storage.js";
 
+import { useFrameKeys } from "./page-keys.js";
 import { PAGE_SANDBOX, useFrameLinks } from "./page-pane.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { pressPlace, ReplyPress, roomAround, useReplyDoor } from "./reply-to-selection.js";
@@ -242,6 +243,7 @@ function PageVersionFrame({
   src: string;
 }): React.JSX.Element {
   const frame = useRef<HTMLIFrameElement>(null);
+  useFrameKeys(frame);
   useFrameLinks(frame);
   usePageTheme(frame, PAGE_ROOM.WORDS);
   const fit = useFrameFit(frame, pageId, version);

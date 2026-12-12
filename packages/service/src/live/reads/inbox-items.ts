@@ -10,9 +10,10 @@ import {
   inboxItemReadSync,
   inboxItemSync,
   inboxMessageSync,
+  inboxRankingSync,
 } from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
-import { INBOX_ITEMS_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
+import { INBOX_ITEMS_READ, INBOX_PRIORITY_SERVED, WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
   ACCOUNT_INBOX_ITEMS,
@@ -50,6 +51,7 @@ export function itemsReaderOf(params: {
   readonly settledSince: string;
   readonly recent: string;
   readonly wordless: string;
+  readonly ranked?: string;
 }): AccountItemsReader {
   return {
     userId: params.userId,
@@ -59,7 +61,14 @@ export function itemsReaderOf(params: {
         ? UNREAD_CARRIED.WAITING_ON_READER
         : UNREAD_CARRIED.NONE,
     wordless: params.wordless === WORDLESS_NOTES.SHOWN,
+    ranked: params.ranked === INBOX_PRIORITY_SERVED.RANKED,
   };
+}
+
+function rankedClient(request: Request): boolean {
+  const client = presentedClient(request.headers);
+
+  return client !== undefined && client.apiVersion >= INBOX_PRIORITY_SERVED.API_VERSION;
 }
 
 const SETTLED_FROM_WORD = /^\d{1,15}$/;
@@ -126,7 +135,7 @@ function withheldItems(userId: string, moved: SyncMoved) {
 }
 
 export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
-  reads: SCOPE_INBOX_READS,
+  reads: [...SCOPE_INBOX_READS, inboxRankingSync],
   topics: ({ userId }) => [[TOPIC.ACCOUNT, userId]],
   statements: (params) =>
     accountItemsLiveStatements(itemsReaderOf(params), instantParam(params.since)),
@@ -147,6 +156,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
         ...window,
         threadsPaged: threadsPagedFor(query, request) ? THREADS_PAGED : "",
         wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "",
+        ranked: rankedClient(request) ? INBOX_PRIORITY_SERVED.RANKED : "",
       };
     }),
   admit: (params, query) => {

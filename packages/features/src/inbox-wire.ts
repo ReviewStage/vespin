@@ -136,6 +136,12 @@ export const INBOX_STATUS = {
 
 export type InboxStatus = (typeof INBOX_STATUS)[keyof typeof INBOX_STATUS];
 
+export const INBOX_PRIORITY_BOUNDS = {
+  MAX_REASON_CHARS: 48,
+  MAX_WHY_CHARS: 200,
+  MAX_BUNDLE_CHARS: 40,
+} as const;
+
 export const INBOX_STATUS_MOVES = {
   [INBOX_STATUS.OPEN]: [INBOX_STATUS.OPEN, INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED],
   [INBOX_STATUS.ANSWERED]: [INBOX_STATUS.OPEN],
@@ -197,6 +203,7 @@ export const INBOX_SETTLED_REASON = {
   TASK_DONE: "Its task is done.",
   TASK_CANCELED: "Its task was canceled.",
   AGENT_ARCHIVED: "Its agent was archived.",
+  WITH_CHIEF_OF_STAFF: "With Chief of Staff.",
 } as const;
 
 export type InboxSettledReason = (typeof INBOX_SETTLED_REASON)[keyof typeof INBOX_SETTLED_REASON];
@@ -557,11 +564,24 @@ export const SETUP_WORDS = {
   detail: EffectSchema.optionalKey(boundedText(INBOX_BOUNDS.MAX_OPTION_DETAIL_CHARS)),
 };
 
+const setupWireName = filledText(INBOX_BOUNDS.MAX_LABEL_CHARS);
+
+const setupDestinationSchema = EffectSchema.Struct({
+  page: setupWireName,
+  sub: EffectSchema.optionalKey(setupWireName),
+  anchor: EffectSchema.optionalKey(setupWireName),
+  workspaceId: EffectSchema.optionalKey(setupWireName),
+});
+
+export type SetupDestination = typeof setupDestinationSchema.Type;
+
 const SETUP_FIELDS = {
   type: EffectSchema.Literal(INBOX_ASK.SETUP),
   card: EffectSchema.Literals(Object.values(SETUP_CARD)),
   ...SETUP_WORDS,
   change: EffectSchema.optionalKey(setupChangeSchema),
+  destination: EffectSchema.optionalKey(setupDestinationSchema),
+  subject: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
 };
 
 function answerFields<F extends EffectSchema.Top>(field: F) {
@@ -1006,6 +1026,26 @@ export function inboxThreadSeen(
   };
 }
 
+export const INBOX_PRIORITY_TIER = {
+  NOW: "now",
+  NEXT: "next",
+  LATER: "later",
+} as const;
+
+export type InboxPriorityTier = (typeof INBOX_PRIORITY_TIER)[keyof typeof INBOX_PRIORITY_TIER];
+
+export const inboxPrioritySchema = EffectSchema.Struct({
+  rankingId: wireUuidSchema,
+  rankedAt: countedNumber,
+  position: countedNumber,
+  tier: literalsReadingUnknown(Object.values(INBOX_PRIORITY_TIER), INBOX_PRIORITY_TIER.LATER),
+  reason: EffectSchema.String,
+  why: EffectSchema.optionalKey(EffectSchema.String),
+  bundle: EffectSchema.optionalKey(EffectSchema.String),
+});
+
+export type InboxPriority = typeof inboxPrioritySchema.Type;
+
 export const inboxItemSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
@@ -1034,6 +1074,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   remindMessageId: EffectSchema.optionalKey(EffectSchema.String),
   setAside: EffectSchema.optionalKey(EffectSchema.Boolean),
   snoozedUntil: EffectSchema.optionalKey(countedNumber),
+  priority: optionalReadingUnknown(inboxPrioritySchema),
 });
 
 export type InboxItem = typeof inboxItemSchema.Type;
@@ -1114,6 +1155,13 @@ export const inboxTakeBackRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxTakeBackRequest = typeof inboxTakeBackRequestSchema.Type;
+
+export const inboxHandOffRequestSchema = EffectSchema.Struct({
+  revision: countedNumber,
+  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
+});
+
+export type InboxHandOffRequest = typeof inboxHandOffRequestSchema.Type;
 
 export const INBOX_TAKE_BACK = {
   TAKEN: "taken",
@@ -1258,6 +1306,10 @@ export const inboxReadAllRequestSchema = EffectSchema.Struct({
 });
 
 export type InboxReadAllRequest = typeof inboxReadAllRequestSchema.Type;
+
+export const inboxRankNowRequestSchema = EffectSchema.Struct({ workspaceId: workspaceIdSchema });
+
+export const inboxRankNowSchema = EffectSchema.Struct({ queued: EffectSchema.Boolean });
 
 export const inboxReadAllSchema = EffectSchema.Struct({ marked: countedNumber, ...writtenIn });
 

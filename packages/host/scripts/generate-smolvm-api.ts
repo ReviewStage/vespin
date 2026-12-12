@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { SMOLVM_VERSION } from "@repo/agent-runner/pins";
 
 const SPEC_PIN = {
-  VERSION: "1.40.5",
-  SHA256: "b092d0401057e261eaed0638666a27e47622aa2814cb8a7ff51af81debbeb891",
+  VERSION: "1.40.14",
+  SHA256: "77a7662d4bd280932e2ea669f5098571266e4e9a737c8ef8a99862e14c4b569e",
 } as const;
 
 const SPEC_URL = `https://raw.githubusercontent.com/smol-machines/smolvm/v${SMOLVM_VERSION}/docs/local-api/openapi.json`;

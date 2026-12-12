@@ -1,8 +1,5 @@
-import type { StoredAttachment } from "@repo/database/models/attachment-body";
-import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
-import { MP4_TYPE } from "@repo/features/video-signature";
 import {
+  type CommandAsk,
   ptyLinesOf,
   SANDBOX_CAPABILITY,
   Sandbox,
@@ -18,7 +15,6 @@ import {
   Effect,
   Exit,
   Layer,
-  Option,
   Predicate,
   PubSub,
   Ref,
@@ -30,18 +26,8 @@ import {
 } from "effect";
 import { EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "../../core.js";
 import { jsonOf } from "../../http/http-effect.js";
-import {
-  type ReservedUpload,
-  readBackUpload,
-  SANDBOX_UPLOAD_SECONDS,
-  storeSandboxPhoneCopy,
-} from "../../storage/attachment-uploads.js";
-import {
-  BLOB_STORE_FAILURE,
-  BLOB_STORE_OPERATION,
-  BlobStore,
-  BlobStoreFailure,
-} from "../../storage/blob-store.js";
+import type { ReservedUpload } from "../../storage/attachment-uploads.js";
+import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import type { RelaySocket } from "../../terminal/relay.js";
 import {
   runningAgentSandbox,
@@ -50,9 +36,8 @@ import {
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
-import { copyUploaded, phoneVideoUploadAsk } from "../machine/phone-video.js";
-import { uploadFileAsk } from "../machine/sandbox-upload.js";
 import { type SandboxPtyService, sandboxPtyOf } from "../sandbox-pty.js";
+import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import {
   CDP_FAILURE,
   type CdpCommand,
@@ -67,14 +52,14 @@ import {
   BROWSER_START_EXIT,
   browserBridge,
   browserStartOf,
+  SANDBOX_BROWSER,
   startBrowser,
 } from "./sandbox-browser.js";
 import {
   locateRecording,
   type RecordingStart,
-  recordingFileOf,
   recordingStartOf,
-  recordingStopOf,
+  SANDBOX_RECORDING,
   startRecording,
   stopRecording,
 } from "./sandbox-recorder.js";
@@ -122,16 +107,6 @@ export interface BrowserStanding {
   readonly started: boolean;
 }
 
-type BrowserRecordingRead =
-  | {
-      readonly ok: true;
-      readonly seconds: number;
-      readonly bytes: Uint8Array;
-      readonly path: string;
-      readonly stored: StoredAttachment;
-    }
-  | { readonly ok: false; readonly reason: RecordingFailure; readonly bytes?: number };
-
 export interface AgentBrowserService {
   readonly ensure: (sessionId: string) => Effect.Effect<BrowserStanding, BrowserUnreachable>;
   readonly startRecording: (
@@ -143,7 +118,7 @@ export interface AgentBrowserService {
     sessionId: string,
     maxBytes: number,
     reserved: ReservedUpload,
-  ) => Effect.Effect<BrowserRecordingRead, BrowserUnreachable | BlobStoreFailure>;
+  ) => Effect.Effect<SandboxRecordingRead, BrowserUnreachable | BlobStoreFailure>;
   readonly connect: (
     sessionId: string,
   ) => Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope>;
@@ -379,6 +354,59 @@ function ownScope<A, E>(
   });
 }
 
+export function cdpOverBridge(
+  api: SandboxService,
+  pty: SandboxPtyService,
+  running: Effect.Effect<SandboxRunning, BrowserUnreachable>,
+  bridge: CommandAsk,
+): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
+  return ownScope(
+    Effect.gen(function* () {
+      const target = yield* running;
+
+      const shell = yield* api
+        .openInteractive(target)
+        .pipe(
+          Effect.mapError((failure) =>
+            Predicate.isTagged(failure, "SandboxUnsupported")
+              ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+              : sandboxUnavailable(),
+          ),
+        );
+
+      const socket = yield* pty
+        .connect(shell)
+        .pipe(Effect.catch(() => bridgeFailed(BRIDGE_FAILURE.NO_PTY)));
+
+      yield* socket.send({
+        text: JSON.stringify({
+          type: "start",
+          command: bridge.command,
+          args: bridge.args,
+          env: AGENT_BROWSER.PTY.ENV,
+          cwd: AGENT_BROWSER.PTY.CWD,
+          cols: AGENT_BROWSER.PTY.COLS,
+          rows: AGENT_BROWSER.PTY.ROWS,
+        }),
+      });
+
+      return yield* cdpSessionOver(socket);
+    }),
+  ).pipe(
+    Effect.retry({
+      schedule: Schedule.max([
+        Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
+        Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
+      ]),
+      while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
+    }),
+    Effect.timeoutOrElse({
+      duration: AGENT_BROWSER.BRIDGE_BOUND,
+      orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
+    }),
+  );
+}
+
 export function hostsNoBrowser(agent: SandboxedAgent): boolean {
   return sandboxLacks(agent, SANDBOX_CAPABILITY.INTERACTIVE);
 }
@@ -431,59 +459,15 @@ export function agentBrowserOver(
     Effect.gen(function* () {
       const { running } = yield* ensured(sessionId);
 
-      const run = yield* api
-        .run(running, stopRecording())
-        .pipe(Effect.mapError(sandboxUnavailable));
-
-      const stopped = recordingStopOf(run);
-
-      if (!stopped.ok) return stopped;
-
-      const located = yield* api
-        .run(running, locateRecording())
-        .pipe(Effect.mapError(sandboxUnavailable));
-
-      const file = recordingFileOf(located, maxBytes);
-      const encoder = { ok: false, reason: RECORDING_FAILURE.ENCODER } as const;
-
-      if (file === undefined) return encoder satisfies BrowserRecordingRead;
-      const store = yield* BlobStore;
-      const video = { contentType: CONVERSATION_MEDIA_TYPE.WEBM, maxBytes };
-
-      const presigned = yield* store.presignPut(reserved.blobKey, {
-        ...video,
-        validForSeconds: SANDBOX_UPLOAD_SECONDS,
-      });
-
-      yield* api.run(running, uploadFileAsk(file.path, presigned)).pipe(Effect.ignore);
-      const landed = yield* readBackUpload(reserved.blobKey, video);
-
-      if (Option.isNone(landed)) {
-        return yield* new BlobStoreFailure({
-          operation: BLOB_STORE_OPERATION.PUT,
-          reason: BLOB_STORE_FAILURE.REQUEST,
-          pathnames: [reserved.blobKey],
-        });
-      }
-
-      const phone = yield* storeSandboxPhoneCopy(MP4_TYPE, reserved, (upload) =>
-        Effect.map(api.run(running, phoneVideoUploadAsk(file.path, upload)), copyUploaded),
+      return yield* readSandboxRecording(
+        (ask) => Effect.mapError(api.run(running, ask), sandboxUnavailable),
+        {
+          stop: stopRecording(SANDBOX_BROWSER.STATE_DIRECTORY),
+          locate: locateRecording(SANDBOX_RECORDING.VIDEO),
+        },
+        maxBytes,
+        reserved,
       );
-
-      const stored = {
-        id: reserved.id,
-        blobKey: reserved.blobKey,
-        byteCount: landed.value.byteLength,
-        ...(phone === undefined ? undefined : { phone }),
-      };
-
-      return {
-        ok: true,
-        seconds: stopped.seconds,
-        path: file.path,
-        bytes: landed.value,
-        stored,
-      } satisfies BrowserRecordingRead;
     });
 
   return {
@@ -493,51 +477,11 @@ export function agentBrowserOver(
     connect: (sessionId) =>
       Effect.andThen(
         ensure(sessionId),
-        ownScope(
-          Effect.gen(function* () {
-            const { running } = yield* ensured(sessionId);
-
-            const shell = yield* api
-              .openInteractive(running)
-              .pipe(
-                Effect.mapError((failure) =>
-                  Predicate.isTagged(failure, "SandboxUnsupported")
-                    ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
-                    : sandboxUnavailable(),
-                ),
-              );
-
-            const socket = yield* pty
-              .connect(shell)
-              .pipe(Effect.catch(() => bridgeFailed(BRIDGE_FAILURE.NO_PTY)));
-
-            const bridge = browserBridge();
-            yield* socket.send({
-              text: JSON.stringify({
-                type: "start",
-                command: bridge.command,
-                args: bridge.args,
-                env: AGENT_BROWSER.PTY.ENV,
-                cwd: AGENT_BROWSER.PTY.CWD,
-                cols: AGENT_BROWSER.PTY.COLS,
-                rows: AGENT_BROWSER.PTY.ROWS,
-              }),
-            });
-
-            return yield* cdpSessionOver(socket);
-          }),
-        ).pipe(
-          Effect.retry({
-            schedule: Schedule.max([
-              Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
-              Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
-            ]),
-            while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
-          }),
-          Effect.timeoutOrElse({
-            duration: AGENT_BROWSER.BRIDGE_BOUND,
-            orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
-          }),
+        cdpOverBridge(
+          api,
+          pty,
+          Effect.map(ensured(sessionId), ({ running }) => running),
+          browserBridge(),
         ),
       ),
   };

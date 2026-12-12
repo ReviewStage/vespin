@@ -58,6 +58,7 @@ export const billingRangeRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.MONTH]: EffectSchema.optionalKey(billingMonthSchema),
   [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
+  [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;

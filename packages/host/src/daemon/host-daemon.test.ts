@@ -26,7 +26,12 @@ import { Environment, reporterLayer } from "../effect/seams.js";
 import { readHostDevice, writeHostDevice } from "../host-device-record.js";
 import { fakeClis } from "../testing/fake-clis.js";
 import { scriptedSpawner } from "../testing/scripted-spawner.js";
-import { SMOLVM_MACHINES, type SmolvmAsked, smolvmAnswering } from "../testing/smolvm-answering.js";
+import {
+  ENV_KEPT_DECIDER,
+  SMOLVM_MACHINES,
+  type SmolvmAsked,
+  smolvmAnswering,
+} from "../testing/smolvm-answering.js";
 import { HOST_DAEMON_END, hostDaemon } from "./host-daemon.js";
 import { type HostOs, LINUX_HOST } from "./host-os.js";
 import { connectHostDevice, HOST_CONNECT_OUTCOME, type HostPairingCode } from "./host-pairing.js";
@@ -275,7 +280,13 @@ describe("a host's daemon", () => {
         device: DEVICE,
         version: VERSION,
         platform: platformOn(FRA_01, stateRoot),
-        vms: Effect.succeed({ socket: places.socket, restarted: false, serve: Stream.empty }),
+        vms: Effect.succeed({
+          socket: places.socket,
+          decider: ENV_KEPT_DECIDER,
+          seeds: places.cacheDisks,
+          restarted: false,
+          serve: Stream.empty,
+        }),
       }).pipe(Effect.provide(Layer.merge(layer, http.layer)), Effect.forkScoped);
 
       yield* elapsed(Duration.minutes(1));

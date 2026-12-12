@@ -33,7 +33,8 @@ import { slackManagerAuthorizeUrl } from "./slack-manager-app-install.js";
 import {
   type SlackManagerAppManifest,
   slackManagerAppManifest,
-  slackManagerBotName,
+  slackManagerDefaultHandle,
+  slackManagerFallbackHandle,
   slackManagerTitle,
 } from "./slack-manager-app-manifest.js";
 import {
@@ -121,6 +122,10 @@ function failedFields(failure: SlackManagerAppFailure, detail: string | undefine
   return detail === undefined ? { failure } : { failure, detail };
 }
 
+function pickedHandle(handle: string | undefined): string | null {
+  return handle?.trim() || null;
+}
+
 function answerOf(app: Pick<SlackManagerApp, "appId" | "state">): SlackManagerAppCreateAnswer {
   return { app: { appId: app.appId, state: app.state } };
 }
@@ -189,20 +194,23 @@ function createFromManifest(
   });
 }
 
+const managerNaming = Effect.fn("web/slackManagerNaming")(function* (agent: Agent) {
+  const members = yield* hostedStoreOrUnavailable(listMembers(agent.organizationId));
+
+  return {
+    title: slackManagerTitle(agent, members),
+    memberNames: members.map((member) => member.name),
+  };
+});
+
 const managerManifest = Effect.fn("web/slackManagerManifest")(function* (
   agent: Agent,
   handle: string | null,
   origin: string,
 ) {
-  const members = yield* hostedStoreOrUnavailable(listMembers(agent.organizationId));
+  const naming = yield* managerNaming(agent);
 
-  return slackManagerAppManifest({
-    agentId: agent.id,
-    title: slackManagerTitle(agent, members),
-    handle,
-    memberNames: members.map((member) => member.name),
-    origin,
-  });
+  return slackManagerAppManifest({ agentId: agent.id, ...naming, handle, origin });
 });
 
 const memberConfigToken = Effect.fn("web/slackManagerConfigToken")(function* (
@@ -281,25 +289,45 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
   const installation = yield* hostedStoreOrUnavailable(workspaceSlackInstallation(organizationId));
 
   if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-  const manifest = yield* managerManifest(agent, handle, origin);
+  const naming = yield* managerNaming(agent);
   const token = yield* memberConfigToken(ring, organizationId, userId);
-  const created = yield* createFromManifest(token, manifest);
+  const fallback = slackManagerFallbackHandle(naming.title);
+  const channelNames = handle === null ? yield* workspaceChannelNames(organizationId) : undefined;
+
+  const named =
+    handle ?? slackManagerDefaultHandle(naming.title, naming.memberNames, channelNames ?? []);
+
+  const createNamed = (picked: string) =>
+    createFromManifest(
+      token,
+      slackManagerAppManifest({ agentId: agent.id, ...naming, handle: picked, origin }),
+    ).pipe(Effect.map((app) => ({ app, handle: picked })));
+
+  const created = yield* createNamed(named).pipe(
+    Effect.catchIf(
+      ({ failure }) =>
+        handle === null &&
+        named !== fallback &&
+        failure === SLACK_MANAGER_APP_FAILURE.SLACK_REFUSED,
+      () => createNamed(fallback),
+    ),
+  );
 
   yield* hostedStoreOrUnavailable(
     createSlackManagerApp(ring, {
       organizationId,
       agentId: agent.id,
-      appId: created.appId,
+      appId: created.app.appId,
       teamId: installation.value.teamId,
-      clientId: created.clientId,
-      clientSecret: created.clientSecret,
-      signingSecret: created.signingSecret,
+      clientId: created.app.clientId,
+      clientSecret: created.app.clientSecret,
+      signingSecret: created.app.signingSecret,
       createdByUserId: userId,
-      ...(handle === null ? undefined : { handle }),
+      handle: created.handle,
     }),
   );
 
-  if (agent.face) yield* setManagerAppIcon(token, created.appId, origin, agent.face);
+  if (agent.face) yield* setManagerAppIcon(token, created.app.appId, origin, agent.face);
 
   const stored = yield* hostedStoreOrUnavailable(
     slackManagerAppOfAgent(ring, organizationId, agent.id),
@@ -307,7 +335,7 @@ const createManagerSlackApp = Effect.fn("web/createManagerSlackApp")(function* (
 
   if (Option.isNone(stored)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
-  return answerOf(stored.value);
+  return stored.value;
 });
 
 export const pushedManagerSlackApp = Effect.fn("web/pushedManagerSlackApp")(
@@ -351,7 +379,11 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
           agentId,
           title,
           state: SLACK_MANAGER_APP_ROW_STATE.NONE,
-          defaultHandle: slackManagerBotName(slackManagerTitle(standing, members), memberNames),
+          defaultHandle: slackManagerDefaultHandle(
+            slackManagerTitle(standing, members),
+            memberNames,
+            channelNames ?? [],
+          ),
         };
       });
 
@@ -368,27 +400,34 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
 
       if (Option.isSome(existing)) return answerOf(existing.value);
       const { origin } = new URL(context.request.url);
-
-      const handle = input.handle?.trim() || null;
+      const handle = pickedHandle(input.handle);
 
       return yield* createManagerSlackApp(context.ring, context.userId, agent, handle, origin).pipe(
+        Effect.map(answerOf),
         Effect.catchTag("SlackManagerAppRefused", ({ failure, detail }) =>
           Effect.succeed({ app: null, ...failedFields(failure, detail) }),
         ),
       );
     }),
     installUrl: held.installUrl.effect(function* ({ context, input }) {
-      const app = yield* readManagerApp(context.ring, {
-        userId: context.userId,
-        organizationId: input.workspaceId,
-        agentId: input.agentId,
+      const { ring, userId } = context;
+      const { origin } = new URL(context.request.url);
+      const installer = { userId, organizationId: input.workspaceId, agentId: input.agentId };
+      const reached = yield* readManagerApp(ring, installer);
+
+      const app = Option.match(reached, {
+        onSome: (found) =>
+          syncManagerSlackApp(ring, userId, found, origin).pipe(Effect.as(found.app)),
+        onNone: () =>
+          workspaceManager(userId, input.workspaceId, input.agentId).pipe(
+            Effect.flatMap((agent) =>
+              createManagerSlackApp(ring, userId, agent, pickedHandle(input.handle), origin),
+            ),
+          ),
       });
 
-      if (Option.isNone(app)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
-      const { origin } = new URL(context.request.url);
-
-      return yield* syncManagerSlackApp(context.ring, context.userId, app.value, origin).pipe(
-        Effect.andThen(slackManagerAuthorizeUrl(context.userId, app.value.app, origin)),
+      return yield* app.pipe(
+        Effect.flatMap((made) => slackManagerAuthorizeUrl(userId, made, origin)),
         Effect.map((url): SlackManagerAppInstallUrlAnswer => ({ url })),
         Effect.catchTag("SlackManagerAppRefused", ({ failure, detail }) =>
           Effect.succeed({ url: null, ...failedFields(failure, detail) }),

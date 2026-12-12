@@ -11,7 +11,7 @@ import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { githubWakesOffFrom } from "@repo/settings";
+import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
 import { GitHubApp } from "../../github/github-app.js";
@@ -150,6 +150,7 @@ const nativeCoderInstructions = (
       repositories,
       unconnected,
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
+      workingStyle: workingStyleFrom(preferences?.preferences.workingStyle),
     });
   });
 

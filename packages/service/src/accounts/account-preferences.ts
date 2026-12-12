@@ -167,6 +167,7 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     body.agentEnter === undefined &&
     body.commitAuthor === undefined &&
     body.agentPermissionMode === undefined &&
+    body.workingStyle === undefined &&
     body.setupFinished === undefined &&
     body.setupPlace === undefined &&
     body.soundWhen === undefined &&
@@ -239,6 +240,16 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     write.agentPermissionMode = agentPermissionMode;
+  }
+
+  if (body.workingStyle !== undefined) {
+    const workingStyle = ownPreferenceFromWire("workingStyle", body.workingStyle);
+
+    if (workingStyle === undefined) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+
+    write.workingStyle = workingStyle;
   }
 
   if (body.setupFinished !== undefined) {

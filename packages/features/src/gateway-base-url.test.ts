@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GATEWAY_REACH, gatewayReach } from "./gateway-base-url.js";
+import { GATEWAY_REACH, gatewayReach, gatewayThroughHost } from "./gateway-base-url.js";
 
 describe("gatewayReach", () => {
   it.each([
@@ -17,5 +17,21 @@ describe("gatewayReach", () => {
     ["a tailnet name", "https://proxy.tail1234.ts.net.", GATEWAY_REACH.HOST_ONLY],
   ])("%s is %s", (_, url, reach) => {
     expect(gatewayReach(url)).toBe(reach);
+  });
+});
+
+describe("gatewayThroughHost", () => {
+  it.each([
+    ["loopback over http", "http://127.0.0.1:8317/v1", true],
+    ["localhost over http", "http://localhost:8317", true],
+    ["a tailnet address over http", "http://100.101.102.103:8317", true],
+    ["a tailnet name over http", "http://proxy.tail1234.ts.net.:8317", true],
+    ["a tailnet IPv6 address over http", "http://[fd7a:115c:a1e0::1]:8317", true],
+    ["another unique local IPv6 address over http", "http://[fd00::1]:8317", false],
+    ["loopback over https", "https://127.0.0.1:8317", false],
+    ["RFC 1918 over http", "http://192.168.1.4:8317", false],
+    ["a lookalike name", "http://proxy.ts.net.example.com", false],
+  ])("%s is %s", (_, url, through) => {
+    expect(gatewayThroughHost(url)).toBe(through);
   });
 });

@@ -125,6 +125,7 @@ import {
   withQuote,
 } from "./comment-focus.js";
 import type { PageComments } from "./description-comments.js";
+import { useFrameKeys } from "./page-keys.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
@@ -448,6 +449,7 @@ function PageFrame({
 }): React.JSX.Element {
   const [framedSrc, setFramedSrc] = useState<string>();
   const found = useFrameFind(frame);
+  useFrameKeys(frame);
   useFrameLinks(frame);
   usePageTheme(frame, PAGE_ROOM.OWN);
   useFrameFocus(frame);
@@ -770,7 +772,9 @@ function PagePaneBody({
   page: PageLine;
   findActive: boolean;
   beside?: ReactNode;
-  bar?: { readonly room: HTMLElement | null; readonly shown: boolean } | undefined;
+  bar?:
+    | { readonly room: HTMLElement | null; readonly shown: boolean; readonly menu: boolean }
+    | undefined;
   comments?:
     | {
         readonly control: DescriptionCommentsControl;
@@ -934,12 +938,19 @@ function PagePaneBody({
           showingSource ? [settings.action, copySource] : [],
           linkActions,
         ].filter((group) => group.length > 0)
-      : [versionSteps, inBrowser, showingSource ? [copySource] : [], zoom, [reloadAction]].filter(
-          (group) => group.length > 0,
-        ),
+      : [
+          versionSteps,
+          bar?.menu === false ? linkActions : inBrowser,
+          showingSource ? [copySource] : [],
+          zoom,
+          [reloadAction],
+        ].filter((group) => group.length > 0),
   );
 
-  const barMenu = linkActions.length === 0 ? undefined : { thing: "Page", groups: [linkActions] };
+  const barMenu =
+    linkActions.length === 0 || bar?.menu === false
+      ? undefined
+      : { thing: "Page", groups: [linkActions] };
 
   const tools = (
     <>

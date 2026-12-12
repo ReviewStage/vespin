@@ -11,6 +11,7 @@ import {
 import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { AppIcon, ProviderMark } from "@repo/ui";
 import {
@@ -34,6 +35,7 @@ import { FileTypeIcon } from "../tasks/file-type-icon.js";
 import { IssueMark } from "../tasks/issue-mark.js";
 import { useMacAppIconAddress } from "../tasks/mac-app-card.js";
 import { ReadAgentModel } from "../tasks/mentioned-agent-card.js";
+import { LINKED_PREVIEW, useMessagePreview } from "../tasks/message-link-card.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { SkillMark } from "../tasks/skill-ref.js";
 import { AgentGlyph, AgentMark, PlanGlyph } from "../tasks/tab-look.js";
@@ -191,6 +193,37 @@ function MacAppMark({
   return <AppIcon src={useMacAppIconAddress(app, kept)} />;
 }
 
+function MessageEntityMark({
+  message,
+  at,
+}: {
+  message: EntityOf<typeof ENTITY_KIND.MESSAGE>;
+  at: EntityMarkAt;
+}): ReactNode {
+  const preview = useMessagePreview({ agentId: message.agentId, messageId: message.messageId });
+
+  if (preview.state !== LINKED_PREVIEW.SHOWN) {
+    return <EntityGlyph kind={ENTITY_KIND.MESSAGE} />;
+  }
+
+  const { authorKind, authorUserId, authorName } = preview.preview;
+
+  if (authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
+    if (authorUserId !== undefined) {
+      return <PersonMark userId={authorUserId} name={authorName} workspace={at.workspace} />;
+    }
+
+    return (
+      <ActorMark
+        actor={{ kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: authorName }}
+        size={ACTOR_SIZE.INLINE}
+      />
+    );
+  }
+
+  return <AgentEntityMark agent={{ kind: ENTITY_KIND.AGENT, agentId: message.agentId }} at={at} />;
+}
+
 const AUTOMATION_MARK: EntityMark<
   EntityOf<typeof ENTITY_KIND.AUTOMATION | typeof ENTITY_KIND.AUTOMATION_RUN>
 > = (automation, at) => <AutomationTile automationId={automation.automationId} name={at.name} />;
@@ -230,7 +263,7 @@ const ENTITY_MARK: EntityMarks = {
   [ENTITY_KIND.LINK]: (link) => (
     <ProviderMark provider={"site" in link ? link.site : link.provider} />
   ),
-  [ENTITY_KIND.MESSAGE]: () => <EntityGlyph kind={ENTITY_KIND.MESSAGE} />,
+  [ENTITY_KIND.MESSAGE]: (message, at) => <MessageEntityMark message={message} at={at} />,
   [ENTITY_KIND.HOME]: () => <EntityGlyph kind={ENTITY_KIND.HOME} />,
   [ENTITY_KIND.BOARD]: () => <EntityGlyph kind={ENTITY_KIND.BOARD} />,
   [ENTITY_KIND.INBOX]: () => <EntityGlyph kind={ENTITY_KIND.INBOX} />,

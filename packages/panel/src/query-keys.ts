@@ -30,6 +30,8 @@ export const QUERY_ROOT = {
   WORKSPACE_AGENTS: "workspace-agents",
   AGENT_PART: "agent-part",
   CHAT_VERSIONS: "chat-versions",
+  MESSAGE_PREVIEW: "message-preview",
+  GITHUB_EDIT_HISTORY: "github-edit-history",
   APP_STATE: "appState",
   LINK_PREVIEW: "link-preview",
   REPLY_BUTTON: "reply-button",
@@ -51,6 +53,7 @@ export const QUERY_ROOT = {
   TASK_REVISION: TASK_REVISION_KEY_ROOT,
   PICTURE: "picture",
   SLACK_EMOJI: "slack-emoji",
+  SENT: "sent",
 } as const;
 
 const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
@@ -58,6 +61,7 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.PAGE_SOURCE,
   QUERY_ROOT.AGENT_PART,
   QUERY_ROOT.CHAT_VERSIONS,
+  QUERY_ROOT.GITHUB_EDIT_HISTORY,
   QUERY_ROOT.TASK_NEWEST_REVISION,
   QUERY_ROOT.PULL_REQUEST_CHANGES,
   QUERY_ROOT.TASK_REVISION,
@@ -74,6 +78,8 @@ const ACCOUNT_SCOPED_ROOTS: ReadonlySet<unknown> = new Set<string>([
   QUERY_ROOT.MAC_APP_ICON_ASKED,
   QUERY_ROOT.WORKSPACE_MACHINES,
   QUERY_ROOT.INBOX_KEPT_WORDS,
+  QUERY_ROOT.MESSAGE_PREVIEW,
+  QUERY_ROOT.SENT,
 ]);
 
 export function forgetAccountReads(client: QueryClient): Promise<void> {

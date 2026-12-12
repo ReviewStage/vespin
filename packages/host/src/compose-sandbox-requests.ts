@@ -1,3 +1,4 @@
+import path from "node:path";
 import { zstdDecompressSync } from "node:zlib";
 import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
@@ -33,21 +34,27 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import * as FileSystem from "effect/FileSystem";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { Composer } from "./composer.js";
+import type { GatewayDecider } from "./daemon/gateway-decider.js";
 import {
   HOST_VM_DISK,
   HOST_VM_EGRESS_RULES,
   HOST_VM_GUEST_SUBNET,
   type HostVmsServe,
   hostVmEgressRulesKept,
+  hostVmReachesGateways,
   SMOLVM_SERVE_STATE,
 } from "./daemon/host-vms.js";
+import { blankQcow2, SEED_DISK } from "./daemon/seed-disk.js";
 import { Reporter } from "./effect/seams.js";
 import {
   SMOLVM_ACTED,
+  SMOLVM_BASE_DELETED,
   SMOLVM_EXEC_STATE,
   SMOLVM_MACHINE_STATE,
+  SMOLVM_PUBLISHED,
   SMOLVM_RESUMED,
   SMOLVM_STREAM,
   type SmolvmActed,
@@ -56,9 +63,11 @@ import {
   type SmolvmExecAsk,
   type SmolvmExecSession,
   type SmolvmFailure,
+  type SmolvmInterceptor,
   type SmolvmMachine,
   smolvmCreate,
   smolvmDelete,
+  smolvmDeleteCacheBase,
   smolvmDrain,
   smolvmExec,
   smolvmExecSessionKill,
@@ -72,6 +81,7 @@ import {
   smolvmMachine,
   smolvmNameTaken,
   smolvmPause,
+  smolvmPublishCacheDisk,
   smolvmRefused,
   smolvmResume,
   smolvmStart,
@@ -138,6 +148,8 @@ const REASON = {
   PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
   EGRESS_UNRULED: "this VM was made before the local-network rules; delete it and send again",
   PATH_DOTTED: "a file's path holds a . or .. segment",
+  SEED_IN_USE: "a VM on this Mac still reads the seed",
+  SEED_UNWRITTEN: "the seed's empty base was not written",
 } as const;
 
 const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
@@ -163,6 +175,8 @@ interface SandboxRequestsDependencies {
   readonly deviceId: string;
   readonly client: SandboxRequestsClient;
   readonly socket: string;
+  readonly decider: GatewayDecider;
+  readonly seeds: string;
   readonly arch: DeviceArch;
   readonly capacity: HostCapacity;
   readonly serve: Stream.Stream<HostVmsServe>;
@@ -182,6 +196,8 @@ type VmRequest = RequestOf<
   | typeof SANDBOX_REQUEST_KIND.RESUME
   | typeof SANDBOX_REQUEST_KIND.GET
   | typeof SANDBOX_REQUEST_KIND.DELETE
+  | typeof SANDBOX_REQUEST_KIND.PUBLISH_SEED
+  | typeof SANDBOX_REQUEST_KIND.DELETE_SEED
 >;
 
 type VmArgs<K extends VmRequest["kind"]> = Extract<VmRequest, { readonly kind: K }>["args"];
@@ -206,6 +222,8 @@ const VM_KIND_LIST: readonly VmRequest["kind"][] = [
   SANDBOX_REQUEST_KIND.RESUME,
   SANDBOX_REQUEST_KIND.GET,
   SANDBOX_REQUEST_KIND.DELETE,
+  SANDBOX_REQUEST_KIND.PUBLISH_SEED,
+  SANDBOX_REQUEST_KIND.DELETE_SEED,
 ];
 
 const COMMAND_KIND_LIST: readonly CommandRequest["kind"][] = [
@@ -470,7 +488,7 @@ const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
   return { followed, forgotten, forgottenCommands } satisfies CommandFollowing;
 };
 
-const commandAnswers = (socket: string, following: CommandFollowing) => {
+const commandAnswers = (socket: string, decider: GatewayDecider, following: CommandFollowing) => {
   const ownerIds = (name: string, owner: string) =>
     Effect.flatMap(
       smolvmExec(socket, name, {
@@ -585,13 +603,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
         const { args } = request;
 
         return Effect.map(
-          smolvmExec(socket, name, {
-            command: args.command,
-            user: args.user,
-            env: args.env,
-            cwd: args.cwd,
-            timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
-          }),
+          Effect.flatMap(decider.envFor(name, args.env), (env) =>
+            smolvmExec(socket, name, {
+              command: args.command,
+              user: args.user,
+              env,
+              cwd: args.cwd,
+              timeoutSeconds: Math.ceil(args.timeoutMs / MS_PER_SECOND),
+            }),
+          ),
           (exec) =>
             done({
               kind: SANDBOX_REQUEST_KIND.RUN,
@@ -605,13 +625,15 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
       case SANDBOX_REQUEST_KIND.START_COMMAND: {
         const { args } = request;
 
-        return smolvmExecSessionStart(socket, name, {
-          execId: args.commandId,
-          command: args.command,
-          user: args.user,
-          env: args.env,
-          cwd: args.cwd,
-        }).pipe(
+        return Effect.flatMap(decider.envFor(name, args.env), (env) =>
+          smolvmExecSessionStart(socket, name, {
+            execId: args.commandId,
+            command: args.command,
+            user: args.user,
+            env,
+            cwd: args.cwd,
+          }),
+        ).pipe(
           Effect.andThen(following.followed(name, args.commandId)),
           Effect.as(done({ kind: SANDBOX_REQUEST_KIND.START_COMMAND })),
         );
@@ -680,12 +702,35 @@ const commandAnswers = (socket: string, following: CommandFollowing) => {
   };
 };
 
+interface SeedFiles {
+  readonly stands: (base: string) => Effect.Effect<boolean>;
+  readonly emptyWritten: Effect.Effect<void, VmStepFailed>;
+}
+
+const seedFilesIn = (fileSystem: FileSystem.FileSystem, folder: string): SeedFiles => {
+  const empty = path.join(folder, SEED_DISK.EMPTY_BASE);
+  const partial = `${empty}.partial`;
+
+  return {
+    stands: (base) =>
+      fileSystem.exists(path.join(folder, base)).pipe(Effect.orElseSucceed(() => false)),
+    emptyWritten: fileSystem.writeFile(partial, blankQcow2(SEED_DISK.VIRTUAL_BYTES)).pipe(
+      Effect.andThen(fileSystem.rename(partial, empty)),
+      Effect.mapError(() => new VmStepFailed({ reason: REASON.SEED_UNWRITTEN })),
+    ),
+  };
+};
+
 const vmAnswers = (
   socket: string,
+  decider: GatewayDecider,
   arch: DeviceArch,
   capacity: HostCapacity,
   following: CommandFollowing,
+  seeds: SeedFiles,
 ) => {
+  const seedLock = Semaphore.makeUnsafe(1);
+
   const ran = (name: string, step: string, ask: SmolvmExecAsk) =>
     Effect.flatMap(smolvmExec(socket, name, ask), (exec: SmolvmExec) =>
       exec.exitCode === 0
@@ -727,6 +772,7 @@ const vmAnswers = (
           Effect.sync(() => report("a VM whose create failed was not deleted")),
         ),
       ),
+      Effect.andThen(decider.forget(name)),
     );
 
   const stood = (acted: SmolvmActed) =>
@@ -734,8 +780,11 @@ const vmAnswers = (
 
   const stoppedNow = (name: string) => Effect.flatMap(smolvmStop(socket, name), stood);
 
-  const startedNow = (name: string) =>
-    Effect.flatMap(smolvmStart(socket, name), (machine) =>
+  const interceptorOf = (name: string, machine: SmolvmMachine) =>
+    hostVmReachesGateways(machine) ? decider.interceptorFor(name) : Effect.undefined;
+
+  const startedNow = (name: string, interceptor: SmolvmInterceptor | undefined) =>
+    Effect.flatMap(smolvmStart(socket, name, interceptor), (machine) =>
       machine === undefined ? Effect.fail(new VmMissing()) : Effect.succeed(machine),
     );
 
@@ -761,6 +810,26 @@ const vmAnswers = (
     Effect.orElseSucceed(() => undefined),
   );
 
+  const emptyReady = seedLock.withPermits(1)(
+    Effect.flatMap(seeds.stands(SEED_DISK.EMPTY_BASE), (stands) =>
+      stands ? Effect.void : seeds.emptyWritten,
+    ),
+  );
+
+  const seedReady = (
+    args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>,
+  ): Effect.Effect<void, AnswerFailure | VmMissing, Reporter> => {
+    const seed = args.seed;
+
+    if (seed === undefined) return Effect.void;
+
+    if (seed.base === SEED_DISK.EMPTY_BASE) return emptyReady;
+
+    return Effect.flatMap(seeds.stands(seed.base), (stands) =>
+      stands ? Effect.void : Effect.fail(new VmMissing()),
+    );
+  };
+
   const made = (name: string, args: VmArgs<typeof SANDBOX_REQUEST_KIND.CREATE>) =>
     Effect.flatMap(hostMemoryAvailableMib, (available) =>
       madeUnderFreeName({
@@ -774,6 +843,9 @@ const vmAnswers = (
         overlayGb: HOST_VM_DISK.OVERLAY_GB,
         diskVolumes: HOST_VM_DISK.VOLUMES,
         guestSubnet: HOST_VM_GUEST_SUBNET,
+        ...(args.seed === undefined
+          ? undefined
+          : { cacheDisk: { base: args.seed.base, mountPath: args.seed.mountPath, slot: false } }),
       }),
     ).pipe(
       Effect.tapError((failure) =>
@@ -783,7 +855,9 @@ const vmAnswers = (
       ),
       Effect.catchTag("SmolvmUnanswered", () => Effect.fail(new CreateUnanswered())),
       Effect.andThen(
-        startedNow(name).pipe(
+        Effect.flatMap(decider.interceptorFor(name), (interceptor) =>
+          startedNow(name, interceptor),
+        ).pipe(
           Effect.catchTag("VmMissing", () =>
             Effect.fail(new VmStepFailed({ reason: REASON.VANISHED })),
           ),
@@ -796,6 +870,13 @@ const vmAnswers = (
           outcome: SANDBOX_OUTCOME.DONE,
           answer: { kind: SANDBOX_REQUEST_KIND.CREATE, arch, ...sessionOf(machine) },
         }),
+      ),
+      Effect.catchIf(
+        (failure) =>
+          args.seed !== undefined &&
+          Predicate.isTagged(failure, "SmolvmRefused") &&
+          !smolvmNameTaken(failure),
+        () => Effect.succeed(MISSING),
       ),
     );
 
@@ -827,6 +908,13 @@ const vmAnswers = (
   ): Effect.fn.Return<Answered, AnswerFailure, Reporter | HttpClient.HttpClient> {
     if (args.source !== undefined || args.branchable) return settledNow(UNSUPPORTED);
     const claimedAt = yield* Clock.currentTimeMillis;
+
+    const seeded = yield* seedReady(args).pipe(
+      Effect.as(true),
+      Effect.catchTag("VmMissing", () => Effect.succeed(false)),
+    );
+
+    if (!seeded) return settledNow(MISSING);
     const making = yield* Effect.forkChild(made(name, args));
 
     const joined = Fiber.join(making).pipe(
@@ -856,15 +944,16 @@ const vmAnswers = (
       discard: true,
     }).pipe(Effect.andThen(following.forgottenCommands(name, execIds)));
 
-  const startedFromStopped = (name: string) =>
+  const startedFromStopped = (name: string, interceptor: SmolvmInterceptor | undefined) =>
     following.forgotten(name).pipe(
-      Effect.andThen(startedNow(name)),
+      Effect.andThen(startedNow(name, interceptor)),
       Effect.map((started): Woken => ({ machine: started, restarted: true })),
     );
 
   const startedAfresh = (name: string, machine: SmolvmMachine) =>
     (isPaused(machine) || isRunning(machine) ? stoppedNow(name) : Effect.void).pipe(
-      Effect.andThen(startedFromStopped(name)),
+      Effect.andThen(interceptorOf(name, machine)),
+      Effect.flatMap((interceptor) => startedFromStopped(name, interceptor)),
     );
 
   const resumedClean = (name: string, leftAcrossPause: readonly string[], machine: SmolvmMachine) =>
@@ -873,34 +962,37 @@ const vmAnswers = (
       Effect.catch(() => startedAfresh(name, machine)),
     );
 
-  const resumedNatively = (name: string) =>
-    Effect.flatMap(unendedExecsOf(name), (leftAcrossPause) => {
-      const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
-        Effect.flatMap(smolvmResume(socket, name), (resumed) => {
-          if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
-            return resumedClean(name, leftAcrossPause, resumed.machine);
-          }
+  const resumedNatively = (name: string, paused: SmolvmMachine) =>
+    Effect.flatMap(
+      Effect.all([unendedExecsOf(name), interceptorOf(name, paused)]),
+      ([leftAcrossPause, interceptor]) => {
+        const resumedWithin = (tries: number): Effect.Effect<Woken, AnswerFailure | VmMissing> =>
+          Effect.flatMap(smolvmResume(socket, name, interceptor), (resumed) => {
+            if (resumed.kind === SMOLVM_RESUMED.RESUMED) {
+              return resumedClean(name, leftAcrossPause, resumed.machine);
+            }
 
-          if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
+            if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
 
-          return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
-            gaveUp ? startedFromStopped(name) : settledAfterConflict(tries),
-          );
-        });
+            return Effect.flatMap(smolvmGaveUpPause(socket, name), (gaveUp) =>
+              gaveUp ? startedFromStopped(name, interceptor) : settledAfterConflict(tries),
+            );
+          });
 
-      const settledAfterConflict = (tries: number) =>
-        Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
-          if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
+        const settledAfterConflict = (tries: number) =>
+          Effect.flatMap(standing(name), (now): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
+            if (isRunning(now)) return resumedClean(name, leftAcrossPause, now);
 
-          if (!isPausedOrPausing(now)) return startedAfresh(name, now);
+            if (!isPausedOrPausing(now)) return startedAfresh(name, now);
 
-          return tries > 1
-            ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
-            : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
-        });
+            return tries > 1
+              ? Effect.andThen(Effect.sleep(RESUME_HELD.EVERY), resumedWithin(tries - 1))
+              : Effect.fail(new VmStepFailed({ reason: REASON.PAUSE_HELD }));
+          });
 
-      return resumedWithin(RESUME_HELD.TRIES);
-    });
+        return resumedWithin(RESUME_HELD.TRIES);
+      },
+    );
 
   const woken = (name: string) =>
     Effect.flatMap(
@@ -908,7 +1000,9 @@ const vmAnswers = (
       (machine): Effect.Effect<Woken, AnswerFailure | VmMissing> => {
         if (isRunning(machine)) return Effect.succeed({ machine, restarted: false });
 
-        return isPausedOrPausing(machine) ? resumedNatively(name) : startedAfresh(name, machine);
+        return isPausedOrPausing(machine)
+          ? resumedNatively(name, machine)
+          : startedAfresh(name, machine);
       },
     );
 
@@ -1001,10 +1095,72 @@ const vmAnswers = (
     );
 
   const deleted = (name: string) =>
-    Effect.as(Effect.andThen(smolvmDelete(socket, name), following.forgotten(name)), {
-      outcome: SANDBOX_OUTCOME.DONE,
-      answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
-    } satisfies SandboxOutcome);
+    Effect.as(
+      Effect.andThen(
+        smolvmDelete(socket, name),
+        Effect.andThen(following.forgotten(name), decider.forget(name)),
+      ),
+      {
+        outcome: SANDBOX_OUTCOME.DONE,
+        answer: { kind: SANDBOX_REQUEST_KIND.DELETE },
+      } satisfies SandboxOutcome,
+    );
+
+  const syncedAndStopped = (name: string) =>
+    ran(name, "flushing the seed to its disk", {
+      command: ["sync"],
+      user: ROOT,
+      timeoutSeconds: STEP_EXEC_SECONDS,
+    }).pipe(Effect.andThen(stoppedNow(name)));
+
+  const flushedAndStopped = (name: string, machine: SmolvmMachine) => {
+    if (isRunning(machine)) return syncedAndStopped(name);
+
+    if (!isPaused(machine)) return Effect.void;
+
+    const resumedNow = Effect.flatMap(interceptorOf(name, machine), (interceptor) =>
+      smolvmResume(socket, name, interceptor),
+    );
+
+    return Effect.flatMap(resumedNow, (resumed) => {
+      if (resumed.kind === SMOLVM_RESUMED.RESUMED) return syncedAndStopped(name);
+
+      if (resumed.kind === SMOLVM_RESUMED.MISSING) return Effect.fail(new VmMissing());
+
+      return stoppedNow(name);
+    });
+  };
+
+  const published = (name: string, base: string) =>
+    standing(name).pipe(
+      Effect.flatMap((machine) => flushedAndStopped(name, machine)),
+      Effect.andThen(following.forgotten(name)),
+      Effect.andThen(smolvmPublishCacheDisk(socket, name, base)),
+      Effect.flatMap(
+        (outcome): Effect.Effect<SandboxOutcome, VmMissing> =>
+          outcome.kind === SMOLVM_PUBLISHED.MISSING
+            ? Effect.fail(new VmMissing())
+            : Effect.succeed({
+                outcome: SANDBOX_OUTCOME.DONE,
+                answer: {
+                  kind: SANDBOX_REQUEST_KIND.PUBLISH_SEED,
+                  sizeBytes: outcome.published.sizeBytes,
+                },
+              }),
+      ),
+    );
+
+  const seedDeleted = (base: string) =>
+    Effect.flatMap(
+      smolvmDeleteCacheBase(socket, base),
+      (deleted): Effect.Effect<SandboxOutcome, VmStepFailed> =>
+        deleted === SMOLVM_BASE_DELETED.IN_USE
+          ? Effect.fail(new VmStepFailed({ reason: REASON.SEED_IN_USE }))
+          : Effect.succeed({
+              outcome: SANDBOX_OUTCOME.DONE,
+              answer: { kind: SANDBOX_REQUEST_KIND.DELETE_SEED },
+            }),
+    );
 
   const answered = (
     name: string,
@@ -1020,10 +1176,14 @@ const vmAnswers = (
         [SANDBOX_REQUEST_KIND.GET]: () =>
           Effect.map(readPutAwayIfUnruled(name), (machine) => settledNow(stateOf(machine))),
         [SANDBOX_REQUEST_KIND.DELETE]: () => Effect.map(deleted(name), settledNow),
+        [SANDBOX_REQUEST_KIND.PUBLISH_SEED]: ({ args }) =>
+          Effect.map(published(name, args.base), settledNow),
+        [SANDBOX_REQUEST_KIND.DELETE_SEED]: ({ args }) =>
+          Effect.map(seedDeleted(args.base), settledNow),
       }),
     );
 
-  const commandAnswered = commandAnswers(socket, following);
+  const commandAnswered = commandAnswers(socket, decider, following);
 
   const stepAnswered = (
     name: string,
@@ -1060,9 +1220,12 @@ const stoppedLeftRunning = (socket: string) =>
 
 export function composeSandboxRequests(
   dependencies: SandboxRequestsDependencies,
-): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient> {
+): Effect.Effect<Composer, never, Reporter | HttpClient.HttpClient | FileSystem.FileSystem> {
   return Effect.gen(function* () {
-    const { deviceId, client, socket, arch, capacity, serve, switchedOn } = dependencies;
+    const { deviceId, client, socket, decider, seeds, arch, capacity, serve, switchedOn } =
+      dependencies;
+
+    const fileSystem = yield* FileSystem.FileSystem;
     const gate = yield* SubscriptionRef.make(false);
     const serving = yield* SubscriptionRef.make(false);
 
@@ -1171,7 +1334,16 @@ export function composeSandboxRequests(
       yield* Effect.forkScoped(Stream.runForEach(serve, servedNow));
       const answering = yield* FiberSet.make();
       const followers = yield* FiberSet.make();
-      const outcomeOf = vmAnswers(socket, arch, capacity, commandFollowing(socket, followers));
+
+      const outcomeOf = vmAnswers(
+        socket,
+        decider,
+        arch,
+        capacity,
+        commandFollowing(socket, followers),
+        seedFilesIn(fileSystem, seeds),
+      );
+
       yield* Effect.forkScoped(followed(answering, outcomeOf));
     }).pipe(Effect.provideContext(services));
 

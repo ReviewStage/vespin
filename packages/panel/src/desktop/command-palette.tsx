@@ -1,4 +1,11 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import {
+  PRODUCT_PALETTE_FILTER,
+  PRODUCT_PALETTE_KIND,
+  PRODUCT_SURFACE_EVENT,
+  type ProductPaletteFilter,
+  type ProductPaletteKind,
+} from "@repo/features/analytics";
 import { automationTriggerText } from "@repo/features/automation-list-model";
 import type { AutomationSummary } from "@repo/features/automation-wire";
 import { READING_AUTOMATIONS } from "@repo/features/automation-words";
@@ -132,6 +139,7 @@ import {
   useAppCommand,
   useOverlayHold,
 } from "../app-commands.js";
+import { appPlatform } from "../app-platform.js";
 import { useBillingShown } from "../billing.js";
 import {
   COMMAND_PLACE,
@@ -204,7 +212,11 @@ import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
 import { usePlainLinkNames } from "../tasks/use-link-standing.js";
 import { isOverviewTab } from "../tasks/use-main-tabs.js";
 import { useServiceTaskSearch } from "../tasks/use-service-task-search.js";
-import { SIDE_PANEL_TAB_KIND, type SidePanelControl } from "../tasks/use-side-panel.js";
+import {
+  DRAWN_KINDS,
+  SIDE_PANEL_TAB_KIND,
+  type SidePanelControl,
+} from "../tasks/use-side-panel.js";
 import { type StandingWrites, useStandingWrites } from "../tasks/use-standing-writes.js";
 import { type ReadMarks, useReadMarks } from "../tasks/use-task-looks.js";
 import { useTaskOrigin } from "../tasks/use-task-origin.js";
@@ -217,7 +229,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
-import { useManagerChoices, useWorkspaceManagers } from "../tasks/workspace-managers.js";
+import { useManagerChoices } from "../tasks/workspace-managers.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useExperimentsIn } from "../workspace-experiments.js";
 import { actingCommand } from "./action-menu.js";
@@ -226,13 +238,7 @@ import { inboxEntries } from "./main-tabs.js";
 import { MobileBar } from "./mobile-bar.js";
 import { PhoneHead } from "./phone-head.js";
 import { type SearchRecent, useSearchRecent } from "./search-recent.js";
-import {
-  ADD_SECTION,
-  changesOffers,
-  offeredPanelKinds,
-  panelOffers,
-  SIDE_PANEL_HOLDER,
-} from "./side-panel.js";
+import { ADD_SECTION, changesOffers, panelOffers } from "./side-panel.js";
 import type { AddEntry } from "./strip-tabs.js";
 import { taskOf } from "./task-actions.js";
 import { homeTaskCardOf, TaskRowStatus } from "./task-card.js";
@@ -242,15 +248,15 @@ import { WorkspaceRef } from "./workspace-ref.js";
 
 const PALETTE_FILTER = {
   ALL: "all",
-  TASKS: "plans",
-  THIS_TASK: "this-task",
   AGENTS: "agents",
   INBOX: "inbox",
-  PEOPLE: "people",
-  AUTOMATIONS: "automations",
-  FILES: "files",
   COMMANDS: "commands",
   SETTINGS: "settings",
+  AUTOMATIONS: "automations",
+  TASKS: "plans",
+  THIS_TASK: "this-task",
+  PEOPLE: "people",
+  FILES: "files",
 } as const;
 
 type PaletteFilter = (typeof PALETTE_FILTER)[keyof typeof PALETTE_FILTER];
@@ -265,15 +271,15 @@ const TASKLESS_FILTERS: readonly PaletteFilter[] = PALETTE_FILTERS.filter(
 
 const FILTER_LABEL = {
   [PALETTE_FILTER.ALL]: "All",
-  [PALETTE_FILTER.TASKS]: "Tasks",
-  [PALETTE_FILTER.THIS_TASK]: "This task",
   [PALETTE_FILTER.AGENTS]: "Agents",
   [PALETTE_FILTER.INBOX]: "Inbox",
-  [PALETTE_FILTER.PEOPLE]: "People",
-  [PALETTE_FILTER.AUTOMATIONS]: "Automations",
-  [PALETTE_FILTER.FILES]: "Files",
   [PALETTE_FILTER.COMMANDS]: "Commands",
   [PALETTE_FILTER.SETTINGS]: "Settings",
+  [PALETTE_FILTER.AUTOMATIONS]: "Automations",
+  [PALETTE_FILTER.TASKS]: "Tasks",
+  [PALETTE_FILTER.THIS_TASK]: "This task",
+  [PALETTE_FILTER.PEOPLE]: "People",
+  [PALETTE_FILTER.FILES]: "Files",
 } as const satisfies Record<PaletteFilter, string>;
 
 function filterPlaceholder(filter: PaletteFilter): string {
@@ -304,6 +310,36 @@ const PAGE_GROUP = {
   MANAGERS: "managers",
   GO_TO: "go-to",
 } as const;
+
+type PaletteSectionId = PaletteKind | (typeof PAGE_GROUP)[keyof typeof PAGE_GROUP];
+
+const PALETTE_FILTER_EVENT = {
+  [PALETTE_FILTER.ALL]: PRODUCT_PALETTE_FILTER.ALL,
+  [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_FILTER.AGENTS,
+  [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_FILTER.INBOX,
+  [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_FILTER.COMMANDS,
+  [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_FILTER.SETTINGS,
+  [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_FILTER.AUTOMATIONS,
+  [PALETTE_FILTER.TASKS]: PRODUCT_PALETTE_FILTER.TASKS,
+  [PALETTE_FILTER.THIS_TASK]: PRODUCT_PALETTE_FILTER.THIS_TASK,
+  [PALETTE_FILTER.PEOPLE]: PRODUCT_PALETTE_FILTER.PEOPLE,
+  [PALETTE_FILTER.FILES]: PRODUCT_PALETTE_FILTER.FILES,
+} as const satisfies Record<PaletteFilter, ProductPaletteFilter>;
+
+const PALETTE_SECTION_EVENT = {
+  [PALETTE_FILTER.AGENTS]: PRODUCT_PALETTE_KIND.AGENTS,
+  [PALETTE_FILTER.INBOX]: PRODUCT_PALETTE_KIND.INBOX,
+  [PALETTE_FILTER.COMMANDS]: PRODUCT_PALETTE_KIND.COMMANDS,
+  [PALETTE_FILTER.SETTINGS]: PRODUCT_PALETTE_KIND.SETTINGS,
+  [PALETTE_FILTER.AUTOMATIONS]: PRODUCT_PALETTE_KIND.AUTOMATIONS,
+  [PALETTE_FILTER.TASKS]: PRODUCT_PALETTE_KIND.TASKS,
+  [PALETTE_FILTER.THIS_TASK]: PRODUCT_PALETTE_KIND.THIS_TASK,
+  [PALETTE_FILTER.PEOPLE]: PRODUCT_PALETTE_KIND.PEOPLE,
+  [PALETTE_FILTER.FILES]: PRODUCT_PALETTE_KIND.FILES,
+  [PAGE_GROUP.RECENT]: PRODUCT_PALETTE_KIND.RECENT,
+  [PAGE_GROUP.MANAGERS]: PRODUCT_PALETTE_KIND.MANAGERS,
+  [PAGE_GROUP.GO_TO]: PRODUCT_PALETTE_KIND.GO_TO,
+} as const satisfies Record<PaletteSectionId, ProductPaletteKind>;
 
 const MANAGER_WORD = "Manager";
 
@@ -424,9 +460,11 @@ const ONE_STEP: ReadonlySet<AppCommand> = new Set([
   APP_COMMAND.NEXT_TASK,
 ]);
 
+const LISTED_AS_AGENT: ReadonlySet<AppCommand> = new Set([APP_COMMAND.HOME]);
+
 const LISTED_COMMANDS: readonly AppCommand[] = [
   ...APP_SHORTCUT_GROUPS.flatMap((group) => group.commands).filter(
-    (command) => !escapeOnly(command) && !ONE_STEP.has(command),
+    (command) => !escapeOnly(command) && !ONE_STEP.has(command) && !LISTED_AS_AGENT.has(command),
   ),
   APP_COMMAND.NEW_TERMINAL,
   APP_COMMAND.MARK_TASK_DONE,
@@ -895,7 +933,6 @@ function agentRows(
 
   const places = holdsTaskPanel(tasks, inboxStanding)
     ? panelOffers({
-        holder: SIDE_PANEL_HOLDER.TASK,
         taskId,
         panel: tasks.sidePanel,
         agents: taskAgents,
@@ -1121,7 +1158,6 @@ function inboxRow(
 }
 
 const PLACE_COMMANDS: ReadonlySet<AppCommand> = new Set([
-  APP_COMMAND.HOME,
   APP_COMMAND.TASKS,
   APP_COMMAND.INBOX,
   APP_COMMAND.AUTOMATIONS,
@@ -1174,14 +1210,10 @@ function commandLabel(command: AppCommand, experiments: ExperimentChoices): stri
   return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
 }
 
-function placeName(command: AppCommand, label: string): string {
-  return command === APP_COMMAND.HOME ? label : label.toLowerCase();
-}
-
 function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
   const label = commandLabel(command, experiments);
 
-  return PLACE_COMMANDS.has(command) ? `Go to ${placeName(command, label)}` : label;
+  return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
 }
 
 function actionRows(
@@ -1319,9 +1351,8 @@ function panelTabRows(
 ): readonly PaletteRow[] {
   if (tasks.region.kind !== TASK_REGION.READY || !holdsTaskPanel(tasks, inbox)) return [];
   const plan = openPlanStanding(tasks, rows);
-  const kinds = offeredPanelKinds(SIDE_PANEL_HOLDER.TASK);
 
-  return kinds.map((tab) => {
+  return DRAWN_KINDS.map((tab) => {
     const { icon } = tabLook({ kind: TAB_KIND.PANEL, tab, plan });
     const label = `Show ${SIDE_PANEL_TAB_KIND[tab].label.toLowerCase()}`;
 
@@ -2010,7 +2041,8 @@ const PaletteBody = memo(function PaletteBody({
   const inboxAsked =
     open &&
     tasks.signedIn &&
-    (filter === PALETTE_FILTER.INBOX || tokens.length > 0 || (pageEmpty && inboxOn));
+    inboxOn &&
+    (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.INBOX || tokens.length > 0);
 
   const inboxSearch = useInboxSearch(tasks, inboxAsked, sought);
   const linkNames = usePlainLinkNames();
@@ -2033,13 +2065,9 @@ const PaletteBody = memo(function PaletteBody({
   const now = useMinute();
 
   const agentsAsked =
-    open && tasks.signedIn && (filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
-
-  const { managers } = useWorkspaceManagers(
-    tasks.workspace?.id,
-    tasks.signedIn && open && (pageEmpty || agentsAsked),
-    tasks.agentsCarried,
-  );
+    open &&
+    tasks.signedIn &&
+    (filter === PALETTE_FILTER.ALL || filter === PALETTE_FILTER.AGENTS || tokens.length > 0);
 
   const managerChoices = useManagerChoices(
     tasks.signedIn && open && tasks.agentsCarried ? tasks.workspace?.id : undefined,
@@ -2129,7 +2157,9 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.AGENTS]: () =>
       agentsAsked
         ? [
-            managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+            managerRows(managerChoices, (agentId) =>
+              onTasks(() => tasks.agentView.onOpen(agentId)),
+            ),
             listedAgents.map((agent) => listedAgentRow(agent, tasks, rows, directory, onTasks)),
           ]
         : [],
@@ -2260,7 +2290,7 @@ const PaletteBody = memo(function PaletteBody({
           const listed = collections.agents.get(id);
 
           return listed === undefined || listed.kind === AGENT_KIND.MANAGER
-            ? managers?.find((manager) => manager.id === id)
+            ? managerChoices.find((manager) => manager.id === id)
             : listed;
         },
       },
@@ -2284,7 +2314,9 @@ const PaletteBody = memo(function PaletteBody({
       {
         id: PAGE_GROUP.MANAGERS,
         label: GO_TO_WORDS.MANAGERS,
-        rows: managerRows(managers, (agentId) => onTasks(() => tasks.agentView.onOpen(agentId))),
+        rows: managerRows(managerChoices, (agentId) =>
+          onTasks(() => tasks.agentView.onOpen(agentId)),
+        ),
       },
       { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand, experiments) },
     ];
@@ -2331,15 +2363,26 @@ const PaletteBody = memo(function PaletteBody({
 
     let place = 0;
 
-    const items = (rows: readonly PaletteRow[]): CommandItem[] =>
+    const items = (rows: readonly PaletteRow[], sectionId: PaletteSectionId): CommandItem[] =>
       rows.map((row) => {
         place += 1;
+        const item = paletteItem(row, String(place), sought, tokens);
 
-        return paletteItem(row, String(place), sought, tokens);
+        return {
+          ...item,
+          onSelect: () => {
+            appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.COMMAND_PALETTE_PICK, {
+              palette_kind: PALETTE_SECTION_EVENT[sectionId],
+              palette_filter: PALETTE_FILTER_EVENT[filter],
+              had_query: tokens.length > 0,
+            });
+            item.onSelect();
+          },
+        };
       });
 
     return sections
-      .map(({ rows, ...section }) => ({ ...section, items: items(rows) }))
+      .map(({ rows, ...section }) => ({ ...section, items: items(rows, section.id) }))
       .filter((group) => group.items.length > 0 || ("note" in group && group.note !== undefined));
   };
 

@@ -77,7 +77,7 @@ import {
   useResizeEdge,
   whileKeptShown,
 } from "@repo/ui";
-import { ListIcon } from "@repo/ui/icons";
+import { GLYPH, ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayPrivate, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
@@ -165,11 +165,16 @@ import {
 } from "../tasks/cloud-browser-pane.js";
 import {
   type CloudBrowserDraft,
+  type CloudDesktop,
+  closeCloudDesktop,
   discardCloudDraft,
+  openCloudDesktop,
   startCloudDraft,
   useCloudBrowserDrafts,
   useCloudBrowserTabs,
+  useCloudDesktops,
 } from "../tasks/cloud-browser-tabs.js";
+import { CloudDesktopPane, DESKTOP_WORDS } from "../tasks/cloud-desktop-pane.js";
 import { editAgentsOf } from "../tasks/edit-ref.js";
 import { FileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
@@ -251,6 +256,7 @@ import {
   type AddEntry,
   AddTabButton,
   CHOSEN_TAB_KEYS,
+  DoorsHead,
   DoorsTab,
   entryRow,
   HandTabActionsContext,
@@ -298,7 +304,7 @@ export const SIDE_PANEL_HOLDER = {
   INBOX: "inbox",
 } as const;
 
-export type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER];
+type SidePanelHolder = (typeof SIDE_PANEL_HOLDER)[keyof typeof SIDE_PANEL_HOLDER];
 
 function sameReadPlace(a: FileReadPlace, b: FileReadPlace): boolean {
   if ("taskId" in a) return "taskId" in b && a.taskId === b.taskId;
@@ -373,6 +379,13 @@ function BesideTaskCrumb({
   );
 }
 
+function isThreadTab(tab: SidePanelTab): boolean {
+  return (
+    !Predicate.isString(tab) &&
+    (tab.kind === STRIP_TAB_KIND.THREAD || tab.kind === STRIP_TAB_KIND.INBOX_THREAD)
+  );
+}
+
 function isPageTab(tab: SidePanelTab): boolean {
   return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
 }
@@ -417,7 +430,7 @@ function tabTaskOf(
   }
 }
 
-const NO_KINDS: readonly FixedSidePanelTab[] = [];
+const NO_OFFERS: readonly AddEntry[] = [];
 
 const NO_TERMINALS: readonly TerminalStripTab[] = [];
 const NO_LOCALS: readonly LocalStripTab[] = [];
@@ -434,15 +447,6 @@ function terminalRowKey(kind: TerminalKind, agentId: string): string {
   ofKind.set(agentId, made);
 
   return made;
-}
-
-const HOLDER_KINDS = {
-  [SIDE_PANEL_HOLDER.TASK]: DRAWN_KINDS,
-  [SIDE_PANEL_HOLDER.INBOX]: NO_KINDS,
-} as const satisfies Record<SidePanelHolder, readonly FixedSidePanelTab[]>;
-
-export function offeredPanelKinds(holder: SidePanelHolder): readonly FixedSidePanelTab[] {
-  return HOLDER_KINDS[holder];
 }
 
 const SIDE_COLUMN = ".side-panel";
@@ -549,6 +553,7 @@ const NEW_BROWSER_TAB = "New browser tab";
 type DrawnCloudBrowser = { readonly id: string; readonly owner: CloudBrowserOwner } & (
   | { readonly tab: AgentBrowserTab }
   | { readonly draft: CloudBrowserDraft }
+  | { readonly desktop: CloudDesktop }
 );
 
 const NO_CLOUD_BROWSERS: readonly DrawnCloudBrowser[] = [];
@@ -556,6 +561,8 @@ const NO_CLOUD_BROWSERS: readonly DrawnCloudBrowser[] = [];
 const NEW_CLOUD_TAB = "New tab";
 
 function cloudBrowserTitleOf(drawn: DrawnCloudBrowser): string {
+  if ("desktop" in drawn) return DESKTOP_WORDS.TITLE;
+
   if (!("tab" in drawn)) return NEW_CLOUD_TAB;
   const { tab } = drawn;
 
@@ -790,6 +797,47 @@ function browserEntries(
   return [...listed, { row: { ...base, submenu }, onPick: () => undefined }];
 }
 
+function desktopEntries(
+  browsers: Parameters<typeof panelEntries>[0]["browsers"],
+  cards: PanelCards | undefined,
+): AddEntry[] {
+  const [only, ...more] = browsers?.agents ?? [];
+
+  if (browsers === undefined || only === undefined) return [];
+
+  const base = {
+    id: DESKTOP_WORDS.TITLE,
+    icon: <GLYPH.COMPUTER_USE />,
+    label: DESKTOP_WORDS.TITLE,
+    section: ADD_SECTION.BROWSER,
+  };
+
+  if (more.length === 0) {
+    return [
+      {
+        row: { ...base, terms: [only.owner.name] },
+        onPick: () => browsers.onDesktop(only.agentId),
+      },
+    ];
+  }
+
+  const submenu = {
+    label: "Open the desktop of",
+    rows: browsers.agents.map(({ agentId, agent, owner }) => ({
+      id: agentId,
+      label: owner.name,
+      icon: owner.icon,
+      end: agentEndMark(agent, true),
+      card: agentRowCard(agent, owner.name, cards),
+      replayMasked: true,
+    })),
+    value: undefined,
+    onPick: browsers.onDesktop,
+  };
+
+  return [{ row: { ...base, submenu }, onPick: () => undefined }];
+}
+
 function kindRow(tab: FixedSidePanelTab, plan: PlanStanding | undefined): MenuRow {
   return {
     id: tab,
@@ -814,6 +862,7 @@ function panelEntries(input: {
   browsers?: {
     readonly agents: readonly CloudBrowserOffer[];
     readonly onAgent: (agentId: string) => void;
+    readonly onDesktop: (agentId: string) => void;
     readonly listed?: readonly ListedCloudBrowser[] | undefined;
     readonly onOpen: (id: string) => void;
   };
@@ -935,12 +984,20 @@ function panelEntries(input: {
   }));
 
   const browserRows = browserEntries(input.browsers, cards);
+  const desktopRows = desktopEntries(input.browsers, cards);
 
-  return [...kinds, ...changesRows, ...pageRows, ...terminalRows, ...localRows, ...browserRows];
+  return [
+    ...kinds,
+    ...changesRows,
+    ...pageRows,
+    ...terminalRows,
+    ...localRows,
+    ...browserRows,
+    ...desktopRows,
+  ];
 }
 
 export function panelOffers(input: {
-  holder: SidePanelHolder;
   account: string | undefined;
   taskId: string;
   panel: SidePanelControl;
@@ -954,8 +1011,8 @@ export function panelOffers(input: {
   plan?: PlanStanding | undefined;
   cards: PanelCards;
 }): AddEntry[] {
-  const { holder, account, taskId, panel, agents, onNewTerminal, cards } = input;
-  const only = holder === SIDE_PANEL_HOLDER.TASK ? panel.agent : undefined;
+  const { account, taskId, panel, agents, onNewTerminal, cards } = input;
+  const only = panel.agent;
   const mine = (agentId: string) => only === undefined || agentId === only;
 
   const ownerOf = (agentId: string): CloudBrowserOwner => {
@@ -970,29 +1027,25 @@ export function panelOffers(input: {
     };
   };
 
-  const cloudOffers: readonly CloudBrowserOffer[] =
-    holder === SIDE_PANEL_HOLDER.INBOX
-      ? []
-      : (agents.agents ?? [])
-          .filter(
-            (agent) =>
-              agent.machine !== AGENT_MACHINE.DEVICE || agent.interactiveUnavailable === true,
-          )
-          .filter((agent) => mine(agent.id))
-          .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
-          .map((agent) => ({
-            agentId: agent.id,
-            agent,
-            owner: ownerOf(agent.id),
-            unavailable: interactiveUnavailable(agent, agents.me),
-          }));
+  const cloudOffers: readonly CloudBrowserOffer[] = (agents.agents ?? [])
+    .filter(
+      (agent) => agent.machine !== AGENT_MACHINE.DEVICE || agent.interactiveUnavailable === true,
+    )
+    .filter((agent) => mine(agent.id))
+    .sort((a, b) => Number(b.id === input.viewedAgent) - Number(a.id === input.viewedAgent))
+    .map((agent) => ({
+      agentId: agent.id,
+      agent,
+      owner: ownerOf(agent.id),
+      unavailable: interactiveUnavailable(agent, agents.me),
+    }));
 
   return panelEntries({
     panel,
-    kinds: offeredPanelKinds(holder),
+    kinds: DRAWN_KINDS,
     changes: changesOffers(input.pullRequests, agents),
     pages: input.pages,
-    ...(onNewTerminal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
+    ...(onNewTerminal === undefined
       ? undefined
       : {
           terminals: {
@@ -1000,7 +1053,7 @@ export function panelOffers(input: {
             onNew: onNewTerminal,
           },
         }),
-    ...(input.onNewLocal === undefined || holder === SIDE_PANEL_HOLDER.INBOX
+    ...(input.onNewLocal === undefined
       ? undefined
       : {
           locals: {
@@ -1014,6 +1067,8 @@ export function panelOffers(input: {
       agents: cloudOffers,
       onAgent: (agentId: string) =>
         panel.onChoose(cloudBrowserTab(startCloudDraft(account, { taskId }, agentId).id)),
+      onDesktop: (agentId: string) =>
+        panel.onChoose(cloudBrowserTab(openCloudDesktop(account, { taskId }, agentId).id)),
       listed: input.listedBrowsers,
       onOpen: (id: string) => panel.onChoose(cloudBrowserTab(id)),
     },
@@ -1268,6 +1323,8 @@ function stripTabs(input: {
           }),
           close: () => {
             if ("draft" in drawn) discardCloudDraft(input.account, input.cloudPlace, drawn.id);
+
+            if ("desktop" in drawn) closeCloudDesktop(input.account, input.cloudPlace, drawn.id);
             panel.onClose(tab);
           },
         },
@@ -1511,14 +1568,34 @@ function PanelTabs({
     };
   };
 
+  const activityList =
+    activity?.slot && activity.onListed !== undefined
+      ? createPortal(
+          <ActivityList strip={strip} offers={offers} onListed={activity.onListed} />,
+          activity.slot,
+        )
+      : null;
+
+  if (holder === SIDE_PANEL_HOLDER.INBOX) {
+    return (
+      <PanelTabsRow>
+        {activityList}
+        {chosen === undefined ? null : (
+          <DoorsHead
+            key={tabKey(chosen.tab)}
+            thing={PANEL_THING}
+            look={chosen.look}
+            doors={doorsOf(chosen, strip.indexOf(chosen))}
+            onShown={activity?.onShown}
+          />
+        )}
+      </PanelTabsRow>
+    );
+  }
+
   return (
     <PanelTabsRow>
-      {activity?.slot && activity.onListed !== undefined
-        ? createPortal(
-            <ActivityList strip={strip} offers={offers} onListed={activity.onListed} />,
-            activity.slot,
-          )
-        : null}
+      {activityList}
       <TabStrip
         label="Panel"
         onMove={(from, to) => {
@@ -2003,6 +2080,7 @@ function KeptPageTabs({
   pages,
   tab,
   beside,
+  ownMenu,
   findActive,
   agents,
   onOpenTarget,
@@ -2011,6 +2089,7 @@ function KeptPageTabs({
   pages: readonly DrawnPage[];
   tab: SidePanelTab;
   beside: React.ReactNode;
+  ownMenu: boolean;
   findActive: boolean;
   agents: AgentsControl;
   onOpenTarget: (target: ToolTarget) => void;
@@ -2030,7 +2109,7 @@ function KeptPageTabs({
                 place={place}
                 page={page}
                 beside={shown ? beside : undefined}
-                bar={barRoom === undefined ? undefined : { room: barRoom, shown }}
+                bar={barRoom === undefined ? undefined : { room: barRoom, shown, menu: ownMenu }}
                 findActive={shown && findActive}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
@@ -2157,6 +2236,20 @@ function TabContent({
       const drawn = cloudBrowsers.find((each) => each.id === tab.cloudBrowser);
 
       if (drawn === undefined) return <SpinnerRegion delay label={loadingWords("the browser")} />;
+
+      if ("desktop" in drawn) {
+        return (
+          <CloudDesktopPane
+            key={drawn.id}
+            agentId={drawn.desktop.agentId}
+            agentName={drawn.owner.name}
+            shown={shown}
+            memberName={(userId) =>
+              directory.members?.find((member) => member.userId === userId)?.name
+            }
+          />
+        );
+      }
 
       if ("draft" in drawn) {
         return (
@@ -2494,7 +2587,14 @@ function SidePanelBody({
     );
   }, []);
 
-  const { tab } = panel;
+  const { tab, strip: openTabs, onClose: closeTab } = panel;
+  const single = holder === SIDE_PANEL_HOLDER.INBOX;
+
+  useEffect(() => {
+    if (!single || tab === undefined) return;
+
+    for (const other of openTabs) if (!sameTab(other, tab) && !isThreadTab(other)) closeTab(other);
+  }, [single, tab, openTabs, closeTab]);
 
   const pullRequestNames = usePullRequestNames(taskId, workspaceId, panel.changes);
   const [fileTreeOpen, setFileTreeOpen] = useState(true);
@@ -2570,6 +2670,7 @@ function SidePanelBody({
   const cloudPlace = useMemo(() => ({ taskId }), [taskId]);
   const cloudListed = useCloudBrowserTabs(cloudPlace, cloudListing);
   const cloudDraftsHeld = useCloudBrowserDrafts(cloudPlace, cloudListing);
+  const cloudDesktopsHeld = useCloudDesktops(cloudPlace, cloudListing);
 
   const cloudBrowsers = useMemo(() => {
     const ownerOf = (agentId: string): CloudBrowserOwner => {
@@ -2587,10 +2688,15 @@ function SidePanelBody({
     const drawn: DrawnCloudBrowser[] = [
       ...(cloudListed ?? []).map((tab) => ({ id: tab.id, tab, owner: ownerOf(tab.agentId) })),
       ...cloudDraftsHeld.map((draft) => ({ id: draft.id, draft, owner: ownerOf(draft.agentId) })),
+      ...cloudDesktopsHeld.map((desktop) => ({
+        id: desktop.id,
+        desktop,
+        owner: ownerOf(desktop.agentId),
+      })),
     ];
 
     return drawn.length === 0 ? NO_CLOUD_BROWSERS : drawn;
-  }, [cloudListed, cloudDraftsHeld, agents, drawnTranscripts, onOpenTarget]);
+  }, [cloudListed, cloudDraftsHeld, cloudDesktopsHeld, agents, drawnTranscripts, onOpenTarget]);
 
   const listedBrowsers = useMemo(
     () =>
@@ -2751,7 +2857,6 @@ function SidePanelBody({
   );
 
   const offers = panelOffers({
-    holder,
     account,
     taskId,
     panel,
@@ -2788,6 +2893,19 @@ function SidePanelBody({
       holder={holder}
       banner={banner}
       switched={switched}
+      close={
+        !single || listing || tab === undefined ? undefined : (
+          <Tooltip label="Close" command={APP_COMMAND.CLOSE_TAB}>
+            <IconButton
+              icon={<CloseIcon />}
+              label="Close"
+              onClick={
+                openTabs.length > 1 ? () => closeTab(tab) : closesPanel(() => closeTab(tab), panel)
+              }
+            />
+          </Tooltip>
+        )
+      }
       onLeavingHere={carryToAgent}
       head={
         <>
@@ -2830,7 +2948,7 @@ function SidePanelBody({
           terminals={terminals}
           locals={locals}
           cloudBrowsers={cloudBrowsers}
-          offers={offers}
+          offers={single ? NO_OFFERS : offers}
           held={drawnTranscripts}
           wiring={wiring}
           handed={handed}
@@ -2857,10 +2975,10 @@ function SidePanelBody({
       ) : (
         <FindScope
           className="side-panel-content"
-          role="tabpanel"
+          role={single ? "region" : "tabpanel"}
           id={panelId}
           aria-label={label}
-          aria-labelledby={tabId}
+          aria-labelledby={single ? undefined : tabId}
           active={keys && focused && stripTabTakesFind(tab)}
           subject={{ task: taskId, tab }}
         >
@@ -2868,6 +2986,7 @@ function SidePanelBody({
             pages={keptPages}
             tab={tab}
             beside={pageHoldsBeside ? beside?.crumb : undefined}
+            ownMenu={!single}
             findActive={keys && focused}
             agents={agents}
             onOpenTarget={onOpenTarget}
@@ -3023,6 +3142,7 @@ function PanelFrame({
   tabs,
   banner,
   switched = false,
+  close,
   head,
   onLeavingHere,
   children,
@@ -3036,6 +3156,7 @@ function PanelFrame({
   tabs: React.ReactNode;
   banner?: React.ReactNode;
   switched?: boolean;
+  close?: React.ReactNode;
   head?: React.ReactNode;
   onLeavingHere?: ((address: Address) => void) | undefined;
   children: React.ReactNode;
@@ -3077,6 +3198,7 @@ function PanelFrame({
           {tabs}
           <div ref={setBarRoom} className="contents" />
           {beside === null ? fullScreenToggle : null}
+          {close}
         </div>
         {head}
         {panel.fullScreen ? banner : null}

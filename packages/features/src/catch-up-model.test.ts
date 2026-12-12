@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { catchUpDraft, catchUpNewFrom } from "./catch-up-model.js";
+import {
+  CATCH_UP_LEFT,
+  CATCH_UP_SEND,
+  catchUpDeck,
+  catchUpDraft,
+  catchUpLeave,
+  catchUpNewFrom,
+  catchUpRun,
+  catchUpSend,
+  catchUpUndo,
+} from "./catch-up-model.js";
 import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import type { InboxKnownAsk } from "./inbox-list-model.js";
 import {
@@ -8,6 +18,7 @@ import {
   INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
   type InboxMessage,
 } from "./inbox-wire.js";
 
@@ -81,5 +92,59 @@ describe("catchUpDraft", () => {
     };
 
     expect(catchUpDraft(ask, EMPTY_INBOX_DRAFT).values).toEqual([{ label: "Region", value: "eu" }]);
+  });
+});
+
+describe("catchUpDeck", () => {
+  const run = catchUpRun(["first", "second", "third"]);
+
+  it("brings back the skipped ask in front with Undo, and offers no Undo after a Send", () => {
+    const skipped = catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED);
+    const undone = catchUpUndo(skipped);
+    const sent = catchUpLeave(undone, "first", CATCH_UP_LEFT.SENT);
+
+    expect(catchUpDeck(skipped, undefined)).toMatchObject({ front: "second", skipped: 1 });
+    expect(catchUpDeck(undone, undefined)).toMatchObject({ front: "first", remaining: 3 });
+    expect(catchUpDeck(catchUpUndo(sent), undefined)).toMatchObject({ front: "second", sent: 1 });
+  });
+
+  it("passes over an ask answered elsewhere during the run", () => {
+    expect(catchUpDeck(run, new Set(["first", "third"]))).toMatchObject({
+      front: "first",
+      behind: "third",
+      remaining: 2,
+    });
+  });
+});
+
+describe("catchUpSend", () => {
+  const asked = (ask: InboxKnownAsk): readonly InboxMessage[] => [
+    { id: "asked", author: INBOX_MESSAGE_AUTHOR.AGENT, text: "asked", createdAt: 10, ask },
+  ];
+
+  it("blocks a decide with nothing picked", () => {
+    const thread = asked({
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Cut it now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(catchUpSend(thread, EMPTY_INBOX_DRAFT).kind).toBe(CATCH_UP_SEND.BLOCKED);
+  });
+
+  it.each([
+    { pressed: undefined, sent: INBOX_REPLY.DONE },
+    { pressed: INBOX_REPLY.NOT_DONE, sent: INBOX_REPLY.NOT_DONE },
+  ])("sends a do ask pressed $pressed as $sent", ({ pressed, sent }) => {
+    const thread = asked({
+      type: INBOX_ASK.DO,
+      steps: ["Rotate the key", "Restart the worker"],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, press: pressed })).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      draft: { press: sent },
+    });
   });
 });

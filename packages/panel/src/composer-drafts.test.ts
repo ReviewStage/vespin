@@ -2,29 +2,51 @@
 
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
+import type {
+  ComposerDraftPutParams,
+  ComposerDraftRemoveParams,
+} from "@repo/features/composer-draft-view";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { INBOX_REPLY } from "@repo/features/inbox-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
 import type { Task } from "@repo/features/task-wire";
 import { TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
+import { ACT_KIND } from "@repo/host/acts";
 import { agentTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
-import { Clock, Context, Effect, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
-import { heldLines, keptLines, useDraftsOwner } from "./composer-drafts.js";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import {
+  DRAFT_PLACE,
+  type DraftControl,
+  type DraftPlace,
+  EMPTY_DRAFT,
+  heldLines,
+  keptLines,
+  useDraft,
+  useDraftsCloudSync,
+  useDraftsOwner,
+} from "./composer-drafts.js";
 import { DesktopTasks } from "./desktop/desktop-tasks.js";
 import { prefetchAgentPlaces } from "./desktop/pages-on-demand.js";
 
 import type { MessageSender } from "./tasks/use-agent-composer.js";
 import { NO_LOOKS } from "./tasks/use-task-looks.js";
+import { fakeActPort } from "./testing/app-bridge.js";
 import { fakeAppPlatform, QUIET_PANEL } from "./testing/app-platform.js";
+import { stateWith } from "./testing/app-state.js";
 import {
   composerEditor,
   editorBundleLanded,
   installEditorLayout,
   typeInComposer,
 } from "./testing/composer.js";
-import { withQueryClient } from "./testing/copy-feedback.js";
+import { withQueryClient, writeAppState } from "./testing/copy-feedback.js";
 import { resetOutbox } from "./testing/outbox.js";
 import { installScrollIntoView } from "./testing/scroll-into-view.js";
 import { agentsControl, taskAgentsOf, tasksControl } from "./testing/tasks-control.js";
@@ -328,3 +350,295 @@ test("words another window wrote for another box stand in storage when this wind
 
   assert.deepEqual(keptWords(), ["Ship the export", "Fix login now"]);
 });
+
+function cloudSyncHarness(
+  account: { readonly id: string; readonly email: string },
+  place: DraftPlace,
+  workspaceId = "workspace-personal",
+) {
+  const puts: ComposerDraftPutParams[] = [];
+  const removes: ComposerDraftRemoveParams[] = [];
+
+  fakeActPort({
+    [ACT_KIND.COMPOSER_DRAFT_PUT]: async (params) => {
+      puts.push(params);
+
+      return {
+        draft: {
+          id: `cloud-${params.placeKey}`,
+          workspaceId: params.workspaceId,
+          placeKey: params.placeKey,
+          place: params.place,
+          text: params.text,
+          choices: params.choices ?? null,
+          values: params.values ?? null,
+          steps: params.steps ?? null,
+          press: params.press ?? null,
+          revision: params.revision ?? null,
+          updatedAt: params.updatedAt,
+        },
+      };
+    },
+    [ACT_KIND.COMPOSER_DRAFT_REMOVE]: async (params) => {
+      removes.push(params);
+
+      return { workspaceId: params.workspaceId, placeKey: params.placeKey };
+    },
+  });
+
+  const agentId = "agentId" in place ? place.agentId : INVITES.agent.id;
+
+  const collections = {
+    agents: {
+      get: (id: string) =>
+        id === agentId
+          ? {
+              ...INVITES.agent,
+              id: agentId,
+              workspaceId,
+            }
+          : undefined,
+    },
+    tasks: {
+      get: () => undefined,
+    },
+  };
+
+  let latest: DraftControl | undefined;
+
+  const Host = () => {
+    useDraftsOwner(account);
+    // SAFETY: test stub provides the `get` lookup `useDraftsCloudSync` reads from `agents` and `tasks`.
+    useDraftsCloudSync(account.id, collections as never);
+    latest = useDraft(place);
+
+    return null;
+  };
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => {
+    root.render(withQueryClient(createElement(Host)));
+  });
+
+  const deliver = (rows: readonly ComposerDraftLiveRow[]) => {
+    act(() => {
+      writeAppState(
+        stateWith(
+          {},
+          {
+            [LIVE_READ.COMPOSER_DRAFTS]: {
+              [account.id]: { rows },
+            },
+          },
+        ),
+      );
+    });
+  };
+
+  return {
+    puts,
+    removes,
+    deliver,
+    draft: () => {
+      if (latest === undefined) throw new Error("Draft harness did not mount.");
+
+      return latest.draft;
+    },
+    update: (next: Parameters<DraftControl["update"]>[0]) => {
+      act(() => {
+        latest?.update(next);
+      });
+    },
+  };
+}
+
+it.effect("cloud sync debounces agent draft puts and flushes immediately on blur", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+    const place: DraftPlace = {
+      kind: DRAFT_PLACE.AGENT,
+      taskId: INVITES.plan.id,
+      agentId: INVITES.agent.id,
+    };
+
+    const harness = cloudSyncHarness(DEAN, place);
+
+    harness.update((was) => ({ ...was, text: "First" }));
+    harness.update((was) => ({ ...was, text: "First edit" }));
+    yield* TestClock.adjust(Duration.millis(500));
+    yield* Effect.promise(settle);
+    expect(harness.puts).toHaveLength(0);
+
+    yield* TestClock.adjust(Duration.millis(1100));
+    yield* Effect.promise(settle);
+    expect(harness.puts).toHaveLength(1);
+    expect(harness.puts[0]).toMatchObject({
+      workspaceId: "workspace-personal",
+      placeKey: `agent:${INVITES.agent.id}`,
+      place,
+      text: "First edit",
+    });
+
+    harness.update((was) => ({ ...was, text: "Flushed on blur" }));
+    expect(harness.puts).toHaveLength(1);
+    leaveWindow();
+    yield* Effect.promise(settle);
+    expect(harness.puts).toHaveLength(2);
+    expect(harness.puts[1]?.text).toBe("Flushed on blur");
+  }),
+);
+
+it.effect(
+  "cloud sync merges live read rows by LWW and clears drafts deleted on another device",
+  () =>
+    Effect.gen(function* () {
+      serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+      const place: DraftPlace = {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: INVITES.plan.id,
+        agentId: INVITES.agent.id,
+        itemId: "item-1",
+      };
+
+      const harness = cloudSyncHarness(DEAN, place);
+      const future = Date.now() + 10_000;
+
+      const remoteRow: ComposerDraftLiveRow = {
+        id: "draft-inbox-1",
+        workspaceId: "workspace-personal",
+        placeKey: "inbox:item-1",
+        place: {
+          kind: COMPOSER_DRAFT_PLACE.INBOX,
+          taskId: INVITES.plan.id,
+          agentId: INVITES.agent.id,
+          itemId: "item-1",
+        },
+        text: "From phone",
+        choices: ["Ship"],
+        values: [{ label: "Env", value: "prod" }],
+        steps: [0],
+        press: INBOX_REPLY.APPROVED,
+        revision: 3,
+        updatedAt: future,
+      };
+
+      harness.deliver([remoteRow]);
+      yield* Effect.promise(settle);
+
+      expect(harness.draft()).toMatchObject({
+        text: "From phone",
+        choices: ["Ship"],
+        values: [{ label: "Env", value: "prod" }],
+        steps: [0],
+        press: INBOX_REPLY.APPROVED,
+        revision: 3,
+      });
+
+      harness.deliver([{ ...remoteRow, text: "Stale older edit", updatedAt: future - 5_000 }]);
+      yield* Effect.promise(settle);
+      expect(harness.draft().text).toBe("From phone");
+
+      harness.deliver([]);
+      yield* Effect.promise(settle);
+      expect(harness.draft().text).toBe("");
+      expect(harness.draft().choices).toEqual([]);
+      expect(harness.draft().press).toBeUndefined();
+    }),
+);
+
+it.effect("clearing a synced draft cancels pending puts and sends remove immediately", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+    const place: DraftPlace = {
+      kind: DRAFT_PLACE.AGENT,
+      taskId: INVITES.plan.id,
+      agentId: INVITES.agent.id,
+    };
+
+    const harness = cloudSyncHarness(DEAN, place);
+
+    harness.update((was) => ({ ...was, text: "Draft to send" }));
+    yield* TestClock.adjust(Duration.millis(400));
+    harness.update(() => EMPTY_DRAFT);
+    yield* TestClock.adjust(Duration.millis(2000));
+    yield* Effect.promise(settle);
+
+    expect(harness.puts).toHaveLength(0);
+    expect(harness.removes).toHaveLength(1);
+    expect(harness.removes[0]).toMatchObject({
+      workspaceId: "workspace-personal",
+      placeKey: `agent:${INVITES.agent.id}`,
+    });
+  }),
+);
+
+it.effect(
+  "browser notes and binary attachments stay local-only and survive remote text merges",
+  () =>
+    Effect.gen(function* () {
+      serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+      const browserPlace: DraftPlace = {
+        kind: DRAFT_PLACE.BROWSER_NOTE,
+        agentId: INVITES.agent.id,
+        tabId: "tab-1",
+      };
+
+      const browserHarness = cloudSyncHarness(DEAN, browserPlace);
+      browserHarness.update((was) => ({ ...was, text: "Local browser note" }));
+      yield* TestClock.adjust(Duration.millis(2000));
+      yield* Effect.promise(settle);
+      expect(browserHarness.puts).toHaveLength(0);
+      expect(browserHarness.removes).toHaveLength(0);
+
+      const agentPlace: DraftPlace = {
+        kind: DRAFT_PLACE.AGENT,
+        taskId: INVITES.plan.id,
+        agentId: INVITES.agent.id,
+      };
+
+      const agentHarness = cloudSyncHarness(DEAN, agentPlace);
+
+      const attachment = {
+        name: "shot.png",
+        mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+        data: "aGVsbG8=",
+      } as const;
+
+      agentHarness.update((was) => ({ ...was, attachments: [attachment] }));
+      yield* TestClock.adjust(Duration.millis(2000));
+      yield* Effect.promise(settle);
+      expect(agentHarness.puts).toHaveLength(0);
+
+      agentHarness.deliver([
+        {
+          id: "draft-agent-1",
+          workspaceId: "workspace-personal",
+          placeKey: `agent:${INVITES.agent.id}`,
+          place: {
+            kind: COMPOSER_DRAFT_PLACE.AGENT,
+            taskId: INVITES.plan.id,
+            agentId: INVITES.agent.id,
+          },
+          text: "Typed on iOS",
+          choices: null,
+          values: null,
+          steps: null,
+          press: null,
+          revision: null,
+          updatedAt: Date.now() + 20_000,
+        },
+      ]);
+      yield* Effect.promise(settle);
+
+      expect(agentHarness.draft().text).toBe("Typed on iOS");
+      expect(agentHarness.draft().attachments).toEqual([attachment]);
+    }),
+);

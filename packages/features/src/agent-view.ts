@@ -41,6 +41,7 @@ import { liveActivitiesContract } from "./contract/live-activities.js";
 import { messagesContract } from "./contract/messages.js";
 import { modelsContract } from "./contract/models.js";
 import { pushDevicesContract } from "./contract/push-devices.js";
+import { sentContract } from "./contract/sent.js";
 import { slackConfigTokenContract } from "./contract/slack-config-token.js";
 import { slackManagerAppContract } from "./contract/slack-manager-app.js";
 import { voiceContract } from "./contract/voice.js";
@@ -54,9 +55,11 @@ import {
   inboxAcknowledgeRequestSchema,
   inboxAnswerSchema,
   inboxCloseRequestSchema,
+  inboxHandOffRequestSchema,
   inboxItemSchema,
   inboxMessageRequestSchema,
   inboxMessageSchema,
+  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -105,6 +108,7 @@ import {
 import { readMarkSchema } from "./read-mark.js";
 import { replyButtonSentSchema } from "./reply-button-wire.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
+import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
 import {
   slackConfigTokenRequestSchema,
@@ -113,7 +117,6 @@ import {
 import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
-  slackManagerAppRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   soundAddRequestSchema,
@@ -138,6 +141,7 @@ const AGENT_ACCOUNT_CALLS = {
   githubToken: githubTokenContract,
   slackConfigToken: slackConfigTokenContract,
   slackManagerApp: slackManagerAppContract,
+  sent: sentContract,
   account: {
     writePreferences: accountContract.writePreferences,
     providerKeys: accountContract.providerKeys,
@@ -536,6 +540,14 @@ export const slackConfigTokenSaveParamsSchema = slackConfigTokenSaveRequestSchem
 
 export type SlackConfigTokenSaveParams = typeof slackConfigTokenSaveParamsSchema.Type;
 
+export const sentListAnswerViewSchema = answerView(sentContract.list);
+
+export type SentListAnswerView = typeof sentListAnswerViewSchema.Type;
+
+export const sentListParamsSchema = sentRequestSchema;
+
+export type SentListParams = typeof sentListParamsSchema.Type;
+
 export const slackManagerAppListAnswerViewSchema = answerView(slackManagerAppContract.list);
 
 export type SlackManagerAppListAnswerView = typeof slackManagerAppListAnswerViewSchema.Type;
@@ -554,10 +566,6 @@ export const slackManagerAppInstallUrlAnswerViewSchema = answerView(
 
 export type SlackManagerAppInstallUrlAnswerView =
   typeof slackManagerAppInstallUrlAnswerViewSchema.Type;
-
-export const slackManagerAppParamsSchema = slackManagerAppRequestSchema;
-
-export type SlackManagerAppParams = typeof slackManagerAppParamsSchema.Type;
 
 export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSchema;
 
@@ -794,6 +802,15 @@ export const managerChatVersionsParamsSchema = EffectSchema.Struct({
 });
 
 export const managerChatVersionsAnswerViewSchema = answerView(messagesContract.chatVersions);
+
+export const messagePreviewParamsSchema = EffectSchema.Struct({
+  agentId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.NonEmptyString,
+});
+
+export const messagePreviewAnswerViewSchema = answerView(messagesContract.preview);
+
+export type MessagePreviewAnswerView = typeof messagePreviewAnswerViewSchema.Type;
 
 export type ManagerChatVersionsAnswerView = typeof managerChatVersionsAnswerViewSchema.Type;
 
@@ -1271,6 +1288,13 @@ export const agentInboxCloseParamsSchema = EffectSchema.Struct({
 
 export type AgentInboxCloseParams = typeof agentInboxCloseParamsSchema.Type;
 
+export const agentInboxHandOffParamsSchema = EffectSchema.Struct({
+  itemId: EffectSchema.NonEmptyString,
+  ...inboxHandOffRequestSchema.fields,
+});
+
+export type AgentInboxHandOffParams = typeof agentInboxHandOffParamsSchema.Type;
+
 export const agentInboxTakeBackParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,
   ...inboxTakeBackRequestSchema.fields,
@@ -1309,6 +1333,12 @@ export const agentInboxStartParamsSchema = EffectSchema.Struct({
 });
 
 export type AgentInboxStartParams = typeof agentInboxStartParamsSchema.Type;
+
+export const agentInboxRankNowParamsSchema = inboxRankNowRequestSchema;
+
+export const agentInboxRankNowViewSchema = answerView(inboxContract.rankNow);
+
+export type AgentInboxRankNowView = typeof agentInboxRankNowViewSchema.Type;
 
 export const agentInboxItemHomeParamsSchema = EffectSchema.Struct({
   itemId: EffectSchema.NonEmptyString,

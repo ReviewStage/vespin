@@ -30,7 +30,6 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
-import { confirmedSetupWrite } from "../accounts/setting-writes.js";
 import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
@@ -53,6 +52,8 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import { handOffAsMember } from "./hand-off.js";
+import { inboxRankedNow } from "./inbox-rerank.js";
 import {
   acknowledgeInboxItem,
   askOfAlias,
@@ -96,6 +97,7 @@ import {
   threadSettled,
   waiterRefreshedAround,
 } from "./member-answer.js";
+import { confirmedSetupWrite } from "./setup-confirms.js";
 
 export type InboxTitleModelOf = () => Effect.Effect<
   LanguageModel | undefined,
@@ -881,6 +883,11 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
 
       return yield* takeBackAsMember(context.userId, itemId, input.body.clientKey);
     }),
+    handOff: signedIn.handOff.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* handOffAsMember(writer, context.userId, itemId, input.body);
+    }),
     home: signedIn.home.effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.id);
       const home = yield* hostedStoreOrUnavailable(readInboxItemHome(context.userId, itemId));
@@ -932,6 +939,13 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       return yield* hostedStoreOrUnavailable(
         withWriteReceipt(markInboxAndThreadsRead(context.userId, input.workspaceId)),
       );
+    }),
+    rankNow: signedIn.rankNow.effect(function* ({ input, context }) {
+      const queued = yield* hostedStoreOrUnavailable(
+        inboxRankedNow({ userId: context.userId, workspaceId: input.workspaceId }),
+      );
+
+      return { queued };
     }),
   };
 }

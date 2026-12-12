@@ -95,7 +95,18 @@ function foldPress(event: MouseEvent<HTMLElement>, toggle: () => void): void {
 
   if (window.getSelection()?.isCollapsed === false) return;
 
+  event.stopPropagation();
   toggle();
+}
+
+function cardPress(event: MouseEvent<HTMLElement>, onPress: () => void): void {
+  if (event.defaultPrevented) return;
+
+  if (!pressOnBareGround(event)) return;
+
+  if (window.getSelection()?.isCollapsed === false) return;
+
+  onPress();
 }
 
 function FeedCardFrame({
@@ -104,6 +115,7 @@ function FeedCardFrame({
   washed = false,
   current = false,
   fold,
+  onPress,
   body,
   children,
 }: {
@@ -112,6 +124,7 @@ function FeedCardFrame({
   washed?: boolean | undefined;
   current?: boolean | undefined;
   fold?: FeedCardFold | undefined;
+  onPress?: (() => void) | undefined;
   body?: { readonly drawn: boolean; readonly rest: Ref<HTMLDivElement> } | undefined;
   children: ReactNode;
 }): React.JSX.Element {
@@ -124,10 +137,13 @@ function FeedCardFrame({
       padding={CARD_PADDING.FLUSH}
       inert={inert}
     >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the card's bare ground opens its subject for the pointer alone; controls inside hold the keyboard's. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the card leaves to the control. */}
       <div
-        className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""}`}
+        className={`ui-feed-card relative isolate rounded-card ${washed ? "bg-attention-wash" : ""} ${onPress !== undefined && fold === undefined ? "cursor-press" : ""}`}
         aria-current={current ? "true" : undefined}
         data-folded={folded ? "true" : undefined}
+        onClick={onPress === undefined ? undefined : (event) => cardPress(event, onPress)}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
@@ -188,6 +204,7 @@ export function FeedCard({
   current,
   standing,
   fold,
+  onPress,
   children,
 }: {
   place: string;
@@ -203,6 +220,7 @@ export function FeedCard({
   current?: boolean | undefined;
   standing?: FeedCardStanding | undefined;
   fold?: FeedCardFold | undefined;
+  onPress?: (() => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const found = useDisclosureFound<HTMLDivElement>(
@@ -218,6 +236,7 @@ export function FeedCard({
       washed={reminder !== undefined}
       current={current}
       fold={shown}
+      onPress={onPress}
       body={found}
       head={
         <>

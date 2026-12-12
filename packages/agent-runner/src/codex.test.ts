@@ -89,8 +89,17 @@ it.effect.each([
       const bundled = JSON.parse(CODEX_BUNDLED_MODELS_JSON);
       assert.deepEqual(
         catalog.models.map((model: { slug: string }) => model.slug),
-        bundled.models.map((model: { slug: string }) => model.slug),
+        ["gpt-6.3-astra", ...bundled.models.map((model: { slug: string }) => model.slug)],
       );
+
+      const bySlug = (slug: string) =>
+        catalog.models.find((model: { slug: string }) => model.slug === slug);
+
+      assert.deepEqual(bySlug("gpt-6.3-astra"), {
+        ...bySlug("gpt-6.2-astra"),
+        slug: "gpt-6.3-astra",
+        display_name: "GPT-6.3-Astra",
+      });
       const sol = catalog.models.find((model: { slug: string }) => model.slug === "gpt-6.1-sol");
       assert.ok(sol.service_tiers.some((tier: { id: string }) => tier.id === "ultrafast"));
       yield* write({ type: INPUT_LINE.STOP });

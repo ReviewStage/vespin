@@ -89,6 +89,7 @@ const CLOSED_WORDS = {
   [INBOX_SETTLED_REASON.TASK_DONE]: "Closed when the task was marked Done",
   [INBOX_SETTLED_REASON.TASK_CANCELED]: "Closed when the task was canceled",
   [INBOX_SETTLED_REASON.AGENT_ARCHIVED]: "Closed when the agent was archived",
+  [INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF]: "Handed to Chief of Staff",
 } as const satisfies Record<InboxSettledReason, string>;
 
 const CLOSED_BY_REASON: ReadonlyMap<string, string> = new Map(Object.entries(CLOSED_WORDS));

@@ -161,6 +161,7 @@ const HostMachineSchema = Schema.Struct({
     Schema.NullOr(Schema.Literals(Object.values(DEVICE_VMS_UNAVAILABLE))),
     null,
   ),
+  seeds: Schema.Boolean,
   lastSeenAt: Schema.Date,
 });
 
@@ -176,6 +177,7 @@ const findMachine = SqlSchema.findOneOption({
           arch: device.arch,
           runsVms: sql<boolean>`${DEVICE_CAPABILITY.RUNS_VMS} = any(${device.capabilities})`,
           refusesVms: sql<boolean>`${device.vmsUnavailable} is not null`,
+          seeds: sql<boolean>`${DEVICE_CAPABILITY.VM_SEEDS} = any(${device.capabilities})`,
           vmsUnavailable: device.vmsUnavailable,
           lastSeenAt: device.lastSeenAt,
         })

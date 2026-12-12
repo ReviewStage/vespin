@@ -3,6 +3,9 @@ import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   IconButton,
   type MenuRow,
+  PANE_BAR_FRAME,
+  PANE_BAR_SIZE,
+  PaneBar,
   PlusIcon,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
@@ -27,6 +30,7 @@ import type { ShortcutSubject } from "../shortcut-target.js";
 import type { HeldTranscript } from "../tasks/agent-tab-card.js";
 import { actingCommand, type MenuAction, type MenuEnds, type MenuEntry } from "./action-menu.js";
 import { type AgentMenuDoors, agentMenuGroups } from "./agent-actions.js";
+import { PlaceMore } from "./phone-head.js";
 import { MenuTab } from "./tab-strip.js";
 
 export const CHOSEN_TAB_KEYS: readonly KeyedCommand[] = [
@@ -346,6 +350,41 @@ export function DoorsTab({
       onClose={doors.onClose}
       groups={(opener) => tabActionItems(tabActionGroups(doors), opener)}
       ends={doors.document}
+    />
+  );
+}
+
+export function DoorsHead({
+  thing,
+  look,
+  doors,
+  onShown,
+}: {
+  thing: string;
+  look: TabLook;
+  doors: TabDoors;
+  onShown?: ((shown: ShownTab | undefined) => void) | undefined;
+}): React.JSX.Element {
+  const content = tabContentGroups(doors);
+  useShownTab(onShown, look, content, doors.subject);
+
+  return (
+    <PaneBar
+      frame={PANE_BAR_FRAME.BARE}
+      size={PANE_BAR_SIZE.HEAD}
+      mark={look.glyphless === true ? undefined : look.icon}
+      title={look.label}
+      titleReplayUnmasked={look.labelReplayUnmasked}
+      actions={
+        content.length === 0 ? undefined : (
+          <PlaceMore
+            thing={thing}
+            shown={look.selected}
+            groups={(opener) => tabActionItems(content, opener)}
+            ends={() => doors.document}
+          />
+        )
+      }
     />
   );
 }

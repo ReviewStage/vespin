@@ -96,7 +96,6 @@ import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./aske
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
 import { retryBoot } from "./coder-host/boot.js";
-import { MANAGER_MAKER } from "./coder-host/manager-intro.js";
 import { startManager } from "./coder-host/manager-start.js";
 import { harnessTakesMode } from "./coder-host/permission-mode.js";
 import {
@@ -493,7 +492,6 @@ export function agentsProcedures(
         routedSessions<TypedTurn>(context.userId),
         context.userId,
         input,
-        MANAGER_MAKER.MEMBER,
       );
 
       return startAnswer(started);

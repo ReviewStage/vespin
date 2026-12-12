@@ -55,6 +55,7 @@ import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
+import { SENT_PLACE } from "@repo/features/sent-wire";
 import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
@@ -134,6 +135,65 @@ const ACCOUNT: AccountSnapshot = {
 
 const ADMIN_ACCESS = { admin: true } as const;
 
+const STAGED_SENT = [
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a01",
+    place: SENT_PLACE.TRANSCRIPT,
+    text: "Run the rounding test a hundred times with the seed printed, then tell me which seeds fail.",
+    sentAt: NOW - 4 * MINUTE,
+    agentId: "70d19314-5c8e-4fa6-81ce-8d9eafb0c1d7",
+    agentTitle: "Find why the rounding test flakes",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a02",
+    place: SENT_PLACE.ITEM,
+    text: "Grace can review it once the audit log line lands.",
+    sentAt: NOW - 52 * MINUTE,
+    agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+    agentTitle: "Release manager",
+    taskId: null,
+    taskName: null,
+    itemId: "81e2a425-6d9f-4ab7-92df-00000000003f",
+    itemTitle: "Who reviews #128?",
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a03",
+    place: SENT_PLACE.CHAT,
+    text: "Can you summarize what changed in the sync engine this week?",
+    sentAt: NOW - 3 * HOUR,
+    agentId: "d7d8fa7b-bc9e-4f5d-a708-4d5e6f708192",
+    agentTitle: "Chief of Staff",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-1",
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a04",
+    place: SENT_PLACE.CHAT,
+    text: "Which pull request is it?",
+    sentAt: NOW - 26 * HOUR,
+    agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8",
+    agentTitle: "Release manager",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: "c-2",
+    threadRoot: "7b2d40e8",
+  },
+] as const;
+
 const STAGED_SLACK_MANAGERS = [
   {
     agentId: FIXTURE_MANAGER_ID.RELEASE,
@@ -203,8 +263,11 @@ const PERSON_USAGE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([
   ACT_KIND.WORKSPACE_BILLING_ACTIVITY,
 ]);
 
+const EVERY_PROFILE_KINDS: ReadonlySet<PortActKind> = new Set<PortActKind>([ACT_KIND.SENT_LIST]);
+
 function answersAct(profile: string, kind: PortActKind): boolean {
   return (
+    EVERY_PROFILE_KINDS.has(kind) ||
     SIGNED_IN_PROFILES.has(profile) ||
     (profile === RUN_PROFILE.PERSON && PERSON_USAGE_KINDS.has(kind))
   );
@@ -979,11 +1042,11 @@ function stagedTokenDays(days: readonly string[], rows: typeof STAGED_TOKEN_ROWS
   });
 }
 
-function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
+function stagedTokensAnswer(range: DayRange, member: string | undefined): BillingTokensAnswer {
   const days = rangeDays(range);
   const scale = rangeScale(days);
 
-  const rows = STAGED_TOKEN_ROWS.map((row) => ({
+  const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
     ...scaledCounts(row, scale),
     turns: Math.round(row.turns * scale),
@@ -991,11 +1054,17 @@ function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
       row.listPriceMicroUsd === null ? null : Math.round(row.listPriceMicroUsd * scale),
   }));
 
-  const total = {
-    inputTokens: rows.reduce((sum, row) => sum + row.inputTokens, 0),
-    outputTokens: rows.reduce((sum, row) => sum + row.outputTokens, 0),
-    cachedInputTokens: rows.reduce((sum, row) => sum + row.cachedInputTokens, 0),
-  };
+  const rows = member === undefined ? allRows : allRows.filter((row) => row.userId === member);
+
+  const sumRows = (list: typeof allRows) => ({
+    inputTokens: list.reduce((sum, row) => sum + row.inputTokens, 0),
+    outputTokens: list.reduce((sum, row) => sum + row.outputTokens, 0),
+    cachedInputTokens: list.reduce((sum, row) => sum + row.cachedInputTokens, 0),
+  });
+
+  const allTotal = sumRows(allRows);
+  const total = sumRows(rows);
+  const hasTokens = total.inputTokens + total.outputTokens > 0;
 
   return {
     month: range.to.slice(0, 7),
@@ -1004,17 +1073,25 @@ function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
     months: STAGED_USAGE_MONTHS,
     generatedAt: NOW,
     days: stagedTokenDays(days, rows),
-    repositories: STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
-      repository,
-      ...scaledCounts(total, share),
-    })),
-    agents: STAGED_TOKEN_AGENTS.map(({ title, repository, person, share }, index) => ({
-      agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-      title,
-      repository,
-      userId: person.userId,
-      ...scaledCounts(total, share),
-    })),
+    repositories: hasTokens
+      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
+          repository,
+          ...scaledCounts(total, share),
+        }))
+      : [],
+    agents: STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+      member !== undefined && person.userId !== member
+        ? []
+        : [
+            {
+              agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+              title,
+              repository,
+              userId: person.userId,
+              ...scaledCounts(allTotal, share),
+            },
+          ],
+    ),
     rows,
   };
 }
@@ -1058,7 +1135,22 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
 
   const at = members.findIndex((each) => each.userId === member);
   const theirs = members[at];
-  const shown = theirs ?? counts(38, 21);
+  const allCounts = counts(38, 21);
+
+  const shown =
+    member === undefined ? allCounts : (theirs ?? { agentsStarted: 0, pullRequestsMerged: 0 });
+
+  const repoScale =
+    member === undefined
+      ? 1
+      : theirs === undefined
+        ? 0
+        : theirs.agentsStarted / Math.max(1, allCounts.agentsStarted);
+
+  const repoCounts = (agentsStarted: number, pullRequestsMerged: number) => ({
+    agentsStarted: Math.round(scaled(agentsStarted) * repoScale),
+    pullRequestsMerged: Math.round(scaled(pullRequestsMerged) * repoScale),
+  });
 
   return {
     month: range.to.slice(0, 7),
@@ -1067,14 +1159,20 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
     agentsStarted: shown.agentsStarted,
     pullRequestsMerged: shown.pullRequestsMerged,
     generatedAt: NOW,
-    calendar: stagedCalendar(at + 1),
-    members: theirs === undefined ? members : [theirs],
-    repositories: [
-      { repository: "acme/relay", ...counts(19, 12) },
-      { repository: "acme/web", ...counts(11, 6) },
-      { repository: "acme/api", ...counts(7, 3) },
-      { repository: null, ...counts(1, 0) },
-    ],
+    calendar:
+      member !== undefined && theirs === undefined
+        ? stagedCalendar(0).map((each) => ({ ...each, agentsStarted: 0 }))
+        : stagedCalendar(at + 1),
+    members: member === undefined ? members : theirs === undefined ? [] : [theirs],
+    repositories:
+      repoScale === 0
+        ? []
+        : [
+            { repository: "acme/relay", ...repoCounts(19, 12) },
+            { repository: "acme/web", ...repoCounts(11, 6) },
+            { repository: "acme/api", ...repoCounts(7, 3) },
+            { repository: null, ...repoCounts(1, 0) },
+          ],
   };
 }
 
@@ -1331,12 +1429,13 @@ const ANSWERS: StagedAnswers = {
     expiresAt: NOW + 15 * MINUTE,
   }),
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
+  [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
     managers: STAGED_SLACK_MANAGERS,
     channelNames: ["general", "releases", "review-manager"],
   }),
-  [ACT_KIND.SLACK_MANAGER_APP_CREATE]: () => ({
-    app: null,
+  [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => ({
+    url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
   }),
   [ACT_KIND.WORKSPACE_SLACK_BOT_NOTIFICATIONS]: ({ notifications }) => {
@@ -1429,7 +1528,8 @@ const ANSWERS: StagedAnswers = {
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
     ],
   }),
-  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) => stagedTokensAnswer(stagedRange(asked)),
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
+    stagedTokensAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,

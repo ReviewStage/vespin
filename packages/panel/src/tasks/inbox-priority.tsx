@@ -1,0 +1,611 @@
+import { messageFailureWords } from "@repo/features/agent-refusal-words";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import {
+  INBOX_FEED_EMPTY,
+  INBOX_NOT_READ,
+  type InboxAnyHolder,
+  type InboxGroup,
+  isUnread,
+  readersItem,
+} from "@repo/features/inbox-list-model";
+import {
+  PRIORITY_GROUP_WORDS,
+  PRIORITY_ORDER,
+  PRIORITY_ORDER_WORDS,
+  PRIORITY_WORDS,
+  type PriorityLaid,
+  type PriorityOrder,
+  type PriorityState,
+  priorityAwaited,
+  priorityBannerWords,
+  priorityLaid,
+  priorityOpened,
+  priorityRecent,
+  priorityReprioritized,
+} from "@repo/features/inbox-priority-model";
+import { INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { ACT_KIND } from "@repo/host/acts";
+import {
+  BANNER_LOOK,
+  Banner,
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  CHOICE_LOOK,
+  ChoiceBar,
+  ChoiceList,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  FeedCard,
+  GROUP_LOOK,
+  GroupHeader,
+  GroupSectionBody,
+  QuietWords,
+  STATUS_TONE,
+  TEXT_ELEMENT,
+  TEXT_VARIANT,
+  Text,
+  TIME_LOOK,
+  Time,
+  useMinute,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { inboxThreadTab } from "@repo/ui/tab-strip-model";
+import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
+import { unreachedAs } from "../act.js";
+import { actMutation } from "../act-mutations.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
+import { unreadShown } from "../failure-report.js";
+import { useMutationCalls } from "../mutation-calls.js";
+import { showToast } from "../toast.js";
+import {
+  type CardDoors,
+  FeedItemCard,
+  InboxFeedSkeleton,
+  useCardDoors,
+  type ViewedThread,
+} from "./inbox-feed.js";
+import { InboxEmpty } from "./inbox-list.js";
+import type { AgentsControl } from "./use-agents.js";
+import type { InboxReadMarks } from "./use-inbox-read-marks.js";
+import type { TasksControl } from "./use-tasks-tab.js";
+
+const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
+
+const BUNDLE_WORDS = {
+  OPEN: "Open",
+  ASKS: "asks",
+  REFUSED: "Some of these asks weren't answered. Open each to answer it.",
+} as const;
+
+interface Listed {
+  readonly rows: readonly InboxRow[];
+  readonly holders: ReadonlyMap<string, InboxAnyHolder>;
+}
+
+function listedRows(
+  groups: readonly InboxGroup<InboxAnyHolder>[],
+  readerId: string | undefined,
+): Listed {
+  const rows: InboxRow[] = [];
+  const holders = new Map<string, InboxAnyHolder>();
+
+  for (const { holder, items } of groups) {
+    for (const item of items) {
+      if (holders.has(item.id) || !readersItem(item, readerId)) continue;
+      holders.set(item.id, holder);
+      rows.push(item);
+    }
+  }
+
+  return { rows, holders };
+}
+
+function usePriorityState(
+  rows: readonly InboxRow[],
+  now: number,
+  landed: boolean,
+  shown: boolean,
+): readonly [PriorityState | undefined, Dispatch<SetStateAction<PriorityState | undefined>>] {
+  const [state, setState] = useState<PriorityState | undefined>(undefined);
+  const [wasShown, setWasShown] = useState(shown);
+
+  if (wasShown !== shown) {
+    setWasShown(shown);
+
+    if (shown) setState(undefined);
+  }
+
+  if (state === undefined && landed && shown) setState(priorityOpened(rows, now));
+
+  if (state?.asking !== undefined) {
+    const awaited = priorityAwaited(state, rows, now);
+
+    if (awaited !== state) setState(awaited);
+  }
+
+  return [state, setState];
+}
+
+function useDoAll(): (rows: readonly InboxRow[], choice: string) => Promise<void> {
+  const { mutateAsync: send } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_MESSAGE));
+
+  return async (rows, choice) => {
+    const answers = await Promise.all(
+      rows.flatMap((row) => {
+        const ask = row.digest.openAsks.at(-1);
+
+        if (ask === undefined) return [];
+        const clientKey = crypto.randomUUID();
+
+        return [
+          send({
+            itemId: row.id,
+            text: "",
+            clientKey,
+            revision: row.revision,
+            answers: { ask: ask.id, reply: INBOX_REPLY.CHOSE, choices: [choice] },
+          }).catch(unreached),
+        ];
+      }),
+    );
+
+    const refused = answers.find((answer) => "failure" in answer);
+
+    if (refused === undefined || !("failure" in refused)) return;
+
+    showToast({
+      replayUnmasked: true,
+      words:
+        refused.failure === AGENT_CALL_FAILURE.UNANSWERED
+          ? BUNDLE_WORDS.REFUSED
+          : messageFailureWords(refused.failure),
+      tone: STATUS_TONE.DANGER,
+      failure: { surface: FAILURE_SURFACE.INBOX_ANSWER, cause: refused },
+    });
+  };
+}
+
+function useRankNow(
+  workspaceId: string | undefined,
+  setState: Dispatch<SetStateAction<PriorityState | undefined>>,
+): (asked: PriorityState) => void {
+  const { mutateAsync: rankNow } = useMutationCalls(actMutation(ACT_KIND.AGENTS_INBOX_RANK_NOW));
+
+  const stopAsking = () =>
+    setState((state) => (state === undefined ? state : { ...state, asking: undefined }));
+
+  return (asked) => {
+    setState(asked);
+
+    if (asked.asking === undefined || workspaceId === undefined) return;
+
+    void rankNow({ workspaceId })
+      .catch(unreached)
+      .then((answer) => {
+        if ("failure" in answer) {
+          stopAsking();
+          showToast({
+            replayUnmasked: true,
+            words: messageFailureWords(answer.failure),
+            tone: STATUS_TONE.DANGER,
+            failure: { surface: FAILURE_SURFACE.INBOX_RANK, cause: answer },
+          });
+
+          return;
+        }
+
+        if (answer.queued) return;
+        stopAsking();
+        showToast({
+          replayUnmasked: true,
+          words: PRIORITY_WORDS.NOT_QUEUED,
+          tone: STATUS_TONE.ATTENTION,
+        });
+      });
+  };
+}
+
+function BundleCard({
+  bundle,
+  rows,
+  reason,
+  doAll,
+  doors,
+}: {
+  bundle: string;
+  rows: readonly InboxRow[];
+  reason: string | undefined;
+  doAll: readonly string[] | undefined;
+  doors: CardDoors;
+}): React.JSX.Element {
+  const answerAll = useDoAll();
+  const [sending, setSending] = useState(false);
+
+  const open = (row: InboxRow) =>
+    doors.onViewThread?.({ tab: inboxThreadTab(row.id, row.agentId), unread: isUnread(row) });
+
+  return (
+    <FeedCard
+      place={`${String(rows.length)} ${BUNDLE_WORDS.ASKS}`}
+      title={bundle}
+      glyph={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+      unread={rows.some(isUnread)}
+      need={reason}
+    >
+      <div className="flex min-w-0 flex-col gap-tight-gap">
+        {rows.map((row) => (
+          <div key={row.id} className="flex min-w-0 items-center justify-between gap-icon-gap">
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
+              {row.title}
+            </Text>
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={() => open(row)}
+            >
+              {BUNDLE_WORDS.OPEN}
+            </Button>
+          </div>
+        ))}
+        {doAll === undefined || sending ? null : (
+          <ChoiceList
+            legend={PRIORITY_WORDS.DO_ALL}
+            options={doAll.map((label) => ({ value: label, label }))}
+            value={[]}
+            look={CHOICE_LOOK.PILL}
+            onChange={(picked) => {
+              const [choice] = picked;
+
+              if (choice === undefined) return;
+              setSending(true);
+              void answerAll(rows, choice).finally(() => setSending(false));
+            }}
+          />
+        )}
+      </div>
+    </FeedCard>
+  );
+}
+
+function Cards({ children }: { children: ReactNode }): React.JSX.Element {
+  return (
+    <ReplayMask>
+      <GroupSectionBody>
+        <div className="flex min-w-0 flex-col gap-block-gap">{children}</div>
+      </GroupSectionBody>
+    </ReplayMask>
+  );
+}
+
+interface Drawing {
+  readonly holders: ReadonlyMap<string, InboxAnyHolder>;
+  readonly whole: ReadonlyMap<string, InboxItem>;
+  readonly doors: CardDoors;
+}
+
+function ItemCard({
+  row,
+  drawing,
+  reason,
+}: {
+  row: InboxRow;
+  drawing: Drawing;
+  reason?: string | undefined;
+}): ReactNode {
+  const holder = drawing.holders.get(row.id);
+
+  return holder === undefined ? null : (
+    <FeedItemCard
+      holder={holder}
+      item={row}
+      whole={drawing.whole.get(row.id)}
+      doors={drawing.doors}
+      ranked={{ mark: null, need: reason }}
+    />
+  );
+}
+
+function HandledSection({
+  rows,
+  drawing,
+}: {
+  rows: readonly InboxRow[];
+  drawing: Drawing;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+
+  return rows.length === 0 ? null : (
+    <ReplayUnmask>
+      <GroupHeader
+        look={GROUP_LOOK.SECTION}
+        label={PRIORITY_WORDS.HANDLED}
+        count={{ value: rows.length }}
+        fold={{ open, onOpenChange: setOpen }}
+      >
+        {open ? (
+          <Cards>
+            {rows.map((row) => (
+              <ItemCard key={row.id} row={row} drawing={drawing} />
+            ))}
+          </Cards>
+        ) : null}
+      </GroupHeader>
+    </ReplayUnmask>
+  );
+}
+
+function PrioritySections({
+  laid,
+  drawing,
+}: {
+  laid: PriorityLaid<InboxRow>;
+  drawing: Drawing;
+}): React.JSX.Element {
+  return (
+    <>
+      {laid.sections.map((section) => (
+        <ReplayUnmask key={section.group}>
+          <GroupHeader
+            look={GROUP_LOOK.SECTION}
+            label={PRIORITY_GROUP_WORDS[section.group]}
+            count={{ value: section.cards.length }}
+          >
+            <Cards>
+              {section.cards.map((card) => {
+                const [only] = card.rows;
+
+                if (card.rows.length === 1 && only !== undefined) {
+                  return (
+                    <ItemCard
+                      key={card.key}
+                      row={only}
+                      drawing={drawing}
+                      reason={card.priority?.reason}
+                    />
+                  );
+                }
+
+                return (
+                  <BundleCard
+                    key={card.key}
+                    bundle={card.priority?.bundle ?? card.key}
+                    rows={card.rows}
+                    reason={card.priority?.reason}
+                    doAll={card.doAll}
+                    doors={drawing.doors}
+                  />
+                );
+              })}
+            </Cards>
+          </GroupHeader>
+        </ReplayUnmask>
+      ))}
+      {laid.sections.length === 0 ? (
+        <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+      ) : null}
+      <HandledSection rows={laid.handled} drawing={drawing} />
+    </>
+  );
+}
+
+function RecentSections({
+  rows,
+  handled,
+  drawing,
+}: {
+  rows: readonly InboxRow[];
+  handled: readonly InboxRow[];
+  drawing: Drawing;
+}): React.JSX.Element {
+  return (
+    <>
+      <ReplayUnmask>
+        <GroupHeader
+          look={GROUP_LOOK.SECTION}
+          label={PRIORITY_WORDS.NEEDS_YOU}
+          count={rows.length === 0 ? undefined : { value: rows.length }}
+        >
+          {rows.length === 0 ? (
+            <GroupSectionBody>
+              <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
+            </GroupSectionBody>
+          ) : (
+            <Cards>
+              {rows.map((row) => (
+                <ItemCard key={row.id} row={row} drawing={drawing} />
+              ))}
+            </Cards>
+          )}
+        </GroupHeader>
+      </ReplayUnmask>
+      <HandledSection rows={handled} drawing={drawing} />
+    </>
+  );
+}
+
+function OrderBar({
+  order,
+  onOrder,
+  rankedAt,
+  ranking,
+  onReprioritize,
+}: {
+  order: PriorityOrder;
+  onOrder: (order: PriorityOrder) => void;
+  rankedAt: number | undefined;
+  ranking: boolean;
+  onReprioritize: () => void;
+}): React.JSX.Element {
+  return (
+    <ReplayUnmask>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-icon-gap">
+        <ChoiceBar
+          label={PRIORITY_WORDS.ORDER}
+          items={[
+            {
+              value: PRIORITY_ORDER.PRIORITY,
+              label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.PRIORITY],
+              icon: <GLYPH.GOAL />,
+            },
+            {
+              value: PRIORITY_ORDER.RECENT,
+              label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.RECENT],
+              icon: <GLYPH.TIME />,
+            },
+          ]}
+          value={order}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
+          size={CHOICE_BAR_SIZE.COMPACT}
+          onChange={onOrder}
+        />
+        {order === PRIORITY_ORDER.PRIORITY ? (
+          <span className="flex min-w-0 items-center gap-icon-gap">
+            <QuietWords>
+              {rankedAt === undefined ? (
+                PRIORITY_WORDS.NOT_RANKED
+              ) : (
+                <>
+                  {PRIORITY_WORDS.RANKED} <Time at={rankedAt} look={TIME_LOOK.AGO} /> ·{" "}
+                  {PRIORITY_WORDS.HOLDS}
+                </>
+              )}
+            </QuietWords>
+            {ranking ? (
+              <QuietWords>{PRIORITY_WORDS.RANKING}</QuietWords>
+            ) : (
+              <Button
+                variant={BUTTON_VARIANT.QUIET}
+                size={BUTTON_SIZE.COMPACT}
+                icon={<GLYPH.RETRY />}
+                onClick={onReprioritize}
+              >
+                {PRIORITY_WORDS.REPRIORITIZE}
+              </Button>
+            )}
+          </span>
+        ) : null}
+      </div>
+    </ReplayUnmask>
+  );
+}
+
+export function InboxPriority({
+  tasks,
+  agents,
+  groups,
+  whole,
+  marks,
+  reading,
+  failed,
+  onRetry,
+  shown,
+  head,
+  onViewThread,
+}: {
+  tasks: TasksControl;
+  agents: AgentsControl;
+  groups: readonly InboxGroup<InboxAnyHolder>[];
+  whole: ReadonlyMap<string, InboxItem>;
+  marks: InboxReadMarks;
+  reading: boolean;
+  failed: boolean;
+  onRetry: (() => void) | undefined;
+  shown: boolean;
+  head: ReactNode;
+  onViewThread: (viewed: ViewedThread) => void;
+}): React.JSX.Element {
+  const now = useMinute();
+  const { rows, holders } = useMemo(() => listedRows(groups, tasks.me), [groups, tasks.me]);
+  const [state, setState] = usePriorityState(rows, now, !reading, shown);
+  const [order, setOrder] = useState<PriorityOrder>(PRIORITY_ORDER.PRIORITY);
+  const doors = useCardDoors({ tasks, agents, marks, onViewThread });
+  const drawing: Drawing = { holders, whole, doors };
+
+  const laid = useMemo(
+    () => (state === undefined ? undefined : priorityLaid(state, rows, now)),
+    [state, rows, now],
+  );
+
+  const recent = useMemo(
+    () => (state === undefined ? undefined : priorityRecent(state, rows, now)),
+    [state, rows, now],
+  );
+
+  const rankNow = useRankNow(tasks.workspace?.id, setState);
+  const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
+  const empty = rows.length === 0;
+
+  const body = (() => {
+    if (laid === undefined || recent === undefined) return failed ? null : <InboxFeedSkeleton />;
+
+    if (empty) return <InboxEmpty />;
+
+    return (
+      <>
+        <OrderBar
+          order={order}
+          onOrder={setOrder}
+          rankedAt={state?.snapshot.rankedAt}
+          ranking={laid.ranking}
+          onReprioritize={reprioritize}
+        />
+        {order === PRIORITY_ORDER.PRIORITY && laid.banner !== undefined ? (
+          <ReplayUnmask>
+            <Banner
+              look={BANNER_LOOK.CARD}
+              tone={STATUS_TONE.ATTENTION}
+              glyph={<GLYPH.INBOX />}
+              actions={
+                laid.ranking ? null : (
+                  <Button
+                    variant={BUTTON_VARIANT.OUTLINE}
+                    size={BUTTON_SIZE.COMPACT}
+                    onClick={reprioritize}
+                  >
+                    {PRIORITY_WORDS.REPRIORITIZE}
+                  </Button>
+                )
+              }
+            >
+              {priorityBannerWords(laid.banner)}
+            </Banner>
+          </ReplayUnmask>
+        ) : null}
+        {order === PRIORITY_ORDER.PRIORITY ? (
+          <PrioritySections laid={laid} drawing={drawing} />
+        ) : (
+          <RecentSections rows={recent.rows} handled={recent.handled} drawing={drawing} />
+        )}
+      </>
+    );
+  })();
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-priority="">
+      {head}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset">
+          {failed ? (
+            <ReplayUnmask>
+              <ErrorState
+                failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+                onRetry={onRetry}
+                placement={ERROR_STATE_PLACEMENT.ROWS}
+              >
+                {INBOX_NOT_READ}
+              </ErrorState>
+            </ReplayUnmask>
+          ) : null}
+          {body}
+        </div>
+      </div>
+    </div>
+  );
+}

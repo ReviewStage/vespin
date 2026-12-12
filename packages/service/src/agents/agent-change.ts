@@ -174,13 +174,10 @@ const writtenChanges = (
         }
 
         if (instructions !== undefined) {
-          last = yield* kept(
-            yield* updateManagerInstructionsCommitted(
-              userId,
-              agent.id,
-              instructions.length === 0 ? null : instructions,
-            ),
-          );
+          const stored =
+            instructions.length === 0 ? (isChiefOfStaff(agent) ? "" : null) : instructions;
+
+          last = yield* kept(yield* updateManagerInstructionsCommitted(userId, agent.id, stored));
         }
 
         yield* writeReceiptKept;

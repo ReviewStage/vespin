@@ -1,40 +1,60 @@
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
-import { INBOX_REPLY, type InboxItem, type InboxReplyKind } from "@repo/features/inbox-wire";
+import {
+  INBOX_REPLY,
+  type InboxItem,
+  type InboxReplyKind,
+  type SetupDestination,
+} from "@repo/features/inbox-wire";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_REFUSED,
   INTEGRATION_ROW_WORDS,
 } from "@repo/features/integration-settings-words";
 import {
   INTEGRATION_NAME,
+  INTEGRATION_PROVIDER,
   INTEGRATION_STATUS,
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "@repo/features/integration-wire";
+import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
 import {
   SETUP_ACT,
   SETUP_ACT_WORDS,
   SETUP_CARD_WORDS,
+  SETUP_NAMED,
   SETUP_STANDING,
   type SetupAsked,
   type SetupCardView,
+  type SetupNamed,
   setupAskCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, setupResultOf } from "@repo/features/tool-call-model";
-import { type SettingsRowsInput, settingFieldForId, settingIdVisible } from "@repo/settings";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
+import {
+  APP_SETTING_SCHEMA,
+  type SettingsRowsInput,
+  settingFieldForId,
+  settingIdVisible,
+} from "@repo/settings";
 import {
   isPreferenceSettingKey,
-  settingPlaceOf,
   settingValueLabel,
+  setupPlaceOf,
 } from "@repo/settings/setting-tiers";
-import { settingsViewNamed } from "@repo/settings/settings-views";
+import { SETTINGS_VIEW, type SettingsView, settingsViewNamed } from "@repo/settings/settings-views";
 import { appSettingsView } from "@repo/settings/wire";
 import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  INLINE_REF_LOOK,
+  INLINE_REF_NAME,
+  InlineRef,
   MacDownloadLink,
   ProviderMark,
   SetupCard,
@@ -44,12 +64,22 @@ import { ReplayWords } from "@repo/ui/session-replay-marks";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { GRANT_OUTCOME, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
+import { settingsPageOf } from "../settings/pages.js";
 import { settingsRowsInput } from "../settings/settings-rows.js";
 import { landOnSettingsRow } from "../settings-search.js";
-import { memoizedSelect, selectAccount, selectRun, useAppStateSlice } from "../use-app-state.js";
+import {
+  memoizedSelect,
+  selectAccount,
+  selectRun,
+  selectWorkspaces,
+  useAppStateSlice,
+} from "../use-app-state.js";
+import { linkChip } from "./mention-chip.js";
+import { useMentionDoors } from "./task-mentions.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
 const SETUP_WORDS = { valueLabel: settingValueLabel } as const;
@@ -59,6 +89,30 @@ const SETTLED: ReadonlySet<string> = new Set([
   SETUP_STANDING.APPLIED,
   SETUP_STANDING.DONE,
 ]);
+
+const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
+  [SKILL_SETUP_KEY.INSTALL_PERSONAL, SETTINGS_VIEW.SKILLS],
+  [SKILL_SETUP_KEY.INSTALL_WORKSPACE, SETTINGS_VIEW.SKILLS],
+  [SKILL_SETUP_KEY.REMOVE, SETTINGS_VIEW.SKILLS],
+  [WORKSPACE_SETUP_KEY.MEMBER_REMOVE, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.MEMBER_ROLE, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INVITE, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INVITATION_CANCEL, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INTEGRATION_DISCONNECT, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.VARIABLE_DELETE, SETTINGS_VIEW.ENVIRONMENT],
+  [WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETTINGS_VIEW.MCP],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETTINGS_VIEW.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_VIEW.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_VIEW.WORKSPACE],
+]);
+
+interface SetupDestined {
+  readonly key: string;
+  readonly destination?: SetupDestination | undefined;
+}
 
 interface SetupDoors {
   readonly onAct?: (() => void) | undefined;
@@ -87,39 +141,58 @@ const selectSettingsVisibility = memoizedSelect(
     }),
 );
 
-function rowDrawn(anchor: string, view: SettingsRowsInput | undefined): boolean {
+function rowDrawn(anchor: string | undefined, view: SettingsRowsInput | undefined): boolean {
+  if (anchor === undefined) return false;
+
   if (settingFieldForId(anchor) === undefined) return true;
 
   return view !== undefined && settingIdVisible(anchor, view);
 }
 
-function useGear(key: string): (() => void) | undefined {
+function setupPageOf(asked: SetupDestined): SettingsView | undefined {
+  return (
+    setupPlaceOf(asked)?.link.page ?? settingsViewNamed(asked.key) ?? SETUP_KEY_PAGE.get(asked.key)
+  );
+}
+
+function useGear(asked: SetupDestined): (() => void) | undefined {
   const openSettings = useOpenSettings();
   const view = useAppStateSlice(selectSettingsVisibility);
-  const place = settingPlaceOf(key);
-  const page = settingsViewNamed(key);
+  const workspaces = useAppStateSlice(selectWorkspaces);
+  const place = setupPlaceOf(asked);
+  const page = setupPageOf(asked);
+  const workspaceId = place?.link.workspaceId;
+
+  if (workspaceId !== undefined && !workspaces?.some((each) => each.id === workspaceId)) {
+    return undefined;
+  }
 
   if (place !== undefined) {
-    const drawn = rowDrawn(place.anchor, view);
+    const { anchor } = place;
+    const drawn = rowDrawn(anchor, view);
 
     return () => {
       openSettings(place.link);
 
-      if (drawn) landOnSettingsRow(place.anchor);
+      if (drawn && anchor !== undefined) landOnSettingsRow(anchor);
     };
   }
 
   return page === undefined ? undefined : () => openSettings({ page });
 }
 
-function leadingOf(card: SetupCardView): ReactNode {
+function leadingOf(card: SetupCardView, destination: SetupDestination | undefined): ReactNode {
   if (card.provider !== undefined) return <ProviderMark provider={card.provider} />;
 
   if (card.standing === SETUP_STANDING.CANT) return <GLYPH.FAILED />;
 
   if (card.act === SETUP_ACT.DOWNLOAD) return <GLYPH.DESKTOP />;
 
-  return SETTLED.has(card.standing) ? <GLYPH.DONE /> : <GLYPH.SETTINGS />;
+  if (card.key === APP_SETTING_SCHEMA.workingStyle.field) return <GLYPH.MANAGER />;
+
+  const page = setupPageOf({ key: card.key, destination });
+
+  return page === undefined ? <GLYPH.SETTINGS /> : settingsPageOf(page).icon;
 }
 
 function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
@@ -142,25 +215,87 @@ function ActButton({ card, doors }: { card: SetupCardView; doors: SetupDoors }):
   );
 }
 
-function SetupCardDrawn({ card, doors }: { card: SetupCardView; doors: SetupDoors }): ReactNode {
-  const onSettings = useGear(card.key);
+function PersonChip({ named }: { named: SetupNamed }): ReactNode {
+  const doors = useMentionDoors();
+
+  const target = encodeMention(
+    { kind: MENTION_KIND.PERSON, userId: named.id },
+    { workspace: doors.place.workspace, repository: null },
+  );
+
+  return linkChip(target, `@${named.name}`, doors) ?? named.name;
+}
+
+function NamedChip({ named }: { named: SetupNamed }): ReactNode {
+  switch (named.kind) {
+    case SETUP_NAMED.PERSON:
+      return <PersonChip named={named} />;
+    case SETUP_NAMED.REPOSITORY:
+      return (
+        <InlineRef
+          look={INLINE_REF_LOOK.PILL}
+          glyph={<EntityGlyph kind={ENTITY_KIND.REPOSITORY} />}
+          label={named.name}
+          name={INLINE_REF_NAME.WHOLE}
+          onPress={undefined}
+        />
+      );
+    case SETUP_NAMED.SLACK_CHANNEL:
+      return (
+        <InlineRef
+          look={INLINE_REF_LOOK.PILL}
+          glyph={<ProviderMark provider={INTEGRATION_PROVIDER.SLACK} />}
+          label={named.name}
+          name={INLINE_REF_NAME.WHOLE}
+          onPress={undefined}
+        />
+      );
+  }
+}
+
+function TitleWords({ card }: { card: SetupCardView }): ReactNode {
+  const { named, title } = card;
+  const at = named === undefined ? -1 : title.indexOf(named.name);
+
+  if (named === undefined || at === -1) return title;
+
+  return (
+    <>
+      {title.slice(0, at)}
+      <NamedChip named={named} />
+      {title.slice(at + named.name.length)}
+    </>
+  );
+}
+
+function SetupCardDrawn({
+  card,
+  destination,
+  doors,
+}: {
+  card: SetupCardView;
+  destination?: SetupDestination | undefined;
+  doors: SetupDoors;
+}): ReactNode {
+  const onSettings = useGear({ key: card.key, destination });
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
       <SetupCard
         label={SETUP_CARD_WORDS.LABEL}
-        leading={leadingOf(card)}
+        leading={leadingOf(card, destination)}
         title={
           card.account === undefined ? (
-            card.title
+            <TitleWords card={card} />
           ) : (
             <>
-              {card.title} · <ReplayWords masked>{card.account}</ReplayWords>
+              <TitleWords card={card} /> · <ReplayWords masked>{card.account}</ReplayWords>
             </>
           )
         }
         description={card.detail}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
+        done={SETTLED.has(card.standing)}
         actions={<ActButton card={card} doors={doors} />}
         onSettings={card.gear ? onSettings : undefined}
         onDismiss={card.dismissable ? doors.onDismiss : undefined}
@@ -225,7 +360,7 @@ export function SetupAskCard({
   readerId: string | undefined;
 }): ReactNode {
   const statuses = useIntegrationStatuses();
-  const openSettings = useGear(found?.ask.key ?? "");
+  const openSettings = useGear({ key: found?.ask.key ?? "", destination: found?.ask.destination });
   const [sent, setSent] = useState<InboxReplyKind | undefined>(undefined);
 
   const card =
@@ -252,6 +387,12 @@ export function SetupAskCard({
       case SETUP_ACT.CONNECT:
         return connecting.connect;
       case SETUP_ACT.CHANGE:
+      case SETUP_ACT.INSTALL:
+      case SETUP_ACT.REMOVE:
+      case SETUP_ACT.REVOKE:
+      case SETUP_ACT.DISCONNECT:
+      case SETUP_ACT.INVITE:
+      case SETUP_ACT.CANCEL:
         return answers ? () => answer(INBOX_REPLY.APPROVED) : undefined;
       case SETUP_ACT.OPEN_SETTINGS:
         return openSettings;
@@ -265,6 +406,7 @@ export function SetupAskCard({
   return (
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
+      destination={found?.ask.destination}
       doors={{
         onAct: actOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,

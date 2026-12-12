@@ -447,3 +447,26 @@ export function messagesMade(rows: MessageMadeRows): MessagesMade {
 
   return made.size === 0 ? NOTHING_MADE : made;
 }
+
+export interface MadeLine {
+  readonly thing: MadeThing;
+  readonly follows: readonly MadeThing[];
+}
+
+function linesOf(thing: MadeThing, drawn: (thing: MadeThing) => boolean): readonly MadeLine[] {
+  if (isLeaf(thing)) return drawn(thing) ? [{ thing, follows: [] }] : [];
+  const under = thing.under ?? [];
+  const leaves = under.filter((each) => isLeaf(each) && drawn(each));
+  const nested = under.filter((each) => !isLeaf(each)).flatMap((each) => linesOf(each, drawn));
+
+  if (drawn(thing)) return [{ thing, follows: leaves }, ...nested];
+
+  return [...leaves.map((leaf) => ({ thing: leaf, follows: [] })), ...nested];
+}
+
+export function madeLines(
+  made: readonly MadeThing[],
+  drawn: (thing: MadeThing) => boolean,
+): readonly MadeLine[] {
+  return made.flatMap((thing) => linesOf(thing, drawn));
+}

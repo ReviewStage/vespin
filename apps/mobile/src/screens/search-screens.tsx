@@ -587,13 +587,21 @@ function FoundList({
       }}
       empty={empty}
     >
-      {shown.tasks.length === 0 ? null : (
+      {shown.agents.length === 0 ? null : (
         <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
-          count={found.tasks.length}
-          {...cut(SEARCH_SECTION.TASKS)}
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
+          count={found.agents.length}
+          {...cut(SEARCH_SECTION.AGENTS)}
         >
-          <TaskRows tasks={shown.tasks} listing={listing} />
+          {shown.agents.map((line) => (
+            <TaskAgentRow
+              key={line.agent.id}
+              line={line}
+              task={line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)}
+              named
+              asking={asking}
+            />
+          ))}
         </ListSection>
       )}
       {shown.inbox.length === 0 ? null : (
@@ -612,37 +620,14 @@ function FoundList({
           />
         </ListSection>
       )}
-      {shown.agents.length === 0 ? null : (
+      {shown.settings.length === 0 ? null : (
         <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.AGENTS] : undefined}
-          count={found.agents.length}
-          {...cut(SEARCH_SECTION.AGENTS)}
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
+          count={found.settings.length}
+          {...cut(SEARCH_SECTION.SETTINGS)}
         >
-          {shown.agents.map((line) => (
-            <TaskAgentRow
-              key={line.agent.id}
-              line={line}
-              task={line.agent.taskId === null ? undefined : found.tasksById.get(line.agent.taskId)}
-              named
-              asking={asking}
-            />
-          ))}
-        </ListSection>
-      )}
-      {shown.people.length === 0 ? null : (
-        <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
-          count={found.people.length}
-          {...cut(SEARCH_SECTION.PEOPLE)}
-        >
-          {shown.people.map((member) => (
-            <FoundPersonRow
-              key={member.userId}
-              member={member}
-              readerId={found.readerId}
-              look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
-              onOpen={() => onOpen(member.userId)}
-            />
+          {shown.settings.map((view) => (
+            <FoundSettingsRow key={view} view={view} />
           ))}
         </ListSection>
       )}
@@ -662,14 +647,29 @@ function FoundList({
           ))}
         </ListSection>
       )}
-      {shown.settings.length === 0 ? null : (
+      {shown.tasks.length === 0 ? null : (
         <ListSection
-          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.SETTINGS] : undefined}
-          count={found.settings.length}
-          {...cut(SEARCH_SECTION.SETTINGS)}
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_FOUND_KIND.TASKS] : undefined}
+          count={found.tasks.length}
+          {...cut(SEARCH_SECTION.TASKS)}
         >
-          {shown.settings.map((view) => (
-            <FoundSettingsRow key={view} view={view} />
+          <TaskRows tasks={shown.tasks} listing={listing} />
+        </ListSection>
+      )}
+      {shown.people.length === 0 ? null : (
+        <ListSection
+          title={titled ? SEARCH_FOUND_TITLE[SEARCH_SECTION.PEOPLE] : undefined}
+          count={found.people.length}
+          {...cut(SEARCH_SECTION.PEOPLE)}
+        >
+          {shown.people.map((member) => (
+            <FoundPersonRow
+              key={member.userId}
+              member={member}
+              readerId={found.readerId}
+              look={picked === undefined ? MEMBER_ROW_LOOK.LIST : MEMBER_ROW_LOOK.BESIDE}
+              onOpen={() => onOpen(member.userId)}
+            />
           ))}
         </ListSection>
       )}

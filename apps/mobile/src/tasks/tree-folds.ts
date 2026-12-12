@@ -4,7 +4,7 @@ import {
   type TaskTreeGroup,
 } from "@repo/features/task-tree-model";
 import { foldsPressed } from "@repo/features/view-choice-folds";
-import { openedTasksBounded } from "@repo/features/view-choice-wire";
+import { openedBounded } from "@repo/features/view-choice-wire";
 import { useMemo, useState } from "react";
 import { useDeviceFold } from "../device-folds.js";
 import { SIDEBAR_FOLD as FOLD } from "../sidebar-folds.js";
@@ -92,6 +92,6 @@ export function useTreeHold(): TreeHold {
     setUnreadFolded,
     opened: openedSet,
     toggleParent: (taskId) =>
-      changeOpened((ids) => openedTasksBounded(pressed(taskId, !ids.includes(taskId))(ids))),
+      changeOpened((ids) => openedBounded(pressed(taskId, !ids.includes(taskId))(ids))),
   };
 }
