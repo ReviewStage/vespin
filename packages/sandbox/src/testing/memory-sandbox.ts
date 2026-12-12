@@ -15,6 +15,7 @@ import {
   type MemorySandboxRecord,
   type MemorySandboxState,
   memoryCreatedAt,
+  memoryFileBytes,
   memoryProvider,
   memorySessionOf,
   memorySessionOpened,
@@ -47,6 +48,7 @@ export function memorySandboxEntry(
     vcpus: MEMORY_VCPUS,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
+    files: memoryFileBytes,
     declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
@@ -124,6 +126,7 @@ export function memorySandbox(
     vcpus: MEMORY_VCPUS,
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
+    files: memoryFileBytes,
     ...config,
   });
 

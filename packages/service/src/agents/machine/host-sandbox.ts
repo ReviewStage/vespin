@@ -137,6 +137,14 @@ const SAID = {
 
 export const HOST_SANDBOX_IDLE = SANDBOX_LEASE_TTL;
 
+const READ_EXIT = { NO_FILE: 3 } as const;
+
+const READ_SCRIPT = [
+  "set -o pipefail",
+  `[ -f "$1" ] && [ -r "$1" ] || exit ${READ_EXIT.NO_FILE}`,
+  `head -c "$2" -- "$1" | base64 | tr -d '\\n'`,
+].join("\n");
+
 const IDLE_MS = Duration.toMillis(HOST_SANDBOX_IDLE);
 
 const IDLE_SWEEP = { BATCH: 50, CONCURRENCY: 8 } as const;
@@ -1114,6 +1122,15 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         });
       }),
     writeFiles: (target, files) => written(target, files),
+    readFile: (target, path, maxBytes) =>
+      Effect.map(
+        ran(target, {
+          command: "bash",
+          args: ["-c", READ_SCRIPT, "read-file", path, String(maxBytes)],
+        }),
+        (read) =>
+          read.exitCode === 0 ? new Uint8Array(Buffer.from(read.stdout, "base64")) : undefined,
+      ),
     updateNetworkPolicy: (_target, policy) =>
       Object.keys(policy.hosts).length === 0
         ? Effect.void

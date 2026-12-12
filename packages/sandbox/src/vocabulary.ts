@@ -45,6 +45,7 @@ export const SANDBOX_CALL = {
   CREATE: "create",
   GET_OR_CREATE: "get-or-create",
   FS_WRITE: "fs/write",
+  FS_READ: "fs/read",
   CMD: "cmd",
   LOGS: "logs",
   KILL: "kill",
@@ -159,7 +160,9 @@ export const SANDBOX_CAPABILITY = {
 
 export type SandboxCapability = (typeof SANDBOX_CAPABILITY)[keyof typeof SANDBOX_CAPABILITY];
 
-const CLOUD_CAPABILITIES: ReadonlySet<SandboxCapability> = new Set(Object.values(SANDBOX_CAPABILITY));
+const CLOUD_CAPABILITIES: ReadonlySet<SandboxCapability> = new Set(
+  Object.values(SANDBOX_CAPABILITY),
+);
 
 const PROVIDER_CAPABILITIES: Readonly<Record<SandboxProviderKey, ReadonlySet<SandboxCapability>>> =
   {
