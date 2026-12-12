@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { fixedBearer } from "@repo/features";
 import {
   TERMINAL_CONNECTION,
+  TERMINAL_REFUSAL,
   terminalOutputEventSchema,
   terminalStateEventSchema,
 } from "@repo/features/terminal-view";
@@ -16,6 +16,8 @@ import { composeTerminals } from "./compose-terminals.js";
 const readOutput = Schema.decodeUnknownSync(terminalOutputEventSchema);
 
 const readState = Schema.decodeUnknownSync(terminalStateEventSchema);
+
+type Read = RunActionOutputAnswer | { readonly failure: typeof TERMINAL_REFUSAL.NOT_FOUND };
 
 function answered(run: string, text: string, at: number, running: boolean, code?: number) {
   const bytes = Buffer.from(text, "utf8");
@@ -31,12 +33,14 @@ function answered(run: string, text: string, at: number, running: boolean, code?
   } satisfies RunActionOutputAnswer;
 }
 
-const followedFor = (answers: RunActionOutputAnswer[], after: Duration.Duration) =>
+const followedFor = (
+  respond: (at: number | undefined, call: number) => Read,
+  after: Duration.Duration,
+) =>
   Effect.gen(function* () {
-    const asked: (number | undefined)[] = [];
     const shown: string[] = [];
     const states: { readonly state: string; readonly code?: number | undefined }[] = [];
-    const last = answers.at(-1);
+    let calls = 0;
 
     const composed = yield* composeTerminals({
       kernel: {
@@ -58,23 +62,15 @@ const followedFor = (answers: RunActionOutputAnswer[], after: Duration.Duration)
         list: () => Effect.die("no list"),
         kill: () => Effect.die("no kill"),
         resume: () => Effect.die("no resume"),
-        output: (_agentId, _terminalId, at) =>
-          Effect.sync(() => {
-            asked.push(at);
-            const next = answers.shift();
-
-            if (next !== undefined) return next;
-            assert.ok(last !== undefined);
-
-            return { ...last, data: "", at: last.next };
-          }),
+        output: (_agentId, _terminalId, at) => Effect.sync(() => respond(at, calls++)),
       },
       openSocket: () => Effect.die("no socket"),
       sandboxOpened: () => Effect.succeed(true),
     });
 
     const connect = composed.methods[GATEWAY_METHOD.TERMINALS_CONNECT];
-    assert.ok(connect !== undefined);
+
+    if (connect === undefined) return yield* Effect.die("the terminals take no connect");
     yield* connect(
       {
         connectionId: "connection-fixture",
@@ -87,47 +83,53 @@ const followedFor = (answers: RunActionOutputAnswer[], after: Duration.Duration)
     );
     yield* TestClock.adjust(after);
 
-    return { asked, shown: shown.join(""), states };
+    return { shown: shown.join(""), states };
   }).pipe(Effect.scoped, Effect.provide(noNetwork));
+
+function rerun(gap: number): (at: number | undefined, call: number) => Read {
+  return (at, call) => {
+    if (call === 0) return answered("first", "one\n", 0, true);
+
+    if (call <= gap) return { failure: TERMINAL_REFUSAL.NOT_FOUND };
+
+    if (at === undefined) return answered("second", "fresh\n", 0, true);
+
+    return at === 4 ? answered("second", "stale", 4, true) : answered("second", "", at, true);
+  };
+}
 
 it.effect("a log's bare line feeds reach a cloud run tab as returns and line feeds", () =>
   Effect.gen(function* () {
     const { shown } = yield* followedFor(
-      [answered("first", "one\ntwo\r\nthree\n", 0, true)],
+      () => answered("first", "one\ntwo\r\nthree\n", 0, true),
       Duration.millis(500),
     );
 
-    assert.equal(shown, "one\r\ntwo\r\nthree\r\n");
+    expect(shown).toBe("one\r\ntwo\r\nthree\r\n");
   }),
 );
 
-it.effect("a rerun clears the tab and reads the new run from its tail", () =>
+it.effect.each([
+  ["at once", 0],
+  ["after its folder was briefly missing", 2],
+] as const)("a rerun seen %s clears the tab and reads the new run from its tail", ([, gap]) =>
   Effect.gen(function* () {
-    const { asked, shown } = yield* followedFor(
-      [
-        answered("first", "one\n", 0, true),
-        answered("second", "stale", 4, true),
-        answered("second", "fresh\n", 0, true),
-      ],
-      Duration.millis(1_500),
-    );
+    const { shown } = yield* followedFor(rerun(gap), Duration.seconds(6));
 
-    assert.deepEqual(asked, [undefined, 4, undefined]);
-    assert.equal(shown, "one\r\n\u001bcfresh\r\n");
+    expect(shown).toBe("one\r\n\u001bcfresh\r\n");
   }),
 );
 
 it.effect("a rerun that ended before the next read reports its own exit status", () =>
   Effect.gen(function* () {
     const { states } = yield* followedFor(
-      [
-        answered("first", "one\n", 0, false, 1),
-        answered("second", "two\n", 4, false, 2),
-        answered("second", "two\n", 0, false, 2),
-      ],
-      Duration.seconds(4),
+      (at, call) =>
+        call === 0
+          ? answered("first", "one\n", 0, false, 1)
+          : answered("second", at === undefined ? "two\n" : "", at ?? 0, false, 2),
+      Duration.seconds(8),
     );
 
-    assert.deepEqual(states.at(-1), { state: TERMINAL_CONNECTION.EXITED, code: 2 });
+    expect(states.at(-1)).toEqual({ state: TERMINAL_CONNECTION.EXITED, code: 2 });
   }),
 );

@@ -43,6 +43,8 @@ const TERMINAL_OPENING_RETRY = {
 
 const BYTE = { LINE_FEED: 0x0a, CARRIAGE_RETURN: 0x0d } as const;
 
+const RERUN_GAP_READS = 3;
+
 const SCREEN_RESET = new TextEncoder().encode("\u001bc");
 
 type TerminalClient = Pick<HostedTerminalClient, "list" | "kill" | "resume" | "output">;
@@ -221,6 +223,7 @@ function composed(
     Effect.gen(function* () {
       let waited = 0;
       let failed = 0;
+      let missing = 0;
 
       for (;;) {
         const answer = yield* Effect.provideService(
@@ -232,11 +235,22 @@ function composed(
         if (!("failure" in answer)) {
           waited = 0;
           failed = 0;
+          missing = 0;
           yield* Effect.sleep(yield* read(connection, answer));
           continue;
         }
 
         const ending = refusalEnding(answer.failure);
+
+        if (
+          answer.failure === TERMINAL_REFUSAL.NOT_FOUND &&
+          connection.run !== undefined &&
+          missing < RERUN_GAP_READS
+        ) {
+          missing += 1;
+          yield* Effect.sleep(RUN_LOG_POLL.RUNNING);
+          continue;
+        }
 
         if (ending.kind === REFUSAL_ENDING.END) return yield* tell(connection, ending.state);
 
