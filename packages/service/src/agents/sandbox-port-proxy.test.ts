@@ -5,14 +5,17 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
+import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Predicate, Redacted } from "effect";
 import type { TestContext } from "vitest";
 import { WebSocketServer } from "ws";
 import {
+  openPortProxy,
   PORT_PROXY,
   PORT_PROXY_SOURCE,
   type PortProxy,
+  PortProxyKey,
   proxyFetch,
   proxySocket,
 } from "./sandbox-port-proxy.js";
@@ -20,6 +23,8 @@ import {
 const BEARER = "sandbox-bearer-0123456789abcdefghijklmnopq";
 
 const UNAUTHORIZED = 401;
+
+const OK = 200;
 
 function portOf(server: Server): number {
   const address = server.address();
@@ -70,11 +75,12 @@ const answers = async (port: number): Promise<void> => {
   }
 };
 
-const runningProxy = (t: TestContext) =>
+const runningProxy = (t: TestContext, written: boolean = true) =>
   Effect.gen(function* () {
     const directory = yield* Effect.promise(() => temporaryDirectory(t, "port-proxy-"));
     const bearerFile = join(directory, "bearer");
-    writeFileSync(bearerFile, `${BEARER}\n`);
+
+    if (written) writeFileSync(bearerFile, `${BEARER}\n`);
     const port = yield* freePort;
 
     yield* Effect.acquireRelease(
@@ -92,17 +98,20 @@ const runningProxy = (t: TestContext) =>
     );
     yield* Effect.promise(() => answers(port));
 
-    return (bearer: string): PortProxy => ({
-      url: `http://127.0.0.1:${port}`,
-      bearer: Redacted.make(bearer),
-    });
+    return {
+      bearerFile,
+      with: (bearer: string): PortProxy => ({
+        url: `http://127.0.0.1:${port}`,
+        bearer: Redacted.make(bearer),
+      }),
+    };
   });
 
 it.effect("the port proxy refuses a request and an upgrade without the sandbox's bearer", (t) =>
   Effect.scoped(
     Effect.gen(function* () {
       const target = yield* upstream;
-      const proxy = (yield* runningProxy(t))("not-the-sandbox-bearer");
+      const proxy = (yield* runningProxy(t)).with("not-the-sandbox-bearer");
 
       const answer = yield* proxyFetch(proxy, target, "/json/version");
       assert.equal(answer.status, UNAUTHORIZED);
@@ -119,7 +128,7 @@ it.effect(
     Effect.scoped(
       Effect.gen(function* () {
         const target = yield* upstream;
-        const proxy = (yield* runningProxy(t))(BEARER);
+        const proxy = (yield* runningProxy(t)).with(BEARER);
 
         const answer = yield* proxyFetch(proxy, target, "/json/version");
         const body = yield* Effect.promise(() => answer.json());
@@ -154,4 +163,89 @@ it.effect(
         assert.equal(echoed, "Target.getTargets");
       }),
     ),
+);
+
+it.effect("a path naming another host never leaves the proxy's origin with its bearer", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const foreign = yield* upstream;
+
+      const proxy: PortProxy = {
+        url: `http://127.0.0.1:${yield* freePort}`,
+        bearer: Redacted.make(BEARER),
+      };
+
+      const elsewhere = `//127.0.0.1:${foreign}/json/version`;
+
+      const fetched = yield* Effect.flip(proxyFetch(proxy, foreign, elsewhere));
+      assert.equal(fetched.detail, "the path left the proxy's origin");
+
+      const opened = yield* Effect.flip(Effect.scoped(proxySocket(proxy, foreign, elsewhere)));
+      assert.equal(opened.detail, "the path left the proxy's origin");
+    }),
+  ),
+);
+
+it.effect(
+  "the port proxy refuses every caller until its bearer file is written, then admits it",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const target = yield* upstream;
+        const running = yield* runningProxy(t, false);
+        const proxy = running.with(BEARER);
+
+        const before = yield* proxyFetch(proxy, target, "/json/version");
+        assert.equal(before.status, UNAUTHORIZED);
+
+        writeFileSync(running.bearerFile, BEARER);
+        const after = yield* proxyFetch(proxy, target, "/json/version");
+        assert.equal(after.status, OK);
+      }),
+    ),
+);
+
+it.effect(
+  "the service derives one bearer per boot and puts it in place on the box only as a 0600 file the start script names",
+  () =>
+    Effect.gen(function* () {
+      const bearerFile = `/home/sandbox/${PORT_PROXY.BEARER_FILE}`;
+
+      const sandbox = memorySandbox({
+        run: () => ({ exitCode: 0, stdout: `${bearerFile}\n`, stderr: "" }),
+      });
+
+      const record = sandbox.stand({ name: "agent-sandbox-port-proxy" });
+      const boot = { name: record.name, running: record.running };
+
+      const opened = yield* openPortProxy(sandbox.service, boot);
+      const reopened = yield* openPortProxy(sandbox.service, boot);
+      const rebooted = sandbox.stand({ name: record.name });
+
+      const woken = yield* openPortProxy(sandbox.service, {
+        name: rebooted.name,
+        running: rebooted.running,
+      });
+
+      const bearer = Redacted.value(opened.bearer);
+      assert.equal(Redacted.value(reopened.bearer), bearer);
+      assert.notEqual(Redacted.value(woken.bearer), bearer);
+
+      assert.deepEqual(
+        sandbox.state.files.map(({ file }) => ({
+          placedAt: sandbox.state.commands
+            .find(({ ask }) => ask.command === "mv" && ask.args.includes(file.path))
+            ?.ask.args.at(-1),
+          mode: file.mode,
+          contents: new TextDecoder().decode(file.contents),
+        })),
+        [bearer, bearer, Redacted.value(woken.bearer)].map((contents) => ({
+          placedAt: bearerFile,
+          mode: 0o600,
+          contents,
+        })),
+      );
+
+      assert.ok(sandbox.state.commands.every(({ ask }) => !ask.args.join(" ").includes(bearer)));
+    }).pipe(Effect.provideService(PortProxyKey, Redacted.make("fixture-auth-secret-0123456789"))),
 );
