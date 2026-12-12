@@ -191,26 +191,29 @@ function pictureRefusal(
   ).refusal;
 }
 
+function deleteDropped(uris: readonly string[]): void {
+  for (const uri of uris) {
+    try {
+      const file = new File(uri);
+
+      if (file.exists) file.delete();
+    } catch (error: unknown) {
+      console.error("A dropped picture's file was not deleted.", error);
+    }
+  }
+}
+
 function readDropped(
   uris: readonly string[],
   bounds: PictureBounds,
 ): Promise<readonly (ReadPicture | undefined)[]> {
   return Promise.all(
-    uris.map((uri) => {
-      const file = new File(uri);
-
-      return readPicture(uri, bounds, true)
+    uris.map((uri) =>
+      readPicture(uri, bounds, true)
         .then(jpegOf)
-        .catch(() => undefined)
-        .finally(() => {
-          try {
-            if (file.exists) file.delete();
-          } catch (error: unknown) {
-            console.error("A dropped picture's file was not deleted.", error);
-          }
-        });
-    }),
-  );
+        .catch(() => undefined),
+    ),
+  ).finally(() => deleteDropped(uris));
 }
 
 export interface AttachedPictures {

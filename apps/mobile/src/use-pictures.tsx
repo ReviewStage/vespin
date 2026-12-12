@@ -430,6 +430,17 @@ async function dataPictureFile(id: string, address: string): Promise<string | un
   return cachedPicture(KEPT_PICTURE_PREFIX, id, mediaType, base64);
 }
 
+interface ResolvedThumbnail {
+  readonly source: string;
+  readonly file: string;
+}
+
+const NO_RESOLVED: ReadonlyMap<string, ResolvedThumbnail> = new Map();
+
+function pictureSourceKey(picture: Pick<SaidPicture, "url" | "pictureId">): string {
+  return picture.pictureId ?? picture.url ?? "";
+}
+
 export function useKnownPictureThumbnails(
   owner: PictureOwner,
   ownerId: string,
@@ -440,7 +451,7 @@ export function useKnownPictureThumbnails(
   const accountId = useAccountId();
   const count = usePictureShownCount(PRODUCT_PICTURE_KIND.AGENT);
   const scope = useMemo((): PictureScope => ({ owner, ownerId }), [owner, ownerId]);
-  const [resolved, setResolved] = useState<ReadonlyMap<string, string>>(NO_THUMBNAILS);
+  const [resolved, setResolved] = useState<ReadonlyMap<string, ResolvedThumbnail>>(NO_RESOLVED);
 
   const known = useMemo((): ReadonlyMap<string, string> => {
     if (pictures === undefined || pictures.size === 0) return NO_THUMBNAILS;
@@ -468,24 +479,31 @@ export function useKnownPictureThumbnails(
 
   useEffect(() => {
     if (pictures === undefined || pictures.size === 0) {
-      setResolved(NO_THUMBNAILS);
+      setResolved(NO_RESOLVED);
 
       return;
     }
 
     let live = true;
 
-    const record = (name: string, file: string | undefined) => {
+    const record = (name: string, source: string, file: string | undefined) => {
       if (!live || file === undefined) return;
-      setResolved((held) => (held.get(name) === file ? held : new Map(held).set(name, file)));
+      setResolved((held) => {
+        const was = held.get(name);
+
+        if (was?.source === source && was.file === file) return held;
+
+        return new Map(held).set(name, { source, file });
+      });
     };
 
     for (const [name, picture] of pictures) {
       if (known.has(name)) continue;
+      const source = pictureSourceKey(picture);
 
       if (picture.url !== undefined && DATA_PICTURE.test(picture.url)) {
         void dataPictureFile(picture.pictureId ?? randomUUID(), picture.url).then((file) =>
-          record(name, file),
+          record(name, source, file),
         );
         continue;
       }
@@ -496,7 +514,7 @@ export function useKnownPictureThumbnails(
       const peeked = sourceUriOf(peekOf(client, acts, accountId, scope, pictureId));
 
       if (peeked !== undefined && DATA_PICTURE.test(peeked)) {
-        void dataPictureFile(pictureId, peeked).then((file) => record(name, file));
+        void dataPictureFile(pictureId, peeked).then((file) => record(name, source, file));
         continue;
       }
 
@@ -510,7 +528,7 @@ export function useKnownPictureThumbnails(
               DATA_PICTURE.test(downloaded) ? dataPictureFile(pictureId, downloaded) : downloaded,
             ),
         )
-        .then((file) => record(name, file))
+        .then((file) => record(name, source, file))
         .catch(() => undefined);
     }
 
@@ -525,8 +543,16 @@ export function useKnownPictureThumbnails(
     if (resolved.size === 0) return known;
     const merged = new Map(known);
 
-    for (const [name, file] of resolved) {
-      if (pictures.has(name) && !merged.has(name)) merged.set(name, file);
+    for (const [name, entry] of resolved) {
+      const picture = pictures.get(name);
+
+      if (
+        picture !== undefined &&
+        entry.source === pictureSourceKey(picture) &&
+        !merged.has(name)
+      ) {
+        merged.set(name, entry.file);
+      }
     }
 
     return merged;

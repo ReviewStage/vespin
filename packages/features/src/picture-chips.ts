@@ -28,6 +28,7 @@ export interface WrittenThumbnail {
 export interface PicturePathCache {
   readonly get: (uri: string) => string | undefined;
   readonly set: (uri: string, file: string) => void;
+  readonly delete: (uri: string) => void;
   readonly clear: () => void;
   readonly size: () => number;
 }
@@ -60,6 +61,9 @@ export function createPicturePathCache(limit = DEFAULT_CACHE_LIMIT): PicturePath
 
         if (oldest !== undefined) entries.delete(oldest);
       }
+    },
+    delete: (uri) => {
+      entries.delete(uri);
     },
     clear: () => {
       entries.clear();
