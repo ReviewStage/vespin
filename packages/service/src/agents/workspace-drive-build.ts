@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { workspaceDriveOwner } from "@repo/database/models/base-drive-repositories";
-import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { recordSandboxOwner, seedBuildersSince } from "@repo/database/models/sandbox-owners";
+import { workspaceTurnQueued } from "@repo/database/models/turn-state";
 import {
   forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveFailures,
@@ -58,6 +59,7 @@ import {
 import {
   DRIVE_BASE_MISSING,
   DRIVE_BUILD_BOUNDS,
+  DRIVE_BUILD_LIMIT,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "./workspace-drive-build-vocabulary.js";
@@ -84,6 +86,11 @@ export interface DriveStepAttempt {
 }
 
 const SEED_UNSEALED = "the build's seed was not snapshotted";
+
+const SEED_SKIPPED = {
+  TURN_QUEUED: "seed build skipped: a turn in the workspace is queued",
+  PLAN_LIMIT: "seed build skipped: the provider's plan limit",
+} as const;
 
 export interface DriveBuilder {
   readonly workspaceId: string;
@@ -305,6 +312,12 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
     return { waitingForBase: true } satisfies DriveWaitingForBase;
   }
 
+  if (yield* workspaceTurnQueued(workspaceId, yield* DateTime.nowAsDate)) {
+    yield* Effect.logInfo(SEED_SKIPPED.TURN_QUEUED);
+
+    return null;
+  }
+
   return yield* builderOpened(workspaceId, standing, (place) =>
     Effect.gen(function* () {
       const seeded = place.openedFrom !== undefined;
@@ -327,7 +340,29 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
         pruned: pruning,
       } satisfies DriveBuilder;
     }),
+  ).pipe(
+    Effect.catchTag("SandboxPlanLimit", (refused) =>
+      Effect.as(Effect.logWarning(`${SEED_SKIPPED.PLAN_LIMIT}: ${refused.message}`), null),
+    ),
   );
+});
+
+export const seedBuilderLiveSince = Effect.fn("web/seedBuilderLiveSince")(function* (
+  workspaceId: string,
+) {
+  const api = yield* Sandbox;
+  const now = yield* DateTime.nowAsDate;
+  const since = new Date(now.getTime() - Duration.toMillis(DRIVE_BUILD_LIMIT));
+
+  for (const builder of yield* seedBuildersSince(workspaceId, since)) {
+    const standing = yield* api.get(builder.sandboxName);
+
+    if (standing !== undefined && UP_STATUSES.has(standing.status)) {
+      return Option.some(builder.createdAt);
+    }
+  }
+
+  return Option.none<Date>();
 });
 
 const cloneCredentials = (

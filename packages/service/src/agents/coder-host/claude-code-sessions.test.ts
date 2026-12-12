@@ -9,6 +9,7 @@ import {
   type InputLine,
   PERMISSION_MODE,
   RUNNER_ENV,
+  RUNNER_EVENT,
   RUNNER_GATEWAY,
   RUNNER_HARNESS,
 } from "@repo/agent-runner/protocol";
@@ -32,6 +33,7 @@ import { parseKeyRing, sealProviderKey } from "@repo/database/models/provider-ke
 import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
+import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
@@ -39,6 +41,7 @@ import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-s
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
@@ -57,6 +60,7 @@ import {
   Sandbox,
   type SandboxCreate,
   type SandboxGetOrCreate,
+  SandboxUnavailable,
 } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -105,7 +109,7 @@ import {
   requestOf,
 } from "../../testing/host-mac-fake.js";
 import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
-import { sandboxLaunch } from "../../testing/runner-rig.js";
+import { eventsRoute, numbered, sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchBearer,
   launchConfig,
@@ -135,12 +139,18 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
+import {
+  mintedSeedBuilderName,
+  startedTurnDriveBuilt,
+  WorkspaceDriveBuilds,
+} from "../workspace-drive.js";
+import { DRIVE_BUILD_BOUNDS } from "../workspace-drive-build-vocabulary.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { type RunnerSessionsOptions, runnerIdled } from "./runner-sessions.js";
-import { TURN_HANDOVER } from "./runtime-sessions.js";
+import { NativeAgentSessions, TURN_HANDOVER } from "./runtime-sessions.js";
 import { putAwayIdleSandboxes } from "./sandbox-put-away.js";
 import { agentFailureOf, HOST_VM_AWAY_DETAIL } from "./status.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
@@ -434,6 +444,7 @@ const repositoryAgent = (
     userId: string,
     deviceId: string,
   ) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
+  builds: Layer.Layer<never> = Layer.empty,
 ) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -489,6 +500,7 @@ const repositoryAgent = (
           machineOver(http, run),
           Layer.succeed(HostedEnvironment, NO_KEYS),
           FIXTURE_IMAGE,
+          builds,
         ),
       ),
     );
@@ -2116,6 +2128,145 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           PERMISSION_MODE.ASK,
         );
         assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Fix the invitations."]);
+      }),
+  );
+
+  it.effect(
+    "a launch's workspace seed build starts once its turn runs, never while it is queued",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const asked: string[] = [];
+
+        const builds = Layer.succeed(WorkspaceDriveBuilds, {
+          started: (workspaceId) => Effect.sync(() => void asked.push(workspaceId)),
+        });
+
+        const { userId, agent, sessions, github } = yield* repositoryAgent(
+          api,
+          relayInstallation(),
+          false,
+          savePlan,
+          builds,
+        );
+
+        const sent = yield* writtenLine(agent, "Push a branch.");
+        const opened = yield* deliveredOpen(sessions, sent);
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+        const queued = [...asked];
+
+        const launch = api.commands.find((command) => launchBearer(command) !== undefined);
+        assert.ok(launch !== undefined);
+        const launched = yield* sandboxLaunch(userId, launch);
+
+        const reached = Layer.succeed(NativeAgentSessions, {
+          sessions: (_runtime, account) =>
+            account === userId ? Option.some(Effect.succeed(sessions)) : Option.none(),
+        });
+
+        const post = yield* eventsRoute(reached, Layer.empty, Layer.empty, {
+          options: {
+            turnStarted: (started) =>
+              startedTurnDriveBuilt(started).pipe(
+                Effect.provide(Layer.merge(FIXTURE_IMAGE, builds)),
+              ),
+          },
+          github,
+        });
+
+        const took = numbered(launched.firstSequence, [
+          { type: RUNNER_EVENT.ACCEPTED, uuid: sent.lineId },
+        ]);
+
+        assert.equal(yield* post(launched, took), 200);
+        assert.deepEqual([queued, asked], [[], [agent.organizationId]]);
+      }),
+  );
+
+  it.effect(
+    "a launch the plan limit refuses waits out its workspace's live seed builder across every round, stays queued while the builder cannot be read, and fails at once without one",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi({ machines: 1 });
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const machineMade = (label: string) =>
+          Effect.flatMap(Sandbox, (sandbox) =>
+            sandbox.create({ label, from: { blank: true }, tags: {}, env: {} }),
+          ).pipe(Effect.provide(api.sandboxLayer));
+
+        const builder = yield* machineMade(mintedSeedBuilderName());
+
+        const inSecondRound = Duration.sum(DRIVE_BUILD_BOUNDS.ROUND_LIMIT, Duration.hours(1));
+
+        const startedAt = new Date(
+          (yield* Clock.currentTimeMillis) - Duration.toMillis(inSecondRound),
+        );
+
+        yield* recordSandboxOwner({
+          sandboxName: builder.name,
+          organizationId: agent.organizationId,
+          agentId: null,
+          userId: null,
+          createdAt: startedAt,
+        });
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Push a branch."));
+        assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const queuedTurn = Effect.flatMap(Database, (db) =>
+          db
+            .select({ status: turns.status, leaseUntil: turns.leaseUntil })
+            .from(turns)
+            .where(eq(turns.conversationId, agent.conversationId)),
+        );
+
+        api.unreadable.add(builder.name);
+
+        const unread = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const [heldUnread] = yield* queuedTurn;
+
+        assert.ok(Result.isFailure(unread) && unread.failure instanceof SandboxUnavailable);
+        assert.match(unread.failure.message, /seed builder could not be read/u);
+        assert.equal(heldUnread?.status, TURN_STATUS.QUEUED);
+
+        api.unreadable.delete(builder.name);
+
+        const waited = yield* Effect.result(
+          sessions.deliverTurn(opened.sessionId, agent.conversationId),
+        );
+
+        const [queued] = yield* queuedTurn;
+
+        assert.ok(Result.isFailure(waited) && waited.failure instanceof SandboxUnavailable);
+        assert.match(waited.failure.message, /the workspace's seed is still building/u);
+        assert.deepEqual(queued, {
+          status: TURN_STATUS.QUEUED,
+          leaseUntil: new Date(
+            startedAt.getTime() +
+              Duration.toMillis(
+                Duration.times(DRIVE_BUILD_BOUNDS.ROUND_LIMIT, DRIVE_BUILD_BOUNDS.ROUNDS),
+              ),
+          ),
+        });
+
+        yield* Effect.flatMap(Sandbox, (sandbox) => sandbox.delete(builder.name)).pipe(
+          Effect.provide(api.sandboxLayer),
+        );
+        yield* machineMade("someone-elses-machine");
+
+        const refused = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        assert.equal(refused, TURN_HANDOVER.FAILED);
+        assert.equal((yield* newestTurn(agent)).status, TURN_STATUS.FAILED);
+        assert.match((yield* newestFailureDetail(agent)) ?? "", /plan limit/u);
       }),
   );
 

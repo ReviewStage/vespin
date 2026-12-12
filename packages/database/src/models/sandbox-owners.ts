@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database } from "../core/query.js";
@@ -59,6 +59,25 @@ const findOwners = SqlSchema.findAll({
     ),
 });
 
+const findSeedBuilders = SqlSchema.findAll({
+  Request: Schema.Struct({ organizationId: Schema.String, since: Schema.Date }),
+  Result: OwnerSchema,
+  execute: ({ organizationId, since }) =>
+    Database.use((db) =>
+      db
+        .select(OWNER_COLUMNS)
+        .from(sandboxOwnerTable)
+        .where(
+          and(
+            eq(sandboxOwnerTable.organizationId, organizationId),
+            isNull(sandboxOwnerTable.agentId),
+            gte(sandboxOwnerTable.createdAt, since),
+          ),
+        )
+        .orderBy(desc(sandboxOwnerTable.createdAt)),
+    ),
+});
+
 const findAgentOwner = SqlSchema.findOneOption({
   Request: Schema.String,
   Result: Schema.Struct({ organizationId: Schema.String, userId: Schema.String }),
@@ -101,4 +120,11 @@ export function sandboxOwnersNamed(
     findOwners(sandboxNames),
     (owners) => new Map(owners.map((owner) => [owner.sandboxName, owner])),
   );
+}
+
+export function seedBuildersSince(
+  organizationId: string,
+  since: Date,
+): AgentStoreEffect<readonly SandboxOwner[]> {
+  return findSeedBuilders({ organizationId, since });
 }
