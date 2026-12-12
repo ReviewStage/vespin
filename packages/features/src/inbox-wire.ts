@@ -203,6 +203,7 @@ export const INBOX_SETTLED_REASON = {
   TASK_DONE: "Its task is done.",
   TASK_CANCELED: "Its task was canceled.",
   AGENT_ARCHIVED: "Its agent was archived.",
+  WITH_CHIEF_OF_STAFF: "With Chief of Staff.",
 } as const;
 
 export type InboxSettledReason = (typeof INBOX_SETTLED_REASON)[keyof typeof INBOX_SETTLED_REASON];
@@ -580,6 +581,7 @@ const SETUP_FIELDS = {
   ...SETUP_WORDS,
   change: EffectSchema.optionalKey(setupChangeSchema),
   destination: EffectSchema.optionalKey(setupDestinationSchema),
+  subject: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
 };
 
 function answerFields<F extends EffectSchema.Top>(field: F) {
@@ -1154,6 +1156,13 @@ export const inboxTakeBackRequestSchema = EffectSchema.Struct({
 
 export type InboxTakeBackRequest = typeof inboxTakeBackRequestSchema.Type;
 
+export const inboxHandOffRequestSchema = EffectSchema.Struct({
+  revision: countedNumber,
+  clientKey: filledText(INBOX_BOUNDS.MAX_CLIENT_KEY_CHARS),
+});
+
+export type InboxHandOffRequest = typeof inboxHandOffRequestSchema.Type;
+
 export const INBOX_TAKE_BACK = {
   TAKEN: "taken",
   TOLD: "told",
@@ -1182,6 +1191,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   revision: EffectSchema.optionalKey(countedNumber),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
+  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments, answers }) =>
@@ -1257,6 +1267,7 @@ export const inboxItemHomeSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
   workspaceId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type InboxItemHome = typeof inboxItemHomeSchema.Type;

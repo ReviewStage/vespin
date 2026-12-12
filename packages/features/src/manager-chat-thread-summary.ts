@@ -1,11 +1,13 @@
 import type { InboxItem } from "./inbox-wire.js";
 import {
   type ChatThreadAsk,
+  type ChatThreadReplier,
   type ChatThreadReplies,
   chatThreadReplies,
   chatThreadSummaryReplies,
 } from "./manager-chat-ask.js";
 import {
+  MANAGER_CHAT_AUTHOR,
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatAuthor,
   type ManagerChatLiveMessage,
@@ -15,11 +17,21 @@ import { MANAGER_THREADS_PAGE, type ManagerThreadView } from "./manager-threads-
 
 interface CountedReply {
   readonly id: string;
+  readonly clientKey?: string | null;
   readonly createdAt: number;
   readonly inboxMessageId?: string | null;
   readonly authorKind: ManagerChatAuthor;
   readonly authorUserId: string | null;
   readonly authorName: string;
+  readonly slackAuthorPicture?: string;
+}
+
+export interface PendingThreadReply {
+  readonly clientKey: string;
+  readonly sentAt: number;
+  readonly sentBy?: string | undefined;
+  readonly authorName?: string | undefined;
+  readonly refused?: unknown;
 }
 
 type ReaderThreadCount = Pick<ManagerThreadView, "replyCount" | "lastActivityAt"> & {
@@ -87,15 +99,91 @@ export function fresherThreadSummary(
     : { ...summary, ...fresh };
 }
 
+function replierKey(replier: ChatThreadReplier): string {
+  return replier.kind === MANAGER_CHAT_AUTHOR.AGENT
+    ? MANAGER_CHAT_AUTHOR.AGENT
+    : (replier.userId ?? replier.name);
+}
+
+function pendingRepliesOf(
+  replies: readonly CountedReply[],
+  sending: readonly PendingThreadReply[] | undefined,
+): readonly PendingThreadReply[] {
+  if (sending === undefined || sending.length === 0) return [];
+  const confirmed = new Set<string>();
+
+  for (const reply of replies) {
+    confirmed.add(reply.id);
+
+    if (reply.clientKey != null && reply.clientKey !== "") confirmed.add(reply.clientKey);
+  }
+
+  const seen = new Set<string>();
+
+  return sending.filter((message) => {
+    if (
+      message.refused !== undefined ||
+      confirmed.has(message.clientKey) ||
+      seen.has(message.clientKey)
+    ) {
+      return false;
+    }
+
+    seen.add(message.clientKey);
+
+    return true;
+  });
+}
+
+function withPendingReplies(
+  base: ChatThreadReplies,
+  pending: readonly PendingThreadReply[],
+): ChatThreadReplies {
+  if (pending.length === 0) return base;
+  const seen = new Set(base.repliers.map(replierKey));
+  const repliers: ChatThreadReplier[] = [...base.repliers];
+
+  for (const message of pending) {
+    const userId = message.sentBy ?? null;
+    const name = message.authorName ?? "";
+
+    if (userId === null && name === "") continue;
+    const replier: ChatThreadReplier = { kind: MANAGER_CHAT_AUTHOR.PERSON, userId, name };
+    const who = replierKey(replier);
+
+    if (seen.has(who)) continue;
+    seen.add(who);
+    repliers.push(replier);
+  }
+
+  const latest = [
+    ...(base.lastAt === undefined ? [] : [base.lastAt]),
+    ...pending.map((message) => message.sentAt),
+  ];
+
+  return {
+    count: base.count + pending.length,
+    lastAt: latest.length === 0 ? undefined : Math.max(...latest),
+    repliers,
+  };
+}
+
 export function chatRowThreadReplies<Item extends Pick<InboxItem, "key">>(
   replies: readonly CountedReply[],
   asks: readonly ChatThreadAsk<Item>[],
   summary: ManagerChatThreadSummary | undefined,
+  sending?: readonly PendingThreadReply[] | undefined,
 ): ChatThreadReplies {
   const read = chatThreadReplies(replies, asks);
 
-  if (summary === undefined) return read;
-  const summarized = chatThreadSummaryReplies(summary, asks);
+  const base =
+    summary === undefined
+      ? read
+      : (() => {
+          const summarized = chatThreadSummaryReplies(summary, asks);
 
-  return replies.length > 0 && read.count >= summarized.count ? read : summarized;
+          return replies.length > 0 && read.count >= summarized.count ? read : summarized;
+        })();
+
+  return withPendingReplies(base, pendingRepliesOf(replies, sending));
 }

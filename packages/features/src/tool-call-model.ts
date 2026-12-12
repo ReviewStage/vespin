@@ -337,6 +337,7 @@ const setupResultSchema = Schema.Union([
     kind: Schema.Literal(SETUP_RESULT.DONE),
     ...SETUP_WORDS,
     change: setupChangeSchema,
+    subject: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal(SETUP_RESULT.CANT), ...SETUP_WORDS, reason: Schema.String }),
 ]);
@@ -1611,6 +1612,9 @@ const AGENT_TOOL_VIEWS = {
     namedCall(CALL_KIND.OTHER, input, output, undefined),
   [AGENT_TOOL.RANK_INBOX]: ({ input, output }) =>
     namedCall(CALL_KIND.OTHER, input, output, undefined),
+  [AGENT_TOOL.SKILLS]: ({ input, output }) => namedCall(CALL_KIND.OTHER, input, output, "action"),
+  [AGENT_TOOL.WORKSPACE_SETUP]: ({ input, output }) =>
+    namedCall(CALL_KIND.OTHER, input, output, "subject"),
 } as const satisfies Record<AgentTool, ToolReader>;
 
 type RetiredTool = Exclude<

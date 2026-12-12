@@ -3,13 +3,16 @@ import {
   type CredentialProvider,
   HARNESS_INFO,
   keyRejectionWords,
+  pastedKeyRejectionWords,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
+import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import {
+  CREDENTIAL_SAVE_KIND,
+  KEY_REJECTION_STAGE,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_REJECTION,
-  pastedKeyFits,
+  validatePastedKey,
 } from "@repo/features/provider-key-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -32,7 +35,7 @@ import { Stack } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
-import { useHostActs } from "../host/host-provider.js";
+import { useHostActs, useHostCount } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 import { PASTE_KIND, type PasteKind } from "./agent-keys.js";
 
@@ -58,6 +61,7 @@ export function AgentKeyPaste({
 }) {
   const colors = useColors();
   const acts = useHostActs();
+  const count = useHostCount();
   const write = useWrite();
   const close = useCloseSheet();
   const [pasted, setPasted] = useState("");
@@ -72,12 +76,21 @@ export function AgentKeyPaste({
         keyRejectionWords(provider, rejection);
 
   const send = () => {
-    const key = pasted.trim();
+    const trimmed = pasted.trim();
 
-    if (key === "") return;
+    if (trimmed === "") return;
 
-    if (!pastedKeyFits(key)) {
-      save.refuse(refused(PROVIDER_KEY_REJECTION.INVALID));
+    const keyKind = token ? PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN : PROVIDER_KEY_KIND.API_KEY;
+    const checked = validatePastedKey(trimmed, { provider, kind: keyKind });
+
+    if (!checked.ok) {
+      count(PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT, {
+        provider,
+        credential_kind: token ? CREDENTIAL_SAVE_KIND.SETUP_TOKEN : CREDENTIAL_SAVE_KIND.API_KEY,
+        rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+        rejection_reason: checked.reason,
+      });
+      save.refuse(pastedKeyRejectionWords({ provider, kind: keyKind }, checked));
 
       return;
     }
@@ -85,8 +98,8 @@ export function AgentKeyPaste({
     const sent = () =>
       acts[ACT_KIND.PROVIDER_KEYS_SAVE](
         token
-          ? { provider, kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, key, add: true }
-          : { provider, key },
+          ? { provider, kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN, key: checked.key, add: true }
+          : { provider, key: checked.key },
       );
 
     const refusedIn = (answer: Awaited<ReturnType<typeof sent>>) =>

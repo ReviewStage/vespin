@@ -2,9 +2,10 @@ import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-
 import { ACT_KIND } from "@repo/host/acts";
 import type { EditHistory } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { renderEditHistoryMarkdown } from "./edit-history-body.js";
 
 export interface EditedChatMessage {
   readonly id: string;
@@ -16,6 +17,7 @@ export interface EditedChatMessage {
 export function useChatEditHistory(
   agentId: string,
   message: EditedChatMessage,
+  author?: ReactNode,
 ): EditHistory | undefined {
   const [opened, setOpened] = useState(false);
   const { id, authorName, text, editedAt } = message;
@@ -45,5 +47,12 @@ export function useChatEditHistory(
     if (failed) void versions.refetch();
   };
 
-  return { by: authorName, current: { text, writtenAt: editedAt }, read, onOpen };
+  return {
+    by: authorName,
+    author,
+    renderBody: renderEditHistoryMarkdown,
+    current: { text, writtenAt: editedAt },
+    read,
+    onOpen,
+  };
 }

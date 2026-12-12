@@ -23,7 +23,7 @@ import {
   chatReactionWords,
 } from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
-import type { MessagePreview } from "@repo/features/message-preview-wire";
+import { MESSAGE_PREVIEW_BOUNDS, type MessagePreview } from "@repo/features/message-preview-wire";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
@@ -320,8 +320,6 @@ const MESSAGE_CARD_ELEMENT = {
   TAG: "app-message-card",
   TARGET: "to",
 } as const;
-
-const MAX_MESSAGE_CARDS = 3;
 
 const PICTURE_ROW_ELEMENT = {
   TAG: "app-pictures",
@@ -624,7 +622,7 @@ function markMessageCards(
   definitions: ReadonlyMap<string, MarkdownNode>,
 ): void {
   withoutRawMessageElements(tree);
-  cardsIn(tree, definitions, { left: MAX_MESSAGE_CARDS });
+  cardsIn(tree, definitions, { left: MESSAGE_PREVIEW_BOUNDS.MAX_CARDS });
 }
 
 function markLinks(tree: MarkdownNode): void {
@@ -811,11 +809,21 @@ function quotedWords(text: string): ReactNode {
 
 function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
   const inside = useContext(InsideMessageCard);
+  const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
 
   if (inside) return null;
 
-  return <MessageLinkCard target={target} drawing={{ face: authorFace, words: quotedWords }} />;
+  return (
+    <MessageLinkCard
+      target={target}
+      drawing={{
+        face: authorFace,
+        chip: (href, label) => linkChip(href, label, doors) ?? label,
+        words: quotedWords,
+      }}
+    />
+  );
 }
 
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {

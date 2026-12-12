@@ -53,6 +53,7 @@ import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
+import { resolvedChiefOfStaffCheckInPrompt } from "../agents/chief-of-staff.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { type StartServices, type StartWhere, startAgent } from "../agents/coder-host/start.js";
 import { steerAgent } from "../agents/coder-host/steer.js";
@@ -239,9 +240,11 @@ function automationStart(
   automation: Automation,
   run: ActedRun,
   access: GitHubAccess,
+  taskName?: string,
+  prompt: string = automation.action.prompt,
 ): AutomationStart {
   const lines = [
-    automation.action.prompt,
+    prompt,
     "---",
     `${PRODUCT_NAME} started this run for the automation "${automation.name}" because ${firingSentence(automation, run)}. No one is watching it as it runs: decide on your own, and post a thread only for what needs the developer.`,
     ...githubEventLines(run, access),
@@ -261,8 +264,9 @@ function automationStart(
     origin: {
       name: automation.name,
       firing: run.firing,
-      prompt: automation.action.prompt,
+      prompt,
       ...(body == null ? undefined : { body: handedBody(body, room) }),
+      ...(taskName === undefined ? undefined : { taskName }),
     },
   };
 }
@@ -361,6 +365,8 @@ const steerClaimed = Effect.fnUntraced(function* (
     ? cause.success.origins.map((each) => each.originId)
     : [];
 
+  const prompt = resolvedChiefOfStaffCheckInPrompt(automation, found.value);
+
   const sent = yield* Effect.result(
     steerAgent(
       agentSessions.success,
@@ -368,8 +374,8 @@ const steerClaimed = Effect.fnUntraced(function* (
       automation.userId,
       found.value,
       {
-        text: automationStart(automation, run, found.value.githubAccess).prompt,
-        serverWords: automation.action.prompt,
+        text: automationStart(automation, run, found.value.githubAccess, undefined, prompt).prompt,
+        serverWords: prompt,
         clientKey: run.id,
         sender: {
           kind: MESSAGE_SENDER.AUTOMATION,
@@ -522,7 +528,7 @@ const runTaskOf = Effect.fnUntraced(function* (
   automation: Automation,
   run: ActedRun,
   repository: string | null,
-  standing: boolean,
+  name: string,
   cause: WorkCause,
 ) {
   const { userId } = automation;
@@ -533,9 +539,7 @@ const runTaskOf = Effect.fnUntraced(function* (
       const made = yield* createTaskOnce(userId, {
         id,
         organizationId: automation.organizationId,
-        name: standing
-          ? automation.name
-          : `${automation.name} · ${runStartWords(automation, run.firedAt)}`,
+        name,
         repository,
         githubAccess: GITHUB_ACCESS.APP,
         status: TASK_STATUS.IN_PROGRESS,
@@ -568,9 +572,21 @@ const startRunAgent = Effect.fnUntraced(function* (
 
   if (repository === undefined)
     return yield* failedRun(run, AUTOMATION_RUN_REASON.REPOSITORY_CHANGED);
-  const handed = automationStart(automation, run, GITHUB_ACCESS.APP);
+  const standing = Option.isSome(adopting);
+  const title = standing ? undefined : subjectTitle(run.firing);
+
+  const fallbackTaskName =
+    standing || title !== undefined
+      ? undefined
+      : `${automation.name} · ${runStartWords(automation, run.firedAt)}`;
+
+  const initialTaskName = standing
+    ? automation.name
+    : (title ?? fallbackTaskName ?? automation.name);
+
+  const handed = automationStart(automation, run, GITHUB_ACCESS.APP, fallbackTaskName);
   const cause = yield* runCause(run.id);
-  const taskId = yield* runTaskOf(automation, run, repository, Option.isSome(adopting), cause);
+  const taskId = yield* runTaskOf(automation, run, repository, initialTaskName, cause);
 
   if (Option.isNone(taskId)) return yield* failedRun(run, AUTOMATION_RUN_REASON.CREATOR_LEFT);
   const where: StartWhere = { taskId: taskId.value };
@@ -589,10 +605,8 @@ const startRunAgent = Effect.fnUntraced(function* (
       automationOrigin: handed.origin,
       automationRunId: run.id,
       cause:
-        Option.isSome(adopting) && run.firing.kind === AUTOMATION_FIRING.MANUAL
-          ? ASKED_STANDING_CAUSE
-          : cause,
-      title: Option.isSome(adopting) ? undefined : subjectTitle(run.firing),
+        standing && run.firing.kind === AUTOMATION_FIRING.MANUAL ? ASKED_STANDING_CAUSE : cause,
+      title,
     }),
   );
 

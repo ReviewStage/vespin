@@ -250,6 +250,18 @@ const deploymentEnvironment = Effect.map(
   Option.getOrUndefined,
 );
 
+const paysOnStandIn = (
+  userId: string,
+  provider: ModelProvider,
+  environment: AccountKeyEnvironment | undefined,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> =>
+  environment === undefined
+    ? Effect.succeed(false)
+    : Effect.map(
+        previewKeysOf(userId, environment),
+        (standIns) => standIns[provider] !== undefined,
+      );
+
 type RuntimeChoiceFailure = StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable;
 
 type PlacedAgent = SandboxedAgent & { readonly deviceId?: string | null | undefined };
@@ -262,6 +274,8 @@ const providerRuntimeChoice = Effect.fnUntraced(function* (
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const deployment = yield* deploymentEnvironment;
   const environment = deployment === undefined ? undefined : keyEnvironmentOn(place, deployment);
+
+  if (yield* paysOnStandIn(userId, provider, environment)) return onApiKey(provider);
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   if (plans.length > 0) return onPlan(provider);
@@ -661,6 +675,16 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
   if (runsInSandbox(agent)) {
+    const deployment = yield* deploymentEnvironment;
+    const environment = deployment === undefined ? undefined : keyEnvironmentOn(agent, deployment);
+
+    if (yield* paysOnStandIn(userId, provider, environment)) {
+      const onStandIn: TurnPayer = { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
+      yield* recordAgentPayer(userId, agent.id, onStandIn.payer, null);
+
+      return onStandIn;
+    }
+
     return yield* turnPayerOf(userId, agent.id, provider, yield* keyReachOf(userId, agent));
   }
 

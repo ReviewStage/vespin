@@ -1,0 +1,735 @@
+// @vitest-environment jsdom
+
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingTokensAnswer,
+} from "@repo/features/billing-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  WORKSPACE_ROLE,
+  type Workspace,
+  type WorkspaceMember,
+} from "@repo/features/workspace-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
+import { withQueryClient } from "../testing/copy-feedback.js";
+import { formatHoursTick, formatSandboxHours, formatUsdTick } from "./usage-format.js";
+import { UsagePage } from "./usage-page.js";
+
+const ACME: Workspace = {
+  id: "workspace-acme",
+  name: "Acme",
+  role: WORKSPACE_ROLE.OWNER,
+  github: null,
+};
+
+const MEMBERS: readonly WorkspaceMember[] = [
+  {
+    userId: "user-maya",
+    name: "Maya Okafor",
+    email: "maya@example.com",
+    role: WORKSPACE_ROLE.OWNER,
+  },
+  {
+    userId: "user-theo",
+    name: "Theo Lindqvist",
+    email: "theo@example.com",
+    role: WORKSPACE_ROLE.MEMBER,
+  },
+  {
+    userId: "user-priya",
+    name: "Priya Raman",
+    email: "priya@example.com",
+    role: WORKSPACE_ROLE.MEMBER,
+  },
+];
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+});
+
+function tokensAnswer(from: string, to: string, userId: string | undefined): BillingTokensAnswer {
+  const allRows: BillingTokensAnswer["rows"] = [
+    {
+      userId: "user-maya",
+      model: "anthropic/claude-opus-5.5",
+      turns: 10,
+      inputTokens: 40_000,
+      outputTokens: 10_000,
+      cachedInputTokens: 20_000,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      listPriceMicroUsd: 1_000_000,
+    },
+    {
+      userId: "user-theo",
+      model: "openai/gpt-6-astra",
+      turns: 4,
+      inputTokens: 8_000,
+      outputTokens: 2_000,
+      cachedInputTokens: 4_000,
+      cacheWriteTokens: 0,
+      reasoningTokens: 0,
+      listPriceMicroUsd: 200_000,
+    },
+  ];
+
+  const rows = userId === undefined ? allRows : allRows.filter((row) => row.userId === userId);
+  const empty = rows.length === 0;
+
+  return {
+    month: to.slice(0, 7),
+    from,
+    to,
+    months: [to.slice(0, 7)],
+    generatedAt: Date.parse(`${to}T12:00:00Z`),
+    days: rows.map((row) => ({
+      day: to,
+      userId: row.userId,
+      model: row.model,
+      tokens: row.inputTokens + row.outputTokens,
+    })),
+    sandboxDays: empty
+      ? []
+      : userId === "user-theo"
+        ? [
+            {
+              day: to,
+              userId: "user-theo",
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              billedMinutes: 90,
+            },
+          ]
+        : [
+            {
+              day: to,
+              userId: "user-maya",
+              source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+              billedMinutes: 150,
+            },
+            {
+              day: to,
+              userId: "user-maya",
+              source: BILLING_TOKEN_SOURCE.MANAGER,
+              billedMinutes: 60,
+            },
+            ...(userId === undefined
+              ? [
+                  {
+                    day: to,
+                    userId: "user-theo",
+                    source: BILLING_TOKEN_SOURCE.AUTOMATION,
+                    billedMinutes: 90,
+                  },
+                ]
+              : []),
+          ],
+    repositories: empty
+      ? []
+      : userId === "user-theo"
+        ? [
+            {
+              repository: "acme/api",
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+          ]
+        : [
+            {
+              repository: "acme/relay",
+              inputTokens: 40_000,
+              outputTokens: 10_000,
+              cachedInputTokens: 20_000,
+            },
+          ],
+    sources: empty
+      ? []
+      : userId === "user-theo"
+        ? [
+            {
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              agents: 2,
+              turns: 4,
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+          ]
+        : [
+            {
+              source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+              agents: 5,
+              turns: 8,
+              inputTokens: 32_000,
+              outputTokens: 8_000,
+              cachedInputTokens: 16_000,
+            },
+            {
+              source: BILLING_TOKEN_SOURCE.MANAGER,
+              agents: 1,
+              turns: 2,
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+            {
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              agents: 2,
+              turns: 4,
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+          ],
+    agents: empty
+      ? []
+      : userId === "user-theo"
+        ? [
+            {
+              agentId: "agent-theo",
+              title: "Flaky export test",
+              repository: "acme/api",
+              userId: "user-theo",
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+          ]
+        : [
+            {
+              agentId: "agent-maya",
+              title: "Reconnect backoff",
+              repository: "acme/relay",
+              userId: "user-maya",
+              inputTokens: 40_000,
+              outputTokens: 10_000,
+              cachedInputTokens: 20_000,
+            },
+          ],
+    rows,
+  };
+}
+
+function activityAnswer(
+  from: string,
+  to: string,
+  userId: string | undefined,
+): BillingActivityAnswer {
+  const allMembers = [
+    { userId: "user-maya", agentsStarted: 12, pullRequestsMerged: 6 },
+    { userId: "user-theo", agentsStarted: 3, pullRequestsMerged: 1 },
+  ];
+
+  const picked =
+    userId === undefined ? undefined : allMembers.find((each) => each.userId === userId);
+
+  const empty = userId !== undefined && picked === undefined;
+
+  return {
+    month: to.slice(0, 7),
+    from,
+    to,
+    agentsStarted: empty ? 0 : (picked?.agentsStarted ?? 15),
+    pullRequestsMerged: empty ? 0 : (picked?.pullRequestsMerged ?? 7),
+    generatedAt: Date.parse(`${to}T12:00:00Z`),
+    calendar: [{ day: to, agentsStarted: empty ? 0 : (picked?.agentsStarted ?? 15) }],
+    members: userId === undefined ? allMembers : picked === undefined ? [] : [picked],
+    repositories: empty
+      ? []
+      : userId === "user-theo"
+        ? [{ repository: "acme/api", agentsStarted: 3, pullRequestsMerged: 1 }]
+        : [{ repository: "acme/relay", agentsStarted: 12, pullRequestsMerged: 6 }],
+  };
+}
+
+function mountUsage(workspace: Workspace) {
+  const asked: { kind: string; userId: string | undefined }[] = [];
+
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+        asked.push({ kind: request.kind, userId });
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+        asked.push({ kind: request.kind, userId });
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: activityAnswer(from, to, userId),
+        });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace }))));
+
+  return { container, asked };
+}
+
+test("a manager filters Overview, Breakdown, and Activity by person and hides the Member tab while filtered", async () => {
+  const { container, asked } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("60K");
+    expect(container.textContent).toContain("Opus 5.5");
+    expect(container.textContent).toContain("GPT 6 Astra");
+  });
+
+  const memberTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Member",
+  );
+
+  expect(memberTab).toBeDefined();
+  act(() => memberTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Maya Okafor");
+    expect(container.textContent).toContain("Theo Lindqvist");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  expect(picker).not.toBeNull();
+  act(() => picker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("10K");
+    expect(container.textContent).toContain("GPT 6 Astra");
+    expect(container.textContent).not.toContain("Opus 5.5");
+  });
+
+  expect(
+    Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Member",
+    ),
+  ).toBeUndefined();
+
+  expect(
+    asked.some(
+      (request) =>
+        request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS && request.userId === "user-theo",
+    ),
+  ).toBe(true);
+  expect(
+    asked.some(
+      (request) =>
+        request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY && request.userId === "user-theo",
+    ),
+  ).toBe(true);
+});
+
+test("a non-manager member sees no person filter", async () => {
+  const { container } = mountUsage({ ...ACME, role: WORKSPACE_ROLE.MEMBER });
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+  });
+
+  expect(container.querySelector('button[aria-label^="Person:"]')).toBeNull();
+});
+
+test("shows the Source breakdown tab and updates it when filtered by person", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("60K");
+  });
+
+  const sourceTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Source",
+  );
+
+  expect(sourceTab).toBeDefined();
+  act(() => sourceTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Interactive");
+    expect(container.textContent).toContain("Managers");
+    expect(container.textContent).toContain("Automations");
+    expect(container.textContent).toContain("5 agents · 8 turns");
+    expect(container.textContent).toContain("1 Manager · 2 turns");
+    expect(container.textContent).toContain("2 agents · 4 turns");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Automations");
+    expect(container.textContent).not.toContain("Interactive");
+    expect(container.textContent).not.toContain("Managers");
+  });
+});
+
+test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Est. API value");
+    expect(container.textContent).toContain("~$1.20");
+    expect(container.textContent).toContain("Public API list rates · not billed by Vespin");
+    expect(container.textContent).toContain("Daily usage");
+    expect(container.textContent).toContain("Breakdown");
+    expect(container.textContent).toContain("10 turns · 50% cached");
+    expect(container.textContent).toContain("~$1.00");
+    expect(container.textContent).toContain("~$0.20");
+  });
+
+  const apiValueToggle = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Est. API value",
+  );
+
+  expect(apiValueToggle).toBeDefined();
+  act(() => apiValueToggle?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain(
+      "Estimated API list-price value allocated by daily tokens (UTC) · not billed by Vespin.",
+    );
+  });
+
+  const memberTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Member",
+  );
+
+  act(() => memberTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("12 agents · 6 merged · 50% cached");
+    expect(container.textContent).toContain("~$1.00");
+  });
+});
+
+test("shows filtered empty state with one-click reset when a person has no usage", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const priyaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Priya Raman"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => priyaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("No usage for Priya Raman in these days");
+  });
+
+  const resetButton = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Show everyone",
+  );
+
+  expect(resetButton).toBeDefined();
+  act(() => resetButton?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+    expect(container.textContent).toContain("~$1.20");
+  });
+});
+
+test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+        const current = tokensAnswer(from, to, userId);
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: {
+            ...current,
+            months: ["2026-01", to.slice(0, 7)],
+            rows: from < "2026-11-01" ? [] : current.rows,
+            days: from < "2026-11-01" ? [] : current.days,
+            sandboxDays: from < "2026-11-01" ? [] : current.sandboxDays,
+          },
+        });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: activityAnswer(from, to, userId),
+        });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace: ACME }))));
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("~$1.20");
+    expect(container.textContent).toContain("+$1.20 against the 30 days before");
+    expect(container.textContent).toContain("5 h");
+    expect(container.textContent).toContain("+5 h against the 30 days before");
+  });
+
+  expect(container.textContent).not.toContain("1,200,000");
+  expect(container.textContent).not.toContain("+300 against");
+});
+
+test("switching between members does not flash a false empty state while loading", async () => {
+  let resolveTheo: ((answer: FakeActAnswer) => void) | undefined;
+
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        if (userId === "user-theo") {
+          return new Promise<FakeActAnswer>((resolve) => {
+            resolveTheo = resolve;
+          });
+        }
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: activityAnswer(from, to, userId),
+        });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace: ACME }))));
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const mayaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Maya Okafor"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => mayaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("50K");
+  });
+
+  const mayaPicker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: Maya Okafor"]',
+  );
+
+  act(() => mayaPicker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(resolveTheo).toBeDefined();
+  });
+
+  expect(container.textContent).not.toContain("No usage for Theo Lindqvist");
+
+  act(() =>
+    resolveTheo?.({
+      status: FAKE_ANSWER.DONE,
+      value: tokensAnswer("2026-11-01", "2026-11-30", "user-theo"),
+    }),
+  );
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("GPT 6 Astra");
+  });
+});
+
+test("formatUsdTick distinguishes cent-scale values from zero", () => {
+  expect(formatUsdTick(0)).toBe("$0");
+  expect(formatUsdTick(0.001)).toBe("<$0.01");
+  expect(formatUsdTick(0.02)).toBe("~$0.02");
+  expect(formatUsdTick(0.5)).toBe("~$0.50");
+  expect(formatUsdTick(2)).toBe("~$2");
+  expect(formatUsdTick(1500)).toBe("~$1.5K");
+});
+
+test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, respecting person filter", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Cloud sandbox hours");
+    expect(container.textContent).toContain("5 h");
+    expect(container.textContent).toContain("Settings › Billing");
+    expect(
+      container.querySelector('[title="Billed at cost in Settings › Billing"]'),
+    ).not.toBeNull();
+  });
+
+  const sandboxToggle = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Sandbox hrs",
+  );
+
+  expect(sandboxToggle).toBeDefined();
+  act(() => sandboxToggle?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Cloud sandbox compute hours by source per day (UTC).");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("1.5 h");
+  });
+
+  const theoPicker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: Theo Lindqvist"]',
+  );
+
+  act(() => theoPicker?.click());
+
+  const priyaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Priya Raman"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => priyaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("0 h");
+    expect(container.textContent).toContain("No cloud sandbox hours for Priya Raman in these days");
+  });
+});
+
+test("formatSandboxHours and formatHoursTick format zero, sub-tenth, decimal, and large hours", () => {
+  expect(formatSandboxHours(undefined)).toBe("—");
+  expect(formatSandboxHours(0)).toBe("0 h");
+  expect(formatSandboxHours(1)).toBe("<0.1 h");
+  expect(formatSandboxHours(90)).toBe("1.5 h");
+  expect(formatSandboxHours(300)).toBe("5 h");
+  expect(formatHoursTick(0)).toBe("0 h");
+  expect(formatHoursTick(0.02)).toBe("<0.1 h");
+  expect(formatHoursTick(2.5)).toBe("2.5 h");
+  expect(formatHoursTick(1500)).toBe("1.5K h");
+});

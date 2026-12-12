@@ -9,6 +9,7 @@ import { device } from "@repo/database/schemas/device";
 import { sandboxRequest } from "@repo/database/schemas/device-agent";
 import { DEVICE_ARCH, type DeviceAgentObject } from "@repo/features/device-agent-wire";
 import {
+  SANDBOX_FAILURE_CODE,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
@@ -37,6 +38,7 @@ export interface FakeMac {
   readonly vms: Map<string, FakeVmState>;
   readonly seen: MacSeen[];
   readonly refuses: Set<string>;
+  refusesUncoded: boolean;
   readonly silentOn: Set<string>;
   knowsPause: boolean;
   createsSessionless: boolean;
@@ -55,7 +57,15 @@ function answerOf(mac: FakeMac, name: string, kind: string): SandboxOutcome {
   const DONE = SANDBOX_OUTCOME.DONE;
   const KIND = SANDBOX_REQUEST_KIND;
 
-  if (mac.refuses.has(kind)) return { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" };
+  if (mac.refuses.has(kind)) {
+    return mac.refusesUncoded
+      ? { outcome: SANDBOX_OUTCOME.FAILED, reason: "busy" }
+      : {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.SMOLVM_REFUSED,
+          reason: "busy",
+        };
+  }
 
   if (kind === KIND.CREATE) {
     const made = booted(mac, name);
@@ -138,6 +148,7 @@ export const fakeMac = (): FakeMac => ({
   seen: [],
   refuses: new Set(),
   silentOn: new Set(),
+  refusesUncoded: false,
   knowsPause: true,
   createsSessionless: false,
   boots: 0,

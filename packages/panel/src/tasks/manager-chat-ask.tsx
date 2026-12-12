@@ -16,7 +16,10 @@ import {
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
-import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
+import {
+  chatRowThreadReplies,
+  type PendingThreadReply,
+} from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
@@ -114,6 +117,7 @@ export function useThreadReplies(
   root: string,
   replies: readonly ManagerChatLine[],
   summary?: ManagerChatThreadSummary | undefined,
+  sending?: readonly PendingThreadReply[] | undefined,
 ): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
   const messages = replies.map(({ message }) => message);
@@ -127,7 +131,7 @@ export function useThreadReplies(
     },
   );
 
-  return chatRowThreadReplies(messages, threadAsks, summary);
+  return chatRowThreadReplies(messages, threadAsks, summary, sending);
 }
 
 function readerAskOf(
@@ -261,6 +265,7 @@ export function ItemReplyBox({
   skills,
   keywords,
   replyScope,
+  takesFocus,
 }: {
   inbox: TaskInboxControl;
   agents: AgentsControl;
@@ -271,6 +276,7 @@ export function ItemReplyBox({
   skills: SkillSource | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
+  takesFocus?: boolean | undefined;
 }): React.JSX.Element {
   const pane = useRef<HTMLDivElement>(null);
   const wordsAlone = ask?.type === INBOX_ASK.ANSWER && ask.fields === undefined;
@@ -323,6 +329,7 @@ export function ItemReplyBox({
         skills={skills}
         keywords={keywords}
         replyScope={replyScope}
+        takesFocus={takesFocus}
         onUnarchiveAgent={() => agents.onArchive(item.agentId, false)}
       />
     </div>
@@ -333,6 +340,7 @@ export type ThreadSender = (
   text: string,
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
+  showLinked?: true,
 ) => void;
 
 function AskBox({
@@ -342,6 +350,7 @@ function AskBox({
   agent,
   replyScope,
   inThread,
+  takesFocus,
 }: {
   asks: ManagerAsks;
   item: InboxItem;
@@ -349,6 +358,7 @@ function AskBox({
   agent: AgentSummary;
   replyScope: RefObject<HTMLElement | null>;
   inThread: ThreadSender;
+  takesFocus?: boolean | undefined;
 }): React.JSX.Element {
   const { inbox: asked, agents, readerId } = asks;
   const writer = useDraftWriter();
@@ -356,23 +366,27 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken) => {
+      onMessage: (on, draft, taken, showLinked) => {
         const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken);
+          asked.onMessage(on, draft, taken, showLinked);
 
           return;
         }
 
         const place = asked.placeOf(on);
         writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
-        inThread(message.text, message.attachments, (went) =>
-          writer.update(place, (was) => ({
-            ...was,
-            text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
-            attachments: [...went.attachments, ...was.attachments],
-          })),
+        inThread(
+          message.text,
+          message.attachments,
+          (went) =>
+            writer.update(place, (was) => ({
+              ...was,
+              text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
+              attachments: [...went.attachments, ...was.attachments],
+            })),
+          showLinked,
         );
         taken?.();
       },
@@ -393,6 +407,7 @@ function AskBox({
         skills={agents.readSkills}
         keywords={agents.keywords}
         replyScope={replyScope}
+        takesFocus={takesFocus}
       />
     </InboxPictures>
   );
@@ -428,6 +443,7 @@ export function ChatThreadBox({
   chatBox,
   inThread,
   askAt,
+  takesFocus,
 }: {
   messages: readonly string[];
   shown: boolean;
@@ -436,6 +452,7 @@ export function ChatThreadBox({
   chatBox: ReactNode;
   inThread: ThreadSender;
   askAt?: HTMLElement | null | undefined;
+  takesFocus?: boolean | undefined;
 }): ReactNode {
   const asks = useContext(ManagerAsksContext);
   const asking = asks === undefined ? undefined : readerAskOf(asks, messages);
@@ -481,6 +498,7 @@ export function ChatThreadBox({
             agent={agent}
             replyScope={replyScope}
             inThread={inThread}
+            takesFocus={takesFocus}
           />
         </MovingBox>
       )}

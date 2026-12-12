@@ -77,6 +77,7 @@ import {
   useAdminDoor,
   useAutomationsDoor,
   useBoardDoor,
+  useDraftsDoor,
   useInboxDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
@@ -469,6 +470,7 @@ function usePlaceCommands(
   const board = useBoardDoor(tasks);
   const admin = useAdminDoor(tasks);
   const automations = useAutomationsDoor(tasks);
+  const drafts = useDraftsDoor(tasks);
   const inbox = useInboxDoor(tasks);
 
   const overTasks = (door: () => void) =>
@@ -508,6 +510,12 @@ function usePlaceCommands(
   useAppCommand(
     APP_COMMAND.INBOX,
     pastGate && tasks.signedIn && inboxOn ? () => overTasks(inbox.open) : undefined,
+  );
+  useAppCommand(
+    APP_COMMAND.DRAFTS,
+    pastGate && tasks.signedIn && tasks.workspace !== undefined
+      ? () => overTasks(drafts.open)
+      : undefined,
   );
   useAppCommand(
     APP_COMMAND.TASKS,
@@ -1293,10 +1301,7 @@ export function ShellPlaces(): React.JSX.Element {
   const inboxOpen = bar.inbox.open;
   const boardOpen = bar.place === ROUTED_PLACE.BOARD;
 
-  const agentPageShown = tasks.agentView.agentId !== undefined && !inboxOpen;
-
-  const agentItemOpen = agentPageShown && tasks.sidePanel.strip.length > 0;
-  const panelToggle = (descriptionToggle || agentItemOpen) && room !== SHELL_ROOM.NARROW;
+  const panelToggle = descriptionToggle && room !== SHELL_ROOM.NARROW;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
@@ -1382,6 +1387,7 @@ export function ShellPlaces(): React.JSX.Element {
                   room,
                   tasks.shown,
                   tasks.sidePanel.open,
+                  tasks.sidePanel.tab,
                   tasks.sidePanel.fullScreen,
                   tasks.sidePanel.width,
                   tasks.typedNames,

@@ -147,17 +147,48 @@ function useFeedEntries(scope: FeedScope): FeedEntriesRead {
   };
 }
 
+export interface InboxFeedRead {
+  readonly standing: HeldStanding;
+  readonly retry: () => void;
+  readonly retryThreads: (() => void) | undefined;
+}
+
 interface InboxNeedsYouRead {
   readonly entries: readonly PhoneFeedEntry[];
   readonly landed: boolean;
+  readonly read: InboxFeedRead;
+}
+
+function useInboxRetry(
+  inbox: HeldStanding,
+  threads: HeldStanding,
+  retryThreads: () => void,
+): () => void {
+  const acts = useHostActs();
+
+  return useCallback(() => {
+    if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
+
+    if (inbox === HELD_STANDING.NEVER_FAILED)
+      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
+        console.error("The Inbox was not read again.", cause),
+      );
+  }, [threads, retryThreads, inbox, acts]);
 }
 
 export function useInboxNeedsYou(): InboxNeedsYouRead {
-  const { entries, groupsRead, threads } = useFeedEntries(TAB_BADGE_SCOPE);
+  const { entries, groupsRead, threads, retryThreads } = useFeedEntries(TAB_BADGE_SCOPE);
   const inbox = useInboxStanding(groupsRead);
   const landed = standingHolds(inbox) && threads !== HELD_STANDING.NEVER;
+  const { list, threadsFailed } = inboxFeedStanding(inbox, threads);
+  const retry = useInboxRetry(inbox, threads, retryThreads);
 
-  return useMemo(() => ({ entries, landed }), [entries, landed]);
+  const read = useMemo(
+    () => ({ standing: list, retry, retryThreads: threadsFailed ? retryThreads : undefined }),
+    [list, retry, threadsFailed, retryThreads],
+  );
+
+  return useMemo(() => ({ entries, landed, read }), [entries, landed, read]);
 }
 
 export function useInboxTabBadge(): number {
@@ -206,18 +237,9 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
     retryOlder,
   } = useFeedEntries({ failures: true, agent });
 
-  const acts = useHostActs();
   const inbox = useInboxStanding(read);
   const { list: drawnFrom, threadsFailed } = inboxFeedStanding(inbox, threads);
-
-  const retry = useCallback(() => {
-    if (threads === HELD_STANDING.NEVER_FAILED) retryThreads();
-
-    if (inbox === HELD_STANDING.NEVER_FAILED)
-      acts[ACT_KIND.AGENTS_INBOX_ITEMS_RETRY]().catch((cause: unknown) =>
-        console.error("The Inbox was not read again.", cause),
-      );
-  }, [threads, retryThreads, inbox, acts]);
+  const retry = useInboxRetry(inbox, threads, retryThreads);
 
   const away = useAwayFromFront();
   const now = useMinute();

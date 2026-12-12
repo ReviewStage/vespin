@@ -24,6 +24,7 @@ import {
   type AgentInboxAnsweredView,
   type AgentInboxAnswerParams,
   type AgentInboxCloseParams,
+  type AgentInboxHandOffParams,
   type AgentInboxMessagedView,
   type AgentInboxMessageParams,
   type AgentInboxReadAllParams,
@@ -96,6 +97,7 @@ import {
   answeredNow,
   asksOpen,
   closedNow,
+  handedOffNow,
   type InboxReader,
   repliedNow,
   takenBackNow,
@@ -436,11 +438,13 @@ export type AgentClient = Pick<
   | "answerInbox"
   | "closeInbox"
   | "takeBackInbox"
+  | "handOffInbox"
   | "messageInbox"
   | "startInboxThread"
   | "markInboxItemRead"
   | "remindInboxItem"
   | "inboxItemHome"
+  | "rankInboxNow"
   | "markInboxItemUnread"
   | "markInboxItemReadMark"
   | "markInboxRead"
@@ -2193,6 +2197,20 @@ function composed(
       },
     );
 
+    const handedOff = inboxWrite<AgentInboxHandOffParams, AgentInboxAnsweredView>(
+      ({ itemId }) => [itemId],
+      ({ itemId, revision }) => {
+        const [by, at] = [reader(), kernel.now()];
+
+        return {
+          kind: INBOX_CHANGE.SETTLED,
+          itemId,
+          item: (item) => (item.revision === revision ? handedOffNow(item, by, at) : undefined),
+        };
+      },
+      ({ itemId, ...request }, key) => asked(client.handOffInbox(itemId, request, key)),
+    );
+
     const tookBack = inboxWrite<AgentInboxTakeBackParams, AgentInboxTakenBackView>(
       ({ itemId }) => [itemId],
       ({ itemId }) => {
@@ -2305,6 +2323,7 @@ function composed(
       answer: declaredWrite(dependencies.pool, nodded),
       close: declaredWrite(dependencies.pool, closed),
       takeBack: declaredWrite(dependencies.pool, tookBack),
+      handOff: declaredWrite(dependencies.pool, handedOff),
       message: declaredWrite(dependencies.pool, messaged),
       messageOnce,
       messageBeside,
@@ -2545,11 +2564,20 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
-    AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId }) =>
-      asked(client.messagePreview(agentId, messageId)),
+    AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId, holderAgentId, holderMessageId }) =>
+      asked(
+        client.messagePreview(
+          agentId,
+          messageId,
+          holderAgentId === undefined || holderMessageId === undefined
+            ? undefined
+            : { agentId: holderAgentId, messageId: holderMessageId },
+        ),
+      ),
     AGENTS_INBOX_ANSWER: inboxEither(leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: inboxEither(leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: inboxEither(leanWrites.takeBack, wholeWrites.takeBack),
+    AGENTS_INBOX_HAND_OFF: inboxEither(leanWrites.handOff, wholeWrites.handOff),
     AGENTS_INBOX_MESSAGE: declaredAfter(
       keepingKnown,
       messageWritten.messaged(declaredEither(keptLean, leanWrites.message, wholeWrites.message)),
@@ -2563,6 +2591,7 @@ function composed(
     AGENTS_INBOX_READ_STATE: inboxEither(leanWrites.readState, wholeWrites.readState),
     AGENTS_INBOX_REMIND: inboxEither(leanWrites.remind, wholeWrites.remind),
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
+    AGENTS_INBOX_RANK_NOW: (request) => asked(client.rankInboxNow(request)),
     AGENTS_INBOX_OLDER_PAGE: ({ before, workspaceId }) => olderPage(before, workspaceId),
     AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
       threadOlder(itemId, before, workspaceId, continues),

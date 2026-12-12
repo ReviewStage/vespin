@@ -8,12 +8,14 @@ import {
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
   managerChatItems,
   managerThreadItems,
   NO_TOGGLES,
+  saidFileNames,
   sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
@@ -315,6 +317,53 @@ describe("a member's picture in a Manager's chat", () => {
 
     expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
   });
+
+  it("keeps an inline picture as a file pill when edited and saves its marker unescaped", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(11),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "[Picture 1] Can we add this?",
+      attachments: [
+        { id: "picture-1", mediaType: "image/png", name: "Picture 1", width: 1280, height: 800 },
+      ],
+    };
+
+    const [row] = rowsOf([message]);
+
+    expect(row?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (row?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    const runs = typedPillRuns(row.words, saidFileNames(row));
+
+    expect(runs).toEqual([
+      {
+        kind: PILL_RUN.PILL,
+        pill: { kind: PILL_KIND.FILE, name: "Picture 1", markdown: "[Picture 1]" },
+      },
+      { kind: PILL_RUN.WORDS, text: " Can we add this?" },
+    ]);
+
+    const edited = typedRunsMarkdown(
+      runs.map((run) =>
+        run.kind === PILL_RUN.WORDS ? { ...run, text: " Can we add this soon?" } : run,
+      ),
+    );
+
+    expect(edited).toBe("[Picture 1] Can we add this soon?");
+
+    const [after] = rowsOf([{ ...message, text: edited, editedAt: 12_000 }]);
+
+    expect(after?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (after?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    expect(after.drawn).toBeUndefined();
+    expect(after.pictures).toEqual([]);
+    expect(after.wordPictures?.has("Picture 1")).toBe(true);
+  });
 });
 
 describe("a Manager's thread on an ask a member resolved", () => {
@@ -464,5 +513,99 @@ describe("a message another agent sent into an agent's transcript", () => {
       harness: MODEL_PROVIDER.ANTHROPIC,
     });
     expect(sentByAgentIds(items)).toEqual([sender]);
+  });
+});
+
+describe("pending thread replies in a Manager's chat and thread", () => {
+  it("shows 1 reply on the parent message and thread rule immediately while sending, avoids double-counting once confirmed, and rolls back when refused", () => {
+    const root = said(10);
+    const pendingKey = "pending-thread-reply-1";
+
+    const sending = [
+      {
+        clientKey: pendingKey,
+        text: "On it.",
+        sentAt: 5_000,
+        threadRoot: root.id,
+        sentBy: ANSWERER.userId,
+      },
+    ];
+
+    const confirmed: ManagerChatLiveMessage = {
+      ...said(11),
+      clientKey: pendingKey,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "On it.",
+      threadRoot: root.id,
+      createdAt: 5_100,
+    };
+
+    const chatWith = (
+      messages: readonly ManagerChatLiveMessage[],
+      going:
+        | typeof sending
+        | readonly ((typeof sending)[number] & {
+            readonly refused: { readonly failure: "unanswered" };
+          })[],
+    ) => {
+      const view = managerChatView(messages, [], { running: undefined, sending: going });
+
+      return managerChatItems(view, [], {
+        writing: false,
+        readerId: ANSWERER.userId,
+        readerName: ANSWERER.name,
+        toggles: NO_TOGGLES,
+        now: 6_000,
+        pullRequests: [],
+        sending: going,
+      }).filter((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+    };
+
+    const threadRuleWith = (
+      messages: readonly ManagerChatLiveMessage[],
+      going:
+        | typeof sending
+        | readonly ((typeof sending)[number] & {
+            readonly refused: { readonly failure: "unanswered" };
+          })[],
+    ) => {
+      const view = managerChatView(messages, [], { running: undefined, sending: going });
+
+      return managerThreadItems(view, root.id, [], {
+        writing: false,
+        readerId: ANSWERER.userId,
+        readerName: ANSWERER.name,
+        toggles: NO_TOGGLES,
+        now: 6_000,
+        pullRequests: [],
+        sending: going,
+      })?.find(
+        (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.RULE }> =>
+          item.kind === TRANSCRIPT_ITEM.RULE && item.look === undefined,
+      );
+    };
+
+    const pendingMark = threadOf(chatWith([root], sending), 10);
+    expect(pendingMark?.replies).toBe(1);
+    expect(pendingMark?.words).toBe("1 reply");
+    expect(pendingMark?.repliers.map(({ userId }) => userId)).toEqual([ANSWERER.userId]);
+    expect(threadRuleWith([root], sending)?.words).toBe("1 reply");
+
+    const echoedMark = threadOf(chatWith([confirmed, root], sending), 10);
+    expect(echoedMark?.replies).toBe(1);
+    expect(echoedMark?.words).toBe("1 reply");
+    expect(threadRuleWith([confirmed, root], sending)?.words).toBe("1 reply");
+
+    const refused = sending.map((line) => ({
+      ...line,
+      refused: { failure: "unanswered" as const },
+    }));
+
+    const refusedMark = threadOf(chatWith([root], refused), 10);
+    expect(refusedMark?.replies).toBe(0);
+    expect(refusedMark?.words).toBe("");
+    expect(threadRuleWith([root], refused)).toBeUndefined();
   });
 });

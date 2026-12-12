@@ -36,6 +36,18 @@ env:
       - waitForAnimationToEnd
       - takeScreenshot: agents-list
       - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+      - assertNotVisible: "Send the weekly digest"
+      - waitForAnimationToEnd
+      - takeScreenshot: agents-list-managers-collapsed
+      - runFlow:
+          file: subflows/row-menu.yaml
+          env:
+            ROW: "Release manager"
+            ITEM: "Show agents"
+      - tapOn: "Show agents"
+      - scrollUntilVisible:
           element: "Send the weekly digest"
           direction: DOWN
       - assertVisible: "Managers(, 1)?"

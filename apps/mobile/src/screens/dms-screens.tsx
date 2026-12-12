@@ -233,13 +233,14 @@ function sectionMenu(
 }
 
 function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
-  const { folds } = dms;
+  const { folds, shown } = dms;
+  const nested = dms.list.byManager.get(agent.id) ?? NO_AGENTS;
 
   return {
     agent,
-    nested: dms.list.byManager.get(agent.id) ?? NO_AGENTS,
-    open: !folds.group(agent.id),
-    onOpenChange: (open) => folds.onGroup(agent.id, !open),
+    nested,
+    open: folds.managerOpen(agent.id) || nested.some((each) => each.id === shown),
+    onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
   };
 }
 
@@ -349,13 +350,12 @@ export function AgentListSections() {
     <AgentTree
       groups={agentGroups(dms, placing, askIcon, acts)}
       keyOf={(agent) => agent.id}
-      row={(agent, fold) => (
+      row={(agent) => (
         <AgentListRow
           line={{
             agent,
             unread: dms.unread(agent),
             needsYou: dms.needsYou(agent.id),
-            fold,
           }}
           asking={asking}
         />
@@ -367,9 +367,11 @@ export function AgentListSections() {
 function DmsConversations({
   rows,
   folds,
+  shown,
 }: {
   readonly rows: readonly DmRow[];
   readonly folds: DmsShown["folds"];
+  readonly shown: string | undefined;
 }) {
   const asking: AgentAsking = useAgentRowAsk();
   const nestedIds = new Set(rows.flatMap((row) => row.nested.map((nested) => nested.agent.id)));
@@ -384,15 +386,17 @@ function DmsConversations({
           tops: rows.map((row) => ({
             agent: row,
             nested: row.nested,
-            open: !folds.group(row.agent.id),
-            onOpenChange: (open) => folds.onGroup(row.agent.id, !open),
+            open:
+              folds.managerOpen(row.agent.id) ||
+              row.nested.some((nested) => nested.agent.id === shown),
+            onOpenChange: (open) => folds.onManagerOpen(row.agent.id, open),
           })),
         },
       ]}
       keyOf={(row) => row.agent.id}
-      row={(row, fold) => (
+      row={(row) => (
         <AgentListRow
-          line={{ agent: row.agent, unread: row.unread, needsYou: row.needsYou, fold }}
+          line={{ agent: row.agent, unread: row.unread, needsYou: row.needsYou }}
           asking={asking}
           among={nestedIds.has(row.agent.id) ? MANAGER_ROW_AMONG.MANAGERS : MANAGER_ROW_AMONG.DMS}
         />
@@ -453,7 +457,7 @@ function useAgentsListReady(shows: ListShows): void {
 }
 
 function DmsRows({ show }: { readonly show: DmsShow }) {
-  const { dms, read, folds } = useDms();
+  const { dms, read, folds, shown } = useDms();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
@@ -465,6 +469,7 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands
       onSelect={(id) => {
         if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));
@@ -472,7 +477,9 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
       onRefresh={refreshTasks}
       empty={agentsEmpty(shows, show, refreshTasks)}
     >
-      {shows === LIST_SHOWS.ROWS ? <DmsConversations rows={rows} folds={folds} /> : null}
+      {shows === LIST_SHOWS.ROWS ? (
+        <DmsConversations rows={rows} folds={folds} shown={shown} />
+      ) : null}
     </RowList>
   );
 }

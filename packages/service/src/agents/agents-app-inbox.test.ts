@@ -8,6 +8,8 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
+import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
   writeManagerChatMessage,
@@ -33,10 +35,12 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_IMAGE_TYPE,
   INBOX_REPLY,
   INBOX_STATUS,
@@ -49,12 +53,13 @@ import {
   SETUP_CARD,
   setupSettleRefusal,
 } from "@repo/features/inbox-wire";
+import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
 import { MANAGER_CHAT_AUTHOR, managerChatEditAnswerSchema } from "@repo/features/manager-chat-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { SETUP_RESULT } from "@repo/features/tool-call-model";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
-import { EXPERIMENT, SOUND_WHEN } from "@repo/settings";
+import { EXPERIMENT, SOUND_WHEN, WORKING_STYLE } from "@repo/settings";
 import { EXPERIMENT_ANCHOR, SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -115,6 +120,8 @@ import { runReadChatThread } from "./coder-host/manager-chat-tools.js";
 import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
+import { runSkills } from "./skills-tool.js";
+import { runWorkspaceSetup } from "./workspace-setup-tool.js";
 
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -1595,6 +1602,146 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     }),
   );
 
+  it.effect("a skill the Manager removes stays until the member presses Remove on its card", () =>
+    Effect.gen(function* () {
+      const { owner, manager, db, message, run } = yield* managerOpened;
+
+      const installed = yield* installSkill(owner, {
+        owner: { scope: INSTALLED_SKILL_SCOPE.PERSONAL },
+        name: "release-notes",
+        description: "Does release notes.",
+        userInvocable: true,
+        source: { type: INSTALLED_SKILL_SOURCE.TEXT },
+        files: [
+          {
+            path: "SKILL.md",
+            bytes: new TextEncoder().encode("---\nname: release-notes\n---\n# Notes\n"),
+          },
+        ],
+      });
+
+      const id = Option.getOrThrow(installed).id;
+
+      const skills = (input: WireBoundaryInput) =>
+        run(
+          runSkills(managerCall(manager), unparsedWire(input), () =>
+            assert.fail("the sandbox was opened"),
+          ),
+        );
+
+      const listedNames = Effect.map(skills({ action: "list" }), (answered) =>
+        JSON.stringify(answered).includes(id),
+      );
+
+      const asked = yield* skills({ action: "remove", id });
+      assert.equal(asked.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(asked));
+      const before = yield* listedNames;
+
+      const items = yield* db
+        .select({ id: inboxItem.id })
+        .from(inboxItem)
+        .where(eq(inboxItem.agentId, manager.id));
+
+      const itemId = items[0]?.id ?? assert.fail("no card was posted");
+      const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+      yield* message(itemId, {
+        text: "",
+        clientKey: randomUUID(),
+        answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+      });
+
+      assert.deepEqual([before, yield* listedNames], [true, false]);
+    }),
+  );
+
+  it.effect(
+    "the setup tool's remove member posts a card, and only the owner's press removes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, db, message, transcript, run } = yield* managerOpened;
+        yield* joinWorkspace(manager.organizationId, other);
+
+        const memberNow = Effect.map(
+          db
+            .select({ id: member.id })
+            .from(member)
+            .where(
+              and(eq(member.userId, other), eq(member.organizationId, manager.organizationId)),
+            ),
+          (rows) => rows.length === 1,
+        );
+
+        const posted = yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "remove", subject: "members", id: other }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const before = yield* memberNow;
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const pressed = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.deepEqual(
+          {
+            before,
+            pressed: pressed.status,
+            after: yield* memberNow,
+            heard: (yield* transcript()).lines.some((line) => line?.includes(": changed: ")),
+          },
+          { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
+        );
+      }),
+  );
+
+  it.effect("the setup tool's server list never hands the model a server's address", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+
+      yield* addCustomMcpServer({
+        id: randomUUID(),
+        userId: owner,
+        name: "Docs",
+        url: "https://mcp.example.com/sse?key=held-in-the-address",
+        auth: CUSTOM_MCP_AUTH.NONE,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        sealed: undefined,
+        tools: [],
+        at: new Date(0),
+      });
+
+      const listed = JSON.stringify(
+        yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "list", subject: "mcp-servers" }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        [listed.includes("Docs"), listed.includes("mcp.example.com")],
+        [true, false],
+      );
+    }),
+  );
+
   it.effect(
     "an integration not offered to the member's account is left out of list, and its set posts no Connect card",
     () =>
@@ -1615,6 +1762,42 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             cards: cards.length,
           },
           { listed: false, set: SETUP_RESULT.CANT, cards: 0 },
+        );
+      }),
+  );
+
+  it.effect(
+    "a Connect card's reason that names its integration replaces the generic line, and one that does not is refused",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        const reason = "Connect Gmail and I'll watch your inbox for the invite replies.";
+        const unnamed = yield* settings({ action: "set", key: "gmail", reason: "  " });
+        assert.equal(unnamed.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(unnamed));
+        const set = yield* settings({ action: "set", key: "gmail", reason });
+        assert.equal(set.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(set));
+
+        const posted = yield* db
+          .select({ text: inboxMessage.text, ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(eq(inboxItem.agentId, manager.id));
+
+        assert.deepEqual(
+          posted.map(({ text, ask }) => ({ text, ask: { ...ask, destination: undefined } })),
+          [
+            {
+              text: reason,
+              ask: {
+                type: INBOX_ASK.SETUP,
+                card: SETUP_CARD.CONNECT,
+                key: "gmail",
+                title: "Connect Gmail",
+                status: INBOX_ASK_STATUS.OPEN,
+                destination: undefined,
+              },
+            },
+          ],
         );
       }),
   );
@@ -1640,5 +1823,69 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
         [SETUP_RESULT.CANT, SETUP_RESULT.CANT],
       );
     }),
+  );
+
+  it.effect(
+    "loosening workingStyle posts a confirm card, while tightening applies at once with Done",
+    () =>
+      Effect.gen(function* () {
+        const { owner, manager, db, message, settings, settingNow } = yield* managerOpened;
+
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+
+        const loosen = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.AUTONOMOUS,
+        });
+
+        assert.equal(loosen.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no confirm card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const approved = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.equal(approved.status, HOSTED_HTTP_STATUS.OK);
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.AUTONOMOUS);
+
+        const tighten = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.BALANCED,
+        });
+
+        assert.deepEqual(readSetup(tighten).setup, {
+          kind: SETUP_RESULT.DONE,
+          key: "workingStyle",
+          title: "Working style",
+          change: { from: WORKING_STYLE.AUTONOMOUS, to: WORKING_STYLE.BALANCED },
+        });
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.BALANCED);
+
+        const tightenMore = yield* settings({
+          action: "set",
+          key: "workingStyle",
+          value: WORKING_STYLE.CHECK_WITH_ME,
+        });
+
+        assert.deepEqual(readSetup(tightenMore).setup, {
+          kind: SETUP_RESULT.DONE,
+          key: "workingStyle",
+          title: "Working style",
+          change: { from: WORKING_STYLE.BALANCED, to: WORKING_STYLE.CHECK_WITH_ME },
+        });
+        assert.equal(yield* settingNow("workingStyle"), WORKING_STYLE.CHECK_WITH_ME);
+      }),
   );
 });

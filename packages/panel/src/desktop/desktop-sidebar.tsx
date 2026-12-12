@@ -27,6 +27,7 @@ import {
   HoldPress,
   IconButton,
   joinRefs,
+  MENU_HINT_SHOWN,
   NAV_CURRENT,
   NavItem,
   NOTE_LINE_LOOK,
@@ -42,13 +43,13 @@ import {
   ScrollArea,
   SidebarPlaces,
   SidebarRule,
-  STATUS_TONE,
   Tooltip,
   useMenu,
   useResizeEdge,
   useRovingKeys,
   useScrollKept,
 } from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -59,6 +60,7 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { StepGlyph } from "../entities/step-glyph.js";
 import { readFailedShown } from "../failure-report.js";
 import { useFindOpen } from "../find-in-tab.js";
+import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import {
@@ -120,7 +122,6 @@ import {
   sidebarInSight,
   WINDOW_FRAME,
 } from "./sidebar-collapse.js";
-import { SidebarDraftsRow } from "./sidebar-drafts-row.js";
 import { SidebarFoot } from "./sidebar-foot.js";
 import { SidebarInboxRow } from "./sidebar-inbox-row.js";
 import {
@@ -149,6 +150,7 @@ import {
 } from "./sidebar-sections.js";
 import { useWorkspaceRuns } from "./use-automation-runs.js";
 import { useSidebarOpenSpan } from "./use-sidebar-open-span.js";
+import { useWorkspaceDrafts } from "./workspace-drafts.js";
 import { WorkspaceSwitcher, WorkspaceSwitcherSkeleton } from "./workspace-switcher.js";
 
 const WORK_RESERVE = 360;
@@ -330,45 +332,69 @@ const MORE_WORDS = {
   AUTOMATIONS: "Automations",
 } as const;
 
+const DRAFT_NOUN = "draft";
+
+const DRAFTS_NOUN = "drafts";
+
 function SidebarMoreRow({
   inSight,
+  workspaceId,
+  inDrafts,
   inTasks,
   inAutomations,
   failed,
   running,
   disabled,
+  onDrafts,
   onTasks,
   onAutomations,
   onPreload,
 }: {
   inSight: boolean;
+  workspaceId: string | undefined;
+  inDrafts: boolean;
   inTasks: boolean;
   inAutomations: boolean;
   failed: boolean;
   running: number;
   disabled: boolean;
+  onDrafts: () => void;
   onTasks: () => void;
   onAutomations: () => void;
   onPreload: (() => void) | undefined;
 }): React.JSX.Element {
   const preload = usePlacePreload(disabled ? undefined : onPreload);
   const menu = useMenu(inSight && !disabled);
+  const drafts = useWorkspaceDrafts(workspaceId).length;
 
   const groups: (readonly MenuAction[])[] = [
     [
       {
+        label: DRAFTS_AND_SENT_WORDS,
+        icon: <GLYPH.DRAFTS_AND_SENT />,
+        count: drafts,
+        countWords: `${drafts} ${drafts === 1 ? DRAFT_NOUN : DRAFTS_NOUN}`,
+        current: inDrafts,
+        command: APP_COMMAND.DRAFTS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
+        onSelect: onDrafts,
+      },
+      {
         label: MORE_WORDS.TASKS,
         icon: <EntityGlyph kind={ENTITY_KIND.BOARD} />,
-        checked: inTasks,
+        current: inTasks,
         command: APP_COMMAND.TASKS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
         onSelect: onTasks,
       },
       {
         label: MORE_WORDS.AUTOMATIONS,
         icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
-        detail: running > 0 ? `${running} ${RUNNING_NOUN}` : undefined,
-        checked: inAutomations,
+        count: running,
+        countWords: `${running} ${RUNNING_NOUN}`,
+        current: inAutomations,
         command: APP_COMMAND.AUTOMATIONS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
         onSelect: onAutomations,
       },
     ],
@@ -378,8 +404,8 @@ function SidebarMoreRow({
     <>
       <NavItem
         icon={<EllipsisIcon />}
-        current={inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
-        count={{ value: running, noun: RUNNING_NOUN, tone: STATUS_TONE.WORKING }}
+        current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
+        count={{ value: drafts, noun: DRAFTS_NOUN }}
         mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
         disabled={disabled}
         onPointerEnter={preload}
@@ -401,7 +427,6 @@ function SidebarMoreRow({
 }
 
 const HeldInboxRow = memo(SidebarInboxRow);
-const HeldDraftsRow = memo(SidebarDraftsRow);
 const HeldMoreRow = memo(SidebarMoreRow);
 const HeldSidebarFoot = memo(SidebarFoot);
 
@@ -863,14 +888,11 @@ function SidebarColumn({
             onOpenInTab={placeDoors.onInboxInTab}
           />
         ) : null}
-        <HeldDraftsRow
-          workspaceId={tasks.workspace?.id}
-          current={inDrafts}
-          disabled={!tasks.signedIn}
-          onOpen={placeDoors.onDrafts}
-        />
         <HeldMoreRow
           inSight={overlay.inSight}
+          workspaceId={tasks.workspace?.id}
+          inDrafts={inDrafts}
+          onDrafts={placeDoors.onDrafts}
           inTasks={inBoard}
           inAutomations={inAutomations}
           failed={automationFailed}

@@ -11,6 +11,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { type ComposerNote, STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
@@ -28,6 +29,7 @@ import { useWordsOf } from "./box-words.js";
 import { useInboxAcknowledger } from "./inbox-acknowledge.js";
 import { focusMissing } from "./inbox-ask-controls.js";
 import { inboxNoteWords } from "./inbox-model.js";
+import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { ReplyToSelection } from "./reply-to-selection.js";
 import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
@@ -80,6 +82,7 @@ interface AnswerBoxProps {
   skills: SkillSource | undefined;
   keywords: readonly string[];
   replyScope: RefObject<HTMLElement | null>;
+  takesFocus?: boolean | undefined;
   onQuoteDoor?: ((door: ((words: string) => void) | undefined) => void) | undefined;
   onQuoted?: (() => void) | undefined;
   onUnarchiveAgent: () => Promise<ActionResult>;
@@ -96,6 +99,7 @@ function AnswerCard({
   skills,
   keywords,
   replyScope,
+  takesFocus = false,
   onQuoteDoor,
   onQuoted,
   onUnarchiveAgent,
@@ -177,9 +181,30 @@ function AnswerCard({
           }),
         };
 
-  const message = () => {
+  const linked = useLinkedSendAsk({
+    kind: QUOTE_PLACE.THREAD,
+    agentId: item.agentId,
+    messageIds: new Set((item.thread ?? []).map((each) => each.id)),
+  });
+
+  const sendMessage = (draft: InboxDraft, showLinked?: true) => {
     setRefusal(undefined);
-    control.onMessage(item, control.draftOf(item));
+    control.onMessage(item, draft, undefined, showLinked);
+  };
+
+  const message = () => {
+    const asked = control.draftOf(item);
+
+    if (!linked.linkAsk.needed(asked.note)) {
+      sendMessage(asked);
+
+      return;
+    }
+
+    void linked.linkAsk.ask().then((shown) => {
+      if (shown === undefined || control.draftOf(item).note !== asked.note) return;
+      sendMessage(asked, shown ? true : undefined);
+    });
   };
 
   const acknowledge = () => {
@@ -243,7 +268,7 @@ function AnswerCard({
               : INBOX_BOX_WORDS.SEND,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
-        takesFocus={false}
+        takesFocus={takesFocus}
         over={
           archived ? <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} /> : undefined
         }
@@ -262,6 +287,7 @@ function AnswerCard({
         }}
       />
       {quotes ? <ReplyToSelection scope={replyScope} onReply={layQuote} /> : null}
+      {linked.dialog}
     </div>
   );
 }

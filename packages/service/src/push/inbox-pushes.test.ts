@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
 import { createAgent } from "@repo/database/models/agent-store";
@@ -49,7 +49,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { DateTime, Duration, Effect, Layer, Option } from "effect";
+import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
   DUE_CHECK_ACTED,
@@ -58,7 +58,12 @@ import {
 } from "../due-checks/due-check-handler.js";
 import { dueCheckListener } from "../due-checks/due-checks.js";
 import { recordingApnsSender } from "../testing/apns-fake.js";
-import { laterReminderDueCheck, pushSettledTurn, pushThreadPost } from "./inbox-pushes.js";
+import {
+  heldPushDueCheck,
+  laterReminderDueCheck,
+  pushSettledTurn,
+  pushThreadPost,
+} from "./inbox-pushes.js";
 
 const memberAwayPhone = Effect.gen(function* () {
   const userId = `user-${randomUUID()}`;
@@ -250,6 +255,38 @@ it.layer(getTestDB())("a held phone alert", (it) => {
       assert.equal(sender.sent.length, 1);
     }).pipe(
       Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect("sounds once when several are released together", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      yield* stampPresence(userId);
+
+      const turnIds: string[] = [];
+
+      for (const _ of [1, 2, 3]) {
+        const turn = yield* failedTurnOf(userId);
+        yield* pushSettledTurn(turn);
+        turnIds.push(turn.turnId);
+        yield* TestClock.adjust(Duration.seconds(1));
+      }
+
+      yield* TestClock.adjust(Duration.minutes(3));
+      yield* heldPushDueCheck.handle(userId, yield* Clock.currentTimeMillis);
+
+      expect(sender.sent).toHaveLength(3);
+
+      expect(
+        sender.sent
+          .filter(({ payload }) => payload.aps.sound !== undefined)
+          .map(({ payload }) => payload.turnId),
+      ).toEqual([turnIds.at(-1)]);
+    }).pipe(
+      Effect.provideService(DueCheckListener, { heard: () => Effect.void }),
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });

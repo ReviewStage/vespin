@@ -777,6 +777,7 @@ export const agentChatSendRequestSchema = EffectSchema.Struct({
   retry: EffectSchema.optionalKey(EffectSchema.Literal(true)),
   threadRoot: EffectSchema.optionalKey(trimmedText(AGENT_BOUNDS.MAX_KEY_CHARS)),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
+  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments }) =>

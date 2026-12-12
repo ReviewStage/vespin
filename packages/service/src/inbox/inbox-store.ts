@@ -28,6 +28,7 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
@@ -37,7 +38,7 @@ import {
   itemReachableBy,
   itemVisibleTo,
 } from "@repo/database/models/workspace-store";
-import { writeReceiptKept } from "@repo/database/models/write-receipts";
+import { writeReceiptKept, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { agentPullRequest } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -98,6 +99,7 @@ import {
   INBOX_BOUNDS,
   INBOX_FILE_TYPE,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_STATUS_MOVES,
   INBOX_WIRE_VERSION,
@@ -122,6 +124,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { INBOX_RECENT } from "@repo/features/live-wire";
+import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
@@ -1008,7 +1011,10 @@ function deleteMessage(target: {
   readonly clientKey: string;
 }): InboxStoreEffect<void> {
   return Effect.andThen(
-    deletingAttachments(deleteMessageRow(target)),
+    Effect.andThen(
+      deleteThreadMessageQuotes(target),
+      deletingAttachments(deleteMessageRow(target)),
+    ),
     rereadLastWriter({ itemId: target.itemId }),
   );
 }
@@ -1430,12 +1436,7 @@ const findSettledStamps = SqlSchema.findAll({
 });
 
 function accountWaiting(userId: string) {
-  return and(
-    itemVisibleTo(userId),
-    eq(inboxItem.status, INBOX_STATUS.OPEN),
-    not(AGENTS_TURN),
-    not(setAsideFor(userId)),
-  );
+  return and(itemVisibleTo(userId), ASKING, not(AGENTS_TURN), not(setAsideFor(userId)));
 }
 
 function toDoCount(userId: string): SQL<number> {
@@ -2688,6 +2689,8 @@ const findItemHome = SqlSchema.findOneOption({
     agentId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     workspaceId: Schema.String,
+    agentKind: Schema.String,
+    itemKey: Schema.String,
   }),
   execute: ({ userId, itemId }) =>
     Database.use((db) =>
@@ -2696,8 +2699,11 @@ const findItemHome = SqlSchema.findOneOption({
           agentId: inboxItem.agentId,
           taskId: inboxItem.taskId,
           workspaceId: inboxItem.organizationId,
+          agentKind: agentTable.kind,
+          itemKey: inboxItem.key,
         })
         .from(inboxItem)
+        .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
         .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
     ),
 });
@@ -3704,6 +3710,10 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
 }
 
 function waitingOnReader(userId: string): SQL<boolean> {
+  return sql<boolean>`(${ASKING} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
+}
+
+function openOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 
@@ -3788,7 +3798,17 @@ export function readInboxItemHome(
   userId: string,
   itemId: string,
 ): InboxStoreEffect<Option.Option<InboxItemHome>> {
-  return findItemHome({ userId, itemId });
+  return Effect.map(
+    findItemHome({ userId, itemId }),
+    Option.map(({ agentId, taskId, workspaceId, agentKind, itemKey }) => {
+      const messageId =
+        agentKind === AGENT_KIND.MANAGER ? chatAskMessage({ key: itemKey }) : undefined;
+
+      return messageId === undefined
+        ? { agentId, taskId, workspaceId }
+        : { agentId, taskId, workspaceId, messageId };
+    }),
+  );
 }
 
 function markerFound(
@@ -4088,11 +4108,12 @@ const withdrawClose = SqlSchema.findOneOption({
     userId: Schema.String,
     itemId: Schema.String,
     closeKey: Schema.String,
+    closedReason: Schema.NullOr(Schema.String),
     openAsk: Schema.NullOr(Schema.String),
     now: Schema.Date,
   }),
   Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ userId, itemId, closeKey, openAsk, now }) =>
+  execute: ({ userId, itemId, closeKey, closedReason, openAsk, now }) =>
     Database.use((db) =>
       db
         .update(inboxItem)
@@ -4100,6 +4121,7 @@ const withdrawClose = SqlSchema.findOneOption({
           status: INBOX_STATUS.OPEN,
           answerKey: null,
           closedBy: null,
+          closedReason: null,
           settledAt: null,
           updatedAt: now,
           openAskMessageId: openAsk,
@@ -4111,7 +4133,9 @@ const withdrawClose = SqlSchema.findOneOption({
             itemVisibleTo(userId),
             eq(inboxItem.answerKey, closeKey),
             itemMovesTo(INBOX_STATUS.OPEN, [INBOX_STATUS.CLOSED]),
-            isNull(inboxItem.closedReason),
+            closedReason === null
+              ? isNull(inboxItem.closedReason)
+              : eq(inboxItem.closedReason, closedReason),
           ),
         )
         .returning({ id: inboxItem.id }),
@@ -4132,11 +4156,14 @@ const findLatestAsk = SqlSchema.findOneOption({
     ),
 });
 
-function askTheCloseWithdrew(itemId: string): InboxStoreEffect<string | null> {
+function askTheCloseWithdrew(
+  itemId: string,
+  closedReason: string | null,
+): InboxStoreEffect<string | null> {
   return Effect.map(findLatestAsk({ itemId }), (latest) =>
     Option.isSome(latest) &&
     latest.value.ask.status === INBOX_ASK_STATUS.WITHDRAWN &&
-    latest.value.ask.withdrawnReason === undefined
+    latest.value.ask.withdrawnReason === (closedReason ?? undefined)
       ? latest.value.id
       : null,
   );
@@ -4147,12 +4174,21 @@ export function withdrawInboxClose(
   itemId: string,
   closeKey: string,
   receipt: InboxStoreEffect<void> = writeReceiptKept,
+  closedReason: string | null = null,
 ): InboxStoreEffect<Option.Option<InboxItem>> {
   return transactionArmingDueChecks(
     Effect.gen(function* () {
       const now = yield* DateTime.nowAsDate;
-      const openAsk = yield* askTheCloseWithdrew(itemId);
-      const withdrawn = yield* withdrawClose({ userId, itemId, closeKey, openAsk, now });
+      const openAsk = yield* askTheCloseWithdrew(itemId, closedReason);
+
+      const withdrawn = yield* withdrawClose({
+        userId,
+        itemId,
+        closeKey,
+        closedReason,
+        openAsk,
+        now,
+      });
 
       if (Option.isNone(withdrawn)) return Option.none();
       yield* deleteMessage({ itemId, clientKey: closeKey });
@@ -4163,6 +4199,93 @@ export function withdrawInboxClose(
 
       return Option.map(yield* findItem({ userId, itemId }), (row) => storedItem(row, userId).item);
     }),
+  );
+}
+
+const handOffItem = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    itemId: Schema.String,
+    revision: Schema.Number,
+    handOffKey: Schema.String,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ id: Schema.String, txid: Schema.String }),
+  execute: ({ userId, itemId, revision, handOffKey, now }) =>
+    Database.use((db) =>
+      db
+        .update(inboxItem)
+        .set({
+          status: INBOX_STATUS.CLOSED,
+          answerKey: handOffKey,
+          closedBy: userId,
+          closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+          settledAt: now,
+          updatedAt: now,
+          openAskMessageId: null,
+          touched: TOUCHED,
+        })
+        .where(
+          and(
+            eq(inboxItem.id, itemId),
+            itemVisibleTo(userId),
+            openOnReader(userId),
+            eq(inboxItem.revision, revision),
+            itemMovesTo(INBOX_STATUS.CLOSED),
+          ),
+        )
+        .returning({ id: inboxItem.id, txid: CURRENT_TXID }),
+    ),
+});
+
+export function handOffInboxItem(
+  userId: string,
+  itemId: string,
+  revision: number,
+  handOffKey: string,
+): InboxStoreEffect<Option.Option<InboxItemWritten>> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.gen(function* () {
+        const now = yield* DateTime.nowAsDate;
+        const handed = yield* handOffItem({ userId, itemId, revision, handOffKey, now });
+
+        if (Option.isNone(handed)) return Option.none();
+
+        const withdrawn = yield* settleOpenAsks({
+          itemId,
+          except: null,
+          status: INBOX_ASK_STATUS.WITHDRAWN,
+          withdrawnReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+          withdrawnAt: now.getTime(),
+          withdrawnBy: userId,
+        });
+
+        yield* finishSettledAsksLater(withdrawn);
+        yield* upsertRead({ userId, itemId });
+        yield* writeReceiptKept;
+        const { txid } = handed.value;
+
+        return Option.map(yield* findItem({ userId, itemId }), (row) => ({
+          ...storedItem(row, userId).item,
+          txid,
+        }));
+      }),
+    ),
+  );
+}
+
+export function withdrawInboxHandOff(
+  userId: string,
+  itemId: string,
+  handOffKey: string,
+): InboxStoreEffect<Option.Option<InboxItem>> {
+  return withdrawInboxClose(
+    userId,
+    itemId,
+    handOffKey,
+    writeReceiptUndone,
+    INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
   );
 }
 
@@ -5331,7 +5454,10 @@ export function withdrawInboxThread(
   return Effect.flatMap(findItem({ userId, itemId }), (found) =>
     Option.isNone(found)
       ? Effect.void
-      : deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+      : Effect.andThen(
+          deleteThreadMessageQuotes({ itemId, clientKey }),
+          deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+        ),
   );
 }
 

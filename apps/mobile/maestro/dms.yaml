@@ -23,23 +23,27 @@ env:
       - assertNotVisible: "Pinned(, [0-9]+)?"
       - assertNotVisible: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd
+      - assertVisible: "Release manager"
+      - assertNotVisible: "Send the weekly digest"
       - takeScreenshot: dms-list
+      - tapOn:
+          id: "collapsed"
+      - extendedWaitUntil:
+          visible: "Send the weekly digest"
+          timeout: 10000
       - assertVisible:
           text: "Send the weekly digest"
           below:
             text: "Release manager"
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-expanded
       - tapOn:
-          id: "expanded|collapsed"
+          id: "expanded"
       - extendedWaitUntil:
           notVisible: "Send the weekly digest"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
-      - tapOn:
-          id: "expanded|collapsed"
-      - extendedWaitUntil:
-          visible: "Send the weekly digest"
-          timeout: 10000
       - scrollUntilVisible:
           element: "Docs manager"
           direction: DOWN

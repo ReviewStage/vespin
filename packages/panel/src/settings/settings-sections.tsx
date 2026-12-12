@@ -111,6 +111,7 @@ export const SECTION = {
   SLACK_CHANNELS: "workspace-slack-channels",
   SLACK_CONFIG_TOKENS: "slack-config-tokens",
   USAGE_OVERVIEW: SETTINGS_SEARCH_ROW.USAGE_OVERVIEW,
+  USAGE_DAILY: "usage-daily",
   USAGE_BREAKDOWN: SETTINGS_SEARCH_ROW.USAGE_BREAKDOWN,
   USAGE_ACTIVITY: SETTINGS_SEARCH_ROW.USAGE_ACTIVITY,
   BILLING_USAGE: SETTINGS_SEARCH_ROW.BILLING_USAGE,
@@ -136,6 +137,7 @@ export const SECTION = {
   PREFERENCES_GENERAL: "preferences-general",
   PREFERENCES_AGENTS: "preferences-agents",
   PRIVACY: "privacy",
+  MANAGERS: "managers",
   NEW_AGENTS: "new-agents",
   ALWAYS_ALLOWED: SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
   PERMISSIONS: "permissions",
@@ -217,15 +219,19 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.USAGE,
     head: "Overview",
     words:
-      "usage overview month picker past months history tokens by day daily chart models agents started pull requests merged prs cache hit rate change",
+      "usage overview month picker past months history tokens by day daily chart models agents started pull requests merged prs cache hit rate change est api value list price spend cost",
     drawn: workspaceShown,
+  },
+  [SECTION.USAGE_DAILY]: {
+    found: SECTION_FOUND.PAGE,
+    head: "Daily usage",
   },
   [SECTION.USAGE_BREAKDOWN]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.USAGE,
-    head: "Where tokens went",
+    head: "Breakdown",
     words:
-      "usage breakdown tokens by model repository repositories repo agent agents top member members people input output cached turns agents started pull requests merged prs",
+      "usage breakdown where tokens went by model repository repositories repo source sources interactive manager managers automation automations agent agents top member members people input output cached turns agents started pull requests merged prs est api value list price spend cost",
     drawn: workspaceShown,
   },
   [SECTION.USAGE_ACTIVITY]: {
@@ -319,6 +325,11 @@ const SETTINGS_SECTIONS = {
     head: "Run actions",
     words: `run action command run menu run button terminal ${CLOUD_WORDS}`,
     drawn: workspaceShown,
+  },
+  [SECTION.MANAGERS]: {
+    found: SECTION_FOUND.ROWS,
+    rows: SECTION_ROWS.SCHEMA,
+    head: "Managers",
   },
   [SECTION.NEW_AGENTS]: {
     found: SECTION_FOUND.ROWS,

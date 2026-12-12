@@ -526,6 +526,7 @@
   top: calc(var(--title-bar-middle) - var(--ui-control-height) / 2);
   left: var(--title-bar-left);
   display: flex;
+  gap: var(--ui-tight-gap);
 }
 
 .desktop-shell[data-sidebar-collapsed="false"] .title-bar-controls:not([data-edge]),

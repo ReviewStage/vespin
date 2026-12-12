@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_MESSAGE_AUTHOR, type InboxMessage } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type ReadLink } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -10,10 +11,12 @@ import { loadMarkdown } from "@repo/ui/markdown-load";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { fakeActPort } from "../testing/app-bridge.js";
+import { entityHasCard } from "../entities/entity-card.js";
+import { fakeActPort, fakeAppBridge } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { ChatMessageBody } from "./chat-message-body.js";
+import { MessageChipCard, UnreadMessageCard } from "./chip-cards.js";
 import { MessageWords } from "./inbox-message.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { OpenLinkProvider } from "./use-open-link.js";
@@ -94,6 +97,7 @@ test("a Manager chat message linking to a Vespin message draws the link chip and
 
   const container = await mount(
     createElement(ChatMessageBody, {
+      agentId: MANAGER_ID,
       message,
       children: (body) => createElement("div", null, body.words),
     }),
@@ -150,6 +154,7 @@ test("a Manager chat message with a lone message link draws both the chip and qu
 
   const container = await mount(
     createElement(ChatMessageBody, {
+      agentId: MANAGER_ID,
       message,
       children: (body) => createElement("div", null, body.words),
     }),
@@ -193,6 +198,7 @@ test("an agent Inbox thread message linking to a Vespin message draws the quote 
 
   const container = await mount(
     createElement(MessageWords, {
+      agentId: MANAGER_ID,
       itemId: "item-1",
       message,
       images: { read: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }) },
@@ -249,6 +255,7 @@ test("a Manager message link to an unreadable message keeps the link chip withou
 
   const container = await mount(
     createElement(ChatMessageBody, {
+      agentId: MANAGER_ID,
       message,
       children: (body) => createElement("div", null, body.words),
     }),
@@ -256,4 +263,134 @@ test("a Manager message link to an unreadable message keeps the link chip withou
 
   expect(container.querySelector("[data-message-quote]")).toBeNull();
   expect(container.textContent).toContain("Private note");
+});
+
+test("an inline message chip with a generic label upgrades to the thread title and sender avatar once preview resolves", async () => {
+  handState({});
+
+  const threadPreview: MessagePreview = {
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: "user-dean",
+    authorName: "Dean Stratakos",
+    at: Date.UTC(2026, 11, 11, 18, 45),
+    sourceKind: MESSAGE_PREVIEW_SOURCE.THREAD,
+    sourceName: "Working style: 3-autonomy picker",
+    text: "Full spec is attached with dark mode contrast checks.",
+  };
+
+  let previewCalls = 0;
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => {
+      previewCalls += 1;
+
+      return Promise.resolve({ preview: threadPreview });
+    },
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: `See [@Message from Product](${MESSAGE_URL}) for the thread.`,
+    }),
+  );
+
+  const chip = container.querySelector("[data-mention-ref]");
+  expect(chip).not.toBeNull();
+  expect(chip?.textContent).toContain("Working style: 3-autonomy picker");
+  expect(chip?.textContent).not.toContain("Message from Product");
+  expect(chip?.querySelector("svg")).toBeNull();
+  expect(previewCalls).toBe(1);
+});
+
+test("a bare message URL chip upgrades to a truncated snippet from the chat preview", async () => {
+  handState({});
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+  });
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: `Checking ${MESSAGE_URL} now.`,
+    }),
+  );
+
+  const chip = container.querySelector("[data-mention-ref]");
+  expect(chip).not.toBeNull();
+  expect(chip?.textContent).toContain("Let's ship the quote cards");
+  expect(chip?.textContent).not.toContain("Message from");
+});
+
+test("MessageChipCard resolves thread replies and older messages via the shared preview query", async () => {
+  handState({});
+  fakeAppBridge({ wantTaskListRows: () => () => undefined });
+
+  const threadPreview: MessagePreview = {
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: "user-dean",
+    authorName: "Dean Stratakos",
+    at: Date.UTC(2026, 11, 11, 18, 45),
+    sourceKind: MESSAGE_PREVIEW_SOURCE.THREAD,
+    sourceName: "Working style: 3-autonomy picker",
+    text: "Shipped the 3-style autonomy picker mockup.",
+  };
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: threadPreview }),
+  });
+
+  const container = await mount(
+    createElement(MessageChipCard, {
+      agentId: MANAGER_ID,
+      messageId: QUOTED_ID,
+      reading: createElement("div", { "data-reading": "" }, "Loading"),
+      fallback: createElement(UnreadMessageCard, { glyph: null, name: "Message from Product" }),
+    }),
+  );
+
+  const card = container.querySelector("[data-message-card]");
+  expect(card).not.toBeNull();
+  expect(card?.textContent).toContain("Dean Stratakos");
+  expect(card?.textContent).toContain("Shipped the 3-style autonomy picker mockup.");
+  expect(card?.textContent).toContain("Working style: 3-autonomy picker");
+});
+
+test("MessageChipCard renders the unavailable state when the preview endpoint refuses", async () => {
+  handState({});
+  fakeAppBridge({ wantTaskListRows: () => () => undefined });
+  fakeActPort({
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () =>
+      Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+  });
+
+  const container = await mount(
+    createElement(MessageChipCard, {
+      agentId: MANAGER_ID,
+      messageId: QUOTED_ID,
+      reading: createElement("div", { "data-reading": "" }, "Loading"),
+      fallback: createElement(UnreadMessageCard, { glyph: null, name: "Message from Product" }),
+    }),
+  );
+
+  const card = container.querySelector("[data-message-card]");
+  expect(card).not.toBeNull();
+  expect(card?.textContent).toContain("Can't read this message.");
+});
+
+test("no-op echo hover pills are suppressed when a chip has no extra metadata", async () => {
+  handState({});
+  expect(entityHasCard({ kind: ENTITY_KIND.SETTINGS }, false)).toBe(false);
+  expect(entityHasCard({ kind: ENTITY_KIND.SETTINGS }, true)).toBe(true);
+  expect(
+    entityHasCard({ kind: ENTITY_KIND.MESSAGE, agentId: MANAGER_ID, messageId: QUOTED_ID }, false),
+  ).toBe(true);
+
+  const container = await mount(
+    createElement(TranscriptWords, {
+      text: "Open [Settings](https://vespin.dev/stage/settings) to update defaults.",
+    }),
+  );
+
+  const chip = container.querySelector("[data-mention-ref]");
+  expect(chip).not.toBeNull();
+  expect(chip?.hasAttribute("data-carded")).toBe(false);
 });

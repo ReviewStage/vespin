@@ -1,5 +1,5 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import type { MessageAttachment } from "@repo/features/agent-wire";
 import type { FileChip } from "@repo/features/attachment-model";
 import { isPlayedType } from "@repo/features/conversation-picture-wire";
 import type { InboxRow } from "@repo/features/inbox-digest";
@@ -32,6 +32,7 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
 import { inboxFileChips } from "./inbox-model.js";
 import { InboxPicture, InboxPictureFiles, InboxPictureTile } from "./inbox-pictures.js";
+import { QuoteHolderOf } from "./message-link-card.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
@@ -146,6 +147,22 @@ export function useInboxLinePieces(
 }
 
 export function MessageWords({
+  agentId,
+  ...words
+}: {
+  agentId: string;
+  itemId: string;
+  message: InboxMessage;
+  images: InboxImageReads;
+}): React.JSX.Element {
+  return (
+    <QuoteHolderOf holder={{ agentId, messageId: words.message.id }}>
+      <MessageWordsOf {...words} />
+    </QuoteHolderOf>
+  );
+}
+
+function MessageWordsOf({
   itemId,
   message,
   images,
@@ -266,7 +283,7 @@ export function SendingReplyWords({
   uploading = true,
 }: {
   text: string;
-  attachments: readonly AgentAttachment[];
+  attachments: readonly MessageAttachment[];
   uploading?: boolean;
 }): React.JSX.Element {
   const marked = markedPictureFiles(text, attachmentChips(attachments));

@@ -6,6 +6,7 @@ import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { wireValidatedTool } from "@repo/features/turn-run/tool-set";
 import {
   CARRY_ON_REASON,
+  GITHUB_LINE_EVENT,
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   TURN_ORIGIN,
@@ -16,6 +17,7 @@ import { USAGE_LIMIT_AGENT, USAGE_LIMIT_PART } from "@repo/wire/ui-messages";
 import { and, asc, eq } from "drizzle-orm";
 import { Duration, Effect, Option, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { agentRead } from "../../schemas/agent-read.js";
 import { user } from "../../schemas/auth.js";
@@ -59,6 +61,7 @@ import {
 } from "../conversation-pictures.js";
 import { REWIND_REFUSAL, rewindConversation } from "../conversation-rewind.js";
 import {
+  listGitHubPullRequestWakes,
   listMessagesBefore,
   listMessagesFrom,
   listMessagesPast,
@@ -1116,6 +1119,54 @@ it.layer(getTestDB())(
             assert.ok(Result.isSuccess(owners));
             assert.equal(owners.success.taken.length, 1);
             assert.deepEqual(handed, [sentLineId("plan")]);
+          }),
+      );
+
+      it.effect(
+        "listGitHubPullRequestWakes returns PR review and comment wakes only for the owning account",
+        () =>
+          Effect.gen(function* () {
+            const target = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const other = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const writer = yield* storeWriter({ tools: TOOLS });
+
+            yield* writer.writeAwaitingLine(
+              target,
+              {
+                text: "Bot review",
+                clientKey: "delivery-1",
+                sender: { kind: MESSAGE_SENDER.GITHUB, login: "coderabbitai[bot]" },
+                metadata: {
+                  channel: MESSAGE_CHANNEL.GITHUB,
+                  event: GITHUB_LINE_EVENT.REVIEW,
+                  repository: "Acme/Relay",
+                  number: 41,
+                  url: "https://github.com/Acme/Relay/pull/41#pullrequestreview-1",
+                  by: "coderabbitai[bot]",
+                  outside_words: false,
+                },
+              },
+              Effect.succeed(true),
+            );
+
+            const owned = yield* listGitHubPullRequestWakes(
+              target.userId,
+              target.conversationId,
+              "acme/relay",
+              41,
+            );
+
+            const foreign = yield* listGitHubPullRequestWakes(
+              other.userId,
+              target.conversationId,
+              "acme/relay",
+              41,
+            );
+
+            expect(owned).toHaveLength(1);
+            expect(owned[0]?.by).toBe("coderabbitai[bot]");
+            expect(owned[0]?.event).toBe(GITHUB_LINE_EVENT.REVIEW);
+            expect(foreign).toEqual([]);
           }),
       );
     });

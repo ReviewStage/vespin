@@ -74,6 +74,79 @@ Vespin is an inbox for all your coding agents. These are its notable changes,
 newest first. Each heading is a released version and the date its release was
 published.
 
+## 0.61.1 — 2026-12-11
+
+### Improvements
+
+- Agents in a local VM can now reach an LLM gateway on your machine or tailnet
+  ([#14276](https://github.com/ReviewStage/vespin/pull/14276),
+  [#14391](https://github.com/ReviewStage/vespin/pull/14391),
+  [#14407](https://github.com/ReviewStage/vespin/pull/14407))
+- Agents on your Mac now start faster from a local repository cache disk
+  ([#14243](https://github.com/ReviewStage/vespin/pull/14243),
+  [#14244](https://github.com/ReviewStage/vespin/pull/14244),
+  [#14245](https://github.com/ReviewStage/vespin/pull/14245))
+- You can now watch, take over, and record a cloud agent's desktop in a live Desktop tab
+  ([#14116](https://github.com/ReviewStage/vespin/pull/14116),
+  [#14362](https://github.com/ReviewStage/vespin/pull/14362),
+  [#14332](https://github.com/ReviewStage/vespin/pull/14332))
+- OpenAI's GPT-6.3 Astra and GPT-6.3 Astra Fast are now available
+  ([#14372](https://github.com/ReviewStage/vespin/pull/14372))
+- You can now view unsent drafts and sent messages from Drafts & sent in the sidebar
+  ([#14314](https://github.com/ReviewStage/vespin/pull/14314))
+- Links to a Vespin message now draw a quote card in chat
+  ([#14298](https://github.com/ReviewStage/vespin/pull/14298))
+- Press (edited) on a pull request description, comment, or review to see its edit history
+  ([#14342](https://github.com/ReviewStage/vespin/pull/14342))
+- Connect a Manager to Slack in one press from Settings
+  ([#14303](https://github.com/ReviewStage/vespin/pull/14303),
+  [#14363](https://github.com/ReviewStage/vespin/pull/14363))
+- A Manager's right panel now shows one item at a time
+  ([#14348](https://github.com/ReviewStage/vespin/pull/14348))
+- Tasks and Automations now live under More in the sidebar, and Managers start collapsed
+  ([#14354](https://github.com/ReviewStage/vespin/pull/14354),
+  [#14329](https://github.com/ReviewStage/vespin/pull/14329))
+
+### Fixes
+
+- Fixed wide tabs hiding the active tab's close button
+  ([#14352](https://github.com/ReviewStage/vespin/pull/14352))
+- Fixed Manager chat messages waiting in a queue instead of sending right away
+  ([#14324](https://github.com/ReviewStage/vespin/pull/14324),
+  [#14328](https://github.com/ReviewStage/vespin/pull/14328))
+- Fixed open questions and their replies folding away in Inbox cards
+  ([#14334](https://github.com/ReviewStage/vespin/pull/14334))
+- Fixed the Chief of Staff appearing under Go to instead of agents in ⌘K
+  ([#14266](https://github.com/ReviewStage/vespin/pull/14266))
+- Fixed skill mentions not resolving in the Inbox and Drafts
+  ([#14390](https://github.com/ReviewStage/vespin/pull/14390))
+- Fixed setup cards opening in the wrong workspace
+  ([#14376](https://github.com/ReviewStage/vespin/pull/14376))
+- Fixed the thread composer losing focus when a question appeared
+  ([#14333](https://github.com/ReviewStage/vespin/pull/14333),
+  [#14339](https://github.com/ReviewStage/vespin/pull/14339))
+- Fixed Shift+Enter at the start of a quote not opening a line above it
+  ([#14340](https://github.com/ReviewStage/vespin/pull/14340))
+- Fixed composer attachments breaking out of the inline chip row
+  ([#14358](https://github.com/ReviewStage/vespin/pull/14358))
+- Fixed agent chips on change lines not showing the agent's name
+  ([#14388](https://github.com/ReviewStage/vespin/pull/14388))
+- Fixed picking an area in Review zooming the live view
+  ([#14364](https://github.com/ReviewStage/vespin/pull/14364))
+- Fixed preview links failing for agents not attached to a task
+  ([#14350](https://github.com/ReviewStage/vespin/pull/14350))
+- Fixed automation run history showing the wrong status for past runs
+  ([#14360](https://github.com/ReviewStage/vespin/pull/14360))
+- Fixed pull request footers crediting the wrong requester
+  ([#14337](https://github.com/ReviewStage/vespin/pull/14337))
+
+### Misc
+
+- Updated the bundled host daemon to 0.24.0 with smolvm 1.40.14
+  ([#14391](https://github.com/ReviewStage/vespin/pull/14391),
+  [#14407](https://github.com/ReviewStage/vespin/pull/14407),
+  [#14276](https://github.com/ReviewStage/vespin/pull/14276))
+
 ## 0.61.0 — 2026-12-11
 
 ### Agents on your machine run in their own VM

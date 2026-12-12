@@ -1,4 +1,6 @@
 import {
+  GITHUB_LINE_EVENT,
+  MESSAGE_CHANNEL,
   MESSAGE_ROLE,
   type MessageRole,
   type SchemaPath,
@@ -48,6 +50,7 @@ import {
   standingLine,
   turns,
 } from "../schemas/storage.js";
+import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import {
   EpochMillisColumnSchema,
   InstantColumnSchema,
@@ -1335,5 +1338,63 @@ export function turnsBefore(
     });
 
     return { turns: newestFirst.slice(0, size).reverse(), earlier: newestFirst.length > size };
+  });
+}
+
+const GitHubPullRequestWakeRowSchema = Schema.Struct({
+  id: Schema.String,
+  clientId: Schema.String,
+  event: Schema.String,
+  by: Schema.String,
+});
+
+export type GitHubPullRequestWakeRow = typeof GitHubPullRequestWakeRowSchema.Type;
+
+const findGitHubPullRequestWakes = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    conversationId: Schema.String,
+    repository: Schema.String,
+    pullRequest: Schema.String,
+  }),
+  Result: GitHubPullRequestWakeRowSchema,
+  execute: (key) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: messages.id,
+          clientId: messages.clientId,
+          event: sql<string>`${messages.metadata} ->> 'event'`,
+          by: sql<string>`${messages.metadata} ->> 'by'`,
+        })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.userId, key.userId),
+            eq(messages.conversationId, key.conversationId),
+            eq(messages.sender, MESSAGE_SENDER.GITHUB),
+            standingLine(messages),
+            sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.GITHUB}`,
+            sql`lower(${messages.metadata} ->> 'repository') = lower(${key.repository})`,
+            sql`${messages.metadata} ->> 'number' = ${key.pullRequest}`,
+            sql`${messages.metadata} ->> 'event' in (${GITHUB_LINE_EVENT.REVIEW}, ${GITHUB_LINE_EVENT.COMMENT})`,
+            sql`${messages.metadata} ->> 'by' is not null`,
+          ),
+        )
+        .orderBy(asc(messages.seq)),
+    ),
+});
+
+export function listGitHubPullRequestWakes(
+  userId: string,
+  conversationId: string,
+  repository: string,
+  pullRequest: number,
+): Effect.Effect<readonly GitHubPullRequestWakeRow[], StoreFailure, DatabaseServices> {
+  return findGitHubPullRequestWakes({
+    userId,
+    conversationId,
+    repository,
+    pullRequest: String(pullRequest),
   });
 }

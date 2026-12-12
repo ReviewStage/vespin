@@ -40,6 +40,7 @@ import { agentAutomationNameSql } from "./agent-name.js";
 import { type AgentStoreEffect, containing } from "./agent-store.js";
 import { InstantColumnSchema } from "./columns.js";
 import { keepInboxMessageVersions } from "./inbox-message-versions.js";
+import { deleteChatThreadsQuotes } from "./message-quotes.js";
 import { agentReachableBy } from "./workspace-store.js";
 
 export const MANAGER_SAID_EDIT = {
@@ -734,6 +735,7 @@ const deleteChatRows = SqlSchema.void({
 });
 
 const deleteThreads = Effect.fnUntraced(function* (threads: typeof ThreadsSchema.Type) {
+  yield* deleteChatThreadsQuotes(threads.agentId, threads.ids);
   yield* deleteKeptReactions(threads);
   yield* deleteKeptPins(threads);
   yield* unchainKeptReactions(threads);

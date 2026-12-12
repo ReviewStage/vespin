@@ -875,7 +875,12 @@ export function readersItem(item: InboxFields, readerId: string | undefined): bo
 }
 
 function needsReader(item: InboxRow, readerId: string | undefined): boolean {
-  return item.status === INBOX_STATUS.OPEN && readersItem(item, readerId) && !inboxAgentsTurn(item);
+  return (
+    item.status === INBOX_STATUS.OPEN &&
+    item.digest.openAsks.length > 0 &&
+    readersItem(item, readerId) &&
+    !inboxAgentsTurn(item)
+  );
 }
 
 export function waitsOnReaderNow(
@@ -1043,7 +1048,7 @@ export function agentThreadsLine(
 
 export function acknowledgedOnOpen(item: InboxRow, readerId: string | undefined): boolean {
   return (
-    readerId !== undefined && needsReader(item, readerId) && awaitsNod(item) && !item.needsReply
+    readerId !== undefined && readersItem(item, readerId) && awaitsNod(item) && !item.needsReply
   );
 }
 

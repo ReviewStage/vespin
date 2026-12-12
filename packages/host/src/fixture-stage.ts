@@ -60,6 +60,7 @@ export const FIXTURE_MANAGER_PAGE: PageVersion = {
   shownBy: { kind: PAGE_SHOWER.AGENT, agentId: "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8" },
   html: [
     "<!doctype html><html><head><meta charset='utf-8'><title>Release plan</title><style>",
+    "html,body{margin:0;padding:0}",
     "body{font:var(--app-text-size) / var(--app-text-leading) var(--app-font-sans);color:var(--app-foreground)}",
     "ol{padding-left:20px}li{margin:6px 0}.done{color:var(--app-muted-foreground);text-decoration:line-through}",
     "</style></head><body>",

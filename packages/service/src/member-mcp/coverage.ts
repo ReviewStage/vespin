@@ -322,6 +322,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     denyPairing: INTERNAL,
   },
   inbox: {
+    handOff: NOT_YET_BUILT,
     home: SCREEN_ONLY,
     markItemReadMark: NOT_YET_BUILT,
     rankNow: NOT_YET_BUILT,
@@ -375,6 +376,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     machineAsks: SCREEN_ONLY,
     viewChoices: SCREEN_ONLY,
     later: SCREEN_ONLY,
+    composerDrafts: SCREEN_ONLY,
     workspaceMemories: SCREEN_ONLY,
     installedSkills: SCREEN_ONLY,
     workspaceIntegrations: SCREEN_ONLY,
@@ -432,6 +434,11 @@ export const MEMBER_MCP_EXCLUSIONS = {
   },
   later: {
     change: NOT_YET_BUILT,
+  },
+  composerDrafts: {
+    list: SCREEN_ONLY,
+    put: SCREEN_ONLY,
+    remove: SCREEN_ONLY,
   },
   sent: { list: SCREEN_ONLY },
   agentFollowers: {

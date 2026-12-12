@@ -23,6 +23,7 @@ import {
   PULL_REQUEST_OPEN,
   SOUND_WHEN,
   THEME,
+  WORKING_STYLE,
 } from "@repo/settings";
 import {
   DIFF_FONT,
@@ -190,6 +191,7 @@ const SAMPLE_VALUE = {
   computerUseApps: '["com.apple.iphonesimulator"]',
   commitAuthor: COMMIT_AUTHOR.APP,
   agentPermissionMode: AGENT_PERMISSION_MODE.ASK,
+  workingStyle: WORKING_STYLE.BALANCED,
   setupFinished: true,
   setupPlace: '{"audience":"team","at":2,"team":"workspace-ada"}',
   soundWhen: SOUND_WHEN.BACKGROUND,

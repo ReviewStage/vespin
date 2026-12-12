@@ -74,3 +74,57 @@ test("a press on a folded card's head toggles its fold, and the place in it keep
   expect(card.textContent).not.toContain(THREAD);
   expect(card.textContent).toContain("place opened 1");
 });
+
+test("a press on a pressable card's bare ground runs onPress without catching nested controls", () => {
+  let pressed = 0;
+  let openedPlace = 0;
+  let nested = 0;
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(FeedCard, {
+        place: "Release manager",
+        title: "Reply",
+        onOpenPlace: () => {
+          openedPlace += 1;
+        },
+        onPress: () => {
+          pressed += 1;
+        },
+        children: createElement(
+          "div",
+          null,
+          createElement("span", null, "Make a new agent"),
+          createElement(
+            "button",
+            {
+              type: "button",
+              onClick: () => {
+                nested += 1;
+              },
+            },
+            "Send",
+          ),
+        ),
+      }),
+    ),
+  );
+
+  press(byText(container, "Make a new agent"));
+  expect(pressed).toBe(1);
+
+  press(byText(container, "Reply"));
+  expect(pressed).toBe(2);
+
+  press(byText(container, "Release manager")?.closest("button"));
+  expect(openedPlace).toBe(1);
+  expect(pressed).toBe(2);
+
+  press(byText(container, "Send"));
+  expect(nested).toBe(1);
+  expect(pressed).toBe(2);
+});

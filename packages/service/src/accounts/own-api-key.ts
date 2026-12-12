@@ -124,6 +124,10 @@ export function ownApiKeyOf(
   keyId?: string,
 ): TaskStoreEffect<OwnApiKey> {
   return Effect.gen(function* () {
+    const standIn = (yield* previewKeysOf(userId, environment))[provider];
+
+    if (standIn !== undefined) return standIn;
+
     const own = yield* openedOwnKey(
       userId,
       provider,
@@ -133,9 +137,8 @@ export function ownApiKeyOf(
     );
 
     if (isOpened(own)) return own.key;
-    const standIns = yield* previewKeysOf(userId, environment);
 
-    return standIns[provider] ?? (own === PROVIDER_KEY_UNREADABLE ? own : undefined);
+    return own === PROVIDER_KEY_UNREADABLE ? own : undefined;
   });
 }
 
@@ -147,17 +150,16 @@ export function agentApiKeyOf(
   keyId: string | undefined,
 ): TaskStoreEffect<OpenedKey> {
   return Effect.gen(function* () {
-    const own = yield* openedOwnKey(
+    const standIn = (yield* previewKeysOf(userId, environment))[provider];
+
+    if (standIn !== undefined) return { key: standIn, baseUrl: undefined };
+
+    return yield* openedOwnKey(
       userId,
       provider,
       environment.providerKeyEncryptionKeys,
       keyId,
       keyReachedFrom(reach),
     );
-
-    if (isOpened(own)) return own;
-    const standIn = (yield* previewKeysOf(userId, environment))[provider];
-
-    return standIn === undefined ? own : { key: standIn, baseUrl: undefined };
   });
 }

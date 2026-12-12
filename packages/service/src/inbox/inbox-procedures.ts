@@ -1,5 +1,6 @@
 import { readVisibleAgent, readVisibleAgentWorkspace } from "@repo/database/models/agent-store";
 import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
+import { readThreadMessageHolder } from "@repo/database/models/message-quotes";
 import { readTaskWorkspace } from "@repo/database/models/task-store";
 import { withWriteReceipt, writeReceiptUndone } from "@repo/database/models/write-receipts";
 import { type StoreWriter, storeWriter } from "@repo/database/models/writer";
@@ -26,11 +27,11 @@ import {
   inboxStartTitle,
   inboxThreadMessage,
 } from "@repo/features/inbox-wire";
+import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { READ_MARK } from "@repo/features/read-mark";
 import { THREAD_LINE_EVENT } from "@repo/wire";
 import type { LanguageModel } from "ai";
 import { Effect, Option } from "effect";
-import { confirmedSetupWrite } from "../accounts/setting-writes.js";
 import type { AccountResolving } from "../agents/agent-reach.js";
 import {
   accountInboxPast,
@@ -43,6 +44,7 @@ import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { titleInboxThread } from "../agents/coder-host/title.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
+import { keepQuotesOfSend } from "../agents/message-quotes.js";
 import type { TypedTurn } from "../agents/sessions/agent-sessions.js";
 import type { HostedEnvironment } from "../environment.js";
 import { recordServerEvent, recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
@@ -53,6 +55,7 @@ import { logStoreFailure } from "../http/store-failure.js";
 import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
+import { handOffAsMember } from "./hand-off.js";
 import { inboxRankedNow } from "./inbox-rerank.js";
 import {
   acknowledgeInboxItem,
@@ -97,6 +100,7 @@ import {
   threadSettled,
   waiterRefreshedAround,
 } from "./member-answer.js";
+import { confirmedSetupWrite } from "./setup-confirms.js";
 
 export type InboxTitleModelOf = () => Effect.Effect<
   LanguageModel | undefined,
@@ -515,6 +519,28 @@ const answeredInWords = /* @__PURE__ */ Effect.fnUntraced(function* (
   return Option.some(txid === undefined ? { item } : { item, txid });
 });
 
+const quotesOfThreadMessage = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  itemId: string,
+  sent: { readonly clientKey: string; readonly text: string; readonly showLinked: boolean },
+) {
+  const holder = yield* readThreadMessageHolder({ itemId, clientKey: sent.clientKey }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+
+  if (Option.isNone(holder)) return;
+  const { agentId, messageId } = holder.value;
+
+  yield* keepQuotesOfSend({
+    senderUserId: userId,
+    holder: { agentId, messageId },
+    place: { kind: QUOTE_PLACE.THREAD, agentId, itemId },
+    text: sent.text,
+    showLinked: sent.showLinked,
+  });
+});
+
 export const messageAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,
   userId: string,
@@ -838,9 +864,9 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       context,
     }) {
       const itemId = yield* pathUuid(input.params.id);
-      const { id, text, clientKey, attachments = [], answers, revision } = input.body;
+      const { id, text, clientKey, attachments = [], answers, revision, showLinked } = input.body;
 
-      return yield* messageAsMember(writer, context.userId, itemId, {
+      const messaged = yield* messageAsMember(writer, context.userId, itemId, {
         text,
         clientKey,
         attachments,
@@ -848,6 +874,14 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
         revision,
         id,
       });
+
+      yield* quotesOfThreadMessage(context.userId, itemId, {
+        clientKey,
+        text,
+        showLinked: showLinked === true,
+      });
+
+      return messaged;
     }),
     start: hosted.inbox.use(accountMiddleware(seams.resolveUserId)).start.effect(function* ({
       input,
@@ -881,6 +915,11 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
       const itemId = yield* pathUuid(input.params.id);
 
       return yield* takeBackAsMember(context.userId, itemId, input.body.clientKey);
+    }),
+    handOff: signedIn.handOff.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
+      const itemId = yield* pathUuid(input.params.id);
+
+      return yield* handOffAsMember(writer, context.userId, itemId, input.body);
     }),
     home: signedIn.home.effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.id);

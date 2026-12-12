@@ -148,7 +148,6 @@ import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
   AGENT_ROW_STATE,
-  AGENTS_FOLD,
   AgentRow,
   type AgentRowState,
   agentPreview,
@@ -2688,13 +2687,11 @@ export function ManagerTaskRow({
   asking,
   among = MANAGER_ROW_AMONG.OTHERS,
   unread = managerChatUnread(agent),
-  fold,
 }: {
   readonly agent: ListedAgent;
   readonly asking: AgentAsking;
   readonly among?: ManagerRowAmong | undefined;
   readonly unread?: boolean | undefined;
-  readonly fold?: RowFold | undefined;
 }) {
   const name = agentName(agent);
   const state = agentGlyphState(agent.status);
@@ -2719,8 +2716,6 @@ export function ManagerTaskRow({
       agents={state === GLYPH_STATE.FAILED ? { kind: TASK_AGENTS_STATUS.FAILED } : undefined}
       at={agentLastMovedAt(agent)}
       link={link}
-      fold={fold}
-      foldWords={AGENTS_FOLD}
       {...acts}
       preview={managerPreview({ ...preview, face })}
     />
@@ -2744,7 +2739,6 @@ export type AgentListLine = {
   readonly agent: ListedAgent;
   readonly unread: boolean;
   readonly needsYou: number;
-  readonly fold: RowFold | undefined;
 };
 
 export function AgentListRow({
@@ -2761,13 +2755,7 @@ export function AgentListRow({
   if (isPendingManager(agent)) return <PendingManagerRow agent={agent} />;
 
   return agent.kind === AGENT_KIND.MANAGER && agent.face !== undefined ? (
-    <ManagerTaskRow
-      agent={agent}
-      asking={asking}
-      among={among}
-      unread={line.unread}
-      fold={line.fold}
-    />
+    <ManagerTaskRow agent={agent} asking={asking} among={among} unread={line.unread} />
   ) : (
     <AgentLineRow line={line} asking={asking} among={among} />
   );

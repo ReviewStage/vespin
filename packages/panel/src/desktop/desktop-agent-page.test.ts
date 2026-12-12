@@ -1,0 +1,281 @@
+// @vitest-environment jsdom
+
+import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
+import { AGENT_KIND, AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { IDLE_TASKS_VIEW } from "@repo/features/tasks-view";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
+import { KeptPane } from "@repo/ui";
+import { holdFrames, settleFrames } from "@repo/ui/testing/frames";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+  useParams,
+} from "@tanstack/react-router";
+import { Effect } from "effect";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { RoutedExitsProvider } from "../places/routed-exits.js";
+import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
+import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
+import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
+import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { installScrollIntoView } from "../testing/scroll-into-view.js";
+import { pushedTranscripts, tasksControl } from "../testing/tasks-control.js";
+import { AgentRoutePage } from "./desktop-agent-page.js";
+import { ManagerPagesHeld } from "./manager-page-held.js";
+
+const ACME: Workspace = {
+  id: "workspace-acme",
+  name: "Acme",
+  slug: "acme",
+  role: WORKSPACE_ROLE.MEMBER,
+  github: null,
+};
+
+const READER = { userId: "user-reader", name: "Dana Reyes" };
+
+const MANAGER: ListedAgent = {
+  id: "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+  taskId: null,
+  workspaceId: ACME.id,
+  repository: null,
+  model: "anthropic/claude-opus-5.5",
+  effort: "high",
+  title: "Release manager",
+  createdAt: 1,
+  status: AGENT_STATUS.COMPLETED,
+  turnId: null,
+  kind: AGENT_KIND.MANAGER,
+};
+
+const ROOT_MESSAGE: ManagerChatLiveMessage = {
+  id: "00000001",
+  seq: 1,
+  clientKey: "key-00000001",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: MANAGER.title ?? "Release manager",
+  text: "Ready to cut the release.",
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 1_000,
+  editedAt: null,
+};
+
+const THREAD_REPLY: ManagerChatLiveMessage = {
+  id: "00000002",
+  seq: 2,
+  clientKey: "key-00000002",
+  authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+  authorUserId: READER.userId,
+  authorName: READER.name,
+  text: "Let us wait for green checks.",
+  attachments: [],
+  threadRoot: ROOT_MESSAGE.id,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 2_000,
+  editedAt: null,
+};
+
+const roots: Root[] = [];
+
+async function mountManagerPage() {
+  fakeActs({
+    act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
+  });
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  handState(
+    {},
+    {
+      tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER.id]: {
+          rows: { messages: [ROOT_MESSAGE] },
+          kept: true,
+        },
+      },
+      [LIVE_READ.MANAGER_CHAT_THREAD]: {
+        [MANAGER.id]: {
+          [ROOT_MESSAGE.id]: {
+            rows: {
+              root: ROOT_MESSAGE,
+              messages: [THREAD_REPLY],
+            },
+            kept: true,
+          },
+        },
+      },
+      [LIVE_READ.INBOX_ITEMS]: {
+        rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [] } },
+        kept: true,
+      },
+    },
+  );
+
+  const held = new ManagerPagesHeld();
+
+  let pageTasks = tasksControl({
+    shown: true,
+    workspace: ACME,
+    listedAgents: [MANAGER],
+    me: READER.userId,
+  });
+
+  const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
+  const root = createRootRoute();
+  const places = createRoute({ getParentRoute: () => root, id: "places" });
+  const workspace = createRoute({ getParentRoute: () => places, path: "/$workspace" });
+
+  const agent = createRoute({
+    getParentRoute: () => workspace,
+    path: "agent/$agentId",
+    component: function AgentRouted() {
+      const { agentId } = useParams({ from: "/places/$workspace/agent/$agentId" });
+
+      return createElement(AgentRoutePage, { agentId, tasks: pageTasks, held });
+    },
+  });
+
+  const router = createRouter({
+    routeTree: root.addChildren([places.addChildren([workspace.addChildren([agent])])]),
+    history,
+  });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const sidebarButton = document.body.appendChild(document.createElement("button"));
+  sidebarButton.textContent = "Release manager";
+  const drawn = createRoot(container);
+  roots.push(drawn);
+
+  const draw = (state: {
+    readonly keptShown: boolean;
+    readonly tasksShown: boolean;
+    readonly reveal?: MessageReveal | undefined;
+  }) => {
+    pageTasks = { ...pageTasks, shown: state.tasksShown };
+
+    act(() =>
+      drawn.render(
+        withQueryClient(
+          createElement(
+            MessageRevealProvider,
+            { value: { reveal: state.reveal, onRevealed: () => undefined } },
+            createElement(KeptPane, {
+              shown: state.keptShown,
+              answering: state.keptShown,
+              holding: MANAGER.id,
+              children: createElement(
+                RoutedExitsProvider,
+                null,
+                createElement(RouterProvider, { router }),
+              ),
+            }),
+          ),
+        ),
+      ),
+    );
+  };
+
+  draw({ keptShown: true, tasksShown: true });
+  await act(async () => {
+    for (let tick = 0; tick < 12; tick += 1) await Promise.resolve();
+  });
+  await settleQueries();
+  await settleFrames();
+
+  return { container, held, sidebarButton, draw };
+}
+
+beforeAll(() => Effect.runPromise(editorBundleLanded));
+
+beforeEach(() => {
+  holdFrames();
+  installScrollIntoView();
+  installEditorLayout();
+});
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+test("leaving a Manager with an open thread and returning focuses the main chat composer, while explicit thread open and asksThread focus the thread composer", async () => {
+  const { container, held, sidebarButton, draw } = await mountManagerPage();
+
+  const chatColumn = container.querySelector<HTMLElement>(".agent-page .desktop-task-column");
+  expect(chatColumn).not.toBeNull();
+  expect(chatColumn?.contains(document.activeElement)).toBe(true);
+
+  act(() => {
+    held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id);
+  });
+  await settleQueries();
+  await settleFrames();
+
+  const threadPane = container.querySelector<HTMLElement>(".manager-thread-pane");
+  expect(threadPane).not.toBeNull();
+  expect(threadPane?.contains(document.activeElement)).toBe(true);
+
+  act(() => sidebarButton.focus());
+  draw({ keptShown: false, tasksShown: false });
+  await settleFrames();
+
+  draw({ keptShown: true, tasksShown: false });
+  await settleFrames();
+  draw({ keptShown: true, tasksShown: true });
+  await settleFrames();
+
+  expect(container.querySelector(".manager-thread-pane")).not.toBeNull();
+  expect(chatColumn?.contains(document.activeElement)).toBe(true);
+  expect(threadPane?.contains(document.activeElement)).toBe(false);
+
+  const threadEditor = threadPane?.querySelector<HTMLElement>(".composer-editor");
+  expect(threadEditor).not.toBeNull();
+  act(() => threadEditor?.focus());
+  expect(threadPane?.contains(document.activeElement)).toBe(true);
+
+  act(() => sidebarButton.focus());
+  draw({ keptShown: false, tasksShown: true });
+  await settleFrames();
+
+  draw({ keptShown: true, tasksShown: true });
+  await settleFrames();
+
+  expect(chatColumn?.contains(document.activeElement)).toBe(true);
+  expect(threadPane?.contains(document.activeElement)).toBe(false);
+
+  act(() => sidebarButton.focus());
+  draw({ keptShown: false, tasksShown: false });
+  await settleFrames();
+
+  draw({
+    keptShown: true,
+    tasksShown: true,
+    reveal: {
+      agentId: MANAGER.id,
+      messageId: THREAD_REPLY.id,
+      ask: 1,
+      thread: true,
+    },
+  });
+  await settleFrames();
+
+  expect(threadPane?.contains(document.activeElement)).toBe(true);
+});

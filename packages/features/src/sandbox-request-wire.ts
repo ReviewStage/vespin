@@ -72,6 +72,32 @@ export const SANDBOX_VM_WANTED = {
   DELETED: "deleted",
 } as const;
 
+export const SANDBOX_FAILURE_CODE = {
+  SMOLVM_UNANSWERED: "smolvm_unanswered",
+  SMOLVM_REFUSED: "smolvm_refused",
+  ARGUMENTS_UNREAD: "arguments_unread",
+  CREATE_DEADLINE: "create_deadline",
+  VM_VANISHED: "vm_vanished",
+  NO_COMMAND: "no_command",
+  COMMAND_ENDED: "command_ended",
+  COMMAND_FAILED: "command_failed",
+  OWNER_UNREAD: "owner_unread",
+  OUTPUT_UNFOLLOWED: "output_unfollowed",
+  VM_LEFT: "vm_left",
+  FILES_UNDECODED: "files_undecoded",
+  STDIN_UNAPPLIED: "stdin_unapplied",
+  PAUSE_HELD: "pause_held",
+  PAUSE_UNSETTLED: "pause_unsettled",
+  EGRESS_UNRULED: "egress_unruled",
+  PATH_DOTTED: "path_dotted",
+  SEED_IN_USE: "seed_in_use",
+  SEED_UNWRITTEN: "seed_unwritten",
+  STEP_EXITED: "step_exited",
+  UNKNOWN: "unknown",
+} as const;
+
+export type SandboxFailureCode = (typeof SANDBOX_FAILURE_CODE)[keyof typeof SANDBOX_FAILURE_CODE];
+
 export const SANDBOX_OUTCOME = {
   DONE: "done",
   UNSUPPORTED: "unsupported",
@@ -306,6 +332,9 @@ const missingSchema = EffectSchema.Struct({
 
 const failedSchema = EffectSchema.Struct({
   outcome: EffectSchema.Literal(SANDBOX_OUTCOME.FAILED),
+  code: EffectSchema.optionalKey(
+    literalsReadingUnknown(Object.values(SANDBOX_FAILURE_CODE), SANDBOX_FAILURE_CODE.UNKNOWN),
+  ),
   reason: EffectSchema.String.check(EffectSchema.isMaxLength(SANDBOX_REQUEST_BOUNDS.REASON_CHARS)),
 });
 

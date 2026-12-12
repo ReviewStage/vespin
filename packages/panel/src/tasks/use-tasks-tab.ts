@@ -371,6 +371,8 @@ const NO_PAGES: readonly PageLine[] = [];
 
 const NO_HOLDS: TaskHolds = {};
 
+const INBOX_PANEL_STOP = "inbox";
+
 const NO_IDS: readonly string[] = [];
 
 const taskUnreached = unreachedAs(TASK_CALL_FAILURE.UNANSWERED);
@@ -878,14 +880,10 @@ export function useTasksTab(input: {
       ? { id: undefined, holds: NO_HOLDS, bare: true, pages: panelPages, stop: ownAgentId }
       : inboxView !== undefined
         ? {
-            id: inboxTask,
+            id: undefined,
             holds: NO_HOLDS,
             bare: true,
-            files: panelFileReads,
-            pages: panelPages,
-            stop: inboxChosen?.itemId,
-            agent: inboxChosen === undefined ? undefined : choiceItemAgentOf(inboxChosen),
-            threads: true,
+            stop: listedWorkspace?.id ?? INBOX_PANEL_STOP,
           }
         : {
             id: viewed.activeTaskId,

@@ -7,12 +7,23 @@ import {
 } from "@repo/wire/app-settings";
 import { Option, Schema } from "effect";
 import { readHostVersion } from "../host-wire.js";
+import type { MentionOfferKind } from "../mention-offer.js";
 import {
   MIRROR_FAILURE,
   MIRROR_STEP,
   type MirrorFailure,
   type MirrorStep,
 } from "../mirror-steps.js";
+import {
+  CREDENTIAL_SAVE_KIND,
+  type CredentialSaveKind,
+  KEY_REJECTION_STAGE,
+  type KeyRejectionStage,
+  PASTED_KEY_REJECTION,
+  type PastedKeyRejection,
+  PROVIDER_KEY_PROVIDER,
+  type ProviderKeyProvider,
+} from "../provider-key-wire.js";
 import { SYNC_SWITCHES, type SyncSwitch } from "../sync-families.js";
 
 export const PRODUCT_EVENT = {
@@ -53,6 +64,8 @@ export const PRODUCT_EVENT = {
   KEPT_SIZE: "kept:size",
   SETUP_STEP: "setup:step",
   COMMAND_PALETTE_PICK: "command_palette:pick",
+  MENTION_PICKER_PICK: "mention_picker:pick",
+  PROVIDER_KEY_CLIENT_REJECT: "provider_key:client_reject",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -82,6 +95,8 @@ export const PRODUCT_SURFACE_EVENT = {
   KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
   SETUP_STEP: PRODUCT_EVENT.SETUP_STEP,
   COMMAND_PALETTE_PICK: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
+  MENTION_PICKER_PICK: PRODUCT_EVENT.MENTION_PICKER_PICK,
+  PROVIDER_KEY_CLIENT_REJECT: PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -208,7 +223,13 @@ export const PRODUCT_EVENT_PROPERTY = {
   SETUP_WAY: "setup_way",
   PALETTE_KIND: "palette_kind",
   PALETTE_FILTER: "palette_filter",
+  MENTION_KIND: "mention_kind",
+  MENTION_SOURCE: "mention_source",
   HAD_QUERY: "had_query",
+  PROVIDER: "provider",
+  CREDENTIAL_KIND: "credential_kind",
+  REJECTION_STAGE: "rejection_stage",
+  REJECTION_REASON: "rejection_reason",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -375,6 +396,8 @@ export const PRODUCT_EXPERIMENT = {
   REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
+  INBOX_PRIORITY_VIEW: "inbox-priority-view",
+  INBOX_FOCUS_VIEW: "inbox-focus-view",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",
@@ -590,6 +613,61 @@ export const PRODUCT_PALETTE_FILTER = {
 
 export type ProductPaletteFilter =
   (typeof PRODUCT_PALETTE_FILTER)[keyof typeof PRODUCT_PALETTE_FILTER];
+
+export const PRODUCT_MENTION_KIND = {
+  AGENT: "agent",
+  TASK: "task",
+  PERSON: "person",
+  SECTION: "section",
+  PAGE: "page",
+  FILE: "file",
+  FOLDER: "folder",
+  THREAD: "thread",
+  AUTOMATION: "automation",
+  PULL_REQUEST: "pull_request",
+  SKILL: "skill",
+  DATE: "date",
+  MACHINE: "machine",
+  APP: "app",
+  COMPUTER: "computer",
+  SERVER: "server",
+  TOOL: "tool",
+} as const;
+
+export type ProductMentionKind = (typeof PRODUCT_MENTION_KIND)[keyof typeof PRODUCT_MENTION_KIND];
+
+const PRODUCT_MENTION_KIND_OF_OFFER = {
+  agent: PRODUCT_MENTION_KIND.AGENT,
+  task: PRODUCT_MENTION_KIND.TASK,
+  person: PRODUCT_MENTION_KIND.PERSON,
+  section: PRODUCT_MENTION_KIND.SECTION,
+  page: PRODUCT_MENTION_KIND.PAGE,
+  file: PRODUCT_MENTION_KIND.FILE,
+  folder: PRODUCT_MENTION_KIND.FOLDER,
+  thread: PRODUCT_MENTION_KIND.THREAD,
+  automation: PRODUCT_MENTION_KIND.AUTOMATION,
+  "pull-request": PRODUCT_MENTION_KIND.PULL_REQUEST,
+  skill: PRODUCT_MENTION_KIND.SKILL,
+  date: PRODUCT_MENTION_KIND.DATE,
+  machine: PRODUCT_MENTION_KIND.MACHINE,
+  app: PRODUCT_MENTION_KIND.APP,
+  computer: PRODUCT_MENTION_KIND.COMPUTER,
+  server: PRODUCT_MENTION_KIND.SERVER,
+  tool: PRODUCT_MENTION_KIND.TOOL,
+} as const satisfies Record<MentionOfferKind, ProductMentionKind>;
+
+export function productMentionKind(kind: MentionOfferKind): ProductMentionKind {
+  return PRODUCT_MENTION_KIND_OF_OFFER[kind];
+}
+
+export const PRODUCT_MENTION_SOURCE = {
+  SUGGESTED: "suggested",
+  SEARCH: "search",
+  NARROWED: "narrowed",
+} as const;
+
+export type ProductMentionSource =
+  (typeof PRODUCT_MENTION_SOURCE)[keyof typeof PRODUCT_MENTION_SOURCE];
 
 export const PRODUCT_LANDING = {
   CHIEF: "chief",
@@ -1146,7 +1224,13 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: ProductSetupWay;
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: ProductPaletteKind;
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: ProductPaletteFilter;
+  [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: ProductMentionKind;
+  [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: ProductMentionSource;
   [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: boolean;
+  [PRODUCT_EVENT_PROPERTY.PROVIDER]: ProviderKeyProvider;
+  [PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND]: CredentialSaveKind;
+  [PRODUCT_EVENT_PROPERTY.REJECTION_STAGE]: KeyRejectionStage;
+  [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: PastedKeyRejection;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1265,6 +1349,12 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Object.values(PRODUCT_SETUP_WAY),
   [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Object.values(PRODUCT_PALETTE_KIND),
   [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Object.values(PRODUCT_PALETTE_FILTER),
+  [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Object.values(PRODUCT_MENTION_KIND),
+  [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: Object.values(PRODUCT_MENTION_SOURCE),
+  [PRODUCT_EVENT_PROPERTY.PROVIDER]: Object.values(PROVIDER_KEY_PROVIDER),
+  [PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND]: Object.values(CREDENTIAL_SAVE_KIND),
+  [PRODUCT_EVENT_PROPERTY.REJECTION_STAGE]: Object.values(KEY_REJECTION_STAGE),
+  [PRODUCT_EVENT_PROPERTY.REJECTION_REASON]: Object.values(PASTED_KEY_REJECTION),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1381,6 +1471,17 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.PALETTE_KIND,
     PRODUCT_EVENT_PROPERTY.PALETTE_FILTER,
     PRODUCT_EVENT_PROPERTY.HAD_QUERY,
+  ],
+  [PRODUCT_EVENT.MENTION_PICKER_PICK]: [
+    PRODUCT_EVENT_PROPERTY.MENTION_KIND,
+    PRODUCT_EVENT_PROPERTY.MENTION_SOURCE,
+    PRODUCT_EVENT_PROPERTY.HAD_QUERY,
+  ],
+  [PRODUCT_EVENT.PROVIDER_KEY_CLIENT_REJECT]: [
+    PRODUCT_EVENT_PROPERTY.PROVIDER,
+    PRODUCT_EVENT_PROPERTY.CREDENTIAL_KIND,
+    PRODUCT_EVENT_PROPERTY.REJECTION_STAGE,
+    PRODUCT_EVENT_PROPERTY.REJECTION_REASON,
   ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 

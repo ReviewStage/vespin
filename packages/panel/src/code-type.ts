@@ -15,4 +15,10 @@ export const LINE_HEIGHT_RATIO = {
   [DIFF_LINE_HEIGHT.SPACIOUS]: "1.85",
 } as const satisfies Record<DiffLook["lineHeight"], string>;
 
+export const DIFF_LIST = { HEADER_HEIGHT: 37, FILE_GAP: 12 } as const;
+
+export function diffLineHeight(look: Pick<DiffLook, "fontSize" | "lineHeight">): number {
+  return Number(look.fontSize) * Number(LINE_HEIGHT_RATIO[look.lineHeight]);
+}
+
 export const LIGATURES = { ON: "'liga' 1, 'calt' 1", OFF: "'liga' 0, 'calt' 0" } as const;
