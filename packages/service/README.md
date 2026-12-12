@@ -1570,7 +1570,7 @@ replays carried without a summary.
 
 The sandbox is one Vercel Sandbox per agent
 (`src/agents/machine/sandbox-machine.ts`), booted from the agents' custom image
-(`apps/web/agent-image/Dockerfile`: Node, git, pnpm, Python, Playwright's
+(`apps/web/agent-image/provision.sh`: Node, git, pnpm, Python, Playwright's
 Chromium, Claude Code, Codex, `gh`, and the runner itself), which CI pushes
 to the project's registry before the deploy that names it, and kept alive
 while the runner reports. The runner starts as the SDK's own `agent` user
