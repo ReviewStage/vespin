@@ -358,6 +358,43 @@ it.effect("a discard keeps the saved snapshot a waiting fork still starts from",
   }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
 );
 
+it.effect("starts no runner for a launch whose readying failed", () =>
+  Effect.gen(function* () {
+    const { sandboxes, userId, agentId, session, standing, context } =
+      yield* forkStanding(undefined);
+
+    const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+
+    const launched = yield* Effect.exit(
+      machine.launchRunner(
+        {
+          machine: AGENT_MACHINE.VERCEL,
+          session,
+          name: nameOf(standing.name),
+          running: runningOf(standing.running),
+        },
+        {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          ready: Effect.fail(new Error("the launch's files could not be written")),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.succeed(undefined),
+          abandon: () => Effect.void,
+        },
+      ),
+    );
+
+    expect(launched._tag).toBe("Failure");
+    expect(sandboxes.state.commands.filter((each) => each.ask.command === "node")).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+    ),
+  ),
+);
+
 it.effect("a runner whose first lines die is killed rather than left running", () =>
   Effect.gen(function* () {
     const { sandboxes, userId, agentId, session, standing, context } =
