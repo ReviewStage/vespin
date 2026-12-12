@@ -141,6 +141,8 @@ export interface AgentComposer {
   readonly send: ComposerSend;
   readonly sendQueues: boolean;
   readonly attach: (() => void) | undefined;
+  readonly attachCamera: (() => void) | undefined;
+  readonly attachFiles: (() => void) | undefined;
   readonly dropPictures: ((uris: readonly string[], unreadable: number) => void) | undefined;
   readonly pasteText: ((words: string) => boolean) | undefined;
   readonly stop: (() => void) | undefined;
@@ -1064,6 +1066,8 @@ export function useAgentComposer(
       !answerEditSaves(rewriting.line.answer.edit, rewriting.draft, words.trim()),
     send,
     attach: takesFiles ? pictures.attach : undefined,
+    attachCamera: takesFiles ? pictures.attachCamera : undefined,
+    attachFiles: takesFiles ? pictures.attachFiles : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
     stop: standing !== undefined && offersStop(standing) && thread === undefined ? stop : undefined,

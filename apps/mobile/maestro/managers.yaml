@@ -240,18 +240,8 @@ env:
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-chat-reacted
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          index: -1
+- tapOn:
+    id: "agent-title-menu"
 - tapOn: "Change face…"
 - extendedWaitUntil:
     visible: "Speech bubble"
@@ -264,18 +254,8 @@ env:
 - extendedWaitUntil:
     notVisible: "Speech bubble"
     timeout: 5000
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn: "More"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS == 'true'}
-    commands:
-      - tapOn:
-          text: "More"
-          index: -1
+- tapOn:
+    id: "agent-title-menu"
 - tapOn: "Settings…"
 - extendedWaitUntil:
     visible: "Fixed once the Manager is made."
@@ -370,6 +350,8 @@ env:
     timeout: 5000
 - takeScreenshot: managers-settings-icon
 - tapOn: "Cancel"
+- tapOn:
+    id: "agent-drawer-button"
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "Agents, 5"

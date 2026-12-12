@@ -36,6 +36,8 @@ private enum ModifierName {
 private let droppedPictureQuality: CGFloat = 0.7
 
 public final class NativeInteractionsModule: Module {
+  private var filePicker: FilePickerSession?
+
   public func definition() -> ModuleDefinition {
     Name("NativeInteractions")
 
@@ -137,6 +139,67 @@ public final class NativeInteractionsModule: Module {
       NSLog("[Vespin] lowerKeyboard ended editing: %@", lowered ? "yes" : "no")
       return lowered
     }.runOnQueue(.main)
+
+    AsyncFunction("pickFiles") { (allowMultiple: Bool, promise: Promise) in
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let front = scenes.filter { $0.activationState == .foregroundActive }
+      let window =
+        front.flatMap(\.windows).first(where: \.isKeyWindow)
+        ?? scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+      var presenter = window?.rootViewController
+      while let shown = presenter?.presentedViewController, !shown.isBeingDismissed {
+        presenter = shown
+      }
+      guard let presenter, presenter.viewIfLoaded?.window != nil,
+            presenter.presentedViewController == nil else {
+        promise.resolve([[String: String]]())
+        return
+      }
+      let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+      picker.allowsMultipleSelection = allowMultiple
+      let session = FilePickerSession { [weak self] picked in
+        self?.filePicker = nil
+        promise.resolve(picked)
+      }
+      self.filePicker = session
+      picker.delegate = session
+      picker.presentationController?.delegate = session
+      presenter.present(picker, animated: true)
+    }.runOnQueue(.main)
+  }
+}
+
+private final class FilePickerSession: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+  private var finish: (([[String: String]]) -> Void)?
+
+  init(finish: @escaping ([[String: String]]) -> Void) {
+    self.finish = finish
+  }
+
+  private func complete(_ urls: [URL]) {
+    guard let finish else { return }
+    self.finish = nil
+    let files: [[String: String]] = urls.map { url in
+      let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+      return [
+        "uri": url.absoluteString,
+        "name": url.lastPathComponent,
+        "mimeType": mime,
+      ]
+    }
+    finish(files)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    complete(urls)
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    complete([])
+  }
+
+  func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    complete([])
   }
 }
 

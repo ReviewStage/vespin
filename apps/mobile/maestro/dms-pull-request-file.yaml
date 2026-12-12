@@ -20,6 +20,8 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
+- tapOn:
+    id: "agent-drawer-button"
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "Pull requests(, \\d+)?"
