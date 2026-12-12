@@ -320,13 +320,14 @@ const storeBurnedSlackVideo = (
 
       const uploaded = yield* Effect.tryPromise(() => uploadBurned(resolved, marks, presigned));
 
-      if (uploaded) {
-        const head = yield* store.head(reserved.blobKey);
+      if (!uploaded) return undefined;
+      const head = yield* store.head(reserved.blobKey);
 
-        if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
-          return { blobKey: reserved.blobKey, byteCount: head.value.size };
-        }
+      if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
+        return { blobKey: reserved.blobKey, byteCount: head.value.size };
       }
+
+      return undefined;
     }
 
     const renderBurned = sandbox.burnedVideo;
@@ -343,7 +344,12 @@ const storeBurnedSlackVideo = (
     yield* store.put(reserved.blobKey, burned, MP4_TYPE);
 
     return { blobKey: reserved.blobKey, byteCount: burned.byteLength };
-  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning("A Slack recording's burned-in MP4 was not rendered; using fallback."),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
 
 const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
   sandbox: InboxSandboxDoor,

@@ -138,17 +138,17 @@ const layoutRows = (groups, activeChapterIndex, activeStepIndex, railH) => {
   const usable = Math.max(L.STEP_ROW_HEIGHT, railH - L.RAIL_PAD_Y * 2);
   const totalSteps = groups.reduce((s, g) => s + g.steps.length, 0);
   const hasChapters = groups.some((g) => g.chapter !== undefined);
-  const foldOthers = hasChapters && totalSteps > L.MAX_EXPANDED_STEPS;
+  const allH = groups.reduce((s, g, idx) => {
+    const cg = idx > 0 && g.chapter ? L.CHAPTER_TOP_GAP : 0;
+    const ch = g.chapter ? L.CHAPTER_ROW_HEIGHT + L.ROW_GAP : 0;
+    const sh = g.steps.reduce((a, it) => a + stepH(it.step) + L.ROW_GAP, 0);
+    return s + cg + ch + sh;
+  }, 0);
+  const foldOthers = hasChapters && (totalSteps > L.MAX_EXPANDED_STEPS || allH > usable);
   const rows = [];
   let y = L.RAIL_PAD_Y;
 
   if (!foldOthers) {
-    const allH = groups.reduce((s, g, idx) => {
-      const cg = idx > 0 && g.chapter ? L.CHAPTER_TOP_GAP : 0;
-      const ch = g.chapter ? L.CHAPTER_ROW_HEIGHT + L.ROW_GAP : 0;
-      const sh = g.steps.reduce((a, it) => a + stepH(it.step) + L.ROW_GAP, 0);
-      return s + cg + ch + sh;
-    }, 0);
     if (!hasChapters && allH > usable) {
       const flat = groups.flatMap((g) => g.steps);
       for (const item of windowedSteps(flat, activeStepIndex, usable)) {
@@ -225,17 +225,20 @@ const computeLayout = (srcW, srcH, durationMs, list) => {
   if (!hasChapters) {
     segments.push({ index: 0, label: "", startMs: 0, endMs: durationMs, x: trackX, width: trackWidth });
   } else {
-    const gapTotal = L.SCRUBBER_GAP * Math.max(0, chapters.length - 1);
-    const avail = Math.max(chapters.length * 4, trackWidth - gapTotal);
-    let cx = trackX;
+    const spans = [];
+    const firstStart = Math.min(durationMs, Math.max(0, chapters[0].timeMs));
+    if (firstStart > 0) spans.push({ index: -1, label: "", startMs: 0, endMs: firstStart });
     for (let i = 0; i < chapters.length; i += 1) {
       const startMs = Math.min(durationMs, Math.max(0, chapters[i].timeMs));
       const next = chapters[i + 1];
       const endMs = next ? Math.min(durationMs, Math.max(startMs, next.timeMs)) : durationMs;
-      const rawW = Math.max(4, Math.round(((endMs - startMs) / durationMs) * avail));
-      const width = i === chapters.length - 1 ? Math.max(4, trackX + trackWidth - cx) : rawW;
-      segments.push({ index: i, label: chapters[i].text, startMs, endMs, x: cx, width });
-      cx += width + L.SCRUBBER_GAP;
+      spans.push({ index: i, label: chapters[i].text, startMs, endMs });
+    }
+    for (let i = 0; i < spans.length; i += 1) {
+      const sp = spans[i];
+      const x = trackX + Math.round((sp.startMs / durationMs) * trackWidth);
+      const nextX = i === spans.length - 1 ? trackX + trackWidth : trackX + Math.round((sp.endMs / durationMs) * trackWidth) - L.SCRUBBER_GAP;
+      segments.push({ index: sp.index, label: sp.label, startMs: sp.startMs, endMs: sp.endMs, x, width: Math.max(2, nextX - x) });
     }
   }
 
@@ -328,7 +331,7 @@ for (const state of layout.intervals) {
   const pngFile = path.join(workDir, "state-" + state.index + ".png");
   fs.writeFileSync(svgFile, renderSvg(layout, state));
   runFfmpeg(["-i", svgFile, "-frames:v", "1", "-y", pngFile]);
-  const durSec = Math.max(0.05, (state.endMs - state.startMs) / 1000).toFixed(3);
+  const durSec = Math.max(0.001, (state.endMs - state.startMs) / 1000).toFixed(3);
   concatLines.push("file '" + pngFile.replaceAll("'", "'\\\\''") + "'");
   concatLines.push("duration " + durSec);
   lastPng = pngFile;

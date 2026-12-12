@@ -269,26 +269,29 @@ export function layoutRailRows(
 
   const totalSteps = groups.reduce((sum, group) => sum + group.steps.length, 0);
   const hasChapters = groups.some((group) => group.chapter !== undefined);
-  const foldOtherChapters = hasChapters && totalSteps > BURN_LAYOUT.MAX_EXPANDED_STEPS;
+
+  const allHeight = groups.reduce((sum, group, groupIdx) => {
+    const chapterGap =
+      groupIdx > 0 && group.chapter !== undefined ? BURN_LAYOUT.CHAPTER_TOP_GAP : 0;
+
+    const chapterH =
+      group.chapter !== undefined ? BURN_LAYOUT.CHAPTER_ROW_HEIGHT + BURN_LAYOUT.ROW_GAP : 0;
+
+    const stepsH = group.steps.reduce(
+      (acc, item) => acc + stepHeightOf(item.step) + BURN_LAYOUT.ROW_GAP,
+      0,
+    );
+
+    return sum + chapterGap + chapterH + stepsH;
+  }, 0);
+
+  const foldOtherChapters =
+    hasChapters && (totalSteps > BURN_LAYOUT.MAX_EXPANDED_STEPS || allHeight > usableHeight);
+
   const rows: BurnRailRow[] = [];
   let y = BURN_LAYOUT.RAIL_PAD_Y;
 
   if (!foldOtherChapters) {
-    const allHeight = groups.reduce((sum, group, groupIdx) => {
-      const chapterGap =
-        groupIdx > 0 && group.chapter !== undefined ? BURN_LAYOUT.CHAPTER_TOP_GAP : 0;
-
-      const chapterH =
-        group.chapter !== undefined ? BURN_LAYOUT.CHAPTER_ROW_HEIGHT + BURN_LAYOUT.ROW_GAP : 0;
-
-      const stepsH = group.steps.reduce(
-        (acc, item) => acc + stepHeightOf(item.step) + BURN_LAYOUT.ROW_GAP,
-        0,
-      );
-
-      return sum + chapterGap + chapterH + stepsH;
-    }, 0);
-
     if (!hasChapters && allHeight > usableHeight) {
       const flat = groups.flatMap((group) => group.steps);
       const shown = windowedSteps(flat, activeStepIndex, usableHeight);
@@ -437,10 +440,19 @@ function buildSegments(
   }
 
   const ordered = [...chapters].toSorted((left, right) => left.timeMs - right.timeMs);
-  const gapTotal = BURN_LAYOUT.SCRUBBER_GAP * Math.max(0, ordered.length - 1);
-  const availableWidth = Math.max(ordered.length * 4, trackWidth - gapTotal);
-  const segments: BurnChapterSegment[] = [];
-  let cursorX = trackX;
+
+  const spans: {
+    readonly index: number;
+    readonly label: string;
+    readonly startMs: number;
+    readonly endMs: number;
+  }[] = [];
+
+  const firstStart = Math.min(durationMs, Math.max(0, ordered[0]?.timeMs ?? 0));
+
+  if (firstStart > 0) {
+    spans.push({ index: -1, label: "", startMs: 0, endMs: firstStart });
+  }
 
   for (const [index, chapter] of ordered.entries()) {
     const startMs = Math.min(durationMs, Math.max(0, chapter.timeMs));
@@ -449,22 +461,28 @@ function buildSegments(
     const endMs =
       next === undefined ? durationMs : Math.min(durationMs, Math.max(startMs, next.timeMs));
 
-    const isLast = index === ordered.length - 1;
-    const rawWidth = Math.max(4, Math.round(((endMs - startMs) / durationMs) * availableWidth));
-    const width = isLast ? Math.max(4, trackX + trackWidth - cursorX) : rawWidth;
-
-    segments.push({
-      index,
-      label: chapter.text,
-      startMs,
-      endMs,
-      x: cursorX,
-      width,
-    });
-    cursorX += width + BURN_LAYOUT.SCRUBBER_GAP;
+    spans.push({ index, label: chapter.text, startMs, endMs });
   }
 
-  return segments;
+  return spans.map((span, spanIdx) => {
+    const x = trackX + Math.round((span.startMs / durationMs) * trackWidth);
+
+    const nextX =
+      spanIdx === spans.length - 1
+        ? trackX + trackWidth
+        : trackX + Math.round((span.endMs / durationMs) * trackWidth) - BURN_LAYOUT.SCRUBBER_GAP;
+
+    const width = Math.max(2, nextX - x);
+
+    return {
+      index: span.index,
+      label: span.label,
+      startMs: span.startMs,
+      endMs: span.endMs,
+      x,
+      width,
+    };
+  });
 }
 
 export function computeBurnLayout(
@@ -677,8 +695,12 @@ export function slackMp4Filename(name: string): string {
   return `${name}.mp4`;
 }
 
+const MAX_DETAILS_CHARS = 4_000;
+
 function escapeMarkdownText(text: string): string {
-  return text.replace(/[[\]\\]/gu, (each) => `\\${each}`);
+  return escapeHtml(text.replace(/[\r\n]+/gu, " ").trim())
+    .replaceAll("@", "@\u200b")
+    .replace(/[\\`*_{}[\]()#]/gu, (each) => `\\${each}`);
 }
 
 export function formatRecordingStepsDetails(
@@ -694,14 +716,19 @@ export function formatRecordingStepsDetails(
     stepCount > 0 ? (itemCount === 1 ? "step" : "steps") : itemCount === 1 ? "chapter" : "chapters";
 
   const summary = `${itemCount} ${unit} · open in ${PRODUCT_NAME}`;
-
+  const footer = vespinUrl === undefined ? "" : `\n\n[Open in ${PRODUCT_NAME}](${vespinUrl})`;
   const lines: string[] = [];
+  let usedChars = summary.length + footer.length + 64;
+  let omittedSteps = 0;
 
   for (const group of groups) {
     if (group.chapter !== undefined) {
-      lines.push(
-        `- **${escapeMarkdownText(group.chapter.text)}** (\`${playheadText(group.chapter.timeMs)}\`)`,
-      );
+      const line = `- **${escapeMarkdownText(group.chapter.text)}** (\`${playheadText(group.chapter.timeMs)}\`)`;
+
+      if (usedChars + line.length + 1 <= MAX_DETAILS_CHARS) {
+        lines.push(line);
+        usedChars += line.length + 1;
+      }
     }
 
     for (const { step } of group.steps) {
@@ -711,18 +738,23 @@ export function formatRecordingStepsDetails(
           : "";
 
       const prefix = group.chapter !== undefined ? "  - " : "- ";
+      const line = `${prefix}\`${playheadText(step.timeMs)}\` ${escapeMarkdownText(step.text)}${note}`;
 
-      lines.push(
-        `${prefix}\`${playheadText(step.timeMs)}\` ${escapeMarkdownText(step.text)}${note}`,
-      );
+      if (usedChars + line.length + 1 > MAX_DETAILS_CHARS) {
+        omittedSteps += 1;
+        continue;
+      }
+
+      lines.push(line);
+      usedChars += line.length + 1;
     }
   }
 
-  if (vespinUrl !== undefined) {
-    lines.push("", `[Open in ${PRODUCT_NAME}](${vespinUrl})`);
+  if (omittedSteps > 0) {
+    lines.push(`- … and ${omittedSteps} more ${omittedSteps === 1 ? "step" : "steps"}`);
   }
 
-  return `<details>\n<summary>${summary}</summary>\n\n${lines.join("\n")}\n</details>`;
+  return `<details>\n<summary>${summary}</summary>\n\n${lines.join("\n")}${footer}\n</details>`;
 }
 
 export function formatRecordingEvidenceBlock(options: {
