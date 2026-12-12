@@ -29,6 +29,7 @@ export function wireBootOf(phase: BootPhase): WireBootPhase {
 export const BOOT_FAILURE = {
   MACHINE_UNAVAILABLE: "machine-unavailable",
   CHECKOUT_FAILED: "checkout-failed",
+  SANDBOX_REFUSED: "sandbox-refused",
   CREDENTIAL_MISSING: "credential-missing",
   MAC_AWAY: "mac-away",
   MAC_UNSTARTED: "mac-unstarted",

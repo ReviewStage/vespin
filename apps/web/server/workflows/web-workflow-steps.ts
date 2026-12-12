@@ -1,5 +1,5 @@
-import { causeKind } from "@repo/runtime/effect";
-import { isRefusedForGood } from "@repo/sandbox";
+import { causeKind, failureKind } from "@repo/runtime/effect";
+import { isFinalRefusal } from "@repo/sandbox";
 import {
   agentCopyEnded,
   agentCopyPolled,
@@ -21,10 +21,16 @@ import {
 } from "@repo/service/agents/workspace-drive-build";
 import type { WebServices } from "@repo/service/runtime";
 import { Cause, Effect } from "effect";
-import { FatalError, getStepMetadata } from "workflow";
+import { FatalError, getStepMetadata, RetryableError } from "workflow";
 import { agentImage } from "../native-agents.js";
 import { runWeb } from "../runtime.js";
 import { installWorkflowSteps } from "./workflow-steps.js";
+
+function stepFailed<E>(failure: E): Effect.Effect<never> {
+  const words = failure instanceof Error ? failure.message : failureKind(failure);
+
+  return Effect.die(isFinalRefusal(failure) ? new FatalError(words) : new RetryableError(words));
+}
 
 function driveStep<A, E>(
   workspaceId: string,
@@ -32,11 +38,7 @@ function driveStep<A, E>(
 ): Promise<A> {
   return runWeb(
     driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))).pipe(
-      Effect.catch((failure) =>
-        isRefusedForGood(failure)
-          ? Effect.die(new FatalError(failure.message))
-          : Effect.fail(failure),
-      ),
+      Effect.catch(stepFailed),
     ),
   );
 }
@@ -65,6 +67,7 @@ function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>)
               Effect.annotateLogs({ agentId }),
             ),
       ),
+      Effect.catch(stepFailed),
     ),
   );
 }
