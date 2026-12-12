@@ -571,7 +571,12 @@ export function AttachmentViewer({
 
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 
-    if (event.target instanceof HTMLVideoElement || event.target instanceof HTMLInputElement)
+    if (
+      event.target instanceof HTMLVideoElement ||
+      event.target instanceof HTMLInputElement ||
+      (event.target instanceof Element &&
+        event.target.closest(".attachment-viewer-step-rail") !== null)
+    )
       return;
     event.preventDefault();
     walk(event.key === "ArrowLeft" ? -1 : 1);

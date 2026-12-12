@@ -1,3 +1,4 @@
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
@@ -28,6 +29,7 @@ export type ChoiceMedia = {
   readonly title: string;
   readonly caption?: string | undefined;
   readonly source?: PictureRef | null | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
   readonly onRetry?: (() => void) | undefined;
   readonly onOpen?: (() => void) | undefined;
 };
@@ -102,6 +104,7 @@ function ChoiceMediaTile({ piece }: { readonly piece: ChoiceMedia }) {
         <Video
           source={piece.source}
           label={piece.title}
+          marks={piece.marks}
           onOpenElsewhere={piece.onOpen}
           tileAspect={TILE_ASPECT}
           onRetry={piece.onRetry}

@@ -1423,6 +1423,7 @@ interface InboxAnswerValue {
 interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 function carriedSize(file: InboxMessageFile | undefined): CarriedSize {
@@ -1505,6 +1506,7 @@ export function inboxThreadMessages(
         kind: kind === INBOX_MEDIA.FILE ? INBOX_MEDIA.PICTURE : kind,
         attachmentId,
         ...carriedSize(file),
+        ...(file?.marks === undefined ? undefined : { marks: file.marks }),
       };
     });
 
