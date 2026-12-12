@@ -31,6 +31,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   CONFIRM_LOSS,
   CodeEditor,
   CodePreview,
@@ -45,6 +46,7 @@ import {
   PlayIcon,
   PlusIcon,
   POPOVER_ALIGN,
+  type PopoverAlign,
   RenamableName,
   RepositoryPicture,
   SETTINGS_ORDER_HANDLE,
@@ -399,11 +401,11 @@ function AddRepositoryButton({
 }: {
   workspaceId: string;
   label: string;
-  variant?: (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+  variant?: ButtonVariant;
   icon?: React.JSX.Element | null;
   taken: readonly string[];
   disabled?: boolean;
-  align?: (typeof POPOVER_ALIGN)[keyof typeof POPOVER_ALIGN];
+  align?: PopoverAlign;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);

@@ -3,7 +3,10 @@ import {
   type LooseTaskSectionIcon,
   looseTaskSectionIconSchema,
 } from "@repo/features/task-section-wire";
-import { SETUP_SCRIPT_TARGET } from "@repo/features/workspace-sandbox-setup-wire";
+import {
+  SETUP_SCRIPT_TARGET,
+  type SetupScriptTarget,
+} from "@repo/features/workspace-sandbox-setup-wire";
 import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 import { Array as Arr, Option, Schema } from "effect";
 
@@ -19,8 +22,6 @@ export const RUN_ACTION_CHANGE = {
 } as const;
 
 export type RunActionChange = (typeof RUN_ACTION_CHANGE)[keyof typeof RUN_ACTION_CHANGE];
-
-type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
 interface SetupRefusal {
   readonly line: string;

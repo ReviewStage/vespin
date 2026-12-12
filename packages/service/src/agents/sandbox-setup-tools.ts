@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   SETUP_SCRIPT_TARGET,
+  type SetupScriptTarget,
   type WorkspaceSandboxSetupAnswer,
   workspaceInstallScriptPutRequestSchema,
 } from "@repo/features/workspace-sandbox-setup-wire";
@@ -40,8 +41,6 @@ const SETUP_TOOL_REFUSAL = {
     "Not run: the service could not reach the workspace's cloud setup just now. The call may be " +
     "made again.",
 } as const;
-
-type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
 const READ_SANDBOX_SETUP_INPUT = Schema.Struct({});
 
