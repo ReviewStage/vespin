@@ -1,8 +1,82 @@
 diff --git a/dist/index.js b/dist/index.js
-index 8e7fa2f72f9976b5181b2957017bed541e098e42..10dba61159948b13e31598c7904921a4fa5d878a 100644
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..2bb5916be035930b3c673de85117788d3dba3cbb 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -129,6 +129,16 @@ var resolveVercelSize = (_config, profile, options) => {
+@@ -71,6 +71,12 @@ function credentialParams(creds) {
+   return creds.useOidc ? {} : { token: creds.token, teamId: creds.teamId, projectId: creds.projectId };
+ }
+ var handleCredentials = /* @__PURE__ */ new WeakMap();
++function isNotFound(error) {
++  return error instanceof import_sandbox.APIError && error.response.status === 404;
++}
++function isStopped(error) {
++  return error instanceof import_sandbox.APIError && error.response.status === 410;
++}
+ function track(sandbox, creds) {
+   handleCredentials.set(sandbox, creds);
+   return sandbox;
+@@ -78,36 +84,32 @@ function track(sandbox, creds) {
+ var DEADLINE_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else sh -c "$1" & fi; pid=$!; (sleep "$0"; kill -KILL -"$pid" || kill -KILL "$pid") >/dev/null 2>&1 & w=$!; wait "$pid"; rc=$?; kill "$w" 2>/dev/null; exit $rc';
+ async function execCommand(sandbox, command, options) {
+   const startTime = Date.now();
++  const env = options?.env && Object.keys(options.env).length > 0 ? options.env : void 0;
++  const stdout = options?.background ? void 0 : getUtf8Sink(options?.onStdout);
++  const stderr = options?.background ? void 0 : getUtf8Sink(options?.onStderr);
++  const deadline = options?.timeout && !options.background ? options.timeout : void 0;
++  const args = deadline ? ["-c", DEADLINE_WRAPPER, String(deadline / 1e3), command] : ["-c", command];
++  const controller = deadline ? new AbortController() : void 0;
++  const timer = deadline ? setTimeout(() => controller.abort(), deadline + 3e3) : void 0;
+   try {
+-    const env = options?.env && Object.keys(options.env).length > 0 ? options.env : void 0;
+-    const stdout = options?.background ? void 0 : getUtf8Sink(options?.onStdout);
+-    const stderr = options?.background ? void 0 : getUtf8Sink(options?.onStderr);
+-    const deadline = options?.timeout && !options.background ? options.timeout : void 0;
+-    const args = deadline ? ["-c", DEADLINE_WRAPPER, String(deadline / 1e3), command] : ["-c", command];
+-    const controller = deadline ? new AbortController() : void 0;
+-    const timer = deadline ? setTimeout(() => controller.abort(), deadline + 3e3) : void 0;
+-    try {
+-      const result = await sandbox.runCommand({
+-        cmd: "sh",
+-        args,
+-        cwd: options?.cwd,
+-        env,
+-        detached: options?.background,
+-        stdout: stdout?.sink,
+-        stderr: stderr?.sink,
+-        signal: controller?.signal
+-      });
+-      return { stdout: stdout?.value() ?? "", stderr: stderr?.value() ?? "", exitCode: result.exitCode ?? 0, durationMs: Date.now() - startTime };
+-    } catch (error) {
+-      if (controller?.signal.aborted) {
+-        return { stdout: stdout?.value() ?? "", stderr: `${stderr?.value() ?? ""}Command timed out after ${deadline}ms`, exitCode: 124, durationMs: Date.now() - startTime };
+-      }
+-      throw error;
+-    } finally {
+-      if (timer) clearTimeout(timer);
+-    }
++    const result = await sandbox.runCommand({
++      cmd: "sh",
++      args,
++      cwd: options?.cwd,
++      env,
++      detached: options?.background,
++      stdout: stdout?.sink,
++      stderr: stderr?.sink,
++      signal: controller?.signal
++    });
++    return { stdout: stdout?.value() ?? "", stderr: stderr?.value() ?? "", exitCode: result.exitCode ?? 0, durationMs: Date.now() - startTime };
+   } catch (error) {
+-    return { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 127, durationMs: Date.now() - startTime };
++    if (controller?.signal.aborted) {
++      return { stdout: stdout?.value() ?? "", stderr: `${stderr?.value() ?? ""}Command timed out after ${deadline}ms`, exitCode: 124, durationMs: Date.now() - startTime };
++    }
++    throw error;
++  } finally {
++    if (timer) clearTimeout(timer);
+   }
+ }
+ var VERCEL_MAX_VCPUS = 32;
+@@ -129,6 +131,16 @@ var resolveVercelSize = (_config, profile, options) => {
    const diskMiB = native?.runtime !== void 0 ? VERCEL_RUNTIME_DISK_MIB : VERCEL_DISK_MIB;
    return { status: "supported", nativeOptions: { resources: { vcpus } }, resolved: { vcpus, memoryMiB, diskMiB } };
  };
@@ -19,7 +93,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..10dba61159948b13e31598c7904921a4
  var hasFailover = (value) => Array.isArray(value) ? value.length > 0 : value !== void 0;
  var vercel = (0, import_provider.defineProvider)({
    name: "vercel",
-@@ -195,13 +205,13 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -195,13 +207,13 @@ var vercel = (0, import_provider.defineProvider)({
          } catch (error) {
            if (error instanceof Error) {
              if (error.message.includes("unauthorized") || error.message.includes("token")) {
@@ -36,7 +110,49 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..10dba61159948b13e31598c7904921a4
          }
        },
        getById: async (config, sandboxId) => {
-@@ -267,6 +277,11 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -209,8 +221,9 @@ var vercel = (0, import_provider.defineProvider)({
+         try {
+           const sandbox = creds.useOidc ? await import_sandbox.Sandbox.get({ name: sandboxId }) : await import_sandbox.Sandbox.get({ name: sandboxId, token: creds.token, teamId: creds.teamId, projectId: creds.projectId });
+           return { instance: track(sandbox, creds), instanceId: sandboxId };
+-        } catch {
+-          return null;
++        } catch (error) {
++          if (isNotFound(error)) return null;
++          throw error;
+         }
+       },
+       list: async (config) => {
+@@ -229,11 +242,15 @@ var vercel = (0, import_provider.defineProvider)({
+         let sandbox;
+         try {
+           sandbox = await import_sandbox.Sandbox.get({ name: sandboxId, ...credentialParams(creds) });
+-        } catch {
+-          return;
++        } catch (error) {
++          if (isNotFound(error)) return;
++          throw error;
++        }
++        if (sandbox.status === "pending" || sandbox.status === "running") {
++          await sandbox.stop().catch((error) => {
++            if (!isStopped(error) && !isNotFound(error)) throw error;
++          });
+         }
+-        await sandbox.stop().catch(() => {
+-        });
+         const automatic = [];
+         if (sandbox.persistent) {
+           try {
+@@ -243,7 +260,8 @@ var vercel = (0, import_provider.defineProvider)({
+           } catch {
+           }
+         }
+-        await sandbox.delete().catch(() => {
++        await sandbox.delete().catch((error) => {
++          if (!isNotFound(error)) throw error;
+         });
+         await Promise.all(automatic.map(async (snapshotId) => {
+           try {
+@@ -267,6 +285,11 @@ var vercel = (0, import_provider.defineProvider)({
          return track(resumed, creds);
        },
        pauseCapabilities: { memory: false, createOptions: { persistent: true } },
@@ -48,7 +164,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..10dba61159948b13e31598c7904921a4
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -276,7 +291,7 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -276,7 +299,7 @@ var vercel = (0, import_provider.defineProvider)({
            provider: "vercel",
            status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
            createdAt: sandbox.createdAt,
@@ -58,10 +174,91 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..10dba61159948b13e31598c7904921a4
          };
        },
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 22d1ce46cdb7a3262c06f321c49de617892aa068..0fdbf428ad46b4a43769f3343c4000ab9c565fb5 100644
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..f5ee68cb7a0c38555d5e5437f1f6615e490161fb 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -105,6 +105,16 @@ var resolveVercelSize = (_config, profile, options) => {
+@@ -1,5 +1,5 @@
+ // src/index.ts
+-import { Sandbox as VercelSandbox, Snapshot as VercelSnapshot, Drive as VercelDrive } from "@vercel/sandbox";
++import { Sandbox as VercelSandbox, Snapshot as VercelSnapshot, Drive as VercelDrive, APIError } from "@vercel/sandbox";
+ import { defineProvider, resolveVolumeRef, isUnifiedVolumeMounts, withVolumeSettle, InstanceSizeError } from "@computesdk/provider";
+ import { Writable } from "stream";
+ var DEFAULT_DAEMON_SSE_PORT = 38989;
+@@ -47,6 +47,12 @@ function credentialParams(creds) {
+   return creds.useOidc ? {} : { token: creds.token, teamId: creds.teamId, projectId: creds.projectId };
+ }
+ var handleCredentials = /* @__PURE__ */ new WeakMap();
++function isNotFound(error) {
++  return error instanceof APIError && error.response.status === 404;
++}
++function isStopped(error) {
++  return error instanceof APIError && error.response.status === 410;
++}
+ function track(sandbox, creds) {
+   handleCredentials.set(sandbox, creds);
+   return sandbox;
+@@ -54,36 +60,32 @@ function track(sandbox, creds) {
+ var DEADLINE_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else sh -c "$1" & fi; pid=$!; (sleep "$0"; kill -KILL -"$pid" || kill -KILL "$pid") >/dev/null 2>&1 & w=$!; wait "$pid"; rc=$?; kill "$w" 2>/dev/null; exit $rc';
+ async function execCommand(sandbox, command, options) {
+   const startTime = Date.now();
++  const env = options?.env && Object.keys(options.env).length > 0 ? options.env : void 0;
++  const stdout = options?.background ? void 0 : getUtf8Sink(options?.onStdout);
++  const stderr = options?.background ? void 0 : getUtf8Sink(options?.onStderr);
++  const deadline = options?.timeout && !options.background ? options.timeout : void 0;
++  const args = deadline ? ["-c", DEADLINE_WRAPPER, String(deadline / 1e3), command] : ["-c", command];
++  const controller = deadline ? new AbortController() : void 0;
++  const timer = deadline ? setTimeout(() => controller.abort(), deadline + 3e3) : void 0;
+   try {
+-    const env = options?.env && Object.keys(options.env).length > 0 ? options.env : void 0;
+-    const stdout = options?.background ? void 0 : getUtf8Sink(options?.onStdout);
+-    const stderr = options?.background ? void 0 : getUtf8Sink(options?.onStderr);
+-    const deadline = options?.timeout && !options.background ? options.timeout : void 0;
+-    const args = deadline ? ["-c", DEADLINE_WRAPPER, String(deadline / 1e3), command] : ["-c", command];
+-    const controller = deadline ? new AbortController() : void 0;
+-    const timer = deadline ? setTimeout(() => controller.abort(), deadline + 3e3) : void 0;
+-    try {
+-      const result = await sandbox.runCommand({
+-        cmd: "sh",
+-        args,
+-        cwd: options?.cwd,
+-        env,
+-        detached: options?.background,
+-        stdout: stdout?.sink,
+-        stderr: stderr?.sink,
+-        signal: controller?.signal
+-      });
+-      return { stdout: stdout?.value() ?? "", stderr: stderr?.value() ?? "", exitCode: result.exitCode ?? 0, durationMs: Date.now() - startTime };
+-    } catch (error) {
+-      if (controller?.signal.aborted) {
+-        return { stdout: stdout?.value() ?? "", stderr: `${stderr?.value() ?? ""}Command timed out after ${deadline}ms`, exitCode: 124, durationMs: Date.now() - startTime };
+-      }
+-      throw error;
+-    } finally {
+-      if (timer) clearTimeout(timer);
+-    }
++    const result = await sandbox.runCommand({
++      cmd: "sh",
++      args,
++      cwd: options?.cwd,
++      env,
++      detached: options?.background,
++      stdout: stdout?.sink,
++      stderr: stderr?.sink,
++      signal: controller?.signal
++    });
++    return { stdout: stdout?.value() ?? "", stderr: stderr?.value() ?? "", exitCode: result.exitCode ?? 0, durationMs: Date.now() - startTime };
+   } catch (error) {
+-    return { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 127, durationMs: Date.now() - startTime };
++    if (controller?.signal.aborted) {
++      return { stdout: stdout?.value() ?? "", stderr: `${stderr?.value() ?? ""}Command timed out after ${deadline}ms`, exitCode: 124, durationMs: Date.now() - startTime };
++    }
++    throw error;
++  } finally {
++    if (timer) clearTimeout(timer);
+   }
+ }
+ var VERCEL_MAX_VCPUS = 32;
+@@ -105,6 +107,16 @@ var resolveVercelSize = (_config, profile, options) => {
    const diskMiB = native?.runtime !== void 0 ? VERCEL_RUNTIME_DISK_MIB : VERCEL_DISK_MIB;
    return { status: "supported", nativeOptions: { resources: { vcpus } }, resolved: { vcpus, memoryMiB, diskMiB } };
  };
@@ -78,7 +275,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..0fdbf428ad46b4a43769f3343c4000ab
  var hasFailover = (value) => Array.isArray(value) ? value.length > 0 : value !== void 0;
  var vercel = defineProvider({
    name: "vercel",
-@@ -171,13 +181,13 @@ var vercel = defineProvider({
+@@ -171,13 +183,13 @@ var vercel = defineProvider({
          } catch (error) {
            if (error instanceof Error) {
              if (error.message.includes("unauthorized") || error.message.includes("token")) {
@@ -95,7 +292,49 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..0fdbf428ad46b4a43769f3343c4000ab
          }
        },
        getById: async (config, sandboxId) => {
-@@ -243,6 +253,11 @@ var vercel = defineProvider({
+@@ -185,8 +197,9 @@ var vercel = defineProvider({
+         try {
+           const sandbox = creds.useOidc ? await VercelSandbox.get({ name: sandboxId }) : await VercelSandbox.get({ name: sandboxId, token: creds.token, teamId: creds.teamId, projectId: creds.projectId });
+           return { instance: track(sandbox, creds), instanceId: sandboxId };
+-        } catch {
+-          return null;
++        } catch (error) {
++          if (isNotFound(error)) return null;
++          throw error;
+         }
+       },
+       list: async (config) => {
+@@ -205,11 +218,15 @@ var vercel = defineProvider({
+         let sandbox;
+         try {
+           sandbox = await VercelSandbox.get({ name: sandboxId, ...credentialParams(creds) });
+-        } catch {
+-          return;
++        } catch (error) {
++          if (isNotFound(error)) return;
++          throw error;
++        }
++        if (sandbox.status === "pending" || sandbox.status === "running") {
++          await sandbox.stop().catch((error) => {
++            if (!isStopped(error) && !isNotFound(error)) throw error;
++          });
+         }
+-        await sandbox.stop().catch(() => {
+-        });
+         const automatic = [];
+         if (sandbox.persistent) {
+           try {
+@@ -219,7 +236,8 @@ var vercel = defineProvider({
+           } catch {
+           }
+         }
+-        await sandbox.delete().catch(() => {
++        await sandbox.delete().catch((error) => {
++          if (!isNotFound(error)) throw error;
+         });
+         await Promise.all(automatic.map(async (snapshotId) => {
+           try {
+@@ -243,6 +261,11 @@ var vercel = defineProvider({
          return track(resumed, creds);
        },
        pauseCapabilities: { memory: false, createOptions: { persistent: true } },
@@ -107,7 +346,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..0fdbf428ad46b4a43769f3343c4000ab
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -252,7 +267,7 @@ var vercel = defineProvider({
+@@ -252,7 +275,7 @@ var vercel = defineProvider({
            provider: "vercel",
            status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
            createdAt: sandbox.createdAt,
