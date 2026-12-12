@@ -339,3 +339,114 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
   expect(JSON.stringify(warnings)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
   expect(JSON.stringify(surfaceEvents)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
 });
+
+function drawConnect(sent: AnyAct[]): HTMLElement {
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: request.kind === ACT_KIND.PROVIDER_KEYS_SAVE ? { keys: [] } : undefined,
+      });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+
+  return container;
+}
+
+async function chooseAdd(container: HTMLElement, harness: string, item: string): Promise<void> {
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>(`button[aria-label="Add to ${harness}"]`),
+      "the Add press",
+    ),
+  );
+
+  act(() => add.click());
+
+  const choice = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+        (each) => each.textContent === item,
+      ),
+      item,
+    ),
+  );
+
+  act(() => choice.click());
+}
+
+test("a custom endpoint asks for its base URL first and saves the auth token through it", async () => {
+  const sent: AnyAct[] = [];
+  const container = drawConnect(sent);
+
+  await chooseAdd(container, "Claude", "Custom endpoint");
+
+  const baseUrl = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLInputElement>('input[type="url"]'),
+      "the base URL field",
+    ),
+  );
+
+  expect(document.activeElement).toBe(baseUrl);
+  expect(baseUrl.getAttribute("aria-required")).toBe("true");
+
+  const tokenField = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "the auth token field",
+  );
+
+  expect(container.textContent).toContain("Auth token");
+
+  act(() => typeInto(tokenField, "gateway-token"));
+  act(() => tokenField.form?.requestSubmit());
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Enter an http or https address."),
+  );
+  expect(sent.some((each) => each.kind === ACT_KIND.PROVIDER_KEYS_SAVE)).toBe(false);
+
+  act(() => typeInto(baseUrl, "https://litellm.example.com"));
+  expect(container.querySelectorAll('[data-state="done"]').length).toBe(1);
+  act(() => typeInto(baseUrl, ""));
+  expect(container.querySelectorAll('[data-state="done"]').length).toBe(0);
+  act(() => typeInto(baseUrl, "https://litellm.example.com"));
+  act(() => tokenField.form?.requestSubmit());
+
+  await vi.waitFor(() =>
+    expect(sent.find((each) => each.kind === ACT_KIND.PROVIDER_KEYS_SAVE)?.payload).toEqual({
+      provider: "anthropic",
+      key: "gateway-token",
+      baseUrl: "https://litellm.example.com",
+    }),
+  );
+});
+
+test("a plain API key opens without a base URL field", async () => {
+  const container = drawConnect([]);
+
+  await chooseAdd(container, "Claude", "API key");
+
+  await vi.waitFor(() => expect(container.querySelector('input[type="password"]')).not.toBeNull());
+  expect(container.querySelector('input[type="url"]')).toBeNull();
+  expect(container.textContent).not.toContain("Auth token");
+});
