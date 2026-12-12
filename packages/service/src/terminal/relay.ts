@@ -4,12 +4,7 @@ import {
   TERMINAL_RELAY_FRAME,
   terminalRelayResizeSchema,
 } from "@repo/features/terminal-wire";
-import {
-  type InteractiveShell,
-  ptyExitSchema,
-  SANDBOX_TOUCH_EVERY,
-  type SandboxError,
-} from "@repo/sandbox";
+import { SANDBOX_TOUCH_EVERY, type SandboxError } from "@repo/sandbox";
 import { readEither } from "@repo/wire/effect";
 import {
   type Cause,
@@ -23,6 +18,7 @@ import {
   Ref,
   Result,
   Schedule,
+  Schema,
   type Scope,
   Stream,
 } from "effect";
@@ -71,7 +67,7 @@ export interface RelayDependencies {
   ) => Effect.Effect<Option.Option<RelayAgent>, unknown>;
   readonly sandbox: AgentSandboxService;
   readonly connect: (
-    shell: InteractiveShell,
+    session: TerminalSession,
   ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
   readonly holdSandbox: (sessionId: string, terminalId: string) => Effect.Effect<void>;
   readonly claimRenewal: (
@@ -101,8 +97,10 @@ const PIPE_END = {
 
 type PipeEnd = (typeof PIPE_END)[keyof typeof PIPE_END];
 
+const PtyExitSchema = Schema.Struct({ type: Schema.Literal("exit"), code: Schema.Int });
+
 const readResize = readEither(terminalRelayResizeSchema);
-const readPtyExit = readEither(ptyExitSchema);
+const readPtyExit = readEither(PtyExitSchema);
 
 function setCredential(
   deps: RelayDependencies,
@@ -328,7 +326,7 @@ export function relayTerminal(
 
     const firstRenewed = yield* Deferred.make<void>();
     yield* Effect.forkScoped(keepCredential(deps, agent, session, firstRenewed));
-    const pty = yield* Effect.result(deps.connect(sandbox.shell));
+    const pty = yield* Effect.result(deps.connect(session));
 
     if (Result.isFailure(pty)) return yield* device.close(TERMINAL_RELAY_CLOSE.UNAVAILABLE);
     const start = attachTerminal(ask.terminalId);

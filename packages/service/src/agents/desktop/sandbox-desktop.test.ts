@@ -1,9 +1,9 @@
 import { expect, it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
-import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import type { CommandRun } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { Effect } from "effect";
 import { FAKE_IMAGE } from "../../testing/agent-browser-fake.js";
@@ -21,7 +21,7 @@ const desktopAnswering = (answer: CommandRun) =>
     const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
     yield* adoptedSessionSandbox(
       { sessionId: SESSION, agentId, recordedAt: new Date(0) },
-      { provider: SANDBOX_PROVIDER.VERCEL, instanceId: SANDBOX_NAME },
+      { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
     );
     const sandbox = memorySandbox({ run: () => answer });
     sandbox.stand({ name: SANDBOX_NAME });

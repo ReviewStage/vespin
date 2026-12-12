@@ -1,0 +1,42 @@
+diff --git a/dist/index.js b/dist/index.js
+index 1b822459c448b6c2e027c57eb9fd1b4e514361eb..cba8cb99bf3a27b7b26342fc334ae19c16e9e263 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2206,11 +2206,11 @@ var GeneratedInstanceManager = class {
+     if (!result) {
+       return null;
+     }
+-    const instance = this.wrap(result);
+-    if (this.methods.filesystem) {
+-      instance.egress = await readInstanceEgress(instance).catch(() => void 0);
+-    }
+-    return instance;
++    // Vespin: getById does not read the egress pointer file. On @computesdk/vercel that
++    // read is sandbox.readFile, which resumes a stopped or snapshotting sandbox, so a
++    // plain lookup would start a session. Drop this patch once computesdk stops reading
++    // the egress file on getById, or when upgrading past 4.1.29 to a version that doesn't.
++    return this.wrap(result);
+   }
+   async list() {
+     const results = await this.methods.list(this.config);
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 2f6a8913140b55649385ec464b008b51ccf2e38a..f7b9a571f76885f3afd4a5a9584a6d6b90e7e3a0 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -2082,11 +2082,11 @@ var GeneratedInstanceManager = class {
+     if (!result) {
+       return null;
+     }
+-    const instance = this.wrap(result);
+-    if (this.methods.filesystem) {
+-      instance.egress = await readInstanceEgress(instance).catch(() => void 0);
+-    }
+-    return instance;
++    // Vespin: getById does not read the egress pointer file. On @computesdk/vercel that
++    // read is sandbox.readFile, which resumes a stopped or snapshotting sandbox, so a
++    // plain lookup would start a session. Drop this patch once computesdk stops reading
++    // the egress file on getById, or when upgrading past 4.1.29 to a version that doesn't.
++    return this.wrap(result);
+   }
+   async list() {
+     const results = await this.methods.list(this.config);

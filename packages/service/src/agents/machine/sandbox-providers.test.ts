@@ -57,13 +57,14 @@ it.layer(getTestDB())("the sandbox providers", (it) => {
       yield* recordHostSandbox(row);
 
       const woken = yield* api.getOrCreate({
-        name: row.name,
-        from: { image: "agent-image" },
+        id: row.name,
+        label: row.name,
+        from: { blank: true },
         tags: {},
         env: {},
       });
 
-      assert.equal(woken.status, SANDBOX_STATUS.RUNNING);
+      assert.equal(woken.sandbox.status, SANDBOX_STATUS.RUNNING);
       assert.equal(yield* cloud.service.get(row.name), undefined);
     }),
   );
@@ -79,11 +80,9 @@ it.layer(getTestDB())("the sandbox providers", (it) => {
       yield* api.get(row.name);
       yield* api.delete(row.name);
       yield* markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED);
-      cloud.stand({ name: row.name, tags: { on: "cloud" } });
+      cloud.stand({ name: row.name });
 
-      const after = yield* api.get(row.name);
-
-      assert.deepEqual(after?.tags, { on: "cloud" });
+      assert.equal((yield* api.get(row.name))?.name, row.name);
     }),
   );
 });

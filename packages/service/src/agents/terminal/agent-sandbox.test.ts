@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
   readRunActions,
   setRunActions,
@@ -7,11 +8,11 @@ import {
 import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Redacted } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
-import { agentSandboxTags } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
 import { RUN_ACTION_LOG } from "./run-action-log.js";
@@ -22,7 +23,8 @@ const SESSION = "wrun_fixture";
 const FIXTURE_IMAGE = fixtureAgentImage();
 
 const SANDBOX = "agent-sandbox-fixture";
-const RUNNING_SESSION = "sbs_running";
+const STARTED_AT = 1_000;
+const RUNNING_SESSION = String(STARTED_AT);
 const SHELL = "8b3c7a1e-2f4d-4c6b-9e0a-1d2f3a4b5c6d";
 const REPOSITORY = "Acme/Relay";
 const MEMBER_TOKEN = "member-token-fixture";
@@ -55,7 +57,7 @@ function standing(
     sandbox.stand({
       name: SANDBOX,
       status,
-      running: RUNNING_SESSION,
+      createdAt: STARTED_AT,
       tags: { sessionId: SESSION },
     });
   }
@@ -155,14 +157,15 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   );
 
   it.effect.each([
-    ["no run of it left", () => ""],
+    ["no run of it left", "wrun_woken_unrun", () => ""],
     [
       "its ended run left from before the stop",
+      "wrun_woken_ended",
       (id: string) => `${id} 1 ${btoa("Dev server")} ended\n`,
     ],
   ] as const)(
     "a woken sandbox runs again the run action that was running when it stopped, and nothing else, with %s",
-    ([, left]) =>
+    ([, session, left]) =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -180,13 +183,13 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         assert.ok(devServer !== undefined);
 
         const { layer, sandbox } = woken(devServer.id, left(devServer.id));
-        sandbox.stand({
-          name: SANDBOX,
-          status: SANDBOX_STATUS.STOPPED,
-          tags: agentSandboxTags(SESSION, { id: agentId, organizationId: task.workspaceId }),
-        });
+        sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
+        yield* adoptedSessionSandbox(
+          { sessionId: session, agentId, recordedAt: yield* DateTime.nowAsDate },
+          { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX },
+        );
 
-        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(SESSION)).pipe(
+        yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(
           Effect.provide(layer),
         );
 

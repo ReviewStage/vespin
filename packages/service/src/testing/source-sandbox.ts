@@ -2,26 +2,27 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  commandRunStreamed,
-  sandboxesListed,
-  sandboxFound,
-  sandboxListRefusal,
-  sandboxStopRefusal,
-  sessionAnswered,
-} from "@repo/sandbox/vercel/testing";
+import type { CommandAsk, CommandRun } from "@repo/sandbox";
+import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 
 export const SOURCE_SANDBOX = {
   SESSION: "wrun_source",
   NAME: "agent-sandbox-source",
-  RUNNING: "sbs_running",
-  WOKEN: "sbs_woken",
-  STOPPED: "sbs_stopped",
 } as const;
 
 function gitEnvironment(home: string): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+}
+
+function ranInCheckout(source: SourceCheckout, ask: CommandAsk): CommandRun {
+  const done = spawnSync(ask.command, ask.args, {
+    cwd: source.checkout,
+    env: gitEnvironment(source.root),
+    encoding: "utf8",
+  });
+
+  return { exitCode: done.status ?? 1, stdout: done.stdout, stderr: done.stderr };
 }
 
 export interface SourceCheckout {
@@ -58,92 +59,28 @@ export function sourceCheckout(root: string): SourceCheckout {
   return { root, remote, checkout, sh };
 }
 
-export interface SentToSandbox {
-  readonly url: string;
-  readonly method: string;
-  readonly headers: Headers;
-  readonly body: string;
-}
-
 export interface SourceSandbox {
-  readonly state: { status: string | undefined; session: string | undefined };
-  readonly stops: string[];
+  readonly memory: MemorySandbox;
   readonly envs: Readonly<Record<string, string>>[];
-  readonly ran: string[];
-  readonly answer: (sent: SentToSandbox) => Response | undefined;
 }
 
-export function sourceSandbox(source: SourceCheckout, status: string | undefined): SourceSandbox {
-  const name = SOURCE_SANDBOX.NAME;
-
-  const state: SourceSandbox["state"] = {
-    status,
-    session: status === "running" ? SOURCE_SANDBOX.RUNNING : undefined,
-  };
-
-  const stops: string[] = [];
+export function sourceSandbox(
+  source: SourceCheckout,
+  answered: (ask: CommandAsk) => CommandRun = (ask) => ranInCheckout(source, ask),
+): SourceSandbox {
   const envs: SourceSandbox["envs"] = [];
-  const ran: string[] = [];
 
-  const answer = ({ url, method, headers, body }: SentToSandbox): Response | undefined => {
-    const parsed = new URL(url);
+  const memory = memorySandbox({
+    run: ({ ask, running }) => {
+      assert.equal(ask.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
+      assert.equal(running, memory.state.sandboxes.get(SOURCE_SANDBOX.NAME)?.running);
+      envs.push(ask.env ?? {});
 
-    if (parsed.host !== "api.vercel.com") return undefined;
-    const session = /\/sessions\/([^/]+)\//u.exec(parsed.pathname)?.[1] ?? "";
+      return answered(ask);
+    },
+  });
 
-    if (parsed.pathname.endsWith("/cmd")) {
-      const asked = JSON.parse(body);
-      assert.equal(asked.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
-      assert.equal(session, state.session);
-      ran.push(session);
-      envs.push(asked.env ?? {});
+  memory.stand({ name: SOURCE_SANDBOX.NAME });
 
-      const done = spawnSync(asked.command, asked.args, {
-        cwd: source.checkout,
-        env: gitEnvironment(source.root),
-        encoding: "utf8",
-      });
-
-      return commandRunStreamed(
-        { id: "cmd_1", sessionId: session },
-        { exitCode: done.status ?? 1, stdout: done.stdout, stderr: done.stderr },
-      );
-    }
-
-    if (parsed.pathname.endsWith("/stop") && method === "POST") {
-      const refused = sandboxStopRefusal({ headers });
-
-      if (refused === undefined) {
-        stops.push(session);
-        state.status = "stopped";
-      }
-
-      return refused ?? Response.json(sessionAnswered({ id: session, status: "stopped" }));
-    }
-
-    if (parsed.searchParams.get("resume") === "true") {
-      state.status = "running";
-      state.session = SOURCE_SANDBOX.WOKEN;
-    }
-
-    const listed = {
-      name,
-      status: state.status ?? "stopped",
-      currentSessionId: state.session ?? SOURCE_SANDBOX.STOPPED,
-      createdAt: 0,
-    };
-
-    if (/^\/v2\/sandboxes\/[^/]+$/u.test(parsed.pathname)) {
-      return parsed.pathname === `/v2/sandboxes/${name}` && state.status !== undefined
-        ? Response.json(sandboxFound(listed))
-        : new Response(null, { status: 404 });
-    }
-
-    return (
-      sandboxListRefusal(parsed) ??
-      Response.json(sandboxesListed(state.status === undefined ? [] : [listed]))
-    );
-  };
-
-  return { state, stops, envs, ran, answer };
+  return { memory, envs };
 }

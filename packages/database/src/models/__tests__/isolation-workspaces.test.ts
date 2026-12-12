@@ -524,20 +524,20 @@ it.layer(getTestDB())(
       });
 
       it.effect(
-        "reads two vCPUs until set, then the size last set, and is its own workspace's alone",
+        "reads the provider's default until set, then the size last set, and is its own workspace's alone",
         () =>
           Effect.gen(function* () {
             const acme = yield* openAccountWorkspace;
             const beta = yield* openAccountWorkspace;
 
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme), 2);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 2);
 
             yield* setWorkspaceSandboxVcpus(acme, 8, AT);
             yield* setWorkspaceSandboxVcpus(acme, 4, AT);
-            assert.equal(yield* readWorkspaceSandboxVcpus(acme), 4);
-            assert.equal(yield* readWorkspaceSandboxVcpus(beta), 2);
+            assert.equal(yield* readWorkspaceSandboxVcpus(acme, 2), 4);
+            assert.equal(yield* readWorkspaceSandboxVcpus(beta, 8), 8);
 
-            const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta]);
+            const vcpusOf = yield* workspaceSandboxVcpusOf([acme, beta], 2);
             assert.deepEqual([vcpusOf(acme), vcpusOf(beta)], [4, 2]);
           }),
       );

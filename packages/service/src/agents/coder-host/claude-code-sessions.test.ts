@@ -35,6 +35,7 @@ import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
+import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
 import { runnerLine } from "@repo/database/schemas/runner-line";
@@ -51,9 +52,9 @@ import {
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
-import { Sandbox, type SandboxCreate } from "@repo/sandbox";
+import { Sandbox, type SandboxCreate, type SandboxGetOrCreate } from "@repo/sandbox";
+import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { MESSAGE_CHANNEL, SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
@@ -73,7 +74,7 @@ import {
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { afterEach, expect, vi } from "vitest";
+import { expect } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
@@ -106,6 +107,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
+import { openAgentSandbox } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
@@ -348,19 +350,15 @@ const newestFailureDetail = (agent: Agent) =>
     (turns) => turns.get(agent.conversationId)?.failureDetail,
   );
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 const recordingCreates = <E, R>(created: SandboxCreate[], sandbox: Layer.Layer<Sandbox, E, R>) =>
   Layer.effect(
     Sandbox,
     Effect.map(Sandbox, (inner) => ({
       ...inner,
-      getOrCreate: (ask: SandboxCreate, onCreate?: Parameters<typeof inner.getOrCreate>[1]) => {
+      getOrCreate: (ask: SandboxGetOrCreate) => {
         created.push(ask);
 
-        return inner.getOrCreate(ask, onCreate);
+        return inner.getOrCreate(ask);
       },
     })),
   ).pipe(Layer.provide(sandbox));
@@ -369,7 +367,7 @@ const onHostSandboxes = (
   api: ReturnType<typeof runnerSandboxApi>,
   context: Context.Context<DatabaseServices>,
 ) =>
-  providedSandboxLayer(vercelSandboxOver(api.respond)).pipe(
+  providedSandboxLayer(api.sandboxLayer).pipe(
     Layer.provide(
       Layer.succeed(
         HostSandbox,
@@ -456,20 +454,11 @@ const repositoryAgent = (
 
     const agent = Option.getOrThrow(started).agent;
 
-    const github = githubReaching([installation], undefined, {}, (sent) =>
-      new URL(sent.url).hostname === "api.vercel.com"
-        ? api.respond(sent.url, {
-            method: sent.method,
-            headers: sent.headers,
-            body: sent.body,
-            ...(sent.signal !== undefined && { signal: sent.signal }),
-          })
-        : undefined,
-    );
+    const github = githubReaching([installation]);
 
     const created: SandboxCreate[] = [];
     const context = yield* Effect.context<DatabaseServices>();
-    const placed = onHostVm ? onHostSandboxes(api, context) : vercelSandboxOver(api.respond);
+    const placed = onHostVm ? onHostSandboxes(api, context) : api.sandboxLayer;
     const http = Layer.provideMerge(recordingCreates(created, placed), github.layer);
     const inTest = yield* Effect.context<never>();
     const placedInTest = Effect.provide(Layer.provide(placed, github.layer));
@@ -557,13 +546,13 @@ const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   const openedOnSeed = (gone: boolean) =>
     Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
       const api = runnerSandboxApi();
       const { agent, sessions } = yield* repositoryAgent(api);
       const seed = `snap_seed_${randomUUID()}`;
 
       yield* recordWorkspaceSeed(agent.organizationId, {
-        provider: SANDBOX_PROVIDER.VERCEL,
+        provider: ACTIVE_SANDBOX_PROVIDER,
+        namespace: "",
         baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
         snapshotId: seed,
         builtAt: new Date(yield* Clock.currentTimeMillis),
@@ -578,7 +567,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       return {
         seed,
         from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
-        kept: Option.map(yield* workspaceSeedOf(agent.organizationId), (each) => each.snapshotId),
+        kept: Option.map(
+          yield* workspaceSeedOf(agent.organizationId, {
+            provider: ACTIVE_SANDBOX_PROVIDER,
+            namespace: "",
+          }),
+          (each) => each.snapshotId,
+        ),
       };
     });
 
@@ -604,7 +599,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "open starts the image's runner as the agent's own user, its bearer and the plan's token in its environment alone, and queues its config and first message for its pull",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
 
@@ -718,10 +712,31 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a repository agent's setup starts as the agent's own user, its GitHub token in its environment and on no line its provider is sent",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { agent, sessions } = yield* repositoryAgent(api);
+        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
+        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const setup = api.commands.find(settingUp);
+        assert.ok(setup !== undefined);
+        assert.equal(setup.user, "agent");
+        const token = setup.env.GH_TOKEN ?? "";
+        assert.ok(token.length > 0);
+        assert.equal(
+          api.memory.state.sent.some((line) => line.includes(token)),
+          false,
+        );
+      }),
+  );
+
+  it.effect(
     "a local agent launches on its machine's own Claude Code login with nothing saved in Vespin, its CLI handed no credential of the account's",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
           db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
@@ -831,7 +846,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a stored video too large for a request body is named to the agent as too large to reach a Mac whose host cannot fetch files",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const userId = `user-${randomUUID()}`;
         yield* Effect.flatMap(Database, (db) =>
           db.insert(user).values({ id: userId, name: "Test User", email: `${userId}@app.test` }),
@@ -911,7 +925,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a local agent goes on on the account's Claude plan once its machine's own login is at its limit, handed the plan's token for that launch where its machine takes it",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId } = yield* openAgent;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
         const onMac = runnerSandboxApi();
@@ -992,7 +1005,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "an Anthropic key's gateway is the CLI's base URL with the key as its bearer token: a cloud agent passes over a gateway only the member's machine reaches and is handed the public one's token, and a Mac is handed the first gateway's token itself only where its host is new enough to keep it",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgentWithoutPlan;
         const ring = parseKeyRing(Redacted.make(RING));
         assert.ok(Result.isSuccess(ring));
@@ -1154,7 +1166,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
   it.effect("a session of another agent takes nothing from this conversation's messages", () =>
     Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
       const api = runnerSandboxApi();
       const mine = yield* openAgent;
       const theirs = yield* openAgent;
@@ -1197,10 +1208,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a launch Vercel refused on a turn's delivery logs the call, its status, and Vercel's error, and no secret, and reads as the agent's failed turn",
+    "a launch the sandbox provider refused on a turn's delivery logs the call, its status, and the provider's error, and no secret, and reads as the agent's failed turn",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         const logged: string[] = [];
@@ -1231,7 +1241,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(handed, TURN_HANDOVER.FAILED);
         assert.ok(
           logged.includes(
-            "A Claude Code launch failed on a turn's delivery: Sandbox cmd call failed: sandbox unavailable: Vercel answered 400: start_refused: the command's start was refused",
+            "A Claude Code launch failed on a turn's delivery: Sandbox cmd call failed: sandbox unavailable: Error: Status code 400 is not ok: the command's start was refused",
           ),
           logged.join("\n"),
         );
@@ -1239,7 +1249,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(bearer !== undefined);
         const written = logged.join("\n");
 
-        for (const secret of [PLAN_TOKEN, bearer, fixtureToken()]) {
+        for (const secret of [PLAN_TOKEN, bearer]) {
           assert.equal(written.includes(secret), false);
         }
 
@@ -1249,7 +1259,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         assert.equal(
           yield* newestFailureDetail(agent),
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Vercel answered 400: start_refused: the command's start was refused`,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Error: Status code 400 is not ok: the command's start was refused`,
         );
       }),
   );
@@ -1258,7 +1268,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a saved setup token that cannot be read on a turn's delivery fails the turn as an unreadable plan, not a sandbox failure",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
 
@@ -1287,7 +1296,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a launch that keeps failing in a way worth another try fails its turn with that cause once its line has waited past the retry window",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
 
@@ -1297,7 +1305,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         api.failStart.remaining = Number.MAX_SAFE_INTEGER;
         api.failStart.status = 429;
-        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1313,7 +1320,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(handed, TURN_HANDOVER.FAILED);
         assert.equal(
           yield* newestFailureDetail(agent),
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Vercel answered 429: start_refused: the command's start was refused`,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Error: Status code 429 is not ok: the command's start was refused`,
         );
       }),
   );
@@ -1322,7 +1329,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a waiting line's file kept in the blob store is fetched onto the sandbox from its presigned address, and every kept file is tombstoned when the row goes",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const blobs = memoryBlobStore();
         const { userId, agent } = yield* openAgent;
@@ -1403,7 +1409,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a host VM agent's send that the sandbox refuses for now stays queued while its Mac is fresh, past the cloud's launch retries, and fails on the Mac's name once the Mac has lapsed",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         yield* movedOntoHostVm(userId, agent.id, "Studio Mac");
@@ -1414,7 +1419,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         api.failStart.remaining = Number.MAX_SAFE_INTEGER;
         api.failStart.status = 429;
-        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1460,7 +1464,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a video kept in storage reaches the sandbox by a presigned GET it fetches itself, never by upload or in a command's words, and one whose fetch fails is named to the agent as not passed",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const blobs = memoryBlobStore();
         const { userId, agent } = yield* openAgent;
@@ -1555,7 +1558,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a repository agent's sandbox opens with the write token in its clone's command and in the agent's home for its git and gh, and in no other command",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { agent, sessions } = yield* repositoryAgent(api);
         const runsAtStart: number[] = [];
@@ -1594,7 +1596,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a host VM agent's sandbox opens on the host from its image, with no fork and no fill, on the VM's own disk, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM and written into its agent's home, never in a command, a row, a log or a span",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const logged: string[] = [];
         const spans: Tracer.NativeSpan[] = [];
 
@@ -1680,7 +1681,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
         assert.deepEqual(ask.from, { blank: true });
         assert.ok(!("drive" in ask));
-        assert.ok(Option.isSome(yield* hostSandboxNamed(ask.name)));
+        assert.ok(Option.isSome(yield* hostSandboxNamed(ask.label)));
         assert.equal(hostConfig.warmForMs, undefined);
         assert.equal(hostConfig.executable, "/usr/local/bin/claude");
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
@@ -1708,7 +1709,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(cloudAsk.provider, undefined);
 
         const rows = JSON.stringify([
-          yield* hostSandboxNamed(ask.name),
+          yield* hostSandboxNamed(ask.label),
           host.mac.seen.map((each) => each.sealed),
         ]);
 
@@ -1726,7 +1727,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
   it.effect("a host VM agent's runner gone idle pauses its VM at once, with no sweep run", () =>
     Effect.gen(function* () {
-      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
       const host = yield* repositoryAgent(runnerSandboxApi(), relayInstallation(), true);
 
       const opened = yield* host.onHost(
@@ -1754,11 +1754,78 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "a host VM agent's session from before its provider was recorded, read back as the cloud's, opens its standing VM on the Mac with no create and no cloud call, pauses there, and is deleted there",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const host = yield* repositoryAgent(api, relayInstallation(), true);
+
+        const first = yield* host.onHost(
+          deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")),
+        );
+
+        assert.ok(first.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(host.agent.id);
+        yield* endedAt(host.agent, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
+        const db = yield* Database;
+        yield* db
+          .update(agentSessionSandboxTable)
+          .set({
+            provider: SANDBOX_PROVIDER.VERCEL,
+            namespace: "",
+            snapshotId: null,
+            snapshotAt: null,
+          })
+          .where(eq(agentSessionSandboxTable.sessionId, first.sessionId));
+
+        const [backfilled] = yield* db
+          .select()
+          .from(agentSessionSandboxTable)
+          .where(eq(agentSessionSandboxTable.sessionId, first.sessionId));
+
+        assert.ok(backfilled !== undefined);
+        assert.ok(Option.isSome(yield* hostSandboxNamed(backfilled.instanceId)));
+        host.mac.seen.splice(0);
+        const target = { userId: host.userId, conversationId: host.agent.conversationId };
+
+        const idled = yield* host.onHost(
+          runnerIdled({ target, sessionId: first.sessionId, sequence: 1 }).pipe(
+            Effect.provide(host.github),
+          ),
+        );
+
+        const reopened = yield* host.onHost(
+          openAgentSandbox({
+            sessionId: first.sessionId,
+            agentId: host.agent.id,
+            tags: {},
+            vcpus: undefined,
+            provider: SANDBOX_PROVIDER.HOST,
+          }).pipe(Effect.provide(FIXTURE_IMAGE)),
+        );
+
+        yield* host.onHost(
+          Effect.flatMap(Sandbox, (sandbox) => sandbox.delete(backfilled.instanceId)),
+        );
+        const kinds = host.mac.seen.map((each) => requestOf(each).kind);
+        const { state } = api.memory;
+
+        assert.equal(idled, true);
+        assert.deepEqual([reopened.sandbox.name, reopened.created], [backfilled.instanceId, false]);
+        assert.ok(!kinds.includes(SANDBOX_REQUEST_KIND.CREATE));
+        assert.ok(kinds.includes(SANDBOX_REQUEST_KIND.PAUSE));
+        assert.equal(kinds.at(-1), SANDBOX_REQUEST_KIND.DELETE);
+        assert.deepEqual(
+          [state.made, state.resumed, state.stopped, state.deleted, state.touched],
+          [[], [], [], [], []],
+        );
+      }),
+  );
+
+  it.effect(
     "a host VM agent is handed its key's public https gateway token itself in its sealed launch, never a gateway only the member's network reaches, and with no other key is refused as unreached",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-
         assert.deepEqual(yield* gatewayLaunchedOnVm([ON_LAN, ON_INTERNET]), {
           handed: [ON_INTERNET.url, ON_INTERNET.token],
         });
@@ -1775,8 +1842,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a host VM agent on a host that reaches its own loopback is handed an http gateway there before a public one behind it, still never one on the member's LAN",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-
         assert.deepEqual(
           yield* gatewayLaunchedOnVm(
             [ON_LAN, ON_LOOPBACK, ON_INTERNET],
@@ -1792,7 +1857,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a relaunch that sets its resumed sandbox up again uploads the runner while the setup starts, and starts the runner after both",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { agent, sessions } = yield* repositoryAgent(api);
         yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
@@ -1832,7 +1896,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a message sent under Ask while a warm launch on full access holds the lease is never handed to that launch, and goes to one that asks",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         const sequence = { next: 1 };
@@ -1885,7 +1948,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "an agent's first launch, numbered as a line for any launch is, takes no message on full access once the agent asks, and its delivery comes again for a launch that asks",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
 
@@ -1937,7 +1999,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a message written for an idle runner on full access is never handed to it once the agent asks before it reads, and goes to a launch that asks",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
         const sequence = { next: 1 };
@@ -1980,7 +2041,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     "a message whose delivery was acknowledged for a launch on full access goes to a launch that asks once the agent asks before its runner reads",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
         const { userId, agent } = yield* openAgent;
 

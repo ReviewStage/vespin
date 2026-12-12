@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { it } from "@effect/vitest";
+import { Duration, Effect, Fiber, Predicate } from "effect";
+import { TestClock } from "effect/testing";
+import type { SandboxService } from "./sandbox.js";
+import { MEMORY_CALL } from "./testing/memory-provider.js";
+import { memorySandbox } from "./testing/memory-sandbox.js";
+import { COMMAND_GONE, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
+
+const NAME = "agent-sandbox-fixture";
+const PROVIDER_ID = "sbx_fixture0123";
+const SECRET = "fixture-secret-env-value-0123456789";
+
+const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
+
+function detailOf(failure: SandboxError): string | undefined {
+  return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
+}
+
+it.effect("a secret a provider echoes back is redacted from the detail", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.CREATE ? { status: 400, message: `env SECRET=${SECRET}` } : undefined,
+    });
+
+    const failure = yield* Effect.flip(memory.service.create(CREATE_ASK));
+
+    assert.match(detailOf(failure) ?? "", /env SECRET=\[redacted\]/u);
+    assert.equal(failure.message.includes(SECRET), false);
+  }),
+);
+
+it.effect.each([
+  {
+    said: "a plan limit is its own refusal and never taken again",
+    refusal: {
+      status: 429,
+      message: "machine cap reached",
+      code: "quota_exceeded",
+      retryable: false,
+    },
+    answered: { tag: "SandboxPlanLimit", retryable: false },
+  },
+  {
+    said: "a 429 the provider marks retryable is taken again",
+    refusal: {
+      status: 429,
+      message: "too many in flight",
+      code: "concurrency_limit",
+      retryable: true,
+    },
+    answered: { tag: "SandboxUnavailable", retryable: true },
+  },
+  {
+    said: "a refusal the provider marks not retryable is not taken again, whatever its status",
+    refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
+    answered: { tag: "SandboxUnavailable", retryable: false },
+  },
+])("$said", ({ refusal, answered }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) => (call === MEMORY_CALL.CREATE ? refusal : undefined),
+    });
+
+    const failure = yield* Effect.flip(memory.service.create(CREATE_ASK));
+
+    assert.deepEqual(
+      {
+        tag: failure._tag,
+        retryable: Predicate.isTagged(failure, "SandboxUnavailable") && failure.retryable === true,
+      },
+      answered,
+    );
+    assert.equal(
+      failure.message.includes(`(\`${refusal.code}\`)`),
+      answered.tag === "SandboxPlanLimit",
+    );
+  }),
+);
+
+it.effect("deleting a sandbox the provider no longer has succeeds", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.DESTROY ? { status: 404, message: "sandbox not found" } : undefined,
+    });
+
+    yield* memory.service.delete(NAME);
+  }),
+);
+
+it.effect(
+  "a command's env reaches it through a file it deletes, never its argv or job files, and a detached one reads back its end",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      const opened = yield* memory.service.create(CREATE_ASK);
+
+      const commandId = yield* memory.service.start(opened, {
+        command: "node",
+        args: ["runner.js", "it's quoted"],
+        cwd: "/home/agent/work",
+        env: { TOKEN: SECRET, HOME: "/home/agent" },
+        user: "agent",
+      });
+
+      assert.deepEqual(memory.state.commands.at(-1)?.ask, {
+        command: "node",
+        args: ["runner.js", "it's quoted"],
+        cwd: "/home/agent/work",
+        env: { TOKEN: SECRET, HOME: "/home/agent" },
+        user: "agent",
+      });
+
+      yield* memory.service.run(opened, {
+        command: "git",
+        args: ["fetch"],
+        env: { TOKEN: SECRET },
+      });
+
+      assert.deepEqual(memory.state.commands.at(-1)?.ask, {
+        command: "git",
+        args: ["fetch"],
+        env: { TOKEN: SECRET },
+      });
+
+      assert.deepEqual(
+        memory.state.sent.filter((sent) => sent.includes(SECRET)),
+        [],
+      );
+
+      assert.deepEqual(memory.state.files, []);
+
+      const waiting = yield* Effect.forkChild(memory.service.commandExit(opened, commandId));
+      yield* TestClock.adjust(Duration.seconds(3));
+      assert.equal(yield* Fiber.join(waiting), null);
+
+      const ran = memory.state.commands.find((each) => each.id === commandId);
+      assert.ok(ran !== undefined);
+      ran.stderr = `failed with ${SECRET}\nwas sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123\n`;
+      memory.exited(commandId, 3);
+
+      assert.equal(yield* memory.service.commandExit(opened, commandId), 3);
+      assert.equal(
+        yield* memory.service.commandStderrTail(opened, commandId, [SECRET]),
+        "failed with [redacted] was [redacted]",
+      );
+    }),
+);
+
+it.effect("a target from before the sandbox stopped finds it gone once it runs again", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const before = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(before, {
+      command: "sleep",
+      args: ["600"],
+      sudo: false,
+    });
+
+    yield* memory.service.snapshot(before);
+    const after = yield* memory.service.resume(NAME);
+
+    assert.notEqual(after.running, before.running);
+    assert.equal(yield* memory.service.commandExit(before, commandId), COMMAND_GONE);
+
+    const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
+
+    assert.equal(stale._tag, "SandboxGone");
+  }),
+);
+
+it.effect("a sandbox is reached by the id its provider answered, never its label", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ idOf: () => PROVIDER_ID });
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    assert.equal(opened.name, PROVIDER_ID);
+    assert.equal(yield* memory.service.get(NAME), undefined);
+
+    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: PROVIDER_ID });
+
+    assert.equal(again.created, false);
+    assert.equal(again.sandbox.running, opened.running);
+
+    yield* memory.service.delete(PROVIDER_ID);
+
+    assert.deepEqual(memory.state.deleted, [PROVIDER_ID]);
+  }),
+);
+
+it.effect("a get of a stopped sandbox reads it as stopped without resuming it", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
+
+    const read = yield* memory.service.get(NAME);
+
+    assert.equal(read?.status, SANDBOX_STATUS.STOPPED);
+    assert.deepEqual(memory.state.resumed, []);
+  }),
+);
+
+it.effect("written files land with their bytes and mode", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const opened = yield* memory.service.create(CREATE_ASK);
+    const contents = new Uint8Array([0, 1, 2, 250, 255]);
+
+    yield* memory.service.writeFiles(opened, [
+      { path: "/home/agent/.config/it's.bin", contents, mode: 0o600 },
+    ]);
+
+    assert.deepEqual(
+      memory.state.files.map(({ file }) => file),
+      [{ path: "/home/agent/.config/it's.bin", contents, mode: 0o600 }],
+    );
+  }),
+);
+
+it.effect.each([
+  {
+    by: "get-or-create",
+    handedBack: (service: SandboxService) => service.getOrCreate({ ...CREATE_ASK, id: NAME }),
+  },
+  { by: "resume", handedBack: (service: SandboxService) => service.resume(NAME) },
+])("a running sandbox a $by hands back seconds before its timeout is extended", ({ handedBack }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox();
+    const ranFor = Duration.toMillis(Duration.minutes(28));
+    const left = Duration.toMillis(Duration.seconds(5));
+    const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
+    yield* TestClock.setTime(ranFor - left);
+
+    yield* handedBack(memory.service);
+
+    assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
+  }),
+);

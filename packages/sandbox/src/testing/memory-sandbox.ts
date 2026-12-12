@@ -1,137 +1,33 @@
-import { Clock, Duration, Effect, Layer, Predicate, Redacted, Result } from "effect";
+import type { Provider } from "computesdk";
+import { Clock, Effect, Layer } from "effect";
+import { computeSandbox } from "../compute-sandbox.js";
+import { Sandbox, type SandboxService } from "../sandbox.js";
+import { SANDBOX_STATUS } from "../vocabulary.js";
 import {
-  EndedSessionsOnDelete,
-  SANDBOX_LEASE_TTL,
-  SANDBOX_PUT_AWAY_GRACE,
-  SANDBOX_STOP_AFTER,
-  Sandbox,
-  type SandboxService,
-} from "../sandbox.js";
-import {
-  COMMAND_GONE,
-  type CommandAsk,
-  type CommandExit,
-  type CommandRun,
-  type DetachedCommandAsk,
-  type ListedSandbox,
-  type OpenedSandbox,
-  SANDBOX_CALL,
-  SANDBOX_STATUS,
-  type SandboxCall,
-  type SandboxCreate,
-  type SandboxError,
-  type SandboxFile,
-  SandboxGone,
-  SandboxNameTaken,
-  type SandboxRoute,
-  type SandboxSession,
-  type SandboxSource,
-  type SandboxStatus,
-  type SandboxTarget,
-  SandboxUnavailable,
-  type SandboxUser,
-  SnapshotGone,
-} from "../vocabulary.js";
+  type MemorySandboxHooks,
+  type MemorySandboxRecord,
+  type MemorySandboxState,
+  memoryProvider,
+  memorySessionStart,
+} from "./memory-provider.js";
 
-export const MEMORY_PROVIDER = "memory";
-
-export interface MemorySandboxRecord {
-  readonly name: string;
-  status: SandboxStatus;
-  running: string;
-  tags: Readonly<Record<string, string>>;
-  snapshotId: string | undefined;
-  readonly persistent: boolean;
-  readonly createdAt: number;
-  readonly from: SandboxSource;
-  readonly vcpus: number | undefined;
-  readonly env: Readonly<Record<string, string>>;
-  readonly user: SandboxUser | undefined;
-  expiresAt: number | undefined;
-  routes: readonly SandboxRoute[];
-}
-
-export interface MemoryCommand {
-  readonly id: string;
-  readonly name: string;
-  readonly running: string;
-  readonly ask: CommandAsk | DetachedCommandAsk;
-  readonly detached: boolean;
-  exit: number | null;
-  stderr: string;
-}
-
-export interface MemorySnapshot {
-  readonly id: string;
-  readonly name: string;
-  readonly running: string;
-  readonly lapseMs: number;
-}
-
-export interface MemorySandboxHooks {
-  readonly run?: (
-    command: MemoryCommand,
-    sandbox: MemorySandboxRecord,
-  ) => CommandRun | undefined | Effect.Effect<CommandRun>;
-  readonly start?: (command: MemoryCommand, sandbox: MemorySandboxRecord) => void;
-  readonly fail?: (
-    call: SandboxCall,
-    name: string,
-  ) => SandboxError | undefined | Effect.Effect<never, SandboxError>;
-}
-
-export interface MemorySandboxState {
-  readonly sandboxes: Map<string, MemorySandboxRecord>;
-  readonly commands: MemoryCommand[];
-  readonly files: { readonly name: string; readonly running: string; readonly file: SandboxFile }[];
-  readonly snapshots: MemorySnapshot[];
-  readonly goneSnapshots: Set<string>;
-  readonly stopped: { readonly name: string; readonly running: string }[];
-  readonly deleted: string[];
-  readonly resumed: { readonly name: string; readonly running: string }[];
-  readonly interactive: { readonly name: string; readonly running: string }[];
-  readonly touched: { readonly name: string; readonly running: string }[];
-  readonly sessions: SandboxSession[];
-}
+const MEMORY_VCPUS = 2;
 
 export interface MemorySandbox {
   readonly layer: Layer.Layer<Sandbox>;
   readonly state: MemorySandboxState;
   readonly service: SandboxService;
+  readonly provider: Provider;
   readonly stand: (
-    sandbox: Partial<MemorySandboxRecord> & { readonly name: string },
+    sandbox: Partial<Omit<MemorySandboxRecord, "running">> & { readonly name: string },
   ) => MemorySandboxRecord;
   readonly exited: (commandId: string, code: number) => void;
-}
-
-function counter(prefix: string): () => string {
-  let next = 0;
-
-  return () => {
-    next += 1;
-
-    return `${prefix}${next}`;
-  };
-}
-
-function listedOf(record: MemorySandboxRecord): OpenedSandbox {
-  return {
-    name: record.name,
-    status: record.status,
-    running: record.running,
-    tags: record.tags,
-    snapshotId: record.snapshotId,
-    createdAt: record.createdAt,
-    timeout: Duration.toMillis(SANDBOX_STOP_AFTER),
-    vcpus: record.vcpus,
-    expiresAt: record.expiresAt,
-    routes: record.routes,
-  };
 }
 
 export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
   const state: MemorySandboxState = {
     sandboxes: new Map(),
+    made: [],
     commands: [],
     files: [],
     snapshots: [],
@@ -139,430 +35,48 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     stopped: [],
     deleted: [],
     resumed: [],
-    interactive: [],
     touched: [],
-    sessions: [],
+    sent: [],
+    started: { last: 0 },
   };
 
-  const nextRun = counter("run_");
-  const nextSnapshot = counter("snap_");
-  const nextCommand = counter("cmd_");
-
-  const scripted = <A>(
-    call: SandboxCall,
-    name: string,
-    work: Effect.Effect<A, SandboxError>,
-  ): Effect.Effect<A, SandboxError> =>
-    Effect.suspend(() => {
-      const failure = hooks.fail?.(call, name);
-
-      if (failure === undefined) return work;
-
-      return Effect.isEffect(failure) ? failure : Effect.fail(failure);
-    });
-
-  const reached = (call: SandboxCall, target: SandboxTarget) =>
-    Effect.suspend(() => {
-      const name = Predicate.isString(target) ? target : target.name;
-      const record = state.sandboxes.get(name);
-
-      if (record === undefined) return Effect.fail(new SandboxGone({ call }));
-
-      if (!Predicate.isString(target) && target.running !== record.running) {
-        return Effect.fail(new SandboxGone({ call }));
-      }
-
-      return Effect.succeed(record);
-    });
-
-  const up = (call: SandboxCall, target: SandboxTarget) =>
-    Effect.flatMap(reached(call, target), (record) =>
-      record.status === SANDBOX_STATUS.RUNNING
-        ? Effect.succeed(record)
-        : Effect.fail(new SandboxGone({ call })),
-    );
-
-  const opened = (ask: SandboxCreate & { readonly user?: SandboxUser }) =>
-    Effect.gen(function* () {
-      if ("snapshotId" in ask.from && state.goneSnapshots.has(ask.from.snapshotId)) {
-        return yield* new SnapshotGone({ call: SANDBOX_CALL.CREATE });
-      }
-
-      const record: MemorySandboxRecord = {
-        name: ask.name,
-        status: SANDBOX_STATUS.RUNNING,
-        running: nextRun(),
-        tags: { ...ask.tags },
-        snapshotId: undefined,
-        persistent: false,
-        createdAt: yield* Clock.currentTimeMillis,
-        from: ask.from,
-        vcpus: ask.vcpus,
-        env: { ...ask.env },
-        user: ask.user,
-        expiresAt: undefined,
-        routes: [],
-      };
-
-      state.sandboxes.set(ask.name, record);
-
-      return record;
-    });
-
-  const resumed = (record: MemorySandboxRecord) =>
-    Effect.suspend(() => {
-      if (record.status === SANDBOX_STATUS.RUNNING) return Effect.succeed(record);
-
-      const kept =
-        record.snapshotId === undefined
-          ? record.persistent
-          : !state.goneSnapshots.has(record.snapshotId);
-
-      if (!kept) return Effect.fail(new SnapshotGone({ call: SANDBOX_CALL.GET }));
-
-      record.status = SANDBOX_STATUS.RUNNING;
-      record.running = nextRun();
-      state.resumed.push({ name: record.name, running: record.running });
-
-      return Effect.succeed(record);
-    });
-
-  const command = (
-    record: MemorySandboxRecord,
-    ask: CommandAsk | DetachedCommandAsk,
-    detached: boolean,
-  ): MemoryCommand => {
-    const made: MemoryCommand = {
-      id: nextCommand(),
-      name: record.name,
-      running: record.running,
-      ask,
-      detached,
-      exit: null,
-      stderr: "",
-    };
-
-    state.commands.push(made);
-
-    return made;
-  };
-
-  const commandOn = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
-    Effect.flatMap(reached(call, target), (record) => {
-      const found = state.commands.find(
-        (each) => each.id === commandId && each.running === record.running,
-      );
-
-      return found === undefined || record.status !== SANDBOX_STATUS.RUNNING
-        ? Effect.fail(new SandboxGone({ call }))
-        : Effect.succeed(found);
-    });
-
-  const stop = (record: MemorySandboxRecord) => {
-    record.status = SANDBOX_STATUS.STOPPED;
-    state.stopped.push({ name: record.name, running: record.running });
-
-    for (const each of state.commands) {
-      if (each.running === record.running && each.exit === null) each.exit = 143;
-    }
-  };
-
-  const nameOf = (target: SandboxTarget) => (Predicate.isString(target) ? target : target.name);
-
-  const service: SandboxService = {
-    provider: MEMORY_PROVIDER,
-    listTagged: (tag, value) =>
-      scripted(
-        SANDBOX_CALL.LIST,
-        "",
-        Effect.sync(() =>
-          [...state.sandboxes.values()]
-            .flatMap((record): ListedSandbox[] =>
-              record.tags[tag] === value ? [{ ...listedOf(record), routes: undefined }] : [],
-            )
-            .toSorted((first, second) => (second.createdAt ?? 0) - (first.createdAt ?? 0)),
-        ),
-      ),
-    sessionsOf: (name) =>
-      scripted(
-        SANDBOX_CALL.SESSIONS,
-        name,
-        Effect.sync(() =>
-          state.sessions
-            .filter((session) => session.sandboxName === name)
-            .toSorted((first, second) => second.createdAt - first.createdAt),
-        ),
-      ),
-    get: (name) =>
-      scripted(
-        SANDBOX_CALL.GET,
-        name,
-        Effect.sync(() => {
-          const record = state.sandboxes.get(name);
-
-          return record === undefined ? undefined : listedOf(record);
-        }),
-      ),
-    resume: (name) =>
-      scripted(
-        SANDBOX_CALL.GET,
-        name,
-        Effect.suspend((): Effect.Effect<OpenedSandbox, SandboxError> => {
-          const record = state.sandboxes.get(name);
-
-          return record === undefined
-            ? Effect.fail(new SandboxGone({ call: SANDBOX_CALL.GET }))
-            : Effect.map(resumed(record), listedOf);
-        }),
-      ),
-    create: (ask) =>
-      scripted(
-        SANDBOX_CALL.CREATE,
-        ask.name,
-        Effect.suspend(
-          (): Effect.Effect<OpenedSandbox, SandboxError> =>
-            state.sandboxes.has(ask.name)
-              ? Effect.fail(new SandboxNameTaken({ call: SANDBOX_CALL.CREATE }))
-              : Effect.map(opened(ask), listedOf),
-        ),
-      ),
-    getOrCreate: (ask, onCreate) =>
-      scripted(
-        SANDBOX_CALL.GET_OR_CREATE,
-        ask.name,
-        Effect.gen(function* () {
-          const standing = state.sandboxes.get(ask.name);
-
-          if (standing !== undefined) {
-            const woken = yield* Effect.result(resumed(standing));
-
-            if (Result.isSuccess(woken)) return listedOf(woken.success);
-          }
-
-          if (standing !== undefined) {
-            state.sandboxes.delete(ask.name);
-            state.deleted.push(ask.name);
-          }
-
-          const created = listedOf(yield* opened(ask));
-
-          if (onCreate !== undefined) {
-            yield* Effect.tryPromise({
-              try: () => onCreate(created),
-              catch: () => new SandboxUnavailable({ call: SANDBOX_CALL.GET_OR_CREATE }),
-            });
-          }
-
-          return created;
-        }),
-      ),
-    delete: (name) =>
-      scripted(
-        SANDBOX_CALL.DELETE,
-        name,
-        Effect.gen(function* () {
-          const gone = state.sessions.filter((session) => session.sandboxName === name);
-          const ended = gone.filter((session) => session.ended !== undefined);
-
-          if (ended.length > 0) yield* (yield* EndedSessionsOnDelete)(ended);
-
-          for (const session of gone) state.sessions.splice(state.sessions.indexOf(session), 1);
-
-          if (state.sandboxes.delete(name)) state.deleted.push(name);
-        }),
-      ),
-    stop: (target) =>
-      scripted(
-        SANDBOX_CALL.STOP,
-        nameOf(target),
-        reached(SANDBOX_CALL.STOP, target).pipe(
-          Effect.flatMap((record) =>
-            Effect.sync(() =>
-              record.status === SANDBOX_STATUS.RUNNING ? stop(record) : undefined,
-            ),
-          ),
-          Effect.catchTag("SandboxGone", () => Effect.void),
-        ),
-      ),
-    updateTags: (name, tags) =>
-      scripted(
-        SANDBOX_CALL.TAGS,
-        name,
-        Effect.map(reached(SANDBOX_CALL.TAGS, name), (record) => {
-          record.tags = { ...tags };
-        }),
-      ),
-    updatePorts: (name, ports) =>
-      scripted(
-        SANDBOX_CALL.PORTS,
-        name,
-        Effect.map(reached(SANDBOX_CALL.PORTS, name), (record) => {
-          record.routes = ports.map((port) => ({ port, url: `https://${name}-${port}.memory` }));
-
-          return record.routes;
-        }),
-      ),
-    run: (target, ask) =>
-      scripted(
-        SANDBOX_CALL.CMD,
-        nameOf(target),
-        Effect.gen(function* () {
-          const record = yield* up(SANDBOX_CALL.CMD, target);
-          const ran = command(record, ask, false);
-          const answer = hooks.run?.(ran, record);
-
-          const finished =
-            answer === undefined
-              ? { exitCode: 0, stdout: "", stderr: "" }
-              : Effect.isEffect(answer)
-                ? yield* answer
-                : answer;
-
-          ran.exit = finished.exitCode;
-          ran.stderr = finished.stderr;
-
-          return finished;
-        }),
-      ),
-    start: (target, ask) =>
-      scripted(
-        SANDBOX_CALL.CMD,
-        nameOf(target),
-        Effect.map(up(SANDBOX_CALL.CMD, target), (record) => {
-          const started = command(record, ask, true);
-          hooks.start?.(started, record);
-
-          return started.id;
-        }),
-      ),
-    commandExit: (target, commandId) =>
-      scripted(
-        SANDBOX_CALL.CMD,
-        nameOf(target),
-        commandOn(SANDBOX_CALL.CMD, target, commandId).pipe(
-          Effect.map((found): CommandExit => found.exit),
-          Effect.catchTag("SandboxGone", () => Effect.succeed<CommandExit>(COMMAND_GONE)),
-        ),
-      ),
-    commandStderrTail: (target, commandId) =>
-      scripted(
-        SANDBOX_CALL.LOGS,
-        nameOf(target),
-        Effect.map(commandOn(SANDBOX_CALL.LOGS, target, commandId), (found) =>
-          found.stderr === "" ? undefined : found.stderr,
-        ),
-      ),
-    kill: (target, commandId) =>
-      scripted(
-        SANDBOX_CALL.KILL,
-        nameOf(target),
-        commandOn(SANDBOX_CALL.KILL, target, commandId).pipe(
-          Effect.flatMap((found) =>
-            Effect.sync(() => {
-              found.exit = found.exit ?? 143;
-            }),
-          ),
-          Effect.catchTag("SandboxGone", () => Effect.void),
-        ),
-      ),
-    writeFiles: (target, files) =>
-      scripted(
-        SANDBOX_CALL.FS_WRITE,
-        nameOf(target),
-        Effect.map(up(SANDBOX_CALL.FS_WRITE, target), (record) => {
-          for (const file of files) {
-            state.files.push({ name: record.name, running: record.running, file });
-          }
-        }),
-      ),
-    openInteractive: (target) =>
-      scripted(
-        SANDBOX_CALL.INTERACTIVE,
-        nameOf(target),
-        Effect.map(up(SANDBOX_CALL.INTERACTIVE, target), (record) => {
-          state.interactive.push({ name: record.name, running: record.running });
-
-          return {
-            url: `wss://${record.name}.memory/pty`,
-            token: Redacted.make(`token-${record.running}`),
-          };
-        }),
-      ),
-    connectPty: () => Effect.fail(new SandboxUnavailable({ call: SANDBOX_CALL.INTERACTIVE })),
-    snapshot: (target, expiresAfter) =>
-      scripted(
-        SANDBOX_CALL.SNAPSHOT,
-        nameOf(target),
-        Effect.gen(function* () {
-          const record = yield* up(SANDBOX_CALL.SNAPSHOT, target);
-          const id = nextSnapshot();
-          const lapseMs = Duration.isFinite(expiresAfter) ? Duration.toMillis(expiresAfter) : 0;
-          state.snapshots.push({ id, name: record.name, running: record.running, lapseMs });
-          stop(record);
-          record.snapshotId = id;
-
-          return id;
-        }),
-      ),
-    deleteSnapshot: (snapshotId) =>
-      scripted(
-        SANDBOX_CALL.SNAPSHOT,
-        snapshotId,
-        Effect.sync(() => {
-          state.goneSnapshots.add(snapshotId);
-        }),
-      ),
-    touch: (name, bound = {}) =>
-      scripted(
-        SANDBOX_CALL.TOUCH,
-        name,
-        Effect.gen(function* () {
-          const record = state.sandboxes.get(name);
-
-          if (record?.status !== SANDBOX_STATUS.RUNNING) return false;
-          const now = yield* Clock.currentTimeMillis;
-          const { until, endingWithin } = bound;
-          const endsAt = record.expiresAt;
-
-          if (endingWithin !== undefined && endsAt !== undefined && endsAt - now > endingWithin) {
-            return false;
-          }
-
-          const wanted =
-            Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), until ?? now) +
-            Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
-
-          if (endsAt !== undefined && wanted <= endsAt) return false;
-          record.expiresAt = wanted;
-          state.touched.push({ name, running: record.running });
-
-          return true;
-        }),
-      ),
-  };
+  const clock = { now: () => Date.now() };
+  const provider = memoryProvider({ state, hooks, now: () => clock.now() })({});
+  const service = computeSandbox(provider, { vcpus: MEMORY_VCPUS });
 
   return {
-    layer: Layer.succeed(Sandbox, service),
+    layer: Layer.effect(
+      Sandbox,
+      Clock.clockWith((current) =>
+        Effect.sync(() => {
+          clock.now = () => current.currentTimeMillisUnsafe();
+
+          return service;
+        }),
+      ),
+    ),
     state,
     service,
+    provider,
     stand: (sandbox) => {
+      const createdAt = memorySessionStart(state, sandbox.createdAt ?? clock.now());
+
       const record: MemorySandboxRecord = {
         status: SANDBOX_STATUS.RUNNING,
-        running: nextRun(),
         tags: {},
         snapshotId: undefined,
         persistent: true,
-        createdAt: 0,
-        from: { image: "memory-image" },
+        from: { blank: true },
         vcpus: undefined,
         env: {},
-        user: undefined,
         expiresAt: undefined,
-        routes: [],
         ...sandbox,
+        createdAt,
+        running: String(createdAt),
       };
 
       state.sandboxes.set(record.name, record);
+      state.made.push(record);
 
       return record;
     },

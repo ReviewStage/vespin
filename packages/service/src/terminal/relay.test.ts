@@ -106,7 +106,6 @@ function world(options: {
               state,
               sandboxName: "sandbox-relay",
               sandboxSessionId: SANDBOX_SESSION,
-              shell: { url: "wss://pty.test", token: Redacted.make("pty-token") },
               readOnly: options.readOnly ?? false,
             }
           : { state };

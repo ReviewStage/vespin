@@ -248,14 +248,11 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
 
   const exceptions = Object.values(INLINE_EXCEPTION);
 
+  const builtins = [...builtinModules, ...builtinModules.map((name) => `node:${name}`)];
+
   return {
     functions,
-    externalPackages: new Set([
-      ...exceptions,
-      PROFILER_BINARY,
-      ...builtinModules,
-      ...builtinModules.map((name) => `node:${name}`),
-    ]),
+    externalPackages: new Set([...exceptions, PROFILER_BINARY, ...builtins]),
     options: {
       absWorkingDir: web,
       entryPoints,
@@ -277,7 +274,7 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
         commonJsDynamicImportPlugin(),
       ],
       loader: { ".sh": "text", ".wasm": "binary" },
-      external: exceptions,
+      external: [...exceptions, ...builtins],
       banner: { js: REQUIRE_BANNER },
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
     },

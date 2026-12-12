@@ -5,15 +5,14 @@ import { deleteConversations } from "@repo/database/models/conversation-delete";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
 import { Effect, Option } from "effect";
-import { ACTIVE_SANDBOX_PROVIDER } from "../agents/agent-sandbox-open.js";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
+import { sandboxHome } from "../agents/sandbox-home.js";
 import {
   deletedWithWorkspace,
   deploymentSandboxDeletes,
   type SessionSandbox,
   type WorkspaceSeedLeft,
 } from "../agents/session-sandboxes.js";
-import { workspaceSeedBuilderName } from "../agents/workspace-drive.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
 
 export interface WorkspaceDeletionPending {
@@ -32,7 +31,8 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
   function* (organizationId: string) {
     const agents = yield* workspaceAgentConversations(organizationId);
     const schedules = yield* workspaceScheduledAutomations(organizationId);
-    const seed = yield* workspaceSeedOf(organizationId);
+    const home = yield* sandboxHome;
+    const seed = yield* workspaceSeedOf(organizationId, home);
 
     const sessionIds = agents.flatMap((agent) =>
       agent.sessionId === null ? [] : [agent.sessionId],
@@ -40,7 +40,9 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
 
     const instances = new Map(
       (yield* sessionSandboxesOf(sessionIds)).flatMap((stored) =>
-        stored.provider === ACTIVE_SANDBOX_PROVIDER ? [[stored.sessionId, stored]] : [],
+        stored.provider === home.provider && stored.namespace === home.namespace
+          ? [[stored.sessionId, stored]]
+          : [],
       ),
     );
 
@@ -52,7 +54,6 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
         savedAs: instances.get(sessionId)?.snapshotId ?? undefined,
       })),
       seed: {
-        builder: workspaceSeedBuilderName(organizationId),
         snapshotId: Option.getOrUndefined(Option.map(seed, (each) => each.snapshotId)),
       },
       devices: agents.flatMap(({ userId, agentId, deviceId }) =>

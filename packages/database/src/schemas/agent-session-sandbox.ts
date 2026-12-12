@@ -3,12 +3,6 @@ import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 
-export const SANDBOX_PROVIDER = {
-  VERCEL: "vercel",
-} as const;
-
-export type SandboxProvider = (typeof SANDBOX_PROVIDER)[keyof typeof SANDBOX_PROVIDER];
-
 export const agentSessionSandboxTable = pgTable(
   "agent_session_sandbox",
   {
@@ -16,7 +10,8 @@ export const agentSessionSandboxTable = pgTable(
     agentId: uuid("agent_id")
       .notNull()
       .references(() => agentTable.id, { onDelete: "cascade" }),
-    provider: text("provider").$type<SandboxProvider>().notNull(),
+    provider: text("provider").notNull(),
+    namespace: text("namespace").notNull().default(""),
     instanceId: text("instance_id").notNull(),
     snapshotId: text("snapshot_id"),
     snapshotAt: timestamptz("snapshot_at"),

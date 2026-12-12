@@ -9,7 +9,6 @@ import {
   type HostSandbox as HostSandboxRow,
   hostAgentOf,
   hostMachineOf,
-  hostSandboxesTagged,
   hostSandboxNamed,
   idleHostSandboxes,
   lockedHostSandboxRun,
@@ -22,7 +21,6 @@ import {
   recordHostSandboxArch,
   refreshHostSandboxSession,
   reopenHostSandboxIdleClaim,
-  retagHostSandbox,
 } from "@repo/database/models/host-sandboxes";
 import { hostRemoved } from "@repo/database/models/host-store";
 import { type KeyRing, parseKeyRing } from "@repo/database/models/provider-key-seal";
@@ -57,6 +55,7 @@ import {
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
+  SANDBOX_IDS,
   SANDBOX_LEASE_TTL,
   SANDBOX_STATUS,
   Sandbox,
@@ -65,7 +64,9 @@ import {
   type SandboxCreate,
   type SandboxError,
   type SandboxFile,
+  type SandboxGetOrCreate,
   SandboxGone,
+  type SandboxGotOrCreated,
   SandboxNameTaken,
   type SandboxService,
   type SandboxTarget,
@@ -95,7 +96,7 @@ import {
 import { HostedEnvironment } from "../../environment.js";
 import { heldUntil } from "../../http/held-read.js";
 import { logStoreFailure } from "../../http/store-failure.js";
-import { agentTag, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
+import { AGENT_TAG, ORGANIZATION_TAG } from "../agent-sandbox-open.js";
 import { holdingRunnerIfFree } from "../coder-host/runner-lease.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 
@@ -259,7 +260,6 @@ function listedOf(row: HostSandboxRow, running: boolean): ListedSandbox {
     name: row.name,
     status: running ? SANDBOX_STATUS.RUNNING : SANDBOX_STATUS.STOPPED,
     running: running ? runningOf(row) : undefined,
-    tags: row.tags,
     provider: SANDBOX_PROVIDER.HOST,
   };
 }
@@ -269,7 +269,6 @@ function openedOf(row: HostSandboxRow): OpenedSandbox {
     name: row.name,
     status: SANDBOX_STATUS.RUNNING,
     running: runningOf(row),
-    tags: row.tags,
   };
 }
 
@@ -702,14 +701,6 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       }
     });
 
-  const discarded = (call: SandboxCall, row: RequestRow) =>
-    Effect.ignore(
-      Effect.andThen(
-        asked(call, row, { kind: SANDBOX_REQUEST_KIND.DELETE, args: {} }),
-        stored(call)(markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED)),
-      ),
-    );
-
   const settledCreate =
     (call: SandboxCall, row: RequestRow) => (failure: SandboxUnavailable | SandboxGone) =>
       failure instanceof SandboxUnavailable && failure.detail === SAID.NO_ANSWER
@@ -778,7 +769,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         return yield* Effect.fail(unsupported(call, SANDBOX_CAPABILITY.DRIVE_FORK));
       }
 
-      const agentId = agentTag(ask.tags);
+      const agentId = ask.tags[AGENT_TAG];
 
       if (agentId === undefined || !AGENT_ID.test(agentId)) {
         return yield* Effect.fail(unavailable(call, SAID.NO_AGENT));
@@ -793,7 +784,9 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
   const madeFor = (
     call: SandboxCall,
-    ask: SandboxCreate,
+    ask: SandboxCreate & {
+      readonly user?: { readonly name: string; readonly homeFolders: readonly string[] };
+    },
     owner: HostOwner,
     seed: SandboxSeed | undefined,
   ) =>
@@ -815,7 +808,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       const user = ask.user ?? DEFAULT_USER;
 
       const row: HostSandboxRow = {
-        name: ask.name,
+        name: ask.label,
         userId,
         deviceId,
         organizationId,
@@ -918,33 +911,30 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       return yield* wokenOrGone(call, now.value);
     });
 
-  const openedOrCreated = (
-    ask: SandboxCreate,
-    onCreate: ((created: OpenedSandbox) => Promise<void>) | undefined,
-  ) =>
+  const openedOrCreated = (ask: SandboxGetOrCreate) =>
     Effect.gen(function* () {
       const call = SANDBOX_CALL.GET_OR_CREATE;
-      const standingRow = yield* found(call, ask.name);
+      const standingRow = ask.id === undefined ? Option.none() : yield* found(call, ask.id);
 
       if (Option.isSome(standingRow)) {
         const standing = yield* standingOpened(call, standingRow.value);
 
-        if (Option.isSome(standing)) return standing.value;
+        if (Option.isSome(standing)) {
+          return { sandbox: standing.value, created: false } satisfies SandboxGotOrCreated;
+        }
 
-        yield* stored(call)(markHostSandboxWanted(ask.name, HOST_SANDBOX_STATE.DELETED));
+        yield* stored(call)(
+          markHostSandboxWanted(standingRow.value.name, HOST_SANDBOX_STATE.DELETED),
+        );
       }
 
-      const row = yield* created(call, ask);
-      const opened = openedOf(row);
+      const row = yield* created(call, ask).pipe(
+        Effect.catchTag("SandboxNameTaken", () =>
+          Effect.fail(unavailable(call, SAID.CREATING, true)),
+        ),
+      );
 
-      if (onCreate !== undefined) {
-        yield* Effect.tryPromise({
-          try: () => onCreate(opened),
-          catch: () => unavailable(call, SAID.FAILED),
-        }).pipe(Effect.tapError(() => discarded(call, row)));
-      }
-
-      return opened;
+      return { sandbox: openedOf(row), created: true } satisfies SandboxGotOrCreated;
     });
 
   const ran = (
@@ -1057,22 +1047,19 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
   const service: HostSandboxService = {
     provider: SANDBOX_PROVIDER.HOST,
-    listTagged: (tag, value) =>
-      Effect.map(stored(SANDBOX_CALL.LIST)(hostSandboxesTagged(tag, value)), (rows) =>
-        rows.map((row) => listedOf(row, row.desiredState === HOST_SANDBOX_STATE.RUNNING)),
-      ),
-    sessionsOf: () => Effect.succeed([]),
+    namespace: "",
+    ids: SANDBOX_IDS.OPAQUE,
+    defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
+    untouchedLifetime: undefined,
     get: (name) => listed(name),
     ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     resume: (name) => resumed(SANDBOX_CALL.GET, name),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
-    getOrCreate: (ask, onCreate) => openedOrCreated(ask, onCreate),
+    getOrCreate: (ask) => openedOrCreated(ask),
     delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
     deleteDrive: (name) => deleted(SANDBOX_CALL.DELETE, name),
-    stop: (target) => stopped(SANDBOX_CALL.STOP, target),
-    updateTags: (name, tags) =>
-      Effect.asVoid(stored(SANDBOX_CALL.TAGS)(retagHostSandbox(name, tags))),
-    updatePorts: () => Effect.fail(unsupported(SANDBOX_CALL.PORTS, SANDBOX_CAPABILITY.PORTS)),
+    pause: (target) => stopped(SANDBOX_CALL.PAUSE, target),
+    route: () => Effect.fail(unsupported(SANDBOX_CALL.ROUTE, SANDBOX_CAPABILITY.PORTS)),
     run: (target, ask) => ran(target, ask),
     start: (target, ask) =>
       Effect.gen(function* () {
@@ -1117,10 +1104,6 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         });
       }),
     writeFiles: (target, files) => written(target, files),
-    openInteractive: () =>
-      Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
-    connectPty: () =>
-      Effect.fail(unsupported(SANDBOX_CALL.INTERACTIVE, SANDBOX_CAPABILITY.INTERACTIVE)),
     updateNetworkPolicy: (_target, policy) =>
       Object.keys(policy.hosts).length === 0
         ? Effect.void
@@ -1134,8 +1117,8 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         madeFor(
           SANDBOX_CALL.CREATE,
           {
-            name,
-            from: { image: SANDBOX_IMAGE_REPOSITORY },
+            label: name,
+            from: { blank: true },
             tags: { [ORGANIZATION_TAG]: owner.organizationId },
             env: {},
             user: { name: AGENT_USER, homeFolders: [] },
@@ -1184,7 +1167,7 @@ const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before
   Effect.gen(function* () {
     if (!(yield* claimedIdle(row, before))) return false;
     yield* sandbox
-      .stop({ name: row.name, running: runningOf(row) })
+      .pause({ name: row.name, running: runningOf(row) })
       .pipe(
         Effect.onError(() =>
           Effect.ignore(

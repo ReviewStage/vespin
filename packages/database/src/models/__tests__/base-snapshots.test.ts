@@ -7,6 +7,7 @@ import { getTestDB } from "../../testing/index.js";
 import {
   type BaseSnapshotKey,
   baseSnapshotBuildFailed,
+  baseSnapshotBuildOf,
   baseSnapshotBuilt,
   baseSnapshotExpired,
   claimBaseSnapshotBuild,
@@ -17,6 +18,7 @@ const STALE = Duration.minutes(15);
 
 const keyOf = (provider: string, provisionHash = "first", vcpus = 2): BaseSnapshotKey => ({
   provider,
+  namespace: "",
   provisionHash,
   vcpus,
 });
@@ -85,6 +87,10 @@ it.layer(getTestDB())("a base snapshot", (it) => {
       yield* built(keyOf(provider, "older"), "snap_older");
       yield* built(keyOf(provider, "previous"), "snap_previous");
       yield* built(keyOf(randomUUID(), "current"), "snap_other_provider");
+      yield* built(
+        { ...keyOf(provider, "current"), namespace: "pv000000-" },
+        "snap_other_deployment",
+      );
       const current = yield* claimed(keyOf(provider, "current"));
 
       assert.deepEqual(yield* chosenId(keyOf(provider, "current")), Option.some("snap_previous"));
@@ -111,9 +117,18 @@ it.layer(getTestDB())("a base snapshot", (it) => {
 
       assert.deepEqual(yield* chosenId(key), Option.none());
 
-      yield* baseSnapshotBuildFailed(key, claimedAt, yield* DateTime.nowAsDate);
+      yield* baseSnapshotBuildFailed(
+        key,
+        claimedAt,
+        yield* DateTime.nowAsDate,
+        "provisioning exited 1",
+      );
 
       assert.deepEqual(yield* chosenId(key), Option.none());
+      assert.deepEqual(
+        Option.map(yield* baseSnapshotBuildOf(key), ({ state, failure }) => ({ state, failure })),
+        Option.some({ state: "failed", failure: "provisioning exited 1" }),
+      );
       assert.equal((yield* claimed(key)).won, false);
     }),
   );
@@ -124,7 +139,7 @@ it.layer(getTestDB())("a base snapshot", (it) => {
       yield* built(key, "snap_expiring");
 
       const expired = yield* baseSnapshotExpired(
-        key.provider,
+        { provider: key.provider, namespace: key.namespace },
         "snap_expiring",
         yield* DateTime.nowAsDate,
       );

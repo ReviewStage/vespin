@@ -14,6 +14,7 @@ import {
   recordAgentSandboxBooting,
   recordAgentSandboxDiscarded,
   recordAgentSandboxOpen,
+  recordAgentSandboxReplaced,
   recordAgentSandboxStopped,
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
@@ -146,6 +147,11 @@ export const recordedSandboxDiscarded = (
   sandboxName: string,
 ): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(recordAgentSandboxDiscarded(sandboxName));
+
+export const recordedSandboxReplaced = (
+  sandboxName: string,
+): Effect.Effect<void, never, DatabaseServices> =>
+  loggedIfFailed(recordAgentSandboxReplaced(sandboxName));
 
 export const recordedSandboxStopped = (
   sandboxName: string,

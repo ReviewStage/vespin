@@ -12,11 +12,13 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
+import type { Sandbox } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { deploymentSandboxLayer } from "../agents/deployment-sandboxes.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../environment.js";
 import { recordingProductAnalytics, SERVER_EVENT } from "../events/server-events.js";
 import { keptAfterResponse } from "../http/after-response.js";
@@ -24,8 +26,10 @@ import { hostedAnswer } from "../testing/hosted-route.js";
 import { providerKeysProcedures } from "./provider-keys-procedures.js";
 
 const ORIGIN = "https://app.test";
+
+const PREVIEW = { VERCEL_ENV: "preview", DATABASE_URL: "postgres://preview.test/vespin" };
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
-const BASE = { snapshotId: "snap_base", holdsUser: true } as const;
+const BASE = { snapshotId: "snap_base" } as const;
 
 const SIGN_IN_URL =
   "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test&state=abc";
@@ -158,6 +162,7 @@ const openAccounts = (writesLogin = true, installs = true) =>
       body?: WireBoundaryInput,
       method = "POST",
       later = false,
+      sandboxes: Layer.Layer<Sandbox> = sandbox.layer,
     ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {
@@ -169,7 +174,7 @@ const openAccounts = (writesLogin = true, installs = true) =>
           Layer.succeed(Database, db),
           Layer.succeed(Clock.Clock, yield* Clock.Clock),
           Layer.succeed(HostedEnvironment, ENVIRONMENT),
-          sandbox.layer,
+          sandboxes,
           ANALYTICS.layer,
           Logger.layer([recorder]),
           later ? deferred.layer : Layer.empty,
@@ -341,5 +346,25 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
           { provider: "google", kind: "gemini_plan", rejection: "refused" },
         ]);
       }),
+  );
+
+  it.effect("a login its database copied from production is never reached from a Preview", () =>
+    Effect.gen(function* () {
+      const { owner, sandbox, ask } = yield* openAccounts(true);
+      const started = yield* ask(owner, PATH.START);
+      const loginId = String(started.body.loginId);
+      const commands = sandbox.state.commands.length;
+      const touched = sandbox.state.touched.length;
+      const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW);
+
+      yield* ask(owner, PATH.POLL, { loginId }, "POST", false, preview);
+      yield* ask(owner, PATH.CODE, { loginId, code: CODE }, "POST", false, preview);
+      yield* ask(owner, PATH.CANCEL, { loginId }, "POST", false, preview);
+
+      assert.equal(sandbox.state.commands.length, commands);
+      assert.equal(sandbox.state.touched.length, touched);
+      assert.deepEqual(sandbox.state.deleted, []);
+      assert.equal(sandbox.state.sandboxes.size, 1);
+    }),
   );
 });

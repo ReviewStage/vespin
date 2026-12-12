@@ -10,6 +10,9 @@ catalogs:
     '@better-auth/oauth-provider':
       specifier: 1.7.30
       version: 1.7.30
+    '@computesdk/vercel':
+      specifier: 1.7.67
+      version: 1.7.67
     '@effect/platform-node':
       specifier: 4.0.4
       version: 4.0.4
@@ -142,6 +145,9 @@ catalogs:
     bottleneck:
       specifier: 2.19.5
       version: 2.19.5
+    computesdk:
+      specifier: 4.1.29
+      version: 4.1.29
     diff:
       specifier: 9.0.0
       version: 9.0.0
@@ -244,33 +250,33 @@ catalogs:
       version: 19.3.0
 
 overrides:
+  '@effect/platform-node-shared>ws': 8.23.2
+  '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
+  '@expo/xcpretty>js-yaml': 4.3.2
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
+  '@sentry/cli>undici': 6.29.2
+  '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
+  app-builder-lib>js-yaml: 4.3.2
+  body-parser@>=2.0.0 <2.4.0: 2.4.0
+  brace-expansion@>=1.0.0 <1.1.22: 1.1.22
+  brace-expansion@>=2.0.0 <2.1.8: 2.1.8
+  brace-expansion@>=5.0.0 <5.0.12: 5.0.13
+  builder-util>js-yaml: 4.3.2
+  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
+  dmg-builder>js-yaml: 4.3.2
   dompurify@>=3.0.0 <3.5.1: 3.5.1
+  electron-updater>js-yaml: 4.3.2
+  glob@>=13.0.0 <13.0.7: 13.0.7
+  hono@<4.13.16: 4.13.18
+  node-gyp>undici: 6.29.2
+  plist>@xmldom/xmldom@<0.8.15: 0.8.15
+  smol-toml@<1.9.0: 1.9.1
+  source-map-js@>=1.0.0 <1.2.2: 1.2.2
   undici@>=6.0.0 <6.29.2: 6.29.2
   undici@>=7.0.0 <7.30.4: 7.30.4
   undici@>=8.0.0 <8.14.1: 8.14.1
-  body-parser@>=2.0.0 <2.4.0: 2.4.0
-  zod@>=4.0.0 <4.6.6: 4.6.7
-  source-map-js@>=1.0.0 <1.2.2: 1.2.2
-  smol-toml@<1.9.0: 1.9.1
-  hono@<4.13.16: 4.13.18
-  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
-  brace-expansion@>=5.0.0 <5.0.12: 5.0.13
-  brace-expansion@>=1.0.0 <1.1.22: 1.1.22
-  brace-expansion@>=2.0.0 <2.1.8: 2.1.8
-  plist>@xmldom/xmldom@<0.8.15: 0.8.15
-  '@expo/plist>@xmldom/xmldom@<0.8.15': 0.8.15
-  '@xmldom/xmldom@>=0.9.0 <0.9.12': 0.9.12
-  app-builder-lib>js-yaml: 4.3.2
-  builder-util>js-yaml: 4.3.2
-  dmg-builder>js-yaml: 4.3.2
-  electron-updater>js-yaml: 4.3.2
-  '@expo/xcpretty>js-yaml': 4.3.2
-  node-gyp>undici: 6.29.2
-  '@sentry/cli>undici': 6.29.2
-  cross-spawn@>=7.0.0 <7.1.0: 7.1.2
-  glob@>=13.0.0 <13.0.7: 13.0.7
-  '@effect/platform-node-shared>ws': 8.23.2
   ws@>=8.0.0 <8.23.2: 8.23.2
+  zod@>=4.0.0 <4.6.6: 4.6.7
 
 pnpmfileChecksum: sha256-cclYvQoos9eDijYvR8MkPSld71hyPPTGKHZRvBBdMlw=
 
@@ -278,6 +284,9 @@ patchedDependencies:
   '@better-auth/oauth-provider@1.7.30':
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
+  '@computesdk/vercel@1.7.67':
+    hash: 09f2ce14a9569fed70d7e0399dcb45a81e707c7c8dcdd80adafc334934cab6db
+    path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
     hash: 559d915a6f2b52b50bc3b2e80905b3c1eafeafeca7f548198f8a93de7d9495c2
     path: patches/@expo__ui@58.0.27.patch
@@ -308,6 +317,9 @@ patchedDependencies:
   '@xterm/addon-webgl@0.19.0':
     hash: eb7ce1d5d17dd47cd5da85b0dad13b1b392baa92ecdcc9a1be0273801fe96ebf
     path: patches/@xterm__addon-webgl@0.19.0.patch
+  computesdk@4.1.29:
+    hash: 60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff
+    path: patches/computesdk@4.1.29.patch
   drizzle-orm@1.0.0-rc.4:
     hash: 7eca027493ea68b0777e0306d382bf89cdd6217b8c3377c6d44e7911303f9f5b
     path: patches/drizzle-orm@1.0.0-rc.4.patch
@@ -1571,21 +1583,21 @@ importers:
 
   packages/sandbox:
     dependencies:
+      '@computesdk/vercel':
+        specifier: 'catalog:'
+        version: 1.7.67(patch_hash=09f2ce14a9569fed70d7e0399dcb45a81e707c7c8dcdd80adafc334934cab6db)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
       '@vercel/oidc':
         specifier: 'catalog:'
         version: 4.0.9
-      '@vercel/sandbox':
+      computesdk:
         specifier: 'catalog:'
-        version: 4.1.0
+        version: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
-      ws:
-        specifier: 'catalog:'
-        version: 8.23.2
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -1593,9 +1605,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
-      '@types/ws':
-        specifier: 'catalog:'
-        version: 8.18.2
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2698,6 +2707,14 @@ packages:
       '@types/react':
         optional: true
 
+  '@benchsdk/api@0.11.3':
+    resolution: {integrity: sha512-zmfPO/kRWq3kxwAiI0QObHUmd2EIzR9U5CrgSeiRiGUZNOeqo94AmACFtVUGFuDAX+qbFz6PyLDkiNSpskE5FA==}
+    engines: {node: '>=18.0.0'}
+
+  '@benchsdk/cli@0.9.5':
+    resolution: {integrity: sha512-8k9dNtKmyb/AAnlUx47TKerwvJJb5mtpw+jywO3PsjgwZZdDJZ77thi2aLi8tbyoHSbmara/B2xidzDjNjco/w==}
+    engines: {node: '>=18.0.0'}
+
   '@better-auth/cimd@1.7.30':
     resolution: {integrity: sha512-VMU3Xj3ODCHAedGtpM+2cKZYvTzNHIGbOhwoHrHgRBdXcg34Qx6hkjSoc2iMjOdfuUOrs0L+Mr+tbJuj+pKkJw==}
     peerDependencies:
@@ -2910,6 +2927,15 @@ packages:
 
   '@chevrotain/types@11.1.2':
     resolution: {integrity: sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw==}
+
+  '@computesdk/cmd@0.4.2':
+    resolution: {integrity: sha512-T2gT9D8OXQWU4kRQ7G8W4UEbJuMaAVV4Vg6IZZtW1u8SjdjP/O6o5gyk50uYpQo1eeDGEnvlB7p50i5bBp+nDA==}
+
+  '@computesdk/provider@2.1.35':
+    resolution: {integrity: sha512-XUVX3Y2xrh4eVnfcls/+PD4iSs5saeYv4KEEDA+peIUnbmVLbwruSJ5KlWMITaNMnrMCO0dkqBRc61OX50c6FQ==}
+
+  '@computesdk/vercel@1.7.67':
+    resolution: {integrity: sha512-fbgnjDHWCKLCjKP/qI8z8LzknmURKNtqIF9T90LEgIx4dsLufRUWvpDvDmOEXNcxn/XDJ0SaeUSENw5HK1O4Ig==}
 
   '@config-plugins/react-native-webrtc@15.0.2':
     resolution: {integrity: sha512-sH4T7Z4P2RowV91k9CEwEr0unn+396NBexxCNZwRXuJXwguDU1qZWpE6fcwN0730B8uiS83F7+CLTyhpC7qRHQ==}
@@ -7563,6 +7589,9 @@ packages:
     resolution: {integrity: sha512-o8vI5RE5A6EVVOd9o41jKp41aJom+QTEO/Bx8MYNjexMo/Bv2WOjUfZr+aL0WnYSgymUy6zeguqLTsIhV0gMvQ==}
     engines: {node: '>= 0.8.0'}
 
+  computesdk@4.1.29:
+    resolution: {integrity: sha512-2bHGq6RvCs0MAeHY0x9pNtbQ8tNAx1l2GMFaBhxLXqrxWqpkARCvqJUVfLLJMfhp+oUIVCAx+W/GkO8DzMHUYw==}
+
   concat-map@0.0.1:
     resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
@@ -7802,6 +7831,11 @@ packages:
   d3@7.9.0:
     resolution: {integrity: sha512-e1U46jVP+w7Iut8Jt8ri1YsPOvFpg46k+K8TpCb0P+zjCkjkPnV7WzfDJzMHy1LnA+wj5pLT1wjO901gLXeEhA==}
     engines: {node: '>=12'}
+
+  daemond@0.1.11:
+    resolution: {integrity: sha512-e4G5KUi3cKLRU++IOf8bWIMUuXMHWlWDV4rUxemh28AadPOOoR+6ORiKMV5bY6xKu+1yNhnkbHR6s6jGU/5xnA==}
+    engines: {node: '>=22.0.0'}
+    os: [linux, darwin]
 
   dagre-d3-es@7.0.14:
     resolution: {integrity: sha512-P4rFMVq9ESWqmOgK+dlXvOtLwYg0i7u0HBGJER0LZDJT2VHIPAMZ/riPxqJceWMStH5+E61QxFra9kIS3AqdMg==}
@@ -11571,6 +11605,10 @@ packages:
     resolution: {integrity: sha512-6Rm9gfqCSduFg96dw2p7LwBtT67I8b+5/qYOY9o9+CPdbfs8sEiNvXs7FTn8d7TW5ykMsk+aWE/jIYhDnmNOWg==}
     engines: {node: '>=20.18.1'}
 
+  undici@7.30.5:
+    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
+    engines: {node: '>=20.18.1'}
+
   undici@8.14.1:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
@@ -12668,6 +12706,12 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.18
 
+  '@benchsdk/api@0.11.3': {}
+
+  '@benchsdk/cli@0.9.5':
+    dependencies:
+      '@benchsdk/api': 0.11.3
+
   '@better-auth/cimd@1.7.30(@better-auth/core@1.7.30)(@better-auth/oauth-provider@1.7.30)(better-auth@1.7.30)(better-call@1.4.6)':
     dependencies:
       '@better-auth/core': 1.7.30(@better-auth/utils@0.5.2)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.9.1)(better-call@1.4.6)(jose@6.2.9)(kysely@0.29.5)(nanostores@1.5.0)
@@ -12814,6 +12858,24 @@ snapshots:
     optional: true
 
   '@chevrotain/types@11.1.2': {}
+
+  '@computesdk/cmd@0.4.2': {}
+
+  '@computesdk/provider@2.1.35':
+    dependencies:
+      '@computesdk/cmd': 0.4.2
+      computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
+      daemond: 0.1.11
+
+  '@computesdk/vercel@1.7.67(patch_hash=09f2ce14a9569fed70d7e0399dcb45a81e707c7c8dcdd80adafc334934cab6db)':
+    dependencies:
+      '@computesdk/provider': 2.1.35
+      '@vercel/sandbox': 4.1.0
+      computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
+      ms: 2.1.3
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - react-native-b4a
 
   '@config-plugins/react-native-webrtc@15.0.2(expo@58.0.23)':
     dependencies:
@@ -17543,6 +17605,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  computesdk@4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff):
+    dependencies:
+      '@benchsdk/cli': 0.9.5
+      '@computesdk/cmd': 0.4.2
+      daemond: 0.1.11
+      undici: 7.30.5
+
   concat-map@0.0.1: {}
 
   connect@3.7.0:
@@ -17794,6 +17863,8 @@ snapshots:
       d3-timer: 3.0.1
       d3-transition: 3.0.1(d3-selection@3.0.0)
       d3-zoom: 3.0.0
+
+  daemond@0.1.11: {}
 
   dagre-d3-es@7.0.14:
     dependencies:
@@ -22204,6 +22275,8 @@ snapshots:
   undici@6.29.2: {}
 
   undici@7.30.4: {}
+
+  undici@7.30.5: {}
 
   undici@8.14.1: {}
 

@@ -28,21 +28,20 @@ function localSandbox(root: string) {
   const ends: Promise<void>[] = [];
 
   const sandbox = memorySandbox({
-    run: (command) =>
-      Effect.promise(async () => {
-        const [script, name, ...rest] = command.ask.args.slice(1);
+    run: async (command) => {
+      const [script, name, ...rest] = command.ask.args.slice(1);
 
-        const ran = await run(
-          "bash",
-          ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
-          {
-            cwd: under(root, command.ask.cwd ?? "/"),
-            env: { ...process.env, ...command.ask.env },
-          },
-        );
+      const ran = await run(
+        "bash",
+        ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
+        {
+          cwd: under(root, command.ask.cwd ?? "/"),
+          env: { ...process.env, ...command.ask.env },
+        },
+      );
 
-        return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
-      }),
+      return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+    },
     start: (command) => {
       ends.push(
         (async () => {
