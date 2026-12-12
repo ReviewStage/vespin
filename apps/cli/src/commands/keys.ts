@@ -1,9 +1,8 @@
-import { AGENT_RUNTIME } from "@repo/features/agent-wire";
 import { CLI_EXIT } from "@repo/features/cli-exit";
-import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
+import { MODEL_PROVIDERS, type ModelProvider } from "@repo/features/models-wire";
 import {
-  MODEL_API_PROVIDERS,
-  type ModelApiProvider,
+  PLAN_NAME,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
@@ -11,31 +10,25 @@ import {
   type ProviderKeysAnswer,
   pastedKeyFits,
 } from "@repo/features/provider-key-wire";
+import { orList } from "@repo/features/words";
 import { Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { answer, CommandFailed, columns, confirmOrYes, note, readSecret } from "../output.js";
 import { askService, session } from "../session.js";
 
-const PLAN_KIND = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].plan,
-  [PROVIDER_KEY_PROVIDER.OPENAI]: HARNESS_SPEC[AGENT_RUNTIME.CODEX].plan,
-} as const satisfies Record<ModelApiProvider, string>;
+const planKindOf = (provider: ModelProvider) => HARNESS_SPEC[harnessOfProvider(provider)].plan;
 
-const PROVIDER_WORDS = {
-  [PROVIDER_KEY_PROVIDER.ANTHROPIC]: {
-    key: HARNESS_SPEC[AGENT_RUNTIME.CLAUDE_CODE].keyName,
-    plan: "Claude plan",
-  },
-  [PROVIDER_KEY_PROVIDER.OPENAI]: {
-    key: HARNESS_SPEC[AGENT_RUNTIME.CODEX].keyName,
-    plan: "ChatGPT plan",
-  },
-} as const satisfies Record<ModelApiProvider, { key: string; plan: string }>;
+const keyNameOf = (provider: ModelProvider) => HARNESS_SPEC[harnessOfProvider(provider)].keyName;
+
+const credentialNameOf = (provider: ModelProvider, plan: boolean) =>
+  plan ? PLAN_NAME[provider] : keyNameOf(provider);
+
+const PLAN_PROVIDERS = MODEL_PROVIDERS.filter((provider) => planKindOf(provider) !== undefined);
 
 const SWITCH = { ON: "on", OFF: "off" } as const;
 
-function rejectionWords(provider: ModelApiProvider, plan: boolean, why: ProviderKeyRejection) {
-  const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
+function rejectionWords(provider: ModelProvider, plan: boolean, why: ProviderKeyRejection) {
+  const name = credentialNameOf(provider, plan);
 
   switch (why) {
     case PROVIDER_KEY_REJECTION.INVALID:
@@ -48,7 +41,7 @@ function rejectionWords(provider: ModelApiProvider, plan: boolean, why: Provider
         ? "That is not a Claude setup-token. Run claude setup-token and pipe in what it prints."
         : `The provider did not accept this ${name}. Nothing was saved.`;
     case PROVIDER_KEY_REJECTION.WRONG_PROVIDER:
-      return `This is not an ${name}; it looks like the other provider's. Nothing was saved.`;
+      return `This is no ${name}; it looks like another provider's. Nothing was saved.`;
     case PROVIDER_KEY_REJECTION.UNREACHABLE:
       return `The provider could not be reached to check this ${name}. Try again.`;
     case PROVIDER_KEY_REJECTION.TOO_MANY_TRIES:
@@ -65,7 +58,7 @@ interface Credential {
 }
 
 function providersJson(keys: ProviderKeysAnswer) {
-  return MODEL_API_PROVIDERS.map((provider) => {
+  return MODEL_PROVIDERS.map((provider) => {
     const credentials: Credential[] = [
       ...keys.keys
         .filter((key) => key.provider === provider)
@@ -119,20 +112,26 @@ function keysAnswer(keys: ProviderKeysAnswer, lines?: readonly string[]) {
 
 function holds(
   keys: ProviderKeysAnswer,
-  provider: ModelApiProvider,
+  provider: ModelProvider,
   plan: boolean,
   id: string | undefined,
 ) {
   const credentials = providersJson(keys).find((row) => row.provider === provider)?.credentials;
-  const kind = plan ? PLAN_KIND[provider] : PROVIDER_KEY_KIND.API_KEY;
+  const kind = plan ? planKindOf(provider) : PROVIDER_KEY_KIND.API_KEY;
 
   return (credentials ?? []).some(
     (credential) => credential.kind === kind && (id === undefined || credential.id === id),
   );
 }
 
-function notHeld(provider: ModelApiProvider, plan: boolean, id: string | undefined) {
-  const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
+function heldIdOf(keys: ProviderKeysAnswer, provider: ModelProvider, kind: string | undefined) {
+  const credentials = providersJson(keys).find((row) => row.provider === provider)?.credentials;
+
+  return credentials?.find((credential) => credential.kind === kind)?.id ?? undefined;
+}
+
+function notHeld(provider: ModelProvider, plan: boolean, id: string | undefined) {
+  const name = credentialNameOf(provider, plan);
 
   return new CommandFailed({
     exit: CLI_EXIT.REFUSED,
@@ -143,14 +142,21 @@ function notHeld(provider: ModelApiProvider, plan: boolean, id: string | undefin
   });
 }
 
-const providerArgument = Argument.Literals("provider", MODEL_API_PROVIDERS).pipe(
-  Argument.withDescription("anthropic or openai"),
+function noPlan(provider: ModelProvider) {
+  return new CommandFailed({
+    exit: CLI_EXIT.USAGE,
+    message: `${HARNESS_SPEC[harnessOfProvider(provider)].shortName} has no plan to connect, only its API key.`,
+  });
+}
+
+const providerArgument = Argument.Literals("provider", MODEL_PROVIDERS).pipe(
+  Argument.withDescription(orList(MODEL_PROVIDERS)),
 );
 
 const planFlag = Flag.Boolean("plan").pipe(
   Flag.withDefault(false),
   Flag.withDescription(
-    "The provider's plan (a Claude setup-token or a ChatGPT sign-in), not its API key",
+    `The provider's ${orList(PLAN_PROVIDERS.map((provider) => PLAN_NAME[provider]))}, not its API key`,
   ),
 );
 
@@ -182,15 +188,16 @@ const setCommand = Command.make(
   { provider: providerArgument, plan: planFlag },
   ({ provider, plan }) =>
     Effect.gen(function* () {
+      if (plan && planKindOf(provider) === undefined) return yield* noPlan(provider);
+
       if (plan && provider !== PROVIDER_KEY_PROVIDER.ANTHROPIC) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
-          message:
-            "A ChatGPT plan connects through its sign-in in the app's Settings, never a pasted key.",
+          message: `A ${PLAN_NAME[provider]} connects through its sign-in in the app's Settings, never a pasted key.`,
         });
       }
 
-      const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
+      const name = credentialNameOf(provider, plan);
 
       const key = yield* readSecret(
         plan ? "Paste what claude setup-token printed:" : `Paste your ${name}:`,
@@ -199,7 +206,7 @@ const setCommand = Command.make(
       if (!pastedKeyFits(key)) {
         return yield* new CommandFailed({
           exit: CLI_EXIT.USAGE,
-          message: `That is too short or too long to be an ${name}. Nothing was saved.`,
+          message: `That is too short or too long to be your ${name}. Nothing was saved.`,
         });
       }
 
@@ -208,7 +215,7 @@ const setCommand = Command.make(
       const saved = yield* askService(hosted.account.saveProviderKey, {
         provider,
         key,
-        ...(plan ? { kind: PLAN_KIND[provider] } : undefined),
+        ...(plan ? { kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN } : undefined),
       });
 
       if (saved.rejected !== undefined) {
@@ -234,6 +241,10 @@ const setCommand = Command.make(
       description: "An OpenAI API key from the clipboard",
     },
     {
+      command: "pbpaste | vespin keys set google",
+      description: "A Gemini API key from the clipboard",
+    },
+    {
       command: "pbpaste | vespin keys set anthropic --plan",
       description:
         "Your Claude plan, as claude setup-token printed it, for coding agents to run on",
@@ -255,19 +266,23 @@ const removeCommand = Command.make(
   },
   ({ provider, plan, id, yes }) =>
     Effect.gen(function* () {
+      const kind = planKindOf(provider);
+
+      if (plan && kind === undefined) return yield* noPlan(provider);
       const { hosted } = yield* session;
       const named = Option.getOrUndefined(id);
       const before = yield* askService(hosted.account.providerKeys, undefined);
 
       if (!holds(before, provider, plan, named)) return yield* notHeld(provider, plan, named);
-      const name = plan ? PROVIDER_WORDS[provider].plan : PROVIDER_WORDS[provider].key;
+      const subscriptionId = plan ? (named ?? heldIdOf(before, provider, kind)) : named;
+      const name = credentialNameOf(provider, plan);
       yield* confirmOrYes(`Remove your ${name}? Agents it pays for stop running on it.`, yes);
 
       const removed = yield* askService(hosted.account.removeProviderKey, {
         query: {
           provider,
-          ...(plan ? { kind: PLAN_KIND[provider] } : undefined),
-          ...(named === undefined ? undefined : { subscriptionId: named }),
+          ...(plan && kind !== undefined ? { kind } : undefined),
+          ...(subscriptionId === undefined ? undefined : { subscriptionId }),
         },
       });
 
@@ -303,18 +318,21 @@ const forAgentsCommand = Command.make(
   },
   ({ provider, turned, id }) =>
     Effect.gen(function* () {
+      const kind = planKindOf(provider);
+
+      if (kind === undefined) return yield* noPlan(provider);
       const { hosted } = yield* session;
       const named = Option.getOrUndefined(id);
 
       const set = yield* askService(hosted.account.setProviderKeyForAgents, {
         provider,
-        kind: PLAN_KIND[provider],
+        kind,
         forAgents: turned === SWITCH.ON,
         ...(named === undefined ? undefined : { subscriptionId: named }),
       });
 
       if (!holds(set, provider, true, named)) return yield* notHeld(provider, true, named);
-      const name = PROVIDER_WORDS[provider].plan;
+      const name = PLAN_NAME[provider];
       yield* keysAnswer(set, [
         turned === SWITCH.ON
           ? `Your coding agents run on your ${name} unless you pick another when you start one.`
@@ -336,7 +354,7 @@ const forAgentsCommand = Command.make(
 
 export const keysCommand = Command.make("keys").pipe(
   Command.withDescription(
-    "Your own Anthropic and OpenAI keys and plans: list them, set one from stdin, remove one",
+    `Your own ${orList(MODEL_PROVIDERS)} keys and plans: list them, set one from stdin, remove one`,
   ),
   Command.withSubcommands([listCommand, setCommand, removeCommand, forAgentsCommand]),
   Command.withExamples([

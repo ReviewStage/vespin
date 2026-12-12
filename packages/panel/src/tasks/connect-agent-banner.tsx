@@ -1,13 +1,12 @@
 import { harnessNameOf } from "@repo/features/agent-runtime-models";
 import { FAILURE_REASON } from "@repo/features/failure-remedy";
-import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
+import type { CatalogModel, ModelProvider } from "@repo/features/models-wire";
 import {
   BANNER_LOOK,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
-  HarnessMark,
   LIST_VARIANT,
   List,
   ListRow,
@@ -24,17 +23,13 @@ export const NOTICE_LOOK = {
 
 export type NoticeLook = (typeof NOTICE_LOOK)[keyof typeof NOTICE_LOOK];
 
-const PROVIDERS: readonly ModelProvider[] = [MODEL_PROVIDER.ANTHROPIC, MODEL_PROVIDER.OPENAI];
-
 const CONNECT_AGENT_COPY = {
   [NOTICE_LOOK.INSET]: {
     NONE_TITLE: "Connect an agent to start",
-    NONE_DETAIL: "Agents run on your Claude or Codex plan, or an API key.",
     OTHER_DETAIL: "Connect it, or choose another model below.",
   },
   [NOTICE_LOOK.CHAT]: {
     NONE_TITLE: "Connect an agent so your Chief of Staff can work",
-    NONE_DETAIL: "It runs on your Claude or Codex plan, or an API key.",
     OTHER_DETAIL: "Send waits until it's connected.",
   },
 } as const satisfies Record<NoticeLook, Record<string, string>>;
@@ -60,28 +55,21 @@ export function ConnectAgentBanner({
   const remedy = useRepositoryRemedy();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
 
-  const offered = anyPaid
-    ? [unpaid.provider]
-    : [...PROVIDERS.filter((provider) => provider !== unpaid.provider), unpaid.provider];
-
-  const connect = (provider: ModelProvider) =>
-    remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
+  const connect = () =>
+    remedy({
+      reason: FAILURE_REASON.CONNECT_AGENTS,
+      text: unpaid.text,
+      provider: anyPaid ? unpaid.provider : undefined,
+    })?.();
 
   const title = anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE;
-  const line = anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL;
+  const line = anyPaid ? copy.OTHER_DETAIL : undefined;
 
-  const actions = (size: ButtonSize) =>
-    offered.map((provider) => (
-      <Button
-        key={provider}
-        size={size}
-        variant={BUTTON_VARIANT.OUTLINE}
-        icon={<HarnessMark provider={provider} />}
-        onClick={() => connect(provider)}
-      >
-        {`Connect ${harnessNameOf(provider)}`}
-      </Button>
-    ));
+  const actions = (size: ButtonSize) => (
+    <Button size={size} variant={BUTTON_VARIANT.OUTLINE} onClick={connect}>
+      Connect agent
+    </Button>
+  );
 
   if (look === NOTICE_LOOK.CHAT) {
     return (
