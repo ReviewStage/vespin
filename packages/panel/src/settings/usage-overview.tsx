@@ -12,7 +12,7 @@ import { modelLabel } from "@repo/features/model-label";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatDayRange } from "@repo/features/time-format";
-import { SettingsBlock, SettingsSection } from "@repo/ui";
+import { GAP, Inline, SettingsBlock, SettingsSection } from "@repo/ui";
 import { formatTrendMove } from "@repo/ui/admin-format";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
@@ -183,7 +183,11 @@ function usePriorFigures(
 ): PriorFigures {
   const range = steppedRange(answerRange(answer), -1);
   const offered = answer.months.some((month) => month <= range.to.slice(0, 7));
-  const tokens = useQuery({ ...billingTokensQuery(workspaceId, range, manages), enabled: offered });
+
+  const tokens = useQuery({
+    ...billingTokensQuery(workspaceId, range, manages, member),
+    enabled: offered,
+  });
 
   const activity = useQuery({
     ...billingActivityQuery(workspaceId, range, manages, member),
@@ -217,14 +221,23 @@ function modelName(model: string | null): string {
   return model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model);
 }
 
-function TokensByDay({ answer }: { answer: BillingTokensAnswer }): React.JSX.Element {
+function TokensByDay({
+  answer,
+  member,
+}: {
+  answer: BillingTokensAnswer;
+  member: string | undefined;
+}): React.JSX.Element {
+  const days =
+    member === undefined ? answer.days : answer.days.filter((row) => row.userId === member);
+
   return (
     <SettingsSection>
       <SettingsBlock>
         <DayStackChart
           days={rangeDays(rangeThrough(answerRange(answer), dayOf(new Date(answer.generatedAt))))}
           generatedAt={answer.generatedAt}
-          entries={answer.days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))}
+          entries={days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))}
           nameOf={modelName}
           restLabel={WORDS.OTHER_MODELS}
           emptyWords={WORDS.NONE_IN_RANGE}
@@ -291,12 +304,37 @@ function MemberTiles({
   );
 }
 
+function OverviewControls({
+  range,
+  today,
+  filter,
+  onRange,
+}: {
+  range: DayRange;
+  today: string;
+  filter?: React.ReactNode;
+  onRange: (range: DayRange) => void;
+}): React.JSX.Element {
+  const dates = <UsageRangePicker range={range} today={today} onRange={onRange} />;
+
+  return filter === undefined ? (
+    dates
+  ) : (
+    <Inline gap={GAP.CONTROL}>
+      {filter}
+      {dates}
+    </Inline>
+  );
+}
+
 export function UsageOverview({
   workspaceId,
   range,
   today,
   answer,
   manages,
+  member,
+  filter,
   onRange,
 }: {
   workspaceId: string;
@@ -304,18 +342,20 @@ export function UsageOverview({
   today: string;
   answer: BillingTokensAnswer;
   manages: boolean;
+  member?: string | undefined;
+  filter?: React.ReactNode;
   onRange: (range: DayRange) => void;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, undefined);
+  const overview = useOverview(workspaceId, range, answer, manages, member);
 
   return (
     <>
       <OverviewTiles
         overview={overview}
         caption={WORDS.caption(answerRange(answer))}
-        action={<UsageRangePicker range={range} today={today} onRange={onRange} />}
+        action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
       />
-      <TokensByDay answer={answer} />
+      <TokensByDay answer={answer} member={member} />
     </>
   );
 }
@@ -323,10 +363,12 @@ export function UsageOverview({
 export function UsageOverviewSkeleton({
   range,
   today,
+  filter,
   onRange,
 }: {
   range: DayRange;
   today: string;
+  filter?: React.ReactNode;
   onRange: (range: DayRange) => void;
 }): React.JSX.Element {
   return (
@@ -334,7 +376,7 @@ export function UsageOverviewSkeleton({
       <OverviewTiles
         overview={undefined}
         caption={WORDS.caption(range)}
-        action={<UsageRangePicker range={range} today={today} onRange={onRange} />}
+        action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
       />
       <TokensByDaySkeleton />
     </>
@@ -351,7 +393,7 @@ export function MemberUsage({
   manages: boolean;
 }): React.JSX.Element {
   const [range] = useState(() => defaultUsageRange(usageToday()));
-  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages));
+  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages, userId));
 
   if (tokens.data !== undefined) {
     return (
