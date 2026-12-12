@@ -43,7 +43,16 @@ const QUESTION = {
   ask: { type: INBOX_ASK.ANSWER },
 } as const;
 
-const openHandOff = (agentSessions = fakeAgentSessions()) =>
+const NOTICE = {
+  key: "deploy-notice",
+  title: "Staging deploy finished",
+  body: "Build 42 is live on staging.",
+} as const;
+
+const openHandOff = (
+  agentSessions = fakeAgentSessions(),
+  thread: typeof QUESTION | typeof NOTICE = QUESTION,
+) =>
   Effect.gen(function* () {
     const opened = yield* openTask({ agentSessions });
     const { owner, other, task, ask } = opened;
@@ -51,7 +60,7 @@ const openHandOff = (agentSessions = fakeAgentSessions()) =>
 
     const posted = yield* postInboxThread(
       { userId: owner, taskId: task.id, agentId: agent.id },
-      QUESTION,
+      thread,
     ).pipe(Effect.provide(opened.blobs.layer));
 
     if (Result.isFailure(posted)) return yield* Effect.die(posted.failure);
@@ -162,5 +171,32 @@ it.layer(getTestDB())("handing an Inbox item to the member's Chief of Staff", (i
           thread: [{ ask: { status: INBOX_ASK_STATUS.OPEN } }],
         });
       }),
+  );
+
+  it.effect("hands off an open plain notice and delivers it to the member's Chief of Staff", () =>
+    Effect.gen(function* () {
+      const { owner, item, chiefId, handOff, standing } = yield* openHandOff(undefined, NOTICE);
+      const clientKey = randomUUID();
+
+      const answered = readAnswer(
+        inboxAnsweredSchema,
+        HOSTED_HTTP_STATUS.OK,
+        yield* handOff({ revision: item.revision, clientKey }),
+      );
+
+      expect(answered.taken).toBe(true);
+      expect(answered.item).toMatchObject({
+        status: INBOX_STATUS.CLOSED,
+        closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+        closedBy: { userId: owner },
+      });
+      expect((yield* standing())?.status).toBe(INBOX_STATUS.CLOSED);
+
+      const handed = yield* readManagerChatMessageByKey(owner, chiefId, clientKey);
+
+      expect(Option.map(handed, (message) => message.text)).toEqual(
+        Option.some(expect.stringContaining(`"${NOTICE.title}"`)),
+      );
+    }),
   );
 });

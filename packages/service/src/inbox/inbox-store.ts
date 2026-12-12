@@ -1431,12 +1431,7 @@ const findSettledStamps = SqlSchema.findAll({
 });
 
 function accountWaiting(userId: string) {
-  return and(
-    itemVisibleTo(userId),
-    eq(inboxItem.status, INBOX_STATUS.OPEN),
-    not(AGENTS_TURN),
-    not(setAsideFor(userId)),
-  );
+  return and(itemVisibleTo(userId), ASKING, not(AGENTS_TURN), not(setAsideFor(userId)));
 }
 
 function toDoCount(userId: string): SQL<number> {
@@ -3705,6 +3700,10 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
 }
 
 function waitingOnReader(userId: string): SQL<boolean> {
+  return sql<boolean>`(${ASKING} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
+}
+
+function openOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 
@@ -4210,7 +4209,7 @@ const handOffItem = SqlSchema.findOneOption({
           and(
             eq(inboxItem.id, itemId),
             itemVisibleTo(userId),
-            waitingOnReader(userId),
+            openOnReader(userId),
             eq(inboxItem.revision, revision),
             itemMovesTo(INBOX_STATUS.CLOSED),
           ),
