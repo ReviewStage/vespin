@@ -68,6 +68,7 @@ interface Forwarding {
   readonly forwards: Map<number, Forward>;
   labels: ReadonlyMap<number, string>;
   share: ShareStanding;
+  shareable: boolean;
   shareMoves: number;
 }
 
@@ -172,8 +173,10 @@ export function composePortForwards(
           const moves = current.shareMoves;
           const read = yield* withHttp(client.shared(current.agentId));
 
-          if (!("failure" in read) && moves === current.shareMoves)
+          if (!("failure" in read) && moves === current.shareMoves) {
             current.share = shareRead(read.shared);
+            current.shareable = read.shareable !== false;
+          }
         }
 
         yield* tell;
@@ -242,6 +245,7 @@ export function composePortForwards(
           forwards: new Map(),
           labels: new Map(),
           share: { read: SHARE_READ.UNREAD },
+          shareable: false,
           shareMoves: 0,
         };
 
@@ -273,6 +277,7 @@ export function composePortForwards(
         on: true,
         running: forwarding.running,
         ...(shared !== undefined && { shared }),
+        ...(!forwarding.shareable && { shareable: false }),
         ports: ports.map((port) => {
           const label = labels.get(port);
           const served = label === undefined ? {} : { label };
@@ -334,11 +339,13 @@ export function composePortForwards(
 
               if ("failure" in answer) return yield* Effect.fail(new ActRefused({}));
               current.share = shareRead(null);
+              current.shareable = answer.shareable !== false;
             } else {
               const answer = yield* withHttp(client.share(agentId, port));
 
               if ("failure" in answer) return yield* Effect.fail(new ActRefused({}));
               current.share = shareRead({ port, url: answer.url });
+              current.shareable = true;
             }
 
             current.shareMoves++;

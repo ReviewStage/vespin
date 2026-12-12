@@ -168,11 +168,12 @@ export function shareAgentPort(
 
 export function unshareAgentPort(userId: string, id: string): RoutedPortsEffect<SharedPortAnswer> {
   return Effect.gen(function* () {
+    const { sandbox: links } = yield* PageLinks;
     const sessionId = yield* routedSession(userId, id);
 
     if (sessionId !== undefined) yield* onRoutedSandbox((sandbox) => sandbox.unshare(sessionId));
 
-    return { shared: null };
+    return { shared: null, shareable: links !== undefined };
   });
 }
 
@@ -181,11 +182,13 @@ export function sharedAgentPort(userId: string, id: string): PortsEffect<SharedP
     const { sandbox: links } = yield* PageLinks;
     const sessionId = yield* cloudSession(userId, id);
 
-    if (links === undefined || sessionId === undefined) return { shared: null };
+    if (links === undefined) return { shared: null, shareable: false };
+
+    if (sessionId === undefined) return { shared: null, shareable: true };
     const port = yield* onSandbox((sandbox) => sandbox.shared(sessionId));
 
-    if (port === null) return { shared: null };
+    if (port === null) return { shared: null, shareable: true };
 
-    return { shared: { port, url: yield* linkOf(userId, id, links) } };
+    return { shared: { port, url: yield* linkOf(userId, id, links) }, shareable: true };
   });
 }

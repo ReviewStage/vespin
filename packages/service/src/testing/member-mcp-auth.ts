@@ -53,7 +53,7 @@ import {
   memberMcpResourceUrl,
   oauthResourceRecord,
 } from "../member-mcp/resource.js";
-import { PageLinks } from "../pages/page-links.js";
+import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { modelCatalogOf, type OfferedModel } from "../providers/model-catalog.js";
 import { SlackApp, slackAppService } from "../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../slack/slack-bot.js";
@@ -200,6 +200,7 @@ export interface MemberMcpStandingOptions {
   readonly integrations?: Layer.Layer<IntegrationConnect>;
   readonly keyRing?: Redacted.Redacted;
   readonly catalog?: readonly OfferedModel[];
+  readonly pageSandbox?: PageSandbox;
 }
 
 export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
@@ -223,7 +224,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
       }),
       harness.layer,
       Layer.succeed(SentryApp, sentryAppService(undefined, [])),
-      Layer.succeed(PageLinks, { sandbox: undefined }),
+      Layer.succeed(PageLinks, { sandbox: options.pageSandbox }),
       pullRequestLinksLayer,
       options.integrations ?? integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       Layer.succeed(SlackBot, slackBotOver(undefined)),

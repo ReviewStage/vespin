@@ -41,19 +41,21 @@ import {
 import { NOTE_KIND } from "@repo/features/description-notes";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { LATER_FILTER } from "@repo/features/later-model";
+import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { DateTime, Effect, Option, Predicate, Result, Schema } from "effect";
+import { DateTime, Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { recordMemberDescriptionNotes } from "../agents/coder-host/description-edit.js";
 import { NEW_MEMORY } from "../agents/memory-tools.js";
 import { DESKTOP_OAUTH_CLIENT } from "../auth/oauth-clients.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
+import type { PageSandbox } from "../pages/page-links.js";
 import { AGENT_KEY_RING } from "../testing/agent-credentials.js";
 import { openAskOf } from "../testing/agents-app-support.js";
 import {
@@ -118,7 +120,13 @@ const decodeAnswer = Schema.decodeUnknownSync(
 
 const ORIGIN = MEMBER_MCP_TEST.ORIGIN;
 
-const standing = memberMcpStanding();
+const PAGE_SANDBOX: PageSandbox = {
+  origin: PAGE_SANDBOX_ORIGIN,
+  key: Redacted.make("synthetic-page-link-key-for-tests-only-0000"),
+  appOrigins: [ORIGIN],
+};
+
+const standing = memberMcpStanding({ pageSandbox: PAGE_SANDBOX });
 
 const METADATA_URL = `${ORIGIN}/.well-known/oauth-protected-resource${MEMBER_MCP_PATH}`;
 
@@ -205,6 +213,39 @@ it.effect(
       });
 
       assert.deepEqual(ended, { honored: {}, closed: "graceful" });
+    }),
+);
+
+it.effect(
+  "share_agent_port is listed to a member only where the deployment has preview links",
+  () =>
+    Effect.gen(function* () {
+      const listsShare = (pageSandbox: PageSandbox | undefined) =>
+        Effect.gen(function* () {
+          const { auth, fetch } = yield* memberMcpStanding(
+            pageSandbox === undefined ? {} : { pageSandbox },
+          );
+
+          const { cookie } = yield* Effect.promise(() => signUp(auth));
+
+          const token = yield* Effect.promise(() =>
+            mintedToken(auth, cookie, {
+              clientId: MCP_CLIENT.id,
+              scope: [MEMBER_MCP_SCOPE.MCP],
+              resource: RESOURCE,
+            }),
+          );
+
+          const { client } = yield* connected(fetch, token, REVISION.MODERN);
+          const { tools } = yield* Effect.promise(() => client.listTools());
+
+          return tools.some((tool) => tool.name === MEMBER_MCP_TOOL.SHARE_AGENT_PORT);
+        });
+
+      assert.deepEqual(
+        [yield* listsShare(undefined), yield* listsShare(PAGE_SANDBOX)],
+        [false, true],
+      );
     }),
 );
 
