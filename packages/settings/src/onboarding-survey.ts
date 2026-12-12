@@ -4,7 +4,7 @@ import { Record as EffectRecord, Option, Schema, SchemaTransformation } from "ef
 
 export const SURVEY_OTHER = "other";
 
-export const SURVEY_REFERRAL = {
+const SURVEY_REFERRAL = {
   FRIEND_OR_COLLEAGUE: "friend_or_colleague",
   X: "x",
   LINKEDIN: "linkedin",
@@ -16,7 +16,7 @@ export const SURVEY_REFERRAL = {
 
 export type SurveyReferral = (typeof SURVEY_REFERRAL)[keyof typeof SURVEY_REFERRAL];
 
-export const SURVEY_ROLE = {
+const SURVEY_ROLE = {
   ENGINEER: "engineer",
   ENGINEERING_MANAGER: "engineering_manager",
   FOUNDER: "founder",
@@ -26,7 +26,7 @@ export const SURVEY_ROLE = {
 
 export type SurveyRole = (typeof SURVEY_ROLE)[keyof typeof SURVEY_ROLE];
 
-export const SURVEY_INTENT = {
+const SURVEY_INTENT = {
   PARALLEL_AGENTS: "parallel_agents",
   AGENT_INBOX: "agent_inbox",
   CLOUD_AGENTS: "cloud_agents",
