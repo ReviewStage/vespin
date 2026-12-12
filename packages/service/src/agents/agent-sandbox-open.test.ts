@@ -6,14 +6,16 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
 import { agentTable } from "@repo/database/schemas/agent";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_IDS, SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
 import { MEMORY_CALL, type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -242,14 +244,19 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const first = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         const resumed = yield* reopened(sandboxes, sessionId);
         const context = yield* Effect.context<DatabaseServices>();
-        const heldWhenDeleted: (string | undefined)[] = [];
+        const heldWhenDeleted: [string | undefined, boolean][] = [];
 
         const watched: SandboxService = {
           ...sandboxes.service,
           deleteSnapshot: (snapshotId) =>
             Effect.andThen(
               inProduction(recordedSandbox(sessionId)).pipe(
-                Effect.map((held) => heldWhenDeleted.push(held?.savedAs)),
+                Effect.map((held) =>
+                  heldWhenDeleted.push([
+                    held?.savedAs,
+                    sandboxes.state.sandboxes.has(resumed.name),
+                  ]),
+                ),
                 Effect.provideContext(context),
               ),
               sandboxes.service.deleteSnapshot(snapshotId),
@@ -261,7 +268,50 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(first !== undefined && second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
-        assert.deepEqual(heldWhenDeleted, [second]);
+        assert.deepEqual(heldWhenDeleted, [[second, false]]);
+      }),
+  );
+
+  it.effect(
+    "keeps it up when a chat beat lands during its snapshot, releasing only the new snapshot and leaving the session's record on the one before",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ snapshotLeaves: SANDBOX_STATUS.RUNNING });
+        sandboxes.stand({ name });
+        yield* putAway(sandboxes, sessionId, name);
+        const first = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
+        const resumed = yield* reopened(sandboxes, sessionId);
+        const context = yield* Effect.context<DatabaseServices>();
+        const beaten: boolean[] = [];
+
+        const chatting: SandboxService = {
+          ...sandboxes.service,
+          snapshot: (target) =>
+            Effect.tap(sandboxes.service.snapshot(target), () =>
+              Clock.currentTimeMillis.pipe(
+                Effect.flatMap((now) =>
+                  recordAgentSandboxBeat(
+                    resumed.name,
+                    { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" },
+                    new Date(now),
+                  ),
+                ),
+                Effect.map((written) => beaten.push(written)),
+                Effect.provideContext(context),
+                Effect.orDie,
+              ),
+            ),
+        };
+
+        yield* putAwaySandbox(chatting, { ...resumed, session: sessionId });
+
+        const dropped = sandboxes.state.snapshots.at(-1)?.id;
+        assert.ok(first !== undefined && dropped !== undefined && dropped !== first);
+        assert.deepEqual(beaten, [true]);
+        assert.equal(sandboxes.state.sandboxes.get(resumed.name)?.status, SANDBOX_STATUS.RUNNING);
+        assert.equal((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, first);
+        assert.deepEqual([...sandboxes.state.goneSnapshots], [dropped]);
       }),
   );
 

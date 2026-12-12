@@ -24,6 +24,7 @@ import { SANDBOX_STATUS } from "@repo/sandbox";
 import {
   MEMORY_CALL,
   type MemoryCommand,
+  type MemorySandboxHooks,
   type MemorySandboxRecord,
   memorySandbox,
 } from "@repo/sandbox/testing";
@@ -119,7 +120,9 @@ function runView(command: MemoryCommand): FakeRun {
   };
 }
 
-export function runnerSandboxApi(plan: { readonly machines?: number } = {}) {
+export function runnerSandboxApi(
+  plan: Pick<MemorySandboxHooks, "machines" | "snapshotLeaves"> = {},
+) {
   const hooks: Hooks = {};
   const failCreate = { remaining: 0 };
   const unreadable = new Set<string>();
