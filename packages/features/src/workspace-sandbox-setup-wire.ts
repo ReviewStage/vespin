@@ -57,6 +57,11 @@ const repositorySetupSchema = EffectSchema.Struct({
   repository: EffectSchema.String,
 });
 
+export const SETUP_SCRIPT_TARGET = {
+  INSTALL: "install",
+  SETUP: "setup",
+} as const;
+
 export const RUN_ACTION_PLACE = {
   CLOUD: "cloud",
   LOCAL: "local",
