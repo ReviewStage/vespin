@@ -28,6 +28,8 @@ export * from "./agent-queue.js";
 
 export * from "./agent-read.js";
 
+export * from "./agent-recording-session.js";
+
 export * from "./agent-repository.js";
 
 export * from "./agent-runner-lease.js";

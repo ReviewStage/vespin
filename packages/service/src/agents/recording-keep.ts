@@ -6,7 +6,7 @@ import {
   type KeptPicture,
   PICTURE_OMISSION,
 } from "@repo/features/conversation-picture-wire";
-import { RECORDING_FAILURE } from "@repo/features/recording-wire";
+import { RECORDING_FAILURE, type RecordingMark } from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -34,6 +34,7 @@ export interface RecordingVideo<Type extends RecordingType> {
   readonly height: number;
   readonly mp4Bytes?: Uint8Array | undefined;
   readonly stored?: StoredAttachment | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 function keptVideo<Type extends RecordingType>(
@@ -52,6 +53,9 @@ function keptVideo<Type extends RecordingType>(
             contentType: video.contentType,
             width: video.width,
             height: video.height,
+            ...(video.marks !== undefined && video.marks.length > 0
+              ? { marks: video.marks }
+              : undefined),
           },
         ]);
 

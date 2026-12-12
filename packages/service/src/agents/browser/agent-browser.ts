@@ -1,3 +1,4 @@
+import type { RecordingMarkInput } from "@repo/features/recording-wire";
 import {
   type CommandAsk,
   ptyLinesOf,
@@ -57,7 +58,10 @@ import {
 } from "./sandbox-browser.js";
 import {
   locateRecording,
+  markRecording,
+  type RecordingMarkResult,
   type RecordingStart,
+  recordingMarkOf,
   recordingStartOf,
   SANDBOX_RECORDING,
   startRecording,
@@ -114,6 +118,10 @@ export interface AgentBrowserService {
     maxSeconds: number,
     maxBytes: number,
   ) => Effect.Effect<RecordingStart, BrowserUnreachable>;
+  readonly markRecording: (
+    sessionId: string,
+    mark: RecordingMarkInput,
+  ) => Effect.Effect<RecordingMarkResult, BrowserUnreachable>;
   readonly stopRecording: (
     sessionId: string,
     maxBytes: number,
@@ -455,6 +463,17 @@ export function agentBrowserOver(
       return recordingStartOf(run);
     });
 
+  const markRecordingIn = (sessionId: string, mark: RecordingMarkInput) =>
+    Effect.gen(function* () {
+      const { running } = yield* ensured(sessionId);
+
+      const run = yield* api
+        .run(running, markRecording(SANDBOX_BROWSER.STATE_DIRECTORY, mark))
+        .pipe(Effect.mapError(sandboxUnavailable));
+
+      return recordingMarkOf(run);
+    });
+
   const stopRecordingIn = (sessionId: string, maxBytes: number, reserved: ReservedUpload) =>
     Effect.gen(function* () {
       const { running } = yield* ensured(sessionId);
@@ -473,6 +492,7 @@ export function agentBrowserOver(
   return {
     ensure,
     startRecording: startRecordingIn,
+    markRecording: markRecordingIn,
     stopRecording: stopRecordingIn,
     connect: (sessionId) =>
       Effect.andThen(

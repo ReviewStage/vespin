@@ -1,6 +1,10 @@
 import type { StoredAttachment } from "@repo/database/models/attachment-body";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
-import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
+import {
+  RECORDING_FAILURE,
+  type RecordingFailure,
+  type RecordingMark,
+} from "@repo/features/recording-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { Effect, Option } from "effect";
@@ -27,6 +31,7 @@ export type SandboxRecordingRead =
       readonly bytes: Uint8Array;
       readonly path: string;
       readonly stored: StoredAttachment;
+      readonly marks: readonly RecordingMark[];
     }
   | { readonly ok: false; readonly reason: RecordingFailure; readonly bytes?: number };
 
@@ -86,6 +91,7 @@ export function readSandboxRecording<E>(
       path: file.path,
       bytes: landed.value,
       stored,
+      marks: stopped.marks,
     } satisfies SandboxRecordingRead;
   });
 }

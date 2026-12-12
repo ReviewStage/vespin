@@ -24,6 +24,7 @@ import {
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
 import { imageDimensions, sniffImageType } from "@repo/features/image-signature";
 import { type MeasuredMedia, measuredMedia, sniffMediaType } from "@repo/features/media-signature";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option } from "effect";
 import {
@@ -42,6 +43,7 @@ export interface PictureBytes {
   readonly width: number;
   readonly height: number;
   readonly mp4Bytes?: Uint8Array | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 export type DescriptionFileBytes = DescriptionFile & {
@@ -71,6 +73,9 @@ export function pictureToKeep(
       contentType: picture.contentType,
       width: picture.width,
       height: picture.height,
+      ...(picture.marks !== undefined && picture.marks.length > 0
+        ? { marks: picture.marks }
+        : undefined),
     }),
   );
 }

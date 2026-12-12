@@ -136,6 +136,8 @@ function desktopFake(recorder: DesktopRecorderFake = {}) {
     pressKey: () => touch("key"),
     startRecording: () =>
       Effect.as(touch("record"), recorder.start ?? { ok: true, running: false }),
+    markRecording: (_session, mark) =>
+      Effect.as(touch("mark"), { ok: true as const, mark: { ...mark, timeMs: 0 } }),
     stopRecording: () =>
       Effect.as(touch("stop"), recorder.stop ?? { ok: false, reason: RECORDING_FAILURE.NONE }),
   };

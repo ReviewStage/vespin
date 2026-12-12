@@ -156,8 +156,16 @@ export function chatAttachmentOf(
   kept: KeptPicture,
   caption: string | undefined,
 ): ManagerChatAttachment {
-  const { id, mediaType, width, height, byteCount } = kept;
-  const picture = { id, mediaType, width, height, byteCount };
+  const { id, mediaType, width, height, byteCount, marks } = kept;
+
+  const picture = {
+    id,
+    mediaType,
+    width,
+    height,
+    byteCount,
+    ...(marks === undefined ? undefined : { marks }),
+  };
 
   return caption === undefined ? picture : { ...picture, caption };
 }

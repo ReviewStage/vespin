@@ -75,6 +75,7 @@ export const COMPUTER_ACTION = {
   SET_VALUE: "set_value",
   PERFORM_SECONDARY_ACTION: "perform_secondary_action",
   RECORD: "record",
+  MARK: "mark",
   STOP_RECORDING: "stop_recording",
 } as const;
 

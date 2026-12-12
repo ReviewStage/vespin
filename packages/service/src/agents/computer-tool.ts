@@ -1,5 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { desktopDriverOf } from "@repo/database/models/agent-desktop-drivers";
+import {
+  appendRecordingMark,
+  clearRecordingSession,
+  startRecordingSession,
+  takeRecordingSessionMarks,
+} from "@repo/database/models/agent-recording-sessions";
 import { readAgentHeaderOfConversation } from "@repo/database/models/agent-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
@@ -25,8 +31,14 @@ import {
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import {
   RECORDING_FAILURE,
+  RECORDING_LIMITS,
+  RECORDING_MARK_KIND,
   type RecordingFailure,
+  type RecordingMark,
+  type RecordingMarkInput,
   recordingCaptionSchema,
+  recordingMarkInputSchema,
+  recordingMarkNoteSchema,
 } from "@repo/features/recording-wire";
 import { mp4Dimensions, webmDimensions } from "@repo/features/video-signature";
 import { isRecord, type UnparsedWireValue, unparsedWire } from "@repo/wire";
@@ -60,9 +72,11 @@ import {
   SLACK_TEAMMATE_MACHINE_REFUSAL,
 } from "./machine-command.js";
 import { keepRecording, RECORDING_WORDS, recordingTooLarge } from "./recording-keep.js";
+import { clampRecordingMarks } from "./recording-marks.js";
 import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
 const COMPUTER_TOOL_TIMEOUT_SECONDS = 120;
+const MAC_RECORDING_MAX_SECONDS = 120;
 
 const COMPUTER_SHOTS = {
   MODEL: { edge: 1280, quality: 0.7 },
@@ -134,14 +148,15 @@ const COMPUTER_INPUT = Schema.Struct({
       "mouse_button); type_text (app, text); press_key (app, key); scroll (app, and optionally " +
       "element_index, direction, and pages); drag (app, from_x, from_y, to_x, to_y); set_value " +
       "(app, element_index, value); perform_secondary_action (app, element_index, " +
-      "secondary_action); record, to record its window as a video (app); and stop_recording, " +
-      "to stop and keep it (optionally caption).",
+      "secondary_action); record, to record its window as a video (app); mark, to annotate a " +
+      "running recording with a chapter or step (kind, text, and optionally note for step marks); " +
+      "and stop_recording, to stop and keep it (optionally caption).",
   ),
   app: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(COMPUTER_BOUNDS.MAX_APP_CHARS)),
       'The app, by its name or bundle id, such as "Simulator" or "com.apple.iphonesimulator". ' +
-        "Every action but list_apps and stop_recording names one.",
+        "Every action but list_apps, mark, and stop_recording names one.",
     ),
   ),
   target: Schema.optionalKey(clickTarget),
@@ -170,9 +185,16 @@ const COMPUTER_INPUT = Schema.Struct({
         Schema.isMinLength(1),
         Schema.isMaxLength(COMPUTER_BOUNDS.MAX_TEXT_CHARS),
       ),
-      "What type_text types into the app's focused element.",
+      `What type_text types into the app's focused element, or the one-line label (at most ${RECORDING_LIMITS.MARK_TEXT_MAX_CHARS} characters) for mark.`,
     ),
   ),
+  kind: Schema.optionalKey(
+    describeWire(
+      Schema.Literals(Object.values(RECORDING_MARK_KIND)),
+      'For mark: "chapter" for a section title, or "step" for a single action.',
+    ),
+  ),
+  note: Schema.optionalKey(recordingMarkNoteSchema),
   key: Schema.optionalKey(
     describeWire(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(COMPUTER_BOUNDS.MAX_KEY_CHARS)),
@@ -236,6 +258,7 @@ const ACTION_FIELDS = {
     may: [],
   },
   [COMPUTER_ACTION.RECORD]: { needs: ["app"], may: [] },
+  [COMPUTER_ACTION.MARK]: { needs: ["kind", "text"], may: ["note"] },
   [COMPUTER_ACTION.STOP_RECORDING]: { needs: [], may: ["caption"] },
 } as const satisfies Record<ComputerAction, ActionFields>;
 
@@ -246,6 +269,7 @@ const isComputerAction = Schema.is(Schema.Literals(Object.values(COMPUTER_ACTION
 
 const readInput = readEither(COMPUTER_INPUT);
 const readAction = readEither(macComputerActionSchema);
+const readMarkInput = readEither(recordingMarkInputSchema);
 
 function fieldWords(field: ActionField): string {
   return field === "target" ? "`target` ({element_index} or {x, y})" : `\`${field}\``;
@@ -362,7 +386,8 @@ export const COMPUTER_TOOL = {
     "a page that needs their own signed-in session. To show the developer a flow you drove in " +
     "an app, the iOS Simulator on their Mac above all, record it: record starts a video of " +
     "the app's window, your cursor drawn over it while it records, " +
-    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, and ` +
+    `up to ${COMPUTER_RECORDING_BOUNDS.MAX_SECONDS} seconds and across calls, ` +
+    'mark annotates the running recording with a chapter (kind "chapter", text) or step (kind "step", text, optional note), and ' +
     "stop_recording, with a caption, and in machine the machine's id where record's answer " +
     "named one in stop, stops it where it runs and keeps it in your transcript, where it plays; " +
     "it stops by itself once its time runs out, and stop_recording still keeps it then. Its " +
@@ -371,6 +396,30 @@ export const COMPUTER_TOOL = {
     "`machine`.",
   inputSchema: COMPUTER_INPUT,
 } as const;
+
+function markInputOf(input: ComputerInput): Result.Result<RecordingMarkInput, string> {
+  const refused = misfit(input);
+
+  if (refused !== undefined) return Result.fail(refused);
+
+  if (input.kind === undefined || input.text === undefined) {
+    return Result.fail(`Not run: ${takes(COMPUTER_ACTION.MARK)}`);
+  }
+
+  const read = readMarkInput({
+    kind: input.kind,
+    text: input.text,
+    ...(input.note === undefined ? undefined : { note: input.note }),
+  });
+
+  if (Result.isSuccess(read)) return Result.succeed(read.success);
+
+  return Result.fail(
+    input.kind === RECORDING_MARK_KIND.CHAPTER && input.note !== undefined
+      ? "Not run: chapter marks take no `note`; only step marks take `note`."
+      : `Not run: mark takes \`kind\` ("chapter" or "step"), one-line \`text\` of at most ${RECORDING_LIMITS.MARK_TEXT_MAX_CHARS} characters, and optionally \`note\` for step marks.`,
+  );
+}
 
 function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string> {
   const refused = misfit(input);
@@ -398,7 +447,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     ...(SETTLING_ACTIONS.has(action) ? { shot: COMPUTER_SHOTS.KEPT } : undefined),
     ...(action === COMPUTER_ACTION.RECORD
       ? {
-          max_seconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+          max_seconds: MAC_RECORDING_MAX_SECONDS,
           max_bytes: COMPUTER_RECORDING_BOUNDS.MAX_BYTES,
         }
       : undefined),
@@ -474,7 +523,7 @@ function answeredOutcome(
 
     const done =
       outcome.done === COMPUTER_ACTION.RECORD
-        ? { done: outcome.done, maxSeconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS }
+        ? { done: outcome.done, maxSeconds: MAC_RECORDING_MAX_SECONDS }
         : { done: outcome.done, ...cursorOf(outcome) };
 
     return Effect.gen(function* () {
@@ -573,6 +622,7 @@ function keptMacRecording(
   recorded: { readonly seconds: number },
   bytes: Uint8Array | undefined,
   caption: string | undefined,
+  marks: readonly RecordingMark[],
   sandbox: InboxSandboxDoor | undefined,
 ): Effect.Effect<MachineCommandAnswer | ComputerRan, never, DatabaseServices> {
   if (bytes === undefined) return Effect.succeed(recordingNotRun(RECORDING_WORDS.UNKEPT));
@@ -589,7 +639,7 @@ function keptMacRecording(
     const kept = yield* Effect.result(
       keepRecording(
         transcript,
-        { bytes, contentType: CONVERSATION_MEDIA_TYPE.MP4, ...dimensions },
+        { bytes, contentType: CONVERSATION_MEDIA_TYPE.MP4, ...dimensions, marks },
         { seconds: recorded.seconds, caption, path },
       ),
     );
@@ -958,6 +1008,7 @@ function desktopStopRecording(
         contentType: CONVERSATION_MEDIA_TYPE.WEBM,
         ...dimensions,
         stored: read.stored,
+        marks: read.marks,
       },
       { seconds: read.seconds, caption, path: read.path },
     );
@@ -1000,6 +1051,18 @@ function memberDriving(
   );
 }
 
+function desktopMarkRecording(
+  desktop: SandboxDesktopService,
+  sessionId: string,
+  mark: RecordingMarkInput,
+): Effect.Effect<ComputerRan | MachineCommandAnswer, DesktopFailure> {
+  return Effect.map(desktop.markRecording(sessionId, mark), (marked) =>
+    marked.ok
+      ? { status: MACHINE_COMMAND_STATUS.RAN, done: COMPUTER_ACTION.MARK, mark: marked.mark }
+      : recordingNotRun(RECORDING_WORDS[marked.reason]),
+  );
+}
+
 function runDesktopComputer(
   transcript: ConversationTarget,
   sessionId: string,
@@ -1008,6 +1071,17 @@ function runDesktopComputer(
   const refused = misfit(input) ?? desktopMisfit(input);
 
   if (refused !== undefined) return Effect.succeed(machineCommandNotRun(refused));
+
+  if (input.action === COMPUTER_ACTION.MARK) {
+    const parsed = markInputOf(input);
+
+    if (Result.isFailure(parsed)) return Effect.succeed(machineCommandNotRun(parsed.failure));
+
+    return Effect.flatMap(SandboxDesktop, (desktop) =>
+      desktopMarkRecording(desktop, sessionId, parsed.success),
+    ).pipe(Effect.catch((failure: DesktopFailure) => Effect.succeed(desktopNotRun(failure))));
+  }
+
   const made = actionOf(input);
 
   if (Result.isFailure(made)) return Effect.succeed(machineCommandNotRun(made.failure));
@@ -1066,6 +1140,33 @@ export function runComputerTool(
       : runDesktopComputer(target, sandboxSession, read.success);
   }
 
+  if (read.success.action === COMPUTER_ACTION.MARK) {
+    const parsed = markInputOf(read.success);
+
+    if (Result.isFailure(parsed)) return Effect.succeed(machineCommandNotRun(parsed.failure));
+
+    return Effect.gen(function* () {
+      if (yield* heardSlackTeammateOrUnread(target)) {
+        return machineCommandNotRun(SLACK_TEAMMATE_MACHINE_REFUSAL);
+      }
+
+      const added = yield* appendRecordingMark(
+        target.conversationId,
+        parsed.success,
+        yield* DateTime.nowAsDate,
+      ).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed(() => Option.none<RecordingMark>()),
+      );
+
+      if (Option.isNone(added)) {
+        return recordingNotRun(RECORDING_WORDS[RECORDING_FAILURE.NONE]);
+      }
+
+      return { status: MACHINE_COMMAND_STATUS.RAN, done: COMPUTER_ACTION.MARK, mark: added.value };
+    });
+  }
+
   const made = actionOf(read.success);
 
   if (Result.isFailure(made)) return Effect.succeed(machineCommandNotRun(made.failure));
@@ -1110,6 +1211,13 @@ export function runComputerTool(
       answer.machine === undefined ? ran : { ...ran, machine: answer.machine };
 
     if ("unrecorded" in outcome) {
+      if (outcome.unrecorded !== RECORDING_FAILURE.SLOW) {
+        yield* clearRecordingSession(target.conversationId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.ignore,
+        );
+      }
+
       const words =
         outcome.unrecorded === RECORDING_FAILURE.NONE && answer.machine !== undefined
           ? noRecordingOn(answer.machine)
@@ -1119,17 +1227,31 @@ export function runComputerTool(
     }
 
     if ("recorded" in outcome) {
-      return named(yield* keptMacRecording(target, outcome.recorded, recording, caption, sandbox));
+      const rawMarks = yield* takeRecordingSessionMarks(
+        target.conversationId,
+        answer.machine?.id,
+      ).pipe(
+        Effect.tapError(logStoreFailure),
+        Effect.orElseSucceed((): readonly RecordingMark[] => []),
+      );
+
+      const marks = clampRecordingMarks(rawMarks, Math.round(outcome.recorded.seconds * 1000));
+
+      return named(
+        yield* keptMacRecording(target, outcome.recorded, recording, caption, marks, sandbox),
+      );
     }
 
     const ran = named(yield* answeredOutcome(target, outcome));
 
-    if (
-      "done" in outcome &&
-      outcome.done === COMPUTER_ACTION.RECORD &&
-      answer.machine !== undefined
-    ) {
-      return { ...ran, stop: stopOn(answer.machine) };
+    if ("done" in outcome && outcome.done === COMPUTER_ACTION.RECORD) {
+      yield* startRecordingSession(
+        target.conversationId,
+        answer.machine?.id,
+        yield* DateTime.nowAsDate,
+      ).pipe(Effect.tapError(logStoreFailure), Effect.ignore);
+
+      if (answer.machine !== undefined) return { ...ran, stop: stopOn(answer.machine) };
     }
 
     return ran;
