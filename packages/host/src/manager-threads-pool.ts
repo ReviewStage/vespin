@@ -23,6 +23,7 @@ import {
 } from "./live-follow.js";
 import type { LaidMessages } from "./messages-pool.js";
 import { OLDER_PAGE, type OlderPage } from "./pool-rows.js";
+import { preloadedRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 import { type DrawnThread, type ThreadsAnswered, threadsDrawn } from "./threads-drawn.js";
 
@@ -72,26 +73,18 @@ function heldOf(
   collection: Kept,
   agentId: string | undefined,
 ): Effect.Effect<readonly PooledManagerThread[]> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          createLiveQueryCollection({
-            query: (q) =>
-              agentId === undefined
-                ? q.from({ thread: collection })
-                : q.from({ thread: collection }).where(({ thread }) => eq(thread.agentId, agentId)),
-            startSync: true,
-            gcTime: 0,
-          }),
-        ),
-        (made) => Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-
-      return query.toArray.map((row) => rowOf<PooledManagerThread, object>(row));
-    }),
+  return Effect.map(
+    preloadedRows(() =>
+      createLiveQueryCollection({
+        query: (q) =>
+          agentId === undefined
+            ? q.from({ thread: collection })
+            : q.from({ thread: collection }).where(({ thread }) => eq(thread.agentId, agentId)),
+        startSync: true,
+        gcTime: 0,
+      }),
+    ),
+    (rows) => rows.map((row) => rowOf<PooledManagerThread, object>(row)),
   );
 }
 
