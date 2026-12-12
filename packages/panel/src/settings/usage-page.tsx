@@ -18,7 +18,6 @@ import {
   SettingsSection,
 } from "@repo/ui";
 import { memberActor } from "@repo/ui/actor-model";
-import { GLYPH } from "@repo/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
@@ -132,7 +131,7 @@ function UsageProviderPicker({
       label={WORDS.PROVIDER}
       value={provider ?? ALL_PROVIDERS}
       valueLabel={provider === undefined ? WORDS.ALL_PROVIDERS : PROVIDER_LABEL[provider]}
-      valueIcon={provider === undefined ? <GLYPH.MODEL /> : <HarnessMark provider={provider} />}
+      valueIcon={provider === undefined ? undefined : <HarnessMark provider={provider} />}
       width={CHIP_WIDTH.AUTO}
       align={POPOVER_ALIGN.END}
       menuWidth={POPOVER_WIDTH.REGULAR}
@@ -143,7 +142,6 @@ function UsageProviderPicker({
         {
           id: ALL_PROVIDERS,
           label: WORDS.ALL_PROVIDERS,
-          icon: <GLYPH.MODEL />,
         },
         ...PROVIDER_ORDER.map((each) => ({
           id: each,
