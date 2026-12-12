@@ -4,10 +4,11 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { getTestDB, hostSandboxOn, openAccount, openHost } from "@repo/database/testing";
-import { SANDBOX_STATUS } from "@repo/sandbox";
+import { SANDBOX_STATUS, SNAPSHOTS_KEPT, type SnapshotsKept } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
+import { expect } from "vitest";
 import { hostSandboxOver } from "../../testing/host-sandbox-fake.js";
 import { providedSandbox } from "./sandbox-providers.js";
 
@@ -84,6 +85,42 @@ it.layer(getTestDB())("the sandbox providers", (it) => {
       const after = yield* api.get(row.name);
 
       assert.deepEqual(after?.tags, { on: "cloud" });
+    }),
+  );
+
+  it.effect("forward snapshot keeping on a cloud sandbox delete", () =>
+    Effect.gen(function* () {
+      const cloud = memorySandbox();
+      const host = memorySandbox();
+
+      const deletes: Array<{ readonly name: string; readonly keeping: SnapshotsKept | undefined }> =
+        [];
+
+      const api = providedSandbox(
+        {
+          [SANDBOX_PROVIDER.VERCEL]: {
+            ...cloud.service,
+            delete: (name, keeping) =>
+              Effect.tap(cloud.service.delete(name, keeping), () =>
+                Effect.sync(() => {
+                  deletes.push({ name, keeping });
+                }),
+              ),
+          },
+          [SANDBOX_PROVIDER.HOST]: hostSandboxOver(host.service),
+        },
+        yield* Effect.context<DatabaseServices>(),
+      );
+
+      cloud.stand({ name: "agent-sandbox-kept" });
+      cloud.stand({ name: "agent-sandbox-dropped" });
+      yield* api.delete("agent-sandbox-kept", SNAPSHOTS_KEPT);
+      yield* api.delete("agent-sandbox-dropped");
+
+      expect(deletes).toEqual([
+        { name: "agent-sandbox-kept", keeping: SNAPSHOTS_KEPT },
+        { name: "agent-sandbox-dropped", keeping: undefined },
+      ]);
     }),
   );
 });
