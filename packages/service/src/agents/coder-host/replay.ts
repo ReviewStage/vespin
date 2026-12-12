@@ -605,15 +605,20 @@ export type SourceWork =
   | {
       readonly on: typeof TAKEN_ON.SNAPSHOT;
       readonly snapshotId: string;
+      readonly provider: string;
       readonly namespace: string;
     }
   | { readonly on: typeof TAKEN_ON.COPY; readonly copy: SnapshotOutcome };
 
 function startedOn(
   work: SourceWork,
-): Pick<StoredStartedFrom, "branch" | "snapshot" | "snapshotNamespace"> {
+): Pick<StoredStartedFrom, "branch" | "snapshot" | "snapshotNamespace" | "snapshotProvider"> {
   if (work.on === TAKEN_ON.SNAPSHOT) {
-    return { snapshot: work.snapshotId, snapshotNamespace: work.namespace };
+    return {
+      snapshot: work.snapshotId,
+      snapshotNamespace: work.namespace,
+      snapshotProvider: work.provider,
+    };
   }
 
   return work.copy.copied ? { branch: work.copy.branch } : {};

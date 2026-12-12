@@ -9,6 +9,7 @@ import {
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
 import { withSessionClaim } from "@repo/database/models/session-claims";
+import { sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
@@ -26,6 +27,7 @@ import { AgentImage } from "./coder-host/agent-image.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 import { recordedSandboxUse } from "./sandbox-use.js";
 import {
+  deletedWithWorkspace,
   releaseDeletedSandboxes,
   releaseUnusedSandboxes,
   SessionSandboxes,
@@ -37,6 +39,8 @@ const USED_AT = new Date("2026-12-01T12:00:00Z");
 const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
 
 const DELETED_AT = new Date("2100-01-01T00:00:00Z").getTime();
+
+const CLAIM_HELD_UNTIL = new Date("2100-01-01T01:00:00Z");
 
 const HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
@@ -59,6 +63,7 @@ const openAgent = (startedFrom?: string) =>
                   totalSteps: 1,
                   snapshot: startedFrom,
                   snapshotNamespace: "",
+                  snapshotProvider: MEMORY_PROVIDER,
                 },
         })
         .where(eq(agentTable.id, agentId)),
@@ -97,6 +102,13 @@ const agentDeleted = (agentId: string) =>
     const taskId = row.taskId;
     yield* Database.use((db) => db.delete(task).where(eq(task.id, taskId)));
   });
+
+const sessionHeldElsewhere = (sessionId: string) =>
+  Database.use((db) =>
+    db
+      .insert(sessionClaimTable)
+      .values({ sessionId, holder: randomUUID(), heldUntil: CLAIM_HELD_UNTIL }),
+  );
 
 const released = (sandboxes: ReturnType<typeof memorySandbox>, now: number) =>
   releaseDeletedSandboxes(now).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
@@ -409,6 +421,49 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
         { standingBeforeRetry, standing: sandboxes.state.sandboxes.has(box) },
         { standingBeforeRetry: true, standing: false },
       );
+    }),
+  );
+
+  it.effect("leaves a release whose session another holds", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const box = `box_${randomUUID()}`;
+      const savedAs = `snap_saved_${randomUUID()}`;
+      sandboxes.stand({ name: box });
+      const agentId = yield* openAgent();
+      const sessionId = yield* savedOn(agentId, box, savedAs);
+      yield* sessionHeldElsewhere(sessionId);
+      yield* agentDeleted(agentId);
+
+      yield* released(sandboxes, DELETED_AT);
+
+      assert.deepEqual(
+        {
+          standing: sandboxes.state.sandboxes.has(box),
+          saved: sandboxes.state.goneSnapshots.has(savedAs),
+        },
+        { standing: true, saved: false },
+      );
+    }),
+  );
+});
+
+it.layer(getTestDB())("a deleted workspace's sandboxes", (it) => {
+  it.effect("leave a session another holds to the release that holds it", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox();
+      const box = `box_${randomUUID()}`;
+      const sessionId = `wrun_${randomUUID()}`;
+      sandboxes.stand({ name: box });
+      yield* sessionHeldElsewhere(sessionId);
+
+      yield* deletedWithWorkspace(
+        { sessionSandboxes: sessionSandboxesLayer, keepAwake: (work) => work },
+        [{ sessionId, provider: MEMORY_PROVIDER, instanceId: box }],
+        [],
+      ).pipe(Effect.provideService(SandboxRegistry, sandboxes.registry));
+
+      assert.equal(sandboxes.state.sandboxes.has(box), true);
     }),
   );
 });
