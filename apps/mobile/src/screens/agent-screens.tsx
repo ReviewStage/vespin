@@ -117,6 +117,7 @@ import {
   shownRecordingIds,
   standsUsagePause,
   TRANSCRIPT_ITEM,
+  TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptItem,
   type TranscriptReveal,
@@ -1289,14 +1290,7 @@ const AgentConversation = memo(function AgentConversation({
   const title =
     cardTitle(barWords, useTitleLinkNames(barWords)) || (composerStands ? UNLISTED_AGENT : "");
 
-  const writers = useTranscriptWriters({
-    name: title,
-    harness: agent === undefined ? undefined : providerOf(agent.model),
-    face: shown?.face,
-    readerId,
-    workspaceId: shown?.workspaceId,
-    senders,
-  });
+  const writers = useTranscriptWriters({ workspaceId: shown?.workspaceId, senders });
 
   useScreenActivity((workspaces) =>
     shown === undefined || shown.taskId === null
@@ -1694,6 +1688,7 @@ const AgentConversation = memo(function AgentConversation({
             messageMore={messageActs.more}
             messageGroups={reminders.groups}
             messageReminded={reminders.reminded}
+            look={chat ? TRANSCRIPT_LOOK.CHANNEL : TRANSCRIPT_LOOK.BUBBLES}
             channel={chatFaces?.faces}
             writers={chat ? undefined : writers}
             onOpenChatThread={chat ? openChatThread : undefined}

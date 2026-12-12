@@ -763,6 +763,7 @@ export {
   type GapStanding,
   type MessageItem,
   type OlderPages,
+  TRANSCRIPT_LOOK,
   type TranscriptAsking,
   type TranscriptReveal,
   type TranscriptWriters,

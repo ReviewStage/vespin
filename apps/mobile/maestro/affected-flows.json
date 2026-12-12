@@ -613,6 +613,16 @@
       ]
     },
     {
+      "paths": ["packages/ui-native/src/chat-bubble.tsx"],
+      "flows": [
+        "agent",
+        "agent-not-delivered",
+        "agent-steered",
+        "agent-description",
+        "transcript-open"
+      ]
+    },
+    {
       "paths": [
         "apps/mobile/src/agents/use-chat-edit-history.tsx",
         "packages/ui-native/src/edit-history-sheet.tsx"
