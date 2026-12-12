@@ -14,7 +14,7 @@ import { afterEach, beforeAll, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import { stateWith } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import type { BoxHeld } from "./refused-send.js";
 import {
   type AgentQueueControl,

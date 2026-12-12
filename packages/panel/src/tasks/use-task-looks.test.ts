@@ -9,7 +9,8 @@ import { afterEach, test, vi } from "vitest";
 import { fakeActPort } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { standingToastWords } from "../testing/toast.js";
-import { forgetToasts, ToastHost } from "../toast.js";
+import { forgetToasts } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { useTaskLooks } from "./use-task-looks.js";
 
 const REFUSED = "Couldn't mark this task as read.";

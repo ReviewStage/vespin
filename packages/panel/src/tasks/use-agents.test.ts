@@ -19,7 +19,7 @@ import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import { listedAgent } from "../testing/tasks-control.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { undoLast } from "../undo-stack.js";
 import { type AgentsControl, type ModelsRead, useAgents, useTaskAgents } from "./use-agents.js";
 
