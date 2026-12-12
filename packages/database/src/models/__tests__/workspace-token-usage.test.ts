@@ -161,16 +161,22 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
-        const ada = yield* openAccount;
-        const acme = yield* openWorkspace(ada);
+        const [ada, outsider] = [yield* openAccount, yield* openAccount];
+        const [acme, elsewhere] = [yield* openWorkspace(ada), yield* openWorkspace(outsider)];
         const interactive = yield* openAgentConversation(ada, acme);
         const manager = yield* openAgentConversation(ada, acme);
         const automated = yield* openAgentConversation(ada, acme);
+        const otherManager = yield* openAgentConversation(outsider, elsewhere);
 
         yield* db
           .update(agentTable)
           .set({ kind: AGENT_KIND.MANAGER })
           .where(eq(agentTable.conversationId, manager));
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.conversationId, otherManager));
 
         yield* db
           .update(agentTable)
@@ -189,6 +195,13 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
         yield* settledTurn(ada, interactive, OPUS, counts(500, 50), "2026-11-10T00:00:00Z");
         yield* settledTurn(ada, manager, OPUS, counts(300, 30), "2026-11-10T00:00:00Z");
         yield* settledTurn(ada, automated, SONNET, counts(200, 20), "2026-11-10T00:00:00Z");
+        yield* settledTurn(
+          outsider,
+          otherManager,
+          OPUS,
+          counts(9_000, 900),
+          "2026-11-10T00:00:00Z",
+        );
 
         const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
 
@@ -201,6 +214,7 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             [BILLING_TOKEN_SOURCE.AUTOMATION, 220],
           ]),
         );
+        expect(yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, outsider)).toEqual([]);
       }),
   );
 });

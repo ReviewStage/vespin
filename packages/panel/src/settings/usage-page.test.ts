@@ -335,7 +335,7 @@ test("shows the Source breakdown tab and updates it when filtered by person", as
     expect(container.textContent).toContain("Automations");
     expect(container.textContent).toContain("5 agents · 8 turns");
     expect(container.textContent).toContain("1 Manager · 2 turns");
-    expect(container.textContent).toContain("2 runs · 4 turns");
+    expect(container.textContent).toContain("2 agents · 4 turns");
   });
 
   const picker = container.querySelector<HTMLButtonElement>(

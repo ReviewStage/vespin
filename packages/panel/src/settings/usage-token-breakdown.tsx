@@ -64,7 +64,7 @@ const SOURCE_LABEL = {
 const SOURCE_NOUN = {
   [BILLING_TOKEN_SOURCE.INTERACTIVE]: TERM.AGENT,
   [BILLING_TOKEN_SOURCE.MANAGER]: TERM.MANAGER,
-  [BILLING_TOKEN_SOURCE.AUTOMATION]: TERM.RUN,
+  [BILLING_TOKEN_SOURCE.AUTOMATION]: TERM.AGENT,
 } as const satisfies Record<BillingTokenSource, (typeof TERM)[keyof typeof TERM]>;
 
 const WORDS = {
@@ -399,7 +399,10 @@ export function UsageTokenBreakdown({
     member,
   );
 
-  const total = rows.reduce((sum, row) => sum + tokensOf(row), 0);
+  const total =
+    breakdown === BREAKDOWN.SOURCE
+      ? lines.reduce((sum, line) => sum + line.tokens, 0)
+      : rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
   return (
     <SettingsSection
