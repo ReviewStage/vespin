@@ -3,7 +3,6 @@ import { INTEGRATION_STATUS } from "@repo/features/integration-wire";
 import {
   COMPOSER_LOOK,
   ComposerFrame,
-  cn,
   cssCustomProperties,
   type FieldControl,
   TEXT_TONE,
@@ -86,7 +85,6 @@ export interface PromptEditorProps {
   readonly placeholder?: string | undefined;
   readonly maxLength?: number | undefined;
   readonly rows?: number | undefined;
-  readonly className?: string | undefined;
   readonly mentions?: boolean | undefined;
   readonly skills?: SkillSource | undefined;
   readonly servers?: PromptEditorServers | undefined;
@@ -182,7 +180,6 @@ function PromptEditorSurface({
   placeholder,
   maxLength,
   rows = DEFAULT_ROWS,
-  className,
   pickers,
 }: PromptEditorProps & {
   readonly pickers?: PromptEditorPickerWiring | undefined;
@@ -261,7 +258,7 @@ function PromptEditorSurface({
         ref={pickers?.room}
         look={COMPOSER_LOOK.INPUT}
         invalid={isInvalid}
-        className={cn("prompt-editor-frame", className)}
+        className="prompt-editor-frame"
         data-disabled={disabled ? "true" : undefined}
         data-readonly={readOnly ? "true" : undefined}
         style={cssCustomProperties({ "--prompt-editor-rows": rows })}

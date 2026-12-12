@@ -43,26 +43,27 @@ function PromptField({
   const statuses = useIntegrationStatuses();
 
   return (
-    <PromptEditor
-      className="automation-prompt"
-      value={value}
-      label={label}
-      placeholder={placeholder}
-      maxLength={AUTOMATION_BOUNDS.MAX_PROMPT_CHARS}
-      rows={rows}
-      invalid={invalid}
-      onChange={onChange}
-      onSave={onSave}
-      mentions
-      skills={skills}
-      servers={{
-        statuses,
-        workspaceId,
-        place: { disabled: disabledServers, handed: SERVER_HANDED.OPENS },
-      }}
-      pickerSide={MENTION_MENU_SIDE.BELOW}
-      escapeClimbs
-    />
+    <div className="automation-prompt">
+      <PromptEditor
+        value={value}
+        label={label}
+        placeholder={placeholder}
+        maxLength={AUTOMATION_BOUNDS.MAX_PROMPT_CHARS}
+        rows={rows}
+        invalid={invalid}
+        onChange={onChange}
+        onSave={onSave}
+        mentions
+        skills={skills}
+        servers={{
+          statuses,
+          workspaceId,
+          place: { disabled: disabledServers, handed: SERVER_HANDED.OPENS },
+        }}
+        pickerSide={MENTION_MENU_SIDE.BELOW}
+        escapeClimbs
+      />
+    </div>
   );
 }
 

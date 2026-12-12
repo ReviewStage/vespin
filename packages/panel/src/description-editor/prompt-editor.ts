@@ -53,6 +53,10 @@ const SKILL_NODE = "skill";
 
 const LEAF_CHARACTER = "\uFFFC";
 
+function leafText(node: PmNode): string {
+  return node.type.name === "hardBreak" ? "\n" : LEAF_CHARACTER;
+}
+
 const NAME_CHARACTER = /[A-Za-z0-9-]/u;
 
 const MARKDOWN_HINT =
@@ -144,6 +148,15 @@ function inCodeMark(doc: PmNode, pos: number): boolean {
     .some((mark) => mark.type.spec.code === true);
 }
 
+function isUnmarkedRange(doc: PmNode, from: number, to: number): boolean {
+  let unmarked = true;
+  doc.nodesBetween(from, to, (node) => {
+    if (node.isText && node.marks.length > 0) unmarked = false;
+  });
+
+  return unmarked;
+}
+
 function chipSkills(
   state: EditorState,
   knownSkills: ReadonlySet<string>,
@@ -160,7 +173,7 @@ function chipSkills(
     if (node.type.spec.code === true) return false;
 
     if (!node.isTextblock) return true;
-    const text = node.textBetween(0, node.content.size, undefined, LEAF_CHARACTER);
+    const text = node.textBetween(0, node.content.size, undefined, leafText);
     const blockStart = pos + 1;
 
     for (const token of skillTokens(text, knownSkills)) {
@@ -169,7 +182,7 @@ function chipSkills(
 
       if (spareCaret && caret === to) continue;
 
-      if (from + 1 > doc.content.size || inCodeMark(doc, from + 1)) continue;
+      if (from + 1 > doc.content.size || !isUnmarkedRange(doc, from, to)) continue;
       const word = text.slice(token.start, token.end);
 
       if (doc.textBetween(from, to) !== word) continue;
@@ -197,8 +210,8 @@ function mentionTriggerAt(view: EditorView): TriggerMatch | undefined {
 
   if ($from.parent.type.spec.code === true) return undefined;
   const { parent, parentOffset } = $from;
-  const before = parent.textBetween(0, parentOffset, undefined, LEAF_CHARACTER);
-  const after = parent.textBetween(parentOffset, parent.content.size, undefined, LEAF_CHARACTER);
+  const before = parent.textBetween(0, parentOffset, undefined, leafText);
+  const after = parent.textBetween(parentOffset, parent.content.size, undefined, leafText);
   const word = atWordAround(before, after);
 
   if (word === undefined) return undefined;
@@ -226,8 +239,8 @@ function skillTriggerAt(view: EditorView): TriggerMatch | undefined {
 
   if ($from.parent.type.spec.code === true) return undefined;
   const { parent, parentOffset } = $from;
-  const before = parent.textBetween(0, parentOffset, undefined, LEAF_CHARACTER);
-  const after = parent.textBetween(parentOffset, parent.content.size, undefined, LEAF_CHARACTER);
+  const before = parent.textBetween(0, parentOffset, undefined, leafText);
+  const after = parent.textBetween(parentOffset, parent.content.size, undefined, leafText);
   const line = before + after;
   const caret = before.length;
   const word = mentionAt(line, caret);
@@ -453,13 +466,39 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
     );
   }
 
+  const onScroll = () => {
+    if (
+      !editor.isDestroyed &&
+      (pickerState.mentionReported !== undefined || pickerState.skillReported !== undefined)
+    ) {
+      reportPickers(editor.view, pickerState, mentions, skills);
+    }
+  };
+
+  if (hasPickers) host.addEventListener("scroll", onScroll, { passive: true });
+
   const applyInitialSkills = () => {
     if (skills === undefined || knownSkills.size === 0 || editor.isDestroyed) return;
+    const beforeDoc = editor.state.doc;
     const tr = chipSkills(editor.state, knownSkills, false);
 
     if (tr === undefined) return;
     replacing = true;
     editor.view.dispatch(tr.setMeta("addToHistory", false));
+    const afterDoc = editor.state.doc;
+
+    if (beforeDoc.childCount === afterDoc.childCount) {
+      const nextSources = new Map<PmNode, string>();
+
+      for (let i = 0; i < beforeDoc.childCount; i += 1) {
+        const source = held.sources.get(beforeDoc.child(i));
+
+        if (source !== undefined) nextSources.set(afterDoc.child(i), source);
+      }
+
+      held = { ...held, sources: nextSources };
+    }
+
     replacing = false;
   };
 
@@ -526,6 +565,9 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
     blur: () => {
       if (!editor.isDestroyed) editor.commands.blur();
     },
-    destroy: () => editor.destroy(),
+    destroy: () => {
+      if (hasPickers) host.removeEventListener("scroll", onScroll);
+      editor.destroy();
+    },
   };
 }

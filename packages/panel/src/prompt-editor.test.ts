@@ -177,7 +177,7 @@ describe("PromptEditor", () => {
     const drawnSkills: string[] = [];
 
     const initial =
-      "## Sweep\n\nAsk [@Release manager](https://vespin.dev/stage/agent/rel-1) to run /triage and check `/triage` in code.";
+      "## Sweep\n\nAsk [@Release manager](https://vespin.dev/stage/agent/rel-1) to run /triage, check `/triage` in code, and keep **/triage** bold.\n\n\nNext paragraph.";
 
     const handle = mountPromptEditor(host, {
       markdown: initial,
