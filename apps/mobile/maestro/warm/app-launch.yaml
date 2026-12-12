@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Chief of Staff"
+    visible: "Weekly digest email"
     timeout: 120000
 - runFlow:
     file: ../subflows/tab.yaml

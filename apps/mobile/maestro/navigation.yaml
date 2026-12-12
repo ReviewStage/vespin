@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 onFlowComplete:
   - setOrientation: PORTRAIT
 ---
@@ -9,52 +10,43 @@ onFlowComplete:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible:
-      id: "composer-field"
+    visible: "Weekly digest email"
     timeout: 30000
-- assertVisible: "Chief of Staff"
+- assertVisible: "Pinned"
+- assertNotVisible:
+    id: "BackButton"
 - waitForAnimationToEnd
-- takeScreenshot: opening-chief
+- takeScreenshot: opening-home
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - assertNotVisible:
-          id: "agents-tab"
-      - tapOn:
-          id: "BackButton"
-      - extendedWaitUntil:
-          visible:
-            id: "agents-tab"
-          timeout: 10000
-      - assertVisible:
-          id: "inbox-tab"
       - assertVisible:
           id: "tasks-tab"
       - assertVisible:
-          id: "automations-tab"
+          id: "agents-tab"
+      - assertVisible:
+          id: "inbox-tab"
       - assertVisible:
           id: "search-tab"
-      - assertVisible: "Chief of Staff"
-      - waitForAnimationToEnd
-      - takeScreenshot: opening-agents
+      - assertNotVisible:
+          id: "automations-tab"
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
     commands:
-      - launchApp:
-          clearState: true
-          arguments:
-            fixture: inbox
-            noChiefOfStaff: "true"
-      - extendedWaitUntil:
-          visible:
+      - assertVisible:
+          id: "agents-tab"
+          rightOf:
+            id: "tasks-tab"
+      - assertVisible:
+          id: "inbox-tab"
+          rightOf:
             id: "agents-tab"
-          timeout: 30000
-      - assertNotVisible:
-          id: "BackButton"
-      - waitForAnimationToEnd
-      - takeScreenshot: opening-no-chief
+      - assertVisible:
+          id: "search-tab"
+          rightOf:
+            id: "inbox-tab"
 - launchApp:
     clearState: true
     arguments:

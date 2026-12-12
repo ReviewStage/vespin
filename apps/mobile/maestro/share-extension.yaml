@@ -7,7 +7,7 @@ env:
     arguments:
       fixture: inbox
 - extendedWaitUntil:
-    visible: "Activity [1-9][0-9]*|Chief of Staff"
+    visible: "Weekly digest email|Chief of Staff"
     timeout: 30000
 - runFlow:
     when:

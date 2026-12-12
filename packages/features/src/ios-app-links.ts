@@ -335,9 +335,9 @@ export function iosPullRequestLineCommentRoute(
 }
 
 export const IOS_TAB = {
+  TASKS: "tasks",
   AGENTS: "agents",
   INBOX: "inbox",
-  TASKS: "tasks",
   AUTOMATIONS: "automations",
   SEARCH: "search",
 } as const;

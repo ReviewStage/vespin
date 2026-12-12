@@ -502,8 +502,8 @@ export function useAppReadyCount(
   useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept, inFront && failed);
 }
 
-export function useAppReadyFallback(waiting: boolean): void {
-  const open = useSyncExternalStore(hearClaims, unclaimed) && !waiting;
+export function useAppReadyFallback(): void {
+  const open = useSyncExternalStore(hearClaims, unclaimed);
   const [settled, settle] = useState(false);
 
   useEffect(() => {

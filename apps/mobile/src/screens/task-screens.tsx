@@ -7,6 +7,7 @@ import {
   type ListedAgent,
 } from "@repo/features/agent-wire";
 import {
+  PRODUCT_LANDING,
   PRODUCT_PICTURE_KIND,
   PRODUCT_STANDING_FIELD,
   PRODUCT_SURFACE,
@@ -143,7 +144,7 @@ import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
-import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
+import { HELD_STANDING, type HeldRead, heldValue, taskListStanding } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
 import {
   AddRow,
@@ -254,6 +255,7 @@ import { CHANGE_FACE, type FaceAsk, FaceAsking, useFaceAsk } from "../agents/fac
 import { useAgentRowActs, useHeldAgentStep } from "../agents/use-agent.js";
 import { useArchiveAsk } from "../agents/use-agent-actions.js";
 import { useMarkManagerRead, useWorkspaceManagers } from "../agents/use-managers.js";
+import { useAppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useWholeListRead } from "../host/host-provider.js";
 import { useInboxShown } from "../inbox/inbox-shown.js";
@@ -1562,12 +1564,28 @@ type TasksTreeProps = {
   readonly onRefresh: () => Promise<void>;
 };
 
+function useHomeReady(shows: ListShows): void {
+  const { data: kept = false } = useQuery({
+    ...appStateQuery,
+    select: (state) =>
+      state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
+  });
+
+  useAppReadyCount(
+    shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY,
+    PRODUCT_LANDING.HOME,
+    kept,
+    shows === LIST_SHOWS.FAILED,
+  );
+}
+
 function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh }: TasksTreeProps) {
   const { tree } = listing;
   const listRead = useListRead();
   const read = useWholeListRead() ? listRead : LIST_READ.READING;
   const shows = listShows(!treeEmpty(tree), read);
   useTabDrawnCount(PRODUCT_SURFACE.TASKS, shows === LIST_SHOWS.ROWS);
+  useHomeReady(shows);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const homeStands = useHomeStands();
