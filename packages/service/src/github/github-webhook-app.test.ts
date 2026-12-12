@@ -79,13 +79,13 @@ interface PullRequestFixture {
   autoMerge?: boolean;
 }
 
-function relayRepository(pull: PullRequestFixture, ref: string) {
+function relayRepository(pull: PullRequestFixture, ref: string, number = 41) {
   const base = `/repos/${RELAY.owner}/${RELAY.name}`;
 
   const pullJson = () => ({
-    number: 41,
+    number,
     title: "Teammate invitations",
-    html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41`,
+    html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${number}`,
     state: pull.state,
     draft: false,
     merged: pull.merged,
@@ -114,7 +114,7 @@ function relayRepository(pull: PullRequestFixture, ref: string) {
 
     if (path === "/pulls") return Response.json([pullJson()]);
 
-    if (path === "/pulls/41") return Response.json(pullJson());
+    if (path === `/pulls/${number}`) return Response.json(pullJson());
 
     if (path === `/commits/${HEAD_SHA}/check-runs`) {
       return Response.json({
@@ -222,11 +222,11 @@ function delivery(
 
 const repository = { full_name: RELAY_FULL_NAME, private: true };
 
-function pullRequestDelivery(action: string, ref: string) {
-  return { action, repository, pull_request: { number: 41, title: "Ignored", head: { ref } } };
+function pullRequestDelivery(action: string, ref: string, number = 41) {
+  return { action, repository, pull_request: { number, title: "Ignored", head: { ref } } };
 }
 
-const openAgent = (pull: PullRequestFixture) =>
+const openAgent = (pull: PullRequestFixture, number = 41) =>
   Effect.gen(function* () {
     const owner = yield* openGithubUser();
     yield* connectAgentApiKeys(owner);
@@ -260,7 +260,13 @@ const openAgent = (pull: PullRequestFixture) =>
 
     const ref = `agent/teammate-invitations-${randomUUID()}`;
     yield* updateAgentBranch(owner, agent.id, ref);
-    const github = githubReaching([installation], undefined, undefined, relayRepository(pull, ref));
+
+    const github = githubReaching(
+      [installation],
+      undefined,
+      undefined,
+      relayRepository(pull, ref, number),
+    );
 
     const kept = (): Effect.Effect<
       AgentPullRequest | null | undefined,
@@ -890,8 +896,13 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
     () =>
       Effect.gen(function* () {
         const pull = { state: "open", merged: false, conclusion: "success" } as const;
-        const { github, ref, owner, agent, task } = yield* openAgent({ ...pull });
-        yield* answer(github, SECRET, delivery("pull_request", pullRequestDelivery("opened", ref)));
+        const prNumber = 41_042;
+        const { github, ref, owner, agent, task } = yield* openAgent({ ...pull }, prNumber);
+        yield* answer(
+          github,
+          SECRET,
+          delivery("pull_request", pullRequestDelivery("opened", ref, prNumber)),
+        );
         const manager = yield* openManagerAgent(owner, task.workspaceId);
         yield* updateTask(owner, task.id, { managerAgentId: manager.id });
         const now = yield* Clock.currentTimeMillis;
@@ -909,10 +920,10 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
                 id,
                 state: "COMMENTED",
                 body: `Review ${id}`,
-                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41#pullrequestreview-${id}`,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${prNumber}#pullrequestreview-${id}`,
                 submitted_at: "2026-12-11T12:00:00Z",
               },
-              pull_request: { number: 41, head: { ref } },
+              pull_request: { number: prNumber, head: { ref } },
             },
             now,
           );
@@ -933,11 +944,11 @@ it.layer(SUITE)("the GitHub App's webhook", (it) => {
               sender: { login },
               comment: {
                 id,
-                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/41#issuecomment-${id}`,
+                html_url: `https://github.com/${RELAY_FULL_NAME}/pull/${prNumber}#issuecomment-${id}`,
                 created_at: "2026-12-11T12:05:00Z",
                 body,
               },
-              issue: { number: 41, pull_request: { url: "ignored" } },
+              issue: { number: prNumber, pull_request: { url: "ignored" } },
             },
             now,
           );
