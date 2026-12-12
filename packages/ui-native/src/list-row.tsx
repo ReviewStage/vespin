@@ -131,7 +131,7 @@ import {
 import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
-import { RowOnSelectionContext, SELECTION_INK } from "./selection-ink.js";
+import { RowOnSelectionContext } from "./selection-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -232,8 +232,6 @@ export const ROW_TEST_ID = {
 } as const;
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];
-
-const SECONDARY_STYLE = { type: "hierarchical", style: "secondary" } as const;
 
 const HEARD_PART = ", ";
 
@@ -420,7 +418,6 @@ export function choiceContent(
 
 export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
-  const system = useContext(RowSystemLookContext);
   const onSelection = useContext(RowOnSelectionContext);
 
   return (
@@ -430,8 +427,8 @@ export function RowTime({ at }: { readonly at: number }) {
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
         onSelection
-          ? prominentInk(system ? { secondary: true } : { color: colors.TEXT_MUTED })
-          : foregroundStyle(system ? SECONDARY_STYLE : colors.TEXT_MUTED),
+          ? prominentInk({ color: colors.TEXT_MUTED })
+          : foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -466,16 +463,19 @@ export function rowPlacement(
   } = {},
 ) {
   if (system)
-    return sidebarVertical === undefined
-      ? []
-      : [
-          listRowInsets({
-            leading: inset.margin,
-            trailing: inset.margin,
-            top: sidebarVertical,
-            bottom: sidebarVertical,
-          }),
-        ];
+    return [
+      listRowBackground(selected ? colors.SELECTED : "clear"),
+      ...(sidebarVertical === undefined
+        ? []
+        : [
+            listRowInsets({
+              leading: inset.margin,
+              trailing: inset.margin,
+              top: sidebarVertical,
+              bottom: sidebarVertical,
+            }),
+          ]),
+    ];
 
   const leading = dot ? inset.dotted : inset.margin + (column ?? LEAD_COLUMN.ROW).gutter;
 
@@ -693,10 +693,10 @@ export function RowFrame({
   const pressMenu = (path: readonly number[]) => menuPressAt(menuGroupsDrawn, path)?.();
 
   const pickedHere = pickedRows?.has(id) === true;
-  const onSelection = system && sidebarPicked === id;
+  const sidebarSelected = system && sidebarPicked === id;
 
   const shown = (
-    <RowOnSelectionContext value={onSelection}>
+    <RowOnSelectionContext value={false}>
       {pickedRows === undefined ? (
         row
       ) : (
@@ -715,7 +715,7 @@ export function RowFrame({
     tag(id),
     ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
     ...rowPlacement(colors, inset, {
-      selected,
+      selected: selected || sidebarSelected,
       vertical,
       indent,
       dot,
@@ -735,7 +735,7 @@ export function RowFrame({
           rowHeard(tree, pressMenu),
         ]),
     ...(link === undefined ? [] : [dragLink(link)]),
-    ...(onSelection && open !== undefined && !choosing
+    ...(sidebarSelected && open !== undefined && !choosing
       ? [
           onTapGesture(() => {
             picked?.();
@@ -867,7 +867,7 @@ export function RowHead({
       title={title}
       modifiers={[
         font({ textStyle: TYPE_ROLE.ROW_TITLE, weight }),
-        foregroundStyle(system ? SELECTION_INK : ink),
+        foregroundStyle(ink),
         lineLimit(lines.title),
       ]}
     />
@@ -1303,12 +1303,14 @@ const RowDisclosedContext = createContext(false);
 const DISCLOSURE_CHEVRON_ROOM = SPACE.S2;
 
 export function RowDisclosure({
+  id,
   open,
   onOpenChange,
   label,
   sidebarVertical,
   children,
 }: {
+  readonly id?: string | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly label: ReactNode;
@@ -1318,6 +1320,8 @@ export function RowDisclosure({
   const colors = useColors();
   const inset = useRowInset();
   const system = useContext(RowSystemLookContext);
+  const sidebarPicked = useContext(RowSidebarPickedContext);
+  const sidebarSelected = system && id !== undefined && sidebarPicked === id;
 
   return (
     <DisclosureGroup
@@ -1325,7 +1329,11 @@ export function RowDisclosure({
       onIsExpandedChange={onOpenChange}
       modifiers={[
         ...(system
-          ? rowPlacement(colors, inset, { system, sidebarVertical })
+          ? rowPlacement(colors, inset, {
+              selected: sidebarSelected,
+              system,
+              sidebarVertical,
+            })
           : [
               listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
               listRowBackground("clear"),
