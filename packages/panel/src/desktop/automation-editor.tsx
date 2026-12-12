@@ -2070,8 +2070,8 @@ function DeliveryAndAdvancedSection({
   slackOffered: boolean;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element | null {
-  const isWorker = draft.target === AUTOMATION_TARGET.NEW_AGENT;
-  const hasAdvanced = offersOwner || isWorker;
+  const startsNewAgent = draft.target === AUTOMATION_TARGET.NEW_AGENT;
+  const hasAdvanced = offersOwner || startsNewAgent;
 
   if (!slackOffered && !hasAdvanced) return null;
 
@@ -2092,7 +2092,7 @@ function DeliveryAndAdvancedSection({
 
   const summaryDetail = (
     <ReplayUnmask>
-      {offersOwner && isWorker ? (
+      {offersOwner && startsNewAgent ? (
         <>
           {ownerSummary} · {archiveSummary}
         </>
@@ -2142,7 +2142,7 @@ function DeliveryAndAdvancedSection({
                   )}
                 </>
               ) : null}
-              {isWorker ? (
+              {startsNewAgent ? (
                 <SwitchRow
                   label={AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS}
                   labelReplayUnmasked

@@ -126,8 +126,8 @@ export const AUTOMATION_RUNNERS: readonly EditorChoice<AutomationTargetKind>[] =
   },
   {
     value: AUTOMATION_TARGET.NEW_AGENT,
-    label: "Isolated worker",
-    detail: "Fresh worker per run; best for independent events.",
+    label: "New agent",
+    detail: "Fresh agent per run; best for independent events.",
   },
 ];
 
@@ -141,7 +141,7 @@ export function automationPromptPlaceholder(
       : `Tell ${managerName} what to do each run`;
   }
 
-  return "Tell the worker what to do each run";
+  return "Tell the agent what to do each run";
 }
 
 export const AUTOMATION_EDITOR_WORDS = {
@@ -185,8 +185,7 @@ export const AUTOMATION_EDITOR_WORDS = {
   DEFAULT_MODEL: "Your default model.",
   MARK_DONE: "Mark finished runs Done",
   AUTO_ARCHIVE_QUIET_RUNS: "Auto-archive quiet runs",
-  AUTO_ARCHIVE_QUIET_RUNS_DETAIL:
-    "Archives finished worker runs when no ask or pull request is open.",
+  AUTO_ARCHIVE_QUIET_RUNS_DETAIL: "Archives finished runs when no ask or pull request is open.",
   SHARING_AND_ADVANCED: "Sharing & advanced",
   ADVANCED: "Advanced",
   SLACK_RESULT: "Send the result to me on Slack",

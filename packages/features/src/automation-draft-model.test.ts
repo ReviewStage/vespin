@@ -20,7 +20,7 @@ test("a shared blank draft preserves NEW_AGENT for callers that do not opt into 
   expect(draft.archiveSuccessful).toBe(true);
 });
 
-test("defaultTargetForTrigger picks Manager for schedules and Isolated worker for event triggers", () => {
+test("defaultTargetForTrigger picks Manager for schedules and New agent for event triggers", () => {
   expect(defaultTargetForTrigger(TRIGGER_CHOICE.SCHEDULE)).toBe(AUTOMATION_TARGET.SAME_AGENT);
   expect(defaultTargetForTrigger(TRIGGER_CHOICE.WEBHOOK)).toBe(AUTOMATION_TARGET.NEW_AGENT);
   expect(defaultTargetForTrigger(TRIGGER_CHOICE.GITHUB)).toBe(AUTOMATION_TARGET.NEW_AGENT);
@@ -52,6 +52,6 @@ test("automationPromptPlaceholder names the chosen Manager or falls back to the 
     "Tell the Manager what to do each run",
   );
   expect(automationPromptPlaceholder(AUTOMATION_TARGET.NEW_AGENT, "Release manager")).toBe(
-    "Tell the worker what to do each run",
+    "Tell the agent what to do each run",
   );
 });
