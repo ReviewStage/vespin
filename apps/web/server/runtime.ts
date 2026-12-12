@@ -5,7 +5,10 @@ import { sandboxRegistryLayer } from "@repo/sandbox";
 import { cloudSandboxEntries } from "@repo/sandbox/provider";
 import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
-import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
+import {
+  deploymentSandboxCap,
+  deploymentSandboxLayer,
+} from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import {
   HostSandbox,
@@ -46,6 +49,7 @@ const hostLayer = hostSandboxLayer(hostImage).pipe(
 
 const registryLayer = sandboxRegistryLayer(sandboxEntries, {
   unextendedCap: SANDBOX_UNEXTENDED_CAP,
+  cap: deploymentSandboxCap(process.env),
 }).pipe(Layer.provide(hostLayer));
 
 const sandboxLayer = Layer.mergeAll(
