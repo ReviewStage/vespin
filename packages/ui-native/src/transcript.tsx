@@ -715,7 +715,13 @@ function ChannelSaid({
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
-        <ThreadReplies thread={thread} faces={faces} said={asked} onOpen={open} />
+        <ThreadReplies
+          thread={thread}
+          faces={faces}
+          said={asked}
+          drafted={thread.said.some((id) => drawing.draftedThreads?.has(id) === true)}
+          onOpen={open}
+        />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
     </MessageRow>
@@ -1684,6 +1690,7 @@ interface RowDrawing {
   readonly writers?: TranscriptWriters | undefined;
   readonly seated?: RowDrawing | undefined;
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
+  readonly draftedThreads?: ReadonlySet<string> | undefined;
   readonly usageLimitReset?: UsageLimitReset | undefined;
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly onPickReaction?: ((messageId: string) => void) | undefined;

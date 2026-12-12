@@ -168,8 +168,8 @@ function ModelMark({ model }: { model: string | null }): React.JSX.Element {
   );
 }
 
-function modelLines(answer: BillingTokensAnswer): readonly ShareLine[] {
-  return totalsBy(answer.rows, (row) => row.model).map(([model, total]) => ({
+function modelLines(rows: readonly TokenRow[]): readonly ShareLine[] {
+  return totalsBy(rows, (row) => row.model).map(([model, total]) => ({
     key: model ?? WORDS.UNKNOWN_MODEL,
     mark: <ModelMark model={model} />,
     label: model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model),
@@ -199,8 +199,15 @@ function repositoryLines(
     }));
 }
 
-function agentLines(answer: BillingTokensAnswer, named: Named): readonly ShareLine[] {
-  return answer.agents.map((row) => ({
+function agentLines(
+  answer: BillingTokensAnswer,
+  named: Named,
+  member: string | undefined,
+): readonly ShareLine[] {
+  const agents =
+    member === undefined ? answer.agents : answer.agents.filter((row) => row.userId === member);
+
+  return agents.map((row) => ({
     key: row.agentId,
     mark: undefined,
     label: (
@@ -212,7 +219,7 @@ function agentLines(answer: BillingTokensAnswer, named: Named): readonly ShareLi
     ),
     detail: detailOf([
       row.repository ?? WORDS.NO_REPOSITORY,
-      named.nameOf?.(row.userId),
+      member === undefined ? named.nameOf?.(row.userId) : undefined,
       countsWords(row),
     ]),
     tokens: tokensOf(row),
@@ -245,16 +252,18 @@ function memberLines(
 function linesOf(
   breakdown: Breakdown,
   answer: BillingTokensAnswer,
+  rows: readonly TokenRow[],
   activity: BillingActivityAnswer | undefined,
   named: Named,
+  member: string | undefined,
 ): readonly ShareLine[] {
   switch (breakdown) {
     case BREAKDOWN.MODEL:
-      return modelLines(answer);
+      return modelLines(rows);
     case BREAKDOWN.REPOSITORY:
       return repositoryLines(answer, activity, named.pictures);
     case BREAKDOWN.AGENT:
-      return agentLines(answer, named);
+      return agentLines(answer, named, member);
     case BREAKDOWN.MEMBER:
       return named.nameOf === undefined ? [] : memberLines(answer, activity, named, named.nameOf);
   }
@@ -296,6 +305,7 @@ export function UsageTokenBreakdown({
   workspaceStep,
   range,
   manages,
+  member,
   answer,
   nameOf,
 }: {
@@ -303,11 +313,12 @@ export function UsageTokenBreakdown({
   workspaceStep: string;
   range: DayRange;
   manages: boolean;
+  member?: string | undefined;
   answer: BillingTokensAnswer;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
-  const activity = useQuery(billingActivityQuery(workspaceId, range, manages));
+  const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const pictures = useRepositoryPictures();
 
   const activityRead =
@@ -316,12 +327,24 @@ export function UsageTokenBreakdown({
       : undefined;
 
   const offered = Object.values(BREAKDOWN).filter(
-    (each) => each !== BREAKDOWN.MEMBER || nameOf !== undefined,
+    (each) => each !== BREAKDOWN.MEMBER || (nameOf !== undefined && member === undefined),
   );
 
   const breakdown = offered.includes(chosen) ? chosen : BREAKDOWN.MODEL;
-  const lines = linesOf(breakdown, answer, activityRead, { workspaceStep, nameOf, pictures });
-  const total = answer.rows.reduce((sum, row) => sum + tokensOf(row), 0);
+
+  const rows =
+    member === undefined ? answer.rows : answer.rows.filter((row) => row.userId === member);
+
+  const lines = linesOf(
+    breakdown,
+    answer,
+    rows,
+    activityRead,
+    { workspaceStep, nameOf, pictures },
+    member,
+  );
+
+  const total = rows.reduce((sum, row) => sum + tokensOf(row), 0);
 
   return (
     <SettingsSection

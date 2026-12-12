@@ -212,6 +212,7 @@ export function TextField({
   selectOnFocus = false,
   onEnter,
   onPasted,
+  preservePastedLines = false,
   size = TEXT_FIELD_SIZE.CONTROL,
   ground = TEXT_FIELD_GROUND.INPUT,
   end = TEXT_FIELD_END.NONE,
@@ -225,6 +226,7 @@ export function TextField({
     selectOnFocus?: boolean | undefined;
     onEnter?: (() => void) | undefined;
     onPasted?: ((value: string) => void) | undefined;
+    preservePastedLines?: boolean | undefined;
     size?: TextFieldSize | undefined;
     ground?: TextFieldGround | undefined;
     end?: TextFieldEnd | undefined;
@@ -249,6 +251,26 @@ export function TextField({
       data-size={size}
       {...entryAttributes(props)}
       value={props.value ?? ""}
+      onPaste={
+        preservePastedLines &&
+        onPasted !== undefined &&
+        props.type !== TEXT_FIELD_TYPE.NUMBER &&
+        !props.readOnly &&
+        !props.disabled
+          ? (event) => {
+              const pasted = event.clipboardData.getData("text/plain");
+
+              if (pasted === "") return;
+              const input = event.currentTarget;
+              const start = input.selectionStart ?? input.value.length;
+              const end = input.selectionEnd ?? input.value.length;
+              const next = `${input.value.slice(0, start)}${pasted}${input.value.slice(end)}`;
+              event.preventDefault();
+              props.onChange(next.replace(/[\r\n]+/gu, " "));
+              onPasted(next);
+            }
+          : undefined
+      }
       onChange={(event) => {
         if (props.type !== TEXT_FIELD_TYPE.NUMBER) {
           props.onChange(event.target.value);

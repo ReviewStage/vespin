@@ -34,6 +34,7 @@ import {
   feedReminderMark,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
+  itemEntry,
   limitGroupedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -2746,7 +2747,48 @@ function InboxSections({
   );
 }
 
-function InboxFeedSkeleton(): React.JSX.Element {
+export function useCardDoors({
+  tasks,
+  agents,
+  marks,
+  onViewThread,
+}: Pick<CardDoors, "tasks" | "agents" | "onViewThread"> & {
+  marks: InboxReadMarks;
+}): CardDoors {
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+
+  return useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread }),
+    [tasks, agents, acts, resolve, onViewThread],
+  );
+}
+
+export function FeedItemCard({
+  holder,
+  item,
+  whole,
+  doors,
+  ranked,
+}: {
+  holder: InboxAnyHolder;
+  item: InboxRow;
+  whole: InboxItem | undefined;
+  doors: CardDoors;
+  ranked?: FeedCardRanked | undefined;
+}): React.JSX.Element {
+  const now = useMinute();
+  const readerId = doors.tasks.me;
+
+  const entry = useMemo(
+    () => itemEntry(holder, item, readerId, now),
+    [holder, item, readerId, now],
+  );
+
+  return <TaskThreadCard entry={entry} whole={whole} doors={doors} near ranked={ranked} />;
+}
+
+export function InboxFeedSkeleton(): React.JSX.Element {
   return (
     <SkeletonRegion label={FEED_WORDS.READING}>
       <FeedCards>

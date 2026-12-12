@@ -5,7 +5,12 @@ import { INTEGRATION_STATUS } from "./integration-wire.js";
 import { MODEL_PROVIDER, type ModelProvider } from "./models-wire.js";
 import { PRODUCT_NAME } from "./product-name.js";
 import {
+  type DetectedPastedKey,
+  PASTED_KEY_REJECTION,
+  type PastedKeyKind,
+  type PastedKeyRejection,
   PLAN_NAME,
+  PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
@@ -381,6 +386,42 @@ export function tokenRejectionWords(rejection: ProviderKeyRejection): string {
   return rejection === PROVIDER_KEY_REJECTION.TOO_MANY_TRIES
     ? "Too many tries in the last hour. Try again later."
     : "That isn't a Claude setup-token. Run claude setup-token and paste what it prints.";
+}
+
+export function pastedKeyRejectionWords(
+  target: { readonly provider: CredentialProvider; readonly kind: PastedKeyKind },
+  problem: {
+    readonly reason: PastedKeyRejection;
+    readonly detected?: DetectedPastedKey | undefined;
+  },
+): string {
+  if (problem.reason === PASTED_KEY_REJECTION.WRONG_KIND && problem.detected !== undefined) {
+    const { detected } = problem;
+
+    if (target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
+      if (detected.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC) {
+        return "That's an Anthropic API key, not a Claude setup-token. Paste it under Claude's API key option instead.";
+      }
+
+      const other = HARNESS_INFO[detected.provider];
+
+      return `That's ${other.keyNoun}, not a Claude setup-token. Paste it under ${other.name}'s API key option instead.`;
+    }
+
+    if (detected.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN) {
+      return target.provider === PROVIDER_KEY_PROVIDER.ANTHROPIC
+        ? "That's a Claude setup-token, not an Anthropic API key. Connect your Claude plan and paste it there instead."
+        : `That's a Claude setup-token, not ${HARNESS_INFO[target.provider].keyNoun}. Connect your Claude plan under Claude and paste it there instead.`;
+    }
+
+    const other = HARNESS_INFO[detected.provider];
+
+    return `That's ${other.keyNoun}, not ${HARNESS_INFO[target.provider].keyNoun}. Paste it under ${other.name}'s API key option instead.`;
+  }
+
+  return target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+    ? tokenRejectionWords(PROVIDER_KEY_REJECTION.INVALID)
+    : keyRejectionWords(target.provider, PROVIDER_KEY_REJECTION.INVALID);
 }
 
 export const CHATGPT_DEVICE_WORDS = {

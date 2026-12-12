@@ -1,28 +1,44 @@
+import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import type { Workspace } from "@repo/features/workspace-wire";
+import type { Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
+  CHIP_WIDTH,
+  GAP,
+  Inline,
+  POPOVER_ALIGN,
+  POPOVER_WIDTH,
   SETTINGS_SKELETON_CONTROL,
   type SettingsRowSkeletonLayout,
   SettingsRowsSkeleton,
   SettingsSection,
 } from "@repo/ui";
+import { memberActor } from "@repo/ui/actor-model";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
+import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useHeld, workspaceMembersQuery, workspaceMembersRetryMutation } from "../live-reads.js";
 import { ReadFailed } from "./marks.js";
+import { Picker } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
 import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
 import { UsageTokenBreakdown, UsageTokenBreakdownSkeleton } from "./usage-token-breakdown.js";
 
+const ALL_MEMBERS = "";
+
 const WORDS = {
   READING: "usage",
   FORMER: "Former member",
+  PERSON: "Person",
+  ALL_MEMBERS: "All members",
+  SEARCH_MEMBERS: "Search members",
+  NO_MEMBERS_MATCH: "No members match",
   MEMBERS_READ_FAILED: "Members could not be read, so usage by member is left out.",
   TOKENS_READ_FAILED: "Tokens could not be read.",
 } as const;
@@ -32,20 +48,82 @@ const ROW_SKELETON: SettingsRowSkeletonLayout = {
   controls: [SETTINGS_SKELETON_CONTROL.VALUE],
 };
 
+function UsageMemberPicker({
+  members,
+  member,
+  onMember,
+}: {
+  members: readonly WorkspaceMember[];
+  member: string | undefined;
+  onMember: (member: string | undefined) => void;
+}): React.JSX.Element {
+  const sorted = [...members].toSorted((one, other) => one.name.localeCompare(other.name));
+  const selected = member === undefined ? undefined : sorted.find((each) => each.userId === member);
+
+  return (
+    <Picker
+      label={WORDS.PERSON}
+      value={selected?.userId ?? ALL_MEMBERS}
+      valueLabel={selected?.name ?? WORDS.ALL_MEMBERS}
+      valueReplayMasked={selected !== undefined}
+      valueIcon={
+        selected === undefined ? (
+          <EntityGlyph kind={ENTITY_KIND.PERSON} />
+        ) : (
+          <ActorMark actor={memberActor(selected, undefined)} size={ACTOR_SIZE.INLINE} />
+        )
+      }
+      width={CHIP_WIDTH.AUTO}
+      align={POPOVER_ALIGN.END}
+      menuWidth={POPOVER_WIDTH.REGULAR}
+      placeholder={WORDS.SEARCH_MEMBERS}
+      noMatch={WORDS.NO_MEMBERS_MATCH}
+      replayUnmasked
+      rows={[
+        {
+          id: ALL_MEMBERS,
+          label: WORDS.ALL_MEMBERS,
+          icon: <EntityGlyph kind={ENTITY_KIND.PERSON} />,
+        },
+        ...sorted.map((each) => ({
+          id: each.userId,
+          label: each.name,
+          icon: <ActorMark actor={memberActor(each, undefined)} size={ACTOR_SIZE.INLINE} />,
+          replayMasked: true,
+        })),
+      ]}
+      onPick={(id) => onMember(id === ALL_MEMBERS ? undefined : id)}
+    />
+  );
+}
+
 function TokenSections({
   workspaceId,
   workspaceStep,
   manages,
+  members,
   nameOf,
 }: {
   workspaceId: string;
   workspaceStep: string;
   manages: boolean;
+  members: readonly WorkspaceMember[] | undefined;
   nameOf: ((userId: string) => string) | undefined;
 }): React.JSX.Element {
   const [today] = useState(usageToday);
   const [range, setRange] = useState(() => defaultUsageRange(today));
-  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages));
+  const [member, setMember] = useState<string | undefined>(undefined);
+
+  const selected =
+    manages && member !== undefined ? members?.find((each) => each.userId === member) : undefined;
+
+  const activeMember = selected?.userId;
+  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages, activeMember));
+
+  const filter =
+    manages && members !== undefined && members.length > 0 ? (
+      <UsageMemberPicker members={members} member={activeMember} onMember={setMember} />
+    ) : undefined;
 
   if (tokens.data === undefined) {
     return (
@@ -53,7 +131,16 @@ function TokenSections({
         {tokens.isError ? (
           <SettingsSection
             {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
-            action={<UsageRangePicker range={range} today={today} onRange={setRange} />}
+            action={
+              filter === undefined ? (
+                <UsageRangePicker range={range} today={today} onRange={setRange} />
+              ) : (
+                <Inline gap={GAP.CONTROL}>
+                  {filter}
+                  <UsageRangePicker range={range} today={today} onRange={setRange} />
+                </Inline>
+              )
+            }
           >
             <ReadFailed
               line={WORDS.TOKENS_READ_FAILED}
@@ -64,11 +151,16 @@ function TokenSections({
           </SettingsSection>
         ) : (
           <>
-            <UsageOverviewSkeleton range={range} today={today} onRange={setRange} />
+            <UsageOverviewSkeleton range={range} today={today} filter={filter} onRange={setRange} />
             <UsageTokenBreakdownSkeleton />
           </>
         )}
-        <UsageActivitySection workspaceId={workspaceId} manages={manages} />
+        <UsageActivitySection
+          workspaceId={workspaceId}
+          manages={manages}
+          member={activeMember}
+          memberName={selected?.name}
+        />
       </>
     );
   }
@@ -81,6 +173,8 @@ function TokenSections({
         today={today}
         answer={tokens.data}
         manages={manages}
+        member={activeMember}
+        filter={filter}
         onRange={setRange}
       />
       <UsageTokenBreakdown
@@ -88,10 +182,16 @@ function TokenSections({
         workspaceStep={workspaceStep}
         range={range}
         manages={manages}
+        member={activeMember}
         answer={tokens.data}
         nameOf={nameOf}
       />
-      <UsageActivitySection workspaceId={workspaceId} manages={manages} />
+      <UsageActivitySection
+        workspaceId={workspaceId}
+        manages={manages}
+        member={activeMember}
+        memberName={selected?.name}
+      />
     </>
   );
 }
@@ -128,6 +228,7 @@ function UsageSections({ workspace }: { workspace: Workspace }): React.JSX.Eleme
         workspaceId={workspace.id}
         workspaceStep={workspace.slug ?? workspace.id}
         manages={manages}
+        members={manages && !failed ? rows?.members : undefined}
         nameOf={nameOf}
       />
     </>

@@ -96,6 +96,7 @@ export const FAILURE_SURFACE = {
   INBOX_FILES_READ: "inbox_files.read",
   INBOX_ITEM_READ: "inbox_item.read",
   INBOX_MARK: "inbox.mark",
+  INBOX_RANK: "inbox.rank",
   INBOX_READ: "inbox.read",
   INTEGRATIONS_READ: "integrations.read",
   CUSTOM_MCP_SERVERS_READ: "custom_mcp_servers.read",
@@ -326,6 +327,10 @@ export interface FailureAbout {
   readonly inboxItemId?: string | undefined;
   readonly automationId?: string | undefined;
   readonly pullRequest?: number | undefined;
+  readonly provider?: string | undefined;
+  readonly credentialKind?: string | undefined;
+  readonly rejectionStage?: string | undefined;
+  readonly rejectionReason?: string | undefined;
 }
 
 interface FailureState {
@@ -416,6 +421,10 @@ const ABOUT_ATTRIBUTE = {
   inboxItemId: "inbox_item.id",
   automationId: "automation.id",
   pullRequest: "pull_request.number",
+  provider: "provider",
+  credentialKind: "credential.kind",
+  rejectionStage: "rejection.stage",
+  rejectionReason: "rejection.reason",
 } as const satisfies { readonly [Key in keyof Required<FailureAbout>]: string };
 
 const ERROR_ATTRIBUTE = {

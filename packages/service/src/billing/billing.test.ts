@@ -471,6 +471,41 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [after.rows.length, [long.from, long.to], long.rows.length],
           [0, ["2026-08-13", "2026-11-10"], 2],
         );
+
+        const named = yield* billingTokens(owner, acme, { userId: member }).pipe(
+          Effect.provide(catalog),
+        );
+
+        assert.deepEqual(
+          {
+            rows: named.rows.map((row) => [row.userId, row.model]),
+            days: named.days.map((row) => [row.userId, row.tokens]),
+            repositories: named.repositories,
+            agents: named.agents.map((row) => row.userId),
+          },
+          {
+            rows: [[member, "anthropic/unpriced"]],
+            days: [[member, 1_100]],
+            repositories: [
+              {
+                repository: "acme/api",
+                inputTokens: 1_000,
+                outputTokens: 100,
+                cachedInputTokens: 0,
+              },
+            ],
+            agents: [member],
+          },
+        );
+
+        const reaching = yield* billingTokens(member, acme, { userId: owner }).pipe(
+          Effect.provide(catalog),
+        );
+
+        assert.deepEqual(
+          reaching.rows.map((row) => row.userId),
+          [member],
+        );
       }),
   );
 

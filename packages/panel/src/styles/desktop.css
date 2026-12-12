@@ -691,12 +691,14 @@ body,
   --ui-toolbar-start-at: var(--ui-space-8);
 }
 
-.desktop-document .description-unit.version-added {
+.desktop-document .description-unit.version-added,
+.ui-edit-history-body .description-unit.version-added {
   padding-left: var(--ui-list-inset);
   border-left: 2px solid color-mix(in srgb, var(--ui-color-complete) 70%, transparent);
 }
 
-.desktop-document .description-unit.version-removed {
+.desktop-document .description-unit.version-removed,
+.ui-edit-history-body .description-unit.version-removed {
   padding-left: var(--ui-list-inset);
   border-left: 2px solid color-mix(in srgb, var(--ui-color-danger) 60%, transparent);
   color: var(--ui-color-text-muted);
