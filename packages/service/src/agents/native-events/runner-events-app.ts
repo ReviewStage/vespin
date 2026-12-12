@@ -258,6 +258,9 @@ export interface RunnerEventsOptions<R = never> {
     target: ConversationTarget,
     agent: Agent,
   ) => Effect.Effect<void, never, DatabaseServices | R>;
+  readonly turnStarted?: (
+    agent: Agent,
+  ) => Effect.Effect<void, never, DatabaseServices | Sandbox | HttpClient.HttpClient | R>;
 }
 
 export function sandboxTouched(
@@ -1084,7 +1087,7 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   | HttpClient.HttpClient
   | R
 > {
-  const { read, ended, idled, alive, title } = options;
+  const { read, ended, idled, alive, title, turnStarted } = options;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
 
   if (incoming.method !== HTTP_METHOD.POST) {
@@ -1159,6 +1162,8 @@ const runnerEventsEndpoint = /* @__PURE__ */ Effect.fn("web/runnerEventsEndpoint
   if (Option.isSome(starting)) {
     yield* Effect.forEach(started, starting.value.heard, { discard: true });
   }
+
+  if (started.length > 0 && turnStarted !== undefined) yield* turnStarted(agent.value);
 
   const listener = yield* Effect.serviceOption(SettledTurnListener);
 

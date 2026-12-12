@@ -7,7 +7,7 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "../../testing/index.js";
-import { recordSandboxOwner, sandboxOwner } from "../sandbox-owners.js";
+import { recordSandboxOwner, sandboxOwner, seedBuildersSince } from "../sandbox-owners.js";
 
 const FIRST = new Date("2026-11-15T12:00:00Z");
 const LATER = new Date("2026-11-15T13:00:00Z");
@@ -60,5 +60,36 @@ it.layer(getTestDB())("a sandbox's owner", (it) => {
 
       assert.deepEqual(yield* sandboxOwner(sandboxName), Option.some(record));
     }),
+  );
+
+  it.effect(
+    "a workspace's seed builders since a time leave out its agents', another's, and older ones",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const [acme, globex] = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
+        const agentId = yield* openAgentOnOwnTask(owner, acme);
+
+        const builder = (organizationId: string, createdAt: Date) => ({
+          sandboxName: `agent-workspace-seed-${randomUUID()}`,
+          organizationId,
+          agentId: null,
+          userId: null,
+          createdAt,
+        });
+
+        const current = builder(acme, LATER);
+
+        for (const each of [
+          current,
+          builder(acme, FIRST),
+          builder(globex, LATER),
+          { ...builder(acme, LATER), agentId, userId: owner },
+        ]) {
+          yield* recordSandboxOwner(each);
+        }
+
+        assert.deepEqual(yield* seedBuildersSince(acme, LATER), [current]);
+      }),
   );
 });
