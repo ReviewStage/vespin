@@ -1,13 +1,20 @@
 import { createHash } from "node:crypto";
+import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import {
+  recordSandboxInNamespace,
+  sandboxRecordedInNamespace,
+} from "@repo/database/models/sandbox-namespace-records";
 import {
   guardedSandboxRegistry,
   namespacedSandbox,
+  type SandboxRecords,
   SandboxRegistry,
   type SandboxScope,
   type SandboxService,
+  SandboxUnavailable,
   standingEnvSandbox,
 } from "@repo/sandbox";
-import { Effect, Layer } from "effect";
+import { type Context, DateTime, Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
 import { SANDBOX_ENV } from "./agent-sandbox-open.js";
@@ -50,33 +57,54 @@ export function deploymentSandboxNamespace(
   return `${PREVIEW_NAMESPACE.MARK}${digest.slice(0, PREVIEW_NAMESPACE.DIGEST_LENGTH)}${PREVIEW_NAMESPACE.SEPARATOR}`;
 }
 
+const RECORDS_UNREAD = "this deployment's record of its sandboxes could not be read";
+
 const PREVIEW_ID = new RegExp(
   `^${PREVIEW_NAMESPACE.MARK}[0-9a-f]{${PREVIEW_NAMESPACE.DIGEST_LENGTH}}${PREVIEW_NAMESPACE.SEPARATOR}`,
 );
 
+function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxRecords {
+  const stored = <A>(effect: Effect.Effect<A, StoreFailure, DatabaseServices>) =>
+    effect.pipe(
+      Effect.provideContext(services),
+      Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: RECORDS_UNREAD })),
+    );
+
+  return {
+    holds: (record) => stored(sandboxRecordedInNamespace(record)),
+    record: (record) =>
+      stored(Effect.flatMap(DateTime.nowAsDate, (at) => recordSandboxInNamespace(record, at))),
+  };
+}
+
 function deploymentSandboxScope(
   environment: Readonly<Record<string, string | undefined>>,
+  services: Context.Context<DatabaseServices>,
 ): SandboxScope {
   const namespace = deploymentSandboxNamespace(environment);
 
   if (namespace === undefined) return { namespace: "", holds: (id) => !PREVIEW_ID.test(id) };
 
-  return { namespace, holds: (id) => id.startsWith(namespace) };
+  return {
+    namespace,
+    holds: (id) => id.startsWith(namespace),
+    records: namespaceRecords(services),
+  };
 }
 
 export function deploymentSandboxLayer<E, R>(
   sandboxes: Layer.Layer<SandboxRegistry, E, R>,
   environment: Readonly<Record<string, string | undefined>>,
-): Layer.Layer<SandboxRegistry, E, R> {
-  const scope = deploymentSandboxScope(environment);
-
-  const guarded = (sandbox: SandboxService) =>
-    standingEnvSandbox(namespacedSandbox(sandbox, scope), SANDBOX_ENV);
-
+): Layer.Layer<SandboxRegistry, E, R | DatabaseServices> {
   return Layer.effect(
     SandboxRegistry,
-    Effect.map(SandboxRegistry, (registry) =>
-      guardedSandboxRegistry(registry, scope.namespace, guarded),
-    ),
+    Effect.gen(function* () {
+      const registry = yield* SandboxRegistry;
+      const scope = deploymentSandboxScope(environment, yield* Effect.context<DatabaseServices>());
+
+      return guardedSandboxRegistry(registry, scope.namespace, (sandbox: SandboxService) =>
+        standingEnvSandbox(namespacedSandbox(sandbox, scope), SANDBOX_ENV),
+      );
+    }),
   ).pipe(Layer.provide(sandboxes));
 }
