@@ -322,6 +322,70 @@ it.effect("deleting a sandbox the provider no longer has succeeds", () =>
   }),
 );
 
+it.effect("a create interrupted while the provider makes the sandbox leaves none behind", () =>
+  Effect.gen(function* () {
+    const asked = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const destroyed = Promise.withResolvers<void>();
+
+    const memory = memorySandbox({
+      creating: () => {
+        asked.resolve();
+
+        return held.promise;
+      },
+      refuse: (call) => {
+        if (call === MEMORY_CALL.DESTROY) destroyed.resolve();
+
+        return undefined;
+      },
+    });
+
+    const creating = yield* Effect.forkChild(memory.service.create(CREATE_ASK));
+    yield* Effect.promise(() => asked.promise);
+    yield* Fiber.interrupt(creating);
+    held.resolve();
+    yield* Effect.promise(() => destroyed.promise);
+
+    assert.deepEqual(
+      { standing: [...memory.state.sandboxes.keys()], deleted: memory.state.deleted },
+      { standing: [], deleted: [NAME] },
+    );
+  }),
+);
+
+it.effect("a sandbox made whose first read fails is deleted rather than left unrecorded", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.INFO ? { status: 503, message: "service unavailable" } : undefined,
+    });
+
+    const failure = yield* Effect.flip(memory.service.create(CREATE_ASK));
+
+    assert.deepEqual(
+      { tag: failure._tag, standing: [...memory.state.sandboxes.keys()] },
+      { tag: "SandboxUnavailable", standing: [] },
+    );
+  }),
+);
+
+it.effect("a create whose cleanup never answers still fails within a bound", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.INFO ? { status: 503, message: "service unavailable" } : undefined,
+      destroying: () => new Promise<void>(() => undefined),
+    });
+
+    const creating = yield* Effect.forkChild(Effect.flip(memory.service.create(CREATE_ASK)));
+    yield* TestClock.adjust(Duration.minutes(1));
+    const failure = yield* Fiber.join(creating);
+
+    assert.equal(failure._tag, "SandboxUnavailable");
+  }),
+);
+
 const LIFETIME = Duration.hours(25);
 
 it.effect.each([
@@ -421,6 +485,34 @@ it.effect(
         "failed with [redacted] was [redacted]",
       );
     }),
+);
+
+it.effect("a wait the provider fails is a failure, never a command still running", () =>
+  Effect.gen(function* () {
+    const reads = { failing: false };
+
+    const memory = memorySandbox({
+      refuse: (call) => {
+        if (call !== MEMORY_CALL.READ || !reads.failing) return undefined;
+        reads.failing = false;
+
+        return { status: 502, message: "bad gateway" };
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const commandId = yield* memory.service.start(opened, {
+      command: "sleep",
+      args: ["600"],
+      sudo: false,
+    });
+
+    reads.failing = true;
+    const failure = yield* Effect.flip(memory.service.commandExit(opened, commandId));
+
+    assert.equal(failure._tag, "SandboxUnavailable");
+  }),
 );
 
 it.effect("a target from before the sandbox stopped finds it gone once it runs again", () =>

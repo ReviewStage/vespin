@@ -8,6 +8,7 @@ import {
   InstanceSizeError,
   isInstanceSizeManager,
   type ProcessHandle,
+  ProcessWaitTimeoutError,
   type Provider,
   type ProviderInstance,
 } from "computesdk";
@@ -100,6 +101,8 @@ const COMMAND_BOUND = {
 const BOUND_PASSED_EXIT = 124;
 
 const TOUCH = { LEAST: Duration.seconds(30) } as const;
+
+const UNMADE_BOUND = Duration.seconds(30);
 
 const STALE_SECRETS = {
   OLDER_THAN_MINUTES: 10,
@@ -451,11 +454,20 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         return yield* unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT);
       }
 
-      const instance = yield* called(call, () =>
-        provider.instances.create(createOptions(ask, sizeClass)),
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.flatMap(
+          restore(
+            called(call, (signal) =>
+              provider.instances.create({ ...createOptions(ask, sizeClass), signal }),
+            ),
+          ),
+          (instance) =>
+            restore(called(call, () => instance.getInfo())).pipe(
+              Effect.map((info) => openedOf(instance, info)),
+              Effect.onError(() => unmade(instance.instanceId)),
+            ),
+        ),
       );
-
-      return openedOf(instance, yield* called(call, () => instance.getInfo()));
     });
 
   const deleted = (name: string) =>
@@ -466,6 +478,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         Effect.catchIf(isGone, () => Effect.void),
       );
     });
+
+  const unmade = (name: string) =>
+    Effect.interruptible(deleted(name)).pipe(
+      Effect.timeout(UNMADE_BOUND),
+      Effect.ignore({
+        log: "Warn",
+        message: `the sandbox ${name} a failed create made was not deleted`,
+      }),
+    );
 
   const staleSecretsSwept = (instance: ProviderInstance) =>
     called(SANDBOX_CALL.CMD, () =>
@@ -542,21 +563,29 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
     });
 
+  const statusRead = (handle: ProcessHandle) =>
+    Effect.map(
+      called(SANDBOX_CALL.CMD, () => handle.status()),
+      (read) =>
+        read.status === PROCESS_EXITED
+          ? Option.some({
+              exitCode: read.exitCode ?? UNKNOWN_EXIT,
+              stdout: read.stdout,
+              stderr: read.stderr,
+            })
+          : Option.none(),
+    );
+
   const endedWithin = (handle: ProcessHandle, within: Duration.Duration) =>
-    called(SANDBOX_CALL.CMD, () => handle.wait({ timeout: Duration.toMillis(within) })).pipe(
-      Effect.map(({ exitCode, stdout, stderr }) => Option.some({ exitCode, stdout, stderr })),
-      Effect.catch(() =>
-        Effect.map(
-          called(SANDBOX_CALL.CMD, () => handle.status()),
-          (read) =>
-            read.status === PROCESS_EXITED
-              ? Option.some({
-                  exitCode: read.exitCode ?? UNKNOWN_EXIT,
-                  stdout: read.stdout,
-                  stderr: read.stderr,
-                })
-              : Option.none(),
-        ),
+    called(SANDBOX_CALL.CMD, (signal) =>
+      handle.wait({ timeout: Duration.toMillis(within), signal }).then(
+        ({ exitCode, stdout, stderr }) => Option.some({ exitCode, stdout, stderr }),
+        (cause: unknown) =>
+          cause instanceof ProcessWaitTimeoutError ? Option.none() : Promise.reject(cause),
+      ),
+    ).pipe(
+      Effect.flatMap((ended) =>
+        Option.isSome(ended) ? Effect.succeed(ended) : statusRead(handle),
       ),
       Effect.timeoutOption(Duration.sum(within, COMMAND_WAIT.GRACE)),
       Effect.map(Option.flatten),
