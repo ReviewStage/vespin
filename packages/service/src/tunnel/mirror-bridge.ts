@@ -11,21 +11,26 @@ export type MirrorBridgeStep = (typeof MIRROR_BRIDGE_STEP)[keyof typeof MIRROR_B
 
 const SETTLE = { QUIET_MS: 200, LONGEST_MS: 1000 } as const;
 
-export const MIRROR_BRIDGE_SOURCE = `"use strict";
+export const MIRROR_SESSION_SOURCE = `
+const mirrorSession = (root, say, stop) => {
 const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
-const root = process.argv[1];
+const STOPPED = Symbol("stopped");
 let channel;
+let ended = false;
 let listing = new Map();
 let quiet;
 let longest;
 const watched = new Map();
-const say = (frame) => process.stdout.write(JSON.stringify(frame) + "\\n");
 const fail = (step) => {
   say({ bridge: "failed", step });
-  process.exit(1);
+  throw STOPPED;
+};
+const safe = (act) => (...args) => {
+  if (ended) return undefined;
+  try { return act(...args); } catch { return stop(); }
 };
 const attempt = (step, act) => {
   try { return act(); } catch { return fail(step); }
@@ -90,7 +95,7 @@ const watchFolders = () => {
       if (error.code === "ENOENT") { stir(); continue; }
       throw error;
     }
-    watcher.on("error", () => fail("${MIRROR_BRIDGE_STEP.WATCH}"));
+    watcher.on("error", safe(() => fail("${MIRROR_BRIDGE_STEP.WATCH}")));
     watched.set(folder, watcher);
   }
 };
@@ -101,7 +106,7 @@ const open = (opened) => {
   tell({ type: "${MIRROR_FRAME.HEADER}", base: attempt("${MIRROR_BRIDGE_STEP.BASE}", base) });
   tell(manifest());
 };
-const settle = () => {
+const settle = safe(() => {
   clearTimeout(quiet);
   clearTimeout(longest);
   quiet = undefined;
@@ -120,12 +125,12 @@ const settle = () => {
   for (const name of was.keys()) {
     if (!listing.has(name)) tell({ type: "${MIRROR_FRAME.DELETE}", path: name });
   }
-};
-const stir = () => {
+});
+const stir = safe(() => {
   clearTimeout(quiet);
   quiet = setTimeout(settle, ${SETTLE.QUIET_MS});
   if (longest === undefined) longest = setTimeout(settle, ${SETTLE.LONGEST_MS});
-};
+});
 const answer = (paths) => {
   for (const name of paths) {
     const stat = listing.get(name);
@@ -137,7 +142,7 @@ const asked = (data) => {
   const message = JSON.parse(Buffer.from(data, "base64").toString("utf8"));
   if (Array.isArray(message.paths)) answer(message.paths);
 };
-const take = (line) => {
+const take = safe((line) => {
   let frame;
   try { frame = JSON.parse(line); } catch { return; }
   if (frame === null || typeof frame !== "object" || !Number.isInteger(frame.channel)) return;
@@ -145,18 +150,15 @@ const take = (line) => {
   else if (frame.channel !== channel) return;
   else if (frame.type === "data" && typeof frame.data === "string") asked(frame.data);
   else if (frame.type === "close") channel = undefined;
-};
-if (process.stdin.isTTY) process.stdin.setRawMode(true);
-let held = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk) => {
-  held += chunk;
-  for (let at = held.indexOf("\\n"); at >= 0; at = held.indexOf("\\n")) {
-    const line = held.slice(0, at).replace(/\\r$/, "");
-    held = held.slice(at + 1);
-    if (line !== "") take(line);
-  }
 });
-process.stdin.on("end", () => process.exit(0));
-say({ bridge: "ready" });
+const end = () => {
+  ended = true;
+  channel = undefined;
+  clearTimeout(quiet);
+  clearTimeout(longest);
+  for (const watcher of watched.values()) watcher.close();
+  watched.clear();
+};
+return { take, end };
+};
 `;

@@ -1,12 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
-import {
-  type Agent,
-  readAgent,
-  readAgentOfConversation,
-  readVisibleAgent,
-} from "@repo/database/models/agent-store";
+import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
 import {
   armDueCheck,
   DUE_CHECK_KIND,
@@ -424,6 +419,7 @@ export function pushThreadSettled(
 
 export function pushSettledTurn(
   turn: SettledAgentTurn,
+  found: Option.Option<Agent>,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) {
     return Effect.void;
@@ -432,8 +428,6 @@ export function pushSettledTurn(
   if (turn.handOverRefused === true) return Effect.void;
 
   return Effect.gen(function* () {
-    const found = yield* readAgentOfConversation(turn.userId, turn.conversationId);
-
     if (Option.isNone(found)) return;
     const agent = found.value;
 

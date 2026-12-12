@@ -261,6 +261,7 @@ import {
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
+import type { LinkedMessageKey } from "./message-preview-wire.js";
 import {
   agentDefaultWriteSchema,
   type ModelChoice,
@@ -1289,8 +1290,15 @@ export class HostedAgentClient {
   messagePreview(
     agentId: string,
     messageId: string,
+    holder?: LinkedMessageKey,
   ): Effect.Effect<MessagePreviewAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.messages.preview, { id: agentId, message: messageId });
+    return hostedCall(this.#hosted.messages.preview, {
+      id: agentId,
+      message: messageId,
+      ...(holder === undefined
+        ? undefined
+        : { holderAgent: holder.agentId, holder: holder.messageId }),
+    });
   }
 
   chatEdit(

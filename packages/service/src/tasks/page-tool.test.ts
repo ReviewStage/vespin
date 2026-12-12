@@ -10,8 +10,14 @@ import { getTestDB, startTask } from "@repo/database/testing";
 import { PAGE_SHOWER, type PageShower, taskPageOwner } from "@repo/features/page-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { Effect, Option } from "effect";
+import { describe, expect } from "vitest";
 import { ACTION_RESULT_STATUS } from "../core.js";
-import { type PageToolBinding, runShowPage, SHOW_PAGE_REFUSAL } from "./page-tool.js";
+import {
+  type PageToolBinding,
+  runShowPage,
+  SHOW_PAGE_REFUSAL,
+  showPageToolOf,
+} from "./page-tool.js";
 
 const CHECKOUT = "/vercel/sandbox/repository";
 
@@ -119,4 +125,21 @@ it.layer(getTestDB())("show_page", (it) => {
       assert.deepEqual(yield* listPages(task.userId, taskPageOwner(task.taskId)), []);
     }),
   );
+});
+
+describe("showPageToolOf", () => {
+  it("guides agents to lead with the takeaway and rely on host semantic defaults", () => {
+    const coder = showPageToolOf(false).description;
+    const manager = showPageToolOf(true).description;
+
+    for (const description of [coder, manager]) {
+      expect(description).toContain("Lead with the verdict or takeaway");
+      expect(description).toContain("<details>");
+      expect(description).toContain("@layer");
+      expect(description).toContain('class="page-wide"');
+      expect(description).toContain("100vw");
+      expect(description).toContain("margin-left: 50%");
+      expect(description).toContain("translateX(-50%)");
+    }
+  });
 });

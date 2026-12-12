@@ -14,6 +14,7 @@ import {
   takeQueuedMessage,
 } from "@repo/database/models/agent-queue-store";
 import type { Agent } from "@repo/database/models/agent-store";
+import { deleteQueuedSendQuotes } from "@repo/database/models/message-quotes";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { bootHolds } from "@repo/features/agent-boot";
 import { type AgentQueueChange, QUEUE_CHANGE } from "@repo/features/agent-wire";
@@ -93,6 +94,8 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
     case QUEUE_CHANGE.EDIT: {
       const attachments = yield* handed(body.attachments);
 
+      yield* hostedStoreOrUnavailable(deleteQueuedSendQuotes(agent.id, body.messageId));
+
       if (
         !(yield* found(editQueuedMessage(userId, agent.id, body.messageId, body.text, attachments)))
       ) {
@@ -103,6 +106,8 @@ const applyChange = Effect.fn("web/applyQueueChange")(function* (
     }
 
     case QUEUE_CHANGE.DELETE:
+      yield* hostedStoreOrUnavailable(deleteQueuedSendQuotes(agent.id, body.messageId));
+
       if (Option.isNone(yield* found(takeQueuedMessage(userId, agent.id, body.messageId)))) {
         return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
       }

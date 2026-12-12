@@ -36,10 +36,10 @@ const agentConversation = Effect.gen(function* () {
 
 it.layer(getTestDB())("sandbox keep-up", (it) => {
   it.effect.each([
-    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 10 },
-    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 7 },
-    { name: "the idle window, for another account", deadlineIn: 15, keptFor: 5, other: true },
-  ])("a running turn's heartbeat keeps its sandbox up to $name", (row) =>
+    { name: "the bound, its deadline further off", deadlineIn: 15, keptFor: 15 },
+    { name: "its deadline, nearer than the bound", deadlineIn: 7, keptFor: 12 },
+    { name: "the idle window, for another account", deadlineIn: 15, keptFor: 10, other: true },
+  ])("a running turn's heartbeat keeps its sandbox up past $name, by the put-away grace", (row) =>
     Effect.gen(function* () {
       const sandboxes = memorySandbox();
       const { userId, conversationId } = yield* agentConversation;
@@ -97,7 +97,7 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
 
       assert.deepEqual(
         kept.map(({ name }) => sandboxes.state.sandboxes.get(name)?.expiresAt),
-        [now + 4 * MINUTE, now + 5 * MINUTE],
+        [now + 4 * MINUTE, now + 10 * MINUTE],
       );
     }),
   );
@@ -117,7 +117,7 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
 
         assert.equal(
           sandboxes.state.sandboxes.get("sandbox-unrecorded")?.expiresAt,
-          now + 5 * MINUTE,
+          now + 10 * MINUTE,
         );
       }),
   );
@@ -159,7 +159,7 @@ it.layer(getTestDB())("sandbox keep-up", (it) => {
 
       yield* keepRunningSandboxesUp(now).pipe(Effect.provide(sandboxes.layer));
 
-      assert.equal(sandboxes.state.sandboxes.get(name)?.expiresAt, now + 5 * MINUTE);
+      assert.equal(sandboxes.state.sandboxes.get(name)?.expiresAt, now + 10 * MINUTE);
     }),
   );
 });

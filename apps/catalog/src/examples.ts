@@ -178,6 +178,7 @@ import { TEXT_BUTTONS_EXAMPLE } from "./examples/text-buttons";
 import { TEXT_FIELDS_EXAMPLE } from "./examples/text-fields";
 import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
 import { THUMB_STRIPS_EXAMPLE } from "./examples/thumb-strips";
+import { TIMELINE_EXAMPLE } from "./examples/timeline";
 import { TIMES_EXAMPLE } from "./examples/times";
 import { TOASTS_EXAMPLE } from "./examples/toasts";
 import { TOOLBARS_EXAMPLE } from "./examples/toolbars";
@@ -348,6 +349,7 @@ export const EXAMPLES: readonly Example[] = [
   SETTINGS_SECTION_EXAMPLE,
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
+  TIMELINE_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
   MAC_DOWNLOAD_LINK_EXAMPLE,
   SETUP_CARDS_EXAMPLE,

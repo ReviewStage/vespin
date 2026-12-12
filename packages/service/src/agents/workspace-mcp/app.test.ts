@@ -136,6 +136,8 @@ function desktopFake(recorder: DesktopRecorderFake = {}) {
     pressKey: () => touch("key"),
     startRecording: () =>
       Effect.as(touch("record"), recorder.start ?? { ok: true, running: false }),
+    markRecording: (_session, mark) =>
+      Effect.as(touch("mark"), { ok: true as const, mark: { ...mark, timeMs: 0 } }),
     stopRecording: () =>
       Effect.as(touch("stop"), recorder.stop ?? { ok: false, reason: RECORDING_FAILURE.NONE }),
   };
@@ -347,7 +349,7 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
   );
 
   it.effect(
-    "edit_sandbox_setup and edit_run_action save the agent's own repository's setup script and run action for a starter who manages its workspace, and refuse one who is only a member",
+    "edit_sandbox_setup and edit_run_action save the agent's own repository's setup script and run action for a starter who manages its workspace, and are neither offered to nor run for one who is only a member",
     () =>
       Effect.gen(function* () {
         const fetch = yield* standing;
@@ -380,6 +382,8 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             ),
         );
 
+        const offered = yield* Effect.promise(() => client.listTools());
+
         const refused = yield* save("rm -rf node_modules");
 
         const actionRefused = yield* addAction("Another");
@@ -403,6 +407,12 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
             commands: list.actions.map((action) => action.command),
           })),
           [{ repository: "acme/relay", commands: ["pnpm dev"] }],
+        );
+        assert.deepEqual(
+          ["read_sandbox_setup", "edit_sandbox_setup", "edit_run_action"].filter((name) =>
+            offered.tools.some((tool) => tool.name === name),
+          ),
+          ["read_sandbox_setup"],
         );
         assert.deepEqual([refused.isError, actionRefused.isError], [true, true]);
         assert.match(firstJson(refused).reason, /neither/u);

@@ -5,8 +5,8 @@ import {
   Button,
   FILL_ELEMENT,
   Fill,
-  IconButton,
   PaneBar,
+  RemoteControl,
   RemoteSurface,
   SPINNER_SIZE,
   Spinner,
@@ -16,7 +16,7 @@ import {
   Tooltip,
 } from "@repo/ui";
 import { HandIcon, MousePointerClickIcon } from "@repo/ui/icons";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useTabActions } from "../desktop/strip-tabs.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { usePageVisible } from "../use-page-visible.js";
@@ -50,15 +50,16 @@ function noticeOf(view: CloudBrowserView): Notice | undefined {
 
 function standingOf(
   view: CloudBrowserView,
+  agentName: string,
   memberName: (userId: string) => string | undefined,
 ): string {
   const driver = view.driver?.driver ?? null;
 
-  if (view.driver?.yours === true) return "You're driving";
+  if (view.driver?.yours === true) return "You're in control";
 
   if (driver !== null) return `${memberName(driver.userId) ?? "A teammate"} is driving`;
 
-  return view.phase === CLOUD_BROWSER_PHASE.LIVE ? "Take over to use the desktop" : "";
+  return `Watching ${agentName}`;
 }
 
 export function CloudDesktopPane({
@@ -73,6 +74,7 @@ export function CloudDesktopPane({
   memberName: (userId: string) => string | undefined;
 }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [nudges, setNudges] = useState(0);
   const visible = usePageVisible();
   const sandboxWaited = useSandboxOpen(agentId) === false;
   const watched = shown && visible && !sandboxWaited;
@@ -93,11 +95,22 @@ export function CloudDesktopPane({
     view.phase === CLOUD_BROWSER_PHASE.ENDED && view.ended === BROWSER_LIVE_CLOSE_REASON.IDLE;
 
   const steer = yours
-    ? { label: "Hand back", icon: <HandIcon aria-hidden="true" />, onPress: live.handBack }
+    ? {
+        label: "Hand back",
+        hint: `Hand the desktop back to ${agentName}`,
+        icon: <HandIcon aria-hidden="true" />,
+        variant: BUTTON_VARIANT.OUTLINE,
+        onPress: live.handBack,
+      }
     : {
-        label: "Take over",
+        label: "Take control",
+        hint: "Take control to click and type.",
         icon: <MousePointerClickIcon aria-hidden="true" />,
-        onPress: live.takeOver,
+        variant: BUTTON_VARIANT.ATTENTION,
+        onPress: () => {
+          setNudges(0);
+          live.takeOver();
+        },
       };
 
   const steerOff = !yours && !isLive;
@@ -129,24 +142,7 @@ export function CloudDesktopPane({
             {desktopOf(agentName)}
           </Text>
         }
-        actions={
-          phone ? null : (
-            <Tooltip label={steer.label}>
-              <IconButton
-                icon={steer.icon}
-                label={steer.label}
-                disabled={steerOff}
-                onClick={steer.onPress}
-              />
-            </Tooltip>
-          )
-        }
       />
-      <div className={CLOUD_LIVE_CLASS.STANDING}>
-        <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
-          {standingOf(view, memberName)}
-        </Text>
-      </div>
       <Fill clip ref={body} className={CLOUD_LIVE_CLASS.BODY}>
         <div className="relative flex-none" style={{ width: size.width, height: size.height }}>
           <RemoteSurface
@@ -159,6 +155,7 @@ export function CloudDesktopPane({
             onWheel={remote.wheel}
             onKey={remote.key}
             onPaste={remote.paste}
+            onRefused={isLive ? () => setNudges((count) => count + 1) : undefined}
           />
         </div>
         {notice === undefined ? null : notice.waiting ? (
@@ -182,6 +179,26 @@ export function CloudDesktopPane({
           </div>
         )}
       </Fill>
+      {isLive || yours ? (
+        <RemoteControl
+          key={nudges}
+          said={standingOf(view, agentName, memberName)}
+          nudged={nudges > 0}
+        >
+          <Tooltip label={steer.hint}>
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={steer.variant}
+              icon={steer.icon}
+              disabled={steerOff}
+              focusableWhenDisabled
+              onClick={steer.onPress}
+            >
+              {steer.label}
+            </Button>
+          </Tooltip>
+        </RemoteControl>
+      ) : null}
     </Fill>
   );
 }

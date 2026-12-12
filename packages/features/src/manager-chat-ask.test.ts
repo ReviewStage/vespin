@@ -26,7 +26,12 @@ import {
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
 } from "./manager-chat-ask.js";
-import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
+import {
+  MANAGER_CHAT_AUTHOR,
+  type ManagerChatLiveMessage,
+  type ManagerChatThreadSummary,
+} from "./manager-chat-live.js";
+import { chatRowThreadReplies } from "./manager-chat-thread-summary.js";
 
 const ADA = { userId: "user-ada", name: "Ada Lovelace" } as const;
 
@@ -408,5 +413,61 @@ describe("a member's answer edited to another pick", () => {
 
   it("offers the picks standing now to edit", () => {
     expect(shown?.edit?.answered.draft.choices).toEqual(["Wait"]);
+  });
+});
+
+describe("pending thread replies in chatRowThreadReplies", () => {
+  const pending = {
+    clientKey: "client-key-1",
+    sentAt: 5_000,
+    sentBy: ADA.userId,
+    authorName: ADA.name,
+  };
+
+  it("adds pending replies onto count, lastAt, and repliers, deduplicates once confirmed, and drops refused sends", () => {
+    expect(chatRowThreadReplies([], [], undefined, [pending])).toEqual({
+      count: 1,
+      lastAt: 5_000,
+      repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: ADA.userId, name: ADA.name }],
+    });
+
+    const confirmed = chatRow("c41d7a22", {
+      clientKey: pending.clientKey,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ADA.userId,
+      authorName: ADA.name,
+      createdAt: 5_100,
+    });
+
+    expect(chatRowThreadReplies([confirmed], [], undefined, [pending])).toEqual({
+      count: 1,
+      lastAt: 5_100,
+      repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: ADA.userId, name: ADA.name }],
+    });
+
+    expect(
+      chatRowThreadReplies([], [], undefined, [{ ...pending, refused: { failure: "unanswered" } }]),
+    ).toEqual({
+      count: 0,
+      lastAt: undefined,
+      repliers: [],
+    });
+  });
+
+  it("layers a pending reply onto an older thread's summary without duplicating an existing replier", () => {
+    const summary: ManagerChatThreadSummary = {
+      count: 2,
+      lastAt: 2_000,
+      repliers: [
+        { kind: MANAGER_CHAT_AUTHOR.PERSON, userId: ADA.userId, name: ADA.name, firstAt: 1_000 },
+      ],
+      asked: [],
+    };
+
+    expect(chatRowThreadReplies([], [], summary, [pending])).toEqual({
+      count: 3,
+      lastAt: 5_000,
+      repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: ADA.userId, name: ADA.name }],
+    });
   });
 });

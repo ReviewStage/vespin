@@ -14,6 +14,8 @@ import {
   ResizeEdge,
   type ResizeEdgeHandle,
   SearchField,
+  Skeleton,
+  SkeletonRegion,
   SpinnerRegion,
 } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -109,6 +111,20 @@ export function FileTreeStage({
   );
 }
 
+const FILE_TREE_SKELETON_ROWS = ["46%", "58%", "72%", "64%", "52%", "80%", "60%", "68%"] as const;
+
+function FileTreeRowsSkeleton({ rows }: { rows: number }): React.JSX.Element {
+  return (
+    <SkeletonRegion label={TREE_WORDS.READING} delay>
+      <div className="file-tree-skeleton">
+        {Array.from({ length: rows }, (_, at) => (
+          <Skeleton key={at} width={FILE_TREE_SKELETON_ROWS[at % FILE_TREE_SKELETON_ROWS.length]} />
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
 function TreeSearch({
   field,
   query,
@@ -150,6 +166,7 @@ interface FileTreeBodyProps {
   readWhole?: (() => Promise<TasksTreeAnswer>) | undefined;
   onOpen: (path: string, newTab: boolean) => void;
   onViewed?: ((path: string) => void) | undefined;
+  reading?: number | undefined;
 }
 
 function FileTreeBody({
@@ -162,6 +179,7 @@ function FileTreeBody({
   readWhole,
   onOpen,
   onViewed,
+  reading,
   field,
   floating,
 }: FileTreeBodyProps & {
@@ -188,7 +206,7 @@ function FileTreeBody({
   useEffect(() => {
     const element = host.current;
 
-    if (module === undefined || element === null) return undefined;
+    if (module === undefined || element === null || reading !== undefined) return undefined;
 
     const followed = following
       ? latest.current.followFolders?.((path, listing) => handle.current?.listed(path, listing))
@@ -215,7 +233,7 @@ function FileTreeBody({
       mounted.unmount();
       followed?.release();
     };
-  }, [module, following]);
+  }, [module, following, reading === undefined]);
 
   useEffect(() => {
     if (handle.current === undefined || revealed.current === file) return;
@@ -280,14 +298,18 @@ function FileTreeBody({
           />
         </Fill>
       </search>
-      <FileTreeStage
-        module={module}
-        missed={loaded.isError}
-        host={host}
-        standing={standing}
-        onRetry={() => handle.current?.relist()}
-        onRetryBundle={retryBundle}
-      />
+      {reading === undefined ? (
+        <FileTreeStage
+          module={module}
+          missed={loaded.isError}
+          host={host}
+          standing={standing}
+          onRetry={() => handle.current?.relist()}
+          onRetryBundle={retryBundle}
+        />
+      ) : (
+        <FileTreeRowsSkeleton rows={reading} />
+      )}
     </Fill>
   );
 }

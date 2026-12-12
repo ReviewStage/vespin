@@ -20,6 +20,7 @@ import {
   readAgentRunnerRecord,
   writeAgentRunnerRecord,
 } from "@repo/database/models/agent-runner-record";
+import { forgetSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
 import { recordSandboxOwner } from "@repo/database/models/sandbox-owners";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
@@ -37,7 +38,6 @@ import {
   SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
-  type SandboxDrive,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -64,22 +64,26 @@ import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
-  AGENT_OWN_DRIVE,
-  type AgentSnapshotSource,
-  agentSandboxName,
   agentSandboxOf,
   agentSandboxTags,
   agentTag,
+  isRecordedSandbox,
   legacySandboxOf,
   openAgentSandbox,
+  putAwaySandbox,
+  recordedSandboxName,
   reopenedOf,
   SANDBOX_ENV,
+  savedSnapshotDeleted,
+  settledSandboxName,
+  withRecordedSandbox,
 } from "../agent-sandbox-open.js";
-import { AgentImage } from "../coder-host/agent-image.js";
+import { AgentImage, type AgentSnapshotSource } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentRepositoryRead,
   agentCheckoutPlan,
+  agentGitHubCredential,
   agentRepositoryRead,
   CheckoutRefused,
   claimAgentCheckout,
@@ -87,10 +91,15 @@ import {
   finishCheckoutWith,
   openWorkingFolder,
   repositoryCredentialOf,
-  writeAgentCredential,
 } from "../coder-host/checkout.js";
 import { diffCheckout, restoreCheckout } from "../coder-host/checkout-restore.js";
 import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
+import {
+  githubCommandEnv,
+  githubCredentialFiles,
+  githubSecrets,
+  type RepositoryCredential,
+} from "../github-credential.js";
 import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
@@ -99,14 +108,6 @@ import {
   type RepositorySandbox,
   runInSandbox,
 } from "../repository-shell.js";
-import {
-  type FirewallEntry,
-  type FirewallSources,
-  type LaunchSwapKind,
-  newPlaceholder,
-  placeholderSwap,
-  sandboxFirewall,
-} from "../sandbox-firewall.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedBootStep,
@@ -118,22 +119,18 @@ import {
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
 import {
-  DRIVE_STATE,
-  driveStateOf,
   launchDriveBuilt,
-  WORKSPACE_DRIVE,
-  workspaceDriveName,
+  seedGoneForgotten,
+  seedStanding,
   workspaceFolderOf,
 } from "../workspace-drive.js";
 import {
   AgentMachine,
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
-  type DeliveredCredentials,
   type FoundPlace,
   HOME_FILE_MODE,
   type HomeFile,
-  handedAsValues,
   type MachineKept,
   type MachineLayout,
   type MachineLifecycle,
@@ -143,7 +140,6 @@ import {
   PHONE_COPY,
   type RecordedRunner,
   RUNNER_RECORD,
-  type RunnerCredential,
   type RunnerHandle,
   type RunnerMark,
   type RunnerRecord,
@@ -160,9 +156,7 @@ import {
   phoneVideoUploadAsk,
 } from "./phone-video.js";
 import {
-  firewallSessionOf,
   handoverWarned,
-  repositoryFirewallOver,
   repositorySandboxOver,
   runUnder,
   type SandboxRunner,
@@ -283,15 +277,19 @@ const SETUP_FILE = {
 
 const SETUP_RAN_MARK = `${DRIVE_STATE_FOLDER}/setup-ran`;
 
-const SETUP_RUN_SCRIPT = [
-  GROUP_WRITES,
-  `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-  "status=0",
-  `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && sudo -n bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
-  `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
-  `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
-  'exit "$status"',
-].join("\n");
+function setupRunScript(preserved: readonly string[]): string {
+  const sudo = preserved.length === 0 ? "sudo -n" : `sudo -n --preserve-env=${preserved.join(",")}`;
+
+  return [
+    GROUP_WRITES,
+    `: > ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    "status=0",
+    `if [ -f ${SETUP_FILE.INSTALL} ]; then echo "--- install script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; (cd ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE} && ${sudo} bash -e -o pipefail ${SETUP_FILE.INSTALL}) >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.INSTALL} $status" >&2; fi`,
+    `if [ "$status" -eq 0 ] && [ -f ${SETUP_FILE.REPOSITORY} ] && [ ! -e ${SETUP_RAN_MARK} ]; then echo "--- setup script" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}; bash -e -o pipefail ${SETUP_FILE.REPOSITORY} >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG} 2>&1 || status=$?; echo "${SETUP_EXIT_MARK} ${CLOUD_SETUP_SCRIPT.SETUP} $status" >&2; if [ "$status" -eq 0 ]; then mkdir -p ${DRIVE_STATE_FOLDER} && : > ${SETUP_RAN_MARK}; fi; fi`,
+    `echo "--- exit $status" >> ${REPOSITORY_SANDBOX_CONTRACT.PATH.SETUP_LOG}`,
+    'exit "$status"',
+  ].join("\n");
+}
 
 const SETUP_RECORD_WAIT = Duration.minutes(3);
 
@@ -352,34 +350,47 @@ function sandboxPlace(session: string, name: string, sandboxSessionId: string): 
   };
 }
 
-const CREATED_FROM = { SOURCE: "source", WORKSPACE: "workspace", IMAGE: "image" } as const;
+const CREATED_FROM = {
+  SOURCE: "source",
+  WORKSPACE: "workspace",
+  IMAGE: "image",
+  SAVED: "saved",
+} as const;
 
 type CreatedFrom = (typeof CREATED_FROM)[keyof typeof CREATED_FROM];
+
+const FALLS_BACK: ReadonlySet<CreatedFrom> = new Set([CREATED_FROM.SOURCE, CREATED_FROM.WORKSPACE]);
 
 const LAUNCH_PATH_OF = {
   [CREATED_FROM.SOURCE]: LAUNCH_PATH.SOURCE_SNAPSHOT,
   [CREATED_FROM.WORKSPACE]: LAUNCH_PATH.WORKSPACE_DRIVE,
   [CREATED_FROM.IMAGE]: LAUNCH_PATH.IMAGE,
+  [CREATED_FROM.SAVED]: LAUNCH_PATH.RESUMED,
 } as const satisfies Record<CreatedFrom, LaunchPath>;
+
+interface HostSeedDrive {
+  readonly fork: { readonly base: string };
+  readonly at: string;
+}
 
 interface CreateAttempt {
   readonly from: CreatedFrom;
   readonly snapshot: AgentSnapshotSource | undefined;
-  readonly drive: SandboxDrive | undefined;
+  readonly savedAs?: string;
+  readonly drive?: HostSeedDrive;
+  readonly whenGone?: Effect.Effect<void, never, DatabaseServices>;
 }
 
-const FROM_IMAGE: CreateAttempt = {
-  from: CREATED_FROM.IMAGE,
-  snapshot: undefined,
-  drive: AGENT_OWN_DRIVE,
-};
+const FROM_IMAGE: CreateAttempt = { from: CREATED_FROM.IMAGE, snapshot: undefined };
+
+function heldSnapshot(snapshotId: string): AgentSnapshotSource {
+  return { snapshotId, holdsUser: true };
+}
 
 function seedBaseOf(attempt: CreateAttempt): string | undefined {
   const drive = attempt.drive;
 
   if (drive === undefined || drive.at !== REPOSITORY_SANDBOX_CONTRACT.PATH.SEED) return undefined;
-
-  if (!("fork" in drive) || !("base" in drive.fork)) return undefined;
 
   return drive.fork.base;
 }
@@ -392,27 +403,6 @@ interface AgentCheckoutReads {
   readonly agent: WithRepository<Agent>;
   readonly read: AgentRepositoryRead;
   readonly setup: Effect.Effect<SandboxSetup | undefined>;
-}
-
-function heldAtFirewall(credentials: readonly RunnerCredential[]): DeliveredCredentials {
-  const env: Record<string, string> = {};
-  const swaps = new Map<LaunchSwapKind, FirewallEntry>();
-
-  for (const credential of credentials) {
-    const placeholder = Redacted.value(newPlaceholder());
-    env[credential.variable] = placeholder;
-    swaps.set(
-      credential.slot,
-      placeholderSwap({
-        ...credential.target,
-        header: credential.header,
-        placeholder: Redacted.make(`${credential.scheme}${placeholder}`),
-        value: Redacted.make(`${credential.scheme}${Redacted.value(credential.value)}`),
-      }),
-    );
-  }
-
-  return { env, swaps };
 }
 
 function markOf(record: AgentRunnerRecord): RunnerMark {
@@ -523,26 +513,6 @@ function keptOf(found: FoundPlace): KeptPlace {
   return found.kept as MachineKept & KeptPlace;
 }
 
-const diedAtStart = (
-  api: SandboxService,
-  place: SandboxRunning,
-  commandId: string,
-  secrets: readonly string[],
-) =>
-  Effect.gen(function* () {
-    const exit = yield* api
-      .commandExit(place, commandId)
-      .pipe(Effect.orElseSucceed(() => undefined));
-
-    const stderr = yield* api
-      .commandStderrTail(place, commandId, secrets)
-      .pipe(Effect.orElseSucceed(() => undefined));
-
-    yield* Effect.logWarning(
-      `A runner's launch took no stdin: exit ${exit === null || exit === undefined ? "unknown" : String(exit)}, stderr: ${stderr ?? "none"}`,
-    );
-  });
-
 function readFileCommand(path: string, maxBytes: number) {
   return {
     command: "bash",
@@ -646,12 +616,13 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
     );
   });
 
-export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
-  const firewall = sandboxFirewall(api);
-
+export function sandboxLifecycle(
+  api: SandboxService,
+  context: Context.Context<DatabaseServices>,
+): MachineLifecycle {
   const runningSession = (sessionId: string) =>
     Effect.gen(function* () {
-      const up = yield* agentSandboxOf(api, sessionId);
+      const up = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
       if (up === undefined || !UP_STATUSES.has(up.status) || up.running === undefined) {
         return yield* new SandboxUnavailable({});
@@ -674,22 +645,26 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
 
     recordRunner: recordedIn,
 
-    firewall: {
-      write: (place, userId, sources) => firewall.write(firewallSessionOf(place, userId), sources),
-      keepLaunch: (place, userId, launch) =>
-        firewall.keepLaunch(firewallSessionOf(place, userId), launch),
-    },
+    writeGitHubCredential: (place, credential) =>
+      Effect.flatMap(credential, (held) =>
+        homeFilesWritten(api, place, githubCredentialFiles(held)),
+      ),
 
-    stop: (place) => api.stop(place),
+    stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
     discard: (found) =>
       Effect.gen(function* () {
-        const legacy = yield* legacySandboxOf(api, found.session);
+        const legacy = yield* legacySandboxOf(api, found.session, found.name);
 
-        if (legacy !== undefined && legacy.name !== found.name) yield* api.delete(legacy.name);
+        if (legacy !== undefined) yield* api.delete(legacy.name);
         yield* api.delete(found.name);
+        yield* savedSnapshotDeleted(api, found.session);
         yield* recordedSandboxDiscarded(found.name);
         yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
+        const recorded = yield* recordedSandboxName(found.session);
+
+        if (recorded !== undefined && recorded !== found.name) yield* api.delete(recorded);
+        yield* forgetSessionSandbox(found.session, recorded ?? found.name);
       }),
 
     writeFiles: (place, files) => api.writeFiles(place, files),
@@ -775,25 +750,12 @@ export function sandboxLifecycle(api: SandboxService): MachineLifecycle {
   };
 }
 
-export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMachineService {
-  const checkoutOver = (
-    context: Context.Context<DatabaseServices>,
-    sandbox: SandboxRunning,
-    userId: string,
-    beside: FirewallSources = {},
-    carries?: string,
-  ) =>
-    repositorySandboxOver(
-      api,
-      sandbox,
-      run,
-      repositoryFirewallOver(api, context, firewallSessionOf(sandbox, userId), beside, carries),
-    );
-
-  const checkoutIn = (sandbox: SandboxRunning, userId: string) =>
-    Effect.map(Effect.context<DatabaseServices>(), (context) =>
-      checkoutOver(context, sandbox, userId),
-    );
+export function sandboxMachine(
+  api: SandboxService,
+  run: SandboxRunner,
+  context: Context.Context<DatabaseServices>,
+): AgentMachineService {
+  const checkoutIn = (sandbox: SandboxRunning) => repositorySandboxOver(api, sandbox, run);
 
   const runningOf = (opened: OpenedSandbox) => ({
     name: opened.name,
@@ -813,8 +775,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       if (from === CREATED_FROM.WORKSPACE) {
         const folder = workspaceFolderOf(read.fullName);
-        const root = attempt.drive?.at ?? WORKSPACE_DRIVE.MOUNT;
-        const heldAt = root === WORKSPACE_DRIVE.MOUNT ? folder : `${root}/${folder}`;
+        const heldAt = attempt.drive === undefined ? folder : `${attempt.drive.at}/${folder}`;
 
         return yield* claimAgentCheckout(agent, sandbox, read, folder, heldAt);
       }
@@ -840,7 +801,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     opened: SandboxRunning,
     commandId: string,
     ranAt: Date,
-    setup: SandboxSetup,
+    secrets: readonly string[],
   ) =>
     Effect.gen(function* () {
       if (Option.isNone(later)) return;
@@ -853,11 +814,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             return yield* Effect.logDebug("A cloud setup outlived its record's wait");
           }
 
-          const stderr = yield* api.commandStderrTail(
-            opened,
-            commandId,
-            Object.values(setup.environment),
-          );
+          const stderr = yield* api.commandStderrTail(opened, commandId, secrets);
 
           yield* Effect.forEach(setupExits(stderr ?? ""), ({ script, exitCode }) =>
             scriptRanIn(agent, script, exitCode, ranAt).pipe(Effect.provide(context)),
@@ -876,10 +833,19 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     agent: Agent,
     opened: SandboxRunning,
     setup: SandboxSetup | undefined,
+    github?: RepositoryCredential,
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
       const ranAt = yield* DateTime.nowAsDate;
+      const held = github === undefined ? {} : githubCommandEnv(github);
+      const environment = { ...setup.environment, ...held };
+
+      const secrets = [
+        ...Object.values(setup.environment),
+        ...(github === undefined ? [] : githubSecrets(github)),
+      ];
+
       const encoder = new TextEncoder();
 
       const files = [
@@ -893,13 +859,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
       const commandId = yield* api.start(opened, {
         command: "bash",
-        args: ["-c", SETUP_RUN_SCRIPT],
+        args: ["-c", setupRunScript(Object.keys(held))],
         cwd: CODER.CHECKOUT_PATH,
-        env: setup.environment,
+        env: environment,
         user: AGENT_USER,
       });
 
-      yield* recordedSetup(context, later, agent, opened, commandId, ranAt, setup);
+      yield* recordedSetup(context, later, agent, opened, commandId, ranAt, secrets);
     }).pipe(
       Effect.catch((failure) =>
         Effect.logWarning(`A sandbox's cloud setup did not start: ${failure._tag}`),
@@ -911,12 +877,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     agent: Agent,
     opened: SandboxRunning,
     setup: Effect.Effect<SandboxSetup | undefined> | undefined,
+    github?: RepositoryCredential,
   ) =>
     Effect.gen(function* () {
       if (setup === undefined) return;
       const context = yield* Effect.context<DatabaseServices>();
       const later = yield* Effect.serviceOption(AfterResponse);
-      yield* setUp(context, later, agent, opened, yield* setup);
+      yield* setUp(context, later, agent, opened, yield* setup, github);
     });
 
   const workspaceHanded = (opened: SandboxRunning) =>
@@ -934,19 +901,22 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     opened: SandboxRunning,
   ) =>
     Effect.gen(function* () {
-      const userId = checkout.agent.userId;
-      const github = repositoryCredentialOf(checkout.read);
-      const sandbox = checkoutOver(context, opened, userId, { github }, github.fullName);
-      yield* Effect.all([workspaceHanded(opened), writeAgentCredential(sandbox, github)], {
-        concurrency: "unbounded",
-        discard: true,
-      });
+      const sandbox = checkoutIn(opened);
+      yield* workspaceHanded(opened);
       yield* Effect.provideContext(
         recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
         context,
       );
       yield* checkedOutAs(checkout.agent, sandbox, checkout.read, attempt);
-      yield* setUp(context, later, checkout.agent, opened, yield* checkout.setup);
+
+      yield* setUp(
+        context,
+        later,
+        checkout.agent,
+        opened,
+        yield* checkout.setup,
+        repositoryCredentialOf(checkout.read),
+      );
     });
 
   const gotOn = (
@@ -961,28 +931,31 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const later = yield* Effect.serviceOption(AfterResponse);
       let refused: CheckoutRefused | undefined;
       const vcpus = yield* workspaceVcpusOf(agent);
+      const sandboxName = yield* settledSandboxName(sessionId, agent.id);
 
       yield* recordSandboxOwner({
-        sandboxName: agentSandboxName(sessionId),
+        sandboxName,
         organizationId: agent.organizationId,
         agentId: agent.id,
         userId: agent.userId,
         createdAt: yield* DateTime.nowAsDate,
       }).pipe(
-        Effect.andThen(bookSandboxUsageCheck(agentSandboxName(sessionId))),
+        Effect.andThen(bookSandboxUsageCheck(sandboxName)),
         Effect.mapError(
           () => new SandboxUnavailable({ retryable: true, detail: OWNER_NOT_RECORDED }),
         ),
       );
 
-      const { sandbox, created, driveKept } = yield* openAgentSandbox(
+      const { sandbox, created } = yield* openAgentSandbox(
         {
           sessionId,
+          name: sandboxName,
           tags: agentSandboxTags(sessionId, agent),
           vcpus,
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
-          ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
           ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
+          ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
+          ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
         },
         (opened) =>
           runUnder(
@@ -1004,9 +977,13 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         Effect.mapError((failure) => refused ?? failure),
       );
 
-      yield* recordedSandboxOpen(agent.id, agentSandboxName(sessionId), created && !driveKept);
+      yield* recordedSandboxOpen(
+        agent.id,
+        sandboxName,
+        created && attempt.from !== CREATED_FROM.SAVED,
+      );
 
-      return { ...runningOf(sandbox), created, driveKept, from: attempt.from };
+      return { ...runningOf(sandbox), created, from: attempt.from };
     });
 
   const openedFromFirst = (
@@ -1021,9 +998,12 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
         const gone =
           Result.isFailure(opened) &&
-          attempt.from !== CREATED_FROM.IMAGE &&
+          FALLS_BACK.has(attempt.from) &&
           snapshotUnusable(opened.failure) &&
-          (yield* api.get(agentSandboxName(sessionId)).pipe(
+          (yield* recordedSandboxName(sessionId).pipe(
+            Effect.flatMap((recorded) =>
+              recorded === undefined ? Effect.succeed(undefined) : api.get(recorded),
+            ),
             Effect.map((standing) => standing === undefined),
             Effect.orElseSucceed(() => false),
           ));
@@ -1039,8 +1019,9 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           );
         }
 
+        yield* attempt.whenGone ?? Effect.void;
         yield* Effect.logWarning(
-          `An agent's sandbox was not created from its ${attempt.from}${attempt.drive === undefined ? "" : " with a forked drive"}, which was gone`,
+          `An agent's sandbox was not created from its ${attempt.from}, which was gone`,
         );
       }
 
@@ -1048,7 +1029,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     });
 
   const openedCheckout = (
-    target: ConversationTarget,
     agent: Agent,
     sessionId: string,
     repositoryRead: Effect.Effect<AgentRepositoryRead | undefined, CheckoutRefused>,
@@ -1057,12 +1037,12 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     Effect.gen(function* () {
       const read = yield* repositoryRead;
 
-      const forks = sandboxProviderCan(
+      const snapshots = sandboxProviderCan(
         agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
-        SANDBOX_CAPABILITY.DRIVE_FORK,
+        SANDBOX_CAPABILITY.SNAPSHOT,
       );
 
-      const source = forks ? agent.startedFrom?.sandbox : undefined;
+      const source = snapshots ? agent.startedFrom?.snapshot : undefined;
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1074,21 +1054,14 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             ? agent.organizationId
             : undefined;
 
-      const drive =
-        workspaceId === undefined || !forks ? undefined : workspaceDriveName(workspaceId);
+      const seed =
+        workspaceId === undefined || !snapshots || source !== undefined
+          ? undefined
+          : (yield* seedStanding(workspaceId)).seed;
 
-      const driveState =
-        drive === undefined
-          ? Option.none()
-          : yield* Effect.option(Effect.map(api.get(drive), driveStateOf));
+      if (workspaceId !== undefined && source === undefined) yield* launchDriveBuilt(workspaceId);
 
-      const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
-
-      if (workspaceId !== undefined && source === undefined && driveReady) {
-        yield* launchDriveBuilt(workspaceId);
-      }
-
-      const seed = yield* launchSeedOf(agent).pipe(
+      const hostSeed = yield* launchSeedOf(agent).pipe(
         Effect.catch((failure) =>
           Effect.as(
             Effect.logWarning(`a Mac's workspace seed was not read: ${failure._tag}`),
@@ -1100,29 +1073,23 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       const attempts: readonly CreateAttempt[] = [
         ...(source === undefined
           ? []
+          : [{ from: CREATED_FROM.SOURCE, snapshot: heldSnapshot(source) }]),
+        ...(workspaceId === undefined || seed === undefined
+          ? []
           : [
               {
-                from: CREATED_FROM.SOURCE,
-                snapshot: undefined,
-                drive: { fork: { ownedBy: source }, at: WORKSPACE_DRIVE.MOUNT },
+                from: CREATED_FROM.WORKSPACE,
+                snapshot: heldSnapshot(seed.snapshotId),
+                whenGone: seedGoneForgotten(workspaceId, seed.snapshotId),
               },
             ]),
-        ...(drive === undefined || !driveReady
+        ...(hostSeed === undefined
           ? []
           : [
               {
                 from: CREATED_FROM.WORKSPACE,
                 snapshot: undefined,
-                drive: { fork: { base: drive }, at: WORKSPACE_DRIVE.MOUNT },
-              },
-            ]),
-        ...(seed === undefined
-          ? []
-          : [
-              {
-                from: CREATED_FROM.WORKSPACE,
-                snapshot: undefined,
-                drive: { fork: { base: seed }, at: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
+                drive: { fork: { base: hostSeed }, at: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
               },
             ]),
         FROM_IMAGE,
@@ -1149,7 +1116,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
       if (finished.exitCode === 0) return false;
       const holds = yield* api.run(place, { command: "test", args: ["-d", CHECKOUT_GIT_PATH] });
       const read = yield* agentRepositoryRead(target, agent);
-      const sandbox = yield* checkoutIn(place, agent.userId);
+      const sandbox = checkoutIn(place);
 
       const [, plan] = yield* Effect.all(
         [
@@ -1176,21 +1143,14 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
     });
 
   return {
-    ...sandboxLifecycle(api),
+    ...sandboxLifecycle(api, context),
 
     layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
-    deliverCredentials: (agent, credentials) =>
-      sandboxProviderCan(
-        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
-        SANDBOX_CAPABILITY.EGRESS_SWAP,
-      )
-        ? heldAtFirewall(credentials)
-        : handedAsValues(credentials),
-
     open: (ask, use) =>
       Effect.gen(function* () {
-        yield* recordedSandboxBooting(ask.agent.id, agentSandboxName(ask.session));
+        const sandboxName = yield* settledSandboxName(ask.session, ask.agent.id);
+        yield* recordedSandboxBooting(ask.agent.id, sandboxName);
         yield* recordedBootStep(ask.agent.id, BOOT_STEP.SANDBOX);
         const agent = ask.agent;
 
@@ -1209,7 +1169,6 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
           [
             openedCheckout(
-              ask.target,
               agent,
               ask.session,
               ask.repositoryToken,
@@ -1222,7 +1181,7 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
         if (created) yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session);
 
-        const repositorySandbox = yield* checkoutIn({ name, running }, ask.agent.userId);
+        const repositorySandbox = checkoutIn({ name, running });
 
         const finishCheckout = Effect.flatMap(plan, (read) =>
           read === undefined
@@ -1242,30 +1201,36 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
           },
           beside,
         );
-      }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(ask.session)))),
+      }).pipe(
+        Effect.tapError(() =>
+          withRecordedSandbox(ask.session, (sandboxName) => recordedSandboxBootFailed(sandboxName)),
+        ),
+      ),
 
     resume: (found, agent) =>
       Effect.gen(function* () {
-        const legacy = found.name !== agentSandboxName(found.session);
+        const legacy = !(yield* isRecordedSandbox(found.session, found));
 
         if (legacy && found.running !== undefined) return { place: found.running, created: false };
-        yield* recordedSandboxBooting(agent.id, agentSandboxName(found.session));
+        yield* recordedSandboxBooting(agent.id, yield* settledSandboxName(found.session, agent.id));
 
         const standing = legacy
           ? ((yield* api.get(found.name)) ?? keptOf(found).sandbox)
           : keptOf(found).sandbox;
 
-        const { snapshot } = yield* reopenedOf(found.session, standing);
+        const { snapshot, savedAs } = yield* reopenedOf(found.session, standing);
 
         const attempts: readonly CreateAttempt[] =
           snapshot === undefined
             ? [FROM_IMAGE]
-            : [{ from: CREATED_FROM.SOURCE, snapshot, drive: undefined }, FROM_IMAGE];
+            : savedAs === undefined
+              ? [{ from: CREATED_FROM.SOURCE, snapshot }, FROM_IMAGE]
+              : [{ from: CREATED_FROM.SAVED, snapshot, savedAs }];
 
         const opened = yield* openedFromFirst(agent, found.session, attempts, undefined);
 
         if (Result.isFailure(opened)) return yield* opened.failure;
-        const { name, running, created, driveKept, from } = opened.success;
+        const { name, running, created, from } = opened.success;
 
         const remade =
           !created &&
@@ -1279,15 +1244,23 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
         return {
           place: sandboxPlace(found.session, name, running),
           created: (created && from === CREATED_FROM.IMAGE) || remade,
-          setUpDue: (created && driveKept) || remade,
+          setUpDue: remade,
         };
-      }).pipe(Effect.tapError(() => recordedSandboxBootFailed(agentSandboxName(found.session)))),
+      }).pipe(
+        Effect.tapError(() =>
+          withRecordedSandbox(found.session, (sandboxName) =>
+            recordedSandboxBootFailed(sandboxName),
+          ),
+        ),
+      ),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
         const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
 
-        if (restored || setUpDue) yield* setUpAgain(agent, place, setup);
+        if (restored || setUpDue) {
+          yield* setUpAgain(agent, place, setup, yield* agentGitHubCredential(target, agent));
+        }
       }),
 
     launchRunner: (place, launch) =>
@@ -1318,38 +1291,33 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             .pipe(Effect.withSpan("web/readyRunnerSandbox"));
 
           if (readied.exitCode !== 0) return yield* new SandboxUnavailable({ detail: NOT_READIED });
-
-          return yield* api
-            .start(launch.name, {
-              user: AGENT_USER,
-              command: "node",
-              args: [RUNNER_SCRIPT],
-              cwd: CODER.CHECKOUT_PATH,
-              env: {
-                ...SANDBOX_ENV,
-                HOME: `/home/${AGENT_USER}`,
-                USER: AGENT_USER,
-                LOGNAME: AGENT_USER,
-                ...launch.env,
-              },
-            })
-            .pipe(Effect.withSpan("web/startRunner"));
         });
 
-        const [readyExit, commandId] = yield* Effect.all([Effect.exit(launch.ready), started], {
+        const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started], {
           concurrency: "unbounded",
         });
 
-        if (Exit.isFailure(readyExit)) {
-          yield* Effect.ignore(api.kill(place, commandId));
+        if (Exit.isFailure(readyExit)) return yield* Effect.failCause(readyExit.cause);
 
-          return yield* Effect.failCause(readyExit.cause);
-        }
+        const commandId = yield* api
+          .start(launch.name, {
+            user: AGENT_USER,
+            command: "node",
+            args: [RUNNER_SCRIPT],
+            cwd: CODER.CHECKOUT_PATH,
+            env: {
+              ...SANDBOX_ENV,
+              HOME: `/home/${AGENT_USER}`,
+              USER: AGENT_USER,
+              LOGNAME: AGENT_USER,
+              ...launch.env,
+            },
+          })
+          .pipe(Effect.withSpan("web/startRunner"));
 
         const ready = readyExit.value;
         const handle: RunnerHandle = { ...place, command: commandId };
         yield* Effect.gen(function* () {
-          const { lines, mark } = yield* launch.firstLines(ready, handle);
           yield* recordedIn(
             {
               session: place.session,
@@ -1357,13 +1325,16 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
               userId: launch.userId,
               agentId: launch.agentId,
             },
-            { kind: RUNNER_RECORD.RUNNING, runner: { handle, mark } },
+            { kind: RUNNER_RECORD.RUNNING, runner: { handle, mark: launch.mark } },
           );
-          yield* api
-            .writeStdin(place, commandId, lines)
-            .pipe(
-              Effect.tapError(() => diedAtStart(api, place, commandId, Object.values(launch.env))),
+          const unread = yield* launch.firstLines(ready, handle);
+
+          if (unread !== undefined) {
+            return yield* Effect.die(
+              new Error("a sandbox's runner reads its lines from the service"),
             );
+          }
+
           yield* recordedSandboxBooted(launch.name);
         }).pipe(
           Effect.withSpan("web/handRunnerFirstLines"),
@@ -1379,9 +1350,11 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
 
 export function sandboxMachineLayer(
   options: SandboxMachineOptions,
-): Layer.Layer<AgentMachine, never, Sandbox> {
+): Layer.Layer<AgentMachine, never, Sandbox | DatabaseServices> {
   return Layer.effect(
     AgentMachine,
-    Effect.map(Sandbox, (api) => sandboxMachine(api, options.run)),
+    Effect.gen(function* () {
+      return sandboxMachine(yield* Sandbox, options.run, yield* Effect.context<DatabaseServices>());
+    }),
   );
 }

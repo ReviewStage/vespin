@@ -28,6 +28,8 @@ export * from "./agent-queue.js";
 
 export * from "./agent-read.js";
 
+export * from "./agent-recording-session.js";
+
 export * from "./agent-repository.js";
 
 export * from "./agent-runner-lease.js";
@@ -35,6 +37,8 @@ export * from "./agent-runner-lease.js";
 export * from "./agent-runner-record.js";
 
 export * from "./agent-sandbox.js";
+
+export * from "./agent-session-sandbox.js";
 
 export * from "./agent-wakeup.js";
 
@@ -45,6 +49,8 @@ export * from "./attachment-blob-tombstone.js";
 export * from "./auth.js";
 
 export * from "./automation.js";
+
+export * from "./base-snapshot.js";
 
 export * from "./claude-session-entry.js";
 
@@ -126,6 +132,8 @@ export * from "./manager-chat-reaction.js";
 
 export * from "./memory.js";
 
+export * from "./message-quote.js";
+
 export * from "./native-call-key.js";
 
 export * from "./origin.js";
@@ -145,10 +153,6 @@ export * from "./reply-button.js";
 export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
-
-export * from "./sandbox-firewall.js";
-
-export * from "./sandbox-firewall-clone.js";
 
 export * from "./sandbox-owner.js";
 
@@ -205,6 +209,8 @@ export * from "./workspace-sandbox-script.js";
 export * from "./workspace-sandbox-script-run.js";
 
 export * from "./workspace-sandbox-size.js";
+
+export * from "./workspace-seed.js";
 
 export * from "./workspace-token-repository.js";
 

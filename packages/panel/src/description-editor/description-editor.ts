@@ -1,4 +1,4 @@
-import { WRITING_BLOCK, WRITING_SHORTCUTS } from "@repo/settings/shortcuts";
+import { WRITING_ACTIONS, WRITING_BLOCK, WRITING_SHORTCUTS } from "@repo/settings/shortcuts";
 import { linkMarkAttributes } from "@repo/ui/link-face";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import {
@@ -55,6 +55,7 @@ import {
   documentTook,
   type HeldSources,
   lineEndingOf,
+  RawBlock,
   rawBlockNode,
   sourcesOf,
   withLf,
@@ -302,16 +303,23 @@ function linkLook(namesChip: ((target: string) => boolean) | undefined) {
   });
 }
 
-function markdownExtensions(
-  drawMention?: MentionDrawer | undefined,
-  namesChip?: ((target: string) => boolean) | undefined,
-  pictures?: DescriptionEditorPictures | undefined,
-  drawTaskBox?: TaskBoxDrawer | undefined,
-  drawCodeHeader?: CodeHeaderDrawer | undefined,
-  colorCode?: CodeColorer | undefined,
-  drawDiagram?: DiagramDrawer | undefined,
-  drawRaw?: RawDrawer | undefined,
-): AnyExtension[] {
+const PROMPT_WRITING_ACTIONS = WRITING_ACTIONS.filter(
+  (action) => action !== WRITING_BLOCK.TODO_LIST,
+);
+
+function proseExtensions({
+  namesChip,
+  drawCodeHeader,
+  colorCode,
+  drawDiagram,
+  guardCells,
+}: {
+  namesChip?: ((target: string) => boolean) | undefined;
+  drawCodeHeader?: CodeHeaderDrawer | undefined;
+  colorCode?: CodeColorer | undefined;
+  drawDiagram?: DiagramDrawer | undefined;
+  guardCells: boolean;
+}): AnyExtension[] {
   const kit = StarterKit.configure({
     blockquote: false,
     code: false,
@@ -323,27 +331,56 @@ function markdownExtensions(
     link: { openOnClick: false },
   });
 
+  const guard = (extension: AnyExtension) =>
+    guardCells ? blockRulesOutOfCells(extension) : extension;
+
   return [
-    blockRulesOutOfCells(
-      withoutTipTapChords(withCodeHeaders(kit, drawCodeHeader, colorCode, drawDiagram)),
-    ),
+    guard(withoutTipTapChords(withCodeHeaders(kit, drawCodeHeader, colorCode, drawDiagram))),
     withoutTipTapChords(InlineCode),
-    blockRulesOutOfCells(quoteNode(false)),
+    guard(quoteNode(false)),
     withoutTipTapChords(DocumentParagraph),
-    blockRulesOutOfCells(withoutTipTapChords(DocumentHeading)),
-    blockRulesOutOfCells(withoutTipTapChords(DocumentOrderedList)),
+    guard(withoutTipTapChords(DocumentHeading)),
+    guard(withoutTipTapChords(DocumentOrderedList)),
     Markdown,
+    SoftBreak,
+    linkLook(namesChip),
+    bareAddresses,
+    writingKeys.configure({ actions: guardCells ? WRITING_ACTIONS : PROMPT_WRITING_ACTIONS }),
+    dividerLines,
+  ];
+}
+
+export function promptMarkdownExtensions(
+  drawCodeHeader?: CodeHeaderDrawer | undefined,
+  colorCode?: CodeColorer | undefined,
+): AnyExtension[] {
+  return [...proseExtensions({ drawCodeHeader, colorCode, guardCells: false }), RawBlock];
+}
+
+function markdownExtensions(
+  drawMention?: MentionDrawer | undefined,
+  namesChip?: ((target: string) => boolean) | undefined,
+  pictures?: DescriptionEditorPictures | undefined,
+  drawTaskBox?: TaskBoxDrawer | undefined,
+  drawCodeHeader?: CodeHeaderDrawer | undefined,
+  colorCode?: CodeColorer | undefined,
+  drawDiagram?: DiagramDrawer | undefined,
+  drawRaw?: RawDrawer | undefined,
+): AnyExtension[] {
+  return [
+    ...proseExtensions({
+      namesChip,
+      drawCodeHeader,
+      colorCode,
+      drawDiagram,
+      guardCells: true,
+    }),
     withoutTipTapChords(TaskList),
     drawnTaskItem(drawTaskBox),
     TableKit,
     pictureNode(pictures),
     rawBlockNode(drawRaw),
     mentionNode(drawMention),
-    SoftBreak,
-    linkLook(namesChip),
-    bareAddresses,
-    writingKeys,
-    dividerLines,
   ];
 }
 

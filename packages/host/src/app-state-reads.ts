@@ -1009,6 +1009,13 @@ export function selectManagerChatThread(
   return (state) => state[LIVE_READ.MANAGER_CHAT_THREAD][agentId]?.[root];
 }
 
+export function selectPoolThread(
+  agentId: string,
+  root: string,
+): (state: AppStateSnapshot) => AppHostRead<readonly PoolRow[]> | undefined {
+  return (state) => state[LIVE_READ.POOL_THREAD][agentId]?.[root];
+}
+
 export function selectModels(state: AppStateSnapshot): AppHostRead<ModelsAnswer> | undefined {
   const accountId = signedInAccountId(state.account);
 

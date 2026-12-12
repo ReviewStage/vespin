@@ -27,14 +27,12 @@ import { NO_GITHUB } from "./github-app-fake.js";
 import {
   type FakeCommand,
   launchBearer,
-  readInputLine,
+  launchConfig,
+  pulledInputLines,
   readRunnerConfig,
-  type runnerSandboxApi,
-  stdinRead,
 } from "./runner-sandbox-fake.js";
 
 export const RIG_ORIGIN = "https://app.test";
-const RIG_SERVICE_HOST = "app.test";
 
 const LAUNCH_QUERY = "runnerLaunch";
 const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -84,7 +82,7 @@ export const launchNamed = (config: RunnerConfig) =>
 
 const sandboxLines = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
-    const { config } = stdinRead(command, readRunnerConfig);
+    const config = yield* launchConfig(command, readRunnerConfig);
     assert.ok(command.agentId !== undefined);
 
     const read = yield* runnerLinesPast(userId, command.agentId, {
@@ -93,17 +91,13 @@ const sandboxLines = (userId: string, command: FakeCommand) =>
       limit: 50,
     });
 
-    return read.map((row) => readInputLine(JSON.parse(row.text)));
+    return pulledInputLines(read.map((row) => row.text));
   });
 
-export const sandboxLaunch = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  userId: string,
-  command: FakeCommand,
-) =>
+export const sandboxLaunch = (userId: string, command: FakeCommand) =>
   Effect.gen(function* () {
-    const { config } = stdinRead(command, readRunnerConfig);
-    const bearer = launchBearer(api, command, RIG_SERVICE_HOST);
+    const config = yield* launchConfig(command, readRunnerConfig);
+    const bearer = launchBearer(command);
     assert.ok(bearer !== undefined);
     const lines = yield* sandboxLines(userId, command);
 

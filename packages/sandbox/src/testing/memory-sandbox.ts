@@ -2,6 +2,8 @@ import { Clock, Duration, Effect, Layer, Predicate, Redacted, Result } from "eff
 import {
   EndedSessionsOnDelete,
   SANDBOX_LEASE_TTL,
+  SANDBOX_PUT_AWAY_GRACE,
+  SANDBOX_STOP_AFTER,
   Sandbox,
   type SandboxService,
 } from "../sandbox.js";
@@ -12,13 +14,11 @@ import {
   type CommandRun,
   type DetachedCommandAsk,
   type ListedSandbox,
-  type NetworkPolicy,
   type OpenedSandbox,
   SANDBOX_CALL,
   SANDBOX_STATUS,
   type SandboxCall,
   type SandboxCreate,
-  type SandboxDrive,
   type SandboxError,
   type SandboxFile,
   SandboxGone,
@@ -33,6 +33,8 @@ import {
   SnapshotGone,
 } from "../vocabulary.js";
 
+export const MEMORY_PROVIDER = "memory";
+
 export interface MemorySandboxRecord {
   readonly name: string;
   status: SandboxStatus;
@@ -42,17 +44,11 @@ export interface MemorySandboxRecord {
   readonly persistent: boolean;
   readonly createdAt: number;
   readonly from: SandboxSource;
-  readonly drive: { readonly name: string; readonly at: string } | undefined;
   readonly vcpus: number | undefined;
   readonly env: Readonly<Record<string, string>>;
   readonly user: SandboxUser | undefined;
   expiresAt: number | undefined;
   routes: readonly SandboxRoute[];
-}
-
-export interface MemoryDrive {
-  readonly name: string;
-  readonly forkedFrom: string | undefined;
 }
 
 export interface MemoryCommand {
@@ -61,7 +57,6 @@ export interface MemoryCommand {
   readonly running: string;
   readonly ask: CommandAsk | DetachedCommandAsk;
   readonly detached: boolean;
-  stdin: string;
   exit: number | null;
   stderr: string;
 }
@@ -89,14 +84,7 @@ export interface MemorySandboxState {
   readonly sandboxes: Map<string, MemorySandboxRecord>;
   readonly commands: MemoryCommand[];
   readonly files: { readonly name: string; readonly running: string; readonly file: SandboxFile }[];
-  readonly policies: {
-    readonly name: string;
-    readonly running: string;
-    readonly policy: NetworkPolicy;
-  }[];
   readonly snapshots: MemorySnapshot[];
-  readonly drives: Map<string, MemoryDrive>;
-  readonly deletedDrives: string[];
   readonly goneSnapshots: Set<string>;
   readonly stopped: { readonly name: string; readonly running: string }[];
   readonly deleted: string[];
@@ -126,10 +114,6 @@ function counter(prefix: string): () => string {
   };
 }
 
-function ownDriveName(sandboxName: string): string {
-  return `${sandboxName}-drive`;
-}
-
 function listedOf(record: MemorySandboxRecord): OpenedSandbox {
   return {
     name: record.name,
@@ -138,7 +122,7 @@ function listedOf(record: MemorySandboxRecord): OpenedSandbox {
     tags: record.tags,
     snapshotId: record.snapshotId,
     createdAt: record.createdAt,
-    timeout: Duration.toMillis(SANDBOX_LEASE_TTL),
+    timeout: Duration.toMillis(SANDBOX_STOP_AFTER),
     vcpus: record.vcpus,
     expiresAt: record.expiresAt,
     routes: record.routes,
@@ -150,10 +134,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
     sandboxes: new Map(),
     commands: [],
     files: [],
-    policies: [],
     snapshots: [],
-    drives: new Map(),
-    deletedDrives: [],
     goneSnapshots: new Set(),
     stopped: [],
     deleted: [],
@@ -201,44 +182,11 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         : Effect.fail(new SandboxGone({ call })),
     );
 
-  const driveFor = (name: string, asked: SandboxDrive) =>
-    Effect.suspend(() => {
-      if ("fill" in asked) {
-        if (!state.drives.has(asked.fill)) {
-          state.drives.set(asked.fill, { name: asked.fill, forkedFrom: undefined });
-        }
-
-        return Effect.succeed({ drive: { name: asked.fill, at: asked.at }, kept: false });
-      }
-
-      const own = ownDriveName(name);
-
-      if (state.drives.has(own))
-        return Effect.succeed({ drive: { name: own, at: asked.at }, kept: true });
-
-      if ("own" in asked) {
-        state.drives.set(own, { name: own, forkedFrom: undefined });
-
-        return Effect.succeed({ drive: { name: own, at: asked.at }, kept: false });
-      }
-
-      const origin = "base" in asked.fork ? asked.fork.base : ownDriveName(asked.fork.ownedBy);
-
-      if (!state.drives.has(origin))
-        return Effect.fail(new SandboxGone({ call: SANDBOX_CALL.CREATE }));
-      state.drives.set(own, { name: own, forkedFrom: origin });
-
-      return Effect.succeed({ drive: { name: own, at: asked.at }, kept: false });
-    });
-
   const opened = (ask: SandboxCreate & { readonly user?: SandboxUser }) =>
     Effect.gen(function* () {
       if ("snapshotId" in ask.from && state.goneSnapshots.has(ask.from.snapshotId)) {
         return yield* new SnapshotGone({ call: SANDBOX_CALL.CREATE });
       }
-
-      const mounted = ask.drive === undefined ? undefined : yield* driveFor(ask.name, ask.drive);
-      const drive = mounted?.drive;
 
       const record: MemorySandboxRecord = {
         name: ask.name,
@@ -249,7 +197,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         persistent: false,
         createdAt: yield* Clock.currentTimeMillis,
         from: ask.from,
-        drive,
         vcpus: ask.vcpus,
         env: { ...ask.env },
         user: ask.user,
@@ -259,7 +206,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
 
       state.sandboxes.set(ask.name, record);
 
-      return { record, driveKept: mounted?.kept === true };
+      return record;
     });
 
   const resumed = (record: MemorySandboxRecord) =>
@@ -291,7 +238,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
       running: record.running,
       ask,
       detached,
-      stdin: "",
       exit: null,
       stderr: "",
     };
@@ -324,6 +270,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
   const nameOf = (target: SandboxTarget) => (Predicate.isString(target) ? target : target.name);
 
   const service: SandboxService = {
+    provider: MEMORY_PROVIDER,
     listTagged: (tag, value) =>
       scripted(
         SANDBOX_CALL.LIST,
@@ -356,18 +303,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           return record === undefined ? undefined : listedOf(record);
         }),
       ),
-    driveStands: (name) =>
-      scripted(
-        SANDBOX_CALL.DRIVE,
-        name,
-        Effect.sync(() => state.drives.has(name)),
-      ),
-    ownDriveStands: (sandboxName) =>
-      scripted(
-        SANDBOX_CALL.DRIVE,
-        sandboxName,
-        Effect.sync(() => state.drives.has(ownDriveName(sandboxName))),
-      ),
     resume: (name) =>
       scripted(
         SANDBOX_CALL.GET,
@@ -388,7 +323,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           (): Effect.Effect<OpenedSandbox, SandboxError> =>
             state.sandboxes.has(ask.name)
               ? Effect.fail(new SandboxNameTaken({ call: SANDBOX_CALL.CREATE }))
-              : Effect.map(opened(ask), ({ record }) => listedOf(record)),
+              : Effect.map(opened(ask), listedOf),
         ),
       ),
     getOrCreate: (ask, onCreate) =>
@@ -398,14 +333,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         Effect.gen(function* () {
           const standing = state.sandboxes.get(ask.name);
 
-          const replaced =
-            standing !== undefined &&
-            ask.drive !== undefined &&
-            "own" in ask.drive &&
-            standing.status === SANDBOX_STATUS.STOPPED &&
-            state.drives.has(ownDriveName(ask.name));
-
-          if (standing !== undefined && !replaced) {
+          if (standing !== undefined) {
             const woken = yield* Effect.result(resumed(standing));
 
             if (Result.isSuccess(woken)) return listedOf(woken.success);
@@ -416,8 +344,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
             state.deleted.push(ask.name);
           }
 
-          const { record, driveKept } = yield* opened(ask);
-          const created = { ...listedOf(record), driveKept };
+          const created = listedOf(yield* opened(ask));
 
           if (onCreate !== undefined) {
             yield* Effect.tryPromise({
@@ -442,24 +369,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           for (const session of gone) state.sessions.splice(state.sessions.indexOf(session), 1);
 
           if (state.sandboxes.delete(name)) state.deleted.push(name);
-
-          if (state.drives.delete(ownDriveName(name))) state.deletedDrives.push(ownDriveName(name));
-        }),
-      ),
-    deleteDrive: (name) =>
-      scripted(
-        SANDBOX_CALL.DRIVE,
-        name,
-        Effect.suspend(() => {
-          const mounted = [...state.sandboxes.values()].some(
-            (record) => record.drive?.name === name && record.status === SANDBOX_STATUS.RUNNING,
-          );
-
-          if (mounted) return Effect.fail(new SandboxUnavailable({ call: SANDBOX_CALL.DRIVE }));
-
-          if (state.drives.delete(name)) state.deletedDrives.push(name);
-
-          return Effect.void;
         }),
       ),
     stop: (target) =>
@@ -526,18 +435,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           return started.id;
         }),
       ),
-    writeStdin: (target, commandId, text) =>
-      scripted(
-        SANDBOX_CALL.STDIN,
-        nameOf(target),
-        Effect.flatMap(commandOn(SANDBOX_CALL.STDIN, target, commandId), (found) => {
-          if (found.exit !== null)
-            return Effect.fail(new SandboxGone({ call: SANDBOX_CALL.STDIN }));
-          found.stdin += text;
-
-          return Effect.void;
-        }),
-      ),
     commandExit: (target, commandId) =>
       scripted(
         SANDBOX_CALL.CMD,
@@ -592,14 +489,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         }),
       ),
     connectPty: () => Effect.fail(new SandboxUnavailable({ call: SANDBOX_CALL.INTERACTIVE })),
-    updateNetworkPolicy: (target, policy) =>
-      scripted(
-        SANDBOX_CALL.NETWORK_POLICY,
-        nameOf(target),
-        Effect.map(up(SANDBOX_CALL.NETWORK_POLICY, target), (record) => {
-          state.policies.push({ name: record.name, running: record.running, policy });
-        }),
-      ),
     snapshot: (target, expiresAfter) =>
       scripted(
         SANDBOX_CALL.SNAPSHOT,
@@ -613,6 +502,14 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           record.snapshotId = id;
 
           return id;
+        }),
+      ),
+    deleteSnapshot: (snapshotId) =>
+      scripted(
+        SANDBOX_CALL.SNAPSHOT,
+        snapshotId,
+        Effect.sync(() => {
+          state.goneSnapshots.add(snapshotId);
         }),
       ),
     touch: (name, bound = {}) =>
@@ -631,7 +528,9 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
             return false;
           }
 
-          const wanted = Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), until ?? now);
+          const wanted =
+            Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), until ?? now) +
+            Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
 
           if (endsAt !== undefined && wanted <= endsAt) return false;
           record.expiresAt = wanted;
@@ -655,7 +554,6 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
         persistent: true,
         createdAt: 0,
         from: { image: "memory-image" },
-        drive: undefined,
         vcpus: undefined,
         env: {},
         user: undefined,

@@ -44,6 +44,18 @@ export function useNamer(): (person: GitHubPerson) => Actor {
   );
 }
 
+export function useGitHubAuthorChip(): (login: string | undefined) => ReactNode {
+  const name = useNamer();
+
+  return useCallback(
+    (login: string | undefined) =>
+      login === undefined ? null : (
+        <ActorRef actor={name({ login, bot: login.endsWith("[bot]") })} chip />
+      ),
+    [name],
+  );
+}
+
 const REVIEW_TONE = {
   [REVIEW_STATE.APPROVED]: { ink: "text-complete", disc: "bg-complete" },
   [REVIEW_STATE.CHANGES_REQUESTED]: { ink: "text-destructive", disc: "bg-destructive" },

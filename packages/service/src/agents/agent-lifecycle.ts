@@ -16,7 +16,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { reachedAgentById } from "./agent-reach.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { clearedAgent } from "./coder-host/clear.js";
 import { rewoundAgent } from "./coder-host/rewind.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
@@ -167,7 +167,9 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (session === undefined) return;
     const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
-    yield* recordedSandboxBeatReleased(agentSandboxName(session.sessionId), beat);
+    yield* withRecordedSandbox(session.sessionId, (sandboxName) =>
+      recordedSandboxBeatReleased(sandboxName, beat),
+    );
 
     return yield* sandboxLetGo(session.sessionId);
   }
@@ -178,7 +180,10 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   const { sessionId } = yield* reachedAgentSession(account, id);
   const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
 
-  if (sessionId !== undefined) yield* recordedSandboxBeat(agentSandboxName(sessionId), beat);
+  if (sessionId !== undefined) {
+    yield* withRecordedSandbox(sessionId, (sandboxName) => recordedSandboxBeat(sandboxName, beat));
+  }
+
   yield* runnerWarmed(agent);
 });
 

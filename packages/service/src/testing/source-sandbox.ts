@@ -4,18 +4,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   commandRunStreamed,
-  driveAnswered,
   sandboxesListed,
   sandboxFound,
   sandboxListRefusal,
   sandboxStopRefusal,
   sessionAnswered,
 } from "@repo/sandbox/vercel/testing";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 
 export const SOURCE_SANDBOX = {
   SESSION: "wrun_source",
+  NAME: "agent-sandbox-source",
   RUNNING: "sbs_running",
   WOKEN: "sbs_woken",
   STOPPED: "sbs_stopped",
@@ -69,17 +68,13 @@ export interface SentToSandbox {
 export interface SourceSandbox {
   readonly state: { status: string | undefined; session: string | undefined };
   readonly stops: string[];
-  readonly policies: { readonly session: string; readonly hosts: readonly string[] }[];
+  readonly envs: Readonly<Record<string, string>>[];
   readonly ran: string[];
   readonly answer: (sent: SentToSandbox) => Response | undefined;
 }
 
-export function sourceSandbox(
-  source: SourceCheckout,
-  status: string | undefined,
-  ownsDrive = false,
-): SourceSandbox {
-  const name = agentSandboxName(SOURCE_SANDBOX.SESSION);
+export function sourceSandbox(source: SourceCheckout, status: string | undefined): SourceSandbox {
+  const name = SOURCE_SANDBOX.NAME;
 
   const state: SourceSandbox["state"] = {
     status,
@@ -87,7 +82,7 @@ export function sourceSandbox(
   };
 
   const stops: string[] = [];
-  const policies: SourceSandbox["policies"] = [];
+  const envs: SourceSandbox["envs"] = [];
   const ran: string[] = [];
 
   const answer = ({ url, method, headers, body }: SentToSandbox): Response | undefined => {
@@ -95,19 +90,13 @@ export function sourceSandbox(
 
     if (parsed.host !== "vercel.com") return undefined;
     const session = /\/sessions\/([^/]+)\//u.exec(parsed.pathname)?.[1] ?? "";
-    const drive = /^\/api\/v2\/sandboxes\/drives\/([^/]+)$/u.exec(parsed.pathname)?.[1];
-
-    if (drive !== undefined) {
-      return ownsDrive && drive === `${name}-drive`
-        ? Response.json(driveAnswered({ id: "drv_source", name: drive }))
-        : Response.json({ error: { code: "not_found" } }, { status: 404 });
-    }
 
     if (parsed.pathname.endsWith("/cmd")) {
       const asked = JSON.parse(body);
       assert.equal(asked.cwd, REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT);
       assert.equal(session, state.session);
       ran.push(session);
+      envs.push(asked.env ?? {});
 
       const done = spawnSync(asked.command, asked.args, {
         cwd: source.checkout,
@@ -130,12 +119,6 @@ export function sourceSandbox(
       }
 
       return refused ?? Response.json(sessionAnswered({ id: session, status: "stopped" }));
-    }
-
-    if (parsed.pathname.endsWith("/network-policy")) {
-      policies.push({ session, hosts: Object.keys(JSON.parse(body).allow ?? {}) });
-
-      return Response.json(sessionAnswered({ id: session, status: "running" }));
     }
 
     if (parsed.searchParams.get("resume") === "true") {
@@ -162,5 +145,5 @@ export function sourceSandbox(
     );
   };
 
-  return { state, stops, policies, ran, answer };
+  return { state, stops, envs, ran, answer };
 }

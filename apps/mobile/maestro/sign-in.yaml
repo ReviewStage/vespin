@@ -46,7 +46,7 @@ appId: dev.vespin.ios
     arguments:
       authServer: stub
 - extendedWaitUntil:
-    visible: "Agents|No agent selected"
+    visible: "DMs|No agent selected"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
 - runFlow:
@@ -67,6 +67,8 @@ appId: dev.vespin.ios
     element: "(?-i:Settings)"
 - runFlow:
     file: subflows/account-settings.yaml
+    env:
+      SHORT_MENU: "true"
 - assertVisible: "Ada Lovelace"
 - assertVisible: "Ada's workspace"
 - waitForAnimationToEnd

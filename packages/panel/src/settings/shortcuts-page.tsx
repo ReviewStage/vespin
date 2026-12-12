@@ -51,10 +51,7 @@ export function WindowShortcutSections({
         >
           {group.commands.map((command) => (
             <div key={command} {...searchAnchorProps(command)}>
-              <SettingsRow
-                density={SETTINGS_ROW_DENSITY.LIST}
-                label={shortcutLabel(command, experiments)}
-              >
+              <SettingsRow density={SETTINGS_ROW_DENSITY.LIST} label={shortcutLabel(command)}>
                 {() => <Shortcut value chord={APP_SHORTCUTS[command].chord} spoken />}
               </SettingsRow>
             </div>

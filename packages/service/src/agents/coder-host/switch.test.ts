@@ -37,6 +37,7 @@ import { Clock, Effect, Layer, Option, Redacted, Result } from "effect";
 import { afterEach, vi } from "vitest";
 import { HOSTED_API_ERROR, type HostedApiError } from "../../core.js";
 import { HostedEnvironment } from "../../environment.js";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { text, transcriptRow } from "../../testing/agents-app-support.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
@@ -187,8 +188,7 @@ const harnessesOf = (userId: string) =>
       environment,
       NO_GITHUB,
       Layer.succeed(AgentImage, {
-        reference: Effect.succeed("agent-image:fixture"),
-        runner: Effect.succeed([]),
+        ...fixtureAgentImage(),
       }),
     );
 
@@ -209,7 +209,7 @@ const harnessesOf = (userId: string) =>
                 : Option.none(),
     });
 
-    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(api, userId, command));
+    const launches = Effect.forEach(api.commands, (command) => sandboxLaunch(userId, command));
 
     return { api, sequence, claude, codex, gemini, reached, launches };
   });
@@ -417,7 +417,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
             assert.ok("sessionId" in opened, JSON.stringify(opened));
             yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
             const command = harnesses.api.commands.at(-1) ?? assert.fail("nothing launched");
-            const launched = yield* sandboxLaunch(harnesses.api, userId, command);
+            const launched = yield* sandboxLaunch(userId, command);
 
             const lines = yield* runnerLinesPast(userId, agent.id, {
               launch: launched.firstSequence,

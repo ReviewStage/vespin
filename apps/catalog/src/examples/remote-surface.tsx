@@ -1,8 +1,11 @@
 import {
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   GAP,
   REMOTE_POINTER_ACTION,
+  RemoteControl,
+  RemoteNotice,
   type RemotePointer,
   RemoteSurface,
   Stack,
@@ -20,6 +23,7 @@ const HEIGHT = 160;
 function RemoteSurfaces(): React.JSX.Element {
   const [driving, setDriving] = useState(false);
   const [said, setSaid] = useState("Nothing yet");
+  const [nudges, setNudges] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
 
   const pointer = (input: RemotePointer) => {
@@ -40,26 +44,47 @@ function RemoteSurfaces(): React.JSX.Element {
   return (
     <CatalogSection id="remote-surface-driven" title="Driven, or watched">
       <Stack gap={GAP.FIELD}>
-        <Button variant={BUTTON_VARIANT.OUTLINE} onClick={() => setDriving((on) => !on)}>
-          {driving ? "Hand back" : "Take over"}
-        </Button>
-        <RemoteSurface
-          ref={canvas}
-          label="The page"
-          width={WIDTH}
-          height={HEIGHT}
-          driving={driving}
-          onPointer={pointer}
-          onWheel={(input) => setSaid(`wheel ${String(Math.round(input.deltaY))}px`)}
-          onKey={(input) => {
-            setSaid(`key ${input.action} ${input.key}`);
+        <div style={{ width: WIDTH }}>
+          <div className="relative" style={{ width: WIDTH, height: HEIGHT }}>
+            <RemoteSurface
+              ref={canvas}
+              label="The page"
+              width={WIDTH}
+              height={HEIGHT}
+              driving={driving}
+              onPointer={pointer}
+              onWheel={(input) => setSaid(`wheel ${String(Math.round(input.deltaY))}px`)}
+              onKey={(input) => {
+                setSaid(`key ${input.action} ${input.key}`);
 
-            return true;
-          }}
-          onPaste={(text) => setSaid(`pasted ${String(text.length)} characters`)}
-        />
+                return true;
+              }}
+              onPaste={(text) => setSaid(`pasted ${String(text.length)} characters`)}
+              onRefused={() => setNudges((count) => count + 1)}
+            />
+            {nudges > 0 && !driving ? (
+              <RemoteNotice>View only. Take control to click.</RemoteNotice>
+            ) : null}
+          </div>
+          <RemoteControl
+            key={nudges}
+            said={driving ? "You're in control" : "Watching the agent"}
+            nudged={nudges > 0}
+          >
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={driving ? BUTTON_VARIANT.OUTLINE : BUTTON_VARIANT.ATTENTION}
+              onClick={() => {
+                setNudges(0);
+                setDriving((on) => !on);
+              }}
+            >
+              {driving ? "Hand back" : "Take control"}
+            </Button>
+          </RemoteControl>
+        </div>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-          {driving ? `Last: ${said}` : "Watching · take over to send the page your input"}
+          {driving ? `Last: ${said}` : "Watching · take control to send the page your input"}
         </Text>
       </Stack>
     </CatalogSection>

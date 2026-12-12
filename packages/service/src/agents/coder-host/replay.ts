@@ -59,6 +59,7 @@ import {
   isRecord,
   isSettledToolPartState,
   isStoredToolPart,
+  isWireArray,
   isWireString,
   MESSAGE_AUTHOR,
   MESSAGE_ROLE,
@@ -197,9 +198,9 @@ function patchFiles(input: UnparsedWireValue): readonly string[] {
 }
 
 function changedFiles(input: UnparsedWireValue): readonly string[] {
-  const changes = isRecord(input) && Array.isArray(input.changes) ? input.changes : [];
+  const changes = isRecord(input) && isWireArray(input.changes) ? input.changes : [];
 
-  return changes.flatMap((change: UnparsedWireValue) => {
+  return changes.flatMap((change) => {
     if (!isRecord(change) || !isWireString(change.path)) return [];
     const moved = isRecord(change.kind) ? change.kind.move_path : undefined;
 
@@ -208,11 +209,9 @@ function changedFiles(input: UnparsedWireValue): readonly string[] {
 }
 
 function diffFiles(input: UnparsedWireValue): readonly string[] {
-  const diffs = isRecord(input) && Array.isArray(input.diffs) ? input.diffs : [];
+  const diffs = isRecord(input) && isWireArray(input.diffs) ? input.diffs : [];
 
-  return diffs.flatMap((diff: UnparsedWireValue) =>
-    isRecord(diff) && isWireString(diff.path) ? [diff.path] : [],
-  );
+  return diffs.flatMap((diff) => (isRecord(diff) && isWireString(diff.path) ? [diff.path] : []));
 }
 
 function patchedFiles(name: string, input: UnparsedWireValue): readonly string[] {
@@ -603,11 +602,11 @@ function carriedWhere(carried: CarriedWork): string {
 export const TAKEN_ON = { SNAPSHOT: "snapshot", COPY: "copy" } as const;
 
 export type SourceWork =
-  | { readonly on: typeof TAKEN_ON.SNAPSHOT; readonly sandbox: string }
+  | { readonly on: typeof TAKEN_ON.SNAPSHOT; readonly snapshotId: string }
   | { readonly on: typeof TAKEN_ON.COPY; readonly copy: SnapshotOutcome };
 
-function startedOn(work: SourceWork): Pick<StoredStartedFrom, "branch" | "sandbox"> {
-  if (work.on === TAKEN_ON.SNAPSHOT) return { sandbox: work.sandbox };
+function startedOn(work: SourceWork): Pick<StoredStartedFrom, "branch" | "snapshot"> {
+  if (work.on === TAKEN_ON.SNAPSHOT) return { snapshot: work.snapshotId };
 
   return work.copy.copied ? { branch: work.copy.branch } : {};
 }

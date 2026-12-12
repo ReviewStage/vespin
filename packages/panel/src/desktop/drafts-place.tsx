@@ -1,8 +1,10 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
+import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
+import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { heldValue } from "@repo/host/held-read";
@@ -25,7 +27,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
 import {
@@ -42,6 +44,8 @@ import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useSignedInAccountId } from "../settings/slack-config-token.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
+import { useTaskListCollections } from "../task-list-collections.js";
+import { inboxItemHomeQueryOptions } from "../tasks/agent-reads.js";
 import { useOpenManagerAsk } from "../tasks/manager-chat-ask.js";
 import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
 import { usePlaceSkills } from "../tasks/repository-skills.js";
@@ -97,8 +101,14 @@ function itemPlace(agentId: string, taskId: string | null, itemId: string): Link
     : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
 }
 
-function sentDestination(sent: SentRow, inboxOn: boolean): LinkDestination {
+function sentDestination(sent: SentRow, inboxOn: boolean, manager = false): LinkDestination {
   if (sent.place === SENT_PLACE.ITEM && sent.itemId !== null) {
+    if (sent.threadRoot !== null) {
+      return messagePlace(sent.agentId, sent.taskId, sent.threadRoot);
+    }
+
+    if (manager) return agentPlace(sent.agentId, sent.taskId);
+
     return inboxOn
       ? itemPlace(sent.agentId, sent.taskId, sent.itemId)
       : agentPlace(sent.agentId, sent.taskId);
@@ -259,12 +269,64 @@ function useDraftEditor(
 ): (draft: KeptDraft<ListedDraftPlace>) => void {
   const openPlace = useOpenPlace();
   const openManagerAsk = useOpenManagerAsk(tasks);
+  const { agents } = useTaskListCollections();
+  const queryClient = useQueryClient();
 
   return ({ place }) => {
     if (place.kind === DRAFT_PLACE.INBOX) {
       const item = findInboxItem(inboxItems, place);
 
       if (item !== undefined && openManagerAsk(item)) return;
+      const agent = agents.get(place.agentId);
+
+      if (agent !== undefined && isManager(agent)) {
+        tasks.agentView.onOpen(place.agentId);
+        void queryClient
+          .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
+          .then((answer) => {
+            if ("failure" in answer || answer.messageId === undefined) return;
+            tasks.onRevealMessage(
+              messagePlace(place.agentId, place.taskId, answer.messageId),
+              true,
+            );
+          })
+          .catch(() => undefined);
+
+        return;
+      }
+
+      if (agent === undefined) {
+        const chatMessage = item === undefined ? undefined : chatAskMessage(item);
+
+        if (chatMessage !== undefined) {
+          tasks.agentView.onOpen(place.agentId);
+          tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, chatMessage), true);
+
+          return;
+        }
+
+        void queryClient
+          .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
+          .then((answer) => {
+            if (!("failure" in answer) && answer.messageId !== undefined) {
+              tasks.agentView.onOpen(place.agentId);
+              tasks.onRevealMessage(
+                messagePlace(place.agentId, place.taskId, answer.messageId),
+                true,
+              );
+
+              return;
+            }
+
+            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+          })
+          .catch(() => {
+            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+          });
+
+        return;
+      }
+
       openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
 
       return;
@@ -329,31 +391,46 @@ function SentList({
 }): React.JSX.Element {
   const openPlace = useOpenPlace();
   const inboxOn = useInboxOn();
+  const { agents } = useTaskListCollections();
 
   const open = (sent: SentRow) => {
     const root = sent.threadRoot;
 
-    if (sent.place === SENT_PLACE.CHAT && root !== null) {
+    if ((sent.place === SENT_PLACE.CHAT || sent.place === SENT_PLACE.ITEM) && root !== null) {
       tasks.agentView.onOpen(sent.agentId);
       tasks.onRevealMessage(messagePlace(sent.agentId, sent.taskId, root), true);
 
       return;
     }
 
-    openPlace?.(sentDestination(sent, inboxOn));
+    const agent = agents.get(sent.agentId);
+    const manager = agent !== undefined && isManager(agent);
+
+    if (sent.place === SENT_PLACE.ITEM && manager) {
+      tasks.agentView.onOpen(sent.agentId);
+
+      return;
+    }
+
+    openPlace?.(sentDestination(sent, inboxOn, manager));
   };
 
   return (
     <FeedList label={WORDS.SENT_LIST}>
-      {listed.map((sent) => (
-        <SentCard
-          key={sent.id}
-          sent={sent}
-          link={sentDestination(sent, inboxOn)}
-          onOpen={() => open(sent)}
-          onOpenAgent={() => openPlace?.(agentPlace(sent.agentId, sent.taskId))}
-        />
-      ))}
+      {listed.map((sent) => {
+        const agent = agents.get(sent.agentId);
+        const manager = agent !== undefined && isManager(agent);
+
+        return (
+          <SentCard
+            key={sent.id}
+            sent={sent}
+            link={sentDestination(sent, inboxOn, manager)}
+            onOpen={() => open(sent)}
+            onOpenAgent={() => openPlace?.(agentPlace(sent.agentId, sent.taskId))}
+          />
+        );
+      })}
     </FeedList>
   );
 }

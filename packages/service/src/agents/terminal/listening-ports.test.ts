@@ -6,6 +6,7 @@ const TABLE = [
   "   0: 00000000:32C8 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 6372 1",
   "   1: 00000000:5BA0 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 2218 1",
   "   2: 00000000:1004 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 7001 1",
+  "   3: 00000000:24BA 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 7002 1",
 ].join("\n");
 
 const LISTENERS = [
@@ -23,7 +24,7 @@ const LISTENERS = [
   }),
 ].join("\n");
 
-it("lists a root port only when Docker publishes it, named for its container", () => {
+it("lists a root port only when Docker publishes it, named for its container, and never its own desktop bridge", () => {
   const stdout = `${TABLE}\nvespin-listeners\n${LISTENERS}\n`;
 
   expect(listeningPortsOf({ exitCode: 0, stdout, stderr: "" })).toEqual({

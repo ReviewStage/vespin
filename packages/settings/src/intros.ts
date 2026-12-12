@@ -19,7 +19,7 @@ const LAUNCH_INTROS: readonly Intro[] = [
   INTRO.BROWSER,
 ];
 
-export const INTROS_SHIPPED_AT = new Date("2026-11-13T05:00:00Z");
+const INTROS_SHIPPED_AT = new Date("2026-11-13T05:00:00Z");
 
 const INTROS_SEEN_MAX = 64;
 

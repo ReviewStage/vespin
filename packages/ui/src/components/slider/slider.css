@@ -1,0 +1,14 @@
+@layer components {
+  .ui-slider-segment-track {
+    background: var(--ui-slider-segment-track, var(--ui-color-switch-track));
+  }
+
+  .ui-slider-segment-fill {
+    background: var(--ui-slider-segment-fill, var(--ui-color-text));
+  }
+
+  .ui-slider-segment:focus-visible .ui-slider-segment-track {
+    outline: var(--ui-focus-ring-width) solid var(--ui-color-focus-ring);
+    outline-offset: var(--ui-focus-ring-offset);
+  }
+}

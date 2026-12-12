@@ -32,7 +32,7 @@ interface ResolvedChatMessage {
   readonly asks: readonly InboxItem[] | undefined;
 }
 
-function useChatMessage(from: FromMessage): ResolvedChatMessage | undefined {
+export function useChatMessage(from: FromMessage): ResolvedChatMessage | undefined {
   const inThread = from.threadRoot !== undefined;
   const chat = heldValue(useHeld(managerChatQuery(inThread ? undefined : from.agentId)));
   const thread = heldValue(useHeld(managerChatThreadQuery(from.agentId, from.threadRoot)));

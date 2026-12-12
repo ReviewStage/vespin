@@ -7,7 +7,15 @@ import {
   SHORTCUT_KEY,
   type ShortcutChord,
 } from "@repo/settings/shortcuts";
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cssCustomProperties } from "../../css.js";
 import {
   ExitFullScreenIcon,
@@ -45,9 +53,10 @@ import {
   speedText,
   toggleOf,
 } from "../media-controls/media-controls.js";
-import { SLIDER_LENGTH, Slider } from "../slider/slider.js";
+import { SLIDER_LENGTH, SLIDER_LOOK, Slider, type SliderSegment } from "../slider/slider.js";
 import { SPINNER_INK, SPINNER_MEANS, SPINNER_SIZE, Spinner } from "../spinner/spinner.js";
 import { Tooltip } from "../tooltip/hint.js";
+import { chapterSegments, type RecordingChapterMark } from "./recording-marks.js";
 
 const VIDEO_LABEL = {
   VIDEO: "Video",
@@ -102,6 +111,18 @@ export const VIDEO_PLAYER_PLACE = {
 } as const;
 
 export type VideoPlayerPlace = (typeof VIDEO_PLAYER_PLACE)[keyof typeof VIDEO_PLAYER_PLACE];
+
+export const VIDEO_PLAYER_SCRUBBER = {
+  TRACK: "track",
+  SEGMENTED: "segmented",
+} as const;
+
+export type VideoPlayerScrubber =
+  (typeof VIDEO_PLAYER_SCRUBBER)[keyof typeof VIDEO_PLAYER_SCRUBBER];
+
+export interface VideoPlayerHandle {
+  readonly seek: (timeMs: number) => void;
+}
 
 interface Flash {
   readonly ask: MediaKeyAct;
@@ -390,6 +411,7 @@ function VideoBar({
   frame,
   full,
   muted,
+  segments,
   onToggle,
   onMute,
   onStep,
@@ -402,6 +424,7 @@ function VideoBar({
   frame: number;
   full: boolean;
   muted: boolean | undefined;
+  segments: readonly SliderSegment[];
   onToggle: () => void;
   onMute: () => void;
   onStep: (by: number) => void;
@@ -411,6 +434,7 @@ function VideoBar({
   onFullScreen: () => void;
 }): React.JSX.Element {
   const time = `${playheadText(playback.at * MS_PER_SECOND)} / ${playheadText(playback.duration * MS_PER_SECOND)}`;
+  const segmented = segments.length > 0;
 
   return (
     <span className={BAR}>
@@ -447,6 +471,8 @@ function VideoBar({
         max={playback.duration}
         step={frame}
         length={SLIDER_LENGTH.FILL}
+        look={segmented ? SLIDER_LOOK.SEGMENTED : SLIDER_LOOK.TRACK}
+        segments={segmented ? segments : undefined}
         valueText={time}
         onChange={onSeek}
       />
@@ -470,13 +496,21 @@ export function VideoPlayer({
   label,
   size,
   place = VIDEO_PLAYER_PLACE.INLINE,
+  chapters,
+  scrubber,
+  onTimeChange,
   onExpand,
+  ref,
 }: {
   dataUrl: string;
   label: string;
   size?: VideoSize | undefined;
   place?: VideoPlayerPlace | undefined;
+  chapters?: readonly RecordingChapterMark[] | undefined;
+  scrubber?: VideoPlayerScrubber | undefined;
+  onTimeChange?: ((timeMs: number) => void) | undefined;
   onExpand?: (() => void) | undefined;
+  ref?: Ref<VideoPlayerHandle> | undefined;
 }): React.JSX.Element {
   const url = useBlobUrl(dataUrl);
   const video = useRef<HTMLVideoElement>(null);
@@ -509,15 +543,19 @@ export function VideoPlayer({
 
   const kept = useMediaPlace(dataUrl);
   const [starts] = useState(() => viewer && !motionHeld());
+  const onTimeChangeRef = useRef(onTimeChange);
+  onTimeChangeRef.current = onTimeChange;
 
   const read = (shown: HTMLVideoElement, moved = true) => {
     const duration = Number.isFinite(shown.duration) ? shown.duration : 0;
+    const at = Math.min(shown.currentTime, duration);
     setPlayback({
       playing: !shown.paused,
-      at: Math.min(shown.currentTime, duration),
+      at,
       duration,
       speed: shown.playbackRate,
     });
+    onTimeChangeRef.current?.(at * MS_PER_SECOND);
 
     if (moved) kept.keep(shown);
     else kept.keepSpeed(shown);
@@ -543,7 +581,20 @@ export function VideoPlayer({
 
   const seek = (at: number) => {
     if (video.current !== null) video.current.currentTime = at;
+    onTimeChangeRef.current?.(at * MS_PER_SECOND);
   };
+
+  useImperativeHandle(ref, () => ({
+    seek: (timeMs: number) => seek(timeMs / MS_PER_SECOND),
+  }));
+
+  const segments = useMemo(
+    () =>
+      scrubber === VIDEO_PLAYER_SCRUBBER.TRACK || chapters === undefined
+        ? []
+        : chapterSegments(chapters, playback.duration * MS_PER_SECOND),
+    [chapters, playback.duration, scrubber],
+  );
 
   const player = (
     // biome-ignore lint/a11y/useSemanticElements: a player holds a video and its bar, not a form's controls, so it is no `<fieldset>`.
@@ -606,6 +657,7 @@ export function VideoPlayer({
           frame={frameSeconds}
           full={full}
           muted={sound ? muted : undefined}
+          segments={segments}
           onToggle={() => toggleOf(video.current)}
           onMute={() => {
             soundOff = !muted;

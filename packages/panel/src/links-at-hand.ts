@@ -8,8 +8,6 @@ import {
 } from "@repo/features/link-grammar";
 import type { PagePlace } from "@repo/features/page-wire";
 import { TASK_REGION } from "@repo/features/tasks-model";
-import type { Workspace } from "@repo/features/workspace-wire";
-import type { SettingsSubPage, SettingsView } from "@repo/settings/settings-views";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import { Predicate } from "effect";
@@ -17,65 +15,22 @@ import type { AdminView } from "./admin/routing.js";
 import { useAppCommand } from "./app-commands.js";
 import { LINK_COPY, useCopyToast } from "./copy-feedback.js";
 import { useHoldChordLinks } from "./copy-link-item.js";
+import {
+  LINK_THING,
+  type LinkAtHand,
+  type LinkThing,
+  slugOf,
+  type WindowAt,
+} from "./links-at-hand-model.js";
 import type { RoutedPlace } from "./places/routed-places.js";
 import { SHELL_ROOM, type ShellRoom } from "./shell-room.js";
 import { type TaskListRows, useTaskListRows } from "./task-list-collections.js";
 import { stripTabLink } from "./tasks/strip-tab-kinds.js";
 import type { SidePanelTab } from "./tasks/use-side-panel.js";
-import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
+import type { TasksControl } from "./tasks/use-tasks-tab.js";
 import { type RoutedViews, useRoutedViews } from "./workspace-routes.js";
 
 const SIDE_PANEL_SELECTOR = ".side-panel";
-
-export const LINK_THING = {
-  HOME: "Home",
-  BOARD: "Tasks",
-  TASK: "task",
-  VERSION: "version",
-  PAGE: "page",
-  AGENT: "agent",
-  WORKER: "worker",
-  INBOX: "Inbox",
-  INBOX_ITEM: "Inbox item",
-  AUTOMATIONS: "Automations",
-  AUTOMATION: "automation",
-  SETTINGS: "settings page",
-  PERSON: "profile",
-  ADMIN: "Admin",
-  ADMIN_PAGE: "admin page",
-} as const;
-
-export type LinkThing = (typeof LINK_THING)[keyof typeof LINK_THING];
-
-export interface LinkAtHand {
-  readonly link: ReadLink;
-  readonly thing: LinkThing;
-  readonly name?: string | undefined;
-  readonly step?: boolean;
-}
-
-export interface WindowAt {
-  readonly settings:
-    | {
-        readonly view: SettingsView;
-        readonly sub?: SettingsSubPage | undefined;
-        readonly workspace: Workspace | undefined;
-        readonly listed?: boolean;
-      }
-    | undefined;
-  readonly sidePanelFocused: boolean;
-  readonly place?: RoutedPlace | undefined;
-  readonly admin?: AdminView | undefined;
-  readonly underRouted?: boolean;
-  readonly narrow?: boolean;
-}
-
-export function slugOf(workspaces: readonly Workspace[], workspaceId: string | undefined): string {
-  const home = workspaces.find((each) => each.id === workspaceId);
-
-  return home?.slug ?? workspaceId ?? "";
-}
 
 export function panelTabPlace(
   holder: PagePlace,
@@ -93,10 +48,6 @@ function panelThing(place: LinkDestination): LinkThing | undefined {
     default:
       return undefined;
   }
-}
-
-export function inboxItemPlace(chosen: InboxChoice): LinkDestination {
-  return { kind: LINK_DESTINATION.INBOX_ITEM, itemId: chosen.itemId };
 }
 
 function taskLinks(tasks: TasksControl, at: WindowAt): readonly LinkAtHand[] {
@@ -176,16 +127,6 @@ function placesAtHand(
   if (at.place === undefined || at.underRouted === true) return under();
 
   return at.place.links({ tasks, rows, views, at, listed, under });
-}
-
-export function agentPageLinks(listed: string, agentId: string): readonly LinkAtHand[] {
-  return [
-    {
-      link: { workspace: listed, place: { kind: LINK_DESTINATION.AGENT, agentId } },
-      thing: LINK_THING.AGENT,
-      step: true,
-    },
-  ];
 }
 
 function stateLinks(tasks: TasksControl, at: WindowAt): readonly LinkAtHand[] {

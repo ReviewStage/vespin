@@ -1,4 +1,5 @@
 import { isRecord, isWireString, type WireValue } from "@repo/wire";
+import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { AGENT_PART, type AgentPart, agentParts, isTaskCall, isTodos } from "./agent-parts.js";
 import { AGENT_TOOL, CLAUDE_CODE_TOOL } from "./agent-tools.js";
 import {
@@ -8,7 +9,6 @@ import {
   type AgentTranscriptMessage,
 } from "./agent-wire.js";
 import type { DrawnCall } from "./native-tool-calls.js";
-import { TOOL_STATE } from "./tool-call-block.js";
 import { todosView } from "./tool-call-model.js";
 
 type Todos = AgentTodos["todos"];
@@ -233,7 +233,7 @@ function taskCallOf(part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>):
     tool: part.tool,
     input: part.input,
     output: part.output,
-    failed: part.state === TOOL_STATE.OUTPUT_ERROR,
+    failed: part.state === TOOL_PART_STATE.OUTPUT_ERROR,
   };
 }
 

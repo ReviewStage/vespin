@@ -299,7 +299,12 @@ export interface TaskInboxControl {
   readonly onPicks: (item: InboxFields, picks: InboxPicks) => void;
   readonly onHeld: (item: InboxFields, next: Parameters<HeldUpdate>[0]) => void;
   readonly onAcknowledge: (item: InboxFields, held?: InboxAcknowledger) => void;
-  readonly onMessage: (item: InboxItem, draft: InboxDraft, taken?: () => void) => void;
+  readonly onMessage: (
+    item: InboxItem,
+    draft: InboxDraft,
+    taken?: () => void,
+    showLinked?: true,
+  ) => void;
   readonly images: InboxImageReads;
 }
 
@@ -353,6 +358,7 @@ interface ReplySent {
   readonly attachments: readonly AgentAttachment[];
   readonly answers?: InboxAnswers | undefined;
   readonly revision?: number | undefined;
+  readonly showLinked?: true | undefined;
 }
 
 function sentWords({ text, attachments, answers, revision }: ReplySent): string {
@@ -360,7 +366,7 @@ function sentWords({ text, attachments, answers, revision }: ReplySent): string 
 }
 
 function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply {
-  const { text, attachments, answers, revision } = sent;
+  const { text, attachments, answers, revision, showLinked } = sent;
   const at = Date.now();
 
   return {
@@ -370,6 +376,7 @@ function queuedReply(itemId: string, sent: ReplySent, key: string): QueuedReply 
       ...(attachments.length === 0 ? undefined : { attachments }),
       ...(answers === undefined ? undefined : { answers }),
       ...(revision === undefined ? undefined : { revision }),
+      ...(showLinked === undefined ? undefined : { showLinked }),
       clientKey: key,
     },
     at,
@@ -958,7 +965,7 @@ export function useHeldTaskInbox(input: {
   const sendReply = fromDevice ? sendThrough : sendHeld;
 
   const onMessage = useCallback(
-    (item: InboxItem, draft: InboxDraft, taken?: () => void) => {
+    (item: InboxItem, draft: InboxDraft, taken?: () => void, showLinked?: true) => {
       const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
 
       if (message === undefined || out.current.has(item.id)) return;
@@ -966,6 +973,7 @@ export function useHeldTaskInbox(input: {
       const sent = {
         ...message,
         revision: awaitsNod(inboxRowOf(item)) ? item.revision : undefined,
+        showLinked,
       };
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));

@@ -1,12 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { latestTurnsOfReached, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, latestTurnsOfReached } from "@repo/database/models/agent-store";
 import {
   type ArchivableRunAgent,
   runArchivableAgentsOf,
   settleRunArchive,
 } from "@repo/database/models/automation-store";
 import { finishRunTask } from "@repo/database/models/task-store";
-import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { AGENT_STATUS, type AgentStatus } from "@repo/features/agent-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { Clock, Effect, Option } from "effect";
@@ -144,13 +143,9 @@ export function reconsiderRunArchive(
 }
 
 export function reconsiderRunArchiveAfterTurn(
-  turn: SettledAgentTurn,
+  agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices> {
-  return logged(
-    Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
-      Option.isSome(agent) && agent.value.automationRunId !== null
-        ? archivedRunOf(agent.value.id)
-        : Effect.void,
-    ),
-  );
+  return Option.isSome(agent) && agent.value.automationRunId !== null
+    ? logged(archivedRunOf(agent.value.id))
+    : Effect.void;
 }

@@ -19,6 +19,11 @@ import {
   type BrowserRecordingStopped,
   backendNodeIdOf,
 } from "@repo/features/browser-agent-actions";
+import {
+  RECORDING_MARK_KIND,
+  type RecordingMark,
+  type RecordingMarkInput,
+} from "@repo/features/recording-wire";
 import { cutText, EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
@@ -60,6 +65,7 @@ export interface BrowserCursor<R = never> {
 
 export interface BrowserRecorder<R = never> {
   readonly start: Effect.Effect<number, string, R>;
+  readonly mark: (mark: RecordingMarkInput) => Effect.Effect<RecordingMark, string, R>;
   readonly stop: (
     caption: string | undefined,
   ) => Effect.Effect<Omit<BrowserRecordingStopped, "action" | "status">, string, R>;
@@ -79,6 +85,7 @@ function recordingStep<R>(
     {
       readonly action:
         | typeof BROWSER_AGENT_ACTION.RECORD
+        | typeof BROWSER_AGENT_ACTION.MARK
         | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
     }
   >,
@@ -93,6 +100,22 @@ function recordingStep<R>(
         action: action.action,
         status: BROWSER_STEP_STATUS.DONE,
         maxSeconds,
+      })),
+      Effect.mapError(refused),
+    );
+  }
+
+  if (action.action === BROWSER_AGENT_ACTION.MARK) {
+    const input: RecordingMarkInput =
+      action.kind === RECORDING_MARK_KIND.STEP && action.note !== undefined
+        ? { kind: action.kind, text: action.text, note: action.note }
+        : { kind: action.kind, text: action.text };
+
+    return recorder.mark(input).pipe(
+      Effect.map((mark) => ({
+        action: action.action,
+        status: BROWSER_STEP_STATUS.DONE,
+        mark,
       })),
       Effect.mapError(refused),
     );
@@ -1247,11 +1270,13 @@ export function isRecordingAction(action: BrowserAgentAction): action is Extract
   {
     readonly action:
       | typeof BROWSER_AGENT_ACTION.RECORD
+      | typeof BROWSER_AGENT_ACTION.MARK
       | typeof BROWSER_AGENT_ACTION.STOP_RECORDING;
   }
 > {
   return (
     action.action === BROWSER_AGENT_ACTION.RECORD ||
+    action.action === BROWSER_AGENT_ACTION.MARK ||
     action.action === BROWSER_AGENT_ACTION.STOP_RECORDING
   );
 }

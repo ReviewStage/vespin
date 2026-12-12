@@ -4,9 +4,104 @@ const SPACE = " ";
 
 const LINE_BREAK = "\n";
 
+const FILE_SCHEME = "file://";
+
+const DEFAULT_CACHE_LIMIT = 256;
+
 export interface PendingPicture {
   readonly id: string;
   readonly name: string;
+  readonly address?: string | undefined;
+}
+
+export interface ComposerThumbnailItem {
+  readonly id: string;
+  readonly name: string;
+  readonly address?: string | undefined;
+}
+
+export interface WrittenThumbnail {
+  readonly address: string;
+  readonly file: string;
+}
+
+export interface PicturePathCache {
+  readonly get: (uri: string) => string | undefined;
+  readonly set: (uri: string, file: string) => void;
+  readonly delete: (uri: string) => void;
+  readonly clear: () => void;
+  readonly size: () => number;
+}
+
+export function localFileAddress(address: string | undefined): string | undefined {
+  return address !== undefined && address.startsWith(FILE_SCHEME) ? address : undefined;
+}
+
+export function createPicturePathCache(limit = DEFAULT_CACHE_LIMIT): PicturePathCache {
+  const entries = new Map<string, string>();
+
+  return {
+    get: (uri) => {
+      const hit = entries.get(uri);
+
+      if (hit === undefined) return undefined;
+      entries.delete(uri);
+      entries.set(uri, hit);
+
+      return hit;
+    },
+    set: (uri, file) => {
+      if (limit <= 0) return;
+
+      if (entries.has(uri)) entries.delete(uri);
+      entries.set(uri, file);
+
+      if (entries.size > limit) {
+        const oldest = entries.keys().next().value;
+
+        if (oldest !== undefined) entries.delete(oldest);
+      }
+    },
+    delete: (uri) => {
+      entries.delete(uri);
+    },
+    clear: () => {
+      entries.clear();
+    },
+    size: () => entries.size,
+  };
+}
+
+export function composerThumbnails(input: {
+  readonly attached: readonly ComposerThumbnailItem[];
+  readonly pending?: readonly PendingPicture[] | undefined;
+  readonly written?: ReadonlyMap<string, WrittenThumbnail> | undefined;
+  readonly kept?: ReadonlyMap<string, string> | undefined;
+}): ReadonlyMap<string, string> {
+  const thumbnails = new Map<string, string>(input.kept ?? []);
+
+  for (const item of input.pending ?? []) {
+    const file = localFileAddress(item.address);
+
+    if (file !== undefined) thumbnails.set(item.name, file);
+  }
+
+  for (const item of input.attached) {
+    const direct = localFileAddress(item.address);
+
+    if (direct !== undefined) {
+      thumbnails.set(item.name, direct);
+      continue;
+    }
+
+    const written = input.written?.get(item.id);
+
+    if (written !== undefined && written.address === item.address) {
+      thumbnails.set(item.name, written.file);
+    }
+  }
+
+  return thumbnails;
 }
 
 export interface ChipPictures {
@@ -58,14 +153,16 @@ function withoutMarkers(words: string, names: ReadonlySet<string>): string {
 export function reservedPictures(
   taken: Iterable<string>,
   ids: readonly string[],
+  addresses?: readonly (string | undefined)[],
 ): readonly PendingPicture[] {
   const names = [...taken];
 
-  return ids.map((id) => {
+  return ids.map((id, index) => {
     const name = nextPictureName(names);
     names.push(name);
+    const address = addresses?.[index];
 
-    return { id, name };
+    return address === undefined ? { id, name } : { id, name, address };
   });
 }
 

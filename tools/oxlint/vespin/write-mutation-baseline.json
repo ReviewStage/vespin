@@ -10,7 +10,7 @@
   "packages/panel/src/tasks/task-delete.ts": 1,
   "packages/panel/src/tasks/use-agent-transcript.ts": 1,
   "packages/panel/src/tasks/use-tasks-tab.ts": 1,
-  "packages/panel/src/tasks/use-terminal-session.ts": 10,
+  "packages/panel/src/tasks/use-terminal-session.ts": 9,
   "packages/panel/src/tasks/use-warm-agent.ts": 2,
   "packages/panel/src/use-active-beat.ts": 1,
   "packages/panel/src/voice-call.tsx": 1

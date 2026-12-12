@@ -21,10 +21,6 @@ const SEAL_PURPOSE = {
   PROVIDER_KEY: { DATA_KEY: "luke/provider-key/data-key", SECRET: "luke/provider-key/key" },
   GITHUB_TOKEN: { DATA_KEY: "luke/github-token/data-key", SECRET: "luke/github-token/token" },
   MAC_LAUNCH: { DATA_KEY: "luke/mac-launch/data-key", SECRET: "luke/mac-launch/secrets" },
-  SANDBOX_FIREWALL: {
-    DATA_KEY: "luke/sandbox-firewall/data-key",
-    SECRET: "luke/sandbox-firewall/entries",
-  },
   CHATGPT_DEVICE_LOGIN: {
     DATA_KEY: "luke/chatgpt-device-login/data-key",
     SECRET: "luke/chatgpt-device-login/codes",
@@ -173,11 +169,6 @@ const decodeSealedColumn = Schema.decodeUnknownResult(Schema.fromJsonString(Seal
 export interface MacLaunchOwner {
   readonly userId: string;
   readonly agentId: string;
-}
-
-export interface FirewallOwner {
-  readonly userId: string;
-  readonly sandboxSessionId: string;
 }
 
 export interface SandboxRequestOwner {
@@ -487,36 +478,6 @@ export function openMacLaunchSecrets(
   );
 
   return secrets === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(secrets);
-}
-
-export function sealFirewallEntries(
-  ring: KeyRing,
-  owner: FirewallOwner,
-  entries: Redacted.Redacted<string>,
-): string {
-  const names = [owner.userId, owner.sandboxSessionId];
-
-  return encodeSealedColumn(sealSecret(ring, SEAL_PURPOSE.SANDBOX_FIREWALL, names, entries));
-}
-
-export function openFirewallEntries(
-  ring: KeyRing,
-  owner: FirewallOwner,
-  column: string,
-): Result.Result<Redacted.Redacted<string>, ProviderKeyUnreadable> {
-  const read = decodeSealedColumn(column);
-
-  if (Result.isFailure(read)) return Result.fail(PROVIDER_KEY_UNREADABLE);
-
-  const entries = openSecret(
-    ring,
-    SEAL_PURPOSE.SANDBOX_FIREWALL,
-    [owner.userId, owner.sandboxSessionId],
-    read.success,
-    read.success.sealed,
-  );
-
-  return entries === undefined ? Result.fail(PROVIDER_KEY_UNREADABLE) : Result.succeed(entries);
 }
 
 function sandboxRequestNames(owner: SandboxRequestOwner): SealNames {

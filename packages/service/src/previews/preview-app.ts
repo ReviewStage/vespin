@@ -15,13 +15,21 @@ import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
+  type PortProxyRefused,
+  portProxyHeaders,
+  proxyRequest,
+} from "../agents/sandbox-port-proxy.js";
+import {
   AgentSandbox,
   type AgentSandboxService,
   PREVIEW_STANDING,
+  type PreviewStanding,
+  type PreviewUnready,
 } from "../agents/terminal/agent-sandbox.js";
 import {
   NOT_RUNNING_HEADER,
   PREVIEW_ORIGIN_HEADER,
+  RELAYED_HEADER,
   STARTING_HEADER,
 } from "../agents/terminal/preview-relay.js";
 import { reachedAgentSession, sandboxOrUpstream } from "../agents/terminal/sandbox-reach.js";
@@ -72,6 +80,7 @@ const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
 ]);
 
 const DROPPED_RESPONSE_HEADERS: ReadonlySet<string> = new Set([
+  RELAYED_HEADER,
   "connection",
   "keep-alive",
   "transfer-encoding",
@@ -397,76 +406,87 @@ function statusAnswer(ready: boolean) {
   });
 }
 
-const serverAnswers = (upstream: string) =>
-  Effect.tryPromise(() => fetch(upstream, { redirect: "manual" })).pipe(
+type PreviewReady = Extract<PreviewStanding, { readonly kind: typeof PREVIEW_STANDING.READY }>;
+
+const RELAY_MISS = { STALE: "stale", DOWN: "down" } as const;
+
+type RelayMiss = (typeof RELAY_MISS)[keyof typeof RELAY_MISS];
+
+const relayed = (
+  ready: PreviewReady,
+  asked: string,
+  init: RequestInit & { duplex?: "half" },
+): Effect.Effect<Response | RelayMiss> =>
+  proxyRequest(ready.proxy, ready.port, asked, init).pipe(
     Effect.map((answered) => {
+      if (answered.headers.has(RELAYED_HEADER)) return answered;
       void answered.body?.cancel();
 
-      return (
-        !answered.headers.has(NOT_RUNNING_HEADER) &&
-        !answered.headers.has(STARTING_HEADER) &&
-        answered.status < HOSTED_HTTP_STATUS.BAD_GATEWAY
-      );
+      return answered.status === HOSTED_HTTP_STATUS.UNAUTHORIZED
+        ? RELAY_MISS.STALE
+        : RELAY_MISS.DOWN;
     }),
-    Effect.orElseSucceed(() => false),
+    Effect.tapError((failure) => Effect.logWarning("a preview's sandbox did not answer", failure)),
+    Effect.orElseSucceed(() => RELAY_MISS.STALE),
   );
 
-const passedOn = (request: Request, upstream: string, origin: string, asked: string) =>
-  Effect.gen(function* () {
-    const headers = new Headers();
+const serverAnswers = (answered: Response) => {
+  void answered.body?.cancel();
 
-    for (const [name, value] of request.headers) {
-      if (!DROPPED_REQUEST_HEADERS.has(name)) headers.set(name, value);
-    }
+  return (
+    !answered.headers.has(NOT_RUNNING_HEADER) &&
+    !answered.headers.has(STARTING_HEADER) &&
+    answered.status < HOSTED_HTTP_STATUS.BAD_GATEWAY
+  );
+};
 
-    const cookies = cookiesBesidePreview(request.headers.get("cookie") ?? "");
+const forwardedInit = (request: Request, origin: string): RequestInit & { duplex?: "half" } => {
+  const headers = new Headers();
 
-    if (cookies !== undefined) headers.set("cookie", cookies);
-    headers.set(PREVIEW_ORIGIN_HEADER, origin);
-    const hasBody = request.method !== HTTP_METHOD.GET && request.method !== "HEAD";
+  for (const [name, value] of request.headers) {
+    if (!DROPPED_REQUEST_HEADERS.has(name)) headers.set(name, value);
+  }
 
-    const init: RequestInit & { duplex?: "half" } = {
-      method: request.method,
-      headers,
-      redirect: "manual",
-      ...(hasBody && { body: request.body, duplex: "half" }),
-    };
+  const cookies = cookiesBesidePreview(request.headers.get("cookie") ?? "");
 
-    const routeOrigin = new URL(upstream).origin;
-    const target = new URL(`${routeOrigin}${asked}`);
+  if (cookies !== undefined) headers.set("cookie", cookies);
+  headers.set(PREVIEW_ORIGIN_HEADER, origin);
+  const hasBody = request.method !== HTTP_METHOD.GET && request.method !== "HEAD";
 
-    if (target.origin !== routeOrigin) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+  return {
+    method: request.method,
+    headers,
+    ...(hasBody && { body: request.body, duplex: "half" }),
+  };
+};
 
-    const answered = yield* Effect.tryPromise(() => fetch(target, init)).pipe(
-      Effect.tapError((failure) =>
-        Effect.logWarning("a preview's sandbox did not answer", failure),
-      ),
-      Effect.mapError(() => HOSTED_REFUSAL.UPSTREAM_ERROR),
-    );
+const passedBack = (request: Request, answered: Response, proxyUrl: string, origin: string) => {
+  if (answered.headers.has(STARTING_HEADER)) return Effect.succeed(wakingPage(request));
 
-    if (answered.headers.has(STARTING_HEADER)) return wakingPage(request);
+  if (answered.headers.has(NOT_RUNNING_HEADER)) return devServerDown(request);
+  const back = new Headers();
 
-    if (answered.headers.has(NOT_RUNNING_HEADER)) return yield* devServerDown(request);
-    const back = new Headers();
+  for (const [name, value] of answered.headers) {
+    if (name === "set-cookie" || DROPPED_RESPONSE_HEADERS.has(name)) continue;
+    back.set(name, value);
+  }
 
-    for (const [name, value] of answered.headers) {
-      if (name === "set-cookie" || DROPPED_RESPONSE_HEADERS.has(name)) continue;
-      back.set(name, value);
-    }
+  for (const cookie of answered.headers.getSetCookie()) back.append("set-cookie", cookie);
 
-    for (const cookie of answered.headers.getSetCookie()) back.append("set-cookie", cookie);
+  for (const [name, value] of Object.entries(NEVER_KEPT)) back.set(name, value);
+  const proxyOrigin = new URL(proxyUrl).origin;
+  const location = answered.headers.get("location") ?? "";
 
-    for (const [name, value] of Object.entries(NEVER_KEPT)) back.set(name, value);
-    const location = answered.headers.get("location") ?? "";
+  if (location.startsWith(proxyOrigin)) {
+    back.set("location", `${origin}${location.slice(proxyOrigin.length)}`);
+  }
 
-    if (location.startsWith(routeOrigin)) {
-      back.set("location", `${origin}${location.slice(routeOrigin.length)}`);
-    }
-
-    return HttpServerResponse.fromWeb(
+  return Effect.succeed(
+    HttpServerResponse.fromWeb(
       new Response(answered.body, { status: answered.status, headers: back }),
-    );
-  });
+    ),
+  );
+};
 
 export interface PreviewProxySeams {
   readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | Sandbox>;
@@ -501,7 +521,9 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
 
     if (sessionId === undefined) return yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NO_SESSION);
 
-    const onSandbox = <A>(call: (agent: AgentSandboxService) => Effect.Effect<A, SandboxError>) =>
+    const onSandbox = <A>(
+      call: (agent: AgentSandboxService) => Effect.Effect<A, SandboxError | PortProxyRefused>,
+    ) =>
       Effect.provide(
         Effect.gen(function* () {
           return yield* sandboxOrUpstream(call(yield* AgentSandbox));
@@ -510,27 +532,48 @@ const proxyEndpoint = (seams: PreviewProxySeams) =>
       );
 
     const status = asked.split("?")[0] === PREVIEW_LINK.STATUS_PATH;
+
+    const unready = (preview: PreviewUnready) =>
+      Effect.gen(function* () {
+        if (preview.kind === PREVIEW_STANDING.NONE)
+          return status
+            ? statusAnswer(true)
+            : yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NOTHING_SHARED);
+
+        if (preview.state === SANDBOX_STATE.STOPPED) {
+          yield* afterResponse(
+            "a preview woke its agent's sandbox",
+            Effect.ignore(onSandbox((agent) => agent.resume(sessionId))),
+          );
+        }
+
+        return status ? statusAnswer(false) : wakingPage(request);
+      });
+
     const preview = yield* onSandbox((agent) => agent.preview(sessionId));
 
-    if (preview.kind === PREVIEW_STANDING.NONE)
-      return status
-        ? statusAnswer(true)
-        : yield* noPreviewFor(request, PREVIEW_PAGE_CAUSE.NOTHING_SHARED);
+    if (preview.kind !== PREVIEW_STANDING.READY) return yield* unready(preview);
+    const target = new URL(asked, preview.proxy.url);
 
-    if (preview.kind === PREVIEW_STANDING.WAKING) {
-      if (preview.state === SANDBOX_STATE.STOPPED) {
-        yield* afterResponse(
-          "a preview woke its agent's sandbox",
-          Effect.ignore(onSandbox((agent) => agent.resume(sessionId))),
-        );
-      }
-
-      return status ? statusAnswer(false) : wakingPage(request);
+    if (target.origin !== new URL(preview.proxy.url).origin) {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }
 
-    if (status) return statusAnswer(yield* serverAnswers(preview.url));
+    const answered = yield* relayed(
+      preview,
+      status ? "/" : asked,
+      status ? { method: HTTP_METHOD.GET } : forwardedInit(request, previewOrigin(sandbox, name)),
+    );
 
-    return yield* passedOn(request, preview.url, previewOrigin(sandbox, name), asked);
+    if (!(answered instanceof Response)) {
+      const stale = answered === RELAY_MISS.STALE;
+
+      return yield* unready(yield* onSandbox((agent) => agent.revivePreview(sessionId, stale)));
+    }
+
+    if (status) return statusAnswer(serverAnswers(answered));
+
+    return yield* passedBack(request, answered, preview.proxy.url, previewOrigin(sandbox, name));
   });
 
 const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: PreviewMember) =>
@@ -554,7 +597,9 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
       seams.sandbox,
     );
 
-    if (preview.kind === PREVIEW_STANDING.READY) return { url: preview.url };
+    if (preview.kind === PREVIEW_STANDING.READY) {
+      return { url: preview.proxy.url, headers: portProxyHeaders(preview.proxy, preview.port) };
+    }
 
     return {
       status:

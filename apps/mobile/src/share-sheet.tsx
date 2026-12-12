@@ -31,6 +31,7 @@ import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 import { APP_VERSION } from "./host/host-provider.js";
 import { useChosenInbox } from "./inbox/inbox-groups.js";
 import { draftPictureUris } from "./share/draft-pictures.js";
+import { clearManagerSuggestions } from "./share-suggestion.js";
 import { useAgentWindowRead, useRecentTasksRead, useTaskWindowRead } from "./tasks/task-windows.js";
 
 const SHARE_SERVICE = {
@@ -212,6 +213,7 @@ export function useShareSheetSignOut(): void {
       removeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT);
       removeAppGroupFile(APP_GROUP_FILE.SHARE_DRAFT);
       removeDraftPictures();
+      clearManagerSuggestions();
     }
 
     signedInBefore.current = accountId;

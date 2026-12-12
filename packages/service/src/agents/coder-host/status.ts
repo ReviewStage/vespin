@@ -164,7 +164,6 @@ const FAILURE_WORDS: readonly (readonly [AgentFailure, readonly string[]])[] = [
     AGENT_FAILURE.SANDBOX,
     [
       REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE,
-      REPOSITORY_REFUSAL.NO_FIREWALL,
       REPOSITORY_REFUSAL.CHECKOUT_FAILED,
       HOST_VM_AWAY_DETAIL,
     ],

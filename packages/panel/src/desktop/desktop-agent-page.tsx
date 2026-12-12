@@ -298,7 +298,7 @@ function OwnAgentHead({
   const actions = useAgentActions(agent, agents, {
     label,
     shown,
-    terminals: { onOpenTerminal: undefined },
+    terminals: {},
     onDeleted: away?.onPress,
     faceIn: away === undefined ? FACE_IN.EDITOR : FACE_IN.PANEL,
   });
@@ -942,7 +942,6 @@ function OwnAgentPage({
                 focused={sideFocused}
                 onOpenTarget={openTarget}
                 phone={away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }}
-                taskOfTab={tasks}
                 thread={thread}
               />
             )}

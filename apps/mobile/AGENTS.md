@@ -201,7 +201,7 @@ React Native's `WebSocket` with the bearer header, and the service at
 build time. The screens read the document as the panel does, with
 `useQuery({ ...appStateQuery, select })` (`src/host/app-state-query.ts`) and
 the selects of `@repo/host/app-state-reads`, and send acts on the host's act
-port, served in-process over `src/host/in-process-channel.ts` in place of a
+port, served in-process over `@repo/host/act-port`'s `in-process-channel.ts` in place of a
 `MessageChannel`.
 
 The account is the desktop's OAuth source signed in as the `ios` client

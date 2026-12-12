@@ -217,8 +217,10 @@ export function repliesWords(count: number): string {
   return countWords(count, REPLY_NOUN);
 }
 
-export function threadButtonWords(count: number, drafted: boolean): string {
-  if (!drafted) return count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count);
+export function threadButtonWords(count: number, drafted: boolean, open = false): string {
+  const showDraft = drafted && !open;
+
+  if (!showDraft) return count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count);
 
   return count === 0
     ? CHAT_THREAD_WORDS.DRAFT
@@ -330,8 +332,12 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_SHOW: "Edited. Show earlier versions",
   HISTORY_FAILED: "Could not read the earlier versions.",
   HISTORY_NONE: "No earlier versions were kept for this message.",
+  HISTORY_CURRENT: "Current",
   HISTORY_ORIGINAL: "Original",
   HISTORY_DELETED: "This version was deleted.",
+  HISTORY_DIFF: "Diff",
+  HISTORY_FULL: "Full",
+  HISTORY_VIEW: "Version view",
   HISTORY_CLOSE: "Close",
   HISTORY_OLDER: "Older version",
   HISTORY_NEWER: "Newer version",

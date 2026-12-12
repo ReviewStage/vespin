@@ -14,7 +14,7 @@ import {
   useTaskListRow,
 } from "../task-list-collections.js";
 import { agentActor } from "./agent-model.js";
-import { PAGE_SANDBOX } from "./page-pane.js";
+import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { useKnownNames } from "./use-known-names.js";
 import { useOpenPlace } from "./use-open-link.js";

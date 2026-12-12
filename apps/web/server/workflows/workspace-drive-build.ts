@@ -1,23 +1,61 @@
-import type { DriveBuilder, DriveRound } from "@repo/service/agents/workspace-drive-build";
+import type {
+  DriveBuilder,
+  DriveBuilt,
+  DriveRound,
+} from "@repo/service/agents/workspace-drive-build";
+import {
+  DRIVE_BASE_MISSING,
+  type DriveBaseMissing,
+  type DriveWaitingForBase,
+} from "@repo/service/agents/workspace-drive-build-vocabulary";
 import { sleep } from "workflow";
 import { workflowSteps } from "./workflow-steps.js";
 
 const ROUNDS = 3;
 
+const BASE_WAITS = 12;
+
 function pollDelay(poll: number): number {
   return Math.min(60, 10 + 5 * poll) * 1000;
 }
 
-async function driveBuildOpened(workspaceId: string): Promise<DriveBuilder | null> {
+async function driveBuildOpened(
+  workspaceId: string,
+  whenBaseMissing: DriveBaseMissing,
+): Promise<DriveBuilder | DriveWaitingForBase | null> {
   "use step";
 
-  return workflowSteps().driveBuildOpened(workspaceId);
+  return workflowSteps().driveBuildOpened(workspaceId, whenBaseMissing);
 }
 
-async function driveRoundStarted(builder: DriveBuilder, round: number): Promise<DriveRound | null> {
+function waitingForBase(
+  opened: DriveBuilder | DriveWaitingForBase | null,
+): opened is DriveWaitingForBase {
+  return opened !== null && "waitingForBase" in opened;
+}
+
+async function builderOnceBaseReady(workspaceId: string): Promise<DriveBuilder | null> {
+  let opened = await driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT);
+
+  for (let wait = 1; waitingForBase(opened); wait += 1) {
+    await sleep(pollDelay(wait));
+    opened = await driveBuildOpened(
+      workspaceId,
+      wait < BASE_WAITS ? DRIVE_BASE_MISSING.WAIT : DRIVE_BASE_MISSING.FAIL,
+    );
+  }
+
+  return opened;
+}
+
+async function driveRoundStarted(
+  builder: DriveBuilder,
+  round: number,
+  landed: readonly string[],
+): Promise<DriveRound | null> {
   "use step";
 
-  return workflowSteps().driveRoundStarted(builder, round);
+  return workflowSteps().driveRoundStarted(builder, round, landed);
 }
 
 async function driveRoundPolled(builder: DriveBuilder, round: DriveRound): Promise<DriveRound> {
@@ -26,22 +64,25 @@ async function driveRoundPolled(builder: DriveBuilder, round: DriveRound): Promi
   return workflowSteps().driveRoundPolled(builder, round);
 }
 
-async function driveBuildClosed(workspaceId: string): Promise<void> {
+async function driveBuildClosed(workspaceId: string, built: DriveBuilt | null): Promise<void> {
   "use step";
 
-  return workflowSteps().driveBuildClosed(workspaceId);
+  return workflowSteps().driveBuildClosed(workspaceId, built);
 }
 
 export async function workspaceDriveBuild(workspaceId: string): Promise<void> {
   "use workflow";
 
+  let built: DriveBuilt | null = null;
+
   try {
-    const builder = await driveBuildOpened(workspaceId);
+    const builder = await builderOnceBaseReady(workspaceId);
 
     if (builder === null) return;
+    built = { builder, landed: [] };
 
     for (let round = 1; round <= ROUNDS; round += 1) {
-      let copying = await driveRoundStarted(builder, round);
+      let copying = await driveRoundStarted(builder, round, built.landed);
 
       if (copying === null) return;
 
@@ -50,9 +91,11 @@ export async function workspaceDriveBuild(workspaceId: string): Promise<void> {
         copying = await driveRoundPolled(builder, copying);
       }
 
+      built = { builder, landed: [...built.landed, ...copying.landed] };
+
       if (copying.builderGone) return;
     }
   } finally {
-    await driveBuildClosed(workspaceId);
+    await driveBuildClosed(workspaceId, built);
   }
 }

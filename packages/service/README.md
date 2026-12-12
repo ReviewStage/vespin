@@ -164,8 +164,8 @@ only its `Co-authored-by` line (`agentCoAuthor` in
 through its task's workspace, read afresh at each use, so an installation
 suspended, removed, or reinstalled decides the very next read.
 
-An agent on a member's own machine (a host) reaches GitHub without the
-sandbox's firewall, and the service hands it no GitHub token: its host runs
+An agent on a member's own machine (a host) is handed no GitHub token by the
+service, as a sandbox's agent is: its host runs
 every agent in a repository on the machine's own GitHub sign-in, the machine
 user's `gh` login, Git credential helper and settings, and SSH keys and agent.
 **Such an agent acts as whoever is signed in on that machine, with everything
@@ -640,8 +640,7 @@ catalog id into the id the provider's own API takes — model calls go to
 Anthropic and OpenAI directly on the account's own keys, or Vespin's for a title, never through the gateway — so
 `anthropic/claude-opus-5.5` is `claude-opus-5-5` and an OpenAI id is the
 catalog's after its prefix. `src/providers/model-catalog.test.ts` reads the catalog
-through a scripted gateway and the test clock; `src/accounts/models-procedures.test.ts`
-answers the route over a fixed catalog, byte for byte as the old group did.
+through a scripted gateway and the test clock.
 
 ## Accounts' own sounds
 
@@ -751,8 +750,8 @@ Preview holds one; every other account is left on its own keys, as in
 production. Wherever an admin's own API key for that provider is missing
 or does not open, the stand-in pays instead (`src/accounts/own-api-key.ts`):
 Start counts it as an API key, a Claude Code or Codex cloud agent on an
-API key launches on it, held at its sandbox's firewall as an account's key
-is, and the calls beside an agent (chapters, a replay's summary, dictation)
+API key launches on it, in its runner's environment as an account's key is,
+and the calls beside an agent (chapters, a replay's summary, dictation)
 spend it. It never reaches a member's Mac, in a host VM or a folder: Start
 and launch read one key environment for the agent's place
 (`keyEnvironmentOn`), so a host VM Start whose only API key is the stand-in
@@ -785,10 +784,11 @@ by `src/github/github-token-procedures.ts`) the same way, and answers counts: th
 moved, already current, changed meanwhile, and unreadable. Run it again
 until nothing is changed meanwhile; once nothing names the old version,
 and a day and an hour has passed since, drop it from the list and redeploy.
-The wait is for the swaps a runner's launch keeps at its sandbox's firewall
-(`sandbox_firewall`), sealed under the ring for as long as the launch runs, which the rewrap
-does not move and no running session holds past a day and an hour after its last write; a row
-older than that is a stopped session's, which nothing reads again. The rewrap
+The wait is for a release still serving that kept a runner launch's swaps
+in `sandbox_firewall`, sealed under the ring, which the rewrap does not
+move; no release since `20261204204105_sandbox_firewall_undeclare` writes or
+reads one, and a row is a stopped session's a day and an hour after its last
+write. The rewrap
 does not move a workspace's environment variables (`workspace_environment_variable`)
 either, and its counts leave them out: before dropping a version, check that
 `select count(*) from workspace_environment_variable where key_version = <old>`
@@ -956,20 +956,11 @@ more than one sees exactly what it saw before:
   though Vespin no longer uses it. Deleting the account revokes every
   provider's grant the same way.
 - `GET /api/account/integrations/{provider}/tools` answers the tools the
-  provider's server offers the account's agents, `{ tools: [{ name, title?,
-  description, annotations?, parameters? }] }`, for the composer's MCP
-  popover and Settings › Connected accounts. It reads them as an MCP client does
+  provider's server offers the account's agents, `{ tools: [{ name,
+  description }] }`, or the problem why it listed none. It reads them as an MCP client does
   (`src/integrations/mcp-tools.ts`: `initialize`, then `tools/list` page by
   page, JSON or event-stream answers), with the account's token from
-  Connect. A title is the tool's own, else its annotations', the spec's
-  order; a description is kept whole up to 8,000 characters; the hints are
-  kept as the server spelled them; and the parameters are the input
-  schema's top-level arguments, gathered through `allOf` and its own
-  `$defs` references, each its name, its type in a few words,
-  whether it is required, and its description, values, and default where
-  the schema gives them, the required first and 64 at most, and none at all where the schema
-  cannot be read as an object's (`src/integrations/mcp-tool-parameters.ts`).
-  None of it is what a model is handed. It is held in the instance's memory
+  Connect. A description is kept whole up to 8,000 characters. It is held in the instance's memory
   for five minutes per account and connection. An account not connected is
   refused as unavailable before any token is read.
 - `GET /api/account/integrations/connected` is where Connect returns the
@@ -1526,7 +1517,8 @@ instructions show it the mention of every kind it names, under its own
 task's link, so its replies, Inbox items, and description notes draw them as chips.
 A line from another agent hands the agent it reaches no MCP server it
 mentions, since an agent's servers are its developer's to switch.
-`gh` and `git` run through the shell, authenticated at the firewall.
+`gh` and `git` run through the shell, authenticated by the GitHub token
+written into the agent's home (`src/agents/github-credential.ts`).
 
 A Claude Code agent's worker is the runner's one declared subagent
 (`CLAUDE_CODE_WORKER`, in `@repo/agent-runner`): it runs on the agent's own
@@ -1543,10 +1535,9 @@ model call's. A cloud agent's credential is settled at the Start as its payer
 (`AGENT_PAYER`): the developer's Claude or ChatGPT plan where Settings has
 it on for agents, otherwise the account's own API key for the model's
 provider, and a Start with neither is refused. Each is opened from its sealed row under
-`PROVIDER_KEY_ENCRYPTION_KEYS` and set at the sandbox's
-firewall as a placeholder swap (`src/agents/sandbox-firewall.ts`), as the
-runner's bearer is, the runner's environment holding only the placeholder
-minted for the launch. A Codex
+`PROVIDER_KEY_ENCRYPTION_KEYS` and handed to the runner in its launch's
+environment, as the runner's bearer is, never in its config or a line it
+pulls. A Codex
 agent on a ChatGPT plan asks the service for the plan's access token as it
 needs one (`src/agents/native-events/runner-token-app.ts`), to sign Codex in
 on host-supplied ChatGPT tokens and to answer Codex's refresh after a 401, so
@@ -1556,10 +1547,9 @@ the service. A local agent runs on its machine's own Claude Code or Codex login
 launch carries none; a turn that login refused fails as
 `AGENT_FAILURE.MACHINE_SIGN_IN`, which says to sign in on that machine.
 Neither harness runs a
-command sandbox of its own, in a sandbox or on a host, so in a sandbox the
-firewall is what keeps a credential from the agent's commands: they can read
-the placeholders, each good only through that sandbox's firewall, and never
-the value it swaps in. Codex's commands inherit neither the bearer nor its credential's
+command sandbox of its own, in a sandbox or on a host, so the agent's commands
+in a sandbox can read every credential its launch holds: the model's key or
+plan token, the runner's bearer, and the GitHub token in its home. Codex's commands inherit neither the bearer nor its credential's
 variable (`shell_environment_policy`). The deployment holds one model key of
 its own, Vespin's Anthropic key for titles (`TITLE_ANTHROPIC_API_KEY`), and
 every title, an agent's, its task's, or an inbox thread's, runs on it, on
@@ -1579,24 +1569,37 @@ model. An account that saved no API key, as one on a plan alone, has its
 replays carried without a summary.
 
 The sandbox is one Vercel Sandbox per agent
-(`src/agents/machine/sandbox-machine.ts`), booted from the agents' custom image
-(`apps/web/agent-image/Dockerfile`: Node, git, pnpm, Python, Playwright's
-Chromium, Claude Code, Codex, `gh`, and the runner itself), which CI pushes
-to the project's registry before the deploy that names it, and kept alive
-while the runner reports. The runner starts as the SDK's own `agent` user
-(`createUser`, `asUser`), whose environment the SDK writes on `sudo`'s
-command line, so the placeholders in it are readable there by any process in
+(`src/agents/machine/sandbox-machine.ts`), booted from the agents' base
+snapshot and kept alive while the runner reports. The base snapshot is a
+blank sandbox that `apps/web/agent-image/provision.sh` provisioned (Node, git,
+pnpm, Python, Playwright's Chromium, Claude Code, Codex, `gh`, and the `agent`
+user), then snapshotted; `src/agents/base-snapshots.ts` builds it on a queue
+for the active provider alone, keyed in Postgres's `base_snapshot` by the
+provider, the hash of the files `provision.sh` installs (never the runner,
+which every launch uploads), and the size. While a new hash builds, launches
+boot from the provider's newest ready one; only a provider with none ready
+waits for its first. A launch that finds its snapshot expired marks it so and
+asks for it to be built again. The runner starts as the `agent` user
+(`asUser`), whose environment the SDK writes on `sudo`'s
+command line, so the credentials in it are readable there by any process in
 the sandbox while it runs. As it opens, the agent's repository is
 checked out at its default branch, from the workspace's snapshot of the
-repository where one stands or by a whole clone through the firewall-scoped
-clone of `repository-shell.ts` (`cloneRepository`), on a token
+repository where one stands or by a whole clone through `repository-shell.ts`
+(`cloneRepository`), whose command alone carries the token as a git header held
+to that repository, on a token
 `repositoryWriteToken` mints for that one repository with contents and pull
 requests write, plus checks, statuses, and Actions read where the
 installation has granted the App those (`CI_READ_PERMISSIONS`; a mint naming
 a permission the installation never granted fails whole, so they are asked
-only where granted). The token is set at the firewall for the session's own
-`gh` and `git`, never in the sandbox's filesystem or environment, and is
-minted again at each launch and each message to a running runner. Who the
+only where granted). The token is minted again at each launch and each
+message to a running runner and written into the agent's home
+(`src/agents/github-credential.ts`, through `writeHomeFiles`), replacing the
+one before: `~/.config/vespin/github-token`, which the image's `gh` reads,
+and `~/.config/vespin/github.gitconfig`, an `http.extraheader` the image's
+`/etc/gitconfig` includes, on all of GitHub for the App's token and on the
+repository's own address for a member's. It is never renewed within a turn,
+so a turn longer than the token's hour cannot push until the next message,
+and nothing of it is kept in the store. Who the
 agent writes as is settled once, as its first session starts, and kept on its
 row (`coder-host/checkout.ts`, `AGENT_AUTHOR`). It writes as its requester:
 the member its first origin with one names (`@repo/database/models/origins`),
@@ -1616,7 +1619,7 @@ agent opens its pull request with `open_pull_request`
 own GitHub App token where the agent writes as them, in one
 `POST /repos/{owner}/{name}/pulls` on the agent's repository, and with the
 App's token otherwise; where GitHub refuses the requester's token the App
-opens it in their place and the row records why. No developer's token stands at the firewall, because the sandbox is the
+opens it in their place and the row records why. No developer's GitHub App token is written into the sandbox, because the sandbox is the
 workspace's: any member may steer the agent or open a terminal in it. The
 session's instructions say whether the CI read was granted
 (`repositoryCiReadable`): where it was, the agent watches its pull request's
@@ -1632,7 +1635,7 @@ conversation's lock, so an agent's turns land as `turns` rows naming its model
 and effort and its `messages` rows as `UIMessage`s, and a batch posted again
 writes nothing twice; and it takes the developer's lines from
 `/api/agents/runner-lines` (`runner-lines-app.ts`), a held read woken through
-Sync. The sandbox, its credential on the firewall, stops as soon as its turn
+Sync. The sandbox stops as soon as its turn
 ends unless an open chat, a Terminal, the browser, a shared port, or a
 repository copy holds it (`AGENT_SANDBOX_BEAT_KIND` and the terminal rows)
 (`sandboxStoppedIfUnheld` in `src/agents/coder-host/runner-sessions.ts`);
@@ -1889,7 +1892,6 @@ call, the whole run is bounded by `CHAPTERS_BOUNDS.TIMEOUT`, and a failure is
 one of the store's `PULL_REQUEST_CHAPTERS_FAILURE` kinds, logged by its kind alone. The prompt,
 ReviewStage's rules in one pass, and the diff laid out as stage-cli's `prep`
 lays it out are `src/chapters/chapters-prompt.ts`.
-`src/chapters/chapters-generator.test.ts` answers it over a scripted model.
 
 ## The member MCP server
 
@@ -2669,16 +2671,11 @@ a task deleted meanwhile, which a save never recreates because it is an
 `update` over the row that stands, and a store that could not be reached,
 each leaving the prior document in place.`src/tasks/tasks.test.ts` and `apps/web/tests/tasks-app.test.ts` hold both halves
 against a real dialect.
-**One tool registry** (`src/agents/agent-runtime/tools.ts`). Every tool
-Vespin offers either of its two agents is named once there, with the roles it
-serves: the agent and its worker.
-What each is offered is derived from it: each role's stored set names
-every tool the role is offered, the ones only eve's agents were offered
-among them, so a transcript an eve agent wrote reads back. A tool's
-module takes its name from the registry, so the registry imports none and
-every module may import it. The tools eve injected of its own (`task_wait`,
-`task_cancel`, `connection_search`, `connection_execute`) were eve's, and
-are not listed.
+**One tool name set** (`AGENT_TOOL` in `@repo/features`'s
+`agent-tools.ts`). Every tool Vespin offers its agents is named once there,
+and every module takes the name from it. The names only eve's agents used
+(`EVE_TOOL`, `CONNECTION_TOOL`) and the retired ones (`RETIRED_TOOL`) stay
+beside it, so a transcript that names them reads back.
 
 An agent's harness finds the skills its repository keeps in its own
 checkout, as Claude Code and Codex look for them, and, in the cloud, the

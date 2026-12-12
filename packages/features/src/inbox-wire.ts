@@ -1191,6 +1191,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   revision: EffectSchema.optionalKey(countedNumber),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
+  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments, answers }) =>
@@ -1266,6 +1267,7 @@ export const inboxItemHomeSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
   workspaceId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type InboxItemHome = typeof inboxItemHomeSchema.Type;

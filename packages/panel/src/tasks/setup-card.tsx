@@ -65,7 +65,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { type SettingWrite, settingMutation } from "../act-mutations.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
-import { GRANT_OUTCOME, useIntegrationGrant } from "../integration-grant.js";
+import { GRANT_OUTCOME, type GrantOutcome, useIntegrationGrant } from "../integration-grant.js";
 import { type IntegrationStatuses, useIntegrationStatuses } from "../integration-statuses.js";
 import { useOpenSettings } from "../open-settings.js";
 import { settingsPageOf } from "../settings/pages.js";
@@ -310,10 +310,7 @@ type SetupConnect = {
   readonly rejection: string | undefined;
 };
 
-function rejectionOf(
-  provider: IntegrationProvider,
-  outcome: (typeof GRANT_OUTCOME)[keyof typeof GRANT_OUTCOME],
-): string | undefined {
+function rejectionOf(provider: IntegrationProvider, outcome: GrantOutcome): string | undefined {
   switch (outcome) {
     case GRANT_OUTCOME.BEGUN:
       return undefined;

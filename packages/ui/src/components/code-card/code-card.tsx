@@ -150,6 +150,7 @@ export function CodeCard({
   rows,
   copied = code,
   actions,
+  foot,
   label,
   data,
   copy,
@@ -161,6 +162,7 @@ export function CodeCard({
   rows?: readonly CodeRow[] | undefined;
   copied?: string | undefined;
   actions?: ReactNode;
+  foot?: ReactNode;
   label?: string | undefined;
   data?: Readonly<Record<`data-${string}`, string>> | undefined;
   copy: (text: string) => Promise<void>;
@@ -233,6 +235,11 @@ export function CodeCard({
           </TextButton>
         </div>
       ) : null}
+      {foot === undefined ? null : (
+        <div className="ui-code-card-foot flex min-w-0 items-center justify-between gap-control-gap border-t border-border px-list-inset py-tight-gap text-caption">
+          {foot}
+        </div>
+      )}
     </Card>
   );
 }

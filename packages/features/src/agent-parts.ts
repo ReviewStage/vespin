@@ -23,7 +23,10 @@ import {
   GOAL_PART,
   type GoalNotice,
   GoalNoticeSchema,
+  isToolPartState,
   SESSION_CLEARED_PART,
+  TOOL_PART_STATE,
+  type ToolPartState,
   USAGE_LIMIT_PART,
   UsageLimitAnswerSchema,
   type UsageLimitNotice,
@@ -52,7 +55,6 @@ import { drawnCall } from "./native-tool-calls.js";
 import { formatBytes } from "./number-format.js";
 import { type OutOfMemory, outOfMemoryOf } from "./out-of-memory-wire.js";
 import { cardTitle } from "./plain-words.js";
-import { TOOL_STATE, type ToolState } from "./tool-call-block.js";
 import {
   type CallMachine,
   callMachineOf,
@@ -84,8 +86,6 @@ export const AGENT_PART = {
 } as const;
 
 const TOOL_PART_TYPE_PREFIX = "tool-";
-
-const isToolState = Schema.is(Schema.Literals(Object.values(TOOL_STATE)));
 
 export type AgentPartCut = Omit<PartCut, "field"> & { readonly messageId: string };
 
@@ -145,7 +145,7 @@ export type AgentPart =
       readonly kind: typeof AGENT_PART.TOOL;
       readonly tool: string;
       readonly callId: string;
-      readonly state: ToolState;
+      readonly state: ToolPartState;
       readonly input: WireValue | undefined;
       readonly output: WireValue | undefined;
       readonly errorText: string | undefined;
@@ -157,12 +157,12 @@ export type AgentPart =
   | { readonly kind: typeof AGENT_PART.OTHER }
   | { readonly kind: typeof AGENT_PART.ARRIVED; readonly line: AgentTranscriptMessage };
 
-function toolState(value: WireValue | undefined, errorText: WireValue | undefined): ToolState {
-  if (isToolState(value)) return value;
+function toolState(value: WireValue | undefined, errorText: WireValue | undefined): ToolPartState {
+  if (!isWireString(value)) return TOOL_PART_STATE.INPUT_AVAILABLE;
 
-  if (!isWireString(value)) return TOOL_STATE.INPUT_AVAILABLE;
+  if (isToolPartState(value)) return value;
 
-  return isWireString(errorText) ? TOOL_STATE.OUTPUT_ERROR : TOOL_STATE.OUTPUT_AVAILABLE;
+  return isWireString(errorText) ? TOOL_PART_STATE.OUTPUT_ERROR : TOOL_PART_STATE.OUTPUT_AVAILABLE;
 }
 
 export function agentPart(part: WireValue): AgentPart {
@@ -537,23 +537,23 @@ export function nativeSubagent(
   return part.tool === CLAUDE_CODE_TOOL.AGENT;
 }
 
-export function workerToolState(status: AgentStatus): ToolState {
+export function workerToolState(status: AgentStatus): ToolPartState {
   switch (status) {
     case AGENT_STATUS.STARTING:
     case AGENT_STATUS.RUNNING:
-      return TOOL_STATE.INPUT_AVAILABLE;
+      return TOOL_PART_STATE.INPUT_AVAILABLE;
     case AGENT_STATUS.FAILED:
-      return TOOL_STATE.OUTPUT_ERROR;
+      return TOOL_PART_STATE.OUTPUT_ERROR;
     case AGENT_STATUS.COMPLETED:
     case AGENT_STATUS.CANCELED:
-      return TOOL_STATE.OUTPUT_AVAILABLE;
+      return TOOL_PART_STATE.OUTPUT_AVAILABLE;
   }
 }
 
-export function workerStatusOf(state: ToolState): AgentStatus {
-  if (state === TOOL_STATE.OUTPUT_AVAILABLE) return AGENT_STATUS.COMPLETED;
+export function workerStatusOf(state: ToolPartState): AgentStatus {
+  if (state === TOOL_PART_STATE.OUTPUT_AVAILABLE) return AGENT_STATUS.COMPLETED;
 
-  return state === TOOL_STATE.OUTPUT_ERROR ? AGENT_STATUS.FAILED : AGENT_STATUS.RUNNING;
+  return state === TOOL_PART_STATE.OUTPUT_ERROR ? AGENT_STATUS.FAILED : AGENT_STATUS.RUNNING;
 }
 
 export function callUsageLimit(
@@ -624,13 +624,14 @@ const AGENT_READING: RowReading<AgentPart> = {
   },
   running: (part) =>
     part.kind === AGENT_PART.TOOL &&
-    (part.state === TOOL_STATE.INPUT_STREAMING || part.state === TOOL_STATE.INPUT_AVAILABLE),
+    (part.state === TOOL_PART_STATE.INPUT_STREAMING ||
+      part.state === TOOL_PART_STATE.INPUT_AVAILABLE),
 };
 
-const NO_WORKERS: ReadonlyMap<string, ToolState> = new Map();
+const NO_WORKERS: ReadonlyMap<string, ToolPartState> = new Map();
 
 interface AgentTurnPlace {
-  readonly workers?: ReadonlyMap<string, ToolState>;
+  readonly workers?: ReadonlyMap<string, ToolPartState>;
   readonly arrived?: readonly AgentTranscriptMessage[];
   readonly delegated?: boolean;
 }
@@ -652,7 +653,7 @@ export function isShownSet(part: AgentPart): part is ToolPart {
   return (
     part.kind === AGENT_PART.TOOL &&
     isShowMediaTool(part.tool) &&
-    part.state === TOOL_STATE.OUTPUT_AVAILABLE &&
+    part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
     isRecord(part.output) &&
     part.output.status === ACTION_RESULT_STATUS.ACCEPTED
   );
@@ -669,13 +670,13 @@ function keptRecording(part: AgentPart): boolean {
 function refusedSet(part: AgentPart): ToolPart | undefined {
   if (part.kind !== AGENT_PART.TOOL || !isShowMediaTool(part.tool)) return undefined;
 
-  if (part.state !== TOOL_STATE.OUTPUT_AVAILABLE || !isRecord(part.output)) return undefined;
+  if (part.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE || !isRecord(part.output)) return undefined;
   const reason = part.output.reason;
 
   if (part.output.status !== ACTION_RESULT_STATUS.REJECTED || !isWireString(reason))
     return undefined;
 
-  return { ...part, state: TOOL_STATE.OUTPUT_ERROR, errorText: reason };
+  return { ...part, state: TOOL_PART_STATE.OUTPUT_ERROR, errorText: reason };
 }
 
 function listOf(value: UnparsedWireValue, key: string): readonly WireValue[] {
@@ -713,7 +714,7 @@ function drawnOf(parts: readonly AgentPart[]): readonly AgentPart[] {
     if (
       part.kind === AGENT_PART.TOOL &&
       part.tool === CONNECTION_TOOL.EXECUTE &&
-      part.state !== TOOL_STATE.OUTPUT_ERROR &&
+      part.state !== TOOL_PART_STATE.OUTPUT_ERROR &&
       ran.has(part.callId)
     ) {
       continue;
@@ -781,7 +782,7 @@ export function endTurnSummary(parts: readonly AgentPart[]): string | undefined 
 
   if (
     ended?.kind !== AGENT_PART.TOOL ||
-    ended.state !== TOOL_STATE.OUTPUT_AVAILABLE ||
+    ended.state !== TOOL_PART_STATE.OUTPUT_AVAILABLE ||
     !isRecord(ended.output) ||
     ended.output.status !== ACTION_RESULT_STATUS.ACCEPTED ||
     !isRecord(ended.input)
@@ -815,7 +816,8 @@ export function agentRows(
         : AGENT_READING.part(part),
     running: (part) =>
       AGENT_READING.running(part) ||
-      (part.kind === AGENT_PART.TOOL && workers.get(part.callId) === TOOL_STATE.INPUT_AVAILABLE),
+      (part.kind === AGENT_PART.TOOL &&
+        workers.get(part.callId) === TOOL_PART_STATE.INPUT_AVAILABLE),
   };
 
   return turnRows(parts, reading, { moving, delegated });

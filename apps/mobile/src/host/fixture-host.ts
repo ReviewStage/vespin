@@ -118,6 +118,7 @@ import {
   topChiefOfStaffAppState,
   topLandingFollowed,
   topThreadGapLanding,
+  turnChangesAppState,
   viewChoicesAppState,
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
@@ -409,6 +410,8 @@ const SUGGESTION_ON = new WeakSet<object>();
 const EMPTY_TASKS = new WeakSet<object>();
 
 const NO_CHIEF_OF_STAFF = new WeakSet<object>();
+
+const TURN_CHANGES_ON = new WeakSet<object>();
 
 const INBOX_PRIORITY = new WeakSet<object>();
 
@@ -857,6 +860,7 @@ export function stageFixture(
   pullRequestChips = false,
   emptyTasks = false,
   noChiefOfStaff = false,
+  turnChanges = false,
   inboxPriority = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
@@ -866,6 +870,8 @@ export function stageFixture(
   if (emptyTasks) EMPTY_TASKS.add(state);
 
   if (noChiefOfStaff) NO_CHIEF_OF_STAFF.add(state);
+
+  if (turnChanges) TURN_CHANGES_ON.add(state);
 
   if (inboxPriority) INBOX_PRIORITY.add(state);
 
@@ -992,7 +998,9 @@ export function stageFixture(
     ? withSuggestion(laid, SUGGESTION_SENT.get(state))
     : laid;
 
-  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(suggested) : suggested;
+  const turned = TURN_CHANGES_ON.has(state) ? turnChangesAppState(suggested) : suggested;
+
+  const staged = EMPTY_TASKS.has(state) ? withSetupFinished(turned) : turned;
 
   const landed = heldReadManagers(
     flippedMarksList(landedTasksList(listed.lists, landedRows), FLIPPED_MARKS.get(state) ?? 0),

@@ -22,6 +22,7 @@ const OPEN_NOTHING = (): void => undefined;
 function PromptField({
   value,
   label,
+  placeholder,
   rows,
   invalid,
   skills,
@@ -32,6 +33,7 @@ function PromptField({
 }: {
   value: string;
   label: string;
+  placeholder: string;
   rows: number;
   invalid: boolean;
   skills: SkillSource | undefined;
@@ -45,7 +47,7 @@ function PromptField({
   const box = useMessageBox({
     draft: useHandedWords(value),
     setDraft: onChange,
-    placeholder: AUTOMATION_EDITOR_WORDS.PROMPT_PLACEHOLDER,
+    placeholder,
     label,
     maxLength: AUTOMATION_BOUNDS.MAX_PROMPT_CHARS,
     onSubmit: onSave,
@@ -82,6 +84,7 @@ export function AutomationPrompt({
   disabledServers,
   value,
   label,
+  placeholder = AUTOMATION_EDITOR_WORDS.PROMPT_PLACEHOLDER,
   rows,
   invalid,
   onChange,
@@ -92,6 +95,7 @@ export function AutomationPrompt({
   disabledServers: readonly string[];
   value: string;
   label: string;
+  placeholder?: string | undefined;
   rows: number;
   invalid: boolean;
   onChange: (text: string) => void;
@@ -117,6 +121,7 @@ export function AutomationPrompt({
         <PromptField
           value={value}
           label={label}
+          placeholder={placeholder}
           rows={rows}
           invalid={invalid}
           skills={skills}

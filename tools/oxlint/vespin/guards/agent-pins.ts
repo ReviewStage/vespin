@@ -7,9 +7,9 @@ import { loadModule, type RepositoryGuard, readJson, record, text } from "./guar
 const SDK = "@anthropic-ai/claude-agent-sdk";
 const CURSOR_SDK = "@cursor/sdk";
 const RUNNER = "packages/agent-runner";
-const DOCKERFILE = "apps/web/agent-image/Dockerfile";
 const HOST_DOCKERFILE = "apps/web/agent-image/host.Dockerfile";
 const PROVISION = "apps/web/agent-image/provision.sh";
+const CLOUD_PROVISION = "apps/web/agent-image/cloud-provision.sh";
 const HOST_IMAGE_PIN = "apps/web/agent-image/host-image.json";
 const HOST_IMAGE_DIGEST = /^ghcr\.io\/[a-z0-9-]+\/agent-image@sha256:[0-9a-f]{64}$/u;
 const SHA256_HEX = /^[0-9a-f]{64}$/u;
@@ -58,7 +58,7 @@ interface AgentPins {
   readonly agyBuilds: readonly HostCliPin[];
   readonly pinnedAgy: string;
   readonly agyUsageReadAt: string;
-  readonly imageArgs: Readonly<Record<string, string>>;
+  readonly cloudProvisionPins: Readonly<Record<string, string>>;
   readonly provisionPins: Readonly<Record<string, string>>;
   readonly hostNodeDownloads: readonly NodeDownload[];
   readonly hostDockerfile: string;
@@ -127,7 +127,7 @@ function pinProblems(pins: AgentPins): readonly string[] {
     PLAYWRIGHT_VERSION: pins.pinnedPlaywright,
   };
   for (const [arg, pin] of Object.entries(IMAGE_ARGS) as [keyof typeof IMAGE_ARGS, string][]) {
-    differ(`${DOCKERFILE}'s ${arg} against ${pin}`, pins.imageArgs[arg], pinned[arg]);
+    differ(`${CLOUD_PROVISION}'s ${arg} against ${pin}`, pins.cloudProvisionPins[arg], pinned[arg]);
     differ(`${PROVISION}'s ${arg} against ${pin}`, pins.provisionPins[arg], pinned[arg]);
   }
   for (const node of pins.hostNodeDownloads) {
@@ -261,7 +261,7 @@ async function readPins(root: string): Promise<AgentPins> {
     agyBuilds: agyBuilds(pins),
     pinnedAgy: text(agy.VERSION, "AGY_PIN.VERSION"),
     agyUsageReadAt: text(agy.USAGE_READ_AT, "AGY_PIN.USAGE_READ_AT"),
-    imageArgs: assignedValues(root, DOCKERFILE, /^ARG ([A-Z_]+)=(\S+)$/gmu),
+    cloudProvisionPins: assignedValues(root, CLOUD_PROVISION, /^readonly ([A-Z_]+)=(\S+)$/gmu),
     provisionPins: assignedValues(root, PROVISION, /^readonly ([A-Z_]+)=(\S+)$/gmu),
     hostNodeDownloads: nodeDownloads(pins),
     hostDockerfile: readFileSync(path.join(root, HOST_DOCKERFILE), "utf8"),

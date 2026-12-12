@@ -111,6 +111,10 @@ const CI_READ_PERMISSIONS = { checks: "read", statuses: "read", actions: "read" 
 
 const ISSUES_PERMISSION = "issues";
 
+const MERGE_QUEUES_PERMISSION = "merge_queues";
+
+const MERGE_QUEUE_WRITE_PERMISSIONS = { [MERGE_QUEUES_PERMISSION]: "write" } as const;
+
 const INSTALLATION_TOKEN_PERMISSIONS = {
   LIST: { metadata: "read" },
   READ: { contents: "read" },
@@ -123,8 +127,7 @@ const INSTALLATION_TOKEN_PERMISSIONS = {
   COMMENT_ON_PULL_REQUESTS: { pull_requests: "write" },
 } as const;
 
-type InstallationTokenPermissions =
-  (typeof INSTALLATION_TOKEN_PERMISSIONS)[keyof typeof INSTALLATION_TOKEN_PERMISSIONS];
+type InstallationTokenPermissions = Readonly<Record<string, "read" | "write">>;
 
 const KEPT = {
   CAPACITY: 1_024,
@@ -183,6 +186,7 @@ interface GitHubInstallation {
   readonly ciReadable: boolean;
   readonly issuesReadable: boolean;
   readonly issuesWritable: boolean;
+  readonly mergeQueuesWritable: boolean;
   readonly suspended: boolean;
 }
 
@@ -740,7 +744,17 @@ function installationOf(record: InstallationRecord): GitHubInstallation {
     ciReadable: Object.keys(CI_READ_PERMISSIONS).every((permission) => permission in granted),
     issuesReadable: ISSUES_PERMISSION in granted,
     issuesWritable: granted[ISSUES_PERMISSION] === "write",
+    mergeQueuesWritable: granted[MERGE_QUEUES_PERMISSION] === "write",
     suspended: record.suspended_at !== undefined && record.suspended_at !== null,
+  };
+}
+
+function writePermissionsOn(installation: GitHubInstallation) {
+  return {
+    ...(installation.ciReadable
+      ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
+      : INSTALLATION_TOKEN_PERMISSIONS.WRITE),
+    ...(installation.mergeQueuesWritable && MERGE_QUEUE_WRITE_PERMISSIONS),
   };
 }
 
@@ -1707,16 +1721,7 @@ function githubAppServiceOver(
           on.issuesReadable ? INSTALLATION_TOKEN_PERMISSIONS.ISSUES : undefined,
         ),
       repositoryWriteToken: (organizationId, fullName, member) =>
-        repositoryToken(
-          organizationId,
-          fullName,
-          member,
-          (on) =>
-            on.ciReadable
-              ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
-              : INSTALLATION_TOKEN_PERMISSIONS.WRITE,
-          TOKEN_LIFE.SANDBOX,
-        ),
+        repositoryToken(organizationId, fullName, member, writePermissionsOn, TOKEN_LIFE.SANDBOX),
       repositoryCommentToken: (organizationId, fullName) =>
         repositoryToken(organizationId, fullName, undefined, (on) =>
           on.issuesWritable
@@ -1744,9 +1749,7 @@ function githubAppServiceOver(
             on.id,
             {
               repositories: reached.success.map((one) => one.repository.name),
-              permissions: on.ciReadable
-                ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
-                : INSTALLATION_TOKEN_PERMISSIONS.WRITE,
+              permissions: writePermissionsOn(on),
             },
             TOKEN_LIFE.SANDBOX,
           );
@@ -1796,9 +1799,7 @@ function githubAppServiceOver(
             on.id,
             {
               ...(repositories === undefined ? undefined : { repositories }),
-              permissions: on.ciReadable
-                ? INSTALLATION_TOKEN_PERMISSIONS.WRITE_READING_CI
-                : INSTALLATION_TOKEN_PERMISSIONS.WRITE,
+              permissions: writePermissionsOn(on),
             },
             TOKEN_LIFE.SANDBOX,
           );

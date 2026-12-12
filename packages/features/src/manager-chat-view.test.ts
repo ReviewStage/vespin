@@ -89,11 +89,16 @@ describe("chatRunOpens", () => {
 
 describe("threadButtonWords", () => {
   it.each([
-    { count: 0, drafted: false, words: "Reply in thread" },
-    { count: 2, drafted: false, words: "2 replies" },
-    { count: 0, drafted: true, words: "1 draft" },
-    { count: 2, drafted: true, words: "2 replies & 1 draft" },
-  ])("says $words for $count replies, drafted $drafted", ({ count, drafted, words }) => {
-    expect(threadButtonWords(count, drafted)).toBe(words);
-  });
+    { count: 0, drafted: false, open: false, words: "Reply in thread" },
+    { count: 2, drafted: false, open: false, words: "2 replies" },
+    { count: 0, drafted: true, open: false, words: "1 draft" },
+    { count: 2, drafted: true, open: false, words: "2 replies & 1 draft" },
+    { count: 0, drafted: true, open: true, words: "Reply in thread" },
+    { count: 2, drafted: true, open: true, words: "2 replies" },
+  ])(
+    "says $words for $count replies, drafted $drafted, open $open",
+    ({ count, drafted, open, words }) => {
+      expect(threadButtonWords(count, drafted, open)).toBe(words);
+    },
+  );
 });

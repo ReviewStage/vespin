@@ -25,6 +25,7 @@ import { TestClock } from "effect/testing";
 import { beforeAccountDeletion } from "../accounts/account-deletion.js";
 import { keptAfterResponse } from "../http/after-response.js";
 import { accountDeletionTestServices } from "../testing/account-deletion-services.js";
+import { hostSandboxOver } from "../testing/host-sandbox-fake.js";
 import { archivedWithDoneTask } from "./agent-change.js";
 import { deletedStoppedAgent } from "./agent-lifecycle.js";
 import { CODER } from "./coder-host/bounds.js";
@@ -70,7 +71,10 @@ const hostAndCloud = (onHost: ReturnType<typeof memorySandbox>) =>
     const cloud = memorySandbox();
 
     const sandbox = providedSandbox(
-      { [SANDBOX_PROVIDER.VERCEL]: cloud.service, [SANDBOX_PROVIDER.HOST]: onHost.service },
+      {
+        [SANDBOX_PROVIDER.VERCEL]: cloud.service,
+        [SANDBOX_PROVIDER.HOST]: hostSandboxOver(onHost.service),
+      },
       yield* Effect.context<DatabaseServices>(),
     );
 
@@ -78,7 +82,7 @@ const hostAndCloud = (onHost: ReturnType<typeof memorySandbox>) =>
   });
 
 const standingOn = (onHost: ReturnType<typeof memorySandbox>, vms: readonly string[]) => {
-  for (const vm of vms) onHost.state.drives.set(vm, { name: vm, forkedFrom: undefined });
+  for (const vm of vms) onHost.stand({ name: vm });
 };
 
 it.layer(getTestDB())("an archived agent's host VMs", (it) => {
@@ -97,8 +101,8 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         Effect.provideService(Sandbox, sandbox),
       );
 
-      assert.deepEqual(onHost.state.deletedDrives, archived.vms);
-      assert.deepEqual(cloud.state.deletedDrives, []);
+      assert.deepEqual(onHost.state.deleted, archived.vms);
+      assert.deepEqual(cloud.state.deleted, []);
     }),
   );
 
@@ -108,7 +112,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
 
       const onHost = memorySandbox({
         fail: (call, name) => {
-          if (call !== SANDBOX_CALL.DRIVE || refused !== undefined) return undefined;
+          if (call !== SANDBOX_CALL.DELETE || refused !== undefined) return undefined;
           refused = name;
 
           return new SandboxUnavailable({ call });
@@ -124,7 +128,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       yield* hostVmsDeletedOrLogged(archived).pipe(Effect.provideService(Sandbox, sandbox));
 
       assert.deepEqual(
-        onHost.state.deletedDrives,
+        onHost.state.deleted,
         archived.vms.filter((vm) => vm !== refused),
       );
     }),
@@ -155,11 +159,11 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
           Effect.provide(after.layer),
         );
 
-        assert.deepEqual(onHost.state.deletedDrives, []);
+        assert.deepEqual(onHost.state.deleted, []);
 
         yield* after.run;
 
-        assert.deepEqual(onHost.state.deletedDrives, ofTask.vms);
+        assert.deepEqual(onHost.state.deleted, ofTask.vms);
       }),
   );
 
@@ -179,8 +183,8 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         Effect.provide(accountDeletionTestServices),
       );
 
-      assert.deepEqual([...onHost.state.deletedDrives].sort(), [...left.vms].sort());
-      assert.deepEqual(cloud.state.deletedDrives, []);
+      assert.deepEqual([...onHost.state.deleted].sort(), [...left.vms].sort());
+      assert.deepEqual(cloud.state.deleted, []);
     }),
   );
   it.effect(
@@ -195,7 +199,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
 
         const onHost = memorySandbox({
           fail: (call, name) =>
-            call === SANDBOX_CALL.DRIVE && name === loose.name
+            call === SANDBOX_CALL.DELETE && name === loose.name
               ? Effect.andThen(
                   Deferred.succeed(read, undefined),
                   Effect.fail(new SandboxUnavailable({ call })),
@@ -227,7 +231,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         yield* TestClock.adjust(CODER.RUNNER_LEASE.POLL);
         yield* Fiber.join(sweep);
 
-        assert.deepEqual(cloud.state.deletedDrives, []);
+        assert.deepEqual(cloud.state.deleted, []);
       }),
   );
 
@@ -246,8 +250,8 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         Effect.provide(fakeHttpClientLayer(() => assert.fail("a delete reaches no network"))),
       );
 
-      assert.deepEqual(onHost.state.deletedDrives, deleted.vms);
-      assert.deepEqual(cloud.state.deletedDrives, []);
+      assert.deepEqual(onHost.state.deleted, deleted.vms);
+      assert.deepEqual(cloud.state.deleted, []);
     }),
   );
 });

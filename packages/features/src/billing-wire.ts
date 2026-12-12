@@ -1,4 +1,6 @@
+import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { modelProviderSchema } from "./models-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
 export const BILLING_USAGE_KIND = { SANDBOX_SESSION: "sandbox_session" } as const;
@@ -9,6 +11,7 @@ export const BILLING_QUERY = {
   FROM: "from",
   TO: "to",
   USER_ID: "userId",
+  PROVIDER: "provider",
 } as const;
 
 export const BILLING_RANGE_MAX_DAYS = 90;
@@ -59,6 +62,7 @@ export const billingRangeRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
+  [BILLING_QUERY.PROVIDER]: EffectSchema.optionalKey(modelProviderSchema),
 });
 
 export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;
@@ -115,6 +119,19 @@ export const billingBreakdownAnswerSchema = EffectSchema.Struct({
 
 export type BillingBreakdownAnswer = typeof billingBreakdownAnswerSchema.Type;
 
+export const BILLING_TOKEN_SOURCE = {
+  INTERACTIVE: "interactive",
+  MANAGER: "manager",
+  AUTOMATION: "automation",
+} as const;
+
+export type BillingTokenSource = (typeof BILLING_TOKEN_SOURCE)[keyof typeof BILLING_TOKEN_SOURCE];
+
+const billingTokenSourceSchema = literalsReadingUnknown(
+  Object.values(BILLING_TOKEN_SOURCE),
+  BILLING_TOKEN_SOURCE.INTERACTIVE,
+);
+
 const tokenCountsFields = {
   inputTokens: EffectSchema.Number,
   outputTokens: EffectSchema.Number,
@@ -135,11 +152,31 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       tokens: EffectSchema.Number,
     }),
   ),
+  sandboxDays: EffectSchema.optionalKey(
+    EffectSchema.Array(
+      EffectSchema.Struct({
+        day: EffectSchema.String,
+        userId: EffectSchema.NullOr(EffectSchema.String),
+        source: billingTokenSourceSchema,
+        billedMinutes: EffectSchema.Number,
+      }),
+    ),
+  ),
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),
       ...tokenCountsFields,
     }),
+  ),
+  sources: EffectSchema.optionalKey(
+    EffectSchema.Array(
+      EffectSchema.Struct({
+        source: billingTokenSourceSchema,
+        agents: EffectSchema.Number,
+        turns: EffectSchema.Number,
+        ...tokenCountsFields,
+      }),
+    ),
   ),
   agents: EffectSchema.Array(
     EffectSchema.Struct({

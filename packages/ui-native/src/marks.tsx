@@ -59,6 +59,8 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
+  AGENT_TILE_LOOK,
+  type AgentTileLook,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
   REPOSITORY_CORNER,
@@ -337,11 +339,13 @@ export function AgentTile({
   size = MARK_SIZE.AVATAR,
   face,
   working = false,
+  look = AGENT_TILE_LOOK.TILE,
 }: {
   readonly harness?: ModelProvider | undefined;
   readonly size?: number | undefined;
   readonly face?: ManagerFaceValue | undefined;
   readonly working?: boolean | undefined;
+  readonly look?: AgentTileLook | undefined;
 }) {
   const colors = useColors();
   const glyph = size * TILE_GLYPH_SCALE;
@@ -350,10 +354,12 @@ export function AgentTile({
 
   return (
     <ZStack modifiers={[frame({ width: size, height: size }), accessibilityHidden()]}>
-      <RoundedRectangle
-        cornerRadius={size * TILE_ROUNDING}
-        modifiers={[foregroundStyle(colors.WELL)]}
-      />
+      {look === AGENT_TILE_LOOK.BARE ? null : (
+        <RoundedRectangle
+          cornerRadius={size * TILE_ROUNDING}
+          modifiers={[foregroundStyle(colors.WELL)]}
+        />
+      )}
       {harness === undefined ? (
         <Image
           {...glyphImage(GLYPH.AGENT)}

@@ -1,14 +1,24 @@
 import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   GAP,
+  Inline,
+  RECORDING_MARK_KIND,
+  RECORDING_STEP_RAIL_VIEW,
+  type RecordingMark,
+  RecordingStepRail,
+  recordingChapters,
   Stack,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
   VIDEO_PLAYER_PLACE,
   VideoPlayer,
+  type VideoPlayerHandle,
 } from "@repo/ui";
 import { Predicate } from "effect";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
@@ -114,6 +124,104 @@ export function useStandIn(sound = false): StandIn {
   return standIn;
 }
 
+const FOUR_STEP_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.STEP, text: "Open billing settings", timeMs: 0 },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    text: "Switch to annual plan",
+    timeMs: 6_000,
+    note: "Shows 20% discount summary",
+  },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Confirm payment method", timeMs: 14_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Verify updated invoice banner", timeMs: 22_000 },
+];
+
+const TWELVE_STEP_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, title: "Sign in & workspace", timeMs: 0 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Open sign-in page", timeMs: 0 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Enter staging credentials", timeMs: 4_000 },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    text: "Select Acme workspace",
+    timeMs: 9_000,
+    note: "Redirects to active tasks",
+  },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Confirm sidebar counts load", timeMs: 14_000 },
+  { kind: RECORDING_MARK_KIND.CHAPTER, title: "Create & assign task", timeMs: 18_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Open new task dialog", timeMs: 18_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Fill title and repository", timeMs: 23_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Attach design screenshot", timeMs: 29_000 },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    text: "Submit and open task view",
+    timeMs: 35_000,
+    note: "Agent starts automatically",
+  },
+  { kind: RECORDING_MARK_KIND.CHAPTER, title: "Review & merge", timeMs: 42_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Open pull request diff", timeMs: 42_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Leave inline review comment", timeMs: 48_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Check status checks green", timeMs: 53_000 },
+  { kind: RECORDING_MARK_KIND.STEP, text: "Confirm merge banner appears", timeMs: 58_000 },
+];
+
+function ChapteredPreview({
+  url,
+  label,
+  marks,
+  initialTimeMs,
+}: {
+  url: string;
+  label: string;
+  marks: readonly RecordingMark[];
+  initialTimeMs: number;
+}): React.JSX.Element {
+  const player = useRef<VideoPlayerHandle>(null);
+  const [timeMs, setTimeMs] = useState(initialTimeMs);
+  const [collapsed, setCollapsed] = useState(false);
+  const chapters = useMemo(() => recordingChapters(marks), [marks]);
+
+  const seek = (nextMs: number) => {
+    setTimeMs(nextMs);
+    player.current?.seek(nextMs);
+  };
+
+  return (
+    <Stack gap={GAP.ICON}>
+      <Inline gap={GAP.ICON}>
+        <Button
+          variant={BUTTON_VARIANT.SUBTLE}
+          size={BUTTON_SIZE.COMPACT}
+          onClick={() => setCollapsed((was) => !was)}
+        >
+          {collapsed ? "Expand rail" : "Collapse rail"}
+        </Button>
+      </Inline>
+      <div className="flex flex-wrap items-start gap-ui-16">
+        <VideoPlayer
+          ref={player}
+          dataUrl={url}
+          label={label}
+          chapters={chapters.length > 0 ? chapters : undefined}
+          onTimeChange={(nextMs) => {
+            if (nextMs > 0) setTimeMs(nextMs);
+          }}
+        />
+        <div className={collapsed ? "w-ui-24 flex-none" : "w-[280px] flex-none"}>
+          <RecordingStepRail
+            marks={marks}
+            currentTimeMs={timeMs}
+            onSeek={seek}
+            view={
+              collapsed ? RECORDING_STEP_RAIL_VIEW.COLLAPSED : RECORDING_STEP_RAIL_VIEW.EXPANDED
+            }
+            onExpand={() => setCollapsed(false)}
+          />
+        </div>
+      </div>
+    </Stack>
+  );
+}
+
 function VideoPlayers(): React.JSX.Element {
   const standIn = useStandIn();
   const heard = useStandIn(true);
@@ -161,6 +269,22 @@ function VideoPlayers(): React.JSX.Element {
       </CatalogSection>
       <CatalogSection id="video-player-loading" title="Still loading">
         <VideoPlayer dataUrl={UNREAD_URL} label="A recording still arriving" />
+      </CatalogSection>
+      <CatalogSection id="video-player-four-steps" title="Four-step recording">
+        <ChapteredPreview
+          url={url}
+          label="Four-step billing flow"
+          marks={FOUR_STEP_MARKS}
+          initialTimeMs={6_000}
+        />
+      </CatalogSection>
+      <CatalogSection id="video-player-chaptered" title="Twelve-step chaptered recording">
+        <ChapteredPreview
+          url={url}
+          label="Twelve-step workspace walkthrough"
+          marks={TWELVE_STEP_MARKS}
+          initialTimeMs={23_000}
+        />
       </CatalogSection>
     </>
   );

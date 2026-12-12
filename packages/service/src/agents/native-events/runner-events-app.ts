@@ -99,7 +99,7 @@ import { providerModelOf } from "../../providers/model-catalog.js";
 import { ANY_METHOD, type WebRoutes } from "../../route.js";
 import { reopenTaskForWork, settleTaskAfterTurn } from "../../tasks/task-finish.js";
 import { turnAccountNames } from "../agent-runtime/servers.js";
-import { agentSandboxName } from "../agent-sandbox-open.js";
+import { withRecordedSandbox } from "../agent-sandbox-open.js";
 import {
   type AfterLimit,
   machineRoomAfterLimit,
@@ -267,7 +267,11 @@ export function sandboxTouched(
 
   if (sessionId === undefined) return Effect.void;
 
-  return touchRunningTurnSandbox(agentSandboxName(sessionId), alive.target);
+  return Effect.asVoid(
+    withRecordedSandbox(sessionId, (sandboxName) =>
+      touchRunningTurnSandbox(sandboxName, alive.target),
+    ),
+  );
 }
 
 export function sandboxAtRunnerEnd(

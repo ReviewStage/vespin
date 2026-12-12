@@ -177,7 +177,6 @@ export const FAILURE_SURFACE = {
   TASK_SETTLE: "task.settle",
   TASK_STANDING: "task.standing",
   TASK_START: "task.start",
-  TERMINAL_CREATE: "terminal.create",
   TERMINAL_SHELLS_READ: "terminal_shells.read",
   TERMINAL_STOP: "terminal.stop",
   THIS_MAC_SET: "this_mac.set",
@@ -193,8 +192,6 @@ export const FAILURE_SURFACE = {
   WORKSPACE_GITHUB: "workspace.github",
   WORKSPACE_GITHUB_DISCONNECT: "workspace_github.disconnect",
   WORKSPACE_INVITATIONS_READ: "workspace_invitations.read",
-  WORKSPACE_MACHINE_REMOVE: "workspace_machine.remove",
-  WORKSPACE_MACHINE_RENAME: "workspace_machine.rename",
   WORKSPACE_MACHINES_READ: "workspace_machines.read",
   WORKSPACE_INVITATION_CANCEL: "workspace_invitation.cancel",
   WORKSPACE_INVITE: "workspace.invite",
@@ -327,6 +324,10 @@ export interface FailureAbout {
   readonly inboxItemId?: string | undefined;
   readonly automationId?: string | undefined;
   readonly pullRequest?: number | undefined;
+  readonly provider?: string | undefined;
+  readonly credentialKind?: string | undefined;
+  readonly rejectionStage?: string | undefined;
+  readonly rejectionReason?: string | undefined;
 }
 
 interface FailureState {
@@ -417,6 +418,10 @@ const ABOUT_ATTRIBUTE = {
   inboxItemId: "inbox_item.id",
   automationId: "automation.id",
   pullRequest: "pull_request.number",
+  provider: "provider",
+  credentialKind: "credential.kind",
+  rejectionStage: "rejection.stage",
+  rejectionReason: "rejection.reason",
 } as const satisfies { readonly [Key in keyof Required<FailureAbout>]: string };
 
 const ERROR_ATTRIBUTE = {

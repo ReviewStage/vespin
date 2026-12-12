@@ -249,6 +249,254 @@ export const providerKeysAnswerSchema = EffectSchema.Struct({
 
 export type ProviderKeysAnswer = typeof providerKeysAnswerSchema.Type;
 
+export const CREDENTIAL_SAVE_KIND = {
+  SETUP_TOKEN: "setup_token",
+  API_KEY: "api_key",
+  CHATGPT_DEVICE: "chatgpt_device",
+  GEMINI_PLAN: "gemini_plan",
+} as const;
+
+export type CredentialSaveKind = (typeof CREDENTIAL_SAVE_KIND)[keyof typeof CREDENTIAL_SAVE_KIND];
+
+export const KEY_REJECTION_STAGE = {
+  CLIENT_FORMAT_CHECK: "client_format_check",
+  SERVER: "server",
+} as const;
+
+export type KeyRejectionStage = (typeof KEY_REJECTION_STAGE)[keyof typeof KEY_REJECTION_STAGE];
+
+export const PASTED_KEY_REJECTION = {
+  TOO_SHORT: "too_short",
+  TOO_LONG: "too_long",
+  WRONG_KIND: "wrong_kind",
+  CLIENT_FORMAT_CHECK: "client_format_check",
+} as const;
+
+export type PastedKeyRejection = (typeof PASTED_KEY_REJECTION)[keyof typeof PASTED_KEY_REJECTION];
+
+export type PastedKeyKind =
+  | typeof PROVIDER_KEY_KIND.API_KEY
+  | typeof PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN;
+
+export interface DetectedPastedKey {
+  readonly provider: ProviderKeyProvider;
+  readonly kind: PastedKeyKind;
+}
+
+export type PastedKeyCheck =
+  | { readonly ok: true; readonly key: string }
+  | {
+      readonly ok: false;
+      readonly reason: PastedKeyRejection;
+      readonly detected?: DetectedPastedKey | undefined;
+    };
+
+const KEY_PREFIX = {
+  CLAUDE_SETUP_TOKEN: "sk-ant-oat",
+  ANTHROPIC_API: "sk-ant-",
+  OPENAI_API: "sk-",
+  CURSOR_API: "crsr_",
+  GOOGLE_API: "AIza",
+} as const;
+
+const TOKEN_CHAR = /[A-Za-z0-9_-]/u;
+const TOKEN_LINE = /^[A-Za-z0-9_-]+$/u;
+const TOKEN_ONLY_PASTE = /^sk-ant-oat[A-Za-z0-9_-]*(?:\s+[A-Za-z0-9_-]+)*$/u;
+const CLAUDE_SETUP_TOKEN_HEAD = /^sk-ant-oat[A-Za-z0-9_-]*/u;
+
+function stripTerminalEscapes(text: string): string {
+  let out = "";
+
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+
+    if (code === 0x1b) {
+      const next = text.charCodeAt(i + 1);
+
+      if (next === 0x5b) {
+        i += 2;
+
+        while (i < text.length && text.charCodeAt(i) >= 0x20 && text.charCodeAt(i) <= 0x3f) {
+          i += 1;
+        }
+
+        if (i < text.length && (text.charCodeAt(i) < 0x40 || text.charCodeAt(i) > 0x7e)) {
+          i -= 1;
+        }
+      } else if (next === 0x5d) {
+        i += 2;
+
+        while (i < text.length) {
+          const osc = text.charCodeAt(i);
+
+          if (osc === 0x07) break;
+
+          if (osc === 0x1b && text.charCodeAt(i + 1) === 0x5c) {
+            i += 1;
+            break;
+          }
+
+          i += 1;
+        }
+      } else if (next >= 0x40 && next <= 0x5f) {
+        i += 1;
+      }
+
+      continue;
+    }
+
+    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) {
+      out += text[i];
+    }
+  }
+
+  return out;
+}
+
+function extractClaudeSetupToken(cleaned: string): string | undefined {
+  if (!cleaned.includes(KEY_PREFIX.CLAUDE_SETUP_TOKEN)) return undefined;
+
+  const trimmedAll = cleaned.trim();
+
+  if (TOKEN_ONLY_PASTE.test(trimmedAll)) return trimmedAll.replace(/\s+/gu, "");
+
+  const lines = cleaned.split(/\r?\n/u);
+  let best: string | undefined;
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex] ?? "";
+    let from = 0;
+
+    while (from < line.length) {
+      const start = line.indexOf(KEY_PREFIX.CLAUDE_SETUP_TOKEN, from);
+
+      if (start === -1) break;
+      from = start + KEY_PREFIX.CLAUDE_SETUP_TOKEN.length;
+
+      if (start > 0 && TOKEN_CHAR.test(line[start - 1] ?? "")) continue;
+
+      const head = CLAUDE_SETUP_TOKEN_HEAD.exec(line.slice(start))?.[0];
+
+      if (head === undefined) continue;
+
+      let candidate = head;
+
+      if (line.slice(start + head.length).trim() === "") {
+        for (let nextIndex = lineIndex + 1; nextIndex < lines.length; nextIndex += 1) {
+          const trimmed = (lines[nextIndex] ?? "").trim();
+
+          if (trimmed === "" || !TOKEN_LINE.test(trimmed)) break;
+          candidate += trimmed;
+        }
+      }
+
+      if (candidate.length >= PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS) return candidate;
+
+      if (best === undefined || candidate.length > best.length) best = candidate;
+    }
+  }
+
+  return best;
+}
+
+export function normalizePastedSecret(pasted: string): string {
+  const cleaned = stripTerminalEscapes(pasted);
+  const setupToken = extractClaudeSetupToken(cleaned);
+
+  if (setupToken !== undefined) return setupToken;
+
+  return cleaned.replace(/\s/gu, "");
+}
+
+function detectPastedKeyKind(key: string): DetectedPastedKey | undefined {
+  if (key.startsWith(KEY_PREFIX.CLAUDE_SETUP_TOKEN)) {
+    return {
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    };
+  }
+
+  if (key.startsWith(KEY_PREFIX.ANTHROPIC_API)) {
+    return {
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+    };
+  }
+
+  if (key.startsWith(KEY_PREFIX.OPENAI_API)) {
+    return {
+      provider: PROVIDER_KEY_PROVIDER.OPENAI,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+    };
+  }
+
+  if (key.startsWith(KEY_PREFIX.CURSOR_API)) {
+    return {
+      provider: PROVIDER_KEY_PROVIDER.CURSOR,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+    };
+  }
+
+  if (key.startsWith(KEY_PREFIX.GOOGLE_API)) {
+    return {
+      provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+    };
+  }
+
+  return undefined;
+}
+
+export function validatePastedKey(
+  pasted: string,
+  target: {
+    readonly provider: ProviderKeyProvider;
+    readonly kind: PastedKeyKind;
+    readonly throughGateway?: boolean | undefined;
+  },
+): PastedKeyCheck {
+  if (target.throughGateway === true) {
+    const key = pasted.replace(/\s/gu, "");
+
+    if (key.length < GATEWAY_TOKEN_MIN_CHARS) {
+      return { ok: false, reason: PASTED_KEY_REJECTION.TOO_SHORT };
+    }
+
+    if (key.length > PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS) {
+      return { ok: false, reason: PASTED_KEY_REJECTION.TOO_LONG };
+    }
+
+    return { ok: true, key };
+  }
+
+  const key = normalizePastedSecret(pasted);
+  const detected = detectPastedKeyKind(key);
+
+  if (
+    detected !== undefined &&
+    (detected.provider !== target.provider || detected.kind !== target.kind)
+  ) {
+    return { ok: false, reason: PASTED_KEY_REJECTION.WRONG_KIND, detected };
+  }
+
+  if (key.length < PROVIDER_KEY_BOUNDS.MIN_KEY_CHARS) {
+    return { ok: false, reason: PASTED_KEY_REJECTION.TOO_SHORT };
+  }
+
+  if (key.length > PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS) {
+    return { ok: false, reason: PASTED_KEY_REJECTION.TOO_LONG };
+  }
+
+  if (
+    target.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN &&
+    !key.startsWith(KEY_PREFIX.CLAUDE_SETUP_TOKEN)
+  ) {
+    return { ok: false, reason: PASTED_KEY_REJECTION.CLIENT_FORMAT_CHECK };
+  }
+
+  return { ok: true, key };
+}
+
 const pastedSecretSchema = (minChars: number) =>
   EffectSchema.String.pipe(
     EffectSchema.decodeTo(
@@ -257,7 +505,7 @@ const pastedSecretSchema = (minChars: number) =>
         EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
       ),
       SchemaTransformation.transform({
-        decode: (pasted) => pasted.replace(/\s/gu, ""),
+        decode: (pasted) => normalizePastedSecret(pasted),
         encode: (key) => key,
       }),
     ),
@@ -284,10 +532,9 @@ export function gatewayTokenHint(revealed: string): string {
   return revealed.length > HINT_TAIL_CHARS * 2 ? `…${revealed.slice(-HINT_TAIL_CHARS)}` : "…";
 }
 
-export const providerKeySaveRequestSchema = EffectSchema.Struct({
+const providerKeySaveRequestFields = {
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
-  key: pastedSecretSchema(GATEWAY_TOKEN_MIN_CHARS),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   baseUrl: EffectSchema.optionalKey(
@@ -295,7 +542,32 @@ export const providerKeySaveRequestSchema = EffectSchema.Struct({
       EffectSchema.String.check(EffectSchema.isMaxLength(GATEWAY_BASE_URL_MAX_CHARS)),
     ),
   ),
-});
+};
+
+export const providerKeySaveRequestSchema = EffectSchema.Struct({
+  ...providerKeySaveRequestFields,
+  key: EffectSchema.String,
+}).pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Struct({
+      ...providerKeySaveRequestFields,
+      key: EffectSchema.String.check(
+        EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
+        EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+      ),
+    }),
+    SchemaTransformation.transform({
+      decode: (input) => ({
+        ...input,
+        key:
+          input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+            ? normalizePastedSecret(input.key)
+            : input.key.replace(/\s/gu, ""),
+      }),
+      encode: (value) => value,
+    }),
+  ),
+);
 
 const subscriptionKindSchema = EffectSchema.Literals([
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
@@ -526,6 +798,14 @@ export function planNamesOf(
 export function apiKeyName(key: {
   readonly label?: string | null | undefined;
   readonly hint: string;
+  readonly baseUrl?: string | null | undefined;
 }): string {
-  return key.label ?? `API key · ${key.hint}`;
+  return key.label ?? endpointHost(key.baseUrl) ?? `API key · ${key.hint}`;
+}
+
+function endpointHost(baseUrl: string | null | undefined): string | undefined {
+  if (baseUrl === null || baseUrl === undefined || !URL.canParse(baseUrl)) return undefined;
+  const { host } = new URL(baseUrl);
+
+  return host === "" ? undefined : host;
 }

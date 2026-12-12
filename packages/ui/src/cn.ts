@@ -416,6 +416,8 @@ const merge = extendTailwindMerge({
         "dialog-action",
         "dialog-room",
         "dialog-sections-height",
+        "dialog-history-min",
+        "dialog-history-max",
         "dialog-split-height",
         "dialog-window-top",
         "dialog-command-top",

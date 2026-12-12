@@ -123,7 +123,7 @@ it.effect(
         { folder: "acme/kept", url: `file://${join(root, "remotes", "kept.git")}`, branch: "main" },
       ];
 
-      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, COPY_HELD.KEEP);
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.KEEP);
       yield* sandbox.ended;
       const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
 
@@ -163,7 +163,7 @@ it.effect(
       const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
       yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
       const first = localSandbox(root);
-      yield* copiesStarted(first.api, first.target, "run-1", copies, COPY_HELD.REFRESH);
+      yield* copiesStarted(first.api, first.target, "run-1", copies, [], COPY_HELD.REFRESH);
       yield* first.ended;
 
       const held = join(root, "workspace", "acme", "relay");
@@ -196,7 +196,7 @@ it.effect(
       });
 
       const second = localSandbox(root);
-      yield* copiesStarted(second.api, second.target, "run-2", copies, COPY_HELD.REFRESH);
+      yield* copiesStarted(second.api, second.target, "run-2", copies, [], COPY_HELD.REFRESH);
       yield* second.ended;
       const progress = yield* copyProgress(second.api, second.target, "run-2");
 

@@ -1,15 +1,6 @@
 import { isWireArray, type WireValue } from "@repo/wire";
 import { Predicate } from "effect";
 
-export const TOOL_STATE = {
-  INPUT_STREAMING: "input-streaming",
-  INPUT_AVAILABLE: "input-available",
-  OUTPUT_AVAILABLE: "output-available",
-  OUTPUT_ERROR: "output-error",
-} as const;
-
-export type ToolState = (typeof TOOL_STATE)[keyof typeof TOOL_STATE];
-
 export const TOOL_BLOCK = {
   COMMAND: "command",
   PATCH: "patch",

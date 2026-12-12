@@ -14,7 +14,7 @@ import {
   PopoverPanel,
   Tooltip,
 } from "@repo/ui";
-import { GLYPH, MessageSquarePlusIcon } from "@repo/ui/icons";
+import { GLYPH, ListChecksIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { type ReactNode, type RefObject, useId, useMemo, useRef } from "react";
 import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
@@ -225,7 +225,7 @@ export function ReviewPress({
         label={words.open}
         icon={
           <CornerCount count={count}>
-            <MessageSquarePlusIcon aria-hidden="true" />
+            <ListChecksIcon aria-hidden="true" />
           </CornerCount>
         }
         name={count === 0 ? undefined : words.openWith(count)}

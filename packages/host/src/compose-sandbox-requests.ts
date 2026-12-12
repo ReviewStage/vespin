@@ -4,12 +4,14 @@ import type { HostedDeviceAgentClient } from "@repo/features";
 import type { DeviceArch } from "@repo/features/device-agent-wire";
 import {
   type ClaimedSandboxRequest,
+  SANDBOX_FAILURE_CODE,
   SANDBOX_FILE_ENCODING,
   SANDBOX_IMAGE_REPOSITORY,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_BOUNDS,
   SANDBOX_REQUEST_KIND,
   SANDBOX_VM_STATE,
+  type SandboxFailureCode,
   type SandboxFile,
   type SandboxOutcome,
   type SandboxRequest,
@@ -133,23 +135,65 @@ const MAKE_USER = [
 ].join("\n");
 
 const REASON = {
-  UNANSWERED: "smolvm did not answer",
-  UNREAD: "the request's arguments did not read",
-  CREATE_DEADLINE: "the VM was not made within 30 minutes",
-  VANISHED: "the VM was deleted before it booted",
-  NO_COMMAND: "no command by this id runs in this VM",
-  ENDED: "the command ended without an exit code",
-  OWNER_UNREAD: "the owner's uid and gid did not read",
-  UNFOLLOWED: "the command's output stopped reading",
-  VM_LEFT: "the VM stopped or was deleted",
-  UNDECODED: "the files did not decompress within the request's 64 MiB",
-  STDIN_UNAPPLIED: "smolvm did not apply the write",
-  PAUSE_HELD: "smolvm kept the VM paused through every resume",
-  PAUSE_UNSETTLED: "the VM neither paused nor kept running after its pause failed",
-  EGRESS_UNRULED: "this VM was made before the local-network rules; delete it and send again",
-  PATH_DOTTED: "a file's path holds a . or .. segment",
-  SEED_IN_USE: "a VM on this Mac still reads the seed",
-  SEED_UNWRITTEN: "the seed's empty base was not written",
+  UNANSWERED: { code: SANDBOX_FAILURE_CODE.SMOLVM_UNANSWERED, said: "smolvm did not answer" },
+  UNREAD: {
+    code: SANDBOX_FAILURE_CODE.ARGUMENTS_UNREAD,
+    said: "the request's arguments did not read",
+  },
+  CREATE_DEADLINE: {
+    code: SANDBOX_FAILURE_CODE.CREATE_DEADLINE,
+    said: "the VM was not made within 30 minutes",
+  },
+  VANISHED: { code: SANDBOX_FAILURE_CODE.VM_VANISHED, said: "the VM was deleted before it booted" },
+  NO_COMMAND: {
+    code: SANDBOX_FAILURE_CODE.NO_COMMAND,
+    said: "no command by this id runs in this VM",
+  },
+  ENDED: {
+    code: SANDBOX_FAILURE_CODE.COMMAND_ENDED,
+    said: "the command ended without an exit code",
+  },
+  OWNER_UNREAD: {
+    code: SANDBOX_FAILURE_CODE.OWNER_UNREAD,
+    said: "the owner's uid and gid did not read",
+  },
+  UNFOLLOWED: {
+    code: SANDBOX_FAILURE_CODE.OUTPUT_UNFOLLOWED,
+    said: "the command's output stopped reading",
+  },
+  VM_LEFT: { code: SANDBOX_FAILURE_CODE.VM_LEFT, said: "the VM stopped or was deleted" },
+  UNDECODED: {
+    code: SANDBOX_FAILURE_CODE.FILES_UNDECODED,
+    said: "the files did not decompress within the request's 64 MiB",
+  },
+  STDIN_UNAPPLIED: {
+    code: SANDBOX_FAILURE_CODE.STDIN_UNAPPLIED,
+    said: "smolvm did not apply the write",
+  },
+  PAUSE_HELD: {
+    code: SANDBOX_FAILURE_CODE.PAUSE_HELD,
+    said: "smolvm kept the VM paused through every resume",
+  },
+  PAUSE_UNSETTLED: {
+    code: SANDBOX_FAILURE_CODE.PAUSE_UNSETTLED,
+    said: "the VM neither paused nor kept running after its pause failed",
+  },
+  EGRESS_UNRULED: {
+    code: SANDBOX_FAILURE_CODE.EGRESS_UNRULED,
+    said: "this VM was made before the local-network rules; delete it and send again",
+  },
+  PATH_DOTTED: {
+    code: SANDBOX_FAILURE_CODE.PATH_DOTTED,
+    said: "a file's path holds a . or .. segment",
+  },
+  SEED_IN_USE: {
+    code: SANDBOX_FAILURE_CODE.SEED_IN_USE,
+    said: "a VM on this Mac still reads the seed",
+  },
+  SEED_UNWRITTEN: {
+    code: SANDBOX_FAILURE_CODE.SEED_UNWRITTEN,
+    said: "the seed's empty base was not written",
+  },
 } as const;
 
 const DOT_SEGMENTS: ReadonlySet<string> = new Set([".", ".."]);
@@ -242,7 +286,12 @@ const ANSWERED_KINDS: ReadonlySet<string> = new Set([...VM_KIND_LIST, ...COMMAND
 
 const LANED_KINDS: ReadonlySet<string> = new Set(VM_KIND_LIST);
 
-type CommandEnd = { readonly exitCode: number } | { readonly reason: string };
+interface Reason {
+  readonly code: SandboxFailureCode;
+  readonly said: string;
+}
+
+type CommandEnd = { readonly exitCode: number } | { readonly reason: Reason };
 
 interface StdinFrame {
   readonly writeId: string;
@@ -272,9 +321,10 @@ interface CommandFollowing {
   readonly forgottenCommands: (name: string, commandIds: readonly string[]) => Effect.Effect<void>;
 }
 
-const failed = (reason: string): SandboxOutcome => ({
+const failed = (reason: Reason): SandboxOutcome => ({
   outcome: SANDBOX_OUTCOME.FAILED,
-  reason: reason.slice(0, SANDBOX_REQUEST_BOUNDS.REASON_CHARS),
+  code: reason.code,
+  reason: reason.said.slice(0, SANDBOX_REQUEST_BOUNDS.REASON_CHARS),
 });
 
 const UNSUPPORTED: SandboxOutcome = { outcome: SANDBOX_OUTCOME.UNSUPPORTED };
@@ -322,7 +372,7 @@ interface Woken {
   readonly restarted: boolean;
 }
 
-class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: string }> {}
+class VmStepFailed extends Data.TaggedError("VmStepFailed")<{ readonly reason: Reason }> {}
 
 class VmMissing extends Data.TaggedError("VmMissing") {}
 
@@ -346,7 +396,10 @@ const settledNow = (outcome: SandboxOutcome): Answered => ({ outcome, settled: E
 
 const reasonOf = Match.type<SmolvmFailure | VmStepFailed>().pipe(
   Match.tagsExhaustive({
-    SmolvmRefused: (refused) => refused.error,
+    SmolvmRefused: (refused): Reason => ({
+      code: SANDBOX_FAILURE_CODE.SMOLVM_REFUSED,
+      said: refused.error,
+    }),
     SmolvmUnanswered: () => REASON.UNANSWERED,
     VmStepFailed: (step) => step.reason,
   }),
@@ -370,7 +423,13 @@ const keptTail = (kept: Buffer, more: Buffer) => {
 const endOf = (session: SmolvmExecSession): CommandEnd => {
   const exitCode = session.exitCode ?? undefined;
 
-  return exitCode === undefined ? { reason: session.error ?? REASON.ENDED } : { exitCode };
+  if (exitCode !== undefined) return { exitCode };
+
+  return {
+    reason: Predicate.isNullish(session.error)
+      ? REASON.ENDED
+      : { code: SANDBOX_FAILURE_CODE.COMMAND_FAILED, said: session.error },
+  };
 };
 
 const commandFollowing = (socket: string, followers: FiberSet.FiberSet) => {
@@ -737,7 +796,10 @@ const vmAnswers = (
         ? Effect.succeed(exec.stdout)
         : Effect.fail(
             new VmStepFailed({
-              reason: `${step} exited ${exec.exitCode}: ${exec.stderr.trim()}`,
+              reason: {
+                code: SANDBOX_FAILURE_CODE.STEP_EXITED,
+                said: `${step} exited ${exec.exitCode}: ${exec.stderr.trim()}`,
+              },
             }),
           ),
     );

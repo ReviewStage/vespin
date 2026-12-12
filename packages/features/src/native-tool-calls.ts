@@ -1,4 +1,4 @@
-import { isRecord, isWireNumber, isWireString, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, isWireNumber, isWireString, type WireValue } from "@repo/wire";
 import {
   AGENT_TOOL,
   CLAUDE_CODE_TOOL,
@@ -65,10 +65,10 @@ function todoStatus(status: WireValue | undefined): WireValue | undefined {
 function todosInput(input: WireValue | undefined): WireValue | undefined {
   const todos = isRecord(input) ? input.todos : undefined;
 
-  if (!Array.isArray(todos)) return input;
+  if (!isWireArray(todos)) return input;
 
   return {
-    todos: todos.map((todo: WireValue) =>
+    todos: todos.map((todo) =>
       isRecord(todo)
         ? { content: todo.content ?? "", status: todoStatus(todo.status) ?? "" }
         : todo,
@@ -216,7 +216,7 @@ function codexFilePatch(change: WireValue): readonly string[] {
 function codexPatch(input: WireValue | undefined): WireValue | undefined {
   const changes = isRecord(input) ? input.changes : undefined;
 
-  if (!Array.isArray(changes)) return input;
+  if (!isWireArray(changes)) return input;
 
   return { patchText: changes.flatMap(codexFilePatch).join("\n") };
 }
@@ -232,10 +232,10 @@ function codexStepStatus(status: WireValue | undefined): WireValue | undefined {
 function codexTodosInput(input: WireValue | undefined): WireValue | undefined {
   const plan = isRecord(input) ? input.plan : undefined;
 
-  if (!Array.isArray(plan)) return input;
+  if (!isWireArray(plan)) return input;
 
   return {
-    todos: plan.map((step: WireValue) =>
+    todos: plan.map((step) =>
       isRecord(step)
         ? { content: step.step ?? "", status: codexStepStatus(step.status) ?? "" }
         : step,
@@ -375,8 +375,8 @@ function cursorGrepAnswer(output: WireValue | undefined): WireValue | undefined 
     const found = answerRecord(answerRecord(result)?.output);
     const listed = found?.matches ?? found?.files ?? found?.counts;
 
-    return Array.isArray(listed)
-      ? listed.map((each: WireValue) =>
+    return isWireArray(listed)
+      ? listed.map((each) =>
           isWireString(each)
             ? each
             : isRecord(each) && "count" in each
@@ -392,7 +392,7 @@ function cursorGrepAnswer(output: WireValue | undefined): WireValue | undefined 
 function cursorGlobAnswer(output: WireValue | undefined): WireValue | undefined {
   const files = answerRecord(output)?.files;
 
-  if (!Array.isArray(files)) return output;
+  if (!isWireArray(files)) return output;
 
   return { content: files.filter(isWireString).join("\n") };
 }
@@ -408,10 +408,10 @@ function cursorTodoStatus(status: WireValue | undefined): WireValue | undefined 
 function cursorTodosInput(input: WireValue | undefined): WireValue | undefined {
   const todos = isRecord(input) ? input.todos : undefined;
 
-  if (!Array.isArray(todos)) return input;
+  if (!isWireArray(todos)) return input;
 
   return {
-    todos: todos.map((todo: WireValue) =>
+    todos: todos.map((todo) =>
       isRecord(todo)
         ? { content: todo.content ?? "", status: cursorTodoStatus(todo.status) ?? "" }
         : todo,
@@ -544,7 +544,7 @@ function geminiDiffPatch(diff: WireValue): string {
 function geminiEditInput(input: WireValue | undefined): WireValue | undefined {
   const diffs = isRecord(input) ? input.diffs : undefined;
 
-  if (!Array.isArray(diffs)) return input;
+  if (!isWireArray(diffs)) return input;
 
   return { patchText: diffs.map(geminiDiffPatch).join("\n") };
 }

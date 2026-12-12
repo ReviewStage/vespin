@@ -1,6 +1,5 @@
 export {
   AGENT_ENTER,
-  AGENT_ENTER_LABEL,
   AGENT_ENTER_LIST,
   AGENT_ENTER_TOUCH_DETAIL,
   type AgentEnter,
@@ -19,15 +18,7 @@ export {
   isCommitAuthor,
 } from "./commit-author.js";
 
-export {
-  COMPUTER_USE_DETAIL,
-  COMPUTER_USE_LABEL,
-  computerUseAppsOf,
-  computerUseAppsStored,
-  computerUseAppsWith,
-  computerUseAppsWithout,
-  isComputerUseAppsJson,
-} from "./computer-use.js";
+export { computerUseAppsOf, computerUseAppsStored, computerUseAppsWith } from "./computer-use.js";
 
 export {
   EXPERIMENT_COUNTED_AS,
@@ -43,12 +34,10 @@ export {
   DESCRIPTIONS_GRADUATED_AT,
   EXPERIMENT,
   EXPERIMENT_LIST,
-  EXPERIMENT_SCOPE,
   EXPERIMENTS,
   type Experiment,
   type ExperimentChoices,
   type ExperimentEntry,
-  type ExperimentScope,
   experimentChoicesFrom,
   experimentFlags,
   experimentOn,
@@ -82,29 +71,16 @@ export {
 
 export {
   INTRO,
-  INTROS_SHIPPED_AT,
   type Intro,
   introsSeenAnswered,
   introsSeenFrom,
   introsSeenUnion,
   introsSeenWith,
-  isIntrosSeenJson,
 } from "./intros.js";
 
-export {
-  isKeepAwake,
-  KEEP_AWAKE,
-  KEEP_AWAKE_DEFAULT,
-  KEEP_AWAKE_LABEL,
-  KEEP_AWAKE_LIST,
-  type KeepAwake,
-} from "./keep-awake.js";
+export { isKeepAwake, KEEP_AWAKE, KEEP_AWAKE_DEFAULT, type KeepAwake } from "./keep-awake.js";
 
-export {
-  isMachineCommandMode,
-  MACHINE_COMMAND_MODE_LABEL,
-  MACHINE_COMMANDS_LABEL,
-} from "./machine-commands.js";
+export { MACHINE_COMMAND_MODE_LABEL } from "./machine-commands.js";
 
 export {
   isNewAgentServersOffJson,
@@ -114,20 +90,16 @@ export {
 
 export {
   isOlderOnboardingSurveyJson,
-  isOnboardingSurveyJson,
   type OnboardingSurvey,
   onboardingSurveyFrom,
   onboardingSurveyHasAnswer,
   onboardingSurveyStored,
-  SURVEY_INTENT,
   SURVEY_INTENT_LABEL,
   SURVEY_OPTIONS,
   SURVEY_OTHER,
   SURVEY_OTHER_MAX_CHARS,
   SURVEY_QUESTION,
-  SURVEY_REFERRAL,
   SURVEY_REFERRAL_LABEL,
-  SURVEY_ROLE,
   SURVEY_ROLE_LABEL,
   type SurveyDraft,
   type SurveyIntent,
@@ -149,10 +121,7 @@ export {
 } from "./permission-mode.js";
 
 export {
-  isPullRequestOpen,
   PULL_REQUEST_OPEN,
-  PULL_REQUEST_OPEN_DEFAULT,
-  PULL_REQUEST_OPEN_LABEL,
   PULL_REQUEST_OPEN_LIST,
   type PullRequestOpen,
 } from "./pull-request-open.js";
@@ -171,7 +140,6 @@ export {
   type SettingSection,
   type SettingSideEffectId,
   type SettingsPage,
-  type SettingsResetScope,
   type SettingTier,
 } from "./schema.js";
 
@@ -179,7 +147,6 @@ export {
   ACCOUNT_PREFERENCE_FIELDS,
   type AccountPreferenceField,
   type AccountPreferences,
-  type AccountPreferencesParts,
   APP_SETTING_DEFAULTS,
   APP_SETTING_FIELDS,
   type AppSettingField,
@@ -195,7 +162,6 @@ export {
   type DrawnSchemaSettingRow,
   describedSettings,
   isAppSettingField,
-  isSettingsResetScope,
   optionFromSetting,
   ownPreferenceFromWire,
   type SettingsRowsInput,
@@ -219,7 +185,6 @@ export {
   SETUP_SURFACE,
   type SetupGate,
   type SetupStep,
-  type SetupSurface,
   setupAtOf,
   setupGate,
   setupInvitedOf,
@@ -229,7 +194,6 @@ export {
 } from "./setup-model.js";
 
 export {
-  isSetupPlaceJson,
   SETUP_AUDIENCE,
   type SetupAudience,
   type SetupPlace,
@@ -239,17 +203,11 @@ export {
 
 export { SETUP_AUDIENCE_CHOICES, SETUP_WORDS } from "./setup-words.js";
 
-export {
-  isSoundWhen,
-  SOUND_WHEN,
-  SOUND_WHEN_LABEL,
-  SOUND_WHEN_LIST,
-  type SoundWhen,
-} from "./sound-when.js";
+export { SOUND_WHEN, SOUND_WHEN_LIST, type SoundWhen } from "./sound-when.js";
 
 export { syncFamiliesOn } from "./sync-families.js";
 
-export { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
+export { isTheme, THEME, type Theme } from "./theme.js";
 
 export { voiceSamplePath } from "./voice-choice.js";
 
@@ -258,28 +216,12 @@ export {
   isWorkingStyleLoosening,
   WORKING_STYLE,
   WORKING_STYLE_DEFAULT,
-  WORKING_STYLE_DETAIL,
-  WORKING_STYLE_HINT,
   WORKING_STYLE_LABEL,
   WORKING_STYLE_LIST,
   type WorkingStyle,
   workingStyleFrom,
 } from "./working-style.js";
 
-export {
-  inWorkspaceOrder,
-  isWorkspaceOrderJson,
-  workspaceOrderFrom,
-  workspaceOrderMoved,
-} from "./workspace-order.js";
+export { inWorkspaceOrder, workspaceOrderMoved } from "./workspace-order.js";
 
-export {
-  isZoomPercent,
-  ZOOM_ACTUAL_SIZE,
-  ZOOM_PERCENTS,
-  ZOOM_STEP,
-  type ZoomPercent,
-  type ZoomStep,
-  zoomFactor,
-  zoomStepped,
-} from "./zoom.js";
+export { ZOOM_ACTUAL_SIZE, ZOOM_STEP, type ZoomPercent, zoomFactor, zoomStepped } from "./zoom.js";

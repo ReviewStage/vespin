@@ -193,6 +193,8 @@ export function ThreadReplies({
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
+  const showDraft = drafted && !open;
+
   return (
     <ButtonPrimitive
       type="button"
@@ -211,7 +213,7 @@ export function ThreadReplies({
       )}
       <span className="flex min-w-0 flex-1 items-center gap-ui-8">
         <span className="flex min-w-0 shrink items-center gap-icon-gap-compact">
-          {count === 0 && mark !== undefined && !drafted ? (
+          {count === 0 && mark !== undefined && !showDraft ? (
             <span className="ui-thread-replies-reason min-w-0 overflow-hidden whitespace-nowrap">
               <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
               <MetaReasonWords reason={mark} />
@@ -219,13 +221,13 @@ export function ThreadReplies({
           ) : (
             <>
               <span className="ui-thread-replies-count flex flex-none items-center gap-icon-gap-compact font-ui-semibold text-accent-ink [&_svg]:size-ui-12">
-                {drafted && count === 0 ? (
+                {showDraft && count === 0 ? (
                   <>
                     <span className="sr-only">{`${CHAT_THREAD_WORDS.REPLY}, `}</span>
                     <PencilLineIcon aria-hidden="true" />
                   </>
                 ) : null}
-                {threadButtonWords(count, drafted)}
+                {threadButtonWords(count, drafted, open)}
               </span>
               {mark === undefined ? null : (
                 <span className="min-w-0 overflow-hidden whitespace-nowrap">

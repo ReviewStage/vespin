@@ -38,6 +38,7 @@ env:
       ELEMENT: "Triage manager"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+      CLEAR: "true"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-manager-message
@@ -479,14 +480,18 @@ env:
       ELEMENT: "Keep the old link working until the new one is sent."
       BELOW: "Build teammate invitations"
       BESIDE: ${FLOATING_TABS}
-- longPressOn: "Keep the old link working until the new one is sent."
+- longPressOn:
+    text: "Keep the old link working until the new one is sent."
+    point: "50%,15%"
 - tapOn: "Select text"
 - extendedWaitUntil:
     visible: "Look Up"
     timeout: 5000
 - assertNotVisible: "Select text"
 - takeScreenshot: agent-line-selected
-- tapOn: "A resend mints a fresh link.*"
+- tapOn:
+    text: "A resend mints a fresh link.*"
+    point: "2%,95%"
 - extendedWaitUntil:
     notVisible: "Look Up"
     timeout: 5000

@@ -92,6 +92,12 @@ named for what it does.
 - **Cards are reserved** for things a person acts on or reads as a unit: an
   ask, a call's approval, a tool-call group, a link card, and the pull
   request. Everything else is a plain row.
+- **A transcript names its look.** `AgentTranscript`'s `look` is
+  `TRANSCRIPT_LOOK.BUBBLES` on a coding agent's page, as the panel draws it:
+  the reader's lines in trailing bubbles, another writer's (a member, a
+  Manager) in leading bubbles under their face and name, and the agent's own
+  rows flat at the margin with no head. A Manager's chat and its threads stay
+  `TRANSCRIPT_LOOK.CHANNEL`, Slack's flat rows (Dean, Dec 11, 2026).
 - **The composer never jumps mid-typing.** It stands on one row while it is
   unfocused and empty, and opens to two rows (the field above its chips) once
   it takes focus or holds a draft, keeping its focus and caret.

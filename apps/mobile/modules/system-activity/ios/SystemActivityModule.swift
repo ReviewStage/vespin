@@ -18,6 +18,16 @@ struct SpotlightRecord: Record {
   @Field var summary: String = ""
 }
 
+struct ManagerSuggestionRecord: Record {
+  @Field var conversationId: String = ""
+  @Field var agentId: String = ""
+  @Field var name: String = ""
+  @Field var character: String = "ghost"
+  @Field var color: String = "yellow"
+  @Field var emoji: String?
+  @Field var glyph: String?
+}
+
 final class ContinuedLinks {
   static let shared = ContinuedLinks()
 
@@ -160,6 +170,22 @@ public final class SystemActivityModule: Module {
     AsyncFunction("removeAll") { (promise: Promise) in
       self.index.deleteAllSearchableItems(completionHandler: Self.answer(promise))
     }.runOnQueue(Self.calls)
+
+    AsyncFunction("donateManager") { (record: ManagerSuggestionRecord) async in
+      await ManagerSuggestion.donate(
+        conversationId: record.conversationId,
+        agentId: record.agentId,
+        name: record.name,
+        character: record.character,
+        color: record.color,
+        emoji: record.emoji,
+        glyph: record.glyph
+      )
+    }
+
+    AsyncFunction("clearManagerSuggestions") { () async in
+      await ManagerSuggestion.deleteAll()
+    }
   }
 
   static func continued(_ activity: NSUserActivity) -> [String: Any]? {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
@@ -10,7 +10,12 @@ import {
   type TaskSections,
   type TaskSectionWrite,
 } from "@repo/features/task-section-wire";
-import { TASK_PRIORITY, TASK_STATUS, type TaskSummary } from "@repo/features/task-wire";
+import {
+  DESCRIPTION_ACTOR,
+  TASK_PRIORITY,
+  TASK_STATUS,
+  type TaskSummary,
+} from "@repo/features/task-wire";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Effect, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
@@ -507,6 +512,30 @@ it.layer(getTestDB())(
 
             yield* leaveWorkspace(workspace, charles);
             assert.deepEqual(yield* followersOf(dean, taskId), { [dean]: true });
+          }),
+      );
+
+      it.effect(
+        "an agent-created task follows only its assignee and never auto-follows the credential owner",
+        () =>
+          Effect.gen(function* () {
+            const { dean, charles, workspace } = yield* openWorkspaces;
+
+            const assignedToTeammate = yield* createTask(dean, {
+              name: "Teammate request",
+              organizationId: workspace,
+              assigneeId: charles,
+              origin: { actor: DESCRIPTION_ACTOR.AGENT },
+            });
+
+            const unassigned = yield* createTask(dean, {
+              name: "Slack guest request",
+              organizationId: workspace,
+              origin: { actor: DESCRIPTION_ACTOR.AGENT },
+            });
+
+            expect(yield* followersOf(dean, assignedToTeammate.id)).toEqual({ [charles]: true });
+            expect(yield* followersOf(dean, unassigned.id)).toEqual({});
           }),
       );
     });

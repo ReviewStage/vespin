@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { APPROVAL_STATUS } from "@repo/features/agent-approval-wire";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
@@ -28,6 +28,7 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
+import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
 import { member, organization, user } from "../../schemas/auth.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -74,6 +75,7 @@ import {
   writeAgentRunnerRecord,
 } from "../agent-runner-record.js";
 import { recordAgentSandboxOpen, runningAgentSandboxesOf } from "../agent-sandboxes.js";
+import { adoptedSessionSandbox } from "../agent-session-sandboxes.js";
 import {
   type Agent,
   archiveAgent,
@@ -1382,8 +1384,12 @@ it.layer(getTestDB())(
             .update(conversations)
             .set({ runtimeSessionId: sessionId })
             .where(eq(conversations.id, agent?.conversationId ?? ""));
-          const digest = createHash("sha256").update(sessionId).digest("hex").slice(0, 32);
-          yield* recordAgentSandboxOpen(agentId, useAt(`agent-sandbox-${digest}`, at));
+          const instanceId = `m_${randomUUID()}`;
+          yield* adoptedSessionSandbox(
+            { sessionId, agentId, recordedAt: at },
+            { provider: SANDBOX_PROVIDER.VERCEL, instanceId },
+          );
+          yield* recordAgentSandboxOpen(agentId, useAt(instanceId, at));
 
           return sessionId;
         });

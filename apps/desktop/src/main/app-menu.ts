@@ -370,7 +370,7 @@ function menuGate(
       shortcutShown(command, choices, capabilities) &&
       ((shortcutWorkspaceExperiment(command) === undefined && !shortcutOfInbox(command)) ||
         offered?.includes(command) === true),
-    named: (command) => shortcutLabel(command, choices),
+    named: (command) => shortcutLabel(command),
   };
 }
 
@@ -456,7 +456,6 @@ function fullMenuTemplate(
         newTaskItem(panel),
         SEPARATOR,
         commandItem(APP_COMMAND.NEW_TAB),
-        menuItem(APP_COMMAND.NEW_TERMINAL),
         commandItem(APP_COMMAND.REOPEN_CLOSED_TAB),
         closeTabItem(),
         commandItem(APP_COMMAND.CLOSE_OTHER_TABS),
@@ -504,7 +503,6 @@ function fullMenuTemplate(
         SEPARATOR,
         commandItem(APP_COMMAND.TOGGLE_SIDEBAR),
         commandItem(APP_COMMAND.TOGGLE_SIDE_PANEL),
-        commandItem(APP_COMMAND.SHOW_TERMINAL),
         commandItem(APP_COMMAND.TOGGLE_FULL_SCREEN),
         SEPARATOR,
         roleItem("togglefullscreen", APP_COMMAND.FULL_SCREEN),
@@ -522,6 +520,7 @@ function fullMenuTemplate(
         SEPARATOR,
         commandItem(APP_COMMAND.HOME),
         commandItem(APP_COMMAND.INBOX),
+        commandItem(APP_COMMAND.DRAFTS),
         commandItem(APP_COMMAND.TASKS),
         commandItem(APP_COMMAND.AUTOMATIONS),
         SEPARATOR,

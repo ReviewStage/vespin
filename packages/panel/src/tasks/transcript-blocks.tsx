@@ -23,17 +23,11 @@ import {
   chatReactionWords,
 } from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
-import type { MessagePreview } from "@repo/features/message-preview-wire";
+import { MESSAGE_PREVIEW_BOUNDS, type MessagePreview } from "@repo/features/message-preview-wire";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
-import {
-  blockSays,
-  TOOL_BLOCK,
-  TOOL_STATE,
-  type ToolBlock,
-  type ToolState,
-} from "@repo/features/tool-call-block";
+import { blockSays, TOOL_BLOCK, type ToolBlock } from "@repo/features/tool-call-block";
 import {
   type CallMachine,
   type MachineNotRun,
@@ -168,6 +162,7 @@ import {
 import { QUOTE_CLASS } from "@repo/ui/quote-face";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
+import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { Predicate } from "effect";
 import {
   type ComponentProps,
@@ -320,8 +315,6 @@ const MESSAGE_CARD_ELEMENT = {
   TAG: "app-message-card",
   TARGET: "to",
 } as const;
-
-const MAX_MESSAGE_CARDS = 3;
 
 const PICTURE_ROW_ELEMENT = {
   TAG: "app-pictures",
@@ -624,7 +617,7 @@ function markMessageCards(
   definitions: ReadonlyMap<string, MarkdownNode>,
 ): void {
   withoutRawMessageElements(tree);
-  cardsIn(tree, definitions, { left: MAX_MESSAGE_CARDS });
+  cardsIn(tree, definitions, { left: MESSAGE_PREVIEW_BOUNDS.MAX_CARDS });
 }
 
 function markLinks(tree: MarkdownNode): void {
@@ -811,11 +804,21 @@ function quotedWords(text: string): ReactNode {
 
 function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
   const inside = useContext(InsideMessageCard);
+  const doors = useMentionDoors();
   const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
 
   if (inside) return null;
 
-  return <MessageLinkCard target={target} drawing={{ face: authorFace, words: quotedWords }} />;
+  return (
+    <MessageLinkCard
+      target={target}
+      drawing={{
+        face: authorFace,
+        chip: (href, label) => linkChip(href, label, doors) ?? label,
+        words: quotedWords,
+      }}
+    />
+  );
 }
 
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
@@ -1532,7 +1535,10 @@ export function TranscriptTool({
   const command = isCommandKind(kind);
   const macOwner = useContext(MacOwnerContext);
   const route = useContext(RoutedMachineContext);
-  const unanswered = state === TOOL_STATE.INPUT_STREAMING || state === TOOL_STATE.INPUT_AVAILABLE;
+
+  const unanswered =
+    state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
+
   const onMachine = machine ?? (unanswered ? route?.(namedMachine) : undefined);
   const machineCall = kind === CALL_KIND.MACHINE_COMMAND || kind === CALL_KIND.COMPUTER;
   const namedBelow = machineCall && machine !== undefined && notRunNamesMachine(notRun);
@@ -1667,7 +1673,7 @@ export function TranscriptOpeningCall({
   kind: CallKind;
   subject: string | undefined;
   agent?: Actor | undefined;
-  state: ToolState;
+  state: ToolPartState;
   hint: string;
   card?: ReactNode;
   sent?: SentWords | undefined;
@@ -1731,7 +1737,7 @@ function SentCall({
   kind: CallKind;
   subject: string | undefined;
   agent: Actor | undefined;
-  state: ToolState;
+  state: ToolPartState;
   sent: SentWords;
   opens: AgentOpening;
 }): ReactNode {
@@ -1973,7 +1979,7 @@ export type TranscriptSubagentProps = {
   callId: string;
   job: string;
   pair: SubagentPair | undefined;
-  state: ToolState;
+  state: ToolPartState;
   startedAt?: number | undefined;
   errorText: string | undefined;
   onOpen: (() => void) | undefined;
@@ -1994,7 +2000,8 @@ export function TranscriptSubagent({
   card,
   body,
 }: TranscriptSubagentProps): ReactNode {
-  const running = state === TOOL_STATE.INPUT_STREAMING || state === TOOL_STATE.INPUT_AVAILABLE;
+  const running =
+    state === TOOL_PART_STATE.INPUT_STREAMING || state === TOOL_PART_STATE.INPUT_AVAILABLE;
 
   const line = (
     <>

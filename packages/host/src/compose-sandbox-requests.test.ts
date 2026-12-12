@@ -6,6 +6,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { DEVICE_ARCH } from "@repo/features/device-agent-wire";
 import {
   type ClaimedSandboxRequest,
+  SANDBOX_FAILURE_CODE,
   SANDBOX_FILE_ENCODING,
   SANDBOX_OUTCOME,
   SANDBOX_REQUEST_KIND,
@@ -1103,6 +1104,7 @@ describe("composeSandboxRequests", () => {
         expect(outcomes).toEqual([
           {
             outcome: SANDBOX_OUTCOME.FAILED,
+            code: SANDBOX_FAILURE_CODE.EGRESS_UNRULED,
             reason: "this VM was made before the local-network rules; delete it and send again",
           },
         ]);
@@ -1574,6 +1576,7 @@ describe("composeSandboxRequests", () => {
 
       expect(host.outcomesById.get(OTHER_REQUEST_ID)).toEqual({
         outcome: SANDBOX_OUTCOME.FAILED,
+        code: SANDBOX_FAILURE_CODE.OUTPUT_UNFOLLOWED,
         reason: "the command's output stopped reading",
       });
 
@@ -2008,7 +2011,11 @@ describe("composeSandboxRequests", () => {
         { stdinReplyLostAt: 2 },
       );
 
-      expect(outcomes[2]).toEqual({ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) });
+      expect(outcomes[2]).toEqual({
+        outcome: SANDBOX_OUTCOME.FAILED,
+        code: SANDBOX_FAILURE_CODE.SMOLVM_UNANSWERED,
+        reason: expect.any(String),
+      });
       expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
       expect(vm.sessions.get(COMMAND_ID)?.stdin).toBe("{}\n[]\n1\n");
     }),
@@ -2042,6 +2049,7 @@ describe("composeSandboxRequests", () => {
 
         expect(outcomes[2]).toEqual({
           outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.SMOLVM_REFUSED,
           reason: expect.any(String),
         });
         expect(outcomes[3]).toEqual(done({ kind: SANDBOX_REQUEST_KIND.WRITE_STDIN }));
@@ -2083,7 +2091,11 @@ describe("composeSandboxRequests", () => {
       );
 
       expect(outcomes).toEqual([
-        { outcome: SANDBOX_OUTCOME.FAILED, reason: "no command by this id runs in this VM" },
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.NO_COMMAND,
+          reason: "no command by this id runs in this VM",
+        },
       ]);
     }),
   );
@@ -2205,7 +2217,13 @@ describe("composeSandboxRequests", () => {
         "running",
       );
 
-      expect(outcomes).toEqual([{ outcome: SANDBOX_OUTCOME.FAILED, reason: expect.any(String) }]);
+      expect(outcomes).toEqual([
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.OWNER_UNREAD,
+          reason: expect.any(String),
+        },
+      ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
   );
@@ -2231,7 +2249,11 @@ describe("composeSandboxRequests", () => {
       );
 
       expect(outcomes).toEqual([
-        { outcome: SANDBOX_OUTCOME.FAILED, reason: expect.stringContaining("..") },
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.PATH_DOTTED,
+          reason: expect.stringContaining(".."),
+        },
       ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),
@@ -2261,7 +2283,11 @@ describe("composeSandboxRequests", () => {
       );
 
       expect(outcomes).toEqual([
-        { outcome: SANDBOX_OUTCOME.FAILED, reason: expect.stringContaining("64 MiB") },
+        {
+          outcome: SANDBOX_OUTCOME.FAILED,
+          code: SANDBOX_FAILURE_CODE.FILES_UNDECODED,
+          reason: expect.stringContaining("64 MiB"),
+        },
       ]);
       expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
     }),

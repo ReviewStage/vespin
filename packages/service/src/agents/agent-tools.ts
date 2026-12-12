@@ -819,8 +819,8 @@ export const MEMBER_START_CHOICE_FIELDS = START_CHOICE_FIELDS.named;
 export const FROM_MESSAGE_INPUT = Schema.optionalKey(
   describeWire(
     Schema.Trim,
-    "For a Manager, the id of the member's chat message this is done for, the id after " +
-      '"message" in that line\'s heading; left out, the latest member message your turn took.',
+    "For a Manager, the id of the member's chat message or automation run this is done for, " +
+      'or "none" when acting on your own; required when your turn has several causes.',
   ),
 );
 

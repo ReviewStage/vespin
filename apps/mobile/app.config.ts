@@ -318,15 +318,18 @@ const SHARE_EXTENSION: AppExtension = {
     { FROM: "share-extension", NAME: "ShareGate.swift" },
     { FROM: "share-extension", NAME: "ShareDependencyProvider.m" },
     { FROM: "modules/share-token/ios", NAME: "ShareToken.swift" },
+    { FROM: "modules/system-activity/ios", NAME: "ManagerSuggestion.swift" },
   ],
   EXTENSION_POINT: "com.apple.share-services",
   PRINCIPAL_CLASS: "ShareViewController",
+  FRAMEWORKS: ["Intents"],
   ATTRIBUTES: {
     NSExtensionActivationRule: {
       NSExtensionActivationSupportsText: true,
       NSExtensionActivationSupportsWebURLWithMaxCount: 1,
       NSExtensionActivationSupportsImageWithMaxCount: 4,
     },
+    IntentsSupported: ["INSendMessageIntent"],
   },
   ENTITLEMENTS: {
     ...APP_GROUP_ENTITLEMENTS,
@@ -388,7 +391,7 @@ const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audi
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";
 
-const VERSION = "0.1.11";
+const VERSION = "0.1.12";
 
 const SENTRY = {
   ORGANIZATION: "stage-review",
@@ -1129,7 +1132,7 @@ async function writeImageCatalog(catalog: string, projectRoot: string): Promise<
     writeFileSync(join(imageSet, "Contents.json"), `${JSON.stringify(contents, null, 2)}\n`);
   }
 
-  writeManagerFaces(catalog, projectRoot);
+  writeManagerFaces(catalog, projectRoot, true);
 
   const named = new Set(LUCIDE_SYMBOL_TEMPLATES.map(({ name }) => name));
 
@@ -1189,7 +1192,7 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
         CADisableMinimumFrameDurationOnPhone: true,
         UIBackgroundModes: ["audio"],
         NSSupportsLiveActivities: true,
-        NSUserActivityTypes: ["dev.vespin.viewing"],
+        NSUserActivityTypes: ["dev.vespin.viewing", "INSendMessageIntent"],
         NSPhotoLibraryAddUsageDescription:
           "Vespin saves the pictures and recordings you choose to your library.",
         [APP_GROUP_PLIST_KEY]: APP_GROUP,

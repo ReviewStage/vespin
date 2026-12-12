@@ -6,12 +6,7 @@ export { GATE_STEP, type GateStep, GateWatch, type WatchGate } from "./gate-watc
 
 export { LOOP_TICK_MS, LoopStalls } from "./loop-stalls.js";
 
-export {
-  appProcesses,
-  type ElectronProcessName,
-  type ProcessTableRow,
-  readProcessTable,
-} from "./mac-resources.js";
+export { appProcesses, type ElectronProcessName, readProcessTable } from "./mac-resources.js";
 
 export { type RunMode, runModeFor, sentryReportingEnabled } from "./run-mode.js";
 

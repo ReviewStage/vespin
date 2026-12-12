@@ -70,6 +70,7 @@ export const BROWSER_TOOL = {
     "call pass that name to go on in it. To show the developer a flow, record it: record " +
     "starts a video of what " +
     `the browser shows, your pointer drawn on it, up to ${BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS} seconds and across calls, ` +
+    'mark annotates the running recording with a chapter (kind "chapter", text) or step (kind "step", text, optional note), ' +
     "and stop_recording, with a caption, keeps it in your transcript; stop it before your turn " +
     "ends, or it is lost. Its answer names the video's path in your sandbox until your next " +
     "recording, by which you can post it to a thread. While the developer drives a tab, actions on " +
@@ -414,6 +415,18 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
 
       return BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS;
     }),
+    mark: (mark) =>
+      Effect.gen(function* () {
+        const browser = yield* AgentBrowser;
+
+        const marked = yield* browser
+          .markRecording(call.browserSession, mark)
+          .pipe(Effect.mapError(unreachable));
+
+        if (!marked.ok) return yield* Effect.fail(RECORDING_REFUSAL[marked.reason]);
+
+        return marked.mark;
+      }),
     stop: (caption) =>
       Effect.gen(function* () {
         const browser = yield* AgentBrowser;
@@ -442,6 +455,7 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
             contentType: CONVERSATION_MEDIA_TYPE.WEBM,
             ...dimensions,
             stored: read.stored,
+            marks: read.marks,
           },
           { seconds: read.seconds, caption, path: read.path },
         );
@@ -589,18 +603,13 @@ const isScreenshotted = Schema.is(
   }),
 );
 
-const isRan = Schema.is(
-  Schema.Struct({
-    status: Schema.Literal(BROWSER_TOOL_STATUS.RAN),
-    steps: Schema.Array(Schema.Unknown),
-  }),
-);
+const isRan = Schema.is(Schema.Struct({ status: Schema.Literal(BROWSER_TOOL_STATUS.RAN) }));
 
 const KEPT_NOTE_KEYS: readonly string[] = ["picture", "omitted", "byteCount"];
 
 function withoutPictures(output: UnparsedWireValue, forModel: boolean): UnparsedWireValue {
-  if (!isRecord(output) || !isRan(output) || !Array.isArray(output.steps)) return output;
-  const steps: readonly UnparsedWireValue[] = output.steps;
+  if (!isRecord(output) || !isRan(output) || !isWireArray(output.steps)) return output;
+  const { steps } = output;
 
   return unparsedWire({
     ...output,
@@ -630,11 +639,11 @@ type BrowserModelOutput =
   | { readonly type: "content"; readonly value: readonly BrowserModelPart[] };
 
 export function browserModelOutput(output: UnparsedWireValue): BrowserModelOutput {
-  if (!isRecord(output) || !isRan(output) || !Array.isArray(output.steps)) {
+  if (!isRecord(output) || !isRan(output) || !isWireArray(output.steps)) {
     return { type: "json", value: output };
   }
 
-  const steps: readonly UnparsedWireValue[] = output.steps;
+  const { steps } = output;
 
   const pictures = steps.flatMap((step) =>
     isScreenshotted(step) ? [{ tab: step.tab, mime: step.image.mime, data: step.image.data }] : [],

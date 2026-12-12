@@ -112,6 +112,7 @@ interface LiveTarget {
 type QueuedInput =
   | { readonly command: CdpCommand; readonly move: boolean }
   | { readonly step: -1 | 1; readonly move: false }
+  | { readonly activate: true; readonly move: false }
   | { readonly letGo: true; readonly move: false };
 
 const MOUSE_EVENT = {
@@ -507,6 +508,8 @@ function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
       );
     }
 
+    if (took) yield* Queue.offer(view.inputs, { activate: true, move: false });
+
     yield* checkTab(view);
   });
 }
@@ -711,6 +714,14 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
         }
 
         if (!(yield* standsAt(view, yield* Clock.currentTimeMillis))) continue;
+
+        if ("activate" in input) {
+          const targetId = yield* Ref.get(view.targetId);
+          yield* Effect.ignore(
+            target.cdp.send({ method: "Target.activateTarget", params: { targetId } }),
+          );
+          continue;
+        }
 
         if ("step" in input) yield* stepHistory(target, input.step);
         else
@@ -954,6 +965,7 @@ function castTab(
     yield* Effect.addFinalizer(() => endCast(target));
     yield* Ref.set(view.live, target);
     yield* cdp.send({ method: "Page.enable", sessionId: target.sessionId });
+    yield* cdp.send({ method: "Target.activateTarget", params: { targetId } });
     const screencast = { ...BROWSER_LIVE_BOUNDS.SCREENCAST, everyNthFrame: 1 };
     yield* cdp.send({
       method: "Page.startScreencast",

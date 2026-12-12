@@ -301,6 +301,8 @@
   --container-dialog-composer-reach: calc(100% + 2 * var(--ui-space-12));
   --container-dialog-sections: min(var(--ui-dialog-sections-width), 100%);
   --spacing-dialog-sections-height: var(--ui-dialog-sections-height);
+  --spacing-dialog-history-min: var(--ui-dialog-history-min-height);
+  --spacing-dialog-history-max: var(--ui-dialog-history-max-height);
   --grid-template-columns-dialog-sections: var(--ui-dialog-sections-list-width) minmax(0, 1fr);
   --container-dialog-split: min(var(--ui-dialog-split-width), 100%);
   --spacing-dialog-split-height: var(--ui-dialog-split-height);

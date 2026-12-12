@@ -1,6 +1,6 @@
 import { defaultChoiceIn } from "@repo/features/models-wire";
 import { describe, expect, it } from "vitest";
-import { currentChoiceOf } from "./model-catalog.js";
+import { currentChoiceOf, tokensCostUsd } from "./model-catalog.js";
 import { SUPPORTED_MODELS } from "./supported-models.js";
 
 describe("a choice stored on a model off the supported list", () => {
@@ -31,5 +31,55 @@ describe("a stored default the member's list does not offer", () => {
     expect(
       defaultChoiceIn(offered, { model: "anthropic/claude-opus-4.8-fast", effort: "none" }),
     ).toEqual({ model: "anthropic/claude-opus-5.5", effort: "medium" });
+  });
+});
+
+describe("supported model pricing", () => {
+  it("lists API pricing for every offered model", () => {
+    for (const model of SUPPORTED_MODELS) {
+      expect(model.pricing, model.id).toBeDefined();
+    }
+  });
+
+  it("prices Gemini 4 models at their public API list rates", () => {
+    const neon = SUPPORTED_MODELS.find((model) => model.id === "google/gemini-4-neon");
+    const hydrogen = SUPPORTED_MODELS.find((model) => model.id === "google/gemini-4-hydrogen");
+    const carbon = SUPPORTED_MODELS.find((model) => model.id === "google/gemini-4-carbon");
+
+    expect(neon?.pricing).toBeDefined();
+    expect(hydrogen?.pricing).toBeDefined();
+    expect(carbon?.pricing).toBeDefined();
+
+    if (
+      neon?.pricing === undefined ||
+      hydrogen?.pricing === undefined ||
+      carbon?.pricing === undefined
+    ) {
+      return;
+    }
+
+    expect(
+      tokensCostUsd(neon.pricing, {
+        inputTokens: 1_000_000,
+        cachedInputTokens: 500_000,
+        outputTokens: 100_000,
+      }),
+    ).toBeCloseTo(3.075, 6);
+
+    expect(
+      tokensCostUsd(hydrogen.pricing, {
+        inputTokens: 1_000_000,
+        cachedInputTokens: 0,
+        outputTokens: 1_000_000,
+      }),
+    ).toBeCloseTo(9, 6);
+
+    expect(
+      tokensCostUsd(carbon.pricing, {
+        inputTokens: 1_000_000,
+        cachedInputTokens: 0,
+        outputTokens: 1_000_000,
+      }),
+    ).toBeCloseTo(24, 6);
   });
 });

@@ -629,32 +629,25 @@ vespin agent tabs hand-back <id> <tab>
 
 ## vespin agent shell
 
-Open a shell in an agent's sandbox, or attach to one of its Terminal tab's shells; Ctrl-] detaches
+Follow the output of one of an agent's run actions in its sandbox until it ends; Ctrl-C stops following
 
 ```sh
-vespin agent shell [flags] <agent> [<shell>]
+vespin agent shell [flags] <agent> <shell>
 ```
 
 | Argument or flag | What it does |
 | --- | --- |
 | `agent string` | The agent's id |
-| `shell string` | The shell's id, from vespin agent shells (default: a new shell) (optional) |
-| `--title string` | The new shell's name in the Terminal tab |
+| `shell string` | The shell's id, from vespin agent shells |
 
 ```sh
-# A new shell in the agent's sandbox
-vespin agent shell <id>
-
-# Attach to a shell that stands, from vespin agent shells
+# Follow a run action's output, from vespin agent shells
 vespin agent shell <id> <shell>
-
-# A new shell, named
-vespin agent shell <id> --title "dev server"
 ```
 
 ## vespin agent shells
 
-List an agent's shells: its Terminal tab's, oldest first
+List an agent's run action shells, oldest first
 
 ```sh
 vespin agent shells [flags] <agent>
@@ -665,7 +658,7 @@ vespin agent shells [flags] <agent>
 | `agent string` | The agent's id |
 
 ```sh
-# The shells to attach to
+# The shells to follow
 vespin agent shells <id>
 ```
 

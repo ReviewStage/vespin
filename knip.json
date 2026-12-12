@@ -26,28 +26,20 @@
         "src/renderer/permission-coach/index.tsx",
         "src/renderer/styles/index.css",
         "src/renderer/session-recorder/index.ts",
-        "scripts/*.mjs",
-        "electron-builder.ts"
+        "scripts/*.mjs"
       ],
       "project": ["src/**", "scripts/**"]
     },
     "apps/host": {
-      "entry": ["src/main.ts", "scripts/*.ts"],
+      "entry": ["scripts/*.ts"],
       "project": ["src/**", "scripts/**"]
     },
     "apps/cli": {
-      "entry": ["src/main.ts", "scripts/*.ts"],
+      "entry": ["scripts/*.ts"],
       "project": ["src/**", "scripts/**"]
     },
     "apps/mobile": {
-      "entry": [
-        "index.ts",
-        "share.ts",
-        "src/app/**/*.tsx",
-        "app.config.ts",
-        "babel.config.js",
-        "metro.config.js"
-      ],
+      "entry": ["share.ts", "src/app/**/*.tsx"],
       "project": ["src/**", "scripts/**"],
       "ignoreDependencies": [
         "expo-haptics",
@@ -91,23 +83,11 @@
     },
     "packages/service": {
       "ignoreDependencies": ["@orpc/shared"],
-      "entry": [
-        "src/ui-messages/index.ts",
-        "src/testing/index.ts",
-        "src/effect/index.ts",
-        "src/analytics/index.ts",
-        "src/member-mcp/coverage.ts",
-        "src/agents/manager-coverage.ts"
-      ],
+      "entry": ["src/member-mcp/coverage.ts", "src/agents/manager-coverage.ts"],
       "project": ["src/**"]
     },
     "packages/host": {
-      "entry": [
-        "src/ui-messages/index.ts",
-        "src/testing/index.ts",
-        "src/effect/index.ts",
-        "src/analytics/index.ts"
-      ],
+      "entry": ["src/effect/index.ts"],
       "project": ["src/**", "scripts/**"],
       "ignore": ["src/node/smolvm/smolvm-api.ts"]
     },
@@ -120,9 +100,7 @@
         "bench.ts",
         "host-bench.ts",
         "host-worker.ts",
-        "host-load.ts",
         "host-load-run.ts",
-        "host-load-service.ts",
         "web-launch/page/main.ts",
         "web-launch/page/node-assert.ts",
         "web-launch/page/node-util.ts"
@@ -130,7 +108,6 @@
       "ignoreDependencies": ["playwright"]
     },
     "tools/busy-account": {
-      "entry": ["seed.ts", "serve.ts", "budgets.ts"],
       "project": ["*.ts"]
     },
     "tools/claude-code-probe": {
@@ -143,15 +120,14 @@
       "project": ["*.ts"]
     },
     "tools/manager-switch-check": {
-      "entry": ["src/check.ts"],
       "project": ["src/**"]
     },
     "tools/oxlint/vespin": {
-      "entry": ["index.ts", "repository-guard.ts"],
+      "entry": ["repository-guard.ts"],
       "project": ["**/*.ts"]
     },
     "tools/strip-comments": {
-      "entry": ["src/cli.ts", "src/rules.ts", "src/tree-sitter-read.ts"],
+      "entry": ["src/tree-sitter-read.ts"],
       "project": ["src/**"]
     },
     "tools/polish": {

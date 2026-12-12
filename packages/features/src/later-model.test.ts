@@ -3,6 +3,7 @@ import { test } from "vitest";
 import {
   isDue,
   LATER_FILTER,
+  type LaterFilter,
   laterList,
   laterMessagePlace,
   laterShown,
@@ -35,7 +36,7 @@ const ITEMS = [
   { name: "done", savedAt: NOW - 2 * HOUR, remindAt: NOW - 2 * HOUR, completedAt: NOW - HOUR },
 ];
 
-function namesIn(filter: (typeof LATER_FILTER)[keyof typeof LATER_FILTER]) {
+function namesIn(filter: LaterFilter) {
   return laterList(ITEMS, filter, NOW).items.map((item) => item.name);
 }
 

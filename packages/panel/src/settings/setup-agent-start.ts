@@ -1,9 +1,4 @@
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import {
-  type CloudSetupAsk,
-  cloudSetupBrief,
-  cloudSetupTaskName,
-} from "@repo/features/cloud-setup-brief";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { startFailureNote } from "@repo/features/tasks-model";
@@ -14,6 +9,7 @@ import { useEffect, useRef } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
 import { useToast } from "../toast.js";
+import { type CloudSetupAsk, cloudSetupBrief, cloudSetupTaskName } from "./cloud-setup-brief.js";
 
 const AGENT_NOT_STARTED = "Task started, but its agent did not";
 

@@ -53,6 +53,7 @@ import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { expect } from "vitest";
 import { postInboxThread } from "../../inbox/inbox-store.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { managerChatRead, managerChatThreadRead } from "./manager-chat.js";
@@ -460,6 +461,68 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
         const outside = yield* liveThreadOf(outsider, agentId, second.id);
 
         assert.deepEqual([outside.messages, outside.root], [[], undefined]);
+      }),
+  );
+
+  it.effect(
+    "summarizes a thread a Slack-only person replied in with their Slack picture beside their name",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const workspace = yield* openWorkspace(owner);
+        const agentId = yield* openManager(owner, workspace);
+        const root = yield* say(owner, agentId, "Hub fixes");
+        const db = yield* Database;
+        const [agent] = yield* db.select().from(agentTable).where(eq(agentTable.id, agentId));
+        const picture = "https://avatars.slack-edge.com/hunter_72.png";
+
+        const [line] = yield* db
+          .insert(messages)
+          .values({
+            userId: owner,
+            conversationId: agent?.conversationId ?? "",
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [],
+            metadata: {
+              channel: MESSAGE_CHANNEL.SLACK,
+              words: "One more thing",
+              by: "Hunter",
+              by_avatar: picture,
+            },
+            placedAt: SENT_AT,
+          })
+          .returning({ id: messages.id });
+
+        const outcome = yield* writeManagerChatMessage(owner, {
+          agentId,
+          id: randomUUID().slice(0, 8),
+          clientKey: randomUUID(),
+          authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+          authorUserId: null,
+          authorName: "Hunter",
+          text: "One more thing",
+          attachments: [],
+          inReplyTo: root.id,
+          broadcast: false,
+          turnId: null,
+          lineId: line?.id ?? null,
+          now: SENT_AT,
+        });
+
+        assert.equal(outcome.status, MANAGER_CHAT_OUTCOME.DONE);
+        const page = yield* livePageOf(owner, agentId, undefined, MANAGER_CHAT_PAGING.TOP);
+
+        expect(page.messages.find(({ id }) => id === root.id)?.thread?.repliers).toEqual([
+          {
+            kind: MANAGER_CHAT_AUTHOR.PERSON,
+            userId: null,
+            name: "Hunter",
+            picture,
+            firstAt: SENT_AT.getTime(),
+          },
+        ]);
       }),
   );
 

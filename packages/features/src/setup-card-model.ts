@@ -12,6 +12,7 @@ import {
   type InboxReadAsk,
   type InboxReplyKind,
   SETUP_CARD,
+  type SetupCard,
 } from "./inbox-wire.js";
 import { SKILL_SETUP_KEY } from "./installed-skill-wire.js";
 import {
@@ -23,8 +24,6 @@ import { SETUP_RESULT, type SetupResult } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
 export type InboxSetupReadAsk = Extract<InboxReadAsk, { type: typeof INBOX_ASK.SETUP }>;
-
-type SetupCardKind = (typeof SETUP_CARD)[keyof typeof SETUP_CARD];
 
 export const SETUP_STANDING = {
   OPEN: "open",
@@ -80,14 +79,14 @@ const OPEN_ACT = {
   [SETUP_CARD.MAC]: SETUP_ACT.DOWNLOAD,
   [SETUP_CARD.CONFIRM]: SETUP_ACT.CHANGE,
   [SETUP_CARD.HAND_OFF]: SETUP_ACT.OPEN_SETTINGS,
-} as const satisfies Record<SetupCardKind, SetupAct>;
+} as const satisfies Record<SetupCard, SetupAct>;
 
 const DISMISSED_LINE = {
   [SETUP_CARD.CONNECT]: "You dismissed this. Connect it anytime.",
   [SETUP_CARD.MAC]: "You dismissed this. Connect it anytime.",
   [SETUP_CARD.CONFIRM]: "You dismissed this. Nothing changed.",
   [SETUP_CARD.HAND_OFF]: "You dismissed this.",
-} as const satisfies Record<SetupCardKind, string>;
+} as const satisfies Record<SetupCard, string>;
 
 type VerbAct =
   | typeof SETUP_ACT.INSTALL
@@ -164,7 +163,7 @@ export interface SetupCardWords {
 
 interface SetupCardFacts {
   readonly key: string;
-  readonly card: SetupCardKind;
+  readonly card: SetupCard;
   readonly title: string;
   readonly detail?: string | undefined;
   readonly change?: { readonly from: InboxFieldValue; readonly to: InboxFieldValue } | undefined;

@@ -11,6 +11,7 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { PICTURE_BOUNDS } from "@repo/features/picture-wire";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import {
   MAX_MEDIA_FILE_BYTES,
   MP4_TYPE,
@@ -23,6 +24,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   uniqueIndex,
@@ -107,6 +109,7 @@ export const attachment = pgTable(
     blobKey: text("blob_key"),
     phoneBlobKey: text("phone_blob_key"),
     phoneByteCount: integer("phone_byte_count"),
+    marks: jsonb("marks").$type<readonly RecordingMark[]>(),
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [

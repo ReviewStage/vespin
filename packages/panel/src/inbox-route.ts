@@ -1,15 +1,13 @@
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
 import type { InboxItemHome } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
-import type { TaskSummary } from "@repo/features/task-wire";
-import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppInboxItems } from "@repo/host/app-state";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type NavigateOptions, useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
 import { useCallback, useMemo } from "react";
+import { listedInboxChoice } from "./inbox-choice.js";
 import { useRoutedExits, useRoutedMemory } from "./places/routed-exits.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { ROUTED_PLACE, useWindowPlaceOf, type WindowPlace } from "./places/routed-places.js";
 import { useTaskListCollections, useTaskListRow } from "./task-list-collections.js";
 import { inboxItemHomeQueryOptions } from "./tasks/agent-reads.js";
@@ -212,20 +210,6 @@ export function useInboxRoute(): InboxRoute {
       void navigate({ to: "/$workspace/inbox", params: { workspace }, replace: !pushes });
     },
   };
-}
-
-export function listedInboxChoice(
-  chosen: InboxChoice | undefined,
-  listed: {
-    readonly workspace: Pick<Workspace, "id"> | undefined;
-    readonly task: (taskId: string) => Pick<TaskSummary, "workspaceId"> | undefined;
-  },
-): InboxChoice | undefined {
-  if (chosen === undefined || !("taskId" in chosen) || listed.workspace === undefined) {
-    return chosen;
-  }
-
-  return listed.task(chosen.taskId)?.workspaceId === listed.workspace.id ? chosen : undefined;
 }
 
 export function useInboxChosen(tasks: Pick<TasksControl, "workspace">): InboxChoice | undefined {

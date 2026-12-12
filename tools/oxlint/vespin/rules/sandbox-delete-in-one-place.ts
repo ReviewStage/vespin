@@ -23,7 +23,7 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
     },
     messages: {
       deleteOutsideOwner:
-        "`{{name}}` deletes a sandbox or a drive outside the files that own deleting one. Delete an agent's sandbox through `packages/service/src/agents/session-sandboxes.ts`; a file that must delete one goes in `tools/oxlint/vespin/sandbox-deletes.json` with its reason.",
+        "`{{name}}` deletes a sandbox outside the files that own deleting one. Delete an agent's sandbox through `packages/service/src/agents/session-sandboxes.ts`; a file that must delete one goes in `tools/oxlint/vespin/sandbox-deletes.json` with its reason.",
     },
   },
   createOnce(context) {
@@ -88,10 +88,9 @@ export const sandboxDeleteInOnePlaceRule = defineRule({
         if (name === undefined) return;
         const sandboxDelete =
           callee.type === "MemberExpression" &&
-          (name === "deleteDrive" ||
-            (name === "delete" &&
-              ((callee.object.type === "Identifier" && bindings.has(callee.object.name)) ||
-                isYieldedService(callee.object))));
+          name === "delete" &&
+          ((callee.object.type === "Identifier" && bindings.has(callee.object.name)) ||
+            isYieldedService(callee.object));
         if (!sandboxDelete && !DELETE_HELPERS.has(name)) return;
         context.report({ node, messageId: "deleteOutsideOwner", data: { name } });
       },

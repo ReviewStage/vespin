@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { FoldChevronIcon, OutlineIcon } from "../../icons/lucide-glyphs.js";
+import { ReplayPrivate } from "../../session-replay-marks.js";
 import { BUTTON_SIZE, IconButton } from "../button/button.js";
 import {
   GROUP_HEADING,
@@ -189,14 +190,16 @@ export function DocumentOutline({
   if (folds.reading !== reading && folds.open.size > 0) setFolds(NO_FOLDS);
 
   const list = (
-    <OutlineEntries
-      entries={entries}
-      depth={0}
-      current={current}
-      open={chosen}
-      onFold={(key, open) => setFolds({ reading, open: new Map(chosen).set(key, open) })}
-      onJump={onJump}
-    />
+    <ReplayPrivate>
+      <OutlineEntries
+        entries={entries}
+        depth={0}
+        current={current}
+        open={chosen}
+        onFold={(key, open) => setFolds({ reading, open: new Map(chosen).set(key, open) })}
+        onJump={onJump}
+      />
+    </ReplayPrivate>
   );
 
   return (

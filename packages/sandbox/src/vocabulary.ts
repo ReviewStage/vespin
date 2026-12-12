@@ -24,12 +24,10 @@ export const SANDBOX_CALL = {
   GET_OR_CREATE: "get-or-create",
   FS_WRITE: "fs/write",
   CMD: "cmd",
-  STDIN: "stdin",
   LOGS: "logs",
   KILL: "kill",
   TAGS: "tags",
   GET: "get",
-  DRIVE: "drive",
   LIST: "list",
   SESSIONS: "sessions",
   DELETE: "delete",
@@ -158,6 +156,10 @@ export function isSandboxError(failure: { readonly _tag: string }): failure is S
   return SANDBOX_ERROR_TAGS.has(failure._tag);
 }
 
+export const SNAPSHOTS_KEPT = { snapshots: true } as const;
+
+export type SnapshotsKept = typeof SNAPSHOTS_KEPT;
+
 export interface SandboxRoute {
   readonly port: number;
   readonly url: string;
@@ -207,10 +209,6 @@ export interface OpenedSandbox extends ListedSandbox {
   readonly running: string;
 }
 
-export interface CreatedSandbox extends OpenedSandbox {
-  readonly driveKept: boolean;
-}
-
 export interface SandboxRunning {
   readonly name: string;
   readonly running: string;
@@ -229,7 +227,7 @@ export interface InteractiveShell {
   readonly token: Redacted.Redacted;
 }
 
-export interface HeaderRule {
+interface HeaderRule {
   readonly path?: { readonly startsWith: string } | { readonly exact: string };
   readonly headers?: Readonly<Record<string, string>>;
   readonly set: Readonly<Record<string, string>>;
@@ -238,8 +236,6 @@ export interface HeaderRule {
 export interface NetworkPolicy {
   readonly hosts: Readonly<Record<string, readonly HeaderRule[]>>;
 }
-
-export const OPEN_INTERNET: NetworkPolicy = { hosts: {} };
 
 export interface CommandAsk {
   readonly command: string;
@@ -251,14 +247,10 @@ export interface CommandAsk {
 export type DetachedCommandAsk = CommandAsk &
   ({ readonly sudo: boolean } | { readonly user: string });
 
-export type SandboxSource = { readonly image: string } | { readonly snapshotId: string };
-
-export type DriveOrigin = { readonly base: string } | { readonly ownedBy: string };
-
-export type SandboxDrive =
-  | { readonly fill: string; readonly at: string }
-  | { readonly fork: DriveOrigin; readonly at: string }
-  | { readonly own: true; readonly at: string };
+export type SandboxSource =
+  | { readonly blank: true }
+  | { readonly image: string }
+  | { readonly snapshotId: string };
 
 export interface SandboxUser {
   readonly name: string;
@@ -269,7 +261,6 @@ export interface SandboxCreate {
   readonly name: string;
   readonly provider?: SandboxProviderKey;
   readonly from: SandboxSource;
-  readonly drive?: SandboxDrive;
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus?: number;
   readonly env: Readonly<Record<string, string>>;

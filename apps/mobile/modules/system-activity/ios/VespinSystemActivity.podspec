@@ -11,7 +11,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'CoreSpotlight', 'UniformTypeIdentifiers'
+  s.frameworks = 'CoreSpotlight', 'Intents', 'UniformTypeIdentifiers'
 
   s.source_files = '*.swift'
   s.pod_target_xcconfig = {

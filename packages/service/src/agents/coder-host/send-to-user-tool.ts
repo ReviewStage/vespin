@@ -5,10 +5,7 @@ import {
   type PictureToKeep,
   readConversationPicture,
 } from "@repo/database/models/conversation-pictures";
-import {
-  readManagerChatMessage,
-  readManagerChatMessageByKey,
-} from "@repo/database/models/manager-chat-messages";
+import { readManagerChatMessageByKey } from "@repo/database/models/manager-chat-messages";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
@@ -32,9 +29,9 @@ import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
 import { insideCode } from "@repo/features/mention-link";
 import { cutLine } from "@repo/features/plain-words";
 import type { WireRecord } from "@repo/wire";
-import { describeWire, readEither } from "@repo/wire/effect";
+import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
-import { ACTION_RESULT_STATUS, EXCESS_KEYS, isRecord, type UnparsedWireValue } from "../../core.js";
+import { ACTION_RESULT_STATUS, isRecord, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { agentInboxItemOfKey, type InboxBodyPicture, sampleOf } from "../../inbox/inbox-store.js";
 import type { SlackBot, SlackUpload } from "../../slack/slack-bot.js";
@@ -47,24 +44,27 @@ import {
   withAttachmentUploads,
 } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
+import {
+  type AgentCall,
+  agentToolRejected,
+  callerAgent,
+  FROM_MESSAGE_INPUT,
+} from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
+import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
-  INBOX_REFUSAL,
-  type InboxWriteResult,
   openAskStanding,
   pictureWords,
   postChatAsk,
-  postToInbox,
   readableBodyFiles,
   readyChatAsk,
   type ThreadPoster,
 } from "./inbox.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
 import { keptAddressesIn } from "./inbox-kept-picture.js";
-import { MANAGER_SAID, turnThreadOf, writeManagerSaid } from "./manager-chat-row.js";
+import { MANAGER_SAID, writeManagerSaid } from "./manager-chat-row.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SEND_TO_USER_CHARS = 8_000;
@@ -102,49 +102,38 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   to: inboxThreadPostInputSchema.fields.to,
   title: inboxThreadPostInputSchema.fields.title,
   replaces: inboxThreadPostInputSchema.fields.replaces,
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
 
-const readPost = readEither(inboxThreadPostInputSchema, { excess: EXCESS_KEYS.DROP });
-
-const ASK_KEYS = ["ask", "to", "title", "replaces"] as const;
-
 const CHAT_THREAD_WORDS =
-  "Reply in threads. When you answer or follow up on a message, set thread_ts to its thread's " +
-  "parent message id. Leave thread_ts out only to bring up something new.";
+  "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
 
 const SLACK_THREAD_WORDS =
-  " A thread of your chat may mirror a Slack thread: its people's Slack messages land in it, and " +
-  "your reply there with thread_ts is posted in that Slack thread too, under your name, so answer " +
-  `a Slack thread's message this way rather than with ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
+  " Mirrored Slack threads deliver Slack replies here and mirror your thread_ts replies back under your name, " +
+  `so reply here rather than via ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
 
 const SLACK_MIRRORED = "Also posted in the Slack thread this thread mirrors.";
 
 const SEND_TO_USER_WORDS =
-  "Send a message to your chat, the only way your words reach people: your page shows people's " +
-  `messages, these, and the files you show with ${AGENT_TOOL.SHOW_MEDIA} alone, never your other text or tool calls. ` +
-  "Everyone who can open you sees " +
-  "the same chat, so write to all of them, and each of them sees your row marked unread until they " +
-  "open it. Call it to answer someone, to report what is done, or " +
-  "to say what you are waiting on; a turn that sends nothing shows nothing. An acknowledgment " +
-  `with nothing new to add is a 👍 reaction with ${AGENT_TOOL.REACT_CHAT}, never a message. ` +
-  "Write as a coworker " +
-  "would on Slack: several short messages rather than one long one, one point to each, concise " +
-  "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
-  "unless what you say needs them. " +
+  `Send a message to your chat — the only way your words reach people (only people's messages, these, and ${AGENT_TOOL.SHOW_MEDIA} files appear, never plain text or tool calls). ` +
+  "Everyone who can open you sees the same chat, marked unread until opened. " +
+  "Call it to answer, report what's done, or state what you're waiting on; sending nothing shows nothing. " +
+  `For a plain ack with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +
+  "Write like a coworker on Slack: short one-point messages, concise, no greeting/filler/recap, and no headers or long lists unless needed. " +
   pictureWords({ pdf: false }) +
-  "Draw the picture a message is about in it, since its reader never sees a transcript. " +
+  "Embed any picture you refer to (readers never see transcripts). " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
 const CHAT_ASK_WORDS =
-  "If you need someone to decide, answer, approve, or do something, even a small question, add an ask to that message rather than asking in its words alone: " +
-  "it stands on the message in your chat and in their Inbox, and their answer reaches you as a message naming the message's id as thread_ts, so reply in that thread. " +
-  `to is the member the ask waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it, whoever asked for your turn where you leave it out; ` +
-  "title names the ask in their Inbox, the text's first line where you leave it out. " +
+  "Whenever you need someone to decide, answer, approve, or do something (even a small question), attach an ask rather than asking in prose alone: " +
+  "it appears in chat and their Inbox, and their reply arrives with the message id as thread_ts (reply in that thread). " +
+  `to is their [@Name](link) from ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} (default: whoever triggered the turn); ` +
+  "title names it in Inbox (default: first line of text). " +
   askWords("text") +
-  `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW}, its key the message's id.`;
+  `Withdraw unneeded asks via ${INBOX_TOOL.WITHDRAW} (key = message id).`;
 
 export const SEND_TO_USER_TOOL = {
   name: AGENT_TOOL.SEND_TO_USER,
@@ -157,17 +146,6 @@ export function sendToUserToolOf(on: { readonly inboxOn: boolean }) {
 
   return { ...SEND_TO_USER_TOOL, description: SEND_TO_USER_WORDS };
 }
-
-export const MANAGER_POST_THREAD_TOOL = {
-  name: INBOX_TOOL.POST,
-  description:
-    `Ask in your chat, as ${AGENT_TOOL.SEND_TO_USER} with an ask does; where ${AGENT_TOOL.SEND_TO_USER} takes ask, to, and title, use it instead. ` +
-    "body is sent as a message of your chat, in the thread of the message whose id key names, else at the chat's root, " +
-    "with ask, to, and title on it as on that message: its ask waits on them in their Inbox, keyed by the message's id from then on. " +
-    "A post without ask is a plain message. Where key names an Inbox thread you posted before, the post goes on that thread instead. " +
-    "The call answers with the message's id and its ask, or with that thread.",
-  inputSchema: inboxThreadPostInputSchema,
-} as const;
 
 function readSend(input: UnparsedWireValue): Result.Result<typeof SEND_TO_USER_INPUT.Type, string> {
   const read = readInput(input);
@@ -363,16 +341,6 @@ function posterOf(manager: Agent): ThreadPoster {
   };
 }
 
-function chatSendOf(post: WireRecord, threadTs: string | undefined): WireRecord {
-  const asked = post.ask === undefined ? [] : ASK_KEYS.filter((key) => post[key] !== undefined);
-
-  return {
-    text: post.body ?? null,
-    ...(threadTs === undefined ? undefined : { thread_ts: threadTs }),
-    ...Object.fromEntries(asked.map((key) => [key, post[key] ?? null])),
-  };
-}
-
 export function runSendToUser(
   call: AgentCall,
   input: UnparsedWireValue,
@@ -402,7 +370,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces } = send;
+  const { text, thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -443,6 +411,15 @@ export function sentToUser(
 
     if (standing !== undefined) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
+    }
+
+    const askCause =
+      ask === undefined || askedBefore
+        ? undefined
+        : yield* causeOfChatAsk(manager, { threadTs, fromMessage });
+
+    if (askCause !== undefined && Result.isFailure(askCause)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
     }
 
     const asked =
@@ -501,7 +478,14 @@ export function sentToUser(
     };
 
     const posted =
-      asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
+      asked === undefined
+        ? undefined
+        : yield* postChatAsk(
+            poster,
+            written.id,
+            asked.success,
+            askCause === undefined ? undefined : askCause.success,
+          );
 
     const inSlack =
       written.threadRoot !== null &&
@@ -528,41 +512,6 @@ export function sentToUser(
     return withAsk;
   }).pipe(
     withAttachmentUploads,
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
-  );
-}
-
-export function runManagerPost(
-  call: AgentCall,
-  input: UnparsedWireValue,
-  sandbox: InboxSandboxDoor,
-): Effect.Effect<WireRecord | InboxWriteResult, never, DatabaseServices | SlackBot> {
-  const read = readPost(input);
-  const manager = callerAgent(call.caller);
-
-  if (Result.isFailure(read) || !isRecord(input)) {
-    return Effect.succeed(agentToolRejected(INBOX_REFUSAL.UNREADABLE_POST));
-  }
-
-  if (manager?.kind !== AGENT_KIND.MANAGER) {
-    return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.NOT_MANAGER));
-  }
-
-  const { key } = read.success;
-  const poster = posterOf(manager);
-
-  return Effect.gen(function* () {
-    const message = yield* readManagerChatMessage(manager.userId, manager.id, key);
-
-    if (Option.isSome(message)) return yield* runSendToUser(call, chatSendOf(input, key), sandbox);
-
-    const standing = yield* agentInboxItemOfKey(poster, key);
-
-    if (Option.isSome(standing)) return yield* postToInbox(poster, input, sandbox);
-
-    return yield* runSendToUser(call, chatSendOf(input, yield* turnThreadOf(manager)), sandbox);
-  }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => agentToolRejected(SEND_TO_USER_REFUSAL.UNKEPT)),
   );

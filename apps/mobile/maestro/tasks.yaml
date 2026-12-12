@@ -547,6 +547,13 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Tasks
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - scrollUntilVisible:
+          element: "Pinned"
+          direction: UP
 - assertVisible: "Pinned"
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd

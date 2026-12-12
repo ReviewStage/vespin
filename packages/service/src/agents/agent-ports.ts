@@ -15,10 +15,11 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { PageLinks } from "../pages/page-links.js";
+import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
+import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox, type AgentSandboxService } from "./terminal/agent-sandbox.js";
 import { reachedAgentSession, sandboxOrUpstream } from "./terminal/sandbox-reach.js";
@@ -32,6 +33,8 @@ type RoutedPortsEffect<A, R = AgentSandbox | DatabaseServices | PageLinks> = Eff
 >;
 
 export class PortsUnrouted extends Data.TaggedError("PortsUnrouted") {}
+
+export class PreviewLinksMissing extends Data.TaggedError("PreviewLinksMissing") {}
 
 const cloudSession = (userId: string, id: string) =>
   Effect.map(reachedAgentSession(userId, id), (reached) =>
@@ -67,11 +70,8 @@ const onSandbox = <A>(call: (sandbox: AgentSandboxService) => Effect.Effect<A, S
     return yield* sandboxOrUpstream(call(yield* AgentSandbox));
   });
 
-const linkOf = (userId: string, id: string, route: string) =>
+const linkOf = (userId: string, id: string, sandbox: PageSandbox) =>
   Effect.gen(function* () {
-    const { sandbox } = yield* PageLinks;
-
-    if (sandbox === undefined) return route;
     const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(userId, id));
 
     return `${previewOrigin(sandbox, previewNameOfAgent(id, task))}/`;
@@ -117,15 +117,21 @@ export function forwardedAgentPorts(
     const sessionId = yield* cloudSession(userId, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
-    const sandboxName = agentSandboxName(sessionId);
     const beat = { kind: AGENT_SANDBOX_BEAT_KIND.FORWARD, holder: forward.forwarder };
 
-    if (forward.forwarding === AGENT_PORTS_FORWARDING.OFF)
-      yield* recordedSandboxBeatReleased(sandboxName, beat);
+    if (forward.forwarding === AGENT_PORTS_FORWARDING.OFF) {
+      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+        recordedSandboxBeatReleased(sandboxName, beat),
+      );
+    }
+
     const answer = yield* onSandbox((sandbox) => sandbox.listeningPorts(sessionId));
 
-    if (forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running)
-      yield* recordedSandboxBeat(sandboxName, beat);
+    if (forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running) {
+      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+        recordedSandboxBeat(sandboxName, beat),
+      );
+    }
 
     return answer;
   });
@@ -135,16 +141,24 @@ export function shareAgentPort(
   userId: string,
   id: string,
   port: number,
-): RoutedPortsEffect<PortShareAnswer> {
+): Effect.Effect<
+  PortShareAnswer,
+  HostedRefusal | PortsUnrouted | PreviewLinksMissing,
+  AgentSandbox | DatabaseServices | PageLinks
+> {
   return Effect.gen(function* () {
+    if (isSandboxServicePort(port)) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     const sessionId = yield* routedSession(userId, id);
+    const { sandbox: links } = yield* PageLinks;
+
+    if (links === undefined) return yield* new PreviewLinksMissing();
 
     if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
-    const url = yield* onRoutedSandbox((sandbox) => sandbox.share(sessionId, port));
+    const shared = yield* onRoutedSandbox((sandbox) => sandbox.share(sessionId, port));
 
-    if (url === undefined) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
+    if (!shared) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_STOPPED);
 
-    return { url: yield* linkOf(userId, id, url) };
+    return { url: yield* linkOf(userId, id, links) };
   });
 }
 
@@ -160,13 +174,14 @@ export function unshareAgentPort(userId: string, id: string): RoutedPortsEffect<
 
 export function sharedAgentPort(userId: string, id: string): PortsEffect<SharedPortAnswer> {
   return Effect.gen(function* () {
+    const { sandbox: links } = yield* PageLinks;
     const sessionId = yield* cloudSession(userId, id);
 
-    if (sessionId === undefined) return { shared: null };
-    const shared = yield* onSandbox((sandbox) => sandbox.shared(sessionId));
+    if (links === undefined || sessionId === undefined) return { shared: null };
+    const port = yield* onSandbox((sandbox) => sandbox.shared(sessionId));
 
-    if (shared === null) return { shared: null };
+    if (port === null) return { shared: null };
 
-    return { shared: { port: shared.port, url: yield* linkOf(userId, id, shared.url) } };
+    return { shared: { port, url: yield* linkOf(userId, id, links) } };
   });
 }

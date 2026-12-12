@@ -55,6 +55,7 @@
 @import "./components/pdf-pages/pdf-pages.css";
 @import "./components/upload-cover/upload-cover.css";
 @import "./components/audio-player/audio-player.css";
+@import "./components/video-player/recording-step-rail.css";
 @import "./components/video-player/video-player.css";
 @import "./components/time/time.css";
 @import "./components/toast/toast.css";
@@ -65,6 +66,7 @@
 @import "./components/choice-bar/choice-bar.css";
 @import "./components/settings-page/settings-page.css";
 @import "./components/settings-section/settings-section.css";
+@import "./components/slider/slider.css";
 @import "./components/spinner/spinner.css";
 @import "./components/skeleton/skeleton.css";
 @import "./components/split-bar/split-bar.css";

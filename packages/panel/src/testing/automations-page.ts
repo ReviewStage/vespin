@@ -44,7 +44,7 @@ import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
 import { useBoardDoor } from "../places/routed-doors.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "../tasks/automations-place.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "./app-bridge.js";
 import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "./app-platform.js";
 import {

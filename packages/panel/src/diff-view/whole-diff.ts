@@ -18,6 +18,15 @@ export function wholeOf(read: FileDiffMetadata, whole: DiffFileTexts): FileDiffM
   return drawn;
 }
 
+export function openableOf(read: FileDiffMetadata, whole: DiffFileTexts): FileDiffMetadata {
+  const parsed = parseDiffFromFile(
+    { name: read.prevName ?? read.name, contents: whole.before },
+    { name: read.name, contents: whole.after },
+  );
+
+  return parsed.hunks.length === 0 ? unchangedWhole(parsed) : parsed;
+}
+
 function unchangedWhole(parsed: FileDiffMetadata): FileDiffMetadata {
   const lines = parsed.additionLines.length;
 

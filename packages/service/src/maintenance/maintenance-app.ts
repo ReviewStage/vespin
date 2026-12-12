@@ -5,6 +5,7 @@ import type { Sandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
+import { putAwayIdleSandboxes } from "../agents/coder-host/sandbox-put-away.js";
 import { stopIdleHostSandboxes } from "../agents/machine/host-sandbox.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { HostedEnvironment } from "../environment.js";
@@ -55,6 +56,8 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     cronSecret: environment.cronSecret,
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
     keepSandboxesUp: keepRunningSandboxesUp,
+    putAwaySandboxes: (now) =>
+      Effect.provideService(putAwayIdleSandboxes(now), HttpClient.HttpClient, http),
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
         Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),

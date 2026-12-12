@@ -1,5 +1,6 @@
 import { SHARE_PAGE_WORDS } from "@repo/features/ios-share-page-model";
 import { shareSendOf } from "@repo/features/ios-share-send";
+import { SHARE_DESTINATION_KIND } from "@repo/features/ios-share-wire";
 import { randomUUID } from "expo-crypto";
 import { useNavigation, useRouter } from "expo-router";
 import { useRef, useState } from "react";
@@ -7,6 +8,7 @@ import { StackShareBar } from "../share/share-bar.js";
 import { SharePage } from "../share/share-page.js";
 import { useShareSend } from "../share/use-share-send.js";
 import { useShareDestinations } from "../share-sheet.js";
+import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useAttachedPictures } from "../use-attached-pictures.js";
 import { usePillField } from "../use-pill-field.js";
 
@@ -54,12 +56,14 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
       keyed.current = { words: sent, keys: new Map() };
     }
 
+    const all =
+      destinations.chief === undefined
+        ? destinations.rows
+        : [destinations.chief, ...destinations.rows];
+
     const share = shareSendOf({
       to,
-      rows:
-        destinations.chief === undefined
-          ? destinations.rows
-          : [destinations.chief, ...destinations.rows],
+      rows: all,
       text: sent,
       attachments: pictures.files ?? [],
       keyOf,
@@ -76,6 +80,17 @@ export function ShareDraftScreen({ draft }: { readonly draft: ShareDraftOpened }
         setNote(SHARE_PAGE_WORDS.NOT_SENT);
 
         return;
+      }
+
+      const target = all.find((row) => row.id === to);
+
+      if (target !== undefined && target.kind === SHARE_DESTINATION_KIND.MANAGER) {
+        donateManagerSuggestion({
+          workspaceId: destinations.workspaceId,
+          agentId: target.id,
+          name: target.name,
+          face: target.face,
+        });
       }
 
       if (navigation.isFocused()) router.back();

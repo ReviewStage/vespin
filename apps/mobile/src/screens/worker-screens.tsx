@@ -15,6 +15,7 @@ import {
   StackSubtitle,
   sentByAgentIds,
   shownMediaIds,
+  TRANSCRIPT_LOOK,
   TRY_AGAIN_WORDS,
   type TranscriptToggles,
   toggledAt,
@@ -109,14 +110,7 @@ export function WorkerScreen() {
   const title =
     delegated?.job ?? (cardTitle(transcript?.word?.title ?? "") || WORKER_WORDS.SUBAGENT);
 
-  const writers = useTranscriptWriters({
-    name: title,
-    harness: undefined,
-    face: undefined,
-    readerId,
-    workspaceId: shown?.workspaceId,
-    senders,
-  });
+  const writers = useTranscriptWriters({ workspaceId: shown?.workspaceId, senders });
 
   const subtitle = [status === undefined ? undefined : agentStateWords(status), delegated?.pair]
     .filter((each) => each !== undefined && each !== "")
@@ -132,6 +126,7 @@ export function WorkerScreen() {
         <AgentTranscript
           items={items}
           bar={barRoom}
+          look={TRANSCRIPT_LOOK.BUBBLES}
           writers={writers}
           head={null}
           empty={{

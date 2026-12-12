@@ -111,6 +111,8 @@ const agentTranscriptAnswerSchema = EffectSchema.Struct({
   holds: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
+const holderQuery = { holderAgent: queryValue, holder: queryValue };
+
 const newestQuery = { before: queryValue, parts: queryValue };
 
 const newestAnswerSchema = EffectSchema.Union([agentNewestAnswerSchema, agentOlderAnswerSchema]);
@@ -245,7 +247,7 @@ export const messagesContract = {
         path: "/api/agents/{id}/messages/{message}/preview",
       }),
     )
-    .input(EffectSchema.Struct(byChatMessage))
+    .input(EffectSchema.Struct({ ...byChatMessage, ...holderQuery }))
     .output(EffectSchema.flip(messagePreviewAnswerSchema)),
   agentPart: readProcedure
     .meta(

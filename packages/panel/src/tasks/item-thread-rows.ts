@@ -1,13 +1,6 @@
 import { inlineAttachmentsOf } from "@repo/features/agent-wire";
 import type { UndeliveredReply } from "@repo/features/inbox-undelivered";
-import {
-  addressedToOf,
-  type InboxItem,
-  type InboxMessage,
-  inboxFileOfRow,
-  inboxThreadOrder,
-  standingAsk,
-} from "@repo/features/inbox-wire";
+import { type InboxItem, type InboxMessage, inboxThreadOrder } from "@repo/features/inbox-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
 import { type ReadWindow, WINDOW_READ } from "@repo/host/read-window";
@@ -16,7 +9,7 @@ import { useCallback, useMemo, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { poolRowsRetryMutation } from "../live-reads.js";
 import { usePoolRows } from "../pool-rows.js";
-import { sentAttachments } from "./thread-rows.js";
+import { inboxMessageOfRow, sentAttachments } from "./thread-rows.js";
 import type { PendingInboxReply } from "./use-task-inbox.js";
 import type { ThreadOlder } from "./use-thread-older.js";
 
@@ -52,37 +45,6 @@ function openAskOf(kept: readonly PooledMessage[]): string | null {
     : asking.reduce((newest, row) => (row.seq > newest.seq ? row : newest)).id;
 }
 
-function threadMessageOf(
-  row: PooledMessage,
-  item: InboxItem,
-  openAsk: string | null,
-): InboxMessage {
-  const files = row.files.map(inboxFileOfRow);
-
-  return {
-    id: row.id,
-    author: row.author,
-    ...(row.userId === null || row.name === null
-      ? undefined
-      : { member: { userId: row.userId, name: row.name } }),
-    text: row.itemText ?? row.text,
-    ...(files.length === 0 ? undefined : { files }),
-    ...(row.ask === null
-      ? undefined
-      : {
-          ask: standingAsk(row.ask, row.id, {
-            status: item.status,
-            openAskMessageId: openAsk,
-            closedReason: item.closedReason ?? null,
-          }),
-        }),
-    ...(row.answers === null ? undefined : { answers: row.answers }),
-    ...addressedToOf(row),
-    ...(row.clientKey === null ? undefined : { clientKey: row.clientKey }),
-    createdAt: row.createdAt,
-  };
-}
-
 export function pendingOf(row: PooledMessage): PendingInboxReply {
   return {
     key: sentKey(row),
@@ -99,12 +61,17 @@ export function itemThreadDrawn(
   overlay: ItemThreadOverlay,
 ): ItemThreadDrawn {
   const kept = rows.filter((row) => row.seq !== UNSEQUENCED);
-  const openAsk = openAskOf(kept);
+
+  const standing = {
+    status: item.status,
+    openAskMessageId: openAskOf(kept),
+    closedReason: item.closedReason ?? null,
+  };
 
   const thread =
     kept.length === 0
       ? (item.thread ?? NO_MESSAGES)
-      : kept.toSorted(inboxThreadOrder).map((row) => threadMessageOf(row, item, openAsk));
+      : kept.toSorted(inboxThreadOrder).map((row) => inboxMessageOfRow(row, standing));
 
   const landed = new Set(
     thread.flatMap((message) => (message.clientKey === undefined ? [] : [message.clientKey])),

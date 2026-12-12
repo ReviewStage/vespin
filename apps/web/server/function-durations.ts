@@ -3,6 +3,7 @@ import { FUNCTION_DURATION_LIMIT_SECONDS } from "@repo/features/function-duratio
 import { LIVE_SOCKET } from "@repo/features/live-wire";
 import { SANDBOX_TUNNEL } from "@repo/features/sandbox-tunnel-wire";
 import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
+import { BASE_SNAPSHOT_BUILD } from "@repo/service/agents/base-snapshot-build-bounds";
 import { AGENT_WAKEUP } from "@repo/service/agents/coder-host/agent-wakeup-bounds";
 import { TURN_DELIVERY } from "@repo/service/agents/coder-host/turn-delivery-bounds";
 import { SANDBOX_RELEASE } from "@repo/service/agents/sandbox-release-bounds";
@@ -155,6 +156,13 @@ const QUEUE_CONSUMERS: readonly FunctionDefinition[] = [
     routes: [routeKeyOf(SLACK_INBOUND.PATH)],
     dispatches: false,
     queueTopic: SLACK_INBOUND.TOPIC,
+  },
+  {
+    file: routeKeyOf(BASE_SNAPSHOT_BUILD.PATH),
+    maxDuration: BASE_SNAPSHOT_BUILD.MAX_DURATION_SECONDS,
+    routes: [routeKeyOf(BASE_SNAPSHOT_BUILD.PATH)],
+    dispatches: false,
+    queueTopic: BASE_SNAPSHOT_BUILD.TOPIC,
   },
   {
     file: routeKeyOf(VOICE_CALL_LEASE.PATH),

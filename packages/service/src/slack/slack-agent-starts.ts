@@ -1,7 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import {
   type Agent,
-  readAgentOfConversation,
   readChosenIdHolder,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
@@ -1632,12 +1631,12 @@ const turnPlace = Effect.fnUntraced(function* (agent: Agent, turnId: string) {
 
 export function postTurnToSlack(
   turn: SettledAgentTurn,
+  agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices | SlackBot> {
   return Effect.gen(function* () {
     const slack = yield* SlackBot;
 
     if (!slack.configured) return;
-    const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return;
     const bot = yield* slack.forAgent(agent.value);

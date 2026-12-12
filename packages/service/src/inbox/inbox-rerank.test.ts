@@ -159,6 +159,9 @@ it.layer(getTestDB())("a member's Inbox re-rank", (it) => {
         yield* TestClock.setTime(T0);
         expect(yield* inboxRankedNow({ userId, workspaceId })).toBe(false);
 
+        yield* openInboxItem(userId, workspaceId, null, askerId, false);
+        expect(yield* inboxRankedNow({ userId, workspaceId })).toBe(false);
+
         const itemId = yield* openInboxItem(userId, workspaceId, null, askerId, true);
 
         expect(yield* inboxRankedNow({ userId, workspaceId })).toBe(true);

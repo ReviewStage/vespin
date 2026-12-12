@@ -5,6 +5,7 @@ import {
   type InboxAnswers,
   inboxAnswersSchema,
 } from "@repo/features/inbox-wire";
+import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import {
   type ManagerChatAttachment,
   managerChatAttachmentSchema,
@@ -41,10 +42,12 @@ const SentRowSchema = Schema.Struct({
   text: Schema.String,
   sentAt: InstantColumnSchema,
   agentId: Schema.String,
+  agentKind: Schema.String,
   agentTitle: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
   taskName: Schema.NullOr(Schema.String),
   itemId: Schema.NullOr(Schema.String),
+  itemKey: Schema.NullOr(Schema.String),
   itemTitle: Schema.NullOr(Schema.String),
   chatId: Schema.NullOr(Schema.String),
   threadRoot: Schema.NullOr(Schema.String),
@@ -98,10 +101,12 @@ const findSentLines = SqlSchema.findAll({
           text: inboxMessage.text,
           sentAt: inboxMessage.createdAt,
           agentId: agentTable.id,
+          agentKind: agentTable.kind,
           agentTitle: agentTable.title,
           taskId: agentTable.taskId,
           taskName: task.name,
           itemId: inboxMessage.itemId,
+          itemKey: inboxItem.key,
           itemTitle: inboxItem.title,
           chatId: inboxMessage.chatId,
           threadRoot: inboxMessage.threadRoot,
@@ -204,11 +209,20 @@ export function listSentMessages(
     const transcript = yield* findSentTranscriptLines(asked);
 
     const said: readonly SentMessage[] = [
-      ...lines.map(({ attachments, itemFiles, ...row }) => ({
-        ...row,
-        place: row.itemId === null ? SENT_PLACE.CHAT : SENT_PLACE.ITEM,
-        files: row.itemId !== null && itemFiles.length > 0 ? itemFiles : chatSentFiles(attachments),
-      })),
+      ...lines.map(({ attachments, itemFiles, agentKind, itemKey, ...row }) => {
+        const askMessage =
+          agentKind === AGENT_KIND.MANAGER && itemKey !== null
+            ? chatAskMessage({ key: itemKey })
+            : undefined;
+
+        return {
+          ...row,
+          place: row.itemId === null ? SENT_PLACE.CHAT : SENT_PLACE.ITEM,
+          threadRoot: row.threadRoot ?? askMessage ?? null,
+          files:
+            row.itemId !== null && itemFiles.length > 0 ? itemFiles : chatSentFiles(attachments),
+        };
+      }),
       ...transcript.map(({ fileParts, ...row }) => ({
         ...row,
         text: row.text.trim(),

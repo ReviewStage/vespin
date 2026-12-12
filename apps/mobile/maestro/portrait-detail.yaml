@@ -114,10 +114,18 @@ onFlowComplete:
       - takeScreenshot: portrait-search
       - tapOn: "Search Vespin"
       - inputText: "rounding"
-      - assertVisible: "Ledger rounding"
+      - assertVisible: "Fix ledger rounding"
+      - pressKey: Enter
+      - waitForAnimationToEnd
+      - scrollUntilVisible:
+          element:
+            text: "Ledger rounding"
+            id: "task-row"
+          direction: DOWN
+      - waitForAnimationToEnd
       - tapOn:
           text: "Ledger rounding"
-          above: "Fix ledger rounding"
+          id: "task-row"
       - extendedWaitUntil:
           visible: "Created by .*"
           timeout: 20000

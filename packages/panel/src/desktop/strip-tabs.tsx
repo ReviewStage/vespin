@@ -38,7 +38,6 @@ export const CHOSEN_TAB_KEYS: readonly KeyedCommand[] = [
   APP_COMMAND.CLOSE_OTHER_TABS,
   APP_COMMAND.COPY_CONTENT,
   APP_COMMAND.COPY_FULL_TRANSCRIPT,
-  APP_COMMAND.SHOW_TERMINAL,
   APP_COMMAND.OPEN_IN_TASK,
   APP_COMMAND.DELETE,
 ];
@@ -358,11 +357,13 @@ export function DoorsHead({
   thing,
   look,
   doors,
+  actions,
   onShown,
 }: {
   thing: string;
   look: TabLook;
   doors: TabDoors;
+  actions?: React.ReactNode;
   onShown?: ((shown: ShownTab | undefined) => void) | undefined;
 }): React.JSX.Element {
   const content = tabContentGroups(doors);
@@ -376,13 +377,18 @@ export function DoorsHead({
       title={look.label}
       titleReplayUnmasked={look.labelReplayUnmasked}
       actions={
-        content.length === 0 ? undefined : (
-          <PlaceMore
-            thing={thing}
-            shown={look.selected}
-            groups={(opener) => tabActionItems(content, opener)}
-            ends={() => doors.document}
-          />
+        actions === undefined && content.length === 0 ? undefined : (
+          <>
+            {actions}
+            {content.length === 0 ? null : (
+              <PlaceMore
+                thing={thing}
+                shown={look.selected}
+                groups={(opener) => tabActionItems(content, opener)}
+                ends={() => doors.document}
+              />
+            )}
+          </>
         )
       }
     />

@@ -88,6 +88,7 @@ import { useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
+import { TaskOrigin } from "../tasks/pull-request-origin.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -98,7 +99,6 @@ import { TASK_RENAME_TERMS, useTaskRename } from "../tasks/task-rename.js";
 import { useRepositoryChooser } from "../tasks/task-repository-menus.js";
 import type { TaskRepositoryDoor, TaskStandingDoor } from "../tasks/task-standing.js";
 import { MAIN_TAB, PULL_REQUEST_VIEW } from "../tasks/task-tab-model.js";
-import { TerminalCommands } from "../tasks/terminal-commands.js";
 import { agentsNow, useTaskAgentName, useTaskPullRequestsOf } from "../tasks/use-agents.js";
 import { useDescriptionComments } from "../tasks/use-description-comments.js";
 import { useInboxWaitingTasks } from "../tasks/use-inbox-slices.js";
@@ -1170,10 +1170,6 @@ function DescriptionDocument({
       />
     );
 
-  const terminalHere = agentOfTab(
-    sideFocused && sidePanel.tab !== undefined ? sidePanel.tab : mainTabs.tab,
-  );
-
   const overviewShown = isOverviewTab(tab);
   const detailsWide = overviewShown && !phone;
 
@@ -1190,6 +1186,7 @@ function DescriptionDocument({
         <ListedDescriptionBody
           task={task}
           standing={standing}
+          origin={<TaskOrigin task={task} />}
           head={descriptionHead}
           onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
         />
@@ -1207,6 +1204,7 @@ function DescriptionDocument({
           looks={looks}
           sectionLinks={sectionLinks}
           standing={standing}
+          origin={<TaskOrigin task={read} />}
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
@@ -1394,14 +1392,6 @@ function DescriptionDocument({
                             <DescriptionOutlineButton key={task.id} door={outline} />
                           ) : null}
                           <CopyChord copy={tasks.copy} />
-                          {terminalDoors.terminals ? (
-                            <TerminalCommands
-                              here={terminalHere}
-                              agents={agents}
-                              sidePanel={sidePanel}
-                              onShown={showSide}
-                            />
-                          ) : null}
                           {tasks.history.viewing === undefined ? (
                             <NewTabChord
                               onNewTab={
@@ -1438,7 +1428,6 @@ function DescriptionDocument({
                           }}
                           keys={!phone && !sideFocused}
                           shown={tasks.shown}
-                          onOpenTerminal={terminalDoors.onOpenTerminal}
                           onOpenLocal={terminalDoors.onOpenLocal}
                           onOpenBrowser={phone ? openBrowser : undefined}
                           onShowShell={terminalDoors.onShowShell}
@@ -1512,7 +1501,6 @@ function DescriptionDocument({
                           focused={sideFocused}
                           onOpenTarget={openTarget}
                           banner={stranded.banner}
-                          taskOfTab={tasks}
                           activity={phone ? { onShown: setShownTab } : undefined}
                         />
                       </Activity>

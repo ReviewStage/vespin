@@ -29,7 +29,6 @@ import { harnessOfProvider } from "@repo/features/harness-spec";
 import { providerOf } from "@repo/features/model-label";
 import { drawnCall } from "@repo/features/native-tool-calls";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { TOOL_STATE } from "@repo/features/tool-call-block";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
 import {
@@ -52,6 +51,7 @@ import {
 } from "@repo/ui";
 import type { ShownError } from "@repo/ui/reported-failure";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { TOOL_PART_STATE } from "@repo/wire/ui-messages";
 
 import { Predicate } from "effect";
 import {
@@ -539,7 +539,8 @@ export function heldCallPart({
     kind: AGENT_PART.TOOL,
     tool,
     callId: approval.toolUseId,
-    state: settled === undefined ? TOOL_STATE.INPUT_AVAILABLE : TOOL_STATE.OUTPUT_AVAILABLE,
+    state:
+      settled === undefined ? TOOL_PART_STATE.INPUT_AVAILABLE : TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input,
     output: undefined,
     errorText: undefined,

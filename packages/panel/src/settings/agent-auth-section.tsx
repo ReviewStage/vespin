@@ -15,30 +15,35 @@ import {
   keysOf,
   PLAN_DISCONNECT_WORDS,
   type PlanProvider,
+  pastedKeyRejectionWords,
   planDownWords,
   plansOf,
   signInFix,
   planStanding as standing,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
+import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import { gatewayBaseUrlOf } from "@repo/features/gateway-base-url";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   apiKeyName,
+  CREDENTIAL_SAVE_KIND,
+  type CredentialSaveKind,
   GATEWAY_BASE_URL_MAX_CHARS,
-  PROVIDER_KEY_BOUNDS,
+  KEY_REJECTION_STAGE,
+  type KeyRejectionStage,
+  type PastedKeyKind,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
-  PROVIDER_KEY_REJECTION,
   PROVIDER_KEY_STATUS,
   type ProviderKeyRejection,
   type ProviderKeySummary,
   type ProviderKeysAnswer,
-  pastedKeyFits,
   planNamesOf,
   SUBSCRIPTION_LABEL_MAX_CHARS,
   type SubscriptionKeySummary,
   takesGatewayBaseUrl,
+  validatePastedKey,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
@@ -109,11 +114,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Option } from "effect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
+import { appPlatform } from "../app-platform.js";
 import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { confirmFailure, refusedShown } from "../failure-report.js";
+import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
 import { providerKeysQuery, providerKeysRetryMutation } from "../live-reads.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
@@ -312,9 +318,20 @@ function CredentialMenu({
   );
 }
 
+const KEY_SAVE_FAILURE_REASON = {
+  SAVE_FAILED: "save_failed",
+  INVALID_BASE_URL: "invalid_base_url",
+} as const;
+
+interface PastedRejection {
+  readonly words: string;
+  readonly stage: KeyRejectionStage;
+  readonly reason: string;
+}
+
 interface PastedSecret {
   readonly pasted: string;
-  readonly rejection: string | undefined;
+  readonly rejection: PastedRejection | undefined;
   readonly checking: boolean;
   readonly change: (value: string) => void;
   readonly save: () => void;
@@ -322,14 +339,20 @@ interface PastedSecret {
 }
 
 function usePastedSecret({
+  provider,
+  keyKind,
+  credentialKind,
+  throughGateway,
   payload,
-  fits = pastedKeyFits,
   failed,
   refused,
   onKept,
 }: {
+  provider: SettingsProvider;
+  keyKind: PastedKeyKind;
+  credentialKind: CredentialSaveKind;
+  throughGateway: boolean;
   payload: (key: string) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>;
-  fits?: ((key: string) => boolean) | undefined;
   failed: string;
   refused: (rejection: ProviderKeyRejection) => string;
   onKept: () => void;
@@ -339,10 +362,14 @@ function usePastedSecret({
   );
 
   const [pasted, setPasted] = useState("");
-  const [rejection, setRejection] = useState<string | undefined>(undefined);
+  const [rejection, setRejection] = useState<PastedRejection | undefined>(undefined);
   const [checking, setChecking] = useState(false);
   const drawn = useRef(true);
-  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE);
+
+  const refusalToast = useRefusalToast(FAILURE_SURFACE.AGENT_KEY_SAVE, {
+    provider,
+    credentialKind,
+  });
 
   useEffect(() => {
     drawn.current = true;
@@ -352,37 +379,59 @@ function usePastedSecret({
     };
   }, []);
 
-  const refuse = (words: string) => {
+  const refuse = (words: string, stage: KeyRejectionStage, reason: string) => {
     if (!drawn.current) {
-      refusalToast(rejectedWith(words));
+      refusalToast(rejectedWith(words), {
+        provider,
+        credentialKind,
+        rejectionStage: stage,
+        rejectionReason: reason,
+      });
 
       return;
     }
 
     setChecking(false);
-    setRejection(words);
+    setRejection({ words, stage, reason });
   };
 
   const save = (value = pasted) => {
-    const key = value.trim();
+    const trimmed = value.trim();
 
-    if (checking || key === "") return;
+    if (checking || trimmed === "") return;
 
-    if (!fits(key)) {
-      setRejection(refused(PROVIDER_KEY_REJECTION.INVALID));
+    const checked = validatePastedKey(trimmed, { provider, kind: keyKind, throughGateway });
+
+    if (!checked.ok) {
+      appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT, {
+        provider,
+        credential_kind: credentialKind,
+        rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+        rejection_reason: checked.reason,
+      });
+      setRejection({
+        words: pastedKeyRejectionWords({ provider, kind: keyKind }, checked),
+        stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+        reason: checked.reason,
+      });
 
       return;
     }
 
+    setPasted(checked.key);
     setRejection(undefined);
     setChecking(true);
-    void sendProviderKeysSave(payload(key)).then(
+    void sendProviderKeysSave(payload(checked.key)).then(
       (answer) => {
-        if ("failure" in answer) refuse(failed);
-        else if (answer.rejected !== undefined) refuse(refused(answer.rejected));
-        else if (drawn.current) onKept();
+        if ("failure" in answer) {
+          refuse(failed, KEY_REJECTION_STAGE.SERVER, KEY_SAVE_FAILURE_REASON.SAVE_FAILED);
+        } else if (answer.rejected !== undefined) {
+          refuse(refused(answer.rejected), KEY_REJECTION_STAGE.SERVER, answer.rejected);
+        } else if (drawn.current) {
+          onKept();
+        }
       },
-      () => refuse(failed),
+      () => refuse(failed, KEY_REJECTION_STAGE.SERVER, KEY_SAVE_FAILURE_REASON.SAVE_FAILED),
     );
   };
 
@@ -421,6 +470,9 @@ function keyFirst(provider: SettingsProvider): PasteFirstStep {
 }
 
 interface PasteKind {
+  readonly provider: SettingsProvider;
+  readonly keyKind: PastedKeyKind;
+  readonly credentialKind: CredentialSaveKind;
   readonly first: PasteFirstStep;
   readonly label: string;
   readonly placeholder: string;
@@ -430,7 +482,7 @@ interface PasteKind {
   ) => PortActPayload<typeof ACT_KIND.PROVIDER_KEYS_SAVE>;
   readonly failed: string;
   readonly refused: (rejection: ProviderKeyRejection) => string;
-  readonly gateway?: { readonly saved: string | undefined };
+  readonly gateway?: { readonly saved: string | undefined; readonly required: boolean };
 }
 
 type PlanPlacement = { readonly subscriptionId: string } | { readonly add: true };
@@ -439,6 +491,9 @@ const ADD_PLAN: PlanPlacement = { add: true };
 
 function setupTokenPaste(placement: PlanPlacement): PasteKind {
   return {
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    keyKind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+    credentialKind: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
     first: SETUP_TOKEN_FIRST,
     label: WORDS.PASTE_TOKEN,
     placeholder: WORDS.TOKEN_EXAMPLE,
@@ -455,6 +510,9 @@ function setupTokenPaste(placement: PlanPlacement): PasteKind {
 
 function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): PasteKind {
   return {
+    provider,
+    keyKind: PROVIDER_KEY_KIND.API_KEY,
+    credentialKind: CREDENTIAL_SAVE_KIND.API_KEY,
     first: keyFirst(provider),
     label: WORDS.PASTE_KEY,
     placeholder: HARNESS[provider].keyExample,
@@ -466,10 +524,23 @@ function keyPaste(provider: SettingsProvider, replacing?: ProviderKeySummary): P
     }),
     failed: WORDS.SAVE_KEY_FAILED,
     refused: (rejection) => keyRejectionWords(provider, rejection),
-    ...(takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
-      ? { gateway: { saved: replacing?.baseUrl } }
+    ...(replacing !== undefined && takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY)
+      ? { gateway: { saved: replacing.baseUrl, required: false } }
       : undefined),
   };
+}
+
+function endpointPaste(provider: SettingsProvider): PasteKind {
+  return {
+    ...keyPaste(provider),
+    label: WORDS.AUTH_TOKEN,
+    placeholder: "",
+    gateway: { saved: undefined, required: true },
+  };
+}
+
+function takesEndpoint(provider: SettingsProvider): boolean {
+  return takesGatewayBaseUrl(provider, PROVIDER_KEY_KIND.API_KEY);
 }
 
 const GATEWAY_BASE_URL_STATE = {
@@ -508,10 +579,6 @@ function sentBaseUrl(written: GatewayBaseUrlWritten): string | null | undefined 
   }
 }
 
-function gatewayTokenFits(key: string): boolean {
-  return key.replace(/\s/gu, "").length <= PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS;
-}
-
 function CredentialPasteSteps({
   kind,
   held,
@@ -525,21 +592,28 @@ function CredentialPasteSteps({
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement | null>(null);
   const saved = kind.gateway?.saved;
+  const required = kind.gateway?.required === true;
   const [baseUrl, setBaseUrl] = useState(saved ?? "");
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(required);
   const [baseUrlRefused, setBaseUrlRefused] = useState(false);
   const written = gatewayBaseUrlWritten(baseUrl, touched);
-  const throughGateway = baseUrl.trim() !== "";
+  const throughGateway = required || baseUrl.trim() !== "";
+  const missing = required && written.state !== GATEWAY_BASE_URL_STATE.SET;
 
   const secret = usePastedSecret({
+    provider: kind.provider,
+    keyKind: kind.keyKind,
+    credentialKind: kind.credentialKind,
+    throughGateway,
     payload: (key) => kind.payload(key, sentBaseUrl(written)),
-    fits: throughGateway ? gatewayTokenFits : pastedKeyFits,
     failed: kind.failed,
     refused: kind.refused,
     onKept,
   });
 
-  useEffect(() => field.current?.focus(), []);
+  useEffect(() => {
+    if (!required) field.current?.focus();
+  }, [required]);
 
   useEffect(() => {
     if (secret.rejection === undefined) return;
@@ -547,52 +621,87 @@ function CredentialPasteSteps({
     field.current?.select();
   }, [secret.rejection]);
 
+  const baseUrlField = (onWritten: (value: string) => void) => (
+    <FormField
+      label={required ? WORDS.ENDPOINT_BASE_URL : WORDS.BASE_URL}
+      optional={!required}
+      error={refusedShown(
+        baseUrlRefused ? WORDS.BASE_URL_INVALID : undefined,
+        FAILURE_SURFACE.AGENT_KEY_SAVE,
+        {
+          provider: kind.provider,
+          credentialKind: kind.credentialKind,
+          rejectionStage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+          rejectionReason: KEY_SAVE_FAILURE_REASON.INVALID_BASE_URL,
+        },
+        refusalCause(KEY_SAVE_FAILURE_REASON.INVALID_BASE_URL),
+      )}
+    >
+      {(control) => (
+        <TextField
+          field={control}
+          type={TEXT_FIELD_TYPE.URL}
+          autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+          autoCorrect={false}
+          autoFocus={required}
+          spellCheck={false}
+          placeholder={WORDS.BASE_URL_EXAMPLE}
+          readOnly={secret.checking}
+          value={baseUrl}
+          onChange={(value) => {
+            setBaseUrl(value);
+            setTouched(true);
+            setBaseUrlRefused(false);
+            onWritten(value);
+          }}
+          onEscape={onEscape}
+        />
+      )}
+    </FormField>
+  );
+
   return (
     <PasteSteps
-      first={kind.first}
+      first={
+        required
+          ? {
+              title: WORDS.ENTER_BASE_URL,
+              body: () => baseUrlField(() => undefined),
+            }
+          : kind.first
+      }
+      firstDone={required ? !missing : undefined}
       fieldRef={field}
       label={throughGateway ? WORDS.AUTH_TOKEN : kind.label}
       placeholder={throughGateway ? "" : kind.placeholder}
       beforeField={
-        kind.gateway === undefined ? undefined : (
-          <FormField
-            label={WORDS.BASE_URL}
-            optional
-            error={refusedShown(
-              baseUrlRefused ? WORDS.BASE_URL_INVALID : undefined,
-              FAILURE_SURFACE.AGENT_KEY_SAVE,
-            )}
-          >
-            {(control) => (
-              <TextField
-                field={control}
-                type={TEXT_FIELD_TYPE.URL}
-                autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-                autoCorrect={false}
-                spellCheck={false}
-                placeholder={WORDS.BASE_URL_EXAMPLE}
-                readOnly={secret.checking}
-                value={baseUrl}
-                onChange={(value) => {
-                  setBaseUrl(value);
-                  setTouched(true);
-                  setBaseUrlRefused(false);
-                }}
-                onEscape={onEscape}
-              />
-            )}
-          </FormField>
-        )
+        kind.gateway === undefined || required ? undefined : baseUrlField(() => undefined)
       }
       saved={held}
       busy={secret.checking}
       busyWords={WORDS.CHECKING}
-      error={refusedShown(secret.rejection, FAILURE_SURFACE.AGENT_KEY_SAVE)}
+      error={
+        secret.rejection === undefined
+          ? undefined
+          : refusedShown(
+              secret.rejection.words,
+              FAILURE_SURFACE.AGENT_KEY_SAVE,
+              {
+                provider: kind.provider,
+                credentialKind: kind.credentialKind,
+                rejectionStage: secret.rejection.stage,
+                rejectionReason: secret.rejection.reason,
+              },
+              refusalCause(secret.rejection.reason),
+            )
+      }
       value={secret.pasted}
       onChange={secret.change}
+      preservePastedLines={!throughGateway}
       onSave={(value) => {
-        if (written.state === GATEWAY_BASE_URL_STATE.INVALID) setBaseUrlRefused(true);
-        else secret.paste(value);
+        if (written.state === GATEWAY_BASE_URL_STATE.INVALID || missing) {
+          setBaseUrlRefused(true);
+        } else secret.paste(value);
       }}
       onEscape={onEscape}
     />
@@ -769,12 +878,15 @@ const STEPS = {
   ADD: "add",
   REPLACE: "replace",
   KEY: "key",
+  ENDPOINT: "endpoint",
 } as const;
+
+type AddSteps = typeof STEPS.ADD | typeof STEPS.KEY | typeof STEPS.ENDPOINT;
 
 type OpenSteps =
   | {
       readonly provider: SettingsProvider;
-      readonly steps: typeof STEPS.ADD | typeof STEPS.KEY;
+      readonly steps: AddSteps;
     }
   | {
       readonly provider: SettingsProvider;
@@ -825,7 +937,7 @@ function AddPress({
 }: {
   provider: PlanProvider;
   press: React.RefObject<HTMLButtonElement | null>;
-  onOpen: (steps: typeof STEPS.ADD | typeof STEPS.KEY) => void;
+  onOpen: (steps: AddSteps) => void;
 }): React.JSX.Element {
   const harness = HARNESS[provider];
   const { planName } = HARNESS_PLAN[provider];
@@ -850,6 +962,9 @@ function AddPress({
             [
               { label: planName, onSelect: () => onOpen(STEPS.ADD) },
               { label: WORDS.API_KEY, onSelect: () => onOpen(STEPS.KEY) },
+              ...(takesEndpoint(provider)
+                ? [{ label: WORDS.CUSTOM_ENDPOINT, onSelect: () => onOpen(STEPS.ENDPOINT) }]
+                : []),
             ],
           ]}
           replayUnmasked
@@ -1222,10 +1337,10 @@ function HarnessCredentials({
   const drag = useRowDrag(sending ? undefined : order.move, { handle: SETTINGS_ORDER_HANDLE });
   const [unconfirmed, setUnconfirmed] = useState(false);
   const addPress = useRef<HTMLButtonElement | null>(null);
-  const handBack = useRef<typeof STEPS.ADD | typeof STEPS.KEY | undefined>(undefined);
+  const handBack = useRef<AddSteps | undefined>(undefined);
   const names = planNamesOf(provider, plans);
   const planProvider = keepsPlan(provider) ? provider : undefined;
-  const adding = open?.steps === STEPS.ADD || open?.steps === STEPS.KEY ? open.steps : undefined;
+  const adding = open === undefined || open.steps === STEPS.REPLACE ? undefined : open.steps;
 
   useEffect(() => {
     const back = handBack.current;
@@ -1236,12 +1351,12 @@ function HarnessCredentials({
     if (lost) addPress.current?.focus();
   }, [open, plans.length, keys.length]);
 
-  const close = (steps: typeof STEPS.ADD | typeof STEPS.KEY) => () => {
+  const close = (steps: AddSteps) => () => {
     handBack.current = steps;
     onClose();
   };
 
-  const openSteps = (steps: typeof STEPS.ADD | typeof STEPS.KEY) => {
+  const openSteps = (steps: AddSteps) => {
     handBack.current = undefined;
 
     if (steps === STEPS.ADD) setUnconfirmed(false);
@@ -1277,13 +1392,22 @@ function HarnessCredentials({
                     onEscape={close(STEPS.KEY)}
                   />
                 )
-              : unconfirmed
+              : adding === STEPS.ENDPOINT
                 ? () => (
-                    <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                      {WORDS.REVOCATION_UNCONFIRMED}
-                    </Text>
+                    <CredentialPasteSteps
+                      kind={endpointPaste(provider)}
+                      held={false}
+                      onKept={close(STEPS.ENDPOINT)}
+                      onEscape={close(STEPS.ENDPOINT)}
+                    />
                   )
-                : undefined
+                : unconfirmed
+                  ? () => (
+                      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                        {WORDS.REVOCATION_UNCONFIRMED}
+                      </Text>
+                    )
+                  : undefined
         }
       >
         {() =>

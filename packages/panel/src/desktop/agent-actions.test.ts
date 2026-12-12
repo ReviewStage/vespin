@@ -51,7 +51,7 @@ function drawnActions(agent: typeof CHIEF): () => AgentActions {
     actions = useAgentActions(agent, agents, {
       label: agent.title ?? "",
       shown: true,
-      terminals: { onOpenTerminal: undefined },
+      terminals: {},
     });
 
     return actions.dialog;

@@ -228,6 +228,7 @@ import {
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
 import {
   FIXTURE_DIALOG_PICTURE_ID,
+  FIXTURE_TURN_CHANGES,
   fixtureAgentOlderMessages,
   fixtureAgentPicture,
   fixtureAgentTranscript,
@@ -2470,6 +2471,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
             ...agent,
             workspaceId: task.workspaceId,
             repository: task.repository,
+            messagedAt: agent.createdAt,
             ...(agent.status === AGENT_STATUS.RUNNING ? undefined : { settledAt: agent.createdAt }),
           },
         ];
@@ -3641,6 +3643,41 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
 }
 
+const TURNED_ON = new WeakMap<AppStateSnapshot, AppStateSnapshot>();
+
+export function turnChangesAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const kept = TURNED_ON.get(state);
+
+  if (kept !== undefined) return kept;
+  const { settings } = state;
+  const held = state[LIVE_READ.AGENT_TURN_CHANGES];
+
+  const turned = {
+    ...state,
+    ...(settings === undefined
+      ? undefined
+      : {
+          settings: {
+            ...settings,
+            experiments: { ...settings.experiments, [EXPERIMENT.TURN_CHANGES]: true },
+          },
+        }),
+    [LIVE_READ.AGENT_TURN_CHANGES]: {
+      ...held,
+      [AGENT.INVITES]: {
+        ...held[AGENT.INVITES],
+        ...Object.fromEntries(
+          [...FIXTURE_TURN_CHANGES].map(([line, rows]) => [line, { rows }] as const),
+        ),
+      },
+    },
+  };
+
+  TURNED_ON.set(state, turned);
+
+  return turned;
+}
+
 const STAGED_TRANSCRIPTS = new WeakMap<
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT],
   AppStateSnapshot[typeof LIVE_READ.TRANSCRIPT]
@@ -4384,6 +4421,10 @@ function stagedInboxAppState(
       },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
+    [LIVE_READ.COMPOSER_DRAFTS]: {
+      ...state[LIVE_READ.COMPOSER_DRAFTS],
+      [ADA.userId]: { rows: [] },
+    },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -5657,6 +5698,33 @@ const ANSWERS: StagedAnswers = {
 
     return { id };
   },
+  [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
+    workspaceId,
+    placeKey,
+    place,
+    text,
+    choices,
+    values,
+    steps,
+    press,
+    revision,
+    updatedAt,
+  }) => ({
+    draft: {
+      id: placeKey,
+      workspaceId,
+      placeKey,
+      place,
+      text,
+      choices: choices ?? null,
+      values: values ?? null,
+      steps: steps ?? null,
+      press: press ?? null,
+      revision: revision ?? null,
+      updatedAt,
+    },
+  }),
+  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => ({ workspaceId, placeKey }),
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);

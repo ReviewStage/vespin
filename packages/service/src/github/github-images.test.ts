@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import { GITHUB_IMAGE_BOUNDS, GITHUB_IMAGE_TYPE, githubImageOf } from "@repo/features/github-image";
 import { Effect, Option, Redacted } from "effect";
+import { expect } from "vitest";
 import { fakeGitHub, fixtureBearer, type SentToGitHub } from "../testing/github-app-fake.js";
 import { githubImage } from "./github-images.js";
 
@@ -111,5 +112,56 @@ it.effect(
 
         assert.ok(Option.isNone(disguised.result), name);
       }
+    }),
+);
+
+it.effect(
+  "a streamed image stops reading once it crosses the byte cap without content-length",
+  () =>
+    Effect.gen(function* () {
+      const chunkBytes = 1024 * 1024;
+      const totalChunks = 20;
+
+      const streamed = (contentType: string) => {
+        let pulled = 0;
+
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (pulled >= totalChunks) {
+              controller.close();
+
+              return;
+            }
+
+            pulled += 1;
+            controller.enqueue(new Uint8Array(chunkBytes));
+          },
+        });
+
+        return {
+          response: new Response(body, { headers: { "content-type": contentType } }),
+          pulled: () => pulled,
+        };
+      };
+
+      const publicStream = streamed("image/png");
+
+      const publicRead = yield* read(
+        "https://user-images.githubusercontent.com/1/shot.png",
+        () => publicStream.response,
+      );
+
+      expect(Option.isNone(publicRead.result)).toBe(true);
+      expect(publicStream.pulled()).toBeLessThan(totalChunks);
+
+      const fileStream = streamed("application/vnd.github.raw; charset=utf-8");
+
+      const fileRead = yield* read(
+        "https://github.com/acme/relay/raw/main/shot.png",
+        () => fileStream.response,
+      );
+
+      expect(Option.isNone(fileRead.result)).toBe(true);
+      expect(fileStream.pulled()).toBeLessThan(totalChunks);
     }),
 );

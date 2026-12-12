@@ -19,7 +19,7 @@ import {
   type AgentSandboxService,
   PREVIEW_STANDING,
 } from "../agents/terminal/agent-sandbox.js";
-import { NOT_RUNNING_HEADER } from "../agents/terminal/preview-relay.js";
+import { NOT_RUNNING_HEADER, RELAYED_HEADER } from "../agents/terminal/preview-relay.js";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewProxyApp, previewSignInApp } from "./preview-app.js";
@@ -250,8 +250,11 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
           preview: () =>
             Effect.succeed({
               kind: PREVIEW_STANDING.READY,
-              url: "https://sb-dev-server-down.vercel.run",
-              name: "agent-sandbox-dev-server-down",
+              proxy: {
+                url: "https://sb-dev-server-down.vercel.run",
+                bearer: Redacted.make("fixture-proxy-bearer"),
+              },
+              port: 3000,
             }),
         };
 
@@ -261,7 +264,11 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
         );
 
         vi.spyOn(globalThis, "fetch").mockImplementation(
-          async () => new Response(null, { status: 502, headers: { [NOT_RUNNING_HEADER]: "1" } }),
+          async () =>
+            new Response(null, {
+              status: 502,
+              headers: { [NOT_RUNNING_HEADER]: "1", [RELAYED_HEADER]: "1" },
+            }),
         );
         yield* Effect.addFinalizer(() => Effect.sync(() => vi.restoreAllMocks()));
 

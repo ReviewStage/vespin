@@ -5,6 +5,11 @@ import {
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import {
+  type RecordingMark,
+  recordingMarksReadSchema,
+  recordingMarksSchema,
+} from "@repo/features/recording-wire";
+import {
   MP4_TYPE,
   PLAYABLE_VIDEO_TYPE,
   type PlayableVideoType,
@@ -38,11 +43,13 @@ export interface PictureToKeep {
   readonly contentType: ConversationMediaType;
   readonly width: number;
   readonly height: number;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 export interface StoredPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 const PICTURE_LOCK_SEED = 61;
@@ -53,6 +60,7 @@ const KeptRowSchema = Schema.Struct({
   width: Schema.Int,
   height: Schema.Int,
   byteCount: Schema.Int,
+  marks: Schema.NullOr(recordingMarksReadSchema),
 });
 
 const KEPT_COLUMNS = {
@@ -61,6 +69,7 @@ const KEPT_COLUMNS = {
   width: attachment.width,
   height: attachment.height,
   byteCount: attachment.byteCount,
+  marks: attachment.marks,
 };
 
 const KeptHashRowSchema = Schema.Struct({ ...KeptRowSchema.fields, sha256: Schema.String });
@@ -98,6 +107,7 @@ const PictureRowSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
   width: Schema.Int,
   height: Schema.Int,
+  marks: Schema.optionalKey(recordingMarksSchema),
 });
 
 const insertPictures = SqlSchema.findAll({
@@ -113,9 +123,10 @@ const insertPictures = SqlSchema.findAll({
       db
         .insert(attachment)
         .values(
-          pictures.map(({ stored, ...row }) => ({
+          pictures.map(({ stored, marks, ...row }) => ({
             ...row,
             ...storedAttachmentColumns(stored),
+            marks: marks !== undefined && marks.length > 0 ? marks : null,
             userId,
             conversationId,
             createdAt: now,
@@ -130,6 +141,7 @@ const insertPictures = SqlSchema.findAll({
 
 const StoredPictureSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
+  marks: Schema.NullOr(recordingMarksReadSchema),
   ...attachmentBodyFields,
 });
 
@@ -155,7 +167,16 @@ function pictureQuery(conversationId: string, id: string, playable: PlayableVide
 const findPicture = SqlSchema.findOneOption({
   Request: Schema.Struct({ conversationId: Schema.String, id: Schema.String }),
   Result: StoredPictureSchema,
-  execute: ({ conversationId, id }) => pictureQuery(conversationId, id, PLAYABLE_VIDEO_TYPE.WEBM),
+  execute: ({ conversationId, id }) =>
+    Database.use((db) =>
+      db
+        .select({
+          ...servedColumns(PLAYABLE_VIDEO_TYPE.WEBM),
+          marks: attachment.marks,
+        })
+        .from(attachment)
+        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.id, id))),
+    ),
 });
 
 const findServedPicture = SqlSchema.findOneOption({
@@ -168,6 +189,12 @@ const findServedPicture = SqlSchema.findOneOption({
   execute: ({ conversationId, id, playable }) => pictureQuery(conversationId, id, playable),
 });
 
+function marksOf(
+  marks: readonly RecordingMark[] | null,
+): { readonly marks: readonly RecordingMark[] } | undefined {
+  return marks !== null && marks.length > 0 ? { marks } : undefined;
+}
+
 function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
   return {
     id: row.id,
@@ -175,6 +202,7 @@ function keptPicture(row: typeof KeptRowSchema.Type): KeptPicture {
     width: row.width,
     height: row.height,
     byteCount: row.byteCount,
+    ...marksOf(row.marks),
   };
 }
 
@@ -208,9 +236,17 @@ export function keepConversationPictures(
 
       const fresh = [
         ...new Map(
-          pictures.flatMap((picture) =>
-            held.has(picture.sha256) ? [] : [[picture.sha256, picture] as const],
-          ),
+          pictures.flatMap((picture) => {
+            if (held.has(picture.sha256)) return [];
+            const { marks, ...rest } = picture;
+
+            return [
+              [
+                picture.sha256,
+                marks !== undefined && marks.length > 0 ? { ...rest, marks } : rest,
+              ] as const,
+            ];
+          }),
         ).values(),
       ];
 
@@ -259,7 +295,11 @@ export function readConversationPicture(
 ): TaskStoreEffect<Option.Option<StoredPicture>> {
   return Effect.map(
     findPicture({ conversationId, id }),
-    Option.map(({ contentType, ...row }) => ({ contentType, body: attachmentBodyOf(row) })),
+    Option.map(({ contentType, marks, ...row }) => ({
+      contentType,
+      body: attachmentBodyOf(row),
+      ...marksOf(marks),
+    })),
   );
 }
 
@@ -303,10 +343,12 @@ export interface ShownAgentPicture {
   readonly contentType: ConversationMediaType;
   readonly body: AttachmentBody;
   readonly phone: AttachmentBody | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 const ShownAgentPictureSchema = Schema.Struct({
   contentType: conversationMediaTypeSchema,
+  marks: Schema.NullOr(recordingMarksReadSchema),
   ...attachmentBodyFields,
   ...phoneBodyFields,
 });
@@ -333,6 +375,7 @@ const copiedColumns = {
   contentType: attachment.contentType,
   blobKey: attachment.blobKey,
   phoneBlobKey: attachment.phoneBlobKey,
+  marks: attachment.marks,
 };
 
 const findShownAgentPicture = SqlSchema.findOneOption({
@@ -369,6 +412,7 @@ export function readShownAgentPicture(
       contentType: row.contentType,
       body: attachmentBodyOf(row),
       phone: phoneBodyOf(row),
+      ...marksOf(row.marks),
     })),
   );
 }
@@ -413,6 +457,7 @@ export function readShownConversationPicture(
       contentType: row.contentType,
       body: attachmentBodyOf(row),
       phone: phoneBodyOf(row),
+      ...marksOf(row.marks),
     })),
   );
 }
@@ -427,6 +472,7 @@ export function readOwnConversationPicture(
       contentType: row.contentType,
       body: attachmentBodyOf(row),
       phone: phoneBodyOf(row),
+      ...marksOf(row.marks),
     })),
   );
 }

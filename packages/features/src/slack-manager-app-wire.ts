@@ -13,6 +13,9 @@ export const SLACK_MANAGER_APP_ROW_STATE = {
   ...SLACK_MANAGER_APP_STANDING,
 } as const;
 
+export type SlackManagerAppRowState =
+  (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE];
+
 export const SLACK_MANAGER_APP_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
 
 export const SLACK_MANAGER_APP_FAILURE = {

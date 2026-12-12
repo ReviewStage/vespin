@@ -26,7 +26,6 @@ class LinesUnread extends Data.TaggedError("LinesUnread")<{
 export interface LinesRead {
   readonly url: string;
   readonly bearer: Redacted.Redacted;
-  readonly launch: number;
 }
 
 function readOnce(
@@ -35,7 +34,6 @@ function readOnce(
   after: number,
 ): Effect.Effect<RunnerLinesAnswer, LinesUnread> {
   const url = new URL(read.url);
-  url.searchParams.set(RUNNER_LINES.QUERY.LAUNCH, String(read.launch));
   url.searchParams.set(RUNNER_LINES.QUERY.AFTER, String(after));
 
   const request = HttpClientRequest.get(url.toString()).pipe(

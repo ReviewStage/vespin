@@ -166,7 +166,7 @@ interface MarkdownListItem {
   readonly blocks: readonly MarkdownBlock[];
 }
 
-export interface PictureBlock {
+interface PictureBlock {
   readonly source: string;
   readonly alt: string;
   readonly caption: string | undefined;

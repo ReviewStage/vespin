@@ -59,6 +59,10 @@ never hand-build one. A missing control or variant is added there.
   Slack messages, webhook bodies) may reach the agent it is for, its model,
   transcript and traces, and members who can open its task; never a counted
   event or a fixture. Captures of a member's Mac never reach a trace.
+- A member's message that links to a Vespin chat or thread message keeps a
+  copy of that message's author, time, words, and the name of its chat or
+  thread, as the sender could read it, for anyone who can read the member's
+  message, unless the sender chose Only show link.
 - Stored files are shown only to those who can open what they belong to, and
   become unreachable once it is deleted. Saved secrets are sealed at rest.
   Disconnecting a Google account purges its results, as Google requires.

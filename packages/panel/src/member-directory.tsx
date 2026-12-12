@@ -1,5 +1,4 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
-import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { InboxCloser } from "@repo/features/inbox-list-model";
 import type { InboxSlackAuthor } from "@repo/features/inbox-wire";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -13,6 +12,7 @@ import {
   creatorActor,
   personActor,
   SOMEONE_REASON,
+  slackPersonActor,
 } from "@repo/ui/actor-model";
 import { useMutation } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
@@ -108,17 +108,6 @@ export function useWorkspaceDirectory(
   return held ? around : own;
 }
 
-function slackPersonActor(author: InboxSlackAuthor): Actor {
-  const pictureUrl = slackAvatarUrl(author.picture);
-
-  return {
-    kind: ACTOR_KIND.SOMEONE,
-    reason: SOMEONE_REASON.UNNAMED,
-    name: author.name,
-    ...(pictureUrl === undefined ? undefined : { pictureUrl }),
-  };
-}
-
 export function chatSlackAuthor(
   message: Pick<ManagerChatLiveMessage, "authorUserId" | "authorName" | "slackAuthorPicture">,
 ): InboxSlackAuthor | undefined {
@@ -158,7 +147,7 @@ export function usePerson(
 }
 
 export function useCreator(
-  task: Pick<TaskSummary, "createdBy" | "ownerId">,
+  task: Pick<TaskSummary, "createdBy" | "ownerId" | "fromMessage">,
   readerId?: string | undefined,
 ): Actor {
   const directory = useMemberDirectory();

@@ -1,5 +1,5 @@
 import { queryBuilder } from "@repo/database/core/query";
-import { lastSettledTurnAt } from "@repo/database/models/message-reads";
+import { lastMessagedByReaderAt, lastSettledTurnAt } from "@repo/database/models/message-reads";
 import { turns } from "@repo/database/schemas/storage";
 import { desc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE } from "../core.js";
@@ -29,6 +29,10 @@ type LatestTurn = ReturnType<typeof latestTurnOf>;
 
 export function lastSettledAtIn(conversationId: SQLWrapper): SQL<Date | null> {
   return lastSettledTurnAt(sql`${conversationId}`);
+}
+
+export function readerMessagedAtIn(conversationId: SQLWrapper, userId: string): SQL<Date | null> {
+  return lastMessagedByReaderAt(sql`${conversationId}`, userId);
 }
 
 export function sessionEndedOf(latest: LatestTurn): SQL<boolean | null> {

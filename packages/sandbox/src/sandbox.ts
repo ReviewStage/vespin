@@ -4,11 +4,9 @@ import {
   type CommandAsk,
   type CommandExit,
   type CommandRun,
-  type CreatedSandbox,
   type DetachedCommandAsk,
   type InteractiveShell,
   type ListedSandbox,
-  type NetworkPolicy,
   type OpenedSandbox,
   SANDBOX_STATUS,
   type SandboxCreate,
@@ -19,26 +17,24 @@ import {
   type SandboxRunning,
   type SandboxSession,
   type SandboxTarget,
-  UP_STATUSES,
+  type SnapshotsKept,
 } from "./vocabulary.js";
 
 export interface SandboxService {
+  readonly provider: string;
   readonly listTagged: (
     tag: string,
     value: string,
   ) => Effect.Effect<readonly ListedSandbox[], SandboxError>;
   readonly sessionsOf: (name: string) => Effect.Effect<readonly SandboxSession[], SandboxError>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
-  readonly driveStands: (name: string) => Effect.Effect<boolean, SandboxError>;
-  readonly ownDriveStands: (sandboxName: string) => Effect.Effect<boolean, SandboxError>;
   readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
-    onCreate?: (created: CreatedSandbox) => Promise<void>,
+    onCreate?: (created: OpenedSandbox) => Promise<void>,
   ) => Effect.Effect<OpenedSandbox, SandboxError>;
-  readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
-  readonly deleteDrive: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly delete: (name: string, keeping?: SnapshotsKept) => Effect.Effect<void, SandboxError>;
   readonly stop: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
   readonly updateTags: (
     name: string,
@@ -53,11 +49,6 @@ export interface SandboxService {
     target: SandboxTarget,
     ask: DetachedCommandAsk,
   ) => Effect.Effect<string, SandboxError>;
-  readonly writeStdin: (
-    target: SandboxTarget,
-    commandId: string,
-    text: string,
-  ) => Effect.Effect<void, SandboxError>;
   readonly commandExit: (
     target: SandboxTarget,
     commandId: string,
@@ -79,14 +70,11 @@ export interface SandboxService {
   readonly connectPty: (
     shell: InteractiveShell,
   ) => Effect.Effect<WebSocket, SandboxError, Scope.Scope>;
-  readonly updateNetworkPolicy: (
-    target: SandboxTarget,
-    policy: NetworkPolicy,
-  ) => Effect.Effect<void, SandboxError>;
   readonly snapshot: (
     target: SandboxTarget,
     expiresAfter: Duration.Duration,
   ) => Effect.Effect<string, SandboxError>;
+  readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
   readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
 }
 
@@ -102,6 +90,10 @@ export const EndedSessionsOnDelete = Context.Reference<
 >("@repo/sandbox/EndedSessionsOnDelete", { defaultValue: () => () => Effect.void });
 
 export const SANDBOX_LEASE_TTL = Duration.minutes(5);
+
+export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
+
+export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AWAY_GRACE);
 
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
@@ -147,19 +139,6 @@ export const touchedWhileOpen = (
       Effect.repeat(loggedIfUnconfirmed(touch), { schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY) }),
     ),
   );
-
-export const deletedFilledDrive = (fill: { readonly name: string; readonly drive: string }) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const found = yield* sandbox.get(fill.name);
-
-    if (found?.running !== undefined && UP_STATUSES.has(found.status)) {
-      yield* sandbox.stop({ name: fill.name, running: found.running });
-    }
-
-    yield* sandbox.delete(fill.name);
-    yield* sandbox.deleteDrive(fill.drive);
-  }).pipe(Effect.withSpan("web/deleteFilledDrive"));
 
 export const resumedRunning = (name: string) =>
   Effect.gen(function* () {

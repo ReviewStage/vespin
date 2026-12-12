@@ -1,4 +1,5 @@
 import { isRecord, isWireArray, MESSAGE_ROLE, valueFromJsonText, type WireValue } from "@repo/wire";
+import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import { AGENT_PART, agentParts, isTaskCall, messageWords } from "./agent-parts.js";
 import {
   firstMessageParts,
@@ -22,7 +23,7 @@ import {
 } from "./agent-wire.js";
 import { type DrawnCall, drawnCall } from "./native-tool-calls.js";
 import { PRODUCT_NAME } from "./product-name.js";
-import { TOOL_BLOCK, TOOL_STATE, type ToolState } from "./tool-call-block.js";
+import { TOOL_BLOCK } from "./tool-call-block.js";
 import {
   type CalledAgent,
   calledAgent,
@@ -83,7 +84,7 @@ export type StepView =
   | { readonly kind: typeof STEP_VIEW.SAID; readonly words: string }
   | {
       readonly kind: typeof STEP_VIEW.CALL;
-      readonly state: ToolState;
+      readonly state: ToolPartState;
       readonly view: ToolCallView;
       readonly errorText: string | undefined;
       readonly agent: CalledAgent | undefined;
@@ -349,17 +350,17 @@ function wireOf(words: string, form: ReplayValueForm | undefined): WireValue {
 }
 
 interface CallRead {
-  readonly state: ToolState;
+  readonly state: ToolPartState;
   readonly input: string;
   readonly output: string | undefined;
   readonly errorText: string | undefined;
 }
 
 const ROW_STATE = {
-  [REPLAY_TOOL_STATE.DONE]: TOOL_STATE.OUTPUT_AVAILABLE,
-  [REPLAY_TOOL_STATE.FAILED]: TOOL_STATE.OUTPUT_ERROR,
-  [REPLAY_TOOL_STATE.RUNNING]: TOOL_STATE.INPUT_AVAILABLE,
-} as const satisfies Record<ReplayToolState, ToolState>;
+  [REPLAY_TOOL_STATE.DONE]: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+  [REPLAY_TOOL_STATE.FAILED]: TOOL_PART_STATE.OUTPUT_ERROR,
+  [REPLAY_TOOL_STATE.RUNNING]: TOOL_PART_STATE.INPUT_AVAILABLE,
+} as const satisfies Record<ReplayToolState, ToolPartState>;
 
 function markedCall(
   step: ReplayStep & { readonly state: ReplayToolState; readonly input: string },
@@ -390,10 +391,10 @@ function spelledCall(step: ReplayStep): CallRead {
 
   return {
     state: running
-      ? TOOL_STATE.INPUT_AVAILABLE
+      ? TOOL_PART_STATE.INPUT_AVAILABLE
       : failed
-        ? TOOL_STATE.OUTPUT_ERROR
-        : TOOL_STATE.OUTPUT_AVAILABLE,
+        ? TOOL_PART_STATE.OUTPUT_ERROR
+        : TOOL_PART_STATE.OUTPUT_AVAILABLE,
     input,
     output: running || failed ? undefined : result,
     errorText: failed ? result.slice(CALL_PARTS.FAILED.length) : undefined,
@@ -456,7 +457,7 @@ export function replayTaskTodos(steps: readonly ReplayStep[]): ReadonlyMap<numbe
     const read = markedCall(marked);
     fold = foldTaskCall(fold, {
       ...stepCall(marked, marked.tool),
-      failed: read.state === TOOL_STATE.OUTPUT_ERROR,
+      failed: read.state === TOOL_PART_STATE.OUTPUT_ERROR,
     });
     lists.set(index, todosOf(fold));
   });
@@ -472,7 +473,9 @@ function callView(step: ReplayStep, todos: Todos | undefined): StepView {
   const read = marked === undefined ? spelledCall(step) : markedCall(marked);
   const split = step.summary.indexOf(SPEAKER_SEPARATOR);
   const verb = split < 0 ? step.summary : step.summary.slice(0, split);
-  const running = read.state === TOOL_STATE.INPUT_AVAILABLE && step.summary.endsWith(RUNNING_MARK);
+
+  const running =
+    read.state === TOOL_PART_STATE.INPUT_AVAILABLE && step.summary.endsWith(RUNNING_MARK);
 
   const subject =
     split < 0

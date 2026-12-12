@@ -337,13 +337,9 @@ function fixedEntries(input: SettingsSearchInput): readonly SettingsSearchEntry[
     ).flatMap((group) => [
       ...group.commands.map((command) => ({
         id: command,
-        label: shortcutLabel(command, input.settings.experiments),
+        label: shortcutLabel(command),
         page: SETTINGS_VIEW.SHORTCUTS,
-        haystack: [
-          shortcutLabel(command, input.settings.experiments),
-          WINDOW_SHORTCUT_WORDS,
-          group.title,
-        ],
+        haystack: [shortcutLabel(command), WINDOW_SHORTCUT_WORDS, group.title],
       })),
       ...group.keys.map((key) => inContextEntry(key, group.title)),
     ]),

@@ -3,7 +3,7 @@
   "version": "0.24.0",
   "private": true,
   "type": "module",
-  "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages in on stdin, the harness's messages out to Vespin",
+  "description": "The runner in a coding agent's sandbox: Claude Code through the Agent SDK or Codex through its app-server, Vespin's messages pulled from Vespin over HTTPS (on stdin on a Mac), the harness's messages out to Vespin",
   "exports": {
     "./agy-install": "./src/agy-install.js",
     "./approvals": "./src/approvals.js",
@@ -21,7 +21,7 @@
     "upload:source-maps": "node scripts/upload-source-maps.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.341",
+    "@anthropic-ai/claude-agent-sdk": "0.3.345",
     "@effect/platform-node": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
@@ -32,7 +32,7 @@
     "undici": "8.14.1"
   },
   "devDependencies": {
-    "@cursor/sdk": "1.5.6",
+    "@cursor/sdk": "1.5.7",
     "@effect/vitest": "catalog:",
     "@sentry/cli": "2.58.6",
     "@types/node": "catalog:",

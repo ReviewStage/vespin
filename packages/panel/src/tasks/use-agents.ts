@@ -25,6 +25,7 @@ import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { FAILURE_REASON, type Failure } from "@repo/features/failure-remedy";
 import type { ManagerFace } from "@repo/features/manager-face";
+import { messageLinksIn } from "@repo/features/message-preview-wire";
 import { choiceRequest } from "@repo/features/model-effort";
 import type {
   CatalogModel,
@@ -76,6 +77,7 @@ import {
 import type { ShownFailure } from "../failure-report.js";
 import { modelsRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
+import { QUERY_ROOT } from "../query-keys.js";
 import type { RenameTerms } from "../rename-write.js";
 import { rendererFork } from "../renderer-runtime.js";
 import { useMadePer, useSteadyDoor, useSteadyDoors } from "../steady-door.js";
@@ -2020,8 +2022,15 @@ export function useAgents(input: {
   );
 
   const messageInbox = useCallback<InboxMessenger>(
-    (params) => sendInboxMessage(params),
-    [sendInboxMessage],
+    (params) =>
+      sendInboxMessage(params).then((answer) => {
+        if (messageLinksIn(params.text).length > 0) {
+          void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT.MESSAGE_PREVIEW] });
+        }
+
+        return answer;
+      }),
+    [sendInboxMessage, queryClient],
   );
 
   const readSkills = useMadePer(

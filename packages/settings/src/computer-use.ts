@@ -26,7 +26,3 @@ export function computerUseAppsStored(apps: readonly string[]): string {
 export function computerUseAppsWith(stored: string | undefined, app: string): string {
   return encodeAllowedApps([...new Set([...computerUseAppsOf(stored), app])]);
 }
-
-export function computerUseAppsWithout(stored: string | undefined, app: string): string {
-  return encodeAllowedApps(computerUseAppsOf(stored).filter((allowed) => allowed !== app));
-}

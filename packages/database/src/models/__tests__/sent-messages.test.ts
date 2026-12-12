@@ -11,8 +11,10 @@ import {
 import { MANAGER_CHAT_AUTHOR, type ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { SENT_PLACE } from "@repo/features/sent-wire";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { attachment } from "../../schemas/attachment.js";
 import { inboxItem } from "../../schemas/inbox.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
@@ -243,5 +245,88 @@ it.layer(getTestDB())("a member's sent messages", (it) => {
         ],
       );
     }),
+  );
+
+  it.effect(
+    "populates threadRoot from the Manager ask key for Manager item replies and leaves coding-agent item replies null",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const conversationId = yield* openAgentConversation(owner, workspaceId);
+        const db = yield* Database;
+
+        const [workerAgent] = yield* db
+          .select({ id: agentTable.id })
+          .from(agentTable)
+          .where(eq(agentTable.conversationId, conversationId))
+          .limit(1);
+
+        assert.ok(workerAgent !== undefined);
+
+        const managerItemId = randomUUID();
+        const workerItemId = randomUUID();
+
+        yield* db.insert(inboxItem).values([
+          {
+            id: managerItemId,
+            userId: owner,
+            organizationId: workspaceId,
+            agentId: manager.id,
+            key: "22222222",
+            revision: 1,
+            version: 1,
+            title: "Ship release",
+            needsReply: false,
+            status: INBOX_STATUS.ANSWERED,
+            postedAt: FIRST,
+            updatedAt: SECOND,
+          },
+          {
+            id: workerItemId,
+            userId: owner,
+            organizationId: workspaceId,
+            agentId: workerAgent.id,
+            key: "33333333",
+            revision: 1,
+            version: 1,
+            title: "Worker ask",
+            needsReply: false,
+            status: INBOX_STATUS.ANSWERED,
+            postedAt: FIRST,
+            updatedAt: THIRD,
+          },
+        ]);
+
+        yield* db.insert(inboxMessage).values([
+          {
+            id: randomUUID(),
+            itemId: managerItemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Go ahead",
+            createdAt: SECOND,
+          },
+          {
+            id: randomUUID(),
+            itemId: workerItemId,
+            author: INBOX_MESSAGE_AUTHOR.MEMBER,
+            userId: owner,
+            text: "Looks good",
+            createdAt: THIRD,
+          },
+        ]);
+
+        const listed = yield* listSentMessages(owner, workspaceId, LISTED);
+
+        assert.deepEqual(
+          listed.map(({ itemId, threadRoot }) => ({ itemId, threadRoot })),
+          [
+            { itemId: workerItemId, threadRoot: null },
+            { itemId: managerItemId, threadRoot: "22222222" },
+          ],
+        );
+      }),
   );
 });

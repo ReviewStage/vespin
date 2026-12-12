@@ -1,4 +1,5 @@
 import { doctypeEnd } from "./page-find.js";
+import { PAGE_OUTLINE_SCRIPT } from "./page-outline.js";
 import { PAGE_PICK_SCRIPT, PAGE_PICK_TYPE } from "./page-pick.js";
 import { PAGE_THEME_SCRIPT, type PageTheme, pageThemeMessage } from "./page-theme.js";
 
@@ -47,7 +48,7 @@ export function sealedPageDocument(
     ? `<script>${PAGE_PICK_SCRIPT}</script><script>${PAGE_PICK_BRIDGE_SCRIPT}</script>`
     : "";
 
-  const scripts = `<script>${PAGE_THEME_SCRIPT}</script><script>postMessage(${scriptJson(pageThemeMessage(theme))}, "*");</script>${pick}`;
+  const scripts = `<script>${PAGE_THEME_SCRIPT}</script><script>postMessage(${scriptJson(pageThemeMessage(theme))}, "*");</script><script>${PAGE_OUTLINE_SCRIPT}</script>${pick}`;
 
   return `${html.slice(0, end)}${policy}${scripts}${html.slice(end)}`;
 }

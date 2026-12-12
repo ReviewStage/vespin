@@ -35,6 +35,7 @@ import {
   presentationDetents,
   presentationDragIndicator,
   resizable,
+  scrollDismissesKeyboard,
   scrollPosition,
   scrollTargetLayout,
   strokeBorder,
@@ -590,6 +591,7 @@ function IconPickerPage(props: IconPickerSheetProps) {
                 key={built}
                 bar={SCROLL_BAR.APART}
                 modifiers={[
+                  scrollDismissesKeyboard("interactively"),
                   scrollPosition(position, {
                     anchor: "top",
                     onChange: (key) => setLeading(key ?? undefined),

@@ -1,11 +1,9 @@
 import { Effect, Predicate } from "effect";
 import { EndedSessionsOnDelete, type SandboxService } from "./sandbox.js";
 import type {
-  CreatedSandbox,
-  DriveOrigin,
   ListedSandbox,
+  OpenedSandbox,
   SandboxCreate,
-  SandboxDrive,
   SandboxSession,
   SandboxTarget,
 } from "./vocabulary.js";
@@ -28,20 +26,10 @@ function namespaceOf(namespace: string) {
   const target = (each: SandboxTarget): SandboxTarget =>
     Predicate.isString(each) ? inner(each) : { ...each, name: inner(each.name) };
 
-  const origin = (each: DriveOrigin): DriveOrigin =>
-    "base" in each ? { base: inner(each.base) } : { ownedBy: inner(each.ownedBy) };
-
-  const drive = (each: SandboxDrive): SandboxDrive => {
-    if ("fill" in each) return { ...each, fill: inner(each.fill) };
-
-    return "fork" in each ? { ...each, fork: origin(each.fork) } : each;
-  };
-
   const ask = (each: SandboxCreate): SandboxCreate => ({
     ...each,
     name: inner(each.name),
     tags: tags(each.tags),
-    ...(each.drive === undefined ? undefined : { drive: drive(each.drive) }),
   });
 
   const listed = <S extends ListedSandbox>(each: S): S => ({
@@ -74,6 +62,7 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     });
 
   return {
+    provider: sandbox.provider,
     listTagged: (tag, value) =>
       Effect.map(sandbox.listTagged(tag, named.inner(value)), (listed) =>
         listed.filter((each) => named.holds(each.name)).map(named.listed),
@@ -84,8 +73,6 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
       Effect.map(sandbox.get(named.inner(name)), (found) =>
         found === undefined ? undefined : named.listed(found),
       ),
-    driveStands: (name) => sandbox.driveStands(named.inner(name)),
-    ownDriveStands: (sandboxName) => sandbox.ownDriveStands(named.inner(sandboxName)),
     resume: (name) => Effect.map(sandbox.resume(named.inner(name)), named.listed),
     create: (ask) => handedOuter(Effect.map(sandbox.create(named.ask(ask)), named.listed)),
     getOrCreate: (ask, onCreate) =>
@@ -95,20 +82,17 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
             named.ask(ask),
             onCreate === undefined
               ? undefined
-              : (created: CreatedSandbox) => onCreate(named.listed(created)),
+              : (created: OpenedSandbox) => onCreate(named.listed(created)),
           ),
           named.listed,
         ),
       ),
-    delete: (name) => handedOuter(sandbox.delete(named.inner(name))),
-    deleteDrive: (name) => sandbox.deleteDrive(named.inner(name)),
+    delete: (name, keeping) => handedOuter(sandbox.delete(named.inner(name), keeping)),
     stop: (target) => sandbox.stop(named.target(target)),
     updateTags: (name, tags) => sandbox.updateTags(named.inner(name), named.tags(tags)),
     updatePorts: (name, ports) => sandbox.updatePorts(named.inner(name), ports),
     run: (target, ask) => sandbox.run(named.target(target), ask),
     start: (target, ask) => sandbox.start(named.target(target), ask),
-    writeStdin: (target, commandId, text) =>
-      sandbox.writeStdin(named.target(target), commandId, text),
     commandExit: (target, commandId, within) =>
       sandbox.commandExit(named.target(target), commandId, within),
     commandStderrTail: (target, commandId, secrets) =>
@@ -117,9 +101,8 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     writeFiles: (target, files) => sandbox.writeFiles(named.target(target), files),
     openInteractive: (target) => sandbox.openInteractive(named.target(target)),
     connectPty: (shell) => sandbox.connectPty(shell),
-    updateNetworkPolicy: (target, policy) =>
-      sandbox.updateNetworkPolicy(named.target(target), policy),
     snapshot: (target, expiresAfter) => sandbox.snapshot(named.target(target), expiresAfter),
+    deleteSnapshot: (snapshotId) => sandbox.deleteSnapshot(snapshotId),
     touch: (name, bound) => sandbox.touch(named.inner(name), bound),
   };
 }

@@ -413,7 +413,7 @@ interface EditorDrawings<A> {
   readonly keep: (element: HTMLElement, what: A) => EditorDrawing<A>;
 }
 
-function useEditorDrawings<A>(): EditorDrawings<A> {
+export function useEditorDrawings<A>(): EditorDrawings<A> {
   const [drawn, setDrawn] = useState<readonly DrawnInEditor<A>[]>([]);
   const counted = useRef(0);
 

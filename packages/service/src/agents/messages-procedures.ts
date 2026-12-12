@@ -24,7 +24,8 @@ import {
   reactManagerChat,
   reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
-import { type LinkedMessage, readLinkedMessage } from "@repo/database/models/message-previews";
+import { readLinkedMessage } from "@repo/database/models/message-previews";
+import { readMessageQuote } from "@repo/database/models/message-quotes";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
@@ -49,17 +50,12 @@ import {
   agentCursorSchema,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
-import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
+import type { InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import {
-  MESSAGE_PREVIEW_BOUNDS,
-  MESSAGE_PREVIEW_SOURCE,
-  type MessagePreview,
-} from "@repo/features/message-preview-wire";
-import { agentName } from "@repo/features/model-label";
+import { QUOTE_PLACE } from "@repo/features/message-preview-wire";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
-import { cutText, isRecord } from "@repo/wire";
+import { isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { unparsedWire, wireUuidSchema } from "../core.js";
@@ -119,6 +115,7 @@ import {
   transcriptNow,
   transcriptPast,
 } from "./coder-host/transcript.js";
+import { keepQuotesOfSend, messagePreviewOf } from "./message-quotes.js";
 import { reactionNamed } from "./reaction-emoji.js";
 import { agentBesideOf, pageSeenBy, transcriptHeadOfPage } from "./transcript-head.js";
 import { handedFilesOrNone } from "./uploaded-files.js";
@@ -342,23 +339,6 @@ const mirroredReply = (
 
 const isRowId = Schema.is(wireUuidSchema);
 
-function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePreview {
-  const byMember = linked.author === INBOX_MESSAGE_AUTHOR.MEMBER;
-  const text = cutText(linked.text, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
-
-  return {
-    authorKind: byMember ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
-    ...(byMember && linked.userId !== null ? { authorUserId: linked.userId } : undefined),
-    authorName: linked.authorName ?? agentName(agent),
-    at: linked.createdAt.getTime(),
-    sourceKind:
-      linked.threadTitle === null ? MESSAGE_PREVIEW_SOURCE.CHAT : MESSAGE_PREVIEW_SOURCE.THREAD,
-    sourceName: linked.threadTitle ?? agentName(agent),
-    text,
-    ...(text.length < linked.text.length ? { cut: true } : undefined),
-  };
-}
-
 const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
   agent: Agent,
   named: string,
@@ -558,7 +538,17 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
       .use(tooLongMiddleware)
       .chatSend.effect(function* ({ input, context }) {
         const { agent, target } = yield* reachedAgent(context.userId, input.params.id);
-        const { id, retry, threadRoot, broadcast: _broadcast, attachments, ...typed } = input.body;
+
+        const {
+          id,
+          retry,
+          threadRoot,
+          broadcast: _broadcast,
+          showLinked,
+          attachments,
+          ...typed
+        } = input.body;
+
         const handed = yield* handedFilesOrNone(context.userId, target, attachments);
         const words = handed === undefined ? typed : { ...typed, attachments: handed };
         const sender = { kind: MESSAGE_SENDER.MEMBER, userId: context.userId } as const;
@@ -583,6 +573,16 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           outcome,
           minted: chat.id,
         });
+
+        if (outcome !== STEER_OUTCOME.REPEATED) {
+          yield* keepQuotesOfSend({
+            senderUserId: context.userId,
+            holder: { agentId: agent.id, messageId },
+            place: { kind: QUOTE_PLACE.CHAT, agentId: agent.id },
+            text: words.text,
+            showLinked: showLinked === true,
+          });
+        }
 
         if (chat.threadRoot !== null && outcome !== STEER_OUTCOME.REPEATED) {
           yield* afterResponse(
@@ -708,6 +708,21 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
     }),
 
     preview: signedIn.preview.effect(function* ({ input, context }) {
+      const { holderAgent, holder } = input;
+
+      if (holderAgent !== undefined && holder !== undefined) {
+        const quoted = yield* hostedStoreOrUnavailable(
+          readMessageQuote(context.userId, {
+            holder: { agentId: yield* pathUuid(holderAgent), messageId: holder },
+            linked: { agentId: yield* pathUuid(input.id), messageId: input.message },
+          }),
+        );
+
+        if (Option.isNone(quoted)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+        return { preview: quoted.value };
+      }
+
       const { agent } = yield* reachedAgent(context.userId, input.id);
       const named = input.message;
 

@@ -71,6 +71,7 @@ it.layer(getTestDB())("a Chief of Staff's Inbox ranking tools", (it) => {
         const { userId, workspaceId, chief, askerId } = member;
         const first = yield* openInboxItem(userId, workspaceId, null, askerId, true);
         const second = yield* openInboxItem(userId, workspaceId, null, askerId, true);
+        const notice = yield* openInboxItem(userId, workspaceId, null, askerId, false);
         const closed = yield* openInboxItem(userId, workspaceId, null, askerId, true);
 
         yield* Database.use((db) =>
@@ -106,6 +107,7 @@ it.layer(getTestDB())("a Chief of Staff's Inbox ranking tools", (it) => {
         const ranked = yield* runRankInbox(chief.call, {
           items: [
             { itemId: second, tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks release" },
+            { itemId: notice, tier: INBOX_PRIORITY_TIER.NOW, reason: "Plain notice" },
             { itemId: closed, tier: INBOX_PRIORITY_TIER.NOW, reason: "Already closed" },
             { itemId: otherWorkspace, tier: INBOX_PRIORITY_TIER.NEXT, reason: "Elsewhere" },
             { itemId: strangers, tier: INBOX_PRIORITY_TIER.NEXT, reason: "Not theirs" },
@@ -117,6 +119,7 @@ it.layer(getTestDB())("a Chief of Staff's Inbox ranking tools", (it) => {
           status: ACTION_RESULT_STATUS.ACCEPTED,
           ranked: 1,
           dropped: [
+            { itemId: notice },
             { itemId: closed },
             { itemId: otherWorkspace },
             { itemId: strangers },

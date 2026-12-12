@@ -21,7 +21,8 @@ import { appPlatform } from "../app-platform.js";
 import { readKept, writeKept } from "../kept-storage.js";
 
 import { useFrameKeys } from "./page-keys.js";
-import { PAGE_SANDBOX, useFrameLinks } from "./page-pane.js";
+import { useFrameLinks } from "./page-pane.js";
+import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { pressPlace, ReplyPress, roomAround, useReplyDoor } from "./reply-to-selection.js";
 

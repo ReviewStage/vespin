@@ -8,6 +8,7 @@ import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
+import { hostSandboxOver } from "../../testing/host-sandbox-fake.js";
 import { providedSandbox } from "./sandbox-providers.js";
 
 const openProviders = Effect.gen(function* () {
@@ -15,7 +16,10 @@ const openProviders = Effect.gen(function* () {
   const host = memorySandbox();
 
   const api = providedSandbox(
-    { [SANDBOX_PROVIDER.VERCEL]: cloud.service, [SANDBOX_PROVIDER.HOST]: host.service },
+    {
+      [SANDBOX_PROVIDER.VERCEL]: cloud.service,
+      [SANDBOX_PROVIDER.HOST]: hostSandboxOver(host.service),
+    },
     yield* Effect.context<DatabaseServices>(),
   );
 
@@ -73,7 +77,7 @@ it.layer(getTestDB())("the sandbox providers", (it) => {
       host.stand({ name: row.name });
       yield* recordHostSandbox(row);
       yield* api.get(row.name);
-      yield* api.deleteDrive(row.name);
+      yield* api.delete(row.name);
       yield* markHostSandboxWanted(row.name, HOST_SANDBOX_STATE.DELETED);
       cloud.stand({ name: row.name, tags: { on: "cloud" } });
 

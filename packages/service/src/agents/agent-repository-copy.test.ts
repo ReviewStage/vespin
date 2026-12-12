@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { readFirewallClones } from "@repo/database/models/sandbox-firewall-store";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -22,14 +23,21 @@ import {
   agentCopyStarted,
   agentRepositoryCopyStarted,
 } from "./agent-repository-copy.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
 import { recordedSandboxOpen } from "./sandbox-use.js";
 
 const SESSION = "sbs_copy_fixture";
 
+const SANDBOX_NAME = "agent-sandbox-copy-fixture";
+
+const recordedSandbox = (agentId: string) =>
+  adoptedSessionSandbox(
+    { sessionId: SESSION, agentId, recordedAt: new Date(0) },
+    { provider: SANDBOX_PROVIDER.VERCEL, instanceId: SANDBOX_NAME },
+  );
+
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
   it.effect(
-    "holds its sandbox from its ask to its end, copies only what its disk lacks, ends once the copy says it is done, and takes its credentials off its firewall as it ends",
+    "holds its sandbox from its ask to its end, copies only what its disk lacks under a credential file of its own run, written from env and never argv, ends once the copy says it is done, and empties that file as it ends",
     () =>
       Effect.gen(function* () {
         const id = randomInt(100_000, 1_000_000_000);
@@ -62,7 +70,8 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           },
         });
 
-        const place = sandbox.stand({ name: agentSandboxName(SESSION) });
+        yield* recordedSandbox(manager.id);
+        sandbox.stand({ name: SANDBOX_NAME });
 
         const services = Layer.mergeAll(
           sandbox.layer,
@@ -70,13 +79,13 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           LOCAL_AGENT_ENVIRONMENT,
         );
 
-        const firewall = { userId: owner, sandboxSessionId: place.running };
+        const credentials = "/tmp/vespin-copies/run-1/credentials.gitconfig";
 
         const held = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-          agentSandboxHeld(place.name, new Date(now)),
+          agentSandboxHeld(SANDBOX_NAME, new Date(now)),
         );
 
-        yield* recordedSandboxOpen(manager.id, place.name);
+        yield* recordedSandboxOpen(manager.id, SANDBOX_NAME);
         assert.equal(yield* held, false);
         yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
           Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
@@ -93,13 +102,26 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           started.copies.map((copy) => copy.folder),
           ["acme/monolith"],
         );
-        assert.ok((yield* readFirewallClones(firewall)) !== undefined);
+
+        const credentialWrites = () =>
+          sandbox.state.commands.filter(
+            (each) => each.ask.command === "sudo" && each.ask.args.at(-1) === credentials,
+          );
+
+        const [written] = credentialWrites();
+        assert.match(
+          written?.ask.env?.APP_COPY_CREDENTIALS ?? "",
+          /^\[http "https:\/\/github\.com\/Acme\/Monolith\.git"\]\n\textraheader =\n\textraheader = Authorization: Basic /u,
+        );
+        assert.ok(written?.ask.args.every((arg) => !arg.includes("Authorization")));
+        const detached = sandbox.state.commands.find((each) => each.detached);
+        assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
 
         const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
 
         assert.equal(polled.done, true);
-        assert.equal(yield* readFirewallClones(firewall), undefined);
+        assert.equal(credentialWrites().at(-1)?.ask.env?.APP_COPY_CREDENTIALS, "");
         assert.equal(yield* held, false);
       }),
   );
@@ -136,7 +158,8 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
       const coder = Option.getOrThrow(started).agent;
       const sandbox = memorySandbox({ run: () => undefined });
-      sandbox.stand({ name: agentSandboxName(SESSION) });
+      yield* recordedSandbox(coder.id);
+      sandbox.stand({ name: SANDBOX_NAME });
 
       const copy = yield* agentCopyStarted(coder.id, owner, SESSION, "run-1").pipe(
         Effect.provide(

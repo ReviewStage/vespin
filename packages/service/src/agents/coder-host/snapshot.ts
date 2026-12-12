@@ -14,9 +14,14 @@ import {
 import { Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../../github/github-app.js";
-import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  isPutAway,
+  isRecordedSandbox,
+  savedSandboxRunning,
+} from "../agent-sandbox-open.js";
+import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import { type RepositoryCredential, sandboxFirewall } from "../sandbox-firewall.js";
 import { CODER } from "./bounds.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "./checkout.js";
 
@@ -114,19 +119,23 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       return { copied: false, miss: SNAPSHOT_MISS.NO_SANDBOX } as const;
     }
 
-    if (!UP_STATUSES.has(sandbox.status) && sandbox.name !== agentSandboxName(ask.sessionId)) {
+    if (!UP_STATUSES.has(sandbox.status) && !(yield* isRecordedSandbox(ask.sessionId, sandbox))) {
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 
-    const running = runningOf(sandbox) ?? (yield* resumedRunning(sandbox.name));
-    const owner = { userId: ask.userId, name: sandbox.name, sandboxSessionId: running.running };
+    const running =
+      runningOf(sandbox) ??
+      ((yield* isPutAway(ask.sessionId, sandbox))
+        ? yield* savedSandboxRunning(ask.sessionId, sandbox)
+        : yield* resumedRunning(sandbox.name));
+
     const credential = yield* ask.credential;
-    yield* sandboxFirewall(sandboxes).write(owner, { github: credential });
 
     const ran = yield* sandboxes.run(running, {
       command: "sh",
       args: ["-c", SNAPSHOT_SCRIPT, "sh", ask.branch, ask.message],
       cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+      env: githubCommandEnv(credential),
     });
 
     const printed = ran.exitCode === 0 ? printedCommits(ran.stdout) : undefined;

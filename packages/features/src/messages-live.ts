@@ -47,6 +47,7 @@ const threadSummarySchema = EffectSchema.Struct({
       kind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.PERSON),
       userId: EffectSchema.NullOr(EffectSchema.String),
       name: EffectSchema.String,
+      picture: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
       firstAt: countedNumber,
     }),
   ),
@@ -177,10 +178,18 @@ function threadOfRow(thread: MessageRow["thread"]): ManagerChatThreadSummary | u
     count: thread.count,
     lastAt: thread.lastAt,
     asked: thread.asked,
-    repliers: thread.repliers.map(({ kind, userId, name, firstAt }) =>
+    repliers: thread.repliers.map(({ kind, userId, name, picture, firstAt }) =>
       kind === MANAGER_CHAT_AUTHOR.AGENT
         ? { kind, name, firstAt }
-        : { kind, userId, name, firstAt },
+        : {
+            kind,
+            userId,
+            name,
+            firstAt,
+            ...(picture === undefined || picture === null || picture === ""
+              ? undefined
+              : { picture }),
+          },
     ),
   };
 }

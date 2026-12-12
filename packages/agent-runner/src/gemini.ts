@@ -23,7 +23,6 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { type AcpAgent, AcpRequestFailed, spawnAcpAgent } from "./acp.js";
 import { writeAgyContext } from "./agy-context.js";
 import { agyInstallScript } from "./agy-install.js";
 import {
@@ -52,6 +51,7 @@ import {
   permissionAnswer,
   subjectOf,
 } from "./gemini-permissions.js";
+import { type JsonRpcChild, JsonRpcRequestFailed, spawnJsonRpc } from "./json-rpc.js";
 import {
   type LaunchContext,
   type LaunchOutcome,
@@ -203,6 +203,8 @@ const OUTSIDE_LOGINS = [
 const AGY_ENV = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
 
 const AGY_RELAY = { command: process.execPath, script: process.argv[1] ?? "" } as const;
+
+const AGY = { name: "agy", versioned: true } as const;
 
 const REQUEST_TIMEOUT = {
   OPEN: Duration.minutes(2),
@@ -383,7 +385,7 @@ interface GeminiLaunch {
   readonly seen: Seen;
   readonly context: LaunchContext<GeminiConfig>;
   readonly signals: Queue.Queue<Signal>;
-  readonly agent: AcpAgent;
+  readonly agent: JsonRpcChild;
   readonly approvals: Approvals;
   readonly sessionId: string;
   readonly lost: boolean;
@@ -599,24 +601,28 @@ function takeNotification(seen: Seen, method: string, message: Schema.Json): Eff
 function selected(
   options: readonly { readonly optionId: string; readonly kind: string }[],
   choice: OptionChoice,
-): Effect.Effect<Schema.Json, AcpRequestFailed> {
+): Effect.Effect<Schema.Json, JsonRpcRequestFailed> {
   const option = OPTION_KINDS_OF[choice]
     .map((kind) => options.find((each) => each.kind === kind))
     .find((each) => each !== undefined);
 
   return option === undefined
-    ? Effect.fail(new AcpRequestFailed({ detail: `the permission request offers no ${choice}` }))
+    ? Effect.fail(
+        new JsonRpcRequestFailed({ detail: `the permission request offers no ${choice}` }),
+      )
     : Effect.succeed({ outcome: { outcome: "selected", optionId: option.optionId } });
 }
 
 function answerPermission(
   seen: Seen,
   params: Schema.Json | undefined,
-): Effect.Effect<Schema.Json, AcpRequestFailed> {
+): Effect.Effect<Schema.Json, JsonRpcRequestFailed> {
   const request = decodeRequestPermission(params);
 
   if (Option.isNone(request)) {
-    return Effect.fail(new AcpRequestFailed({ detail: "the permission request is unreadable" }));
+    return Effect.fail(
+      new JsonRpcRequestFailed({ detail: "the permission request is unreadable" }),
+    );
   }
 
   const { toolCall, options } = request.value;
@@ -1172,7 +1178,7 @@ const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
 });
 
 const openSession = Effect.fn("agent-runner/gemini/openSession")(function* (
-  agent: AcpAgent,
+  agent: JsonRpcChild,
   config: GeminiConfig,
   loads: boolean,
 ) {
@@ -1334,7 +1340,8 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           }),
       });
 
-      const agent = yield* spawnAcpAgent(
+      const agent = yield* spawnJsonRpc(
+        AGY,
         {
           executable,
           args: agyArgs(home),
@@ -1342,7 +1349,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           env: agyEnvironment(env, login, bashEnv),
         },
         {
-          onNotification: ({ method, message }) => takeNotification(seen, method, message),
+          onNotification: (method, message) => takeNotification(seen, method, message),
           onRequest: (request) =>
             request.method === ACP.REQUEST_PERMISSION
               ? answerPermission(seen, request.params)

@@ -1,11 +1,14 @@
 import type { CommandAsk, DetachedCommandAsk } from "@repo/sandbox";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
-import { RUN_ACTION_PROCESS_NAME } from "./tmux.js";
+import { RUN_ACTION_PROCESS_NAME } from "./run-action-log.js";
 
 const RELAY_MARKER = "vespin-preview-relay";
 
-const RELAY_OFFSET = 32_768;
+export const PREVIEW_RELAY_PORT = SANDBOX_SERVICE_PORT.PREVIEW_RELAY;
+
+const LISTEN_TRIES = 30;
 
 const RECORD_PATH = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}/preview.json`;
 
@@ -20,6 +23,8 @@ export const NOT_RUNNING_HEADER = "x-vespin-preview-not-running";
 export const PREVIEW_ORIGIN_HEADER = "x-vespin-preview-origin";
 
 export const PREVIEW_ORIGIN_VARIABLE = "VESPIN_PREVIEW_ORIGIN";
+
+export const RELAYED_HEADER = "x-vespin-preview-relayed";
 
 const RELAY_SOURCE = `"use strict";
 const fs = require("node:fs");
@@ -58,15 +63,13 @@ const startedByRunAction = (pid) => {
   }
   return false;
 };
-const record = (port) => {
-  const listener = listenerOf(port);
-  if (listener === undefined) return;
+const keptOf = (port, listener) => {
   let pid = listener;
   for (let parent = parentOf(pid); parent > 1 && !SHELLS.has(nameOf(parent)); parent = parentOf(pid)) pid = parent;
   // With no shell above it, the walk reached whatever started the sandbox's processes, so the listener alone is kept.
   if (!SHELLS.has(nameOf(parentOf(pid)))) pid = listener;
   const environ = Object.fromEntries(read("/proc/" + pid + "/environ").split("\\0").filter(Boolean).map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]));
-  const kept = {
+  return {
     port,
     runAction: startedByRunAction(listener),
     argv: read("/proc/" + pid + "/cmdline").split("\\0").filter(Boolean),
@@ -75,27 +78,33 @@ const record = (port) => {
     gid: idOf(pid, "Gid"),
     env: { PATH: environ.PATH || process.env.PATH, HOME: environ.HOME || "/", ...(environ.${PREVIEW_ORIGIN_VARIABLE} ? { ${PREVIEW_ORIGIN_VARIABLE}: environ.${PREVIEW_ORIGIN_VARIABLE} } : {}) },
   };
+};
+const record = (port) => {
+  const listener = listenerOf(port);
+  const kept = listener === undefined ? { port } : keptOf(port, listener);
   // A state folder the relay makes is handed to the workspace's owner, who writes the checkout's record in it.
   const made = fs.mkdirSync(path.dirname(recordPath), { recursive: true });
   if (made !== undefined) { const owner = fs.statSync(path.dirname(made)); fs.chownSync(made, owner.uid, owner.gid); }
   fs.writeFileSync(recordPath, JSON.stringify(kept));
 };
+const restartable = (kept) => !kept.runAction && Array.isArray(kept.argv) && kept.argv.length > 0;
 const restore = (kept) => {
+  if (!restartable(kept)) return;
   const probe = net.connect(kept.port, "127.0.0.1");
   probe.on("connect", () => probe.destroy());
   probe.on("error", () => {
-    if (kept.runAction || !kept.argv || kept.argv.length === 0) return;
     const child = spawn(kept.argv[0], kept.argv.slice(1), { cwd: kept.cwd, uid: kept.uid, gid: kept.gid, env: kept.env, detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
   });
 };
 let port = Number(asked);
-const restoring = mode !== "${RELAY_MODE.RECORD}";
-if (!restoring) record(port);
+let restarting = false;
+if (mode === "${RELAY_MODE.RECORD}") record(port);
 else {
   const kept = JSON.parse(read(recordPath) || "{}");
   port = kept.port;
+  restarting = restartable(kept);
   restore(kept);
 }
 const host = "localhost:" + port;
@@ -125,13 +134,14 @@ const headersOf = (raw) => {
 const server = http.createServer((req, res) => {
   const upstream = http.request(
     { host: "127.0.0.1", port, method: req.method, path: req.url, headers: headersOf(req.rawHeaders) },
-    (answer) => { res.writeHead(answer.statusCode, answer.rawHeaders); pipeline(answer, res, () => {}); },
+    (answer) => { res.writeHead(answer.statusCode, [...answer.rawHeaders, "${RELAYED_HEADER}", "1"]); pipeline(answer, res, () => {}); },
   );
   upstream.on("error", (error) => {
     if (res.destroyed) return;
     // Note that only a server this relay started again is coming up; one that stopped under a running share is not.
     const down = error.code === "ECONNREFUSED";
-    if (!res.headersSent) res.writeHead(down && restoring ? 503 : 502, down ? { [restoring ? "${STARTING_HEADER}" : "${NOT_RUNNING_HEADER}"]: "1" } : {});
+    const said = down ? { [restarting ? "${STARTING_HEADER}" : "${NOT_RUNNING_HEADER}"]: "1" } : {};
+    if (!res.headersSent) res.writeHead(down && restarting ? 503 : 502, { ...said, "${RELAYED_HEADER}": "1" });
     res.end();
   });
   req.pipe(upstream);
@@ -149,7 +159,13 @@ server.on("upgrade", (req, socket, head) => {
   upstream.on("error", () => socket.destroy());
   socket.on("error", () => upstream.destroy());
 });
-server.listen(port + ${RELAY_OFFSET}, "0.0.0.0");
+let tries = 0;
+server.on("error", (error) => {
+  tries += 1;
+  if (error.code !== "EADDRINUSE" || tries > ${LISTEN_TRIES}) process.exit(1);
+  setTimeout(() => server.listen(${PREVIEW_RELAY_PORT}, "127.0.0.1"), 100);
+});
+server.listen(${PREVIEW_RELAY_PORT}, "127.0.0.1");
 `;
 
 function asRoot(command: string, args: readonly string[]): CommandAsk {
@@ -160,18 +176,6 @@ function relay(mode: RelayMode, port?: number): DetachedCommandAsk {
   const args = ["-e", RELAY_SOURCE, RELAY_MARKER, mode, RECORD_PATH];
 
   return { command: "node", args: port === undefined ? args : [...args, String(port)], sudo: true };
-}
-
-export function relayPortOf(port: number): number {
-  return port + RELAY_OFFSET;
-}
-
-export function sharedPortOf(routePort: number): number {
-  return routePort >= RELAY_OFFSET ? routePort - RELAY_OFFSET : routePort;
-}
-
-export function relayable(port: number): boolean {
-  return port < RELAY_OFFSET;
 }
 
 export const STOP_RELAY = asRoot("pkill", ["-f", `[${RELAY_MARKER[0]}]${RELAY_MARKER.slice(1)}`]);

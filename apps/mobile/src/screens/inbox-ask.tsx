@@ -99,6 +99,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
+import { composerDraftSync } from "../composer-draft-sync.js";
 import { messageFiles } from "../inbox/message-files.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
 import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
@@ -716,13 +717,14 @@ export function ThreadComposer({
     heldNames.current = draft.attachments.map((file) => file.name);
   }, [draft.attachments]);
 
-  const reserve = (count: number) => reservations.reserve(heldNames.current, count);
+  const reserve = (count: number, addresses?: readonly (string | undefined)[]) =>
+    reservations.reserve(heldNames.current, count, addresses);
 
   const take = (picked: PickedPictures, reserved: readonly PendingPicture[]) => {
     const still = new Set(reservations.waiting().map(({ id }) => id));
 
     const named = reserved.flatMap(({ id, name }, index) =>
-      still.has(id) ? [{ name, base64: picked[index] }] : [],
+      still.has(id) ? [{ name, picture: picked[index] }] : [],
     );
 
     let note: string | undefined;
@@ -750,8 +752,8 @@ export function ThreadComposer({
     let reserved: readonly PendingPicture[] = [];
 
     reading(
-      pickPictures(draft.attachments.length + reservations.waiting().length, (count) => {
-        reserved = reserve(count);
+      pickPictures(draft.attachments.length + reservations.waiting().length, (uris) => {
+        reserved = reserve(uris.length, uris);
       }),
     )
       .then((picked) => take(picked, reserved))
@@ -763,7 +765,7 @@ export function ThreadComposer({
   };
 
   const drop = (uris: readonly string[], unreadable: number) => {
-    const reserved = reserve(uris.length + unreadable);
+    const reserved = reserve(uris.length + unreadable, uris);
 
     reading(dropPictures(uris, unreadable))
       .then((picked) => take(picked, reserved))
@@ -810,6 +812,8 @@ export function ThreadComposer({
         ? { workspaceId: place.workspaceId }
         : { workspaceId: place.workspaceId, repository: place.repository },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
+    undefined,
+    () => composerDraftSync.flushInboxDraft(item.id),
   );
 
   const asks = askInThread !== true && controlsStand(item) && !asNew;

@@ -1,0 +1,8 @@
+@layer components {
+  .ui-recording-step-rail {
+    max-height: calc(
+      14 *
+      (var(--ui-type-label-leading) + 2 * var(--ui-space-4) + var(--ui-list-gap))
+    );
+  }
+}

@@ -19,10 +19,6 @@ export const INBOX_PICTURE_IN_WORDS =
 
 const SCHEMED = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 
-const LINE_START = /(?:^|\n)[ \t]*$/u;
-
-const LINE_END = /^[ \t]*(?:\n|$|!\[)/u;
-
 function blanksEndAt(text: string, from: number): number {
   let at = from;
 
@@ -131,9 +127,8 @@ function picturesCut(text: string, cut: (destination: string) => boolean): Pictu
     if (insideCode(text, match.index) || closed === undefined || !cut(destination)) continue;
 
     kept += text.slice(at, match.index);
-    const ownLine = LINE_START.test(kept) && LINE_END.test(text.slice(closed));
 
-    if (ownLine && !places.has(destination)) places.set(destination, kept.length);
+    if (!places.has(destination)) places.set(destination, kept.length);
     at = closed;
   }
 

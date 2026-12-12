@@ -43,6 +43,7 @@ import {
   type WebViewProps,
 } from "react-native-webview";
 import { type BrandColors, useColors } from "./tokens/colors.js";
+import { LAYOUT_MARGIN, RADIUS, READING_WIDTH } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const HANDED_IN = "about:blank";
@@ -56,7 +57,9 @@ const FONT = {
   MONO: "ui-monospace, Menlo, monospace",
 } as const;
 
-const PAGE_INSET = "16px";
+const PAGE_INSET = `${String(LAYOUT_MARGIN.WIDE)}px`;
+
+const PAGE_NARROW_INSET = `${String(LAYOUT_MARGIN.NARROW)}px`;
 
 const REVEAL_MS = 200;
 
@@ -120,15 +123,15 @@ function themeOf(colors: BrandColors, dark: boolean): PageTheme {
     [PAGE_THEME_VARIABLE.FONT_MONO]: FONT.MONO,
     [PAGE_THEME_VARIABLE.TEXT_SIZE]: `${String(TEXT_SIZE.BODY)}px`,
     [PAGE_THEME_VARIABLE.TEXT_LEADING]: "1.5",
-    [PAGE_THEME_VARIABLE.RADIUS]: "10px",
-    [PAGE_THEME_VARIABLE.READING_WIDTH]: "100%",
+    [PAGE_THEME_VARIABLE.RADIUS]: `${String(RADIUS.M)}px`,
+    [PAGE_THEME_VARIABLE.READING_WIDTH]: `${String(READING_WIDTH)}px`,
   };
 
   return {
     scheme: dark ? PAGE_THEME_SCHEME.DARK : PAGE_THEME_SCHEME.LIGHT,
     variables,
     inset: PAGE_INSET,
-    narrowInset: PAGE_INSET,
+    narrowInset: PAGE_NARROW_INSET,
   };
 }
 

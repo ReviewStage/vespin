@@ -11,6 +11,8 @@ interface Placed<T> {
 
 const BLANK_LINE = /\n[ \t]*\n/u;
 
+const LEADING_BLANK_LINES = /^(?:[ \t]*\n)+/u;
+
 function placedIn<T>(text: string, pictures: readonly T[], at: (picture: T) => number | undefined) {
   return pictures
     .map((picture): Placed<T> => {
@@ -41,7 +43,7 @@ export function chatPieces<T>(
   let run: T[] = [];
 
   const words = (until: number) => {
-    const said = text.slice(from, until);
+    const said = text.slice(from, until).replace(LEADING_BLANK_LINES, "").trimEnd();
 
     if (said.trim() !== "") pieces.push({ kind: CHAT_PIECE.WORDS, text: said });
     from = until;

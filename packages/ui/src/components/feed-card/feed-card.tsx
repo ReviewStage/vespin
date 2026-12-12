@@ -148,7 +148,7 @@ function FeedCardFrame({
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the head's bare ground folds as its chevron does, for the pointer alone; the chevron is the keyboard's. */}
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: a key on a control inside reaches it as a click, which the head leaves to the control. */}
         <div
-          className={`ui-feed-card-head relative flex min-w-0 items-center gap-icon-gap px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
+          className={`ui-feed-card-head relative flex min-w-0 items-center gap-ui-8 px-card-head-inline py-ui-6 ${folded ? "rounded-card" : "rounded-t-card"} ${fold === undefined ? "" : "cursor-press"} ${washed ? "bg-attention-tint" : "bg-muted"}`}
           onClick={fold === undefined ? undefined : (event) => foldPress(event, fold.onToggle)}
         >
           {head}
@@ -240,7 +240,11 @@ export function FeedCard({
       body={found}
       head={
         <>
-          {standing === undefined ? null : <StandingMark standing={standing} />}
+          {standing === undefined ? null : (
+            <span className="inline-flex w-channel-avatar flex-none items-center justify-center">
+              <StandingMark standing={standing} />
+            </span>
+          )}
           <span
             className={`ui-feed-card-place flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption ${unread ? "font-ui-semibold" : ""}`}
           >

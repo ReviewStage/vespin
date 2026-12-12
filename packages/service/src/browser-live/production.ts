@@ -18,14 +18,17 @@ import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { Sandbox } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
-import { AgentBrowser, agentBrowserOver } from "../agents/browser/agent-browser.js";
+import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
+import {
+  AgentBrowser,
+  agentBrowserOver,
+  proxiedCdpDialer,
+} from "../agents/browser/agent-browser.js";
 import { connectRestoring } from "../agents/browser/restore-tabs.js";
 import { AgentImage } from "../agents/coder-host/agent-image.js";
 import { sandboxLetGo } from "../agents/coder-host/runner-sessions.js";
 import { connectDesktopLive } from "../agents/desktop/desktop-live-bridge.js";
 import { sandboxDesktopOver } from "../agents/desktop/sandbox-desktop.js";
-import { sandboxPtyOf } from "../agents/sandbox-pty.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "../agents/sandbox-use.js";
 import { recordServerEventIn, SERVER_EVENT } from "../events/server-events.js";
 import { desktopLiveDependencies } from "./desktop.js";
@@ -43,9 +46,9 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
 
     const sandbox = yield* Sandbox;
     const image = yield* AgentImage;
-    const pty = sandboxPtyOf(sandbox);
-    const browser = agentBrowserOver(sandbox, pty, image);
-    const desktop = sandboxDesktopOver(sandbox, image);
+    const databases = yield* Effect.context<DatabaseServices>();
+    const browser = agentBrowserOver(sandbox, proxiedCdpDialer, image, databases);
+    const desktop = sandboxDesktopOver(sandbox, image, databases);
 
     const tab: BrowserLiveDependencies = {
       readTab: (userId, place, tabId) => run(readBrowserTab(userId, place, tabId)),
@@ -79,18 +82,21 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
         ),
       holdSandbox: (sessionId, holder) =>
         run(
-          recordedSandboxBeat(agentSandboxName(sessionId), {
-            kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-            holder,
-          }),
+          Effect.asVoid(
+            withRecordedSandbox(sessionId, (sandboxName) =>
+              recordedSandboxBeat(sandboxName, { kind: AGENT_SANDBOX_BEAT_KIND.VIEW, holder }),
+            ),
+          ),
         ),
       releaseSandbox: (sessionId, holder) =>
         run(
           Effect.andThen(
-            recordedSandboxBeatReleased(agentSandboxName(sessionId), {
-              kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
-              holder,
-            }),
+            withRecordedSandbox(sessionId, (sandboxName) =>
+              recordedSandboxBeatReleased(sandboxName, {
+                kind: AGENT_SANDBOX_BEAT_KIND.VIEW,
+                holder,
+              }),
+            ),
             sandboxLetGo(sessionId),
           ),
         ),
@@ -105,7 +111,7 @@ export const browserLiveDependencies: Effect.Effect<BrowserLiveRoutes, never, Br
       tab,
       desktop: desktopLiveDependencies(tab, {
         readDesktop: (userId, agentId) => run(readVisibleDesktop(userId, agentId)),
-        connect: (sessionId) => connectDesktopLive(sandbox, pty, image, desktop, sessionId),
+        connect: (sessionId) => connectDesktopLive(sandbox, image, databases, desktop, sessionId),
         takeOver: (conversationId, userId, heldUntil, now) =>
           run(takeOverDesktop(conversationId, userId, heldUntil, now)),
         renew: (conversationId, userId, heldUntil, now) =>

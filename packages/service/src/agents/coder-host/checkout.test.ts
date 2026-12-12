@@ -12,7 +12,6 @@ import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/ori
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, joinWorkspace, openAccount, startTask } from "@repo/database/testing";
 import { AGENT_AUTHOR, type AgentAuthor } from "@repo/features/agent-wire";
-import { OPEN_INTERNET } from "@repo/sandbox";
 import { COMMIT_AUTHOR } from "@repo/settings";
 import { Effect, Option } from "effect";
 import { LINK_OUTCOME } from "../../github/github-installations.js";
@@ -27,6 +26,7 @@ import {
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
 import { sandboxDouble } from "../../testing/repository-sandbox.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   type AgentRepositoryRead,
   agentAuthorship,
@@ -59,6 +59,16 @@ const TOKEN_HEADER = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTA
 function carriesToken(text: string): boolean {
   return [GITHUB_FIXTURE_INSTALLATION_TOKEN, TOKEN_HEADER, DEVELOPER_TOKEN].some((token) =>
     text.includes(token),
+  );
+}
+
+const RELAY_CLONE_URL = `https://github.com/${RELAY_FULL_NAME}.git`;
+
+function tokenRuns(sandbox: ReturnType<typeof sandboxDouble>) {
+  return sandbox.runs.flatMap((run) =>
+    carriesToken(JSON.stringify(run))
+      ? [run.env?.[REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL] ?? run.command]
+      : [],
   );
 }
 
@@ -157,30 +167,14 @@ const checkOutAndFinish = (
   agent: Parameters<typeof agentRepositoryRead>[1],
   sandbox: ReturnType<typeof sandboxDouble>,
 ) =>
-  Effect.gen(function* () {
-    yield* finish(target, agent, sandbox, yield* checkOut(target, agent, sandbox));
-
-    return sandbox.policies.at(-1);
-  });
-
-const authorizing = (authorization: string, path?: Readonly<Record<string, string>>) =>
-  path === undefined ? { set: { authorization } } : { path, set: { authorization } };
-
-const APP_AUTHORIZATION = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
-
-const APP_CREDENTIAL = {
-  hosts: {
-    "github.com": [authorizing(APP_AUTHORIZATION)],
-    "api.github.com": [authorizing(APP_AUTHORIZATION)],
-  },
-};
+  Effect.flatMap(checkOut(target, agent, sandbox), (read) => finish(target, agent, sandbox, read));
 
 const repositoryMints = (sent: readonly SentToGitHub[]) =>
   sent.flatMap((one) => (handedRepositoryMint(one) ? [JSON.parse(one.body)] : []));
 
 it.layer(getTestDB())("a coding agent's checkout", (it) => {
   it.effect(
-    "the sandbox opens on a clone at the default branch, on its write token at the firewall for the clone alone, with no identity and no credential standing",
+    "the sandbox opens on a clone at the default branch, its write token held to the repository in the clone's own command alone, with no identity",
     () =>
       Effect.gen(function* () {
         const installation = installationOf(12);
@@ -194,11 +188,15 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           {
             repository: RELAY_FULL_NAME,
             branch: RELAY.defaultBranch,
-            url: `https://github.com/${RELAY_FULL_NAME}.git`,
+            url: RELAY_CLONE_URL,
           },
         ]);
         assert.equal(sandbox.checkedOut, RELAY_FULL_NAME);
-        assert.deepEqual(sandbox.policies.at(-1), OPEN_INTERNET);
+        assert.deepEqual(tokenRuns(sandbox), [RELAY_CLONE_URL]);
+        assert.equal(
+          sandbox.runs.at(-1)?.env?.GIT_CONFIG_KEY_0,
+          `http.${RELAY_CLONE_URL}.extraheader`,
+        );
         assert.deepEqual(sandbox.identities, []);
         assert.deepEqual(repositoryMints(github.sent), [
           {
@@ -206,17 +204,12 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
             permissions: { contents: "write", pull_requests: "write" },
           },
         ]);
-
-        for (const run of sandbox.runs) {
-          assert.equal(carriesToken(JSON.stringify(run)), false);
-        }
-
         assert.equal(yield* authorOf(target.userId, agent), null);
       }),
   );
 
   it.effect(
-    "the launch sets the write token at the firewall, where it stays for the session, and sets the identity; no token reaches a command, and a developer whose GitHub may not push leaves the commits the App's",
+    "finishing the checkout sets the identity and hands no command the token, and a developer whose GitHub may not push leaves the commits the App's",
     () =>
       Effect.gen(function* () {
         const installation = installationOf(7);
@@ -224,16 +217,9 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
         const github = githubReaching([installation], undefined, {}, developerReach(false));
         const sandbox = sandboxDouble(() => undefined);
 
-        const standing = yield* checkOutAndFinish(target, agent, sandbox).pipe(
-          Effect.provide(github.layer),
-        );
+        yield* checkOutAndFinish(target, agent, sandbox).pipe(Effect.provide(github.layer));
 
-        assert.deepEqual(standing, APP_CREDENTIAL);
-
-        for (const run of sandbox.runs) {
-          assert.equal(carriesToken(JSON.stringify(run)), false);
-        }
-
+        assert.deepEqual(tokenRuns(sandbox), [RELAY_CLONE_URL]);
         assert.deepEqual(sandbox.identities, [BOT_IDENTITY]);
         assert.equal(yield* authorOf(target.userId, agent), AGENT_AUTHOR.APP_NO_PUSH);
         assert.deepEqual(repositoryMints(github.sent), [
@@ -313,22 +299,5 @@ it.layer(getTestDB())("a coding agent's checkout", (it) => {
           `Co-authored-by: ${BOT_IDENTITY.name} <${BOT_IDENTITY.email}>`,
         ]);
       }),
-  );
-
-  it.effect("a sandbox with no firewall cannot carry the credential, so nothing is cloned", () =>
-    Effect.gen(function* () {
-      const installation = installationOf(8);
-      const { agent, target } = yield* openAgent(installation);
-      const github = githubReaching([installation], undefined, {}, developerReach(false));
-      const sandbox = sandboxDouble(() => undefined, { firewall: false });
-
-      const refused = yield* checkOut(target, agent, sandbox).pipe(
-        Effect.provide(github.layer),
-        Effect.flip,
-      );
-
-      assert.equal(refused._tag, "CheckoutRefused");
-      assert.deepEqual(sandbox.clones, []);
-    }),
   );
 });

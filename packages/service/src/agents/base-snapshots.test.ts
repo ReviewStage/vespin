@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { it } from "@effect/vitest";
+import { RUNNER_UNIT } from "@repo/agent-runner/pins";
+import { readyBaseSnapshotFor } from "@repo/database/models/base-snapshots";
+import { getTestDB } from "@repo/database/testing";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { Sandbox } from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { temporaryDirectory } from "@repo/wire/testing";
+import { Effect, Layer, Option } from "effect";
+import type { TestContext } from "vitest";
+import { agentImageFromDirectory } from "./base-snapshots.js";
+import {
+  AGENT_RUNNER_FOLDER,
+  AgentImage,
+  type AgentImageService,
+  PROVISION_FILES,
+  PROVISION_FOLDER,
+} from "./coder-host/agent-image.js";
+
+const BUILD_POLLS = 500;
+
+const deployed = (t: TestContext, provisioning: string) =>
+  Effect.promise(async () => {
+    const directory = await temporaryDirectory(t, "base-snapshot-");
+    await mkdir(join(directory, PROVISION_FOLDER));
+    await mkdir(join(directory, AGENT_RUNNER_FOLDER));
+    await Promise.all([
+      ...PROVISION_FILES.map((name) =>
+        writeFile(join(directory, PROVISION_FOLDER, name), `${name} ${provisioning}`),
+      ),
+      ...Object.values(RUNNER_UNIT).map((name) =>
+        writeFile(join(directory, AGENT_RUNNER_FOLDER, name), `${name} at ${provisioning}`),
+      ),
+    ]);
+
+    return directory;
+  });
+
+const imageOf = (directory: string, sandbox: ReturnType<typeof memorySandbox>) =>
+  Effect.provide(
+    Effect.service(AgentImage),
+    agentImageFromDirectory(directory).pipe(Layer.provide(sandbox.layer)),
+  );
+
+const builtFor = (image: AgentImageService) =>
+  Effect.gen(function* () {
+    const { hash } = yield* image.provision;
+    const key = { provider: MEMORY_PROVIDER, provisionHash: hash, vcpus: SANDBOX_SIZE.VCPUS };
+
+    for (let poll = 0; poll < BUILD_POLLS; poll += 1) {
+      const ready = yield* readyBaseSnapshotFor(key);
+
+      if (Option.isSome(ready) && ready.value.provisionHash === hash) return ready.value.snapshotId;
+      yield* Effect.yieldNow;
+    }
+
+    return assert.fail("the base snapshot was never built");
+  });
+
+it.layer(getTestDB())("an agent's base snapshot", (it) => {
+  it.effect(
+    "is built by provisioning a blank sandbox, and a new provisioning builds behind the previous one",
+    (t) =>
+      Effect.gen(function* () {
+        const sandbox = memorySandbox();
+        const first = yield* imageOf(yield* deployed(t, "first"), sandbox);
+
+        const waited = yield* Effect.flip(first.base(SANDBOX_SIZE.VCPUS));
+
+        assert.equal(waited._tag, "ImageNotReady");
+
+        const firstSnapshot = yield* builtFor(first);
+        const [built] = sandbox.state.snapshots;
+
+        assert.deepEqual((yield* first.base(SANDBOX_SIZE.VCPUS)).snapshotId, firstSnapshot);
+        assert.ok(built !== undefined && built.id === firstSnapshot);
+        assert.deepEqual(sandbox.state.deleted, [built.name]);
+        assert.ok(
+          sandbox.state.commands.some(
+            (command) =>
+              command.name === built.name &&
+              command.ask.command === "sudo" &&
+              command.ask.args.join(" ").endsWith("provision.sh"),
+          ),
+        );
+
+        const second = yield* imageOf(yield* deployed(t, "second"), sandbox);
+
+        assert.equal((yield* second.base(SANDBOX_SIZE.VCPUS)).snapshotId, firstSnapshot);
+
+        const secondSnapshot = yield* builtFor(second);
+
+        assert.notEqual(secondSnapshot, firstSnapshot);
+        assert.equal((yield* second.base(SANDBOX_SIZE.VCPUS)).snapshotId, secondSnapshot);
+      }),
+  );
+});
+
+it.layer(getTestDB())("an agent's expired base snapshot", (it) => {
+  it.effect("is marked and built again when a create finds it gone", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox();
+      const image = yield* imageOf(yield* deployed(t, "expiring"), sandbox);
+      yield* Effect.ignore(image.base(SANDBOX_SIZE.VCPUS));
+      const expired = yield* builtFor(image);
+      sandbox.state.goneSnapshots.add(expired);
+
+      const opened = yield* Effect.flip(
+        image.fromBase(SANDBOX_SIZE.VCPUS)((base) =>
+          Effect.flatMap(Effect.service(Sandbox), (api) =>
+            api.create({
+              name: "agent-sandbox-expiring",
+              from: { snapshotId: base.snapshotId },
+              tags: {},
+              env: {},
+            }),
+          ).pipe(Effect.provide(sandbox.layer)),
+        ),
+      );
+
+      assert.equal(opened._tag, "ImageNotReady");
+
+      const rebuilt = yield* builtFor(image);
+
+      assert.notEqual(rebuilt, expired);
+    }),
+  );
+});

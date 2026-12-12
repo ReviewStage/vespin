@@ -339,11 +339,11 @@ const FEED_WORDS = {
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-const FEED_CARD_ESTIMATE_PX = 400;
+export const FEED_CARD_ESTIMATE_PX = 400;
 
 const FEED_ROW_ESTIMATE_PX = 40;
 
-const FEED_CARD_GAP_PX = 12;
+export const FEED_CARD_GAP_PX = 12;
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 
@@ -615,6 +615,17 @@ const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
 const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
 
 const EarlierOpenContext = createContext<Set<string> | undefined>(undefined);
+
+export function HeldCardStates({ children }: { children: ReactNode }): React.JSX.Element {
+  const [newLines] = useState(newLineHolds);
+  const [earlierOpened] = useState(() => new Set<string>());
+
+  return (
+    <NewLinesContext.Provider value={newLines}>
+      <EarlierOpenContext.Provider value={earlierOpened}>{children}</EarlierOpenContext.Provider>
+    </NewLinesContext.Provider>
+  );
+}
 
 function useEarlierOpen(itemId: string, allReplies: boolean): [boolean, () => void] {
   const opened = useContext(EarlierOpenContext);
@@ -3188,6 +3199,17 @@ export interface InboxFeedProps {
   pagesOlder?: boolean | undefined;
 }
 
+export function itemFindWords(
+  holder: InboxAnyHolder,
+  item: InboxRow,
+  whole: InboxItem | undefined,
+): string {
+  const { tail, openAsks } = item.digest;
+  const thread = whole?.thread ?? [...openAsks, ...tail];
+
+  return [holderName(holder), item.title, ...thread.map((each) => each.text)].join("\n");
+}
+
 function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
@@ -3195,12 +3217,8 @@ function feedFindRow(
 ): FindRow {
   const words = (() => {
     switch (entry.kind) {
-      case FEED_ENTRY.TASK_THREAD: {
-        const { tail, openAsks } = entry.item.digest;
-        const thread = whole.get(entry.item.id)?.thread ?? [...openAsks, ...tail];
-
-        return [holderName(entry.holder), entry.item.title, ...thread.map((each) => each.text)];
-      }
+      case FEED_ENTRY.TASK_THREAD:
+        return [itemFindWords(entry.holder, entry.item, whole.get(entry.item.id))];
 
       case FEED_ENTRY.MANAGER_THREAD: {
         const { root, replies, managerTitle } = entry.thread;
@@ -3222,7 +3240,7 @@ function feedFindRow(
   return { key: entry.key, words: words.join("\n") };
 }
 
-function feedFindRows(
+export function feedFindRows(
   stream: RefObject<HTMLElement | null>,
   bringIn: (key: string) => boolean,
 ): FindRowsHandle {

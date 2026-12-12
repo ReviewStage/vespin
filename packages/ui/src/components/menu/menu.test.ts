@@ -12,6 +12,7 @@ import { Tooltip } from "../tooltip/hint.js";
 import { NO_CONTEXT_MENU } from "./context-menu.js";
 import {
   MENU_DETAIL,
+  MENU_HINT_SHOWN,
   MENU_ITEM_MARK,
   MENU_KEEPS_CLEAR,
   Menu,
@@ -1693,4 +1694,43 @@ test("in a sheet a choice that stays and takes its own row away leaves focus on 
   pressFocused();
   expect(sheet()).not.toBeNull();
   expect(focused()).toBe("Archive");
+});
+
+test("an on-hover hint keeps both the resting count and the hover shortcut on the item", () => {
+  mount(
+    createElement(Harness, {
+      groups: [
+        [
+          {
+            label: "Drafts & sent",
+            count: 3,
+            countWords: "3 drafts",
+            hint: createElement("kbd", null, "⇧⌘D"),
+            hintShown: MENU_HINT_SHOWN.ON_HOVER,
+            onSelect: () => undefined,
+          },
+          {
+            label: "Tasks",
+            hint: createElement("kbd", null, "⇧⌘B"),
+            hintShown: MENU_HINT_SHOWN.ON_HOVER,
+            onSelect: () => undefined,
+          },
+        ],
+      ],
+    }),
+  );
+  press(button("More"));
+
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const drafts = items[0];
+  const tasks = items[1];
+
+  expect(drafts?.getAttribute("aria-label")).toBe("Drafts & sent, 3 drafts");
+  expect(drafts?.querySelector('.ui-menu-item-hint[data-shown="on-hover"]')).not.toBeNull();
+  expect(drafts?.querySelector(".ui-menu-item-hint-rest")?.textContent).toBe("3");
+  expect(drafts?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘D");
+
+  expect(tasks?.querySelector('.ui-menu-item-hint[data-shown="on-hover"]')).not.toBeNull();
+  expect(tasks?.querySelector(".ui-menu-item-hint-rest")).toBeNull();
+  expect(tasks?.querySelector(".ui-menu-item-hint-hover")?.textContent).toBe("⇧⌘B");
 });

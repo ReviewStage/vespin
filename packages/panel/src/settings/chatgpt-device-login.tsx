@@ -4,6 +4,9 @@ import {
   CHATGPT_DEVICE_FAILURE_MESSAGE,
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDeviceStartAnswer,
+  CREDENTIAL_SAVE_KIND,
+  KEY_REJECTION_STAGE,
+  PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
@@ -32,7 +35,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 
 const WORDS = CHATGPT_DEVICE_WORDS;
@@ -43,10 +46,15 @@ const STANDING = {
   FAILED: "failed",
 } as const;
 
+const DEVICE_LOGIN_FAILURE_REASON = {
+  START_FAILED: "start_failed",
+  WAIT_FAILED: "wait_failed",
+} as const;
+
 type Standing =
   | { readonly kind: typeof STANDING.STARTING }
   | { readonly kind: typeof STANDING.WAITING; readonly login: ChatGptDeviceStartAnswer }
-  | { readonly kind: typeof STANDING.FAILED; readonly words: string };
+  | { readonly kind: typeof STANDING.FAILED; readonly words: string; readonly reason: string };
 
 const STARTING: Standing = { kind: STANDING.STARTING };
 
@@ -89,7 +97,11 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
 
         setStanding(
           "failure" in answer
-            ? { kind: STANDING.FAILED, words: WORDS.START_FAILED }
+            ? {
+                kind: STANDING.FAILED,
+                words: WORDS.START_FAILED,
+                reason: DEVICE_LOGIN_FAILURE_REASON.START_FAILED,
+              }
             : { kind: STANDING.WAITING, login: answer },
         );
       });
@@ -115,7 +127,11 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
         waiting = false;
 
         if ("failure" in answer) {
-          setStanding({ kind: STANDING.FAILED, words: WORDS.WAIT_FAILED });
+          setStanding({
+            kind: STANDING.FAILED,
+            words: WORDS.WAIT_FAILED,
+            reason: DEVICE_LOGIN_FAILURE_REASON.WAIT_FAILED,
+          });
 
           return;
         }
@@ -132,6 +148,7 @@ function useDeviceLogin(add: boolean, onConnected: () => void): UseDeviceLoginRe
         setStanding({
           kind: STANDING.FAILED,
           words: answer.message ?? CHATGPT_DEVICE_FAILURE_MESSAGE[outcome],
+          reason: outcome,
         });
       });
 
@@ -191,7 +208,17 @@ export function ChatGptDeviceLogin({
     <Stack gap={GAP.CONTROL}>
       <ErrorLine
         level={ANNOUNCE.ALERT}
-        error={refusedShown(standing.words, FAILURE_SURFACE.AGENT_KEY_SAVE)}
+        error={refusedShown(
+          standing.words,
+          FAILURE_SURFACE.AGENT_KEY_SAVE,
+          {
+            provider: PROVIDER_KEY_PROVIDER.OPENAI,
+            credentialKind: CREDENTIAL_SAVE_KIND.CHATGPT_DEVICE,
+            rejectionStage: KEY_REJECTION_STAGE.SERVER,
+            rejectionReason: standing.reason,
+          },
+          refusalCause(standing.reason),
+        )}
       />
       <Inline>
         <Button variant={BUTTON_VARIANT.PRIMARY} onClick={retry}>

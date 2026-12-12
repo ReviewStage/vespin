@@ -129,11 +129,7 @@ export {
   type TaskWritten,
 } from "./task-client.js";
 
-export {
-  HostedTerminalClient,
-  type TerminalRelayAsk,
-  terminalRelayAddress,
-} from "./terminal-client.js";
+export { HostedTerminalClient } from "./terminal-client.js";
 
 export {
   WORKSPACE_CALL_FAILURE,

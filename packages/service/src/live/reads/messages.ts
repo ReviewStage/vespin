@@ -67,6 +67,7 @@ import { bindLiveRead, columnAs, liveRowsStatement } from "../live-read-binding.
 import {
   managerChatMessageColumns,
   replierNameOf,
+  replierPictureOf,
   SHOWN_AUTHOR_USER_ID,
   SLACK_AUTHOR_NAME,
   SLACK_THREAD_COLUMNS,
@@ -200,7 +201,7 @@ const THREAD = sql<HeldThread>`(
     'lastAt', floor(extract(epoch from (((${SUMMARY}.${HELD} ->> 'lastAt')::timestamptz) at time zone 'UTC')) * 1000)::float8,
     'repliers', coalesce((
       select jsonb_agg(
-        replier.value || jsonb_build_object('name', ${replierNameOf(sql`replier.value`)})
+        replier.value || jsonb_strip_nulls(jsonb_build_object('picture', ${replierPictureOf(sql`replier.value`)})) || jsonb_build_object('name', ${replierNameOf(sql`replier.value`)})
         order by replier.place
       )
       from jsonb_array_elements(${SUMMARY}.${HELD} -> 'repliers') with ordinality as replier(value, place)

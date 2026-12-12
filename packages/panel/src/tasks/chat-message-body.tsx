@@ -9,6 +9,7 @@ import { ChatPictures, KeptFileChips, KeptPictureRow } from "./agent-pictures.js
 import { chatFileChips } from "./chat-file-chips.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
+import { QuoteHolderOf } from "./message-link-card.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
@@ -62,7 +63,7 @@ function wordsWithPictures(text: string, shown: readonly PlacedShown[]): PlacedW
     markdown: pieces
       .map((piece) =>
         piece.kind === CHAT_PIECE.WORDS
-          ? piece.text.trim()
+          ? piece.text
           : piece.pictures.map(markdownMarker).join("\n"),
       )
       .join("\n\n"),
@@ -77,6 +78,22 @@ function lonePageLink(text: string): boolean {
 }
 
 export function ChatMessageBody({
+  agentId,
+  message,
+  children,
+}: {
+  agentId: string;
+  message: ManagerChatLiveMessage;
+  children: (body: SentMessageBody) => ReactNode;
+}): ReactNode {
+  return (
+    <QuoteHolderOf holder={{ agentId, messageId: message.id }}>
+      <ChatMessageBodyOf message={message}>{children}</ChatMessageBodyOf>
+    </QuoteHolderOf>
+  );
+}
+
+function ChatMessageBodyOf({
   message,
   children,
 }: {

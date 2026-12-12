@@ -20,6 +20,7 @@ import {
 } from "@repo/features/manager-chat-live";
 import { MESSAGE_CHANNEL } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 const REACTION_ORDER = sql`array[${sql.join(
   Object.values(MANAGER_CHAT_REACTION).map((kind) => sql.raw(`'${kind}'`)),
@@ -274,6 +275,29 @@ export function replierNameOf(replier: SQL): SQL<string> {
   )`;
 }
 
+const replierLine = alias(inboxMessage, "replier_line");
+
+export function replierPictureOf(replier: SQL): SQL<string | null> {
+  return sql<
+    string | null
+  >`case when ${replier} ->> 'kind' = ${MANAGER_CHAT_AUTHOR.PERSON} and ${replier} ->> 'userId' is null then (
+    select nullif(coalesce(
+      ${replierLine.slackAuthor} ->> 'picture',
+      (select ${messages.metadata} ->> 'by_avatar' from ${messages}
+        where ${messages.id} = ${replierLine.lineId}
+          and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK})
+    ), '')
+    from ${inboxMessage} as ${replierLine}
+    where ${replierLine.agentId} = ${inboxMessage.agentId}
+      and ${replierLine.threadRoot} = ${inboxMessage.chatId}
+      and ${replierLine.author} = ${INBOX_MESSAGE_AUTHOR.MEMBER}
+      and ${replierLine.userId} is null
+      and ${replierLine.authorName} = ${replier} ->> 'name'
+    order by ${replierLine.seq} desc
+    limit 1
+  ) end`;
+}
+
 function replierListOf<Value>(field: SQL) {
   return sql<Value[]>`array(
     select ${field} from ${REPLIERS}
@@ -291,6 +315,7 @@ export function managerChatThreadColumns(summarized: boolean) {
         replierUserIds: sql<(string | null)[] | null>`null::text[]`,
         replierNames: sql<string[] | null>`null::text[]`,
         replierFirstAts: sql<number[] | null>`null::float8[]`,
+        replierPictures: sql<(string | null)[] | null>`null::text[]`,
         askedReplyIds: sql<string[] | null>`null::text[]`,
       },
       instants: { lastReplyAt: sql<Date | null>`null::timestamptz` },
@@ -304,6 +329,7 @@ export function managerChatThreadColumns(summarized: boolean) {
       replierUserIds: replierListOf<string | null>(sql`${REPLIER}.value ->> 'userId'`),
       replierNames: replierListOf<string>(replierNameOf(sql`${REPLIER}.value`)),
       replierFirstAts: replierListOf<number>(sql`(${REPLIER}.value ->> 'firstAt')::float8`),
+      replierPictures: replierListOf<string | null>(replierPictureOf(sql`${REPLIER}.value`)),
       askedReplyIds: sql<string[]>`array(
         select asked.id
         from jsonb_array_elements_text(coalesce(${inboxMessage.threadSummary} -> 'asked', '[]'::jsonb)) with ordinality as asked(id, place)

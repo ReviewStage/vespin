@@ -5,12 +5,16 @@ import {
   AGENT_MESSAGE_LEAD,
   AGENT_SENDER,
   AGENT_STATUS,
+  type AgentChangedFile,
   type AgentTranscriptMessage,
+  type AgentTurnChangesAnswer,
   agentMessageReplyLine,
+  CHANGED_FILE_STATUS,
 } from "@repo/features/agent-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { INBOX_APPROVAL_OPTION, INBOX_ASK } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { TurnFilesSummaryView } from "@repo/features/turn-files-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import { MESSAGE_CHANNEL, MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import type { AppTranscript } from "./app-state.js";
@@ -34,6 +38,96 @@ const PREVIEW_MIGRATION = {
 
 const MESSAGING_AGENT = { id: "a4a5c748-8f6b-4c2a-b4d5-1a2b3c4d5e6f", name: "Triage manager" };
 const DAY = 24 * 60 * MINUTE;
+
+function turnFile(
+  path: string,
+  status: AgentChangedFile["status"],
+  lines: readonly string[],
+): AgentChangedFile {
+  const added = lines.filter((line) => line.startsWith("+")).length;
+  const removed = lines.filter((line) => line.startsWith("-")).length;
+  const before = lines.length - added;
+  const after = lines.length - removed;
+
+  return {
+    path,
+    previousPath: null,
+    status,
+    additions: added,
+    deletions: removed,
+    patch: [`@@ -1,${before} +1,${after} @@`, ...lines].join("\n"),
+    omitted: null,
+  };
+}
+
+const INVITES_TURN = {
+  BUILT: "fixture-invites-ask",
+  REVIEWED: "fixture-invites-review",
+} as const;
+
+export const FIXTURE_TURN_CHANGES: ReadonlyMap<string, AgentTurnChangesAnswer> = new Map([
+  [
+    INVITES_TURN.BUILT,
+    {
+      truncated: false,
+      files: [
+        turnFile("src/members/invite.ts", CHANGED_FILE_STATUS.ADDED, [
+          '+const ALREADY_A_MEMBER = "Already a member";',
+          "+",
+          "+export async function invite(workspaceId: string, email: string) {",
+          "+  const pending = await memberships.pending(workspaceId, email);",
+          "+",
+          "+  return pending ?? memberships.invite(workspaceId, email);",
+          "+}",
+        ]),
+        turnFile("src/members/memberships.ts", CHANGED_FILE_STATUS.MODIFIED, [
+          " export const memberships = {",
+          "-  remove: removeMember,",
+          "+  remove: removeMembership,",
+          "+  pending: pendingMembership,",
+          "+  invite: inviteMembership,",
+          " };",
+        ]),
+        turnFile("src/pages/invite.tsx", CHANGED_FILE_STATUS.ADDED, [
+          "+export function InvitePage() {",
+          '+  return <InviteForm onSent={() => notice("Invite sent")} />;',
+          "+}",
+        ]),
+      ],
+    },
+  ],
+  [
+    INVITES_TURN.REVIEWED,
+    {
+      truncated: false,
+      files: [
+        turnFile("src/members/invite.ts", CHANGED_FILE_STATUS.MODIFIED, [
+          " export async function invite(workspaceId: string, email: string) {",
+          "+  if (await members.byEmail(workspaceId, email)) return ALREADY_A_MEMBER;",
+          "   const pending = await memberships.pending(workspaceId, email);",
+        ]),
+      ],
+    },
+  ],
+]);
+
+function turnSummary(line: string): TurnFilesSummaryView | undefined {
+  const files = FIXTURE_TURN_CHANGES.get(line)?.files;
+
+  if (files === undefined) return undefined;
+
+  return {
+    total: files.length,
+    additions: files.reduce((sum, file) => sum + file.additions, 0),
+    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+  };
+}
+
+function withChangedFiles(message: AgentTranscriptMessage, line: string): AgentTranscriptMessage {
+  const changedFiles = turnSummary(line);
+
+  return changedFiles === undefined ? message : { ...message, changedFiles };
+}
 
 const KEPT = {
   DIALOG: "fixture-picture-invite-dialog",
@@ -181,105 +275,115 @@ function transcriptMessages(
       "Build teammate invitations from the description: a member invites by email, and the link joins the workspace.",
       reader,
     ),
-    {
-      id: "fixture-invites-work",
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts: [
-        { type: "step-start" },
-        {
-          type: "reasoning",
-          text: "The description settles an invite as a pending membership, so removing a member already covers withdrawing one.",
-        },
-        {
-          type: "text",
-          text: "I'll model an invite as a **pending membership**, as the description settled, so removal covers both.",
-        },
-        toolPart(
-          AGENT_TOOL.GREP,
-          "fixture-invites-grep",
-          { pattern: "memberships", path: "src" },
-          { output: "src/db/schema/memberships.ts\nsrc/members/remove.ts\nsrc/members/list.ts" },
-        ),
-        toolPart(
-          AGENT_TOOL.READ_FILE,
-          "fixture-invites-read",
-          { filePath: "src/db/schema/memberships.ts" },
-          { content: 'export const memberships = pgTable("memberships", {…})' },
-        ),
-        toolPart(
-          AGENT_TOOL.APPLY_PATCH,
-          "fixture-invites-patch",
+    withChangedFiles(
+      {
+        id: "fixture-invites-work",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [
+          { type: "step-start" },
           {
-            patchText:
-              "*** Begin Patch\n*** Add File: src/members/invite.ts\n*** Add File: src/members/invite.test.ts\n*** End Patch",
+            type: "reasoning",
+            text: "The description settles an invite as a pending membership, so removing a member already covers withdrawing one.",
           },
-          { output: "Done." },
-        ),
-        toolPart(
-          AGENT_TOOL.BASH,
-          "fixture-invites-test",
-          { command: "pnpm test src/members", description: "Run the members tests" },
           {
-            stdout: " ✓ src/members/invite.test.ts (4 tests)\n\n Tests  4 passed",
-            stderr: "",
-            exitCode: 0,
+            type: "text",
+            text: "I'll model an invite as a **pending membership**, as the description settled, so removal covers both.",
           },
-        ),
-        { type: "step-start" },
-        toolPart(
-          AGENT_TOOL.SHOW_MEDIA,
-          "fixture-invites-shots",
+          toolPart(
+            AGENT_TOOL.GREP,
+            "fixture-invites-grep",
+            { pattern: "memberships", path: "src" },
+            { output: "src/db/schema/memberships.ts\nsrc/members/remove.ts\nsrc/members/list.ts" },
+          ),
+          toolPart(
+            AGENT_TOOL.READ_FILE,
+            "fixture-invites-read",
+            { filePath: "src/db/schema/memberships.ts" },
+            { content: 'export const memberships = pgTable("memberships", {…})' },
+          ),
+          toolPart(
+            AGENT_TOOL.APPLY_PATCH,
+            "fixture-invites-patch",
+            {
+              patchText:
+                "*** Begin Patch\n*** Add File: src/members/invite.ts\n*** Add File: src/members/invite.test.ts\n*** End Patch",
+            },
+            { output: "Done." },
+          ),
+          toolPart(
+            AGENT_TOOL.BASH,
+            "fixture-invites-test",
+            { command: "pnpm test src/members", description: "Run the members tests" },
+            {
+              stdout: " ✓ src/members/invite.test.ts (4 tests)\n\n Tests  4 passed",
+              stderr: "",
+              exitCode: 0,
+            },
+          ),
+          { type: "step-start" },
+          toolPart(
+            AGENT_TOOL.SHOW_MEDIA,
+            "fixture-invites-shots",
+            {
+              images: [
+                {
+                  path: "/vercel/sandbox/relay/shots/invite-dialog.png",
+                  caption: "The invite dialog",
+                },
+                {
+                  path: "/vercel/sandbox/relay/shots/invite-email.png",
+                  caption: "The email it sends",
+                },
+              ],
+            },
+            { status: "accepted", pictures: [keptPicture(KEPT.DIALOG), keptPicture(KEPT.EMAIL)] },
+          ),
           {
-            images: [
-              {
-                path: "/vercel/sandbox/relay/shots/invite-dialog.png",
-                caption: "The invite dialog",
-              },
-              {
-                path: "/vercel/sandbox/relay/shots/invite-email.png",
-                caption: "The email it sends",
-              },
-            ],
+            type: "text",
+            text: "The dialog takes an address and a role, and the email links back to the workspace.\n\n- An invite expires after **seven days**.\n- A used or withdrawn link reads *This invite is no longer valid*.",
           },
-          { status: "accepted", pictures: [keptPicture(KEPT.DIALOG), keptPicture(KEPT.EMAIL)] },
-        ),
-        {
-          type: "text",
-          text: "The dialog takes an address and a role, and the email links back to the workspace.\n\n- An invite expires after **seven days**.\n- A used or withdrawn link reads *This invite is no longer valid*.",
-        },
-        toolPart(
-          AGENT_TOOL.OPEN_PULL_REQUEST,
-          "fixture-invites-pull-request",
-          { head: "agent/invites", title: "Invite a teammate by email", body: "Invites by email." },
-          { url: "https://github.com/ada/relay/pull/128", number: 128 },
-        ),
-      ],
-      startedAt,
-      finishedAt: startedAt + 9 * MINUTE,
-    },
+          toolPart(
+            AGENT_TOOL.OPEN_PULL_REQUEST,
+            "fixture-invites-pull-request",
+            {
+              head: "agent/invites",
+              title: "Invite a teammate by email",
+              body: "Invites by email.",
+            },
+            { url: "https://github.com/ada/relay/pull/128", number: 128 },
+          ),
+        ],
+        startedAt,
+        finishedAt: startedAt + 9 * MINUTE,
+      },
+      INVITES_TURN.BUILT,
+    ),
     reviewed(startedAt + 20 * MINUTE),
-    {
-      id: "fixture-invites-review-answer",
-      role: MESSAGE_ROLE.ASSISTANT,
-      parts: [
-        { type: "step-start" },
-        toolPart(
-          AGENT_TOOL.APPLY_PATCH,
-          "fixture-invites-review-patch",
+    withChangedFiles(
+      {
+        id: "fixture-invites-review-answer",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [
+          { type: "step-start" },
+          toolPart(
+            AGENT_TOOL.APPLY_PATCH,
+            "fixture-invites-review-patch",
+            {
+              patchText:
+                "*** Begin Patch\n*** Update File: src/members/invite.ts\n*** Update File: src/pages/invite.tsx\n*** End Patch",
+            },
+            { output: "Done." },
+          ),
           {
-            patchText:
-              "*** Begin Patch\n*** Update File: src/members/invite.ts\n*** Update File: src/pages/invite.tsx\n*** End Patch",
+            type: "text",
+            text: "An invite to someone already in the workspace now answers *Already a member* and mints no link, and the dialog reads **Invite sent** once it lands.",
           },
-          { output: "Done." },
-        ),
-        {
-          type: "text",
-          text: "An invite to someone already in the workspace now answers *Already a member* and mints no link, and the dialog reads **Invite sent** once it lands.",
-        },
-      ],
-      startedAt: startedAt + 20 * MINUTE,
-      finishedAt: startedAt + 24 * MINUTE,
-    },
+        ],
+        startedAt: startedAt + 20 * MINUTE,
+        finishedAt: startedAt + 24 * MINUTE,
+      },
+      INVITES_TURN.REVIEWED,
+    ),
     asked(
       "fixture-invites-funnel-ask",
       startedAt + 40 * MINUTE,

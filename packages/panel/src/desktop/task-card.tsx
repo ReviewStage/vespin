@@ -408,8 +408,13 @@ export function TaskCard({
     task.blocked === true;
 
   const creatorShown =
-    (task.origin !== undefined || (shared ?? (members !== undefined && members.length > 1))) &&
-    (task.createdBy !== undefined || task.ownerId !== undefined);
+    (task.origin !== undefined ||
+      task.fromMessage !== undefined ||
+      (shared ?? (members !== undefined && members.length > 1))) &&
+    (task.createdBy !== undefined ||
+      task.ownerId !== undefined ||
+      task.fromMessage?.requesterUserId !== undefined ||
+      task.fromMessage?.slackAuthor !== undefined);
 
   return (
     <HoverCard data-task-card="">

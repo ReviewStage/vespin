@@ -91,7 +91,7 @@ import {
   warmedAgent,
 } from "./agent-lifecycle.js";
 import { reachedAgentById } from "./agent-reach.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { askedPullRequest, githubReadRefusal, pullRequestNumberOf } from "./asked-pull-request.js";
 import { queueAtTouch } from "./coder-host/agent-queue.js";
 import { answeredApproval } from "./coder-host/approval-answer.js";
@@ -125,7 +125,7 @@ import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
 import { pullRequestChangesRead } from "./pull-request-changes.js";
 import { pressReplyButton, readReplyButtonView } from "./reply-buttons/press.js";
-import { ranRunAction, stoppedRunAction } from "./run-actions.js";
+import { ranRunAction, runActionOutput, stoppedRunAction } from "./run-actions.js";
 import {
   keptSandboxTerminals,
   recordedTerminalEnded,
@@ -811,12 +811,15 @@ export function agentsProcedures(
       const listedAt = yield* Clock.currentTimeMillis;
       const listed = yield* inSandbox(listedShells(sessionId));
 
-      if (sessionId !== undefined)
-        yield* keptSandboxTerminals(
-          agentSandboxName(sessionId),
-          listed.terminals.map((terminal) => terminal.id),
-          listedAt,
+      if (sessionId !== undefined) {
+        yield* withRecordedSandbox(sessionId, (sandboxName) =>
+          keptSandboxTerminals(
+            sandboxName,
+            listed.terminals.map((terminal) => terminal.id),
+            listedAt,
+          ),
         );
+      }
 
       return listed;
     }),
@@ -826,10 +829,11 @@ export function agentsProcedures(
       if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
       const { title } = input.body;
 
-      const sandboxName = agentSandboxName(sessionId);
       const terminalId = randomUUID();
 
-      yield* recordedTerminalOpened(sandboxName, terminalId);
+      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+        recordedTerminalOpened(sandboxName, terminalId),
+      );
 
       const environment = yield* workspaceEnvironmentOf(agent, AGENT_MACHINE.VERCEL).pipe(
         Effect.catch(() =>
@@ -846,12 +850,16 @@ export function agentsProcedures(
           );
 
           if (Result.isFailure(started)) {
-            yield* recordedTerminalEnded(sandboxName, terminalId);
+            yield* withRecordedSandbox(sessionId, (sandboxName) =>
+              recordedTerminalEnded(sandboxName, terminalId),
+            );
 
             return yield* Effect.fail(shellRefusal(started.failure));
           }
 
-          yield* recordedTerminalOpened(sandboxName, terminalId);
+          yield* withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedTerminalOpened(sandboxName, terminalId),
+          );
 
           return { terminal: started.success };
         }),
@@ -894,6 +902,11 @@ export function agentsProcedures(
 
       return yield* inSandbox(stoppedRunAction(context.userId, input.id, actionId));
     }),
+    runActionOutput: signedIn.runActionOutput.effect(function* ({ input, context }) {
+      const actionId = yield* pathUuid(input.action);
+
+      return yield* inSandbox(runActionOutput(context.userId, input.id, actionId, input.at));
+    }),
     endTerminal: signedIn.endTerminal.effect(function* ({ input, context }) {
       const terminalId = yield* pathUuid(input.terminal);
       const sessionId = yield* reachedSession(context.userId, input.id);
@@ -904,7 +917,9 @@ export function agentsProcedures(
         Effect.gen(function* () {
           const sandbox = yield* AgentSandbox;
           const killed = yield* sandboxOrUpstream(sandbox.kill(sessionId, terminalId));
-          yield* recordedTerminalEnded(agentSandboxName(sessionId), terminalId);
+          yield* withRecordedSandbox(sessionId, (sandboxName) =>
+            recordedTerminalEnded(sandboxName, terminalId),
+          );
 
           if (Result.isFailure(killed)) return yield* Effect.fail(shellRefusal(killed.failure));
           const listed = yield* listedShells(sessionId);

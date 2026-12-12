@@ -13,7 +13,7 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
@@ -80,14 +80,15 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   );
 
   const sandbox = yield* AgentSandbox;
-  const sandboxName = agentSandboxName(sessionId);
 
-  yield* recordedTerminalOpened(sandboxName, action.id);
+  yield* withRecordedSandbox(sessionId, (sandboxName) =>
+    recordedTerminalOpened(sandboxName, action.id),
+  );
 
   const ran = yield* sandboxOrUpstream(
     startedWaking(
       sessionId,
-      sandbox.run(sessionId, action.id, {
+      sandbox.run(sessionId, {
         actionId: action.id,
         label: action.label,
         command: action.command,
@@ -97,12 +98,16 @@ export const ranRunAction = Effect.fn("web/ranRunAction")(function* (
   );
 
   if (Result.isFailure(ran)) {
-    yield* recordedTerminalEnded(sandboxName, action.id);
+    yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      recordedTerminalEnded(sandboxName, action.id),
+    );
 
     return yield* Effect.fail(shellRefusal(ran.failure));
   }
 
-  yield* recordedTerminalOpened(sandboxName, ran.success.id);
+  yield* withRecordedSandbox(sessionId, (sandboxName) =>
+    recordedTerminalOpened(sandboxName, ran.success.id),
+  );
 
   return { terminal: ran.success };
 });
@@ -122,4 +127,22 @@ export const stoppedRunAction = Effect.fn("web/stoppedRunAction")(function* (
   if (Result.isFailure(stopped)) return yield* Effect.fail(shellRefusal(stopped.failure));
 
   return yield* listedShells(sessionId);
+});
+
+export const runActionOutput = Effect.fn("web/runActionOutput")(function* (
+  userId: string,
+  agentId: string,
+  actionId: string,
+  at: number | undefined,
+) {
+  const { sessionId, agent } = yield* reachedAgentSession(userId, agentId);
+  yield* runActionRepositoryOf(agent);
+
+  if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
+  const sandbox = yield* AgentSandbox;
+  const read = yield* sandboxOrUpstream(sandbox.output(sessionId, actionId, at));
+
+  if (Result.isFailure(read)) return yield* Effect.fail(shellRefusal(read.failure));
+
+  return read.success;
 });

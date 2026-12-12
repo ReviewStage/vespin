@@ -30,7 +30,7 @@ export const runCommand = Command.make(
       yield* answer({
         json: { terminal },
         lines: [
-          `${terminal.running ? "Running" : "Ran"} ${terminal.title} in agent ${id}'s sandbox; vespin agent shell ${id} ${terminal.id} attaches to it.`,
+          `${terminal.running ? "Running" : "Ran"} ${terminal.title} in agent ${id}'s sandbox; vespin agent shell ${id} ${terminal.id} follows its output.`,
         ],
         ids: [terminal.id],
       });
