@@ -11,6 +11,7 @@ export interface RecordingNavigation {
 
 const HTTP_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 const SECRET_SEGMENT =
   /^(?:[A-Za-z0-9_-]{24,}|(?:sk|pk|ghp|gho|ghs|glpat|xoxb|xoxp|eyJ)[A-Za-z0-9_.-]+)$/u;
 
