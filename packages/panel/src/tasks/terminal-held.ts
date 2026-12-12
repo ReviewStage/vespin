@@ -5,10 +5,7 @@ import { TERMINAL_KIND, type TerminalKind } from "./terminal-session.js";
 
 const HELD_KEY = "vespin.terminals";
 
-const TITLE_WORDS = {
-  [TERMINAL_KIND.CLOUD]: "Cloud",
-  [TERMINAL_KIND.LOCAL]: "Local",
-} as const;
+const LOCAL_TITLE_WORD = "Local";
 
 const heldActionSchema = Schema.Struct({
   id: Schema.String,
@@ -55,6 +52,24 @@ const NOTHING_HELD: readonly HeldShell[] = [];
 
 const NONE_KEPT: HeldState = { accounts: new Map(), top: undefined, unclaimed: undefined };
 
+type HeldByAgent = HeldShells[typeof TERMINAL_KIND.CLOUD];
+
+function runShellsOnly(byAgent: HeldByAgent): HeldByAgent {
+  return Object.fromEntries(
+    Object.entries(byAgent).flatMap(([agentId, shells]) => {
+      const runs = shells.filter(
+        (shell) => shell.action !== undefined && shell.terminal !== undefined,
+      );
+
+      return runs.length === 0 ? [] : [[agentId, runs] as const];
+    }),
+  );
+}
+
+function keptShells(shells: HeldShells): HeldShells {
+  return { ...shells, [TERMINAL_KIND.CLOUD]: runShellsOnly(shells[TERMINAL_KIND.CLOUD]) };
+}
+
 function readHeld(): HeldState {
   try {
     const decoded = Schema.decodeUnknownOption(keptShellsJson)(
@@ -63,10 +78,13 @@ function readHeld(): HeldState {
 
     if (Option.isNone(decoded)) return NONE_KEPT;
     const { cloud, local, account, accounts } = decoded.value;
-    const top = { [TERMINAL_KIND.CLOUD]: cloud, [TERMINAL_KIND.LOCAL]: local };
+    const top = keptShells({ [TERMINAL_KIND.CLOUD]: cloud, [TERMINAL_KIND.LOCAL]: local });
 
     if (accounts === undefined) return { ...NONE_KEPT, unclaimed: top };
-    const others = Object.entries(accounts).filter(([key]) => key !== account);
+
+    const others = Object.entries(accounts).flatMap(([key, shells]) =>
+      key === account ? [] : [[key, keptShells(shells)] as const],
+    );
 
     return {
       accounts: new Map<string | undefined, HeldShells>([...others, [account, top]]),
@@ -168,13 +186,12 @@ export function holdsShell(
   return owned[kind][agentId]?.some((each) => each.shell === shell) === true;
 }
 
-export function nextShellTitle(kind: TerminalKind, shells: readonly HeldShell[]): string {
-  const word = TITLE_WORDS[kind];
-  const pattern = new RegExp(`^${word} (\\d+)$`, "u");
+export function nextLocalTitle(shells: readonly HeldShell[]): string {
+  const pattern = new RegExp(`^${LOCAL_TITLE_WORD} (\\d+)$`, "u");
 
   const highest = shells
     .map((shell) => Number(pattern.exec(shell.title)?.[1]))
     .reduce((most, each) => (Number.isFinite(each) ? Math.max(most, each) : most), 0);
 
-  return `${word} ${highest + 1}`;
+  return `${LOCAL_TITLE_WORD} ${highest + 1}`;
 }
