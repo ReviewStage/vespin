@@ -23,7 +23,6 @@ import {
   SettingsRow,
   SettingsSection,
   Spinner,
-  TextArea,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -33,6 +32,7 @@ import { useRef, useState } from "react";
 import { useAutomationsOpen } from "../automations-route.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { readFailedShown, refusedShown, unreadShown } from "../failure-report.js";
+import { PromptEditor } from "../prompt-editor.js";
 import { renameWrite } from "../rename-write.js";
 import { ManagerSlackAppRow } from "../settings/manager-slack-app-row.js";
 import { replayMaskedError } from "../settings/marks.js";
@@ -269,21 +269,19 @@ function InstructionsRow({
       )}
       below={(control) => (
         <>
-          <ReplayMask>
-            <TextArea
-              label={WORDS.INSTRUCTIONS}
-              describedBy={control["aria-describedby"]}
-              invalid={control["aria-invalid"]}
-              value={typed ?? standing}
-              onChange={setTyped}
-              onBlur={save}
-              readOnly={agent.instructionsKept}
-              placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
-              maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
-              rows={4}
-              grow
-            />
-          </ReplayMask>
+          <PromptEditor
+            label={WORDS.INSTRUCTIONS}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            value={typed ?? standing}
+            onChange={setTyped}
+            onBlur={save}
+            onSave={save}
+            readOnly={agent.instructionsKept}
+            placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
+            maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
+            rows={5}
+          />
           {agent.instructionsUnconfirmed === undefined ? null : (
             <ErrorState
               failure={readFailedShown(

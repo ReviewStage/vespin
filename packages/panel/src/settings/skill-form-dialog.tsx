@@ -46,7 +46,6 @@ import {
   Dialog,
   DialogActions,
   ErrorState,
-  type FieldControl,
   FormField,
   GAP,
   Inline,
@@ -57,9 +56,6 @@ import {
   STATUS_TONE,
   Stack,
   TEXT_FIELD_FONT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   TextArea,
   TextField,
 } from "@repo/ui";
@@ -67,11 +63,11 @@ import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { failureShown, refusedShown, unreadShown } from "../failure-report.js";
-import { MarkdownMessage } from "../markdown-message.js";
+import { PromptEditor } from "../prompt-editor.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -80,18 +76,6 @@ import { replayMaskedError } from "./marks.js";
 import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
 const EDIT_AGAIN = "Edit";
-
-const INSTRUCTIONS_TAB = {
-  WRITE: "write",
-  PREVIEW: "preview",
-} as const;
-
-type InstructionsTab = (typeof INSTRUCTIONS_TAB)[keyof typeof INSTRUCTIONS_TAB];
-
-const TABS = [
-  { value: INSTRUCTIONS_TAB.WRITE, label: SKILLS_LINE.WRITE_TAB },
-  { value: INSTRUCTIONS_TAB.PREVIEW, label: SKILLS_LINE.PREVIEW_TAB },
-] as const;
 
 const NONE_CHOSEN: readonly string[] = [];
 
@@ -195,72 +179,6 @@ function DraftShown({
   }
 }
 
-function Instructions({
-  field,
-  form,
-  tab,
-  disabled,
-  onTab,
-  onChange,
-}: {
-  field: FieldControl;
-  form: SkillForm;
-  tab: InstructionsTab;
-  disabled: boolean;
-  onTab: (tab: InstructionsTab) => void;
-  onChange: (instructions: string) => void;
-}): React.JSX.Element {
-  const panelId = useId();
-
-  const tabIds = {
-    [INSTRUCTIONS_TAB.WRITE]: useId(),
-    [INSTRUCTIONS_TAB.PREVIEW]: useId(),
-  };
-
-  return (
-    <Stack gap={GAP.ITEM}>
-      <ReplayUnmask>
-        <ChoiceBar
-          label={SKILLS_LINE.INSTRUCTIONS_VIEW}
-          items={TABS}
-          value={tab}
-          look={CHOICE_BAR_LOOK.UNDERLINE}
-          panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-          onChange={onTab}
-        />
-      </ReplayUnmask>
-      <div
-        id={panelId}
-        role="tabpanel"
-        aria-labelledby={tabIds[tab]}
-        tabIndex={tab === INSTRUCTIONS_TAB.PREVIEW ? 0 : undefined}
-      >
-        {tab === INSTRUCTIONS_TAB.WRITE ? (
-          <TextArea
-            field={field}
-            value={form.instructions}
-            rows={10}
-            grow
-            font={TEXT_FIELD_FONT.MONO}
-            spellCheck={false}
-            disabled={disabled}
-            placeholder={SKILLS_LINE.INSTRUCTIONS_PLACEHOLDER}
-            onChange={onChange}
-          />
-        ) : form.instructions.trim() === "" ? (
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {SKILLS_LINE.NOTHING_TO_PREVIEW}
-          </Text>
-        ) : (
-          <ReplayMask>
-            <MarkdownMessage words={form.instructions} link={null} />
-          </ReplayMask>
-        )}
-      </div>
-    </Stack>
-  );
-}
-
 export function SkillFormDialog({
   open,
   workspace,
@@ -294,7 +212,6 @@ export function SkillFormDialog({
     "scope" in subject ? subject.scope : INSTALLED_SKILL_SCOPE.PERSONAL,
   );
 
-  const [tab, setTab] = useState<InstructionsTab>(INSTRUCTIONS_TAB.WRITE);
   const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
@@ -360,6 +277,18 @@ export function SkillFormDialog({
     }
 
     setForm({ ...form, instructions: next });
+  };
+
+  const pasteSkillFile = (plain: string): boolean => {
+    const asked = instructionsChange(form, form.instructions, plain);
+
+    if (asked.kind !== INSTRUCTIONS_CHANGE.SKILL_FILE) return false;
+    writing.clear();
+    setForm(asked.form);
+    setLeftOut(0);
+    setDrafting(undefined);
+
+    return true;
   };
 
   const fill = () => {
@@ -603,13 +532,15 @@ export function SkillFormDialog({
             error={replayMaskedError(refusedShown(writing.refusal, FAILURE_SURFACE.SKILL_ADD))}
           >
             {(field) => (
-              <Instructions
+              <PromptEditor
                 field={field}
-                form={form}
-                tab={tab}
+                value={form.instructions}
+                rows={8}
                 disabled={busy}
-                onTab={setTab}
+                placeholder={SKILLS_LINE.INSTRUCTIONS_PLACEHOLDER}
                 onChange={instructions}
+                onPasteText={pasteSkillFile}
+                onSave={send}
               />
             )}
           </FormField>

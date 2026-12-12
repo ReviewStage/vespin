@@ -467,8 +467,37 @@ export const COMPOSER_INPUT = {
 
 export type ComposerInput = (typeof COMPOSER_INPUT)[keyof typeof COMPOSER_INPUT];
 
+export interface PromptEditorProps {
+  readonly markdown: string;
+  readonly id?: string | undefined;
+  readonly label?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly className: string;
+  readonly editable: boolean;
+  readonly aria?: EditorAria | undefined;
+  readonly maxLength?: number | undefined;
+  readonly onDraft: (markdown: string) => void;
+  readonly onBlur?: (() => void) | undefined;
+  readonly onSave?: (() => void) | undefined;
+  readonly onPasteText?: ((words: string) => boolean) | undefined;
+  readonly drawCodeHeader?: CodeHeaderDrawer | undefined;
+  readonly colorCode?: CodeColorer | undefined;
+  readonly mentions?: DescriptionEditorMentions | undefined;
+}
+
+export interface PromptEditorHandle extends EditorFormatting {
+  readonly markdown: () => string;
+  readonly replace: (markdown: string) => void;
+  readonly setEditable: (editable: boolean) => void;
+  readonly setAria: (aria: EditorAria) => void;
+  readonly chooseMention: (mention: MentionNode) => void;
+  readonly retypeMention: (words: string) => void;
+  readonly destroy: () => void;
+}
+
 export interface DescriptionEditorModule {
   readonly mount: (host: HTMLElement, props: DescriptionEditorProps) => DescriptionEditorHandle;
   readonly mountComposer: (host: HTMLElement, props: ComposerEditorProps) => ComposerEditorHandle;
+  readonly mountPrompt: (host: HTMLElement, props: PromptEditorProps) => PromptEditorHandle;
   readonly messageClipboard: (words: string, files: ReadonlyMap<string, CopiedFile>) => CopiedWords;
 }

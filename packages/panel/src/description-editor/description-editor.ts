@@ -1,28 +1,14 @@
 import { WRITING_BLOCK, WRITING_SHORTCUTS } from "@repo/settings/shortcuts";
-import { linkMarkAttributes } from "@repo/ui/link-face";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
-import {
-  type AnyExtension,
-  Editor,
-  Extension,
-  type JSONContent,
-  type MarkdownTokenizer,
-  type NodeViewRenderer,
-} from "@tiptap/core";
-import Heading from "@tiptap/extension-heading";
-import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
-import Paragraph from "@tiptap/extension-paragraph";
+import { type AnyExtension, Editor, type NodeViewRenderer } from "@tiptap/core";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
 import { Placeholder } from "@tiptap/extensions";
-import { Markdown } from "@tiptap/markdown";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
-import StarterKit from "@tiptap/starter-kit";
 import { Predicate } from "effect";
 import { enterSends, modEnterSends } from "../enter-sends.js";
-import { bareAddresses } from "./bare-addresses.js";
 import { chipSpacing, typedAtChipSpace } from "./chip-spacing.js";
-import { withCodeHeaders } from "./code-block-view.js";
 import { anchorsLaidIn, anchorsOf, commentAnchorMark, spanIn } from "./comment-anchors.js";
 import {
   type CodeColorer,
@@ -46,7 +32,6 @@ import {
 } from "./contract.js";
 import { descriptionMentions, opensSection } from "./description-mentions.js";
 import { descriptionSlash } from "./description-slash.js";
-import { dividerLines } from "./divider-lines.js";
 import {
   BLANK_ENDS,
   documentManager,
@@ -60,8 +45,8 @@ import {
   withLf,
   withLineEnding,
 } from "./document-source.js";
-import { InlineCode } from "./inline-code.js";
 import { historyOf, historyStepped, historyTakenUp } from "./kept-history.js";
+import { markdownPresetExtensions } from "./markdown-preset.js";
 import { mentionNode, pastedMention } from "./mention-node.js";
 import {
   copiedPictures,
@@ -76,10 +61,9 @@ import {
   removedPicture,
   settledPicture,
 } from "./picture-node.js";
-import { lineAboveQuote, quoteNode } from "./quote-node.js";
-import { SoftBreak } from "./soft-break.js";
+import { lineAboveQuote } from "./quote-node.js";
 import { editorFormatting, formatReports } from "./writing-format.js";
-import { blockRulesOutOfCells, withoutTipTapChords, writingKeys } from "./writing-keys.js";
+import { blockRulesOutOfCells, withoutTipTapChords } from "./writing-keys.js";
 
 const COMPOSING_KEY_CODE = 229;
 
@@ -92,81 +76,6 @@ const HEADING_PLACEHOLDERS: ReadonlyMap<number, string> = new Map([
   [2, WRITING_SHORTCUTS[WRITING_BLOCK.HEADING_2].label],
   [3, WRITING_SHORTCUTS[WRITING_BLOCK.HEADING_3].label],
 ]);
-
-const DocumentHeading = Heading.extend({
-  renderHTML({ node }) {
-    const level = Number(node.attrs.level);
-
-    return [`h${level}`, { class: MARKDOWN_CLASS.HEADING, "data-level": String(level) }, 0];
-  },
-});
-
-const DocumentParagraph = Paragraph.extend({
-  parseMarkdown(token, helpers) {
-    const tokens = token.tokens ?? [];
-
-    if (tokens.length === 1 && tokens[0]?.type === "image") {
-      return helpers.createNode("paragraph", undefined, helpers.parseInline(tokens));
-    }
-
-    return this.parent?.(token, helpers) ?? [];
-  },
-});
-
-function withWordsLine(item: JSONContent): JSONContent {
-  const content = item.content ?? [];
-  const worded = item.type !== "listItem" || content[0]?.type === "paragraph";
-
-  return worded ? item : { ...item, content: [{ type: "paragraph" }, ...content] };
-}
-
-const NUMBERED_ITEM = /^[^\S\n]*\d{1,9}[.)](?:\s|$)/u;
-
-const TIPTAP_ITEM = /^\s*(?:\d+|[ivxlcdmIVXLCDM]+|[a-zA-Z]{1,2})[.)]\s+/u;
-
-function indentOf(line: string): number {
-  return line.length - line.trimStart().length;
-}
-
-function numberedRun(src: string): string {
-  const lines = src.split("\n");
-  const indent = indentOf(lines[0] ?? "");
-
-  const cut = lines.findIndex((line, at) => at > 0 && indentOf(line) <= indent && lettered(line));
-
-  return cut === -1 ? src : `${lines.slice(0, cut).join("\n")}\n`;
-}
-
-function lettered(line: string): boolean {
-  return TIPTAP_ITEM.test(line) && !NUMBERED_ITEM.test(line);
-}
-
-function numberedOnly(tokenizer: MarkdownTokenizer | undefined): MarkdownTokenizer {
-  if (tokenizer === undefined) throw new Error("TipTap's ordered list reads no Markdown");
-
-  return {
-    ...tokenizer,
-    tokenize: (src, tokens, lexer) => {
-      if (!NUMBERED_ITEM.test(src)) return undefined;
-      const run = numberedRun(src);
-
-      return run.split("\n").slice(1).some(lettered)
-        ? undefined
-        : tokenizer.tokenize(run, tokens, lexer);
-    },
-  };
-}
-
-const DocumentOrderedList = OrderedList.extend({
-  markdownTokenizer: numberedOnly(OrderedList.config.markdownTokenizer),
-  parseMarkdown(token, helpers) {
-    const read = this.parent?.(token, helpers) ?? [];
-
-    return Array.isArray(read)
-      ? read
-      : { ...read, content: (read.content ?? []).map(withWordsLine) };
-  },
-});
 
 const EMPTY_TASK_WORDS = "&nbsp;";
 
@@ -274,34 +183,6 @@ function drawnTaskItem(drawTaskBox: TaskBoxDrawer | undefined) {
   });
 }
 
-const MENTION_LINK_CLASS = "description-mention-link";
-
-function linkLook(namesChip: ((target: string) => boolean) | undefined) {
-  return Extension.create({
-    name: "linkLook",
-    addGlobalAttributes() {
-      return [
-        {
-          types: ["link"],
-          attributes: {
-            look: {
-              default: null,
-              parseHTML: () => null,
-              renderHTML: (attributes) => {
-                const href = String(attributes.href ?? "");
-
-                return namesChip?.(href) === true
-                  ? { class: MENTION_LINK_CLASS }
-                  : linkMarkAttributes(href);
-              },
-            },
-          },
-        },
-      ];
-    },
-  });
-}
-
 function markdownExtensions(
   drawMention?: MentionDrawer | undefined,
   namesChip?: ((target: string) => boolean) | undefined,
@@ -312,38 +193,20 @@ function markdownExtensions(
   drawDiagram?: DiagramDrawer | undefined,
   drawRaw?: RawDrawer | undefined,
 ): AnyExtension[] {
-  const kit = StarterKit.configure({
-    blockquote: false,
-    code: false,
-    heading: false,
-    orderedList: false,
-    paragraph: false,
-    underline: false,
-    trailingNode: false,
-    link: { openOnClick: false },
-  });
-
   return [
-    blockRulesOutOfCells(
-      withoutTipTapChords(withCodeHeaders(kit, drawCodeHeader, colorCode, drawDiagram)),
-    ),
-    withoutTipTapChords(InlineCode),
-    blockRulesOutOfCells(quoteNode(false)),
-    withoutTipTapChords(DocumentParagraph),
-    blockRulesOutOfCells(withoutTipTapChords(DocumentHeading)),
-    blockRulesOutOfCells(withoutTipTapChords(DocumentOrderedList)),
-    Markdown,
+    ...markdownPresetExtensions({
+      namesChip,
+      drawCodeHeader,
+      colorCode,
+      drawDiagram,
+      guardCells: true,
+    }),
     withoutTipTapChords(TaskList),
     drawnTaskItem(drawTaskBox),
     TableKit,
     pictureNode(pictures),
     rawBlockNode(drawRaw),
     mentionNode(drawMention),
-    SoftBreak,
-    linkLook(namesChip),
-    bareAddresses,
-    writingKeys,
-    dividerLines,
   ];
 }
 
