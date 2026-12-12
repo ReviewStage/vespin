@@ -20,6 +20,7 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 15000
+- tapOn: "Details"
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "Pull requests(, \\d+)?"

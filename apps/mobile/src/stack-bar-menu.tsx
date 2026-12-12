@@ -141,8 +141,14 @@ function toolbarItem(item: NativeMenuItem, at: number): ReactElement {
   );
 }
 
-export function barMenuItem(menu: BarMenu, rail: boolean): NativeStackHeaderItem {
-  return rail ? nativeMenu(menu) : { type: "custom", element: <StackBarMenu menu={menu} /> };
+export function barMenuItem(
+  menu: BarMenu,
+  rail: boolean,
+  testId?: string | undefined,
+): NativeStackHeaderItem {
+  return rail
+    ? nativeMenu(menu)
+    : { type: "custom", element: <StackBarMenu menu={menu} testId={testId} /> };
 }
 
 export function stackBarMenu(menu: BarMenu, rail: boolean): ReactElement {

@@ -2,6 +2,9 @@ import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
   type AgentAttachment,
+  type AgentAttachmentType,
+  agentAttachmentTypeOf,
+  spellsText,
 } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_REFUSAL,
@@ -9,7 +12,7 @@ import {
   takeWithinBounds,
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
-import { nextPictureName, pictureName } from "@repo/features/file-marker";
+import { nextPictureName, pictureName, unusedName, writableName } from "@repo/features/file-marker";
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
 import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
@@ -18,12 +21,21 @@ import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
-import { type ImagePickerAsset, launchImageLibraryAsync } from "expo-image-picker";
+import {
+  type ImagePickerAsset,
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  requestCameraPermissionsAsync,
+} from "expo-image-picker";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type PickedNativeFile, pickFiles } from "./native-interactions-module.js";
 
 const PICTURE_QUALITY = 0.8;
 
 export const PICKER_FAILED = "Photos couldn't be opened. Try again.";
+const CAMERA_FAILED = "The camera couldn't be opened. Try again.";
+const CAMERA_DENIED = "Allow Camera access in Settings to take a photo or video.";
+const FILES_FAILED = "Files couldn't be opened. Try again.";
 
 export interface PictureBounds {
   readonly most: number;
@@ -49,7 +61,17 @@ export interface HeldPicture {
 
 interface ReadPicture {
   readonly data: string;
-  readonly mediaType: typeof AGENT_ATTACHMENT_TYPE.JPEG | typeof AGENT_ATTACHMENT_TYPE.PNG;
+  readonly mediaType: AgentAttachmentType;
+  readonly name?: string | undefined;
+}
+
+function isImageType(mediaType: AgentAttachmentType): boolean {
+  return (
+    mediaType === AGENT_ATTACHMENT_TYPE.JPEG ||
+    mediaType === AGENT_ATTACHMENT_TYPE.PNG ||
+    mediaType === AGENT_ATTACHMENT_TYPE.WEBP ||
+    mediaType === AGENT_ATTACHMENT_TYPE.GIF
+  );
 }
 
 function jpegOf(base64: string | null | undefined): ReadPicture | undefined {
@@ -64,9 +86,9 @@ function isText(file: AgentAttachment): boolean {
 
 export function attachedFiles(files: readonly AgentAttachment[]): readonly AttachedPicture[] {
   return files.map((file) =>
-    isText(file)
-      ? { id: file.name, name: file.name, detail: fileDetail(file) }
-      : { id: file.name, name: file.name, address: `data:${file.mediaType};base64,${file.data}` },
+    isImageType(file.mediaType)
+      ? { id: file.name, name: file.name, address: `data:${file.mediaType};base64,${file.data}` }
+      : { id: file.name, name: file.name, detail: fileDetail(file) },
   );
 }
 
@@ -133,12 +155,105 @@ async function pickedPicture(
     .catch(() => undefined);
 }
 
+function maxBytesFor(mediaType: AgentAttachmentType, bounds: PictureBounds): number {
+  if (mediaType === AGENT_ATTACHMENT_TYPE.TEXT) return PASTED_TEXT_BYTES;
+
+  if (mediaType === AGENT_ATTACHMENT_TYPE.PDF) return AGENT_BOUNDS.MAX_PDF_BYTES;
+
+  if (isImageType(mediaType)) return bounds.pictureBytes;
+
+  return AGENT_BOUNDS.MAX_FILE_BYTES;
+}
+
+function clampAttachmentName(name: string): string {
+  const max = AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS;
+
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
+  const stem = name.slice(0, Math.max(1, max - ext.length));
+
+  return `${stem}${ext}`;
+}
+
+function jpgNameOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+
+  return dot > 0 ? `${name.slice(0, dot)}.jpg` : `${name}.jpg`;
+}
+
+async function pickedAsset(
+  asset: ImagePickerAsset,
+  bounds: PictureBounds,
+): Promise<ReadPicture | undefined> {
+  if (asset.type === "video") {
+    const mediaType = agentAttachmentTypeOf(asset.mimeType ?? AGENT_ATTACHMENT_TYPE.MP4);
+    const file = new File(asset.uri);
+    const size = asset.fileSize ?? file.size;
+
+    if (size <= 0 || size > maxBytesFor(mediaType, bounds)) return undefined;
+    const data = await file.base64().catch(() => undefined);
+
+    if (data === undefined || data.length === 0) return undefined;
+
+    return {
+      data,
+      mediaType,
+      name: asset.fileName ?? undefined,
+    };
+  }
+
+  return pickedPicture(asset, bounds);
+}
+
+async function readPickedFile(
+  picked: PickedNativeFile,
+  bounds: PictureBounds,
+): Promise<ReadPicture | undefined> {
+  try {
+    const mediaType = agentAttachmentTypeOf(picked.mimeType);
+    const file = new File(picked.uri);
+    const size = file.size;
+
+    if (size <= 0) return undefined;
+
+    if (isImageType(mediaType)) {
+      if (mediaType === AGENT_ATTACHMENT_TYPE.PNG && size <= bounds.pictureBytes) {
+        const png = await file.base64().catch(() => undefined);
+
+        if (png !== undefined && png.length > 0) return { data: png, mediaType, name: picked.name };
+      }
+
+      const converted = await readPicture(picked.uri, bounds)
+        .then(jpegOf)
+        .catch(() => undefined);
+
+      return converted === undefined ? undefined : { ...converted, name: jpgNameOf(picked.name) };
+    }
+
+    if (size > maxBytesFor(mediaType, bounds)) return undefined;
+
+    const data = await file.base64().catch(() => undefined);
+
+    if (data === undefined || data.length === 0) return undefined;
+
+    const resolvedType =
+      mediaType === AGENT_ATTACHMENT_TYPE.TEXT && !spellsText(await file.bytes())
+        ? AGENT_ATTACHMENT_TYPE.OTHER
+        : mediaType;
+
+    return { data, mediaType: resolvedType, name: picked.name };
+  } finally {
+    deleteSaved(picked.uri);
+  }
+}
+
 function attachmentBounds(bounds: PictureBounds): AttachmentBounds {
   return {
     most: bounds.most,
     totalBytes: bounds.totalBytes,
     full: bounds.full,
-    fileBytes: (file) => (isText(file) ? PASTED_TEXT_BYTES : bounds.pictureBytes),
+    fileBytes: (file) => maxBytesFor(file.mediaType, bounds),
   };
 }
 
@@ -189,6 +304,8 @@ export interface AttachedPictures {
   readonly files: readonly AgentAttachment[] | undefined;
   readonly refusal: string | undefined;
   readonly attach: () => void;
+  readonly attachCamera: () => void;
+  readonly attachFiles: () => void;
   readonly drop: (uris: readonly string[], unreadable: number) => void;
   readonly opening: boolean;
   readonly reading: boolean;
@@ -250,9 +367,9 @@ export function takePictures(
 }
 
 export function heldPictureOf(file: AgentAttachment): HeldPicture {
-  return isText(file)
-    ? { id: randomUUID(), file }
-    : { id: randomUUID(), file, address: `data:${file.mediaType};base64,${file.data}` };
+  return isImageType(file.mediaType)
+    ? { id: randomUUID(), file, address: `data:${file.mediaType};base64,${file.data}` }
+    : { id: randomUUID(), file };
 }
 
 export async function dropPictures(
@@ -370,6 +487,11 @@ export function useAttachedPictures(
     const now = held.current;
     const still = new Set(reservations.waiting().map(({ id }) => id));
 
+    const usedNames = new Set([
+      ...now.map(({ file }) => file.name),
+      ...reservations.waiting().map(({ name }) => name),
+    ]);
+
     const read = reserved.flatMap(({ id, name }, index): readonly (HeldPicture | string)[] => {
       const picture = contents[index];
 
@@ -377,12 +499,18 @@ export function useAttachedPictures(
 
       if (picture === undefined) return [ATTACHMENT_REFUSAL.UNREADABLE(name)];
 
+      const finalName =
+        picture.name !== undefined && picture.name.trim() !== ""
+          ? unusedName(clampAttachmentName(writableName(picture.name)), usedNames)
+          : name;
+
+      usedNames.add(finalName);
+      const file = { name: finalName, mediaType: picture.mediaType, data: picture.data };
+
       return [
-        {
-          id,
-          file: { name, mediaType: picture.mediaType, data: picture.data },
-          address: `data:${picture.mediaType};base64,${picture.data}`,
-        },
+        isImageType(picture.mediaType)
+          ? { id, file, address: `data:${picture.mediaType};base64,${picture.data}` }
+          : { id, file },
       ];
     });
 
@@ -445,6 +573,84 @@ export function useAttachedPictures(
       });
   };
 
+  const attachCamera = () => {
+    const room = bounds.most - held.current.length;
+
+    if (room <= 0) {
+      onNote(bounds.full);
+
+      return;
+    }
+
+    requestCameraPermissionsAsync()
+      .then(async (permission) => {
+        if (!permission.granted) {
+          onNote(CAMERA_DENIED);
+
+          return;
+        }
+
+        const picked = await launchCameraAsync({
+          mediaTypes: ["images", "videos"],
+          quality: bounds.quality,
+        });
+
+        if (picked.canceled) return;
+        setReads((count) => count + 1);
+        const reserved = reserve(picked.assets.length);
+
+        try {
+          add(
+            await Promise.all(picked.assets.map((asset) => pickedAsset(asset, bounds))),
+            reserved,
+          );
+        } catch (cause: unknown) {
+          reservations.settle(reserved.map(({ id }) => id));
+          throw cause;
+        } finally {
+          setReads((count) => count - 1);
+        }
+      })
+      .catch((cause: unknown) => {
+        console.error("The camera did not open.", cause);
+        onNote(CAMERA_FAILED);
+      });
+  };
+
+  const attachFiles = () => {
+    const room = bounds.most - held.current.length;
+
+    if (room <= 0) {
+      onNote(bounds.full);
+
+      return;
+    }
+
+    pickFiles(room > 1)
+      .then(async (picked) => {
+        const chosen = picked.slice(0, room);
+
+        for (const extra of picked.slice(room)) deleteSaved(extra.uri);
+
+        if (chosen.length === 0) return;
+        setReads((count) => count + 1);
+        const reserved = reserve(chosen.length);
+
+        try {
+          add(await Promise.all(chosen.map((file) => readPickedFile(file, bounds))), reserved);
+        } catch (cause: unknown) {
+          reservations.settle(reserved.map(({ id }) => id));
+          throw cause;
+        } finally {
+          setReads((count) => count - 1);
+        }
+      })
+      .catch((cause: unknown) => {
+        console.error("The file picker did not open.", cause);
+        onNote(FILES_FAILED);
+      });
+  };
+
   const pastedNames = useRef(new Set<string>());
 
   const pasteText = (words: string): boolean => {
@@ -495,9 +701,9 @@ export function useAttachedPictures(
   const attached = useMemo(
     () =>
       pictures.map(({ id, file, address }) =>
-        isText(file)
-          ? { id, name: file.name, detail: fileDetail(file) }
-          : { id, name: file.name, address },
+        isImageType(file.mediaType)
+          ? { id, name: file.name, address }
+          : { id, name: file.name, detail: fileDetail(file) },
       ),
     [pictures],
   );
@@ -508,6 +714,8 @@ export function useAttachedPictures(
     files: pictures.length === 0 ? undefined : pictures.map(({ file }) => file),
     refusal: pictureRefusal(pictures, bounds),
     attach,
+    attachCamera,
+    attachFiles,
     drop,
     opening,
     reading: reads > 0,

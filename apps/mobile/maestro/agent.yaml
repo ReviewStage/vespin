@@ -332,8 +332,7 @@ env:
 - assertVisible:
     id: "agent-model-chip"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - tapOn: "Rename"
 - assertVisible: "Rename agent"
 - waitForAnimationToEnd:
@@ -344,8 +343,7 @@ env:
 - tapOn: "Rename"
 - assertVisible: "Invite by email"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
@@ -364,8 +362,7 @@ env:
       notVisible: "Unpin"
     commands:
       - tapOn:
-          text: "More"
-          index: -1
+          id: "agent-title-menu"
 - assertVisible: "Unpin"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -381,8 +378,7 @@ env:
 - assertNotVisible: "Permanently delete"
 - assertVisible: "Invite by email"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - tapOn: "Archive"
 - assertVisible: "Archive agent?"
 - waitForAnimationToEnd:
@@ -395,8 +391,7 @@ env:
 - assertNotVisible: "Archive agent?"
 - assertVisible: "Invite by email"
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - tapOn: "Archive"
 - tapOn: "Stop agent"
 - assertNotVisible: "Archive agent?"

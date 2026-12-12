@@ -9,14 +9,12 @@ appId: dev.vespin.ios
     visible: "Waiting for approval"
     timeout: 30000
 - waitForAnimationToEnd
-- takeScreenshot: agent-ports-chip
-- swipe:
-    from:
-      text: "Inbox, [0-9]+ waiting"
-    direction: LEFT
-- waitForAnimationToEnd
-- tapOn:
-    id: "agent-ports-chip"
+- tapOn: "Details"
+- assertVisible: "Ports"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-drawer-menu
+- tapOn: "Ports"
 - assertVisible: ":3000"
 - assertVisible: ":5173"
 - assertVisible: "vite"
@@ -29,9 +27,9 @@ appId: dev.vespin.ios
 - tapOn: "Share"
 - tapOn: "Done"
 - extendedWaitUntil:
-    visible:
-      id: "agent-ports-chip"
+    visible: "Details"
     timeout: 5000
-- assertVisible: "Ports: Sharing 3000"
+- tapOn: "Details"
+- assertVisible: "Sharing 3000"
 - waitForAnimationToEnd
 - takeScreenshot: agent-ports-lit

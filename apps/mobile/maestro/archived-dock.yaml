@@ -21,7 +21,8 @@ env:
 - extendedWaitUntil:
     visible: "Left before it ships.*"
     timeout: 30000
-- tapOn: "More"
+- tapOn:
+    id: "agent-title-menu"
 - tapOn: "Archive"
 - runFlow:
     when:
