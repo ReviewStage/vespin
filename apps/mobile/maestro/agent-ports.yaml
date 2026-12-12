@@ -9,8 +9,7 @@ appId: dev.vespin.ios
     visible: "Waiting for approval"
     timeout: 30000
 - waitForAnimationToEnd
-- tapOn:
-    id: "agent-drawer-button"
+- tapOn: "Details"
 - assertVisible: "Ports"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -28,11 +27,9 @@ appId: dev.vespin.ios
 - tapOn: "Share"
 - tapOn: "Done"
 - extendedWaitUntil:
-    visible:
-      id: "agent-drawer-button"
+    visible: "Details"
     timeout: 5000
-- tapOn:
-    id: "agent-drawer-button"
+- tapOn: "Details"
 - assertVisible: "Sharing 3000"
 - waitForAnimationToEnd
 - takeScreenshot: agent-ports-lit

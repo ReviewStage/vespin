@@ -4,6 +4,7 @@ import {
   type AgentAttachment,
   type AgentAttachmentType,
   agentAttachmentTypeOf,
+  spellsText,
 } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_REFUSAL,
@@ -11,7 +12,7 @@ import {
   takeWithinBounds,
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
-import { nextPictureName, pictureName } from "@repo/features/file-marker";
+import { nextPictureName, pictureName, unusedName, writableName } from "@repo/features/file-marker";
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
 import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
@@ -154,18 +155,50 @@ async function pickedPicture(
     .catch(() => undefined);
 }
 
+function maxBytesFor(mediaType: AgentAttachmentType, bounds: PictureBounds): number {
+  if (mediaType === AGENT_ATTACHMENT_TYPE.TEXT) return PASTED_TEXT_BYTES;
+
+  if (mediaType === AGENT_ATTACHMENT_TYPE.PDF) return AGENT_BOUNDS.MAX_PDF_BYTES;
+
+  if (isImageType(mediaType)) return bounds.pictureBytes;
+
+  return AGENT_BOUNDS.MAX_FILE_BYTES;
+}
+
+function clampAttachmentName(name: string): string {
+  const max = AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS;
+
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
+  const stem = name.slice(0, Math.max(1, max - ext.length));
+
+  return `${stem}${ext}`;
+}
+
+function jpgNameOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+
+  return dot > 0 ? `${name.slice(0, dot)}.jpg` : `${name}.jpg`;
+}
+
 async function pickedAsset(
   asset: ImagePickerAsset,
   bounds: PictureBounds,
 ): Promise<ReadPicture | undefined> {
   if (asset.type === "video") {
-    const data = await new File(asset.uri).base64().catch(() => undefined);
+    const mediaType = agentAttachmentTypeOf(asset.mimeType ?? AGENT_ATTACHMENT_TYPE.MP4);
+    const file = new File(asset.uri);
+    const size = asset.fileSize ?? file.size;
 
-    if (data === undefined) return undefined;
+    if (size <= 0 || size > maxBytesFor(mediaType, bounds)) return undefined;
+    const data = await file.base64().catch(() => undefined);
+
+    if (data === undefined || data.length === 0) return undefined;
 
     return {
       data,
-      mediaType: agentAttachmentTypeOf(asset.mimeType ?? AGENT_ATTACHMENT_TYPE.MP4),
+      mediaType,
       name: asset.fileName ?? undefined,
     };
   }
@@ -179,18 +212,37 @@ async function readPickedFile(
 ): Promise<ReadPicture | undefined> {
   try {
     const mediaType = agentAttachmentTypeOf(picked.mimeType);
+    const file = new File(picked.uri);
+    const size = file.size;
+
+    if (size <= 0) return undefined;
 
     if (isImageType(mediaType)) {
+      if (mediaType === AGENT_ATTACHMENT_TYPE.PNG && size <= bounds.pictureBytes) {
+        const png = await file.base64().catch(() => undefined);
+
+        if (png !== undefined && png.length > 0) return { data: png, mediaType, name: picked.name };
+      }
+
       const converted = await readPicture(picked.uri, bounds)
         .then(jpegOf)
         .catch(() => undefined);
 
-      return converted === undefined ? undefined : { ...converted, name: picked.name };
+      return converted === undefined ? undefined : { ...converted, name: jpgNameOf(picked.name) };
     }
 
-    const data = await new File(picked.uri).base64().catch(() => undefined);
+    if (size > maxBytesFor(mediaType, bounds)) return undefined;
 
-    return data === undefined ? undefined : { data, mediaType, name: picked.name };
+    const data = await file.base64().catch(() => undefined);
+
+    if (data === undefined || data.length === 0) return undefined;
+
+    const resolvedType =
+      mediaType === AGENT_ATTACHMENT_TYPE.TEXT && !spellsText(await file.bytes())
+        ? AGENT_ATTACHMENT_TYPE.OTHER
+        : mediaType;
+
+    return { data, mediaType: resolvedType, name: picked.name };
   } finally {
     deleteSaved(picked.uri);
   }
@@ -201,15 +253,7 @@ function attachmentBounds(bounds: PictureBounds): AttachmentBounds {
     most: bounds.most,
     totalBytes: bounds.totalBytes,
     full: bounds.full,
-    fileBytes: (file) => {
-      if (isText(file)) return PASTED_TEXT_BYTES;
-
-      if (file.mediaType === AGENT_ATTACHMENT_TYPE.PDF) return AGENT_BOUNDS.MAX_PDF_BYTES;
-
-      if (isImageType(file.mediaType)) return bounds.pictureBytes;
-
-      return AGENT_BOUNDS.MAX_FILE_BYTES;
-    },
+    fileBytes: (file) => maxBytesFor(file.mediaType, bounds),
   };
 }
 
@@ -443,6 +487,11 @@ export function useAttachedPictures(
     const now = held.current;
     const still = new Set(reservations.waiting().map(({ id }) => id));
 
+    const usedNames = new Set([
+      ...now.map(({ file }) => file.name),
+      ...reservations.waiting().map(({ name }) => name),
+    ]);
+
     const read = reserved.flatMap(({ id, name }, index): readonly (HeldPicture | string)[] => {
       const picture = contents[index];
 
@@ -450,7 +499,12 @@ export function useAttachedPictures(
 
       if (picture === undefined) return [ATTACHMENT_REFUSAL.UNREADABLE(name)];
 
-      const finalName = picture.name && picture.name.trim() !== "" ? picture.name.trim() : name;
+      const finalName =
+        picture.name !== undefined && picture.name.trim() !== ""
+          ? unusedName(clampAttachmentName(writableName(picture.name)), usedNames)
+          : name;
+
+      usedNames.add(finalName);
       const file = { name: finalName, mediaType: picture.mediaType, data: picture.data };
 
       return [
@@ -575,6 +629,8 @@ export function useAttachedPictures(
     pickFiles(room > 1)
       .then(async (picked) => {
         const chosen = picked.slice(0, room);
+
+        for (const extra of picked.slice(room)) deleteSaved(extra.uri);
 
         if (chosen.length === 0) return;
         setReads((count) => count + 1);
