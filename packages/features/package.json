@@ -47,7 +47,6 @@
     "./task-item-box": "./src/task-item-box.js",
     "./integration-settings-words": "./src/integration-settings-words.js",
     "./cloud-environment-words": "./src/cloud-environment-words.js",
-    "./cloud-setup-brief": "./src/cloud-setup-brief.js",
     "./mcp-clients-words": "./src/mcp-clients-words.js",
     "./memory-live": "./src/memory-live.js",
     "./pending-review": "./src/pending-review.js",

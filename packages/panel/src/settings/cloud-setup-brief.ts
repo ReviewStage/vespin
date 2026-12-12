@@ -1,4 +1,4 @@
-import { AGENT_TOOL } from "./agent-tools.js";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 
 export const CLOUD_SETUP_ASK = {
   SET_UP: "set-up",
