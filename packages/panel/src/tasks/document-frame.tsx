@@ -40,7 +40,7 @@ export function DocumentByline({
   end,
 }: {
   creator: Actor | undefined;
-  maker?: { readonly actor: Actor; readonly fromTask?: string | undefined } | undefined;
+  maker?: { readonly actor: Actor } | undefined;
   createdAt: number;
   now: number;
   edited?: ReactNode;
@@ -68,14 +68,6 @@ export function DocumentByline({
           {" · "}
           <Time at={createdAt} now={now} look={TIME_LOOK.AGO} />
         </span>
-        {maker?.fromTask === undefined ? null : (
-          <>
-            {" "}
-            <span className="actor-line description-byline-from">
-              From <ReplayMask>{maker.fromTask}</ReplayMask>
-            </span>
-          </>
-        )}
         {edited === undefined ? null : (
           <>
             {" "}

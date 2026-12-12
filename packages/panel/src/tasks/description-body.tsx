@@ -877,11 +877,13 @@ function DescriptionBodyColumn({
 export function ListedDescriptionBody({
   task,
   standing,
+  origin,
   head,
   onRetry,
 }: {
   task: TaskSummary;
   standing?: TaskStandingDoor | undefined;
+  origin?: React.ReactNode;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
@@ -898,6 +900,7 @@ export function ListedDescriptionBody({
         {standing === undefined ? null : (
           <TaskStandingChips task={task} onSet={standing.onSet} inSight={standing.inSight} />
         )}
+        {origin}
         <Fragment key={HEAD_KEY}>{head?.(room)}</Fragment>
         <DocumentRule />
         {onRetry === undefined ? null : (
@@ -986,6 +989,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   reader = NO_READER,
   agents,
   standing: taskStanding,
+  origin,
   head,
   intro,
   titleActions = true,
@@ -1004,6 +1008,7 @@ export const DescriptionBody = memo(function DescriptionBody({
   reader?: TaskReader;
   agents?: EditAgents | undefined;
   standing?: TaskStandingDoor;
+  origin?: React.ReactNode;
   head?: ((room: DescriptionRoom) => React.ReactNode) | undefined;
   intro?: React.ReactNode;
   titleActions?: boolean;
@@ -1398,6 +1403,7 @@ export const DescriptionBody = memo(function DescriptionBody({
             onPreloadHistory={onPreloadHistory}
             comments={commentsHere}
           />
+          {origin}
           <DescriptionHistoryKeys
             editable={editable}
             shown={shown}

@@ -1,6 +1,12 @@
 import { FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
+import { DESCRIPTION_ACTOR } from "@repo/features/task-wire";
 import { describe, expect, it } from "vitest";
-import { ORIGIN_ROOT, type OriginAgent, originTrailOf } from "./pull-request-origin-model.js";
+import {
+  ORIGIN_ROOT,
+  type OriginAgent,
+  originTrailOf,
+  taskOriginTrailOf,
+} from "./pull-request-origin-model.js";
 
 const ASKED = { agentId: "chief", chatId: "chat-1", how: FROM_MESSAGE_HOW.NAMED };
 
@@ -76,5 +82,102 @@ describe("originTrailOf", () => {
     expect(originTrailOf(a, rows(a, b)).starts).toEqual([
       { by: "b", agentId: "a", taskId: undefined, at: 0 },
     ]);
+  });
+});
+
+describe("taskOriginTrailOf", () => {
+  it("roots a Manager-created task at task.fromMessage instead of the Manager's owner", () => {
+    const manager = agent("manager", {
+      startedBy: { userId: "dean", name: "Dean" },
+      createdAt: 1,
+    });
+
+    const from = {
+      agentId: "manager",
+      chatId: "chat-9",
+      how: FROM_MESSAGE_HOW.NAMED,
+      requesterUserId: "grace",
+    };
+
+    expect(
+      taskOriginTrailOf(
+        {
+          id: "task-1",
+          createdAt: 10,
+          origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "manager" },
+          fromMessage: from,
+        },
+        rows(manager),
+      ),
+    ).toEqual({
+      root: { kind: ORIGIN_ROOT.MESSAGE, from },
+      starts: [],
+      via: "manager",
+      opener: "manager",
+      missing: undefined,
+    });
+  });
+
+  it("preserves a Slack non-member author on task.fromMessage even before the Manager row loads", () => {
+    const from = {
+      agentId: "manager",
+      chatId: "chat-11",
+      how: FROM_MESSAGE_HOW.NAMED,
+      slackAuthor: { name: "Hunter", picture: "https://avatars.slack-edge.com/hunter.png" },
+    };
+
+    expect(
+      taskOriginTrailOf(
+        {
+          id: "task-2",
+          createdAt: 12,
+          origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "manager" },
+          fromMessage: from,
+        },
+        rows(),
+      ),
+    ).toEqual({
+      root: { kind: ORIGIN_ROOT.MESSAGE, from },
+      starts: [],
+      via: "manager",
+      opener: "manager",
+      missing: "manager",
+    });
+  });
+
+  it("links the parent task when an agent inside another task creates a task", () => {
+    const worker = agent("worker", {
+      taskId: "parent-task",
+      startedBy: { userId: "ada", name: "Ada" },
+      createdAt: 3,
+    });
+
+    expect(
+      taskOriginTrailOf(
+        {
+          id: "child-task",
+          createdAt: 15,
+          origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "worker" },
+        },
+        rows(worker),
+      ),
+    ).toEqual({
+      root: {
+        kind: ORIGIN_ROOT.PERSON,
+        userId: "ada",
+        name: "Ada",
+        started: "worker",
+        at: 3,
+      },
+      starts: [],
+      via: "worker",
+      opener: "worker",
+      openerTaskId: "parent-task",
+      missing: undefined,
+    });
+  });
+
+  it("returns undefined for a human-created task with no origin or fromMessage", () => {
+    expect(taskOriginTrailOf({ id: "task-3", createdAt: 20 }, rows())).toBeUndefined();
   });
 });

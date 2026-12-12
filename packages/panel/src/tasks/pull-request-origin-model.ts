@@ -1,4 +1,5 @@
 import type { FromMessage, ListedAgent } from "@repo/features/agent-wire";
+import type { TaskSummary } from "@repo/features/task-wire";
 
 export type OriginAgent = Pick<
   ListedAgent,
@@ -47,8 +48,11 @@ export interface OriginTrail {
   readonly starts: readonly OriginStart[];
   readonly via: string | undefined;
   readonly opener: string;
+  readonly openerTaskId?: string | undefined;
   readonly missing: string | undefined;
 }
+
+export type OriginTask = Pick<TaskSummary, "id" | "createdAt" | "origin" | "fromMessage">;
 
 interface OriginChain {
   readonly chain: readonly OriginAgent[];
@@ -129,5 +133,47 @@ export function originTrailOf(
     via: leaf.startedByAgentId,
     opener: leaf.id,
     missing,
+  };
+}
+
+export function taskOriginTrailOf(
+  task: OriginTask,
+  rowOf: (agentId: string) => OriginAgent | undefined,
+): OriginTrail | undefined {
+  const creatorId = task.origin?.agentId ?? task.fromMessage?.agentId;
+
+  if (creatorId === undefined) return undefined;
+  const leaf = rowOf(creatorId);
+
+  if (leaf === undefined) {
+    return {
+      root:
+        task.fromMessage === undefined
+          ? undefined
+          : { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage },
+      starts: [],
+      via: creatorId,
+      opener: creatorId,
+      missing: creatorId,
+    };
+  }
+
+  const walked = originTrailOf(leaf, rowOf);
+
+  const root =
+    task.fromMessage !== undefined && walked.root?.kind !== ORIGIN_ROOT.MESSAGE
+      ? { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage }
+      : walked.root;
+
+  const openerTaskId =
+    leaf.taskId !== null && leaf.taskId !== task.id && walked.starts.length === 0
+      ? leaf.taskId
+      : undefined;
+
+  return {
+    ...walked,
+    root,
+    via: leaf.id,
+    ...(openerTaskId === undefined ? undefined : { openerTaskId }),
   };
 }

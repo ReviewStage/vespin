@@ -88,6 +88,7 @@ import { useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
+import { TaskOrigin } from "../tasks/pull-request-origin.js";
 import { SkillFiles } from "../tasks/skill-chip.js";
 import { TAB_KIND } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
@@ -1190,6 +1191,7 @@ function DescriptionDocument({
         <ListedDescriptionBody
           task={task}
           standing={standing}
+          origin={<TaskOrigin task={task} />}
           head={descriptionHead}
           onRetry={region.kind === TASK_REGION.FAILED ? retryDescription : undefined}
         />
@@ -1207,6 +1209,7 @@ function DescriptionDocument({
           looks={looks}
           sectionLinks={sectionLinks}
           standing={standing}
+          origin={<TaskOrigin task={read} />}
           head={descriptionHead}
           intro={OVERVIEW_INTRO}
           titleActions={!phone}
