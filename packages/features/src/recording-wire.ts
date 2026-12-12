@@ -27,8 +27,6 @@ export const RECORDING_MARK_KIND = {
   STEP: "step",
 } as const;
 
-export type RecordingMarkKind = (typeof RECORDING_MARK_KIND)[keyof typeof RECORDING_MARK_KIND];
-
 export const recordingCaptionSchema = describeWire(
   Schema.String.check(
     Schema.isNonEmpty(),
@@ -72,13 +70,13 @@ export const recordingMarkInputSchema = Schema.Union([
 
 export type RecordingMarkInput = typeof recordingMarkInputSchema.Type;
 
-export const recordingChapterMarkSchema = Schema.Struct({
+const recordingChapterMarkSchema = Schema.Struct({
   kind: Schema.Literal(RECORDING_MARK_KIND.CHAPTER),
   timeMs: recordingMarkTimeMsSchema,
   text: recordingMarkTextSchema,
 });
 
-export const recordingStepMarkSchema = Schema.Struct({
+const recordingStepMarkSchema = Schema.Struct({
   kind: Schema.Literal(RECORDING_MARK_KIND.STEP),
   timeMs: recordingMarkTimeMsSchema,
   text: recordingMarkTextSchema,

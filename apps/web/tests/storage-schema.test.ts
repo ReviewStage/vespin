@@ -44,6 +44,7 @@ const DECLARED_TABLES = [
   "agent_pull_request",
   "agent_queue",
   "agent_read",
+  "agent_recording_session",
   "agent_repository",
   "agent_runner_lease",
   "agent_runner_record",
