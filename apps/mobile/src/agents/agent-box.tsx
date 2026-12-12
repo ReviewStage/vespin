@@ -151,7 +151,7 @@ function serverMenus(servers: AgentServers, listed: boolean): readonly BarMenu[]
   ];
 }
 
-export interface AgentPortsDock {
+interface AgentPortsDock {
   readonly shared: number | undefined;
   readonly onOpen: () => void;
 }
