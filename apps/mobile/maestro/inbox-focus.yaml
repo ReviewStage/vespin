@@ -11,6 +11,7 @@ env:
     file: subflows/tab.yaml
     env:
       TAB: Inbox
+      SCOPE: Needs you
 - extendedWaitUntil:
     visible:
       id: "focus-card"
@@ -29,6 +30,7 @@ env:
 - takeScreenshot: inbox-focus-later
 - runFlow:
     file: subflows/dismiss.yaml
+- waitForAnimationToEnd
 - tapOn: "Done"
 - waitForAnimationToEnd:
     timeout: 5000

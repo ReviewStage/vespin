@@ -53,8 +53,8 @@ import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use
 import { useInboxFeed } from "../inbox/use-inbox-feed.js";
 import { useThreadAnswer } from "../inbox/use-thread-answer.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { useShowSidebarAct } from "../split-columns.js";
-import { stackBarWordsMenu } from "../stack-bar-menu.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { ThreadComposer } from "./inbox-ask.js";
@@ -196,9 +196,11 @@ function FocusDeckCard({ card, doors }: { readonly card: FocusCard; readonly doo
 
 function FocusBar({
   menu,
+  later,
   subtitle,
 }: {
   readonly menu: BarMenu | undefined;
+  readonly later: BarMenu | undefined;
   readonly subtitle: string | undefined;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -212,22 +214,21 @@ function FocusBar({
             title: FOCUS_WORDS.TITLE,
             lead: showSidebar === undefined ? [] : [showSidebar],
             menu,
+            acts: later === undefined ? [] : [later],
           }}
         />
       ) : (
-        <InboxFeedBar menu={menu} />
+        <InboxFeedBar menu={menu} subjectMenu={later} />
       )}
       {subtitle === undefined ? null : <StackSubtitle words={subtitle} leading />}
     </>
   );
 }
 
-function FocusActs({
-  later,
+function FocusToolbar({
   onSkip,
   onDone,
 }: {
-  readonly later: BarMenu;
   readonly onSkip: () => void;
   readonly onDone: () => void;
 }) {
@@ -238,8 +239,6 @@ function FocusActs({
       <Stack.Toolbar.Button accessibilityLabel={FOCUS_WORDS.SKIP} onPress={onSkip}>
         {FOCUS_WORDS.SKIP}
       </Stack.Toolbar.Button>
-      <Stack.Toolbar.Spacer />
-      {stackBarWordsMenu(later)}
       <Stack.Toolbar.Spacer />
       <Stack.Toolbar.Button
         {...barPress(BAR_PRESS_LOOK.PROMINENT, colors)}
@@ -330,7 +329,7 @@ export function InboxFocus({
   if (!landed) {
     return (
       <>
-        <FocusBar menu={menu} subtitle={undefined} />
+        <FocusBar menu={menu} later={undefined} subtitle={undefined} />
         <Screen>
           {inboxNotRead(shown) ?? (
             <EmptyState title={FOCUS_WORDS.READING} symbol={GLYPH.ACTIVITY} loading />
@@ -342,24 +341,31 @@ export function InboxFocus({
 
   const slots = slotKeys([next, current?.key, leaving]);
   const front = current === undefined ? undefined : byKey.get(current.key);
+  const onSkip = () => press(SWIPE_SIDE.LEFT);
+  const onDone = () => press(SWIPE_SIDE.RIGHT);
+
+  const footActs =
+    front === undefined || APP_SIDEBAR
+      ? []
+      : [
+          { label: FOCUS_WORDS.SKIP, onPress: onSkip },
+          { label: FOCUS_WORDS.DONE, onPress: onDone, primary: true },
+        ];
 
   return (
     <>
       <FocusBar
         menu={menu}
+        later={front === undefined ? undefined : held.later.threadMenu(front.item)}
         subtitle={current === undefined ? undefined : focusPlace(at, remaining.length)}
       />
-      {front === undefined ? null : (
-        <FocusActs
-          later={held.later.threadMenu(front.item)}
-          onSkip={() => press(SWIPE_SIDE.LEFT)}
-          onDone={() => press(SWIPE_SIDE.RIGHT)}
-        />
+      {front === undefined || !APP_SIDEBAR ? null : (
+        <FocusToolbar onSkip={onSkip} onDone={onDone} />
       )}
       <CatchUpDeck
         barRoom={barRoom}
         underBars
-        acts={[]}
+        acts={footActs}
         end={
           <CatchUpEnd
             title={FOCUS_WORDS.CAUGHT_UP}

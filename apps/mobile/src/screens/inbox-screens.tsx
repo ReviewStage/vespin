@@ -1401,8 +1401,10 @@ const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled
 
 export const InboxFeedBar = memo(function InboxFeedBar({
   menu,
+  subjectMenu,
 }: {
   readonly menu: BarMenu | undefined;
+  readonly subjectMenu?: BarMenu | undefined;
 }) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
@@ -1414,6 +1416,7 @@ export const InboxFeedBar = memo(function InboxFeedBar({
       <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
+        {subjectMenu === undefined ? null : stackBarMenu(subjectMenu, rail)}
         {menu === undefined ? null : stackBarMenu(menu, rail)}
       </Stack.Toolbar>
     </>
