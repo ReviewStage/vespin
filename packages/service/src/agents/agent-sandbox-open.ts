@@ -897,13 +897,14 @@ export const putAwaySandbox = (
         );
 
         if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
-        yield* restore(api.delete(place.name));
+        const displaced = saved.replaced !== savedAs ? saved.replaced : undefined;
 
-        if (saved.replaced !== undefined && saved.replaced !== savedAs) {
-          yield* restore(releasedSnapshot(api, saved.replaced));
-        }
+        const displacedReleased = Effect.andThen(
+          displaced === undefined ? Effect.void : restore(releasedSnapshot(api, displaced)),
+          restore(startSnapshotReleased(api, recorded.agentId)),
+        );
 
-        yield* restore(startSnapshotReleased(api, recorded.agentId));
+        yield* restore(api.delete(place.name)).pipe(Effect.ensuring(displacedReleased));
       }),
     );
   }).pipe(Effect.withSpan("web/sandboxPutAway"));
