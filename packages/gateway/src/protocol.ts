@@ -14,8 +14,6 @@ export const GATEWAY_METHOD = {
   ACCOUNT_LATER_HOLD: "account.laterHold",
   ACCOUNT_LATER_UNHOLD: "account.laterUnhold",
   TERMINALS_LIST: "terminals.list",
-  TERMINALS_CREATE: "terminals.create",
-  TERMINALS_RENAME: "terminals.rename",
   TERMINALS_KILL: "terminals.kill",
   TERMINALS_RESUME: "terminals.resume",
   TERMINALS_CONNECT: "terminals.connect",

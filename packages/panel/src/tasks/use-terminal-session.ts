@@ -27,7 +27,7 @@ import {
 } from "react";
 import { askAct, tellAct } from "../act.js";
 import { tracedSend } from "../send-traces.js";
-import { type HeldAction, type HeldShell, nextShellTitle, TerminalsHeld } from "./terminal-held.js";
+import { type HeldAction, type HeldShell, nextLocalTitle, TerminalsHeld } from "./terminal-held.js";
 import { TERMINAL_STATE, TERMINAL_UNREACHED, type TerminalState } from "./terminal-model.js";
 import {
   SERVICE_UNREACHED,
@@ -71,22 +71,6 @@ export function useTerminalsOwner(account: string | undefined): void {
     sessions.own(account);
     held.own(account);
   }, [held, sessions, account]);
-}
-
-export function useHeldTerminalTabs(tabs: readonly TerminalStripTab[] | undefined): void {
-  const { held } = useContext(TerminalsContext);
-  const account = useWindowAccount();
-  useLayoutEffect(() => {
-    for (const tab of tabs ?? []) {
-      const shells = held.of(account, TERMINAL_KIND.CLOUD, tab.terminal);
-
-      if (shells.some((each) => each.shell === tab.shell)) continue;
-      held.set(account, TERMINAL_KIND.CLOUD, tab.terminal, [
-        ...shells,
-        { shell: tab.shell, title: tab.title },
-      ]);
-    }
-  }, [held, account, tabs]);
 }
 
 function cloudStateOf(
@@ -142,54 +126,17 @@ function refusedOrGone(refused: TerminalRefusal, onGone: () => void): TerminalSt
   return next ?? { kind: TERMINAL_STATE.CONNECTING };
 }
 
-function holdShellId(
-  held: TerminalsHeld,
-  account: string | undefined,
-  agentId: string,
-  shell: string,
-  terminal: string,
-): void {
-  held.set(
-    account,
-    TERMINAL_KIND.CLOUD,
-    agentId,
-    held
-      .of(account, TERMINAL_KIND.CLOUD, agentId)
-      .map((each) => (each.shell === shell ? { ...each, terminal } : each)),
-  );
-}
-
-function cloudLink(
-  held: TerminalsHeld,
-  account: string | undefined,
-  agentId: string,
-  shell: string,
-  onGone: () => void,
-): ShellLink {
+function cloudRunLink(agentId: string, onGone: () => void): ShellLink {
   return {
     agentId,
-    get readOnly() {
-      const found = held
-        .of(account, TERMINAL_KIND.CLOUD, agentId)
-        .find((each) => each.shell === shell);
-
-      return found?.action !== undefined;
-    },
-    open: async () => {
-      const made = await askAct(ACT_KIND.TERMINAL_CREATE, { agentId });
-
-      if ("failure" in made) return { state: refusedOrGone(made.failure, onGone) };
-      holdShellId(held, account, agentId, shell, made.terminal.id);
-
-      return { terminalId: made.terminal.id };
-    },
+    readOnly: true,
     attach: (terminalId, size) =>
       askAct(ACT_KIND.TERMINAL_ATTACH, { agentId, terminalId, ...size }).then(
         () => ({ asked: true }),
         () => ({ state: SERVICE_UNREACHED }),
       ),
     stateOf: cloudStateOf,
-    ended: (session) => session.replace(),
+    ended: () => undefined,
     resume: async () => {
       const resumed = await askAct(ACT_KIND.TERMINAL_RESUME, { agentId });
 
@@ -208,7 +155,7 @@ function cloudSession(
 ): TerminalSession {
   const found = held.of(account, TERMINAL_KIND.CLOUD, agentId).find((each) => each.shell === shell);
 
-  return new TerminalSession(cloudLink(held, account, agentId, shell, onGone), found?.terminal);
+  return new TerminalSession(cloudRunLink(agentId, onGone), found?.terminal);
 }
 
 function localLink(agentId: string): ShellLink {
@@ -311,17 +258,16 @@ function tabOf(kind: TerminalKind, agentId: string, held: HeldShell): ShellTab {
     : localTab(agentId, held.shell, held.title);
 }
 
-function mintedTab(
+function mintedLocalTab(
   held: TerminalsHeld,
   account: string | undefined,
-  kind: TerminalKind,
   agentId: string,
 ): ShellTab {
-  const shells = held.of(account, kind, agentId);
-  const made: HeldShell = { shell: crypto.randomUUID(), title: nextShellTitle(kind, shells) };
-  held.set(account, kind, agentId, [...shells, made]);
+  const shells = held.of(account, TERMINAL_KIND.LOCAL, agentId);
+  const made: HeldShell = { shell: crypto.randomUUID(), title: nextLocalTitle(shells) };
+  held.set(account, TERMINAL_KIND.LOCAL, agentId, [...shells, made]);
 
-  return tabOf(kind, agentId, made);
+  return tabOf(TERMINAL_KIND.LOCAL, agentId, made);
 }
 
 export function useTerminalTabSession(
@@ -372,37 +318,33 @@ export function useTerminalTabSession(
   return view;
 }
 
-export function useOpenTerminalTab(
-  kind: TerminalKind,
-  sidePanel: Pick<SidePanelControl, "onChoose" | "terminals" | "locals" | "viewedAt">,
+export function useOpenLocalTab(
+  sidePanel: Pick<SidePanelControl, "onChoose" | "locals" | "viewedAt">,
   onShown: () => void,
 ): (agentId: string, fresh: boolean) => void {
   const { held: kept } = useContext(TerminalsContext);
   const account = useWindowAccount();
-  const { onChoose, terminals, locals, viewedAt } = sidePanel;
+  const { onChoose, locals, viewedAt } = sidePanel;
 
   return useCallback(
     (agentId, fresh) => {
-      const held = kept.of(account, kind, agentId);
-
-      const open = (kind === TERMINAL_KIND.CLOUD ? terminals : locals).filter(
-        (tab) => shellOf(tab).agentId === agentId,
-      );
+      const held = kept.of(account, TERMINAL_KIND.LOCAL, agentId);
+      const open = locals.filter((tab) => tab.local === agentId);
 
       if (fresh || held.length === 0) {
-        onChoose(mintedTab(kept, account, kind, agentId));
+        onChoose(mintedLocalTab(kept, account, agentId));
       } else if (open.length > 0) {
         const at = (tab: ShellTab) =>
           viewedAt.find((each) => sameTab(each.tab, tab))?.at ?? Number.NEGATIVE_INFINITY;
 
         onChoose(open.reduce((latest, tab) => (at(tab) > at(latest) ? tab : latest)));
       } else {
-        for (const each of held) onChoose(tabOf(kind, agentId, each));
+        for (const each of held) onChoose(tabOf(TERMINAL_KIND.LOCAL, agentId, each));
       }
 
       onShown();
     },
-    [kind, kept, account, onChoose, terminals, locals, viewedAt, onShown],
+    [kept, account, onChoose, locals, viewedAt, onShown],
   );
 }
 

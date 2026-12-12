@@ -175,7 +175,7 @@ import {
   useSidePanel,
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
-import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
+import { useEndTerminalTab } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
 import { sayRestored } from "./version-restored.js";
@@ -873,7 +873,6 @@ export function useTasksTab(input: {
   );
 
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
-  useHeldTerminalTabs(stagedPanel?.terminals);
 
   const sidePanel = useSidePanel(
     stagedPanel,

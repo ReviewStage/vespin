@@ -375,7 +375,6 @@ interface HeldState extends Omit<SidePanelState, "tabs" | "tab" | "tasks" | "pin
   readonly terminals: readonly TerminalStripTab[];
   readonly locals: readonly LocalStripTab[];
   readonly openedCloudBrowsers: readonly string[];
-  readonly lastTerminals: Readonly<Record<string, string>>;
   readonly pullRequestViews: ByPullRequest<PullRequestView>;
   readonly tasks: Readonly<Record<string, TaskTabs>>;
   readonly pins: readonly PinnedTab[];
@@ -417,7 +416,6 @@ export interface SidePanelControl {
   pages: readonly OpenPage[];
   terminals: readonly TerminalStripTab[];
   locals: readonly LocalStripTab[];
-  lastTerminal: string | undefined;
   pullRequestViews: ByPullRequest<PullRequestView>;
   onPullRequestView: (tab: ChangesStripTab, view: PullRequestView) => void;
   strip: readonly SidePanelTab[];
@@ -745,20 +743,10 @@ function withTabHeld(
       return held.inboxThreads.some((each) => sameTab(each, tab))
         ? held
         : { ...held, inboxThreads: [...held.inboxThreads, tab] };
-    case STRIP_TAB_KIND.TERMINAL: {
-      const terminals = held.terminals.some((each) => sameTab(each, tab))
-        ? held.terminals
-        : [...held.terminals, tab];
-
-      const lastTerminals =
-        taskId !== undefined && held.lastTerminals[taskId] !== tab.terminal
-          ? { ...held.lastTerminals, [taskId]: tab.terminal }
-          : held.lastTerminals;
-
-      return terminals === held.terminals && lastTerminals === held.lastTerminals
+    case STRIP_TAB_KIND.TERMINAL:
+      return held.terminals.some((each) => sameTab(each, tab))
         ? held
-        : { ...held, terminals, lastTerminals };
-    }
+        : { ...held, terminals: [...held.terminals, tab] };
 
     case STRIP_TAB_KIND.LOCAL:
       return held.locals.some((each) => sameTab(each, tab))
@@ -1471,7 +1459,6 @@ function settled(state: SessionSidePanel): HeldState {
     terminals: [],
     locals: [],
     openedCloudBrowsers: state.openedCloudBrowsers ?? [],
-    lastTerminals: {},
     pullRequestViews: NO_PULL_REQUESTS_KEPT,
     tasks: currentTasks(state.tasks),
     pins: pins.flatMap(heldPin).toSorted((a, b) => b.at - a.at),
@@ -2392,7 +2379,6 @@ export function useSidePanel(
     pages: state.pages,
     terminals: heldTerminals,
     locals: heldLocals,
-    lastTerminal: place === undefined ? undefined : state.lastTerminals[place],
     pullRequestViews: state.pullRequestViews,
     onPullRequestView,
     files: filesHere,
