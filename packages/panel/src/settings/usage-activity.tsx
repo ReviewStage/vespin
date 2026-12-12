@@ -16,6 +16,8 @@ const WORDS = {
   CALENDAR_CAPTION: "Coding agents started each day over the past year.",
   WORKSPACE_WHOSE: "The workspace's",
   OWN_WHOSE: "Your",
+  MEMBER_WHOSE: "This member's",
+  memberWhose: (name: string) => (name.endsWith("s") ? `${name}'` : `${name}'s`),
   READ_FAILED: "Activity could not be read.",
 } as const;
 
@@ -102,11 +104,35 @@ export function MemberActivity({
 export function UsageActivitySection({
   workspaceId,
   manages,
+  member,
+  memberName,
 }: {
   workspaceId: string;
   manages: boolean;
+  member?: string | undefined;
+  memberName?: string | undefined;
 }): React.JSX.Element {
-  const activity = useQuery(billingActivityQuery(workspaceId, undefined, manages));
+  const activity = useQuery({
+    ...billingActivityQuery(workspaceId, undefined, manages),
+    enabled: member === undefined,
+  });
+
+  if (member !== undefined) {
+    return (
+      <SettingsSection
+        {...settingsSectionHead(SECTION.USAGE_ACTIVITY)}
+        caption={WORDS.CALENDAR_CAPTION}
+        frame={SETTINGS_SECTION_FRAME.NONE}
+      >
+        <MemberActivity
+          workspaceId={workspaceId}
+          manages={manages}
+          userId={member}
+          whose={memberName === undefined ? WORDS.MEMBER_WHOSE : WORDS.memberWhose(memberName)}
+        />
+      </SettingsSection>
+    );
+  }
 
   if (activity.data === undefined && activity.isError) {
     return (
