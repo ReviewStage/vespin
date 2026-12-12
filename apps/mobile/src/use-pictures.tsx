@@ -3,6 +3,7 @@ import {
   PRODUCT_PICTURE_KIND,
   type ProductPictureKind,
 } from "@repo/features/analytics";
+import { localFileAddress } from "@repo/features/picture-chips";
 import {
   PICTURE_OWNER,
   PICTURE_SOURCE_FAILURE,
@@ -21,8 +22,11 @@ import {
   type PictureEvents,
   PictureEventsProvider,
   type PictureSource,
+  type SaidPicture,
 } from "@repo/ui-native";
 import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Predicate } from "effect";
+import { randomUUID } from "expo-crypto";
 import { Image } from "expo-image";
 import {
   createContext,
@@ -33,10 +37,10 @@ import {
   useMemo,
   useState,
 } from "react";
-import { cachedPlayed } from "./cached-media.js";
+import { cachedPicture, cachedPlayed } from "./cached-media.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
-import { pictureFile } from "./picture-files.js";
+import { knownPictureFile, pictureFile, warmPictureFile } from "./picture-files.js";
 import { usePictureShownCount } from "./picture-shown.js";
 
 const PICTURE_QUERY = "picture-source";
@@ -134,7 +138,11 @@ function builtSource(
 
 function readAhead(view: PictureSourceView): void {
   if ("failure" in view || view.headers === undefined) return;
-  void Image.prefetch([view.uri], { cachePolicy: "memory-disk", headers: { ...view.headers } });
+  void Image.prefetch([view.uri], { cachePolicy: "memory-disk", headers: { ...view.headers } })
+    .then((ok) => {
+      if (ok) void warmPictureFile(view.uri);
+    })
+    .catch(() => undefined);
 }
 
 interface PicturesHeld {
@@ -222,6 +230,7 @@ export function PicturesProvider({
   const events = useMemo<PictureEvents>(
     () => ({
       shown: (uri, cache, loadedAt) => {
+        void warmPictureFile(uri);
         const pictureId = held.byUri.get(uri);
         const askedAt = pictureId === undefined ? undefined : held.askedAt.get(pictureId);
 
@@ -398,4 +407,128 @@ export function useAgentPictureFiles(
   });
 
   return files;
+}
+
+const NO_THUMBNAILS: ReadonlyMap<string, string> = new Map();
+
+const KEPT_PICTURE_PREFIX = "kept-picture";
+
+const DATA_PICTURE = /^data:([^;,]+);base64,(.+)$/u;
+
+function sourceUriOf(source: PictureSource | null | undefined): string | undefined {
+  if (source === null || source === undefined) return undefined;
+
+  return Predicate.isString(source) ? source : source.uri;
+}
+
+async function dataPictureFile(id: string, address: string): Promise<string | undefined> {
+  const match = DATA_PICTURE.exec(address);
+
+  if (match === null) return undefined;
+  const [, mediaType = "", base64 = ""] = match;
+
+  return cachedPicture(KEPT_PICTURE_PREFIX, id, mediaType, base64);
+}
+
+export function useKnownPictureThumbnails(
+  owner: PictureOwner,
+  ownerId: string,
+  pictures: ReadonlyMap<string, Pick<SaidPicture, "url" | "pictureId">> | undefined,
+): ReadonlyMap<string, string> {
+  const acts = useHostActs();
+  const client = useQueryClient();
+  const accountId = useAccountId();
+  const count = usePictureShownCount(PRODUCT_PICTURE_KIND.AGENT);
+  const scope = useMemo((): PictureScope => ({ owner, ownerId }), [owner, ownerId]);
+  const [resolved, setResolved] = useState<ReadonlyMap<string, string>>(NO_THUMBNAILS);
+
+  const known = useMemo((): ReadonlyMap<string, string> => {
+    if (pictures === undefined || pictures.size === 0) return NO_THUMBNAILS;
+    const found = new Map<string, string>();
+
+    for (const [name, picture] of pictures) {
+      const direct = localFileAddress(picture.url);
+
+      if (direct !== undefined) {
+        found.set(name, direct);
+        continue;
+      }
+
+      if (picture.pictureId === undefined) continue;
+      const uri = sourceUriOf(peekOf(client, acts, accountId, scope, picture.pictureId));
+
+      if (uri === undefined) continue;
+      const file = localFileAddress(uri) ?? knownPictureFile(uri);
+
+      if (file !== undefined) found.set(name, file);
+    }
+
+    return found.size === 0 ? NO_THUMBNAILS : found;
+  }, [pictures, client, acts, accountId, scope]);
+
+  useEffect(() => {
+    if (pictures === undefined || pictures.size === 0) {
+      setResolved(NO_THUMBNAILS);
+
+      return;
+    }
+
+    let live = true;
+
+    const record = (name: string, file: string | undefined) => {
+      if (!live || file === undefined) return;
+      setResolved((held) => (held.get(name) === file ? held : new Map(held).set(name, file)));
+    };
+
+    for (const [name, picture] of pictures) {
+      if (known.has(name)) continue;
+
+      if (picture.url !== undefined && DATA_PICTURE.test(picture.url)) {
+        void dataPictureFile(picture.pictureId ?? randomUUID(), picture.url).then((file) =>
+          record(name, file),
+        );
+        continue;
+      }
+
+      const { pictureId } = picture;
+
+      if (pictureId === undefined || accountId === undefined) continue;
+      const peeked = sourceUriOf(peekOf(client, acts, accountId, scope, pictureId));
+
+      if (peeked !== undefined && DATA_PICTURE.test(peeked)) {
+        void dataPictureFile(pictureId, peeked).then((file) => record(name, file));
+        continue;
+      }
+
+      const warm = peeked === undefined ? Promise.resolve(undefined) : warmPictureFile(peeked);
+
+      void warm
+        .then(
+          (file) =>
+            file ??
+            pictureFile(acts, paramsOf(scope, pictureId), count).then((downloaded) =>
+              DATA_PICTURE.test(downloaded) ? dataPictureFile(pictureId, downloaded) : downloaded,
+            ),
+        )
+        .then((file) => record(name, file))
+        .catch(() => undefined);
+    }
+
+    return () => {
+      live = false;
+    };
+  }, [pictures, known, acts, client, accountId, scope, count]);
+
+  return useMemo((): ReadonlyMap<string, string> => {
+    if (pictures === undefined || pictures.size === 0) return NO_THUMBNAILS;
+
+    if (resolved.size === 0) return known;
+    const merged = new Map(known);
+
+    for (const [name, file] of resolved) {
+      if (pictures.has(name) && !merged.has(name)) merged.set(name, file);
+    }
+
+    return merged;
+  }, [pictures, known, resolved]);
 }

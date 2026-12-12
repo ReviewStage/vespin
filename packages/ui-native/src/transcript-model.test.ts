@@ -17,6 +17,7 @@ import {
   managerThreadItems,
   NO_TOGGLES,
   saidFileNames,
+  saidPicturesByName,
   sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
@@ -364,6 +365,7 @@ describe("a member's picture in a Manager's chat", () => {
     expect(after.drawn).toBeUndefined();
     expect(after.pictures).toEqual([]);
     expect(after.wordPictures?.has("Picture 1")).toBe(true);
+    expect(saidPicturesByName(after).get("Picture 1")?.pictureId).toBe("picture-1");
   });
 });
 
