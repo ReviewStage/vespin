@@ -460,9 +460,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         const { instance, info, status } = found.value;
 
         if (status === SANDBOX_STATUS.RUNNING) {
-          yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
+          const kept = yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {}).pipe(
+            Effect.as(true),
+            Effect.catchIf(isGone, () => Effect.succeed(false)),
+          );
 
-          return { sandbox: openedOf(instance, info), created: false };
+          if (kept) return { sandbox: openedOf(instance, info), created: false };
         }
 
         yield* deleted(instance.instanceId);

@@ -33,6 +33,7 @@ export const MEMORY_CALL = {
   KILL: "kill",
   WRITE: "write",
   SNAPSHOT: "snapshot",
+  TOUCH: "touch",
 } as const;
 
 export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
@@ -708,6 +709,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions) {
           ? undefined
           : {
               extendLifetime: async (handle: MemoryHandle, ms: number) => {
+                refused(MEMORY_CALL.TOUCH, handle.name);
                 const record = upOf(handle);
                 record.expiresAt = now() + ms;
                 state.touched.push({ name: record.name, running: record.running });
