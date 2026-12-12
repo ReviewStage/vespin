@@ -1244,6 +1244,7 @@ export const listedAgentSchema = EffectSchema.Struct({
   workspaceId: agentPageSchema.fields.workspaceId,
   repository: agentPageSchema.fields.repository,
   settledAt: EffectSchema.optionalKey(countedNumber),
+  messagedAt: EffectSchema.optionalKey(countedNumber),
 });
 
 export type ListedAgent = typeof listedAgentSchema.Type;

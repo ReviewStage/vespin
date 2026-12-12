@@ -2471,6 +2471,7 @@ export function inboxTasksView(profile: string, list: ListedTasksView): ListedTa
             ...agent,
             workspaceId: task.workspaceId,
             repository: task.repository,
+            messagedAt: agent.createdAt,
             ...(agent.status === AGENT_STATUS.RUNNING ? undefined : { settledAt: agent.createdAt }),
           },
         ];

@@ -25,7 +25,7 @@ import { user } from "@repo/database/schemas/auth";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages, turns } from "@repo/database/schemas/storage";
 import { task } from "@repo/database/schemas/task";
-import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
+import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { TOPIC } from "@repo/database/sync/notification";
 import { agentSync, taskSync } from "@repo/database/sync/tables";
 import {
@@ -1373,6 +1373,116 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         assert.deepEqual(yield* worksForOf(outsider, workspaceId, asker), {
           agents: [0],
           worksFor: {},
+        });
+      }),
+  );
+
+  it.effect(
+    "stamp messagedAt on each agent from the reader's own non-withdrawn messages alone",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const reader = yield* openUser;
+        const teammate = yield* openUser;
+        const { id: taskId, workspaceId } = yield* startTask(reader, { name: "DMs" });
+        yield* joinWorkspace(workspaceId, teammate);
+
+        const manager = yield* openManagerAgent(reader, workspaceId);
+        const startedByManager = yield* openAgent(reader, { taskId }, 10_000);
+        const messagedCoder = yield* openAgent(reader, { taskId }, 20_000);
+
+        const readerAt = new Date(NOW - 5_000);
+        const teammateAt = new Date(NOW - 2_000);
+        const withdrawnAt = new Date(NOW - 1_000);
+
+        yield* db.insert(messages).values([
+          {
+            userId: reader,
+            conversationId: manager.conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Hi manager" }],
+            createdAt: readerAt,
+            placedAt: readerAt,
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: reader,
+          },
+          {
+            userId: reader,
+            conversationId: manager.conversationId,
+            seq: 2,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Teammate line" }],
+            createdAt: teammateAt,
+            placedAt: teammateAt,
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: teammate,
+          },
+          {
+            userId: reader,
+            conversationId: manager.conversationId,
+            seq: 3,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Withdrawn" }],
+            createdAt: withdrawnAt,
+            placedAt: withdrawnAt,
+            withdrawnAt,
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: reader,
+          },
+          {
+            userId: reader,
+            conversationId: startedByManager.conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Manager started this" }],
+            createdAt: readerAt,
+            placedAt: readerAt,
+            sender: MESSAGE_SENDER.AGENT,
+            senderAgentId: manager.id,
+          },
+          {
+            userId: reader,
+            conversationId: messagedCoder.conversationId,
+            seq: 1,
+            clientId: randomUUID(),
+            role: MESSAGE_ROLE.USER,
+            parts: [{ type: "text", text: "Direct ask" }],
+            createdAt: readerAt,
+            placedAt: readerAt,
+            sender: MESSAGE_SENDER.MEMBER,
+            senderUserId: reader,
+          },
+        ]);
+
+        const messagedBy = (userId: string) =>
+          Effect.map(liveRowsOf(userId), (rows) =>
+            Object.fromEntries(
+              [manager.id, startedByManager.id, messagedCoder.id].map((id) => {
+                const row = rows.agents.find((agent) => agent.id === id);
+
+                return [
+                  id,
+                  row === undefined ? undefined : listedAgentOf(row, true, undefined).messagedAt,
+                ];
+              }),
+            ),
+          );
+
+        expect(yield* messagedBy(reader)).toEqual({
+          [manager.id]: readerAt.getTime(),
+          [startedByManager.id]: undefined,
+          [messagedCoder.id]: readerAt.getTime(),
+        });
+
+        expect(yield* messagedBy(teammate)).toEqual({
+          [manager.id]: teammateAt.getTime(),
+          [startedByManager.id]: undefined,
+          [messagedCoder.id]: undefined,
         });
       }),
   );

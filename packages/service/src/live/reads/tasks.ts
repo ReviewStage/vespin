@@ -110,7 +110,12 @@ import { hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import { instantParam } from "../../sync/live-param.js";
 import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
-import { lastSettledAtIn, latestTurnOf, sessionEndedOf } from "../agent-standing.js";
+import {
+  lastSettledAtIn,
+  latestTurnOf,
+  readerMessagedAtIn,
+  sessionEndedOf,
+} from "../agent-standing.js";
 import { bindLiveRead, liveRowsStatement, outerJoined } from "../live-read-binding.js";
 import { lostReach, TASK_ADMISSION_TABLES } from "./task-reach.js";
 
@@ -349,6 +354,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         pinnedAt: outerJoined(agentPin.pinnedAt),
         readThrough: sql<Date>`coalesce(${agentRead.readThrough}, ${agentTable.createdAt})`,
         saidAt: agentTable.saidAt,
+        messagedAt: readerMessagedAtIn(agentTable.conversationId, userId),
         createdAt: agentTable.createdAt,
         cancelRequestedAt: latest.cancelRequestedAt,
         queuedAt: outerJoined(latest.queuedAt),
