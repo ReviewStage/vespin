@@ -14,6 +14,11 @@ describe("iosAppLinkTarget", () => {
       expected: "vespin://vespin.dev/stage/task/13410/agent/agent-1",
     },
     {
+      name: "a task-nested agent message",
+      address: "https://vespin.dev/stage/task/13410/agent/agent-1/message/msg-1",
+      expected: "vespin://vespin.dev/stage/task/13410/agent/agent-1/message/msg-1",
+    },
+    {
       name: "an agent on a local origin",
       address: "http://localhost:5199/personal/agent/agent-1?fixture=inbox",
       expected: "vespin://vespin.dev/personal/agent/agent-1",

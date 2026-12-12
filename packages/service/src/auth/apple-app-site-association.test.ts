@@ -51,6 +51,9 @@ describe("appleAppSiteAssociationApp", () => {
       const components = body.applinks.details[0]?.components ?? [];
 
       expect(components.some((component) => component["/"] === "/*/task/*/agent/*")).toBe(true);
+      expect(components.some((component) => component["/"] === "/*/task/*/agent/*/message/*")).toBe(
+        true,
+      );
     } finally {
       await dispose();
     }

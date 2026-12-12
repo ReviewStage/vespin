@@ -16,7 +16,11 @@ function aasaClaims(pathname: string): boolean {
 }
 
 describe("IOS_APP_LINK_COMPONENTS", () => {
-  it("claims task-nested agent links above the task-subpath exclusion", () => {
+  it("claims task-nested agent and message links above the task-subpath exclusion", () => {
+    const taskAgentMessageIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/task/*/agent/*/message/*" && component.exclude !== true,
+    );
+
     const taskAgentIndex = IOS_APP_LINK_COMPONENTS.findIndex(
       (component) => component["/"] === "/*/task/*/agent/*" && component.exclude !== true,
     );
@@ -25,9 +29,12 @@ describe("IOS_APP_LINK_COMPONENTS", () => {
       (component) => component["/"] === "/*/task/*/*" && component.exclude === true,
     );
 
+    expect(taskAgentMessageIndex).toBeGreaterThanOrEqual(0);
     expect(taskAgentIndex).toBeGreaterThanOrEqual(0);
+    expect(taskExcludeIndex).toBeGreaterThan(taskAgentMessageIndex);
     expect(taskExcludeIndex).toBeGreaterThan(taskAgentIndex);
     expect(aasaClaims("/stage/task/13410/agent/agent-1")).toBe(true);
+    expect(aasaClaims("/stage/task/13410/agent/agent-1/message/msg-1")).toBe(true);
     expect(aasaClaims("/stage/task/13410/versions")).toBe(false);
   });
 });
