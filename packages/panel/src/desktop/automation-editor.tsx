@@ -7,6 +7,7 @@ import {
   DRAFT_FIELD,
   type DraftDefaults,
   type DraftProblems,
+  defaultTargetForTrigger,
   draftNextRuns,
   draftProblems,
   draftTriggerChoice,
@@ -34,8 +35,9 @@ import {
 import {
   AUTOMATION_EDITOR_SECTION,
   AUTOMATION_EDITOR_WORDS,
-  AUTOMATION_TARGETS,
+  AUTOMATION_RUNNERS,
   AUTOMATION_TRIGGERS,
+  automationPromptPlaceholder,
   GITHUB_EVENTS,
   GITHUB_SENDERS,
   GITHUB_SWITCH_WORDS,
@@ -70,6 +72,7 @@ import {
   AUTOMATION_TRIGGER,
   type AutomationScope,
   type AutomationSummary,
+  type AutomationTargetKind,
   GITHUB_TRIGGER_EVENT,
   type GitHubTriggerEvent,
   type IntegrationTriggerFilters,
@@ -97,10 +100,9 @@ import {
   IRREVERSIBLE_WORDS,
   loadingWords,
   MCP_SERVER_LABEL,
-  noMatchWords,
   readFailedWords,
-  TERM,
 } from "@repo/features/words";
+import { isChiefOfStaff, isManager, managersFirst } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -111,10 +113,12 @@ import {
   Button,
   CHIP_LOOK,
   CHIP_WIDTH,
+  CHOICE_BAR_LOOK,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Chip,
   ChipName,
+  ChoiceBar,
   ChoiceList,
   CONFIRM_LOSS,
   ConfirmDialog,
@@ -142,6 +146,7 @@ import {
   SettingsControlSkeleton,
   SettingsRow,
   type SettingsRowSkeletonLayout,
+  SettingsRowsFold,
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
@@ -201,6 +206,7 @@ import { SelectRow } from "../settings/select-row.js";
 import { SwitchRow } from "../settings/switch-row.js";
 import { hiddenColumns, SHELL_ROOM, type ShellRoom } from "../shell-room.js";
 import { agentMenuRow, useAgentRowPlace } from "../tasks/agent-menu-row.js";
+import { agentName } from "../tasks/agent-model.js";
 import { AgentModelChip } from "../tasks/agent-model-chip.js";
 import type { MentionableAgent } from "../tasks/mention-picker.js";
 import { ModelMenu } from "../tasks/model-menu.js";
@@ -270,7 +276,6 @@ const TIME_ZONES = timeZoneNames();
 const NO_MATCH = {
   DAYS: "No days match",
   TIMES: "No times match",
-  AGENTS: noMatchWords(TERM.AGENT),
 } as const;
 
 const ACCEPTED: ActionResult = { status: ACTION_RESULT_STATUS.ACCEPTED };
@@ -741,22 +746,18 @@ function ScheduleRows({
 const PROMPT_ROWS = 5;
 
 const SCHEDULED_ROWS = {
-  [AUTOMATION_EDITOR_SECTION.SHARING]: [
-    { described: true, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
-    { described: true, controls: [SETTINGS_SKELETON_CONTROL.VALUE] },
-  ],
-  [AUTOMATION_EDITOR_SECTION.TRIGGER]: [
+  [AUTOMATION_EDITOR_SECTION.WHEN]: [
     { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
     { described: true, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
     { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
     { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
   ],
-  [AUTOMATION_EDITOR_SECTION.WHERE_IT_RUNS]: [
-    { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
-    { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
-    { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
-    { described: false, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
-    { described: false, controls: [SETTINGS_SKELETON_CONTROL.SWITCH] },
+  [AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT]: [
+    { described: true, controls: [SETTINGS_SKELETON_CONTROL.CHOICE] },
+    { described: true, controls: [SETTINGS_SKELETON_CONTROL.SELECT] },
+  ],
+  [AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED]: [
+    { described: true, controls: [SETTINGS_SKELETON_CONTROL.MORE] },
   ],
 } as const satisfies Record<string, readonly SettingsRowSkeletonLayout[]>;
 
@@ -1681,16 +1682,26 @@ const FIRST_RUN_ROW = "first-run";
 
 const FIRST_RUN_DETAIL = "Later runs are sent to it.";
 
+function managerRowDetail(agent: MentionableAgent): string | undefined {
+  if (agent.summary === undefined || !isManager(agent.summary)) return undefined;
+
+  const role = isChiefOfStaff(agent.summary)
+    ? AUTOMATION_EDITOR_WORDS.CHIEF_OF_STAFF_ROLE
+    : AUTOMATION_EDITOR_WORDS.MANAGER_ROLE;
+
+  return agent.archived === true ? `${role} · Archived` : role;
+}
+
 function AgentRow({
   draft,
   savedAgentId,
   choices,
-  onDraft,
+  onPickAgent,
 }: {
   draft: AutomationDraft;
   savedAgentId: string | null;
   choices: RunChoices;
-  onDraft: (patch: Partial<AutomationDraft>) => void;
+  onPickAgent: (agentId: string | null) => void;
 }): React.JSX.Element {
   const {
     agents,
@@ -1713,7 +1724,7 @@ function AgentRow({
   if (agents !== undefined && "failed" in agents) {
     return (
       <SettingsRow
-        label={<ReplayUnmask>Agent</ReplayUnmask>}
+        label={<ReplayUnmask>{AUTOMATION_EDITOR_WORDS.MANAGER}</ReplayUnmask>}
         description={<ReplayUnmask>{detail}</ReplayUnmask>}
         below={() => (
           <ReplayUnmask>
@@ -1729,26 +1740,52 @@ function AgentRow({
     );
   }
 
-  const offered = (agents?.agents ?? []).map((agent) =>
-    mentionableAgent(agent, known.tasks, drawn.models),
+  const offered = managersFirst(
+    (agents?.agents ?? []).map((agent) => mentionableAgent(agent, known.tasks, drawn.models)),
+    (agent) => agent.summary,
   );
 
   const searched = found?.map((agent) => mentionableAgent(agent, known.tasks, drawn.models));
 
+  const managerRow = (agent: MentionableAgent) => {
+    const row = agentMenuRow(agent, drawn);
+    const roleDetail = managerRowDetail(agent);
+
+    return {
+      ...row,
+      detail: roleDetail,
+      section: AUTOMATION_EDITOR_WORDS.MANAGERS_SECTION,
+      ...(roleDetail === undefined ? undefined : { terms: [row.label, roleDetail] }),
+      replayMasked: true,
+    };
+  };
+
+  const otherRow = (agent: MentionableAgent) => ({
+    ...agentMenuRow(agent, drawn),
+    section: AUTOMATION_EDITOR_WORDS.OTHER_AGENTS_SECTION,
+    replayMasked: true,
+  });
+
   const matched = new Set(
     matchingRows(
-      offered.map((agent) => agentMenuRow(agent, drawn)),
+      offered.map((agent) =>
+        agent.summary !== undefined && isManager(agent.summary)
+          ? managerRow(agent)
+          : otherRow(agent),
+      ),
       words,
     ).map((row) => row.id),
   );
 
-  const listed =
+  const listed = managersFirst(
     words === ""
       ? offered
       : [
           ...offered.filter((agent) => matched.has(agent.id)),
           ...(searched ?? []).filter((agent) => !matched.has(agent.id)),
-        ];
+        ],
+    (agent) => agent.summary,
+  );
 
   const kept =
     savedAgentId !== null && !offered.some((agent) => agent.id === savedAgentId)
@@ -1773,22 +1810,52 @@ function AgentRow({
 
   const chosenRow = chosen === undefined ? undefined : agentMenuRow(chosen, drawn);
 
+  const managers = listed.filter(
+    (agent) => agent.summary !== undefined && isManager(agent.summary),
+  );
+
+  const others = listed.filter((agent) => agent.summary === undefined || !isManager(agent.summary));
+
+  const shownOthers =
+    words !== ""
+      ? others
+      : managers.length === 0
+        ? others
+        : others.filter((agent) => agent.id === draft.agentId);
+
   const rows = [
-    ...(words !== "" ? [] : [{ id: FIRST_RUN_ROW, label: FIRST_RUN_LABEL }]),
+    ...managers.map(managerRow),
+    ...shownOthers.map(otherRow),
     ...(kept === undefined || words !== ""
       ? []
       : [
           keptRow === undefined
-            ? { id: kept, label: KEPT_AGENT_LABEL }
-            : { ...keptRow, replayMasked: true },
+            ? {
+                id: kept,
+                label: KEPT_AGENT_LABEL,
+                section: AUTOMATION_EDITOR_WORDS.OTHER_AGENTS_SECTION,
+              }
+            : {
+                ...keptRow,
+                section: AUTOMATION_EDITOR_WORDS.OTHER_AGENTS_SECTION,
+                replayMasked: true,
+              },
         ]),
-    ...listed.map((agent) => ({ ...agentMenuRow(agent, drawn), replayMasked: true })),
+    ...(words !== ""
+      ? []
+      : [
+          {
+            id: FIRST_RUN_ROW,
+            label: FIRST_RUN_LABEL,
+            section: AUTOMATION_EDITOR_WORDS.OTHER_AGENTS_SECTION,
+          },
+        ]),
   ];
 
   return (
     <PickerRow
       width={CHIP_WIDTH.MIN_FIELD}
-      label="Agent"
+      label={AUTOMATION_EDITOR_WORDS.MANAGER}
       labelReplayUnmasked
       detail={<ReplayUnmask>{detail}</ReplayUnmask>}
       replayUnmasked
@@ -1800,11 +1867,11 @@ function AgentRow({
             ? FIRST_RUN_LABEL
             : draft.agentId === kept
               ? KEPT_AGENT_LABEL
-              : "Choose an agent"
+              : AUTOMATION_EDITOR_WORDS.CHOOSE_MANAGER
       }
       valueIcon={chosenRow?.icon}
       rows={rows}
-      placeholder="Search agents"
+      placeholder={AUTOMATION_EDITOR_WORDS.SEARCH_MANAGERS}
       note={
         words !== "" ? (
           searchFailed ? (
@@ -1821,19 +1888,71 @@ function AgentRow({
           "No agents of this workspace work in it yet."
         ) : undefined
       }
-      noMatch={NO_MATCH.AGENTS}
+      noMatch={AUTOMATION_EDITOR_WORDS.NO_MANAGERS}
       onOpen={() => searchAgents("")}
       onSearch={searchAgents}
       onPick={(id) => {
         const agentId = id === FIRST_RUN_ROW ? null : id;
         setPicked(listed.find((agent) => agent.id === agentId));
-        onDraft({ agentId });
+        onPickAgent(agentId);
       }}
     />
   );
 }
 
-const targetOf = optionValue(AUTOMATION_TARGETS);
+function RepositoryRow({
+  draft,
+  taskBacked,
+  problems,
+  repositories,
+  onDraft,
+}: {
+  draft: AutomationDraft;
+  taskBacked: boolean;
+  problems: DraftProblems;
+  repositories: RepositoryChooser;
+  onDraft: (patch: Partial<AutomationDraft>) => void;
+}): React.JSX.Element {
+  const also = draft.alsoRepositories.filter((repository) => repository !== draft.repository);
+
+  return (
+    <SettingsRow
+      label={<ReplayUnmask>Repository</ReplayUnmask>}
+      description={
+        taskBacked ? (
+          <ReplayUnmask>Its task's repository.</ReplayUnmask>
+        ) : also.length === 0 ||
+          (draft.repository === null &&
+            draft.triggerKind !== AUTOMATION_TRIGGER.GITHUB) ? undefined : (
+          <ReplayUnmask>
+            Also works in <ReplayMask>{andList(also)}</ReplayMask>.
+          </ReplayUnmask>
+        )
+      }
+      error={inputProblem(problems[DRAFT_FIELD.REPOSITORY])}
+    >
+      {(control) =>
+        taskBacked ? null : (
+          <RepositoryChip
+            key={repositories.scope}
+            place={CHIP_PLACE.FIELD}
+            width={CHIP_WIDTH.MIN_FIELD}
+            describedBy={control["aria-describedby"]}
+            invalid={control["aria-invalid"]}
+            value={draft.repository}
+            chooser={repositories}
+            onChoose={(repository) => onDraft(withRepository(draft, repository))}
+            onClear={
+              draft.triggerKind === AUTOMATION_TRIGGER.GITHUB
+                ? undefined
+                : () => onDraft(withRepository(draft, null))
+            }
+          />
+        )
+      }
+    </SettingsRow>
+  );
+}
 
 function RunsGroup({
   draft,
@@ -1844,7 +1963,9 @@ function RunsGroup({
   problems,
   taskBacked,
   repositories,
-  slackOffered,
+  choices,
+  onTarget,
+  onPickAgent,
   onDraft,
 }: {
   draft: AutomationDraft;
@@ -1855,76 +1976,63 @@ function RunsGroup({
   problems: DraftProblems;
   taskBacked: boolean;
   repositories: RepositoryChooser;
-  slackOffered: boolean;
+  choices: RunChoices;
+  onTarget: (target: AutomationTargetKind) => void;
+  onPickAgent: (agentId: string | null) => void;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element {
-  const sameAgent = draft.target === AUTOMATION_TARGET.SAME_AGENT;
-
-  const choices = useRunChoices({
-    workspaceId: workspace?.id,
-    repository: draft.repository,
-    wantsAgents: sameAgent,
-  });
-
-  const also = draft.alsoRepositories.filter((repository) => repository !== draft.repository);
+  const runnerDetail = AUTOMATION_RUNNERS.find((each) => each.value === draft.target)?.detail;
+  const needsRepository = draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
 
   return (
-    <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHERE_IT_RUNS}</ReplayUnmask>}>
+    <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT}</ReplayUnmask>}>
       <SettingsRow
-        label={<ReplayUnmask>Repository</ReplayUnmask>}
+        label={<ReplayUnmask>{AUTOMATION_EDITOR_WORDS.RUNNER}</ReplayUnmask>}
         description={
-          taskBacked ? (
-            <ReplayUnmask>Its task's repository.</ReplayUnmask>
-          ) : also.length === 0 ||
-            (draft.repository === null &&
-              draft.triggerKind !== AUTOMATION_TRIGGER.GITHUB) ? undefined : (
-            <ReplayUnmask>
-              Also works in <ReplayMask>{andList(also)}</ReplayMask>.
-            </ReplayUnmask>
-          )
+          runnerDetail === undefined ? undefined : <ReplayUnmask>{runnerDetail}</ReplayUnmask>
         }
-        error={inputProblem(problems[DRAFT_FIELD.REPOSITORY])}
       >
-        {(control) =>
-          taskBacked ? null : (
-            <RepositoryChip
-              key={repositories.scope}
-              place={CHIP_PLACE.FIELD}
-              width={CHIP_WIDTH.MIN_FIELD}
-              describedBy={control["aria-describedby"]}
-              invalid={control["aria-invalid"]}
-              value={draft.repository}
-              chooser={repositories}
-              onChoose={(repository) => onDraft(withRepository(draft, repository))}
-              onClear={
-                draft.triggerKind === AUTOMATION_TRIGGER.GITHUB
-                  ? undefined
-                  : () => onDraft(withRepository(draft, null))
-              }
+        {() => (
+          <ReplayUnmask>
+            <ChoiceBar
+              label={AUTOMATION_EDITOR_WORDS.RUNNER}
+              look={CHOICE_BAR_LOOK.SEGMENTED}
+              value={draft.target}
+              items={AUTOMATION_RUNNERS.map((each) => ({ value: each.value, label: each.label }))}
+              onChange={onTarget}
             />
-          )
-        }
+          </ReplayUnmask>
+        )}
       </SettingsRow>
-      <SelectRow
-        width={CHIP_WIDTH.MIN_FIELD}
-        label={AUTOMATION_EDITOR_WORDS.RUNS_LAND_IN}
-        labelReplayUnmasked
-        value={draft.target}
-        options={AUTOMATION_TARGETS}
-        parse={targetOf}
-        onChange={(target) => onDraft({ target })}
-      />
       <RevealChoice value={draft.target}>
         {(target) =>
           target === AUTOMATION_TARGET.SAME_AGENT ? (
-            <AgentRow
-              draft={draft}
-              savedAgentId={savedAgentId}
-              choices={choices}
-              onDraft={onDraft}
-            />
+            <>
+              {needsRepository ? (
+                <RepositoryRow
+                  draft={draft}
+                  taskBacked={taskBacked}
+                  problems={problems}
+                  repositories={repositories}
+                  onDraft={onDraft}
+                />
+              ) : null}
+              <AgentRow
+                draft={draft}
+                savedAgentId={savedAgentId}
+                choices={choices}
+                onPickAgent={onPickAgent}
+              />
+            </>
           ) : (
             <>
+              <RepositoryRow
+                draft={draft}
+                taskBacked={taskBacked}
+                problems={problems}
+                repositories={repositories}
+                onDraft={onDraft}
+              />
               <ModelRow draft={draft} mine={mine} choices={choices} onDraft={onDraft} />
               <ServersRow
                 mine={mine}
@@ -1933,22 +2041,122 @@ function RunsGroup({
                 disabled={draft.disabledServers}
                 onSwitch={(disabledServers) => onDraft({ disabledServers })}
               />
-              <SwitchRow
-                label={AUTOMATION_EDITOR_WORDS.MARK_DONE}
-                labelReplayUnmasked
-                checked={draft.archiveSuccessful}
-                onChange={(archiveSuccessful) => onDraft({ archiveSuccessful })}
-              />
             </>
           )
         }
       </RevealChoice>
+    </SettingsSection>
+  );
+}
+
+function DeliveryAndAdvancedSection({
+  draft,
+  automation,
+  offersOwner,
+  owners,
+  mine,
+  maker,
+  workspace,
+  slackOffered,
+  onDraft,
+}: {
+  draft: AutomationDraft;
+  automation: AutomationSummary | undefined;
+  offersOwner: boolean;
+  owners: readonly { value: AutomationScope; label: string }[];
+  mine: boolean;
+  maker: Actor;
+  workspace: Workspace | undefined;
+  slackOffered: boolean;
+  onDraft: (patch: Partial<AutomationDraft>) => void;
+}): React.JSX.Element | null {
+  const startsNewAgent = draft.target === AUTOMATION_TARGET.NEW_AGENT;
+  const hasAdvanced = offersOwner || startsNewAgent;
+
+  if (!slackOffered && !hasAdvanced) return null;
+
+  const headLabel = offersOwner
+    ? AUTOMATION_EDITOR_WORDS.SHARING_AND_ADVANCED
+    : AUTOMATION_EDITOR_WORDS.ADVANCED;
+
+  const ownerSummary =
+    draft.owner === AUTOMATION_SCOPE.WORKSPACE ? (
+      <ReplayMask>{workspace?.name ?? "Workspace"}</ReplayMask>
+    ) : (
+      automationOwnerName(AUTOMATION_SCOPE.PERSONAL, undefined, mine)
+    );
+
+  const archiveSummary = `${AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS}: ${
+    draft.archiveSuccessful ? "On" : "Off"
+  }`;
+
+  const summaryDetail = (
+    <ReplayUnmask>
+      {offersOwner && startsNewAgent ? (
+        <>
+          {ownerSummary} · {archiveSummary}
+        </>
+      ) : offersOwner ? (
+        ownerSummary
+      ) : (
+        archiveSummary
+      )}
+    </ReplayUnmask>
+  );
+
+  return (
+    <SettingsSection
+      title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}</ReplayUnmask>}
+    >
       {slackOffered ? (
         <SwitchRow
           label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
           labelReplayUnmasked
           checked={draft.slackDelivery}
           onChange={(slackDelivery) => onDraft({ slackDelivery })}
+        />
+      ) : null}
+      {hasAdvanced ? (
+        <SettingsRowsFold
+          label={headLabel}
+          head={(chevron) => (
+            <SettingsRow
+              label={<ReplayUnmask>{headLabel}</ReplayUnmask>}
+              description={summaryDetail}
+              end={() => chevron}
+            />
+          )}
+          rows={
+            <>
+              {offersOwner ? (
+                <>
+                  <OwnerRow
+                    owner={draft.owner}
+                    owners={owners}
+                    mine={mine}
+                    workspace={workspace}
+                    onOwner={(owner) => onDraft({ owner })}
+                  />
+                  {automation === undefined ? null : (
+                    <MakerRow maker={maker} at={automation.createdAt} />
+                  )}
+                </>
+              ) : null}
+              {startsNewAgent ? (
+                <SwitchRow
+                  label={AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS}
+                  labelReplayUnmasked
+                  detail={
+                    <ReplayUnmask>
+                      {AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS_DETAIL}
+                    </ReplayUnmask>
+                  }
+                  checked={draft.archiveSuccessful}
+                  onChange={(archiveSuccessful) => onDraft({ archiveSuccessful })}
+                />
+              ) : null}
+            </>
+          }
         />
       ) : null}
     </SettingsSection>
@@ -1972,6 +2180,9 @@ function EditorForm({
   savedAgentId,
   sentry,
   slackBot,
+  followRunnerDefault,
+  onTarget,
+  onPickAgent,
   onDraft,
   onUnreadable,
   onSave,
@@ -1988,11 +2199,38 @@ function EditorForm({
   savedAgentId: string | null;
   sentry: SentryOffer;
   slackBot: boolean | undefined;
+  followRunnerDefault: boolean;
+  onTarget: (target: AutomationTargetKind) => void;
+  onPickAgent: (agentId: string | null) => void;
   onDraft: (patch: Partial<AutomationDraft>) => void;
   onUnreadable: (words: string | undefined) => void;
   onSave: () => void;
 }): React.JSX.Element {
   const choice = draftTriggerChoice(draft);
+  const sameAgent = draft.target === AUTOMATION_TARGET.SAME_AGENT;
+  const showsRepository = !sameAgent || draft.triggerKind === AUTOMATION_TRIGGER.GITHUB;
+
+  const choices = useRunChoices({
+    workspaceId: workspace?.id,
+    repository: showsRepository ? draft.repository : null,
+    wantsAgents: sameAgent,
+  });
+
+  const draftedAgent = useListedAgent(draft.agentId);
+
+  const chosenAgent =
+    draft.agentId === null
+      ? undefined
+      : ((choices.agents !== undefined && !("failed" in choices.agents)
+          ? choices.agents.agents.find((agent) => agent.id === draft.agentId)
+          : undefined) ??
+        choices.found?.find((agent) => agent.id === draft.agentId) ??
+        draftedAgent);
+
+  const chosenManagerName =
+    chosenAgent === undefined ? undefined : agentName(chosenAgent, choices.models);
+
+  const promptPlaceholder = automationPromptPlaceholder(draft.target, chosenManagerName);
 
   const typeChoices = AUTOMATION_TRIGGERS.map((trigger) => ({
     ...trigger,
@@ -2028,21 +2266,11 @@ function EditorForm({
     { value: AUTOMATION_SCOPE.WORKSPACE, label: workspaceName },
   ] as const;
 
+  const slackOffered = slackBot === true || automation?.slackDelivery === true;
+
   return (
     <AutomationForm>
-      {offersOwner ? (
-        <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.SHARING}</ReplayUnmask>}>
-          <OwnerRow
-            owner={draft.owner}
-            owners={owners}
-            mine={mine}
-            workspace={workspace}
-            onOwner={(owner) => onDraft({ owner })}
-          />
-          {automation === undefined ? null : <MakerRow maker={maker} at={automation.createdAt} />}
-        </SettingsSection>
-      ) : null}
-      <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.TRIGGER}</ReplayUnmask>}>
+      <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHEN}</ReplayUnmask>}>
         <SelectRow
           width={CHIP_WIDTH.MIN_FIELD}
           label="Type"
@@ -2055,7 +2283,7 @@ function EditorForm({
               ? undefined
               : inputProblem(problems[DRAFT_FIELD.SCHEDULE])
           }
-          onChange={(picked) => onDraft(withTriggerChoice(draft, picked))}
+          onChange={(picked) => onDraft(withTriggerChoice(draft, picked, followRunnerDefault))}
         />
         <RevealChoice value={choice}>
           {(kind) =>
@@ -2109,6 +2337,20 @@ function EditorForm({
           }
         </RevealChoice>
       </SettingsSection>
+      <RunsGroup
+        draft={draft}
+        mine={mine}
+        maker={maker}
+        savedAgentId={savedAgentId}
+        workspace={workspace}
+        problems={problems}
+        taskBacked={taskBacked}
+        repositories={repositories}
+        choices={choices}
+        onTarget={onTarget}
+        onPickAgent={onPickAgent}
+        onDraft={onDraft}
+      />
       <SettingsSection
         title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.PROMPT}</ReplayUnmask>}
         frame={SETTINGS_SECTION_FRAME.NONE}
@@ -2119,6 +2361,7 @@ function EditorForm({
             repository={draft.repository}
             disabledServers={draft.disabledServers}
             label="Prompt"
+            placeholder={promptPlaceholder}
             rows={PROMPT_ROWS}
             value={draft.prompt}
             invalid={problems[DRAFT_FIELD.PROMPT] !== undefined}
@@ -2132,16 +2375,15 @@ function EditorForm({
           </ErrorState>
         )}
       </SettingsSection>
-      <RunsGroup
+      <DeliveryAndAdvancedSection
         draft={draft}
+        automation={automation}
+        offersOwner={offersOwner}
+        owners={owners}
         mine={mine}
         maker={maker}
-        savedAgentId={savedAgentId}
         workspace={workspace}
-        problems={problems}
-        taskBacked={taskBacked}
-        repositories={repositories}
-        slackOffered={slackBot === true || automation?.slackDelivery === true}
+        slackOffered={slackOffered}
         onDraft={onDraft}
       />
     </AutomationForm>
@@ -2216,15 +2458,13 @@ function EditorSkeleton({ offersOwner }: { offersOwner: boolean }): React.JSX.El
       <AutomationSetup>
         <Skeleton kind={SKELETON_KIND.CONTROL} />
         <AutomationForm>
-          {offersOwner ? (
-            <SettingsSection
-              title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.SHARING}</ReplayUnmask>}
-            >
-              <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.SHARING]} />
-            </SettingsSection>
-          ) : null}
-          <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.TRIGGER}</ReplayUnmask>}>
-            <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.TRIGGER]} />
+          <SettingsSection title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHEN}</ReplayUnmask>}>
+            <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.WHEN]} />
+          </SettingsSection>
+          <SettingsSection
+            title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT}</ReplayUnmask>}
+          >
+            <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.WHO_RUNS_IT]} />
           </SettingsSection>
           <SettingsSection
             title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.PROMPT}</ReplayUnmask>}
@@ -2232,11 +2472,15 @@ function EditorSkeleton({ offersOwner }: { offersOwner: boolean }): React.JSX.El
           >
             <PromptSkeleton />
           </SettingsSection>
-          <SettingsSection
-            title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.WHERE_IT_RUNS}</ReplayUnmask>}
-          >
-            <SettingsRowsSkeleton rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.WHERE_IT_RUNS]} />
-          </SettingsSection>
+          {offersOwner ? (
+            <SettingsSection
+              title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}</ReplayUnmask>}
+            >
+              <SettingsRowsSkeleton
+                rows={SCHEDULED_ROWS[AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED]}
+              />
+            </SettingsSection>
+          ) : null}
         </AutomationForm>
       </AutomationSetup>
     </SkeletonRegion>
@@ -2395,6 +2639,7 @@ export function AutomationEditor({
     const blank = {
       ...automationDraft(undefined, defaults),
       repository: repositories.recent()[0] ?? null,
+      target: defaultTargetForTrigger(TRIGGER_CHOICE.SCHEDULE),
     };
 
     if (target !== undefined) {
@@ -2405,6 +2650,12 @@ export function AutomationEditor({
   });
 
   const [draft, setDraft] = useState(start);
+
+  const [runnerChosen, setRunnerChosen] = useState(
+    automation !== undefined || target !== undefined || preset !== undefined,
+  );
+
+  const followRunnerDefault = automation === undefined && !runnerChosen;
   const [shownProblems, setShownProblems] = useState(false);
   const saving = useAsyncAction(rejectionWords);
   const starting = useAsyncAction(rejectionWords);
@@ -2449,6 +2700,16 @@ export function AutomationEditor({
     setDraft((was) => ({ ...was, ...patch }));
     saving.clear();
     starting.clear();
+  };
+
+  const chooseTarget = (next: AutomationTargetKind) => {
+    setRunnerChosen(true);
+    editDraft({ target: next });
+  };
+
+  const pickAgent = (agentId: string | null) => {
+    setRunnerChosen(true);
+    editDraft({ agentId });
   };
 
   const landed = (answer: AutomationWriteAnswer): string | undefined => {
@@ -2624,6 +2885,9 @@ export function AutomationEditor({
             savedAgentId={savedAgentId}
             sentry={sentry}
             slackBot={slackBot}
+            followRunnerDefault={followRunnerDefault}
+            onTarget={chooseTarget}
+            onPickAgent={pickAgent}
             onDraft={editDraft}
             onUnreadable={setUnreadable}
             onSave={save}
