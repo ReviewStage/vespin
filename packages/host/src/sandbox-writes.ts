@@ -1,5 +1,4 @@
 import type { WorkspaceCallResult } from "@repo/features";
-import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import type {
   RepositoryRunActions,
   RunAction,
@@ -8,7 +7,7 @@ import type {
 } from "@repo/features/workspace-sandbox-setup-wire";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import type { Refused, Written } from "@repo/sync";
-import { sameRepository } from "@repo/wire";
+import { type SandboxVcpus, sameRepository } from "@repo/wire";
 import { Effect } from "effect";
 import {
   type FetchedChange,

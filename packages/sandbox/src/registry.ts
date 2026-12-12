@@ -1,6 +1,20 @@
-import { DEFAULT_SANDBOX_PROVIDER, type DeviceArch, type SandboxProviderKey } from "@repo/wire";
+import {
+  DEFAULT_SANDBOX_PROVIDER,
+  type DeviceArch,
+  type SandboxProviderKey,
+  type SandboxVcpus,
+} from "@repo/wire";
 import type { Provider } from "computesdk";
-import { Context, type Duration, Effect, Layer } from "effect";
+import {
+  Cache,
+  Config,
+  Context,
+  Duration,
+  Effect,
+  Layer,
+  Schema,
+  SchemaTransformation,
+} from "effect";
 import {
   capabilitiesOf,
   computeSandbox,
@@ -62,7 +76,7 @@ interface SandboxEntryTerms {
 export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly open: (placement: SandboxPlacement) => Provider;
   readonly ids: SandboxIds;
-  readonly vcpus: number;
+  readonly vcpus: SandboxVcpus;
   readonly files: SandboxFileBytes;
   readonly commands?: NativeCommands;
   readonly sessionOf?: SandboxSessionReader;
@@ -94,9 +108,18 @@ export class SandboxRegistry extends Context.Service<SandboxRegistry, SandboxReg
 ) {}
 
 export interface SandboxRegistryOptions {
-  readonly deploymentDefault: SandboxProviderKey | undefined;
+  readonly deploymentDefault: SandboxProviderKey;
   readonly unextendedCap: Duration.Duration;
 }
+
+export type SandboxRegistryLayerOptions = Omit<SandboxRegistryOptions, "deploymentDefault">;
+
+const DEPLOYMENT_PROVIDER_CONFIG = "SANDBOX_PROVIDER";
+
+const DEVICE_SANDBOXES = {
+  CAPACITY: 1024,
+  KEPT_FOR: Duration.hours(1),
+} as const;
 
 function unregistered(provider: SandboxProviderKey): SandboxUnavailable {
   return new SandboxUnavailable({
@@ -136,23 +159,19 @@ function openedOver(
   });
 }
 
-function heldOr<K>(held: Map<K, SandboxService>, key: K, make: () => SandboxService) {
-  const standing = held.get(key);
-
-  if (standing !== undefined) return standing;
-  const made = make();
-  held.set(key, made);
-
-  return made;
-}
-
-export function sandboxRegistry(
+export const sandboxRegistry = Effect.fnUntraced(function* (
   entries: readonly SandboxRegistryEntry[],
   options: SandboxRegistryOptions,
-): SandboxRegistryService {
+) {
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   const clouds = new Map<SandboxProviderKey, SandboxService>();
-  const devices = new Map<SandboxProviderKey, Map<string, SandboxService>>();
+
+  const devices = yield* Cache.make({
+    capacity: DEVICE_SANDBOXES.CAPACITY,
+    timeToLive: DEVICE_SANDBOXES.KEPT_FOR,
+    lookup: ({ entry, placement }: { entry: SandboxRegistryEntry; placement: DevicePlacement }) =>
+      Effect.sync(() => openedOver(entry, placement, options)),
+  });
 
   const entryOf = (provider: SandboxProviderKey) =>
     Effect.suspend(() => {
@@ -161,35 +180,36 @@ export function sandboxRegistry(
       return entry === undefined ? Effect.fail(unregistered(provider)) : Effect.succeed(entry);
     });
 
+  const cloudOf = (entry: SandboxRegistryEntry, placement: CloudPlacement) => {
+    const standing = clouds.get(entry.key);
+
+    if (standing !== undefined) return standing;
+    const made = openedOver(entry, placement, options);
+    clouds.set(entry.key, made);
+
+    return made;
+  };
+
   const open = (placement: SandboxPlacement) =>
     Effect.flatMap(entryOf(placement.provider), (entry) => {
-      const make = () => openedOver(entry, placement, options);
-
       if (placement.kind === SANDBOX_PLACEMENT.DEVICE) {
-        const held = devices.get(entry.key) ?? new Map<string, SandboxService>();
-        devices.set(entry.key, held);
-
-        return Effect.succeed(heldOr(held, placement.deviceId, make));
+        return Cache.get(devices, { entry, placement });
       }
 
       return entry.cloudPlaceable
-        ? Effect.succeed(heldOr(clouds, entry.key, make))
+        ? Effect.sync(() => cloudOf(entry, placement))
         : Effect.fail(deviceOnly(entry.key));
     });
 
-  const cloudProviders = entries.flatMap((entry) => (entry.cloudPlaceable ? [entry.key] : []));
-  const asked = options.deploymentDefault;
-
   return {
-    deploymentDefault:
-      asked !== undefined && cloudProviders.includes(asked) ? asked : DEFAULT_SANDBOX_PROVIDER,
+    deploymentDefault: options.deploymentDefault,
     namespace: "",
-    cloudProviders,
+    cloudProviders: entries.flatMap((entry) => (entry.cloudPlaceable ? [entry.key] : [])),
     entry: (provider) => byKey.get(provider),
     cloud: (provider) => open({ kind: SANDBOX_PLACEMENT.CLOUD, provider, organizationId: "" }),
     open,
-  };
-}
+  } satisfies SandboxRegistryService;
+});
 
 export function guardedSandboxRegistry(
   registry: SandboxRegistryService,
@@ -226,41 +246,52 @@ const PREFERENCE_NEEDS = {
   [PUT_AWAY.PAUSE]: SANDBOX_CAPABILITY.PAUSE,
 } as const satisfies Record<PutAway, SandboxCapability>;
 
-function preferenceRefused(entry: SandboxProviderEntry): SandboxCapability | undefined {
+function preferenceRefused(entry: SandboxProviderEntry): SandboxUnsupported | undefined {
   if (entry.putAway === undefined) return undefined;
-  const needs = PREFERENCE_NEEDS[entry.putAway];
+  const capability = PREFERENCE_NEEDS[entry.putAway];
 
   return capabilitiesOf(
     entry.open(probedPlacement(entry)),
     (entry.commands ?? SHELL_TIER_COMMANDS).stdin,
-  )[needs]
+  )[capability]
     ? undefined
-    : needs;
+    : new SandboxUnsupported({ capability, provider: entry.key });
 }
 
 export function putAwayChecked(
   entries: readonly SandboxRegistryEntry[],
 ): Effect.Effect<readonly SandboxRegistryEntry[], SandboxUnsupported> {
-  for (const entry of entries) {
-    const capability = "service" in entry ? undefined : preferenceRefused(entry);
+  const refused = entries
+    .map((entry) => ("service" in entry ? undefined : preferenceRefused(entry)))
+    .find((each) => each !== undefined);
 
-    if (capability !== undefined) {
-      return Effect.fail(new SandboxUnsupported({ capability, provider: entry.key }));
-    }
-  }
+  return refused === undefined ? Effect.succeed(entries) : Effect.fail(refused);
+}
 
-  return Effect.succeed(entries);
+function deploymentProviderConfig(
+  entries: readonly SandboxRegistryEntry[],
+): Config.Config<SandboxProviderKey> {
+  const placeable = entries.flatMap((entry) => (entry.cloudPlaceable ? [entry.key] : []));
+
+  return Config.schema(
+    Schema.Trim.pipe(
+      Schema.decodeTo(Schema.Literals(placeable), SchemaTransformation.passthroughSupertype()),
+    ),
+    DEPLOYMENT_PROVIDER_CONFIG,
+  ).pipe(Config.withDefault(DEFAULT_SANDBOX_PROVIDER));
 }
 
 export function sandboxRegistryLayer<E, R>(
   entries: Effect.Effect<readonly SandboxRegistryEntry[], E, R>,
-  options: SandboxRegistryOptions,
-): Layer.Layer<SandboxRegistry, E, R> {
+  options: SandboxRegistryLayerOptions,
+): Layer.Layer<SandboxRegistry, E | SandboxUnsupported | Config.ConfigError, R> {
   return Layer.effect(
     SandboxRegistry,
-    entries.pipe(
-      Effect.flatMap((built) => Effect.orDie(putAwayChecked(built))),
-      Effect.map((built) => sandboxRegistry(built, options)),
-    ),
+    Effect.gen(function* () {
+      const built = yield* Effect.flatMap(entries, putAwayChecked);
+      const deploymentDefault = yield* deploymentProviderConfig(built);
+
+      return yield* sandboxRegistry(built, { ...options, deploymentDefault });
+    }),
   );
 }

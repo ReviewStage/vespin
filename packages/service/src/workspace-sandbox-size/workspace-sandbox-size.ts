@@ -4,10 +4,11 @@ import {
   readWorkspaceSandboxVcpus,
   setWorkspaceSandboxVcpus,
 } from "@repo/database/models/workspace-sandbox-size-store";
-import { type SandboxVcpus, sandboxMemoryGb } from "@repo/features/sandbox-size";
+import { sandboxMemoryGb } from "@repo/features/sandbox-size";
 import type { WorkspaceSandboxSizeAnswer } from "@repo/features/workspace-sandbox-size-wire";
 import { SANDBOX_LEASE_TTL, SandboxRegistry } from "@repo/sandbox";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import type { SandboxVcpus } from "@repo/wire";
 import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";

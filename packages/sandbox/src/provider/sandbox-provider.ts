@@ -1,12 +1,7 @@
 import { instabox } from "@computesdk/instabox";
 import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
-import {
-  DEVICE_ARCH,
-  SANDBOX_PROVIDER,
-  type SandboxProviderKey,
-  sandboxProviderOf,
-} from "@repo/wire";
+import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS } from "@repo/wire";
 import { Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
@@ -20,8 +15,6 @@ import {
 import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 
-const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
-
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
   open: () =>
@@ -30,7 +23,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
       daemonSsePort: false,
     }),
   ids: SANDBOX_IDS.LABELED,
-  vcpus: 2,
+  vcpus: SANDBOX_VCPUS.TWO,
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
@@ -50,7 +43,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.SAIL,
   open: () => sail({}),
   ids: SANDBOX_IDS.OPAQUE,
-  vcpus: 2,
+  vcpus: SANDBOX_VCPUS.TWO,
   vcpusOf: sailVcpusOf,
   files: sailFileBytes,
   snapshotProgressOf: sailSnapshotProgressOf,
@@ -67,7 +60,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
   open: () => instabox({ vault: false }),
   ids: SANDBOX_IDS.OPAQUE,
-  vcpus: 4,
+  vcpus: SANDBOX_VCPUS.FOUR,
   vcpusOf: instaboxVcpusOf,
   files: instaboxFileBytes,
   snapshotProgressOf: instaboxSnapshotProgressOf,
@@ -85,9 +78,3 @@ export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]>
   SAIL_SANDBOX_ENTRY,
   INSTABOX_SANDBOX_ENTRY,
 ]);
-
-export function deploymentSandboxProvider(
-  environment: Readonly<Record<string, string | undefined>>,
-): SandboxProviderKey | undefined {
-  return sandboxProviderOf(environment[DEPLOYMENT_PROVIDER_ENVIRONMENT]);
-}
