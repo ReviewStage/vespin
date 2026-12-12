@@ -19,7 +19,9 @@ import {
 } from "@repo/features/conversation-picture-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { escapeHtml, escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import {
@@ -38,7 +40,10 @@ import { type GitHubBearer, githubRead, readOptional } from "../../github/github
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
+import { formatRecordingEvidenceBlock } from "../recording-burn.js";
+import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
 import { chosenExtra, listedRepositories } from "./pull-request.js";
 import { beforeFooter, withoutFooter } from "./pull-request-footer.js";
 
@@ -149,7 +154,11 @@ function unreadableReason(input: UnparsedWireValue): string {
   return `Not written: line ${overlong + 1} is ${lengths[overlong]} characters, past the ${EVIDENCE_BOUNDS.MAX_LINE_CHARS} a line may hold. Shorten it to fit.`;
 }
 
-const DRAWN = { STILL: "still", RECORDING: "recording" } as const;
+const DRAWN = {
+  STILL: "still",
+  RECORDING: "recording",
+  RECORDING_GIF: "recording-gif",
+} as const;
 
 type Drawn = (typeof DRAWN)[keyof typeof DRAWN];
 
@@ -158,6 +167,7 @@ interface PostedFile {
   readonly name: string;
   readonly drawn: Drawn;
   readonly caption: string;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 const PullRequestSchema = Schema.Struct({
@@ -198,10 +208,6 @@ function unmarked(text: string): string {
   }
 }
 
-function linkText(text: string): string {
-  return unmarked(text).replace(/[[\]\\]/gu, (each) => `\\${each}`);
-}
-
 function fileAddress(fullName: string, number: number, name: string): string {
   return `https://github.com/${fullName}/blob/${ASSETS_BRANCH}/pr-${number}/${name}?raw=true`;
 }
@@ -216,6 +222,7 @@ function evidenceSection(
   lines: readonly string[],
   files: readonly PostedFile[],
   address: (name: string) => string,
+  vespinUrl: string | undefined,
 ): string {
   const stills = files.flatMap((each) =>
     each.drawn === DRAWN.STILL
@@ -226,8 +233,16 @@ function evidenceSection(
   );
 
   const recordings = files.flatMap((each) =>
-    each.drawn === DRAWN.RECORDING
-      ? [`▶ [Recording: ${linkText(each.caption)}](${address(each.name)})`]
+    each.drawn === DRAWN.RECORDING || each.drawn === DRAWN.RECORDING_GIF
+      ? [
+          formatRecordingEvidenceBlock({
+            caption: unmarked(each.caption),
+            mediaUrl: address(each.name),
+            vespinUrl,
+            marks: each.marks,
+            asGif: each.drawn === DRAWN.RECORDING_GIF,
+          }),
+        ]
       : [],
   );
 
@@ -264,9 +279,29 @@ function withEvidence(body: string, section: string): string {
     : footed;
 }
 
+const renderedGifOf = (
+  door: InboxSandboxDoor | undefined,
+  bytes: Uint8Array,
+  extension: string,
+  marks: readonly RecordingMark[],
+): Effect.Effect<Uint8Array | undefined> => {
+  if (door === undefined) return Effect.succeed(undefined);
+
+  return Effect.tryPromise(async () => {
+    const sandbox = await door();
+    const render = sandbox.renderRecordingGif;
+
+    if (render === undefined) return undefined;
+    const gif = await render({ bytes, extension, marks });
+
+    return gif !== null && gif.byteLength > 0 ? gif : undefined;
+  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+};
+
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
   target: ConversationTarget,
   input: EvidenceInput,
+  sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<
   Result.Result<readonly PostedFile[], string>,
   StoreFailure | BlobStoreFailure,
@@ -278,7 +313,7 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const shown = yield* readShownConversationPicture(target.conversationId, each.id);
 
     if (Option.isNone(shown)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
-    const { contentType, body, phone } = shown.value;
+    const { contentType, body, phone, marks } = shown.value;
     const recording = contentType === CONVERSATION_MEDIA_TYPE.WEBM && phone !== undefined;
     const type: ConversationMediaType = recording ? CONVERSATION_MEDIA_TYPE.MP4 : contentType;
 
@@ -287,15 +322,29 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
 
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
     const extension = MEDIA_EXTENSION[type];
+    const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
+
+    if (isVideo) {
+      const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);
+
+      if (gif !== undefined) {
+        files.push({
+          bytes: gif,
+          name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+          drawn: DRAWN.RECORDING_GIF,
+          caption: each.caption,
+          marks,
+        });
+        continue;
+      }
+    }
 
     files.push({
       bytes: bytes.value,
       name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
-      drawn:
-        type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM
-          ? DRAWN.RECORDING
-          : DRAWN.STILL,
+      drawn: isVideo ? DRAWN.RECORDING : DRAWN.STILL,
       caption: each.caption,
+      ...(isVideo && marks !== undefined ? { marks } : undefined),
     });
   }
 
@@ -499,6 +548,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
   agent: WithRepository<Agent>,
   input: EvidenceInput,
   extra: AgentRepositoryEntry | undefined,
+  sandbox: InboxSandboxDoor | undefined,
 ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
   const minted = yield* Effect.result(agentRepositoryToken(target, agent, extra?.repository));
 
@@ -523,7 +573,7 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
     return evidenceRejected(EVIDENCE_WORDS.NOT_YOURS);
   }
 
-  const files = yield* Effect.result(postedFiles(target, input));
+  const files = yield* Effect.result(postedFiles(target, input, sandbox));
 
   if (Result.isFailure(files)) {
     yield* logStoreFailure(files.failure);
@@ -535,8 +585,19 @@ const writeEvidence = /* @__PURE__ */ Effect.fn("web/writeEvidence")(function* (
 
   if (Result.isFailure(named)) return evidenceRejected(named.failure);
 
+  const vespinUrl = yield* workspaceStepOf(target.userId, agent.organizationId).pipe(
+    Effect.map((step) => linkOf({ kind: LINK_DESTINATION.AGENT, agentId: agent.id }, step)),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
+  );
+
   const sectionWith = (posted: readonly PostedFile[]) =>
-    evidenceSection(input.lines, posted, (name) => fileAddress(fullName, input.number, name));
+    evidenceSection(
+      input.lines,
+      posted,
+      (name) => fileAddress(fullName, input.number, name),
+      vespinUrl,
+    );
 
   if (
     withEvidence(read.success.value.body ?? "", sectionWith(named.success)).length >
@@ -564,6 +625,7 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
     target: ConversationTarget,
     agent: WithRepository<Agent>,
     input: UnparsedWireValue,
+    sandbox?: InboxSandboxDoor,
   ): Effect.fn.Return<EvidenceToolResult, never, CheckoutServices | DatabaseServices> {
     const read = readInput(input);
 
@@ -582,6 +644,6 @@ export const postPullRequestEvidence = /* @__PURE__ */ Effect.fn("web/postPullRe
       );
     }
 
-    return yield* writeEvidence(target, agent, read.success, chosen.success);
+    return yield* writeEvidence(target, agent, read.success, chosen.success, sandbox);
   },
 );
