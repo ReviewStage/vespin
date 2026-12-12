@@ -227,20 +227,6 @@ it.effect(
     }),
 );
 
-it.effect(
-  "a running sandbox found again loses its secret files older than ten minutes, and nothing else",
-  () =>
-    Effect.gen(function* () {
-      const box = boxOfAgedFiles();
-      const memory = memorySandbox({ run: box.run });
-      yield* memory.service.create(CREATE_ASK);
-
-      yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
-
-      assert.deepEqual([...box.left.keys()], FILES_LEFT);
-    }),
-);
-
 it.effect("the sweep never follows a secret folder replaced by a link to other work", () =>
   Effect.gen(function* () {
     const box = boxOfAgedFiles([["/workspace/old-work", 30]], {
@@ -248,9 +234,9 @@ it.effect("the sweep never follows a secret folder replaced by a link to other w
     });
 
     const memory = memorySandbox({ run: box.run });
-    yield* memory.service.create(CREATE_ASK);
+    const opened = yield* memory.service.create(CREATE_ASK);
 
-    yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+    yield* memory.service.snapshot(opened);
 
     assert.deepEqual([...box.left.keys()], ["/workspace/old-work"]);
   }),
@@ -274,25 +260,6 @@ it.effect("a snapshot is taken only once the stale secret files are gone", () =>
     yield* memory.service.snapshot(opened);
 
     assert.deepEqual(atSnapshot, [FILES_LEFT]);
-  }),
-);
-
-it.effect("a sweep the provider never answers holds a reopen for ten seconds at most", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox({
-      run: (command) => (command.ask.command === "find" ? new Promise(() => {}) : undefined),
-    });
-
-    yield* memory.service.create(CREATE_ASK);
-
-    const reopening = yield* Effect.forkChild(
-      memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }),
-    );
-
-    yield* TestClock.adjust(Duration.seconds(10));
-    const again = yield* Fiber.join(reopening);
-
-    assert.equal(again.created, false);
   }),
 );
 

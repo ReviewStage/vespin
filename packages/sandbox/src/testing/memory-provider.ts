@@ -237,10 +237,6 @@ function counter(prefix: string): () => string {
   };
 }
 
-function answered(stdout: string, exitCode = 0, stderr = ""): CommandResult {
-  return { stdout, stderr, exitCode, durationMs: 0 };
-}
-
 export function memoryCreatedAt(state: MemorySandboxState, now: number): number {
   state.started.last = Math.max(now, state.started.last + 1);
 

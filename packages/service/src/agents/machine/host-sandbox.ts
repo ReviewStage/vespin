@@ -1007,6 +1007,10 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     run: (target, ask) => ran(target, ask),
     start: (target, ask) =>
       Effect.gen(function* () {
+        if (ask.stdin === true) {
+          return yield* Effect.fail(unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN));
+        }
+
         const row = yield* targetRow(SANDBOX_CALL.CMD, target);
         const commandId = randomUUID();
         const user = "user" in ask ? ask.user : ask.sudo ? HOST_SANDBOX.ROOT : DEFAULT_USER.name;
@@ -1024,6 +1028,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
         return commandId;
       }),
+    commandInput: () => Effect.fail(unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN)),
     commandExit: (target, commandId, within = HOST_SANDBOX.EXIT_WAIT) =>
       exited(target, commandId, within),
     commandStderrTail: (target, commandId, secrets = []) =>

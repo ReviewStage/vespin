@@ -14,7 +14,7 @@ const SUDO_SET_NAMES: ReadonlySet<string> = new Set(["HOME", "USER", "LOGNAME"])
 
 export type CommandEnv = Readonly<Record<string, string>>;
 
-export function shellWord(word: string): string {
+function shellWord(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 

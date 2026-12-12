@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { cutText, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
@@ -11,7 +10,6 @@ import {
   type ProviderInstance,
 } from "computesdk";
 import { Cause, Clock, Data, Duration, Effect, Layer, Option, Predicate, Schema } from "effect";
-import { shellWord } from "./command-line.js";
 import {
   BOUND_PASSED_EXIT,
   COMMAND_SIGNAL,
@@ -562,7 +560,6 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       if (UP_STATUSES.has(status)) {
         yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
-        yield* staleFilesSwept(instance);
 
         return Option.some(openedOf(instance, info));
       }
