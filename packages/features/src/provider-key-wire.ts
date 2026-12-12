@@ -301,6 +301,7 @@ const KEY_PREFIX = {
 
 const TOKEN_CHAR = /[A-Za-z0-9_-]/u;
 const TOKEN_LINE = /^[A-Za-z0-9_-]+$/u;
+const TOKEN_ONLY_PASTE = /^sk-ant-oat[A-Za-z0-9_-]*(?:\s+[A-Za-z0-9_-]+)*$/u;
 const CLAUDE_SETUP_TOKEN_HEAD = /^sk-ant-oat[A-Za-z0-9_-]*/u;
 
 function stripTerminalEscapes(text: string): string {
@@ -354,6 +355,10 @@ function stripTerminalEscapes(text: string): string {
 
 function extractClaudeSetupToken(cleaned: string): string | undefined {
   if (!cleaned.includes(KEY_PREFIX.CLAUDE_SETUP_TOKEN)) return undefined;
+
+  const trimmedAll = cleaned.trim();
+
+  if (TOKEN_ONLY_PASTE.test(trimmedAll)) return trimmedAll.replace(/\s+/gu, "");
 
   const lines = cleaned.split(/\r?\n/u);
   let best: string | undefined;
@@ -450,9 +455,9 @@ export function validatePastedKey(
     readonly throughGateway?: boolean | undefined;
   },
 ): PastedKeyCheck {
-  const key = normalizePastedSecret(pasted);
-
   if (target.throughGateway === true) {
+    const key = pasted.replace(/\s/gu, "");
+
     if (key.length < GATEWAY_TOKEN_MIN_CHARS) {
       return { ok: false, reason: PASTED_KEY_REJECTION.TOO_SHORT };
     }
@@ -464,6 +469,7 @@ export function validatePastedKey(
     return { ok: true, key };
   }
 
+  const key = normalizePastedSecret(pasted);
   const detected = detectPastedKeyKind(key);
 
   if (
@@ -526,10 +532,9 @@ export function gatewayTokenHint(revealed: string): string {
   return revealed.length > HINT_TAIL_CHARS * 2 ? `…${revealed.slice(-HINT_TAIL_CHARS)}` : "…";
 }
 
-export const providerKeySaveRequestSchema = EffectSchema.Struct({
+const providerKeySaveRequestFields = {
   provider: providerSchema,
   kind: EffectSchema.optionalKey(providerKeyKindSchema),
-  key: pastedSecretSchema(GATEWAY_TOKEN_MIN_CHARS),
   subscriptionId: EffectSchema.optionalKey(subscriptionIdSchema),
   add: EffectSchema.optionalKey(EffectSchema.Boolean),
   baseUrl: EffectSchema.optionalKey(
@@ -537,7 +542,32 @@ export const providerKeySaveRequestSchema = EffectSchema.Struct({
       EffectSchema.String.check(EffectSchema.isMaxLength(GATEWAY_BASE_URL_MAX_CHARS)),
     ),
   ),
-});
+};
+
+export const providerKeySaveRequestSchema = EffectSchema.Struct({
+  ...providerKeySaveRequestFields,
+  key: EffectSchema.String,
+}).pipe(
+  EffectSchema.decodeTo(
+    EffectSchema.Struct({
+      ...providerKeySaveRequestFields,
+      key: EffectSchema.String.check(
+        EffectSchema.isMinLength(GATEWAY_TOKEN_MIN_CHARS),
+        EffectSchema.isMaxLength(PROVIDER_KEY_BOUNDS.MAX_KEY_CHARS),
+      ),
+    }),
+    SchemaTransformation.transform({
+      decode: (input) => ({
+        ...input,
+        key:
+          input.kind === PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN
+            ? normalizePastedSecret(input.key)
+            : input.key.replace(/\s/gu, ""),
+      }),
+      encode: (value) => value,
+    }),
+  ),
+);
 
 const subscriptionKindSchema = EffectSchema.Literals([
   PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,

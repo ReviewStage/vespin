@@ -27,7 +27,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 
 const WORDS = {
@@ -254,7 +254,7 @@ export function GeminiPlanLogin({
               rejectionStage: KEY_REJECTION_STAGE.SERVER,
               rejectionReason: standing.reason,
             },
-            { code: standing.reason },
+            refusalCause(standing.reason),
           )}
         />
         <Inline>
@@ -302,7 +302,7 @@ export function GeminiPlanLogin({
                 rejectionStage: KEY_REJECTION_STAGE.SERVER,
                 rejectionReason: GEMINI_PLAN_FAILURE_REASON.CODE_FAILED,
               },
-              { code: GEMINI_PLAN_FAILURE_REASON.CODE_FAILED },
+              refusalCause(GEMINI_PLAN_FAILURE_REASON.CODE_FAILED),
             )
           : undefined
       }

@@ -119,7 +119,7 @@ import { useConfirmAct } from "../confirm-act.js";
 import { copyThroughShell } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import { useRowDrag } from "../desktop/use-row-drag.js";
-import { confirmFailure, refusedShown } from "../failure-report.js";
+import { confirmFailure, refusalCause, refusedShown } from "../failure-report.js";
 import { providerKeysQuery, providerKeysRetryMutation } from "../live-reads.js";
 import { type PlanUsageMeters, planUsageMeters } from "../plan-usage.js";
 import { renameWrite } from "../rename-write.js";
@@ -418,6 +418,7 @@ function usePastedSecret({
       return;
     }
 
+    setPasted(checked.key);
     setRejection(undefined);
     setChecking(true);
     void sendProviderKeysSave(payload(checked.key)).then(
@@ -623,7 +624,7 @@ function CredentialPasteSteps({
                 rejectionStage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
                 rejectionReason: KEY_SAVE_FAILURE_REASON.INVALID_BASE_URL,
               },
-              { code: KEY_SAVE_FAILURE_REASON.INVALID_BASE_URL },
+              refusalCause(KEY_SAVE_FAILURE_REASON.INVALID_BASE_URL),
             )}
           >
             {(control) => (
@@ -662,11 +663,12 @@ function CredentialPasteSteps({
                 rejectionStage: secret.rejection.stage,
                 rejectionReason: secret.rejection.reason,
               },
-              { code: secret.rejection.reason },
+              refusalCause(secret.rejection.reason),
             )
       }
       value={secret.pasted}
       onChange={secret.change}
+      preservePastedLines={!throughGateway}
       onSave={(value) => {
         if (written.state === GATEWAY_BASE_URL_STATE.INVALID) setBaseUrlRefused(true);
         else secret.paste(value);

@@ -318,6 +318,15 @@ test("pasting an Anthropic API key into the Claude setup-token box shows actiona
       }),
     }),
   );
+
+  const warningCountBeforeRerender = warnings.length;
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+  expect(warnings.length).toBe(warningCountBeforeRerender);
+
   expect(surfaceEvents).toContainEqual({
     name: PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT,
     properties: {

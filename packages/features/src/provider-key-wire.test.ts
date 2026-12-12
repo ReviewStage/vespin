@@ -61,6 +61,31 @@ it("keeps validation strict for normal keys and truncated setup tokens", () => {
   );
 });
 
+it("joins space-separated token-only setup-token pastes and leaves opaque gateway tokens untouched", () => {
+  const spaced = `${SYNTHETIC_CLAUDE_SETUP_TOKEN.slice(0, 26)} ${SYNTHETIC_CLAUDE_SETUP_TOKEN.slice(26)}`;
+
+  expect(normalizePastedSecret(spaced)).toBe(SYNTHETIC_CLAUDE_SETUP_TOKEN);
+
+  const gatewayToken = "gw:prefix:sk-ant-oat01-fixture-segment-0000000000:suffix";
+
+  expect(
+    validatePastedKey(gatewayToken, {
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      kind: PROVIDER_KEY_KIND.API_KEY,
+      throughGateway: true,
+    }),
+  ).toEqual({ ok: true, key: gatewayToken });
+
+  const decodedGateway = EffectSchema.decodeUnknownSync(providerKeySaveRequestSchema)({
+    provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+    kind: PROVIDER_KEY_KIND.API_KEY,
+    key: gatewayToken,
+    baseUrl: "https://gateway.example.com",
+  });
+
+  expect(decodedGateway.key).toBe(gatewayToken);
+});
+
 it("classifies too_short, too_long, client_format_check, and wrong_kind mix-ups", () => {
   expect(
     validatePastedKey("short", {

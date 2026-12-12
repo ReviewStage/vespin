@@ -212,6 +212,7 @@ export function TextField({
   selectOnFocus = false,
   onEnter,
   onPasted,
+  preservePastedLines = false,
   size = TEXT_FIELD_SIZE.CONTROL,
   ground = TEXT_FIELD_GROUND.INPUT,
   end = TEXT_FIELD_END.NONE,
@@ -225,6 +226,7 @@ export function TextField({
     selectOnFocus?: boolean | undefined;
     onEnter?: (() => void) | undefined;
     onPasted?: ((value: string) => void) | undefined;
+    preservePastedLines?: boolean | undefined;
     size?: TextFieldSize | undefined;
     ground?: TextFieldGround | undefined;
     end?: TextFieldEnd | undefined;
@@ -250,6 +252,7 @@ export function TextField({
       {...entryAttributes(props)}
       value={props.value ?? ""}
       onPaste={
+        preservePastedLines &&
         onPasted !== undefined &&
         props.type !== TEXT_FIELD_TYPE.NUMBER &&
         !props.readOnly &&

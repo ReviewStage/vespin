@@ -102,6 +102,7 @@ export function PasteSteps({
   onSave,
   onEscape,
   beforeField,
+  preservePastedLines = false,
 }: {
   first: PasteFirstStep;
   fieldRef?: Ref<HTMLInputElement> | undefined;
@@ -118,6 +119,7 @@ export function PasteSteps({
   onSave: (value: string) => void;
   onEscape?: (() => void) | undefined;
   beforeField?: ReactNode;
+  preservePastedLines?: boolean | undefined;
 }): React.JSX.Element {
   const [firstDone, setFirstDone] = useState(false);
 
@@ -164,6 +166,7 @@ export function PasteSteps({
               if (!busy && !accepted) onSave(value);
             }}
             onPasted={onSave}
+            preservePastedLines={preservePastedLines}
             onEscape={onEscape}
           />
         </Step>

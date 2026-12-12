@@ -6,7 +6,10 @@ import {
   pastedKeyRejectionWords,
   tokenRejectionWords,
 } from "@repo/features/agent-credentials-model";
+import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
 import {
+  CREDENTIAL_SAVE_KIND,
+  KEY_REJECTION_STAGE,
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
   validatePastedKey,
@@ -32,7 +35,7 @@ import { Stack } from "expo-router";
 import { openBrowserAsync } from "expo-web-browser";
 import { useRef, useState } from "react";
 import { useCloseSheet } from "../close-sheet.js";
-import { useHostActs } from "../host/host-provider.js";
+import { useHostActs, useHostCount } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
 import { PASTE_KIND, type PasteKind } from "./agent-keys.js";
 
@@ -58,6 +61,7 @@ export function AgentKeyPaste({
 }) {
   const colors = useColors();
   const acts = useHostActs();
+  const count = useHostCount();
   const write = useWrite();
   const close = useCloseSheet();
   const [pasted, setPasted] = useState("");
@@ -80,6 +84,12 @@ export function AgentKeyPaste({
     const checked = validatePastedKey(trimmed, { provider, kind: keyKind });
 
     if (!checked.ok) {
+      count(PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT, {
+        provider,
+        credential_kind: token ? CREDENTIAL_SAVE_KIND.SETUP_TOKEN : CREDENTIAL_SAVE_KIND.API_KEY,
+        rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+        rejection_reason: checked.reason,
+      });
       save.refuse(pastedKeyRejectionWords({ provider, kind: keyKind }, checked));
 
       return;

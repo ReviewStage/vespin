@@ -215,6 +215,22 @@ export function refusalShown(
   return { words: refusal.words, failure: failureShown({ surface, cause: refusal.cause, about }) };
 }
 
+interface RefusalCause {
+  readonly code: string;
+}
+
+const REFUSAL_CAUSES = new Map<string, RefusalCause>();
+
+export function refusalCause(code: string): RefusalCause {
+  const existing = REFUSAL_CAUSES.get(code);
+
+  if (existing !== undefined) return existing;
+  const created: RefusalCause = { code };
+  REFUSAL_CAUSES.set(code, created);
+
+  return created;
+}
+
 export function refusedShown(
   words: ReactNode,
   surface: FailureSurface,

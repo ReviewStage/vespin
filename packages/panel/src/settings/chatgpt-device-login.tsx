@@ -35,7 +35,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
 import { copyThroughShell } from "../copy-feedback.js";
-import { refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 
 const WORDS = CHATGPT_DEVICE_WORDS;
@@ -217,7 +217,7 @@ export function ChatGptDeviceLogin({
             rejectionStage: KEY_REJECTION_STAGE.SERVER,
             rejectionReason: standing.reason,
           },
-          { code: standing.reason },
+          refusalCause(standing.reason),
         )}
       />
       <Inline>
