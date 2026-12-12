@@ -92,7 +92,7 @@ export function refused(code: AnsweredCode, retryable = false): ProviderRefusal 
   return { code, retryable };
 }
 
-export function errorWords(cause: unknown): string {
+function errorWords(cause: unknown): string {
   return cause instanceof Error ? cause.message : "";
 }
 
