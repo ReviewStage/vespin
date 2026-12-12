@@ -22,6 +22,7 @@ import {
 } from "@repo/database/models/agent-runner-record";
 import { forgetSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
+import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
@@ -36,6 +37,7 @@ import {
   SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxPlanLimit,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -115,12 +117,9 @@ import {
   recordedSandboxOpen,
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
-import {
-  launchDriveBuilt,
-  seedGoneForgotten,
-  seedStanding,
-  workspaceFolderOf,
-} from "../workspace-drive.js";
+import { seedGoneForgotten, seedStanding, workspaceFolderOf } from "../workspace-drive.js";
+import { seedBuilderLiveSince } from "../workspace-drive-build.js";
+import { DRIVE_BUILD_LIMIT } from "../workspace-drive-build-vocabulary.js";
 import {
   AgentMachine,
   type AgentMachineService,
@@ -316,6 +315,46 @@ const workspaceVcpusOf = (
       ),
     ),
   );
+
+function seedStillBuilding(minutes: number): string {
+  return `the workspace's seed is still building (started ${minutes} min ago) on the sandbox provider's last machine; the turn starts once it finishes`;
+}
+
+const SEED_BUILDER_UNREAD =
+  "the workspace's seed builder could not be read while the sandbox provider's machines are all in use; the turn tries again";
+
+const seedBuildAwaited = (api: SandboxService, agent: Agent, refused: SandboxPlanLimit) =>
+  Effect.gen(function* () {
+    const builder = yield* seedBuilderLiveSince(agent.organizationId).pipe(
+      Effect.provideService(Sandbox, api),
+      Effect.tapError((failure) =>
+        Effect.logWarning(`a turn's seed builder lookup failed: ${failure._tag}`),
+      ),
+      Effect.mapError(
+        () => new SandboxUnavailable({ retryable: true, detail: SEED_BUILDER_UNREAD }),
+      ),
+    );
+
+    if (Option.isNone(builder)) return yield* refused;
+    const startedAt = builder.value.getTime();
+    const now = yield* DateTime.nowAsDate;
+
+    yield* pushQueuedPickup(
+      { userId: agent.userId, conversationId: agent.conversationId },
+      new Date(startedAt + Duration.toMillis(DRIVE_BUILD_LIMIT)),
+    ).pipe(
+      Effect.catch((failure) =>
+        Effect.logWarning(`a turn waiting on the seed build kept its pickup: ${failure._tag}`),
+      ),
+    );
+
+    return yield* new SandboxUnavailable({
+      retryable: true,
+      detail: seedStillBuilding(
+        Math.floor(Duration.toMinutes(Duration.millis(now.getTime() - startedAt))),
+      ),
+    });
+  });
 
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
 
@@ -942,7 +981,10 @@ export function sandboxMachine(
         provider: agent.sandboxProvider ?? undefined,
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
         ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
-      }).pipe(Effect.provideService(Sandbox, api));
+      }).pipe(
+        Effect.provideService(Sandbox, api),
+        Effect.catchTag("SandboxPlanLimit", (refused) => seedBuildAwaited(api, agent, refused)),
+      );
 
       const opened = runningOf(sandbox);
 
@@ -1048,8 +1090,6 @@ export function sandboxMachine(
                 ),
               ),
             );
-
-      if (workspaceId !== undefined && source === undefined) yield* launchDriveBuilt(workspaceId);
 
       const hostSeed = yield* launchSeedOf(agent).pipe(
         Effect.catch((failure) =>
