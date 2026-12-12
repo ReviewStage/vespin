@@ -451,7 +451,6 @@ env:
 - takeScreenshot: agent-edit
 - tapOn: "Cancel"
 - assertNotVisible: "Editing message"
-- hideKeyboard
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
