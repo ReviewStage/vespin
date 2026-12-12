@@ -8,6 +8,7 @@ import { type DayRange, sameRange } from "@repo/features/day-range";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { encodeMention, MENTION_KIND, type Mention } from "@repo/features/mention-link";
 import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
 import {
@@ -45,7 +46,7 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
-import { formatEstimatedUsd, sumListPriceMicroUsd } from "./usage-format.js";
+import { formatEstimatedUsd, matchesProvider, sumListPriceMicroUsd } from "./usage-format.js";
 
 const BREAKDOWN = {
   MODEL: "model",
@@ -86,6 +87,8 @@ const WORDS = {
   UNTITLED: "Untitled agent",
   NONE: "No tokens",
   SHOW_EVERYONE: "Show everyone",
+  SHOW_ALL_PROVIDERS: "Show all providers",
+  RESET_FILTERS: "Reset filters",
   READING: "tokens",
   merged: (count: number) => `${formatCount(count)} merged`,
   cached: (share: string) => `${share} cached`,
@@ -299,14 +302,14 @@ function agentLines(
 }
 
 function memberLines(
-  answer: BillingTokensAnswer,
+  rows: readonly TokenRow[],
   activity: BillingActivityAnswer | undefined,
   named: Named,
   nameOf: (userId: string) => string,
 ): readonly ShareLine[] {
   const counts = new Map(activity?.members.map((row) => [row.userId, row]));
 
-  return totalsBy(answer.rows, (row) => row.userId).map(([userId, total]) => ({
+  return totalsBy(rows, (row) => row.userId).map(([userId, total]) => ({
     key: userId,
     mark: undefined,
     label: (
@@ -340,7 +343,7 @@ function linesOf(
     case BREAKDOWN.AGENT:
       return agentLines(answer, named, member);
     case BREAKDOWN.MEMBER:
-      return named.nameOf === undefined ? [] : memberLines(answer, activity, named, named.nameOf);
+      return named.nameOf === undefined ? [] : memberLines(rows, activity, named, named.nameOf);
   }
 }
 
@@ -382,30 +385,48 @@ function ShareRow({ line, total }: { line: ShareLine; total: number }): React.JS
 
 function NoTokensRow({
   memberName,
-  onResetMember,
+  providerName,
+  onResetFilters,
 }: {
   memberName: string | undefined;
-  onResetMember?: (() => void) | undefined;
+  providerName: string | undefined;
+  onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
-  if (memberName !== undefined) {
+  const filtered = memberName !== undefined || providerName !== undefined;
+
+  if (filtered) {
+    const label: ReactNode =
+      memberName !== undefined && providerName !== undefined ? (
+        <>
+          No {providerName} usage for <ReplayMask>{memberName}</ReplayMask> in these days
+        </>
+      ) : memberName !== undefined ? (
+        <>
+          No usage for <ReplayMask>{memberName}</ReplayMask> in these days
+        </>
+      ) : (
+        `No ${providerName} usage in these days`
+      );
+
+    const resetLabel =
+      memberName !== undefined && providerName !== undefined
+        ? WORDS.RESET_FILTERS
+        : memberName !== undefined
+          ? WORDS.SHOW_EVERYONE
+          : WORDS.SHOW_ALL_PROVIDERS;
+
     return (
-      <SettingsRow
-        label={
-          <>
-            No usage for <ReplayMask>{memberName}</ReplayMask> in these days
-          </>
-        }
-      >
+      <SettingsRow label={label}>
         {() =>
-          onResetMember === undefined ? (
+          onResetFilters === undefined ? (
             <SettingsRowValue>{formatCount(0)}</SettingsRowValue>
           ) : (
             <Button
               variant={BUTTON_VARIANT.SUBTLE}
               size={BUTTON_SIZE.COMPACT}
-              onClick={onResetMember}
+              onClick={onResetFilters}
             >
-              {WORDS.SHOW_EVERYONE}
+              {resetLabel}
             </Button>
           )
         }
@@ -427,9 +448,11 @@ export function UsageTokenBreakdown({
   manages,
   member,
   memberName,
+  provider,
+  providerName,
   answer,
   nameOf,
-  onResetMember,
+  onResetFilters,
 }: {
   workspaceId: string;
   workspaceStep: string;
@@ -437,9 +460,11 @@ export function UsageTokenBreakdown({
   manages: boolean;
   member?: string | undefined;
   memberName?: string | undefined;
+  provider?: ModelProvider | undefined;
+  providerName?: string | undefined;
   answer: BillingTokensAnswer | undefined;
   nameOf: ((userId: string) => string) | undefined;
-  onResetMember?: (() => void) | undefined;
+  onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
@@ -448,7 +473,9 @@ export function UsageTokenBreakdown({
   if (answer === undefined) return <UsageTokenBreakdownSkeleton />;
 
   const activityRead =
-    activity.data !== undefined && sameRange(activity.data, { from: answer.from, to: answer.to })
+    provider === undefined &&
+    activity.data !== undefined &&
+    sameRange(activity.data, { from: answer.from, to: answer.to })
       ? activity.data
       : undefined;
 
@@ -460,8 +487,10 @@ export function UsageTokenBreakdown({
 
   const breakdown = offered.includes(chosen) ? chosen : BREAKDOWN.MODEL;
 
-  const rows =
-    member === undefined ? answer.rows : answer.rows.filter((row) => row.userId === member);
+  const rows = answer.rows.filter(
+    (row) =>
+      (member === undefined || row.userId === member) && matchesProvider(row.model, provider),
+  );
 
   const lines = linesOf(
     breakdown,
@@ -493,7 +522,11 @@ export function UsageTokenBreakdown({
       }
     >
       {lines.length === 0 ? (
-        <NoTokensRow memberName={memberName} onResetMember={onResetMember} />
+        <NoTokensRow
+          memberName={memberName}
+          providerName={providerName}
+          onResetFilters={onResetFilters}
+        />
       ) : (
         lines.map((line) => <ShareRow key={line.key} line={line} total={total} />)
       )}

@@ -1,3 +1,5 @@
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatUsd } from "@repo/features/number-format";
 
 export const MICRO_USD_PER_USD = 1_000_000;
@@ -72,4 +74,13 @@ export function sumListPriceMicroUsd(
   }
 
   return priced ? total : null;
+}
+
+export function matchesProvider(
+  model: string | null,
+  provider: ModelProvider | undefined,
+): boolean {
+  if (provider === undefined) return true;
+
+  return model !== null && providerOf(catalogIdOf(model)) === provider;
 }
