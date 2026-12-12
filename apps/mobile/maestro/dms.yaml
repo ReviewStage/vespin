@@ -1,0 +1,83 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 30000
+      - assertVisible:
+          id: "agents-tab"
+          text: "DMs.*"
+      - assertNotVisible: "Pinned(, [0-9]+)?"
+      - assertNotVisible: "Managers(, [0-9]+)?"
+      - waitForAnimationToEnd
+      - assertVisible: "Release manager"
+      - assertNotVisible: "Send the weekly digest"
+      - takeScreenshot: dms-list
+      - tapOn:
+          id: "collapsed"
+      - extendedWaitUntil:
+          visible: "Send the weekly digest"
+          timeout: 10000
+      - assertVisible:
+          text: "Send the weekly digest"
+          below:
+            text: "Release manager"
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-expanded
+      - tapOn:
+          id: "expanded"
+      - extendedWaitUntil:
+          notVisible: "Send the weekly digest"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-folded
+      - scrollUntilVisible:
+          element: "Docs manager"
+          direction: DOWN
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-list-scrolled
+      - tapOn: "More"
+      - extendedWaitUntil:
+          visible: "New Manager"
+          timeout: 10000
+      - tapOn: "Show"
+      - extendedWaitUntil:
+          visible: "Unread only"
+          timeout: 10000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-menu-show
+      - tapOn: "Unread only"
+      - scrollUntilVisible:
+          element: "Chief of Staff"
+          direction: UP
+      - assertNotVisible: "Docs manager"
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-unread-only
+      - tapOn: "More"
+      - tapOn: "Show"
+      - tapOn: "All"
+      - extendedWaitUntil:
+          visible: "Docs manager"
+          timeout: 10000
+      - scrollUntilVisible:
+          element: "Release manager"
+          direction: DOWN
+      - tapOn: "Release manager"
+      - extendedWaitUntil:
+          visible: "Left before it ships.*"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-opened

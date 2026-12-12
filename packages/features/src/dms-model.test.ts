@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
-import { dmsOf } from "./dms-model.js";
+import { type DmRow, dmsOf, dmsShown } from "./dms-model.js";
 
 const READER = { userId: "user-ada", name: "Ada Lovelace" };
 
@@ -58,11 +58,12 @@ const AGENTS = [
   listed("archived", 97, { archivedAt: 98 }),
 ];
 
-function dms(needsYou: ReadonlyMap<string, number>) {
+function dms(needsYou: ReadonlyMap<string, number>, chief: ListedAgent = CHIEF) {
   return dmsOf({
     agents: AGENTS,
     managers: [RELEASE, DOCS],
-    chief: CHIEF,
+    chief,
+    taskManagers: new Map(),
     readerId: READER.userId,
     needsYou,
     taskById: new Map([
@@ -73,13 +74,19 @@ function dms(needsYou: ReadonlyMap<string, number>) {
   });
 }
 
-it("stands the Chief apart, then Managers and the agents working for the reader, newest message first", () => {
+function titles(rows: readonly DmRow[]): readonly string[] {
+  return rows.map((row) =>
+    [row.agent.title, ...row.nested.map((nested) => nested.agent.title)].join(" > "),
+  );
+}
+
+it("stands the Chief apart, then Managers with their agents under them and the reader's other agents, newest message first", () => {
   const listedDms = dms(new Map());
 
   expect({
     chief: listedDms.chief?.agent.title,
-    rows: listedDms.rows.map((row) => row.agent.title),
-  }).toEqual({ chief: "chief", rows: ["docs", "invites", "release", "ledger"] });
+    rows: titles(listedDms.rows),
+  }).toEqual({ chief: "chief", rows: ["docs", "release > invites", "ledger"] });
 });
 
 it("counts the Chief and each row that is unread or waits on the reader", () => {
@@ -90,4 +97,19 @@ it("counts the Chief and each row that is unread or waits on the reader", () => 
     ledgerNeedsYou: counted.rows.find((row) => row.agent.id === LEDGER.id)?.needsYou,
     unreadCount: counted.unreadCount,
   }).toEqual({ unread: ["docs", "ledger"], ledgerNeedsYou: 2, unreadCount: 3 });
+});
+
+it("keeps the Chief first, even read, and only the unread rows and the Managers over them when showing unread alone", () => {
+  const shown = dmsShown(
+    dms(
+      new Map([
+        [LEDGER.id, 2],
+        [INVITES.id, 1],
+      ]),
+      { ...CHIEF, readThrough: 95 },
+    ),
+    true,
+  );
+
+  expect(titles(shown)).toEqual(["chief", "docs", "release > invites", "ledger"]);
 });
