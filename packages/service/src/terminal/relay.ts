@@ -320,6 +320,7 @@ export function relayTerminal(
     const deviceLeft = yield* Effect.forkScoped(readDevice(device, fromDevice, held, overheld));
 
     const session: TerminalSession = {
+      sessionId: agent.sessionId,
       name: sandbox.sandboxName,
       sandboxSessionId: sandbox.sandboxSessionId,
     };

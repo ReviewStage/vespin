@@ -1,12 +1,13 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { unsentSandboxChargeIds } from "@repo/database/models/usage-charges";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import { BeforeSandboxDelete, SANDBOX_LEASE_TTL } from "@repo/sandbox";
+import { BeforeSandboxDelete, SANDBOX_LEASE_TTL, type SandboxDeleting } from "@repo/sandbox";
 import {
   type EndedSessions,
   type SandboxSession,
   SandboxSessions,
 } from "@repo/sandbox/vercel-usage";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { send } from "@vercel/queue";
 import {
   Array as Arr,
@@ -252,18 +253,20 @@ export const endedSessionsChargedOnDelete = Layer.effect(
     const queues = yield* UsageQueues;
     const sessions = yield* SandboxSessions;
 
-    return (name: string) =>
-      sessions.endedBeforeDelete(name).pipe(
-        Effect.flatMap(endedCharged),
-        Effect.provideContext(database),
-        Effect.provideService(UsageQueues, queues),
-        Effect.catchCause((cause) =>
-          Effect.logWarning(
-            `a deleted sandbox's sessions were not charged or sent: ${Cause.pretty(cause)}`,
-          ),
-        ),
-        Effect.asVoid,
-      );
+    return ({ name, provider }: SandboxDeleting) =>
+      provider !== SANDBOX_PROVIDER.VERCEL
+        ? Effect.void
+        : sessions.endedBeforeDelete(name).pipe(
+            Effect.flatMap(endedCharged),
+            Effect.provideContext(database),
+            Effect.provideService(UsageQueues, queues),
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                `a deleted sandbox's sessions were not charged or sent: ${Cause.pretty(cause)}`,
+              ),
+            ),
+            Effect.asVoid,
+          );
   }),
 );
 

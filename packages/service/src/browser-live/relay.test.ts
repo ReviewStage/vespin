@@ -15,7 +15,8 @@ import {
   type BrowserLiveClientMessage,
 } from "@repo/features/browser-live-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type Cause, Effect, Fiber, Option, Queue, Stream } from "effect";
+import { SandboxRegistry } from "@repo/sandbox";
+import { type Cause, Context, Effect, Fiber, Option, Queue, Stream } from "effect";
 import { expect } from "vitest";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
 import type { RelayFrame } from "../terminal/relay.js";
@@ -149,7 +150,7 @@ function liveBrowser(
       sandbox.api,
       fakeCdpDialer(peer),
       FAKE_IMAGE,
-      yield* Effect.context<DatabaseServices>(),
+      Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
     );
 
     return { peer, browser, commands };

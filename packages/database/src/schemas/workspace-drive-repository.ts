@@ -8,9 +8,15 @@ export const workspaceDriveRepository = pgTable(
     organizationId: text("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    namespace: text("namespace").notNull().default(""),
     repository: text("repository").notNull(),
     addedAt: timestamptz("added_at").notNull(),
     failure: text("failure"),
   },
-  (table) => [primaryKey({ columns: [table.organizationId, table.repository] })],
+  (table) => [
+    primaryKey({
+      columns: [table.organizationId, table.provider, table.namespace, table.repository],
+    }),
+  ],
 );

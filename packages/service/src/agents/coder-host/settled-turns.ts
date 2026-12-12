@@ -1,7 +1,7 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { type Agent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Context, Effect, Layer, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -42,13 +42,13 @@ export const settledTurnListenerReading = (
 ): Layer.Layer<
   SettledTurnListener,
   never,
-  HttpClient.HttpClient | GitHubApp | HostedEnvironment | SlackBot | Sandbox
+  HttpClient.HttpClient | GitHubApp | HostedEnvironment | SlackBot | SandboxRegistry
 > =>
   Layer.effect(
     SettledTurnListener,
     Effect.gen(function* () {
       const reach = yield* Effect.context<
-        HttpClient.HttpClient | GitHubApp | HostedEnvironment | SlackBot | Sandbox
+        HttpClient.HttpClient | GitHubApp | HostedEnvironment | SlackBot | SandboxRegistry
       >();
 
       const apns = yield* Effect.serviceOption(ApnsSender);

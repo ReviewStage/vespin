@@ -25,7 +25,7 @@ import {
   workspaceMemberRoleSchema,
   workspacePhotoSetRequestSchema,
 } from "@repo/features/workspace-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { SETTINGS_PAGE } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "@repo/wire";
@@ -76,7 +76,7 @@ import { setupCardPosted } from "./settings-tool.js";
 type SetupServices =
   | DatabaseServices
   | HttpClient.HttpClient
-  | Sandbox
+  | SandboxRegistry
   | GitHubApp
   | IntegrationConnect
   | SlackBot

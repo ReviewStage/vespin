@@ -17,8 +17,9 @@ import { getTestDB } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
-import { memorySandbox } from "@repo/sandbox/testing";
-import { Brand, Effect, Redacted, Result } from "effect";
+import { SandboxRegistry } from "@repo/sandbox";
+import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import { Brand, Context, Effect, Redacted, Result } from "effect";
 import { expect } from "vitest";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
 import { sandboxLifecycle } from "./sandbox-machine.js";
@@ -171,7 +172,11 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
     yield* Effect.promise(() => mkdir(home, { recursive: true }));
     const bin = yield* Effect.promise(() => shimmed(root));
     const { api, standing } = homeSandbox(root, bin, home);
-    const lifecycle = sandboxLifecycle(api, yield* Effect.context<DatabaseServices>());
+    const context = yield* Effect.context<DatabaseServices>();
+
+    const lifecycle = sandboxLifecycle(
+      Context.add(context, SandboxRegistry, sandboxRegistryOver(api)),
+    );
 
     const place = {
       machine: AGENT_MACHINE.VERCEL,

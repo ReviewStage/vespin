@@ -7,7 +7,7 @@ import { agentAtWork } from "@repo/features/agent-status";
 import { AGENT_CHAT, type AgentChatHold, type AgentSummary } from "@repo/features/agent-wire";
 import { SANDBOX_STATE, type SandboxState } from "@repo/features/terminal-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
 import {
@@ -16,7 +16,7 @@ import {
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { reachedAgentById } from "./agent-reach.js";
-import { withRecordedSandbox } from "./agent-sandbox-open.js";
+import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
 import { clearedAgent } from "./coder-host/clear.js";
 import { rewoundAgent } from "./coder-host/rewind.js";
 import { sandboxLetGo } from "./coder-host/runner-sessions.js";
@@ -58,7 +58,7 @@ export const deletedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
@@ -73,7 +73,7 @@ export const deletedStoppedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const { userId, agent } = yield* deletableAgentById(account, id);
   const retiring = yield* retiringReach(userId);
@@ -88,7 +88,7 @@ const deletedStopped = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   { readonly deleted: true; readonly txid: string },
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry
 > {
   const deleted = yield* hostedStoreOrUnavailable(
     deleteAgent(userId, agent.id, {
@@ -124,7 +124,7 @@ export const rewoundAgentById = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<
   AgentSummary,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
   const { userId, agent } = yield* reachedAgentById(account, id);
   yield* rewoundAgent(userId, agent, messageId, restoreFiles);
@@ -139,7 +139,7 @@ export const rewoundStoppedAgentById = /* @__PURE__ */ Effect.fnUntraced(functio
 ): Effect.fn.Return<
   AgentSummary,
   HostedRefusal,
-  DatabaseServices | HttpClient.HttpClient | Sandbox | AgentSandbox
+  DatabaseServices | HttpClient.HttpClient | SandboxRegistry | AgentSandbox
 > {
   const { userId, agent } = yield* reachedAgentById(account, id);
   const status = yield* statusOf(agent);
@@ -157,7 +157,11 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   account: string,
   id: string,
   hold?: AgentChatHold,
-): Effect.fn.Return<void, HostedRefusal, DatabaseServices | Sandbox | HttpClient.HttpClient> {
+): Effect.fn.Return<
+  void,
+  HostedRefusal,
+  DatabaseServices | SandboxRegistry | HttpClient.HttpClient
+> {
   const { agent } = yield* reachedAgentById(account, id);
 
   if (hold?.chat === AGENT_CHAT.HIDDEN) {
@@ -183,7 +187,7 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
   if (sessionId === undefined) {
     yield* Effect.logInfo("a chat beat found no session for its agent");
   } else {
-    const beaten = yield* withRecordedSandbox(sessionId, (sandboxName) =>
+    const beaten = yield* withPlacedRecordedSandbox(sessionId, (sandboxName) =>
       Effect.as(recordedSandboxBeat(sandboxName, beat), true),
     );
 

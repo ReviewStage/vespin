@@ -1,6 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { InboxSetupAsk } from "@repo/features/inbox-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import type { Effect } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../github/github-app.js";
@@ -19,7 +19,7 @@ type SetupConfirmServices =
   | GitHubApp
   | HttpClient.HttpClient
   | ModelCatalog
-  | Sandbox
+  | SandboxRegistry
   | IntegrationConnect
   | SentryApp;
 

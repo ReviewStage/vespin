@@ -69,10 +69,13 @@ export {
 
 export {
   DEFAULT_SANDBOX_PROVIDER,
+  DEVICE_ARCH,
+  type DeviceArch,
   SANDBOX_PROVIDER,
   SANDBOX_PROVIDER_KEYS,
   type SandboxProviderKey,
   StoredSandboxProviderSchema,
+  sandboxProviderOf,
 } from "./sandbox-provider.js";
 
 export {

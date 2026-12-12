@@ -20,6 +20,7 @@ import {
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
+  type SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -37,6 +38,7 @@ import {
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
@@ -177,6 +179,7 @@ export interface AgentSandboxService {
 }
 
 export interface TerminalSession {
+  readonly sessionId: string;
   readonly name: string;
   readonly sandboxSessionId: string;
 }
@@ -347,7 +350,7 @@ const rerunOnWake = (api: SandboxService, sessionId: string, woken: ListedSandbo
 
 function agentSandboxOver(
   api: SandboxService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
   image: AgentImageService,
 ): AgentSandboxService {
   const standing = (sessionId: string) =>
@@ -696,15 +699,55 @@ function agentSandboxOver(
   };
 }
 
+function agentSandboxPlaced(
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
+  image: AgentImageService,
+): AgentSandboxService {
+  const on = <A, E>(
+    sessionId: string,
+    call: (placed: AgentSandboxService) => Effect.Effect<A, E>,
+  ) =>
+    Effect.flatMap(Effect.provideContext(sessionPlacedSandbox(sessionId), context), (api) =>
+      call(agentSandboxOver(api, context, image)),
+    );
+
+  return {
+    terminals: (sessionId) => on(sessionId, (placed) => placed.terminals(sessionId)),
+    listeningPorts: (sessionId) => on(sessionId, (placed) => placed.listeningPorts(sessionId)),
+    share: (sessionId, port) => on(sessionId, (placed) => placed.share(sessionId, port)),
+    unshare: (sessionId) => on(sessionId, (placed) => placed.unshare(sessionId)),
+    shared: (sessionId) => on(sessionId, (placed) => placed.shared(sessionId)),
+    preview: (sessionId) => on(sessionId, (placed) => placed.preview(sessionId)),
+    revivePreview: (sessionId, stale) =>
+      on(sessionId, (placed) => placed.revivePreview(sessionId, stale)),
+    start: (sessionId, terminalId, title, environment) =>
+      on(sessionId, (placed) => placed.start(sessionId, terminalId, title, environment)),
+    run: (sessionId, run) => on(sessionId, (placed) => placed.run(sessionId, run)),
+    stop: (sessionId, actionId) => on(sessionId, (placed) => placed.stop(sessionId, actionId)),
+    output: (sessionId, actionId, at) =>
+      on(sessionId, (placed) => placed.output(sessionId, actionId, at)),
+    rename: (sessionId, terminalId, title) =>
+      on(sessionId, (placed) => placed.rename(sessionId, terminalId, title)),
+    kill: (sessionId, terminalId) => on(sessionId, (placed) => placed.kill(sessionId, terminalId)),
+    resume: (sessionId) => on(sessionId, (placed) => placed.resume(sessionId)),
+    attach: (sessionId, terminalId, environment) =>
+      on(sessionId, (placed) => placed.attach(sessionId, terminalId, environment)),
+    open: (sessionId) => on(sessionId, (placed) => placed.open(sessionId)),
+    setCredential: (session, credential) =>
+      on(session.sessionId, (placed) => placed.setCredential(session, credential)),
+  };
+}
+
 export const agentSandboxLayer: Layer.Layer<
   AgentSandbox,
   never,
-  DatabaseServices | AgentImage | Sandbox
+  DatabaseServices | AgentImage | SandboxRegistry
 > = Layer.effect(
   AgentSandbox,
   Effect.gen(function* () {
-    const api = yield* Sandbox;
-
-    return agentSandboxOver(api, yield* Effect.context<DatabaseServices>(), yield* AgentImage);
+    return agentSandboxPlaced(
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
+      yield* AgentImage,
+    );
   }),
 );

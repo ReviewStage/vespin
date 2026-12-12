@@ -1,8 +1,15 @@
+import { DEVICE_ARCH, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
 import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
+import {
+  type SandboxProviderEntry,
+  SandboxRegistry,
+  type SandboxRegistryEntry,
+  type SandboxRegistryService,
+} from "../registry.js";
 import { Sandbox, type SandboxService } from "../sandbox.js";
-import { SANDBOX_STATUS } from "../vocabulary.js";
+import { SANDBOX_IDS, SANDBOX_STATUS, SandboxUnavailable } from "../vocabulary.js";
 import {
   type MemorySandboxHooks,
   type MemorySandboxRecord,
@@ -14,7 +21,8 @@ import {
 const MEMORY_VCPUS = 2;
 
 export interface MemorySandbox {
-  readonly layer: Layer.Layer<Sandbox>;
+  readonly layer: Layer.Layer<Sandbox | SandboxRegistry>;
+  readonly registry: SandboxRegistryService;
   readonly state: MemorySandboxState;
   readonly service: SandboxService;
   readonly provider: Provider;
@@ -22,6 +30,66 @@ export interface MemorySandbox {
     sandbox: Partial<Omit<MemorySandboxRecord, "running">> & { readonly name: string },
   ) => MemorySandboxRecord;
   readonly exited: (commandId: string, code: number) => void;
+}
+
+export function memorySandboxEntry(
+  key: SandboxProviderKey,
+  provider: Provider,
+  cloudPlaceable: boolean,
+): SandboxProviderEntry {
+  return {
+    key,
+    open: () => provider,
+    ids: SANDBOX_IDS.LABELED,
+    vcpus: MEMORY_VCPUS,
+    declared: { ports: [], stop: true, billed: false },
+    arch: () => DEVICE_ARCH.X64,
+    cloudPlaceable,
+  };
+}
+
+function memoryRegistry(
+  provider: Provider,
+  cloud: SandboxService,
+  host: SandboxService,
+): SandboxRegistryService {
+  const entries = new Map<SandboxProviderKey, SandboxRegistryEntry>([
+    [SANDBOX_PROVIDER.VERCEL, memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, provider, true)],
+    [
+      SANDBOX_PROVIDER.HOST,
+      {
+        key: SANDBOX_PROVIDER.HOST,
+        service: host,
+        declared: { ports: [], stop: true, billed: false },
+        arch: () => DEVICE_ARCH.ARM64,
+        cloudPlaceable: false,
+      },
+    ],
+  ]);
+
+  const opened = (key: SandboxProviderKey) => {
+    if (key === SANDBOX_PROVIDER.HOST) return Effect.succeed(host);
+
+    return entries.has(key)
+      ? Effect.succeed(cloud)
+      : Effect.fail(new SandboxUnavailable({ retryable: false, detail: `no ${key} sandboxes` }));
+  };
+
+  return {
+    deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+    namespace: cloud.namespace,
+    cloudProviders: [SANDBOX_PROVIDER.VERCEL],
+    entry: (key) => entries.get(key),
+    cloud: opened,
+    open: (placement) => opened(placement.provider),
+  };
+}
+
+export function sandboxRegistryOver(
+  service: SandboxService,
+  host: SandboxService = service,
+): SandboxRegistryService {
+  return memoryRegistry(memorySandbox().provider, service, host);
 }
 
 export function memorySandbox(
@@ -51,17 +119,23 @@ export function memorySandbox(
     ...config,
   });
 
-  return {
-    layer: Layer.effect(
-      Sandbox,
-      Clock.clockWith((current) =>
-        Effect.sync(() => {
-          clock.now = () => current.currentTimeMillisUnsafe();
+  const registry = memoryRegistry(provider, service, service);
 
-          return service;
-        }),
+  return {
+    layer: Layer.merge(
+      Layer.effect(
+        Sandbox,
+        Clock.clockWith((current) =>
+          Effect.sync(() => {
+            clock.now = () => current.currentTimeMillisUnsafe();
+
+            return service;
+          }),
+        ),
       ),
+      Layer.succeed(SandboxRegistry, registry),
     ),
+    registry,
     state,
     service,
     provider,
