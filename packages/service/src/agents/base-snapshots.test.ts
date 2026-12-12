@@ -3,15 +3,36 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
-import { readyBaseSnapshotFor } from "@repo/database/models/base-snapshots";
+import { Database } from "@repo/database/core/query";
+import {
+  type BaseSnapshotKey,
+  baseSnapshotBuildFailed,
+  claimBaseSnapshotBuild,
+  readyBaseSnapshotFor,
+} from "@repo/database/models/base-snapshots";
+import { baseSnapshotTable } from "@repo/database/schemas";
 import { getTestDB } from "@repo/database/testing";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { Sandbox } from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Layer, Logger, Option, Predicate } from "effect";
+import { and, eq, sql } from "drizzle-orm";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  type LogLevel,
+  Option,
+  Predicate,
+  Queue,
+} from "effect";
+import { TestClock } from "effect/testing";
 import type { TestContext } from "vitest";
-import { agentImageFromDirectory } from "./base-snapshots.js";
+import { openAgentSandbox } from "./agent-sandbox-open.js";
+import { agentImageFromDirectory, baseSnapshotBuildsQueuedWith } from "./base-snapshots.js";
 import {
   AGENT_RUNNER_FOLDER,
   AgentImage,
@@ -21,6 +42,25 @@ import {
 } from "./coder-host/agent-image.js";
 
 const BUILD_POLLS = 500;
+
+const SETTLE_STEPS = 5_000;
+
+const PUBLISH_STEP = Duration.millis(100);
+
+const OPEN_POLLS = 3;
+
+const OPEN_SPACING = Duration.seconds(10);
+
+const TRIES_OF_ONE_PUBLICATION = 3;
+
+const PAST_STALE = Duration.minutes(16);
+
+const loggedAt = (level: LogLevel.LogLevel, lines: string[]) =>
+  Logger.layer([
+    Logger.make(({ logLevel, message }) => {
+      if (logLevel === level) lines.push([message].flat().map(String).join(" "));
+    }),
+  ]);
 
 const deployed = (t: TestContext, provisioning: string) =>
   Effect.promise(async () => {
@@ -44,6 +84,67 @@ const imageOf = (directory: string, sandbox: ReturnType<typeof memorySandbox>) =
     Effect.service(AgentImage),
     agentImageFromDirectory(directory).pipe(Layer.provide(sandbox.layer)),
   );
+
+const queuedImageOf = (
+  directory: string,
+  sandbox: ReturnType<typeof memorySandbox>,
+  sending: Parameters<typeof baseSnapshotBuildsQueuedWith>[0],
+) =>
+  Effect.provide(
+    Effect.service(AgentImage),
+    agentImageFromDirectory(directory).pipe(
+      Layer.provide(Layer.merge(sandbox.layer, baseSnapshotBuildsQueuedWith(sending))),
+    ),
+  );
+
+const olderBaseOf = (t: TestContext, sandbox: ReturnType<typeof memorySandbox>) =>
+  Effect.gen(function* () {
+    const first = yield* imageOf(yield* deployed(t, "first"), sandbox);
+    yield* Effect.ignore(first.base(SANDBOX_SIZE.VCPUS));
+
+    return yield* builtFor(first);
+  });
+
+const openedSettled = (image: AgentImageService) =>
+  Effect.gen(function* () {
+    const opening = yield* Effect.forkChild(image.base(SANDBOX_SIZE.VCPUS));
+
+    for (let step = 0; step < SETTLE_STEPS && opening.pollUnsafe() === undefined; step += 1) {
+      yield* TestClock.adjust(PUBLISH_STEP);
+    }
+
+    return (yield* Fiber.join(opening)).snapshotId;
+  });
+
+const exactKeyOf = (image: AgentImageService) =>
+  Effect.map(
+    image.provision,
+    ({ hash }): BaseSnapshotKey => ({
+      provider: MEMORY_PROVIDER,
+      namespace: "",
+      provisionHash: hash,
+      vcpus: SANDBOX_SIZE.VCPUS,
+    }),
+  );
+
+const unreadableBuildOf = (image: AgentImageService) =>
+  Effect.gen(function* () {
+    const key = yield* exactKeyOf(image);
+    const now = yield* DateTime.nowAsDate;
+    yield* claimBaseSnapshotBuild(key, now, now);
+
+    yield* Database.use((db) =>
+      db
+        .update(baseSnapshotTable)
+        .set({ state: sql`'retired'` })
+        .where(
+          and(
+            eq(baseSnapshotTable.provisionHash, key.provisionHash),
+            eq(baseSnapshotTable.vcpus, key.vcpus),
+          ),
+        ),
+    );
+  });
 
 const builtFor = (image: AgentImageService) =>
   Effect.gen(function* () {
@@ -256,5 +357,206 @@ it.layer(getTestDB())("an agent's unprovisioned base snapshot", (it) => {
       );
       assert.ok(said.length < 1000, `${said.length} characters`);
     }),
+  );
+});
+
+it.layer(getTestDB())("a base snapshot of an older provisioning", (it) => {
+  it.effect(
+    "opens a new provisioning's agent, and its build is published once, not again while it builds",
+    (t) =>
+      Effect.gen(function* () {
+        const sandbox = memorySandbox();
+        const older = yield* olderBaseOf(t, sandbox);
+        const sent: unknown[] = [];
+
+        const second = yield* queuedImageOf(
+          yield* deployed(t, "second"),
+          sandbox,
+          async (_topic, message) => {
+            sent.push(message);
+
+            return { messageId: `message-${sent.length}` };
+          },
+        );
+
+        assert.equal(yield* openedSettled(second), older);
+
+        const { hash } = yield* second.provision;
+        const now = yield* DateTime.nowAsDate;
+
+        const key = {
+          provider: MEMORY_PROVIDER,
+          namespace: "",
+          provisionHash: hash,
+          vcpus: SANDBOX_SIZE.VCPUS,
+        };
+
+        assert.equal(yield* claimBaseSnapshotBuild(key, now, now), true);
+        assert.equal(yield* openedSettled(second), older);
+        assert.deepEqual(sent, [{ provisionHash: hash, vcpus: SANDBOX_SIZE.VCPUS }]);
+      }),
+  );
+
+  it.effect(
+    "logs a build it could not publish as an error, and the next open publishes it again",
+    (t) => {
+      const errors: string[] = [];
+
+      return Effect.gen(function* () {
+        const sandbox = memorySandbox();
+        const older = yield* olderBaseOf(t, sandbox);
+        let sends = 0;
+
+        const second = yield* queuedImageOf(yield* deployed(t, "unsent"), sandbox, async () => {
+          sends += 1;
+
+          throw new Error("the queue was unreachable");
+        });
+
+        assert.equal(yield* openedSettled(second), older);
+        const firstSends = sends;
+
+        assert.equal(errors.length, 1);
+        assert.equal(yield* openedSettled(second), older);
+        assert.ok(sends > firstSends);
+        assert.equal(errors.length, 2);
+      }).pipe(Effect.provide(loggedAt("Error", errors)));
+    },
+  );
+
+  it.effect(
+    "gives every try of one publication the same idempotency key, a new build generation another, and says which went unconfirmed",
+    (t) => {
+      const errors: string[] = [];
+
+      return Effect.gen(function* () {
+        const sandbox = memorySandbox();
+        const older = yield* olderBaseOf(t, sandbox);
+        const keys: (string | undefined)[] = [];
+        let hanging = false;
+
+        const second = yield* queuedImageOf(
+          yield* deployed(t, "keyed"),
+          sandbox,
+          (_topic, _message, options) => {
+            keys.push(options.idempotencyKey);
+
+            return hanging
+              ? new Promise(() => undefined)
+              : Promise.reject(new Error("the queue refused the message"));
+          },
+        );
+
+        assert.equal(yield* openedSettled(second), older);
+        const rejected = keys.splice(0);
+
+        assert.equal(rejected.length, TRIES_OF_ONE_PUBLICATION);
+        assert.notEqual(rejected[0], undefined);
+        assert.equal(new Set(rejected).size, 1);
+
+        const key = yield* exactKeyOf(second);
+        const claimedAt = yield* DateTime.nowAsDate;
+        yield* claimBaseSnapshotBuild(key, claimedAt, claimedAt);
+        yield* baseSnapshotBuildFailed(key, claimedAt, claimedAt, "the build was refused");
+        yield* TestClock.adjust(PAST_STALE);
+        hanging = true;
+
+        assert.equal(yield* openedSettled(second), older);
+
+        assert.equal(keys.length, TRIES_OF_ONE_PUBLICATION);
+        assert.equal(new Set(keys).size, 1);
+        assert.notEqual(keys[0], rejected[0]);
+        assert.equal(errors.length, 2);
+        assert.ok(errors[0]?.includes("rejected"));
+        assert.ok(errors[1]?.includes("unconfirmed"));
+      }).pipe(Effect.provide(loggedAt("Error", errors)));
+    },
+  );
+});
+
+it.layer(getTestDB())("an agent's base snapshot an open waits on", (it) => {
+  it.effect("publishes its build once while an open waits through several polls for it", (t) =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox();
+      const sent: unknown[] = [];
+
+      const image = yield* queuedImageOf(
+        yield* deployed(t, "waited"),
+        sandbox,
+        async (_topic, message) => {
+          sent.push(message);
+
+          return { messageId: `message-${sent.length}` };
+        },
+      );
+
+      const settled = yield* Queue.unbounded<void>();
+
+      const counted: AgentImageService = {
+        ...image,
+        fromBase: (vcpus, published) => (create) =>
+          Effect.onExit(image.fromBase(vcpus, published)(create), () =>
+            Queue.offer(settled, undefined),
+          ),
+      };
+
+      const opening = yield* Effect.forkChild(
+        openAgentSandbox({
+          sessionId: "wrun_waited",
+          agentId: "agent-waited",
+          tags: {},
+          vcpus: SANDBOX_SIZE.VCPUS,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(AgentImage, counted),
+          Effect.provideService(Sandbox, sandbox.service),
+        ),
+      );
+
+      for (let poll = 1; poll < OPEN_POLLS; poll += 1) {
+        yield* Queue.take(settled);
+        yield* TestClock.adjust(OPEN_SPACING);
+      }
+
+      yield* Queue.take(settled);
+      yield* Fiber.interrupt(opening);
+
+      assert.equal(sent.length, 1);
+    }),
+  );
+});
+
+it.layer(getTestDB())("a base snapshot whose own build row cannot be read", (it) => {
+  it.effect(
+    "opens on a ready base of an older provisioning without publishing, and fails an open with none",
+    (t) => {
+      const warnings: string[] = [];
+
+      return Effect.gen(function* () {
+        const sandbox = memorySandbox();
+        const sent: unknown[] = [];
+
+        const unread = yield* queuedImageOf(
+          yield* deployed(t, "unread"),
+          sandbox,
+          async (_topic, message) => {
+            sent.push(message);
+
+            return { messageId: `message-${sent.length}` };
+          },
+        );
+
+        yield* unreadableBuildOf(unread);
+        const failed = yield* Effect.flip(unread.base(SANDBOX_SIZE.VCPUS));
+
+        assert.equal(failed._tag, "SandboxUnavailable");
+
+        const older = yield* olderBaseOf(t, sandbox);
+
+        assert.equal((yield* unread.base(SANDBOX_SIZE.VCPUS)).snapshotId, older);
+        assert.deepEqual(sent, []);
+        assert.ok(warnings.some((line) => line.includes("build row could not be read")));
+      }).pipe(Effect.provide(loggedAt("Warn", warnings)));
+    },
   );
 });

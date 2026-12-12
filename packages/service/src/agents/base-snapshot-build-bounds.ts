@@ -10,4 +10,5 @@ export const BASE_SNAPSHOT_BUILD = {
   RETENTION: Duration.hours(1),
   FAILED_AGAIN: Duration.seconds(30),
   PUBLISH_WAIT: Duration.seconds(5),
+  PUBLISH_RETRY: { TIMES: 2, SPACED: Duration.millis(500) },
 } as const;
