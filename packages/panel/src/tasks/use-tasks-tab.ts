@@ -1070,7 +1070,7 @@ export function useTasksTab(input: {
 
   const warmListed = useTaskListRowAs(listCollections.agents, warmAgent, warmableAgent);
   const warmHeld = warmableAgent(agents.rows.held?.find((agent) => agent.id === warmAgent));
-  useWarmAgent(warmListed || warmHeld ? warmAgent : undefined);
+  useWarmAgent(warmAgent, warmListed || warmHeld);
 
   useQuery(heldTaskQuery(boundForGood ? undefined : boundFor));
 
