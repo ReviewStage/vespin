@@ -17,6 +17,8 @@ import {
   FEED_SECTION,
   FEED_SECTIONS_OPEN_AT_FIRST,
   type FeedSection,
+  feedNeedsYouCount,
+  feedUnreadCount,
   INBOX_FEED_WORDS,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -1288,7 +1290,7 @@ function feedSections(
   const needs = {
     key: FEED_SECTION.NEEDS_YOU,
     title: INBOX_FEED_WORDS.NEEDS_YOU,
-    count: shown.needsYou.filter((entry) => entry.need !== undefined).length,
+    count: feedNeedsYouCount(shown.needsYou),
     entries: shown.needsYou,
     quiet: needsFold.folded ? undefined : INBOX_FEED_EMPTY.CAUGHT_UP_LINE,
     fold: needsFold,
@@ -1297,7 +1299,7 @@ function feedSections(
   const fresh = {
     key: FEED_SECTION.NEW,
     title: INBOX_FEED_WORDS.NEW,
-    count: shown.fresh.filter((entry) => entry.unread).length,
+    count: feedUnreadCount(shown.fresh),
     entries: shown.fresh,
     fold: foldOf(FEED_SECTION.NEW),
   };
