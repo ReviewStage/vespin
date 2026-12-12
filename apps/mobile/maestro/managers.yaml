@@ -167,7 +167,7 @@ env:
 - assertVisible: "Release manager"
 - tapOn: "Release manager"
 - extendedWaitUntil:
-    visible: "Left before it ships.*"
+    visible: "Clear the release backlog.*"
     timeout: 15000
 - runFlow:
     file: subflows/scroll-in.yaml
@@ -399,7 +399,7 @@ env:
       - takeScreenshot: managers-ipad-inbox
       - tapOn: "Messages"
       - extendedWaitUntil:
-          visible: "Left before it ships.*"
+          visible: "Clear the release backlog.*"
           timeout: 15000
       - waitForAnimationToEnd:
           timeout: 5000

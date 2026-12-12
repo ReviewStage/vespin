@@ -77,7 +77,7 @@ env:
           direction: DOWN
       - tapOn: "Release manager"
       - extendedWaitUntil:
-          visible: "Left before it ships.*"
+          visible: "Clear the release backlog.*"
           timeout: 15000
       - waitForAnimationToEnd
       - takeScreenshot: dms-opened

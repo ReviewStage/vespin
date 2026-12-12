@@ -338,7 +338,7 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-- assertVisible: "Agents"
+- assertVisible: "Origin"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
 - runFlow:
