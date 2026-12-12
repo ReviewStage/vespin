@@ -238,7 +238,7 @@
         "packages/panel/src/actor-ref.tsx": 1,
         "packages/panel/src/desktop/agent-list-row.tsx": 2,
         "packages/panel/src/desktop/main-tabs.tsx": 1,
-        "packages/panel/src/desktop/side-panel.tsx": 3,
+        "packages/panel/src/desktop/side-panel.tsx": 2,
         "packages/panel/src/desktop/tab-switcher.tsx": 1,
         "packages/panel/src/desktop/task-card.tsx": 2,
         "packages/panel/src/tasks/agent-menu-row.tsx": 1,
