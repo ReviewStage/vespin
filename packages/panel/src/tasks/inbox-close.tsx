@@ -28,6 +28,7 @@ import { useCallback, useRef } from "react";
 import { type ActResult, type ActVariables, unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import type { MenuAction } from "../desktop/action-menu.js";
+import { refusalCause } from "../failure-report.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import { inboxItemChip } from "../toast-chip.js";
@@ -121,17 +122,20 @@ export function refusedSettles(
     return said === undefined || item === undefined ? [] : [{ said, answer, item }];
   });
 
-  const [first] = refused;
+  const first = refused.find((each) => "failure" in each.answer) ?? refused[0];
 
   if (first === undefined) return undefined;
 
+  const { answer } = first;
+
   return {
-    whole: answers.every((answer) => !("failure" in answer) && !answer.taken),
+    whole: answers.every((each) => !("failure" in each) && !each.taken),
     words: items.length === 1 ? first.said : note(items.length - refused.length, refused.length),
     failure: {
       surface,
-      cause: first.answer,
+      cause: "failure" in answer ? answer : refusalCause(answer.item.status),
       about: { inboxItemId: first.item.id, agentId: first.item.agentId },
+      ...("failure" in answer ? undefined : { refused: true }),
     },
   };
 }
