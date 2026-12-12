@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, type Layer } from "effect";
 import { TestClock } from "effect/testing";
 
 export function runTest<A, E>(effect: Effect.Effect<A, E>): Promise<A>;
@@ -20,6 +20,3 @@ export const atInstant =
   (millis: number) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.provide(Effect.andThen(TestClock.setTime(millis), effect), TestClock.layer());
-
-export const clockAt = (millis: number): Layer.Layer<TestClock.TestClock> =>
-  Layer.provideMerge(Layer.effectDiscard(TestClock.setTime(millis)), TestClock.layer());
