@@ -26,6 +26,7 @@ import {
 import { Sandbox } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Option, Redacted } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { leftBehindAsCause } from "../agents/sandbox-left-behind.js";
 import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
@@ -190,12 +191,14 @@ const loginStarted = (label: string, fromBase: AgentBaseSeam) =>
     const api = yield* Sandbox;
 
     const { name } = yield* fromBase((from) =>
-      api.create({
-        label,
-        from: { snapshotId: from.snapshotId },
-        tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
-        env: {},
-      }),
+      leftBehindAsCause(
+        api.create({
+          label,
+          from: { snapshotId: from.snapshotId },
+          tags: { [SANDBOX_TAG.PURPOSE]: SANDBOX_TAG.GEMINI_PLAN_LOGIN },
+          env: {},
+        }),
+      ),
     );
 
     const commandId = yield* Effect.andThen(

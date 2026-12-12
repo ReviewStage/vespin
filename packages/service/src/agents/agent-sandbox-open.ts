@@ -51,6 +51,7 @@ import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.j
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { homeOf } from "./sandbox-home.js";
+import { leftBehindAsCause } from "./sandbox-left-behind.js";
 import {
   agentPlacedSandbox,
   agentSandboxPlacement,
@@ -546,6 +547,7 @@ const opener = (
         env: SANDBOX_ENV,
       })
       .pipe(
+        leftBehindAsCause,
         launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
         Effect.annotateLogs(stepAnnotations),
         Effect.flatMap((got) => providerAnswered(api, got)),
