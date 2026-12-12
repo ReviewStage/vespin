@@ -56,6 +56,7 @@ export {
   selectNewAgentServersOff,
   selectNotifications,
   selectPermissionCoach,
+  selectPoolThread,
   selectPortForwarding,
   selectRefusedAgents,
   selectRepositoryList,

@@ -16,7 +16,10 @@ import {
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
-import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
+import {
+  chatRowThreadReplies,
+  type PendingThreadReply,
+} from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
@@ -114,6 +117,7 @@ export function useThreadReplies(
   root: string,
   replies: readonly ManagerChatLine[],
   summary?: ManagerChatThreadSummary | undefined,
+  sending?: readonly PendingThreadReply[] | undefined,
 ): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
   const messages = replies.map(({ message }) => message);
@@ -127,7 +131,7 @@ export function useThreadReplies(
     },
   );
 
-  return chatRowThreadReplies(messages, threadAsks, summary);
+  return chatRowThreadReplies(messages, threadAsks, summary, sending);
 }
 
 function readerAskOf(

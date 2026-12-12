@@ -124,6 +124,7 @@ import {
   fresherThreadSummary,
   newestChatPage,
   newestReaderThread,
+  type PendingThreadReply,
 } from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_NEW_WORDS,
@@ -759,6 +760,8 @@ interface ChatThreadsReading {
   readonly reasons: ReadonlyMap<string, ThreadReason>;
   readonly asks: readonly ChatThreadAsk<Pick<InboxItem, "key">>[];
   readonly summaries: ReadonlyMap<string, ManagerChatThreadSummary>;
+  readonly sending?: readonly ManagerChatSending[] | undefined;
+  readonly readerName?: string | undefined;
 }
 
 type ItemsReading = TranscriptReading & {
@@ -2816,7 +2819,26 @@ function threadMarkOf(
     return asked !== undefined && ids.has(asked);
   });
 
-  const replies = chatRowThreadReplies(messages, asks, summary);
+  const pending: readonly PendingThreadReply[] | undefined =
+    threads.sending === undefined
+      ? undefined
+      : threads.sending.flatMap((message): readonly PendingThreadReply[] => {
+          if (message.threadRoot !== root || message.refused !== undefined) return [];
+          const sentBy = message.sentBy ?? reading.readerId;
+
+          return [
+            {
+              clientKey: message.clientKey,
+              sentAt: message.sentAt,
+              ...(sentBy === undefined ? undefined : { sentBy }),
+              ...(threads.readerName === undefined
+                ? undefined
+                : { authorName: threads.readerName }),
+            },
+          ];
+        });
+
+  const replies = chatRowThreadReplies(messages, asks, summary, pending);
   const reason = threads.reasons.get(root);
 
   const words = replies.count > 0 ? repliesWords(replies.count) : "";
@@ -2987,6 +3009,8 @@ export function managerChatItems(
       reasons: reading.threadReasons ?? NO_REASONS,
       asks: reading.asks ?? [],
       summaries,
+      sending: reading.sending,
+      readerName: reading.readerName,
     }),
   ]);
 
@@ -3147,7 +3171,8 @@ export function managerThreadItems(
   if (rootLine === undefined) return undefined;
   const read = itemsReading(reading, transcript);
   const replies = view.threads.get(root) ?? [];
-  const sending = chatSendingItems(sendingTo(reading.sending, root), view.sending.channel, reading);
+  const going = sendingTo(reading.sending, root);
+  const sending = chatSendingItems(going, view.sending.channel, reading);
   const head = chatLineItems({ ...rootLine, place: CHAT_RUN_ALONE }, view, read, undefined);
   const reason = reading.threadReasons?.get(root);
   const gaps = chatGapsOver(replies, reading.chatGaps);
@@ -3209,7 +3234,18 @@ export function managerThreadItems(
     ),
   ]);
 
-  const count = laid.length;
+  const confirmedKeys = new Set(
+    replies.flatMap(({ message }) => [
+      message.id,
+      ...(message.clientKey === "" ? [] : [message.clientKey]),
+    ]),
+  );
+
+  const pendingCount = going.filter(
+    (line) => line.refused === undefined && !confirmedKeys.has(line.clientKey),
+  ).length;
+
+  const count = laid.length + pendingCount;
 
   const rule: readonly TranscriptItem[] =
     count === 0

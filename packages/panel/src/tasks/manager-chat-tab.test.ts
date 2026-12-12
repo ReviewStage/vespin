@@ -37,14 +37,14 @@ import { afterEach, expect, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
-import { ThreadSummary } from "./manager-chat-threads.js";
+import { ThreadDoorsProvider, ThreadSummary } from "./manager-chat-threads.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -1090,4 +1090,200 @@ test("thread button hides the draft label while that exact thread is open and sh
       writer?.drop((place) => place.kind === DRAFT_PLACE.AGENT && place.agentId === MANAGER);
     });
   }
+});
+
+test("a pending thread reply shows 1 reply on the parent message immediately, does not double-count once confirmed, and rolls back if refused", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const pendingKey = "pending-reply-1";
+  const threadDoors = { open: SAID.id, onOpen: () => undefined };
+
+  const reply: ManagerChatLiveMessage = {
+    ...SAID,
+    id: "00000003",
+    seq: 3,
+    clientKey: pendingKey,
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorUserId: "user-dana",
+    authorName: "Dana",
+    text: "Sounds good.",
+    threadRoot: SAID.id,
+    createdAt: 4_000,
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  const renderWith = async (
+    messages: readonly ManagerChatLiveMessage[],
+    sending?: readonly {
+      readonly clientKey: string;
+      readonly text: string;
+      readonly sentAt: number;
+      readonly threadRoot: string;
+      readonly sentBy: string;
+      readonly refused?: { readonly failure: typeof AGENT_CALL_FAILURE.UNANSWERED };
+    }[],
+  ) => {
+    const patch = {
+      [LIVE_READ.MANAGER_CHAT]: {
+        [MANAGER]: { rows: { messages, ...(sending === undefined ? undefined : { sending }) } },
+      },
+    };
+
+    handState({}, patch);
+    writeExperiments({}, patch);
+    await act(async () =>
+      rendered.render(
+        withQueryClient(
+          createElement(
+            ThreadDoorsProvider,
+            { value: threadDoors },
+            createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+          ),
+        ),
+      ),
+    );
+    await settle();
+  };
+
+  await renderWith(
+    [SAID],
+    [
+      {
+        clientKey: pendingKey,
+        text: "Sounds good.",
+        sentAt: 3_500,
+        threadRoot: SAID.id,
+        sentBy: "user-dana",
+      },
+    ],
+  );
+  expect(container.textContent).toContain("1 reply");
+
+  await renderWith(
+    [reply, SAID],
+    [
+      {
+        clientKey: pendingKey,
+        text: "Sounds good.",
+        sentAt: 3_500,
+        threadRoot: SAID.id,
+        sentBy: "user-dana",
+      },
+    ],
+  );
+  expect(container.textContent).toContain("1 reply");
+  expect(container.textContent).not.toContain("2 replies");
+
+  await renderWith(
+    [SAID],
+    [
+      {
+        clientKey: pendingKey,
+        text: "Sounds good.",
+        sentAt: 3_500,
+        threadRoot: SAID.id,
+        sentBy: "user-dana",
+        refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+      },
+    ],
+  );
+  expect(container.textContent).not.toContain("1 reply");
+});
+
+test("under sync-messages, a pending thread reply shows 1 reply on both the parent message and the thread divider, stays 1 reply once confirmed, and rolls back if refused", async () => {
+  installScrollIntoView();
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+  const threadDoors = { open: "a1b2c3d4", onOpen: () => undefined };
+
+  const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+    text: "Cut the release tonight?",
+  });
+
+  const pending = kept("5d2e8a41-3c6b-4f0e-9a17-2b8c4d6e0f31", "", UNSEQUENCED, {
+    author: INBOX_MESSAGE_AUTHOR.MEMBER,
+    userId: "user-dana",
+    name: "Dana",
+    text: "Yes, let's do it.",
+    threadRoot: "a1b2c3d4",
+    topLevel: false,
+    createdAt: root.createdAt + 10_000,
+  });
+
+  const confirmed: Message = {
+    ...pending,
+    chatId: "e5f6a7b8",
+    seq: 2,
+  };
+
+  const refused: Message = {
+    ...pending,
+    refused: { failure: AGENT_CALL_FAILURE.UNANSWERED },
+  };
+
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  const renderWith = async (threadRows: readonly Message[]) => {
+    const experiments = { [SYNC_FAMILY.MESSAGES.switch]: true };
+
+    const patch = {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [root] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: threadRows } } },
+    };
+
+    handState(experiments, patch);
+    writeExperiments(experiments, patch);
+    await act(async () =>
+      rendered.render(
+        withQueryClient(
+          createElement(
+            ThreadDoorsProvider,
+            { value: threadDoors },
+            createElement(
+              "div",
+              null,
+              createElement(ManagerChatTab, { agent: manager, control, shown: true }),
+              createElement(ManagerThreadTab, {
+                agent: manager,
+                control,
+                shown: true,
+                root: "a1b2c3d4",
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle();
+  };
+
+  await renderWith([pending, root]);
+  expect(container.querySelector(".ui-thread-replies")?.textContent).toContain("1 reply");
+  expect(container.querySelector(".ui-thread-rule")?.textContent).toContain("1 reply");
+
+  await renderWith([confirmed, root]);
+  expect(container.querySelector(".ui-thread-replies")?.textContent).toContain("1 reply");
+  expect(container.querySelector(".ui-thread-replies")?.textContent).not.toContain("2 replies");
+  expect(container.querySelector(".ui-thread-rule")?.textContent).toContain("1 reply");
+
+  await renderWith([refused, root]);
+  expect(container.querySelector(".ui-thread-replies")).toBeNull();
+  expect(container.querySelector(".ui-thread-rule")).toBeNull();
 });
