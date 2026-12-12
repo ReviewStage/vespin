@@ -11,7 +11,7 @@ import {
 } from "../browser/agent-browser.js";
 import type { CdpSession } from "../browser/browser-cdp.js";
 import type { AgentImageService } from "../coder-host/agent-image.js";
-import { DESKTOP_BRIDGE_PORT, type PortProxy, proxySocket } from "../sandbox-port-proxy.js";
+import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   DESKTOP_UNREACHABLE,
@@ -30,7 +30,7 @@ export const DESKTOP_LIVE = {
 } as const;
 
 const DESKTOP_BRIDGE = {
-  PORT: DESKTOP_BRIDGE_PORT,
+  PORT: SANDBOX_SERVICE_PORT.DESKTOP_BRIDGE,
   PATH: "/desktop",
   DISPLAY_QUERY: "display",
   MARK_HEADER: "x-vespin-desktop-bridge",

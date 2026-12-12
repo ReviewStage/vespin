@@ -30,7 +30,6 @@
     "packages/sandbox/src/vercel/testing/vercel-sandbox-fake.ts": ["FakeDrive"],
     "packages/service/src/agents/coder-host/instructions.ts": ["OwnDeveloper"],
     "packages/service/src/agents/coder-host/takeover.ts": ["TaskWhere"],
-    "packages/service/src/agents/terminal/agent-sandbox.ts": ["PreviewStanding"],
     "packages/service/src/events/server-events.ts": ["ProductAnalyticsValues"],
     "packages/service/src/testing/native-harness-fake.ts": ["HeardCall"],
     "packages/ui-native/src/markdown.tsx": ["MarkdownLook"],

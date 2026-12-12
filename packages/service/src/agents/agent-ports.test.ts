@@ -16,9 +16,10 @@ const unused = () => Effect.die("the share test reaches only share");
 const SHARING: AgentSandboxService = {
   terminals: unused,
   listeningPorts: unused,
-  share: () => Effect.succeed("https://sb-3000.sandbox.test"),
+  share: () => Effect.succeed(true),
   unshare: unused,
   preview: unused,
+  revivePreview: unused,
   shared: unused,
   start: unused,
   rename: unused,
