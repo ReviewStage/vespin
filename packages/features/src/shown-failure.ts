@@ -96,6 +96,7 @@ export const FAILURE_SURFACE = {
   INBOX_FILES_READ: "inbox_files.read",
   INBOX_ITEM_READ: "inbox_item.read",
   INBOX_MARK: "inbox.mark",
+  INBOX_RANK: "inbox.rank",
   INBOX_READ: "inbox.read",
   INTEGRATIONS_READ: "integrations.read",
   CUSTOM_MCP_SERVERS_READ: "custom_mcp_servers.read",

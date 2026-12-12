@@ -14,6 +14,8 @@ import {
   agentInboxMessageParamsSchema,
   agentInboxOlderPageAnswerSchema,
   agentInboxOlderPageParamsSchema,
+  agentInboxRankNowParamsSchema,
+  agentInboxRankNowViewSchema,
   agentInboxReadAllParamsSchema,
   agentInboxReadAllViewSchema,
   agentInboxReadStateParamsSchema,
@@ -169,6 +171,14 @@ export const AGENT_INBOX_ACTS = declaredActs({
     refusal: "Could not mark the inbox read on this system.",
     panelOnly: true,
     door: ACT.ROW_WRITE,
+    unanswered: UNANSWERED,
+  }),
+  AGENTS_INBOX_RANK_NOW: hostAct({
+    input: agentInboxRankNowParamsSchema,
+    output: EffectSchema.toType(agentInboxRankNowViewSchema),
+    refusal: "Could not ask Chief of Staff to rank your Inbox on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
   }),
   AGENTS_INBOX_ATTACHMENT: hostAct({
