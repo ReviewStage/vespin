@@ -57,6 +57,7 @@ import {
   PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
+import { leftBehindAsCause } from "./sandbox-left-behind.js";
 
 type BaseSnapshotBuildServices = DatabaseServices | Sandbox | SandboxRegistry | AgentImage;
 
@@ -290,13 +291,15 @@ const builtSnapshot = (
     const api = yield* Sandbox;
     const runner = yield* files.runner;
 
-    const created = yield* api.create({
-      label: buildSandboxName(key, claimedAt),
-      from: { blank: true },
-      tags: { [BUILD_TAG.PURPOSE]: BUILD_TAG.BASE_SNAPSHOT },
-      vcpus: key.vcpus,
-      env: {},
-    });
+    const created = yield* leftBehindAsCause(
+      api.create({
+        label: buildSandboxName(key, claimedAt),
+        from: { blank: true },
+        tags: { [BUILD_TAG.PURPOSE]: BUILD_TAG.BASE_SNAPSHOT },
+        vcpus: key.vcpus,
+        env: {},
+      }),
+    );
 
     return yield* provisioned(created, provision, runner).pipe(
       Effect.ensuring(builderDeleted(created.name)),
