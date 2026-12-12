@@ -4,18 +4,7 @@
   "packages/database/src/schemas/inbox-message.ts": ["./inbox.js"],
   "packages/database/src/schemas/inbox.ts": ["./inbox-message.js"],
   "packages/database/src/schemas/task.ts": ["./agent.js"],
-  "packages/panel/src/admin/admin-route.ts": ["../places/routed-places.js"],
-  "packages/panel/src/automations-route.ts": ["./places/routed-places.js"],
-  "packages/panel/src/inbox-route.ts": ["./places/routed-places.js"],
-  "packages/panel/src/links-at-hand.ts": ["./workspace-routes.js"],
-  "packages/panel/src/places/routed-places.ts": ["../inbox-route.js", "../links-at-hand.js"],
   "packages/panel/src/tasks/strip-tab-kinds.ts": ["./use-main-tabs.js", "./use-side-panel.js"],
   "packages/panel/src/tasks/use-main-tabs.ts": ["./strip-tab-kinds.js"],
-  "packages/panel/src/tasks/use-side-panel.ts": ["./strip-tab-kinds.js"],
-  "packages/panel/src/workspace-routes.ts": [
-    "./admin/admin-route.js",
-    "./automations-route.js",
-    "./inbox-route.js",
-    "./places/routed-places.js"
-  ]
+  "packages/panel/src/tasks/use-side-panel.ts": ["./strip-tab-kinds.js"]
 }
