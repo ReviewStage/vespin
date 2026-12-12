@@ -803,13 +803,17 @@ function FeedEarlierRow({ earlier }: { readonly earlier: FeedCardEarlier }) {
     <Button
       onPress={earlier.onOpen}
       modifiers={[
-        buttonStyle("plain"),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
-        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        buttonStyle("borderless"),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         accessibilityLabel(words),
       ]}
     >
-      <HStack>
+      <HStack
+        modifiers={[
+          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      >
         <Text
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
