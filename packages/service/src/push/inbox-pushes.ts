@@ -48,10 +48,6 @@ import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
 import { Clock, Effect, Option } from "effect";
-import {
-  type AgentOfSettledTurn,
-  agentOfSettledTurn,
-} from "../agents/coder-host/agent-of-settled-turn.js";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { TURN_FAILURE } from "../core.js";
@@ -423,7 +419,7 @@ export function pushThreadSettled(
 
 export function pushSettledTurn(
   turn: SettledAgentTurn,
-  agentOfTurn: AgentOfSettledTurn = agentOfSettledTurn(turn),
+  found: Option.Option<Agent>,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) {
     return Effect.void;
@@ -432,8 +428,6 @@ export function pushSettledTurn(
   if (turn.handOverRefused === true) return Effect.void;
 
   return Effect.gen(function* () {
-    const found = yield* agentOfTurn;
-
     if (Option.isNone(found)) return;
     const agent = found.value;
 

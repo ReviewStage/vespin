@@ -80,10 +80,6 @@ import {
 import { Duration, Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
-import {
-  type AgentOfSettledTurn,
-  agentOfSettledTurn,
-} from "../agents/coder-host/agent-of-settled-turn.js";
 import { linkCause, recordedOrigins, type WorkCause } from "../agents/coder-host/from-message.js";
 import { slackThreadChat } from "../agents/coder-host/manager-chat-line.js";
 import {
@@ -1635,13 +1631,12 @@ const turnPlace = Effect.fnUntraced(function* (agent: Agent, turnId: string) {
 
 export function postTurnToSlack(
   turn: SettledAgentTurn,
-  agentOfTurn: AgentOfSettledTurn = agentOfSettledTurn(turn),
+  agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices | SlackBot> {
   return Effect.gen(function* () {
     const slack = yield* SlackBot;
 
     if (!slack.configured) return;
-    const agent = yield* agentOfTurn;
 
     if (Option.isNone(agent)) return;
     const bot = yield* slack.forAgent(agent.value);

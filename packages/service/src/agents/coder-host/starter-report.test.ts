@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { bookAgentWakeup } from "@repo/database/models/agent-wakeups";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { createTask } from "@repo/database/models/task-store";
@@ -78,9 +78,9 @@ const openStarted = () =>
 const reporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
   Layer.succeed(SettledTurnListener, {
     heard: (turn) =>
-      reportToStarter(agentSessions.sessionsFor, turn).pipe(
-        Effect.provide(Layer.merge(githubReaching([]).layer, memorySandbox().layer)),
-      ),
+      Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
+        reportToStarter(agentSessions.sessionsFor, turn, agent),
+      ).pipe(Effect.provide(Layer.merge(githubReaching([]).layer, memorySandbox().layer))),
   });
 
 const MODEL_REFUSED =

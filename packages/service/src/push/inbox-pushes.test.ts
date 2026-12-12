@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { LATER_SUBJECT } from "@repo/database/later-vocabulary";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
 import {
   completeLaterItem,
@@ -81,6 +81,11 @@ const memberAwayPhone = Effect.gen(function* () {
 
   return userId;
 });
+
+const pushedFor = (turn: SettledAgentTurn) =>
+  Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
+    pushSettledTurn(turn, agent),
+  );
 
 const REMINDED_AT = new Date("2026-12-07T12:00:00Z");
 const IN_AN_HOUR = new Date("2026-12-07T13:00:00Z");
@@ -220,9 +225,9 @@ it.layer(getTestDB())("a failed turn's phone alert", (it) => {
 
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
-      yield* pushSettledTurn(yield* failedTurnOf(userId));
+      yield* pushedFor(yield* failedTurnOf(userId));
       const refused = yield* refusedTurnsOf(userId);
-      yield* Effect.forEach(refused, (turn) => pushSettledTurn(turn), { discard: true });
+      yield* Effect.forEach(refused, pushedFor, { discard: true });
 
       assert.deepEqual(
         [sender.sent.length, refused.map((turn) => turn.status)],
@@ -242,7 +247,7 @@ it.layer(getTestDB())("a held phone alert", (it) => {
     return Effect.gen(function* () {
       const userId = yield* memberAwayPhone;
       yield* stampPresence(userId);
-      yield* pushSettledTurn(yield* failedTurnOf(userId));
+      yield* pushedFor(yield* failedTurnOf(userId));
       assert.equal(sender.sent.length, 0);
 
       yield* TestClock.adjust(Duration.minutes(1));
@@ -270,7 +275,7 @@ it.layer(getTestDB())("a held phone alert", (it) => {
 
       for (const _ of [1, 2, 3]) {
         const turn = yield* failedTurnOf(userId);
-        yield* pushSettledTurn(turn);
+        yield* pushedFor(turn);
         turnIds.push(turn.turnId);
         yield* TestClock.adjust(Duration.seconds(1));
       }

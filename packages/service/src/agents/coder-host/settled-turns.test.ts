@@ -1,58 +1,44 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent } from "@repo/database/models/agent-store";
+import { createAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { registerPushDevice, setPushDeviceNotify } from "@repo/database/models/push-device-store";
 import { createTask } from "@repo/database/models/task-store";
-import { SettledTurnListener } from "@repo/database/models/writer";
+import { type SettledAgentTurn, SettledTurnListener } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
+import { turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { TURN_STATUS } from "@repo/wire";
-import { Effect, Layer, Option, Predicate, Tracer } from "effect";
+import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { DateTime, Effect, Layer, Option } from "effect";
+import { SqlError, UnknownError } from "effect/sql/SqlError";
+import { dueCheckListener } from "../../due-checks/due-checks.js";
 import { HostedEnvironment } from "../../environment.js";
+import { recordingProductAnalytics, SERVER_EVENT } from "../../events/server-events.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
-import { settledTurnListener } from "./settled-turns.js";
+import { type SettledTurnAgentRead, settledTurnListenerReading } from "./settled-turns.js";
 
-const DB_QUERY_TEXT = "db.query.text";
-
-const AGENT_OF_CONVERSATION =
-  /^select "id", "user_id", "task_id", .* from "agent" where \(\("agent"\."conversation_id" = \$1\)/s;
-
-function recordingStatements() {
-  const spans: Tracer.NativeSpan[] = [];
-
-  const tracer = Tracer.make({
-    span: (options) => {
-      const span = new Tracer.NativeSpan(options);
-      spans.push(span);
-
-      return span;
-    },
-  });
-
-  const statements = () =>
-    spans.flatMap((span) => {
-      const text = span.attributes.get(DB_QUERY_TEXT);
-
-      return Predicate.isString(text) ? [text] : [];
-    });
-
-  return { tracer, statements };
-}
-
-const openAgent = Effect.gen(function* () {
+const failedTurnOfAwayMember = Effect.gen(function* () {
   const db = yield* Database;
   const member = `user-${randomUUID()}`;
   yield* db.insert(user).values({ id: member, name: "Test User", email: `${member}@app.test` });
   yield* connectAgentApiKeys(member);
-  const organizationId = yield* openWorkspace(member);
 
+  const phone = {
+    token: randomUUID().replaceAll("-", "").repeat(2),
+    environment: PUSH_ENVIRONMENT.SANDBOX,
+  };
+
+  yield* registerPushDevice(member, { ...phone, bundleId: "dev.vespin.ios" });
+  yield* setPushDeviceNotify(member, phone, PUSH_NOTIFY.AWAY);
+  const organizationId = yield* openWorkspace(member);
   const task = yield* createTask(member, { organizationId });
 
   const created = yield* createAgent(member, {
@@ -67,43 +53,91 @@ const openAgent = Effect.gen(function* () {
     payer: AGENT_PAYER.API_KEY,
   });
 
-  return Option.getOrThrow(created).agent;
+  const { conversationId } = Option.getOrThrow(created).agent;
+  const now = yield* DateTime.nowAsDate;
+
+  const [turn] = yield* db
+    .insert(turns)
+    .values({
+      userId: member,
+      conversationId,
+      origin: TURN_ORIGIN.TYPED,
+      status: TURN_STATUS.FAILED,
+      queuedAt: now,
+      startedAt: now,
+      settledAt: now,
+    })
+    .returning({ id: turns.id });
+
+  return {
+    userId: member,
+    conversationId,
+    turnId: turn?.id ?? "",
+    status: TURN_STATUS.FAILED,
+    failure: null,
+    failureDetail: null,
+    ranMs: 0,
+  } satisfies SettledAgentTurn;
 });
 
-it.layer(getTestDB())("a settled turn's listeners", (it) => {
-  it.effect("share one read of the turn's agent, the queue hand-on keeping its own", () =>
-    Effect.gen(function* () {
-      const agent = yield* openAgent;
-      const { tracer, statements } = recordingStatements();
-      const listener = yield* SettledTurnListener;
+const heardWith = (read: SettledTurnAgentRead, turn: SettledAgentTurn) => {
+  const sender = recordingApnsSender();
+  const analytics = recordingProductAnalytics();
 
-      yield* listener
-        .heard({
-          userId: agent.userId,
-          conversationId: agent.conversationId,
-          turnId: randomUUID(),
-          status: TURN_STATUS.SETTLED,
-          failure: null,
-          failureDetail: null,
-          ranMs: 1_000,
-        })
-        .pipe(Effect.withTracer(tracer));
+  return Effect.gen(function* () {
+    yield* (yield* SettledTurnListener).heard(turn);
 
-      expect(statements().filter((text) => AGENT_OF_CONVERSATION.test(text))).toHaveLength(2);
-    }).pipe(
-      Effect.provide(
-        settledTurnListener.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              NO_GITHUB,
-              Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
-              Layer.succeed(SlackBot, slackBotOver(undefined)),
-              memorySandbox().layer,
-              recordingApnsSender().layer,
-            ),
+    return {
+      pushed: sender.sent.length,
+      turnEnds: analytics.recorded.filter((event) => event.name === SERVER_EVENT.TURN_END).length,
+    };
+  }).pipe(
+    Effect.provide(
+      settledTurnListenerReading(read).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NO_GITHUB,
+            Layer.succeed(HostedEnvironment, RIG_ENVIRONMENT),
+            Layer.succeed(SlackBot, slackBotOver(undefined)),
+            memorySandbox().layer,
+            sender.layer,
           ),
         ),
       ),
     ),
+    Effect.provide(dueCheckListener),
+    Effect.provide(Layer.mergeAll(sender.layer, memorySandbox().layer, analytics.layer)),
+  );
+};
+
+it.layer(getTestDB())("a settled turn's listeners", (it) => {
+  it.effect("read the turn's agent once and still alert its member", () =>
+    Effect.gen(function* () {
+      const turn = yield* failedTurnOfAwayMember;
+      let reads = 0;
+
+      const counted: SettledTurnAgentRead = (settled) =>
+        Effect.andThen(
+          Effect.sync(() => void reads++),
+          readAgentOfConversation(settled.userId, settled.conversationId),
+        );
+
+      const heard = yield* heardWith(counted, turn);
+
+      expect({ reads, ...heard }).toEqual({ reads: 1, pushed: 1, turnEnds: 1 });
+    }),
+  );
+
+  it.effect("skip what needs the agent when its read fails, and still count the turn's end", () =>
+    Effect.gen(function* () {
+      const turn = yield* failedTurnOfAwayMember;
+
+      const failing: SettledTurnAgentRead = () =>
+        Effect.fail(
+          new SqlError({ reason: new UnknownError({ cause: new Error("down"), message: "down" }) }),
+        );
+
+      expect(yield* heardWith(failing, turn)).toEqual({ pushed: 0, turnEnds: 1 });
+    }),
   );
 });

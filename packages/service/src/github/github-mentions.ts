@@ -38,10 +38,6 @@ import { Effect, Option, Predicate, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { calledId } from "../agents/called-id.js";
 import {
-  type AgentOfSettledTurn,
-  agentOfSettledTurn,
-} from "../agents/coder-host/agent-of-settled-turn.js";
-import {
   productionSummaryModel,
   type SummaryModelOf,
 } from "../agents/coder-host/replay-summary.js";
@@ -492,11 +488,9 @@ function turnWords(turn: SettledAgentTurn, said: string | undefined): string {
 
 export function postTurnToGitHub(
   turn: SettledAgentTurn,
-  agentOfTurn: AgentOfSettledTurn = agentOfSettledTurn(turn),
+  agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
   return Effect.gen(function* () {
-    const agent = yield* agentOfTurn;
-
     if (Option.isNone(agent)) return;
     const place = yield* claimGitHubMentionTurn(agent.value.id, turn.turnId);
 
