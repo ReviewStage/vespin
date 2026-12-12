@@ -10,19 +10,16 @@ import {
 import { Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
-import { deploymentCredential } from "./vercel-credential.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
 
 const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.VERCEL,
   open: () =>
-    vercel(
-      Object.assign(deploymentCredential(), {
-        ports: [SANDBOX_ROUTED_PORT],
-        daemonSsePort: false as const,
-      }),
-    ),
+    vercel({
+      ports: [SANDBOX_ROUTED_PORT],
+      daemonSsePort: false,
+    }),
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
