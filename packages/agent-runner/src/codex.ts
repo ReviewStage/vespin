@@ -18,14 +18,7 @@ import {
 } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import type { ChildProcessSpawner } from "effect/process";
-import {
-  type AppServer,
-  AppServerError,
-  type AppServerListener,
-  type AppServerRequest,
-  AppServerRequestFailed,
-  spawnAppServer,
-} from "./app-server.js";
+import { type AppServer, type AppServerListener, spawnAppServer } from "./app-server.js";
 import {
   type Approvals,
   cutInput,
@@ -68,6 +61,7 @@ import {
   restoreRollouts,
 } from "./codex-rollout.js";
 import { askPlanTokens, type CodexTokenFailed } from "./codex-token.js";
+import { JsonRpcError, type JsonRpcRequest, JsonRpcRequestFailed } from "./json-rpc.js";
 import {
   handsGateway,
   installedSkillsPath,
@@ -528,7 +522,7 @@ function appServerArgs(
   ];
 }
 
-function steerWaits(error: AppServerError): boolean {
+function steerWaits(error: JsonRpcError): boolean {
   if (error.data === undefined || error.data === null) return error.code === INVALID_REQUEST;
   const read = decodeRefusalData(error.data);
 
@@ -538,7 +532,7 @@ function steerWaits(error: AppServerError): boolean {
   );
 }
 
-function providerMismatch(error: AppServerError): boolean {
+function providerMismatch(error: JsonRpcError): boolean {
   return PROVIDER_MISMATCH.test(`${error.detail} ${JSON.stringify(error.data ?? null)}`);
 }
 
@@ -656,14 +650,12 @@ function codexDecisionOf(
 function servedAsk(
   seen: ThreadSeen,
   asked: Map<string, string>,
-  request: AppServerRequest & { readonly method: keyof typeof APPROVAL_ASK },
-): Effect.Effect<Schema.Json, AppServerRequestFailed> {
+  request: JsonRpcRequest & { readonly method: keyof typeof APPROVAL_ASK },
+): Effect.Effect<Schema.Json, JsonRpcRequestFailed> {
   const params = decodeApprovalAsk(request.params);
 
   if (Option.isNone(params)) {
-    return Effect.fail(
-      new AppServerRequestFailed({ detail: "the approval request is unreadable" }),
-    );
+    return Effect.fail(new JsonRpcRequestFailed({ detail: "the approval request is unreadable" }));
   }
 
   const { itemId, reason, command, cwd, grantRoot } = params.value;
@@ -745,7 +737,7 @@ function listenerFor(
     onRequest: (request) => {
       if (request.method === METHOD.CHATGPT_AUTH_TOKENS_REFRESH && refresh !== undefined) {
         return refresh.pipe(
-          Effect.mapError((failure) => new AppServerRequestFailed({ detail: failure.detail })),
+          Effect.mapError((failure) => new JsonRpcRequestFailed({ detail: failure.detail })),
         );
       }
 
@@ -901,7 +893,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
       const signedIn = yield* tokens.pipe(
         Effect.mapError(
           (failure) =>
-            new AppServerError({ method: METHOD.ACCOUNT_LOGIN_START, detail: failure.detail }),
+            new JsonRpcError({ method: METHOD.ACCOUNT_LOGIN_START, detail: failure.detail }),
         ),
       );
 
@@ -953,7 +945,7 @@ const openAppServer = Effect.fn("agent-runner/openAppServer")(function* (
     const opened = decodeThreadAnswer(answer);
 
     if (Option.isNone(opened)) {
-      return yield* new AppServerError({
+      return yield* new JsonRpcError({
         method: METHOD.THREAD_START,
         detail: "no thread in the answer",
       });
@@ -984,7 +976,7 @@ const revertedBefore = Effect.fn("agent-runner/codex/revertedBefore")(function* 
   server: AppServer,
   threadId: string,
   rewindBefore: string,
-): Effect.fn.Return<string | undefined, AppServerError> {
+): Effect.fn.Return<string | undefined, JsonRpcError> {
   let cursor: string | null = null;
 
   for (;;) {
@@ -1073,7 +1065,7 @@ const startTurn = Effect.fn("agent-runner/startTurn")(function* (
   );
 
   if (Option.isNone(answer)) {
-    return yield* new AppServerError({
+    return yield* new JsonRpcError({
       method: METHOD.TURN_START,
       detail: "no turn in the answer",
     });
@@ -1546,7 +1538,7 @@ function takeSignal(
   signal: Signal,
 ): Effect.Effect<
   LaunchOutcome | undefined,
-  AppServerError,
+  JsonRpcError,
   ChildProcessSpawner.ChildProcessSpawner | ProviderProbe | Scope.Scope
 > {
   switch (signal.kind) {
@@ -1799,7 +1791,7 @@ export const runCodex = Effect.fn("agent-runner/runCodex")(function* (
     warm: () => launch.state.kind === LAUNCH_STATE.IDLE && launch.state.warm,
     take: (signal: Signal) => takeSignal(launch, signal),
   }).pipe(
-    Effect.catch((error: AppServerError) =>
+    Effect.catch((error: JsonRpcError) =>
       Effect.succeed(ended(RUNNER_END.FAILED, `${error.method}: ${error.detail}`)),
     ),
   );
