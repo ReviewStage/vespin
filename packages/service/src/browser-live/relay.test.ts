@@ -412,7 +412,9 @@ it.effect(
       expect(commands[activateAt]?.params).toEqual({ targetId: TARGET });
 
       yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
-      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours === true);
+      yield* until(
+        () => commands.filter((command) => command.method === "Target.activateTarget").length === 2,
+      );
 
       const activations = commands.filter((command) => command.method === "Target.activateTarget");
 
