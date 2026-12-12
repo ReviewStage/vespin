@@ -88,10 +88,21 @@ export interface MemoryCommand {
   readonly input: string[];
 }
 
+export const MEMORY_SNAPSHOT_STATUS = {
+  PENDING: "pending",
+  READY: "ready",
+  FAILED: "failed",
+} as const;
+
+export type MemorySnapshotStatus =
+  (typeof MEMORY_SNAPSHOT_STATUS)[keyof typeof MEMORY_SNAPSHOT_STATUS];
+
 export interface MemorySnapshot {
   readonly id: string;
   readonly name: string;
   readonly running: string;
+  readonly source: string | undefined;
+  status: MemorySnapshotStatus;
 }
 
 export interface MemorySandboxHooks {
@@ -116,6 +127,7 @@ export interface MemorySandboxHooks {
   readonly written?: (file: SandboxFile) => void;
   readonly snapshotLeaves?: SandboxStatus;
   readonly snapshotKeepsSource?: boolean;
+  readonly snapshotsPending?: boolean;
   readonly idOf?: (label: string) => string;
   readonly restoreKeepsSize?: boolean;
   readonly planSized?: boolean;
@@ -685,11 +697,21 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
         ? undefined
         : {
             snapshot: {
-              create: async (_config, name) => {
+              create: async (_config, name, options) => {
                 refused(MEMORY_CALL.SNAPSHOT, name);
                 const record = upOf({ name });
                 const id = `snap_${randomUUID()}`;
-                state.snapshots.push({ id, name: record.name, running: record.running });
+
+                state.snapshots.push({
+                  id,
+                  name: record.name,
+                  running: record.running,
+                  source: options?.name,
+                  status:
+                    hooks.snapshotsPending === true
+                      ? MEMORY_SNAPSHOT_STATUS.PENDING
+                      : MEMORY_SNAPSHOT_STATUS.READY,
+                });
                 record.snapshotId = id;
 
                 const taken = { id, metadata: { status: MEMORY_SNAPSHOT_CREATED } };
@@ -700,14 +722,33 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
 
                 return taken;
               },
-              list: async () => state.snapshots.map((each) => ({ id: each.id })),
+              list: async (_config, options) =>
+                state.snapshots
+                  .filter(
+                    (each) => options?.instanceId === undefined || each.name === options.instanceId,
+                  )
+                  .filter((each) => !state.goneSnapshots.has(each.id))
+                  .map((each) => ({
+                    id: each.id,
+                    metadata: {
+                      ...(each.source === undefined ? undefined : { name: each.source }),
+                      status: each.status,
+                    },
+                  })),
+              waitUntilReady: async (_config, snapshotId) => {
+                const taken = state.snapshots.find((each) => each.id === snapshotId);
+
+                if (taken?.status !== MEMORY_SNAPSHOT_STATUS.READY) {
+                  throw refusal(undefined, `snapshot ${snapshotId} is not ready`);
+                }
+              },
               delete: async (_config, snapshotId) => {
                 state.goneSnapshots.add(snapshotId);
               },
               capabilities: {
                 scope: "rootfs",
                 memory: false,
-                readiness: "immediate",
+                readiness: hooks.snapshotsPending === true ? "eventual" : "immediate",
                 ...(hooks.snapshotKeepsSource === true
                   ? { destroysSource: false, source: "kept" }
                   : { destroysSource: true, source: "stopped" }),

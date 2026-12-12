@@ -35,6 +35,8 @@ import {
   recordedSandbox,
   recordedSandboxName,
   reopenedOf,
+  snapshotTakingStands,
+  withNoSnapshotTaking,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import {
@@ -463,7 +465,14 @@ function agentSandboxOver(
   const standing = (sessionId: string) =>
     Effect.gen(function* () {
       const sandbox = yield* Effect.provideContext(agentSandboxOf(api, sessionId), context);
-      const state = stateOf(sandbox);
+      const listed = stateOf(sandbox);
+
+      const state =
+        listed === SANDBOX_STATE.RUNNING &&
+        (yield* Effect.provideContext(snapshotTakingStands(api, sessionId), context))
+          ? SANDBOX_STATE.STOPPED
+          : listed;
+
       const sandboxSessionId = state === SANDBOX_STATE.RUNNING ? sandbox?.running : undefined;
 
       const running: SandboxRunning | undefined =
@@ -793,25 +802,29 @@ function agentSandboxOver(
         return { state: SANDBOX_STATE.RUNNING, running };
       }),
     setCredential: (session, credential) =>
-      Effect.gen(function* () {
-        const place = { name: session.name, running: session.sandboxSessionId };
+      withNoSnapshotTaking(
+        api,
+        session.sessionId,
+        Effect.gen(function* () {
+          const place = { name: session.name, running: session.sandboxSessionId };
 
-        if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
-          return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles(credential)));
-        }
+          if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
+            return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles(credential)));
+          }
 
-        const helper = yield* boxGitCredential({
-          session: session.sessionId,
-          name: session.name,
-          running: session.sandboxSessionId,
-        });
+          const helper = yield* boxGitCredential({
+            session: session.sessionId,
+            name: session.name,
+            running: session.sandboxSessionId,
+          });
 
-        const setup = githubCredentialSetup(credential, helper);
+          const setup = githubCredentialSetup(credential, helper);
 
-        yield* api.writeFiles(place, terminalFiles(setup.files));
+          yield* api.writeFiles(place, terminalFiles(setup.files));
 
-        yield* githubSetupRan(api, place, setup);
-      }),
+          yield* githubSetupRan(api, place, setup);
+        }),
+      ).pipe(Effect.provideContext(context)),
     resume: resumed,
   };
 }

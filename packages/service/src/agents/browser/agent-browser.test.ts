@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { markSessionSnapshotTaking } from "@repo/database/models/agent-session-sandboxes";
 import { getTestDB, openAccount } from "@repo/database/testing";
 import {
   SANDBOX_STATUS,
@@ -9,7 +10,7 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { Context, Duration, Effect, Fiber, Layer } from "effect";
+import { Clock, Context, Duration, Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import {
   FAKE_IMAGE,
@@ -30,6 +31,10 @@ const RETRIED_SESSION = "wrun_browser_retried";
 const PROXY_NOT_STARTED = { exitCode: 6, stdout: "", stderr: "" } as const;
 
 const REFUSED_SESSION = "wrun_browser_refused_fixture";
+
+const MARKED_SESSION = "wrun_browser_marked_fixture";
+
+const RECORDED_NAME = "agent-sandbox-browser-fixture";
 
 it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (it) => {
   it.effect.each([
@@ -66,6 +71,32 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("an agent's browser", (i
       const unreached = yield* Fiber.join(ensuring);
 
       assert.equal(unreached.reason, reason);
+    }),
+  );
+  it.effect("never starts in a running sandbox whose put-away's snapshot is marked", () =>
+    Effect.gen(function* () {
+      const sandbox = fakeSandboxApi({ status: "running", sessionId: MARKED_SESSION });
+      yield* recordedFakeSandbox(yield* openAccount, MARKED_SESSION);
+
+      yield* markSessionSnapshotTaking(
+        { sessionId: MARKED_SESSION, source: "put-away-fixture" },
+        RECORDED_NAME,
+        new Date(yield* Clock.currentTimeMillis),
+      );
+
+      const browser = agentBrowserOver(
+        sandbox.api,
+        fakeCdpDialer(yield* fakeCdpPeer()),
+        FAKE_IMAGE,
+        Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
+      );
+
+      const ensuring = yield* Effect.forkChild(Effect.flip(browser.ensure(MARKED_SESSION)));
+
+      while (ensuring.pollUnsafe() === undefined) yield* TestClock.adjust(Duration.seconds(2));
+      yield* Fiber.join(ensuring);
+
+      assert.deepEqual(sandbox.ran, []);
     }),
   );
 });

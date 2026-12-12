@@ -3,6 +3,7 @@ import type { Provider } from "computesdk";
 import { Clock, Effect, Layer } from "effect";
 import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
 import type { NativeCommands } from "../native-commands.js";
+import { instaboxSnapshotProgressOf } from "../provider/snapshot-progress.js";
 import {
   type SandboxProviderEntry,
   SandboxRegistry,
@@ -58,6 +59,7 @@ export function memorySandboxEntry(
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
     files: memoryFileBytes,
+    snapshotProgressOf: instaboxSnapshotProgressOf,
     declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
@@ -138,6 +140,7 @@ export function memorySandbox(
     sessionOf: memorySessionOf,
     snapshotCreated: memorySnapshotCreated,
     files: memoryFileBytes,
+    snapshotProgressOf: instaboxSnapshotProgressOf,
     commands,
     ...config,
   });

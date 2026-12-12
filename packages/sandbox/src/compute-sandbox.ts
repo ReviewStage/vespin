@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { cutText, valueKind } from "@repo/wire";
 import {
   type CreateInstanceOptions,
@@ -77,7 +78,10 @@ import {
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
+  SNAPSHOT_PROGRESS,
   SnapshotGone,
+  type SnapshotProgress,
+  type SnapshotTaking,
   UP_STATUSES,
 } from "./vocabulary.js";
 
@@ -254,6 +258,7 @@ export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapab
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
     snapshotKeepsSource: snapshotKeepsSource(snapshots?.capabilities),
+    snapshotEventual: snapshots?.capabilities?.readiness === "eventual",
     sizes:
       isInstanceSizeManager(provider.sizes) &&
       provider.sizes.list().some((resolution) => resolution.status === "supported"),
@@ -347,6 +352,16 @@ export interface SandboxFileBytes {
   ) => Promise<Uint8Array | undefined>;
 }
 
+export type SnapshotSourceReader = (instance: ProviderInstance) => string | undefined;
+
+export interface SnapshotProgressRead {
+  readonly instance: ProviderInstance | undefined;
+  readonly listed: () => Promise<readonly unknown[]>;
+  readonly taking: SnapshotTaking;
+}
+
+export type SnapshotProgressReader = (read: SnapshotProgressRead) => Promise<SnapshotProgress>;
+
 export type SnapshotCreatedReader = (taken: TakenSnapshot) => boolean;
 
 export type SandboxVcpusReader = (
@@ -366,6 +381,8 @@ export interface ComputeSandboxConfig {
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly files: SandboxFileBytes;
+  readonly snapshotSourceOf?: SnapshotSourceReader | undefined;
+  readonly snapshotProgressOf?: SnapshotProgressReader | undefined;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
@@ -392,6 +409,12 @@ function tokenedRoute(port: number, tokened: string): Effect.Effect<SandboxRoute
   url.searchParams.delete(ROUTE_TOKEN_PARAMETER);
 
   return Effect.succeed({ port, url: url.href, token: Redacted.make(token) });
+}
+
+function progressTakenOr(taking: SnapshotTaking): SnapshotProgress {
+  return taking.snapshotId === undefined
+    ? { status: SNAPSHOT_PROGRESS.NONE }
+    : { status: SNAPSHOT_PROGRESS.TAKEN, snapshotId: taking.snapshotId };
 }
 
 function startedLate(started: NativeProcess, signal: AbortSignal): Promise<never> {
@@ -825,6 +848,34 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       return yield* extended(SANDBOX_CALL.TOUCH, found.value.instance, found.value.info, bound);
     });
 
+  const snapshotsOf = () =>
+    Effect.suspend(() => {
+      const snapshots = provider.snapshot;
+
+      return snapshots === undefined || !capabilities.snapshot
+        ? Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT))
+        : Effect.succeed(snapshots);
+    });
+
+  const snapshotTaken = (target: SandboxTarget, options: { readonly name?: string }) =>
+    Effect.gen(function* () {
+      const snapshots = yield* snapshotsOf();
+
+      yield* staleFilesSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
+
+      const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+        snapshots.create(nameOf(target), options),
+      );
+
+      const snapshot = Option.getOrUndefined(takenOf(taken));
+
+      if (snapshot === undefined) {
+        return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
+      }
+
+      return snapshot;
+    });
+
   return {
     provider: providerName,
     namespace: "",
@@ -934,25 +985,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     snapshot: (target) =>
       neutral(
         Effect.gen(function* () {
-          const snapshots = provider.snapshot;
-
-          if (snapshots === undefined || !capabilities.snapshot) {
-            return yield* unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT);
-          }
-
+          const snapshots = yield* snapshotsOf();
           const { waitUntilReady } = snapshots;
-
-          yield* staleFilesSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
-
-          const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-            snapshots.create(nameOf(target)),
-          );
-
-          const snapshot = Option.getOrUndefined(takenOf(taken));
-
-          if (snapshot === undefined) {
-            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
-          }
+          const snapshot = yield* snapshotTaken(target, {});
 
           if (config.snapshotCreated?.(snapshot) === false) {
             return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot was never created");
@@ -963,6 +998,37 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           }
 
           return snapshot.id;
+        }),
+      ),
+    snapshotSource: (target) =>
+      neutral(
+        Effect.map(
+          reached(SANDBOX_CALL.SNAPSHOT, target),
+          (instance) => config.snapshotSourceOf?.(instance) ?? randomUUID(),
+        ),
+      ),
+    snapshotStarted: (target, source) =>
+      neutral(Effect.map(snapshotTaken(target, { name: source }), (taken) => taken.id)),
+    snapshotProgress: (name, taking) =>
+      neutral(
+        Effect.gen(function* () {
+          const snapshots = yield* snapshotsOf();
+          const read = config.snapshotProgressOf;
+
+          if (read === undefined) return progressTakenOr(taking);
+
+          const instance = yield* instanceOf(SANDBOX_CALL.SNAPSHOT, name).pipe(
+            Effect.map(Option.some),
+            Effect.catchIf(isGone, () => Effect.succeed(Option.none<ProviderInstance>())),
+          );
+
+          return yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+            read({
+              instance: Option.getOrUndefined(instance),
+              listed: () => snapshots.list({ instanceId: name }),
+              taking,
+            }),
+          );
         }),
       ),
     deleteSnapshot: (snapshotId) =>
