@@ -158,7 +158,7 @@ onFlowComplete:
       - tapOn:
           id: "People"
       - waitForAnimationToEnd
-      - assertNotVisible: "Fix ledger rounding"
+      - assertVisible: "No results for “rounding”"
       - takeScreenshot: search-scope-people
 - runFlow:
     when:
