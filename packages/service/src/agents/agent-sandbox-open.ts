@@ -16,13 +16,18 @@ import {
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
-import type { SessionClaimBusy, SessionClaimLost } from "@repo/database/models/session-claims";
+import {
+  type SessionClaimBusy,
+  type SessionClaimLost,
+  withSessionClaim,
+} from "@repo/database/models/session-claims";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
   isSandboxError,
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CAPABILITY,
+  PUT_AWAY,
   SANDBOX_IDS,
   SANDBOX_STATUS,
   type Sandbox,
@@ -373,7 +378,7 @@ export const putAwaySnapshotOf = (
     return standing === undefined ? recorded.savedAs : undefined;
   });
 
-export const isPutAway = (
+const isPutAway = (
   sessionId: string,
   sandbox: ListedSandbox,
 ): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices | SandboxRegistry> =>
@@ -549,6 +554,46 @@ const opener = (
   return { open, stepAnnotations };
 };
 
+const isPausing = (api: SandboxService) =>
+  api.putAway.pipe(
+    Effect.map((putAway) => putAway === PUT_AWAY.PAUSE),
+    Effect.catchTag("SandboxUnsupported", () => Effect.succeed(false)),
+  );
+
+const pausedResumed = (api: SandboxService, sessionId: string) =>
+  withSessionClaim(
+    sessionId,
+    Effect.gen(function* () {
+      if (!(yield* isPausing(api))) return undefined;
+      const recorded = yield* recordedIn(homeOf(api), sessionId);
+
+      if (recorded === undefined || recorded.savedAs !== undefined) return undefined;
+      const id = providerIdOf(api, recorded.name);
+
+      return id === undefined ? undefined : yield* api.resume(id);
+    }),
+  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
+
+const resumedBeforeImage = (of: AgentSandboxOf) =>
+  Effect.gen(function* () {
+    const api = yield* agentPlacedSandbox(of.agentId);
+    const stepAnnotations = { agentId: of.agentId, provider: api.provider };
+
+    const sandbox = yield* pausedResumed(api, of.sessionId).pipe(
+      launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
+      Effect.annotateLogs(stepAnnotations),
+    );
+
+    if (sandbox === undefined) return undefined;
+
+    yield* hostNameResolved(api, sandbox).pipe(
+      launchStepTimed(LAUNCH_STEP.HOST_NAME),
+      Effect.annotateLogs(stepAnnotations),
+    );
+
+    return { sandbox, created: false, replaced: undefined } satisfies OpenedAgentSandbox;
+  });
+
 const openedOnPlacement = (
   api: SandboxService,
   of: AgentSandboxOf,
@@ -691,7 +736,7 @@ const openedFromSaved = (of: AgentSandboxOf, snapshot: AgentSnapshotSource, save
     Effect.catchTag("SnapshotGone", () => savedWorkForgotten(of.sessionId, savedAs)),
   );
 
-export const savedSandboxRunning = (
+const savedSandboxRunning = (
   sessionId: string,
   standing: AgentSandbox,
 ): Effect.Effect<SandboxRunning, SandboxError, SandboxRegistry | DatabaseServices> =>
@@ -707,6 +752,30 @@ export const savedSandboxRunning = (
     return { name: sandbox.name, running: sandbox.running };
   });
 
+function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
+  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
+    ? { name: sandbox.name, running: sandbox.running }
+    : undefined;
+}
+
+export const recordedSandboxRunning = (
+  api: SandboxService,
+  sessionId: string,
+  sandbox: AgentSandbox,
+): Effect.Effect<SandboxRunning | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
+  Effect.gen(function* () {
+    const running = runningOf(sandbox);
+
+    if (running !== undefined) return running;
+
+    if (sandbox.status !== SANDBOX_STATUS.STOPPED) return undefined;
+
+    if (yield* isPutAway(sessionId, sandbox)) return yield* savedSandboxRunning(sessionId, sandbox);
+    const resumed = yield* pausedResumed(api, sessionId);
+
+    return resumed === undefined ? undefined : { name: resumed.name, running: resumed.running };
+  });
+
 const openedOnce = (
   of: AgentSandboxOf,
   published: Ref.Ref<boolean>,
@@ -720,11 +789,15 @@ const openedOnce = (
   if (snapshot === undefined) {
     if (keepsNoSnapshots(of)) return createdFrom(of, OWN_IMAGE);
 
-    return Effect.flatMap(AgentImage, (image) =>
-      onAgentSandbox(
-        of.agentId,
-        image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
-      ),
+    return Effect.flatMap(resumedBeforeImage(of), (resumed) =>
+      resumed === undefined
+        ? Effect.flatMap(AgentImage, (image) =>
+            onAgentSandbox(
+              of.agentId,
+              image.fromBase(of.vcpus, published)((base) => createdFrom(of, base)),
+            ),
+          )
+        : Effect.succeed(resumed),
     );
   }
 
@@ -782,6 +855,15 @@ const keptUpForChat = (api: SandboxService, place: SandboxRunning) =>
     ),
   );
 
+const pausedForLater = (api: SandboxService, place: SandboxRunning) =>
+  Effect.gen(function* () {
+    if (yield* keptUpForChat(api, place)) {
+      return yield* Effect.logInfo("a put-away kept its sandbox up: a chat beat landed before it");
+    }
+
+    yield* api.pause(place);
+  });
+
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -794,6 +876,8 @@ export const putAwaySandbox = (
     if (recorded?.name !== place.name) {
       return yield* Effect.logWarning("an unrecorded sandbox is left to its own lifetime");
     }
+
+    if ((yield* api.putAway) === PUT_AWAY.PAUSE) return yield* pausedForLater(api, place);
 
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
