@@ -2926,13 +2926,12 @@ export const sandboxStoppedIfUnheld = Effect.fn("web/sandboxStoppedIfUnheld")(fu
   return yield* holdingRunner(unheld.agentId, stoppedHolding(machine, unheld));
 });
 
-export const sandboxPutAwayIfIdle = Effect.fn("web/sandboxPutAwayIfIdle")(function* (
+export const sandboxPutAwayClaimed = Effect.fn("web/sandboxPutAwayClaimed")(function* (
   unheld: UnheldSandbox,
 ) {
   const machine = yield* deploymentLifecycle;
-  const put = yield* holdingRunnerIfFree(unheld.agentId, stoppedHolding(machine, unheld));
 
-  return Option.getOrElse(put, () => false);
+  return yield* stoppedHolding(machine, unheld);
 });
 
 const settledStopped = (sessionId: string) =>
