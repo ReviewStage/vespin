@@ -18,6 +18,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
+import { formatUsdTick } from "./usage-format.js";
 import { UsagePage } from "./usage-page.js";
 
 const ACME: Workspace = {
@@ -38,6 +39,12 @@ const MEMBERS: readonly WorkspaceMember[] = [
     userId: "user-theo",
     name: "Theo Lindqvist",
     email: "theo@example.com",
+    role: WORKSPACE_ROLE.MEMBER,
+  },
+  {
+    userId: "user-priya",
+    name: "Priya Raman",
+    email: "priya@example.com",
     role: WORKSPACE_ROLE.MEMBER,
   },
 ];
@@ -76,6 +83,7 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
   ];
 
   const rows = userId === undefined ? allRows : allRows.filter((row) => row.userId === userId);
+  const empty = rows.length === 0;
 
   return {
     month: to.slice(0, 7),
@@ -89,8 +97,9 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
       model: row.model,
       tokens: row.inputTokens + row.outputTokens,
     })),
-    repositories:
-      userId === "user-theo"
+    repositories: empty
+      ? []
+      : userId === "user-theo"
         ? [
             {
               repository: "acme/api",
@@ -107,8 +116,9 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
               cachedInputTokens: 20_000,
             },
           ],
-    sources:
-      userId === "user-theo"
+    sources: empty
+      ? []
+      : userId === "user-theo"
         ? [
             {
               source: BILLING_TOKEN_SOURCE.AUTOMATION,
@@ -145,8 +155,9 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
               cachedInputTokens: 4_000,
             },
           ],
-    agents:
-      userId === "user-theo"
+    agents: empty
+      ? []
+      : userId === "user-theo"
         ? [
             {
               agentId: "agent-theo",
@@ -186,17 +197,20 @@ function activityAnswer(
   const picked =
     userId === undefined ? undefined : allMembers.find((each) => each.userId === userId);
 
+  const empty = userId !== undefined && picked === undefined;
+
   return {
     month: to.slice(0, 7),
     from,
     to,
-    agentsStarted: picked?.agentsStarted ?? 15,
-    pullRequestsMerged: picked?.pullRequestsMerged ?? 7,
+    agentsStarted: empty ? 0 : (picked?.agentsStarted ?? 15),
+    pullRequestsMerged: empty ? 0 : (picked?.pullRequestsMerged ?? 7),
     generatedAt: Date.parse(`${to}T12:00:00Z`),
-    calendar: [{ day: to, agentsStarted: picked?.agentsStarted ?? 15 }],
-    members: picked === undefined ? allMembers : [picked],
-    repositories:
-      userId === "user-theo"
+    calendar: [{ day: to, agentsStarted: empty ? 0 : (picked?.agentsStarted ?? 15) }],
+    members: userId === undefined ? allMembers : picked === undefined ? [] : [picked],
+    repositories: empty
+      ? []
+      : userId === "user-theo"
         ? [{ repository: "acme/api", agentsStarted: 3, pullRequestsMerged: 1 }]
         : [{ repository: "acme/relay", agentsStarted: 12, pullRequestsMerged: 6 }],
   };
@@ -361,4 +375,241 @@ test("shows the Source breakdown tab and updates it when filtered by person", as
     expect(container.textContent).not.toContain("Interactive");
     expect(container.textContent).not.toContain("Managers");
   });
+});
+
+test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Est. API value");
+    expect(container.textContent).toContain("~$1.20");
+    expect(container.textContent).toContain("Public API list rates · not billed by Vespin");
+    expect(container.textContent).toContain("Daily usage");
+    expect(container.textContent).toContain("Breakdown");
+    expect(container.textContent).toContain("10 turns · 50% cached");
+    expect(container.textContent).toContain("~$1.00");
+    expect(container.textContent).toContain("~$0.20");
+  });
+
+  const apiValueToggle = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Est. API value",
+  );
+
+  expect(apiValueToggle).toBeDefined();
+  act(() => apiValueToggle?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain(
+      "Estimated API list-price value allocated by daily tokens (UTC) · not billed by Vespin.",
+    );
+  });
+
+  const memberTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Member",
+  );
+
+  act(() => memberTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("12 agents · 6 merged · 50% cached");
+    expect(container.textContent).toContain("~$1.00");
+  });
+});
+
+test("shows filtered empty state with one-click reset when a person has no usage", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const priyaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Priya Raman"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => priyaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("No usage for Priya Raman in these days");
+  });
+
+  const resetButton = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Show everyone",
+  );
+
+  expect(resetButton).toBeDefined();
+  act(() => resetButton?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+    expect(container.textContent).toContain("~$1.20");
+  });
+});
+
+test("formats zero-baseline Est. API value trends in dollars, not microdollars", async () => {
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+        const current = tokensAnswer(from, to, userId);
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: {
+            ...current,
+            months: ["2026-01", to.slice(0, 7)],
+            rows: from < "2026-11-01" ? [] : current.rows,
+            days: from < "2026-11-01" ? [] : current.days,
+          },
+        });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: activityAnswer(from, to, userId),
+        });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace: ACME }))));
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("~$1.20");
+    expect(container.textContent).toContain("+$1.20 against the 30 days before");
+  });
+
+  expect(container.textContent).not.toContain("1,200,000");
+});
+
+test("switching between members does not flash a false empty state while loading", async () => {
+  let resolveTheo: ((answer: FakeActAnswer) => void) | undefined;
+
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        if (userId === "user-theo") {
+          return new Promise<FakeActAnswer>((resolve) => {
+            resolveTheo = resolve;
+          });
+        }
+
+        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) });
+      }
+
+      if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
+        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
+
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: activityAnswer(from, to, userId),
+        });
+      }
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined });
+    },
+  });
+
+  handState({}, { [LIVE_READ.WORKSPACE_MEMBERS]: { [ACME.id]: { rows: { members: MEMBERS } } } });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(withQueryClient(createElement(UsagePage, { workspace: ACME }))));
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const mayaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Maya Okafor"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => mayaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("50K");
+  });
+
+  const mayaPicker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: Maya Okafor"]',
+  );
+
+  act(() => mayaPicker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(resolveTheo).toBeDefined();
+  });
+
+  expect(container.textContent).not.toContain("No usage for Theo Lindqvist");
+
+  act(() =>
+    resolveTheo?.({
+      status: FAKE_ANSWER.DONE,
+      value: tokensAnswer("2026-11-01", "2026-11-30", "user-theo"),
+    }),
+  );
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("GPT 6 Astra");
+  });
+});
+
+test("formatUsdTick distinguishes cent-scale values from zero", () => {
+  expect(formatUsdTick(0)).toBe("$0");
+  expect(formatUsdTick(0.001)).toBe("<$0.01");
+  expect(formatUsdTick(0.02)).toBe("~$0.02");
+  expect(formatUsdTick(0.5)).toBe("~$0.50");
+  expect(formatUsdTick(2)).toBe("~$2");
+  expect(formatUsdTick(1500)).toBe("~$1.5K");
 });

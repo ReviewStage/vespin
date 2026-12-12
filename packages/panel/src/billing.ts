@@ -97,7 +97,8 @@ export function billingTokensQuery(
     staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[5] === (member ?? null) ? previousData : undefined,
   });
 }
 
@@ -126,7 +127,8 @@ export function billingActivityQuery(
     staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[5] === (member ?? null) ? previousData : undefined,
   });
 }
 

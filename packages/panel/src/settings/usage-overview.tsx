@@ -9,27 +9,64 @@ import {
   steppedRange,
 } from "@repo/features/day-range";
 import { modelLabel } from "@repo/features/model-label";
-import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
+import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
+import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatDayRange } from "@repo/features/time-format";
-import { GAP, Inline, SettingsBlock, SettingsSection } from "@repo/ui";
+import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  CHOICE_BAR_LOOK,
+  CHOICE_BAR_SIZE,
+  ChoiceBar,
+  GAP,
+  Inline,
+  SettingsBlock,
+  SettingsSection,
+} from "@repo/ui";
 import { formatTrendMove } from "@repo/ui/admin-format";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { AdminSection, STAT_LAYOUT, StatCards, type StatSpec } from "../admin/charts/stat-card.js";
 import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
+import {
+  formatEstimatedUsd,
+  formatUsdTick,
+  MICRO_USD_PER_USD,
+  sumListPriceMicroUsd,
+} from "./usage-format.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
+
+const DAILY_METRIC = {
+  TOKENS: "tokens",
+  API_VALUE: "api-value",
+} as const;
+
+type DailyMetric = (typeof DAILY_METRIC)[keyof typeof DAILY_METRIC];
+
+const DAILY_METRIC_LABEL = {
+  [DAILY_METRIC.TOKENS]: "Tokens",
+  [DAILY_METRIC.API_VALUE]: "Est. API value",
+} as const satisfies Record<DailyMetric, string>;
 
 const WORDS = {
   caption: (range: DayRange) => `${formatDayRange(range.from, range.to)} (UTC)`,
+  DAILY_METRIC: "Daily usage metric",
+  DAILY_TOKENS_CAPTION: "Tokens by model per day (UTC).",
+  DAILY_API_VALUE_CAPTION: `Estimated API list-price value allocated by daily tokens (UTC) · not billed by ${PRODUCT_NAME}.`,
   UNKNOWN_MODEL: "Unknown model",
   OTHER_MODELS: "Other models",
   NONE_IN_RANGE: "No tokens in these days.",
+  NO_PRICED_IN_RANGE: "No API list-price estimates for these models.",
+  SHOW_EVERYONE: "Show everyone",
   TOKENS: "Tokens",
+  API_VALUE: "Est. API value",
+  API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
   CACHE_HIT: "Cache hit rate",
@@ -40,6 +77,8 @@ const WORDS = {
   NO_INPUT: "No input tokens",
   UNKNOWN: "—",
   against: (move: string, days: number) => `${move} against the ${days} days before`,
+  apiValueTrend: (move: string, days: number) =>
+    `${move} against the ${days} days before · API list rates, not billed`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -53,6 +92,7 @@ interface RangeFigures {
   readonly inputTokens: number;
   readonly tokens: number;
   readonly cachedInputTokens: number;
+  readonly listPriceMicroUsd: number | null;
   readonly activity: ActivityCounts | undefined;
 }
 
@@ -97,6 +137,7 @@ function figuresOf(
     inputTokens: sum((row) => row.inputTokens),
     tokens: sum((row) => row.inputTokens + row.outputTokens),
     cachedInputTokens: sum((row) => Math.min(row.cachedInputTokens, row.inputTokens)),
+    listPriceMicroUsd: sumListPriceMicroUsd(rows),
     activity: activityOf(activity, member),
   };
 }
@@ -118,6 +159,24 @@ function againstPrior(
   return WORDS.against(formatTrendMove({ recent, prior }), rangeLength(range));
 }
 
+function apiValueHint(overview: Overview): string {
+  const recent = overview.shown.listPriceMicroUsd;
+
+  if (recent === null) return WORDS.API_VALUE_HINT;
+
+  const { range, figures } = overview.prior;
+  const prior = figures?.listPriceMicroUsd ?? undefined;
+
+  if (range === undefined || prior === undefined) return WORDS.API_VALUE_HINT;
+
+  if (recent === 0 && prior === 0) return WORDS.API_VALUE_HINT;
+
+  const move =
+    prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : formatTrendMove({ recent, prior });
+
+  return WORDS.apiValueTrend(move, rangeLength(range));
+}
+
 function shownCount(value: number | undefined): string {
   return value === undefined ? WORDS.UNKNOWN : formatCount(value);
 }
@@ -128,6 +187,23 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     label: () => WORDS.TOKENS,
     value: (overview) => formatCompact(overview.shown.tokens),
     hint: (overview) => againstPrior(overview, (figures) => figures.tokens),
+  },
+  {
+    key: "api-value",
+    label: () => WORDS.API_VALUE,
+    value: (overview) => formatEstimatedUsd(overview.shown.listPriceMicroUsd),
+    hint: apiValueHint,
+    title: () => WORDS.API_VALUE_HINT,
+  },
+  {
+    key: "cache",
+    label: () => WORDS.CACHE_HIT,
+    value: ({ shown }) =>
+      formatPercent(shown.inputTokens === 0 ? null : shown.cachedInputTokens / shown.inputTokens),
+    hint: ({ shown }) =>
+      shown.inputTokens === 0
+        ? WORDS.NO_INPUT
+        : WORDS.cached(shown.cachedInputTokens, shown.inputTokens),
   },
   {
     key: "agents",
@@ -141,17 +217,17 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
     hint: (overview) => againstPrior(overview, (figures) => figures.activity?.pullRequestsMerged),
   },
-  {
-    key: "cache",
-    label: () => WORDS.CACHE_HIT,
-    value: ({ shown }) =>
-      formatPercent(shown.inputTokens === 0 ? null : shown.cachedInputTokens / shown.inputTokens),
-    hint: ({ shown }) =>
-      shown.inputTokens === 0
-        ? WORDS.NO_INPUT
-        : WORDS.cached(shown.cachedInputTokens, shown.inputTokens),
-  },
 ];
+
+function overviewCaption(range: DayRange, memberName: string | undefined): ReactNode {
+  if (memberName === undefined) return WORDS.caption(range);
+
+  return (
+    <>
+      {WORDS.caption(range)} · <ReplayMask>{memberName}</ReplayMask>
+    </>
+  );
+}
 
 function OverviewTiles({
   overview,
@@ -159,8 +235,8 @@ function OverviewTiles({
   action,
 }: {
   overview: Overview | undefined;
-  caption: string;
-  action: React.ReactNode;
+  caption: ReactNode;
+  action: ReactNode;
 }): React.JSX.Element {
   return (
     <AdminSection
@@ -169,7 +245,7 @@ function OverviewTiles({
       action={action}
     >
       <ReplayMask>
-        <StatCards layout={STAT_LAYOUT.PAIRS} stats={OVERVIEW_STATS} data={overview} />
+        <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
       </ReplayMask>
     </AdminSection>
   );
@@ -177,32 +253,42 @@ function OverviewTiles({
 
 function usePriorFigures(
   workspaceId: string,
-  answer: BillingTokensAnswer,
+  answer: BillingTokensAnswer | undefined,
   manages: boolean,
   member: string | undefined,
 ): PriorFigures {
-  const range = steppedRange(answerRange(answer), -1);
-  const offered = answer.months.some((month) => month <= range.to.slice(0, 7));
+  const range = answer === undefined ? undefined : steppedRange(answerRange(answer), -1);
+
+  const offered =
+    answer !== undefined &&
+    range !== undefined &&
+    answer.months.some((month) => month <= range.to.slice(0, 7));
+
+  const queryRange = range ?? { from: "1970-01-01", to: "1970-01-01" };
 
   const tokens = useQuery({
-    ...billingTokensQuery(workspaceId, range, manages, member),
+    ...billingTokensQuery(workspaceId, queryRange, manages, member),
     enabled: offered,
   });
 
   const activity = useQuery({
-    ...billingActivityQuery(workspaceId, range, manages, member),
+    ...billingActivityQuery(workspaceId, queryRange, manages, member),
     enabled: offered,
   });
 
   const tokensRead =
-    tokens.data !== undefined && sameRange(answerRange(tokens.data), range)
+    range !== undefined && tokens.data !== undefined && sameRange(answerRange(tokens.data), range)
       ? tokens.data
       : undefined;
 
   const activityRead =
-    activity.data !== undefined && sameRange(answerRange(activity.data), range)
+    range !== undefined &&
+    activity.data !== undefined &&
+    sameRange(answerRange(activity.data), range)
       ? activity.data
       : undefined;
+
+  if (answer === undefined) return { range: undefined, figures: undefined, settled: false };
 
   if (!offered) return { range: undefined, figures: undefined, settled: true };
 
@@ -221,28 +307,115 @@ function modelName(model: string | null): string {
   return model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model);
 }
 
+function usdPerTokenByMemberModel(
+  rows: BillingTokensAnswer["rows"],
+): ReadonlyMap<string, ReadonlyMap<string | null, number>> {
+  const byMember = new Map<string, Map<string | null, number>>();
+
+  for (const row of rows) {
+    if (row.listPriceMicroUsd === null) continue;
+    const tokens = row.inputTokens + row.outputTokens;
+
+    if (tokens <= 0) continue;
+
+    const ofMember = byMember.get(row.userId) ?? new Map<string | null, number>();
+    ofMember.set(row.model, row.listPriceMicroUsd / MICRO_USD_PER_USD / tokens);
+    byMember.set(row.userId, ofMember);
+  }
+
+  return byMember;
+}
+
 function TokensByDay({
   answer,
   member,
+  memberName,
+  onResetMember,
 }: {
-  answer: BillingTokensAnswer;
+  answer: BillingTokensAnswer | undefined;
   member: string | undefined;
+  memberName: string | undefined;
+  onResetMember?: (() => void) | undefined;
 }): React.JSX.Element {
+  const [metric, setMetric] = useState<DailyMetric>(DAILY_METRIC.TOKENS);
+
+  if (answer === undefined) return <TokensByDaySkeleton />;
+
   const days =
     member === undefined ? answer.days : answer.days.filter((row) => row.userId === member);
 
+  const rows =
+    member === undefined ? answer.rows : answer.rows.filter((row) => row.userId === member);
+
+  const hasTokens = days.some((row) => row.tokens > 0);
+  const rates = metric === DAILY_METRIC.API_VALUE ? usdPerTokenByMemberModel(rows) : undefined;
+
+  const entries =
+    rates === undefined
+      ? days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))
+      : days.flatMap((row) => {
+          const rate = rates.get(row.userId)?.get(row.model);
+
+          return rate === undefined
+            ? []
+            : [{ day: row.day, key: row.model, value: row.tokens * rate }];
+        });
+
+  const emptyWords: ReactNode =
+    !hasTokens && memberName !== undefined ? (
+      <>
+        No usage for <ReplayMask>{memberName}</ReplayMask> in these days.
+      </>
+    ) : metric === DAILY_METRIC.API_VALUE && hasTokens ? (
+      WORDS.NO_PRICED_IN_RANGE
+    ) : (
+      WORDS.NONE_IN_RANGE
+    );
+
+  const emptyAction =
+    !hasTokens && memberName !== undefined && onResetMember !== undefined ? (
+      <Button variant={BUTTON_VARIANT.SUBTLE} size={BUTTON_SIZE.COMPACT} onClick={onResetMember}>
+        {WORDS.SHOW_EVERYONE}
+      </Button>
+    ) : undefined;
+
   return (
-    <SettingsSection>
+    <SettingsSection
+      {...settingsSectionHead(SECTION.USAGE_DAILY)}
+      caption={
+        metric === DAILY_METRIC.API_VALUE
+          ? WORDS.DAILY_API_VALUE_CAPTION
+          : WORDS.DAILY_TOKENS_CAPTION
+      }
+      action={
+        <ChoiceBar
+          label={WORDS.DAILY_METRIC}
+          items={Object.values(DAILY_METRIC).map((each) => ({
+            value: each,
+            label: DAILY_METRIC_LABEL[each],
+          }))}
+          value={metric}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
+          size={CHOICE_BAR_SIZE.COMPACT}
+          onChange={setMetric}
+        />
+      }
+    >
       <SettingsBlock>
         <DayStackChart
           days={rangeDays(rangeThrough(answerRange(answer), dayOf(new Date(answer.generatedAt))))}
           generatedAt={answer.generatedAt}
-          entries={days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))}
+          entries={entries}
           nameOf={modelName}
           restLabel={WORDS.OTHER_MODELS}
-          emptyWords={WORDS.NONE_IN_RANGE}
-          tick={formatCompact}
-          valueFormatter={formatCount}
+          emptyWords={emptyWords}
+          emptyAction={emptyAction}
+          tick={metric === DAILY_METRIC.API_VALUE ? formatUsdTick : formatCompact}
+          valueFormatter={
+            metric === DAILY_METRIC.API_VALUE
+              ? (value) => formatEstimatedUsd(value * MICRO_USD_PER_USD)
+              : formatCount
+          }
         />
       </SettingsBlock>
     </SettingsSection>
@@ -251,7 +424,7 @@ function TokensByDay({
 
 function TokensByDaySkeleton(): React.JSX.Element {
   return (
-    <SettingsSection>
+    <SettingsSection {...settingsSectionHead(SECTION.USAGE_DAILY)}>
       <SettingsBlock>
         <DayStackChartSkeleton />
       </SettingsBlock>
@@ -262,22 +435,22 @@ function TokensByDaySkeleton(): React.JSX.Element {
 function useOverview(
   workspaceId: string,
   range: DayRange,
-  answer: BillingTokensAnswer,
+  answer: BillingTokensAnswer | undefined,
   manages: boolean,
   member: string | undefined,
 ): Overview | undefined {
-  const read = answerRange(answer);
+  const read = answer === undefined ? undefined : answerRange(answer);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const prior = usePriorFigures(workspaceId, answer, manages, member);
 
   const activityRead =
-    activity.data !== undefined && sameRange(answerRange(activity.data), read)
+    read !== undefined && activity.data !== undefined && sameRange(answerRange(activity.data), read)
       ? activity.data
       : undefined;
 
   const activitySettled = activityRead !== undefined || activity.isError;
 
-  return activitySettled && prior.settled
+  return answer !== undefined && activitySettled && prior.settled
     ? { shown: figuresOf(answer, activityRead, member), prior }
     : undefined;
 }
@@ -299,7 +472,7 @@ function MemberTiles({
 
   return (
     <ReplayMask>
-      <StatCards layout={STAT_LAYOUT.PAIRS} stats={OVERVIEW_STATS} data={overview} />
+      <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={overview} />
     </ReplayMask>
   );
 }
@@ -312,7 +485,7 @@ function OverviewControls({
 }: {
   range: DayRange;
   today: string;
-  filter?: React.ReactNode;
+  filter?: ReactNode;
   onRange: (range: DayRange) => void;
 }): React.JSX.Element {
   const dates = <UsageRangePicker range={range} today={today} onRange={onRange} />;
@@ -334,17 +507,21 @@ export function UsageOverview({
   answer,
   manages,
   member,
+  memberName,
   filter,
   onRange,
+  onResetMember,
 }: {
   workspaceId: string;
   range: DayRange;
   today: string;
-  answer: BillingTokensAnswer;
+  answer: BillingTokensAnswer | undefined;
   manages: boolean;
   member?: string | undefined;
-  filter?: React.ReactNode;
+  memberName?: string | undefined;
+  filter?: ReactNode;
   onRange: (range: DayRange) => void;
+  onResetMember?: (() => void) | undefined;
 }): React.JSX.Element {
   const overview = useOverview(workspaceId, range, answer, manages, member);
 
@@ -352,33 +529,15 @@ export function UsageOverview({
     <>
       <OverviewTiles
         overview={overview}
-        caption={WORDS.caption(answerRange(answer))}
+        caption={overviewCaption(answer === undefined ? range : answerRange(answer), memberName)}
         action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
       />
-      <TokensByDay answer={answer} member={member} />
-    </>
-  );
-}
-
-export function UsageOverviewSkeleton({
-  range,
-  today,
-  filter,
-  onRange,
-}: {
-  range: DayRange;
-  today: string;
-  filter?: React.ReactNode;
-  onRange: (range: DayRange) => void;
-}): React.JSX.Element {
-  return (
-    <>
-      <OverviewTiles
-        overview={undefined}
-        caption={WORDS.caption(range)}
-        action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
+      <TokensByDay
+        answer={answer}
+        member={member}
+        memberName={memberName}
+        onResetMember={onResetMember}
       />
-      <TokensByDaySkeleton />
     </>
   );
 }
@@ -418,5 +577,5 @@ export function MemberUsage({
     );
   }
 
-  return <StatCards layout={STAT_LAYOUT.PAIRS} stats={OVERVIEW_STATS} data={undefined} />;
+  return <StatCards layout={STAT_LAYOUT.GRID} stats={OVERVIEW_STATS} data={undefined} />;
 }
