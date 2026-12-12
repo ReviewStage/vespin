@@ -39,6 +39,8 @@ const KILLED_EXIT = 143;
 
 const NOT_FOUND = 404;
 
+const READ_FAILED = 500;
+
 export interface FakeSandbox {
   readonly name: string;
   readonly status: string;
@@ -117,19 +119,25 @@ function runView(command: MemoryCommand): FakeRun {
   };
 }
 
-export function runnerSandboxApi() {
+export function runnerSandboxApi(plan: { readonly machines?: number } = {}) {
   const hooks: Hooks = {};
   const failCreate = { remaining: 0 };
+  const unreadable = new Set<string>();
   const failStart = { remaining: 0, status: 502 };
   const commands: FakeCommand[] = [];
   const runs: FakeRun[] = [];
 
   const memory = memorySandbox({
+    ...plan,
     refuse: (call, name, ask) => {
       if (call === MEMORY_CALL.CREATE && failCreate.remaining > 0) {
         failCreate.remaining -= 1;
 
         return { status: NOT_FOUND, message: "the create was refused" };
+      }
+
+      if (call === MEMORY_CALL.GET && unreadable.has(name)) {
+        return { status: READ_FAILED, message: "the read failed" };
       }
 
       if (call === MEMORY_CALL.START && failStart.remaining > 0 && ask !== undefined) {
@@ -222,6 +230,7 @@ export function runnerSandboxApi() {
     goneSnapshots: state.goneSnapshots,
     failStart,
     failCreate,
+    unreadable,
     exit,
     idleStop,
     hooks,
