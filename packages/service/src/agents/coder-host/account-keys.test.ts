@@ -156,8 +156,14 @@ test("a call beside an account's agents, such as chapters or a replay's summary,
   assert.equal(await ownKey(both, PROVIDER_KEY_PROVIDER.ANTHROPIC, null), undefined);
 });
 
-test("a Preview's stand-in key reaches an admin's cloud agent with no key of its own, and never one on the member's Mac, in a host VM or a folder", async () => {
+test("a Preview's stand-in key reaches an admin's cloud agent ahead of any key of its own, and never one on the member's Mac, in a host VM or a folder", async () => {
   const admin = await accountWithKeys({}, USER_ROLE.ADMIN);
+
+  const keyed = await accountWithKeys(
+    { [PROVIDER_KEY_PROVIDER.ANTHROPIC]: ACCOUNT_KEY.ANTHROPIC },
+    USER_ROLE.ADMIN,
+  );
+
   const standIns = { [PROVIDER_KEY_PROVIDER.ANTHROPIC]: "sk-ant-preview-stand-in-1111" };
 
   const onMac = (sandboxProvider: SandboxedAgent["sandboxProvider"]) =>
@@ -170,6 +176,18 @@ test("a Preview's stand-in key reaches an admin's cloud agent with no key of its
     provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
     key: "sk-ant-preview-stand-in-1111",
   });
+
+  const ahead = await database.run(
+    ownApiKeyOf(keyed, PROVIDER_KEY_PROVIDER.ANTHROPIC, {
+      providerKeyEncryptionKeys: Redacted.make(RING.HELD),
+      previewApiKeys: {
+        [PROVIDER_KEY_PROVIDER.ANTHROPIC]: Redacted.make("sk-ant-preview-stand-in-1111"),
+      },
+    }),
+  );
+
+  assert.ok(Redacted.isRedacted(ahead));
+  assert.equal(Redacted.value(ahead), "sk-ant-preview-stand-in-1111");
   assert.equal(await onMac(SANDBOX_PROVIDER.HOST), undefined);
   assert.equal(await onMac(null), undefined);
 });
