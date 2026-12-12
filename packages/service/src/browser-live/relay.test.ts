@@ -22,7 +22,7 @@ import {
   type FakeCdpAnswer,
   type FakeCdpCommand,
   type FakeCdpPeer,
-  fakeBridgePty,
+  fakeCdpDialer,
   fakeCdpPeer,
   fakeSandboxApi,
 } from "../testing/agent-browser-fake.js";
@@ -141,7 +141,7 @@ function liveBrowser(
     });
 
     const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
-    const browser = agentBrowserOver(sandbox.api, fakeBridgePty(peer), FAKE_IMAGE);
+    const browser = agentBrowserOver(sandbox.api, fakeCdpDialer(peer), FAKE_IMAGE);
 
     return { peer, browser, commands };
   });

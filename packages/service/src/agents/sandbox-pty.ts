@@ -9,13 +9,3 @@ export function connectPty(
 ): Effect.Effect<RelaySocket, SandboxError, Scope.Scope> {
   return Effect.flatMap(sandbox.connectPty(shell), (socket) => voiceSocket(socket));
 }
-
-export interface SandboxPtyService {
-  readonly connect: (
-    shell: InteractiveShell,
-  ) => Effect.Effect<RelaySocket, SandboxError, Scope.Scope>;
-}
-
-export function sandboxPtyOf(sandbox: SandboxService): SandboxPtyService {
-  return { connect: (shell) => connectPty(sandbox, shell) };
-}
