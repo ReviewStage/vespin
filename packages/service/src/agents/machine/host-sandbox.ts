@@ -56,6 +56,7 @@ import {
   PUT_AWAY,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
+  SANDBOX_GIT_CREDENTIAL,
   SANDBOX_IDS,
   SANDBOX_LEASE_TTL,
   SANDBOX_PORT_AUTH,
@@ -1069,6 +1070,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
     portAuth: SANDBOX_PORT_AUTH.NONE,
+    gitCredential: SANDBOX_GIT_CREDENTIAL.HEADER_FILE,
     capabilities: {
       extendTimeout: false,
       snapshot: false,

@@ -14,7 +14,13 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
-import { SANDBOX_IDS, SANDBOX_PORT_AUTH, Sandbox, SandboxRegistry } from "@repo/sandbox";
+import {
+  SANDBOX_GIT_CREDENTIAL,
+  SANDBOX_IDS,
+  SANDBOX_PORT_AUTH,
+  Sandbox,
+  SandboxRegistry,
+} from "@repo/sandbox";
 import { MEMORY_PROVIDER } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
@@ -32,6 +38,7 @@ const UNREACHED = Layer.mergeAll(
     defaultVcpus: 2,
     untouchedLifetime: undefined,
     portAuth: SANDBOX_PORT_AUTH.NONE,
+    gitCredential: SANDBOX_GIT_CREDENTIAL.HELPER,
     capabilities: {
       extendTimeout: false,
       snapshot: false,
