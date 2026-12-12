@@ -442,7 +442,7 @@ export function automationDraft(
       repository: null,
       alsoRepositories: [],
       owner: defaults.owner,
-      target: defaultTargetForTrigger(TRIGGER_CHOICE.SCHEDULE),
+      target: AUTOMATION_TARGET.NEW_AGENT,
       agentId: null,
       choice: null,
       archiveSuccessful: true,

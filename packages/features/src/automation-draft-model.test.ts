@@ -13,10 +13,10 @@ const DEFAULTS = {
   owner: AUTOMATION_SCOPE.PERSONAL,
 } as const;
 
-test("a new scheduled automation defaults to a Manager runner with auto-archive enabled", () => {
+test("a shared blank draft preserves NEW_AGENT for callers that do not opt into trigger-aware defaults", () => {
   const draft = automationDraft(undefined, DEFAULTS);
 
-  expect(draft.target).toBe(AUTOMATION_TARGET.SAME_AGENT);
+  expect(draft.target).toBe(AUTOMATION_TARGET.NEW_AGENT);
   expect(draft.archiveSuccessful).toBe(true);
 });
 

@@ -7,6 +7,7 @@ import {
   DRAFT_FIELD,
   type DraftDefaults,
   type DraftProblems,
+  defaultTargetForTrigger,
   draftNextRuns,
   draftProblems,
   draftTriggerChoice,
@@ -1746,9 +1747,32 @@ function AgentRow({
 
   const searched = found?.map((agent) => mentionableAgent(agent, known.tasks, drawn.models));
 
+  const managerRow = (agent: MentionableAgent) => {
+    const row = agentMenuRow(agent, drawn);
+    const roleDetail = managerRowDetail(agent);
+
+    return {
+      ...row,
+      detail: roleDetail,
+      section: AUTOMATION_EDITOR_WORDS.MANAGERS_SECTION,
+      ...(roleDetail === undefined ? undefined : { terms: [row.label, roleDetail] }),
+      replayMasked: true,
+    };
+  };
+
+  const otherRow = (agent: MentionableAgent) => ({
+    ...agentMenuRow(agent, drawn),
+    section: AUTOMATION_EDITOR_WORDS.OTHER_AGENTS_SECTION,
+    replayMasked: true,
+  });
+
   const matched = new Set(
     matchingRows(
-      offered.map((agent) => agentMenuRow(agent, drawn)),
+      offered.map((agent) =>
+        agent.summary !== undefined && isManager(agent.summary)
+          ? managerRow(agent)
+          : otherRow(agent),
+      ),
       words,
     ).map((row) => row.id),
   );
@@ -1791,25 +1815,6 @@ function AgentRow({
   );
 
   const others = listed.filter((agent) => agent.summary === undefined || !isManager(agent.summary));
-
-  const managerRow = (agent: MentionableAgent) => {
-    const row = agentMenuRow(agent, drawn);
-    const roleDetail = managerRowDetail(agent);
-
-    return {
-      ...row,
-      detail: roleDetail,
-      section: AUTOMATION_EDITOR_WORDS.MANAGERS_SECTION,
-      ...(roleDetail === undefined ? undefined : { terms: [row.label, roleDetail] }),
-      replayMasked: true,
-    };
-  };
-
-  const otherRow = (agent: MentionableAgent) => ({
-    ...agentMenuRow(agent, drawn),
-    section: AUTOMATION_EDITOR_WORDS.OTHER_AGENTS_SECTION,
-    replayMasked: true,
-  });
 
   const shownOthers =
     words !== ""
@@ -2634,6 +2639,7 @@ export function AutomationEditor({
     const blank = {
       ...automationDraft(undefined, defaults),
       repository: repositories.recent()[0] ?? null,
+      target: defaultTargetForTrigger(TRIGGER_CHOICE.SCHEDULE),
     };
 
     if (target !== undefined) {
