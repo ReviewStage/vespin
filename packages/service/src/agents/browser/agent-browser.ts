@@ -36,10 +36,15 @@ import {
   SANDBOX_UNREACHABLE_MESSAGE,
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
+import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
-import { type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
+import {
+  type PortProxy,
+  type PortRouteLock,
+  proxyFetch,
+  proxySocket,
+} from "../sandbox-port-proxy.js";
 import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import {
   CDP_FAILURE,
@@ -400,6 +405,7 @@ function ownScope<A, E>(
 export function cdpOverProxy(
   api: SandboxService,
   running: Effect.Effect<SandboxRunning, BrowserUnreachable>,
+  routeLocked: PortRouteLock,
   dial: (
     proxy: PortProxy,
     target: SandboxRunning,
@@ -410,7 +416,7 @@ export function cdpOverProxy(
       Effect.gen(function* () {
         const target = (yield* Ref.getAndSet(firstTry, false)) ? first : yield* running;
 
-        const proxy = yield* heldPortProxy(api, target).pipe(
+        const proxy = yield* heldPortProxy(api, target, routeLocked).pipe(
           Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
           Effect.mapError((failure) => {
             if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
@@ -532,6 +538,7 @@ export function agentBrowserOver(
       cdpOverProxy(
         api,
         Effect.map(ensured(sessionId), ({ running }) => running),
+        sessionRouteLock(sessionId, context),
         dialer.dial,
       ),
   };

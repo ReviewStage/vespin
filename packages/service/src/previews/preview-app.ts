@@ -15,6 +15,7 @@ import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
+  isRouteRefusal,
   type PortProxyRefused,
   portProxyHeaders,
   proxyRequest,
@@ -422,7 +423,7 @@ const relayed = (
       if (answered.headers.has(RELAYED_HEADER)) return answered;
       void answered.body?.cancel();
 
-      return answered.status === HOSTED_HTTP_STATUS.UNAUTHORIZED
+      return answered.status === HOSTED_HTTP_STATUS.UNAUTHORIZED || isRouteRefusal(answered)
         ? RELAY_MISS.STALE
         : RELAY_MISS.DOWN;
     }),
