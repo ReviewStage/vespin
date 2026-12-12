@@ -11,11 +11,13 @@ import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { SANDBOX_CAPABILITY } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../../http/store-failure.js";
+import { PageLinks } from "../../pages/page-links.js";
 import { SLACK_REACH_REFUSAL } from "../../slack/slack-reach.js";
 import { CODER_REFUSAL } from "../coder-host/bounds.js";
-import { runsInSandbox } from "../machine/in-sandbox.js";
+import { runsInSandbox, sandboxLacks } from "../machine/in-sandbox.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
   EXPERIMENT_OFF_REFUSAL,
@@ -35,6 +37,7 @@ export const TOOL_GATE = {
   UNMANAGED: "unmanaged",
   SLACK: "slack",
   SETUP_MANAGER: "setup-manager",
+  PREVIEW_LINKS: "preview-links",
 } as const;
 
 export const SETUP_NOT_PERMITTED =
@@ -54,6 +57,7 @@ interface GateFacts {
   readonly startedByManager: boolean;
   readonly slackBotHeld: boolean;
   readonly managesWorkspace: boolean;
+  readonly previewLinks: boolean;
 }
 
 interface Gate {
@@ -103,6 +107,11 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
   [TOOL_GATE.SETUP_MANAGER]: {
     opens: (_agent, { managesWorkspace }) => managesWorkspace,
     refusal: SETUP_NOT_PERMITTED,
+  },
+  [TOOL_GATE.PREVIEW_LINKS]: {
+    opens: (agent, { previewLinks }) =>
+      previewLinks || sandboxLacks(agent, SANDBOX_CAPABILITY.PORTS),
+    refusal: "Not shared: this deployment has no preview links.",
   },
 };
 
@@ -158,10 +167,11 @@ export function standingOfAgent(
         startedByManager(agent.value),
         workspaceSlackBotHeld(agent.value),
         ownerManagesWorkspace(agent.value),
+        Effect.serviceOption(PageLinks),
       ],
       { concurrency: "unbounded" },
     ),
-    ([experiments, managed, slack, manages]) => ({
+    ([experiments, managed, slack, manages, links]) => ({
       agent,
       open: new Set(
         Object.values(TOOL_GATE).filter((gate) =>
@@ -170,6 +180,7 @@ export function standingOfAgent(
             startedByManager: managed,
             slackBotHeld: slack,
             managesWorkspace: manages,
+            previewLinks: Option.exists(links, ({ sandbox }) => sandbox !== undefined),
           }),
         ),
       ),

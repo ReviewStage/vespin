@@ -166,6 +166,7 @@ import {
 } from "../memory-tools.js";
 import {
   LIST_PORTS_TOOL,
+  listPortsToolOf,
   type PortsReach,
   runListPorts,
   runSharePort,
@@ -442,6 +443,7 @@ function portTool<const Name extends string>(
     reach: PortsReach,
     input: UnparsedWireValue,
   ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpToolServices>,
+  options: Served = {},
 ) {
   const door: Door = (_admitted, input, { standing }) => {
     if (Option.isNone(standing.agent)) {
@@ -453,7 +455,10 @@ function portTool<const Name extends string>(
     return run({ userId, agentId: id }, input);
   };
 
-  return served(spec, door, { gates: [TOOL_GATE.SANDBOX] });
+  return served(spec, door, {
+    ...options,
+    gates: [TOOL_GATE.SANDBOX, ...(options.gates ?? [])],
+  });
 }
 
 function setupTool<const Name extends string>(
@@ -630,8 +635,10 @@ const CATALOG = [
     content: browserContent,
     refused: browserNotRun,
   }),
-  portTool(LIST_PORTS_TOOL, runListPorts),
-  portTool(SHARE_PORT_TOOL, runSharePort),
+  portTool(LIST_PORTS_TOOL, runListPorts, {
+    variant: (_experiments, open) => listPortsToolOf(open.has(TOOL_GATE.PREVIEW_LINKS)),
+  }),
+  portTool(SHARE_PORT_TOOL, runSharePort, { gates: [TOOL_GATE.PREVIEW_LINKS] }),
   setupTool(READ_SANDBOX_SETUP_TOOL, runReadSandboxSetup),
   setupTool(EDIT_SANDBOX_SETUP_TOOL, runEditSandboxSetup, SETUP_WRITE),
   setupTool(EDIT_RUN_ACTION_TOOL, runEditRunAction, SETUP_WRITE),

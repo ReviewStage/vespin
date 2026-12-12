@@ -33,6 +33,7 @@ export interface HostedPorts {
   readonly shared: SharedPort | undefined;
   readonly linkRead: boolean;
   readonly linkFailed: boolean;
+  readonly shareable: boolean;
   readonly none: string;
 }
 
@@ -48,6 +49,7 @@ export function hostedPorts(
     shared: linked === undefined || "failure" in linked ? undefined : (linked.shared ?? undefined),
     linkRead: linked !== undefined && !("failure" in linked),
     linkFailed: linked !== undefined && "failure" in linked,
+    shareable: linked !== undefined && !("failure" in linked) && linked.shareable !== false,
     none:
       listed === undefined
         ? AGENT_PORTS_WORDS.READING
@@ -80,10 +82,10 @@ const SHARED_ACTS: readonly PortAct[] = [
 ];
 
 export function portRows(
-  view: Pick<HostedPorts, "ports" | "shared" | "linkRead">,
+  view: Pick<HostedPorts, "ports" | "shared" | "linkRead" | "shareable">,
 ): readonly PortRow[] {
   const { shared } = view;
-  const shareable = shared === undefined && view.linkRead;
+  const shareable = shared === undefined && view.linkRead && view.shareable;
 
   const rows = view.ports.map(({ port, label }): PortRow => {
     if (shared?.port === port) return { port, label, url: shared.url, acts: SHARED_ACTS };
