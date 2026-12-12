@@ -175,6 +175,12 @@ env:
       ELEMENT: "Merge #128 now\\?"
       TIMES: "6"
       DIRECTION: "UP"
+- swipe:
+    start: "50%, 40%"
+    end: "50%, 60%"
+    duration: 1200
+- waitForAnimationToEnd:
+    timeout: 3000
 - tapOn: "Merge #128 now\\?"
 - extendedWaitUntil:
     visible: "Merge it, the dialog looks right\\."
