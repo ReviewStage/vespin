@@ -136,7 +136,7 @@ import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
-import { agentSandboxName, agentSandboxOf } from "../agent-sandbox-open.js";
+import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
 import {
   type FileWordsSwap,
   missedFileSwap,
@@ -2901,17 +2901,20 @@ const stoppedHolding = (
     const { running, launch, runner } = found.value;
 
     if (running === undefined) return false;
-    const sandboxName = agentSandboxName(sessionId);
-
+    const sandboxName = found.value.name;
+    const recorded = yield* recordedSandboxName(sessionId);
     const now = new Date(yield* Clock.currentTimeMillis);
+
     const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
 
-    if (yield* agentSandboxHeld(sandboxName, now, beats)) {
-      if (onHostVm) {
-        yield* stopDeclined(sandboxName, yield* agentSandboxHolds(sandboxName, now, beats));
-      }
+    for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
+      if (yield* agentSandboxHeld(held, now, beats)) {
+        if (onHostVm) {
+          yield* stopDeclined(sandboxName, yield* agentSandboxHolds(held, now, beats));
+        }
 
-      return false;
+        return false;
+      }
     }
 
     const declined = (heldBy: readonly StopHeldBy[]) =>
@@ -3020,7 +3023,10 @@ export const sandboxLetGo = (sessionId: string) =>
   afterResponse(
     "a sandbox let go",
     Effect.gen(function* () {
-      const row = yield* agentSandboxRelease(agentSandboxName(sessionId));
+      const sandboxName = yield* recordedSandboxName(sessionId);
+
+      if (sandboxName === undefined) return;
+      const row = yield* agentSandboxRelease(sandboxName);
 
       if (Option.isNone(row)) return;
       const { userId, agentId } = row.value;

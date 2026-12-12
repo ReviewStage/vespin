@@ -11,11 +11,11 @@ import {
   sandboxStopRefusal,
   sessionAnswered,
 } from "@repo/sandbox/vercel/testing";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
 
 export const SOURCE_SANDBOX = {
   SESSION: "wrun_source",
+  NAME: "agent-sandbox-source",
   RUNNING: "sbs_running",
   WOKEN: "sbs_woken",
   STOPPED: "sbs_stopped",
@@ -79,7 +79,7 @@ export function sourceSandbox(
   status: string | undefined,
   ownsDrive = false,
 ): SourceSandbox {
-  const name = agentSandboxName(SOURCE_SANDBOX.SESSION);
+  const name = SOURCE_SANDBOX.NAME;
 
   const state: SourceSandbox["state"] = {
     status,

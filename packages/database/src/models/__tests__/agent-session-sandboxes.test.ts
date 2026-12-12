@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { it } from "@effect/vitest";
+import { Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
+import { Database } from "../../core/query.js";
+import { agentRunnerRecord } from "../../schemas/agent-runner-record.js";
+import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
+import {
+  getTestDB,
+  migrationStatements,
+  openAccount,
+  openAgentOnOwnTask,
+  openWorkspace,
+} from "../../testing/index.js";
+import {
+  sessionSandboxOf,
+  settledSessionSandbox,
+  UNKNOWN_SANDBOX_PROVIDER,
+} from "../agent-session-sandboxes.js";
+
+const MIGRATION = "20261212030220_agent_session_sandbox";
+
+const RECORDED_AT = new Date("2026-12-04T12:00:00Z");
+
+const openSession = Effect.gen(function* () {
+  const userId = yield* openAccount;
+  const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+
+  return { userId, ask: { agentId, sessionId: `wrun_${randomUUID()}`, recordedAt: RECORDED_AT } };
+});
+
+const minting = (made: string[]) =>
+  Effect.gen(function* () {
+    const instanceId = `m_${randomUUID()}`;
+    yield* Effect.yieldNow;
+    made.push(instanceId);
+
+    return { provider: SANDBOX_PROVIDER.VERCEL, instanceId };
+  });
+
+it.layer(getTestDB())("a session's sandbox instance", (it) => {
+  it.effect("settled by two racing launches is made once, and both launches get it", () =>
+    Effect.gen(function* () {
+      const { ask } = yield* openSession;
+      const made: string[] = [];
+
+      const settled = yield* Effect.all(
+        [
+          settledSessionSandbox(ask, SANDBOX_PROVIDER.VERCEL, minting(made)),
+          settledSessionSandbox(ask, SANDBOX_PROVIDER.VERCEL, minting(made)),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      assert.equal(made.length, 1);
+      assert.deepEqual(
+        settled.map((each) => each.instanceId),
+        [made[0], made[0]],
+      );
+      assert.deepEqual(
+        yield* sessionSandboxOf(ask.sessionId),
+        Option.some({ provider: SANDBOX_PROVIDER.VERCEL, instanceId: made[0] }),
+      );
+    }),
+  );
+
+  it.effect(
+    "on a provider this build does not know reads as unknown and is replaced when settled",
+    () =>
+      Effect.gen(function* () {
+        const { ask } = yield* openSession;
+        yield* Effect.flatMap(
+          SqlClient.SqlClient,
+          (client) =>
+            client`insert into agent_session_sandbox (session_id, agent_id, provider, instance_id, recorded_at) values (${ask.sessionId}, ${ask.agentId}, 'elsewhere', 'm_elsewhere', ${ask.recordedAt})`,
+        );
+
+        assert.deepEqual(
+          yield* sessionSandboxOf(ask.sessionId),
+          Option.some({ provider: UNKNOWN_SANDBOX_PROVIDER, instanceId: "m_elsewhere" }),
+        );
+
+        const made: string[] = [];
+        const settled = yield* settledSessionSandbox(ask, SANDBOX_PROVIDER.VERCEL, minting(made));
+
+        assert.deepEqual(settled, { provider: SANDBOX_PROVIDER.VERCEL, instanceId: made[0] });
+      }),
+  );
+
+  it.effect(
+    "of a session that ran before instances were recorded is backfilled under its sandbox's name",
+    () =>
+      Effect.gen(function* () {
+        const {
+          userId,
+          ask: { agentId, sessionId },
+        } = yield* openSession;
+
+        yield* Database.use((db) =>
+          db.insert(agentRunnerRecord).values({
+            userId,
+            sessionId,
+            agentId,
+            sandboxName: "agent-sandbox-written-by-the-runner",
+            firstSequence: 1,
+          }),
+        );
+
+        const backfill =
+          (yield* migrationStatements(MIGRATION)).at(-1) ?? assert.fail("no backfill");
+
+        yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.unsafe(backfill));
+
+        const digest = createHash("sha256").update(sessionId).digest("hex");
+
+        assert.deepEqual(
+          yield* sessionSandboxOf(sessionId),
+          Option.some({
+            provider: SANDBOX_PROVIDER.VERCEL,
+            instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
+          }),
+        );
+      }),
+  );
+});

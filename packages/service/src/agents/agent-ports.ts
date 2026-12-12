@@ -17,7 +17,7 @@ import {
 } from "../http/http-effect.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
+import { withRecordedSandbox } from "./agent-sandbox-open.js";
 import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
 import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
@@ -117,15 +117,21 @@ export function forwardedAgentPorts(
     const sessionId = yield* cloudSession(userId, id);
 
     if (sessionId === undefined) return { running: false, ports: [], labels: [] };
-    const sandboxName = agentSandboxName(sessionId);
     const beat = { kind: AGENT_SANDBOX_BEAT_KIND.FORWARD, holder: forward.forwarder };
 
-    if (forward.forwarding === AGENT_PORTS_FORWARDING.OFF)
-      yield* recordedSandboxBeatReleased(sandboxName, beat);
+    if (forward.forwarding === AGENT_PORTS_FORWARDING.OFF) {
+      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+        recordedSandboxBeatReleased(sandboxName, beat),
+      );
+    }
+
     const answer = yield* onSandbox((sandbox) => sandbox.listeningPorts(sessionId));
 
-    if (forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running)
-      yield* recordedSandboxBeat(sandboxName, beat);
+    if (forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running) {
+      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+        recordedSandboxBeat(sandboxName, beat),
+      );
+    }
 
     return answer;
   });

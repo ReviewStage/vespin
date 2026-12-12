@@ -1,6 +1,6 @@
 import { liveKeysIn, liveStatementOf } from "@repo/database/core/live-statement";
 import { queryBuilder } from "@repo/database/core/query";
-import { sandboxNamedFor } from "@repo/database/models/agent-sandboxes";
+import { sandboxRecordedFor } from "@repo/database/models/agent-sandboxes";
 import {
   AGENT_BRIEF_OF_ROW,
   AGENT_RUN_AUTOMATION,
@@ -382,7 +382,7 @@ function agentsStatement(userId: string, narrowed: SQL = sql`true`) {
         .leftJoin(
           agentSandboxTable,
           and(
-            eq(agentSandboxTable.sandboxName, sandboxNamedFor(conversations.runtimeSessionId)),
+            eq(agentSandboxTable.sandboxName, sandboxRecordedFor(conversations.runtimeSessionId)),
             eq(agentSandboxTable.agentId, agentTable.id),
           ),
         )
