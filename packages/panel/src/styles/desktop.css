@@ -864,28 +864,6 @@ body,
   );
 }
 
-.automation-prompt .agent-composer-field {
-  --agent-composer-field-block: calc(2 * var(--ui-space-6));
-  --agent-composer-field-lines: calc(
-    24 *
-    var(--agent-composer-line) +
-    var(--agent-composer-field-block)
-  );
-}
-
-.automation-prompt .agent-composer-input {
-  min-height: calc(
-    var(--automation-prompt-rows) *
-    var(--agent-composer-line) +
-    var(--agent-composer-field-block)
-  );
-  padding: var(--ui-space-6) var(--ui-control-inset);
-}
-
-.automation-prompt .agent-composer-placeholder {
-  padding: var(--ui-space-6) var(--ui-control-inset) 0;
-}
-
 .desktop-shell[data-room="wide"][data-sidebar-collapsed="true"] .automation-runs-screen::before {
   content: "";
   flex: 0 0 auto;

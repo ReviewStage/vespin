@@ -4,10 +4,15 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SideBundlesContext, sideBundles } from "./bundle-loader.js";
-import { EDITOR_ROOT_SELECTOR } from "./description-editor/contract.js";
+import {
+  type ComposerTrigger,
+  EDITOR_ROOT_SELECTOR,
+  type MentionNode,
+} from "./description-editor/contract.js";
 import { descriptionEditor } from "./description-editor/index.js";
 import { mountPromptEditor } from "./description-editor/prompt-editor.js";
 import { PromptEditor } from "./prompt-editor.js";
+import { installEditorLayout } from "./testing/composer.js";
 import { withQueryClient } from "./testing/copy-feedback.js";
 
 declare global {
@@ -161,5 +166,125 @@ describe("PromptEditor", () => {
     await render("## Updated", true);
     expect(prose?.querySelector("h2")?.textContent).toBe("Updated");
     expect(prose?.getAttribute("contenteditable")).toBe("false");
+  });
+
+  test("triggers @ mentions and / skills, chips known skills, and round-trips Markdown", () => {
+    installEditorLayout();
+    const host = document.body.appendChild(document.createElement("div"));
+    let mentionTrigger: ComposerTrigger | undefined;
+    let skillTrigger: ComposerTrigger | undefined;
+    const drawnMentions: MentionNode[] = [];
+    const drawnSkills: string[] = [];
+
+    const initial =
+      "## Sweep\n\nAsk [@Release manager](https://vespin.dev/stage/agent/rel-1) to run /triage and check `/triage` in code.";
+
+    const handle = mountPromptEditor(host, {
+      markdown: initial,
+      label: "Prompt",
+      className: "test-prompt",
+      editable: true,
+      onDraft: () => undefined,
+      mentions: {
+        onTrigger: (trigger) => {
+          mentionTrigger = trigger;
+        },
+        drawMention: (element, mention) => {
+          drawnMentions.push(mention);
+          element.textContent = `@${mention.name}`;
+
+          return () => undefined;
+        },
+        pasted: () => undefined,
+        namesChip: () => false,
+        keyTargets: new Map(),
+      },
+      skills: {
+        skills: new Set(),
+        onTrigger: (trigger) => {
+          skillTrigger = trigger;
+        },
+        drawChip: (element, chip) => {
+          drawnSkills.push(chip.name);
+          element.textContent = `/${chip.name}`;
+
+          return () => undefined;
+        },
+      },
+    });
+
+    expect(drawnMentions).toEqual([
+      { name: "Release manager", target: "https://vespin.dev/stage/agent/rel-1" },
+    ]);
+    expect(drawnSkills).toEqual([]);
+    expect(handle.markdown()).toBe(initial);
+
+    handle.setSkills(new Set(["triage", "deploy"]));
+    expect(drawnSkills).toEqual(["triage"]);
+    expect(host.querySelectorAll('[data-chip="skill"]')).toHaveLength(1);
+    expect(handle.markdown()).toBe(initial);
+
+    const prose = host.querySelector<HTMLElement & { editor?: import("@tiptap/core").Editor }>(
+      EDITOR_ROOT_SELECTOR,
+    );
+
+    expect(prose?.editor).toBeDefined();
+    const editor = prose?.editor;
+
+    if (editor === undefined) return;
+    vi.spyOn(editor.view, "hasFocus").mockReturnValue(true);
+    editor.commands.focus("end");
+    editor.view.dispatch(editor.state.tr.insertText(" @lin"));
+    expect(mentionTrigger?.query).toBe("lin");
+
+    handle.retypeMention("linear");
+    expect(mentionTrigger?.query).toBe("linear");
+
+    handle.chooseMention({ name: "Linear", target: "mention://server/linear" });
+    expect(handle.markdown()).toContain("[@Linear](mention://server/linear)");
+
+    editor.view.dispatch(editor.state.tr.insertText("/dep"));
+    expect(skillTrigger?.query).toBe("dep");
+
+    handle.chooseSkill("deploy");
+    expect(handle.markdown()).toContain("/deploy");
+    expect(host.querySelectorAll('[data-chip="skill"]')).toHaveLength(2);
+
+    editor.view.dispatch(editor.state.tr.insertText("@tri"));
+    expect(mentionTrigger?.query).toBe("tri");
+
+    handle.chooseSkillAtMention("triage");
+    expect(host.querySelectorAll('[data-chip="skill"]')).toHaveLength(3);
+
+    handle.destroy();
+  });
+
+  test("lets onKey intercept picker keys before onSave", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const onSave = vi.fn();
+    const onKey = vi.fn(() => true);
+
+    const handle = mountPromptEditor(host, {
+      markdown: "Hello",
+      label: "Prompt",
+      className: "test-prompt",
+      editable: true,
+      onDraft: () => undefined,
+      onSave,
+      onKey,
+    });
+
+    const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+    prose?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(onKey).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+    handle.destroy();
   });
 });
