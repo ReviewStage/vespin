@@ -93,7 +93,12 @@ const SESSION_SANDBOX_COLUMNS = {
   snapshotExpiresAt: agentSessionSandboxTable.snapshotExpiresAt,
 };
 
-const NOT_TAKING = { takingSince: null, takingSource: null, takingSnapshotId: null } as const;
+const NOT_TAKING = {
+  takingSince: null,
+  takingSource: null,
+  takingSnapshotId: null,
+  takingKeepsSource: false,
+} as const;
 
 const INSTANCE_STANDING = { instanceDeletedAt: null } as const;
 
@@ -361,13 +366,19 @@ const markTaking = SqlSchema.findAll({
     instanceId: Schema.String,
     since: Schema.Date,
     source: Schema.String,
+    keepsSource: Schema.Boolean,
   }),
   Result: Schema.Struct({ sessionId: Schema.String }),
-  execute: ({ sessionId, instanceId, since, source }) =>
+  execute: ({ sessionId, instanceId, since, source, keepsSource }) =>
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ takingSince: since, takingSource: source, takingSnapshotId: null })
+        .set({
+          takingSince: since,
+          takingSource: source,
+          takingSnapshotId: null,
+          takingKeepsSource: keepsSource,
+        })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -399,6 +410,29 @@ const markTakingId = SqlSchema.void({
     ),
 });
 
+const promoteTaking = SqlSchema.findAll({
+  Request: Schema.Struct({
+    sessionId: Schema.String,
+    reserved: Schema.String,
+    source: Schema.String,
+    since: Schema.Date,
+  }),
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: ({ sessionId, reserved, source, since }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ takingSince: since, takingSource: source, takingSnapshotId: null })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.sessionId, sessionId),
+            eq(agentSessionSandboxTable.takingSource, reserved),
+          ),
+        )
+        .returning({ sessionId: agentSessionSandboxTable.sessionId }),
+    ),
+});
+
 const clearTaking = SqlSchema.findAll({
   Request: Schema.Struct({ sessionId: Schema.String, source: Schema.String }),
   Result: Schema.Struct({ sessionId: Schema.String }),
@@ -422,6 +456,7 @@ const SessionTakingSchema = Schema.Struct({
   takingSince: Schema.Date,
   takingSource: Schema.String,
   takingSnapshotId: Schema.NullOr(Schema.String),
+  takingKeepsSource: Schema.Boolean,
 });
 
 export type SessionTaking = typeof SessionTakingSchema.Type;
@@ -431,6 +466,7 @@ const TAKING_COLUMNS = {
   takingSince: sql<Date>`${agentSessionSandboxTable.takingSince}`,
   takingSource: sql<string>`${agentSessionSandboxTable.takingSource}`,
   takingSnapshotId: agentSessionSandboxTable.takingSnapshotId,
+  takingKeepsSource: agentSessionSandboxTable.takingKeepsSource,
 };
 
 const findSessionTaking = SqlSchema.findOneOption({
@@ -821,9 +857,35 @@ export function markSessionSnapshotTaking(
 ): Effect.Effect<boolean, StoreFailure | SessionClaimLost, DatabaseServices> {
   return withSessionClaim(
     taking.sessionId,
-    Effect.map(markTaking({ ...taking, instanceId, since }), (marked) => marked.length > 0),
+    Effect.map(
+      markTaking({ ...taking, instanceId, since, keepsSource: false }),
+      (marked) => marked.length > 0,
+    ),
     Duration.zero,
   ).pipe(Effect.catchTag("SessionClaimBusy", () => Effect.succeed(false)));
+}
+
+export function reserveSessionSnapshotTakingClaimed(
+  taking: SessionSnapshotTaking,
+  instanceId: string,
+  since: Date,
+): SessionSandboxEffect<boolean> {
+  return Effect.map(
+    markTaking({ ...taking, instanceId, since, keepsSource: true }),
+    (marked) => marked.length > 0,
+  );
+}
+
+export function promoteSessionSnapshotTaking(
+  sessionId: string,
+  reserved: string,
+  source: string,
+  since: Date,
+): SessionSandboxEffect<boolean> {
+  return Effect.map(
+    promoteTaking({ sessionId, reserved, source, since }),
+    (promoted) => promoted.length > 0,
+  );
 }
 
 export function sessionSnapshotTakingOf(
