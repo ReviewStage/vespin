@@ -2270,18 +2270,24 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       (agent: Agent, sessionId: string) => (failure: { readonly _tag: string }) =>
         Effect.gen(function* () {
           const words = keptFailureWords(failureWords(failure));
-          yield* agentFailureSaid(
-            `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
-            failureKind(failure),
-            !namedOutcome(failure),
-            TURN_FAILURE.MODEL,
-          );
-          const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
           const refused = refusedLineEnd({
             status: failedStatus(failure),
             ...launchRefusalsOf(failure),
           })?.refused;
+
+          const turnFailure =
+            refused?.failure === TURN_FAILURE.PLAN_LIMIT
+              ? TURN_FAILURE.PLAN_LIMIT
+              : TURN_FAILURE.MODEL;
+
+          yield* agentFailureSaid(
+            `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
+            failureKind(failure),
+            !namedOutcome(failure),
+            turnFailure,
+          );
+          const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
           const detail =
             refused !== undefined
@@ -2298,9 +2304,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             yield* Clock.currentTimeMillis,
             detail,
             undefined,
-            refused?.failure === TURN_FAILURE.PLAN_LIMIT
-              ? TURN_FAILURE.PLAN_LIMIT
-              : TURN_FAILURE.MODEL,
+            turnFailure,
           );
         }).pipe(
           Effect.catchCause((cause) =>
