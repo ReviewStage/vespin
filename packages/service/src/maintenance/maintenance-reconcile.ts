@@ -4,7 +4,7 @@ import { causeKind } from "@repo/runtime/effect";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect } from "effect";
 import { republishQueuedTurns } from "../agents/coder-host/turn-delivery.js";
-import { releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
+import { releaseDeletedSandboxes, releaseUnusedSandboxes } from "../agents/session-sandboxes.js";
 import type { DueCheckServices } from "../due-checks/due-check-handler.js";
 import { republishOverdueDueChecks } from "../due-checks/due-checks.js";
 import type { HostedEnvironment } from "../environment.js";
@@ -72,6 +72,7 @@ const RECONCILE_STEPS: readonly ReconcileStep[] = [
     name: "releaseSandboxes",
     caught: (now) => Effect.map(releaseUnusedSandboxes(now), (swept) => swept.published),
   },
+  { name: "releaseDeletedSandboxes", caught: releaseDeletedSandboxes },
   { name: "pruneMachineAsks", caught: pruneMachineAsks },
 ];
 

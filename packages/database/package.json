@@ -136,6 +136,7 @@
     "./models/agent-sandboxes": "./src/models/agent-sandboxes.js",
     "./models/agent-session-sandboxes": "./src/models/agent-session-sandboxes.js",
     "./models/session-claims": "./src/models/session-claims.js",
+    "./models/sandbox-release-tombstones": "./src/models/sandbox-release-tombstones.js",
     "./models/conversation-rewind": "./src/models/conversation-rewind.js",
     "./models/dispatch-claim": "./src/models/dispatch-claim.js",
     "./models/conversation-delete": "./src/models/conversation-delete.js",
