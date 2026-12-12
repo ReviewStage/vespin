@@ -253,32 +253,42 @@ function OverviewTiles({
 
 function usePriorFigures(
   workspaceId: string,
-  answer: BillingTokensAnswer,
+  answer: BillingTokensAnswer | undefined,
   manages: boolean,
   member: string | undefined,
 ): PriorFigures {
-  const range = steppedRange(answerRange(answer), -1);
-  const offered = answer.months.some((month) => month <= range.to.slice(0, 7));
+  const range = answer === undefined ? undefined : steppedRange(answerRange(answer), -1);
+
+  const offered =
+    answer !== undefined &&
+    range !== undefined &&
+    answer.months.some((month) => month <= range.to.slice(0, 7));
+
+  const queryRange = range ?? { from: "1970-01-01", to: "1970-01-01" };
 
   const tokens = useQuery({
-    ...billingTokensQuery(workspaceId, range, manages, member),
+    ...billingTokensQuery(workspaceId, queryRange, manages, member),
     enabled: offered,
   });
 
   const activity = useQuery({
-    ...billingActivityQuery(workspaceId, range, manages, member),
+    ...billingActivityQuery(workspaceId, queryRange, manages, member),
     enabled: offered,
   });
 
   const tokensRead =
-    tokens.data !== undefined && sameRange(answerRange(tokens.data), range)
+    range !== undefined && tokens.data !== undefined && sameRange(answerRange(tokens.data), range)
       ? tokens.data
       : undefined;
 
   const activityRead =
-    activity.data !== undefined && sameRange(answerRange(activity.data), range)
+    range !== undefined &&
+    activity.data !== undefined &&
+    sameRange(answerRange(activity.data), range)
       ? activity.data
       : undefined;
+
+  if (answer === undefined) return { range: undefined, figures: undefined, settled: false };
 
   if (!offered) return { range: undefined, figures: undefined, settled: true };
 
@@ -322,12 +332,14 @@ function TokensByDay({
   memberName,
   onResetMember,
 }: {
-  answer: BillingTokensAnswer;
+  answer: BillingTokensAnswer | undefined;
   member: string | undefined;
   memberName: string | undefined;
   onResetMember?: (() => void) | undefined;
 }): React.JSX.Element {
   const [metric, setMetric] = useState<DailyMetric>(DAILY_METRIC.TOKENS);
+
+  if (answer === undefined) return <TokensByDaySkeleton />;
 
   const days =
     member === undefined ? answer.days : answer.days.filter((row) => row.userId === member);
@@ -423,22 +435,22 @@ function TokensByDaySkeleton(): React.JSX.Element {
 function useOverview(
   workspaceId: string,
   range: DayRange,
-  answer: BillingTokensAnswer,
+  answer: BillingTokensAnswer | undefined,
   manages: boolean,
   member: string | undefined,
 ): Overview | undefined {
-  const read = answerRange(answer);
+  const read = answer === undefined ? undefined : answerRange(answer);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const prior = usePriorFigures(workspaceId, answer, manages, member);
 
   const activityRead =
-    activity.data !== undefined && sameRange(answerRange(activity.data), read)
+    read !== undefined && activity.data !== undefined && sameRange(answerRange(activity.data), read)
       ? activity.data
       : undefined;
 
   const activitySettled = activityRead !== undefined || activity.isError;
 
-  return activitySettled && prior.settled
+  return answer !== undefined && activitySettled && prior.settled
     ? { shown: figuresOf(answer, activityRead, member), prior }
     : undefined;
 }
@@ -503,7 +515,7 @@ export function UsageOverview({
   workspaceId: string;
   range: DayRange;
   today: string;
-  answer: BillingTokensAnswer;
+  answer: BillingTokensAnswer | undefined;
   manages: boolean;
   member?: string | undefined;
   memberName?: string | undefined;
@@ -517,7 +529,7 @@ export function UsageOverview({
     <>
       <OverviewTiles
         overview={overview}
-        caption={overviewCaption(answerRange(answer), memberName)}
+        caption={overviewCaption(answer === undefined ? range : answerRange(answer), memberName)}
         action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
       />
       <TokensByDay

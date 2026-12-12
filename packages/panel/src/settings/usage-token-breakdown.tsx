@@ -437,13 +437,15 @@ export function UsageTokenBreakdown({
   manages: boolean;
   member?: string | undefined;
   memberName?: string | undefined;
-  answer: BillingTokensAnswer;
+  answer: BillingTokensAnswer | undefined;
   nameOf: ((userId: string) => string) | undefined;
   onResetMember?: (() => void) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
   const pictures = useRepositoryPictures();
+
+  if (answer === undefined) return <UsageTokenBreakdownSkeleton />;
 
   const activityRead =
     activity.data !== undefined && sameRange(activity.data, { from: answer.from, to: answer.to })

@@ -26,9 +26,9 @@ import { ReadFailed } from "./marks.js";
 import { Picker } from "./picker-row.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { UsageActivitySection } from "./usage-activity.js";
-import { UsageOverview, UsageOverviewSkeleton } from "./usage-overview.js";
+import { UsageOverview } from "./usage-overview.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
-import { UsageTokenBreakdown, UsageTokenBreakdownSkeleton } from "./usage-token-breakdown.js";
+import { UsageTokenBreakdown } from "./usage-token-breakdown.js";
 
 const ALL_MEMBERS = "";
 
@@ -125,42 +125,29 @@ function TokenSections({
       <UsageMemberPicker members={members} member={activeMember} onMember={setMember} />
     ) : undefined;
 
-  if (tokens.data === undefined) {
+  if (tokens.data === undefined && tokens.isError) {
     return (
       <>
-        {tokens.isError ? (
-          <SettingsSection
-            {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
-            action={
-              filter === undefined ? (
+        <SettingsSection
+          {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
+          action={
+            filter === undefined ? (
+              <UsageRangePicker range={range} today={today} onRange={setRange} />
+            ) : (
+              <Inline gap={GAP.CONTROL}>
+                {filter}
                 <UsageRangePicker range={range} today={today} onRange={setRange} />
-              ) : (
-                <Inline gap={GAP.CONTROL}>
-                  {filter}
-                  <UsageRangePicker range={range} today={today} onRange={setRange} />
-                </Inline>
-              )
-            }
-          >
-            <ReadFailed
-              line={WORDS.TOKENS_READ_FAILED}
-              surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
-              error={tokens.error}
-              onRetry={() => void tokens.refetch()}
-            />
-          </SettingsSection>
-        ) : (
-          <>
-            <UsageOverviewSkeleton
-              range={range}
-              today={today}
-              memberName={selected?.name}
-              filter={filter}
-              onRange={setRange}
-            />
-            <UsageTokenBreakdownSkeleton />
-          </>
-        )}
+              </Inline>
+            )
+          }
+        >
+          <ReadFailed
+            line={WORDS.TOKENS_READ_FAILED}
+            surface={FAILURE_SURFACE.WORKSPACE_BILLING_READ}
+            error={tokens.error}
+            onRetry={() => void tokens.refetch()}
+          />
+        </SettingsSection>
         <UsageActivitySection
           workspaceId={workspaceId}
           manages={manages}
