@@ -1,4 +1,8 @@
-import { idleAgentSandboxes } from "@repo/database/models/agent-sandboxes";
+import {
+  agentSandboxRelease,
+  type IdleAgentSandbox,
+  idleAgentSandboxes,
+} from "@repo/database/models/agent-sandboxes";
 import {
   SANDBOX_CAPABILITY,
   SANDBOX_LEASE_TTL,
@@ -7,20 +11,83 @@ import {
   sandboxProviderCan,
 } from "@repo/sandbox";
 import { SANDBOX_PROVIDER_KEYS } from "@repo/wire";
-import { Duration, Effect, Option } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Exit, Option, Scope } from "effect";
+import { afterResponse } from "../../http/after-response.js";
+import { MAINTENANCE_SWEEP } from "../../maintenance/maintenance-bounds.js";
 import { sandboxHome } from "../sandbox-home.js";
-import { sandboxPutAwayIfIdle } from "./runner-sessions.js";
+import { runnerLeaseIfFreeScoped } from "./runner-lease.js";
+import { sandboxPutAwayClaimed } from "./runner-sessions.js";
 
 const PUT_AWAY_SWEEP = {
   LIMIT: 50,
   CONCURRENCY: 10,
-  EACH: Duration.seconds(30),
-  SWEEP: Duration.seconds(40),
+  CLEANUP_MARGIN: Duration.seconds(30),
 } as const;
 
 const SNAPSHOTTING_PROVIDERS = SANDBOX_PROVIDER_KEYS.filter((provider) =>
   sandboxProviderCan(provider, SANDBOX_CAPABILITY.SNAPSHOT),
 );
+
+interface SweepBounds {
+  readonly usedBy: Date;
+  readonly until: number;
+}
+
+interface ClaimedSandbox {
+  readonly sandbox: IdleAgentSandbox;
+  readonly lease: Scope.Closeable;
+}
+
+const claimedIn = (leases: Scope.Scope) => (sandbox: IdleAgentSandbox) =>
+  Effect.gen(function* () {
+    const lease = yield* Scope.fork(leases);
+    const claimed = yield* Scope.provide(runnerLeaseIfFreeScoped(sandbox.agentId), lease);
+
+    return claimed
+      ? Option.some<ClaimedSandbox>({ sandbox, lease })
+      : Option.none<ClaimedSandbox>();
+  });
+
+const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date) =>
+  Effect.map(
+    agentSandboxRelease(sandbox.sandboxName),
+    Option.exists((row) => row.usedAt <= usedBy),
+  );
+
+const putAwayBefore = (claimed: ClaimedSandbox, bounds: SweepBounds) =>
+  Effect.gen(function* () {
+    if (!(yield* stillIdle(claimed.sandbox, bounds.usedBy))) return false;
+    const left = Math.max(0, bounds.until - (yield* Clock.currentTimeMillis));
+
+    const done = yield* sandboxPutAwayClaimed(claimed.sandbox).pipe(
+      Effect.timeoutOption(Duration.millis(left)),
+    );
+
+    if (Option.isNone(done)) {
+      yield* Effect.logWarning("an idle sandbox was not put away before the sweep's end");
+
+      return false;
+    }
+
+    return done.value;
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(Effect.logWarning(`an idle sandbox was not put away: ${failure._tag}`), false),
+    ),
+    Effect.ensuring(Scope.close(claimed.lease, Exit.void)),
+    Effect.annotateLogs({ sandboxName: claimed.sandbox.sandboxName }),
+  );
+
+const claimedPutAway = (claimed: readonly ClaimedSandbox[], bounds: SweepBounds) =>
+  Effect.gen(function* () {
+    const done = yield* Effect.forEach(claimed, (each) => putAwayBefore(each, bounds), {
+      concurrency: PUT_AWAY_SWEEP.CONCURRENCY,
+    });
+
+    yield* Effect.logInfo("the sweep put idle sandboxes away").pipe(
+      Effect.annotateLogs({ claimed: claimed.length, putAway: done.filter(Boolean).length }),
+    );
+  });
 
 export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSandboxes")(
   function* (now: number) {
@@ -31,46 +98,42 @@ export const putAwayIdleSandboxes = /* @__PURE__ */ Effect.fn("web/putAwayIdleSa
         ? undefined
         : new Date(now - Duration.toMillis(Duration.sum(untouchedLifetime, SANDBOX_STOP_AFTER)));
 
+    const usedBy = new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL));
+
     const idle = yield* idleAgentSandboxes(
       yield* sandboxHome,
-      new Date(now - Duration.toMillis(SANDBOX_LEASE_TTL)),
+      usedBy,
       usedAfter,
       PUT_AWAY_SWEEP.LIMIT,
       SNAPSHOTTING_PROVIDERS,
     );
 
-    let putAway = 0;
-
-    const putAwayIfIdle = (sandbox: (typeof idle)[number]) =>
-      sandboxPutAwayIfIdle(sandbox).pipe(
-        Effect.timeoutOption(PUT_AWAY_SWEEP.EACH),
-        Effect.flatMap((done) => {
-          if (Option.isNone(done)) {
-            return Effect.logWarning("an idle sandbox was not put away in time");
-          }
-
-          if (done.value) putAway += 1;
-
-          return Effect.void;
-        }),
-        Effect.catch((failure) =>
-          Effect.logWarning(`an idle sandbox was not put away: ${failure._tag}`),
-        ),
-        Effect.annotateLogs({ sandboxName: sandbox.sandboxName }),
-      );
-
-    const swept = yield* Effect.forEach(idle, putAwayIfIdle, {
-      concurrency: PUT_AWAY_SWEEP.CONCURRENCY,
-      discard: true,
-    }).pipe(Effect.timeoutOption(PUT_AWAY_SWEEP.SWEEP));
-
-    if (Option.isNone(swept))
-      yield* Effect.logWarning("the idle sandboxes were not all put away in time");
-
-    yield* Effect.logInfo("the sweep put idle sandboxes away").pipe(
-      Effect.annotateLogs({ idle: idle.length, putAway }),
+    const sweepEnds = Duration.subtract(
+      Duration.seconds(MAINTENANCE_SWEEP.MAX_DURATION_SECONDS),
+      PUT_AWAY_SWEEP.CLEANUP_MARGIN,
     );
 
-    return putAway;
+    const bounds = { usedBy, until: now + Duration.toMillis(sweepEnds) };
+
+    const leases = yield* Scope.make();
+
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const claimed = Arr.getSomes(
+          yield* restore(
+            Effect.forEach(idle, claimedIn(leases), { concurrency: PUT_AWAY_SWEEP.CONCURRENCY }),
+          ).pipe(Effect.onError((cause) => Scope.close(leases, Exit.failCause(cause)))),
+        );
+
+        yield* afterResponse(
+          "the sweep's put-aways",
+          restore(claimedPutAway(claimed, bounds)).pipe(
+            Effect.onExit((exit) => Scope.close(leases, exit)),
+          ),
+        );
+
+        return claimed.length;
+      }),
+    );
   },
 );
