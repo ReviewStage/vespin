@@ -380,10 +380,17 @@ export const releaseUnusedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseUnus
     now: number,
   ): Effect.fn.Return<SandboxReleaseSweep, unknown, DatabaseServices | SandboxRegistry> {
     const releases = yield* SandboxReleases;
+    const registry = yield* SandboxRegistry;
     const bounds = releaseBounds(now);
     const seenSince = new Date(now - MAC_PRESENCE.FRESH_MS);
     const settled = yield* settleDeletedHostSandboxReleases(bounds, SANDBOX_RELEASE.SWEEP_LIMIT);
-    const rows = yield* releasableAgentSandboxes(bounds, SANDBOX_RELEASE.SWEEP_LIMIT, seenSince);
+
+    const rows = yield* releasableAgentSandboxes(
+      { namespace: registry.namespace, providers: registry.cloudProviders },
+      bounds,
+      SANDBOX_RELEASE.SWEEP_LIMIT,
+      seenSince,
+    );
 
     const sent = yield* Effect.forEach(
       rows,

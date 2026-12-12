@@ -154,6 +154,8 @@ export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
 
+export * from "./sandbox-namespace-record.js";
+
 export * from "./sandbox-owner.js";
 
 export * from "./sandbox-release-tombstone.js";

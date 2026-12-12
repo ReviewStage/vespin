@@ -29,6 +29,13 @@ export type SandboxVcpus = (typeof SANDBOX_VCPUS)[keyof typeof SANDBOX_VCPUS];
 
 export const SANDBOX_VCPU_SIZES: readonly SandboxVcpus[] = Object.values(SANDBOX_VCPUS);
 
+export const SANDBOX_RECORD_KIND = {
+  SANDBOX: "sandbox",
+  SNAPSHOT: "snapshot",
+} as const;
+
+export type SandboxRecordKind = (typeof SANDBOX_RECORD_KIND)[keyof typeof SANDBOX_RECORD_KIND];
+
 export const DEVICE_ARCH = {
   ARM64: "arm64",
   X64: "x64",
