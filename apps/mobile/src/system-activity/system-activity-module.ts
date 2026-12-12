@@ -1,3 +1,4 @@
+import type { ManagerSuggestionDonation } from "@repo/features/ios-share-wire";
 import type {
   ContinuedActivity,
   IosActivity,
@@ -16,6 +17,8 @@ declare class SystemActivityModule extends NativeModule<SystemActivityEvents> {
   index(items: readonly SpotlightItem[]): Promise<void>;
   remove(ids: readonly string[]): Promise<void>;
   removeAll(): Promise<void>;
+  donateManager(donation: ManagerSuggestionDonation): Promise<void>;
+  clearManagerSuggestions(): Promise<void>;
 }
 
 export const systemActivityModule = requireNativeModule<SystemActivityModule>("SystemActivity");

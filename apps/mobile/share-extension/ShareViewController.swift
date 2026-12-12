@@ -1,3 +1,4 @@
+import Intents
 import React
 import ReactAppDependencyProvider
 import UIKit
@@ -29,6 +30,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
   private var factory: ExpoReactNativeFactory?
   private var factoryDelegate: ShareReactDelegate?
   private var items: Task<[String: Any], Never>?
+  private var suggestedConversationId: String?
   private var page: UIViewController?
   private var ended = false
   private var bundleLoaded: NSObjectProtocol?
@@ -46,6 +48,7 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
       self.tellAppearance()
     }
     let inputs = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
+    suggestedConversationId = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
     items = Task { await SharedItems.read(inputs) }
     standPage()
   }
@@ -111,6 +114,10 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
     await items?.value ?? [:]
   }
 
+  func suggestedConversation() -> String? {
+    suggestedConversationId
+  }
+
   func snapshot() -> String? {
     AppGroupFiles.snapshot()
   }
@@ -134,6 +141,26 @@ final class ShareViewController: UIViewController, ShareExtensionHost, UISearchR
   func keepDraft(_ json: String, pictures: [String]) -> Bool {
     let kept = pictures.compactMap(SharedItems.picture)
     return kept.count == pictures.count && AppGroupFiles.keep(json, pictures: kept)
+  }
+
+  func donateManager(
+    conversationId: String,
+    agentId: String,
+    name: String,
+    character: String,
+    color: String,
+    emoji: String?,
+    glyph: String?
+  ) async {
+    await ManagerSuggestion.donate(
+      conversationId: conversationId,
+      agentId: agentId,
+      name: name,
+      character: character,
+      color: color,
+      emoji: emoji,
+      glyph: glyph
+    )
   }
 
   func setBar(title: String, search: String, close: String) {

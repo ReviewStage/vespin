@@ -6,7 +6,16 @@ import { AGENT_STATUS } from "./agent-wire.js";
 import { CLIENT_PLATFORM } from "./client-identity.js";
 import { sendShare, shareKeptNote } from "./ios-share-extension.js";
 import { type ShareSend, shareSendOf } from "./ios-share-send.js";
-import { SHARE_DESTINATION_KIND, type ShareDestination } from "./ios-share-wire.js";
+import {
+  managerSuggestionDonationOf,
+  SHARE_DESTINATION_KIND,
+  type ShareDestination,
+  type ShareDestinations,
+  shareSuggestionConversationId,
+  shareSuggestionTargetOf,
+  suggestedSharePick,
+} from "./ios-share-wire.js";
+import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "./manager-face.js";
 
 const TASK_ID = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";
 const AGENT_ID = "3c9e1d2a-6b7f-4e8a-9c0d-1e2f3a4b5c6d";
@@ -85,3 +94,64 @@ it.effect("with no token a share sends nothing, does not go, and asks to renew t
     expect(api.requests()).toEqual([]);
   }),
 );
+
+it("a manager suggestion round-trips its workspace and manager id and pre-selects only a matching manager in the active workspace", () => {
+  const donation = managerSuggestionDonationOf({
+    workspaceId: "ws-1",
+    agentId: CHIEF,
+    name: "Chief of Staff",
+    face: {
+      character: MANAGER_FACE_CHARACTER.CAT,
+      color: MANAGER_FACE_COLOR.BLUE,
+      glyph: "hard-hat",
+    },
+  });
+
+  expect(shareSuggestionTargetOf(donation.conversationId)).toEqual({
+    workspaceId: "ws-1",
+    agentId: CHIEF,
+  });
+  expect(donation).toMatchObject({
+    agentId: CHIEF,
+    name: "Chief of Staff",
+    character: MANAGER_FACE_CHARACTER.CAT,
+    color: MANAGER_FACE_COLOR.BLUE,
+    glyph: "hard-hat",
+  });
+
+  const destinations: ShareDestinations = {
+    workspaceId: "ws-1",
+    chief: { kind: SHARE_DESTINATION_KIND.MANAGER, id: CHIEF, name: "Chief of Staff", at: 3 },
+    rows: [
+      { kind: SHARE_DESTINATION_KIND.MANAGER, id: "m-ios", name: "iOS engineer", at: 2 },
+      {
+        kind: SHARE_DESTINATION_KIND.AGENT,
+        id: "a-fix",
+        name: "Refresh fix",
+        task: "Refresh",
+        at: 1,
+      },
+    ],
+  };
+
+  expect(suggestedSharePick(donation.conversationId, destinations)).toBe(CHIEF);
+  expect(
+    suggestedSharePick(
+      shareSuggestionConversationId({ workspaceId: "ws-1", agentId: "m-ios" }),
+      destinations,
+    ),
+  ).toBe("m-ios");
+  expect(
+    suggestedSharePick(
+      shareSuggestionConversationId({ workspaceId: "ws-2", agentId: CHIEF }),
+      destinations,
+    ),
+  ).toBeUndefined();
+  expect(
+    suggestedSharePick(
+      shareSuggestionConversationId({ workspaceId: "ws-1", agentId: "a-fix" }),
+      destinations,
+    ),
+  ).toBeUndefined();
+  expect(suggestedSharePick("not-json", destinations)).toBeUndefined();
+});

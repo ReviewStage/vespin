@@ -35,6 +35,7 @@ import type { DraftEnd, InboxDraft } from "@repo/features/inbox-draft";
 import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/inbox-settled-asks";
 import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import { agentName } from "@repo/features/model-label";
 import {
   QUEUE_EDIT_SEND,
   type QueueEditSend,
@@ -69,6 +70,7 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { donateManagerSuggestion } from "../share-suggestion.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
@@ -533,9 +535,19 @@ export function useAgentComposer(
     return true;
   };
 
+  const donateSentManager = () => {
+    if (agent === undefined || agent.kind !== AGENT_KIND.MANAGER) return;
+    donateManagerSuggestion({
+      workspaceId: agent.workspaceId,
+      agentId: agent.id,
+      name: agentName(agent),
+      face: agent.face,
+    });
+  };
+
   const sendChat = (sent: Sent, attachments: readonly AgentAttachment[] | undefined) => {
     heldSends.set(sent.id, sent);
-    write(
+    void write(
       () =>
         acts[ACT_KIND.AGENTS_CHAT_SEND]({
           agentId,
@@ -554,7 +566,9 @@ export function useAgentComposer(
           "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
         unanswered: NOT_HEARD_BACK,
       },
-    );
+    ).then((went) => {
+      if (went) donateSentManager();
+    });
   };
 
   const giveBackRewritten = (stash: Rewriting) => {
@@ -668,7 +682,7 @@ export function useAgentComposer(
 
     if (line === undefined) return;
     setNote(undefined);
-    write(
+    void write(
       () =>
         acts[ACT_KIND.AGENTS_CHAT_SEND]({
           agentId,
@@ -688,7 +702,9 @@ export function useAgentComposer(
           "failure" in answer ? messageRefusalWords(answer, agent, readerId) : undefined,
         unanswered: NOT_HEARD_BACK,
       },
-    );
+    ).then((went) => {
+      if (went) donateSentManager();
+    });
   };
 
   const unsendChat = (clientKey: string, edits: boolean) => {
