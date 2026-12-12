@@ -341,7 +341,8 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
       }),
     writeFiles: () => refused() ?? Effect.void,
     route: (_target, port) =>
-      refused() ?? Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory` }),
+      refused() ??
+      Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory`, token: undefined }),
   };
 
   return { api, registry: sandboxRegistryOver(api), ran, creates };

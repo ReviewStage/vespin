@@ -18,6 +18,7 @@ import {
 } from "../browser/agent-browser.js";
 import type { CdpSession } from "../browser/browser-cdp.js";
 import type { AgentImageService } from "../coder-host/agent-image.js";
+import { sessionRouteLock } from "../held-port-proxy.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
@@ -474,6 +475,11 @@ export function connectDesktopLive(
       (failure) => new BrowserUnreachable({ reason: failure.reason }),
     );
 
-    return yield* cdpOverProxy(api, running, dialDesktop(api, standing.display));
+    return yield* cdpOverProxy(
+      api,
+      running,
+      sessionRouteLock(sessionId, context),
+      dialDesktop(api, standing.display),
+    );
   });
 }

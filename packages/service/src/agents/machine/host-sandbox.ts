@@ -57,8 +57,8 @@ import {
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
-  SANDBOX_PORT_AUTH,
   SANDBOX_LEASE_TTL,
+  SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
   type SandboxCall,
   type SandboxCapability,
@@ -1068,6 +1068,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
+    portAuth: SANDBOX_PORT_AUTH.NONE,
     capabilities: {
       extendTimeout: false,
       snapshot: false,

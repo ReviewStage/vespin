@@ -1,6 +1,13 @@
+import type { DatabaseServices } from "@repo/database/core/query";
+import { withSessionClaim } from "@repo/database/models/session-claims";
 import type { SandboxError, SandboxRunning, SandboxService } from "@repo/sandbox";
-import { Effect, Predicate, Result } from "effect";
-import { openPortProxy, type PortProxy, type PortProxyRefused } from "./sandbox-port-proxy.js";
+import { type Context, Effect, Predicate, Result } from "effect";
+import {
+  openPortProxy,
+  type PortProxy,
+  PortProxyRefused,
+  type PortRouteLock,
+} from "./sandbox-port-proxy.js";
 
 const HELD_MOST = 512;
 
@@ -35,16 +42,32 @@ export function droppedPortProxy(running: SandboxRunning): Effect.Effect<void> {
   });
 }
 
+export function sessionRouteLock(
+  sessionId: string,
+  context: Context.Context<DatabaseServices>,
+): PortRouteLock {
+  return (rotation) =>
+    withSessionClaim(sessionId, Effect.result(rotation)).pipe(
+      Effect.provideContext(context),
+      Effect.mapError(
+        (failure) =>
+          new PortProxyRefused({ detail: `the session was not claimed: ${failure._tag}` }),
+      ),
+      Effect.flatMap(Effect.fromResult),
+    );
+}
+
 export function heldPortProxy(
   api: SandboxService,
   running: SandboxRunning,
+  routeLocked: PortRouteLock,
 ): Effect.Effect<PortProxy, SandboxError | PortProxyRefused> {
   return Effect.suspend(() => {
     const standing = standingProxy(running);
 
     if (standing !== undefined) return Effect.succeed(standing);
 
-    return Effect.tap(openPortProxy(api, running), (proxy) =>
+    return Effect.tap(openPortProxy(api, running, routeLocked), (proxy) =>
       Effect.sync(() => keepProxy(running, proxy)),
     );
   });
@@ -53,6 +76,7 @@ export function heldPortProxy(
 export function throughPortProxy<A, E, R>(
   api: SandboxService,
   running: SandboxRunning,
+  routeLocked: PortRouteLock,
   use: (proxy: PortProxy) => Effect.Effect<A, E | PortProxyRefused, R>,
 ): Effect.Effect<A, E | SandboxError | PortProxyRefused, R> {
   return Effect.gen(function* () {
@@ -70,6 +94,6 @@ export function throughPortProxy<A, E, R>(
       yield* droppedPortProxy(running);
     }
 
-    return yield* use(yield* heldPortProxy(api, running));
+    return yield* use(yield* heldPortProxy(api, running, routeLocked));
   });
 }
