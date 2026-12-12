@@ -4,6 +4,7 @@ import {
   accessibilityIdentifier,
   accessibilityLabel,
   accessibilityValue,
+  background,
   buttonStyle,
   foregroundStyle,
   frame,
@@ -11,6 +12,8 @@ import {
   listRowBackground,
   listRowInsets,
   listRowSeparator,
+  type ModifierConfig,
+  minimumScaleFactor,
   monospacedDigit,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
@@ -21,22 +24,39 @@ import type { Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { useRowInset } from "./layout-margin.js";
 import { Text } from "./text.js";
-import { useColors } from "./tokens/colors.js";
-import { CARD_SIZE, SPACE } from "./tokens/space.js";
+import { type BrandColors, useColors } from "./tokens/colors.js";
+import { CARD_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+
+const TILE_LABEL_MIN_SCALE = 0.85;
 
 export interface HomeTileShown {
   readonly key: string;
   readonly glyph: Glyph;
   readonly label: string;
   readonly count: number | undefined;
+  readonly accent?: boolean | undefined;
   readonly onPress: () => void;
+}
+
+function tileLook(colors: BrandColors, accent: boolean): readonly ModifierConfig[] {
+  if (!accent) return cardLook(colors);
+
+  return [
+    background(
+      colors.ACCENT_WASH,
+      SwiftModifiers.shapes.roundedRectangle({ cornerRadius: CARD_SIZE.RADIUS }),
+    ),
+  ];
 }
 
 function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const counted = tile.count === undefined ? undefined : String(tile.count);
+  const accent = tile.accent === true;
+  const mutedInk = accent ? colors.ACCENT_TEXT : colors.TEXT_MUTED;
+  const labelInk = accent ? colors.ACCENT_TEXT : colors.TEXT;
 
   return (
     <SwiftUIButton
@@ -54,19 +74,19 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         spacing={CARD_SIZE.GAP}
         modifiers={[
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          padding({ all: CARD_SIZE.PADDING }),
-          ...cardLook(colors),
+          padding({ horizontal: SPACE_OFF_GRID.S2_5, vertical: CARD_SIZE.PADDING }),
+          ...tileLook(colors, accent),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
       >
         <HStack>
-          <GlyphImage glyph={tile.glyph} color={colors.TEXT_MUTED} />
+          <GlyphImage glyph={tile.glyph} color={mutedInk} />
           <Spacer />
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.TIME }),
               monospacedDigit(),
-              foregroundStyle(colors.TEXT_MUTED),
+              foregroundStyle(mutedInk),
             ]}
           >
             {counted ?? ""}
@@ -74,9 +94,9 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         </HStack>
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT),
-            ...(large ? [] : [lineLimit(1)]),
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            foregroundStyle(labelInk),
+            ...(large ? [] : [lineLimit(1), minimumScaleFactor(TILE_LABEL_MIN_SCALE)]),
           ]}
         >
           {tile.label}

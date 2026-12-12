@@ -1,4 +1,9 @@
-import { iosAgentRoute, iosPullRequestRoute, iosRouteOnTab } from "@repo/features/ios-app-links";
+import {
+  IOS_CATCH_UP_ROUTE,
+  iosAgentRoute,
+  iosPullRequestRoute,
+  iosRouteOnTab,
+} from "@repo/features/ios-app-links";
 import { Redirect } from "expo-router";
 import { useChiefOpening } from "../../agents/chief-opening.js";
 import {
@@ -17,8 +22,6 @@ const SHARE_PAGE_ROUTE = "/share-page";
 
 const SWIPE_CARD_ROUTE = "/swipe-card";
 
-const CATCH_UP_ROUTE = "/inbox/catch-up";
-
 function launchedHref(): string | undefined {
   if (launchPillField()) return PILL_FIELD_ROUTE;
 
@@ -26,7 +29,7 @@ function launchedHref(): string | undefined {
 
   if (launchSwipeCard()) return SWIPE_CARD_ROUTE;
 
-  if (launchCatchUp()) return iosRouteOnTab(CATCH_UP_ROUTE, undefined);
+  if (launchCatchUp()) return iosRouteOnTab(IOS_CATCH_UP_ROUTE, undefined);
   const agent = launchAgent();
 
   if (agent === undefined) return undefined;

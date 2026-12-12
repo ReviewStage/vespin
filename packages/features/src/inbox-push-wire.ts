@@ -1,5 +1,5 @@
 import { Schema as EffectSchema, flow, Option } from "effect";
-import { iosAgentRoute, iosAppRouteOf } from "./ios-app-links.js";
+import { iosAgentRoute, iosAppRouteOf, iosCatchUpRoute } from "./ios-app-links.js";
 import { LINK_DESTINATION } from "./link-grammar.js";
 
 export const PUSH_KIND = {
@@ -141,6 +141,7 @@ export function inboxPushOfRequest(request: InboxPushRequest): InboxPush | undef
 
 function routeOf(
   push: Exclude<InboxPush, { readonly kind: typeof PUSH_KIND.SETTLED }>,
+  press: InboxPushPress | undefined,
 ): string | undefined {
   if (push.kind === PUSH_KIND.RUN_FAILED) return iosAgentRoute(push.agentId);
 
@@ -151,6 +152,8 @@ function routeOf(
       messageId: push.chatId,
     });
   }
+
+  if (push.kind === PUSH_KIND.ASK && press === undefined) return iosCatchUpRoute(push.itemId);
 
   return iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: push.itemId });
 }
@@ -178,12 +181,13 @@ export function inboxPushResponseOf(
   action: InboxPushAction,
 ): InboxPushResponse | undefined {
   if (push === undefined || push.kind === PUSH_KIND.SETTLED) return undefined;
-  const route = routeOf(push);
-
-  if (route === undefined) return undefined;
 
   const press =
     push.kind === PUSH_KIND.ASK || push.kind === PUSH_KIND.POST ? pressOf(push, action) : undefined;
+
+  const route = routeOf(push, press);
+
+  if (route === undefined) return undefined;
 
   return press === undefined ? { route } : { route, press };
 }

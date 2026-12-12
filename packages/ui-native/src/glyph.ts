@@ -79,6 +79,7 @@ export const GLYPH = {
   SHOW_SIDEBAR: system("sidebar.leading"),
   SETTINGS: system("gear"),
   HOME: lucide(LUCIDE_SYMBOL.HOUSE),
+  CATCH_UP: lucide(LUCIDE_SYMBOL.PLAY),
   UNREAD: lucide(LUCIDE_SYMBOL.CIRCLE_DOT),
   AUTOMATION: lucide(LUCIDE_SYMBOL.ZAP),
   ADMIN: lucide(LUCIDE_SYMBOL.SHIELD_USER),

@@ -59,6 +59,7 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
 const IOS_ROUTE = {
   AGENTS: "/agents",
   INBOX: "/inbox",
+  CATCH_UP: "/inbox/catch-up",
   TASKS: "/tasks",
   NEW_AGENT: "/tasks/new-agent",
   PAGE: "/tasks/page",
@@ -195,6 +196,16 @@ function iosAutomationRoute(
 export const IOS_NEW_AGENT_ROUTE = IOS_ROUTE.NEW_AGENT;
 
 export const IOS_AGENTS_ROUTE = IOS_ROUTE.AGENTS;
+
+const IOS_CATCH_UP_ITEM_PARAM = "item";
+
+export const IOS_CATCH_UP_ROUTE = IOS_ROUTE.CATCH_UP;
+
+export function iosCatchUpRoute(itemId?: string): string {
+  return itemId === undefined
+    ? IOS_ROUTE.CATCH_UP
+    : `${IOS_ROUTE.CATCH_UP}?${new URLSearchParams({ [IOS_CATCH_UP_ITEM_PARAM]: itemId })}`;
+}
 
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENTS}/${encodeURIComponent(agentId)}`;

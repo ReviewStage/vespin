@@ -1,6 +1,7 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { catchUpAsks, catchUpOnWords } from "@repo/features/catch-up-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
@@ -61,7 +62,7 @@ import {
   inboxWaitsOn,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_CATCH_UP_ROUTE, iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import {
   ACTIVITY_SCOPE,
   ACTIVITY_SCOPE_ORDER,
@@ -138,6 +139,7 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
+  useMinute,
   useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -1194,6 +1196,9 @@ function activityScopes(choice: ActivityChoice, needing: number): ListScopes {
 function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
   const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const now = useMinute();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
   useAppReadyCount(
@@ -1208,12 +1213,29 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
     onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
   });
 
+  const scope = choice?.scope ?? ACTIVITY_SCOPE.ALL;
+
+  const catchUpCount = useMemo(
+    () =>
+      choice !== undefined && scope === ACTIVITY_SCOPE.NEEDS_YOU
+        ? catchUpAsks(shown.entries, shown.readerId, now).length
+        : 0,
+    [choice, scope, shown.entries, shown.readerId, now],
+  );
+
+  const openCatchUp = useCallback(
+    () => router.push(onOwnTab(IOS_CATCH_UP_ROUTE)),
+    [router, onOwnTab],
+  );
+
   return {
     shown,
     foldOf,
     refresh: acts.refresh,
-    scope: choice?.scope ?? ACTIVITY_SCOPE.ALL,
+    scope,
     scopes: choice === undefined ? undefined : activityScopes(choice, shown.needing),
+    catchUp:
+      catchUpCount > 0 ? { label: catchUpOnWords(catchUpCount), onPress: openCatchUp } : undefined,
   };
 }
 
@@ -1345,6 +1367,7 @@ function feedView(
     <InboxFeedList
       sections={sections}
       scopes={scopes}
+      catchUp={screen.catchUp}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}

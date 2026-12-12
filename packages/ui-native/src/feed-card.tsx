@@ -88,6 +88,7 @@ import { Text } from "./text.js";
 import { type ThreadMessage, WriterFace } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   GLYPH_GAP,
   LAYOUT_SIZE,
   MARK_SIZE,
@@ -163,6 +164,61 @@ export interface FeedReadFailure {
   readonly label: string;
   readonly act: string;
   readonly onPress: () => void;
+}
+
+export interface FeedCatchUp {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
+function FeedCatchUpRow({ catchUp }: { readonly catchUp: FeedCatchUp }) {
+  const colors = useColors();
+
+  return (
+    <HStack
+      modifiers={[
+        ...PLAIN_ROW,
+        padding({ horizontal: SPACE.S4, bottom: SPACE.S3 }),
+        frame({ maxWidth: READING_WIDTH, alignment: "leading" }),
+        frame({ maxWidth: Number.POSITIVE_INFINITY }),
+      ]}
+    >
+      <Button
+        onPress={catchUp.onPress}
+        modifiers={[
+          buttonStyle("plain"),
+          frame({ maxWidth: Number.POSITIVE_INFINITY }),
+          accessibilityIdentifier("activity-catch-up"),
+          accessibilityLabel(catchUp.label),
+        ]}
+      >
+        <HStack
+          spacing={SPACE.S2}
+          modifiers={[
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            padding({ horizontal: CARD_SIZE.PADDING, vertical: SPACE.S3 }),
+            background(
+              colors.ACCENT_WASH,
+              SwiftModifiers.shapes.roundedRectangle({ cornerRadius: CARD_SIZE.RADIUS }),
+            ),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+          ]}
+        >
+          <GlyphImage glyph={GLYPH.CATCH_UP} color={colors.ACCENT_TEXT} />
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+              foregroundStyle(colors.ACCENT_TEXT),
+            ]}
+          >
+            {catchUp.label}
+          </Text>
+          <Spacer />
+          <GlyphImage glyph={GLYPH.DISCLOSURE} color={colors.ACCENT_TEXT} />
+        </HStack>
+      </Button>
+    </HStack>
+  );
 }
 
 function FeedFailedRow({ failure }: { readonly failure: FeedReadFailure }) {
@@ -314,6 +370,7 @@ export function FeedList<Entry>({
   empty,
   lead,
   leadShown,
+  catchUp,
   failure,
   onAtEnd,
   scope,
@@ -324,6 +381,7 @@ export function FeedList<Entry>({
   readonly scopes?: ListScopes | undefined;
   readonly lead?: ReactNode | undefined;
   readonly leadShown?: boolean | undefined;
+  readonly catchUp?: FeedCatchUp | undefined;
   readonly failure?: FeedReadFailure | undefined;
   readonly keyOf: (entry: Entry) => string;
   readonly card: (entry: Entry) => ReactElement;
@@ -428,6 +486,7 @@ export function FeedList<Entry>({
                         keys: rowKeys,
                         lead:
                           (scopes === undefined ? 0 : 1) +
+                          (catchUp === undefined ? 0 : 1) +
                           (leadShown === true ? 1 : 0) +
                           (failed === undefined ? 0 : 1),
                       }
@@ -440,6 +499,7 @@ export function FeedList<Entry>({
               ]}
             >
               {scopes === undefined ? null : <ScopeRow scopes={scopes} />}
+              {catchUp === undefined ? null : <FeedCatchUpRow catchUp={catchUp} />}
               {lead === undefined ? null : lead}
               {failed === undefined ? null : <FeedFailedRow failure={failed} />}
               {!shown ? (
