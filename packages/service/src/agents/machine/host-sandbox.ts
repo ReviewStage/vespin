@@ -57,6 +57,7 @@ import {
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
+  SANDBOX_PORT_AUTH,
   SANDBOX_LEASE_TTL,
   SANDBOX_STATUS,
   type SandboxCall,
@@ -1223,7 +1224,7 @@ export function hostSandboxEntry(service: SandboxService): SandboxServiceEntry {
   return {
     key: SANDBOX_PROVIDER.HOST,
     service,
-    declared: { ports: [], billed: false },
+    declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
     arch: () => DEVICE_ARCH.ARM64,
     cloudPlaceable: false,
   };

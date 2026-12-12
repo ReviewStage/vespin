@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer, request, type Server } from "node:http";
+import {
+  type AddressInfo,
+  createServer as createNetServer,
+  type Server as NetServer,
+} from "node:net";
 import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { memorySandbox } from "@repo/sandbox/testing";
@@ -26,14 +30,16 @@ const UNAUTHORIZED = 401;
 
 const OK = 200;
 
-function portOf(server: Server): number {
+const EARLY_ANSWER = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nearly";
+
+function portOf(server: Server | NetServer): number {
   const address = server.address();
   assert.ok(address !== null && !Predicate.isString(address));
 
   return (address satisfies AddressInfo).port;
 }
 
-const listening = (server: Server) =>
+const listening = (server: Server | NetServer) =>
   Effect.acquireRelease(
     Effect.promise(
       () =>
@@ -248,4 +254,82 @@ it.effect(
 
       assert.ok(sandbox.state.commands.every(({ ask }) => !ask.args.join(" ").includes(bearer)));
     }).pipe(Effect.provideService(PortProxyKey, Redacted.make("fixture-auth-secret-0123456789"))),
+);
+
+it.effect("the port proxy drops its upstream request once the caller leaves", (t) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const left = Promise.withResolvers<void>();
+
+      const target = yield* listening(
+        createServer((request, response) => {
+          request.socket.once("close", () => left.resolve());
+          response.writeHead(OK, { "content-type": "text/event-stream" });
+          response.write("data: first\n\n");
+        }),
+      );
+
+      const proxy = (yield* runningProxy(t)).with(BEARER);
+      const leaving = new AbortController();
+
+      const answer = yield* Effect.promise(() =>
+        fetch(`${proxy.url}/events`, {
+          headers: {
+            [PORT_PROXY.AUTH_HEADER]: BEARER,
+            [PORT_PROXY.TARGET_HEADER]: String(target),
+          },
+          signal: leaving.signal,
+        }),
+      );
+
+      const reader = answer.body?.getReader();
+      assert.ok(reader !== undefined);
+      yield* Effect.promise(() => reader.read());
+      leaving.abort();
+
+      yield* Effect.promise(() => left.promise);
+    }),
+  ),
+);
+
+it.effect("the port proxy drops its upstream request once the caller leaves mid-upload", (t) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const left = Promise.withResolvers<void>();
+
+      const target = yield* listening(
+        createNetServer((socket) => {
+          socket.once("close", () => left.resolve());
+          socket.once("data", () => socket.write(EARLY_ANSWER));
+        }),
+      );
+
+      const proxy = (yield* runningProxy(t)).with(BEARER);
+
+      yield* Effect.promise(
+        () =>
+          new Promise<void>((answered) => {
+            const uploading = request(new URL("/upload", proxy.url), {
+              method: "POST",
+              headers: {
+                [PORT_PROXY.AUTH_HEADER]: BEARER,
+                [PORT_PROXY.TARGET_HEADER]: String(target),
+              },
+            });
+
+            uploading.on("error", () => undefined);
+            uploading.on("response", (answer) => {
+              answer.resume();
+              answer.on("end", () => {
+                uploading.destroy();
+                answered();
+              });
+            });
+            uploading.write("first part");
+          }),
+      );
+
+      yield* Effect.promise(() => left.promise);
+    }),
+  ),
 );

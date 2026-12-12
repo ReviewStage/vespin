@@ -9,7 +9,7 @@ import {
 } from "@repo/wire";
 import { Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
-import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
 import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
@@ -29,7 +29,11 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
   files: vercelFileBytes,
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.NONE,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -41,7 +45,11 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 2,
   vcpusOf: sailVcpusOf,
   files: sailFileBytes,
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.SOURCE_ALLOWLIST,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
@@ -53,7 +61,11 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 4,
   vcpusOf: instaboxVcpusOf,
   files: instaboxFileBytes,
-  declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
+  declared: {
+    ports: [SANDBOX_ROUTED_PORT],
+    portAuth: SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE,
+    billed: true,
+  },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
 };
