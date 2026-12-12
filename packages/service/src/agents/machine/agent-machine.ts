@@ -214,10 +214,11 @@ export interface RunnerLaunch<A, E, R, EL, RL, ES = never, RS = never> {
   readonly name: MachineName;
   readonly started?: Effect.Effect<void, ES, RS>;
   readonly ready: Effect.Effect<A, E, R>;
+  readonly mark: RunnerMark;
   readonly firstLines: (
     ready: A,
     handle: RunnerHandle,
-  ) => Effect.Effect<{ readonly lines: string; readonly mark: RunnerMark }, EL, RL>;
+  ) => Effect.Effect<string | undefined, EL, RL>;
   readonly abandon: (ready: A) => Effect.Effect<void, { readonly _tag: string }, RL>;
 }
 

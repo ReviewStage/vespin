@@ -107,8 +107,6 @@ export function namespacedSandbox(sandbox: SandboxService, namespace: string): S
     updatePorts: (name, ports) => sandbox.updatePorts(named.inner(name), ports),
     run: (target, ask) => sandbox.run(named.target(target), ask),
     start: (target, ask) => sandbox.start(named.target(target), ask),
-    writeStdin: (target, commandId, text) =>
-      sandbox.writeStdin(named.target(target), commandId, text),
     commandExit: (target, commandId, within) =>
       sandbox.commandExit(named.target(target), commandId, within),
     commandStderrTail: (target, commandId, secrets) =>

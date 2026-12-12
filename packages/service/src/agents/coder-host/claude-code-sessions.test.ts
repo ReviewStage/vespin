@@ -96,12 +96,12 @@ import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import { sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchBearer,
+  launchConfig,
   launchLines,
   launchRead,
   readClaudeCodeConfig,
   runnerSandboxApi,
   runnerTook,
-  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
@@ -603,7 +603,7 @@ const anthropicSwaps = (
 
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   it.effect(
-    "open starts the image's runner as the agent's own user, its bearer and the plan's placeholder in its environment and the plan's token at its firewall, and writes its config and first message to its stdin",
+    "open starts the image's runner as the agent's own user, its bearer and the plan's placeholder in its environment and the plan's token at its firewall, and queues its config and first message for its pull",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -694,7 +694,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           firstSequence: 0,
           eventsUrl: `${EVENTS_URL}${FIRST_LAUNCH}`,
           picturesUrl: `${PICTURES_URL}${FIRST_LAUNCH}`,
-          linesUrl: `${LINES_URL}${FIRST_LAUNCH}`,
           mcpUrl: MCP_URL,
           mcpToolTimeoutSeconds: 800,
           transcriptsUrl: `${TRANSCRIPTS_URL}${FIRST_LAUNCH}`,
@@ -702,6 +701,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           installedSkills: "/opt/agent/installed-skills",
           warm: true,
         });
+        assert.equal(command.env[RUNNER_ENV.LINES_URL], `${LINES_URL}${FIRST_LAUNCH}&launch=0`);
         assert.ok(first?.type === INPUT_LINE.MESSAGE);
         assert.equal(first.uuid, lineId);
         assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
@@ -1229,8 +1229,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(Layer.merge(services(api), logger)),
         );
 
-        api.failStdin.remaining = 1;
-        api.failStdin.status = 400;
+        api.failStart.remaining = 1;
+        api.failStart.status = 400;
 
         const opened = yield* sessions
           .open(yield* writtenLine(agent, "Fix the invitations."))
@@ -1245,7 +1245,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(handed, TURN_HANDOVER.FAILED);
         assert.ok(
           logged.includes(
-            "A Claude Code launch failed on a turn's delivery: Sandbox stdin call failed: sandbox unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused",
+            "A Claude Code launch failed on a turn's delivery: Sandbox cmd call failed: sandbox unavailable: Vercel answered 400: start_refused: the command's start was refused",
           ),
           logged.join("\n"),
         );
@@ -1263,7 +1263,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         assert.equal(
           yield* newestFailureDetail(agent),
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox stdin call failed: sandbox unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused`,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Vercel answered 400: start_refused: the command's start was refused`,
         );
       }),
   );
@@ -1309,9 +1309,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        api.failStdin.remaining = Number.MAX_SAFE_INTEGER;
-        api.failStdin.status = 429;
-        api.failStdin.retryAfter = 60;
+        api.failStart.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStart.status = 429;
+        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1327,7 +1327,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(handed, TURN_HANDOVER.FAILED);
         assert.equal(
           yield* newestFailureDetail(agent),
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox stdin call failed: sandbox unavailable: Vercel answered 429: stdin_refused: the command's stdin was refused`,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Vercel answered 429: start_refused: the command's start was refused`,
         );
       }),
   );
@@ -1426,9 +1426,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        api.failStdin.remaining = Number.MAX_SAFE_INTEGER;
-        api.failStdin.status = 429;
-        api.failStdin.retryAfter = 60;
+        api.failStart.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStart.status = 429;
+        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1633,7 +1633,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* writtenLine(cloud.agent, "Push a branch."),
         );
 
-        const cloudRunner = inCloudApi.commands.find((command) => command.stdin !== "");
+        const cloudRunner = inCloudApi.commands.find((command) => command.command === "node");
 
         const cloudRouting = Option.getOrThrow(
           yield* readAgentRouting(cloud.userId, cloud.agent.id),
@@ -1643,21 +1643,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const requests = host.mac.seen.map(requestOf);
 
-        const [stdin] = requests.flatMap((request) =>
-          request.kind === SANDBOX_REQUEST_KIND.WRITE_STDIN ? [request.args] : [],
-        );
-
-        assert.ok(stdin !== undefined);
-
-        const [config = ""] = new TextDecoder().decode(stdin.data).split("\n");
-
         const runner = requests.find(
           (request) =>
             request.kind === SANDBOX_REQUEST_KIND.START_COMMAND &&
-            request.args.commandId === stdin.commandId,
+            request.args.env[RUNNER_ENV.LINES_URL] !== undefined,
         );
 
         assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
+
+        const hostConfig = yield* launchConfig(
+          { agentId: host.agent.id, env: runner.args.env },
+          readClaudeCodeConfig,
+        );
 
         const hostRouting = Option.getOrThrow(yield* readAgentRouting(host.userId, host.agent.id));
         const hostBearer = runner.args.env[RUNNER_ENV.BEARER];
@@ -1698,11 +1695,15 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(inCloud.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
         assert.deepEqual(ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
-        assert.equal(readClaudeCodeConfig(JSON.parse(config)).warmForMs, undefined);
-        assert.equal(readClaudeCodeConfig(JSON.parse(config)).executable, "/usr/local/bin/claude");
+        assert.equal(hostConfig.warmForMs, undefined);
+        assert.equal(hostConfig.executable, "/usr/local/bin/claude");
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
         assert.ok(
           hostBearer !== undefined && hostRouting.runnerTokenHash === runnerTokenDigest(hostBearer),
+        );
+        assert.ok(runner.args.env[RUNNER_ENV.LINES_URL]?.startsWith(LINES_URL));
+        assert.ok(
+          commands.every((line) => !line.includes(hostBearer) && !line.includes(LINES_URL)),
         );
         assert.deepEqual(onHostApi.policies, []);
         assert.ok(gitconfig?.text.includes(`authorization: ${writeHeader}`));
@@ -1887,7 +1888,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* Fiber.join(warming);
         const warm = api.commands[1];
         assert.ok(warm !== undefined);
-        assert.equal(stdinRead(warm, readClaudeCodeConfig).config.permissionMode, undefined);
+        assert.equal((yield* launchConfig(warm, readClaudeCodeConfig)).permissionMode, undefined);
         assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
 
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
@@ -1895,7 +1896,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
         assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
@@ -1935,7 +1936,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const handover = yield* Fiber.join(delivering);
         const first = api.commands[0];
         assert.ok(first !== undefined);
-        const { config } = stdinRead(first, readClaudeCodeConfig);
+        const config = yield* launchConfig(first, readClaudeCodeConfig);
         assert.deepEqual([config.firstSequence, config.permissionMode], [ANY_LAUNCH, undefined]);
         assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
         assert.equal(handover, TURN_HANDOVER.AWAITED);
@@ -1944,7 +1945,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
         assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
@@ -1990,7 +1991,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
         assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
@@ -2041,7 +2042,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
         assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [

@@ -30,9 +30,9 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../../environme
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import { writtenLine } from "../../testing/runner-rig.js";
 import {
+  launchConfig,
   readCursorConfig,
   runnerSandboxApi,
-  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { agentMachinesLayer } from "../machine/agent-machines.js";
 import { sandboxMachineLayer } from "../machine/sandbox-machine.js";
@@ -198,7 +198,7 @@ it.layer(SUITE)("a coding agent's sessions on Cursor", (it) => {
           },
         ]);
 
-        const { config } = stdinRead(command, readCursorConfig);
+        const config = yield* launchConfig(command, readCursorConfig);
         assert.equal(config.harness, RUNNER_HARNESS.CURSOR);
         assert.equal(config.sdk, CURSOR_SDK_ENTRY);
         assert.deepEqual(config.model, {
