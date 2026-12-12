@@ -62,12 +62,14 @@ export function ThreadReplies({
   faces,
   said,
   drafted,
+  open = false,
   onOpen,
 }: {
   readonly thread: ChatThreadMark;
   readonly faces: MessageFaces;
   readonly said: string | undefined;
   readonly drafted: boolean;
+  readonly open?: boolean | undefined;
   readonly onOpen: (root: string) => void;
 }) {
   const colors = useColors();
@@ -75,11 +77,12 @@ export function ThreadReplies({
   const glyphSize = useScaledSize(ROLE_SIZE.TIME);
   const large = useAccessibilitySize();
   const reason = shownReason(thread, said);
+  const showDraft = drafted && !open;
 
-  if (thread.replies === 0 && !drafted) return null;
+  if (thread.replies === 0 && !showDraft) return null;
 
-  const words = threadButtonWords(thread.replies, drafted);
-  const pencil = drafted && thread.replies === 0;
+  const words = threadButtonWords(thread.replies, drafted, open);
+  const pencil = showDraft && thread.replies === 0;
 
   const heard = [
     pencil ? CHAT_THREAD_WORDS.REPLY : undefined,

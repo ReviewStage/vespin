@@ -1697,6 +1697,7 @@ const AgentConversation = memo(function AgentConversation({
             channel={chatFaces?.faces}
             writers={chat ? undefined : writers}
             onOpenChatThread={chat ? openChatThread : undefined}
+            openChatThread={chat ? inspectorRoot : undefined}
             draftedThreads={chat ? draftedThreads : undefined}
             onReact={chat ? reacting.react : undefined}
             onOpenEditHistory={chat ? editHistory.open : undefined}
