@@ -613,9 +613,9 @@ export function InboxPriority({
               }
             >
               {laid.banner.newAsks === 0 ? (
-                <>
+                <span>
                   {chief} {PRIORITY_WORDS.RERANKED}
-                </>
+                </span>
               ) : (
                 priorityBannerWords(laid.banner)
               )}
