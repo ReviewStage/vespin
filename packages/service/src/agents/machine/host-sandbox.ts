@@ -1074,6 +1074,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     capabilities: {
       extendTimeout: false,
       snapshot: false,
+      snapshotKeepsSource: false,
       sizes: false,
       pause: true,
       stdin: false,

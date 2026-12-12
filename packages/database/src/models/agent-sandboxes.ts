@@ -35,7 +35,11 @@ import { device } from "../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../schemas/host-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
-import type { SandboxHome } from "./agent-session-sandboxes.js";
+import {
+  recordSessionSnapshot,
+  type SandboxHome,
+  type SessionSnapshotRecord,
+} from "./agent-session-sandboxes.js";
 import { forgetTurnSnapshotsOfAgent, forgetTurnSnapshotsOfSandbox } from "./turn-state.js";
 
 type SandboxUseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -496,6 +500,94 @@ const findIdle = SqlSchema.findAll({
     ),
 });
 
+const markDeletePending = SqlSchema.void({
+  Request: Schema.Struct({ sandboxName: Schema.String, at: Schema.Date }),
+  execute: ({ sandboxName, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentSandboxTable)
+        .set({ deletePendingSince: at })
+        .where(eq(agentSandboxTable.sandboxName, sandboxName)),
+    ),
+});
+
+const clearDeletePending = SqlSchema.void({
+  Request: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ sandboxName }) =>
+    Database.use((db) =>
+      db
+        .update(agentSandboxTable)
+        .set({ deletePendingSince: null })
+        .where(
+          and(
+            eq(agentSandboxTable.sandboxName, sandboxName),
+            isNotNull(agentSandboxTable.deletePendingSince),
+          ),
+        ),
+    ),
+});
+
+function unusedSinceDeletePending() {
+  return and(
+    eq(agentSandboxTable.state, AGENT_SANDBOX_STATE.LIVE),
+    isNull(agentSandboxTable.bootingSince),
+    isNotNull(agentSandboxTable.deletePendingSince),
+    lte(agentSandboxTable.usedAt, agentSandboxTable.deletePendingSince),
+  );
+}
+
+const DeletePendingSandboxSchema = Schema.Struct({
+  sandboxName: Schema.String,
+  agentId: Schema.String,
+});
+
+export type DeletePendingAgentSandbox = typeof DeletePendingSandboxSchema.Type;
+
+const findDeletePending = SqlSchema.findAll({
+  Request: Schema.Struct({ provider: Schema.String, namespace: Schema.String, limit: Schema.Int }),
+  Result: DeletePendingSandboxSchema,
+  execute: ({ provider, namespace, limit }) =>
+    Database.use((db) =>
+      db
+        .select({
+          sandboxName: agentSandboxTable.sandboxName,
+          agentId: agentSandboxTable.agentId,
+        })
+        .from(agentSandboxTable)
+        .where(
+          and(
+            unusedSinceDeletePending(),
+            exists(
+              db
+                .select({ sessionId: agentSessionSandboxTable.sessionId })
+                .from(agentSessionSandboxTable)
+                .where(
+                  and(
+                    eq(agentSessionSandboxTable.agentId, agentSandboxTable.agentId),
+                    eq(agentSessionSandboxTable.provider, provider),
+                    eq(agentSessionSandboxTable.namespace, namespace),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(agentSandboxTable.deletePendingSince))
+        .limit(limit),
+    ),
+});
+
+const findStillDeletePending = SqlSchema.findAll({
+  Request: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({ sandboxName: Schema.String }),
+  execute: ({ sandboxName }) =>
+    Database.use((db) =>
+      db
+        .select({ sandboxName: agentSandboxTable.sandboxName })
+        .from(agentSandboxTable)
+        .where(and(eq(agentSandboxTable.sandboxName, sandboxName), unusedSinceDeletePending())),
+    ),
+});
+
 export function sandboxRecordedFor(session: SQLWrapper): SQL<string | null> {
   return sql<
     string | null
@@ -527,6 +619,17 @@ export function recordAgentSandboxDiscarded(sandboxName: string): SandboxUseEffe
 
 export function recordAgentSandboxReplaced(sandboxName: string): SandboxUseEffect<void> {
   return Effect.andThen(forgetAgentSandboxHolds(sandboxName), markReleased({ sandboxName }));
+}
+
+export function recordAgentSandboxReplacedUndeleted(
+  sandboxName: string,
+  at: Date,
+): SandboxUseEffect<void> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(forgetAgentSandboxHolds(sandboxName), markDeletePending({ sandboxName, at })),
+    ),
+  );
 }
 
 export function recordAgentSandboxOpen(
@@ -634,6 +737,36 @@ export function runningAgentSandboxesOf(
   usedSince: Date,
 ): SandboxUseEffect<readonly RunningAgentSandbox[]> {
   return findRunningOfWorkspace({ organizationId, usedSince });
+}
+
+export function recordAgentSandboxPutAway(
+  sessionId: string,
+  sandboxName: string,
+  snapshotId: string,
+  at: Date,
+): SandboxUseEffect<SessionSnapshotRecord> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.tap(recordSessionSnapshot(sessionId, sandboxName, snapshotId, at), (saved) =>
+        saved.kept ? markDeletePending({ sandboxName, at }) : Effect.void,
+      ),
+    ),
+  );
+}
+
+export function recordAgentSandboxDeleted(sandboxName: string): SandboxUseEffect<void> {
+  return clearDeletePending({ sandboxName });
+}
+
+export function deletePendingAgentSandboxes(
+  home: SandboxHome,
+  limit: number,
+): SandboxUseEffect<readonly DeletePendingAgentSandbox[]> {
+  return findDeletePending({ ...home, limit });
+}
+
+export function agentSandboxStillDeletePending(sandboxName: string): SandboxUseEffect<boolean> {
+  return Effect.map(findStillDeletePending({ sandboxName }), (rows) => rows.length > 0);
 }
 
 export function idleAgentSandboxes(

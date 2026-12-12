@@ -17,7 +17,14 @@ import {
   openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
-import { idleAgentSandboxes, recordAgentSandboxOpen } from "../agent-sandboxes.js";
+import {
+  deletePendingAgentSandboxes,
+  idleAgentSandboxes,
+  recordAgentSandboxDeleted,
+  recordAgentSandboxOpen,
+  recordAgentSandboxPutAway,
+  recordAgentSandboxUse,
+} from "../agent-sandboxes.js";
 import {
   forgetSessionSnapshot,
   instanceSnapshotOf,
@@ -68,6 +75,30 @@ const onTestClock = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     while (running.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
 
     return yield* Fiber.join(running);
+  });
+
+const opened = (at: string, home = FIXTURE_HOME) =>
+  Effect.gen(function* () {
+    const { userId, ask } = yield* openSession;
+
+    const { instanceId } = yield* settledSessionSandbox(
+      ask,
+      home,
+      Effect.map(minting([]), (made) => ({ ...made, ...home })),
+    );
+
+    yield* recordAgentSandboxOpen(ask.agentId, {
+      sandboxName: instanceId,
+      at: new Date(at),
+      writtenBefore: new Date(at),
+    });
+
+    return {
+      sandboxName: instanceId,
+      agentId: ask.agentId,
+      userId,
+      sessionId: ask.sessionId,
+    };
   });
 
 it.layer(getTestDB())("a session's sandbox instance", (it) => {
@@ -321,30 +352,6 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     "reads as idle only the deployment's own live sandboxes of a swept agent provider, last used between the bounds, or with no lower bound before the upper, and not put away since",
     () =>
       Effect.gen(function* () {
-        const opened = (at: string, home = FIXTURE_HOME) =>
-          Effect.gen(function* () {
-            const { userId, ask } = yield* openSession;
-
-            const { instanceId } = yield* settledSessionSandbox(
-              ask,
-              home,
-              Effect.map(minting([]), (made) => ({ ...made, ...home })),
-            );
-
-            yield* recordAgentSandboxOpen(ask.agentId, {
-              sandboxName: instanceId,
-              at: new Date(at),
-              writtenBefore: new Date(at),
-            });
-
-            return {
-              sandboxName: instanceId,
-              agentId: ask.agentId,
-              userId,
-              sessionId: ask.sessionId,
-            };
-          });
-
         const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
           recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, "snap_saved", new Date(at));
 
@@ -383,6 +390,38 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         );
 
         assert.deepEqual(unbounded, [old, resumed, idle]);
+      }),
+  );
+  it.effect(
+    "reads as waiting on its delete a put-away sandbox unused since, until its delete is recorded",
+    () =>
+      Effect.gen(function* () {
+        const putAway = (sandbox: { sandboxName: string; sessionId: string }) =>
+          recordAgentSandboxPutAway(
+            sandbox.sessionId,
+            sandbox.sandboxName,
+            `snap_${randomUUID()}`,
+            new Date("2026-12-04T11:55:00Z"),
+          );
+
+        const waiting = yield* opened("2026-12-04T11:50:00Z");
+        yield* putAway(waiting);
+        const usedSince = yield* opened("2026-12-04T11:50:00Z");
+        yield* putAway(usedSince);
+
+        yield* recordAgentSandboxUse({
+          sandboxName: usedSince.sandboxName,
+          at: new Date("2026-12-04T11:56:00Z"),
+          writtenBefore: new Date("2026-12-04T11:56:00Z"),
+        });
+
+        const deleted = yield* opened("2026-12-04T11:50:00Z");
+        yield* putAway(deleted);
+        yield* recordAgentSandboxDeleted(deleted.sandboxName);
+
+        assert.deepEqual(yield* deletePendingAgentSandboxes(FIXTURE_HOME, 10), [
+          { sandboxName: waiting.sandboxName, agentId: waiting.agentId },
+        ]);
       }),
   );
 });

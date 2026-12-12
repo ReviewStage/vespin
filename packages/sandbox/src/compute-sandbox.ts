@@ -8,6 +8,7 @@ import {
   isInstanceSizeManager,
   type Provider,
   type ProviderInstance,
+  type SnapshotCapabilities,
 } from "computesdk";
 import {
   Cause,
@@ -238,6 +239,12 @@ function neutralOf({ call, refusal, detail }: Refused, provider: string): Sandbo
   }
 }
 
+function snapshotKeepsSource(declared: SnapshotCapabilities | undefined): boolean {
+  if (declared === undefined) return false;
+
+  return (declared.source ?? (declared.destroysSource ? "destroyed" : "kept")) === "kept";
+}
+
 export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapabilities {
   const snapshots = provider.snapshot;
 
@@ -246,6 +253,7 @@ export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapab
     snapshot:
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
+    snapshotKeepsSource: snapshotKeepsSource(snapshots?.capabilities),
     sizes:
       isInstanceSizeManager(provider.sizes) &&
       provider.sizes.list().some((resolution) => resolution.status === "supported"),

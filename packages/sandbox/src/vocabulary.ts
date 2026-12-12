@@ -49,6 +49,7 @@ export type PutAway = (typeof PUT_AWAY)[keyof typeof PUT_AWAY];
 export interface SandboxCapabilities {
   readonly extendTimeout: boolean;
   readonly snapshot: boolean;
+  readonly snapshotKeepsSource: boolean;
   readonly sizes: boolean;
   readonly pause: boolean;
   readonly stdin: boolean;
