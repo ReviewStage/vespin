@@ -124,34 +124,41 @@ const LIFETIME = Duration.hours(25);
 
 it.effect.each([
   {
-    said: "a provider with no extendable lifetime is sent none where none is set",
+    said: "a provider that takes it is sent a restore's size, and no lifetime where none is set",
+    hooks: {},
     config: {},
+    restoredVcpus: 2,
     lifetimeMs: undefined,
   },
   {
-    said: "every create, blank or restored, is sent the lifetime its provider cannot extend",
+    said: "a restore the provider keeps whole is sent no size, and every create its unextendable lifetime",
+    hooks: { restoreKeepsSize: true },
     config: { lifetime: LIFETIME },
+    restoredVcpus: undefined,
     lifetimeMs: Duration.toMillis(LIFETIME),
   },
-])("$said", ({ config, lifetimeMs }) =>
+])("$said", ({ hooks, config, restoredVcpus, lifetimeMs }) =>
   Effect.gen(function* () {
-    const memory = memorySandbox({ fixedLifetime: true }, config);
+    const memory = memorySandbox({ fixedLifetime: true, ...hooks }, config);
 
-    yield* memory.service.create({ ...CREATE_ASK, label: "blank" });
+    yield* memory.service.create({ ...CREATE_ASK, label: "blank", vcpus: 2 });
+
     yield* memory.service.create({
       ...CREATE_ASK,
       label: "restored",
       from: { snapshotId: "snap_fixture" },
+      vcpus: 2,
     });
 
     assert.deepEqual(
-      memory.state.made.map(({ name, createdAt, expiresAt }) => ({
+      memory.state.made.map(({ name, vcpus, createdAt, expiresAt }) => ({
         name,
+        vcpus,
         lifetimeMs: expiresAt === undefined ? undefined : expiresAt - createdAt,
       })),
       [
-        { name: "blank", lifetimeMs },
-        { name: "restored", lifetimeMs },
+        { name: "blank", vcpus: 2, lifetimeMs },
+        { name: "restored", vcpus: restoredVcpus, lifetimeMs },
       ],
     );
   }),
