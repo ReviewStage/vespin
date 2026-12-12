@@ -94,6 +94,8 @@ function afterOddBackslashes(text: string, at: number): boolean {
 }
 
 function spelledMarkers(text: string): readonly SpelledMarker[] {
+  if (!text.includes("[")) return [];
+
   return [...text.matchAll(FILE_MARKER)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,

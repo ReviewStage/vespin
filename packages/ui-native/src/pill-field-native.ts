@@ -38,7 +38,7 @@ export type NativeToldRun =
   | { readonly pill: { readonly markdown: string } };
 
 export interface NativeWords {
-  readonly runs: readonly NativeToldRun[];
+  readonly runs?: readonly NativeToldRun[] | undefined;
   readonly before: string;
   readonly after: string;
   readonly caret: number;

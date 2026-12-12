@@ -137,6 +137,12 @@ function runsMarkdown(runs: readonly WrittenRun[]): string {
 }
 
 export function typedRunsMarkdown(runs: readonly WrittenRun[]): string {
+  if (runs.length === 0) return "";
+
+  if (runs.length === 1 && runs[0]?.kind === PILL_RUN.WORDS && !runs[0].text.includes("[")) {
+    return runs[0].text;
+  }
+
   const typed: Pick<FileMarkerToken, "start" | "end">[] = [];
   let at = 0;
 

@@ -71,6 +71,18 @@ export function reservedPictures(
 
 export function chipMoves(words: string, pictures: ChipPictures, seen: ChipsSeen): ChipMoves {
   const pending = pictures.pending ?? [];
+
+  if (
+    pictures.attached.length === 0 &&
+    pending.length === 0 &&
+    seen.written.size === 0 &&
+    seen.placing.size === 0 &&
+    seen.reading.size === 0 &&
+    seen.letGo.size === 0
+  ) {
+    return { seen, detach: [], place: [], words: undefined };
+  }
+
   const chips = [...pictures.attached, ...pending];
   const held = new Set(chips.map((chip) => chip.name));
   const reading = new Set(pending.map((chip) => chip.name));
