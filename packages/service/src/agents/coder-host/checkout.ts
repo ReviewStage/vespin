@@ -474,43 +474,79 @@ export function repositoryCredentialOf(read: MintedRepository): RepositoryCreden
   return { token: read.bearer.token, fullName: read.fullName, access: read.access };
 }
 
+const FALLBACK_BRANCH_WARNING =
+  "An agent's start branch is no longer on origin; checking out the repository's default branch instead";
+
+function canFallbackToDefaultBranch(
+  agent: Pick<WithRepository<Agent>, "startBranch">,
+  read: Pick<AgentRepositoryRead, "defaultBranch">,
+): boolean {
+  return agent.startBranch !== null && agent.startBranch !== read.defaultBranch;
+}
+
+type CheckoutRepositoryRead = Pick<AgentRepositoryRead, "fullName" | "defaultBranch" | "access"> & {
+  readonly bearer: Pick<AgentRepositoryRead["bearer"], "token">;
+};
+
 export const cloneAgentRepository = /* @__PURE__ */ Effect.fn("web/cloneAgentRepository")(
   function* (
-    agent: WithRepository<Agent>,
+    agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
     sandbox: RepositorySandbox,
-    read: AgentRepositoryRead,
+    read: CheckoutRepositoryRead,
   ): Effect.fn.Return<void, CheckoutRefused> {
-    yield* cloneRepository(
-      sandbox,
-      {
-        fullName: read.fullName,
-        defaultBranch: agent.startBranch ?? read.defaultBranch,
-        recordedAs: agent.repository,
-      },
-      read.bearer.token,
-      { access: read.access },
-    ).pipe(Effect.mapError(refusedWith));
+    const clone = (defaultBranch: string) =>
+      cloneRepository(
+        sandbox,
+        {
+          fullName: read.fullName,
+          defaultBranch,
+          recordedAs: agent.repository,
+        },
+        read.bearer.token,
+        { access: read.access },
+      );
+
+    yield* clone(agent.startBranch ?? read.defaultBranch).pipe(
+      Effect.catchIf(
+        (failure) => failure.branchMissing === true && canFallbackToDefaultBranch(agent, read),
+        () =>
+          Effect.logWarning(FALLBACK_BRANCH_WARNING).pipe(
+            Effect.andThen(clone(read.defaultBranch)),
+          ),
+      ),
+      Effect.mapError(refusedWith),
+    );
   },
 );
 
 export const claimAgentCheckout = /* @__PURE__ */ Effect.fn("web/claimAgentCheckout")(function* (
-  agent: WithRepository<Agent>,
+  agent: Pick<WithRepository<Agent>, "repository" | "startBranch">,
   sandbox: RepositorySandbox,
-  read: AgentRepositoryRead,
+  read: CheckoutRepositoryRead,
   folder: string,
   heldAt: string = folder,
 ): Effect.fn.Return<void, CheckoutRefused> {
-  const claimed = yield* claimWorkspaceCheckout(
-    sandbox,
-    {
-      fullName: read.fullName,
-      defaultBranch: agent.startBranch ?? read.defaultBranch,
-      recordedAs: agent.repository,
-      folder: heldAt,
-    },
-    read.bearer.token,
-    read.access,
-  ).pipe(Effect.mapError(refusedWith));
+  const claim = (defaultBranch: string) =>
+    claimWorkspaceCheckout(
+      sandbox,
+      {
+        fullName: read.fullName,
+        defaultBranch,
+        recordedAs: agent.repository,
+        folder: heldAt,
+      },
+      read.bearer.token,
+      read.access,
+    );
+
+  const claimed = yield* claim(agent.startBranch ?? read.defaultBranch).pipe(
+    Effect.catchIf(
+      (failure) => failure.branchMissing === true && canFallbackToDefaultBranch(agent, read),
+      () =>
+        Effect.logWarning(FALLBACK_BRANCH_WARNING).pipe(Effect.andThen(claim(read.defaultBranch))),
+    ),
+    Effect.mapError(refusedWith),
+  );
 
   if (claimed && heldAt === folder) return;
 
