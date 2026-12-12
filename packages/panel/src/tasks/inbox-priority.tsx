@@ -59,13 +59,20 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { inboxThreadTab } from "@repo/ui/tab-strip-model";
-import { VirtualRows } from "@repo/ui/virtual-rows";
+import {
+  useVirtualRuns,
+  VirtualRows,
+  type VirtualRowsHandle,
+  type VirtualRuns,
+} from "@repo/ui/virtual-rows";
 import {
   type Dispatch,
   memo,
   type ReactNode,
   type RefObject,
   type SetStateAction,
+  useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -75,15 +82,20 @@ import { actMutation } from "../act-mutations.js";
 import { ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
+import { useFindOpen } from "../find-in-tab.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { showToast } from "../toast.js";
+import { type FindRow, useVirtualFind } from "../virtual-find.js";
 import { agentActor, agentName } from "./agent-model.js";
 import {
   type CardDoors,
   FEED_CARD_ESTIMATE_PX,
   FEED_CARD_GAP_PX,
   FeedItemCard,
+  feedFindRows,
+  HeldCardStates,
   InboxFeedSkeleton,
+  itemFindWords,
   useCardDoors,
   type ViewedThread,
 } from "./inbox-feed.js";
@@ -95,6 +107,10 @@ import type { TasksControl } from "./use-tasks-tab.js";
 import { useChiefOfStaff } from "./workspace-managers.js";
 
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
+
+const NO_FIND_ROWS: readonly FindRow[] = [];
+
+const NOTHING_SENDING: ReadonlySet<string> = new Set();
 
 const BUNDLE_WORDS = {
   OPEN: "Open",
@@ -235,16 +251,17 @@ function BundleCard({
   rows,
   reason,
   doAll,
-  doors,
+  drawing,
 }: {
   bundle: string;
   rows: readonly InboxRow[];
   reason: string | undefined;
   doAll: readonly string[] | undefined;
-  doors: CardDoors;
+  drawing: Drawing;
 }): React.JSX.Element {
   const answerAll = useDoAll();
-  const [sending, setSending] = useState(false);
+  const { doors } = drawing;
+  const sending = drawing.sending.has(bundle);
 
   const open = (row: InboxRow) =>
     doors.onViewThread?.({ tab: inboxThreadTab(row.id, row.agentId), unread: isUnread(row) });
@@ -282,8 +299,7 @@ function BundleCard({
               const [choice] = picked;
 
               if (choice === undefined) return;
-              setSending(true);
-              void answerAll(rows, choice).finally(() => setSending(false));
+              drawing.onSend(bundle, answerAll(rows, choice));
             }}
           />
         )}
@@ -298,6 +314,9 @@ interface Drawing {
   readonly doors: CardDoors;
   readonly scroller: RefObject<HTMLElement | null>;
   readonly shiftedBy: RefObject<HTMLElement | null>;
+  readonly runs: VirtualRuns;
+  readonly sending: ReadonlySet<string>;
+  readonly onSend: (bundle: string, sent: Promise<void>) => void;
 }
 
 function Cards<Card>({
@@ -312,6 +331,9 @@ function Cards<Card>({
   card: (each: Card) => ReactNode;
 }): React.JSX.Element {
   const keys = useMemo(() => cards.map(keyOf), [cards, keyOf]);
+  const run = useRef<VirtualRowsHandle>(null);
+  const { runs } = drawing;
+  useLayoutEffect(() => runs.hold(run), [runs]);
 
   return (
     <ReplayMask>
@@ -324,6 +346,7 @@ function Cards<Card>({
           gap={FEED_CARD_GAP_PX}
           holdsFocus
           className="min-w-0"
+          handle={run}
         >
           {(index) => {
             const each = cards[index];
@@ -383,24 +406,29 @@ function RowCards({
   );
 }
 
+interface HandledFold {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}
+
 function HandledSection({
   rows,
   drawing,
+  fold,
 }: {
   rows: readonly InboxRow[];
   drawing: Drawing;
+  fold: HandledFold;
 }): ReactNode {
-  const [open, setOpen] = useState(false);
-
   return rows.length === 0 ? null : (
     <ReplayUnmask>
       <GroupHeader
         look={GROUP_LOOK.SECTION}
         label={PRIORITY_WORDS.HANDLED}
         count={{ value: rows.length }}
-        fold={{ open, onOpenChange: setOpen }}
+        fold={fold}
       >
-        {open ? <RowCards rows={rows} drawing={drawing} /> : null}
+        {fold.open ? <RowCards rows={rows} drawing={drawing} /> : null}
       </GroupHeader>
     </ReplayUnmask>
   );
@@ -409,9 +437,11 @@ function HandledSection({
 function PrioritySections({
   laid,
   drawing,
+  handledFold,
 }: {
   laid: PriorityLaid<InboxRow>;
   drawing: Drawing;
+  handledFold: HandledFold;
 }): React.JSX.Element {
   return (
     <>
@@ -439,7 +469,7 @@ function PrioritySections({
                     rows={card.rows}
                     reason={card.priority?.reason}
                     doAll={card.doAll}
-                    doors={drawing.doors}
+                    drawing={drawing}
                   />
                 );
               }}
@@ -450,7 +480,7 @@ function PrioritySections({
       {laid.sections.length === 0 ? (
         <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
       ) : null}
-      <HandledSection rows={laid.handled} drawing={drawing} />
+      <HandledSection rows={laid.handled} drawing={drawing} fold={handledFold} />
     </>
   );
 }
@@ -459,10 +489,12 @@ function RecentSections({
   rows,
   handled,
   drawing,
+  handledFold,
 }: {
   rows: readonly InboxRow[];
   handled: readonly InboxRow[];
   drawing: Drawing;
+  handledFold: HandledFold;
 }): React.JSX.Element {
   return (
     <>
@@ -481,7 +513,7 @@ function RecentSections({
           )}
         </GroupHeader>
       </ReplayUnmask>
-      <HandledSection rows={handled} drawing={drawing} />
+      <HandledSection rows={handled} drawing={drawing} fold={handledFold} />
     </>
   );
 }
@@ -582,6 +614,62 @@ function OrderBar({
   );
 }
 
+function rowFindRow(row: InboxRow, drawing: Drawing): readonly FindRow[] {
+  const holder = drawing.holders.get(row.id);
+
+  return holder === undefined
+    ? []
+    : [{ key: row.id, words: itemFindWords(holder, row, drawing.whole.get(row.id)) }];
+}
+
+function shownFindRows(
+  shown: {
+    readonly cards: readonly PriorityLaid<InboxRow>["sections"][number]["cards"][number][];
+    readonly rows: readonly InboxRow[];
+    readonly handled: readonly InboxRow[];
+  },
+  drawing: Drawing,
+): readonly FindRow[] {
+  const cards = shown.cards.flatMap((card) => {
+    const [only] = card.rows;
+
+    if (card.rows.length === 1 && only !== undefined) return rowFindRow(only, drawing);
+
+    return [
+      {
+        key: card.key,
+        words: [card.priority?.bundle ?? card.key, ...card.rows.map((row) => row.title)].join("\n"),
+      },
+    ];
+  });
+
+  return [
+    ...cards,
+    ...shown.rows.flatMap((row) => rowFindRow(row, drawing)),
+    ...shown.handled.flatMap((row) => rowFindRow(row, drawing)),
+  ];
+}
+
+type BundleSends = Pick<Drawing, "sending" | "onSend">;
+
+function useBundleSends(): BundleSends {
+  const [sending, setSending] = useState(NOTHING_SENDING);
+
+  const onSend = useCallback((bundle: string, sent: Promise<void>) => {
+    setSending((held) => new Set(held).add(bundle));
+    void sent.finally(() =>
+      setSending((held) => {
+        const left = new Set(held);
+        left.delete(bundle);
+
+        return left;
+      }),
+    );
+  }, []);
+
+  return { sending, onSend };
+}
+
 export function InboxPriority({
   tasks,
   agents,
@@ -611,14 +699,24 @@ export function InboxPriority({
   const { rows, holders } = useMemo(() => listedRows(groups, tasks.me), [groups, tasks.me]);
   const [state, setState] = usePriorityState(rows, now, !reading, shown);
   const [order, setOrder] = useState<PriorityOrder>(PRIORITY_ORDER.PRIORITY);
+  const [handledOpen, setHandledOpen] = useState(false);
   const doors = useCardDoors({ tasks, agents, marks, onViewThread });
   const scroller = useRef<HTMLDivElement>(null);
   const shiftedBy = useRef<HTMLDivElement>(null);
+  const runs = useVirtualRuns();
+  const { sending, onSend } = useBundleSends();
 
   const drawing: Drawing = useMemo(
-    () => ({ holders, whole, doors, scroller, shiftedBy }),
-    [holders, whole, doors],
+    () => ({ holders, whole, doors, scroller, shiftedBy, runs, sending, onSend }),
+    [holders, whole, doors, runs, sending, onSend],
   );
+
+  const handledFold: HandledFold = { open: handledOpen, onOpenChange: setHandledOpen };
+
+  const pickOrder = (picked: PriorityOrder) => {
+    setOrder(picked);
+    setHandledOpen(false);
+  };
 
   const laid = useMemo(
     () => (state === undefined ? undefined : priorityLaid(state, rows, now)),
@@ -629,6 +727,28 @@ export function InboxPriority({
     () => (state === undefined ? undefined : priorityRecent(state, rows, now)),
     [state, rows, now],
   );
+
+  const finding = useFindOpen();
+
+  const findRows = useMemo(() => {
+    if (!finding || laid === undefined || recent === undefined) return NO_FIND_ROWS;
+    const byPriority = order === PRIORITY_ORDER.PRIORITY;
+
+    return shownFindRows(
+      {
+        cards: byPriority ? laid.sections.flatMap((section) => section.cards) : [],
+        rows: byPriority ? [] : recent.rows,
+        handled: handledOpen ? (byPriority ? laid.handled : recent.handled) : [],
+      },
+      drawing,
+    );
+  }, [finding, laid, recent, order, handledOpen, drawing]);
+
+  const [findHandle] = useState(() => ({
+    current: feedFindRows(scroller, (key) => runs.bringIn(key)),
+  }));
+
+  useVirtualFind({ root: scroller, rows: findRows, handle: findHandle, findable: shown });
 
   const rankNow = useRankNow(tasks.workspace?.id, setState);
   const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
@@ -644,7 +764,7 @@ export function InboxPriority({
       <>
         <OrderBar
           order={order}
-          onOrder={setOrder}
+          onOrder={pickOrder}
           rankedAt={state?.snapshot.rankedAt}
           chief={chief}
           ranking={laid.ranking}
@@ -679,9 +799,14 @@ export function InboxPriority({
           </ReplayUnmask>
         ) : null}
         {order === PRIORITY_ORDER.PRIORITY ? (
-          <PrioritySections laid={laid} drawing={drawing} />
+          <PrioritySections laid={laid} drawing={drawing} handledFold={handledFold} />
         ) : (
-          <RecentSections rows={recent.rows} handled={recent.handled} drawing={drawing} />
+          <RecentSections
+            rows={recent.rows}
+            handled={recent.handled}
+            drawing={drawing}
+            handledFold={handledFold}
+          />
         )}
       </>
     );
@@ -706,7 +831,7 @@ export function InboxPriority({
               </ErrorState>
             </ReplayUnmask>
           ) : null}
-          {body}
+          <HeldCardStates>{body}</HeldCardStates>
         </div>
       </div>
     </div>
