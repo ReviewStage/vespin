@@ -182,6 +182,7 @@ const DECLARED_TABLES = [
   "workspace_repository_setup",
   "workspace_sandbox_script_run",
   "workspace_sandbox_size",
+  "workspace_seed",
   "workspace_token_repository",
   "workspace_unchecked_app_repository",
   "write_receipt",

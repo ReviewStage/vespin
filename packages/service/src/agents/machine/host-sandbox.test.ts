@@ -25,7 +25,6 @@ import { SANDBOX_REQUEST_KIND, SANDBOX_VM_STATE } from "@repo/features/sandbox-r
 import {
   SANDBOX_CAPABILITY,
   Sandbox,
-  type SandboxCreate,
   type SandboxError,
   type SandboxService,
   SandboxUnavailable,
@@ -65,6 +64,7 @@ import type { MachineName, MachineRunning } from "./agent-machine.js";
 import {
   HOST_SANDBOX_IDLE,
   HostSandbox,
+  type HostSandboxService,
   hostSandboxOf,
   stopIdleHostSandboxes,
 } from "./host-sandbox.js";
@@ -113,7 +113,7 @@ const openHostAgent = (onHost: boolean) =>
     const pinnedTo = (pinned: string): SandboxService =>
       hostSandboxOf({ context, keys: KEYS, image: Effect.succeed(pinned) });
 
-    const ask: SandboxCreate = {
+    const ask: Parameters<HostSandboxService["create"]>[0] = {
       name: `agent-sandbox-${randomUUID()}`,
       provider: SANDBOX_PROVIDER.HOST,
       from: { image: "vcr.vercel.com/cloud-image" },

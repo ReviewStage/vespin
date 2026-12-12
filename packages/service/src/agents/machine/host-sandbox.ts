@@ -52,7 +52,6 @@ import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import {
   COMMAND_GONE,
   type CommandExit,
-  type CreatedSandbox,
   type ListedSandbox,
   type NetworkPolicy,
   type OpenedSandbox,
@@ -237,7 +236,7 @@ function answered<K extends SandboxRequestKind>(
   return answer.kind === kind;
 }
 
-function seedOf(drive: SandboxCreate["drive"]): SandboxSeed | undefined {
+function seedOf(drive: HostSandboxCreate["drive"]): SandboxSeed | undefined {
   if (drive === undefined || !("fork" in drive) || !("base" in drive.fork)) return undefined;
 
   return { base: drive.fork.base, mountPath: drive.at };
@@ -921,7 +920,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
   const openedOrCreated = (
     ask: SandboxCreate,
-    onCreate: ((created: CreatedSandbox) => Promise<void>) | undefined,
+    onCreate: ((created: OpenedSandbox) => Promise<void>) | undefined,
   ) =>
     Effect.gen(function* () {
       const call = SANDBOX_CALL.GET_OR_CREATE;
@@ -940,7 +939,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       if (onCreate !== undefined) {
         yield* Effect.tryPromise({
-          try: () => onCreate({ ...opened, driveKept: false }),
+          try: () => onCreate(opened),
           catch: () => unavailable(call, SAID.FAILED),
         }).pipe(Effect.tapError(() => discarded(call, row)));
       }
@@ -1064,13 +1063,12 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       ),
     sessionsOf: () => Effect.succeed([]),
     get: (name) => listed(name),
-    driveStands: (name) => Effect.map(found(SANDBOX_CALL.DRIVE, name), Option.isSome),
-    ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.DRIVE, name), Option.isSome),
+    ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     resume: (name) => resumed(SANDBOX_CALL.GET, name),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
     getOrCreate: (ask, onCreate) => openedOrCreated(ask, onCreate),
     delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
-    deleteDrive: (name) => deleted(SANDBOX_CALL.DRIVE, name),
+    deleteDrive: (name) => deleted(SANDBOX_CALL.DELETE, name),
     stop: (target) => stopped(SANDBOX_CALL.STOP, target),
     updateTags: (name, tags) =>
       Effect.asVoid(stored(SANDBOX_CALL.TAGS)(retagHostSandbox(name, tags))),
@@ -1163,7 +1161,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       }),
     seedDeleted: (row, base) =>
       Effect.asVoid(
-        asked(SANDBOX_CALL.DRIVE, row, { kind: SANDBOX_REQUEST_KIND.DELETE_SEED, args: { base } }),
+        asked(SANDBOX_CALL.DELETE, row, { kind: SANDBOX_REQUEST_KIND.DELETE_SEED, args: { base } }),
       ),
   };
 

@@ -602,11 +602,11 @@ function carriedWhere(carried: CarriedWork): string {
 export const TAKEN_ON = { SNAPSHOT: "snapshot", COPY: "copy" } as const;
 
 export type SourceWork =
-  | { readonly on: typeof TAKEN_ON.SNAPSHOT; readonly sandbox: string }
+  | { readonly on: typeof TAKEN_ON.SNAPSHOT; readonly snapshotId: string }
   | { readonly on: typeof TAKEN_ON.COPY; readonly copy: SnapshotOutcome };
 
-function startedOn(work: SourceWork): Pick<StoredStartedFrom, "branch" | "sandbox"> {
-  if (work.on === TAKEN_ON.SNAPSHOT) return { sandbox: work.sandbox };
+function startedOn(work: SourceWork): Pick<StoredStartedFrom, "branch" | "snapshot"> {
+  if (work.on === TAKEN_ON.SNAPSHOT) return { snapshot: work.snapshotId };
 
   return work.copy.copied ? { branch: work.copy.branch } : {};
 }

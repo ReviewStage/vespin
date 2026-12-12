@@ -38,7 +38,6 @@ import {
   SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
   Sandbox,
-  type SandboxDrive,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -65,7 +64,6 @@ import { bookSandboxUsageCheck } from "../../billing/usage-queues.js";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
-  AGENT_OWN_DRIVE,
   agentSandboxOf,
   agentSandboxTags,
   agentTag,
@@ -121,11 +119,9 @@ import {
 } from "../sandbox-use.js";
 import { scriptRanIn } from "../script-runs.js";
 import {
-  DRIVE_STATE,
-  driveStateOf,
   launchDriveBuilt,
-  WORKSPACE_DRIVE,
-  workspaceDriveName,
+  seedGoneForgotten,
+  seedStanding,
   workspaceFolderOf,
 } from "../workspace-drive.js";
 import {
@@ -372,25 +368,29 @@ const LAUNCH_PATH_OF = {
   [CREATED_FROM.SAVED]: LAUNCH_PATH.RESUMED,
 } as const satisfies Record<CreatedFrom, LaunchPath>;
 
+interface HostSeedDrive {
+  readonly fork: { readonly base: string };
+  readonly at: string;
+}
+
 interface CreateAttempt {
   readonly from: CreatedFrom;
   readonly snapshot: AgentSnapshotSource | undefined;
-  readonly drive: SandboxDrive | undefined;
   readonly savedAs?: string;
+  readonly drive?: HostSeedDrive;
+  readonly whenGone?: Effect.Effect<void, never, DatabaseServices>;
 }
 
-const FROM_IMAGE: CreateAttempt = {
-  from: CREATED_FROM.IMAGE,
-  snapshot: undefined,
-  drive: AGENT_OWN_DRIVE,
-};
+const FROM_IMAGE: CreateAttempt = { from: CREATED_FROM.IMAGE, snapshot: undefined };
+
+function heldSnapshot(snapshotId: string): AgentSnapshotSource {
+  return { snapshotId, holdsUser: true };
+}
 
 function seedBaseOf(attempt: CreateAttempt): string | undefined {
   const drive = attempt.drive;
 
   if (drive === undefined || drive.at !== REPOSITORY_SANDBOX_CONTRACT.PATH.SEED) return undefined;
-
-  if (!("fork" in drive) || !("base" in drive.fork)) return undefined;
 
   return drive.fork.base;
 }
@@ -775,8 +775,7 @@ export function sandboxMachine(
 
       if (from === CREATED_FROM.WORKSPACE) {
         const folder = workspaceFolderOf(read.fullName);
-        const root = attempt.drive?.at ?? WORKSPACE_DRIVE.MOUNT;
-        const heldAt = root === WORKSPACE_DRIVE.MOUNT ? folder : `${root}/${folder}`;
+        const heldAt = attempt.drive === undefined ? folder : `${attempt.drive.at}/${folder}`;
 
         return yield* claimAgentCheckout(agent, sandbox, read, folder, heldAt);
       }
@@ -947,16 +946,16 @@ export function sandboxMachine(
         ),
       );
 
-      const { sandbox, created, driveKept } = yield* openAgentSandbox(
+      const { sandbox, created } = yield* openAgentSandbox(
         {
           sessionId,
           name: sandboxName,
           tags: agentSandboxTags(sessionId, agent),
           vcpus,
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
-          ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
           ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
           ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
+          ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
         },
         (opened) =>
           runUnder(
@@ -978,10 +977,13 @@ export function sandboxMachine(
         Effect.mapError((failure) => refused ?? failure),
       );
 
-      const workKept = driveKept || attempt.from === CREATED_FROM.SAVED;
-      yield* recordedSandboxOpen(agent.id, sandboxName, created && !workKept);
+      yield* recordedSandboxOpen(
+        agent.id,
+        sandboxName,
+        created && attempt.from !== CREATED_FROM.SAVED,
+      );
 
-      return { ...runningOf(sandbox), created, driveKept, from: attempt.from };
+      return { ...runningOf(sandbox), created, from: attempt.from };
     });
 
   const openedFromFirst = (
@@ -1017,8 +1019,9 @@ export function sandboxMachine(
           );
         }
 
+        yield* attempt.whenGone ?? Effect.void;
         yield* Effect.logWarning(
-          `An agent's sandbox was not created from its ${attempt.from}${attempt.drive === undefined ? "" : " with a forked drive"}, which was gone`,
+          `An agent's sandbox was not created from its ${attempt.from}, which was gone`,
         );
       }
 
@@ -1034,12 +1037,12 @@ export function sandboxMachine(
     Effect.gen(function* () {
       const read = yield* repositoryRead;
 
-      const forks = sandboxProviderCan(
+      const snapshots = sandboxProviderCan(
         agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
-        SANDBOX_CAPABILITY.DRIVE_FORK,
+        SANDBOX_CAPABILITY.SNAPSHOT,
       );
 
-      const source = forks ? agent.startedFrom?.sandbox : undefined;
+      const source = snapshots ? agent.startedFrom?.snapshot : undefined;
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1051,21 +1054,14 @@ export function sandboxMachine(
             ? agent.organizationId
             : undefined;
 
-      const drive =
-        workspaceId === undefined || !forks ? undefined : workspaceDriveName(workspaceId);
+      const seed =
+        workspaceId === undefined || !snapshots || source !== undefined
+          ? undefined
+          : (yield* seedStanding(workspaceId)).seed;
 
-      const driveState =
-        drive === undefined
-          ? Option.none()
-          : yield* Effect.option(Effect.map(api.get(drive), driveStateOf));
+      if (workspaceId !== undefined && source === undefined) yield* launchDriveBuilt(workspaceId);
 
-      const driveReady = Option.contains(driveState, DRIVE_STATE.READY);
-
-      if (workspaceId !== undefined && source === undefined && driveReady) {
-        yield* launchDriveBuilt(workspaceId);
-      }
-
-      const seed = yield* launchSeedOf(agent).pipe(
+      const hostSeed = yield* launchSeedOf(agent).pipe(
         Effect.catch((failure) =>
           Effect.as(
             Effect.logWarning(`a Mac's workspace seed was not read: ${failure._tag}`),
@@ -1077,29 +1073,23 @@ export function sandboxMachine(
       const attempts: readonly CreateAttempt[] = [
         ...(source === undefined
           ? []
+          : [{ from: CREATED_FROM.SOURCE, snapshot: heldSnapshot(source) }]),
+        ...(workspaceId === undefined || seed === undefined
+          ? []
           : [
               {
-                from: CREATED_FROM.SOURCE,
-                snapshot: undefined,
-                drive: { fork: { ownedBy: source }, at: WORKSPACE_DRIVE.MOUNT },
+                from: CREATED_FROM.WORKSPACE,
+                snapshot: heldSnapshot(seed.snapshotId),
+                whenGone: seedGoneForgotten(workspaceId, seed.snapshotId),
               },
             ]),
-        ...(drive === undefined || !driveReady
+        ...(hostSeed === undefined
           ? []
           : [
               {
                 from: CREATED_FROM.WORKSPACE,
                 snapshot: undefined,
-                drive: { fork: { base: drive }, at: WORKSPACE_DRIVE.MOUNT },
-              },
-            ]),
-        ...(seed === undefined
-          ? []
-          : [
-              {
-                from: CREATED_FROM.WORKSPACE,
-                snapshot: undefined,
-                drive: { fork: { base: seed }, at: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
+                drive: { fork: { base: hostSeed }, at: REPOSITORY_SANDBOX_CONTRACT.PATH.SEED },
               },
             ]),
         FROM_IMAGE,
@@ -1234,13 +1224,13 @@ export function sandboxMachine(
           snapshot === undefined
             ? [FROM_IMAGE]
             : savedAs === undefined
-              ? [{ from: CREATED_FROM.SOURCE, snapshot, drive: undefined }, FROM_IMAGE]
-              : [{ from: CREATED_FROM.SAVED, snapshot, drive: undefined, savedAs }];
+              ? [{ from: CREATED_FROM.SOURCE, snapshot }, FROM_IMAGE]
+              : [{ from: CREATED_FROM.SAVED, snapshot, savedAs }];
 
         const opened = yield* openedFromFirst(agent, found.session, attempts, undefined);
 
         if (Result.isFailure(opened)) return yield* opened.failure;
-        const { name, running, created, driveKept, from } = opened.success;
+        const { name, running, created, from } = opened.success;
 
         const remade =
           !created &&
@@ -1254,7 +1244,7 @@ export function sandboxMachine(
         return {
           place: sandboxPlace(found.session, name, running),
           created: (created && from === CREATED_FROM.IMAGE) || remade,
-          setUpDue: (created && driveKept) || remade,
+          setUpDue: remade,
         };
       }).pipe(
         Effect.tapError(() =>
