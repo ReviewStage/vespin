@@ -16,7 +16,8 @@ import { installShownFailureReporter } from "./failure-report.js";
 import { testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { listedTaskRows } from "./testing/history-rows.js";
 import { standingToastWords } from "./testing/toast.js";
-import { ToastHost, type ToastNotice, useToast, useToastsOwner, useWorkingToast } from "./toast.js";
+import { type ToastNotice, useToast, useToastsOwner, useWorkingToast } from "./toast.js";
+import { ToastHost } from "./toast-host.js";
 import { forgetUndo, type PressedRows, pressRows, ROW_WRITE } from "./undo-stack.js";
 
 let root: Root | undefined;

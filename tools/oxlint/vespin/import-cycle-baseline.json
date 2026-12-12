@@ -10,13 +10,9 @@
   "packages/database/src/schemas/inbox-message.ts": ["packages/database/src/schemas/inbox.ts"],
   "packages/database/src/schemas/inbox.ts": ["packages/database/src/schemas/inbox-message.ts"],
   "packages/database/src/schemas/task.ts": ["packages/database/src/schemas/agent.ts"],
-  "packages/panel/src/act-mutations.ts": ["packages/panel/src/act.ts"],
-  "packages/panel/src/act.ts": ["packages/panel/src/toast.tsx"],
   "packages/panel/src/actor-ref.tsx": ["packages/panel/src/tasks/agent-ref.tsx"],
   "packages/panel/src/admin/admin-route.ts": ["packages/panel/src/places/routed-places.ts"],
-  "packages/panel/src/automation-directory.tsx": ["packages/panel/src/desktop/use-automations.ts"],
   "packages/panel/src/automations-route.ts": ["packages/panel/src/places/routed-places.ts"],
-  "packages/panel/src/copy-feedback.tsx": ["packages/panel/src/toast.tsx"],
   "packages/panel/src/desktop/agent-actions.tsx": [
     "packages/panel/src/desktop/sidebar-sections.tsx"
   ],
@@ -67,12 +63,6 @@
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/task-standing.tsx"
   ],
-  "packages/panel/src/desktop/use-automations.ts": [
-    "packages/panel/src/act-mutations.ts",
-    "packages/panel/src/act.ts",
-    "packages/panel/src/live-reads.ts",
-    "packages/panel/src/settings/instant-writes.ts"
-  ],
   "packages/panel/src/entities/entity-card.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/desktop/tab-card.tsx",
@@ -92,17 +82,11 @@
   ],
   "packages/panel/src/inbox-route.ts": ["packages/panel/src/places/routed-places.ts"],
   "packages/panel/src/links-at-hand.ts": ["packages/panel/src/workspace-routes.ts"],
-  "packages/panel/src/live-reads.ts": [
-    "packages/panel/src/act-mutations.ts",
-    "packages/panel/src/act.ts"
-  ],
-  "packages/panel/src/member-directory.tsx": ["packages/panel/src/live-reads.ts"],
   "packages/panel/src/member-rows.tsx": ["packages/panel/src/actor-ref.tsx"],
   "packages/panel/src/places/routed-places.ts": [
     "packages/panel/src/inbox-route.ts",
     "packages/panel/src/links-at-hand.ts"
   ],
-  "packages/panel/src/settings/instant-writes.ts": ["packages/panel/src/toast.tsx"],
   "packages/panel/src/tasks/add-to-description.tsx": ["packages/panel/src/tasks/task-mentions.tsx"],
   "packages/panel/src/tasks/agent-menu-row.tsx": [
     "packages/panel/src/actor-ref.tsx",
@@ -116,7 +100,6 @@
     "packages/panel/src/tasks/mention-chip.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
-  "packages/panel/src/tasks/agent-reads.ts": ["packages/panel/src/act.ts"],
   "packages/panel/src/tasks/agent-ref.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/agent-tab-card.tsx",
@@ -283,27 +266,9 @@
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
   "packages/panel/src/tasks/use-description-editing.ts": ["packages/panel/src/tasks/edit-ref.tsx"],
-  "packages/panel/src/tasks/use-known-names.ts": [
-    "packages/panel/src/automation-directory.tsx",
-    "packages/panel/src/member-directory.tsx"
-  ],
-  "packages/panel/src/tasks/use-link-standing.ts": [
-    "packages/panel/src/live-reads.ts",
-    "packages/panel/src/tasks/use-known-names.ts",
-    "packages/panel/src/tasks/use-task-outside.ts"
-  ],
   "packages/panel/src/tasks/use-main-tabs.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
   "packages/panel/src/tasks/use-side-panel.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
-  "packages/panel/src/tasks/use-task-outside.ts": [
-    "packages/panel/src/act.ts",
-    "packages/panel/src/tasks/agent-reads.ts",
-    "packages/panel/src/tasks/use-known-names.ts"
-  ],
   "packages/panel/src/tasks/workspace-machines.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/toast.tsx": [
-    "packages/panel/src/copy-feedback.tsx",
-    "packages/panel/src/tasks/use-link-standing.ts"
-  ],
   "packages/panel/src/workspace-routes.ts": [
     "packages/panel/src/admin/admin-route.ts",
     "packages/panel/src/automations-route.ts",
