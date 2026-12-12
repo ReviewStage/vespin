@@ -48,14 +48,14 @@ env:
             true: ${SIDE_RAIL != 'true'}
           commands:
             - assertVisible:
-                text: "Agents"
+                text: "DMs"
                 rightOf:
                   id: "workspace-switcher"
       - runFlow:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
-            - assertVisible: "Agents"
+            - assertVisible: "DMs"
       - launchApp:
           clearState: true
           arguments:
