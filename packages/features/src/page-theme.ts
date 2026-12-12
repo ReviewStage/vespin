@@ -143,8 +143,8 @@ export const PAGE_THEME_SCRIPT = `(() => {
   const READING =
     "html{container-type:inline-size}" +
     "body{max-width:var(${PAGE_THEME_VARIABLE.READING_WIDTH})}html>body{margin-inline:auto}" +
-    "body." + WIDE + "{max-width:none}" +
-    "body ." + WIDE + "{box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2)}" +
+    ":where(body)." + WIDE + "{max-width:none}" +
+    ":where(body) ." + WIDE + "{box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2)}" +
     ":where(body ." + WIDE + "){justify-content:safe center}";
   let sheet = null;
 
@@ -161,8 +161,8 @@ export const PAGE_THEME_SCRIPT = `(() => {
       const head = document.head || document.documentElement;
       head.insertBefore(sheet, head.firstChild);
     }
-    let room = length(inset) ? "html{padding:" + inset + "}" : "";
-    if (room !== "" && length(narrowInset)) room += "@media (max-width:479.98px){html{padding:" + narrowInset + "}}";
+    let room = length(inset) ? "html:root{box-sizing:border-box;padding:" + inset + "}" : "";
+    if (room !== "" && length(narrowInset)) room += "@media (max-width:479.98px){html:root{padding:" + narrowInset + "}}";
     sheet.textContent = ":root{" + rules + "}" + room + READING + DEFAULTS;
     dispatchEvent(new Event(WORN));
   };

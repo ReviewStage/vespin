@@ -259,6 +259,12 @@ async function mountDrafts(
   entries: readonly { readonly place: DraftPlace; readonly draft: Partial<Draft> }[],
   options: {
     readonly sentList?: () => Promise<{ readonly messages: readonly SentRow[] }>;
+    readonly inboxItemHome?: (payload: { readonly itemId: string }) => Promise<{
+      readonly agentId: string;
+      readonly taskId: string | null;
+      readonly workspaceId: string;
+      readonly messageId?: string;
+    }>;
   } = {},
 ) {
   const acts: AnyAct[] = [];
@@ -319,6 +325,9 @@ async function mountDrafts(
       return Promise.resolve({ agent: WORKER });
     },
     ...(options.sentList === undefined ? undefined : { [ACT_KIND.SENT_LIST]: options.sentList }),
+    ...(options.inboxItemHome === undefined
+      ? undefined
+      : { [ACT_KIND.AGENTS_INBOX_ITEM_HOME]: options.inboxItemHome }),
   });
 
   const tasks = tasksControl({
@@ -800,4 +809,116 @@ test("SentCard renders mention and picture chips, ask answers, attachments, and 
   expect(bodies[3]).toContain("report.pdf");
   expect(bodies[3]).not.toContain("Sent with no text");
   expect(bodies[4]).toBe("Sent with no text");
+});
+
+test("clicking a Sent Manager item opens the Manager page and thread instead of the inbox feed", async () => {
+  const managerRow: SentRow = {
+    id: "sent-manager-item",
+    place: SENT_PLACE.ITEM,
+    agentId: MANAGER_ID,
+    agentTitle: "Bug Fixer",
+    taskId: null,
+    taskName: null,
+    itemId: MANAGER_ASK_ITEM.id,
+    itemTitle: MANAGER_ASK_ITEM.title,
+    chatId: null,
+    threadRoot: ASK_MESSAGE_ID,
+    text: "Ship it now",
+    sentAt: 1_700_000_000_000,
+  };
+
+  const workerRow: SentRow = {
+    id: "sent-worker-item",
+    place: SENT_PLACE.ITEM,
+    agentId: WORKER_ID,
+    agentTitle: "Worker",
+    taskId: TASK_ID,
+    taskName: null,
+    itemId: WORKER_INBOX_ITEM.id,
+    itemTitle: WORKER_INBOX_ITEM.title,
+    chatId: null,
+    threadRoot: null,
+    text: "Approved for worker",
+    sentAt: 1_700_000_000_001,
+  };
+
+  const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts([], {
+    sentList: () => Promise.resolve({ messages: [managerRow, workerRow] }),
+  });
+
+  await act(async () => {
+    buttonByLabel(container, "Sent").click();
+    await settleQueries();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+
+  const managerWords = [...container.querySelectorAll<HTMLElement>("p")].find(
+    (paragraph) => paragraph.textContent === "Ship it now",
+  );
+
+  expect(managerWords).toBeDefined();
+  act(() => managerWords?.click());
+
+  expect(openedAgents).toEqual([MANAGER_ID]);
+  expect(revealedMessages).toEqual([
+    {
+      place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
+      thread: true,
+    },
+  ]);
+  expect(openedLinks).toEqual([]);
+
+  const workerWords = [...container.querySelectorAll<HTMLElement>("p")].find(
+    (paragraph) => paragraph.textContent === "Approved for worker",
+  );
+
+  expect(workerWords).toBeDefined();
+  act(() => workerWords?.click());
+
+  expect(openedLinks).toHaveLength(1);
+  expect(openedLinks[0]?.place).toEqual({
+    kind: LINK_DESTINATION.INBOX_ITEM,
+    taskId: TASK_ID,
+    itemId: WORKER_INBOX_ITEM.id,
+  });
+});
+
+test("clicking an unloaded Manager inbox draft opens the Manager page and thread instead of the inbox feed", async () => {
+  const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts(
+    [
+      {
+        place: {
+          kind: DRAFT_PLACE.INBOX,
+          taskId: null,
+          agentId: MANAGER_ID,
+          itemId: "unloaded-manager-item",
+        },
+        draft: { text: "Draft for settled Manager ask" },
+      },
+    ],
+    {
+      inboxItemHome: () =>
+        Promise.resolve({
+          agentId: MANAGER_ID,
+          taskId: null,
+          workspaceId: WORKSPACE_ID,
+          messageId: ASK_MESSAGE_ID,
+        }),
+    },
+  );
+
+  await act(async () => {
+    buttonByLabel(container, "Edit").click();
+    await settleQueries();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+
+  expect(openedAgents).toEqual([MANAGER_ID]);
+  expect(revealedMessages).toEqual([
+    {
+      place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
+      thread: true,
+    },
+  ]);
+  expect(openedLinks).toEqual([]);
 });

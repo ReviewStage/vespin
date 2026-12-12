@@ -261,7 +261,9 @@ export function AskAnswerMessage({
     ...offered,
   });
 
-  const words = <MessageWords itemId={item.id} message={message} images={images} />;
+  const words = (
+    <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
+  );
 
   return (
     <InboxPictures itemId={item.id} control={images}>
@@ -541,7 +543,7 @@ export function HeldItemMessage({
       }
     >
       <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
-      <MessageWords itemId={item.id} message={message} images={images} />
+      <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
 }
@@ -594,7 +596,7 @@ export function ChatThreadMessage({
   const history = useChatEditHistory(agentId, message, author);
 
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody agentId={agentId} message={message}>
       {(body) => (
         <FeedMessage
           messageId={message.id}

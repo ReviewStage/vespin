@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+
+import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  SLACK_MANAGER_APP_FAILURE,
+  SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppListAnswer,
+} from "@repo/features/slack-manager-app-wire";
+import { ACT_KIND } from "@repo/host/acts";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { fakeActPort } from "../testing/app-bridge.js";
+import { handState } from "../testing/app-state.js";
+import { withQueryClient } from "../testing/copy-feedback.js";
+import { ManagerSlackAppRow } from "./manager-slack-app-row.js";
+
+const WORKSPACE_ID = "workspace-acme";
+const AGENT_ID = "81e2a425-6d3f-4a07-92df-9eafb0c1d2e8";
+
+const roots: Root[] = [];
+
+afterEach(() => {
+  vi.useRealTimers();
+
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+});
+
+function mountRow(): HTMLElement {
+  handState(
+    {},
+    {
+      [LIVE_READ.WORKSPACE_INTEGRATIONS]: {
+        [WORKSPACE_ID]: {
+          rows: {
+            slack: {
+              configured: true,
+              team: { id: "T0ACME", name: "Acme" },
+              channelRepositories: {},
+            },
+            sentry: { configured: false, installations: [] },
+          },
+        },
+      },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerSlackAppRow, { workspaceId: WORKSPACE_ID, agentId: AGENT_ID }),
+      ),
+    ),
+  );
+
+  return container;
+}
+
+function listAnswer(
+  state: (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE],
+): SlackManagerAppListAnswer {
+  return {
+    managers: [{ agentId: AGENT_ID, title: "Release manager", state }],
+  };
+}
+
+function buttons(within: ParentNode): HTMLButtonElement[] {
+  return [...within.querySelectorAll("button")];
+}
+
+function buttonNamed(within: ParentNode, text: string): HTMLButtonElement | undefined {
+  return buttons(within).find((candidate) => candidate.textContent?.trim() === text);
+}
+
+function moreButton(within: ParentNode): HTMLButtonElement | undefined {
+  return buttons(within).find((candidate) =>
+    candidate.getAttribute("aria-label")?.includes("Slack app"),
+  );
+}
+
+test("installed Slack app tucks Reinstall into the overflow menu instead of an inline button", async () => {
+  let installs = 0;
+
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.INSTALLED)),
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => {
+      installs += 1;
+
+      return Promise.resolve({});
+    },
+  });
+
+  const container = mountRow();
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Installed"));
+
+  expect(buttonNamed(container, "Reinstall")).toBeUndefined();
+  expect(buttonNamed(container, "Install")).toBeUndefined();
+
+  const trigger = moreButton(container);
+  expect(trigger).toBeDefined();
+
+  await act(async () => trigger?.click());
+
+  const reinstallItem = [...document.body.querySelectorAll('[role="menuitem"]')].find(
+    (item) => item.textContent?.trim() === "Reinstall",
+  );
+
+  expect(reinstallItem).toBeDefined();
+
+  await act(async () => {
+    reinstallItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  await vi.waitFor(() => expect(installs).toBe(1));
+});
+
+test("clicking Install polls until the app flips to Installed and then stops polling", async () => {
+  vi.useFakeTimers();
+
+  let state: (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE] =
+    SLACK_MANAGER_APP_ROW_STATE.CREATED;
+
+  let reads = 0;
+
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => {
+      reads += 1;
+
+      return Promise.resolve(listAnswer(state));
+    },
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => Promise.resolve({}),
+  });
+
+  const container = mountRow();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  const installButton = buttonNamed(container, "Install");
+  expect(installButton).toBeDefined();
+  expect(moreButton(container)).toBeUndefined();
+
+  await act(async () => {
+    installButton?.click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  const readsAfterClick = reads;
+
+  state = SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(50);
+  });
+
+  expect(reads).toBeGreaterThan(readsAfterClick);
+  expect(container.textContent).toContain("Installed");
+  expect(buttonNamed(container, "Install")).toBeUndefined();
+  expect(moreButton(container)).toBeDefined();
+
+  const readsOnceInstalled = reads;
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+
+  expect(reads).toBe(readsOnceInstalled);
+});
+
+test("pending install polling stops after the bounded window and never starts on refusal", async () => {
+  vi.useFakeTimers();
+
+  let reads = 0;
+  let refuse = true;
+
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => {
+      reads += 1;
+
+      return Promise.resolve(listAnswer(SLACK_MANAGER_APP_ROW_STATE.CREATED));
+    },
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () =>
+      Promise.resolve(refuse ? { failure: SLACK_MANAGER_APP_FAILURE.SLACK_UNANSWERED } : {}),
+  });
+
+  const container = mountRow();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  await act(async () => {
+    buttonNamed(container, "Install")?.click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  const readsAfterRefusal = reads;
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(6_000);
+  });
+
+  expect(reads).toBe(readsAfterRefusal);
+
+  refuse = false;
+
+  await act(async () => {
+    buttonNamed(container, "Install")?.click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(120_000);
+  });
+
+  const readsAtLimit = reads;
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+
+  expect(reads).toBe(readsAtLimit);
+});
+
+test("returning focus to the window refetches and flips Install to Installed", async () => {
+  let state: (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE] =
+    SLACK_MANAGER_APP_ROW_STATE.CREATED;
+
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => Promise.resolve(listAnswer(state)),
+    [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => Promise.resolve({}),
+  });
+
+  const container = mountRow();
+
+  await vi.waitFor(() => expect(buttonNamed(container, "Install")).toBeDefined());
+
+  state = SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
+
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Installed"));
+  expect(buttonNamed(container, "Install")).toBeUndefined();
+  expect(moreButton(container)).toBeDefined();
+});

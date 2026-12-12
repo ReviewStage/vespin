@@ -72,7 +72,7 @@ import {
 } from "effect";
 import type { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
@@ -115,6 +115,7 @@ import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   KEY_REFUSAL,
+  PLAN_REFUSAL,
   RUNTIME_REFUSAL,
   SESSION_CANCEL_OUTCOME,
   SESSION_RESET_OUTCOME,
@@ -123,7 +124,7 @@ import {
 import { WORKSPACE_DRIVE, workspaceDriveName } from "../workspace-drive.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
-import { CODER } from "./bounds.js";
+import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
 import { claudeCodeSessions } from "./claude-code-sessions.js";
 import { type RunnerSessionsOptions, runnerIdled } from "./runner-sessions.js";
 import { TURN_HANDOVER } from "./runtime-sessions.js";
@@ -243,9 +244,9 @@ const openAgentWithoutPlan = Effect.gen(function* () {
   return { userId, agent: started.value.agent };
 });
 
-const savePlan = (userId: string) =>
+const savePlanSealedWith = (userId: string, sealedWith: string) =>
   Effect.gen(function* () {
-    const ring = parseKeyRing(Redacted.make(RING));
+    const ring = parseKeyRing(Redacted.make(sealedWith));
     assert.ok(Result.isSuccess(ring));
 
     const owner = {
@@ -264,6 +265,8 @@ const savePlan = (userId: string) =>
       new Date(0),
     );
   });
+
+const savePlan = (userId: string) => savePlanSealedWith(userId, RING);
 
 const openAgent = Effect.flatMap(openAgentWithoutPlan, (opened) =>
   Effect.map(savePlan(opened.userId), (plan) => ({ ...opened, plan })),
@@ -1261,6 +1264,35 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(
           yield* newestFailureDetail(agent),
           `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox stdin call failed: sandbox unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused`,
+        );
+      }),
+  );
+
+  it.effect(
+    "a saved setup token that cannot be read on a turn's delivery fails the turn as an unreadable plan, not a sandbox failure",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* savePlanSealedWith(userId, `1:${Buffer.alloc(32, 4).toString("base64")}`);
+
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(handed).toBe(TURN_HANDOVER.FAILED);
+        expect(yield* newestTurn(agent)).toEqual({
+          status: TURN_STATUS.FAILED,
+          failure: AGENT_FAILURE.PLAN_UNREADABLE,
+        });
+        expect(yield* newestFailureDetail(agent)).toBe(
+          HANDOVER_REFUSAL.PLAN[PLAN_REFUSAL.UNREADABLE],
         );
       }),
   );

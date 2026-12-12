@@ -51,7 +51,6 @@ import {
   Dialog,
   DialogActions,
   ErrorState,
-  type FieldControl,
   FormField,
   GAP,
   Inline,
@@ -61,9 +60,6 @@ import {
   STATUS_TONE,
   Stack,
   TEXT_FIELD_FONT,
-  TEXT_TONE,
-  TEXT_VARIANT,
-  Text,
   TextArea,
   TextField,
 } from "@repo/ui";
@@ -71,11 +67,11 @@ import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { refusedShown, unreadShown } from "../failure-report.js";
-import { MarkdownMessage } from "../markdown-message.js";
+import { PromptEditor } from "../prompt-editor.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useToast } from "../toast.js";
 import { useAnnounceShown } from "../use-announce-shown.js";
@@ -84,18 +80,6 @@ import { replayMaskedError } from "./marks.js";
 import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
 const EDIT_AGAIN = "Edit";
-
-const INSTRUCTIONS_TAB = {
-  WRITE: "write",
-  PREVIEW: "preview",
-} as const;
-
-type InstructionsTab = (typeof INSTRUCTIONS_TAB)[keyof typeof INSTRUCTIONS_TAB];
-
-const TABS = [
-  { value: INSTRUCTIONS_TAB.WRITE, label: SKILLS_LINE.WRITE_TAB },
-  { value: INSTRUCTIONS_TAB.PREVIEW, label: SKILLS_LINE.PREVIEW_TAB },
-] as const;
 
 const CREATE_MODE = {
   LINK: "link",
@@ -305,92 +289,26 @@ function FromLink({
   );
 }
 
-function Instructions({
-  field,
-  form,
-  tab,
-  disabled,
-  onTab,
-  onChange,
-}: {
-  field: FieldControl;
-  form: SkillForm;
-  tab: InstructionsTab;
-  disabled: boolean;
-  onTab: (tab: InstructionsTab) => void;
-  onChange: (instructions: string) => void;
-}): React.JSX.Element {
-  const panelId = useId();
-
-  const tabIds = {
-    [INSTRUCTIONS_TAB.WRITE]: useId(),
-    [INSTRUCTIONS_TAB.PREVIEW]: useId(),
-  };
-
-  return (
-    <Stack gap={GAP.ITEM}>
-      <ReplayUnmask>
-        <ChoiceBar
-          label={SKILLS_LINE.INSTRUCTIONS_VIEW}
-          items={TABS}
-          value={tab}
-          look={CHOICE_BAR_LOOK.UNDERLINE}
-          panels={(each) => ({ tab: tabIds[each], panel: panelId })}
-          onChange={onTab}
-        />
-      </ReplayUnmask>
-      <div
-        id={panelId}
-        role="tabpanel"
-        aria-labelledby={tabIds[tab]}
-        tabIndex={tab === INSTRUCTIONS_TAB.PREVIEW ? 0 : undefined}
-      >
-        {tab === INSTRUCTIONS_TAB.WRITE ? (
-          <TextArea
-            field={field}
-            value={form.instructions}
-            rows={10}
-            grow
-            font={TEXT_FIELD_FONT.MONO}
-            spellCheck={false}
-            disabled={disabled}
-            placeholder={SKILLS_LINE.INSTRUCTIONS_PLACEHOLDER}
-            onChange={onChange}
-          />
-        ) : form.instructions.trim() === "" ? (
-          <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-            {SKILLS_LINE.NOTHING_TO_PREVIEW}
-          </Text>
-        ) : (
-          <ReplayMask>
-            <MarkdownMessage words={form.instructions} link={null} />
-          </ReplayMask>
-        )}
-      </div>
-    </Stack>
-  );
-}
-
 function ByHand({
   form,
-  tab,
   busy,
   refusal,
   drops,
   nameField,
-  onTab,
   onChange,
   onInstructions,
+  onPasteText,
+  onSave,
 }: {
   form: SkillForm;
-  tab: InstructionsTab;
   busy: boolean;
   refusal: string | undefined;
   drops: string | undefined;
   nameField: React.RefObject<HTMLInputElement | null>;
-  onTab: (tab: InstructionsTab) => void;
   onChange: (next: Partial<SkillForm>) => void;
   onInstructions: (instructions: string) => void;
+  onPasteText: (plain: string) => boolean;
+  onSave: () => void;
 }): React.JSX.Element {
   return (
     <Stack gap={GAP.FIELD}>
@@ -435,13 +353,15 @@ function ByHand({
         error={replayMaskedError(refusedShown(refusal, FAILURE_SURFACE.SKILL_ADD))}
       >
         {(field) => (
-          <Instructions
+          <PromptEditor
             field={field}
-            form={form}
-            tab={tab}
+            value={form.instructions}
+            rows={8}
             disabled={busy}
-            onTab={onTab}
+            placeholder={SKILLS_LINE.INSTRUCTIONS_PLACEHOLDER}
             onChange={onInstructions}
+            onPasteText={onPasteText}
+            onSave={onSave}
           />
         )}
       </FormField>
@@ -619,8 +539,6 @@ export function SkillFormDialog({
     editing === undefined && left === undefined ? CREATE_MODE.LINK : CREATE_MODE.BY_HAND,
   );
 
-  const [tab, setTab] = useState<InstructionsTab>(INSTRUCTIONS_TAB.WRITE);
-
   const writing = useAsyncAction(() =>
     failureLine({ failure: INSTALLED_SKILL_CALL_FAILURE.UNANSWERED }),
   );
@@ -676,6 +594,16 @@ export function SkillFormDialog({
     setForm(
       asked.kind === INSTRUCTIONS_CHANGE.SKILL_FILE ? asked.form : { ...form, instructions: next },
     );
+  };
+
+  const pasteSkillFile = (plain: string): boolean => {
+    const asked = instructionsChange(form, form.instructions, plain);
+
+    if (asked.kind !== INSTRUCTIONS_CHANGE.SKILL_FILE) return false;
+    writing.clear();
+    setForm(asked.form);
+
+    return true;
   };
 
   const createAtOnce = (accountId: string, sent: SkillForm, kept: SkillForm) => {
@@ -871,14 +799,14 @@ export function SkillFormDialog({
           ) : (
             <ByHand
               form={form}
-              tab={tab}
               busy={busy}
               refusal={writing.refusal}
               drops={drops}
               nameField={nameField}
-              onTab={setTab}
               onChange={change}
               onInstructions={instructions}
+              onPasteText={pasteSkillFile}
+              onSave={send}
             />
           )}
         </Stack>

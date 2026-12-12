@@ -24,8 +24,7 @@ import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
 import { agentShellPlace } from "@repo/features/run-actions-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
-import type { TaskPullRequestLine, TaskSummary } from "@repo/features/task-wire";
-import type { TaskNames } from "@repo/features/tasks-model";
+import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import {
   agentTranscript,
@@ -38,21 +37,16 @@ import { HELD_STANDING } from "@repo/host/held-read";
 import { HOST_CAPABILITY } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
-  Breadcrumbs,
-  Button,
   CloseIcon,
   CollapseIcon,
   ExpandIcon,
   Fill,
-  HoverCard,
-  HoverCardHead,
   IconButton,
   LIST_DENSITY,
   List,
   ListRow,
   type MenuRow,
   MenuRowList,
-  ONE_LINE_END,
   PlaceholderScope,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
@@ -67,7 +61,6 @@ import {
   SearchableMenu,
   SidePanelIcon,
   SpinnerRegion,
-  TabNotice,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
@@ -79,7 +72,7 @@ import {
 } from "@repo/ui";
 import { GLYPH, ListIcon } from "@repo/ui/icons";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
-import { ReplayPrivate, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
+import { ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import {
   agentOfTab,
   agentTab,
@@ -138,10 +131,8 @@ import { useMemberDirectory } from "../member-directory.js";
 import { LINK_ROUTED_PLACE } from "../places/link-places.js";
 import { ADDRESS, type Address } from "../places/pressed-address.js";
 import { SHORTCUT_SUBJECT, shortcutSubject, useShortcutTarget } from "../shortcut-target.js";
-import { usePhoneRoom } from "../stage-room.js";
 import { stateEndMark } from "../state-glyph.js";
 import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
-import { useNamedTask } from "../task-list-collections.js";
 import { agentName, subagentActor } from "../tasks/agent-model.js";
 import { AgentActorRef, agentSubject, NOTHING_HELD } from "../tasks/agent-ref.js";
 import type { BriefTask, TranscriptCards } from "../tasks/agent-tab.js";
@@ -157,7 +148,6 @@ import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { useAgentsElsewhere } from "../tasks/agents-elsewhere.js";
 import { ofPullRequest } from "../tasks/by-pull-request.js";
 import { useChangesPeopleOf } from "../tasks/changes-people.js";
-import { TaskChipCard } from "../tasks/chip-cards.js";
 import {
   CloudBrowserDraftPane,
   type CloudBrowserOwner,
@@ -188,7 +178,6 @@ import {
   AgentGlyph,
   agentEndMark,
   type KindLook,
-  PlanGlyph,
   type PlanStanding,
   TAB_KIND,
   tabLook,
@@ -297,8 +286,6 @@ function documentReserve(area: HTMLElement): number {
 
 const NO_PAGES: readonly PageLine[] = [];
 
-const NO_TYPED_NAMES: TaskNames = new Map();
-
 export const SIDE_PANEL_HOLDER = {
   TASK: "plan",
   INBOX: "inbox",
@@ -339,95 +326,11 @@ function placesBeside(tabs: readonly OpenPage[], own: PagePlace | undefined): re
   return places.size === 0 ? NO_PLACES : [...places.values()];
 }
 
-const BESIDE_WORDS = {
-  OPEN_TASK: "Open task",
-  PATH: "Tab's task",
-} as const;
-
-function BesideTaskCrumb({
-  task,
-  onOpen,
-}: {
-  task: TaskSummary;
-  onOpen: () => void;
-}): React.JSX.Element {
-  return (
-    <ReplayPrivate>
-      <Breadcrumbs
-        label={BESIDE_WORDS.PATH}
-        crumbs={[
-          {
-            label: task.name,
-            glyph: <PlanGlyph status={task.status} />,
-            end: ONE_LINE_END.ELLIPSIS,
-            hint: task.name,
-            card: (
-              <TaskChipCard
-                taskId={task.id}
-                fallback={
-                  <HoverCard data-task-card="">
-                    <HoverCardHead glyph={<PlanGlyph status={task.status} />} name={task.name} />
-                  </HoverCard>
-                }
-              />
-            ),
-            onPress: onOpen,
-          },
-        ]}
-      />
-    </ReplayPrivate>
-  );
-}
-
 function isThreadTab(tab: SidePanelTab): boolean {
   return (
     !Predicate.isString(tab) &&
     (tab.kind === STRIP_TAB_KIND.THREAD || tab.kind === STRIP_TAB_KIND.INBOX_THREAD)
   );
-}
-
-function isPageTab(tab: SidePanelTab): boolean {
-  return !Predicate.isString(tab) && tab.kind === STRIP_TAB_KIND.PAGE;
-}
-
-interface TaskOfTab {
-  readonly typedNames: TaskNames;
-  readonly onShowPanelTab: (taskId: string, tab: SidePanelTab) => void;
-}
-
-function tabTaskOf(
-  tab: SidePanelTab,
-  pages: readonly OpenPage[],
-  files: readonly OpenFile[],
-): string | undefined {
-  if (Predicate.isString(tab)) return undefined;
-
-  switch (tab.kind) {
-    case STRIP_TAB_KIND.PAGE: {
-      const place = pages.find((each) => sameTab(each, tab))?.place;
-
-      return place !== undefined && "taskId" in place ? place.taskId : undefined;
-    }
-
-    case STRIP_TAB_KIND.FILE: {
-      const place = files.find((each) => each.path === tab.file)?.reads?.place;
-
-      return place !== undefined && "taskId" in place ? place.taskId : undefined;
-    }
-
-    case STRIP_TAB_KIND.TRANSCRIPT:
-    case STRIP_TAB_KIND.THREAD:
-    case STRIP_TAB_KIND.INBOX_THREAD:
-    case STRIP_TAB_KIND.SUBAGENT:
-    case STRIP_TAB_KIND.CHANGES:
-    case STRIP_TAB_KIND.TURN_CHANGES:
-    case STRIP_TAB_KIND.TERMINAL:
-    case STRIP_TAB_KIND.LOCAL:
-    case STRIP_TAB_KIND.CLOUD_BROWSER:
-      return undefined;
-    default:
-      return absurd(tab);
-  }
 }
 
 const NO_OFFERS: readonly AddEntry[] = [];
@@ -1424,11 +1327,13 @@ function PanelTabs({
   shown,
   transcriptDoors,
   cloudPlace,
+  barSlot,
 }: {
   panel: SidePanelControl;
   holder: SidePanelHolder;
   taskId: string;
   cloudPlace: BrowserTabsPlace;
+  barSlot?: React.ReactNode;
   keys: boolean;
   unread: readonly StripTab[];
   agents: AgentsControl;
@@ -1586,6 +1491,7 @@ function PanelTabs({
             thing={PANEL_THING}
             look={chosen.look}
             doors={doorsOf(chosen, strip.indexOf(chosen))}
+            actions={barSlot}
             onShown={activity?.onShown}
           />
         )}
@@ -2079,7 +1985,6 @@ function useKeptPages(
 function KeptPageTabs({
   pages,
   tab,
-  beside,
   ownMenu,
   findActive,
   agents,
@@ -2088,7 +1993,6 @@ function KeptPageTabs({
 }: {
   pages: readonly DrawnPage[];
   tab: SidePanelTab;
-  beside: React.ReactNode;
   ownMenu: boolean;
   findActive: boolean;
   agents: AgentsControl;
@@ -2108,7 +2012,6 @@ function KeptPageTabs({
               <TaskPagePane
                 place={place}
                 page={page}
-                beside={shown ? beside : undefined}
                 bar={barRoom === undefined ? undefined : { room: barRoom, shown, menu: ownMenu }}
                 findActive={shown && findActive}
                 doors={{
@@ -2529,7 +2432,6 @@ function SidePanelBody({
   inboxThread,
   activity: taskActivity,
   phone,
-  taskOfTab,
 }: SidePanelDrawing & {
   panel: SidePanelControl;
   unread: readonly StripTab[];
@@ -2558,7 +2460,6 @@ function SidePanelBody({
       }
     | undefined;
   phone?: { readonly back: string; readonly onBack: () => void } | undefined;
-  taskOfTab?: TaskOfTab | undefined;
 }): React.JSX.Element | null {
   const agents = useTaskAgents(agentsSource);
   const [ownListed, setOwnListed] = useState(false);
@@ -2573,6 +2474,7 @@ function SidePanelBody({
 
   const activity = taskActivity ?? ownActivity;
   const [activitySlot, setActivitySlot] = useState<HTMLElement | null>(null);
+  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
   const switched = activity !== undefined && panel.fullScreenOnly;
   const listing = switched && activity.listed === true;
   const [handed, setHanded] = useState<HandedTabActions | undefined>(undefined);
@@ -2798,27 +2700,6 @@ function SidePanelBody({
           browser: cloudBrowserLabel,
         });
 
-  const ownTask = taskId;
-  const tabTask = tab === undefined ? undefined : tabTaskOf(tab, panel.pages, files);
-
-  const phoneRoom = usePhoneRoom();
-
-  const besideTask = useNamedTask(
-    tabTask === undefined || tabTask === ownTask || taskOfTab === undefined ? undefined : tabTask,
-    taskOfTab?.typedNames ?? NO_TYPED_NAMES,
-  );
-
-  const openBeside =
-    tab === undefined || besideTask === undefined || taskOfTab === undefined
-      ? undefined
-      : () => taskOfTab.onShowPanelTab(besideTask.id, tab);
-
-  const beside =
-    openBeside === undefined || besideTask === undefined
-      ? undefined
-      : { crumb: <BesideTaskCrumb task={besideTask} onOpen={openBeside} />, open: openBeside };
-
-  const pageHoldsBeside = tab !== undefined && isPageTab(tab) && !phoneRoom;
   const keys = shown;
   const { heldIds } = agents;
   const { onCarry } = panel;
@@ -2891,6 +2772,8 @@ function SidePanelBody({
       edge={edge}
       label="Panel"
       holder={holder}
+      barRoom={barRoom}
+      onBarRoom={single ? undefined : setBarRoom}
       banner={banner}
       switched={switched}
       close={
@@ -2908,27 +2791,17 @@ function SidePanelBody({
       }
       onLeavingHere={carryToAgent}
       head={
-        <>
-          {switched && ownActivity !== undefined && phone !== undefined ? (
-            <PanelPhoneHead
-              back={phone}
-              title={listing ? TABS : (label ?? PANEL_LABEL)}
-              titleReplayUnmasked={listing || label === undefined}
-              listing={listing}
-              shown={ownShown}
-              onList={() => setOwnListed(true)}
-              onCloseShown={tab === undefined ? undefined : () => panel.onClose(tab)}
-            />
-          ) : null}
-          {listing || tab === undefined || beside === undefined || pageHoldsBeside ? null : (
-            <TabNotice>
-              <div className="flex min-w-0 flex-1">{beside.crumb}</div>
-              <Button onClick={beside.open}>
-                <ReplayUnmask>{BESIDE_WORDS.OPEN_TASK}</ReplayUnmask>
-              </Button>
-            </TabNotice>
-          )}
-        </>
+        switched && ownActivity !== undefined && phone !== undefined ? (
+          <PanelPhoneHead
+            back={phone}
+            title={listing ? TABS : (label ?? PANEL_LABEL)}
+            titleReplayUnmasked={listing || label === undefined}
+            listing={listing}
+            shown={ownShown}
+            onList={() => setOwnListed(true)}
+            onCloseShown={tab === undefined ? undefined : () => panel.onClose(tab)}
+          />
+        ) : null
       }
       tabs={
         <PanelTabs
@@ -2936,6 +2809,7 @@ function SidePanelBody({
           holder={holder}
           taskId={taskId}
           cloudPlace={cloudPlace}
+          barSlot={single ? <div ref={setBarRoom} className="contents" /> : undefined}
           keys={keys && focused}
           unread={unread}
           agents={agents}
@@ -2985,7 +2859,6 @@ function SidePanelBody({
           <KeptPageTabs
             pages={keptPages}
             tab={tab}
-            beside={pageHoldsBeside ? beside?.crumb : undefined}
             ownMenu={!single}
             findActive={keys && focused}
             agents={agents}
@@ -3139,6 +3012,8 @@ function PanelFrame({
   edge,
   label,
   holder,
+  barRoom = null,
+  onBarRoom,
   tabs,
   banner,
   switched = false,
@@ -3153,6 +3028,8 @@ function PanelFrame({
   >;
   label: string;
   holder: SidePanelHolder;
+  barRoom?: HTMLElement | null | undefined;
+  onBarRoom?: ((room: HTMLElement | null) => void) | undefined;
   tabs: React.ReactNode;
   banner?: React.ReactNode;
   switched?: boolean;
@@ -3162,8 +3039,8 @@ function PanelFrame({
   children: React.ReactNode;
 }): React.JSX.Element {
   const room = useSelector(fullScreenRoomStore);
-  const beside = useKeptShownNow() ? room : null;
-  const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
+  const keptShown = useKeptShownNow();
+  const beside = holder === SIDE_PANEL_HOLDER.INBOX || !keptShown ? null : room;
   useShellMark(SHELL_MARK.SIDE_PANEL);
   useShellMark(panel.fullScreen ? SHELL_MARK.FULL_SCREEN_PANEL : undefined);
 
@@ -3196,7 +3073,7 @@ function PanelFrame({
       >
         <div className="side-panel-bar">
           {tabs}
-          <div ref={setBarRoom} className="contents" />
+          {onBarRoom === undefined ? null : <div ref={onBarRoom} className="contents" />}
           {beside === null ? fullScreenToggle : null}
           {close}
         </div>

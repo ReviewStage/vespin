@@ -785,6 +785,7 @@ export {
   rowsNear,
   type SaidFile,
   type ShownFile,
+  saidFileNames,
   sentByAgentIds,
   shownFiles,
   shownMediaIds,

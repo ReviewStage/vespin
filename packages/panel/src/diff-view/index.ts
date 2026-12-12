@@ -20,7 +20,13 @@ import { DIFF_LAYOUT } from "@repo/settings/diff-view";
 import { onDrawnThemeChange } from "@repo/ui/appearance";
 import { LANDED, LANDED_ANIMATION, LANDED_ATTRIBUTE, land } from "@repo/ui/landed";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
-import { FONT_STACK, LIGATURES, LINE_HEIGHT_RATIO } from "../code-type.js";
+import {
+  DIFF_LIST,
+  diffLineHeight,
+  FONT_STACK,
+  LIGATURES,
+  LINE_HEIGHT_RATIO,
+} from "../code-type.js";
 import { FIND_SHADOW_ATTRIBUTE } from "../find-matches.js";
 import {
   ANNOTATION_BAND,
@@ -311,11 +317,7 @@ const FILL_CSS = `
 }
 `;
 
-const LIST_HEADER_HEIGHT = 37;
-
 const LIST_GAP_HEIGHT = 24;
-
-const LIST_FILE_GAP = 12;
 
 const LIST_CSS = `
 @layer unsafe {
@@ -488,10 +490,6 @@ function mount(host: HTMLElement, props: DiffViewProps): DiffViewHandle {
 
 const REVEAL_LINES_ABOVE = 3;
 
-function lineHeightOf(look: DiffLook): number {
-  return Number(look.fontSize) * Number(LINE_HEIGHT_RATIO[look.lineHeight]);
-}
-
 const SCROLL_GLIDE = { TOKEN: "--ui-scroll-glide", AT_ONCE: "auto" } as const;
 
 function glideOf(host: HTMLElement): "smooth-auto" | "instant" {
@@ -601,14 +599,14 @@ function listOptions(
     hunkSeparators: "line-info-basic",
     stickyHeaders: true,
     itemMetrics: {
-      lineHeight: lineHeightOf(drawn),
-      diffHeaderHeight: LIST_HEADER_HEIGHT,
+      lineHeight: diffLineHeight(drawn),
+      diffHeaderHeight: DIFF_LIST.HEADER_HEIGHT,
       hunkSeparatorHeight: LIST_GAP_HEIGHT,
     },
     layout: {
-      paddingTop: LIST_FILE_GAP + (latest().topRoom ?? 0),
-      paddingBottom: LIST_FILE_GAP,
-      gap: LIST_FILE_GAP,
+      paddingTop: DIFF_LIST.FILE_GAP + (latest().topRoom ?? 0),
+      paddingBottom: DIFF_LIST.FILE_GAP,
+      gap: DIFF_LIST.FILE_GAP,
     },
     renderCustomHeader: (
       _drawn: FileDiffMetadata | FileContents,
@@ -925,7 +923,7 @@ function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
       id: path,
       range: lines,
       align: "start",
-      offset: lineHeightOf(latest.look) * REVEAL_LINES_ABOVE,
+      offset: diffLineHeight(latest.look) * REVEAL_LINES_ABOVE,
       behavior: glideOf(host),
     });
   };
@@ -967,7 +965,7 @@ function mountList(host: HTMLElement, props: DiffListProps): DiffListHandle {
         lineNumber: line,
         side,
         align: "start",
-        offset: lineHeightOf(latest.look) * REVEAL_LINES_ABOVE,
+        offset: diffLineHeight(latest.look) * REVEAL_LINES_ABOVE,
         behavior: glideOf(host),
       }),
     revealLines,
@@ -1057,7 +1055,7 @@ function wholeFileOptions(
     enableLineSelection: true,
     lineHoverHighlight: "number",
     onLineSelectionEnd: pick,
-    itemMetrics: { lineHeight: lineHeightOf(drawn) },
+    itemMetrics: { lineHeight: diffLineHeight(drawn) },
     layout: { paddingTop: WHOLE_FILE_EDGE, paddingBottom: WHOLE_FILE_EDGE, gap: 0 },
     renderAnnotation: (note: { metadata: string }) => latest().renderAnnotation(note.metadata),
     onPostRender: (node: HTMLElement, _instance, phase: PostRenderPhase) => dress(node, phase),

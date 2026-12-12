@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import {
@@ -248,6 +248,25 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       assert.deepEqual(mac.seen, []);
       assert.deepEqual(yield* hostSandboxNamed(ask.name), Option.none());
     }),
+  );
+
+  it.effect(
+    "says which of its Mac's own codes refused a run, never the Mac's words, and stays plain for a Mac that sends none",
+    () =>
+      Effect.gen(function* () {
+        const { api, ask, mac, answering } = yield* openHostAgent(true);
+        const opened = yield* answeredUntilDone(api.getOrCreate(ask), answering);
+        const run = api.run(opened, { command: "true", args: [] });
+
+        mac.refuses.add(SANDBOX_REQUEST_KIND.RUN);
+        const coded = yield* Effect.flip(answeredUntilDone(run, answering));
+        mac.refusesUncoded = true;
+        const uncoded = yield* Effect.flip(answeredUntilDone(run, answering));
+
+        expect(coded).toBeInstanceOf(SandboxUnavailable);
+        expect(coded).toMatchObject({ detail: "the machine could not do it (smolvm_refused)" });
+        expect(uncoded).toMatchObject({ detail: "the machine could not do it" });
+      }),
   );
 
   it.effect("deletes a VM with its disk, and forgets it only once its Mac answers the delete", () =>

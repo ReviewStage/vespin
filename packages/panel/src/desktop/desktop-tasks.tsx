@@ -1512,7 +1512,6 @@ function DescriptionDocument({
                           focused={sideFocused}
                           onOpenTarget={openTarget}
                           banner={stranded.banner}
-                          taskOfTab={tasks}
                           activity={phone ? { onShown: setShownTab } : undefined}
                         />
                       </Activity>

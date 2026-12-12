@@ -3,6 +3,7 @@ import {
   PAGE_DEFAULT_LAYER,
   PAGE_DEFAULT_STYLES,
   PAGE_THEME_SCHEME,
+  PAGE_THEME_SCRIPT,
   type PageTheme,
 } from "./page-theme.js";
 import { sealedPageDocument } from "./sealed-page.js";
@@ -48,5 +49,26 @@ describe("sealedPageDocument", () => {
     ]) {
       expect(PAGE_DEFAULT_STYLES).toContain(`:where(${element}`);
     }
+  });
+
+  it("applies the host inset on html:root with border-box so a page's html reset cannot zero it", () => {
+    const sealed = sealedPageDocument(
+      "<!doctype html><html><head><style>html,body{margin:0;padding:0}</style></head><body><p>Hi</p></body></html>",
+      { ...THEME, inset: "20px", narrowInset: "16px" },
+    );
+
+    expect(sealed).toContain("html:root{box-sizing:border-box;padding:");
+    expect(sealed).toContain("@media (max-width:479.98px){html:root{padding:");
+    expect(PAGE_DEFAULT_STYLES).not.toContain("html:root");
+  });
+
+  it("gives page-wide breakout single-class specificity so author .page-wide rules override it while keeping body centering and table breakout intact", () => {
+    expect(PAGE_THEME_SCRIPT).toContain("html>body{margin-inline:auto}");
+    expect(PAGE_THEME_SCRIPT).toContain('":where(body)." + WIDE + "{max-width:none}"');
+    expect(PAGE_THEME_SCRIPT).toContain(
+      '":where(body) ." + WIDE + "{box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2)}"',
+    );
+    expect(PAGE_THEME_SCRIPT).not.toContain('"body." + WIDE');
+    expect(PAGE_THEME_SCRIPT).not.toContain('"body ." + WIDE');
   });
 });

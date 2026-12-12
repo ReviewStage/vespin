@@ -5,6 +5,7 @@ import { type DescriptionSection, descriptionSections } from "./description-sect
 import { VERSION_CHANGE, type VersionChange } from "./description-version-change.js";
 import { markdownTree } from "./markdown-tree.js";
 import type { Description } from "./task-wire.js";
+import { withoutTrailingNewlines } from "./trailing-newlines.js";
 
 const VERSION_MARK = {
   INSERTED: "inserted",
@@ -39,12 +40,18 @@ const BLOCK_OPENING = /^[^\S\n]*(?:[-*+]\s|\d{1,9}[.)]\s|#{1,6}\s|>|\|)/u;
 const LIST_OPENING = /^[^\S\n]*(?:[-*+]|\d{1,9}[.)])\s/u;
 
 function betweenStruckAndWritten(struck: string, written: string): string {
-  if (struck.endsWith("\n") || written.startsWith("\n")) return "";
   const blocks = BLOCK_OPENING.test(struck) || BLOCK_OPENING.test(written) || struck.includes("\n");
 
   if (!blocks) return "";
 
-  return LIST_OPENING.test(struck) && LIST_OPENING.test(written) ? "\n" : "\n\n";
+  const needed = LIST_OPENING.test(struck) && LIST_OPENING.test(written) ? 1 : 2;
+
+  const present =
+    struck.length -
+    withoutTrailingNewlines(struck).length +
+    (written.length - written.replace(/^\n+/u, "").length);
+
+  return "\n".repeat(Math.max(0, needed - present));
 }
 
 function readerRuns(changes: readonly WordChange[]): readonly WordChange[] {

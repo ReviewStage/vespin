@@ -18,6 +18,8 @@ const LinkedMessageSchema = Schema.Struct({
   text: Schema.String,
   createdAt: InstantColumnSchema,
   threadTitle: Schema.NullOr(Schema.String),
+  itemId: Schema.NullOr(Schema.String),
+  chatId: Schema.NullOr(Schema.String),
 });
 
 export type LinkedMessage = typeof LinkedMessageSchema.Type;
@@ -59,6 +61,8 @@ const findLinkedMessage = SqlSchema.findAll({
           text: inboxMessage.text,
           createdAt: inboxMessage.createdAt,
           threadTitle: inboxItem.title,
+          itemId: inboxMessage.itemId,
+          chatId: inboxMessage.chatId,
         })
         .from(inboxMessage)
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))

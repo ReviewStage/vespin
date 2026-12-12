@@ -6,11 +6,12 @@ import type {
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
-import type {
-  BillingActivityAnswer,
-  BillingDailyUsageAnswer,
-  BillingStatusAnswer,
-  BillingTokensAnswer,
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingDailyUsageAnswer,
+  type BillingStatusAnswer,
+  type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
@@ -51,7 +52,8 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
-import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
+import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
@@ -965,6 +967,18 @@ const STAGED_TOKEN_REPOSITORY_SHARES = [
   { repository: null, share: 0.01 },
 ] as const;
 
+const STAGED_TOKEN_SOURCE_SHARES = [
+  { source: BILLING_TOKEN_SOURCE.INTERACTIVE, share: 0.64, agents: 24 },
+  { source: BILLING_TOKEN_SOURCE.MANAGER, share: 0.24, agents: 3 },
+  { source: BILLING_TOKEN_SOURCE.AUTOMATION, share: 0.12, agents: 11 },
+] as const;
+
+const STAGED_SANDBOX_MINUTES = [
+  { userId: FIXTURE_PERSON.MAYA.userId, minutes: 1_380 },
+  { userId: FIXTURE_PERSON.ADA.userId, minutes: 810 },
+  { userId: FIXTURE_PERSON.THEO.userId, minutes: 300 },
+] as const;
+
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
@@ -1042,7 +1056,37 @@ function stagedTokenDays(days: readonly string[], rows: typeof STAGED_TOKEN_ROWS
   });
 }
 
-function stagedTokensAnswer(range: DayRange, member: string | undefined): BillingTokensAnswer {
+function stagedSandboxDays(
+  days: readonly string[],
+  scale: number,
+  member: string | undefined,
+): NonNullable<BillingTokensAnswer["sandboxDays"]> {
+  if (days.length === 0) return [];
+
+  const rows =
+    member === undefined
+      ? STAGED_SANDBOX_MINUTES
+      : STAGED_SANDBOX_MINUTES.filter((row) => row.userId === member);
+
+  return rows.flatMap(({ userId, minutes }) => {
+    const weights = STAGED_USAGE_SHARES.find((share) => share.userId === userId)?.weights ?? [1];
+    const total = Math.round(minutes * scale);
+
+    if (total === 0) return [];
+
+    return STAGED_TOKEN_SOURCE_SHARES.flatMap(({ source, share }) =>
+      spread(Math.round(total * share), weights, days.length).flatMap((billedMinutes, at) =>
+        billedMinutes === 0 ? [] : [{ day: days[at] ?? "", userId, source, billedMinutes }],
+      ),
+    );
+  });
+}
+
+function stagedTokensAnswer(
+  range: DayRange,
+  member: string | undefined,
+  provider: ModelProvider | undefined,
+): BillingTokensAnswer {
   const days = rangeDays(range);
   const scale = rangeScale(days);
 
@@ -1054,7 +1098,11 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
       row.listPriceMicroUsd === null ? null : Math.round(row.listPriceMicroUsd * scale),
   }));
 
-  const rows = member === undefined ? allRows : allRows.filter((row) => row.userId === member);
+  const rows = allRows.filter(
+    (row) =>
+      (member === undefined || row.userId === member) &&
+      (provider === undefined || providerOf(catalogIdOf(row.model)) === provider),
+  );
 
   const sumRows = (list: typeof allRows) => ({
     inputTokens: list.reduce((sum, row) => sum + row.inputTokens, 0),
@@ -1065,6 +1113,14 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
   const allTotal = sumRows(allRows);
   const total = sumRows(rows);
   const hasTokens = total.inputTokens + total.outputTokens > 0;
+  const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
+  const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
+
+  const filterShare =
+    member === undefined && provider === undefined ? 1 : totalTurns / Math.max(1, allTurns);
+
+  const activeUsers = new Set(rows.map((row) => row.userId));
+  const agentBase = provider === undefined ? allTotal : total;
 
   return {
     month: range.to.slice(0, 7),
@@ -1073,25 +1129,36 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
     months: STAGED_USAGE_MONTHS,
     generatedAt: NOW,
     days: stagedTokenDays(days, rows),
+    sandboxDays: stagedSandboxDays(days, scale, member),
     repositories: hasTokens
       ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
           repository,
           ...scaledCounts(total, share),
         }))
       : [],
-    agents: STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
-      member !== undefined && person.userId !== member
-        ? []
-        : [
-            {
-              agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-              title,
-              repository,
-              userId: person.userId,
-              ...scaledCounts(allTotal, share),
-            },
-          ],
-    ),
+    sources: hasTokens
+      ? STAGED_TOKEN_SOURCE_SHARES.map(({ source, share, agents }) => ({
+          source,
+          agents: Math.max(1, Math.round(agents * scale * filterShare)),
+          turns: Math.max(1, Math.round(totalTurns * share)),
+          ...scaledCounts(total, share),
+        }))
+      : [],
+    agents: !hasTokens
+      ? []
+      : STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+          (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
+            ? []
+            : [
+                {
+                  agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+                  title,
+                  repository,
+                  userId: person.userId,
+                  ...scaledCounts(agentBase, share),
+                },
+              ],
+        ),
     rows,
   };
 }
@@ -1529,7 +1596,7 @@ const ANSWERS: StagedAnswers = {
     ],
   }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
-    stagedTokensAnswer(stagedRange(asked), asked.userId),
+    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,

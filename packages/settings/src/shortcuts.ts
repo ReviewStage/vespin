@@ -60,6 +60,7 @@ export const APP_COMMAND = {
   CLEAR_SELECTION: "clear-selection",
   HOME: "home",
   INBOX: "inbox",
+  DRAFTS: "drafts",
   TASKS: "tasks",
   PREVIOUS_INBOX_ITEM: "previous-inbox-item",
   NEXT_INBOX_ITEM: "next-inbox-item",
@@ -138,6 +139,7 @@ export const SHORTCUT_KEY = {
   P: { accelerator: "P", glyph: "P", key: "p", code: "KeyP" },
   A: { accelerator: "A", glyph: "A", key: "a", code: "KeyA" },
   C: { accelerator: "C", glyph: "C", key: "c", code: "KeyC" },
+  D: { accelerator: "D", glyph: "D", key: "d", code: "KeyD" },
   M: { accelerator: "M", glyph: "M", key: "m", code: "KeyM" },
   H: { accelerator: "H", glyph: "H", key: "h", code: "KeyH" },
   Q: { accelerator: "Q", glyph: "Q", key: "q", code: "KeyQ" },
@@ -468,6 +470,14 @@ export const APP_SHORTCUTS = {
   },
   [APP_COMMAND.HOME]: { label: "Chief of Staff", chord: { key: SHORTCUT_KEY.H, shift: true } },
   [APP_COMMAND.INBOX]: { label: "Inbox", chord: { key: SHORTCUT_KEY.I, shift: true }, inbox: true },
+  [APP_COMMAND.DRAFTS]: {
+    label: "Drafts & sent",
+    chord: {
+      key: SHORTCUT_KEY.D,
+      shift: true,
+      browser: { key: SHORTCUT_KEY.D, option: true, shift: true },
+    },
+  },
   [APP_COMMAND.TASKS]: { label: "Tasks", chord: { key: SHORTCUT_KEY.B, shift: true } },
   [APP_COMMAND.EXIT_AGENT_THREADS]: {
     label: "Back to transcript",
@@ -736,6 +746,7 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.EXIT_VERSION_HISTORY,
       APP_COMMAND.HOME,
       APP_COMMAND.INBOX,
+      APP_COMMAND.DRAFTS,
       APP_COMMAND.TASKS,
       APP_COMMAND.EXIT_AGENT_THREADS,
       APP_COMMAND.CLOSE_THREAD,

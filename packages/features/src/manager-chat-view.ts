@@ -217,8 +217,10 @@ export function repliesWords(count: number): string {
   return countWords(count, REPLY_NOUN);
 }
 
-export function threadButtonWords(count: number, drafted: boolean): string {
-  if (!drafted) return count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count);
+export function threadButtonWords(count: number, drafted: boolean, open = false): string {
+  const showDraft = drafted && !open;
+
+  if (!showDraft) return count === 0 ? CHAT_THREAD_WORDS.REPLY : repliesWords(count);
 
   return count === 0
     ? CHAT_THREAD_WORDS.DRAFT

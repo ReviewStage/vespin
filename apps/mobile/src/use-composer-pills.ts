@@ -67,13 +67,14 @@ export function useComposerPills(
     readonly onWords: (words: string) => void;
     readonly pictures: Pick<AttachedPictures, "attached" | "detach"> &
       Partial<Pick<AttachedPictures, "pending">>;
+    readonly keptFiles?: ReadonlySet<string> | undefined;
   },
   place: Parameters<typeof useComposerMentions>[0],
   skills: TasksSkillsParams | undefined,
   keySurface: ProductKeySurface,
   commands?: SkillCommands | undefined,
 ): ComposerPills {
-  const pillField = usePillField(field.words, field.onWords, field.pictures);
+  const pillField = usePillField(field.words, field.onWords, field.pictures, field.keptFiles);
 
   const offered = useSkillOffer(
     field.words,
