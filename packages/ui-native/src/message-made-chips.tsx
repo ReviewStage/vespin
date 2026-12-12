@@ -12,7 +12,6 @@ import {
   madeThingKey,
 } from "@repo/features/message-made-model";
 import { SHOW_LESS_WORDS, showMoreWords } from "@repo/features/words";
-import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ChipSymbol } from "./chip-mark.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
@@ -20,6 +19,7 @@ import { PlaceLinkChip, PullRequestLinkChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
+import { useRecycledRowState } from "./recycled-row.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
@@ -163,7 +163,7 @@ function MadeLinesView({
   readonly onOpenLink: (href: string) => void;
 }) {
   const colors = useColors();
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useRecycledRowState(false);
   const hidden = lines.length - MADE_LINES_BEFORE_MORE;
   const shown = more || hidden <= 0 ? lines : lines.slice(0, MADE_LINES_BEFORE_MORE);
 
@@ -222,7 +222,7 @@ export function MessageMadeChips({
   readonly onOpenLink: (href: string) => void;
 }) {
   const colors = useColors();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRecycledRowState(false);
   const lines = madeLines(made ?? NOTHING_MADE, (thing) => canDrawThing(thing, stepOf));
   const every = lines.flatMap(({ thing, follows }) => [thing, ...follows]);
 

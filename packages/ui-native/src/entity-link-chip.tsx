@@ -7,6 +7,7 @@ import {
 import { type LinkDestination, linkOf, pullRequestAddressOf } from "@repo/features/link-grammar";
 import { heldChipName } from "@repo/features/place-chip-model";
 import { StyleSheet, View } from "react-native";
+import { useAccessibilitySize } from "./accessibility.js";
 import { ChipMarkView, ChipSymbol, useChipMarkOf } from "./chip-mark.js";
 import { CHIP_MARK, entityFound } from "./chip-mark-model.js";
 import { useChipNames } from "./chip-names.js";
@@ -56,6 +57,7 @@ export function PlaceLinkChip({
   readonly onOpenLink: (href: string) => void;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
   const markOf = useChipMarkOf();
   const href = linkOf(place, workspace);
   const entity: Entity = entityOfDestination(place);
@@ -87,7 +89,7 @@ export function PlaceLinkChip({
       ) : (
         <ChipMarkView mark={mark} size={MARK_SIZE.INLINE_GLYPH} colors={colors} />
       )}
-      <Text numberOfLines={1} style={[styles.label, { color: colors.TEXT }]}>
+      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
         {label}
       </Text>
     </Press>
@@ -102,6 +104,7 @@ export function PullRequestLinkChip({
   readonly onOpenLink: (href: string) => void;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
   const address = pullRequestAddressOf(url);
   const synced = useChipPullRequest(url);
 
@@ -121,7 +124,7 @@ export function PullRequestLinkChip({
       style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}
     >
       <ChipSymbol glyph={glyph} size={MARK_SIZE.INLINE_GLYPH} color={iconColor} />
-      <Text numberOfLines={1} style={[styles.label, { color: colors.TEXT }]}>
+      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
         {label}
       </Text>
     </Press>
@@ -136,6 +139,7 @@ export function SlackGuestChip({
   readonly picture?: string | undefined;
 }) {
   const colors = useColors();
+  const stacked = useAccessibilitySize();
 
   return (
     <View style={[styles.chip, { backgroundColor: colors.FILL_STRONG }]}>
@@ -144,7 +148,7 @@ export function SlackGuestChip({
         size={MARK_SIZE.INLINE_GLYPH}
         colors={colors}
       />
-      <Text numberOfLines={1} style={[styles.label, { color: colors.TEXT }]}>
+      <Text numberOfLines={stacked ? undefined : 1} style={[styles.label, { color: colors.TEXT }]}>
         {name}
       </Text>
     </View>
