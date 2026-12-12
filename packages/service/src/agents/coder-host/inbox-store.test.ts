@@ -720,6 +720,13 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const hour = Duration.toMillis(Duration.hours(1));
         yield* post(agent, { title: "Deploy finished", body: "Staging is up.", key: "waits" });
         const waits = yield* post(agent, { ...SETTINGS, key: "waits" });
+
+        const notice = yield* post(agent, {
+          title: "Preview ready",
+          body: "Nothing to decide.",
+          key: "notice",
+        });
+
         const theirs = yield* post(agent, { ...SETTINGS, key: "teammate", addresseeId: teammate });
         const later = yield* post(agent, { ...SETTINGS, key: "later" });
         const due = yield* post(agent, { ...SETTINGS, key: "due" });
@@ -761,13 +768,68 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         assert.equal(counted, 2, "the reader's count");
         assert.equal(yield* inboxWaitingCount(teammate, now), 1, "the teammate's own ask");
 
-        const listedFor = (userId: string) =>
+        const readerTasks = yield* accountInboxTasks(reader);
+        const taskSummary = readerTasks.find((each) => each.taskId === agent.taskId);
+        assert.equal(
+          taskSummary?.toDo,
+          4,
+          "toDo counts open asks waiting on the reader, not notices",
+        );
+
+        const listedFor = (userId: string, itemId: string) =>
           Effect.map(accountWaitingItems(userId), (items) =>
-            items.some((each) => each.id === aside.id),
+            items.some((each) => each.id === itemId),
           );
 
-        assert.equal(yield* listedFor(reader), false, "off the reader's waiting list");
-        assert.equal(yield* listedFor(teammate), true, "still on the teammate's");
+        assert.equal(yield* listedFor(reader, aside.id), false, "off the reader's waiting list");
+        assert.equal(yield* listedFor(teammate, aside.id), true, "still on the teammate's");
+        assert.equal(yield* listedFor(reader, notice.id), false, "notice off the waiting list");
+        assert.equal(
+          (yield* accountWaitingStamps(reader)).some((each) => each.id === notice.id),
+          false,
+          "notice off the waiting stamps",
+        );
+
+        const secondTask = yield* startTask(reader, {
+          name: "Other workspace task",
+          repository: "acme/other",
+          githubAccess: GITHUB_ACCESS.APP,
+        });
+
+        const secondStarted = yield* createAgent(reader, {
+          taskId: secondTask.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/other",
+          githubAccess: GITHUB_ACCESS.APP,
+          descriptionSnapshot: "# Other workspace task\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        });
+
+        const secondAgent = {
+          userId: reader,
+          taskId: secondTask.id,
+          agentId: Option.getOrThrow(secondStarted).agent.id,
+        };
+
+        yield* post(secondAgent, {
+          title: "Other workspace notice",
+          body: "FYI only.",
+          key: "other-notice",
+        });
+        assert.equal(
+          yield* inboxWaitingCount(reader, now),
+          2,
+          "a notice in another workspace never inflates the account waiting count",
+        );
+        yield* post(secondAgent, { ...SETTINGS, key: "other-ask" });
+        assert.equal(
+          yield* inboxWaitingCount(reader, now),
+          3,
+          "an open ask in another workspace still counts across workspaces",
+        );
       }),
   );
 
