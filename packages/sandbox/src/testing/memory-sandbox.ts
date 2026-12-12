@@ -42,7 +42,7 @@ export function memorySandboxEntry(
     open: () => provider,
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
-    declared: { ports: [], stop: true, billed: false },
+    declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
   };
@@ -60,7 +60,7 @@ function memoryRegistry(
       {
         key: SANDBOX_PROVIDER.HOST,
         service: host,
-        declared: { ports: [], stop: true, billed: false },
+        declared: { ports: [], billed: false },
         arch: () => DEVICE_ARCH.ARM64,
         cloudPlaceable: false,
       },

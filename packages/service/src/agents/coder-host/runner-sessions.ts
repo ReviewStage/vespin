@@ -2878,14 +2878,22 @@ const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
     ),
   );
 
-const keptForChat = (sessionId: string, sandboxName: string, savedBefore: string | undefined) =>
+const keptForChat = (
+  machine: MachineLifecycle,
+  unheld: UnheldSandbox,
+  sandboxName: string,
+  savedBefore: string | undefined,
+) =>
   Effect.gen(function* () {
-    const savedAfter = (yield* recordedSandbox(sessionId))?.savedAs;
+    const savedAfter = (yield* recordedSandbox(unheld.sessionId))?.savedAs;
 
     if (savedAfter !== savedBefore) return false;
     const now = new Date(yield* Clock.currentTimeMillis);
 
-    return yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]);
+    if (!(yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]))) return false;
+    const after = yield* machine.findPlace(unheld.userId, unheld.sessionId);
+
+    return Option.isSome(after) && after.value.running !== undefined;
   }).pipe(Effect.orElseSucceed(() => false));
 
 const stoppedHolding = (
@@ -2959,7 +2967,7 @@ const stoppedHolding = (
           ),
         ).pipe(Effect.onError(() => runnerRestored));
 
-        if (!(yield* keptForChat(sessionId, sandboxName, savedBefore))) return true;
+        if (!(yield* keptForChat(machine, unheld, sandboxName, savedBefore))) return true;
         yield* runnerRestored;
 
         return false;

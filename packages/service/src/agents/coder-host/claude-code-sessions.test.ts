@@ -58,6 +58,7 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
 import { RUN_STATUS } from "@repo/features/turn-run";
 import {
+  PUT_AWAY,
   SANDBOX_LEASE_TTL,
   SANDBOX_STATUS,
   Sandbox,
@@ -647,17 +648,8 @@ const idledAndReleased = (agent: { readonly id: string; readonly conversationId:
 
 const SLOW_SNAPSHOT = Duration.seconds(45);
 
-const snapshotsSlowly = (reached: Deferred.Deferred<void>) => {
-  const slowed = (api: SandboxService): SandboxService => ({
-    ...api,
-    snapshot: (target) =>
-      Deferred.succeed(reached, undefined).pipe(
-        Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
-        Effect.andThen(api.snapshot(target)),
-      ),
-  });
-
-  return Layer.effect(
+const registrySlowed = (slowed: (api: SandboxService) => SandboxService) =>
+  Layer.effect(
     SandboxRegistry,
     Effect.map(SandboxRegistry, (registry) => ({
       ...registry,
@@ -665,7 +657,27 @@ const snapshotsSlowly = (reached: Deferred.Deferred<void>) => {
       open: (placement: SandboxPlacement) => Effect.map(registry.open(placement), slowed),
     })),
   );
-};
+
+const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
+  registrySlowed((api) => ({
+    ...api,
+    snapshot: (target) =>
+      Deferred.succeed(reached, undefined).pipe(
+        Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
+        Effect.andThen(api.snapshot(target)),
+      ),
+  }));
+
+const pausesSlowly = (reached: Deferred.Deferred<void>) =>
+  registrySlowed((api) => ({
+    ...api,
+    putAway: Effect.succeed(PUT_AWAY.PAUSE),
+    pause: (target) =>
+      Deferred.succeed(reached, undefined).pipe(
+        Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
+        Effect.andThen(api.pause(target)),
+      ),
+  }));
 
 const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
   Effect.gen(function* () {
@@ -2759,6 +2771,41 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(api.memory.state.snapshots.length, 1);
         assert.deepEqual([...api.memory.state.goneSnapshots], [api.memory.state.snapshots[0]?.id]);
         assert.ok(api.sandboxes.some((each) => each.name === recorded && !each.deleted));
+      }),
+  );
+
+  it.effect(
+    "a chat beat that lands while the sandbox pauses leaves it put away, its runner not restored",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdleOn({ pauses: true });
+        const reached = yield* Deferred.make<void>();
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+        const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
+
+        const putAway = yield* sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(Effect.provide(pausesSlowly(reached)), Effect.provide(provided), Effect.forkChild);
+
+        yield* Deferred.await(reached);
+        yield* withRecordedSandbox(sessionId, (name) => recordedSandboxBeat(name, beat)).pipe(
+          Effect.andThen(after.run),
+          Effect.provide(provided),
+        );
+        yield* TestClock.adjust(Duration.sum(SLOW_SNAPSHOT, Duration.seconds(1)));
+
+        const stopped = yield* Fiber.join(putAway);
+
+        const recorded = yield* withRecordedSandbox(sessionId, (name) => Effect.succeed(name)).pipe(
+          Effect.provide(provided),
+        );
+
+        assert.equal(stopped, true);
+        assert.ok(recorded);
+        assert.equal(api.memory.state.sandboxes.get(recorded)?.status, SANDBOX_STATUS.STOPPED);
       }),
   );
 

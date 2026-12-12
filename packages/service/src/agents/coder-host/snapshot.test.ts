@@ -149,6 +149,32 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
   );
 
   it.effect(
+    "a source paused on a provider that keeps no snapshots is resumed, its work copied, and the same sandbox left running",
+    (t) =>
+      Effect.gen(function* () {
+        const source = yield* checkoutFor(t);
+        writeFileSync(join(source.checkout, "invites.ts"), "export const ttl = 7;\n");
+        const sandbox = sourceSandbox(source, undefined, { pauses: true, keepsNoSnapshots: true });
+        const paused = sandbox.memory.state.sandboxes.get(SOURCE_SANDBOX.NAME);
+        assert.ok(paused !== undefined);
+        yield* sandbox.memory.service.pause({ name: paused.name, running: paused.running });
+
+        const outcome = yield* copy(sandbox);
+
+        assert.ok(outcome.copied);
+        assert.equal(
+          source.sh(source.remote, "git", "show", `${outcome.commit}:invites.ts`),
+          "export const ttl = 7;",
+        );
+        assert.equal(
+          (yield* sandbox.memory.service.get(SOURCE_SANDBOX.NAME))?.status,
+          SANDBOX_STATUS.RUNNING,
+        );
+        assert.deepEqual(sandbox.memory.state.deleted, []);
+      }),
+  );
+
+  it.effect(
     "a failed copy logs only the end of its stderr, on one line, with a token it printed redacted",
     (t) =>
       Effect.gen(function* () {

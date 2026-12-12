@@ -3,22 +3,14 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readAgentByKey } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { redactCredentials } from "@repo/features/credential-redaction";
-import {
-  type ListedSandbox,
-  SANDBOX_STATUS,
-  type SandboxRegistry,
-  type SandboxRunning,
-  scrubbedOutput,
-  UP_STATUSES,
-} from "@repo/sandbox";
+import { type SandboxRegistry, scrubbedOutput, UP_STATUSES } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../../github/github-app.js";
 import {
   agentSandboxOf,
-  isPutAway,
   isRecordedSandbox,
-  savedSandboxRunning,
+  recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
 import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
@@ -97,12 +89,6 @@ function printedCommits(
     : undefined;
 }
 
-function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
-  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-    ? { name: sandbox.name, running: sandbox.running }
-    : undefined;
-}
-
 function stderrTail(stderr: string): string {
   const line = redactCredentials(scrubbedOutput(stderr))
     .trim()
@@ -124,11 +110,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 
-    const running =
-      runningOf(sandbox) ??
-      ((yield* isPutAway(ask.sessionId, sandbox))
-        ? yield* savedSandboxRunning(ask.sessionId, sandbox)
-        : undefined);
+    const running = yield* recordedSandboxRunning(sandboxes, ask.sessionId, sandbox);
 
     if (running === undefined) {
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;

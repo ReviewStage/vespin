@@ -1,9 +1,21 @@
-import { DEFAULT_SANDBOX_PROVIDER, type DeviceArch, type SandboxProviderKey } from "@repo/wire";
+import {
+  DEFAULT_SANDBOX_PROVIDER,
+  type DeviceArch,
+  type SandboxProviderKey,
+} from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Context, type Duration, Effect, Layer } from "effect";
-import { computeSandbox } from "./compute-sandbox.js";
+import { capabilitiesOf, computeSandbox } from "./compute-sandbox.js";
 import type { SandboxService } from "./sandbox.js";
-import { type SandboxIds, SandboxUnavailable } from "./vocabulary.js";
+import {
+  PUT_AWAY,
+  type PutAway,
+  SANDBOX_CAPABILITY,
+  type SandboxCapability,
+  type SandboxIds,
+  SandboxUnavailable,
+  SandboxUnsupported,
+} from "./vocabulary.js";
 
 export const SANDBOX_PLACEMENT = {
   CLOUD: "cloud",
@@ -27,7 +39,6 @@ export type SandboxPlacement = CloudPlacement | DevicePlacement;
 
 export interface SandboxProviderDeclared {
   readonly ports: readonly number[];
-  readonly stop: boolean;
   readonly billed: boolean;
 }
 
@@ -36,6 +47,7 @@ interface SandboxEntryTerms {
   readonly declared: SandboxProviderDeclared;
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
+  readonly putAway?: PutAway;
 }
 
 export interface SandboxProviderEntry extends SandboxEntryTerms {
@@ -96,6 +108,7 @@ function openedOver(
     lifetime: options.unextendedCap,
     ids: entry.ids,
     vcpus: entry.vcpus,
+    putAway: entry.putAway,
   });
 }
 
@@ -173,12 +186,52 @@ export function guardedSandboxRegistry(
   };
 }
 
+function probedPlacement(entry: SandboxProviderEntry): SandboxPlacement {
+  return entry.cloudPlaceable
+    ? { kind: SANDBOX_PLACEMENT.CLOUD, provider: entry.key, organizationId: "" }
+    : {
+        kind: SANDBOX_PLACEMENT.DEVICE,
+        provider: entry.key,
+        userId: "",
+        deviceId: "",
+      };
+}
+
+const PREFERENCE_NEEDS = {
+  [PUT_AWAY.SNAPSHOT]: SANDBOX_CAPABILITY.SNAPSHOT,
+  [PUT_AWAY.PAUSE]: SANDBOX_CAPABILITY.PAUSE,
+} as const satisfies Record<PutAway, SandboxCapability>;
+
+function preferenceRefused(entry: SandboxProviderEntry): SandboxCapability | undefined {
+  if (entry.putAway === undefined) return undefined;
+  const needs = PREFERENCE_NEEDS[entry.putAway];
+
+  return capabilitiesOf(entry.open(probedPlacement(entry)))[needs] ? undefined : needs;
+}
+
+export function putAwayChecked(
+  entries: readonly SandboxRegistryEntry[],
+): Effect.Effect<readonly SandboxRegistryEntry[], SandboxUnsupported> {
+  for (const entry of entries) {
+    const capability = "service" in entry ? undefined : preferenceRefused(entry);
+
+    if (capability !== undefined) {
+      return Effect.fail(new SandboxUnsupported({ capability, provider: entry.key }));
+    }
+  }
+
+  return Effect.succeed(entries);
+}
+
 export function sandboxRegistryLayer<E, R>(
   entries: Effect.Effect<readonly SandboxRegistryEntry[], E, R>,
   options: SandboxRegistryOptions,
 ): Layer.Layer<SandboxRegistry, E, R> {
   return Layer.effect(
     SandboxRegistry,
-    Effect.map(entries, (built) => sandboxRegistry(built, options)),
+    entries.pipe(
+      Effect.flatMap((built) => Effect.orDie(putAwayChecked(built))),
+      Effect.map((built) => sandboxRegistry(built, options)),
+    ),
   );
 }
