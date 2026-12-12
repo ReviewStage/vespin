@@ -602,15 +602,11 @@ function CredentialPasteSteps({
         required
           ? {
               title: WORDS.ENTER_BASE_URL,
-              body: (done) =>
-                baseUrlField((value) => {
-                  if (gatewayBaseUrlWritten(value, true).state === GATEWAY_BASE_URL_STATE.SET) {
-                    done();
-                  }
-                }),
+              body: () => baseUrlField(() => undefined),
             }
           : kind.first
       }
+      firstDone={required ? !missing : undefined}
       fieldRef={field}
       label={throughGateway ? WORDS.AUTH_TOKEN : kind.label}
       placeholder={throughGateway ? "" : kind.placeholder}

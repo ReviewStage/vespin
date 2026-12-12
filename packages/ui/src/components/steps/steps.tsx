@@ -102,6 +102,7 @@ export function PasteSteps({
   onSave,
   onEscape,
   beforeField,
+  firstDone: firstDoneHeld,
 }: {
   first: PasteFirstStep;
   fieldRef?: Ref<HTMLInputElement> | undefined;
@@ -118,8 +119,10 @@ export function PasteSteps({
   onSave: (value: string) => void;
   onEscape?: (() => void) | undefined;
   beforeField?: ReactNode;
+  firstDone?: boolean | undefined;
 }): React.JSX.Element {
-  const [firstDone, setFirstDone] = useState(false);
+  const [firstDoneOnce, setFirstDone] = useState(false);
+  const firstDone = firstDoneHeld ?? firstDoneOnce;
 
   const status: SecretFieldStatus | undefined = accepted
     ? SECRET_FIELD_STATUS.ACCEPTED
