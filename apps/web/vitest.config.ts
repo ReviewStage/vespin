@@ -31,6 +31,7 @@ export default defineConfig({
       },
       {
         extends: true,
+        optimizeDeps: { entries: ["tests/**/*.browser.test.ts"] },
         test: {
           name: "web-browser",
           include: ["tests/**/*.browser.test.ts"],

@@ -1,0 +1,232 @@
+@import "@fontsource/instrument-serif/latin-400.css";
+@import "@fontsource/instrument-serif/latin-400-italic.css";
+
+.flight {
+  --ui-color-ground: var(--ui-flight-paper);
+  --ui-display-wordmark-size: var(--ui-flight-brand);
+  --ui-control-radius: var(--ui-radius-full);
+  --ui-color-border-strong: color-mix(in srgb, var(--ui-color-text) 42%, transparent);
+  color: var(--ui-color-text);
+  background: var(--ui-flight-paper);
+  font-family: var(--ui-font-sans);
+}
+
+.flight-width {
+  width: min(86%, var(--ui-flight-max));
+  margin-inline: auto;
+}
+
+.flight-mast,
+.flight footer {
+  container-type: inline-size;
+}
+
+.flight footer {
+  padding-block: var(--ui-space-40);
+}
+
+.flight header {
+  padding-block: var(--ui-space-16);
+  border-bottom: 1px solid var(--ui-color-border-strong);
+}
+
+.flight-poster {
+  position: relative;
+  background: var(--ui-flight-sky);
+  isolation: isolate;
+  padding-block: max(var(--ui-space-64), 6vw) 15vw;
+  min-height: 53vw;
+}
+
+.flight-poster img {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  width: 100%;
+  height: auto;
+  filter: saturate(0.77) brightness(1.05);
+  mask-image: linear-gradient(to bottom, transparent, currentColor 2%);
+}
+
+.flight h1,
+.flight-example h2,
+.flight-close h2 {
+  font-family: "Instrument Serif", serif;
+  font-size: var(--ui-flight-subtitle);
+  font-weight: var(--ui-weight-regular);
+  letter-spacing: -0.035em;
+  line-height: 1;
+}
+
+.flight h1 {
+  font-size: var(--ui-flight-title);
+  line-height: 0.95;
+  margin-block: var(--ui-space-24);
+}
+
+.flight main p {
+  font-size: var(--ui-flight-lead);
+  line-height: 1.5;
+  max-width: 40ch;
+  text-wrap: pretty;
+}
+
+.flight-agents h2,
+.flight-log h3,
+.flight-source {
+  font-family: var(--ui-font-mono);
+  font-size: var(--ui-flight-label);
+  font-weight: var(--ui-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.flight-source,
+.flight-actions,
+.flight-agents span,
+.flight-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-10);
+}
+
+.flight-source::before {
+  content: "";
+  width: var(--ui-space-10);
+  aspect-ratio: 1;
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-flight-sun);
+}
+
+.flight-actions {
+  margin-top: var(--ui-space-32);
+  flex-wrap: wrap;
+}
+
+.flight-mast {
+  background: var(--ui-flight-sky);
+}
+
+.flight-agents {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: var(--ui-space-40);
+  border-bottom: 1px solid var(--ui-color-border-strong);
+}
+
+.flight-agents span {
+  font-size: var(--ui-display-lead-size);
+  font-weight: var(--ui-weight-semibold);
+  letter-spacing: -0.03em;
+}
+
+.flight-agents svg {
+  width: var(--ui-space-24);
+  height: var(--ui-space-24);
+  filter: grayscale(1);
+}
+
+.flight-example {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7vw;
+  padding-block: var(--ui-space-96);
+}
+
+.flight-example h2 {
+  margin-block: var(--ui-space-32) var(--ui-space-16);
+  text-wrap: balance;
+}
+
+.flight-log {
+  padding: var(--ui-space-32);
+  background: color-mix(in srgb, var(--ui-color-text) 5%, transparent);
+}
+
+.flight-log div {
+  margin-top: var(--ui-space-24);
+  padding-top: var(--ui-space-20);
+  border-top: 1px solid var(--ui-color-border-strong);
+}
+
+.flight main .flight-log p {
+  font-size: var(--ui-display-lead-size-narrow);
+  margin-top: var(--ui-space-6);
+}
+
+.flight-close {
+  padding-block: var(--ui-space-64);
+  background: color-mix(in srgb, var(--ui-flight-sun) 12%, transparent);
+  text-align: center;
+}
+
+.flight-close .flight-actions {
+  justify-content: center;
+  margin-bottom: var(--ui-space-24);
+}
+
+@media (max-width: 65rem) {
+  .flight-poster {
+    padding-top: var(--ui-space-40);
+  }
+
+  .flight main .flight-poster p {
+    max-width: 39vw;
+  }
+
+  .flight-actions {
+    --ui-control-inset: var(--ui-space-12);
+  }
+}
+
+@media (max-width: 54rem) {
+  .flight-width {
+    width: 90%;
+  }
+
+  .flight-poster {
+    --ui-flight-title: var(--ui-flight-title-narrow);
+    padding-bottom: calc(84vw + var(--ui-space-32));
+    text-align: center;
+    overflow: hidden;
+  }
+
+  .flight-poster img {
+    width: 168%;
+    max-width: none;
+    left: auto;
+  }
+
+  .flight main .flight-poster p {
+    margin-inline: auto;
+    max-width: 38ch;
+  }
+
+  .flight-label {
+    display: flex;
+    justify-content: center;
+  }
+
+  .flight-actions {
+    justify-content: center;
+    gap: var(--ui-space-6);
+  }
+
+  .flight-agents,
+  .flight-example {
+    display: grid;
+    gap: var(--ui-space-24);
+    grid-template-columns: 1fr;
+    padding-block: var(--ui-space-40);
+  }
+
+  .flight-agents {
+    grid-template-columns: 1fr 1fr;
+    justify-items: center;
+  }
+
+  .flight-agents h2 {
+    grid-column: 1 / -1;
+  }
+}
