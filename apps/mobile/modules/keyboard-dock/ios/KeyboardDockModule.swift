@@ -540,11 +540,13 @@ final class KeyboardDeckView: ExpoView {
         slot.layoutIfNeeded()
       }
       for cardHost in slot.subviews {
+        let isSwipeCard = String(describing: type(of: cardHost)) == "SwipeCardView"
+        guard isSwipeCard || slot.subviews.count == 1 else { continue }
         if cardHost.frame != deckBounds {
           cardHost.frame = deckBounds
           cardHost.layoutIfNeeded()
         }
-        guard String(describing: type(of: cardHost)) == "SwipeCardView" else { continue }
+        guard isSwipeCard else { continue }
         if let card = cardHost.subviews.first,
           let content = card.subviews.first,
           let face = content.subviews.first,
