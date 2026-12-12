@@ -173,9 +173,12 @@ appId: dev.vespin.ios
 - tapOn:
     id: "catch-up-pill"
 - extendedWaitUntil:
-    visible: "Couldn't do it"
+    visible: "Open thread"
     timeout: 10000
-- tapOn: "Couldn't do it"
+- tapOn:
+    text: "Couldn't do it"
+    above:
+      text: "Mark done"
 - extendedWaitUntil:
     visible: "7 left"
     timeout: 10000
