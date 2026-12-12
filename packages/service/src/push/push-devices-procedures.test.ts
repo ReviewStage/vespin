@@ -80,7 +80,7 @@ function post(
   });
 }
 
-const IOS_AT_11 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "11" };
+const IOS_AT_21 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "21" };
 
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
 
@@ -105,9 +105,9 @@ it.layer(getTestDB())("the push devices route", (it) => {
         const versionsOf = (userId: string) =>
           Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.apiVersion));
 
-        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_11)), DONE);
+        assert.deepEqual(yield* ask(post(REGISTER_PATH, owner, phone, IOS_AT_21)), DONE);
         assert.deepEqual(yield* phonesOf(owner), [phone.token.toLowerCase()]);
-        assert.deepEqual(yield* versionsOf(owner), [11]);
+        assert.deepEqual(yield* versionsOf(owner), [21]);
 
         assert.deepEqual(yield* ask(post(REGISTER_PATH, other, phone)), DONE);
         assert.deepEqual(yield* phonesOf(owner), []);
