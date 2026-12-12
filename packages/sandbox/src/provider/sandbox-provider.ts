@@ -48,7 +48,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
 
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   key: SANDBOX_PROVIDER.INSTABOX,
-  open: () => instabox({}),
+  open: () => instabox({ vault: false }),
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,
   vcpusOf: instaboxVcpusOf,
