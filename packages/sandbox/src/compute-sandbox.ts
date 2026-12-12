@@ -173,6 +173,7 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
   [SANDBOX_CALL.NETWORK_POLICY]: "web/sandboxNetworkPolicy",
   [SANDBOX_CALL.RESUME]: "web/sandboxResume",
+  [SANDBOX_CALL.VOLUME]: "web/sandboxVolume",
 } as const satisfies Record<SandboxCall, string>;
 
 class Refused extends Data.TaggedError("Refused")<{
@@ -264,6 +265,7 @@ export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapab
       provider.sizes.list().some((resolution) => resolution.status === "supported"),
     pause: provider.instances.pause !== undefined,
     stdin,
+    volumes: provider.volume !== undefined,
   };
 }
 
@@ -352,6 +354,8 @@ export interface SandboxFileBytes {
   ) => Promise<Uint8Array | undefined>;
 }
 
+export type SandboxVolumeReader = (name: string) => Promise<boolean>;
+
 export type SnapshotSourceReader = (instance: ProviderInstance) => string | undefined;
 
 export interface SnapshotProgressRead {
@@ -402,6 +406,7 @@ export interface ComputeSandboxConfig {
   readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
   readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
+  readonly volumeStands?: SandboxVolumeReader | undefined;
 }
 
 const ROUTE_TOKEN_PARAMETER = "_token";
@@ -553,6 +558,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       metadata: { ...ask.tags },
       ...(sized ? { sizeClass } : undefined),
       ...(capped === undefined ? lifetimeAsk() : { timeout: Duration.toMillis(capped) }),
+      ...(ask.volumes === undefined || ask.volumes.length === 0
+        ? undefined
+        : { volumes: ask.volumes.map(({ volume, at }) => ({ volume, mountPath: at })) }),
     };
   };
 
@@ -572,6 +580,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
       if ("snapshotId" in ask.from && !capabilities.snapshot) {
         return yield* unsupported(call, SANDBOX_CAPABILITY.SNAPSHOT);
+      }
+
+      if (ask.volumes !== undefined && ask.volumes.length > 0 && !capabilities.volumes) {
+        return yield* unsupported(call, SANDBOX_CAPABILITY.VOLUMES);
       }
 
       return yield* Effect.uninterruptibleMask((restore) =>
@@ -619,6 +631,21 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.flatMap(unmade(instanceId), (gone) =>
       Effect.fail(gone ? refused : new LeftBehind({ refused, instanceId })),
     );
+
+  const volumes = Effect.fromNullishOr(provider.volume).pipe(
+    Effect.mapError(() => unsupported(SANDBOX_CALL.VOLUME, SANDBOX_CAPABILITY.VOLUMES)),
+  );
+
+  const volumeStands = (name: string) =>
+    Effect.flatMap(volumes, (manager) => {
+      const read = config.volumeStands;
+
+      return read === undefined
+        ? called(SANDBOX_CALL.VOLUME, () => manager.get(name)).pipe(
+            Effect.map((found) => found !== null),
+          )
+        : called(SANDBOX_CALL.VOLUME, () => read(name));
+    });
 
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
@@ -1077,6 +1104,22 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ),
       ),
     touch: (name, bound = {}) => neutral(touched(name, bound)),
+    volumeStands: (name) => neutral(volumeStands(name)),
+    deleteVolume: (name) =>
+      neutral(
+        Effect.flatMap(volumes, (manager) =>
+          called(SANDBOX_CALL.VOLUME, () => manager.delete(name)),
+        ).pipe(Effect.catchIf(isGone, () => Effect.void)),
+      ),
+    volumeNames: neutral(
+      Effect.flatMap(volumes, (manager) =>
+        called(SANDBOX_CALL.VOLUME, () => manager.list()).pipe(
+          Effect.map((listed) =>
+            listed.flatMap((each) => (each.name === undefined ? [] : [each.name])),
+          ),
+        ),
+      ),
+    ),
   };
 }
 

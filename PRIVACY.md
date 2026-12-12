@@ -184,7 +184,9 @@ storage shortly after. Sandboxes and drives are deleted shortly after an agent
 is archived, or after 7 days of inactivity; if a cleanup fails, a copy may
 remain. Where a sandbox provider keeps snapshots, an agent's sandbox put away
 after a turn is kept as a snapshot of its disk until it expires, the agent's
-next put-away replaces it, or the agent's sandbox is deleted.
+next put-away replaces it, or the agent's sandbox is deleted. A drive still
+holding an agent's checkout is kept until that checkout is moved onto its
+sandbox's disk and snapshotted, or the agent or its workspace is deleted.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to

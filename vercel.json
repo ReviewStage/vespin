@@ -276,6 +276,10 @@
           "dest": "/api/default.js?route=ios/app-site-association"
         },
         {
+          "src": "/api/maintenance/orphaned-drives",
+          "dest": "/api/default.js?route=maintenance/orphaned-drives"
+        },
+        {
           "src": "/api/maintenance/provider-keys-rewrap",
           "dest": "/api/default.js?route=maintenance/provider-keys-rewrap"
         },
