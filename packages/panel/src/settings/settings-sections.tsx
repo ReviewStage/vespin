@@ -226,7 +226,7 @@ const SETTINGS_SECTIONS = {
     page: SETTINGS_VIEW.USAGE,
     head: "Where tokens went",
     words:
-      "usage breakdown tokens by model repository repositories repo agent agents top member members people input output cached turns agents started pull requests merged prs",
+      "usage breakdown tokens by model repository repositories repo source sources interactive manager managers automation automations agent agents top member members people input output cached turns agents started pull requests merged prs",
     drawn: workspaceShown,
   },
   [SECTION.USAGE_ACTIVITY]: {

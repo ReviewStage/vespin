@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import type { BillingActivityAnswer, BillingTokensAnswer } from "@repo/features/billing-wire";
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingTokensAnswer,
+} from "@repo/features/billing-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import {
   WORKSPACE_ROLE,
@@ -101,6 +105,44 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
               inputTokens: 40_000,
               outputTokens: 10_000,
               cachedInputTokens: 20_000,
+            },
+          ],
+    sources:
+      userId === "user-theo"
+        ? [
+            {
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              agents: 2,
+              turns: 4,
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+          ]
+        : [
+            {
+              source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+              agents: 5,
+              turns: 8,
+              inputTokens: 32_000,
+              outputTokens: 8_000,
+              cachedInputTokens: 16_000,
+            },
+            {
+              source: BILLING_TOKEN_SOURCE.MANAGER,
+              agents: 1,
+              turns: 2,
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
+            },
+            {
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              agents: 2,
+              turns: 4,
+              inputTokens: 8_000,
+              outputTokens: 2_000,
+              cachedInputTokens: 4_000,
             },
           ],
     agents:
@@ -271,4 +313,52 @@ test("a non-manager member sees no person filter", async () => {
   });
 
   expect(container.querySelector('button[aria-label^="Person:"]')).toBeNull();
+});
+
+test("shows the Source breakdown tab and updates it when filtered by person", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("60K");
+  });
+
+  const sourceTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Source",
+  );
+
+  expect(sourceTab).toBeDefined();
+  act(() => sourceTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Interactive");
+    expect(container.textContent).toContain("Managers");
+    expect(container.textContent).toContain("Automations");
+    expect(container.textContent).toContain("5 agents · 8 turns");
+    expect(container.textContent).toContain("1 Manager · 2 turns");
+    expect(container.textContent).toContain("2 agents · 4 turns");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Automations");
+    expect(container.textContent).not.toContain("Interactive");
+    expect(container.textContent).not.toContain("Managers");
+  });
 });
