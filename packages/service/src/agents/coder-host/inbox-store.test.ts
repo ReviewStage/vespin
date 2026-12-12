@@ -790,10 +790,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
           "notice off the waiting stamps",
         );
 
-        const secondTask = yield* startTask(reader, {
+        const secondWorkspaceId = yield* openWorkspace(reader);
+        assert.notEqual(secondWorkspaceId, workspaceId, "a distinct second workspace");
+
+        const secondTask = yield* createTask(reader, {
           name: "Other workspace task",
           repository: "acme/other",
           githubAccess: GITHUB_ACCESS.APP,
+          organizationId: secondWorkspaceId,
         });
 
         const secondStarted = yield* createAgent(reader, {

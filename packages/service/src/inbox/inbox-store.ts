@@ -3703,6 +3703,10 @@ function waitingOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${ASKING} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 
+function openOnReader(userId: string): SQL<boolean> {
+  return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
+}
+
 export function askedOrAnsweredBy(userId: string): SQL<boolean> {
   return sql<boolean>`(${WAITS_ON} = ${userId} or ${inboxItem.answeredBy} = ${userId})`;
 }
@@ -4205,7 +4209,7 @@ const handOffItem = SqlSchema.findOneOption({
           and(
             eq(inboxItem.id, itemId),
             itemVisibleTo(userId),
-            waitingOnReader(userId),
+            openOnReader(userId),
             eq(inboxItem.revision, revision),
             itemMovesTo(INBOX_STATUS.CLOSED),
           ),
