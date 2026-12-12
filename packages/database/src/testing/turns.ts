@@ -170,3 +170,34 @@ export const takeRelayedLine = (
       ...senderColumns({ agent: line.sender }),
     });
   });
+
+export const takeAutomationLine = (
+  target: { readonly userId: string; readonly conversationId: string },
+  line: {
+    readonly automation: string;
+    readonly automationId?: string;
+    readonly turnId: string | null;
+    readonly origins: readonly string[];
+  },
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    written += 1;
+    const at = new Date(written * 1_000);
+
+    yield* db.insert(messages).values({
+      ...target,
+      seq: written,
+      turnId: line.turnId,
+      clientId: randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: TEST_LINE_WORDS }],
+      metadata: { channel: MESSAGE_CHANNEL.AUTOMATION, origins: line.origins },
+      placedAt: at,
+      finishedAt: at,
+      ...senderColumns({
+        automation: line.automation,
+        ...(line.automationId === undefined ? undefined : { automationId: line.automationId }),
+      }),
+    });
+  });

@@ -47,9 +47,15 @@ import {
   withAttachmentUploads,
 } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
+import {
+  type AgentCall,
+  agentToolRejected,
+  callerAgent,
+  FROM_MESSAGE_INPUT,
+} from "../agent-tools.js";
 import { experimentsOnIn } from "../workspace-experiment-on.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../workspace-mcp/sandbox-door.js";
+import { causeOfChatAsk } from "./from-message.js";
 import {
   askWords,
   INBOX_REFUSAL,
@@ -102,6 +108,7 @@ const SEND_TO_USER_INPUT = Schema.Struct({
   to: inboxThreadPostInputSchema.fields.to,
   title: inboxThreadPostInputSchema.fields.title,
   replaces: inboxThreadPostInputSchema.fields.replaces,
+  fromMessage: FROM_MESSAGE_INPUT,
 });
 
 const readInput = Schema.decodeUnknownResult(SEND_TO_USER_INPUT);
@@ -394,7 +401,7 @@ export function sentToUser(
   }
 
   const target = { userId: manager.userId, conversationId: manager.conversationId };
-  const { text, thread_ts: threadTs, ask, to, title, replaces } = send;
+  const { text, thread_ts: threadTs, ask, to, title, replaces, fromMessage } = send;
 
   if (ask === undefined && (to !== undefined || title !== undefined)) {
     return Effect.succeed(agentToolRejected(SEND_TO_USER_REFUSAL.UNASKED));
@@ -435,6 +442,15 @@ export function sentToUser(
 
     if (standing !== undefined) {
       return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(standing));
+    }
+
+    const askCause =
+      ask === undefined || askedBefore
+        ? undefined
+        : yield* causeOfChatAsk(manager, { threadTs, fromMessage });
+
+    if (askCause !== undefined && Result.isFailure(askCause)) {
+      return agentToolRejected(SEND_TO_USER_REFUSAL.ASK_REFUSED(askCause.failure));
     }
 
     const asked =
@@ -493,7 +509,14 @@ export function sentToUser(
     };
 
     const posted =
-      asked === undefined ? undefined : yield* postChatAsk(poster, written.id, asked.success);
+      asked === undefined
+        ? undefined
+        : yield* postChatAsk(
+            poster,
+            written.id,
+            asked.success,
+            askCause === undefined ? undefined : askCause.success,
+          );
 
     const inSlack =
       written.threadRoot !== null &&

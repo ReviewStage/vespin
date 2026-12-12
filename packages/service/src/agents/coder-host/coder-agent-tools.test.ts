@@ -1036,7 +1036,7 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   );
 });
 
-test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it came from, the one it names or else the latest its turn took, and a coding agent's record none", async () => {
+test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
   const { workspaceId, plans: tasks, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -1076,11 +1076,19 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
     return answer.task.id;
   };
 
+  const unnamedTask = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Seat limits", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make-Seat limits-unnamed",
+  );
+
+  assert.equal(unnamedTask.status, ACTION_RESULT_STATUS.REJECTED, JSON.stringify(unnamedTask));
+
   const madeTasks = [
     await made(call, "Flaky inbox-store test", "a1a1a1a1"),
     await made(call, "Remind picker", "b2b2b2b2"),
     await made(call, "iOS drafts", "c3c3c3c3"),
-    await made(call, "Seat limits", undefined),
+    await made(call, "Seat limits", "none"),
     await made(coder, "Invite copy", "a1a1a1a1"),
   ];
 
@@ -1101,7 +1109,7 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
 
   const managerMade = await call(
     AGENT_TOOL.CREATE_MANAGER,
-    { name: "Release manager", model: OPUS, effort: "low" },
+    { name: "Release manager", model: OPUS, effort: "low", fromMessage: "c3c3c3c3" },
     "make-manager",
   );
 
@@ -1138,11 +1146,11 @@ test("a Manager's create_task, start_agent, and create_manager each record the m
         from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
         from("b2b2b2b2", FROM_MESSAGE_HOW.NAMED),
         from("c3c3c3c3", FROM_MESSAGE_HOW.NAMED),
-        from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+        null,
         null,
       ],
       agent: from("a1a1a1a1", FROM_MESSAGE_HOW.NAMED),
-      manager: from("c3c3c3c3", FROM_MESSAGE_HOW.INFERRED),
+      manager: from("c3c3c3c3", FROM_MESSAGE_HOW.NAMED),
     },
   );
 });
