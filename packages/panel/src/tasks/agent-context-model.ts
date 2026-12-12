@@ -91,7 +91,7 @@ export function contextRows(context: AgentContext, brief: AgentBrief | undefined
       tokens: toolDefinitionTokens,
       estimated: true,
     },
-  ];
+  ].filter((row) => row.tokens > 0);
 
   if (briefTokens !== undefined) {
     rows.push({
