@@ -115,6 +115,8 @@ export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
 
 export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AWAY_GRACE);
 
+export const SANDBOX_UNEXTENDED_LIFETIME = Duration.hours(5);
+
 export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
 function loggedIfUnconfirmed<R>(

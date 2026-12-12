@@ -397,6 +397,7 @@ export interface ComputeSandboxConfig {
   readonly vcpus: SandboxVcpus;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly lifetimeCap?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
   readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
@@ -541,7 +542,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     const source = "snapshotId" in ask.from ? { snapshotId: ask.from.snapshotId } : {};
     const restoring = "snapshotId" in source;
     const sized = sizeClass !== undefined && (!restoring || sizeHeld(sizeClass, source));
-    const capped = ask.lifetime ?? (capabilities.extendTimeout ? undefined : config.lifetime);
+
+    const capped =
+      ask.lifetime ?? (capabilities.extendTimeout ? config.lifetimeCap : config.lifetime);
 
     return {
       name: ask.label,
