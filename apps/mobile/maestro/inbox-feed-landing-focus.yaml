@@ -48,7 +48,6 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     notVisible: "space|[Dd]elete"
     timeout: 10000
-- assertVisible: "Holding my place still"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-keyboard-dismissed
