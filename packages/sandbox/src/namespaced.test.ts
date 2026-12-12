@@ -79,6 +79,7 @@ it.effect(
         records: {
           holds: () => Effect.succeed(true),
           record: () => Effect.fail(new SandboxUnavailable({ retryable: true })),
+          forget: () => Effect.void,
         },
       });
 
