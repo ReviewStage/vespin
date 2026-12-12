@@ -45,6 +45,7 @@ import {
 } from "@repo/ui";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
@@ -358,7 +359,9 @@ function ViewerVideo({ file, phone }: { file: FileChip; phone: boolean }): React
             : "attachment-viewer-step-rail flex min-h-0 flex-none flex-col border-l border-border bg-surface py-item-gap"
         }
       >
-        <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+        <ReplayPrivate>
+          <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+        </ReplayPrivate>
       </aside>
     </div>
   );

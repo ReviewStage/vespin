@@ -100,11 +100,15 @@ describe("PictureBlock chaptered video", () => {
     expect(host.textContent).toContain("Accept invite");
     expect(host.textContent).toContain("Shows pending badge");
 
+    const video = host.querySelector("video");
+    expect(video).not.toBeNull();
+
     const buttons = [...host.querySelectorAll("button")];
     const acceptStep = buttons.find((button) => button.textContent?.includes("Click accept link"));
     expect(acceptStep).toBeDefined();
     act(() => acceptStep?.click());
 
     expect(acceptStep?.getAttribute("aria-current")).toBe("true");
+    expect(video?.currentTime).toBe(1.2);
   });
 });
