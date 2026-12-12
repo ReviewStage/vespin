@@ -17,8 +17,14 @@ env:
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible: "Not ranked yet.*"
 - takeScreenshot: inbox-priority
+- scrollUntilVisible:
+    element: "Not ranked yet.*"
+    direction: DOWN
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-priority-unranked
 - scrollUntilVisible:
     element: "Later · Batched.*"
     direction: DOWN
