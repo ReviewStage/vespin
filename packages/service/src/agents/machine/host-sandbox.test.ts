@@ -273,7 +273,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const before = yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* TestClock.adjust(Duration.seconds(1));
       yield* answeredUntilDone(api.pause(before), answering);
-      const resumed = yield* answeredUntilDone(api.resume(ask.label), answering);
+      const resumed = yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* answeredUntilDone(api.pause(before), answering);
       const afterStale = mac.vms.get(ask.label);
 
@@ -325,10 +325,8 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* answeredUntilDone(api.pause(opened), answering);
       mac.vms.delete(ask.label);
-      const resumed = yield* Effect.result(answeredUntilDone(api.resume(ask.label), answering));
       const reopened = yield* answeredUntilDone(openedOn(api, ask), answering);
 
-      assert.equal(Result.isFailure(resumed) && resumed.failure._tag, "SandboxGone");
       assert.equal(reopened.running, "vmm-2");
       assert.equal(mac.vms.get(ask.label), SANDBOX_VM_STATE.RUNNING);
       assert.deepEqual(
@@ -336,7 +334,6 @@ it.layer(getTestDB())("a host sandbox", (it) => {
         [
           SANDBOX_REQUEST_KIND.CREATE,
           SANDBOX_REQUEST_KIND.PAUSE,
-          SANDBOX_REQUEST_KIND.RESUME,
           SANDBOX_REQUEST_KIND.RESUME,
           SANDBOX_REQUEST_KIND.CREATE,
         ],
@@ -450,7 +447,7 @@ it.layer(getTestDB())("a host sandbox", (it) => {
       const opened = yield* answeredUntilDone(openedOn(api, ask), answering);
       yield* answeredUntilDone(api.pause(opened), answering);
       const away = mac.vms.get(ask.label);
-      const woken = yield* answeredUntilDone(api.resume(ask.label), answering);
+      const woken = yield* answeredUntilDone(openedOn(api, ask), answering);
 
       assert.equal(away, SANDBOX_VM_STATE.STOPPED);
       assert.equal(woken.running, "vmm-2");

@@ -11,6 +11,7 @@ import {
 import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { causeKind } from "@repo/runtime/effect";
 import {
+  isRefusedForGood,
   Sandbox,
   type SandboxRunning,
   type SandboxService,
@@ -30,10 +31,14 @@ import {
   COPY_OUTCOME,
   COPY_STATE,
   type CopyOutcome,
+  type CopyPace,
   copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
+  copyPaced,
+  copyPaceFrom,
   copyProgress,
+  copyStalled,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -51,19 +56,20 @@ import {
 } from "./workspace-drive.js";
 import {
   DRIVE_BASE_MISSING,
+  DRIVE_BUILD_BOUNDS,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "./workspace-drive-build-vocabulary.js";
 
 const DRIVE_BUILD = {
   RENEW_AFTER: Duration.minutes(45),
-  ROUND_LIMIT: Duration.hours(6),
   REFRESH_AFTER: Duration.hours(20),
 } as const;
 
 const DRIVE_FAILURE = {
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
+  STALLED: "the copy stopped making progress before it copied the repository",
   UNSAID: "git said nothing",
 } as const;
 
@@ -105,6 +111,7 @@ export interface DriveRound {
   readonly copies: readonly DriveCopyRepository[];
   readonly startedAt: number;
   readonly credentialsAt: number;
+  readonly pace: CopyPace;
   readonly recorded: readonly string[];
   readonly landed: readonly string[];
   readonly done: boolean;
@@ -404,6 +411,7 @@ export const driveRoundStarted = Effect.fn("web/driveRoundStarted")(function* (
     copies,
     startedAt: now,
     credentialsAt: now,
+    pace: copyPaceFrom(now),
     recorded: [],
     landed: [],
     done: false,
@@ -420,6 +428,12 @@ const outcomesFailed = (workspaceId: string, outcomes: readonly CopyOutcome[]) =
         : [],
     ),
   );
+
+function unfinishedReason(overran: boolean, stalled: boolean): string {
+  if (overran) return DRIVE_FAILURE.OVERRAN;
+
+  return stalled ? DRIVE_FAILURE.STALLED : DRIVE_FAILURE.DIED;
+}
 
 export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
   builder: DriveBuilder,
@@ -457,23 +471,28 @@ export const driveRoundPolled = Effect.fn("web/driveRoundPolled")(function* (
 
   yield* outcomesFailed(builder.workspaceId, fresh);
   const settled = new Set([...round.recorded, ...fresh.map((each) => each.folder)]);
-  const overran = now - round.startedAt >= Duration.toMillis(DRIVE_BUILD.ROUND_LIMIT);
-  const ended = progress.state !== COPY_STATE.RUNNING || overran;
+  const pace = copyPaced(round.pace, progress, now);
+  const overran = now - round.startedAt >= Duration.toMillis(DRIVE_BUILD_BOUNDS.ROUND_LIMIT);
+  const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
+  const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
 
   if (ended && progress.state !== COPY_STATE.DONE) {
+    const reason = unfinishedReason(overran, stalled);
+
     yield* failuresRecorded(
       builder.workspaceId,
       round.copies.flatMap((copy) =>
-        settled.has(copy.folder)
-          ? []
-          : [{ folder: copy.folder, reason: overran ? DRIVE_FAILURE.OVERRAN : DRIVE_FAILURE.DIED }],
+        settled.has(copy.folder) ? [] : [{ folder: copy.folder, reason }],
       ),
     );
   }
 
+  if (overran || stalled) yield* copiesCleared(api, runningOf(builder));
+
   return {
     ...round,
     credentialsAt: renewed ? now : round.credentialsAt,
+    pace,
     recorded: [...settled],
     landed: [
       ...round.landed,
@@ -555,12 +574,11 @@ export const driveBuildClosed = Effect.fn("web/driveBuildClosed")(function* (
 
   if (built === null) return;
   const { name } = built.builder;
-  const standing = yield* api.get(name);
 
-  if (standing === undefined) return;
+  const standing = changed(built.builder, built.landed) ? yield* api.get(name) : undefined;
 
   const sealable =
-    changed(built.builder, built.landed) &&
+    standing !== undefined &&
     UP_STATUSES.has(standing.status) &&
     standing.running === built.builder.running;
 
@@ -592,7 +610,9 @@ export const driveStepTried = <A, E, R>(
     Effect.tapCause((cause) => {
       if (Cause.hasInterruptsOnly(cause)) return Effect.void;
 
-      if (tried.attempt >= tried.maxAttempts) {
+      const endsBuild = Option.exists(Cause.findErrorOption(cause), isRefusedForGood);
+
+      if (tried.attempt >= tried.maxAttempts || endsBuild) {
         return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
       }
 

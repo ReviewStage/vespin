@@ -47,6 +47,7 @@ import {
   type RepositorySandbox,
   runInSandbox,
   setCheckoutIdentity,
+  stderrSaid,
 } from "../repository-shell.js";
 import { CODER, CODER_REFUSAL, type CoderRefusal } from "./bounds.js";
 
@@ -530,9 +531,10 @@ export const openWorkingFolder = /* @__PURE__ */ Effect.fn("web/openWorkingFolde
   ).pipe(Effect.mapError(refusedWith));
 
   if (made.exitCode !== 0) {
-    return yield* new CheckoutRefused({
-      reason: `\`${MAKE_WORKING_FOLDER}\` exited ${made.exitCode}`,
-    });
+    const said = stderrSaid(made);
+    const exited = `\`${MAKE_WORKING_FOLDER}\` exited ${made.exitCode}`;
+
+    return yield* new CheckoutRefused({ reason: said === "" ? exited : `${exited}: ${said}` });
   }
 });
 

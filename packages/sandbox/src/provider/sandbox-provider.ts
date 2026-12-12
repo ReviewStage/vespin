@@ -1,5 +1,5 @@
 import { vercel } from "@computesdk/vercel";
-import { Layer } from "effect";
+import { type Duration, Layer } from "effect";
 import { computeSandbox } from "../compute-sandbox.js";
 import { Sandbox } from "../sandbox.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
@@ -25,13 +25,14 @@ export const ACTIVE_SANDBOX_PROVIDER: SandboxProviderKey = "vercel";
 
 export const ACTIVE_SANDBOX_VCPUS: number = SANDBOX_PROVIDERS[ACTIVE_SANDBOX_PROVIDER].vcpus;
 
-export function activeSandboxLayer(): Layer.Layer<Sandbox> {
+export function activeSandboxLayer(unextendedCap: Duration.Duration): Layer.Layer<Sandbox> {
   const entry: (typeof SANDBOX_PROVIDERS)[SandboxProviderKey] =
     SANDBOX_PROVIDERS[ACTIVE_SANDBOX_PROVIDER];
 
   return Layer.sync(Sandbox, () =>
     computeSandbox(entry.open(), {
       name: ACTIVE_SANDBOX_PROVIDER,
+      lifetime: unextendedCap,
       ids: entry.ids,
       vcpus: entry.vcpus,
     }),
