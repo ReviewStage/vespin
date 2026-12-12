@@ -52,6 +52,7 @@ export function agentPortsProcedures(seams: AgentPortsProcedureSeams) {
       return yield* Effect.provide(
         shareAgentPort(context.userId, input.params.id, input.body.port).pipe(
           Effect.catchTag("PortsUnrouted", () => Effect.fail(HOSTED_REFUSAL.UPSTREAM_ERROR)),
+          Effect.catchTag("PreviewLinksMissing", () => Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED)),
         ),
         seams.sandbox,
       );

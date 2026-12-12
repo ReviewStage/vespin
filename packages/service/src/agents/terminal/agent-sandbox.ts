@@ -18,11 +18,9 @@ import { RUN_ACTION_PLACE, runActionRunsIn } from "@repo/features/workspace-sand
 import {
   type InteractiveShell,
   type ListedSandbox,
-  SANDBOX_CALL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
-  type SandboxRoute,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -38,24 +36,23 @@ import {
   reopenedOf,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
 import {
   type FirewallSession,
   type RepositoryCredential,
   sandboxFirewall,
 } from "../sandbox-firewall.js";
-import { isProxyRoute, routedBeside } from "../sandbox-port-proxy.js";
+import { onlyProxyRouted, type PortProxy, type PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { listeningPortsOf, readSocketTables } from "./listening-ports.js";
 import {
   FORGET_RECORD,
+  PREVIEW_RELAY_PORT,
   READ_RECORD,
   recordingRelay,
-  relayable,
-  relayPortOf,
   restoringRelay,
   STOP_RELAY,
-  sharedPortOf,
 } from "./preview-relay.js";
 import {
   forgetKeptRunActions,
@@ -114,28 +111,36 @@ type SandboxAttach =
   | { readonly state: typeof SANDBOX_STATE.STOPPED | typeof SANDBOX_STATE.STARTING };
 
 export type SandboxOpen =
-  | { readonly state: typeof SANDBOX_STATE.RUNNING; readonly shell: InteractiveShell }
+  | { readonly state: typeof SANDBOX_STATE.RUNNING; readonly running: SandboxRunning }
   | { readonly state: typeof SANDBOX_STATE.STOPPED | typeof SANDBOX_STATE.STARTING };
 
 export const PREVIEW_STANDING = { READY: "ready", WAKING: "waking", NONE: "none" } as const;
 
-export type PreviewStanding =
-  | { readonly kind: typeof PREVIEW_STANDING.READY; readonly url: string; readonly name: string }
+export type PreviewUnready =
   | { readonly kind: typeof PREVIEW_STANDING.WAKING; readonly state: SandboxState }
   | { readonly kind: typeof PREVIEW_STANDING.NONE };
+
+export type PreviewStanding =
+  | {
+      readonly kind: typeof PREVIEW_STANDING.READY;
+      readonly proxy: PortProxy;
+      readonly port: number;
+    }
+  | PreviewUnready;
 
 export interface AgentSandboxService {
   readonly terminals: (sessionId: string) => Effect.Effect<TerminalsAnswer, SandboxError>;
   readonly listeningPorts: (sessionId: string) => Effect.Effect<ListeningPortsAnswer, SandboxError>;
-  readonly share: (
-    sessionId: string,
-    port: number,
-  ) => Effect.Effect<string | undefined, SandboxError>;
+  readonly share: (sessionId: string, port: number) => Effect.Effect<boolean, SandboxError>;
   readonly unshare: (sessionId: string) => Effect.Effect<void, SandboxError>;
-  readonly shared: (
+  readonly shared: (sessionId: string) => Effect.Effect<number | null, SandboxError>;
+  readonly preview: (
     sessionId: string,
-  ) => Effect.Effect<{ readonly port: number; readonly url: string } | null, SandboxError>;
-  readonly preview: (sessionId: string) => Effect.Effect<PreviewStanding, SandboxError>;
+  ) => Effect.Effect<PreviewStanding, SandboxError | PortProxyRefused>;
+  readonly revivePreview: (
+    sessionId: string,
+    stale: boolean,
+  ) => Effect.Effect<PreviewUnready, SandboxError | PortProxyRefused>;
   readonly start: (
     sessionId: string,
     terminalId: string,
@@ -297,10 +302,6 @@ const rerunOnWake = (api: SandboxService, woken: ListedSandbox) =>
     ),
   );
 
-function sharedRouteOf(sandbox: ListedSandbox | undefined): SandboxRoute | undefined {
-  return sandbox?.routes?.find((route) => !isProxyRoute(route));
-}
-
 function agentSandboxOver(
   api: SandboxService,
   context: Context.Context<DatabaseServices>,
@@ -393,34 +394,23 @@ function agentSandboxOver(
       }),
     share: (sessionId, port) =>
       Effect.gen(function* () {
-        const { sandbox, running } = yield* standing(sessionId);
+        const { running } = yield* standing(sessionId);
 
-        if (sandbox === undefined || running === undefined) return undefined;
-        const served = relayable(port) ? relayPortOf(port) : port;
+        if (running === undefined) return false;
         yield* api.run(running, STOP_RELAY);
+        yield* onlyProxyRouted(api, running.name);
+        yield* api.start(running, recordingRelay(port));
 
-        if (served !== port) yield* api.start(running, recordingRelay(port));
-
-        const route = (yield* api.updatePorts(sandbox.name, routedBeside([served]))).find(
-          (each) => each.port === served,
-        );
-
-        if (route === undefined) {
-          return yield* new SandboxUnavailable({ call: SANDBOX_CALL.PORTS, detail: "no route" });
-        }
-
-        return route.url;
+        return true;
       }),
     unshare: (sessionId) =>
       Effect.gen(function* () {
-        const { sandbox, running } = yield* standing(sessionId);
+        const { running } = yield* standing(sessionId);
 
-        if (running !== undefined) {
-          yield* api.run(running, STOP_RELAY);
-          yield* api.run(running, FORGET_RECORD);
-        }
-
-        if (sandbox !== undefined) yield* api.updatePorts(sandbox.name, routedBeside([]));
+        if (running === undefined) return;
+        yield* api.run(running, STOP_RELAY);
+        yield* api.run(running, FORGET_RECORD);
+        yield* onlyProxyRouted(api, running.name);
       }),
     preview: (sessionId) =>
       Effect.gen(function* () {
@@ -429,28 +419,39 @@ function agentSandboxOver(
         if (sandbox === undefined) return { kind: PREVIEW_STANDING.NONE };
 
         if (running === undefined) return { kind: PREVIEW_STANDING.WAKING, state };
-        const route = sharedRouteOf(yield* api.get(sandbox.name));
 
-        if (route !== undefined) {
-          return { kind: PREVIEW_STANDING.READY, url: route.url, name: sandbox.name };
-        }
+        return {
+          kind: PREVIEW_STANDING.READY,
+          proxy: yield* heldPortProxy(api, running),
+          port: PREVIEW_RELAY_PORT,
+        };
+      }),
+    revivePreview: (sessionId, stale) =>
+      Effect.gen(function* () {
+        const { sandbox, state, running } = yield* standing(sessionId);
 
+        if (sandbox === undefined) return { kind: PREVIEW_STANDING.NONE };
+
+        if (running === undefined) return { kind: PREVIEW_STANDING.WAKING, state };
         const port = recordedPortOf((yield* api.run(running, READ_RECORD)).stdout);
 
-        if (port === undefined || !relayable(port)) return { kind: PREVIEW_STANDING.NONE };
+        if (stale || port !== undefined) {
+          yield* droppedPortProxy(running);
+          yield* heldPortProxy(api, running);
+        }
+
+        if (port === undefined) return { kind: PREVIEW_STANDING.NONE };
         yield* api.start(running, restoringRelay());
-        yield* api.updatePorts(sandbox.name, routedBeside([relayPortOf(port)]));
 
         return { kind: PREVIEW_STANDING.WAKING, state };
       }),
     shared: (sessionId) =>
       Effect.gen(function* () {
-        const { sandbox, running } = yield* standing(sessionId);
+        const { running } = yield* standing(sessionId);
 
-        if (sandbox === undefined || running === undefined) return null;
-        const route = sharedRouteOf(yield* api.get(sandbox.name));
+        if (running === undefined) return null;
 
-        return route === undefined ? null : { port: sharedPortOf(route.port), url: route.url };
+        return recordedPortOf((yield* api.run(running, READ_RECORD)).stdout) ?? null;
       }),
     start: (sessionId, terminalId, title, environment) =>
       inRunning(sessionId, (running) =>
@@ -567,9 +568,7 @@ function agentSandboxOver(
           };
         }
 
-        const shell = yield* api.openInteractive(running);
-
-        return { state: SANDBOX_STATE.RUNNING, shell };
+        return { state: SANDBOX_STATE.RUNNING, running };
       }),
     setCredential: (session, credential) =>
       Effect.provideContext(firewall.write(session, { github: credential }), context),
