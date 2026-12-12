@@ -1,4 +1,4 @@
-import { agentWorksForPerson, type ListedAgent } from "./agent-wire.js";
+import type { ListedAgent } from "./agent-wire.js";
 import { managerOfAgent } from "./manager-of-agent.js";
 import { agentRowUnread, type UnreadPlace, type UnreadTask } from "./sidebar-agents-model.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
@@ -20,20 +20,25 @@ export interface Dms {
   readonly unreadCount: number;
 }
 
-function dmSaidAt(agent: ListedAgent): number {
-  return (isManager(agent) ? agent.saidAt : undefined) ?? agentLastMovedAt(agent);
+function dmLatestAt(agent: ListedAgent): number {
+  const theirs = isManager(agent) ? agent.saidAt : agentLastMovedAt(agent);
+  const yours = agent.messagedAt;
+
+  if (theirs !== undefined && yours !== undefined) return Math.max(theirs, yours);
+
+  return theirs ?? yours ?? agentLastMovedAt(agent);
 }
 
-function newestSaidFirst(a: DmRow, b: DmRow): number {
-  return dmSaidAt(b.agent) - dmSaidAt(a.agent) || a.agent.id.localeCompare(b.agent.id);
+function newestMessageFirst(a: DmRow, b: DmRow): number {
+  return dmLatestAt(b.agent) - dmLatestAt(a.agent) || a.agent.id.localeCompare(b.agent.id);
 }
 
-function dmListed(agent: ListedAgent, readerId: string | undefined): boolean {
+function dmListed(agent: ListedAgent): boolean {
   if (agent.archivedAt !== undefined || isChiefOfStaff(agent)) return false;
 
   if (isManager(agent)) return true;
 
-  return readerId !== undefined && agentWorksForPerson(agent, readerId);
+  return agent.messagedAt !== undefined;
 }
 
 export function dmsOf(input: {
@@ -41,12 +46,11 @@ export function dmsOf(input: {
   readonly managers: readonly ListedAgent[];
   readonly chief: ListedAgent | undefined;
   readonly taskManagers: ReadonlyMap<string, Pick<TaskSummary, "manager">>;
-  readonly readerId: string | undefined;
   readonly needsYou: ReadonlyMap<string, number>;
   readonly taskById: ReadonlyMap<string, UnreadTask>;
   readonly place: UnreadPlace;
 }): Dms {
-  const { taskManagers, readerId, needsYou, taskById, place } = input;
+  const { taskManagers, needsYou, taskById, place } = input;
 
   const rowOf = (agent: ListedAgent, nested: readonly DmRow[]): DmRow => {
     const waiting = needsYou.get(agent.id) ?? 0;
@@ -57,7 +61,7 @@ export function dmsOf(input: {
   };
 
   const byId = new Map([...input.agents, ...input.managers].map((agent) => [agent.id, agent]));
-  const listed = [...byId.values()].filter((agent) => dmListed(agent, readerId));
+  const listed = [...byId.values()].filter(dmListed);
   const heads = [...listed.filter(isManager), ...(input.chief === undefined ? [] : [input.chief])];
   const headIds = new Set(heads.map((head) => head.id));
   const nestedByHead = new Map<string, DmRow[]>();
@@ -73,9 +77,9 @@ export function dmsOf(input: {
   }
 
   const topOf = (agent: ListedAgent): DmRow =>
-    rowOf(agent, (nestedByHead.get(agent.id) ?? []).toSorted(newestSaidFirst));
+    rowOf(agent, (nestedByHead.get(agent.id) ?? []).toSorted(newestMessageFirst));
 
-  const rows = tops.map(topOf).sort(newestSaidFirst);
+  const rows = tops.map(topOf).sort(newestMessageFirst);
 
   const chief = input.chief === undefined ? undefined : topOf(input.chief);
 

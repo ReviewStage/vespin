@@ -38,13 +38,14 @@ const RELEASE = listed("release", 2, { ...MANAGER, saidAt: 50, readThrough: 60 }
 
 const DOCS = listed("docs", 3, { ...MANAGER, saidAt: 80, readThrough: 70 });
 
-const LEDGER = listed("ledger", 40, { taskId: "task-ledger" });
+const LEDGER = listed("ledger", 40, { taskId: "task-ledger", messagedAt: 40 });
 
 const INVITES = listed("invites", 70, {
   taskId: "task-invites",
   startedBy: TEAMMATE,
   startedByAgentId: RELEASE.id,
   worksFor: [READER.userId],
+  messagedAt: 70,
 });
 
 const AGENTS = [
@@ -53,18 +54,30 @@ const AGENTS = [
   DOCS,
   LEDGER,
   INVITES,
+  listed("unmessaged own", 94, { taskId: "task-ledger" }),
+  listed("unmessaged under release", 93, {
+    taskId: "task-invites",
+    startedByAgentId: RELEASE.id,
+    worksFor: [READER.userId],
+  }),
   listed("teammate's", 95, { taskId: "task-ledger", startedBy: TEAMMATE }),
   listed("asked by a teammate", 96, { worksFor: [TEAMMATE.userId] }),
-  listed("archived", 97, { archivedAt: 98 }),
+  listed("archived", 97, { archivedAt: 98, messagedAt: 97 }),
 ];
 
-function dms(needsYou: ReadonlyMap<string, number>, chief: ListedAgent = CHIEF) {
+function dms(
+  needsYou: ReadonlyMap<string, number>,
+  overrides: {
+    readonly chief?: ListedAgent;
+    readonly agents?: readonly ListedAgent[];
+    readonly managers?: readonly ListedAgent[];
+  } = {},
+) {
   return dmsOf({
-    agents: AGENTS,
-    managers: [RELEASE, DOCS],
-    chief,
+    agents: overrides.agents ?? AGENTS,
+    managers: overrides.managers ?? [RELEASE, DOCS],
+    chief: overrides.chief ?? CHIEF,
     taskManagers: new Map(),
-    readerId: READER.userId,
     needsYou,
     taskById: new Map([
       ["task-ledger", { id: "task-ledger", changedSinceRead: false }],
@@ -80,13 +93,25 @@ function titles(rows: readonly DmRow[]): readonly string[] {
   );
 }
 
-it("stands the Chief apart, then Managers with their agents under them and the reader's other agents, newest message first", () => {
+it("stands the Chief apart, then Managers and only the agents the reader messaged, newest message first", () => {
   const listedDms = dms(new Map());
 
   expect({
     chief: listedDms.chief?.agent.title,
     rows: titles(listedDms.rows),
   }).toEqual({ chief: "chief", rows: ["docs", "release > invites", "ledger"] });
+});
+
+it("moves a Manager up when the reader messages it more recently than any Manager spoke", () => {
+  const releaseMessaged = { ...RELEASE, messagedAt: 95 };
+  const silentMessaged = listed("silent", 4, { ...MANAGER, messagedAt: 85 });
+
+  const listedDms = dms(new Map(), {
+    agents: [CHIEF, releaseMessaged, DOCS, silentMessaged, LEDGER, INVITES],
+    managers: [releaseMessaged, DOCS, silentMessaged],
+  });
+
+  expect(titles(listedDms.rows)).toEqual(["release > invites", "silent", "docs", "ledger"]);
 });
 
 it("counts the Chief and each row that is unread or waits on the reader", () => {
@@ -106,7 +131,7 @@ it("keeps the Chief first, even read, and only the unread rows and the Managers 
         [LEDGER.id, 2],
         [INVITES.id, 1],
       ]),
-      { ...CHIEF, readThrough: 95 },
+      { chief: { ...CHIEF, readThrough: 95 } },
     ),
     true,
   );
