@@ -57,6 +57,8 @@ import {
   MERGE_PRESS_WORDS,
   MERGE_WORDS,
   mergeActionFor,
+  pullRequestMarkLabel,
+  pullRequestMarkState,
 } from "@repo/features/pull-request-model";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
 import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
@@ -112,10 +114,12 @@ import {
   NO_TOGGLES,
   openCuts,
   PlaceholderScope,
+  PULL_REQUEST_LOOK,
   rowsNear,
   Screen,
   SettingsForm,
-  StackSubtitle,
+  type StackTitleFace,
+  StackTitleMenu,
   sentByAgentIds,
   shownFiles,
   shownMediaIds,
@@ -167,7 +171,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type AgentPortsDock, useAgentBox } from "../agents/agent-box.js";
+import { useAgentBox } from "../agents/agent-box.js";
 import {
   type AgentThreadsDock,
   type AppsDock,
@@ -177,7 +181,7 @@ import {
 import { useDraftedThreads } from "../agents/composer-drafts.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
-import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
+import type { ManagerViews } from "../agents/manager-views.js";
 import { useMessageLink } from "../agents/message-link.js";
 import {
   useAgentBodyHeldAtFirst,
@@ -294,6 +298,12 @@ const TRANSCRIPT_WORDS = {
 
 const MENU_WORDS = {
   MORE: "More",
+  DETAILS: "Details",
+  INBOX: "Inbox",
+  CHANGES: "Changes",
+  PULL_REQUESTS: "Pull requests",
+  SUB_AGENTS: "Sub-agents",
+  MODEL: "Model",
   COPY_LINK: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
   RENAME: "Rename",
   PIN: "Pin",
@@ -313,9 +323,13 @@ const COPY_TRANSCRIPT_WORDS = {
 } as const;
 
 const ADD_WORDS = {
-  PHOTOS: "Photos",
-  MODEL: "Model",
+  TAKE_PHOTO_OR_VIDEO: "Take Photo or Video",
+  PHOTO_LIBRARY: "Photo Library",
+  CHOOSE_FILES: "Choose Files",
 } as const;
+
+const TITLE_MENU_ID = "agent-title-menu";
+const DRAWER_BUTTON_ID = "agent-drawer-button";
 
 const RENAME_WORDS = {
   TITLE: "Rename agent",
@@ -329,45 +343,25 @@ const AGENT_ROUTE = "agents/[id]/index";
 type ComposerConversation = { readonly agentId: string; readonly chat: boolean };
 
 type AgentBarLook = {
-  readonly more: BarMenu | undefined;
-  readonly overview: (() => void) | undefined;
-  readonly views?: ManagerViews | undefined;
+  readonly drawer: BarMenu | undefined;
   readonly rail: boolean;
 };
 
-function barButton(label: string, glyph: Glyph, onPress: () => void): NativeStackHeaderItem {
-  return {
-    type: "button",
-    label,
-    accessibilityLabel: label,
-    icon: { type: "sfSymbol", name: glyphSymbol(glyph) },
-    onPress,
-    sharesBackground: true,
-  };
-}
-
 function agentBarItems(look: AgentBarLook): NativeStackHeaderItem[] {
-  const { more, overview, views, rail } = look;
+  const { drawer, rail } = look;
 
-  return [
-    ...(more === undefined ? [] : [barMenuItem(more, rail)]),
-    ...(overview === undefined ? [] : [barButton(MENU_WORDS.OVERVIEW, GLYPH.LIST, overview)]),
-    ...(views === undefined ? [] : [managerViewsItem(views)]),
-  ];
+  return drawer === undefined ? [] : [barMenuItem(drawer, rail, DRAWER_BUTTON_ID)];
 }
 
-const NO_PRESS = (): void => {};
-
-const FIRST_MORE: BarMenu = {
-  label: MENU_WORDS.MORE,
-  symbol: GLYPH.MORE,
+const FIRST_DRAWER: BarMenu = {
+  label: MENU_WORDS.DETAILS,
+  symbol: GLYPH.DRAWER,
   choices: [],
   actions: [],
 };
 
 const NO_BAR_ITEMS: AgentBarLook = {
-  more: undefined,
-  overview: undefined,
+  drawer: undefined,
   rail: false,
 };
 
@@ -395,8 +389,7 @@ function agentFirstBar(
     agent === undefined
       ? NO_BAR_ITEMS
       : {
-          more: FIRST_MORE,
-          overview: agent.kind === AGENT_KIND.MANAGER ? NO_PRESS : undefined,
+          drawer: FIRST_DRAWER,
           rail: reads.rail,
         };
 
@@ -486,7 +479,6 @@ function AgentComposerBar({
   call,
   otherCall,
   trailing,
-  ports,
   dictation,
   threads,
   pullRequest,
@@ -498,12 +490,11 @@ function AgentComposerBar({
   readonly composer: AgentComposer;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
-  readonly addMenu: ComposerMenu;
+  readonly addMenu: ComposerMenu | undefined;
   readonly note: string | undefined;
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
-  readonly ports: AgentPortsDock | undefined;
   readonly dictation: ComposerDictation;
   readonly threads: AgentThreadsDock | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
@@ -525,7 +516,6 @@ function AgentComposerBar({
     pullRequest,
     onOpenPullRequest,
     apps,
-    ports,
     onUnarchive: archived ? onUnarchive : undefined,
   });
 
@@ -591,13 +581,11 @@ function AgentComposerArea({
   undeliveredActs,
   approvals,
   onShowWaiting,
-  submenus,
   note,
   call,
   otherCall,
   trailing,
   openModels,
-  ports,
   onOpenInbox,
   pullRequest,
   onOpenPullRequest,
@@ -615,13 +603,11 @@ function AgentComposerArea({
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
   readonly onShowWaiting: (() => void) | undefined;
-  readonly submenus: readonly BarMenu[];
   readonly note: string | undefined;
   readonly call: ComposerCall | undefined;
   readonly otherCall: ReturnType<typeof useStandingCallCard>;
   readonly trailing: ReactNode;
   readonly openModels: (() => void) | undefined;
-  readonly ports: AgentPortsDock | undefined;
   readonly onOpenInbox: (() => void) | undefined;
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
@@ -658,12 +644,11 @@ function AgentComposerArea({
         composer={composer}
         approvals={approvals}
         onShowWaiting={onShowWaiting}
-        addMenu={agentAddMenu(composer, submenus)}
+        addMenu={agentAddMenu(composer)}
         note={said}
         call={call}
         otherCall={otherCall}
         trailing={trailing}
-        ports={ports}
         dictation={dictated.dictation}
         pullRequest={pullRequest}
         onOpenPullRequest={onOpenPullRequest}
@@ -682,14 +667,38 @@ function AgentComposerArea({
   );
 }
 
-function agentAddMenu(composer: AgentComposer, submenus: readonly BarMenu[]): ComposerMenu {
-  return {
-    actions:
-      composer.attach === undefined
-        ? []
-        : [{ label: ADD_WORDS.PHOTOS, symbol: GLYPH.ATTACH, onPress: composer.attach }],
-    submenus,
-  };
+function agentAddMenu(composer: AgentComposer): ComposerMenu | undefined {
+  const actions = [
+    ...(composer.attachCamera === undefined
+      ? []
+      : [
+          {
+            label: ADD_WORDS.TAKE_PHOTO_OR_VIDEO,
+            symbol: GLYPH.CAMERA,
+            onPress: composer.attachCamera,
+          },
+        ]),
+    ...(composer.attach === undefined
+      ? []
+      : [
+          {
+            label: ADD_WORDS.PHOTO_LIBRARY,
+            symbol: GLYPH.PHOTO_LIBRARY,
+            onPress: composer.attach,
+          },
+        ]),
+    ...(composer.attachFiles === undefined
+      ? []
+      : [
+          {
+            label: ADD_WORDS.CHOOSE_FILES,
+            symbol: GLYPH.CHOOSE_FILES,
+            onPress: composer.attachFiles,
+          },
+        ]),
+  ];
+
+  return actions.length === 0 ? undefined : { actions };
 }
 
 function suggestedSendOf(
@@ -1427,8 +1436,6 @@ const AgentConversation = memo(function AgentConversation({
   const reminders = useChatReminders({ agentId: id, chatMessages });
   const editHistory = useChatEditHistory(id);
 
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
-
   const askArchive = () => {
     setArchiving(false);
     void actions.archiveAsk.ask(id).then((stands) => {
@@ -1655,13 +1662,11 @@ const AgentConversation = memo(function AgentConversation({
             }
           : undefined
       }
-      submenus={box.submenus}
       note={note}
       call={talk.call}
       otherCall={otherCall}
       trailing={box.trailing}
       openModels={box.openModels}
-      ports={box.ports}
       archived={archived}
       onUnarchive={shown?.archivedAt === undefined ? undefined : actions.unarchive}
     />
@@ -1785,23 +1790,95 @@ const AgentConversation = memo(function AgentConversation({
     </>
   );
 
-  const moreMenu =
-    copyable || openable || openTask !== undefined
-      ? menuOfGroups(MENU_WORDS.MORE, GLYPH.MORE, [
+  const threadsLine = useAgentThreadsLine(id);
+
+  const openAgentInbox = () => {
+    if (views !== undefined) {
+      views.choose(MANAGER_VIEW.INBOX);
+
+      return;
+    }
+
+    notePick(PRODUCT_OPENED_FROM.DOCK_INBOX);
+    router.push({ pathname: onOwnTab("/agents/[id]/inbox"), params: { id } });
+  };
+
+  const openManagerOverview =
+    shown !== undefined && chat
+      ? () => {
+          if (views !== undefined) {
+            views.choose(MANAGER_VIEW.OVERVIEW);
+
+            return;
+          }
+
+          openOverview?.();
+        }
+      : undefined;
+
+  const latestTurnFiles = useMemo(() => {
+    for (let at = items.length - 1; at >= 0; at -= 1) {
+      const item = items[at];
+
+      if (item?.kind === TRANSCRIPT_ITEM.FOOT && item.files?.line !== undefined) return item.files;
+    }
+
+    return undefined;
+  }, [items]);
+
+  const workerItems = useMemo(
+    () =>
+      items.filter(
+        (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.WORKER }> =>
+          item.kind === TRANSCRIPT_ITEM.WORKER,
+      ),
+    [items],
+  );
+
+  const titleMenu =
+    copyable || openable
+      ? menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, [
           {
             items:
-              openTask === undefined
+              agent === undefined
                 ? []
-                : [{ label: PATH_OPENS.TASK, ...taskLead(taskStatus), onPress: openTask }],
-          },
-          {
-            items:
-              openOverview === undefined
-                ? []
-                : [{ label: MENU_WORDS.OVERVIEW, symbol: GLYPH.LIST, onPress: openOverview }],
+                : [
+                    chat
+                      ? { label: MENU_WORDS.SETTINGS, symbol: GLYPH.OPTIONS, onPress: openSettings }
+                      : { label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename },
+                    ...(chat && !archived && agent.face !== undefined
+                      ? [
+                          {
+                            label: CHANGE_FACE,
+                            symbol: GLYPH.CHANGE_FACE,
+                            onPress: () => setFacePicking(true),
+                          },
+                        ]
+                      : []),
+                    ...(box.openModels === undefined
+                      ? []
+                      : [
+                          {
+                            label: MENU_WORDS.MODEL,
+                            symbol: GLYPH.MODELS,
+                            detail: box.modelLabel,
+                            onPress: box.openModels,
+                          },
+                        ]),
+                    ...box.submenus,
+                  ],
           },
           {
             items: [
+              ...(agent === undefined
+                ? []
+                : [
+                    {
+                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                      onPress: actions.pin,
+                    },
+                  ]),
               ...(copyable && address !== undefined
                 ? [{ label: MENU_WORDS.COPY_LINK, symbol: GLYPH.LINK, onPress: actions.copyLink }]
                 : []),
@@ -1829,35 +1906,7 @@ const AgentConversation = memo(function AgentConversation({
                     },
                   ]
                 : []),
-            ],
-          },
-          {
-            items:
-              agent === undefined
-                ? []
-                : [
-                    chat
-                      ? { label: MENU_WORDS.SETTINGS, symbol: GLYPH.OPTIONS, onPress: openSettings }
-                      : { label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename },
-                    ...(chat && !archived && agent.face !== undefined
-                      ? [
-                          {
-                            label: CHANGE_FACE,
-                            symbol: GLYPH.CHANGE_FACE,
-                            onPress: () => setFacePicking(true),
-                          },
-                        ]
-                      : []),
-                    {
-                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
-                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
-                      onPress: actions.pin,
-                    },
-                  ],
-          },
-          {
-            items:
-              address === undefined
+              ...(address === undefined
                 ? []
                 : [
                     {
@@ -1865,11 +1914,12 @@ const AgentConversation = memo(function AgentConversation({
                       symbol: GLYPH.OPEN_EXTERNALLY,
                       onPress: () => openInSafari(address),
                     },
-                  ],
+                  ]),
+            ],
           },
           {
-            items:
-              openable && agent !== undefined && runActions.length > 0
+            items: [
+              ...(openable && agent !== undefined && runActions.length > 0
                 ? [
                     {
                       label: RUN_ACTION_WORDS.SUBMENU,
@@ -1891,11 +1941,8 @@ const AgentConversation = memo(function AgentConversation({
                       })),
                     },
                   ]
-                : [],
-          },
-          {
-            items:
-              endLine.continueLabel === undefined
+                : []),
+              ...(endLine.continueLabel === undefined
                 ? []
                 : [
                     {
@@ -1903,11 +1950,12 @@ const AgentConversation = memo(function AgentConversation({
                       symbol: GLYPH.CONTINUE,
                       onPress: continueAgent,
                     },
-                  ],
+                  ]),
+            ],
           },
           {
-            items: [
-              ...(agent === undefined
+            items:
+              agent === undefined
                 ? []
                 : [
                     archived
@@ -1917,8 +1965,7 @@ const AgentConversation = memo(function AgentConversation({
                           onPress: actions.unarchive,
                         }
                       : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
-                  ]),
-            ],
+                  ],
           },
           {
             items:
@@ -1936,32 +1983,104 @@ const AgentConversation = memo(function AgentConversation({
         ])
       : undefined;
 
+  const drawerGroups = [
+    {
+      items: [
+        ...(openManagerOverview === undefined
+          ? []
+          : [{ label: MENU_WORDS.OVERVIEW, symbol: GLYPH.LIST, onPress: openManagerOverview }]),
+        ...(chat || threadsLine !== undefined
+          ? [
+              {
+                label: MENU_WORDS.INBOX,
+                symbol: GLYPH.INBOX,
+                detail:
+                  threadsLine !== undefined && threadsLine.waiting > 0
+                    ? `${threadsLine.waiting} waiting`
+                    : threadsLine?.words,
+                onPress: openAgentInbox,
+              },
+            ]
+          : []),
+        ...(openTask === undefined
+          ? []
+          : [{ label: PATH_OPENS.TASK, ...taskLead(taskStatus), onPress: openTask }]),
+      ],
+    },
+    {
+      items: [
+        ...(box.ports === undefined
+          ? []
+          : [
+              {
+                label: AGENT_PORTS_WORDS.PORTS,
+                symbol: GLYPH.PLUG,
+                detail:
+                  box.ports.shared === undefined
+                    ? undefined
+                    : `${AGENT_PORTS_WORDS.SHARING} ${box.ports.shared}`,
+                onPress: box.ports.onOpen,
+              },
+            ]),
+        ...(latestTurnFiles === undefined
+          ? []
+          : [
+              {
+                label: MENU_WORDS.CHANGES,
+                symbol: GLYPH.CHANGES,
+                detail: `${latestTurnFiles.files} ${latestTurnFiles.files === 1 ? "file" : "files"} · +${latestTurnFiles.additions} −${latestTurnFiles.deletions}`,
+                onPress: () => openTurnChanges(latestTurnFiles),
+              },
+            ]),
+      ],
+    },
+    {
+      title: MENU_WORDS.PULL_REQUESTS,
+      items: pullRequests.map((pullRequest) => ({
+        label: `#${pullRequest.number} ${pullRequest.title}`,
+        symbol: PULL_REQUEST_LOOK[pullRequestMarkState(pullRequest)].symbol,
+        detail: pullRequestMarkLabel(pullRequest),
+        onPress: () => openPullRequest(pullRequest.url),
+      })),
+    },
+    {
+      title: MENU_WORDS.SUB_AGENTS,
+      items: workerItems.map((worker) => ({
+        label: worker.job,
+        symbol: GLYPH.AGENT,
+        detail: worker.pair,
+        onPress: () => openWorker({ callId: worker.callId }),
+      })),
+    },
+  ];
+
+  const drawerMenu = drawerGroups.some((group) => group.items.length > 0)
+    ? menuOfGroups(MENU_WORDS.DETAILS, GLYPH.DRAWER, drawerGroups)
+    : undefined;
+
   const barLook: AgentBarLook = {
-    more: moreMenu,
-    overview: openOverview,
-    views,
+    drawer: drawerMenu,
     rail,
+  };
+
+  const titleFace: StackTitleFace = {
+    face: shown?.face,
+    harness: agent === undefined ? undefined : providerOf(agent.model),
+    working: status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING,
   };
 
   const barOptions = {
     title,
     headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
+    headerTitle: () => (
+      <StackTitleMenu title={title} menu={titleMenu} face={titleFace} testId={TITLE_MENU_ID} />
+    ),
     unstable_headerRightItems: () => agentBarItems(barLook),
   };
 
   return (
     <>
       <Stack.Screen options={barOptions} />
-      <StackSubtitle
-        words=""
-        leading={regular}
-        face={{
-          title,
-          face: shown?.face,
-          harness: agent === undefined ? undefined : providerOf(agent.model),
-          working: status !== undefined && agentGlyphState(status) === GLYPH_STATE.WORKING,
-        }}
-      />
       <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
       {asks}
     </>

@@ -53,12 +53,25 @@ env:
 - assertNotVisible:
     id: "ask-note"
 - tapOn: "Add"
-- assertVisible: "Photos"
-- assertVisible: "MCP servers"
-- assertNotVisible: "Options"
+- assertVisible: "Take Photo or Video"
+- assertVisible: "Photo Library"
+- assertVisible: "Choose Files"
+- assertNotVisible: "MCP servers"
+- assertNotVisible: "Runs on"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-add-menu
+- runFlow:
+    file: subflows/dismiss.yaml
+    env:
+      POINT: "50%, 30%"
+- tapOn:
+    id: "agent-title-menu"
+- assertVisible: "MCP servers"
+- assertVisible: "Runs on"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: agent-title-menu
 - tapOn: "MCP servers"
 - assertVisible: "Linear"
 - assertVisible: "Notion · Personal"

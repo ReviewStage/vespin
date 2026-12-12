@@ -17,6 +17,7 @@ import {
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityHidden,
+  accessibilityIdentifier,
   accessibilityLabel,
   background,
   buttonStyle,
@@ -38,6 +39,7 @@ import {
   toolbarTitleDisplayMode,
 } from "@expo/ui/swift-ui/modifiers";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { ModelProvider } from "@repo/features/models-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import {
   createContext,
@@ -56,7 +58,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, menuActContent, menuLabel } from "./glyph-label.js";
 import { choiceContent, type MenuChoice } from "./list-row.js";
-import { MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./marks.js";
+import { AgentTile, MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./marks.js";
 import type { MenuLead } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
@@ -204,22 +206,11 @@ function MenuActs({ group }: { readonly group: BarMenuGroup }) {
   );
 }
 
-export const BarMenuButton = memo(function BarMenuButton({
-  menu,
-  modifiers = [],
-  worded = false,
-}: {
-  readonly menu: BarMenu;
-  readonly modifiers?: readonly ModifierConfig[] | undefined;
-  readonly worded?: boolean | undefined;
-}) {
+function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
   const colors = useColors();
 
   return (
-    <Menu
-      label={worded ? menu.label : menuLabel(menu.label, menu.symbol)}
-      modifiers={[...modifiers, disabled(menu.disabled === true)]}
-    >
+    <>
       {menu.choices.map((choice) => (
         <Toggle
           key={choice.id ?? choice.label}
@@ -242,6 +233,25 @@ export const BarMenuButton = memo(function BarMenuButton({
           </Section>
         ),
       )}
+    </>
+  );
+}
+
+export const BarMenuButton = memo(function BarMenuButton({
+  menu,
+  modifiers = [],
+  worded = false,
+}: {
+  readonly menu: BarMenu;
+  readonly modifiers?: readonly ModifierConfig[] | undefined;
+  readonly worded?: boolean | undefined;
+}) {
+  return (
+    <Menu
+      label={worded ? menu.label : menuLabel(menu.label, menu.symbol)}
+      modifiers={[...modifiers, disabled(menu.disabled === true)]}
+    >
+      <BarMenuContent menu={menu} />
     </Menu>
   );
 });
@@ -250,7 +260,13 @@ export function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
   return <BarMenuButton menu={menu} modifiers={BAR_ITEM_MENU} />;
 }
 
-export function StackBarMenu({ menu }: { readonly menu: BarMenu }) {
+export function StackBarMenu({
+  menu,
+  testId,
+}: {
+  readonly menu: BarMenu;
+  readonly testId?: string | undefined;
+}) {
   return (
     <Host matchContents>
       <BarMenuButton
@@ -261,8 +277,78 @@ export function StackBarMenu({ menu }: { readonly menu: BarMenu }) {
           frame({ width: MARK_SIZE.BAR_FACE, height: MARK_SIZE.BAR_FACE }),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
           accessibilityLabel(menu.label),
+          ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
         ]}
       />
+    </Host>
+  );
+}
+
+export type StackTitleFace = {
+  readonly face: ManagerFaceValue | undefined;
+  readonly harness?: ModelProvider | undefined;
+  readonly working: boolean;
+};
+
+export function StackTitleMenu({
+  title,
+  menu,
+  face,
+  testId,
+}: {
+  readonly title: string;
+  readonly menu: BarMenu | undefined;
+  readonly face?: StackTitleFace | undefined;
+  readonly testId?: string | undefined;
+}) {
+  const colors = useColors();
+  const tile = useScaledSize(MARK_SIZE.LEAD);
+
+  const lead =
+    face !== undefined && (face.face !== undefined || face.harness !== undefined) ? (
+      <AgentTile face={face.face} harness={face.harness} working={face.working} size={tile} />
+    ) : null;
+
+  const words = (
+    <Text modifiers={[font({ textStyle: TYPE_ROLE.SCREEN_TITLE }), lineLimit(1)]}>{title}</Text>
+  );
+
+  if (menu === undefined) {
+    return (
+      <Host matchContents>
+        <HStack spacing={GLYPH_GAP.REGULAR} modifiers={[foregroundStyle(colors.TEXT)]}>
+          {lead}
+          {words}
+        </HStack>
+      </Host>
+    );
+  }
+
+  return (
+    <Host matchContents>
+      <Menu
+        label={
+          <HStack spacing={GLYPH_GAP.REGULAR}>
+            {lead}
+            {words}
+            <Image
+              {...glyphImage(GLYPH.NEXT_ITEM)}
+              modifiers={[font({ textStyle: TYPE_ROLE.BADGE }), foregroundStyle(colors.TEXT_MUTED)]}
+            />
+          </HStack>
+        }
+        modifiers={[
+          buttonStyle("glass"),
+          SwiftModifiers.buttonBorderShape("capsule"),
+          tint(colors.TEXT),
+          menuIndicator("hidden"),
+          accessibilityLabel(title),
+          ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
+          disabled(menu.disabled === true),
+        ]}
+      >
+        <BarMenuContent menu={menu} />
+      </Menu>
     </Host>
   );
 }
