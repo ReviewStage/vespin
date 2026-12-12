@@ -20,10 +20,12 @@ import {
   type ListedSandbox,
   type OpenedSandbox,
   SANDBOX_CAPABILITY,
+  SANDBOX_IDS,
   SANDBOX_STATUS,
   Sandbox,
   SandboxEnding,
   type SandboxError,
+  type SandboxGotOrCreated,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -41,6 +43,8 @@ import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import { recordedSandboxOpen, recordedSandboxReplaced } from "./sandbox-use.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
+
+const MINTED_TAIL = /^[0-9a-f]{32}$/u;
 
 export const AGENT_TAG = "agentId";
 
@@ -64,6 +68,11 @@ const SAVED_SANDBOX_GONE =
 const SAVED_SANDBOX_UNRECORDED = "the agent's put-away sandbox could not be recorded";
 
 const SAVED_SANDBOX_MOVED = "the agent's put-away sandbox was opened elsewhere";
+
+const PROVIDER_ID_LIKE_LABEL =
+  "the sandbox provider answered an id shaped like one of our own sandbox labels";
+
+const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
 
 const SAVED_SANDBOX_FORKED_WITHIN = Duration.days(29);
 
@@ -105,6 +114,24 @@ function nameBeforeRecorded(sessionId: string): string {
 function mintedSandboxName(): string {
   return `${SANDBOX_NAME}${randomUUID().replaceAll("-", "")}`;
 }
+
+type SandboxLookup = Pick<SandboxService, "get" | "ids" | "namespace">;
+
+function isMintedName(namespace: string, name: string): boolean {
+  const prefix = `${namespace}${SANDBOX_NAME}`;
+
+  return name.startsWith(prefix) && MINTED_TAIL.test(name.slice(prefix.length));
+}
+
+function providerIdOf(api: SandboxLookup, name: string): string | undefined {
+  return api.ids === SANDBOX_IDS.OPAQUE && isMintedName(api.namespace, name) ? undefined : name;
+}
+
+const listedById = (api: SandboxLookup, name: string) => {
+  const id = providerIdOf(api, name);
+
+  return id === undefined ? Effect.succeed(undefined) : api.get(id);
+};
 
 export interface RecordedSandbox {
   readonly name: string;
@@ -196,8 +223,6 @@ export function agentSandboxTags(
   } satisfies Record<string, string>;
 }
 
-type SandboxLookup = Pick<SandboxService, "get" | "namespace">;
-
 const agentOfSandbox = (
   sessionId: string,
   standing: AgentSandbox,
@@ -211,7 +236,7 @@ const agentOfSandbox = (
 
 const adoptedBeforeRecorded = (api: SandboxLookup, sessionId: string) =>
   Effect.gen(function* () {
-    const standing = yield* api.get(`${api.namespace}${nameBeforeRecorded(sessionId)}`);
+    const standing = yield* listedById(api, `${api.namespace}${nameBeforeRecorded(sessionId)}`);
 
     if (standing === undefined) return undefined;
     const agentId = yield* agentOfSandbox(sessionId, standing);
@@ -238,7 +263,7 @@ export const agentSandboxOf = (
     const recorded = yield* recordedIn(api.namespace, sessionId);
 
     if (recorded === undefined) return yield* adoptedBeforeRecorded(api, sessionId);
-    const standing = yield* api.get(recorded.name);
+    const standing = yield* listedById(api, recorded.name);
 
     if (standing !== undefined) return { ...standing, agentId: recorded.agentId };
 
@@ -267,7 +292,7 @@ export const putAwaySnapshotOf = (
       return undefined;
     }
 
-    const standing = yield* (yield* Sandbox).get(recorded.name);
+    const standing = yield* listedById(yield* Sandbox, recorded.name);
 
     return standing === undefined ? recorded.savedAs : undefined;
   });
@@ -341,7 +366,26 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const createdRecorded = (agentId: string, sandboxName: string, replaced: string | undefined) =>
+const replacedDeleted = (api: SandboxService, replaced: string) => {
+  const id = providerIdOf(api, replaced);
+
+  return id === undefined
+    ? Effect.void
+    : api
+        .delete(id)
+        .pipe(
+          Effect.catch((failure) =>
+            Effect.logWarning(`a replaced sandbox was not deleted: ${failure.message}`),
+          ),
+        );
+};
+
+const createdRecorded = (
+  api: SandboxService,
+  agentId: string,
+  sandboxName: string,
+  replaced: string | undefined,
+) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
       Effect.andThen(bookSandboxUsageCheck(sandboxName)),
@@ -351,7 +395,9 @@ const createdRecorded = (agentId: string, sandboxName: string, replaced: string 
     );
     yield* recordedSandboxOpen(agentId, sandboxName);
 
-    if (replaced !== undefined) yield* recordedSandboxReplaced(replaced);
+    if (replaced === undefined) return;
+    yield* replacedDeleted(api, replaced);
+    yield* recordedSandboxReplaced(replaced);
   });
 
 const settledOpened = <A, E, R>(
@@ -369,6 +415,35 @@ const settledOpened = <A, E, R>(
       Effect.map(open(instanceId, instanceId), (opened) => ({ opened, replaced: undefined })),
   );
 
+const providerAnswered = (api: SandboxService, got: SandboxGotOrCreated) => {
+  const name = got.sandbox.name;
+
+  if (providerIdOf(api, name) !== undefined) return Effect.succeed({ ...got, instanceId: name });
+
+  return api.delete(name).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a sandbox with a label-shaped id was not deleted: ${failure.message}`),
+    ),
+    Effect.andThen(
+      Effect.fail(new SandboxUnavailable({ retryable: false, detail: PROVIDER_ID_LIKE_LABEL })),
+    ),
+  );
+};
+
+const hostNameResolved = (api: SandboxService, place: SandboxRunning) =>
+  api.run(place, { command: "sudo", args: ["-n", "sh", "-c", RESOLVE_HOST_NAME] }).pipe(
+    Effect.flatMap((ran) =>
+      ran.exitCode === 0
+        ? Effect.void
+        : Effect.logWarning(
+            `A sandbox's host name was not added to its hosts: exit ${ran.exitCode}`,
+          ),
+    ),
+    Effect.catch((failure) =>
+      Effect.logWarning(`A sandbox's host name was not added to its hosts: ${failure._tag}`),
+    ),
+  );
+
 const createdFrom = (
   of: AgentSandboxOf,
   from: AgentSnapshotSource | typeof OWN_IMAGE,
@@ -376,10 +451,12 @@ const createdFrom = (
   Effect.gen(function* () {
     const api = yield* Sandbox;
 
-    const open = (recorded: string | undefined, label = mintedSandboxName()) =>
-      api
+    const open = (recorded: string | undefined, label = mintedSandboxName()) => {
+      const id = recorded === undefined ? undefined : providerIdOf(api, recorded);
+
+      return api
         .getOrCreate({
-          ...(recorded === undefined ? undefined : { id: recorded }),
+          ...(id === undefined ? undefined : { id }),
           label,
           ...(of.provider === undefined ? undefined : { provider: of.provider }),
           from: "snapshotId" in from ? { snapshotId: from.snapshotId } : OWN_IMAGE,
@@ -388,7 +465,8 @@ const createdFrom = (
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
           env: SANDBOX_ENV,
         })
-        .pipe(Effect.map((got) => ({ ...got, instanceId: got.sandbox.name })));
+        .pipe(Effect.flatMap((got) => providerAnswered(api, got)));
+    };
 
     const ask = {
       sessionId: of.sessionId,
@@ -408,7 +486,9 @@ const createdFrom = (
       ),
     );
 
-    if (opened.created) yield* createdRecorded(of.agentId, opened.instanceId, replaced);
+    yield* hostNameResolved(api, opened.sandbox);
+
+    if (opened.created) yield* createdRecorded(api, of.agentId, opened.instanceId, replaced);
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };
   });

@@ -285,7 +285,7 @@ patchedDependencies:
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
   '@computesdk/vercel@1.7.67':
-    hash: 09f2ce14a9569fed70d7e0399dcb45a81e707c7c8dcdd80adafc334934cab6db
+    hash: fab297964c1cba611c32e3f6a62090920bd210236ffa42e0192bc1ff2192de69
     path: patches/@computesdk__vercel@1.7.67.patch
   '@expo/ui@58.0.27':
     hash: 559d915a6f2b52b50bc3b2e80905b3c1eafeafeca7f548198f8a93de7d9495c2
@@ -1585,13 +1585,16 @@ importers:
     dependencies:
       '@computesdk/vercel':
         specifier: 'catalog:'
-        version: 1.7.67(patch_hash=09f2ce14a9569fed70d7e0399dcb45a81e707c7c8dcdd80adafc334934cab6db)
+        version: 1.7.67(patch_hash=fab297964c1cba611c32e3f6a62090920bd210236ffa42e0192bc1ff2192de69)
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
       '@vercel/oidc':
         specifier: 'catalog:'
         version: 4.0.9
+      '@vercel/sandbox':
+        specifier: 'catalog:'
+        version: 4.1.0
       computesdk:
         specifier: 'catalog:'
         version: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
@@ -12867,7 +12870,7 @@ snapshots:
       computesdk: 4.1.29(patch_hash=60eb49d846b6a3ddb1359b5caff960140adda1d4fbef56943ba8f2bf999250ff)
       daemond: 0.1.11
 
-  '@computesdk/vercel@1.7.67(patch_hash=09f2ce14a9569fed70d7e0399dcb45a81e707c7c8dcdd80adafc334934cab6db)':
+  '@computesdk/vercel@1.7.67(patch_hash=fab297964c1cba611c32e3f6a62090920bd210236ffa42e0192bc1ff2192de69)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@vercel/sandbox': 4.1.0

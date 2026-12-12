@@ -7,9 +7,14 @@ import {
 } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { ImageNotReady, SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
+import {
+  ImageNotReady,
+  SANDBOX_LEASE_TTL,
+  SandboxCredentialRefused,
+  SandboxUnavailable,
+} from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_CALL, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import {
   Cause,
   Clock,
@@ -346,6 +351,41 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       }),
   );
 
+  it.effect(
+    "a copy that neither lands a repository nor grows on disk ends its round, failing what it had not copied",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { services } = copyingSandbox(installation, [
+          printed(["copying-kib 40"], ""),
+          printed([`${RELAY}\nlanded\n`, "copying-kib 40"], ""),
+          printed([`${RELAY}\nlanded\n`, "copying-kib 40"], ""),
+        ]);
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+
+        yield* TestClock.adjust(Duration.minutes(14));
+        const grown = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+        yield* TestClock.adjust(Duration.minutes(14));
+        const landed = yield* driveRoundPolled(builder, grown).pipe(Effect.provide(services));
+        yield* TestClock.adjust(Duration.minutes(15));
+        const stalled = yield* driveRoundPolled(builder, landed).pipe(Effect.provide(services));
+
+        assert.deepEqual([grown.done, landed.done, stalled.done], [false, false, true]);
+        assert.deepEqual(stalled.landed, [RELAY]);
+        assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), [
+          {
+            repository: MONOLITH,
+            failure: "the copy stopped making progress before it copied the repository",
+          },
+        ]);
+      }),
+  );
+
   it.effect("a builder that stopped mid-round ends the build and blames no repository", () =>
     Effect.gen(function* () {
       const installation = ownInstallation();
@@ -363,6 +403,74 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
       assert.deepEqual([polled.done, polled.builderGone], [true, true]);
       assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), []);
     }),
+  );
+
+  it.effect.each([
+    {
+      name: "reads it as gone",
+      hooks: (closing: () => boolean): MemorySandboxHooks => ({ unseen: () => closing() }),
+    },
+    {
+      name: "cannot read it",
+      hooks: (closing: () => boolean): MemorySandboxHooks => ({
+        refuse: (call) =>
+          closing() && call === MEMORY_CALL.GET
+            ? { status: 503, message: "the provider is unavailable" }
+            : undefined,
+      }),
+    },
+  ])(
+    "a builder still standing when its build closes is deleted, though its provider $name",
+    (row) =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        const closing = { now: false };
+        const sandbox = memorySandbox(row.hooks(() => closing.now));
+        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
+
+        const builder = yield* builderOpened(workspaceId, services);
+        closing.now = true;
+
+        yield* driveBuildClosed(workspaceId, { builder, landed: [] }).pipe(
+          Effect.provide(services),
+        );
+
+        assert.equal(sandbox.state.sandboxes.has(builder.name), false);
+      }),
+  );
+
+  it.effect(
+    "a build whose builder cannot be read as it closes with repositories landed fails, keeping the builder to seal on its retry",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        const closing = { now: false };
+
+        const sandbox = memorySandbox({
+          refuse: (call) =>
+            closing.now && call === MEMORY_CALL.GET
+              ? { status: 503, message: "the provider is unavailable" }
+              : undefined,
+        });
+
+        const services = Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, IMAGE);
+        const builder = yield* builderOpened(workspaceId, services);
+        closing.now = true;
+
+        const closed = yield* driveBuildClosed(workspaceId, { builder, landed: [RELAY] }).pipe(
+          Effect.provide(services),
+          Effect.exit,
+        );
+
+        assert.deepEqual(
+          Option.map(Exit.findErrorOption(closed), (failure) => failure._tag),
+          Option.some("SandboxUnavailable"),
+        );
+        assert.equal(sandbox.state.sandboxes.has(builder.name), true);
+        assert.ok(Option.isNone(yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME)));
+      }),
   );
 
   it.effect(
@@ -399,24 +507,29 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
   );
 });
 
+function brokenReports() {
+  const reported: unknown[] = [];
+
+  const recorder = ErrorReporter.make(({ cause }) => {
+    const defect = Cause.squash(cause);
+
+    reported.push(
+      Predicate.isTagged(defect, "WorkspaceDriveBroken") &&
+        Predicate.hasProperty(defect, "broken") &&
+        Predicate.hasProperty(defect, "detail")
+        ? { broken: defect.broken, detail: defect.detail }
+        : defect,
+    );
+  });
+
+  return { reported, recorder };
+}
+
 it.effect(
   "a drive step that fails on every attempt reports the build broken once, on its last",
   () =>
     Effect.gen(function* () {
-      const reported: unknown[] = [];
-
-      const recorder = ErrorReporter.make(({ cause }) => {
-        const defect = Cause.squash(cause);
-
-        reported.push(
-          Predicate.isTagged(defect, "WorkspaceDriveBroken") &&
-            Predicate.hasProperty(defect, "broken") &&
-            Predicate.hasProperty(defect, "detail")
-            ? { broken: defect.broken, detail: defect.detail }
-            : defect,
-        );
-      });
-
+      const { reported, recorder } = brokenReports();
       const failing = Effect.fail(new SandboxUnavailable({ detail: "sandbox_stopped" }));
 
       const exits = yield* Effect.forEach([1, 2, 3, 4], (attempt) =>
@@ -432,5 +545,23 @@ it.effect(
         [true, true, true, true],
       );
       assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxUnavailable" }]);
+    }),
+);
+
+it.effect(
+  "a drive step the provider refuses for good reports the build broken on its first attempt",
+  () =>
+    Effect.gen(function* () {
+      const { reported, recorder } = brokenReports();
+
+      yield* Effect.exit(
+        driveStepTried(
+          "workspace-1",
+          { attempt: 1, maxAttempts: 4 },
+          Effect.fail(new SandboxCredentialRefused({ detail: "token expired" })),
+        ).pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder]))),
+      );
+
+      assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxCredentialRefused" }]);
     }),
 );

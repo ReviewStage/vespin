@@ -55,7 +55,8 @@ export type LostRunnerFailure =
   | typeof TURN_FAILURE.NO_PROGRESS
   | typeof TURN_FAILURE.RUNNER_LOST
   | typeof TURN_FAILURE.DEADLINE
-  | typeof TURN_FAILURE.PLAN_LIMIT;
+  | typeof TURN_FAILURE.PLAN_LIMIT
+  | typeof TURN_FAILURE.SANDBOX;
 
 export const RUNNER_LOST_DETAIL = "the agent's runner stopped before its turn ended";
 

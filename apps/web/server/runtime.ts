@@ -8,6 +8,7 @@ import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxe
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
 import { hostSandboxLayer } from "@repo/service/agents/machine/host-sandbox";
 import { providedSandboxLayer } from "@repo/service/agents/machine/sandbox-providers";
+import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { webSqlClient } from "@repo/service/db/sql-client";
 import { hostedEnvironment } from "@repo/service/environment";
@@ -33,7 +34,9 @@ const hostImage = Effect.tryPromise(() =>
 ).pipe(Effect.map((pinned) => pinned.trim()));
 
 const sandboxLayer = Layer.merge(
-  providedSandboxLayer(deploymentSandboxLayer(activeSandboxLayer(), process.env)).pipe(
+  providedSandboxLayer(
+    deploymentSandboxLayer(activeSandboxLayer(SANDBOX_UNEXTENDED_CAP), process.env),
+  ).pipe(
     Layer.provideMerge(hostSandboxLayer(hostImage)),
     Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
   ),

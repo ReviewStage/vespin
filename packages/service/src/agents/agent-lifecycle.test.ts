@@ -31,6 +31,7 @@ const UNREACHED = Layer.mergeAll(
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: 2,
     untouchedLifetime: undefined,
+    capabilities: { extendTimeout: false, snapshot: false, sizes: false },
   }),
   Layer.succeed(
     HttpClient.HttpClient,

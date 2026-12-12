@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Predicate } from "effect";
+import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
-import { COMMAND_GONE, SANDBOX_STATUS, type SandboxError } from "./vocabulary.js";
+import {
+  COMMAND_GONE,
+  SANDBOX_CAPABILITY,
+  SANDBOX_IDS,
+  SANDBOX_STATUS,
+  type SandboxError,
+} from "./vocabulary.js";
 
 const NAME = "agent-sandbox-fixture";
 const PROVIDER_ID = "sbx_fixture0123";
 const SECRET = "fixture-secret-env-value-0123456789";
+
+const UPLOAD_WRITES_TAKEN = 4;
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
 
@@ -34,28 +42,18 @@ it.effect("a secret a provider echoes back is redacted from the detail", () =>
 it.effect.each([
   {
     said: "a plan limit is its own refusal and never taken again",
-    refusal: {
-      status: 429,
-      message: "machine cap reached",
-      code: "quota_exceeded",
-      retryable: false,
-    },
+    refusal: { status: 429, message: "machine cap reached", limit: "quota_exceeded" },
     answered: { tag: "SandboxPlanLimit", retryable: false },
   },
   {
-    said: "a 429 the provider marks retryable is taken again",
-    refusal: {
-      status: 429,
-      message: "too many in flight",
-      code: "concurrency_limit",
-      retryable: true,
-    },
+    said: "a refusal the provider marks retryable is taken again",
+    refusal: { status: 400, message: "too many in flight", retryable: true },
     answered: { tag: "SandboxUnavailable", retryable: true },
   },
   {
-    said: "a refusal the provider marks not retryable is not taken again, whatever its status",
-    refusal: { status: 503, message: "spec cannot run", code: "invalid_spec", retryable: false },
-    answered: { tag: "SandboxUnavailable", retryable: false },
+    said: "a 401 is the provider refusing the deployment's credential, never taken again",
+    refusal: { status: 401, message: "unauthorized" },
+    answered: { tag: "SandboxCredentialRefused", retryable: false },
   },
 ])("$said", ({ refusal, answered }) =>
   Effect.gen(function* () {
@@ -73,8 +71,40 @@ it.effect.each([
       answered,
     );
     assert.equal(
-      failure.message.includes(`(\`${refusal.code}\`)`),
+      failure.message.includes(`(\`${refusal.limit}\`)`),
       answered.tag === "SandboxPlanLimit",
+    );
+    assert.equal(
+      failure.message.startsWith("the sandbox provider refused this deployment's credential: "),
+      answered.tag === "SandboxCredentialRefused",
+    );
+  }),
+);
+
+it.effect.each([
+  {
+    said: "deleting a snapshot",
+    call: (service: SandboxService) => service.deleteSnapshot("snap_fixture"),
+  },
+  {
+    said: "creating from a snapshot",
+    call: (service: SandboxService) =>
+      service.create({ ...CREATE_ASK, from: { snapshotId: "snap_fixture" } }),
+  },
+  { said: "taking a snapshot", call: (service: SandboxService) => service.snapshot(NAME) },
+])("$said on a provider that keeps no snapshots fails as unsupported, never as done", ({ call }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ keepsNoSnapshots: true });
+    memory.stand({ name: NAME });
+    const before = memory.state.made.length;
+
+    const failure = yield* Effect.flip(call(memory.service));
+
+    assert.deepEqual(
+      Predicate.isTagged(failure, "SandboxUnsupported")
+        ? { capability: failure.capability, made: memory.state.made.length - before }
+        : failure._tag,
+      { capability: SANDBOX_CAPABILITY.SNAPSHOT, made: 0 },
     );
   }),
 );
@@ -87,6 +117,43 @@ it.effect("deleting a sandbox the provider no longer has succeeds", () =>
     });
 
     yield* memory.service.delete(NAME);
+  }),
+);
+
+const LIFETIME = Duration.hours(25);
+
+it.effect.each([
+  {
+    said: "a provider with no extendable lifetime is sent none where none is set",
+    config: {},
+    lifetimeMs: undefined,
+  },
+  {
+    said: "every create, blank or restored, is sent the lifetime its provider cannot extend",
+    config: { lifetime: LIFETIME },
+    lifetimeMs: Duration.toMillis(LIFETIME),
+  },
+])("$said", ({ config, lifetimeMs }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({ fixedLifetime: true }, config);
+
+    yield* memory.service.create({ ...CREATE_ASK, label: "blank" });
+    yield* memory.service.create({
+      ...CREATE_ASK,
+      label: "restored",
+      from: { snapshotId: "snap_fixture" },
+    });
+
+    assert.deepEqual(
+      memory.state.made.map(({ name, createdAt, expiresAt }) => ({
+        name,
+        lifetimeMs: expiresAt === undefined ? undefined : expiresAt - createdAt,
+      })),
+      [
+        { name: "blank", lifetimeMs },
+        { name: "restored", lifetimeMs },
+      ],
+    );
   }),
 );
 
@@ -132,9 +199,7 @@ it.effect(
 
       assert.deepEqual(memory.state.files, []);
 
-      const waiting = yield* Effect.forkChild(memory.service.commandExit(opened, commandId));
-      yield* TestClock.adjust(Duration.seconds(3));
-      assert.equal(yield* Fiber.join(waiting), null);
+      assert.equal(yield* memory.service.commandExit(opened, commandId, Duration.zero), null);
 
       const ran = memory.state.commands.find((each) => each.id === commandId);
       assert.ok(ran !== undefined);
@@ -161,9 +226,9 @@ it.effect("a target from before the sandbox stopped finds it gone once it runs a
     });
 
     yield* memory.service.snapshot(before);
-    const after = yield* memory.service.resume(NAME);
+    const after = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
-    assert.notEqual(after.running, before.running);
+    assert.notEqual(after.sandbox.running, before.running);
     assert.equal(yield* memory.service.commandExit(before, commandId), COMMAND_GONE);
 
     const stale = yield* Effect.flip(memory.service.run(before, { command: "true", args: [] }));
@@ -191,16 +256,64 @@ it.effect("a sandbox is reached by the id its provider answered, never its label
   }),
 );
 
-it.effect("a get of a stopped sandbox reads it as stopped without resuming it", () =>
-  Effect.gen(function* () {
-    const memory = memorySandbox();
-    memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
+it.effect.each([SANDBOX_IDS.OPAQUE, SANDBOX_IDS.LABELED])(
+  "a lookup the provider refuses is unavailable, never read as gone, so the open creates nothing (%s ids)",
+  (ids) =>
+    Effect.gen(function* () {
+      const memory = memorySandbox(
+        {
+          idOf: () => PROVIDER_ID,
+          refuse: (call, name) =>
+            call === MEMORY_CALL.GET && name === NAME
+              ? { status: 400, message: 'sailbox id must start with "sb_"' }
+              : undefined,
+        },
+        { ids },
+      );
 
-    const read = yield* memory.service.get(NAME);
+      const got = yield* memory.service.get(NAME).pipe(
+        Effect.map(() => "none"),
+        Effect.catch((failure) => Effect.succeed(failure._tag)),
+      );
 
-    assert.equal(read?.status, SANDBOX_STATUS.STOPPED);
-    assert.deepEqual(memory.state.resumed, []);
-  }),
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }).pipe(
+        Effect.map((each) => each.created),
+        Effect.catch(() => Effect.succeed(undefined)),
+      );
+
+      assert.deepEqual({ got, created: opened }, { got: "SandboxUnavailable", created: undefined });
+    }),
+);
+
+it.effect(
+  "a stopped sandbox is read as its provider reports it, never probed or resumed: found gone, the open deletes it and creates another",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      memory.stand({ name: NAME, status: SANDBOX_STATUS.STOPPED });
+
+      const read = yield* memory.service.get(NAME);
+      const probed = memory.state.sent.length;
+
+      const ran = yield* memory.service.run(NAME, { command: "true", args: [] }).pipe(
+        Effect.map((each) => String(each.exitCode)),
+        Effect.catch((failure) => Effect.succeed(failure._tag)),
+      );
+
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.equal(probed, 0);
+      assert.deepEqual(memory.state.resumed, []);
+      assert.deepEqual(
+        {
+          status: read?.status,
+          ran,
+          created: opened.created,
+          deleted: memory.state.deleted,
+        },
+        { status: SANDBOX_STATUS.STOPPED, ran: "SandboxGone", created: true, deleted: [NAME] },
+      );
+    }),
 );
 
 it.effect("written files land with their bytes and mode", () =>
@@ -220,22 +333,50 @@ it.effect("written files land with their bytes and mode", () =>
   }),
 );
 
-it.effect.each([
-  {
-    by: "get-or-create",
-    handedBack: (service: SandboxService) => service.getOrCreate({ ...CREATE_ASK, id: NAME }),
-  },
-  { by: "resume", handedBack: (service: SandboxService) => service.resume(NAME) },
-])("a running sandbox a $by hands back seconds before its timeout is extended", ({ handedBack }) =>
+it.effect(
+  "a running sandbox a get-or-create hands back seconds before its timeout is extended",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      const ranFor = Duration.toMillis(Duration.minutes(28));
+      const left = Duration.toMillis(Duration.seconds(5));
+      const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
+      yield* TestClock.setTime(ranFor - left);
+
+      yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
+    }),
+);
+
+it.effect("a skill tree of many files is written whole in a few writes", () =>
   Effect.gen(function* () {
-    const memory = memorySandbox();
-    const ranFor = Duration.toMillis(Duration.minutes(28));
-    const left = Duration.toMillis(Duration.seconds(5));
-    const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
-    yield* TestClock.setTime(ranFor - left);
+    let writes = 0;
 
-    yield* handedBack(memory.service);
+    const memory = memorySandbox({
+      refuse: (call) => {
+        if (call !== MEMORY_CALL.WRITE) return undefined;
+        writes += 1;
 
-    assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
+        return writes > UPLOAD_WRITES_TAKEN
+          ? { status: 429, message: "too many writes" }
+          : undefined;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+
+    const files = Array.from({ length: 1500 }, (_, index) => ({
+      path: `/home/agent/.claude/skills/a-skill-with-a-long-name/references/section-${index}.md`,
+      contents: new TextEncoder().encode(`section ${index}`),
+      mode: 0o644,
+    }));
+
+    yield* memory.service.writeFiles(opened, files);
+
+    assert.deepEqual(
+      memory.state.files.map(({ file }) => file),
+      files,
+    );
   }),
 );

@@ -5,13 +5,12 @@ import type {
 } from "@repo/service/agents/workspace-drive-build";
 import {
   DRIVE_BASE_MISSING,
+  DRIVE_BUILD_BOUNDS,
   type DriveBaseMissing,
   type DriveWaitingForBase,
 } from "@repo/service/agents/workspace-drive-build-vocabulary";
 import { sleep } from "workflow";
 import { workflowSteps } from "./workflow-steps.js";
-
-const ROUNDS = 3;
 
 const BASE_WAITS = 12;
 
@@ -81,7 +80,7 @@ export async function workspaceDriveBuild(workspaceId: string): Promise<void> {
     if (builder === null) return;
     built = { builder, landed: [] };
 
-    for (let round = 1; round <= ROUNDS; round += 1) {
+    for (let round = 1; round <= DRIVE_BUILD_BOUNDS.ROUNDS; round += 1) {
       let copying = await driveRoundStarted(builder, round, built.landed);
 
       if (copying === null) return;

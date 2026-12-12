@@ -96,6 +96,7 @@ import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
 import {
+  isRefusedForGood,
   isSandboxError,
   SANDBOX_CALL,
   SANDBOX_STATUS,
@@ -2246,7 +2247,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           const turnFailure =
             refused?.failure === TURN_FAILURE.PLAN_LIMIT
               ? TURN_FAILURE.PLAN_LIMIT
-              : TURN_FAILURE.MODEL;
+              : isSandboxError(failure)
+                ? TURN_FAILURE.SANDBOX
+                : TURN_FAILURE.MODEL;
 
           yield* agentFailureSaid(
             `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
@@ -2263,7 +2266,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 ? words
                 : failure instanceof LaunchRefused
                   ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
-                  : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
+                  : isRefusedForGood(failure)
+                    ? `${REPOSITORY_REFUSAL.SANDBOX_REFUSED} ${words}`
+                    : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
 
           yield* settleRunnerLostTurns(
             writer,

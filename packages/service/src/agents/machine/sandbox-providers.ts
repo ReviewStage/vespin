@@ -94,8 +94,8 @@ export function providedSandbox(
     ids: cloud.ids,
     defaultVcpus: cloud.defaultVcpus,
     untouchedLifetime: cloud.untouchedLifetime,
+    capabilities: cloud.capabilities,
     get: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.get(name)),
-    resume: (name) => via(SANDBOX_CALL.GET, name, (provider) => provider.resume(name)),
     create: (ask) => creating(SANDBOX_CALL.CREATE, ask, (provider) => provider.create(ask)),
     getOrCreate: (ask) =>
       creating(SANDBOX_CALL.GET_OR_CREATE, ask, (provider) => provider.getOrCreate(ask)),
