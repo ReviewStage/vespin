@@ -81,7 +81,7 @@ export const PAGE_DEFAULT_STYLES =
   `@layer ${PAGE_DEFAULT_LAYER}{` +
   `:where(*),:where(*)::before,:where(*)::after{box-sizing:border-box}` +
   `:where(html){-webkit-text-size-adjust:100%}` +
-  `:where(body){margin:0;background:transparent;color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-family:var(${PAGE_THEME_VARIABLE.FONT_SANS});font-size:var(${PAGE_THEME_VARIABLE.TEXT_SIZE});line-height:var(${PAGE_THEME_VARIABLE.TEXT_LEADING});-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}` +
+  `:where(body){margin:0;margin-inline:auto;max-width:var(${PAGE_THEME_VARIABLE.READING_WIDTH});background:transparent;color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-family:var(${PAGE_THEME_VARIABLE.FONT_SANS});font-size:var(${PAGE_THEME_VARIABLE.TEXT_SIZE});line-height:var(${PAGE_THEME_VARIABLE.TEXT_LEADING});-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}` +
   `:where(body>:first-child){margin-top:0}` +
   `:where(body>:last-child){margin-bottom:0}` +
   `:where(h1,h2,h3,h4){color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-weight:600;text-wrap:balance}` +
@@ -127,6 +127,8 @@ export const PAGE_DEFAULT_STYLES =
   `:where(details>summary+*){margin-top:.8em}` +
   `:where(details>:last-child:not(summary)){margin-bottom:.85em}` +
   `:where(details>table){width:calc(100% - 1.8em)}` +
+  `:where(body.${PAGE_WIDE_CLASS}){max-width:none}` +
+  `:where(body .${PAGE_WIDE_CLASS}){box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2);justify-content:safe center}` +
   `}`;
 
 export const PAGE_THEME_SCRIPT = `(() => {
@@ -137,15 +139,9 @@ export const PAGE_THEME_SCRIPT = `(() => {
   const LEGACY = ${JSON.stringify(PAGE_THEME_LEGACY_PREFIX)};
   const NAME = /^--app-[a-z0-9-]+$/;
   const VALUE = /^[^;{}<>\\\\]*$/;
-  const WIDE = ${JSON.stringify(PAGE_WIDE_CLASS)};
   const WORN = ${JSON.stringify(PAGE_THEME_WORN_EVENT)};
   const DEFAULTS = ${JSON.stringify(PAGE_DEFAULT_STYLES)};
-  const READING =
-    "html{container-type:inline-size}" +
-    "body{max-width:var(${PAGE_THEME_VARIABLE.READING_WIDTH})}html>body{margin-inline:auto}" +
-    "body." + WIDE + "{max-width:none}" +
-    "body ." + WIDE + "{box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2)}" +
-    ":where(body ." + WIDE + "){justify-content:safe center}";
+  const READING = "html{container-type:inline-size}";
   let sheet = null;
 
   const length = (value) => typeof value === "string" && value !== "" && VALUE.test(value);

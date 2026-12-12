@@ -3,6 +3,9 @@ import {
   PAGE_DEFAULT_LAYER,
   PAGE_DEFAULT_STYLES,
   PAGE_THEME_SCHEME,
+  PAGE_THEME_SCRIPT,
+  PAGE_THEME_VARIABLE,
+  PAGE_WIDE_CLASS,
   type PageTheme,
 } from "./page-theme.js";
 import { sealedPageDocument } from "./sealed-page.js";
@@ -58,5 +61,34 @@ describe("sealedPageDocument", () => {
 
     expect(sealed).toContain("html:root{box-sizing:border-box;padding:");
     expect(sealed).toContain("@media (max-width:479.98px){html:root{padding:");
+    expect(PAGE_DEFAULT_STYLES).not.toContain("html:root");
+  });
+
+  it("layers reading-width and page-wide rules with zero specificity so an author's .page-wide rule overrides them cleanly", () => {
+    const bodyWideSelector = `:where(body.${PAGE_WIDE_CLASS}){max-width:none}`;
+    const descWideSelector = `:where(body .${PAGE_WIDE_CLASS}){box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2);justify-content:safe center}`;
+
+    expect(PAGE_DEFAULT_STYLES).toContain(
+      `:where(body){margin:0;margin-inline:auto;max-width:var(${PAGE_THEME_VARIABLE.READING_WIDTH});`,
+    );
+    expect(PAGE_DEFAULT_STYLES).toContain(bodyWideSelector);
+    expect(PAGE_DEFAULT_STYLES).toContain(descWideSelector);
+    expect(PAGE_DEFAULT_STYLES.indexOf(bodyWideSelector)).toBeGreaterThan(
+      PAGE_DEFAULT_STYLES.indexOf(":where(body){"),
+    );
+    expect(PAGE_DEFAULT_STYLES.indexOf(descWideSelector)).toBeGreaterThan(
+      PAGE_DEFAULT_STYLES.indexOf(":where(table){"),
+    );
+
+    const scriptWithoutDefaults = PAGE_THEME_SCRIPT.replace(
+      JSON.stringify(PAGE_DEFAULT_STYLES),
+      "",
+    );
+
+    expect(scriptWithoutDefaults).not.toContain(`body .${PAGE_WIDE_CLASS}`);
+    expect(scriptWithoutDefaults).not.toContain(`body.${PAGE_WIDE_CLASS}`);
+    expect(scriptWithoutDefaults).not.toContain("body{max-width:");
+    expect(scriptWithoutDefaults).not.toContain("html>body{margin-inline:auto}");
+    expect(scriptWithoutDefaults).toContain("html{container-type:inline-size}");
   });
 });
