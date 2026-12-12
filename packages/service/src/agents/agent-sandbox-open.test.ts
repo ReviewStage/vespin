@@ -47,6 +47,7 @@ import { Clock, Deferred, Duration, Effect, Fiber, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { UsageQueues } from "../billing/usage-queues.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
@@ -741,14 +742,16 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         );
 
         const taken = sandboxes.state.snapshots.at(-1)?.id;
+        const recorded = yield* inProduction(recordedSandbox(sessionId));
         assert.ok(first !== undefined && taken !== undefined && taken !== first);
         assert.deepEqual(
           {
             standing: sandboxes.state.sandboxes.has(resumed.name),
-            savedAs: (yield* inProduction(recordedSandbox(sessionId)))?.savedAs,
+            savedAs: recorded?.savedAs,
+            deleted: recorded?.deleted,
             gone: [...sandboxes.state.goneSnapshots],
           },
-          { standing: row.standing, savedAs: taken, gone: [first] },
+          { standing: row.standing, savedAs: taken, deleted: !row.standing, gone: [first] },
         );
       }),
   );
@@ -1371,6 +1374,34 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 });
 
 it.layer(getTestDB())("a drive-era agent's sandbox stopped before the move to disk", (it) => {
+  it.effect(
+    "whose usage check cannot be booked still finishes its move to disk before the open fails",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "unbooked-drive-era-"));
+        const sandboxes = yield* mountedDrive(root);
+        sandboxes.stand({ name, tags: { sessionId, agentId }, status: SANDBOX_STATUS.STOPPED });
+        sandboxes.state.volumes.add(ownDriveOf(name));
+
+        const opened = yield* Effect.exit(reopened(sandboxes, sessionId)).pipe(
+          Effect.provideService(UsageQueues, {
+            check: () => Effect.die(new Error("usage check not published")),
+            send: () => Effect.void,
+          }),
+        );
+
+        assert.equal(opened._tag, "Failure");
+        assert.deepEqual(
+          [
+            yield* standing(join(root, DRIVE_TO_DISK.MARK)),
+            yield* standing(join(root, DRIVE_TO_DISK.KEPT)),
+          ],
+          [true, false],
+        );
+      }),
+  );
+
   it.effect(
     "whose move was cut off after the unmount, still running, has the move finished by the next open rather than opening half-moved",
     (t) =>

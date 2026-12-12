@@ -122,6 +122,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Fiber,
   Option,
   Predicate,
   Redacted,
@@ -1082,15 +1083,21 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
 
-        const github = !runsInSandbox(agent)
-          ? Effect.succeed(undefined)
-          : repositoryToken === undefined
-            ? launchGitHubCredential(target, agent)
-            : Effect.flatMap(repositoryToken, (read) =>
-                read === undefined
-                  ? launchGitHubCredential(target, agent)
-                  : Effect.succeed(repositoryCredentialOf(read)),
-              );
+        const githubMinting = yield* Effect.forkScoped(
+          Effect.exit(
+            !runsInSandbox(agent)
+              ? Effect.succeed(undefined)
+              : repositoryToken === undefined
+                ? launchGitHubCredential(target, agent)
+                : Effect.flatMap(repositoryToken, (read) =>
+                    read === undefined
+                      ? launchGitHubCredential(target, agent)
+                      : Effect.succeed(repositoryCredentialOf(read)),
+                  ),
+          ),
+        );
+
+        const github = Effect.flatMap(Fiber.join(githubMinting), (minted) => minted);
 
         const [launch, environment, integrations] = yield* Effect.all(
           [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],
@@ -1730,79 +1737,83 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       sandboxOpened: Effect.Effect<void> = Effect.void,
       path?: LaunchPath,
     ) =>
-      Effect.gen(function* () {
-        const target: ConversationTarget = { userId, conversationId: agent.conversationId };
-        const kind = agent.machine ?? AGENT_MACHINE.VERCEL;
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target: ConversationTarget = { userId, conversationId: agent.conversationId };
+          const kind = agent.machine ?? AGENT_MACHINE.VERCEL;
 
-        const services = yield* Effect.context<
-          DatabaseServices | HostedEnvironment | CheckoutServices
-        >();
+          const services = yield* Effect.context<
+            DatabaseServices | HostedEnvironment | CheckoutServices
+          >();
 
-        const repositoryToken = yield* Effect.cached(
-          Effect.provideContext(
-            hasRepository(agent) ? agentRepositoryRead(target, agent) : Effect.succeed(undefined),
-            services,
-          ),
-        );
-
-        yield* machine.open(
-          {
-            session: sessionId,
-            target,
-            agent,
-            harness: HARNESS_SPEC[harness.harness].name,
-            repositoryToken,
-            setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
-            beside: Effect.all(
-              [
-                installedSkillFiles(target, agent, layout),
-                Effect.exit(
-                  prepared(
-                    agent,
-                    sessionId,
-                    kind,
-                    layout,
-                    first,
-                    credential,
-                    resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
-                    queuedFirst,
-                    repositoryToken,
-                  ),
-                ),
-              ],
-              { concurrency: "unbounded" },
+          const repositoryToken = yield* Effect.cached(
+            Effect.provideContext(
+              hasRepository(agent) ? agentRepositoryRead(target, agent) : Effect.succeed(undefined),
+              services,
             ),
-          },
-          (opened, [skills, made]) =>
-            Effect.andThen(
-              Effect.andThen(
-                Effect.logInfo(`A ${HARNESS_SPEC[harness.harness].name} launch opened its sandbox`),
-                sandboxOpened,
-              ),
-              Effect.flatMap(
-                Effect.flatMap(made, (ready) =>
-                  noteFolded(agent, sessionId, ready, opened.sourceMissed),
-                ),
-                (ready) =>
-                  launch(
-                    agent,
-                    { name: opened.name, running: opened.place, session: sessionId },
-                    layout,
-                    first,
-                    ready,
-                    Effect.all(
-                      [opened.finishCheckout, writeInstalledSkills(opened.place, skills)],
-                      {
-                        concurrency: "unbounded",
-                        discard: true,
-                      },
+          );
+
+          yield* machine.open(
+            {
+              session: sessionId,
+              target,
+              agent,
+              harness: HARNESS_SPEC[harness.harness].name,
+              repositoryToken,
+              setup: Effect.provideContext(sandboxSetupOf(agent, kind), services),
+              beside: Effect.all(
+                [
+                  installedSkillFiles(target, agent, layout),
+                  Effect.exit(
+                    prepared(
+                      agent,
+                      sessionId,
+                      kind,
+                      layout,
+                      first,
+                      credential,
+                      resumedSessionOf(agent, layout, harness.sessionsInPlace !== true),
+                      queuedFirst,
+                      repositoryToken,
                     ),
-                    path ?? opened.path,
                   ),
-              ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId))),
-            ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
-        );
-      });
+                ],
+                { concurrency: "unbounded" },
+              ),
+            },
+            (opened, [skills, made]) =>
+              Effect.andThen(
+                Effect.andThen(
+                  Effect.logInfo(
+                    `A ${HARNESS_SPEC[harness.harness].name} launch opened its sandbox`,
+                  ),
+                  sandboxOpened,
+                ),
+                Effect.flatMap(
+                  Effect.flatMap(made, (ready) =>
+                    noteFolded(agent, sessionId, ready, opened.sourceMissed),
+                  ),
+                  (ready) =>
+                    launch(
+                      agent,
+                      { name: opened.name, running: opened.place, session: sessionId },
+                      layout,
+                      first,
+                      ready,
+                      Effect.all(
+                        [opened.finishCheckout, writeInstalledSkills(opened.place, skills)],
+                        {
+                          concurrency: "unbounded",
+                          discard: true,
+                        },
+                      ),
+                      path ?? opened.path,
+                    ),
+                ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId))),
+              ).pipe(Effect.annotateLogs(runningLogId(opened.place.running))),
+          );
+        }),
+      );
 
     const relaunched = <PE, PR>(
       agent: Agent,
@@ -1819,74 +1830,76 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       queuedFirst?: OpenedLine,
       replayed = false,
     ) =>
-      Effect.gen(function* () {
-        const target = { userId, conversationId: agent.conversationId };
-        const created = yield* Deferred.make<boolean>();
+      Effect.scoped(
+        Effect.gen(function* () {
+          const target = { userId, conversationId: agent.conversationId };
+          const created = yield* Deferred.make<boolean>();
 
-        const [place, made] = yield* Effect.all(
-          [
-            placed.pipe(
-              Effect.tap((place) =>
-                Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
-              ),
-            ),
-            Effect.exit(
-              Effect.flatMap(harness.launch(agent, layout), (credential) =>
-                prepared(
-                  agent,
-                  sessionId,
-                  kind,
-                  layout,
-                  sent,
-                  credential,
-                  replayed
-                    ? Effect.succeed({ replay: true } satisfies ResumedSession)
-                    : resumedSessionWhen(agent, layout, Deferred.await(created)),
-                  queuedFirst,
+          const [place, made] = yield* Effect.all(
+            [
+              placed.pipe(
+                Effect.tap((place) =>
+                  Deferred.succeed(created, harness.sessionsInPlace !== true && place.created),
                 ),
               ),
-            ),
-          ],
-          { concurrency: "unbounded" },
-        );
-
-        const running = place.place;
-
-        if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
-          yield* afterResponse(
-            "An agent's kept run actions on wake",
-            Effect.flatMap(agentPlacedSandbox(agent.id), (api) =>
-              rerunKeptActions(api, running, agent),
-            ),
+              Effect.exit(
+                Effect.flatMap(harness.launch(agent, layout), (credential) =>
+                  prepared(
+                    agent,
+                    sessionId,
+                    kind,
+                    layout,
+                    sent,
+                    credential,
+                    replayed
+                      ? Effect.succeed({ replay: true } satisfies ResumedSession)
+                      : resumedSessionWhen(agent, layout, Deferred.await(created)),
+                    queuedFirst,
+                  ),
+                ),
+              ),
+            ],
+            { concurrency: "unbounded" },
           );
-        }
 
-        yield* Effect.flatMap(made, (ready) =>
-          launch(
-            agent,
-            { name: running.name, running, session: sessionId },
-            layout,
-            sent,
-            ready,
-            Effect.all(
-              [
-                Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
-                  machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
-                ),
-                place.created
-                  ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
-                      writeInstalledSkills(running, files),
-                    )
-                  : Effect.void,
-              ],
-              { concurrency: "unbounded", discard: true },
+          const running = place.place;
+
+          if (kind === AGENT_MACHINE.VERCEL && !wasUp && !place.created) {
+            yield* afterResponse(
+              "An agent's kept run actions on wake",
+              Effect.flatMap(agentPlacedSandbox(agent.id), (api) =>
+                rerunKeptActions(api, running, agent),
+              ),
+            );
+          }
+
+          yield* Effect.flatMap(made, (ready) =>
+            launch(
+              agent,
+              { name: running.name, running, session: sessionId },
+              layout,
+              sent,
+              ready,
+              Effect.all(
+                [
+                  Effect.flatMap(cloudSetupOf(agent, kind), (setup) =>
+                    machine.checkOutMissing(running, target, agent, setup, place.setUpDue === true),
+                  ),
+                  place.created
+                    ? Effect.flatMap(installedSkillFiles(target, agent, layout), (files) =>
+                        writeInstalledSkills(running, files),
+                      )
+                    : Effect.void,
+                ],
+                { concurrency: "unbounded", discard: true },
+              ),
+              resumedPath(place.created, wasUp),
             ),
-            resumedPath(place.created, wasUp),
-          ),
-        ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
+          ).pipe(Effect.tapError(() => discardedWhereAgentGone(agent, sessionId)));
 
-        return place;
-      });
+          return place;
+        }),
+      );
 
     const staleWarm = (
       agent: Agent,
@@ -2260,9 +2273,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         );
       });
 
-    const launchedWithoutMessage = (sessionId: string, agent: Agent) =>
+    const launchedWithoutMessage = (
+      sessionId: string,
+      agent: Agent,
+      standing?: Option.Option<FoundPlace>,
+    ) =>
       Effect.gen(function* () {
-        const found = yield* machine.findPlace(userId, sessionId);
+        const found = standing ?? (yield* machine.findPlace(userId, sessionId));
 
         if (Option.isNone(found) || found.value.agentId !== agent.id) return undefined;
 
@@ -2372,7 +2389,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         }
 
         if ((yield* resumedSessionOf(agent, yield* machine.layout(agent), false)).replay) return;
-        yield* launchedWithoutMessage(sessionId, agent);
+        yield* launchedWithoutMessage(sessionId, agent, found);
       });
 
     const launchFailed =
