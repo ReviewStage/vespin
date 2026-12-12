@@ -522,6 +522,7 @@ function fullMenuTemplate(
         SEPARATOR,
         commandItem(APP_COMMAND.HOME),
         commandItem(APP_COMMAND.INBOX),
+        commandItem(APP_COMMAND.DRAFTS),
         commandItem(APP_COMMAND.TASKS),
         commandItem(APP_COMMAND.AUTOMATIONS),
         SEPARATOR,

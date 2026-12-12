@@ -85,6 +85,13 @@ export const MENU_DETAIL = {
 
 export type MenuDetailPlace = (typeof MENU_DETAIL)[keyof typeof MENU_DETAIL];
 
+export const MENU_HINT_SHOWN = {
+  ALWAYS: "always",
+  ON_HOVER: "on-hover",
+} as const;
+
+export type MenuHintShown = (typeof MENU_HINT_SHOWN)[keyof typeof MENU_HINT_SHOWN];
+
 export const MENU_DROP = 4;
 
 const MENU_ITEM =
@@ -118,6 +125,7 @@ export interface MenuAction {
   onPoint?: (() => void) | undefined;
   danger?: boolean;
   hint?: React.ReactNode;
+  hintShown?: MenuHintShown | undefined;
   markWords?: string | undefined;
   busy?: string | undefined;
   pressedBy?: MenuKeyMatch | undefined;
@@ -518,9 +526,7 @@ function endSlot(afterHint: boolean, setting: boolean): string {
   );
 }
 
-function hintOf(action: MenuAction): React.ReactNode {
-  if (action.hint !== undefined) return action.hint;
-
+function countOf(action: MenuAction): React.ReactNode {
   if (action.count === undefined || action.count <= 0) return undefined;
 
   return (
@@ -530,9 +536,25 @@ function hintOf(action: MenuAction): React.ReactNode {
   );
 }
 
+function itemHint(action: MenuAction): React.JSX.Element | null {
+  const count = countOf(action);
+
+  if (action.hint !== undefined && action.hintShown === MENU_HINT_SHOWN.ON_HOVER) {
+    return (
+      <span className="ui-menu-item-hint" data-shown={MENU_HINT_SHOWN.ON_HOVER}>
+        {count === undefined ? null : <span className="ui-menu-item-hint-rest">{count}</span>}
+        <span className="ui-menu-item-hint-hover">{action.hint}</span>
+      </span>
+    );
+  }
+
+  const shown = action.hint ?? count;
+
+  return shown === undefined ? null : <span className="ui-menu-item-hint">{shown}</span>;
+}
+
 function ItemEnd({ action }: { action: MenuAction }): React.JSX.Element | null {
-  const shown = hintOf(action);
-  const hint = shown === undefined ? null : <span className="ui-menu-item-hint">{shown}</span>;
+  const hint = itemHint(action);
 
   if (action.busy !== undefined) {
     return (
