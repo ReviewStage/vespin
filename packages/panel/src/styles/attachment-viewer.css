@@ -55,3 +55,41 @@
     2px
   );
 }
+
+.attachment-viewer-video-stage {
+  container-type: size;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.attachment-viewer-video-stage > .ui-video-player {
+  width: min(
+    100cqw,
+    100cqh *
+    var(--ui-video-natural-width, 16) /
+    var(--ui-video-natural-height, 10),
+    var(--ui-video-natural-width, 1600) *
+    2px
+  );
+}
+
+.attachment-viewer-step-rail:not(.attachment-viewer-step-rail-stacked) {
+  width: 280px;
+}
+
+.attachment-viewer-step-rail:not(.attachment-viewer-step-rail-stacked) > .ui-recording-step-rail {
+  flex: 1 1 auto;
+  max-height: none;
+}
+
+.attachment-viewer-step-rail-stacked {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 40%;
+}
+
+.attachment-viewer-step-rail-stacked > .ui-recording-step-rail {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}

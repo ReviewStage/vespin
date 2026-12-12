@@ -144,6 +144,7 @@ import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/pull-request-model";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wire";
 import {
   callHeading,
@@ -409,6 +410,7 @@ export interface ShownMedia {
   readonly label: string;
   readonly kind: ShownMediaKind;
   readonly size?: MediaSize | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 function shownSizeOf(
@@ -1596,12 +1598,14 @@ function callItems(
       label: caption === "" ? name : caption,
       kind: picture === undefined ? SHOWN_MEDIA.PICTURE : shownKindOf(picture.mediaType),
       ...shownSizeOf(picture?.width, picture?.height),
+      ...(picture?.marks === undefined ? undefined : { marks: picture.marks }),
     })),
     ...recordedVideosOf(part.tool, part.output).map(({ picture, caption, name }) => ({
       id: picture.id,
       caption,
       label: caption === "" ? name : caption,
       kind: SHOWN_MEDIA.VIDEO,
+      ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
     })),
     ...(inBody ? [] : called),
   ];
@@ -2612,6 +2616,7 @@ function chatShownMedia(files: readonly KeptChatFile[]): readonly ShownMedia[] {
       label: caption === "" ? (file.name ?? CHAT_MEDIA_WORDS[kind]) : caption,
       kind,
       ...shownSizeOf(file.width, file.height),
+      ...(file.marks === undefined ? undefined : { marks: file.marks }),
     };
   });
 }

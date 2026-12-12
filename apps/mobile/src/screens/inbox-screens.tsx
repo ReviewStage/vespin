@@ -708,9 +708,9 @@ export function useThreadDrawn(
     () =>
       new Map(
         messages.flatMap((message) =>
-          message.drawn.flatMap(({ kind, attachmentId }) =>
+          message.drawn.flatMap(({ kind, attachmentId, marks }) =>
             kind === INBOX_MEDIA.VIDEO || kind === INBOX_MEDIA.AUDIO
-              ? [[attachmentId, kind] as const]
+              ? [[attachmentId, { kind, marks }] as const]
               : [],
           ),
         ),
@@ -848,14 +848,15 @@ export function useThreadDrawn(
 
   const videoAt = (written: string): MarkdownVideo | undefined => {
     const named = inboxAttachmentOf(inboxPictureDestination(written));
-    const kind = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
+    const entry = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
 
-    if (named === undefined || kind === undefined) return undefined;
+    if (named === undefined || entry === undefined) return undefined;
 
     return {
       source: sourceOf(named.attachmentId),
-      label: PLAYED_LABEL[kind],
-      audio: kind === INBOX_MEDIA.AUDIO,
+      label: PLAYED_LABEL[entry.kind],
+      audio: entry.kind === INBOX_MEDIA.AUDIO,
+      ...(entry.marks === undefined ? undefined : { marks: entry.marks }),
       onOpenElsewhere: openOnWeb,
       onRetry: () => retry(named.attachmentId),
     };

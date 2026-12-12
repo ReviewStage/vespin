@@ -45,6 +45,7 @@ import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
@@ -189,6 +190,7 @@ export type ThreadMedia =
       readonly source: PictureRef | null | undefined;
       readonly onRetry?: (() => void) | undefined;
       readonly label: string;
+      readonly marks?: readonly RecordingMark[] | undefined;
       readonly onOpenElsewhere?: (() => void) | undefined;
     }
   | {
@@ -503,6 +505,7 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
         <Video
           source={media.source}
           label={media.label}
+          marks={media.marks}
           onOpenElsewhere={media.onOpenElsewhere}
           onRetry={media.onRetry}
         />

@@ -27,6 +27,8 @@ import {
   type ImageZoom,
   OneLine,
   PdfPagesSkeleton,
+  RecordingStepRail,
+  recordingChapters,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -36,11 +38,14 @@ import {
   usePageSwipe,
   usePictureExpand,
   VIDEO_PLAYER_PLACE,
+  VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
+  type VideoPlayerHandle,
   ZoomImage,
 } from "@repo/ui";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
 import { GLYPH } from "@repo/ui/icons";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
@@ -52,7 +57,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
 import {
   copyImageThroughShell,
@@ -64,6 +69,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
+import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { linkPressOf } from "./use-open-link.js";
@@ -300,18 +306,81 @@ interface DiagramShown {
   readonly retry: (() => void) | undefined;
 }
 
+function ViewerVideo({ file, phone }: { file: FileChip; phone: boolean }): React.JSX.Element {
+  const uiMarks = useMemo(() => toUiRecordingMarks(file.marks), [file.marks]);
+  const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
+  const player = useRef<VideoPlayerHandle>(null);
+  const [timeMs, setTimeMs] = useState(0);
+
+  if (uiMarks.length === 0) {
+    return (
+      <div
+        className="attachment-viewer-body min-h-0 flex-auto grid place-items-center overflow-hidden bg-veil"
+        {...DIALOG_VEIL}
+      >
+        <VideoPlayer
+          dataUrl={file.url}
+          label={file.alt ?? file.name}
+          place={VIDEO_PLAYER_PLACE.VIEWER}
+        />
+      </div>
+    );
+  }
+
+  const seek = (nextMs: number) => {
+    setTimeMs(nextMs);
+    player.current?.seek(nextMs);
+  };
+
+  return (
+    <div
+      className={
+        phone
+          ? "attachment-viewer-body attachment-viewer-chaptered min-h-0 flex-auto flex flex-col overflow-hidden bg-surface"
+          : "attachment-viewer-body attachment-viewer-chaptered min-h-0 flex-auto flex overflow-hidden bg-surface"
+      }
+      {...DIALOG_VEIL}
+    >
+      <div className="attachment-viewer-video-stage grid grid-cols-1 min-h-0 min-w-0 flex-auto place-items-center overflow-hidden bg-veil">
+        <VideoPlayer
+          ref={player}
+          dataUrl={file.url}
+          label={file.alt ?? file.name}
+          place={VIDEO_PLAYER_PLACE.VIEWER}
+          chapters={chapters.length > 0 ? chapters : undefined}
+          scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+          onTimeChange={setTimeMs}
+        />
+      </div>
+      <aside
+        className={
+          phone
+            ? "attachment-viewer-step-rail attachment-viewer-step-rail-stacked flex-none border-t border-border bg-surface py-item-gap"
+            : "attachment-viewer-step-rail flex min-h-0 flex-none flex-col border-l border-border bg-surface py-item-gap"
+        }
+      >
+        <ReplayPrivate>
+          <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+        </ReplayPrivate>
+      </aside>
+    </div>
+  );
+}
+
 function AttachmentBody({
   file,
   base64,
   text,
   diagram,
   zoom,
+  phone,
 }: {
   file: FileChip;
   base64: string;
   text: string | undefined;
   diagram: DiagramShown;
   zoom: ImageZoom;
+  phone: boolean;
 }): React.JSX.Element {
   const image = attachmentView(file) === ATTACHMENT_VIEW.IMAGE;
 
@@ -332,18 +401,7 @@ function AttachmentBody({
   }
 
   if (attachmentView(file) === ATTACHMENT_VIEW.VIDEO) {
-    return (
-      <div
-        className="attachment-viewer-body min-h-0 flex-auto grid place-items-center overflow-hidden bg-veil"
-        {...DIALOG_VEIL}
-      >
-        <VideoPlayer
-          dataUrl={file.url}
-          label={file.alt ?? file.name}
-          place={VIDEO_PLAYER_PLACE.VIEWER}
-        />
-      </div>
-    );
+    return <ViewerVideo file={file} phone={phone} />;
   }
 
   if (attachmentView(file) === ATTACHMENT_VIEW.AUDIO) {
@@ -504,7 +562,8 @@ export function AttachmentViewer({
     view === ATTACHMENT_VIEW.PDF;
 
   const walking = !phone && files.length > 1;
-  const hug = !phone && video;
+  const hasMarks = file.marks !== undefined && file.marks.length > 0;
+  const hug = !phone && video && !hasMarks;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (image && zoom.keyDown(event)) {
@@ -515,7 +574,12 @@ export function AttachmentViewer({
 
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 
-    if (event.target instanceof HTMLVideoElement || event.target instanceof HTMLInputElement)
+    if (
+      event.target instanceof HTMLVideoElement ||
+      event.target instanceof HTMLInputElement ||
+      (event.target instanceof Element &&
+        event.target.closest(".attachment-viewer-step-rail") !== null)
+    )
       return;
     event.preventDefault();
     walk(event.key === "ArrowLeft" ? -1 : 1);
@@ -676,6 +740,7 @@ export function AttachmentViewer({
                 text={text}
                 diagram={diagram}
                 zoom={zoom}
+                phone={phone}
               />
             </DialogCard>
           </div>

@@ -1,6 +1,7 @@
 import type { FileChip } from "@repo/features/attachment-model";
 import { inboxAttachmentOf } from "@repo/features/inbox-attachment-link";
 import type { InboxMessage } from "@repo/features/inbox-wire";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { cssCustomProperties, joinRefs, PictureSetTile, useNearView } from "@repo/ui";
 import { PICTURE_STATE, type PictureState, usePicture } from "@repo/ui/picture-read";
 import { useQueries } from "@tanstack/react-query";
@@ -37,6 +38,7 @@ interface DrawnPicture {
   readonly alt: string;
   readonly caption: string | undefined;
   readonly name: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
   readonly anchor: RefObject<HTMLElement | null>;
 }
 
@@ -59,7 +61,13 @@ function viewerFile(picture: WalkedPicture, url: string): FileChip {
   const saved = picture.name ?? `${words}.${mediaType.slice(mediaType.indexOf("/") + 1)}`;
   const alt = picture.alt === "" ? undefined : picture.alt;
 
-  return { name: saved.replace(UNSAVEABLE, "-"), mediaType, url, alt };
+  return {
+    name: saved.replace(UNSAVEABLE, "-"),
+    mediaType,
+    url,
+    alt,
+    ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
+  };
 }
 
 export function InboxPicture({
@@ -76,6 +84,7 @@ export function InboxPicture({
   const door = useContext(InboxPicturesContext);
   const file = useContext(InboxPictureFiles).find((each) => each.attachmentId === attachmentId);
   const size = knownPictureSize(file?.width, file?.height);
+  const marks = file?.marks;
   const key = useId();
   const anchor = useRef<HTMLElement | null>(null);
   const [place, { near, height }] = useNearView();
@@ -88,8 +97,8 @@ export function InboxPicture({
   );
 
   useLayoutEffect(
-    () => register?.(key, { attachmentId, alt, caption, name, anchor }),
-    [register, key, attachmentId, alt, caption, name],
+    () => register?.(key, { attachmentId, alt, caption, name, marks, anchor }),
+    [register, key, attachmentId, alt, caption, name, marks],
   );
 
   if (door === undefined) return null;
@@ -113,6 +122,7 @@ export function InboxPicture({
         alt={alt}
         caption={caption}
         size={size}
+        marks={marks}
         onOpen={() => door.open(key)}
       />
     );
@@ -192,6 +202,7 @@ export interface InboxPictureThumb {
 export function useInboxPictureThumb(
   attachmentId: string,
   alt: string,
+  marks?: readonly RecordingMark[] | undefined,
 ): InboxPictureThumb | undefined {
   const door = useContext(InboxPicturesContext);
   const key = useId();
@@ -204,8 +215,8 @@ export function useInboxPictureThumb(
   );
 
   useLayoutEffect(
-    () => register?.(key, { attachmentId, alt, caption: alt, name: undefined, anchor }),
-    [register, key, attachmentId, alt],
+    () => register?.(key, { attachmentId, alt, caption: alt, name: undefined, marks, anchor }),
+    [register, key, attachmentId, alt, marks],
   );
 
   const place = useCallback((element: HTMLElement | null) => {
@@ -229,25 +240,28 @@ interface WalkedPicture {
   readonly alt: string;
   readonly caption: string | undefined;
   readonly name: string | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 function inDrawnOrder(drawn: ReadonlyMap<string, DrawnPicture>): readonly WalkedPicture[] {
-  const standing = [...drawn].flatMap(([key, { attachmentId, alt, caption, name, anchor }]) =>
-    anchor.current === null
-      ? []
-      : [{ key, attachmentId, alt, caption, name, element: anchor.current }],
+  const standing = [...drawn].flatMap(
+    ([key, { attachmentId, alt, caption, name, marks, anchor }]) =>
+      anchor.current === null
+        ? []
+        : [{ key, attachmentId, alt, caption, name, marks, element: anchor.current }],
   );
 
   standing.sort((one, other) =>
     one.element.compareDocumentPosition(other.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
   );
 
-  return standing.map(({ key, attachmentId, alt, caption, name }) => ({
+  return standing.map(({ key, attachmentId, alt, caption, name, marks }) => ({
     key,
     attachmentId,
     alt,
     caption,
     name,
+    marks,
   }));
 }
 
