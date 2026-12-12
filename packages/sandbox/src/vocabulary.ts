@@ -349,6 +349,7 @@ export interface SandboxCreate {
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus?: number;
   readonly env: Readonly<Record<string, string>>;
+  readonly lifetime?: Duration.Duration;
 }
 
 export interface SandboxGetOrCreate extends SandboxCreate {
