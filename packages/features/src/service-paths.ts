@@ -107,6 +107,7 @@ export const HOSTED_SERVICE_PATH = {
   AGENTS: "/api/agents",
   MANAGERS: "/api/managers",
   RUNNER_TOKEN: "/api/agents/runner-token",
+  GIT_CREDENTIAL: "/api/agents/git-credential",
   DEVICE_AGENT_DEVICES: "/api/device-agents/devices",
   DEVICE_AGENT_PRESENCE: "/api/device-agents/presence",
   DEVICE_AGENT_LINES: "/api/device-agents/lines",

@@ -30,11 +30,11 @@ const AGENT_HOME = "/home/agent";
 
 const CREDENTIAL_FOLDER = ".config/vespin";
 
-const TOKEN_NAME = "github-token";
+const TOKEN_NAME = "gh-login";
 
 const TOKENS = ["token-first", "token-second"];
 
-const HOME_FOLDER_FILES = [TOKEN_NAME, "github.gitconfig"];
+const HOME_FOLDER_FILES = [TOKEN_NAME];
 
 const WAIT_TICKS = 300;
 

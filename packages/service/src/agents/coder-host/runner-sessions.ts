@@ -924,6 +924,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         ? Effect.succeed(false)
         : Effect.map(readAgent(userId, found.agentId), Option.isSome);
 
+    const signInRenewed = (agent: Agent, place: MachinePlace) =>
+      Effect.gen(function* () {
+        if (harness.signInFiles === undefined || place.machine === AGENT_MACHINE.DEVICE) return;
+        const files = yield* harness.signInFiles(agent);
+
+        if (files.length > 0) yield* machine.writeHomeFiles(place, files);
+      });
+
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
         if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
@@ -1932,6 +1940,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               filesWritten(runnerPlace, sent).pipe(
                 Effect.map(Option.some),
                 Effect.catchIf(sandboxEnding, () => Effect.succeedNone),
+              ),
+              signInRenewed(agent, runnerPlace).pipe(
+                Effect.catch((failure) =>
+                  Effect.logWarning(
+                    `A ${HARNESS_SPEC[harness.harness].name} runner's sign-in was not renewed: ${keptFailureWords(failureWords(failure))}`,
+                  ),
+                ),
               ),
             ],
             { concurrency: "unbounded" },
