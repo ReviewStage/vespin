@@ -1,10 +1,15 @@
 import { and, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
+import {
+  type SessionClaimBusy,
+  type SessionClaimLost,
+  withSessionClaim,
+} from "./session-claims.js";
 
 type SessionSandboxEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -318,20 +323,6 @@ export function sessionSandboxesOf(
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
 }
 
-export function sessionSandboxLocked<A, E, R>(
-  sessionId: string,
-  locked: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.andThen(
-        client`select pg_advisory_xact_lock(hashtextextended(${sessionId}, 43))`,
-        locked,
-      ),
-    ),
-  );
-}
-
 const isHome = (stored: SandboxHome, home: SandboxHome) =>
   stored.provider === home.provider && stored.namespace === home.namespace;
 
@@ -339,8 +330,12 @@ export function settledSessionSandbox<E, R>(
   ask: SessionSandboxAsk,
   home: SandboxHome,
   settle: Effect.Effect<SessionSandboxInstance, E, R>,
-): Effect.Effect<SessionSandboxInstance, E | StoreFailure, R | DatabaseServices> {
-  return sessionSandboxLocked(
+): Effect.Effect<
+  SessionSandboxInstance,
+  E | SessionClaimBusy | SessionClaimLost | StoreFailure,
+  Exclude<R, Scope.Scope> | DatabaseServices
+> {
+  return withSessionClaim(
     ask.sessionId,
     Effect.gen(function* () {
       const standing = yield* findSessionSandbox(ask.sessionId);
@@ -363,10 +358,10 @@ export function openedSessionSandbox<A extends { readonly instanceId: string }, 
   open: (recorded: string | undefined) => Effect.Effect<A, E, R>,
 ): Effect.Effect<
   { readonly opened: A; readonly replaced: string | undefined },
-  E | StoreFailure,
-  R | DatabaseServices
+  E | SessionClaimBusy | SessionClaimLost | StoreFailure,
+  Exclude<R, Scope.Scope> | DatabaseServices
 > {
-  return sessionSandboxLocked(
+  return withSessionClaim(
     ask.sessionId,
     Effect.gen(function* () {
       const standing = yield* findSessionSandbox(ask.sessionId);
@@ -435,7 +430,9 @@ export function recordSessionSnapshot(
           return { kept: false } as const;
         }
 
-        yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+        const updated = yield* updateSessionSnapshot({ sessionId, instanceId, snapshotId, at });
+
+        if (updated.length === 0) return { kept: false } as const;
 
         return { kept: true, replaced: standing.value.snapshotId ?? undefined } as const;
       }),

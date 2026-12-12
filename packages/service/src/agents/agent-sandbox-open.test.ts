@@ -7,6 +7,8 @@ import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { recordAgentSandboxBeat } from "@repo/database/models/agent-sandbox-holds";
+import { SESSION_CLAIM } from "@repo/database/models/session-claims";
+import { sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
@@ -20,7 +22,8 @@ import {
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -36,6 +39,8 @@ import { AgentImage } from "./coder-host/agent-image.js";
 const PRODUCTION = memorySandbox().service;
 
 const PROVIDER_ID = "sb_fixture0123";
+
+const HELD_ELSEWHERE_UNTIL = new Date("2100-01-01T00:00:00Z");
 
 const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provideService(effect, SandboxRegistry, sandboxRegistryOver(PRODUCTION));
@@ -158,6 +163,41 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
         assert.equal(found?.name, name);
         assert.equal(yield* inProduction(recordedSandboxName(sessionId)), name);
       }),
+  );
+
+  it.effect("opens nothing while another holds its session's claim", () =>
+    Effect.gen(function* () {
+      const { sessionId, agentId } = yield* openRecordedSandbox;
+      yield* Database.use((db) =>
+        db
+          .insert(sessionClaimTable)
+          .values({ sessionId, holder: randomUUID(), heldUntil: HELD_ELSEWHERE_UNTIL }),
+      );
+      const sandboxes = memorySandbox();
+
+      const opening = yield* Effect.forkChild(
+        Effect.flip(
+          openAgentSandbox({
+            sessionId,
+            agentId,
+            tags: {},
+            vcpus: undefined,
+            provider: undefined,
+          }).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+            Effect.provideService(AgentImage, fixtureAgentImage()),
+          ),
+        ),
+      );
+
+      while (opening.pollUnsafe() === undefined) yield* TestClock.adjust(SESSION_CLAIM.POLL);
+      const failure = yield* Fiber.join(opening);
+
+      assert.deepEqual(
+        { failure: failure._tag, made: sandboxes.state.sandboxes.size },
+        { failure: "SandboxUnavailable", made: 0 },
+      );
+    }),
   );
 
   it.effect(
