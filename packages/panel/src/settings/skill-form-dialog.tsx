@@ -40,20 +40,25 @@ import {
   ANNOUNCE,
   BUTTON_VARIANT,
   Button,
+  CHIP_LOOK,
   CHOICE_BAR_LOOK,
   CHOICE_LOOK,
   CHOICE_SELECT,
   Checkbox,
+  Chip,
+  ChipName,
   ChoiceBar,
   ChoiceList,
   DIALOG_SIZE,
   DIALOG_TONE,
   Dialog,
   DialogActions,
+  dropBelowStart,
   ErrorState,
   FormField,
   GAP,
   Inline,
+  Menu,
   SETTINGS_ROW_STATE,
   SettingsRowStateLine,
   SpinnerRegion,
@@ -62,14 +67,16 @@ import {
   TEXT_FIELD_FONT,
   TextArea,
   TextField,
+  useMenu,
 } from "@repo/ui";
 import { inputProblem } from "@repo/ui/reported-failure";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useAsyncAction } from "@repo/ui/use-async-action";
 import { queryOptions, type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { actFailureWords, askAct } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { OWNER_MARK_SIZE, OwnerMark } from "../desktop/automation-owner.js";
 import { refusedShown, unreadShown } from "../failure-report.js";
 import { PromptEditor } from "../prompt-editor.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -80,6 +87,8 @@ import { replayMaskedError } from "./marks.js";
 import { skillAsked, skillLetGo, skillMade } from "./pending-skills.js";
 
 const EDIT_AGAIN = "Edit";
+
+const WORKSPACE_FALLBACK = "Workspace";
 
 const CREATE_MODE = {
   LINK: "link",
@@ -504,6 +513,80 @@ function useFromLink({
   };
 }
 
+function ScopePicker({
+  workspace,
+  scope,
+  disabled,
+  onScope,
+}: {
+  workspace: Workspace;
+  scope: InstalledSkillScope;
+  disabled: boolean;
+  onScope: (scope: InstalledSkillScope) => void;
+}): React.JSX.Element {
+  const menu = useMenu(true);
+  const workspaceLabel = workspace.name.trim() === "" ? WORKSPACE_FALLBACK : workspace.name;
+
+  const options = [
+    { value: INSTALLED_SKILL_SCOPE.PERSONAL, label: SKILLS_LINE.ONLY_YOU, masked: false },
+    { value: INSTALLED_SKILL_SCOPE.WORKSPACE, label: workspaceLabel, masked: true },
+  ] as const;
+
+  const chosen = options.find((each) => each.value === scope) ?? options[0];
+
+  return (
+    <>
+      <ReplayUnmask>
+        <Chip
+          look={CHIP_LOOK.FIELD}
+          chevron
+          disabled={disabled}
+          aria-label={`${SKILLS_LINE.SKILL_FOR}: ${chosen.label}`}
+          {...menu.trigger(dropBelowStart)}
+        >
+          <ReplayMask>
+            <OwnerMark
+              owner={chosen.value}
+              workspace={workspace}
+              mine
+              size={OWNER_MARK_SIZE.INLINE}
+            />
+          </ReplayMask>
+          <ChipName>
+            {chosen.masked ? <ReplayMask>{chosen.label}</ReplayMask> : chosen.label}
+          </ChipName>
+        </Chip>
+      </ReplayUnmask>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label={SKILLS_LINE.SKILL_FOR}
+          menu={menu.drawn}
+          replayUnmasked
+          groups={[
+            options.map((each) => ({
+              label: each.label,
+              replayMasked: each.masked,
+              icon: (
+                <ReplayMask>
+                  <OwnerMark
+                    owner={each.value}
+                    workspace={workspace}
+                    mine
+                    size={OWNER_MARK_SIZE.ROW}
+                  />
+                </ReplayMask>
+              ),
+              checked: each.value === scope,
+              onSelect: () => onScope(each.value),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+    </>
+  );
+}
+
 export function SkillFormDialog({
   open,
   workspace,
@@ -549,6 +632,12 @@ export function SkillFormDialog({
   const sourceField = useRef<HTMLInputElement | null>(null);
   const [firstMode] = useState(mode);
   const scopes = installScopes(workspace);
+  const modePanelId = useId();
+
+  const modeTabIds = {
+    [CREATE_MODE.LINK]: useId(),
+    [CREATE_MODE.BY_HAND]: useId(),
+  };
 
   const link = useFromLink({
     workspace,
@@ -706,20 +795,7 @@ export function SkillFormDialog({
       onExited={onExited}
       actionsStart={
         editing === undefined && scopes.length > 1 ? (
-          <ReplayUnmask>
-            <ChoiceBar
-              label={SKILLS_LINE.SKILL_FOR}
-              items={scopes.map((each) => ({
-                value: each.value,
-                label: each.label,
-                replayMasked: each.value === INSTALLED_SKILL_SCOPE.WORKSPACE,
-              }))}
-              value={scope}
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              disabled={busy}
-              onChange={setScope}
-            />
-          </ReplayUnmask>
+          <ScopePicker workspace={workspace} scope={scope} disabled={busy} onScope={setScope} />
         ) : undefined
       }
       actions={
@@ -764,15 +840,16 @@ export function SkillFormDialog({
             </ReplayMask>
           </ErrorState>
         )
-      ) : (
+      ) : editing === undefined ? (
         <Stack gap={GAP.FIELD}>
-          {editing === undefined ? (
+          <div className="border-b border-border">
             <ReplayUnmask>
               <ChoiceBar
                 label={SKILLS_LINE.HOW}
                 items={MODES}
                 value={mode}
-                look={CHOICE_BAR_LOOK.SEGMENTED}
+                look={CHOICE_BAR_LOOK.UNDERLINE}
+                panels={(each) => ({ tab: modeTabIds[each], panel: modePanelId })}
                 disabled={busy}
                 onChange={(next) => {
                   writing.clear();
@@ -780,36 +857,50 @@ export function SkillFormDialog({
                 }}
               />
             </ReplayUnmask>
-          ) : null}
-          {linking ? (
-            <FromLink
-              source={link.source}
-              offered={link.offered}
-              ticked={link.ticked}
-              busy={busy}
-              refusal={writing.refusal}
-              sourceField={sourceField}
-              onSource={(next) => {
-                writing.clear();
-                link.changeSource(next);
-              }}
-              onFill={link.fill}
-              onTick={link.tick}
-            />
-          ) : (
-            <ByHand
-              form={form}
-              busy={busy}
-              refusal={writing.refusal}
-              drops={drops}
-              nameField={nameField}
-              onChange={change}
-              onInstructions={instructions}
-              onPasteText={pasteSkillFile}
-              onSave={send}
-            />
-          )}
+          </div>
+          <div id={modePanelId} role="tabpanel" aria-labelledby={modeTabIds[mode]}>
+            {linking ? (
+              <FromLink
+                source={link.source}
+                offered={link.offered}
+                ticked={link.ticked}
+                busy={busy}
+                refusal={writing.refusal}
+                sourceField={sourceField}
+                onSource={(next) => {
+                  writing.clear();
+                  link.changeSource(next);
+                }}
+                onFill={link.fill}
+                onTick={link.tick}
+              />
+            ) : (
+              <ByHand
+                form={form}
+                busy={busy}
+                refusal={writing.refusal}
+                drops={drops}
+                nameField={nameField}
+                onChange={change}
+                onInstructions={instructions}
+                onPasteText={pasteSkillFile}
+                onSave={send}
+              />
+            )}
+          </div>
         </Stack>
+      ) : (
+        <ByHand
+          form={form}
+          busy={busy}
+          refusal={writing.refusal}
+          drops={drops}
+          nameField={nameField}
+          onChange={change}
+          onInstructions={instructions}
+          onPasteText={pasteSkillFile}
+          onSave={send}
+        />
       )}
     </Dialog>
   );
