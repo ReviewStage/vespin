@@ -11,12 +11,12 @@ export const RECORDING_COMPRESSION = {
   TURBO_SPEED: 8,
 } as const;
 
-export type RecordingSpeed =
+type RecordingSpeed =
   | typeof RECORDING_COMPRESSION.NORMAL_SPEED
   | typeof RECORDING_COMPRESSION.FAST_SPEED
   | typeof RECORDING_COMPRESSION.TURBO_SPEED;
 
-export interface RecordingTimelineSegment {
+interface RecordingTimelineSegment {
   readonly sourceStartMs: number;
   readonly sourceEndMs: number;
   readonly compressedStartMs: number;
