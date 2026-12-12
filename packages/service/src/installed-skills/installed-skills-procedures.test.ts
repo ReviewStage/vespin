@@ -9,10 +9,12 @@ import { getTestDB, joinWorkspace, openWorkspace, WORKSPACE_ROLE } from "@repo/d
 import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH, installedSkillPath } from "@repo/features";
 import {
   installedSkillContentSchema,
+  installedSkillDraftSchema,
   installedSkillInstallAnswerSchema,
   installedSkillListAnswerSchema,
   installedSkillPreviewSchema,
   installedSkillRemovedAnswerSchema,
+  SKILL_DRAFT_KIND,
   SKILL_PASTE_KIND,
 } from "@repo/features/installed-skill-route-wire";
 import {
@@ -332,6 +334,51 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
         assert.deepEqual(
           yield* ask(`${SKILLS}/preview`, owner, preview(connected, `${paste}/tree/nowhere`)),
           { status: HOSTED_HTTP_STATUS.FORBIDDEN, body: unreached },
+        );
+      }),
+  );
+
+  it.effect(
+    "a draft of a paste naming several skills offers only those to pick from, and fills the one it names that the repository holds",
+    () =>
+      Effect.gen(function* () {
+        const kit = fakeRepository("acme", "kit");
+        commitTo(kit, "main", {
+          "skills/grill-me/SKILL.md": skillFile("grill-me", "Grill me."),
+          "skills/grilling/SKILL.md": skillFile("grilling", "Grill a plan."),
+          "skills/review/SKILL.md": skillFile("review", "Review a pull request."),
+        });
+        const solo = fakeRepository("acme", "solo");
+        commitTo(solo, "main", { "SKILL.md": skillFile("solo", "The one skill.") });
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const kitScript = repositoryScript(kit);
+        const soloScript = repositoryScript(solo);
+
+        const ask = yield* routes(
+          githubReaching([], undefined, {}, (sent) => kitScript(sent) ?? soloScript(sent)),
+        );
+
+        const drafted = (text: string) =>
+          Effect.map(ask(`${SKILLS}/draft`, owner, preview(workspace, text)), (answer) =>
+            readAnswer(installedSkillDraftSchema, HOSTED_HTTP_STATUS.OK, answer),
+          );
+
+        const several = yield* drafted("npx skills add acme/kit --skill grill-me --skill grilling");
+        assert.deepEqual(
+          several.kind === SKILL_DRAFT_KIND.CHOOSE
+            ? several.skills.map(({ name }) => name)
+            : several,
+          ["grill-me", "grilling"],
+        );
+
+        const one = yield* drafted("npx skills add acme/kit --skill review --skill missing");
+        assert.deepEqual(one.kind === SKILL_DRAFT_KIND.DRAFT ? one.form.name : one, "review");
+
+        const other = yield* drafted("npx skills add acme/solo --skill missing");
+        assert.deepEqual(
+          other.kind === SKILL_DRAFT_KIND.CHOOSE ? other.skills.map(({ name }) => name) : other,
+          ["solo"],
         );
       }),
   );

@@ -33,8 +33,11 @@ import { DEVICE_ARCH, DEVICE_PLATFORM, HOST_UPDATE } from "@repo/features/device
 import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import {
   type InstalledSkillDraft,
+  type InstalledSkillPreview,
   type InstalledSkillSummary,
   SKILL_DRAFT_KIND,
+  SKILL_PASTE_KIND,
+  UNSUPPORTED_PREVIEW,
 } from "@repo/features/installed-skill-route-wire";
 import { INSTALLED_SKILL_CALL_FAILURE } from "@repo/features/installed-skill-view";
 import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/installed-skill-wire";
@@ -55,6 +58,7 @@ import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
 import { SENT_PLACE } from "@repo/features/sent-wire";
+import { parseSkillPaste } from "@repo/features/skill-paste";
 import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
@@ -523,15 +527,26 @@ const SOURCE_SKILLS = [
 ] as const;
 
 function skillDraft(text: string, chosen: string | undefined): InstalledSkillDraft {
-  const named = chosen ?? /--skill\s+(\S+)/u.exec(text)?.[1];
-  const found = SOURCE_SKILLS.find((each) => each.name === named);
+  const paste = parseSkillPaste(text);
+  const asked = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste.skills : [];
+  const named = SOURCE_SKILLS.filter((each) => asked.includes(each.name));
+  const offered = named.length === 0 ? SOURCE_SKILLS : named;
+
+  const unasked = named.length === 0 && asked.length > 0;
+
+  const found =
+    chosen === undefined
+      ? offered.length === 1 && !unasked
+        ? offered[0]
+        : undefined
+      : SOURCE_SKILLS.find((each) => each.name === chosen);
 
   if (found === undefined) {
     return {
       kind: SKILL_DRAFT_KIND.CHOOSE,
       owner: "acme",
       repo: "agent-skills",
-      skills: SOURCE_SKILLS.map(({ name, description, path }) => ({ name, description, path })),
+      skills: offered.map(({ name, description, path }) => ({ name, description, path })),
     };
   }
 
@@ -544,6 +559,30 @@ function skillDraft(text: string, chosen: string | undefined): InstalledSkillDra
       instructions: found.instructions,
     },
     leftOut: found.leftOut,
+  };
+}
+
+function skillPreview(text: string): InstalledSkillPreview {
+  const paste = parseSkillPaste(text);
+
+  if (paste.kind !== SKILL_PASTE_KIND.SOURCE) return UNSUPPORTED_PREVIEW;
+
+  return {
+    kind: SKILL_PASTE_KIND.SOURCE,
+    owner: "acme",
+    repo: "agent-skills",
+    ref: "main",
+    sha: "4f1c9e2b7d3a8f6e5c4b3a29180716253443e2d1",
+    skills: SOURCE_SKILLS.map(({ name, description, path, leftOut }) => ({
+      name,
+      description,
+      path,
+      bytes: 2048,
+      selected: paste.skills.includes(name),
+      fileCount: leftOut + 1,
+      problems: [],
+    })),
+    missing: [],
   };
 }
 
@@ -1574,6 +1613,16 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.INSTALLED_SKILLS_READ]: ({ skillId: id }) =>
     skillContent(id) ?? { failure: INSTALLED_SKILL_CALL_FAILURE.NOT_FOUND },
   [ACT_KIND.INSTALLED_SKILLS_DRAFT]: ({ text, skill }) => skillDraft(text, skill),
+  [ACT_KIND.INSTALLED_SKILLS_PREVIEW]: ({ text }) => skillPreview(text),
+  [ACT_KIND.INSTALLED_SKILLS_INSTALL]: ({ skills: named = [], scope }) => ({
+    skills: SOURCE_SKILLS.flatMap((found, at) => {
+      const written = named.includes(found.name)
+        ? writtenSkill(skillId(20 + at), found.name, found.description, scope)
+        : undefined;
+
+      return written === undefined || !("skill" in written) ? [] : [written.skill];
+    }),
+  }),
   [ACT_KIND.INSTALLED_SKILLS_CREATE]: ({ form, scope }) =>
     writtenSkill(skillId(9), form.name, form.description, scope),
   [ACT_KIND.INSTALLED_SKILLS_UPDATE]: ({ skillId: id, form }) =>

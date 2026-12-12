@@ -80,6 +80,8 @@ export const installedSkillPreviewViewSchema = EffectSchema.Union([
   pasteFailed,
 ]);
 
+export type InstalledSkillPreviewView = typeof installedSkillPreviewViewSchema.Type;
+
 export const installedSkillInstallViewSchema = EffectSchema.Union([
   installedSkillInstallAnswerSchema,
   pasteFailed,
