@@ -1,10 +1,13 @@
 import { AGENT_CALL_FAILURE, type GeminiPlanPollAnswerView } from "@repo/features/agent-view";
 import {
+  CREDENTIAL_SAVE_KIND,
   GEMINI_PLAN_LOGIN,
   GEMINI_PLAN_LOGIN_FAILURE_MESSAGE,
   type GeminiPlanLoginStartAnswer,
   type GeminiPlanLoginStartRequest,
   geminiPlanLoginPending,
+  KEY_REJECTION_STAGE,
+  PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { VERB } from "@repo/features/words";
@@ -24,7 +27,7 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { actMutation } from "../act-mutations.js";
-import { refusedShown } from "../failure-report.js";
+import { refusalCause, refusedShown } from "../failure-report.js";
 import { useOpenLink } from "../tasks/use-open-link.js";
 
 const WORDS = {
@@ -53,6 +56,12 @@ type PendingOutcome =
   | typeof GEMINI_PLAN_LOGIN.AWAITING_CODE
   | typeof GEMINI_PLAN_LOGIN.SIGNING_IN;
 
+const GEMINI_PLAN_FAILURE_REASON = {
+  START_FAILED: "start_failed",
+  WAIT_FAILED: "wait_failed",
+  CODE_FAILED: "code_failed",
+} as const;
+
 type Standing =
   | { readonly kind: typeof STANDING.STARTING }
   | {
@@ -61,7 +70,7 @@ type Standing =
       readonly outcome: PendingOutcome;
       readonly loginUrl: string | undefined;
     }
-  | { readonly kind: typeof STANDING.FAILED; readonly words: string };
+  | { readonly kind: typeof STANDING.FAILED; readonly words: string; readonly reason: string };
 
 const STARTING: Standing = { kind: STANDING.STARTING };
 
@@ -79,9 +88,14 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
   const landingAsked = useRef(landing);
 
   const moved = useCallback(
-    (login: GeminiPlanLoginStartAnswer, answer: GeminiPlanPollAnswerView, failed: string) => {
+    (
+      login: GeminiPlanLoginStartAnswer,
+      answer: GeminiPlanPollAnswerView,
+      failed: string,
+      reason: string,
+    ) => {
       if ("failure" in answer) {
-        setStanding({ kind: STANDING.FAILED, words: failed });
+        setStanding({ kind: STANDING.FAILED, words: failed, reason });
 
         return;
       }
@@ -105,6 +119,7 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
       setStanding({
         kind: STANDING.FAILED,
         words: answer.message ?? GEMINI_PLAN_LOGIN_FAILURE_MESSAGE[outcome],
+        reason: outcome,
       });
     },
     [],
@@ -129,7 +144,11 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
         }
 
         if ("failure" in answer) {
-          setStanding({ kind: STANDING.FAILED, words: WORDS.START_FAILED });
+          setStanding({
+            kind: STANDING.FAILED,
+            words: WORDS.START_FAILED,
+            reason: GEMINI_PLAN_FAILURE_REASON.START_FAILED,
+          });
 
           return;
         }
@@ -169,7 +188,8 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
     })
       .catch(() => UNANSWERED)
       .then((answer) => {
-        if (waiting) moved(login, answer, WORDS.WAIT_FAILED);
+        if (waiting)
+          moved(login, answer, WORDS.WAIT_FAILED, GEMINI_PLAN_FAILURE_REASON.WAIT_FAILED);
       });
 
     return () => {
@@ -187,7 +207,9 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
           if (standingLogin.current !== login.loginId) return;
           setCode({ pasted: "", sending: false, refused: "failure" in answer });
 
-          if (!("failure" in answer)) moved(login, answer, WORDS.CODE_FAILED);
+          if (!("failure" in answer)) {
+            moved(login, answer, WORDS.CODE_FAILED, GEMINI_PLAN_FAILURE_REASON.CODE_FAILED);
+          }
         });
     },
     [login, sendCode, moved],
@@ -223,7 +245,17 @@ export function GeminiPlanLogin({
       <Stack gap={GAP.CONTROL}>
         <ErrorLine
           level={ANNOUNCE.ALERT}
-          error={refusedShown(standing.words, FAILURE_SURFACE.AGENT_KEY_SAVE)}
+          error={refusedShown(
+            standing.words,
+            FAILURE_SURFACE.AGENT_KEY_SAVE,
+            {
+              provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+              credentialKind: CREDENTIAL_SAVE_KIND.GEMINI_PLAN,
+              rejectionStage: KEY_REJECTION_STAGE.SERVER,
+              rejectionReason: standing.reason,
+            },
+            refusalCause(standing.reason),
+          )}
         />
         <Inline>
           <Button variant={BUTTON_VARIANT.PRIMARY} onClick={retry}>
@@ -260,7 +292,19 @@ export function GeminiPlanLogin({
       busy={code.sending}
       busyWords={WORDS.SENDING}
       error={
-        code.refused ? refusedShown(WORDS.CODE_FAILED, FAILURE_SURFACE.AGENT_KEY_SAVE) : undefined
+        code.refused
+          ? refusedShown(
+              WORDS.CODE_FAILED,
+              FAILURE_SURFACE.AGENT_KEY_SAVE,
+              {
+                provider: PROVIDER_KEY_PROVIDER.GOOGLE,
+                credentialKind: CREDENTIAL_SAVE_KIND.GEMINI_PLAN,
+                rejectionStage: KEY_REJECTION_STAGE.SERVER,
+                rejectionReason: GEMINI_PLAN_FAILURE_REASON.CODE_FAILED,
+              },
+              refusalCause(GEMINI_PLAN_FAILURE_REASON.CODE_FAILED),
+            )
+          : undefined
       }
       value={code.pasted}
       onChange={change}
