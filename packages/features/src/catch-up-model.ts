@@ -37,6 +37,7 @@ export const CATCH_UP_WORDS = {
   CLOSE: "Close",
   MARK_DONE: "Done",
   PICK_FIRST: "Pick an answer first",
+  ANSWER_IN_WORDS: "Answer in words",
   CAUGHT_UP: "All caught up",
   READING: "Reading what needs you",
 } as const;
@@ -255,7 +256,12 @@ export function catchUpSend(thread: readonly InboxMessage[], draft: InboxDraft):
       : CATCH_UP_WORDS.MARK_DONE
     : draft.choices.length > 0
       ? picksDetail(draft.choices)
-      : undefined;
+      : ask !== undefined &&
+          knownAsk(ask) &&
+          ask.type === INBOX_ASK.DECIDE &&
+          draft.note.trim() !== ""
+        ? CATCH_UP_WORDS.ANSWER_IN_WORDS
+        : undefined;
 
   return { kind: CATCH_UP_SEND.SENDS, draft: sending, detail };
 }

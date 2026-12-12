@@ -132,6 +132,20 @@ describe("catchUpSend", () => {
     expect(catchUpSend(thread, EMPTY_INBOX_DRAFT).kind).toBe(CATCH_UP_SEND.BLOCKED);
   });
 
+  it("sends a decide with typed words and no pick as an answer in words", () => {
+    const thread = asked({
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Cut it now" }, { label: "Wait" }],
+      status: INBOX_ASK_STATUS.OPEN,
+    });
+
+    expect(catchUpSend(thread, { ...EMPTY_INBOX_DRAFT, note: "Wait until Monday" })).toMatchObject({
+      kind: CATCH_UP_SEND.SENDS,
+      detail: "Answer in words",
+      draft: { note: "Wait until Monday" },
+    });
+  });
+
   it.each([
     { pressed: undefined, sent: INBOX_REPLY.DONE },
     { pressed: INBOX_REPLY.NOT_DONE, sent: INBOX_REPLY.NOT_DONE },
