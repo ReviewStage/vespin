@@ -16,7 +16,7 @@ import {
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { AGENT_INBOX_READ, TASK_INBOX_READ, WORDLESS_NOTES } from "@repo/features/inbox-live";
+import { AGENT_INBOX_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
@@ -27,7 +27,6 @@ import {
   taskInboxWithheld,
 } from "../../inbox/inbox-store.js";
 import { bindLiveRead } from "../live-read-binding.js";
-import { wordlessShownTo } from "../manager-chat-rows.js";
 
 export const ITEM_GATES = [memberSync, githubPersonalTokenSync, githubRepositoryReadSync] as const;
 
@@ -55,10 +54,7 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
     [TOPIC.TASK, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id, wordless }) =>
-    taskInboxLiveStatements({ userId, wordless: wordless === WORDLESS_NOTES.SHOWN }, id),
-  serve: (_params, _query, request) =>
-    Effect.succeed({ wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "" }),
+  statements: ({ userId, id }) => taskInboxLiveStatements({ userId }, id),
   admit: ({ userId, id }) => found(readTaskHeader(userId, id)),
   delta: {
     whole: [],
@@ -72,8 +68,7 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
 
       return lost === undefined ? undefined : liveStatementOf(lost);
     },
-    statements: ({ userId, id, wordless }, moved) =>
-      taskInboxDeltaStatements({ userId, wordless: wordless === WORDLESS_NOTES.SHOWN }, id, moved),
+    statements: ({ userId, id }, moved) => taskInboxDeltaStatements({ userId }, id, moved),
   },
 });
 
@@ -83,9 +78,6 @@ export const agentInboxRead = bindLiveRead(AGENT_INBOX_READ, {
     [TOPIC.AGENT, id],
     [TOPIC.ACCOUNT, userId],
   ],
-  statements: ({ userId, id, wordless }) =>
-    memberAgentInboxLiveStatements({ userId, wordless: wordless === WORDLESS_NOTES.SHOWN }, id),
-  serve: (_params, _query, request) =>
-    Effect.succeed({ wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "" }),
+  statements: ({ userId, id }) => memberAgentInboxLiveStatements({ userId }, id),
   admit: ({ userId, id }) => found(readVisibleAgent(userId, id)),
 });

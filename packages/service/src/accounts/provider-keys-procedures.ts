@@ -50,7 +50,6 @@ import {
 import { createRateBrake } from "../http/rate-brake.js";
 import { settleProviderKeyAsks } from "../inbox/setup-asks.js";
 import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
-import { readsGemini } from "../providers/gemini-models.js";
 import {
   checkFastAccess,
   checkProviderKey,
@@ -156,19 +155,16 @@ const summariesOf = /* @__PURE__ */ Effect.fnUntraced(function* (
 interface KeysReader {
   readonly userId: string;
   readonly ring: KeyRing;
-  readonly request: Request;
 }
 
 const keysAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
-  { userId, ring, request }: KeysReader,
+  { userId, ring }: KeysReader,
   rejected?: ProviderKeyRejection,
   revocationUnconfirmed = false,
 ) {
-  const geminiRead = readsGemini(request);
-
-  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring))
-    .map((read) => read.summary)
-    .filter((key) => geminiRead || key.provider !== PROVIDER_KEY_PROVIDER.GOOGLE);
+  const keys = (yield* summariesOf(userId, PROVIDER_KEY_KIND.API_KEY, ring)).map(
+    (read) => read.summary,
+  );
 
   const subscriptions: SubscriptionKeySummary[] = [];
 
@@ -303,10 +299,6 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
       const { provider } = input;
       const kind = input.kind ?? PROVIDER_KEY_KIND.API_KEY;
       const key = Redacted.make(input.key);
-
-      if (provider === PROVIDER_KEY_PROVIDER.GOOGLE && !readsGemini(context.request)) {
-        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
-      }
 
       const written = yield* writtenBaseUrl({ ...input, kind });
 

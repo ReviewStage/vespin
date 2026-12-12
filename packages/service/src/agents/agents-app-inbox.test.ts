@@ -34,9 +34,8 @@ import {
   AUTOMATION_RUN_STATUS,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CLIENT_HEADER, CLIENT_PLATFORM, HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
-import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
   INBOX_ASK,
@@ -1066,7 +1065,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a member's resolve without a word on a Manager's chat ask, from a client that draws one, is their message in the ask's thread the Manager hears by its id, gone once the ask is asked again",
+    "a member's resolve without a word on a Manager's chat ask from the app is their message in the ask's thread the Manager hears by its id, gone once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const agentSessions = fakeAgentSessions();
@@ -1080,7 +1079,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
 
         const headers = new Headers(closing.headers);
         headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.IOS}/0.1.9`);
-        headers.set(CLIENT_HEADER.API_VERSION, String(WORDLESS_NOTES.API_VERSION));
+        headers.set(CLIENT_HEADER.API_VERSION, String(HOSTED_API_VERSION));
 
         const closed = yield* ask(new Request(closing, { headers }));
 

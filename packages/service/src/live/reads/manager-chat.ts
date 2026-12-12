@@ -16,12 +16,10 @@ import {
   userSync,
 } from "@repo/database/sync/tables";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { presentedClient } from "@repo/features/client-identity";
 import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
-  MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_PAGE,
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
@@ -37,8 +35,6 @@ import {
   managerChatThreadColumns,
   noteHidden,
   SLACK_THREAD_COLUMNS,
-  settlesAsk,
-  wordlessShownTo,
 } from "../manager-chat-rows.js";
 import { SCOPE_INBOX_READS } from "./scope-inbox.js";
 
@@ -56,23 +52,11 @@ interface PageSpan {
   readonly summarized: boolean;
 }
 
-function shownTo(settledRows: string): SQL {
-  if (settledRows === "") return sql`not ${settlesAsk(inboxMessage)}`;
-
-  return sql`not ${noteHidden(inboxMessage, settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS)}`;
+function shown(): SQL {
+  return sql`not ${noteHidden(inboxMessage)}`;
 }
 
-function settledRowsFor(request: Request): string {
-  const client = presentedClient(request.headers);
-
-  if (client === undefined || client.apiVersion < MANAGER_CHAT_SETTLED_ROWS.API_VERSION) return "";
-
-  return wordlessShownTo(request)
-    ? MANAGER_CHAT_SETTLED_ROWS.WORDLESS
-    : MANAGER_CHAT_SETTLED_ROWS.SERVED;
-}
-
-function chatSpan(before: string, paging: string, settledRows: string): PageSpan {
+function chatSpan(before: string, paging: string): PageSpan {
   return paging === MANAGER_CHAT_PAGING.TOP
     ? {
         from: and(isNull(chatColumns.threadRoot), beforeOf(before)),
@@ -80,13 +64,13 @@ function chatSpan(before: string, paging: string, settledRows: string): PageSpan
         summarized: true,
       }
     : {
-        from: and(beforeOf(before), shownTo(settledRows)),
+        from: and(beforeOf(before), shown()),
         limit: MANAGER_CHAT_PAGE + 1,
         summarized: false,
       };
 }
 
-function threadSpans(agentId: string, message: string, before: string, settledRows: string) {
+function threadSpans(agentId: string, message: string, before: string) {
   const named = chatColumnsOf(alias(inboxMessage, "named"));
 
   const root = sql`coalesce((
@@ -96,7 +80,7 @@ function threadSpans(agentId: string, message: string, before: string, settledRo
 
   return {
     replies: {
-      from: and(eq(chatColumns.threadRoot, root), beforeOf(before), shownTo(settledRows)),
+      from: and(eq(chatColumns.threadRoot, root), beforeOf(before), shown()),
       limit: MANAGER_CHAT_THREAD_PAGE + 1,
       summarized: false,
     } satisfies PageSpan,
@@ -160,9 +144,9 @@ function pageMessageIds(agentId: string, span: PageSpan) {
     );
 }
 
-function asksStatements(userId: string, agentId: string, span: PageSpan, settledRows: string) {
+function asksStatements(userId: string, agentId: string, span: PageSpan) {
   const { items, messages, files } = chatAskLiveStatements(
-    { userId, wordless: settledRows === MANAGER_CHAT_SETTLED_ROWS.WORDLESS },
+    { userId },
     agentId,
     pageMessageIds(agentId, span),
   );
@@ -229,23 +213,22 @@ export function admitManager(key: ManagerKey) {
 export const managerChatRead = bindLiveRead(MANAGER_CHAT_READ, {
   reads: CHAT_READS,
   topics: managerChatTopics,
-  statements: ({ userId, id, before, paging, settledRows }) => {
-    const span = chatSpan(before, paging, settledRows);
+  statements: ({ userId, id, before, paging }) => {
+    const span = chatSpan(before, paging);
 
     return {
       messages: messagesStatement(userId, id, span),
-      ...asksStatements(userId, id, span, settledRows),
+      ...asksStatements(userId, id, span),
     };
   },
-  serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
   admitTopics: admitManagerTopics,
 });
 
 export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
   reads: CHAT_READS,
   topics: managerChatTopics,
-  statements: ({ userId, id, root, before, settledRows }) => {
-    const spans = threadSpans(id, root, before, settledRows);
+  statements: ({ userId, id, root, before }) => {
+    const spans = threadSpans(id, root, before);
 
     const replies = queryBuilder
       .select({ id: chatColumns.id })
@@ -263,9 +246,8 @@ export const managerChatThreadRead = bindLiveRead(MANAGER_CHAT_THREAD_READ, {
     return {
       messages: messagesStatement(userId, id, spans.replies),
       root: messagesStatement(userId, id, spans.root),
-      ...asksStatements(userId, id, asked, settledRows),
+      ...asksStatements(userId, id, asked),
     };
   },
-  serve: (_params, _query, request) => Effect.succeed({ settledRows: settledRowsFor(request) }),
   admitTopics: admitManagerTopics,
 });

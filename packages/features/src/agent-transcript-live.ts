@@ -16,8 +16,6 @@ import { transcriptWindowPartRowSchema, transcriptWindowRowSchema } from "./tran
 
 export const TRANSCRIPT_HEAD = { QUERY: "head", ASKED: "asked" } as const;
 
-export const SLACK_SENDER_ROWS = { API_VERSION: 21, SHOWN: "1" } as const;
-
 export const transcriptHeadSchema = agentMessagesAnswerSchema
   .mapFields(Struct.omit(["messages", "cursor", "earlier"]))
   .mapFields(Struct.assign({ wakeIn: EffectSchema.optionalKey(countedNumber) }));
@@ -36,7 +34,6 @@ export const AGENT_TRANSCRIPT_READ = liveRead({
     conversationId: LIVE_PARAM.SERVED,
     parentConversationId: LIVE_PARAM.SERVED,
     agentId: LIVE_PARAM.SERVED,
-    slackSender: LIVE_PARAM.SERVED,
   },
   query: {
     [TRANSCRIPT_HEAD.QUERY]: EffectSchema.optionalKey(EffectSchema.Literal(TRANSCRIPT_HEAD.ASKED)),
