@@ -61,6 +61,7 @@ export const HOSTED_API_ERROR = {
   ALLOWED_COMMANDS_FULL: "allowed-commands-full",
   ID_TAKEN: "id-taken",
   UPLOAD_NOT_KEPT: "upload-not-kept",
+  SANDBOX_SIZE_FIXED: "sandbox-size-fixed",
 } as const;
 
 export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_ERROR];
