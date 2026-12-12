@@ -215,8 +215,8 @@ const twoProviderServices = (
 
   const registry = sandboxRegistry(
     [
-      memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, own.sandbox.provider, true),
-      memorySandboxEntry(SANDBOX_PROVIDER.HOST, second.sandbox.provider, true),
+      memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, own.sandbox, true),
+      memorySandboxEntry(SANDBOX_PROVIDER.HOST, second.sandbox, true),
     ],
     { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: Duration.hours(5) },
   );
