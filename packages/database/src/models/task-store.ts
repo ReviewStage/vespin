@@ -1319,7 +1319,12 @@ export function createTaskCommitted(
           Effect.catchTag("NoSuchElementError", (missing) => Effect.die(missing)),
         );
 
-        yield* followStartedTask({ taskId: row.id, starterId: userId, assigneeId: row.assigneeId });
+        yield* followStartedTask({
+          taskId: row.id,
+          starterId: userId,
+          assigneeId: row.assigneeId,
+          creatorActor: row.creatorActor,
+        });
         yield* writeReceiptKept;
 
         return { task: yield* storedTaskOf(userId, row), txid };
@@ -1365,6 +1370,7 @@ export function createTaskCommittedOnce(
             taskId: row.id,
             starterId: userId,
             assigneeId: row.assigneeId,
+            creatorActor: row.creatorActor,
           });
           yield* writeReceiptKept;
 
@@ -1396,8 +1402,8 @@ export function createTaskOnce(
         const row = yield* insertTaskOnce(values);
 
         if (Option.isSome(row)) {
-          const { id: taskId, assigneeId } = row.value;
-          yield* followStartedTask({ taskId, starterId: userId, assigneeId });
+          const { id: taskId, assigneeId, creatorActor } = row.value;
+          yield* followStartedTask({ taskId, starterId: userId, assigneeId, creatorActor });
         }
 
         return yield* Effect.transposeOption(Option.map(row, (made) => taskOf(userId, made)));

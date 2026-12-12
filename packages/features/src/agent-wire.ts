@@ -170,12 +170,20 @@ export const FROM_MESSAGE_HOW = {
   INFERRED: "inferred",
 } as const;
 
+export const fromMessageSlackAuthorSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  picture: optionalReadingUnknown(EffectSchema.String),
+});
+
+export type FromMessageSlackAuthor = typeof fromMessageSlackAuthorSchema.Type;
+
 export const fromMessageSchema = EffectSchema.Struct({
   agentId: EffectSchema.String,
   chatId: EffectSchema.String,
   how: literalsReadingUnknown(Object.values(FROM_MESSAGE_HOW), FROM_MESSAGE_HOW.INFERRED),
   threadRoot: EffectSchema.optionalKey(EffectSchema.String),
   requesterUserId: optionalReadingUnknown(EffectSchema.String),
+  slackAuthor: optionalReadingUnknown(fromMessageSlackAuthorSchema),
 });
 
 export type FromMessage = typeof fromMessageSchema.Type;

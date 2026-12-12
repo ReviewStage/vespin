@@ -59,6 +59,7 @@ export interface TurnLine {
 
 export interface CarriedOrigin {
   readonly originId: string;
+  readonly requesterUserId: string | null;
   readonly said: { readonly managerId: string; readonly chatId: string } | null;
   readonly automationRunId: string | null;
 }
@@ -160,6 +161,12 @@ const takenBeforeCall = (request: typeof TurnRequestSchema.Type): SQL | undefine
 
 const takenOrder = sql`${messages.takenAfterStep} asc nulls first, ${messages.seq} asc`;
 
+const lineRequesterUserId = sql<
+  string | null
+>`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
+
+const lineRequesterName = sql<string>`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, '')`;
+
 const findNamedLine = SqlSchema.findOneOption({
   Request: NamedRequestSchema,
   Result: LineRowSchema,
@@ -168,8 +175,8 @@ const findNamedLine = SqlSchema.findOneOption({
       db
         .select({
           chatId: sql<string>`${inboxMessage.chatId}`,
-          requesterUserId: inboxMessage.userId,
-          requesterName: sql<string>`${inboxMessage.authorName}`,
+          requesterUserId: lineRequesterUserId,
+          requesterName: lineRequesterName,
         })
         .from(inboxMessage)
         .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
@@ -221,8 +228,8 @@ const findTurnLines = SqlSchema.findAll({
       db
         .select({
           chatId: sql<string>`${inboxMessage.chatId}`,
-          requesterUserId: inboxMessage.userId,
-          requesterName: sql<string>`${inboxMessage.authorName}`,
+          requesterUserId: lineRequesterUserId,
+          requesterName: lineRequesterName,
         })
         .from(inboxMessage)
         .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
@@ -250,15 +257,22 @@ const findTurnCarried = SqlSchema.findAll({
 function requestersOf(
   lines: readonly (typeof LineRowSchema.Type)[],
   carried: readonly (typeof CarriedRowSchema.Type)[],
-): ReadonlyMap<string, string> {
-  const named = [
-    ...lines.map((line) => [line.requesterUserId, line.requesterName] as const),
-    ...carried.flatMap((each) =>
-      each.managerId === null ? [] : [[each.requesterUserId, each.requesterName ?? ""] as const],
-    ),
-  ];
+): readonly string[] {
+  const members = new Map<string, string>();
+  const guests = new Set<string>();
 
-  return new Map(named.flatMap(([id, name]) => (id === null ? [] : [[id, name] as const])));
+  for (const line of lines) {
+    if (line.requesterUserId !== null) members.set(line.requesterUserId, line.requesterName);
+    else if (line.requesterName !== "") guests.add(line.requesterName);
+  }
+
+  for (const each of carried) {
+    if (each.managerId !== null && each.requesterUserId !== null) {
+      members.set(each.requesterUserId, each.requesterName ?? "");
+    }
+  }
+
+  return [...members.values(), ...guests];
 }
 
 function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly CarriedOrigin[] {
@@ -267,6 +281,7 @@ function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly
       each.originId,
       {
         originId: each.originId,
+        requesterUserId: each.requesterUserId,
         said:
           each.managerId === null || each.chatId === null
             ? null
@@ -341,7 +356,7 @@ const turnCause = (caller: FromMessageCaller, turnId: string) =>
 
       return {
         kind: TURN_CAUSE.SEVERAL,
-        requesterNames: [...requesters.values()],
+        requesterNames: requesters,
         lines: lines.map(turnLine),
         origins: uniqueCarried,
       } satisfies TurnCause;
@@ -410,18 +425,37 @@ export function fromMessageReachedBy(
       ),
   );
 
-  const rooted = queryBuilder
-    .select({ root: sql`jsonb_build_object('threadRoot', ${inboxMessage.threadRoot})` })
+  const slackAuthor = sql`coalesce(
+    ${inboxMessage.slackAuthor},
+    case when ${inboxMessage.userId} is null then (
+      select jsonb_strip_nulls(jsonb_build_object(
+        'name', ${messages.metadata} ->> 'by',
+        'picture', ${messages.metadata} ->> 'by_avatar'
+      ))
+      from ${messages}
+      where ${messages.id} = ${inboxMessage.lineId}
+        and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+        and ${messages.metadata} ->> 'by' is not null
+    ) end
+  )`;
+
+  const details = queryBuilder
+    .select({
+      details: sql`jsonb_strip_nulls(jsonb_build_object(
+        'threadRoot', ${inboxMessage.threadRoot},
+        'requesterUserId', ${lineRequesterUserId},
+        'slackAuthor', ${slackAuthor}
+      )) || case when (${slackAuthor}) is not null then '{"requesterUserId": null}'::jsonb else '{}'::jsonb end`,
+    })
     .from(inboxMessage)
     .where(
       and(
         sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
         sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
-        isNotNull(inboxMessage.threadRoot),
       ),
     );
 
-  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${rooted}), '{}'::jsonb) else null end`;
+  return sql<FromMessage | null>`case when ${reached} then jsonb_strip_nulls(${fromMessage} || coalesce((${details}), '{}'::jsonb)) else null end`;
 }
 
 export function threadFromMessage(
