@@ -390,7 +390,10 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   const presser = yield* hostedStoreOrUnavailable(
     scope === undefined
       ? Effect.map(
-          bot.memberOf(teamId, press.user.id),
+          memberIn(bot, bot.userEmail(press.user.id), place.value.organizationId, {
+            teamId,
+            slackUserId: press.user.id,
+          }),
           (linked): SlackPresser => ({ linked, teammate: undefined }),
         )
       : managerAppPresser(place.value, teamId, press.user.id),

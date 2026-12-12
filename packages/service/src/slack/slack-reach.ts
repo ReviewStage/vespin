@@ -2,11 +2,12 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   currentSlackThread,
-  type SlackThread,
+  type SlackStoredThread,
 } from "@repo/database/models/slack-installation-store";
+import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { Effect, Option, Result } from "effect";
-import { type SlackAgentBot, SlackBot, type SlackChannel } from "./slack-bot.js";
+import { type SlackAgentBot, SlackBot, type SlackChannel, sharedBotFor } from "./slack-bot.js";
 
 export const SLACK_REACH_REFUSAL = {
   NOT_CONNECTED:
@@ -23,7 +24,7 @@ export interface SlackReach {
   readonly bot: SlackAgentBot;
   readonly agent: Agent;
   readonly botUserId: string | undefined;
-  readonly thread: Option.Option<SlackThread>;
+  readonly thread: Option.Option<SlackStoredThread>;
 }
 
 export interface ReachedChannel {
@@ -43,12 +44,24 @@ function channelNamed(channels: readonly SlackChannel[], named: string): SlackCh
 
 export const reachSlack = Effect.fn("web/reachSlack")(function* (
   agent: Agent,
+  target?: { readonly channel?: string | undefined },
 ): Effect.fn.Return<
   Result.Result<SlackReach, SlackReachRefusal>,
   StoreFailure,
   SlackBot | DatabaseServices
 > {
-  const bot = yield* (yield* SlackBot).forAgent(agent);
+  const slack = yield* SlackBot;
+  const thread = yield* currentSlackThread(agent.id);
+
+  const useSharedBot =
+    target !== undefined &&
+    Option.isSome(thread) &&
+    thread.value.origin === SLACK_THREAD_ORIGIN.START &&
+    (target.channel === undefined || target.channel === thread.value.channelId);
+
+  const bot = useSharedBot
+    ? yield* sharedBotFor(slack.forWorkspace, agent)
+    : yield* slack.forAgent(agent);
 
   if (!bot.connected) return Result.fail(SLACK_REACH_REFUSAL.NOT_CONNECTED);
 
@@ -63,7 +76,6 @@ export const reachSlack = Effect.fn("web/reachSlack")(function* (
   );
 
   if (Option.isNone(team)) return Result.fail(SLACK_REACH_REFUSAL.UNREACHABLE);
-  const thread = yield* currentSlackThread(agent.id);
 
   return Result.succeed({ bot, agent, botUserId: team.value.botUserId, thread });
 });

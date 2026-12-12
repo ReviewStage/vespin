@@ -1117,7 +1117,7 @@ function voicedBy(bot: SlackWorkspaceBot, sender: SlackSender | undefined): Slac
   };
 }
 
-function sharedBotFor(
+export function sharedBotFor(
   forWorkspace: SlackBotService["forWorkspace"],
   agent: Agent,
 ): Effect.Effect<SlackAgentBot, StoreFailure, DatabaseServices> {
