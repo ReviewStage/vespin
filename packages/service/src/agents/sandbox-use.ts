@@ -56,7 +56,9 @@ export const recordedSandboxOpen = (
     Effect.flatMap(usedNow(sandboxName), (use) => recordAgentSandboxOpen(agentId, use, fresh)),
   );
 
-const recordedSandboxUse = (sandboxName: string): Effect.Effect<void, never, DatabaseServices> =>
+export const recordedSandboxUse = (
+  sandboxName: string,
+): Effect.Effect<void, never, DatabaseServices> =>
   loggedIfFailed(Effect.flatMap(usedNow(sandboxName), recordAgentSandboxUse));
 
 export const touchAgentSandbox = (
