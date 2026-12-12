@@ -53,6 +53,7 @@ import {
   seedGoneForgotten,
   seedStanding,
   workspaceFolderOf,
+  workspaceSeedVcpus,
 } from "./workspace-drive.js";
 import {
   DRIVE_BASE_MISSING,
@@ -161,13 +162,18 @@ const handedToAgent = (api: SandboxService, place: SandboxRunning) =>
     yield* handoverWarned(handed);
   });
 
-const builderCreated = (api: SandboxService, workspaceId: string, from: AgentSnapshotSource) =>
+const builderCreated = (
+  api: SandboxService,
+  workspaceId: string,
+  vcpus: number,
+  from: AgentSnapshotSource,
+) =>
   api
     .create({
       label: mintedSeedBuilderName(),
       from: { snapshotId: from.snapshotId },
       tags: { [ORGANIZATION_TAG]: workspaceId },
-      vcpus: api.defaultVcpus,
+      vcpus,
       env: {},
     })
     .pipe(
@@ -194,9 +200,10 @@ const builderMade = (workspaceId: string, standing: SeedStanding) =>
   Effect.gen(function* () {
     const api = yield* Sandbox;
     const { seed } = standing;
+    const vcpus = yield* workspaceSeedVcpus(workspaceId);
 
     if (standing.fresh && seed !== undefined) {
-      const created = yield* builderCreated(api, workspaceId, {
+      const created = yield* builderCreated(api, workspaceId, vcpus, {
         snapshotId: seed.snapshotId,
       }).pipe(
         Effect.catchTag("SnapshotGone", () =>
@@ -216,8 +223,8 @@ const builderMade = (workspaceId: string, standing: SeedStanding) =>
 
     const image = yield* AgentImage;
 
-    return yield* image.fromBase(api.defaultVcpus)((base) =>
-      Effect.map(builderCreated(api, workspaceId, base), (created) => ({
+    return yield* image.fromBase(vcpus)((base) =>
+      Effect.map(builderCreated(api, workspaceId, vcpus, base), (created) => ({
         name: created.name,
         running: created.running,
         baseSnapshotId: base.snapshotId,
@@ -261,14 +268,13 @@ const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly st
     }
   });
 
-const baseReady = Effect.gen(function* () {
-  const { defaultVcpus } = yield* Sandbox;
-
-  return yield* (yield* AgentImage).base(defaultVcpus);
-}).pipe(
-  Effect.as(true),
-  Effect.catchTag("ImageNotReady", () => Effect.succeed(false)),
-);
+const baseReady = (workspaceId: string) =>
+  Effect.flatMap(workspaceSeedVcpus(workspaceId), (vcpus) =>
+    Effect.flatMap(AgentImage, (image) => image.base(vcpus)),
+  ).pipe(
+    Effect.as(true),
+    Effect.catchTag("ImageNotReady", () => Effect.succeed(false)),
+  );
 
 export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
   workspaceId: string,
@@ -295,7 +301,7 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
 
   if (prune.length === 0 && due.length === 0) return null;
 
-  if (whenBaseMissing === DRIVE_BASE_MISSING.WAIT && !(yield* baseReady)) {
+  if (whenBaseMissing === DRIVE_BASE_MISSING.WAIT && !(yield* baseReady(workspaceId))) {
     return { waitingForBase: true } satisfies DriveWaitingForBase;
   }
 

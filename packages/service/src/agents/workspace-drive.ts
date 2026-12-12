@@ -8,12 +8,14 @@ import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import {
   forgetWorkspaceSeed,
   type WorkspaceSeed,
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
+import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
 import { Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
@@ -21,7 +23,7 @@ import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { AgentImage } from "./coder-host/agent-image.js";
-import { sandboxHome } from "./sandbox-home.js";
+import { offeredVcpus, sandboxHome } from "./sandbox-home.js";
 
 export const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
@@ -88,12 +90,17 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
   return Duration.millis(now - seed.builtAt.getTime());
 }
 
-export const seedStanding = (workspaceId: string) =>
+export const workspaceSeedVcpus = (workspaceId: string) =>
+  Effect.flatMap(Sandbox, (api) =>
+    readWorkspaceSandboxVcpus(workspaceId, offeredVcpus(api.defaultVcpus)),
+  );
+
+const seedStandingAt = (workspaceId: string, vcpus: SandboxVcpus) =>
   Effect.gen(function* () {
     const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
 
     if (Option.isNone(stored)) return NO_SEED;
-    const base = yield* (yield* AgentImage).base((yield* Sandbox).defaultVcpus);
+    const base = yield* (yield* AgentImage).base(vcpus);
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
     if (
@@ -115,6 +122,9 @@ export const seedStanding = (workspaceId: string) =>
       ),
     ),
   );
+
+export const seedStanding = (workspaceId: string) =>
+  Effect.flatMap(workspaceSeedVcpus(workspaceId), (vcpus) => seedStandingAt(workspaceId, vcpus));
 
 export const seedGoneForgotten = (workspaceId: string, snapshotId: string) =>
   forgetWorkspaceSeed(workspaceId, snapshotId).pipe(
