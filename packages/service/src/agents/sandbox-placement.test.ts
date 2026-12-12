@@ -14,7 +14,11 @@ import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Duration, Effect } from "effect";
-import { agentSandboxPlacement, sessionPlacedSandbox } from "./sandbox-placement.js";
+import {
+  agentSandboxPlaced,
+  agentSandboxPlacement,
+  sessionPlacedSandbox,
+} from "./sandbox-placement.js";
 
 const SET_AT = new Date("2026-12-08T12:00:00Z");
 
@@ -34,7 +38,7 @@ const DEFAULT_VERCEL = registryOf(SANDBOX_PROVIDER.VERCEL, false);
 const DEFAULT_ELSEWHERE = registryOf(SANDBOX_PROVIDER.HOST, true);
 
 const placedUnder = (registry: typeof DEFAULT_VERCEL, agentId: string) =>
-  Effect.provideService(agentSandboxPlacement(agentId), SandboxRegistry, registry);
+  Effect.provideServiceEffect(agentSandboxPlaced(agentId), SandboxRegistry, registry);
 
 const storedProvider = (agentId: string) =>
   Effect.map(
@@ -97,6 +101,57 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
       }),
   );
 
+  it.effect(
+    "places a fork on the provider its source's snapshot was taken on, over its workspace's",
+    () =>
+      Effect.gen(function* () {
+        const { workspace, agent } = yield* openPlacedWorkspace;
+        yield* setWorkspaceSandboxProvider(workspace, SANDBOX_PROVIDER.VERCEL, SET_AT);
+        const fork = yield* agent();
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({
+              startedFrom: {
+                agentId: randomUUID(),
+                steps: 1,
+                totalSteps: 1,
+                snapshot: "snap_source",
+                snapshotProvider: SANDBOX_PROVIDER.HOST,
+              },
+            })
+            .where(eq(agentTable.id, fork)),
+        );
+
+        const placed = yield* placedUnder(DEFAULT_ELSEWHERE, fork);
+
+        assert.deepEqual(
+          [placed.provider, yield* storedProvider(fork)],
+          [SANDBOX_PROVIDER.HOST, SANDBOX_PROVIDER.HOST],
+        );
+      }),
+  );
+
+  it.effect("reads an unplaced agent's would-be provider without placing it", () =>
+    Effect.gen(function* () {
+      const { workspace, agent } = yield* openPlacedWorkspace;
+      yield* setWorkspaceSandboxProvider(workspace, SANDBOX_PROVIDER.VERCEL, SET_AT);
+      const unplaced = yield* agent();
+
+      const read = yield* Effect.provideServiceEffect(
+        agentSandboxPlacement(unplaced),
+        SandboxRegistry,
+        DEFAULT_ELSEWHERE,
+      );
+
+      assert.deepEqual(
+        [read.provider, yield* storedProvider(unplaced)],
+        [SANDBOX_PROVIDER.VERCEL, null],
+      );
+    }),
+  );
+
   it.effect("places no device agent and leaves its row unplaced, whatever the defaults", () =>
     Effect.gen(function* () {
       const { workspace, agent } = yield* openPlacedWorkspace;
@@ -118,14 +173,14 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
   );
 
   it.effect(
-    "reaches a recorded session's sandbox, and an unrecorded session's, on its agent's provider rather than the deployment's default",
+    "reaches a recorded session's sandbox, and an unrecorded session's, on its agent's provider rather than the deployment's default, and refuses a session of no agent",
     () =>
       Effect.gen(function* () {
         const { agent } = yield* openPlacedWorkspace;
         const placed = yield* agent();
         const recorded = `wrun_${randomUUID()}`;
         const unrecorded = `wrun_${randomUUID()}`;
-        const registry = registryOf(SANDBOX_PROVIDER.VERCEL, true);
+        const registry = yield* registryOf(SANDBOX_PROVIDER.VERCEL, true);
 
         const [row] = yield* Database.use((db) =>
           db
@@ -159,10 +214,15 @@ it.layer(getTestDB())("an agent's sandbox placement", (it) => {
           Effect.provideService(SandboxRegistry, registry),
         );
 
+        const unowned = yield* Effect.flip(sessionPlacedSandbox(`wrun_${randomUUID()}`)).pipe(
+          Effect.provideService(SandboxRegistry, registry),
+        );
+
         assert.deepEqual(
           reached.map((api) => api === host),
           [true, true],
         );
+        assert.deepEqual([unowned._tag, unowned.retryable], ["SandboxUnavailable", false]);
       }),
   );
 });

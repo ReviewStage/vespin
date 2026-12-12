@@ -45,8 +45,8 @@ import {
   type DeviceLaunchUnstarted,
 } from "@repo/features/device-agent-wire";
 import { resolvedManagerInstructions } from "@repo/features/manager-templates";
-import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import { SANDBOX_CAPABILITY } from "@repo/sandbox";
+import type { SandboxVcpus } from "@repo/wire";
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { TURN_FAILURE, TURN_STATUS, type TurnFailure } from "../../core.js";
 import { sandboxLacks } from "../machine/in-sandbox.js";

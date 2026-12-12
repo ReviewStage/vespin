@@ -91,7 +91,7 @@ function vercelSandboxOn(open: () => ReturnType<typeof vercel>) {
     const entry = (yield* cloudSandboxEntries).find((each) => each.key === SANDBOX_PROVIDER.VERCEL);
     assert.isDefined(entry);
 
-    const registry = sandboxRegistry([{ ...entry, open }], {
+    const registry = yield* sandboxRegistry([{ ...entry, open }], {
       deploymentDefault: SANDBOX_PROVIDER.VERCEL,
       unextendedCap: Duration.minutes(45),
     });

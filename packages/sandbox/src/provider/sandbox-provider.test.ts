@@ -16,36 +16,34 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.effect(
-  "an Instabox box is created without the Vault and archived at its lifetime",
-  () =>
-    Effect.gen(function* () {
-      const asked: unknown[] = [];
+it.effect("an Instabox box is created without the Vault and archived at its lifetime", () =>
+  Effect.gen(function* () {
+    const asked: unknown[] = [];
 
-      vi.stubEnv("INSTABOX_API_KEY", "fixture-instabox-key");
-      vi.spyOn(InstaboxSandbox, "create").mockImplementation(async (...args: unknown[]) => {
-        asked.push(args.at(-1));
-        throw new Error("the fixture creates no machine");
-      });
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-instabox-key");
+    vi.spyOn(InstaboxSandbox, "create").mockImplementation(async (...args: unknown[]) => {
+      asked.push(args.at(-1));
+      throw new Error("the fixture creates no machine");
+    });
 
-      const registry = sandboxRegistry(yield* cloudSandboxEntries, {
-        deploymentDefault: undefined,
-        unextendedCap: Duration.hours(1),
-      });
+    const registry = yield* sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+      unextendedCap: Duration.hours(1),
+    });
 
-      const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
 
-      yield* Effect.exit(
-        sandbox.create({
-          label: "agent-sandbox-fixture",
-          from: { blank: true },
-          tags: {},
-          env: {},
-        }),
-      );
+    yield* Effect.exit(
+      sandbox.create({
+        label: "agent-sandbox-fixture",
+        from: { blank: true },
+        tags: {},
+        env: {},
+      }),
+    );
 
-      const { vault, archiveMs } = Schema.decodeUnknownSync(InstaboxCreateAsked)(asked[0]);
+    const { vault, archiveMs } = Schema.decodeUnknownSync(InstaboxCreateAsked)(asked[0]);
 
-      assert.deepStrictEqual({ vault, archiveMs }, { vault: false, archiveMs: 3_600_000 });
-    }),
+    assert.deepStrictEqual({ vault, archiveMs }, { vault: false, archiveMs: 3_600_000 });
+  }),
 );

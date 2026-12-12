@@ -27,7 +27,6 @@ import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandb
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { BOOT_STEP } from "@repo/features/agent-boot";
 import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
-import type { SandboxVcpus } from "@repo/features/sandbox-size";
 import {
   CLOUD_SETUP_SCRIPT,
   type CloudSetupScript,
@@ -35,7 +34,6 @@ import {
 import {
   type CommandRun,
   type OpenedSandbox,
-  SANDBOX_CAPABILITY,
   SANDBOX_GIT_CREDENTIAL,
   SANDBOX_STATUS,
   Sandbox,
@@ -44,11 +42,10 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
-  sandboxProviderCan,
   scrubbedOutput,
   UP_STATUSES,
 } from "@repo/sandbox";
-import { DEFAULT_SANDBOX_PROVIDER } from "@repo/wire";
+import type { SandboxVcpus } from "@repo/wire";
 import {
   Brand,
   Context,
@@ -113,8 +110,12 @@ import {
 } from "../repository-shell.js";
 import { boxGitCredential } from "../sandbox-git-credential-token.js";
 import { githubSetupRan } from "../sandbox-github-setup.js";
-import { offeredVcpus } from "../sandbox-home.js";
-import { agentPlacedSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
+import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
+import {
+  agentOpenedSandbox,
+  agentPlacedSandbox,
+  sessionPlacedSandbox,
+} from "../sandbox-placement.js";
 import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   recordedBootStep,
@@ -1043,7 +1044,7 @@ function machineOver(
         sessionId,
         agentId: agent.id,
         tags: agentSandboxTags(sessionId, agent),
-        vcpus: yield* workspaceVcpusOf(agent, offeredVcpus(api.defaultVcpus)),
+        vcpus: yield* workspaceVcpusOf(agent, api.defaultVcpus),
         ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
         provider: agent.sandboxProvider ?? undefined,
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
@@ -1138,15 +1139,14 @@ function machineOver(
     Effect.gen(function* () {
       const read = yield* repositoryRead;
 
-      const snapshots = sandboxProviderCan(
-        agent.sandboxProvider ?? DEFAULT_SANDBOX_PROVIDER,
-        SANDBOX_CAPABILITY.SNAPSHOT,
-      );
+      const snapshots = api.capabilities.snapshot;
+      const source = snapshots ? forkStartSnapshot(agent.startedFrom, homeOf(api)) : undefined;
 
-      const source =
-        snapshots && (agent.startedFrom?.snapshotNamespace ?? "") === api.namespace
-          ? agent.startedFrom?.snapshot
-          : undefined;
+      if (agent.startedFrom?.sourceUnreachable === true) {
+        yield* Effect.logWarning(
+          "An agent's sandbox was not created from its source, which named a drive no deployment keeps",
+        );
+      }
 
       const checkout =
         hasRepository(agent) && read !== undefined ? { agent, read, setup } : undefined;
@@ -1567,22 +1567,32 @@ export function sandboxMachine(
   run: SandboxRunner,
   context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentMachineService {
+  const over = <A, E, R>(
+    placed: Effect.Effect<SandboxService, SandboxUnavailable, DatabaseServices | SandboxRegistry>,
+    call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
+  ) =>
+    Effect.flatMap(Effect.provideContext(placed, context), (api) =>
+      call(machineOver(api, run, context)),
+    );
+
   const on = <A, E, R>(
     agentId: string,
     call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
-  ) =>
-    Effect.flatMap(Effect.provideContext(agentPlacedSandbox(agentId), context), (api) =>
-      call(machineOver(api, run, context)),
-    );
+  ) => over(agentPlacedSandbox(agentId), call);
+
+  const placing = <A, E, R>(
+    agentId: string,
+    call: (machine: AgentMachineService) => Effect.Effect<A, E, R>,
+  ) => over(agentOpenedSandbox(agentId), call);
 
   return {
     ...sandboxLifecycle(context),
 
     layout: (agent) => Effect.succeed(runsOnHostVm(agent) ? HOST_VM_LAYOUT : SANDBOX_LAYOUT),
 
-    open: (ask, use) => on(ask.agent.id, (machine) => machine.open(ask, use)),
+    open: (ask, use) => placing(ask.agent.id, (machine) => machine.open(ask, use)),
 
-    resume: (found, agent) => on(agent.id, (machine) => machine.resume(found, agent)),
+    resume: (found, agent) => placing(agent.id, (machine) => machine.resume(found, agent)),
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       on(agent.id, (machine) => machine.checkOutMissing(place, target, agent, setup, setUpDue)),

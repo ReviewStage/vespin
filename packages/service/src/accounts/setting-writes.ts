@@ -1,5 +1,5 @@
 import type { InboxSetupAsk } from "@repo/features/inbox-wire";
-import { SANDBOX_VCPU_SIZES, sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
+import { sandboxSizeWords, sandboxVcpusOf } from "@repo/features/sandbox-size";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import {
   WORKSPACE_ROLE,
@@ -15,6 +15,7 @@ import {
   tieredSettingOf,
 } from "@repo/settings/setting-tiers";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
+import { SANDBOX_VCPU_SIZES } from "@repo/wire";
 import { Effect, Schema } from "effect";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import {

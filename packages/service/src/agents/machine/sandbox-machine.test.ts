@@ -20,6 +20,7 @@ import {
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
+import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -189,9 +190,23 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
       Context.add(context, SandboxRegistry, sandboxRegistryOver(api)),
     );
 
+    const userId = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+    const session = `wrun_${randomUUID()}`;
+
+    yield* Database.use((db) =>
+      db.insert(agentSessionSandboxTable).values({
+        sessionId: session,
+        agentId,
+        provider: api.provider,
+        instanceId: standing.name,
+        recordedAt: new Date(0),
+      }),
+    );
+
     const place = {
       machine: AGENT_MACHINE.VERCEL,
-      session: "session-home",
+      session,
       name: nameOf(standing.name),
       running: runningOf(standing.running),
     };

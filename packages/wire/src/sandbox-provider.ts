@@ -19,9 +19,15 @@ export const StoredSandboxProviderSchema = readingUnknownAs(
   null,
 );
 
-export function sandboxProviderOf(word: string | undefined): SandboxProviderKey | undefined {
-  return SANDBOX_PROVIDER_KEYS.find((key) => key === word?.trim());
-}
+export const SANDBOX_VCPUS = {
+  TWO: 2,
+  FOUR: 4,
+  EIGHT: 8,
+} as const;
+
+export type SandboxVcpus = (typeof SANDBOX_VCPUS)[keyof typeof SANDBOX_VCPUS];
+
+export const SANDBOX_VCPU_SIZES: readonly SandboxVcpus[] = Object.values(SANDBOX_VCPUS);
 
 export const DEVICE_ARCH = {
   ARM64: "arm64",
