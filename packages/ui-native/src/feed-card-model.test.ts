@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cardNewLineOf, type NewLineMessage } from "@repo/features/new-line-model";
 import { shownHolds } from "@repo/features/shown-replies-model";
 import { expect, test } from "vitest";
-import { feedCardSlice, rowsHoldingField } from "./feed-card-model.js";
+import { feedCardMessageWords, feedCardSlice, rowsHoldingField } from "./feed-card-model.js";
 
 const row = (key: string) => ({ key });
 
@@ -169,4 +169,18 @@ test("shownHolds keeps unread replies visible after the card is marked read", ()
 
   expect(afterRead.shown.map((each) => each.id)).toEqual(["r2", "r3"]);
   expect(afterRead.skipped).toBe(1);
+});
+
+test("feedCardMessageWords strips standalone image lines and markdown syntax while keeping paragraphs", () => {
+  const raw = [
+    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) checked **both** paths.",
+    "",
+    "![The invite page](https://vespin.dev/personal/inbox/item-1/attachments/pic-1)",
+    "",
+    "Next step: run `pnpm test`.",
+  ].join("\n");
+
+  expect(feedCardMessageWords(raw)).toBe(
+    "Grace Hopper checked both paths.\n\nNext step: run pnpm test.",
+  );
 });

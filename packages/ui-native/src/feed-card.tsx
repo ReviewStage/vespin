@@ -62,17 +62,15 @@ import {
   type ListScopes,
 } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
-import { rowsHoldingField } from "./feed-card-model.js";
+import { feedCardMessageWords, rowsHoldingField } from "./feed-card-model.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
-import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
-import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
 import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
 import {
   ALWAYS_RESTING,
@@ -733,18 +731,6 @@ export interface FeedCardEarlier {
   readonly onOpen: () => void;
 }
 
-const IGNORE_LINK = () => undefined;
-
-const IMAGE_LINE = /^!\[[^\]]*\]\([^)]+\)$/;
-
-function cardMessageWords(words: string): string {
-  return words
-    .split("\n")
-    .filter((line) => !IMAGE_LINE.test(line.trim()))
-    .join("\n")
-    .trim();
-}
-
 function FeedNewRule({ unread }: { readonly unread: boolean }) {
   const colors = useColors();
 
@@ -838,22 +824,12 @@ function FeedEarlierRow({ earlier }: { readonly earlier: FeedCardEarlier }) {
   );
 }
 
-function FeedMessageRow({
-  message,
-  bodyWidth,
-  repository,
-  onOpenLink,
-}: {
-  readonly message: FeedCardMessage;
-  readonly bodyWidth: number;
-  readonly repository?: string | null | undefined;
-  readonly onOpenLink?: ((address: string) => void) | undefined;
-}) {
+function FeedMessageRow({ message }: { readonly message: FeedCardMessage }) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const head = message.continues !== true;
   const { writer } = message;
-  const body = cardMessageWords(message.words);
+  const body = feedCardMessageWords(message.words);
   const files = message.files ?? 0;
 
   const fileNote =
@@ -905,36 +881,31 @@ function FeedMessageRow({
   );
 
   const content = (
-    <HostedRoom width={bodyWidth}>
-      <VStack
-        alignment="leading"
-        spacing={SPACE.S1}
-        modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
-      >
-        {head ? writerHead : null}
-        <MessageAnswer message={{ stamp: message.stamp, answered: undefined, values: undefined }} />
-        {body.length === 0 ? null : (
-          <HostedViews matchContents={{ vertical: true }}>
-            <Markdown
-              look={MARKDOWN_LOOK.CONVERSATION}
-              words={body}
-              quoteLines
-              repository={repository}
-              onOpenLink={onOpenLink ?? IGNORE_LINK}
-              typed={message.typed}
-              width={bodyWidth}
-            />
-          </HostedViews>
-        )}
-        {fileNote === undefined ? null : (
-          <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
-          >
-            {fileNote}
-          </Text>
-        )}
-      </VStack>
-    </HostedRoom>
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
+      modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+    >
+      {head ? writerHead : null}
+      <MessageAnswer message={{ stamp: message.stamp, answered: undefined, values: undefined }} />
+      {body.length === 0 ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.INBOX_PREVIEW }),
+            foregroundStyle(colors.TEXT),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            fixedSize({ horizontal: false, vertical: true }),
+          ]}
+        >
+          {body}
+        </Text>
+      )}
+      {fileNote === undefined ? null : (
+        <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
+          {fileNote}
+        </Text>
+      )}
+    </VStack>
   );
 
   if (!head) {
@@ -967,8 +938,6 @@ export function FeedCard({
   newAboveRoot = false,
   newAt,
   earlier,
-  repository,
-  onOpenLink,
   onOpenThread,
   foot,
   onInView,
@@ -995,13 +964,11 @@ export function FeedCard({
   const colors = useColors();
   const large = useAccessibilitySize();
   const inset = useRowInset();
-  const { width: windowWidth } = useWindowDimensions();
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
   const settled = need === undefined ? standing?.settled : undefined;
   const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
   const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
-  const bodyWidth = Math.max(0, Math.min(windowWidth, READING_WIDTH) - words - inset.margin);
   const newest = replies.at(-1) ?? root;
   const shownAt = at ?? newest?.at;
   const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
@@ -1122,24 +1089,12 @@ export function FeedCard({
           ]}
         >
           {newAboveRoot ? <FeedNewRule unread={unread} /> : null}
-          {root === undefined ? null : (
-            <FeedMessageRow
-              message={root}
-              bodyWidth={bodyWidth}
-              repository={repository}
-              onOpenLink={onOpenLink}
-            />
-          )}
+          {root === undefined ? null : <FeedMessageRow message={root} />}
           {hasEarlier ? <FeedEarlierRow earlier={earlier} /> : null}
           {replies.map((reply, index) => (
             <Fragment key={reply.id}>
               {index === newAt ? <FeedNewRule unread={unread} /> : null}
-              <FeedMessageRow
-                message={reply}
-                bodyWidth={bodyWidth}
-                repository={repository}
-                onOpenLink={onOpenLink}
-              />
+              <FeedMessageRow message={reply} />
             </Fragment>
           ))}
         </VStack>

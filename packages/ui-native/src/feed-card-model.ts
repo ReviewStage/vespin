@@ -4,6 +4,7 @@ import {
   type NewLineMessage,
   newLineAt,
 } from "@repo/features/new-line-model";
+import { plainWords } from "@repo/features/plain-words";
 import type { ShownHolds, ShownReply } from "@repo/features/shown-replies-model";
 
 export const FEED_FOOT = { PRESS: "press", BOX: "box" } as const;
@@ -110,4 +111,21 @@ export function feedCardSlice<Reply extends ShownReply>({
     newAboveRoot: root !== undefined && newFrom === 0,
     newAt,
   };
+}
+
+const IMAGE_LINE = /^!\[[^\]]*\]\([^)]+\)$/u;
+
+export function feedCardMessageWords(words: string): string {
+  return words
+    .split(/\n{2,}/u)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .filter((line) => !IMAGE_LINE.test(line.trim()))
+        .map((line) => plainWords(line))
+        .filter((line) => line.length > 0)
+        .join("\n"),
+    )
+    .filter((paragraph) => paragraph.length > 0)
+    .join("\n\n");
 }
