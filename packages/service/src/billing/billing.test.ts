@@ -607,6 +607,102 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
   );
 
   it.effect(
+    "returns daily sandbox billed minutes by source within the requested range and enforces member isolation",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const db = yield* Database;
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        const managerAgent = yield* openAgentOnOwnTask(owner, acme);
+        const memberAgent = yield* openAgentOnOwnTask(member, acme);
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, managerAgent));
+
+        const recordSandbox = Effect.fnUntraced(function* (
+          userId: string,
+          agentId: string,
+          billedMinutes: number,
+          occurredAt: string,
+        ) {
+          const charge = {
+            ...sessionCharge(acme, userId, 100_000),
+            occurredAt: new Date(occurredAt),
+          };
+
+          yield* recordSandboxOwner({
+            sandboxName: charge.figures.sandboxName,
+            organizationId: acme,
+            agentId,
+            userId,
+            createdAt: charge.occurredAt,
+          });
+          yield* recordUsageCharges([{ ...charge, figures: { ...charge.figures, billedMinutes } }]);
+        });
+
+        yield* recordSandbox(owner, managerAgent, 90, "2026-11-10T12:00:00Z");
+        yield* recordSandbox(member, memberAgent, 30, "2026-11-12T12:00:00Z");
+
+        const catalog = modelCatalogOf([]);
+
+        const all = yield* billingTokens(owner, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+        }).pipe(Effect.provide(catalog));
+
+        expect(all.sandboxDays).toEqual([
+          {
+            day: "2026-11-10",
+            userId: owner,
+            source: BILLING_TOKEN_SOURCE.MANAGER,
+            billedMinutes: 90,
+          },
+          {
+            day: "2026-11-12",
+            userId: member,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 30,
+          },
+        ]);
+
+        const filtered = yield* billingTokens(owner, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+          userId: member,
+        }).pipe(Effect.provide(catalog));
+
+        expect(filtered.sandboxDays).toEqual([
+          {
+            day: "2026-11-12",
+            userId: member,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 30,
+          },
+        ]);
+
+        const reaching = yield* billingTokens(member, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+          userId: owner,
+        }).pipe(Effect.provide(catalog));
+
+        expect(reaching.sandboxDays).toEqual([
+          {
+            day: "2026-11-12",
+            userId: member,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 30,
+          },
+        ]);
+      }),
+  );
+
+  it.effect(
     "answers a month's work, a pull request two members' agents share counted once in all, and a member their own alone",
     () =>
       Effect.gen(function* () {

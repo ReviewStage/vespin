@@ -1,4 +1,9 @@
-import type { BillingActivityAnswer, BillingTokensAnswer } from "@repo/features/billing-wire";
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingTokenSource,
+  type BillingTokensAnswer,
+} from "@repo/features/billing-wire";
 import {
   type DayRange,
   dayOf,
@@ -36,8 +41,12 @@ import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
 import {
   formatEstimatedUsd,
+  formatHours,
+  formatHoursTick,
+  formatSandboxHours,
   formatUsdTick,
   MICRO_USD_PER_USD,
+  MINUTES_PER_HOUR,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
@@ -45,6 +54,7 @@ import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.j
 const DAILY_METRIC = {
   TOKENS: "tokens",
   API_VALUE: "api-value",
+  SANDBOX_HOURS: "sandbox-hours",
 } as const;
 
 type DailyMetric = (typeof DAILY_METRIC)[keyof typeof DAILY_METRIC];
@@ -52,23 +62,35 @@ type DailyMetric = (typeof DAILY_METRIC)[keyof typeof DAILY_METRIC];
 const DAILY_METRIC_LABEL = {
   [DAILY_METRIC.TOKENS]: "Tokens",
   [DAILY_METRIC.API_VALUE]: "Est. API value",
+  [DAILY_METRIC.SANDBOX_HOURS]: "Sandbox hrs",
 } as const satisfies Record<DailyMetric, string>;
+
+const SOURCE_LABEL = {
+  [BILLING_TOKEN_SOURCE.INTERACTIVE]: "Interactive",
+  [BILLING_TOKEN_SOURCE.MANAGER]: "Managers",
+  [BILLING_TOKEN_SOURCE.AUTOMATION]: "Automations",
+} as const satisfies Record<BillingTokenSource, string>;
 
 const WORDS = {
   caption: (range: DayRange) => `${formatDayRange(range.from, range.to)} (UTC)`,
   DAILY_METRIC: "Daily usage metric",
   DAILY_TOKENS_CAPTION: "Tokens by model per day (UTC).",
   DAILY_API_VALUE_CAPTION: `Estimated API list-price value allocated by daily tokens (UTC) · not billed by ${PRODUCT_NAME}.`,
+  DAILY_SANDBOX_HOURS_CAPTION: "Cloud sandbox compute hours by source per day (UTC).",
   UNKNOWN_MODEL: "Unknown model",
   OTHER_MODELS: "Other models",
+  OTHER_SOURCES: "Other",
   NONE_IN_RANGE: "No tokens in these days.",
   NO_PRICED_IN_RANGE: "No API list-price estimates for these models.",
+  NO_SANDBOX_IN_RANGE: "No cloud sandbox hours in these days.",
   SHOW_EVERYONE: "Show everyone",
   TOKENS: "Tokens",
   API_VALUE: "Est. API value",
   API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
+  SANDBOX_HOURS: "Cloud sandbox hours",
+  SANDBOX_HOURS_HINT: "Billed at cost in Settings › Billing",
   CACHE_HIT: "Cache hit rate",
   NO_PRIOR: "No usage before to compare",
   notCompared: (days: number) => `Couldn't compare with the ${days} days before`,
@@ -79,6 +101,8 @@ const WORDS = {
   against: (move: string, days: number) => `${move} against the ${days} days before`,
   apiValueTrend: (move: string, days: number) =>
     `${move} against the ${days} days before · API list rates, not billed`,
+  sandboxHoursTrend: (move: string, days: number) =>
+    `${move} against the ${days} days before · billed in Settings › Billing`,
   cached: (cached: number, input: number) =>
     `${formatCompact(cached)} of ${formatCompact(input)} input tokens`,
 } as const;
@@ -93,6 +117,7 @@ interface RangeFigures {
   readonly tokens: number;
   readonly cachedInputTokens: number;
   readonly listPriceMicroUsd: number | null;
+  readonly sandboxMinutes: number | undefined;
   readonly activity: ActivityCounts | undefined;
 }
 
@@ -130,6 +155,13 @@ function figuresOf(
   const rows =
     member === undefined ? tokens.rows : tokens.rows.filter((row) => row.userId === member);
 
+  const sandboxDays =
+    tokens.sandboxDays === undefined
+      ? undefined
+      : member === undefined
+        ? tokens.sandboxDays
+        : tokens.sandboxDays.filter((row) => row.userId === member);
+
   const sum = (pick: (row: BillingTokensAnswer["rows"][number]) => number) =>
     rows.reduce((total, row) => total + pick(row), 0);
 
@@ -138,6 +170,10 @@ function figuresOf(
     tokens: sum((row) => row.inputTokens + row.outputTokens),
     cachedInputTokens: sum((row) => Math.min(row.cachedInputTokens, row.inputTokens)),
     listPriceMicroUsd: sumListPriceMicroUsd(rows),
+    sandboxMinutes:
+      sandboxDays === undefined
+        ? undefined
+        : sandboxDays.reduce((total, row) => total + row.billedMinutes, 0),
     activity: activityOf(activity, member),
   };
 }
@@ -175,6 +211,23 @@ function apiValueHint(overview: Overview): string {
     prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : formatTrendMove({ recent, prior });
 
   return WORDS.apiValueTrend(move, rangeLength(range));
+}
+
+function sandboxHoursHint(overview: Overview): string {
+  const recent = overview.shown.sandboxMinutes;
+
+  if (recent === undefined) return WORDS.UNREAD;
+
+  const { range, figures } = overview.prior;
+  const prior = figures?.sandboxMinutes;
+
+  if (range === undefined || prior === undefined) return WORDS.SANDBOX_HOURS_HINT;
+
+  if (recent === 0 && prior === 0) return WORDS.SANDBOX_HOURS_HINT;
+
+  const move = prior === 0 ? `+${formatSandboxHours(recent)}` : formatTrendMove({ recent, prior });
+
+  return WORDS.sandboxHoursTrend(move, rangeLength(range));
 }
 
 function shownCount(value: number | undefined): string {
@@ -216,6 +269,13 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     label: () => WORDS.PULL_REQUESTS_MERGED,
     value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
     hint: (overview) => againstPrior(overview, (figures) => figures.activity?.pullRequestsMerged),
+  },
+  {
+    key: "sandbox-hours",
+    label: () => WORDS.SANDBOX_HOURS,
+    value: (overview) => formatSandboxHours(overview.shown.sandboxMinutes),
+    hint: sandboxHoursHint,
+    title: () => WORDS.SANDBOX_HOURS_HINT,
   },
 ];
 
@@ -307,6 +367,18 @@ function modelName(model: string | null): string {
   return model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model);
 }
 
+function sourceName(source: string | null): string {
+  if (
+    source === BILLING_TOKEN_SOURCE.INTERACTIVE ||
+    source === BILLING_TOKEN_SOURCE.MANAGER ||
+    source === BILLING_TOKEN_SOURCE.AUTOMATION
+  ) {
+    return SOURCE_LABEL[source];
+  }
+
+  return WORDS.OTHER_SOURCES;
+}
+
 function usdPerTokenByMemberModel(
   rows: BillingTokensAnswer["rows"],
 ): ReadonlyMap<string, ReadonlyMap<string | null, number>> {
@@ -341,60 +413,93 @@ function TokensByDay({
 
   if (answer === undefined) return <TokensByDaySkeleton />;
 
+  const offeredMetrics = Object.values(DAILY_METRIC).filter(
+    (each) => each !== DAILY_METRIC.SANDBOX_HOURS || answer.sandboxDays !== undefined,
+  );
+
+  const activeMetric = offeredMetrics.includes(metric) ? metric : DAILY_METRIC.TOKENS;
+
   const days =
     member === undefined ? answer.days : answer.days.filter((row) => row.userId === member);
 
   const rows =
     member === undefined ? answer.rows : answer.rows.filter((row) => row.userId === member);
 
+  const sandboxDays =
+    member === undefined
+      ? (answer.sandboxDays ?? [])
+      : (answer.sandboxDays ?? []).filter((row) => row.userId === member);
+
   const hasTokens = days.some((row) => row.tokens > 0);
-  const rates = metric === DAILY_METRIC.API_VALUE ? usdPerTokenByMemberModel(rows) : undefined;
+  const hasSandbox = sandboxDays.some((row) => row.billedMinutes > 0);
+  const rates =
+    activeMetric === DAILY_METRIC.API_VALUE ? usdPerTokenByMemberModel(rows) : undefined;
 
   const entries =
-    rates === undefined
-      ? days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))
-      : days.flatMap((row) => {
-          const rate = rates.get(row.userId)?.get(row.model);
+    activeMetric === DAILY_METRIC.SANDBOX_HOURS
+      ? sandboxDays.map((row) => ({
+          day: row.day,
+          key: row.source,
+          value: row.billedMinutes / MINUTES_PER_HOUR,
+        }))
+      : rates === undefined
+        ? days.map((row) => ({ day: row.day, key: row.model, value: row.tokens }))
+        : days.flatMap((row) => {
+            const rate = rates.get(row.userId)?.get(row.model);
 
-          return rate === undefined
-            ? []
-            : [{ day: row.day, key: row.model, value: row.tokens * rate }];
-        });
+            return rate === undefined
+              ? []
+              : [{ day: row.day, key: row.model, value: row.tokens * rate }];
+          });
 
-  const emptyWords: ReactNode =
-    !hasTokens && memberName !== undefined ? (
+  const isEmptyMember =
+    memberName !== undefined &&
+    (activeMetric === DAILY_METRIC.SANDBOX_HOURS ? !hasSandbox : !hasTokens);
+
+  const emptyWords: ReactNode = isEmptyMember ? (
+    activeMetric === DAILY_METRIC.SANDBOX_HOURS ? (
+      <>
+        No cloud sandbox hours for <ReplayMask>{memberName}</ReplayMask> in these days.
+      </>
+    ) : (
       <>
         No usage for <ReplayMask>{memberName}</ReplayMask> in these days.
       </>
-    ) : metric === DAILY_METRIC.API_VALUE && hasTokens ? (
-      WORDS.NO_PRICED_IN_RANGE
-    ) : (
-      WORDS.NONE_IN_RANGE
-    );
+    )
+  ) : activeMetric === DAILY_METRIC.SANDBOX_HOURS ? (
+    WORDS.NO_SANDBOX_IN_RANGE
+  ) : activeMetric === DAILY_METRIC.API_VALUE && hasTokens ? (
+    WORDS.NO_PRICED_IN_RANGE
+  ) : (
+    WORDS.NONE_IN_RANGE
+  );
 
   const emptyAction =
-    !hasTokens && memberName !== undefined && onResetMember !== undefined ? (
+    isEmptyMember && onResetMember !== undefined ? (
       <Button variant={BUTTON_VARIANT.SUBTLE} size={BUTTON_SIZE.COMPACT} onClick={onResetMember}>
         {WORDS.SHOW_EVERYONE}
       </Button>
     ) : undefined;
 
+  const caption =
+    activeMetric === DAILY_METRIC.SANDBOX_HOURS
+      ? WORDS.DAILY_SANDBOX_HOURS_CAPTION
+      : activeMetric === DAILY_METRIC.API_VALUE
+        ? WORDS.DAILY_API_VALUE_CAPTION
+        : WORDS.DAILY_TOKENS_CAPTION;
+
   return (
     <SettingsSection
       {...settingsSectionHead(SECTION.USAGE_DAILY)}
-      caption={
-        metric === DAILY_METRIC.API_VALUE
-          ? WORDS.DAILY_API_VALUE_CAPTION
-          : WORDS.DAILY_TOKENS_CAPTION
-      }
+      caption={caption}
       action={
         <ChoiceBar
           label={WORDS.DAILY_METRIC}
-          items={Object.values(DAILY_METRIC).map((each) => ({
+          items={offeredMetrics.map((each) => ({
             value: each,
             label: DAILY_METRIC_LABEL[each],
           }))}
-          value={metric}
+          value={activeMetric}
           look={CHOICE_BAR_LOOK.SEGMENTED}
           size={CHOICE_BAR_SIZE.COMPACT}
           onChange={setMetric}
@@ -406,15 +511,25 @@ function TokensByDay({
           days={rangeDays(rangeThrough(answerRange(answer), dayOf(new Date(answer.generatedAt))))}
           generatedAt={answer.generatedAt}
           entries={entries}
-          nameOf={modelName}
-          restLabel={WORDS.OTHER_MODELS}
+          nameOf={activeMetric === DAILY_METRIC.SANDBOX_HOURS ? sourceName : modelName}
+          restLabel={
+            activeMetric === DAILY_METRIC.SANDBOX_HOURS ? WORDS.OTHER_SOURCES : WORDS.OTHER_MODELS
+          }
           emptyWords={emptyWords}
           emptyAction={emptyAction}
-          tick={metric === DAILY_METRIC.API_VALUE ? formatUsdTick : formatCompact}
+          tick={
+            activeMetric === DAILY_METRIC.SANDBOX_HOURS
+              ? formatHoursTick
+              : activeMetric === DAILY_METRIC.API_VALUE
+                ? formatUsdTick
+                : formatCompact
+          }
           valueFormatter={
-            metric === DAILY_METRIC.API_VALUE
-              ? (value) => formatEstimatedUsd(value * MICRO_USD_PER_USD)
-              : formatCount
+            activeMetric === DAILY_METRIC.SANDBOX_HOURS
+              ? formatHours
+              : activeMetric === DAILY_METRIC.API_VALUE
+                ? (value) => formatEstimatedUsd(value * MICRO_USD_PER_USD)
+                : formatCount
           }
         />
       </SettingsBlock>

@@ -933,6 +933,12 @@ const STAGED_TOKEN_SOURCE_SHARES = [
   { source: BILLING_TOKEN_SOURCE.AUTOMATION, share: 0.12, agents: 11 },
 ] as const;
 
+const STAGED_SANDBOX_MINUTES = [
+  { userId: FIXTURE_PERSON.MAYA.userId, minutes: 1_380 },
+  { userId: FIXTURE_PERSON.ADA.userId, minutes: 810 },
+  { userId: FIXTURE_PERSON.THEO.userId, minutes: 300 },
+] as const;
+
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
@@ -1010,6 +1016,32 @@ function stagedTokenDays(days: readonly string[], rows: typeof STAGED_TOKEN_ROWS
   });
 }
 
+function stagedSandboxDays(
+  days: readonly string[],
+  scale: number,
+  member: string | undefined,
+): NonNullable<BillingTokensAnswer["sandboxDays"]> {
+  if (days.length === 0) return [];
+
+  const rows =
+    member === undefined
+      ? STAGED_SANDBOX_MINUTES
+      : STAGED_SANDBOX_MINUTES.filter((row) => row.userId === member);
+
+  return rows.flatMap(({ userId, minutes }) => {
+    const weights = STAGED_USAGE_SHARES.find((share) => share.userId === userId)?.weights ?? [1];
+    const total = Math.round(minutes * scale);
+
+    if (total === 0) return [];
+
+    return STAGED_TOKEN_SOURCE_SHARES.flatMap(({ source, share }) =>
+      spread(Math.round(total * share), weights, days.length).flatMap((billedMinutes, at) =>
+        billedMinutes === 0 ? [] : [{ day: days[at] ?? "", userId, source, billedMinutes }],
+      ),
+    );
+  });
+}
+
 function stagedTokensAnswer(range: DayRange, member: string | undefined): BillingTokensAnswer {
   const days = rangeDays(range);
   const scale = rangeScale(days);
@@ -1044,6 +1076,7 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
     months: STAGED_USAGE_MONTHS,
     generatedAt: NOW,
     days: stagedTokenDays(days, rows),
+    sandboxDays: stagedSandboxDays(days, scale, member),
     repositories: hasTokens
       ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
           repository,

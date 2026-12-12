@@ -6,6 +6,7 @@ import {
   workspaceMonthRepositoryTotals,
   workspaceMonthTopAgents,
   workspaceMonthTotals,
+  workspaceRangeSandboxDayTotals,
 } from "@repo/database/models/usage-charges";
 import {
   earliestWorkspaceAgent,
@@ -424,6 +425,10 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     workspaceTokenTotals(workspace.id, read.start, read.end, member),
   );
 
+  const sandboxDays = yield* hostedStoreOrUnavailable(
+    workspaceRangeSandboxDayTotals(workspace.id, read.start, read.end, member),
+  );
+
   const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
   const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(workspace.id, member));
 
@@ -434,6 +439,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     months: offeredMonths(earliest, now, read.month),
     generatedAt: now,
     days: tokenDays(totals),
+    sandboxDays,
     repositories: tokenRepositories(totals),
     sources: tokenSources(totals),
     agents: topTokenAgents(totals),
