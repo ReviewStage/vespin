@@ -4,8 +4,6 @@ import {
   PAGE_DEFAULT_STYLES,
   PAGE_THEME_SCHEME,
   PAGE_THEME_SCRIPT,
-  PAGE_THEME_VARIABLE,
-  PAGE_WIDE_CLASS,
   type PageTheme,
 } from "./page-theme.js";
 import { sealedPageDocument } from "./sealed-page.js";
@@ -64,31 +62,13 @@ describe("sealedPageDocument", () => {
     expect(PAGE_DEFAULT_STYLES).not.toContain("html:root");
   });
 
-  it("layers reading-width and page-wide rules with zero specificity so an author's .page-wide rule overrides them cleanly", () => {
-    const bodyWideSelector = `:where(body.${PAGE_WIDE_CLASS}){max-width:none}`;
-    const descWideSelector = `:where(body .${PAGE_WIDE_CLASS}){box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2);justify-content:safe center}`;
-
-    expect(PAGE_DEFAULT_STYLES).toContain(
-      `:where(body){margin:0;margin-inline:auto;max-width:var(${PAGE_THEME_VARIABLE.READING_WIDTH});`,
+  it("gives page-wide breakout single-class specificity so author .page-wide rules override it while keeping body centering and table breakout intact", () => {
+    expect(PAGE_THEME_SCRIPT).toContain("html>body{margin-inline:auto}");
+    expect(PAGE_THEME_SCRIPT).toContain('":where(body)." + WIDE + "{max-width:none}"');
+    expect(PAGE_THEME_SCRIPT).toContain(
+      '":where(body) ." + WIDE + "{box-sizing:border-box;width:100cqw;max-width:none;margin-inline:calc((100% - 100cqw) / 2)}"',
     );
-    expect(PAGE_DEFAULT_STYLES).toContain(bodyWideSelector);
-    expect(PAGE_DEFAULT_STYLES).toContain(descWideSelector);
-    expect(PAGE_DEFAULT_STYLES.indexOf(bodyWideSelector)).toBeGreaterThan(
-      PAGE_DEFAULT_STYLES.indexOf(":where(body){"),
-    );
-    expect(PAGE_DEFAULT_STYLES.indexOf(descWideSelector)).toBeGreaterThan(
-      PAGE_DEFAULT_STYLES.indexOf(":where(table){"),
-    );
-
-    const scriptWithoutDefaults = PAGE_THEME_SCRIPT.replace(
-      JSON.stringify(PAGE_DEFAULT_STYLES),
-      "",
-    );
-
-    expect(scriptWithoutDefaults).not.toContain(`body .${PAGE_WIDE_CLASS}`);
-    expect(scriptWithoutDefaults).not.toContain(`body.${PAGE_WIDE_CLASS}`);
-    expect(scriptWithoutDefaults).not.toContain("body{max-width:");
-    expect(scriptWithoutDefaults).not.toContain("html>body{margin-inline:auto}");
-    expect(scriptWithoutDefaults).toContain("html{container-type:inline-size}");
+    expect(PAGE_THEME_SCRIPT).not.toContain('"body." + WIDE');
+    expect(PAGE_THEME_SCRIPT).not.toContain('"body ." + WIDE');
   });
 });
