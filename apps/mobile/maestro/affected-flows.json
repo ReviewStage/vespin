@@ -857,9 +857,10 @@
         "packages/ui-native/src/pull-request-",
         "packages/ui-native/src/review-sheet.tsx",
         "packages/host/src/fixture-pull-requests.ts",
-        "packages/ui-native/src/changed-file-row.tsx"
+        "packages/ui-native/src/changed-file-row.tsx",
+        "apps/mobile/src/screens/changed-file-screen.tsx"
       ],
-      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
+      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file", "agent-turn-files"]
     },
     {
       "paths": [

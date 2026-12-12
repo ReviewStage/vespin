@@ -69,6 +69,16 @@ export type ChangesTally = {
   readonly deletions: number;
 };
 
+export function changesTally(
+  files: readonly { readonly additions: number; readonly deletions: number }[],
+): ChangesTally {
+  return {
+    files: files.length,
+    additions: files.reduce((sum, file) => sum + file.additions, 0),
+    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+  };
+}
+
 export function changesRuns(changed: ChangesTally): readonly ChangesRun[] {
   return [
     { words: `${filesWords(changed.files)} · ` },

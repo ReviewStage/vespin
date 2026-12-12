@@ -2,23 +2,19 @@ import { localAgentRefusalWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE, type AgentTurnChangesAnswerView } from "@repo/features/agent-view";
 import type { AgentChangedFile } from "@repo/features/agent-wire";
 import {
-  CHANGES_WORDS,
-  fileNotice,
-  filesWords,
-  folderAndName,
-  startsCollapsed,
+  changesLine,
+  changesTally,
   TURN_CHANGES_WORDS,
   treeOrder,
 } from "@repo/features/changed-files";
 import { callHeading, WORKED_SEPARATOR } from "@repo/features/time-format";
 import {
   BAR_TITLE,
-  BUTTON_LOOK,
   ChangedFileRow,
+  changesSubtitle,
   DiffView,
   EmptyState,
   GLYPH,
-  glyphSymbol,
   LIST_LOOK,
   ListSection,
   RowList,
@@ -29,9 +25,14 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
 import { useTurnChanges } from "../agents/use-turn-changes.js";
 import { useOnOwnTab } from "../tab-route.js";
+import {
+  ChangedFileBar,
+  ChangedFileState,
+  ChangedFileUnreadable,
+  useChangedFile,
+} from "./changed-file-screen.js";
 
 export const TURN_CHANGES_ROUTE = {
   LIST: "/agents/[id]/turn/[line]",
@@ -40,14 +41,7 @@ export const TURN_CHANGES_ROUTE = {
 
 const TURN_WORDS = {
   TITLE: "Changes in this turn",
-  PREVIOUS: "Previous file",
-  NEXT: "Next file",
-  MORE: "More",
-  WRAP: "Wrap lines",
   NOT_FOUND: "This file isn't in the turn's changes.",
-  FOLDED: "Diff folded",
-  FOLDED_WHY: "Deleted, generated, and very large files start folded.",
-  SHOW_DIFF: "Show diff",
 } as const;
 
 const NO_FILES: readonly AgentChangedFile[] = [];
@@ -135,12 +129,9 @@ export function TurnChangesScreen() {
   const landed = changes.answer !== undefined && "files" in changes.answer;
   const at = Number(key.at);
 
-  const subtitle = [
-    Number.isFinite(at) && at > 0 ? callHeading(at, Date.now()) : undefined,
-    landed ? filesWords(files.length) : undefined,
-  ]
-    .filter((words) => words !== undefined)
-    .join(WORKED_SEPARATOR);
+  const when = Number.isFinite(at) && at > 0 ? callHeading(at, Date.now()) : undefined;
+  const lead = when === undefined ? "" : `${when}${WORKED_SEPARATOR}`;
+  const tally = landed ? changesTally(files) : undefined;
 
   const state = <TurnState {...changes} />;
 
@@ -161,7 +152,13 @@ export function TurnChangesScreen() {
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
         }}
       />
-      <StackSubtitle words={subtitle} leading={regular} />
+      <StackSubtitle
+        words={tally === undefined ? (when ?? "") : `${lead}${changesLine(tally)}`}
+        inked={
+          tally === undefined ? undefined : [{ words: lead }, ...changesSubtitle(colors, tally)]
+        }
+        leading={regular}
+      />
       <Screen>
         <RowList
           look={LIST_LOOK.PLAIN}
@@ -188,68 +185,27 @@ export function TurnChangesScreen() {
 export function TurnChangeFileScreen() {
   const key = useTurnKey();
   const { path = "" } = useLocalSearchParams<{ path: string }>();
-  const router = useRouter();
-  const colors = useColors();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const changes = useTurnChanges(key.id, key.line);
-  const [wrap, setWrap] = useState(true);
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const ordered = useMemo(() => filesOf(changes.answer), [changes.answer]);
-  const at = ordered.findIndex((file) => file.path === path);
-  const file = ordered[at];
-  const { folder, name } = folderAndName(path);
 
-  const stepTo = (next: string | undefined) => {
-    if (next !== undefined) router.setParams({ path: next });
-  };
+  const files =
+    changes.answer !== undefined && "files" in changes.answer ? changes.answer.files : undefined;
 
-  const bar = (
-    <>
-      <Stack.Screen
-        options={{ title: name, headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT } }}
-      />
-      <StackSubtitle words={folder} leading={regular} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          accessibilityLabel={TURN_WORDS.PREVIOUS}
-          disabled={at <= 0}
-          icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-          onPress={() => stepTo(ordered[at - 1]?.path)}
-        >
-          {TURN_WORDS.PREVIOUS}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          accessibilityLabel={TURN_WORDS.NEXT}
-          disabled={at === -1 || at >= ordered.length - 1}
-          icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-          onPress={() => stepTo(ordered[at + 1]?.path)}
-        >
-          {TURN_WORDS.NEXT}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Menu icon={glyphSymbol(GLYPH.MORE)} accessibilityLabel={TURN_WORDS.MORE}>
-          <Stack.Toolbar.Label>{TURN_WORDS.MORE}</Stack.Toolbar.Label>
-          <Stack.Toolbar.MenuAction isOn={wrap} onPress={() => setWrap(!wrap)}>
-            {TURN_WORDS.WRAP}
-          </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
-      </Stack.Toolbar>
-    </>
-  );
+  const landed = files !== undefined;
+  const view = useChangedFile(files, path);
+  const bar = <ChangedFileBar view={view} />;
 
-  const notice = file === undefined ? undefined : fileNotice(file);
-  const folded = file !== undefined && startsCollapsed(file) && !unfolded.has(file.path);
-
-  if (file !== undefined && notice === undefined && !folded && file.patch !== null) {
+  if (view.file !== undefined && view.patch !== undefined) {
     return (
       <>
         {bar}
         <DiffView
-          patch={file.patch}
-          path={file.path}
-          wrap={wrap}
+          patch={view.patch}
+          path={view.file.path}
+          wrap={view.wrap}
+          split={view.split}
           unreadable={
             <Screen>
-              <EmptyState title={CHANGES_WORDS.UNREADABLE} symbol={GLYPH.FILE} />
+              <ChangedFileUnreadable />
             </Screen>
           }
           testID="turn-diff"
@@ -258,31 +214,16 @@ export function TurnChangeFileScreen() {
     );
   }
 
-  const landed = changes.answer !== undefined && "files" in changes.answer;
-
-  const state = !landed ? (
-    <TurnState {...changes} />
-  ) : file === undefined ? (
-    <EmptyState title={TURN_WORDS.NOT_FOUND} symbol={GLYPH.CHANGES} />
-  ) : notice !== undefined ? (
-    <EmptyState title={notice} symbol={GLYPH.FILE} />
-  ) : (
-    <EmptyState
-      title={TURN_WORDS.FOLDED}
-      description={TURN_WORDS.FOLDED_WHY}
-      symbol={GLYPH.CHANGES}
-      action={{
-        label: TURN_WORDS.SHOW_DIFF,
-        onPress: () => setUnfolded(new Set([...unfolded, file.path])),
-        look: BUTTON_LOOK.BORDERED,
-      }}
-    />
-  );
-
   return (
     <>
       {bar}
-      <Screen>{state}</Screen>
+      <Screen>
+        <ChangedFileState
+          view={view}
+          unread={landed ? undefined : <TurnState {...changes} />}
+          notFound={TURN_WORDS.NOT_FOUND}
+        />
+      </Screen>
     </>
   );
 }
