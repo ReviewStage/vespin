@@ -1,3 +1,4 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import {
   COMPUTER_MOUSE_BUTTON,
   COMPUTER_SCROLL_DIRECTION,
@@ -446,6 +447,7 @@ function pointArgs(at: DesktopPoint): readonly string[] {
 export function sandboxDesktopOver(
   api: SandboxService,
   image: AgentImageService,
+  context: Context.Context<DatabaseServices>,
 ): SandboxDesktopService {
   const failureOf = (run: CommandRun, verb: DesktopVerb, subject: string): DesktopFailure => {
     switch (run.exitCode) {
@@ -465,7 +467,7 @@ export function sandboxDesktopOver(
   };
 
   const running = (sessionId: string) =>
-    Effect.mapError(runningAgentSandbox(api, image, sessionId), (failure) =>
+    Effect.mapError(runningAgentSandbox(api, image, sessionId, context), (failure) =>
       unreachable(failure.reason),
     );
 
@@ -590,10 +592,17 @@ export function sandboxDesktopOver(
   };
 }
 
-export const sandboxDesktopServices: Layer.Layer<SandboxDesktop, never, Sandbox | AgentImage> =
-  Layer.effect(
-    SandboxDesktop,
-    Effect.gen(function* () {
-      return sandboxDesktopOver(yield* Sandbox, yield* AgentImage);
-    }),
-  );
+export const sandboxDesktopServices: Layer.Layer<
+  SandboxDesktop,
+  never,
+  Sandbox | AgentImage | DatabaseServices
+> = Layer.effect(
+  SandboxDesktop,
+  Effect.gen(function* () {
+    return sandboxDesktopOver(
+      yield* Sandbox,
+      yield* AgentImage,
+      yield* Effect.context<DatabaseServices>(),
+    );
+  }),
+);

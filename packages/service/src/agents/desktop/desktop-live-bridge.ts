@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
-import { Effect, type Scope } from "effect";
+import { type Context, Effect, type Scope } from "effect";
 import { runningAgentSandbox } from "../agent-sandbox-running.js";
 import {
   BROWSER_UNREACHABLE,
@@ -441,6 +442,7 @@ function dialDesktop(api: SandboxService, display: string) {
 export function connectDesktopLive(
   api: SandboxService,
   image: AgentImageService,
+  context: Context.Context<DatabaseServices>,
   desktop: SandboxDesktopService,
   sessionId: string,
 ): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
@@ -457,7 +459,7 @@ export function connectDesktopLive(
     );
 
     const running = Effect.mapError(
-      runningAgentSandbox(api, image, sessionId),
+      runningAgentSandbox(api, image, sessionId, context),
       (failure) => new BrowserUnreachable({ reason: failure.reason }),
     );
 

@@ -1,5 +1,13 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AGENT_USER, CODEX_PIN } from "@repo/agent-runner/pins";
+import type { DatabaseServices } from "@repo/database/core/query";
+import {
+  adoptedSessionSandbox,
+  sessionAgentOf,
+  sessionSandboxOf,
+  settledSessionSandbox,
+} from "@repo/database/models/agent-session-sandboxes";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import {
   type CreatedSandbox,
   type ListedSandbox,
@@ -10,10 +18,11 @@ import {
   SandboxEnding,
   type SandboxError,
   type SandboxService,
+  SandboxUnavailable,
   sandboxProviderCan,
 } from "@repo/sandbox";
 import type { SandboxProviderKey } from "@repo/wire";
-import { Duration, Effect, Predicate, Schedule } from "effect";
+import { DateTime, Duration, Effect, Option, Predicate, Schedule } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
@@ -41,6 +50,12 @@ const OWN_IMAGE = { blank: true } as const;
 
 export const SANDBOX_ENV = { NO_COLOR: "1", GH_STACK_NO_UPDATE_NOTIFIER: "1" } as const;
 
+const INSTANCE_UNREAD = "the agent's sandbox instance could not be read";
+
+const INSTANCE_UNSETTLED = "the agent's sandbox instance could not be recorded";
+
+export const ACTIVE_SANDBOX_PROVIDER = SANDBOX_PROVIDER.VERCEL;
+
 const AGENT_HOME_FOLDERS = [CODEX_PIN.HOME];
 
 const IMAGE_RETRY = {
@@ -48,11 +63,59 @@ const IMAGE_RETRY = {
   TIMES: 18,
 } as const;
 
-export function agentSandboxName(sessionId: string): string {
+function nameBeforeRecorded(sessionId: string): string {
   const digest = createHash("sha256").update(sessionId).digest("hex");
 
   return `${SANDBOX_NAME}${digest.slice(0, 32)}`;
 }
+
+function mintedSandboxName(): string {
+  return `${SANDBOX_NAME}${randomUUID().replaceAll("-", "")}`;
+}
+
+export const recordedSandboxName = (
+  sessionId: string,
+): Effect.Effect<string | undefined, SandboxUnavailable, DatabaseServices> =>
+  sessionSandboxOf(sessionId).pipe(
+    Effect.map((stored) =>
+      Option.isSome(stored) && stored.value.provider === ACTIVE_SANDBOX_PROVIDER
+        ? stored.value.instanceId
+        : undefined,
+    ),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
+  );
+
+export const withRecordedSandbox = <A, R>(
+  sessionId: string,
+  use: (sandboxName: string) => Effect.Effect<A, never, R>,
+): Effect.Effect<A | undefined, never, R | DatabaseServices> =>
+  recordedSandboxName(sessionId).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a sandbox's use went unrecorded: ${failure.message}`),
+        undefined,
+      ),
+    ),
+    Effect.flatMap((sandboxName) =>
+      sandboxName === undefined ? Effect.succeed(undefined) : use(sandboxName),
+    ),
+  );
+
+export const settledSandboxName = (
+  sessionId: string,
+  agentId: string,
+): Effect.Effect<string, SandboxUnavailable, DatabaseServices> =>
+  Effect.gen(function* () {
+    const settled = yield* settledSessionSandbox(
+      { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
+      ACTIVE_SANDBOX_PROVIDER,
+      Effect.sync(() => ({ provider: ACTIVE_SANDBOX_PROVIDER, instanceId: mintedSandboxName() })),
+    );
+
+    return settled.instanceId;
+  }).pipe(
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED })),
+  );
 
 export function agentSandboxTags(
   sessionId: string,
@@ -70,57 +133,114 @@ type SandboxLookup = Pick<SandboxService, "get" | "listTagged">;
 export const legacySandboxOf = (
   api: SandboxLookup,
   sessionId: string,
+  current: string | undefined,
 ): Effect.Effect<ListedSandbox | undefined, SandboxError> =>
   Effect.gen(function* () {
     const listed = (yield* api.listTagged(SESSION_TAG, sessionId)).find(
-      (each) => each.name !== agentSandboxName(sessionId),
+      (each) => each.name !== current,
     );
 
     return listed === undefined ? undefined : yield* api.get(listed.name);
   });
 
+const agentOfSandbox = (
+  sessionId: string,
+  standing: ListedSandbox,
+): Effect.Effect<string | undefined, SandboxUnavailable, DatabaseServices> => {
+  const tagged = agentTag(standing.tags);
+
+  if (tagged !== undefined) return Effect.succeed(tagged);
+
+  return sessionAgentOf(sessionId).pipe(
+    Effect.map(Option.getOrUndefined),
+    Effect.mapError(() => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNREAD })),
+  );
+};
+
+const adoptedBeforeRecorded = (api: SandboxLookup, sessionId: string) =>
+  Effect.gen(function* () {
+    const standing = yield* api.get(nameBeforeRecorded(sessionId));
+
+    if (standing === undefined) return undefined;
+    const agentId = yield* agentOfSandbox(sessionId, standing);
+
+    if (agentId === undefined) return undefined;
+
+    const adopted = yield* adoptedSessionSandbox(
+      { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
+      { provider: ACTIVE_SANDBOX_PROVIDER, instanceId: standing.name },
+    ).pipe(
+      Effect.mapError(
+        () => new SandboxUnavailable({ retryable: true, detail: INSTANCE_UNSETTLED }),
+      ),
+    );
+
+    return adopted.instanceId === standing.name ? standing : undefined;
+  });
+
 export const agentSandboxOf = (
   api: SandboxLookup,
   sessionId: string,
-): Effect.Effect<ListedSandbox | undefined, SandboxError> =>
-  Effect.flatMap(api.get(agentSandboxName(sessionId)), (named) =>
-    named === undefined ? legacySandboxOf(api, sessionId) : Effect.succeed(named),
-  );
+): Effect.Effect<ListedSandbox | undefined, SandboxError, DatabaseServices> =>
+  Effect.gen(function* () {
+    const recorded = yield* recordedSandboxName(sessionId);
+
+    if (recorded !== undefined) {
+      return (yield* api.get(recorded)) ?? (yield* legacySandboxOf(api, sessionId, recorded));
+    }
+
+    return (
+      (yield* adoptedBeforeRecorded(api, sessionId)) ??
+      (yield* legacySandboxOf(api, sessionId, undefined))
+    );
+  });
+
+export const isRecordedSandbox = (
+  sessionId: string,
+  sandbox: { readonly name: string },
+): Effect.Effect<boolean, SandboxUnavailable, DatabaseServices> =>
+  Effect.map(recordedSandboxName(sessionId), (recorded) => recorded === sandbox.name);
 
 export function reopenedOf(
   sessionId: string,
   standing: ListedSandbox,
-): Effect.Effect<AgentSandboxOf, SandboxEnding> {
-  if (standing.name === agentSandboxName(sessionId)) {
-    return Effect.succeed({
+): Effect.Effect<AgentSandboxOf, SandboxEnding | SandboxUnavailable, DatabaseServices> {
+  return Effect.gen(function* () {
+    if (yield* isRecordedSandbox(sessionId, standing)) {
+      return {
+        sessionId,
+        name: standing.name,
+        tags: { ...standing.tags },
+        vcpus: standing.vcpus,
+        drive: AGENT_OWN_DRIVE,
+      };
+    }
+
+    if (standing.status !== undefined && standing.status !== SANDBOX_STATUS.STOPPED) {
+      return yield* new SandboxEnding({});
+    }
+
+    const agentId = yield* agentOfSandbox(sessionId, standing);
+
+    if (agentId === undefined) {
+      return yield* new SandboxUnavailable({ detail: INSTANCE_UNSETTLED });
+    }
+
+    return {
       sessionId,
-      tags: { ...standing.tags },
+      name: yield* settledSandboxName(sessionId, agentId),
+      tags: { [SESSION_TAG]: sessionId, [AGENT_TAG]: agentId },
       vcpus: standing.vcpus,
-      drive: AGENT_OWN_DRIVE,
-    });
-  }
-
-  if (standing.status !== undefined && standing.status !== SANDBOX_STATUS.STOPPED) {
-    return Effect.fail(new SandboxEnding({}));
-  }
-
-  const agentId = agentTag(standing.tags);
-
-  return Effect.succeed({
-    sessionId,
-    tags:
-      agentId === undefined
-        ? { [SESSION_TAG]: sessionId }
-        : { [SESSION_TAG]: sessionId, [AGENT_TAG]: agentId },
-    vcpus: standing.vcpus,
-    ...(standing.snapshotId === undefined
-      ? undefined
-      : { snapshot: { snapshotId: standing.snapshotId, holdsUser: true } }),
+      ...(standing.snapshotId === undefined
+        ? undefined
+        : { snapshot: { snapshotId: standing.snapshotId, holdsUser: true } }),
+    };
   });
 }
 
 export interface AgentSandboxOf {
   readonly sessionId: string;
+  readonly name: string;
   readonly tags: Readonly<Record<string, string>>;
   readonly vcpus: number | undefined;
   readonly snapshot?: AgentSnapshotSource;
@@ -139,7 +259,7 @@ const createdFrom = (
 
     const sandbox = yield* (yield* Sandbox).getOrCreate(
       {
-        name: agentSandboxName(of.sessionId),
+        name: of.name,
         ...(of.provider === undefined ? undefined : { provider: of.provider }),
         from: "snapshotId" in from ? { snapshotId: from.snapshotId } : OWN_IMAGE,
         ...(of.drive === undefined ? undefined : { drive: of.drive }),
