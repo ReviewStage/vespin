@@ -42,6 +42,7 @@ const UNREACHED = Layer.mergeAll(
     capabilities: {
       extendTimeout: false,
       snapshot: false,
+      snapshotKeepsSource: false,
       sizes: false,
       pause: false,
       stdin: false,

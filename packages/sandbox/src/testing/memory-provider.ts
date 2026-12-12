@@ -116,6 +116,7 @@ export interface MemorySandboxHooks {
   ) => MemoryRefusal | undefined;
   readonly written?: (file: SandboxFile) => void;
   readonly snapshotLeaves?: SandboxStatus;
+  readonly snapshotKeepsSource?: boolean;
   readonly idOf?: (label: string) => string;
   readonly restoreKeepsSize?: boolean;
   readonly planSized?: boolean;
@@ -691,11 +692,15 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
                 const record = upOf({ name });
                 const id = `snap_${randomUUID()}`;
                 state.snapshots.push({ id, name: record.name, running: record.running });
-                stop(record);
-                record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
                 record.snapshotId = id;
 
-                return { id, metadata: { status: MEMORY_SNAPSHOT_CREATED } };
+                const taken = { id, metadata: { status: MEMORY_SNAPSHOT_CREATED } };
+
+                if (hooks.snapshotKeepsSource === true) return taken;
+                stop(record);
+                record.status = hooks.snapshotLeaves ?? SANDBOX_STATUS.STOPPED;
+
+                return taken;
               },
               list: async () => state.snapshots.map((each) => ({ id: each.id })),
               delete: async (_config, snapshotId) => {
@@ -704,9 +709,10 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
               capabilities: {
                 scope: "rootfs",
                 memory: false,
-                destroysSource: true,
-                source: "stopped",
                 readiness: "immediate",
+                ...(hooks.snapshotKeepsSource === true
+                  ? { destroysSource: false, source: "kept" }
+                  : { destroysSource: true, source: "stopped" }),
               },
             },
           }),
