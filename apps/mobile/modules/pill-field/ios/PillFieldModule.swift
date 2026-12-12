@@ -561,6 +561,18 @@ final class PillView: UIView {
 final class PillTextView: UITextView {
   weak var field: PillFieldView?
 
+  override var contentOffset: CGPoint {
+    get { super.contentOffset }
+    set { super.contentOffset = isScrollEnabled ? newValue : .zero }
+  }
+
+  override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+    super.setContentOffset(
+      isScrollEnabled ? contentOffset : .zero,
+      animated: isScrollEnabled && animated
+    )
+  }
+
   override func copy(_ sender: Any?) {
     guard let field else { return super.copy(sender) }
     field.copySelection()
@@ -1275,6 +1287,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
     if textView.isScrollEnabled != scrolls {
       textView.isScrollEnabled = scrolls
+    }
+
+    if !scrolls, textView.contentOffset != .zero {
+      textView.contentOffset = .zero
     }
 
     if scrolls, textView.isFirstResponder {
