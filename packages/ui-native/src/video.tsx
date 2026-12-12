@@ -96,6 +96,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.S2,
     gap: SPACE.S2,
   },
+  stepRowStacked: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: SPACE.S1,
+  },
   stepWords: { flex: 1, gap: SPACE_OFF_GRID.S0_5 },
   stepTime: { fontVariant: ["tabular-nums"] },
 });
@@ -147,6 +152,7 @@ function VideoStepList({
   readonly onSeek: (timeMs: number) => void;
 }) {
   const colors = useColors();
+  const large = useAccessibilitySize();
   const steps = useMemo(() => nativeRecordingSteps(marks), [marks]);
   const groups = useMemo(() => groupNativeRecordingMarks(marks), [marks]);
   const active = activeNativeStepIndex(steps, currentTimeMs);
@@ -229,6 +235,7 @@ function VideoStepList({
               : group.steps.map(({ index, step }) => {
                   const current = index === active;
                   const time = playheadText(step.timeMs);
+                  const hasNote = step.note !== undefined && step.note !== "";
 
                   return (
                     <Press
@@ -236,12 +243,15 @@ function VideoStepList({
                       disabled={!ready}
                       onPress={() => onSeek(step.timeMs)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${step.text}, ${time}`}
+                      accessibilityLabel={
+                        hasNote ? `${step.text}, ${step.note}, ${time}` : `${step.text}, ${time}`
+                      }
                       accessibilityState={{ selected: current, disabled: !ready }}
                     >
                       <View
                         style={[
                           styles.stepRow,
+                          large ? styles.stepRowStacked : undefined,
                           current ? { backgroundColor: colors.WELL } : undefined,
                         ]}
                       >

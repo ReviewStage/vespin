@@ -25,6 +25,7 @@ import {
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type CSSProperties, useMemo, useRef, useState } from "react";
 import { toUiRecordingMarks } from "./recording-marks.js";
 import { FileTypeIcon } from "./tasks/file-type-icon.js";
@@ -184,7 +185,9 @@ function InlineVideo({
         onExpand={onExpand}
       />
       <Card as={CARD_ELEMENT.SPAN} corner={CARD_CORNER.CONTROL} padding={CARD_PADDING.NONE}>
-        <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+        <ReplayPrivate>
+          <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+        </ReplayPrivate>
       </Card>
     </span>
   );
