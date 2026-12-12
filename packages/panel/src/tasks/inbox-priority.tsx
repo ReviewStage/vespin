@@ -614,12 +614,22 @@ function OrderBar({
   );
 }
 
-function rowFindRow(row: InboxRow, drawing: Drawing): readonly FindRow[] {
+function rowFindRow(
+  row: InboxRow,
+  drawing: Drawing,
+  shown: { readonly key: string; readonly reason: string | undefined } = {
+    key: row.id,
+    reason: undefined,
+  },
+): readonly FindRow[] {
   const holder = drawing.holders.get(row.id);
 
-  return holder === undefined
-    ? []
-    : [{ key: row.id, words: itemFindWords(holder, row, drawing.whole.get(row.id)) }];
+  if (holder === undefined) return [];
+  const words = itemFindWords(holder, row, drawing.whole.get(row.id));
+
+  return [
+    { key: shown.key, words: shown.reason === undefined ? words : `${shown.reason}\n${words}` },
+  ];
 }
 
 function shownFindRows(
@@ -633,13 +643,16 @@ function shownFindRows(
   const cards = shown.cards.flatMap((card) => {
     const [only] = card.rows;
 
-    if (card.rows.length === 1 && only !== undefined) return rowFindRow(only, drawing);
+    const reason = card.priority?.reason;
+
+    if (card.rows.length === 1 && only !== undefined) {
+      return rowFindRow(only, drawing, { key: card.key, reason });
+    }
+
+    const words = [card.priority?.bundle ?? card.key, ...card.rows.map((row) => row.title)];
 
     return [
-      {
-        key: card.key,
-        words: [card.priority?.bundle ?? card.key, ...card.rows.map((row) => row.title)].join("\n"),
-      },
+      { key: card.key, words: [...(reason === undefined ? [] : [reason]), ...words].join("\n") },
     ];
   });
 
@@ -668,6 +681,26 @@ function useBundleSends(): BundleSends {
   }, []);
 
   return { sending, onSend };
+}
+
+function PriorityFind({
+  rows,
+  scroller,
+  runs,
+  findable,
+}: {
+  rows: readonly FindRow[];
+  scroller: RefObject<HTMLElement | null>;
+  runs: VirtualRuns;
+  findable: boolean;
+}): null {
+  const [handle] = useState(() => ({
+    current: feedFindRows(scroller, (key) => runs.bringIn(key)),
+  }));
+
+  useVirtualFind({ root: scroller, rows, handle, findable });
+
+  return null;
 }
 
 export function InboxPriority({
@@ -744,12 +777,6 @@ export function InboxPriority({
     );
   }, [finding, laid, recent, order, handledOpen, drawing]);
 
-  const [findHandle] = useState(() => ({
-    current: feedFindRows(scroller, (key) => runs.bringIn(key)),
-  }));
-
-  useVirtualFind({ root: scroller, rows: findRows, handle: findHandle, findable: shown });
-
   const rankNow = useRankNow(tasks.workspace?.id, setState);
   const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
   const chief = useChiefOfStaffChip(tasks, agents.models);
@@ -814,6 +841,7 @@ export function InboxPriority({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-priority="">
+      <PriorityFind key={order} rows={findRows} scroller={scroller} runs={runs} findable={shown} />
       {head}
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div
