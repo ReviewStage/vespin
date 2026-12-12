@@ -42,4 +42,12 @@ describe("chipMoves", () => {
 
     expect(after.place).toEqual(["Picture 2"]);
   });
+
+  it("keeps the same seen state with no moves when no pictures are held or pending", () => {
+    const longText = "Typing a long message without any attached pictures. ".repeat(50);
+    const result = chipMoves(longText, { attached: [] }, NO_CHIPS_SEEN);
+
+    expect(result.seen).toBe(NO_CHIPS_SEEN);
+    expect(result).toMatchObject({ detach: [], place: [], words: undefined });
+  });
 });

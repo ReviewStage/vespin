@@ -670,7 +670,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var toldHeight: CGFloat?
 
-  private var measured: (length: Int, width: CGFloat)?
+  private var measured: (minLength: Int, width: CGFloat)?
+
+  private var atMaxHeight: Bool {
+    guard textView.isScrollEnabled, let measured else { return false }
+    let width = bounds.width
+    return width > 0 && measured.width == width && textView.textStorage.length >= measured.minLength
+  }
 
   private var quiet = false
 
@@ -839,7 +845,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-    keying = !quiet
+    keying = !quiet && (range.length > 0 || !text.isEmpty)
     keyTimed = false
     return true
   }
@@ -854,8 +860,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   func textViewDidChangeSelection(_ textView: UITextView) {
-    guard !quiet else { return }
-    tell()
+    guard !quiet, !keying else { return }
+    tell(textChanged: false)
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
@@ -982,25 +988,47 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   private func changed(typedAt: TimeInterval? = nil) {
     changes += 1
     textView.typingAttributes = baseAttributes()
-    placeholderLabel.isHidden = textView.textStorage.length > 0
-    setNeedsLayout()
-    tell(typedAt: typedAt)
+    let hasText = textView.textStorage.length > 0
+    if placeholderLabel.isHidden != hasText {
+      placeholderLabel.isHidden = hasText
+    }
+    if !atMaxHeight {
+      setNeedsLayout()
+    }
+    tell(typedAt: typedAt, textChanged: true)
   }
 
-  private func tell(typedAt: TimeInterval? = nil) {
+  private func tell(typedAt: TimeInterval? = nil, textChanged: Bool = true) {
     let line = caretLine()
     let selected = textView.selectedRange
+    let hasSelection = selected.length > 0
+    let mention = hasSelection ? (before: "", after: "") : mentionSlice(before: line.before, after: line.after)
     var words: [String: Any] = [
-      "runs": heldRuns().map(\.told),
-      "before": line.before,
-      "after": line.after,
+      "before": mention.before,
+      "after": mention.after,
       "caret": line.caret,
-      "selected": selected.length > 0,
+      "selected": hasSelection,
       "changes": changes,
     ]
+    if textChanged {
+      words["runs"] = heldRuns().map(\.told)
+    }
     if let typedAt { words["typedAt"] = typedAt * 1000 }
     onWords(words)
-    followOffer(before: line.before, selected: selected.length > 0, typed: typedAt != nil)
+    followOffer(before: line.before, selected: hasSelection, typed: typedAt != nil)
+  }
+
+  private func mentionSlice(before: String, after: String) -> (before: String, after: String) {
+    guard let lastAt = before.lastIndex(of: "@") else { return ("", "") }
+    let start = lastAt == before.startIndex ? lastAt : before.index(before: lastAt)
+    let beforeTail = start == before.startIndex ? before : String(before[start...])
+    let afterHead: String
+    if let stop = after.firstIndex(where: { $0.isWhitespace }) {
+      afterHead = String(after[..<stop])
+    } else {
+      afterHead = after
+    }
+    return (beforeTail, afterHead)
   }
 
   private func caretLine() -> (before: String, after: String, caret: Int) {
@@ -1027,16 +1055,19 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private static let slashWord = try? NSRegularExpression(pattern: "(^|\\s)/([A-Za-z0-9-]*)$")
 
-  private func wordQuery(_ pattern: NSRegularExpression?, in before: String) -> String? {
-    let range = NSRange(location: 0, length: (before as NSString).length)
-    guard let match = pattern?.firstMatch(in: before, options: [], range: range) else { return nil }
+  private func wordQuery(_ pattern: NSRegularExpression?, sigil: Character, in before: String) -> String? {
+    guard let last = before.lastIndex(of: sigil) else { return nil }
+    let start = last == before.startIndex ? last : before.index(before: last)
+    let slice = start == before.startIndex ? before : String(before[start...])
+    let range = NSRange(location: 0, length: (slice as NSString).length)
+    guard let match = pattern?.firstMatch(in: slice, options: [], range: range) else { return nil }
     let query = match.range(at: 2)
-    return query.location == NSNotFound ? "" : (before as NSString).substring(with: query)
+    return query.location == NSNotFound ? "" : (slice as NSString).substring(with: query)
   }
 
   private func activeWord(_ before: String) -> OfferWord? {
     let slash = slashWord(before)
-    if let query = wordQuery(Self.atWord, in: before) {
+    if let query = wordQuery(Self.atWord, sigil: "@", in: before) {
       if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
       return OfferWord(sigil: OfferSigil.mention, query: query)
     }
@@ -1045,7 +1076,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private func slashWord(_ before: String) -> OfferWord? {
     let atEnd = textView.selectedRange.location == textView.textStorage.length
-    guard atEnd, let query = wordQuery(Self.slashWord, in: before) else { return nil }
+    guard atEnd, let query = wordQuery(Self.slashWord, sigil: "/", in: before) else { return nil }
     let string = textView.textStorage.string as NSString
     let mark = max(string.length - (query as NSString).length - 1, 0)
     let ahead = string.substring(to: mark)
@@ -1259,19 +1290,27 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let most = line * CGFloat(maxLines)
     let length = textView.textStorage.length
 
-    if textView.isScrollEnabled, let measured, measured.width == width, length >= measured.length {
-      textView.frame = bounds
-      placeholderLabel.frame = CGRect(x: 0, y: 0, width: width, height: line)
-      if textView.isFirstResponder { textView.scrollRangeToVisible(textView.selectedRange) }
+    if textView.isScrollEnabled, let measured, measured.width == width, length >= measured.minLength {
+      if textView.frame != bounds { textView.frame = bounds }
+      let placeholderFrame = CGRect(x: 0, y: 0, width: width, height: line)
+      if placeholderLabel.frame != placeholderFrame { placeholderLabel.frame = placeholderFrame }
       return
     }
 
-    measured = (length, width)
     let natural = ceil(textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     let height = max(line, min(natural, most))
     let scrolls = natural > most
-    textView.frame = bounds
-    placeholderLabel.frame = CGRect(x: 0, y: 0, width: width, height: line)
+    if scrolls {
+      let excessLines = Int(floor((natural - most) / max(line, 1)))
+      let safeMin = max(0, length - excessLines)
+      let kept = measured?.width == width ? min(measured!.minLength, safeMin) : safeMin
+      measured = (kept, width)
+    } else {
+      measured = (length, width)
+    }
+    if textView.frame != bounds { textView.frame = bounds }
+    let placeholderFrame = CGRect(x: 0, y: 0, width: width, height: line)
+    if placeholderLabel.frame != placeholderFrame { placeholderLabel.frame = placeholderFrame }
 
     if textView.isScrollEnabled != scrolls {
       textView.isScrollEnabled = scrolls

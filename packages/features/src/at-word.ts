@@ -18,7 +18,11 @@ function withoutClosing(word: string): string {
 }
 
 export function atWordAround(before: string, after: string): AtWord | undefined {
-  const match = AT_WORD.exec(before);
+  const at = before.lastIndexOf("@");
+
+  if (at === -1) return undefined;
+
+  const match = AT_WORD.exec(at === 0 ? before : before.slice(at - 1));
 
   if (match === null) return undefined;
   const rest = AT_WORD_REST.exec(after)?.[0] ?? "";

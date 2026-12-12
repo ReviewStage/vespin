@@ -110,7 +110,6 @@ export function PillField({
   const colors = useColors();
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
-  const [seen, setSeen] = useState(0);
   const newest = useRef(0);
   const told = useRef({ markdown: value });
   const atWord = useRef<CaretAtWord | undefined>(undefined);
@@ -152,28 +151,42 @@ export function PillField({
     [files, thumbnails, repository, markOf],
   );
 
-  const handed = useMemo((): NativeValue => ({ runs: runsOf(value), seen }), [runsOf, value, seen]);
+  const handedRunsOf = useRef(runsOf);
+  const [handed, setHanded] = useState<NativeValue>(() => ({ runs: runsOf(value), seen: 0 }));
 
-  const look = {
-    text: colors.TEXT,
-    placeholder: colors.TEXT_MUTED,
-    tint: colors.TEXT,
-    pillFill: colors.FILL_STRONG,
-    pillWords: colors.TEXT,
-    pillGlyph: colors.TEXT_MUTED,
-  };
+  useLayoutEffect(() => {
+    if (value === told.current.markdown && runsOf === handedRunsOf.current) return;
+    told.current = { markdown: value };
+    handedRunsOf.current = runsOf;
+    setHanded({ runs: runsOf(value), seen: newest.current });
+  }, [value, runsOf]);
+
+  const look = useMemo(
+    () => ({
+      text: colors.TEXT,
+      placeholder: colors.TEXT_MUTED,
+      tint: colors.TEXT,
+      pillFill: colors.FILL_STRONG,
+      pillWords: colors.TEXT,
+      pillGlyph: colors.TEXT_MUTED,
+    }),
+    [colors.TEXT, colors.TEXT_MUTED, colors.FILL_STRONG],
+  );
 
   const heard = (words: NativeWords) => {
     if (words.changes < newest.current) return;
     newest.current = words.changes;
-    const markdown = toldMarkdown(words.runs);
-    const changed = markdown !== told.current.markdown;
-    told.current = { markdown };
-    setSeen(words.changes);
 
-    if (words.typedAt !== undefined) keyHeard?.(words.typedAt, keyField);
+    if (words.runs !== undefined) {
+      const markdown = toldMarkdown(words.runs);
+      const changed = markdown !== told.current.markdown;
+      told.current = { markdown };
 
-    if (changed) onChange(markdown);
+      if (words.typedAt !== undefined) keyHeard?.(words.typedAt, keyField);
+
+      if (changed) onChange(markdown);
+    }
+
     const word = caretAtWord(words);
 
     if (sameAtWord(word, atWord.current)) return;
