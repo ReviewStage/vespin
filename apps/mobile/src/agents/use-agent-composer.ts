@@ -158,6 +158,7 @@ export interface AgentComposer {
 interface MessageEdit {
   readonly messageId: string;
   readonly words: string;
+  readonly files?: ReadonlySet<string> | undefined;
   readonly cuts: boolean;
   readonly takes: string | undefined;
   readonly answer?: { readonly edit: AnswerEdit; readonly title: string } | undefined;
@@ -348,7 +349,7 @@ export function useAgentComposer(
   );
 
   const pills = useComposerPills(
-    { words, onWords: setWords, pictures },
+    { words, onWords: setWords, pictures, keptFiles: rewriting?.line.files },
     {
       workspaceId: agent?.workspaceId,
       taskId,
