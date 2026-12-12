@@ -242,7 +242,7 @@
         "sidebar",
         "manager-chat-dock",
         "swipe-card",
-        "catch-up"
+        "inbox-focus"
       ]
     },
     {
@@ -347,7 +347,7 @@
         "answer-field-focus",
         "ask-scroll",
         "answer-edit",
-        "catch-up"
+        "inbox-focus"
       ]
     },
 
@@ -378,7 +378,7 @@
         "packages/ui-native/src/thread-group-model.ts",
         "packages/ui-native/src/inbox-line-model.ts"
       ],
-      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react", "catch-up"]
+      "flows": ["inbox", "thread-latest", "agent", "ask-scroll", "item-thread-react", "inbox-focus"]
     },
     {
       "paths": [
@@ -393,7 +393,7 @@
         "agent",
         "message-reminder",
         "item-thread-react",
-        "catch-up"
+        "inbox-focus"
       ]
     },
     {
@@ -409,7 +409,7 @@
         "inbox-feed-landing-focus",
         "inbox-feed-inline-answer",
         "sign-in",
-        "catch-up"
+        "inbox-focus"
       ]
     },
     {
@@ -419,7 +419,7 @@
         "inbox-feed-landing-focus",
         "inbox-feed-inline-answer",
         "activity",
-        "catch-up"
+        "inbox-focus"
       ]
     },
     {
@@ -452,7 +452,7 @@
         "packages/ui-native/src/held-",
         "packages/ui-native/src/choice-"
       ],
-      "flows": ["asks", "answer", "held-ask", "catch-up"]
+      "flows": ["asks", "answer", "held-ask", "inbox-focus"]
     },
     {
       "paths": [
@@ -747,16 +747,14 @@
         "apps/mobile/src/app/(app)/swipe-card.tsx",
         "packages/ui-native/src/swipe-card"
       ],
-      "flows": ["swipe-card", "catch-up", "inbox-focus"]
+      "flows": ["swipe-card", "inbox-focus"]
     },
     {
       "paths": [
-        "apps/mobile/src/screens/catch-up-screens.tsx",
-        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/catch-up.tsx",
         "packages/ui-native/src/catch-up-deck.tsx",
         "packages/features/src/catch-up-model.ts"
       ],
-      "flows": ["catch-up", "inbox-focus"]
+      "flows": ["inbox-focus"]
     },
     {
       "paths": [

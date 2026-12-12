@@ -93,7 +93,7 @@ import { ChatThreadBox } from "./manager-thread-screens.js";
 
 const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
 
-const UNNAMED_MANAGER = "Manager";
+export const UNNAMED_MANAGER = "Manager";
 
 const UNLISTED_AGENT = "Agent";
 
@@ -203,7 +203,7 @@ function ItemCardBox({
   );
 }
 
-function ManagerAskBox({
+export function ManagerAskBox({
   agentId,
   root,
   itemId,
@@ -221,7 +221,7 @@ function ManagerAskBox({
   return <ItemCardBox itemId={itemId} agentName={agentName} asked press={press} />;
 }
 
-function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
+export function rowAsk(item: InboxRow, readerId: string | undefined): InboxKnownAsk | undefined {
   const asking = openAskOf(item.digest.openAsks);
 
   if (asking === undefined || !knownAsk(asking.ask) || !readersItem(item, readerId))
@@ -624,7 +624,7 @@ function itemsOf(entry: PhoneFeedEntry): readonly InboxRow[] {
 
 type MarkAgent = Parameters<ReturnType<typeof useHostActs>[typeof ACT_KIND.AGENTS_MARK_READ]>[0];
 
-function useMarkAgent(): (marked: MarkAgent) => void {
+export function useMarkAgent(): (marked: MarkAgent) => void {
   const hostActs = useHostActs();
   const write = useWrite();
 

@@ -106,6 +106,7 @@ import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
+  type BarFootItem,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
@@ -115,6 +116,7 @@ import {
   GLYPH,
   GlassDock,
   glyphSymbol,
+  isBarMenu,
   type ListScopes,
   type MarkdownVideo,
   menuWithout,
@@ -148,6 +150,7 @@ import {
   type ComponentProps,
   type ComponentType,
   createContext,
+  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -212,7 +215,7 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { StackColumnBar } from "../stack-column-bar.js";
+import { StackColumnBar, stackAct } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -1401,14 +1404,15 @@ const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled
 
 export const InboxFeedBar = memo(function InboxFeedBar({
   menu,
-  subjectMenu,
+  subject = [],
 }: {
   readonly menu: BarMenu | undefined;
-  readonly subjectMenu?: BarMenu | undefined;
+  readonly subject?: readonly BarFootItem[] | undefined;
 }) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
+  const colors = useColors();
 
   return (
     <>
@@ -1416,7 +1420,13 @@ export const InboxFeedBar = memo(function InboxFeedBar({
       <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
-        {subjectMenu === undefined ? null : stackBarMenu(subjectMenu, rail)}
+        {subject.map((item) =>
+          isBarMenu(item) ? (
+            <Fragment key={item.label}>{stackBarMenu(item, rail)}</Fragment>
+          ) : (
+            stackAct(item, colors.TEXT)
+          ),
+        )}
         {menu === undefined ? null : stackBarMenu(menu, rail)}
       </Stack.Toolbar>
     </>

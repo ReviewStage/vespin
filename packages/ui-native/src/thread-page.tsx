@@ -25,7 +25,6 @@ import {
   defaultScrollAnchorForRole,
   foregroundStyle,
   frame,
-  glassEffect,
   id,
   lineLimit,
   monospacedDigit,
@@ -1431,13 +1430,9 @@ export function ThreadPage(props: ThreadPageProps) {
 
 const PILL_PART = " · ";
 
-const PILL_INSET = SPACE.S2;
+const PILL_INSET = { horizontal: SPACE.S4, top: SPACE.S4, bottom: SPACE.S3 } as const;
 
-const PILL_GLASS = glassEffect({
-  glass: { variant: "regular" },
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-  shape: "capsule",
-});
+const FOOT_INSET = { horizontal: SPACE.S3, bottom: SPACE.S3 } as const;
 
 export type CatchUpPill = {
   readonly writer: ThreadWriter;
@@ -1461,9 +1456,7 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
 
   const modifiers = useMemo(
     () => [
-      padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 }),
-      PILL_GLASS,
-      padding({ horizontal: SPACE.S4, vertical: PILL_INSET }),
+      padding(PILL_INSET),
       accessibilityElement("ignore"),
       accessibilityLabel(words),
       accessibilityAddTraits(["isHeader"]),
@@ -1472,18 +1465,22 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   );
 
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={modifiers}>
-      <WriterFace writer={pill.writer} />
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
-        ]}
-      >
-        {words}
-      </Text>
-    </HStack>
+    <VStack spacing={0}>
+      <HStack spacing={GLYPH_GAP.ROW} modifiers={modifiers}>
+        <WriterFace writer={pill.writer} />
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            foregroundStyle(colors.TEXT),
+            lineLimit(1),
+          ]}
+        >
+          {words}
+        </Text>
+        <Spacer />
+      </HStack>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
+    </VStack>
   );
 }
 
@@ -1587,7 +1584,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
             <Spacer modifiers={[frame({ height: SPACE.S4 }), id(THREAD_END)]} />
           </VStack>
         </Scroll>
-        {foot}
+        {foot === undefined ? null : <VStack modifiers={[padding(FOOT_INSET)]}>{foot}</VStack>}
       </VStack>
     </PictureSetProvider>
   );

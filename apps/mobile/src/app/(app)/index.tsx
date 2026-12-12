@@ -3,7 +3,6 @@ import { Redirect } from "expo-router";
 import { useChiefOpening } from "../../agents/chief-opening.js";
 import {
   launchAgent,
-  launchCatchUp,
   launchPillField,
   launchPullRequest,
   launchSharePage,
@@ -17,8 +16,6 @@ const SHARE_PAGE_ROUTE = "/share-page";
 
 const SWIPE_CARD_ROUTE = "/swipe-card";
 
-const CATCH_UP_ROUTE = "/inbox/catch-up";
-
 function launchedHref(): string | undefined {
   if (launchPillField()) return PILL_FIELD_ROUTE;
 
@@ -26,7 +23,6 @@ function launchedHref(): string | undefined {
 
   if (launchSwipeCard()) return SWIPE_CARD_ROUTE;
 
-  if (launchCatchUp()) return iosRouteOnTab(CATCH_UP_ROUTE, undefined);
   const agent = launchAgent();
 
   if (agent === undefined) return undefined;

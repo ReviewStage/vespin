@@ -19,12 +19,35 @@ env:
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "1 of [0-9]+"
+- assertVisible: ".*withdrawing one deletes it.*"
+- assertNotVisible: "Undo"
 - takeScreenshot: inbox-focus
 - tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Undo"
+    timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "2 of [0-9]+"
 - takeScreenshot: inbox-focus-skipped
+- tapOn: "Undo"
+- extendedWaitUntil:
+    notVisible: "Undo"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "1 of [0-9]+"
+- assertVisible: ".*withdrawing one deletes it.*"
+- takeScreenshot: inbox-focus-undone
+- swipe:
+    start: 85%, 45%
+    end: 5%, 45%
+- extendedWaitUntil:
+    visible: "Undo"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "2 of [0-9]+"
 - tapOn: "Later"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-focus-later
@@ -36,7 +59,23 @@ env:
     timeout: 5000
 - assertVisible:
     id: "focus-card"
+- assertNotVisible: "Undo"
 - takeScreenshot: inbox-focus-done
+- repeat:
+    times: 30
+    while:
+      notVisible: "All caught up"
+    commands:
+      - tapOn: "Done"
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible: "All caught up"
+    timeout: 10000
+- assertVisible: "[0-9]+ done · 1 skipped\\."
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: inbox-focus-end
 - tapOn: "Inbox view"
 - tapOn: "Feed"
 - waitForAnimationToEnd
