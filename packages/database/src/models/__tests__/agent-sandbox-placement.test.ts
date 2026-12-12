@@ -20,6 +20,8 @@ import { agentSandboxSiteOf, placedCloudAgentSandboxProvider } from "../agent-sa
 
 const MIGRATION = "20261212000236_agent_sandbox_provider";
 
+const HOST_SESSIONS_MIGRATION = "20261212002525_agent_session_sandbox_host";
+
 const OTHER_PROVIDER = "other-provider";
 
 const openAgent = Effect.gen(function* () {
@@ -33,15 +35,36 @@ const onDevice = (agentId: string) =>
     db.update(agentTable).set({ machine: AGENT_MACHINE.DEVICE }).where(eq(agentTable.id, agentId)),
   );
 
-const ranSession = (agentId: string, provider: string, recordedAt: Date) =>
-  Database.use((db) =>
-    db.insert(agentSessionSandboxTable).values({
-      sessionId: `wrun_${randomUUID()}`,
-      agentId,
-      provider,
-      instanceId: `agent-sandbox-${randomUUID()}`,
-      recordedAt,
-    }),
+const ranSession = (agentId: string, provider: string, recordedAt: Date, namespace = "") =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .insert(agentSessionSandboxTable)
+        .values({
+          sessionId: `wrun_${randomUUID()}`,
+          agentId,
+          provider,
+          namespace,
+          instanceId: `agent-sandbox-${randomUUID()}`,
+          recordedAt,
+        })
+        .returning({ sessionId: agentSessionSandboxTable.sessionId }),
+    ),
+    (rows) => rows[0]?.sessionId ?? assert.fail("no session written"),
+  );
+
+const sessionHome = (sessionId: string) =>
+  Effect.map(
+    Database.use((db) =>
+      db
+        .select({
+          provider: agentSessionSandboxTable.provider,
+          namespace: agentSessionSandboxTable.namespace,
+        })
+        .from(agentSessionSandboxTable)
+        .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
+    ),
+    (rows) => rows[0],
   );
 
 const storedProvider = (agentId: string) =>
@@ -83,6 +106,49 @@ it.layer(getTestDB())("an agent's sandbox provider", (it) => {
             yield* storedProvider(device),
           ],
           [SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.VERCEL, SANDBOX_PROVIDER.VERCEL, null],
+        );
+      }),
+  );
+
+  it.effect(
+    "rewrites each session's provider to its agent's, so a host VM session recorded as the cloud's reads as the host's",
+    () =>
+      Effect.gen(function* () {
+        const onHost = yield* openAgent;
+        const inCloud = yield* openAgent;
+        const recordedAt = new Date("2026-12-03T12:00:00Z");
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ machine: AGENT_MACHINE.DEVICE, sandboxProvider: SANDBOX_PROVIDER.HOST })
+            .where(eq(agentTable.id, onHost)),
+        );
+
+        const hostSession = yield* ranSession(
+          onHost,
+          SANDBOX_PROVIDER.VERCEL,
+          recordedAt,
+          "pv0a1b2c-",
+        );
+
+        const cloudSession = yield* ranSession(
+          inCloud,
+          SANDBOX_PROVIDER.VERCEL,
+          recordedAt,
+          "pv0a1b2c-",
+        );
+
+        for (const statement of yield* migrationStatements(HOST_SESSIONS_MIGRATION)) {
+          yield* Effect.flatMap(SqlClient.SqlClient, (client) => client.unsafe(statement));
+        }
+
+        assert.deepEqual(
+          [yield* sessionHome(hostSession), yield* sessionHome(cloudSession)],
+          [
+            { provider: SANDBOX_PROVIDER.HOST, namespace: "" },
+            { provider: SANDBOX_PROVIDER.VERCEL, namespace: "pv0a1b2c-" },
+          ],
         );
       }),
   );
