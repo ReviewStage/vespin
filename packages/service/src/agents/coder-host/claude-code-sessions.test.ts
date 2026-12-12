@@ -1835,6 +1835,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           readClaudeCodeConfig,
         );
 
+        assert.ok(cloudRunner !== undefined);
+
+        const cloudConfig = yield* launchConfig(
+          { agentId: cloud.agent.id, env: cloudRunner.env },
+          readClaudeCodeConfig,
+        );
+
         const hostRouting = Option.getOrThrow(yield* readAgentRouting(host.userId, host.agent.id));
         const hostBearer = runner.args.env[RUNNER_ENV.BEARER];
 
@@ -1867,6 +1874,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(Option.isSome(yield* hostSandboxNamed(ask.label)));
         assert.equal(hostConfig.warmForMs, undefined);
         assert.equal(hostConfig.executable, "/usr/local/bin/claude");
+        assert.equal(
+          cloudConfig.executable,
+          "/opt/agent/claude-agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude",
+        );
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
         assert.ok(
           hostBearer !== undefined && hostRouting.runnerTokenHash === runnerTokenDigest(hostBearer),
