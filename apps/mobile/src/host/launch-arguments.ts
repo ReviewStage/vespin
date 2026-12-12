@@ -13,6 +13,7 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
+  INBOX_FOCUS: "inboxFocus",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -179,6 +180,10 @@ export function launchSetupOwed(): boolean {
 
 export function launchInboxOff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
+}
+
+export function launchInboxFocus(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FOCUS);
 }
 
 export function launchSuggestion(): boolean {

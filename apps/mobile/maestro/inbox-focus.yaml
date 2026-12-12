@@ -6,38 +6,7 @@ env:
     clearState: true
     arguments:
       fixture: inbox
-- runFlow:
-    file: subflows/tab.yaml
-    env:
-      TAB: Inbox
-- extendedWaitUntil:
-    visible: "Needs you.*[1-9][0-9]*"
-    timeout: 30000
-- runFlow:
-    file: subflows/switcher.yaml
-- runFlow:
-    file: subflows/account-settings.yaml
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element:
-      id: "settings-experimental"
-- tapOn:
-    id: "settings-experimental"
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Focus"
-- tapOn: "Focus"
-- waitForAnimationToEnd
-- takeScreenshot: inbox-focus-setting
-- runFlow:
-    file: subflows/close-sheet.yaml
-- runFlow:
-    when:
-      visible:
-        id: "settings-experimental"
-    commands:
-      - runFlow:
-          file: subflows/close-sheet.yaml
+      inboxFocus: "true"
 - runFlow:
     file: subflows/tab.yaml
     env:
@@ -73,3 +42,17 @@ env:
 - assertNotVisible:
     id: "focus-card"
 - takeScreenshot: inbox-focus-feed
+- runFlow:
+    file: subflows/switcher.yaml
+- runFlow:
+    file: subflows/account-settings.yaml
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "settings-experimental"
+- tapOn:
+    id: "settings-experimental"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Focus"
+- takeScreenshot: inbox-focus-setting
