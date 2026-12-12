@@ -80,7 +80,10 @@ const reporting = (agentSessions: ReturnType<typeof recordingSessions>) =>
     heard: (turn) =>
       Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
         reportToStarter(agentSessions.sessionsFor, turn, agent),
-      ).pipe(Effect.provide(Layer.merge(githubReaching([]).layer, memorySandbox().layer))),
+      ).pipe(
+        Effect.orDie,
+        Effect.provide(Layer.merge(githubReaching([]).layer, memorySandbox().layer)),
+      ),
   });
 
 const MODEL_REFUSED =

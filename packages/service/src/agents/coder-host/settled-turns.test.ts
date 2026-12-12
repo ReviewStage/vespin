@@ -13,6 +13,7 @@ import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { PUSH_ENVIRONMENT, PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { noNetwork } from "@repo/wire/testing";
 import { DateTime, Effect, Layer, Option } from "effect";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { dueCheckListener } from "../../due-checks/due-checks.js";
@@ -23,7 +24,11 @@ import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
 import { recordingApnsSender } from "../../testing/apns-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { RIG_ENVIRONMENT } from "../../testing/runner-rig.js";
-import { type SettledTurnAgentRead, settledTurnListenerReading } from "./settled-turns.js";
+import {
+  type SettledTurnAgentRead,
+  settledTurnListener,
+  settledTurnListenerReading,
+} from "./settled-turns.js";
 
 const failedTurnOfAwayMember = Effect.gen(function* () {
   const db = yield* Database;
@@ -80,7 +85,7 @@ const failedTurnOfAwayMember = Effect.gen(function* () {
   } satisfies SettledAgentTurn;
 });
 
-const heardWith = (read: SettledTurnAgentRead, turn: SettledAgentTurn) => {
+const heardWith = (read: SettledTurnAgentRead | undefined, turn: SettledAgentTurn) => {
   const sender = recordingApnsSender();
   const analytics = recordingProductAnalytics();
 
@@ -93,7 +98,7 @@ const heardWith = (read: SettledTurnAgentRead, turn: SettledAgentTurn) => {
     };
   }).pipe(
     Effect.provide(
-      settledTurnListenerReading(read).pipe(
+      (read === undefined ? settledTurnListener : settledTurnListenerReading(read)).pipe(
         Layer.provide(
           Layer.mergeAll(
             NO_GITHUB,
@@ -106,7 +111,7 @@ const heardWith = (read: SettledTurnAgentRead, turn: SettledAgentTurn) => {
       ),
     ),
     Effect.provide(dueCheckListener),
-    Effect.provide(Layer.mergeAll(sender.layer, memorySandbox().layer, analytics.layer)),
+    Effect.provide(Layer.mergeAll(sender.layer, memorySandbox().layer, analytics.layer, noNetwork)),
   );
 };
 
@@ -125,6 +130,14 @@ it.layer(getTestDB())("a settled turn's listeners", (it) => {
       const heard = yield* heardWith(counted, turn);
 
       expect({ reads, ...heard }).toEqual({ reads: 1, pushed: 1, turnEnds: 1 });
+    }),
+  );
+
+  it.effect("alert the member through the default agent read", () =>
+    Effect.gen(function* () {
+      const turn = yield* failedTurnOfAwayMember;
+
+      expect(yield* heardWith(undefined, turn)).toEqual({ pushed: 1, turnEnds: 1 });
     }),
   );
 
