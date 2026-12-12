@@ -1,16 +1,13 @@
-import {
-  DEFAULT_SANDBOX_PROVIDER,
-  type DeviceArch,
-  type SandboxProviderKey,
-} from "@repo/wire";
+import { DEFAULT_SANDBOX_PROVIDER, type DeviceArch, type SandboxProviderKey } from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Context, type Duration, Effect, Layer } from "effect";
 import {
   capabilitiesOf,
   computeSandbox,
+  type SandboxFileBytes,
   type SandboxSessionReader,
-  type SnapshotCreatedReader,
   type SandboxVcpusReader,
+  type SnapshotCreatedReader,
 } from "./compute-sandbox.js";
 import type { SandboxService } from "./sandbox.js";
 import {
@@ -60,6 +57,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly open: (placement: SandboxPlacement) => Provider;
   readonly ids: SandboxIds;
   readonly vcpus: number;
+  readonly files: SandboxFileBytes;
   readonly sessionOf?: SandboxSessionReader;
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly vcpusOf?: SandboxVcpusReader;
@@ -120,6 +118,7 @@ function openedOver(
     sessionOf: entry.sessionOf,
     snapshotCreated: entry.snapshotCreated,
     vcpusOf: entry.vcpusOf,
+    files: entry.files,
     putAway: entry.putAway,
   });
 }
