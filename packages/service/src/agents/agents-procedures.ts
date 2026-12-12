@@ -824,7 +824,12 @@ export function agentsProcedures(
       return listed;
     }),
     openTerminal: signedIn.openTerminal.effect(function* ({ input, context }) {
-      const { sessionId, agent } = yield* reachedShellSession(context.userId, input.params.id);
+      const { sessionId, agent, machine } = yield* reachedShellSession(
+        context.userId,
+        input.params.id,
+      );
+
+      if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
       if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
       const { title } = input.body;

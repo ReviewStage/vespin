@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   SANDBOX_STATE,
@@ -133,6 +134,7 @@ function world(options: {
     }),
     memberToken: options.memberToken ?? false,
     environment: Effect.succeed({}),
+    machine: AGENT_MACHINE.DEVICE,
   };
 
   const deps: RelayDependencies = {
@@ -184,6 +186,7 @@ it.effect(
           repositoryCredential: Effect.die("no token"),
           memberToken: false,
           environment: Effect.succeed({}),
+          machine: AGENT_MACHINE.DEVICE,
         }),
         pty,
       });
@@ -195,4 +198,36 @@ it.effect(
       assert.deepEqual(starting.closed, [TERMINAL_RELAY_CLOSE.STARTING]);
       assert.equal(unreached.asked.attached + unopened.asked.attached, 0);
     }),
+);
+
+it.effect("a cloud agent's terminal is refused before it holds its sandbox or writes a token", () =>
+  Effect.gen(function* () {
+    const pty = yield* scriptedSocket;
+    const device = yield* scriptedSocket;
+    let environmentRead = false;
+
+    const cloud = world({
+      agent: Option.some({
+        userId: "user-relay",
+        conversationId: CONVERSATION,
+        sessionId: "wrun_1",
+        repositoryCredential: Effect.die("no token is minted for a cloud agent's terminal"),
+        memberToken: false,
+        environment: Effect.sync(() => {
+          environmentRead = true;
+
+          return {};
+        }),
+        machine: AGENT_MACHINE.VERCEL,
+      }),
+      pty,
+    });
+
+    yield* Effect.scoped(relayTerminal(device.socket, ASK, cloud.deps));
+
+    assert.deepEqual(device.closed, [TERMINAL_RELAY_CLOSE.UNAVAILABLE]);
+    assert.equal(cloud.asked.attached, 0);
+    assert.deepEqual(cloud.asked.policies, []);
+    assert.equal(environmentRead, false);
+  }),
 );
