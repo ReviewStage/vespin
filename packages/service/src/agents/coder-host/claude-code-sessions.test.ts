@@ -17,7 +17,11 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { settleRunnerLostTurns } from "@repo/database/models/abandoned-turns";
 import { claimAgentRunnerLease } from "@repo/database/models/agent-runner-lease";
 import { readAgentRunnerRecord } from "@repo/database/models/agent-runner-record";
-import { openedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
+import {
+  openedSessionSandbox,
+  sessionSandboxOf,
+  sessionSnapshotTakingOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import {
   type Agent,
   createAgent,
@@ -73,6 +77,7 @@ import {
 } from "@repo/sandbox";
 import {
   MEMORY_PROVIDER,
+  MEMORY_SNAPSHOT_STATUS,
   memorySandbox,
   memorySandboxEntry,
   sandboxRegistryOver,
@@ -666,10 +671,10 @@ const registrySlowed = (slowed: (api: SandboxService) => SandboxService) =>
 const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
   registrySlowed((api) => ({
     ...api,
-    snapshot: (target) =>
+    snapshotStarted: (target, source) =>
       Deferred.succeed(reached, undefined).pipe(
         Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
-        Effect.andThen(api.snapshot(target)),
+        Effect.andThen(api.snapshotStarted(target, source)),
       ),
   }));
 
@@ -2750,6 +2755,82 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
+  it.effect.each([
+    {
+      name: "records and deletes the sandbox once its snapshot is taken",
+      status: MEMORY_SNAPSHOT_STATUS.READY,
+      saved: true,
+      later: Duration.minutes(2),
+    },
+    {
+      name: "forgets and releases once its snapshot failed",
+      status: MEMORY_SNAPSHOT_STATUS.FAILED,
+      saved: false,
+      later: Duration.minutes(2),
+    },
+    {
+      name: "forgets and releases a snapshot still being taken past the limit",
+      status: MEMORY_SNAPSHOT_STATUS.PENDING,
+      saved: false,
+      later: Duration.minutes(30),
+    },
+  ])("a put-away whose snapshot outlives the sweep that started it: a later sweep $name", (row) =>
+    Effect.gen(function* () {
+      const { api, sessionId } = yield* openedIdleOn({ snapshotsPending: true });
+      yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+      const after = keptAfterResponse();
+      const polled = yield* Deferred.make<void>();
+
+      const polling = registrySlowed((sandbox) => ({
+        ...sandbox,
+        snapshotProgress: (name, taking) =>
+          Effect.andThen(
+            Deferred.succeed(polled, undefined),
+            sandbox.snapshotProgress(name, taking),
+          ),
+      }));
+
+      const swept = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Effect.andThen(putAwayIdleSandboxes(now), after.run),
+      ).pipe(Effect.provide(polling), Effect.provide(Layer.merge(api.layer, after.layer)));
+
+      const first = yield* Effect.forkChild(swept);
+      yield* Deferred.await(polled);
+      yield* TestClock.adjust(Duration.minutes(5));
+      yield* Fiber.join(first);
+
+      const taken = api.memory.state.snapshots.at(-1);
+      assert.ok(taken !== undefined);
+
+      const takingAfterFirst = Option.isSome(
+        yield* sessionSnapshotTakingOf(sessionId, homeOf(api.memory.service)),
+      );
+
+      taken.status = row.status;
+      yield* TestClock.adjust(row.later);
+      yield* swept;
+
+      assert.deepEqual(
+        {
+          takingAfterFirst,
+          taking: Option.isSome(
+            yield* sessionSnapshotTakingOf(sessionId, homeOf(api.memory.service)),
+          ),
+          savedAs: Option.getOrUndefined(yield* sessionSandboxOf(sessionId))?.snapshotId,
+          deleted: api.sandboxes.every((each) => each.deleted),
+          released: api.memory.state.goneSnapshots.has(taken.id),
+        },
+        {
+          takingAfterFirst: true,
+          taking: false,
+          savedAs: row.saved ? taken.id : null,
+          deleted: row.saved,
+          released: !row.saved,
+        },
+      );
+    }),
+  );
+
   it.effect(
     "the sweep leaves for its next run an idle sandbox it reaches too late to snapshot",
     () =>
@@ -2941,10 +3022,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const reopening = registrySlowed((sandbox) => ({
           ...sandbox,
-          snapshot: (target) =>
+          snapshotStarted: (target, source) =>
             Deferred.succeed(reached, undefined).pipe(
               Effect.andThen(Effect.sleep(SLOW_SNAPSHOT)),
-              Effect.andThen(sandbox.snapshot(target)),
+              Effect.andThen(sandbox.snapshotStarted(target, source)),
             ),
           delete: (name) =>
             Effect.andThen(sandbox.delete(name), Effect.forkDetach(reopened(sandbox))),

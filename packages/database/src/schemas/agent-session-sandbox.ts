@@ -15,6 +15,9 @@ export const agentSessionSandboxTable = pgTable(
     instanceId: text("instance_id").notNull(),
     snapshotId: text("snapshot_id"),
     snapshotAt: timestamptz("snapshot_at"),
+    takingSince: timestamptz("taking_since"),
+    takingSource: text("taking_source"),
+    takingSnapshotId: text("taking_snapshot_id"),
     recordedAt: timestamptz("recorded_at").notNull(),
   },
   (table) => [
@@ -22,5 +25,8 @@ export const agentSessionSandboxTable = pgTable(
     index("agent_session_sandbox_snapshot")
       .on(table.snapshotId)
       .where(sql`${table.snapshotId} is not null`),
+    index("agent_session_sandbox_taking")
+      .on(table.takingSince)
+      .where(sql`${table.takingSince} is not null`),
   ],
 );
