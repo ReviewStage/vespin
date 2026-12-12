@@ -28,7 +28,6 @@ import { DockLatestProvider } from "./dock-latest.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
-import { clearOf, useColors } from "./tokens/colors.js";
 import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
 const DOCK_ROOM_UNMEASURED = 72;
@@ -61,12 +60,6 @@ const BAR_HEAD_INSET = {
   top: SPACE_OFF_GRID.S1_5,
 } as const;
 
-const BACKING_FADE = {
-  ABOVE: SPACE_OFF_GRID.S2_5,
-  INTO: SPACE.S2,
-  HEIGHT: SPACE_OFF_GRID.S4_5,
-} as const;
-
 const HEAD_SHARE = 0.35;
 
 const styles = StyleSheet.create({
@@ -74,20 +67,6 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1 },
   dock: { flex: 1 },
   docked: { position: "absolute", left: 0, right: 0, bottom: 0, alignItems: "center" },
-  backing: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: BACKING_FADE.INTO,
-    bottom: 0,
-  },
-  backingFade: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: -BACKING_FADE.ABOVE,
-    height: BACKING_FADE.HEIGHT,
-  },
   column: { width: "100%" },
   above: { marginBottom: ABOVE_GAP },
   bar: { marginHorizontal: BAR_MARGIN },
@@ -295,23 +274,6 @@ interface DockProps {
   readonly bar: ReactNode;
 }
 
-function DockBacking() {
-  const ground = useColors().GROUND;
-
-  return (
-    <>
-      <View
-        pointerEvents="none"
-        style={[
-          styles.backingFade,
-          { backgroundImage: `linear-gradient(to bottom, ${clearOf(ground)}, ${ground})` },
-        ]}
-      />
-      <View pointerEvents="none" style={[styles.backing, { backgroundColor: ground }]} />
-    </>
-  );
-}
-
 function DockColumn({
   bar,
   onRoom,
@@ -354,7 +316,6 @@ export function GlassDock({ children, bar }: DockProps) {
           </DockRoom>
         </DockKeyboard>
         <View style={styles.docked} collapsable={false}>
-          <DockBacking />
           <DockInset value={inset}>
             <DockColumn bar={bar} onRoom={measure} />
           </DockInset>
