@@ -13,6 +13,7 @@ const LAUNCH_ARGUMENT = {
   MACHINE_ASK: "machineAsk",
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
+  INBOX_FOCUS: "inboxFocus",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -35,7 +36,6 @@ const LAUNCH_ARGUMENT = {
   BUSY_RENDER: "busyRender",
   PILL_FIELD: "pillField",
   SWIPE_CARD: "swipeCard",
-  CATCH_UP: "catchUp",
   STREAM_TURN: "streamTurn",
   DICTATION_POWER: "dictationPower",
   SHARE_PAGE: "sharePage",
@@ -182,6 +182,10 @@ export function launchInboxOff(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_OFF);
 }
 
+export function launchInboxFocus(): boolean {
+  return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FOCUS);
+}
+
 export function launchSuggestion(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
 }
@@ -259,10 +263,6 @@ export function launchPillField(): boolean {
 
 export function launchSwipeCard(): boolean {
   return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.SWIPE_CARD);
-}
-
-export function launchCatchUp(): boolean {
-  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.CATCH_UP);
 }
 
 export function launchStreamTurn(): number | undefined {

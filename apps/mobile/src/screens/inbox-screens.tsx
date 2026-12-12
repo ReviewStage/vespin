@@ -102,11 +102,13 @@ import {
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
+import type { InboxView } from "@repo/settings/inbox-view";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
   agentLead,
   BAR_TITLE,
+  type BarFootItem,
   type BarMenu,
   BUTTON_LOOK,
   CHIP_MARK,
@@ -116,6 +118,7 @@ import {
   GLYPH,
   GlassDock,
   glyphSymbol,
+  isBarMenu,
   type ListScopes,
   type MarkdownVideo,
   menuWithout,
@@ -147,7 +150,9 @@ import { Equal, Struct } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   type ComponentProps,
+  type ComponentType,
   createContext,
+  Fragment,
   memo,
   type ReactNode,
   useCallback,
@@ -171,6 +176,7 @@ import {
   useInboxScope,
   useInboxWhose,
 } from "../inbox/inbox-view-choices.js";
+import { inboxViewMenu, useInboxViewChoice } from "../inbox/inbox-view-menu.js";
 import {
   carriedSize,
   messageFiles,
@@ -211,7 +217,7 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { TabColumns, useShowSidebarAct } from "../split-columns.js";
 import { SPLIT_TAB, STAYS_PAGE, useHandToSplit, useSplitSelection } from "../split-route.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
-import { StackColumnBar } from "../stack-column-bar.js";
+import { StackColumnBar, stackAct } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
@@ -1171,7 +1177,7 @@ function ThreadColumn({
   return <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: false, onOpen }} />;
 }
 
-type InboxHeld = {
+export type InboxHeld = {
   readonly agent?: string | undefined;
   readonly remind: ReturnType<typeof useRemind>;
   readonly later: Later;
@@ -1366,11 +1372,12 @@ function inboxFeedColumn(
   screen: ReturnType<typeof useInboxFeedScreen>,
   held: InboxHeld,
   select: (id: string) => void,
+  menu: BarMenu | undefined,
 ) {
   return {
     chosen: false,
     view: feedView(screen, held, select),
-    bar: { title: INBOX_TITLE },
+    bar: { title: INBOX_TITLE, menu },
   };
 }
 
@@ -1397,15 +1404,33 @@ function useFeedPush(
 
 const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;
 
-const InboxFeedBar = memo(function InboxFeedBar() {
+export const InboxFeedBar = memo(function InboxFeedBar({
+  menu,
+  subject = [],
+}: {
+  readonly menu: BarMenu | undefined;
+  readonly subject?: readonly BarFootItem[] | undefined;
+}) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
+  const rail = useSideRail();
+  const colors = useColors();
 
   return (
     <>
       <Stack.Screen options={INBOX_BAR} />
       <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
-      <Stack.Toolbar placement="right">{railSwitcher}</Stack.Toolbar>
+      <Stack.Toolbar placement="right">
+        {railSwitcher}
+        {subject.map((item) =>
+          isBarMenu(item) ? (
+            <Fragment key={item.label}>{stackBarMenu(item, rail)}</Fragment>
+          ) : (
+            stackAct(item, colors.TEXT)
+          ),
+        )}
+        {menu === undefined ? null : stackBarMenu(menu, rail)}
+      </Stack.Toolbar>
     </>
   );
 });
@@ -1413,21 +1438,22 @@ const InboxFeedBar = memo(function InboxFeedBar() {
 type ActivityLayoutProps = {
   readonly held: InboxHeld;
   readonly choice: ActivityChoice;
+  readonly menu: BarMenu | undefined;
 };
 
-function InboxFeedStack({ held, choice }: ActivityLayoutProps) {
+function InboxFeedStack({ held, choice, menu }: ActivityLayoutProps) {
   const screen = useInboxFeedScreen(held, choice);
   const open = useFeedPush(screen);
 
   return (
     <>
-      <InboxFeedBar />
+      <InboxFeedBar menu={menu} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
 }
 
-function InboxFeedPage({ held, choice }: ActivityLayoutProps) {
+function InboxFeedPage({ held, choice, menu }: ActivityLayoutProps) {
   const screen = useInboxFeedScreen(held, choice);
   const open = useFeedPush(screen);
   const showSidebar = useShowSidebarAct();
@@ -1435,7 +1461,7 @@ function InboxFeedPage({ held, choice }: ActivityLayoutProps) {
 
   return (
     <>
-      <StackColumnBar bar={{ title: INBOX_TITLE, lead }} />
+      <StackColumnBar bar={{ title: INBOX_TITLE, lead, menu }} />
       <Screen>{feedView(screen, held, open)}</Screen>
     </>
   );
@@ -1446,6 +1472,7 @@ function InboxFeedSplitScreen({
   select,
   held,
   choice,
+  menu,
 }: ActivityLayoutProps & {
   readonly selected: string | undefined;
   readonly select: (id: string) => void;
@@ -1454,7 +1481,7 @@ function InboxFeedSplitScreen({
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
 
-  const list = inboxFeedColumn(screen, held, select);
+  const list = inboxFeedColumn(screen, held, select, menu);
 
   const detail =
     selected === undefined ? (
@@ -1501,36 +1528,79 @@ function useThreadSteps(id: string): ThreadSteps {
   return at < 0 ? { order } : { order, previous: order[at - 1], next: order[at + 1] };
 }
 
-export function InboxListScreen() {
+export type InboxViewScreens = Readonly<
+  Partial<
+    Record<
+      InboxView,
+      ComponentType<{ readonly held: InboxHeld; readonly menu: BarMenu | undefined }>
+    >
+  >
+>;
+
+export function InboxListScreen({ views }: { readonly views: InboxViewScreens }) {
   const shared = useContext(InboxHeldContext);
 
-  return shared === undefined ? <InboxOwnRoot /> : <InboxLayouts held={shared} />;
+  return shared === undefined ? (
+    <InboxOwnRoot views={views} />
+  ) : (
+    <InboxLayouts held={shared} views={views} />
+  );
 }
 
-function InboxOwnRoot() {
+function InboxOwnRoot({ views }: { readonly views: InboxViewScreens }) {
   const held = useInboxHeld();
 
   return (
     <>
-      <InboxLayouts held={held} />
+      <InboxLayouts held={held} views={views} />
       {held.later.sheet}
     </>
   );
 }
 
-function InboxLayouts({ held }: { readonly held: InboxHeld }) {
+function InboxLayouts({
+  held,
+  views,
+}: {
+  readonly held: InboxHeld;
+  readonly views: InboxViewScreens;
+}) {
+  const viewChoice = useInboxViewChoice();
+  const menu = inboxViewMenu(viewChoice);
+  const Drawn = views[viewChoice.view];
+
+  if (Drawn !== undefined) return <Drawn held={held} menu={menu} />;
+
+  return <InboxFeedLayouts held={held} menu={menu} />;
+}
+
+function InboxFeedLayouts({
+  held,
+  menu,
+}: {
+  readonly held: InboxHeld;
+  readonly menu: BarMenu | undefined;
+}) {
   const sizeClass = useWindowSizeClass();
   const feedAlone = APP_SIDEBAR && sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
   const choice = useActivityScope();
 
-  if (feedAlone) return <InboxFeedPage held={held} choice={choice} />;
+  if (feedAlone) return <InboxFeedPage held={held} choice={choice} menu={menu} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
-    return <InboxFeedSplitScreen selected={selected} select={select} held={held} choice={choice} />;
+    return (
+      <InboxFeedSplitScreen
+        selected={selected}
+        select={select}
+        held={held}
+        choice={choice}
+        menu={menu}
+      />
+    );
   }
 
-  return <InboxFeedStack held={held} choice={choice} />;
+  return <InboxFeedStack held={held} choice={choice} menu={menu} />;
 }
 
 function useInboxHeld(agent?: string): InboxHeld {

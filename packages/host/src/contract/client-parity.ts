@@ -117,7 +117,10 @@ const IOS = {
   ),
   DIFF: byDesign("iOS v1 opens the diff on GitHub"),
   INBOX_VIEWS: notYet(
-    "Prototype Inbox views are tried on the desktop and the web first; iOS keeps its own Inbox",
+    "Handing an Inbox thread to Chief of Staff comes to iOS with Focus's Let Chief of Staff handle",
+  ),
+  INBOX_PRIORITY_VIEW: notYet(
+    "The Priority Inbox view is on the desktop and the web; iOS lists Feed and Focus",
   ),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
@@ -718,9 +721,9 @@ const EXPERIMENT_CLIENT_PARITY = {
   [EXPERIMENT.TURN_CHANGES]: EVERYWHERE,
   [EXPERIMENT.REPLY_BUTTONS]: EVERYWHERE,
   [EXPERIMENT.QUIET_TASK_NUDGES]: EVERYWHERE,
-  [EXPERIMENT.INBOX_VIEWS]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.INBOX_PRIORITY_VIEW]: panel(IOS.INBOX_VIEWS),
-  [EXPERIMENT.INBOX_FOCUS_VIEW]: panel(IOS.INBOX_VIEWS),
+  [EXPERIMENT.INBOX_VIEWS]: EVERYWHERE,
+  [EXPERIMENT.INBOX_PRIORITY_VIEW]: panel(IOS.INBOX_PRIORITY_VIEW),
+  [EXPERIMENT.INBOX_FOCUS_VIEW]: EVERYWHERE,
   ...bySyncSwitch(() => EVERYWHERE),
   [EXPERIMENT.REWIND_FILES]: panel(
     byDesign(

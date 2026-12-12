@@ -119,7 +119,8 @@ import {
   viewChoicesKept,
 } from "@repo/host/fixture-inbox";
 import { FIXTURE_IDS } from "@repo/host/fixture-stage";
-import { EXPERIMENT, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { EXPERIMENT, NO_EXPERIMENTS, SETUP_AUDIENCE, setupPlaceStored } from "@repo/settings";
+import { INBOX_VIEW, inboxViewWrites } from "@repo/settings/inbox-view";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { Predicate, Struct } from "effect";
@@ -202,6 +203,8 @@ const MACHINE_ASKED = new WeakSet<object>();
 const SETUP_OWED = new WeakSet<object>();
 
 const INBOX_OFF = new WeakSet<object>();
+
+const INBOX_FOCUS = new WeakSet<object>();
 
 const LONG_LISTS = new WeakSet<object>();
 
@@ -381,6 +384,19 @@ function withInboxOff(held: AppStateSnapshot, inboxOff: boolean): AppStateSnapsh
   if (!inboxOff || settings === undefined || settings.stored.inbox !== undefined) return held;
 
   return { ...held, settings: { ...settings, stored: { ...settings.stored, inbox: false } } };
+}
+
+function withInboxFocus(held: AppStateSnapshot, inboxFocus: boolean): AppStateSnapshot {
+  const { settings } = held;
+
+  if (!inboxFocus || settings === undefined) return held;
+  const choices = settings.experiments ?? NO_EXPERIMENTS;
+
+  const written = Object.fromEntries(
+    inboxViewWrites(choices, INBOX_VIEW.FOCUS).map(({ experiment, on }) => [experiment, on]),
+  );
+
+  return { ...held, settings: { ...settings, experiments: { ...choices, ...written } } };
 }
 
 function withLongLists(held: AppStateSnapshot, longLists: boolean): AppStateSnapshot {
@@ -816,6 +832,7 @@ export function stageFixture(
   pullRequestChips = false,
   emptyTasks = false,
   noChiefOfStaff = false,
+  inboxFocus = false,
   turnChanges = false,
 ): void {
   if (suggestion) SUGGESTION_ON.add(state);
@@ -838,6 +855,8 @@ export function stageFixture(
   if (setupOwed) SETUP_OWED.add(state);
 
   if (inboxOff) INBOX_OFF.add(state);
+
+  if (inboxFocus) INBOX_FOCUS.add(state);
 
   if (resetCredits) RESET_CREDITS.add(state);
 
@@ -928,7 +947,10 @@ export function stageFixture(
   const laid = {
     ...withDescriptionDiagram(
       withLongLists(
-        withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+        withInboxFocus(
+          withInboxOff(withSetupOwed(chosen, SETUP_OWED.has(state)), INBOX_OFF.has(state)),
+          INBOX_FOCUS.has(state),
+        ),
         LONG_LISTS.has(state),
       ),
       DESCRIPTION_DIAGRAM.has(state),

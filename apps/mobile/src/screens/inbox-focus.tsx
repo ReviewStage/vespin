@@ -1,0 +1,596 @@
+import {
+  CATCH_UP_WORDS,
+  type CatchUpTally,
+  catchUpNewFrom,
+  catchUpTally,
+} from "@repo/features/catch-up-model";
+import { RESOLVE } from "@repo/features/inbox-ask-words";
+import {
+  DECK_DONE,
+  DECK_START,
+  type DeckCard,
+  type DeckPlace,
+  deckCards,
+  deckDone,
+  deckHandled,
+  deckStep,
+  deckUnhandled,
+  deckView,
+  EMPTY_INBOX_DECK,
+  type InboxDeck,
+} from "@repo/features/inbox-deck-model";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import {
+  FEED_ENTRY,
+  type FeedManagerThread,
+  type FeedTaskThread,
+} from "@repo/features/inbox-feed-model";
+import {
+  holderName,
+  holderRepository,
+  INBOX_FEED_EMPTY,
+  INBOX_READ_MARK,
+  type InboxAnyHolder,
+} from "@repo/features/inbox-list-model";
+import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
+import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
+import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
+import { READ_MARK } from "@repo/features/read-mark";
+import {
+  selectInboxReader,
+  selectManagerChat,
+  selectManagerChatThread,
+} from "@repo/host/app-state-reads";
+import { HELD_STANDING } from "@repo/host/held-read";
+import {
+  BAR_PRESS_LOOK,
+  type BarFootItem,
+  type BarMenu,
+  barPress,
+  CatchUpCard,
+  CatchUpDeck,
+  CatchUpEnd,
+  CatchUpFace,
+  CatchUpSlot,
+  chatCardPictures,
+  EmptyState,
+  GLYPH,
+  Screen,
+  StackSubtitle,
+  SWIPE_SIDE,
+  SwipeCard,
+  type SwipeCardHandle,
+  type SwipeSide,
+  type ThreadMessage,
+  useColors,
+  useMinute,
+  useWindowSizeClass,
+  WINDOW_SIZE_CLASS,
+} from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
+import { Stack } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
+import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
+import { useInboxFeed } from "../inbox/use-inbox-feed.js";
+import { useThreadAnswer } from "../inbox/use-thread-answer.js";
+import type { Later } from "../later/use-later.js";
+import { type PictureOf, useMemberPictures } from "../member-pictures.js";
+import { useOpenLink } from "../open-link.js";
+import { useReplyDrawnCount } from "../reply-drawn.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
+import { useShowSidebarAct } from "../split-columns.js";
+import { StackColumnBar } from "../stack-column-bar.js";
+import { useAgentRow } from "../tasks/task-windows.js";
+import { useBarRoom } from "../use-bar-room.js";
+import { ThreadComposer } from "./inbox-ask.js";
+import { ManagerAskBox, rowAsk, UNNAMED_MANAGER, useMarkAgent } from "./inbox-feed.js";
+import {
+  InboxFeedBar,
+  type InboxHeld,
+  inboxNotRead,
+  olderLine,
+  useThreadDrawn,
+} from "./inbox-screens.js";
+import { ChatThreadBox } from "./manager-thread-screens.js";
+
+type FocusCard = DeckCard<InboxAnyHolder, InboxRow>;
+
+type FocusTaskCard = FeedTaskThread<InboxAnyHolder, InboxRow>;
+
+type FocusManagerCard = FeedManagerThread<InboxAnyHolder, InboxRow>;
+
+const FOCUS_WORDS = {
+  TITLE: IOS_PLACE_WORDS.ACTIVITY,
+  READING: "Reading your Inbox",
+  SKIP: CATCH_UP_WORDS.SKIP,
+  SKIP_DETAIL: CATCH_UP_WORDS.SKIP_DETAIL,
+  DONE: CATCH_UP_WORDS.DONE,
+  CAUGHT_UP: CATCH_UP_WORDS.CAUGHT_UP,
+  UNDO: CATCH_UP_WORDS.UNDO,
+} as const;
+
+const NO_TALLY: CatchUpTally = { done: 0, skipped: 0 };
+
+const DONE_DETAIL = {
+  [DECK_DONE.RESOLVE]: RESOLVE,
+  [DECK_DONE.READ]: INBOX_READ_MARK.READ,
+} as const;
+
+const LEFT_FACE = {
+  title: FOCUS_WORDS.SKIP,
+  detail: FOCUS_WORDS.SKIP_DETAIL,
+  glyph: GLYPH.SKIP,
+} as const;
+
+const CARD_STYLE = { flex: 1 } as const;
+
+function focusPlace(at: number, whole: number): string {
+  return `${at + 1} of ${whole}`;
+}
+
+function focusLater(card: FocusCard, later: Later, readerId: string | undefined): BarMenu {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) return later.threadMenu(card.item);
+  const asked = card.asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
+
+  if (asked !== undefined) return later.threadMenu(asked.item);
+
+  return later.subjectMenu({
+    kind: LATER_SUBJECT.MESSAGE,
+    agentId: card.thread.agentId,
+    chatId: card.thread.rootId,
+  });
+}
+
+function managerMessage(
+  message: ManagerThreadMessage,
+  manager: ThreadMessage["writer"],
+  pictureOf: PictureOf,
+): ThreadMessage {
+  const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
+  const userId = message.authorUserId ?? undefined;
+
+  return {
+    id: message.id,
+    writer: agent
+      ? manager
+      : { name: message.authorName, agent: false, id: userId, picture: pictureOf(userId) },
+    at: message.createdAt,
+    words: chatCardPictures(message).words,
+    typed: !agent,
+    media: [],
+    edited: message.editedAt !== null,
+  };
+}
+
+interface CardDoors {
+  readonly keep: (key: string, card: SwipeCardHandle | undefined) => void;
+  readonly committed: (card: FocusCard, side: SwipeSide) => void;
+  readonly gone: (key: string) => void;
+}
+
+function FocusThreadCard({
+  card,
+  listed,
+  readerId,
+  doors,
+}: {
+  readonly card: FocusTaskCard;
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly doors: CardDoors;
+}) {
+  const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
+  const thread = useThreadDrawn(listed, readerId, answer);
+  const handle = useRef<SwipeCardHandle>(null);
+  const { keep } = doors;
+  const { key } = card;
+
+  useReplyDrawnCount(listed.item.thread);
+
+  useEffect(() => {
+    keep(key, handle.current ?? undefined);
+
+    return () => keep(key, undefined);
+  }, [key, keep]);
+
+  const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
+    ?.writer;
+
+  if (writer === undefined) return null;
+
+  const { item, task, holder } = thread;
+  const names = task === undefined ? [holderName(holder)] : [task.name, thread.agentName];
+
+  const foot = thread.composes ? (
+    <ThreadComposer
+      item={item}
+      answer={answer}
+      agentName={thread.agentName}
+      place={{
+        workspaceId: thread.workspaceId,
+        taskId: task?.id,
+        repository: holderRepository(holder),
+      }}
+      doors={thread.askDoors}
+      askInThread={thread.asking !== undefined}
+      inCard
+    />
+  ) : undefined;
+
+  return thread.withPictures(
+    <>
+      <SwipeCard
+        ref={handle}
+        label={thread.title}
+        right={{
+          title: FOCUS_WORDS.DONE,
+          detail: DONE_DETAIL[deckDone(card).kind],
+          glyph: GLYPH.CHECK,
+        }}
+        left={LEFT_FACE}
+        onCommit={(side) => doors.committed(card, side)}
+        onGone={() => doors.gone(key)}
+        style={CARD_STYLE}
+        testID="focus-card"
+      >
+        <CatchUpFace>
+          <CatchUpCard
+            pill={{ writer, names }}
+            messages={thread.messages}
+            newFrom={catchUpNewFrom(item, readerId)}
+            older={olderLine(thread.older, thread.carried)}
+            asking={thread.asking}
+            foot={foot}
+            {...thread.drawing}
+          />
+        </CatchUpFace>
+      </SwipeCard>
+      {thread.reacting.sheet}
+    </>,
+  );
+}
+
+function FocusTaskDeckCard({
+  card,
+  doors,
+}: {
+  readonly card: FocusTaskCard;
+  readonly doors: CardDoors;
+}) {
+  const { listed, readerId } = useInboxThread(card.item.id);
+
+  if (listed === undefined) return null;
+
+  return <FocusThreadCard card={card} listed={listed} readerId={readerId} doors={doors} />;
+}
+
+function FocusManagerDeckCard({
+  card,
+  doors,
+}: {
+  readonly card: FocusManagerCard;
+  readonly doors: CardDoors;
+}) {
+  const handle = useRef<SwipeCardHandle>(null);
+  const { keep } = doors;
+  const { key } = card;
+  const { agentId, rootId } = card.thread;
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const pictureOf = useMemberPictures();
+  const manager = useAgentRow(agentId);
+  const openLink = useOpenLink(manager?.workspaceId);
+  const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
+  const chat = useQuery({ ...appStateQuery, select: chatSelect }).data?.rows;
+  const threadSelect = useMemo(() => selectManagerChatThread(agentId, rootId), [agentId, rootId]);
+  const threadRead = useQuery({ ...appStateQuery, select: threadSelect }).data?.rows;
+
+  useEffect(() => {
+    keep(key, handle.current ?? undefined);
+
+    return () => keep(key, undefined);
+  }, [key, keep]);
+
+  const thread = useMemo(
+    () => cardThreadOf(card.thread, chat?.messages, threadRead, readerId),
+    [card.thread, chat?.messages, threadRead, readerId],
+  );
+
+  const name = thread.managerTitle ?? UNNAMED_MANAGER;
+
+  const writer = useMemo(
+    () => ({
+      name,
+      agent: true,
+      manager:
+        thread.managerFace === null ? undefined : { face: thread.managerFace, working: false },
+    }),
+    [name, thread.managerFace],
+  );
+
+  const messages = useMemo(
+    () =>
+      [thread.root, ...thread.replies].map((message) => managerMessage(message, writer, pictureOf)),
+    [thread.root, thread.replies, writer, pictureOf],
+  );
+
+  const asked = card.asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
+
+  const foot =
+    asked === undefined ? (
+      <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
+    ) : (
+      <ManagerAskBox
+        key={asked.item.id}
+        agentId={agentId}
+        root={rootId}
+        itemId={asked.item.id}
+        agentName={name}
+        press={null}
+      />
+    );
+
+  return (
+    <SwipeCard
+      ref={handle}
+      label={name}
+      right={{
+        title: FOCUS_WORDS.DONE,
+        detail: DONE_DETAIL[deckDone(card).kind],
+        glyph: GLYPH.CHECK,
+      }}
+      left={LEFT_FACE}
+      onCommit={(side) => doors.committed(card, side)}
+      onGone={() => doors.gone(key)}
+      style={CARD_STYLE}
+      testID="focus-card"
+    >
+      <CatchUpFace>
+        <CatchUpCard
+          pill={{ writer, names: [name] }}
+          messages={messages}
+          foot={foot}
+          repository={manager?.repository ?? null}
+          onOpenLink={openLink}
+        />
+      </CatchUpFace>
+    </SwipeCard>
+  );
+}
+
+function FocusDeckCard({ card, doors }: { readonly card: FocusCard; readonly doors: CardDoors }) {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) return <FocusTaskDeckCard card={card} doors={doors} />;
+
+  return <FocusManagerDeckCard card={card} doors={doors} />;
+}
+
+function FocusBar({
+  menu,
+  subject,
+  subtitle,
+}: {
+  readonly menu: BarMenu | undefined;
+  readonly subject: readonly BarFootItem[];
+  readonly subtitle: string | undefined;
+}) {
+  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
+  const showSidebar = useShowSidebarAct();
+
+  return (
+    <>
+      {regular ? (
+        <StackColumnBar
+          bar={{
+            title: FOCUS_WORDS.TITLE,
+            lead: showSidebar === undefined ? [] : [showSidebar],
+            menu,
+            acts: subject,
+          }}
+        />
+      ) : (
+        <InboxFeedBar menu={menu} subject={subject} />
+      )}
+      {subtitle === undefined ? null : <StackSubtitle words={subtitle} leading />}
+    </>
+  );
+}
+
+function FocusToolbar({
+  onSkip,
+  onDone,
+}: {
+  readonly onSkip: () => void;
+  readonly onDone: () => void;
+}) {
+  const colors = useColors();
+
+  return (
+    <Stack.Toolbar placement="bottom">
+      <Stack.Toolbar.Button accessibilityLabel={FOCUS_WORDS.SKIP} onPress={onSkip}>
+        {FOCUS_WORDS.SKIP}
+      </Stack.Toolbar.Button>
+      <Stack.Toolbar.Spacer />
+      <Stack.Toolbar.Button
+        {...barPress(BAR_PRESS_LOOK.PROMINENT, colors)}
+        accessibilityLabel={FOCUS_WORDS.DONE}
+        onPress={onDone}
+      >
+        {FOCUS_WORDS.DONE}
+      </Stack.Toolbar.Button>
+    </Stack.Toolbar>
+  );
+}
+
+function slotKeys(keys: readonly (string | undefined)[]): readonly string[] {
+  const shown = keys.filter((key) => key !== undefined);
+
+  return shown.filter((key, at) => shown.lastIndexOf(key) === at);
+}
+
+export function InboxFocus({
+  held,
+  menu,
+}: {
+  readonly held: InboxHeld;
+  readonly menu: BarMenu | undefined;
+}) {
+  const shown = useInboxFeed(held.agent);
+  const acts = useInboxActs();
+  const markAgent = useMarkAgent();
+  const now = useMinute();
+  const barRoom = useBarRoom();
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
+  const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
+  const [place, setPlace] = useState<DeckPlace>(DECK_START);
+  const [leaving, setLeaving] = useState<string | undefined>(undefined);
+  const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(new Map());
+  const [undo, setUndo] = useState<string | undefined>(undefined);
+  const [tally, setTally] = useState<CatchUpTally>(NO_TALLY);
+  const handles = useRef(new Map<string, SwipeCardHandle>());
+
+  const landed =
+    shown.standing !== HELD_STANDING.NEVER && shown.standing !== HELD_STANDING.NEVER_FAILED;
+
+  const cards = useMemo(() => deckCards(shown.entries), [shown.entries]);
+  const view = deckView(deck, landed ? cards : [], place, now);
+
+  if (view.deck !== deck) setDeck(view.deck);
+
+  const byKey = new Map(cards.map((card) => [card.key, card] as const));
+  const { current, remaining, at } = view;
+  const next = remaining.length > 1 ? remaining[(at + 1) % remaining.length]?.key : undefined;
+
+  const keep = useCallback((key: string, card: SwipeCardHandle | undefined) => {
+    if (card === undefined) handles.current.delete(key);
+    else handles.current.set(key, card);
+  }, []);
+
+  const gone = useCallback((key: string) => {
+    setLeaving((was) => (was === key ? undefined : was));
+    setRounds((was) => new Map(was).set(key, (was.get(key) ?? 0) + 1));
+  }, []);
+
+  const committed = (card: FocusCard, side: SwipeSide) => {
+    setLeaving(card.key);
+
+    if (side === SWIPE_SIDE.LEFT) {
+      setPlace(deckStep(remaining, at, 1) ?? DECK_START);
+      setUndo(card.key);
+      setTally((was) => ({ ...was, skipped: was.skipped + 1 }));
+
+      return;
+    }
+
+    setUndo(undefined);
+    setTally((was) => ({ ...was, done: was.done + 1 }));
+    setDeck((was) => deckHandled(was, card));
+    const done = deckDone(card);
+
+    if (done.kind === DECK_DONE.READ && done.thread !== undefined) {
+      markAgent({
+        agentId: done.thread.agentId,
+        readMark: READ_MARK.READ,
+        thread: done.thread.rootId,
+      });
+    }
+
+    const went =
+      done.kind === DECK_DONE.RESOLVE ? acts.resolveMany(done.items) : acts.readEach(done.items);
+
+    void went.then((landedWrite) => {
+      if (landedWrite) return;
+      setDeck((was) => deckUnhandled(was, card));
+      setTally((was) => ({ ...was, done: Math.max(0, was.done - 1) }));
+      setPlace({ key: card.key, index: 0 });
+    });
+  };
+
+  const doors: CardDoors = { keep, committed, gone };
+
+  const press = (side: SwipeSide) => {
+    if (current === undefined) return;
+
+    void handles.current.get(current.key)?.commit(side);
+  };
+
+  if (!landed) {
+    return (
+      <>
+        <FocusBar menu={menu} subject={[]} subtitle={undefined} />
+        <Screen>
+          {inboxNotRead(shown) ?? (
+            <EmptyState title={FOCUS_WORDS.READING} symbol={GLYPH.ACTIVITY} loading />
+          )}
+        </Screen>
+      </>
+    );
+  }
+
+  const slots = slotKeys([next, current?.key, leaving]);
+  const front = current === undefined ? undefined : byKey.get(current.key);
+  const onSkip = () => press(SWIPE_SIDE.LEFT);
+  const onDone = () => press(SWIPE_SIDE.RIGHT);
+  const undoAt = remaining.findIndex((card) => card.key === undo);
+  const undoable = undo !== undefined && undoAt !== -1 && current?.key !== undo;
+
+  const onUndo = () => {
+    if (!undoable) return;
+    setPlace({ key: undo, index: undoAt });
+    setUndo(undefined);
+    setTally((was) => ({ ...was, skipped: Math.max(0, was.skipped - 1) }));
+  };
+
+  const subject: readonly BarFootItem[] = [
+    ...(undoable ? [{ label: FOCUS_WORDS.UNDO, onPress: onUndo }] : []),
+    ...(front === undefined ? [] : [focusLater(front, held.later, readerId)]),
+  ];
+
+  const footActs =
+    front === undefined || APP_SIDEBAR
+      ? []
+      : [
+          { label: FOCUS_WORDS.SKIP, onPress: onSkip },
+          { label: FOCUS_WORDS.DONE, onPress: onDone, primary: true },
+        ];
+
+  return (
+    <>
+      <FocusBar
+        menu={menu}
+        subject={subject}
+        subtitle={current === undefined ? undefined : focusPlace(at, remaining.length)}
+      />
+      {front === undefined || !APP_SIDEBAR ? null : (
+        <FocusToolbar onSkip={onSkip} onDone={onDone} />
+      )}
+      <CatchUpDeck
+        barRoom={barRoom}
+        underBars
+        acts={footActs}
+        end={
+          <CatchUpEnd
+            title={FOCUS_WORDS.CAUGHT_UP}
+            description={catchUpTally(tally) ?? INBOX_FEED_EMPTY.CAUGHT_UP_LINE}
+            symbol={GLYPH.CHECK}
+            shown={current === undefined}
+          />
+        }
+        testID="focus-deck"
+      >
+        {slots.map((key) => {
+          const card = byKey.get(key);
+
+          return (
+            <CatchUpSlot key={key} front={key === current?.key && key !== leaving}>
+              {card === undefined ? null : (
+                <FocusDeckCard key={rounds.get(key) ?? 0} card={card} doors={doors} />
+              )}
+            </CatchUpSlot>
+          );
+        })}
+      </CatchUpDeck>
+    </>
+  );
+}

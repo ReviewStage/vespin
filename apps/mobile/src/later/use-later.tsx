@@ -101,6 +101,7 @@ export interface Later {
   readonly holds: (subject: LaterSubject) => boolean;
   readonly messageGroup: (subject: LaterSubject) => LongPressGroup;
   readonly threadMenu: (item: LaterThread | InboxItem) => LaterMenu;
+  readonly subjectMenu: (subject: LaterSubject) => LaterMenu;
   readonly clearDue: (on: (subject: LaterKnownSubject) => boolean) => boolean;
   readonly marked: (subject: LaterSubject) => MessageReminded | undefined;
   readonly rowMenu: (
@@ -250,6 +251,10 @@ export function useLater(): Later {
 
         return laterMenu(subject, on(subject));
       },
+      subjectMenu: (subject) =>
+        standingHolds(held.standing)
+          ? laterMenu(subject, on(subject))
+          : { ...laterMenu(undefined, undefined), disabled: true },
       clearDue: (matches) => {
         const due = rows.filter(
           (row) => row.remindAt !== null && isDue(row, now) && matches(row.subject),
