@@ -7,12 +7,19 @@ import {
 import {
   fresherThreadSummary,
   newestReaderThread,
+  type PendingThreadReply,
 } from "@repo/features/manager-chat-thread-summary";
-import { CHAT_THREAD_WORDS, type ManagerChatLine } from "@repo/features/manager-chat-view";
+import {
+  CHAT_RUN_ALONE,
+  CHAT_THREAD_WORDS,
+  type ManagerChatLine,
+} from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import { chatMessageOfRow } from "@repo/features/messages-live";
 import type { NewLineMark } from "@repo/features/new-line-model";
-import type { AppStateSnapshot } from "@repo/host/app-state";
+import type { AppHostRead, AppStateSnapshot } from "@repo/host/app-state";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
+import { type POOL_KIND, type PoolKindRows, type PoolRow, UNSEQUENCED } from "@repo/host/pool-rows";
 import { SlackThreadMark, STATUS_TONE, ThreadReplies, ThreadRule } from "@repo/ui";
 import type { ConversationPlace } from "@repo/ui/conversation";
 import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
@@ -22,7 +29,12 @@ import { ACTOR_SIZE, ActorMark } from "../actor-ref.js";
 import { useThreadDrafted } from "../composer-drafts.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { usePerson } from "../member-directory.js";
-import { selectManagerChat, selectManagerChatThread, useAppStateSlice } from "../use-app-state.js";
+import {
+  selectManagerChat,
+  selectManagerChatThread,
+  selectPoolThread,
+  useAppStateSlice,
+} from "../use-app-state.js";
 import { useChatAsks, useThreadMark, useThreadReplies } from "./manager-chat-ask.js";
 import { useOpenLink } from "./use-open-link.js";
 
@@ -62,12 +74,24 @@ function replierFaces(
   );
 }
 
+type PooledMessage = PoolKindRows[typeof POOL_KIND.MESSAGE];
+
+function poolThreadRowsOf(
+  held: AppHostRead<readonly PoolRow[]> | undefined,
+): readonly PooledMessage[] | undefined {
+  if (held?.rows === undefined) return undefined;
+
+  // SAFETY: LIVE_READ.POOL_THREAD holds pooled message rows for that agent and thread root.
+  return held.rows as readonly PooledMessage[];
+}
+
 function useFresherSummary(
   agentId: string,
   root: string,
   summary: ManagerChatThreadSummary | undefined,
   live: boolean,
   open: boolean,
+  poolOpenSummary: ManagerChatThreadSummary | undefined,
 ): ManagerChatThreadSummary | undefined {
   const select = useMemo(() => selectManagerChatThread(agentId, root), [agentId, root]);
   const held = useAppStateSlice(select);
@@ -86,14 +110,19 @@ function useFresherSummary(
     if (summary === undefined) return summary;
     const following = open && held?.kept !== true ? held?.rows : undefined;
 
-    return fresherThreadSummary(summary, { live, thread, open: following?.root?.thread });
-  }, [summary, live, held, thread, open]);
+    return fresherThreadSummary(summary, {
+      live,
+      thread,
+      open: following?.root?.thread ?? poolOpenSummary,
+    });
+  }, [summary, live, held, thread, open, poolOpenSummary]);
 }
 
 export function ThreadSummary({
   agentId,
   root,
   replies,
+  sending,
   summary,
   live = false,
   face,
@@ -103,23 +132,87 @@ export function ThreadSummary({
   root: string;
   agentId: string;
   replies: readonly ManagerChatLine[] | undefined;
+  sending?: readonly PendingThreadReply[] | undefined;
   summary?: ManagerChatThreadSummary | undefined;
   live?: boolean | undefined;
   face: ManagerFaceValue | undefined;
   open: boolean;
   onOpen: () => void;
 }): ReactNode {
-  const answered = replies ?? NO_REPLIES;
-  const fresh = useFresherSummary(agentId, root, summary, live, open);
+  const poolSelect = useMemo(() => selectPoolThread(agentId, root), [agentId, root]);
+  const poolHeld = useAppStateSlice(poolSelect);
 
-  const ids =
-    answered.length === 0 && fresh !== undefined
-      ? fresh.asked
-      : answered.map(({ message }) => message.id);
+  const { poolReplies, poolPending, poolOpenSummary } = useMemo(() => {
+    const rows = poolThreadRowsOf(poolHeld);
+
+    if (rows === undefined) {
+      return {
+        poolReplies: NO_REPLIES,
+        poolPending: undefined,
+        poolOpenSummary: undefined,
+      };
+    }
+
+    const sequenced: ManagerChatLine[] = [];
+    const pending: PendingThreadReply[] = [];
+    let rootSummary: ManagerChatThreadSummary | undefined;
+
+    for (const row of rows) {
+      if (row.agentId === null) continue;
+
+      if (row.seq === UNSEQUENCED) {
+        if (row.threadRoot !== root || row.refused !== undefined) continue;
+        pending.push({
+          clientKey: row.clientKey ?? row.id,
+          sentAt: row.createdAt,
+          ...(row.userId === null ? undefined : { sentBy: row.userId }),
+          ...(row.name === null ? undefined : { authorName: row.name }),
+        });
+        continue;
+      }
+
+      if (row.chatId === root && open && poolHeld?.kept !== true) {
+        rootSummary = chatMessageOfRow(row).thread;
+      }
+
+      if (row.threadRoot === root) {
+        sequenced.push({ message: chatMessageOfRow(row), place: CHAT_RUN_ALONE });
+      }
+    }
+
+    return {
+      poolReplies: sequenced.toSorted((one, other) => one.message.seq - other.message.seq),
+      poolPending: pending.length === 0 ? undefined : pending,
+      poolOpenSummary: rootSummary,
+    };
+  }, [poolHeld, root, open]);
+
+  const answered = useMemo(() => {
+    const base = replies ?? NO_REPLIES;
+
+    if (poolReplies.length === 0) return base;
+
+    if (base.length === 0) return poolReplies;
+    const seen = new Set(base.map(({ message }) => message.id));
+
+    return [...base, ...poolReplies.filter(({ message }) => !seen.has(message.id))];
+  }, [replies, poolReplies]);
+
+  const pending = useMemo(() => {
+    if (poolPending === undefined) return sending;
+
+    if (sending === undefined || sending.length === 0) return poolPending;
+
+    return [...sending, ...poolPending];
+  }, [sending, poolPending]);
+
+  const fresh = useFresherSummary(agentId, root, summary, live, open, poolOpenSummary);
+
+  const ids = [...new Set([...answered.map(({ message }) => message.id), ...(fresh?.asked ?? [])])];
 
   const messages = [root, ...ids];
   const mark = useThreadMark(agentId, messages);
-  const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh);
+  const { count, lastAt, repliers } = useThreadReplies(root, answered, fresh, pending);
   const drafted = useThreadDrafted(agentId, root) && !open;
 
   if (count === 0 && !drafted && mark?.tone !== STATUS_TONE.ATTENTION) return null;

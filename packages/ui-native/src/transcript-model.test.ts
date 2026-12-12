@@ -515,3 +515,97 @@ describe("a message another agent sent into an agent's transcript", () => {
     expect(sentByAgentIds(items)).toEqual([sender]);
   });
 });
+
+describe("pending thread replies in a Manager's chat and thread", () => {
+  it("shows 1 reply on the parent message and thread rule immediately while sending, avoids double-counting once confirmed, and rolls back when refused", () => {
+    const root = said(10);
+    const pendingKey = "pending-thread-reply-1";
+
+    const sending = [
+      {
+        clientKey: pendingKey,
+        text: "On it.",
+        sentAt: 5_000,
+        threadRoot: root.id,
+        sentBy: ANSWERER.userId,
+      },
+    ];
+
+    const confirmed: ManagerChatLiveMessage = {
+      ...said(11),
+      clientKey: pendingKey,
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "On it.",
+      threadRoot: root.id,
+      createdAt: 5_100,
+    };
+
+    const chatWith = (
+      messages: readonly ManagerChatLiveMessage[],
+      going:
+        | typeof sending
+        | readonly ((typeof sending)[number] & {
+            readonly refused: { readonly failure: "unanswered" };
+          })[],
+    ) => {
+      const view = managerChatView(messages, [], { running: undefined, sending: going });
+
+      return managerChatItems(view, [], {
+        writing: false,
+        readerId: ANSWERER.userId,
+        readerName: ANSWERER.name,
+        toggles: NO_TOGGLES,
+        now: 6_000,
+        pullRequests: [],
+        sending: going,
+      }).filter((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+    };
+
+    const threadRuleWith = (
+      messages: readonly ManagerChatLiveMessage[],
+      going:
+        | typeof sending
+        | readonly ((typeof sending)[number] & {
+            readonly refused: { readonly failure: "unanswered" };
+          })[],
+    ) => {
+      const view = managerChatView(messages, [], { running: undefined, sending: going });
+
+      return managerThreadItems(view, root.id, [], {
+        writing: false,
+        readerId: ANSWERER.userId,
+        readerName: ANSWERER.name,
+        toggles: NO_TOGGLES,
+        now: 6_000,
+        pullRequests: [],
+        sending: going,
+      })?.find(
+        (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.RULE }> =>
+          item.kind === TRANSCRIPT_ITEM.RULE && item.look === undefined,
+      );
+    };
+
+    const pendingMark = threadOf(chatWith([root], sending), 10);
+    expect(pendingMark?.replies).toBe(1);
+    expect(pendingMark?.words).toBe("1 reply");
+    expect(pendingMark?.repliers.map(({ userId }) => userId)).toEqual([ANSWERER.userId]);
+    expect(threadRuleWith([root], sending)?.words).toBe("1 reply");
+
+    const echoedMark = threadOf(chatWith([confirmed, root], sending), 10);
+    expect(echoedMark?.replies).toBe(1);
+    expect(echoedMark?.words).toBe("1 reply");
+    expect(threadRuleWith([confirmed, root], sending)?.words).toBe("1 reply");
+
+    const refused = sending.map((line) => ({
+      ...line,
+      refused: { failure: "unanswered" as const },
+    }));
+
+    const refusedMark = threadOf(chatWith([root], refused), 10);
+    expect(refusedMark?.replies).toBe(0);
+    expect(refusedMark?.words).toBe("");
+    expect(threadRuleWith([root], refused)).toBeUndefined();
+  });
+});

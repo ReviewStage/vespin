@@ -40,7 +40,10 @@ import {
   threadRootOf,
   withThreadReplies,
 } from "@repo/features/manager-chat-thread-read";
-import { newestChatPage } from "@repo/features/manager-chat-thread-summary";
+import {
+  newestChatPage,
+  type PendingThreadReply,
+} from "@repo/features/manager-chat-thread-summary";
 import {
   CHAT_LANDING,
   CHAT_RUN_ALONE,
@@ -262,6 +265,7 @@ interface ChatDoors {
 
 interface ChatThreadDoors {
   readonly replies: ReadonlyMap<string, readonly ManagerChatLine[]>;
+  readonly sending?: ReadonlyMap<string, readonly PendingThreadReply[]> | undefined;
   readonly open: string | undefined;
   readonly onOpen: (root: string) => void;
   readonly live: ReadonlySet<string>;
@@ -297,6 +301,7 @@ function threadOf(message: ManagerChatLiveMessage, doors: ChatDoors): RowThread 
         agentId={doors.agentId}
         root={root}
         replies={thread.replies.get(root)}
+        sending={thread.sending?.get(root)}
         summary={message.threadRoot === null ? message.thread : undefined}
         live={thread.live.has(root)}
         face={doors.manager.face}
@@ -885,12 +890,30 @@ function threadRowsOf(
       ? [{ ...first, place: { ...first.place, opens: true } }, ...rest]
       : sent;
 
+  const confirmedKeys = new Set(
+    laid.flatMap((row) =>
+      row.kind === CHAT_ROW.MESSAGE
+        ? [
+            row.line.message.id,
+            ...(row.line.message.clientKey === "" ? [] : [row.line.message.clientKey]),
+          ]
+        : [],
+    ),
+  );
+
+  const pendingCount = going.filter(
+    (row) =>
+      row.kind === CHAT_ROW.SENDING &&
+      row.line.state === SENT_LINE_STATE.PENDING &&
+      !confirmedKeys.has(row.line.clientKey),
+  ).length;
+
   return [
     messageRowOf(root),
     {
       kind: CHAT_ROW.RULE,
       key: RULE_KEY,
-      count: laid.filter((row) => row.kind !== CHAT_ROW.QUIET).length,
+      count: laid.filter((row) => row.kind !== CHAT_ROW.QUIET).length + pendingCount,
     },
     ...withGapRows(laid, gaps),
     ...going,
@@ -1432,6 +1455,28 @@ function ManagerChatTabBody({
   const live = useMemo(() => newestChatPage(chat?.messages), [chat?.messages]);
   const place = useChatPlace();
 
+  const sendingByRoot = useMemo(() => {
+    const byRoot = new Map<string, PendingThreadReply[]>();
+
+    for (const message of chatBox.sending) {
+      if (message.threadRoot === undefined || message.refused !== undefined) continue;
+      const sentBy = message.sentBy ?? control.me;
+
+      const item: PendingThreadReply = {
+        clientKey: message.clientKey,
+        sentAt: message.sentAt,
+        ...(sentBy === undefined ? undefined : { sentBy }),
+      };
+
+      const held = byRoot.get(message.threadRoot);
+
+      if (held === undefined) byRoot.set(message.threadRoot, [item]);
+      else held.push(item);
+    }
+
+    return byRoot;
+  }, [chatBox.sending, control.me]);
+
   const doors = useMemo(
     () =>
       opener === undefined
@@ -1441,12 +1486,13 @@ function ManagerChatTabBody({
             markUnread,
             thread: {
               replies: view.threads,
+              sending: sendingByRoot,
               open: opener.open,
               onOpen: (root: string) => opener.onOpen({ agentId: agent.id, root }),
               live,
             },
           },
-    [chatBox.doors, view.threads, opener, markUnread, live, agent.id],
+    [chatBox.doors, view.threads, sendingByRoot, opener, markUnread, live, agent.id],
   );
 
   const ended =
