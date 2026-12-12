@@ -4,6 +4,7 @@ import { SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 export const REPOSITORY_SANDBOX_CONTRACT = {
   PATH: {
     WORKSPACE: "/workspace",
+    SEED: "/seed",
     CHECKOUT: CLOUD_CHECKOUT_PATH,
     CHECKOUT_RECORD: `${SANDBOX_STATE_FOLDER}/repository`,
     SETUP_LOG: "/tmp/vespin-setup.log",

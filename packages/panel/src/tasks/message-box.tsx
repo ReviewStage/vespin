@@ -1,9 +1,6 @@
-import {
-  type AgentAttachment,
-  isUploadedAttachment,
-  type UploadedAttachment,
-} from "@repo/features/agent-wire";
-import { fileMarker, fileMarkers } from "@repo/features/file-marker";
+import { isUploadedAttachment, type UploadedAttachment } from "@repo/features/agent-wire";
+import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
+import { fileMarker, fileMarkers, writtenMarkers } from "@repo/features/file-marker";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { pasteCutWords } from "@repo/features/words";
 import {
@@ -49,7 +46,7 @@ import {
 import { ActionMenu, type MenuEntry } from "../desktop/action-menu.js";
 import { failureShown, unreadShown } from "../failure-report.js";
 import type { KeystrokeSpanName } from "../panel-spans.js";
-import { useSteadyDoor, useSteadyDoors, useSteadyList } from "../steady-door.js";
+import { useSteadyDoor, useSteadyDoors } from "../steady-door.js";
 import {
   type AttachedFiles,
   type AttachedFilesOptions,
@@ -62,7 +59,7 @@ import {
   type AttachPicker,
   attachmentRow,
 } from "./attach-files-button.js";
-import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
+import { attachmentChips } from "./attached-file-chips.js";
 import { type BoxWords, useWordsOf } from "./box-words.js";
 import { ComposerField, type ComposerFieldFiles } from "./composer-field.js";
 import { type ComposerPickers, useComposerPickers } from "./composer-pickers.js";
@@ -145,7 +142,7 @@ interface MessageBoxOptions<Uploaded extends UploadedAttachment = never> extends
 interface Drawn<Uploaded extends UploadedAttachment> {
   readonly options: MessageBoxOptions<Uploaded>;
   readonly words: BoxWords;
-  readonly inWords: BoxFiles<Uploaded>;
+  readonly inWords: BoxFiles;
   readonly module: DescriptionEditorModule | undefined;
   readonly pickers: ComposerPickers;
   readonly takesFocus: boolean;
@@ -311,8 +308,7 @@ export function ComposerActions({ children }: { children: ReactNode }): React.JS
   );
 }
 
-interface BoxFiles<Uploaded extends UploadedAttachment> {
-  readonly beside: readonly (AgentAttachment | Uploaded)[];
+interface BoxFiles {
   readonly field: ComposerFieldFiles | undefined;
   readonly viewer: ReactNode;
 }
@@ -327,17 +323,16 @@ function useBoxFiles<Uploaded extends UploadedAttachment>(
   takes: boolean,
   words: BoxWords,
   files: AttachedFiles<Uploaded>,
-): BoxFiles<Uploaded> {
+): BoxFiles {
   const { attachments } = files;
   const chips = attachmentChips(attachments);
   const markers = useWordsOf(words, (text) => (takes ? markersOf(text) : ""));
   const shown = useWordFiles(chips, markers);
   const names = useMemo(() => new Set(attachments.map((file) => file.name)), [attachments]);
 
-  if (!takes) return { beside: attachments, field: undefined, viewer: null };
+  if (!takes) return { field: undefined, viewer: null };
 
   return {
-    beside: attachments.filter((_, at) => shown.beside.some((chip) => chip === chips[at])),
     field: {
       names,
       chip: shown.chip,
@@ -366,6 +361,33 @@ function useBoxFiles<Uploaded extends UploadedAttachment>(
     },
     viewer: shown.viewer,
   };
+}
+
+function useHeldChipped<Uploaded extends UploadedAttachment>(
+  takes: boolean,
+  editor: RefObject<ComposerEditorHandle | undefined>,
+  words: BoxWords,
+  files: AttachedFiles<Uploaded>,
+  refuse: (words: string) => void,
+  stands: readonly unknown[],
+): void {
+  const latest = useRef({ takes, words, files, refuse });
+  latest.current = { takes, words, files, refuse };
+
+  useEffect(() => {
+    const { takes, words, files, refuse } = latest.current;
+    const handle = editor.current;
+
+    if (!takes || handle === undefined) return;
+    const marked = new Set(writtenMarkers(words.get()).map((marker) => marker.name));
+    const unmarked = files.now().filter((file) => !marked.has(file.name));
+
+    if (unmarked.length === 0) return;
+
+    if (handle.markEnd().insertFiles(unmarked.map((file) => file.name))) return;
+    files.set(files.now().filter((file) => !unmarked.includes(file)));
+    refuse(unmarked.map((file) => ATTACHMENT_REFUSAL.NO_ROOM(file.name)).join(" "));
+  }, [editor, ...stands]);
 }
 
 function BoxFoot({
@@ -469,6 +491,11 @@ export function useMessageBox<Uploaded extends UploadedAttachment = never>(
   });
 
   const inWords = useBoxFiles(takesFiles, words, files);
+  useHeldChipped(takesFiles, editor, words, files, (refused) => say(SAID.FILE, refused), [
+    bundle.data,
+    options.pooledAs,
+    files.attachments,
+  ]);
   const { placeholder, keywords = NO_KEYWORDS, ...picked } = options;
 
   const pickers = useComposerPickers({
@@ -564,18 +591,6 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
   const dictateStart = useSteadyDoor(dictation.start);
   const steady = useSteadyDoors({ send, stop, talk });
   const attach = useSteadyDoor(files.attach);
-  const beside = useSteadyList(inWords.beside);
-  const besideChips = useMemo(() => attachmentChips(beside), [beside]);
-
-  const removeBeside = useSteadyDoor(
-    held
-      ? undefined
-      : (index: number) => {
-          const file = beside[index];
-
-          if (file !== undefined) files.remove(files.attachments.indexOf(file));
-        },
-  );
 
   const offers: readonly OverflowOffer[] = [
     ...(takesFiles
@@ -624,16 +639,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
       onSubmit={options.onSubmit}
     >
       {head}
-      <ComposerBody
-        files={
-          takesFiles ? (
-            <>
-              <AttachedFileChips files={besideChips} onRemove={removeBeside} />
-              {inWords.viewer}
-            </>
-          ) : undefined
-        }
-      >
+      <ComposerBody>
         <BoxField
           box={box}
           onEnter={() => {
@@ -641,6 +647,7 @@ export function MessageBox<Uploaded extends UploadedAttachment = never>({
           }}
         />
       </ComposerBody>
+      {takesFiles ? inWords.viewer : null}
       <BoxFoot
         words={words}
         limit={options.maxLength}

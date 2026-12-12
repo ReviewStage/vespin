@@ -18,7 +18,9 @@ import {
   INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
+  INBOX_WIRE_VERSION,
   type InboxAskStatus,
+  type InboxItem,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -31,10 +33,12 @@ import { TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test, vi } from "vitest";
+import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { useDraftsOwner } from "../composer-drafts.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
-import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
+import { settleWindow } from "../testing/app-window.js";
+import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
@@ -712,10 +716,34 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   });
 
   assert.deepEqual(marked(), { struck: ["B"], added: ["C"] }, document.body.innerHTML);
+  assert.ok(dialog?.querySelector(".ui-edit-history-meta [data-actor-ref]") !== null);
+  assert.ok(dialog?.textContent?.includes(CHAT_EDIT_WORDS.HISTORY_CURRENT));
 
-  const newest = document.activeElement;
+  const fullButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_FULL,
+  );
 
-  assert.ok(newest instanceof HTMLElement && newest.closest(".ui-edit-history-version") !== null);
+  assert.ok(fullButton !== undefined);
+  await act(async () => fullButton.click());
+  await settle();
+  assert.deepEqual(
+    { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
+    { struck: [], added: [], words: "Edit test C" },
+  );
+
+  const diffButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_DIFF,
+  );
+
+  assert.ok(diffButton !== undefined);
+  await act(async () => diffButton.click());
+  await settle();
+  assert.deepEqual(marked(), { struck: ["B"], added: ["C"] });
+
+  const newest = dialog?.querySelector<HTMLElement>(".ui-edit-history-version button");
+
+  assert.ok(newest !== null && newest !== undefined);
+  newest.focus();
   await act(async () =>
     newest.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
   );
@@ -724,6 +752,12 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   assert.deepEqual(
     { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
     { struck: [], added: [], words: "Edit test B" },
+  );
+  assert.equal(
+    [...(dialog?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_FULL,
+    ),
+    undefined,
   );
 });
 
@@ -798,4 +832,144 @@ test("a connection's call a member answered stands while its turn works, a follo
 
   await draw(working(turnOf(second, 3_000, TURN_STATUS.RUNNING), []));
   assert.ok(!(container.textContent ?? "").includes("search_threads"), container.textContent ?? "");
+});
+
+test("a thread's box the reader is typing in keeps focus as an ask arrives, is replaced, and settles, and one they left takes none", async () => {
+  installScrollIntoView();
+
+  const manager: AgentSummary = { ...FAILED_BOOT, status: AGENT_STATUS.COMPLETED };
+
+  const root = kept("0b7c1f52-9e1a-4f43-a7f6-0d4c8e2a9b10", "a1b2c3d4", 1, {
+    text: "Cut the release tonight?",
+  });
+
+  handState(
+    { [SYNC_FAMILY.MESSAGES.switch]: true },
+    {
+      syncApplied: [SYNC_FAMILY.MESSAGES.switch],
+      [LIVE_READ.POOL_ROWS]: {
+        [POOL_KIND.MESSAGE]: { [POOL_INDEX.CHAT]: { [MANAGER]: { rows: [] } } },
+      },
+      [LIVE_READ.POOL_THREAD]: { [MANAGER]: { a1b2c3d4: { rows: [root] } } },
+    },
+  );
+  pushedTranscripts(() => [
+    { messages: [], cursor: "0:0", status: AGENT_STATUS.COMPLETED, title: null },
+  ]);
+
+  const asked: InboxItem = {
+    id: ASKED_ITEM_ID,
+    agentId: MANAGER,
+    key: "a1b2c3d4",
+    revision: 1,
+    version: INBOX_WIRE_VERSION,
+    title: "Cut the release tonight?",
+    needsReply: true,
+    status: INBOX_STATUS.OPEN,
+    thread: [
+      {
+        id: "7a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Cut the release tonight?",
+        ask: {
+          type: INBOX_ASK.DECIDE,
+          status: INBOX_ASK_STATUS.OPEN,
+          options: [{ label: "Cut it" }],
+        },
+        createdAt: 2_000,
+      },
+    ],
+    postedAt: 2_000,
+    updatedAt: 2_000,
+  };
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+  const control = agentsControl({ agents: [manager], me: "user-dana" });
+
+  function WithAsks({
+    byMessage,
+    children,
+  }: {
+    byMessage: ReadonlyMap<string, InboxItem>;
+    children?: ReactNode;
+  }): ReactNode {
+    useDraftsOwner(undefined);
+
+    const inbox = useTaskInbox({
+      taskId: undefined,
+      agentId: MANAGER,
+      shown: false,
+      waiting: false,
+      readerId: "user-dana",
+      agents: control,
+    });
+
+    const asks: ManagerAsks = {
+      byMessage,
+      inbox,
+      agents: control,
+      readerId: "user-dana",
+      workspaceId: "workspace-1",
+      onResolve: () => undefined,
+    };
+
+    return createElement(ManagerAsksProvider, { value: asks }, children);
+  }
+
+  const draw = async (byMessage: ReadonlyMap<string, InboxItem>) => {
+    await act(async () =>
+      rendered.render(
+        withQueryClient(
+          createElement(
+            WithAsks,
+            { byMessage },
+            createElement(ManagerThreadBox, {
+              agent: manager,
+              control,
+              shown: false,
+              root: "a1b2c3d4",
+              messages: [root.id],
+              replyScope: createRef<HTMLElement>(),
+              landed: new Set([`key-${root.id}`]),
+              runBefore: undefined,
+            }),
+          ),
+        ),
+      ),
+    );
+    await settleWindow();
+  };
+
+  const field = () => container.querySelector<HTMLElement>("[contenteditable=true]");
+
+  await testQueryClientNow().prefetchQuery(SIDE_BUNDLES.descriptionEditor);
+  await draw(new Map());
+  const typing = field();
+  assert.ok(typing !== null, container.innerHTML);
+  await act(async () => typing.focus());
+  assert.ok(document.activeElement === typing);
+
+  await draw(new Map([[root.id, asked]]));
+
+  assert.ok((container.textContent ?? "").includes("Cut it"), container.textContent ?? "");
+  const answering = field();
+  assert.ok(answering !== null && answering !== typing, container.innerHTML);
+  assert.ok(document.activeElement === answering, String(document.activeElement?.outerHTML));
+
+  const replacing: InboxItem = { ...asked, id: "4d0f8b21-3c5e-4a7f-9b2d-6e8a0c1f3b5d" };
+  await draw(new Map([[root.id, replacing]]));
+  const replaced = field();
+  assert.ok(replaced !== null && replaced !== answering, container.innerHTML);
+  assert.ok(document.activeElement === replaced, String(document.activeElement?.outerHTML));
+
+  await draw(new Map());
+  const settled = field();
+  assert.ok(settled !== null && settled !== replaced, container.innerHTML);
+  assert.ok(document.activeElement === settled, String(document.activeElement?.outerHTML));
+
+  await act(async () => settled.blur());
+  await draw(new Map([[root.id, asked]]));
+  assert.ok(document.activeElement !== field(), String(document.activeElement?.outerHTML));
 });

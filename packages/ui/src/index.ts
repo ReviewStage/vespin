@@ -84,6 +84,8 @@ export * from "./components/card/card.js";
 
 export * from "./components/card-press/card-press.js";
 
+export * from "./components/card-stack/card-stack.js";
+
 export * from "./components/check-glyph/check-glyph.js";
 
 export * from "./components/checkbox/checkbox.js";
@@ -270,7 +272,13 @@ export * from "./components/message/channel-message.js";
 
 export * from "./components/message/chat-bubble.js";
 
-export type { EditHistory } from "./components/message/edit-history.js";
+export {
+  EDIT_HISTORY_VIEW,
+  EditedMark,
+  type EditHistory,
+  type EditHistoryBody,
+  type EditHistoryView,
+} from "./components/message/edit-history.js";
 
 export * from "./components/message/message.js";
 
@@ -282,7 +290,11 @@ export * from "./components/message/message-line.js";
 
 export * from "./components/message/message-not-sent.js";
 
+export * from "./components/message/more-replies-row.js";
+
 export * from "./components/message/reminder-mark.js";
+
+export * from "./components/message-quote/message-quote-card.js";
 
 export * from "./components/meta-reason/meta-reason.js";
 
@@ -440,6 +452,8 @@ export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
 
+export * from "./components/show-more-row/words-fold.js";
+
 export * from "./components/side-split/side-split.js";
 
 export * from "./components/sidebar/sidebar.js";
@@ -497,6 +511,8 @@ export * from "./components/tile-column/tile-column.js";
 export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
+
+export * from "./components/timeline/timeline.js";
 
 export * from "./components/title-search/title-search.js";
 

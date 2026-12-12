@@ -6,6 +6,7 @@ export const GLYPH_INK = {
   TEXT: "text",
   INHERIT: "inherit",
   VOICE: "voice",
+  COMPLETE: "complete",
 } as const;
 
 export type GlyphInk = (typeof GLYPH_INK)[keyof typeof GLYPH_INK];
@@ -36,6 +37,7 @@ const INK_CLASS = {
   [GLYPH_INK.TEXT]: "text-foreground",
   [GLYPH_INK.INHERIT]: "",
   [GLYPH_INK.VOICE]: "text-working",
+  [GLYPH_INK.COMPLETE]: "text-complete",
 } as const satisfies Record<GlyphInk, string>;
 
 export const GLYPH_PLACE_CONTROL =

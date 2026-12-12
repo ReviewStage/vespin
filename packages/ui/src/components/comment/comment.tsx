@@ -34,6 +34,7 @@ const WHO = "ui-comment-who";
 const SAID = "ui-comment-said flex-none whitespace-pre font-ui-regular text-muted-foreground";
 const STATUS = "ui-comment-status inline-flex flex-none items-baseline";
 const TIME = "ui-comment-time flex-none";
+const EDITED = "ui-comment-edited flex-none";
 
 const TRAILING =
   "ui-comment-trailing ms-auto inline-flex h-lh flex-none items-center gap-control-gap self-start";
@@ -72,6 +73,7 @@ export function Comment({
   status,
   at,
   now,
+  edited,
   trailing,
   as: Element = COMMENT_ELEMENT.DIV,
   ref,
@@ -84,6 +86,7 @@ export function Comment({
   status?: ReactNode;
   at?: number | undefined;
   now?: number | undefined;
+  edited?: ReactNode;
   trailing?: ReactNode;
   as?: CommentElement;
   ref?: Ref<HTMLElement> | undefined;
@@ -129,6 +132,16 @@ export function Comment({
             as={TEXT_ELEMENT.SPAN}
           >
             <Time at={at} now={now} look={TIME_LOOK.SINCE} />
+          </Text>
+        )}
+        {edited === undefined || edited === null ? null : (
+          <Text
+            className={EDITED}
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            as={TEXT_ELEMENT.SPAN}
+          >
+            {edited}
           </Text>
         )}
         {trailing === undefined ? null : <span className={TRAILING}>{trailing}</span>}

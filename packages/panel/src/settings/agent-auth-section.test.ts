@@ -1,0 +1,452 @@
+// @vitest-environment jsdom
+
+import { PRODUCT_SURFACE_EVENT } from "@repo/features/analytics";
+import { LIVE_READ } from "@repo/features/live-wire";
+import {
+  CREDENTIAL_SAVE_KIND,
+  KEY_REJECTION_STAGE,
+  PASTED_KEY_REJECTION,
+  PROVIDER_KEY_KIND,
+  PROVIDER_KEY_PROVIDER,
+  PROVIDER_KEY_REJECTION,
+} from "@repo/features/provider-key-wire";
+import { type ShownFailureSentry, sendShownFailure } from "@repo/features/shown-failure";
+import { ACT_KIND } from "@repo/host/acts";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, expect, test, vi } from "vitest";
+import { installShownFailureReporter } from "../failure-report.js";
+import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
+import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
+import { handState, signedInAs } from "../testing/app-state.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
+import { AgentConnectSection } from "./agent-auth-section.js";
+
+const ACCOUNT = { id: "user-dana", email: "dana@example.com", name: "Dana" };
+const SYNTHETIC_CLAUDE_SETUP_TOKEN = "sk-ant-oat01-fixture-setup-token-0000000000000000wxyz";
+const SYNTHETIC_ANTHROPIC_API_KEY = "sk-ant-api03-fixture-api-key-00000000000000000000wxyz";
+const SYNTHETIC_CURSOR_API_KEY = "crsr_fixture-api-key-00000000000000000000000mnop";
+
+const roots: Root[] = [];
+const cleanups: (() => void)[] = [];
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+function captureSentryWarnings() {
+  const warnings: { message: string; attributes: Record<string, string | number | boolean> }[] = [];
+
+  const sentry: ShownFailureSentry = {
+    captureException: () => "",
+    getActiveSpan: () => undefined,
+    getCurrentScope: () => ({ getPropagationContext: () => ({ traceId: "0".repeat(32) }) }),
+    logger: {
+      warn: (message, attributes) => warnings.push({ message, attributes }),
+      error: (message, attributes) => warnings.push({ message, attributes }),
+    },
+  };
+
+  cleanups.push(
+    installShownFailureReporter((report) => sendShownFailure(sentry, report), testQueryClientNow()),
+  );
+
+  return warnings;
+}
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  setter?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function pasteInto(input: HTMLInputElement, value: string): void {
+  const clipboardData = { getData: () => value };
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: clipboardData });
+  input.dispatchEvent(event);
+}
+
+function requireElement<Element extends HTMLElement>(
+  found: Element | null | undefined,
+  label: string,
+): Element {
+  if (found === null || found === undefined) throw new Error(`Expected ${label}`);
+
+  return found;
+}
+
+test("a key the provider rejects stays open while it is checked, shows the refusal, and logs provider and reason without the secret", async () => {
+  const warnings = captureSentryWarnings();
+  const saved = Promise.withResolvers<FakeActAnswer>();
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> =>
+      request.kind === ACT_KIND.PROVIDER_KEYS_SAVE
+        ? saved.promise
+        : Promise.resolve({ status: FAKE_ANSWER.DONE, value: undefined }),
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Cursor"]'),
+      "Add to Cursor button",
+    ),
+  );
+
+  act(() => add.click());
+
+  const field = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "password input",
+  );
+
+  act(() => typeInto(field, SYNTHETIC_CURSOR_API_KEY));
+  act(() => field.form?.requestSubmit());
+
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Checking"),
+  );
+  expect(field.isConnected).toBe(true);
+
+  await act(async () =>
+    saved.resolve({
+      status: FAKE_ANSWER.DONE,
+      value: { keys: [], rejected: PROVIDER_KEY_REJECTION.INVALID },
+    }),
+  );
+
+  await vi.waitFor(() => expect(container.textContent ?? "").toMatch(/didn't accept this key/));
+  expect(field.isConnected).toBe(true);
+  expect(document.activeElement).toBe(field);
+  expect(field.selectionStart).toBe(0);
+  expect(field.selectionEnd).toBe(field.value.length);
+
+  expect(warnings).toContainEqual(
+    expect.objectContaining({
+      attributes: expect.objectContaining({
+        "failure.surface": "agent_key.save",
+        provider: PROVIDER_KEY_PROVIDER.CURSOR,
+        "credential.kind": CREDENTIAL_SAVE_KIND.API_KEY,
+        "rejection.stage": KEY_REJECTION_STAGE.SERVER,
+        "rejection.reason": PROVIDER_KEY_REJECTION.INVALID,
+      }),
+    }),
+  );
+  expect(JSON.stringify(warnings)).not.toContain(SYNTHETIC_CURSOR_API_KEY);
+});
+
+test("pasting full claude setup-token terminal output extracts the token and sends only the clean token", async () => {
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Claude"]'),
+      "Add to Claude button",
+    ),
+  );
+
+  act(() => add.click());
+
+  const planOption = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+        /Claude plan/i.test(item.textContent ?? ""),
+      ),
+      "Claude plan menu item",
+    ),
+  );
+
+  act(() => planOption.click());
+
+  const field = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLInputElement>('input[type="password"]'),
+      "password input",
+    ),
+  );
+
+  const terminalOutput = [
+    "Your OAuth token (valid for 1 year):",
+    "",
+    SYNTHETIC_CLAUDE_SETUP_TOKEN.slice(0, 30),
+    SYNTHETIC_CLAUDE_SETUP_TOKEN.slice(30),
+    "",
+    "Store this token securely.",
+  ].join("\n");
+
+  act(() => pasteInto(field, terminalOutput));
+
+  await vi.waitFor(() =>
+    expect(sent).toContainEqual({
+      kind: ACT_KIND.PROVIDER_KEYS_SAVE,
+      payload: {
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        kind: PROVIDER_KEY_KIND.CLAUDE_SETUP_TOKEN,
+        key: SYNTHETIC_CLAUDE_SETUP_TOKEN,
+        add: true,
+      },
+    }),
+  );
+});
+
+test("pasting an Anthropic API key into the Claude setup-token box shows actionable mix-up copy and logs structured client rejection without the secret", async () => {
+  const warnings = captureSentryWarnings();
+  const surfaceEvents: { name: string; properties?: object | undefined }[] = [];
+
+  cleanups.push(
+    fakeAppPlatform({
+      ...QUIET_PANEL,
+      recordSurfaceEvent: (name, properties) => {
+        surfaceEvents.push({ name, properties });
+      },
+    }),
+  );
+
+  const sent: AnyAct[] = [];
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({ status: FAKE_ANSWER.DONE, value: { keys: [] } });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Add to Claude"]'),
+      "Add to Claude button",
+    ),
+  );
+
+  act(() => add.click());
+
+  const planOption = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+        /Claude plan/i.test(item.textContent ?? ""),
+      ),
+      "Claude plan menu item",
+    ),
+  );
+
+  act(() => planOption.click());
+
+  const field = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLInputElement>('input[type="password"]'),
+      "password input",
+    ),
+  );
+
+  act(() => pasteInto(field, SYNTHETIC_ANTHROPIC_API_KEY));
+
+  await vi.waitFor(() =>
+    expect(container.textContent ?? "").toMatch(/Anthropic API key.*API key/i),
+  );
+  expect(sent.filter((actItem) => actItem.kind === ACT_KIND.PROVIDER_KEYS_SAVE)).toEqual([]);
+
+  expect(warnings).toContainEqual(
+    expect.objectContaining({
+      attributes: expect.objectContaining({
+        "failure.surface": "agent_key.save",
+        provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+        "credential.kind": CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
+        "rejection.stage": KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+        "rejection.reason": PASTED_KEY_REJECTION.WRONG_KIND,
+      }),
+    }),
+  );
+
+  const warningCountBeforeRerender = warnings.length;
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+  expect(warnings.length).toBe(warningCountBeforeRerender);
+
+  expect(surfaceEvents).toContainEqual({
+    name: PRODUCT_SURFACE_EVENT.PROVIDER_KEY_CLIENT_REJECT,
+    properties: {
+      provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
+      credential_kind: CREDENTIAL_SAVE_KIND.SETUP_TOKEN,
+      rejection_stage: KEY_REJECTION_STAGE.CLIENT_FORMAT_CHECK,
+      rejection_reason: PASTED_KEY_REJECTION.WRONG_KIND,
+    },
+  });
+  expect(JSON.stringify(warnings)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
+  expect(JSON.stringify(surfaceEvents)).not.toContain(SYNTHETIC_ANTHROPIC_API_KEY);
+});
+
+function drawConnect(sent: AnyAct[]): HTMLElement {
+  fakeActs({
+    act: (request: AnyAct): Promise<FakeActAnswer> => {
+      sent.push(request);
+
+      return Promise.resolve({
+        status: FAKE_ANSWER.DONE,
+        value: request.kind === ACT_KIND.PROVIDER_KEYS_SAVE ? { keys: [] } : undefined,
+      });
+    },
+  });
+  handState(
+    {},
+    {
+      account: signedInAs(ACCOUNT).account,
+      [LIVE_READ.PROVIDER_KEYS]: { [ACCOUNT.id]: { rows: { keys: [] } } },
+    },
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      withQueryClient(createElement(AgentConnectSection, { onConnected: () => undefined })),
+    ),
+  );
+
+  return container;
+}
+
+async function chooseAdd(container: HTMLElement, harness: string, item: string): Promise<void> {
+  const add = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLButtonElement>(`button[aria-label="Add to ${harness}"]`),
+      "the Add press",
+    ),
+  );
+
+  act(() => add.click());
+
+  const choice = await vi.waitFor(() =>
+    requireElement(
+      [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+        (each) => each.textContent === item,
+      ),
+      item,
+    ),
+  );
+
+  act(() => choice.click());
+}
+
+test("a custom endpoint asks for its base URL first and saves the auth token through it", async () => {
+  const sent: AnyAct[] = [];
+  const container = drawConnect(sent);
+
+  await chooseAdd(container, "Claude", "Custom endpoint");
+
+  const baseUrl = await vi.waitFor(() =>
+    requireElement(
+      container.querySelector<HTMLInputElement>('input[type="url"]'),
+      "the base URL field",
+    ),
+  );
+
+  expect(document.activeElement).toBe(baseUrl);
+  expect(baseUrl.getAttribute("aria-required")).toBe("true");
+
+  const tokenField = requireElement(
+    container.querySelector<HTMLInputElement>('input[type="password"]'),
+    "the auth token field",
+  );
+
+  expect(container.textContent).toContain("Auth token");
+
+  act(() => typeInto(tokenField, "gateway-token"));
+  act(() => tokenField.form?.requestSubmit());
+
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Enter an http or https address."),
+  );
+  expect(sent.some((each) => each.kind === ACT_KIND.PROVIDER_KEYS_SAVE)).toBe(false);
+
+  act(() => typeInto(baseUrl, "https://litellm.example.com"));
+  expect(container.querySelectorAll('[data-state="done"]').length).toBe(1);
+  act(() => typeInto(baseUrl, ""));
+  expect(container.querySelectorAll('[data-state="done"]').length).toBe(0);
+  act(() => typeInto(baseUrl, "https://litellm.example.com"));
+  act(() => tokenField.form?.requestSubmit());
+
+  await vi.waitFor(() =>
+    expect(sent.find((each) => each.kind === ACT_KIND.PROVIDER_KEYS_SAVE)?.payload).toEqual({
+      provider: "anthropic",
+      key: "gateway-token",
+      baseUrl: "https://litellm.example.com",
+    }),
+  );
+});
+
+test("a plain API key opens without a base URL field", async () => {
+  const container = drawConnect([]);
+
+  await chooseAdd(container, "Claude", "API key");
+
+  await vi.waitFor(() => expect(container.querySelector('input[type="password"]')).not.toBeNull());
+  expect(container.querySelector('input[type="url"]')).toBeNull();
+  expect(container.textContent).not.toContain("Auth token");
+});

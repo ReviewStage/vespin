@@ -74,12 +74,18 @@ interface NativePillFieldProps {
   readonly placeholder?: string | undefined;
   readonly maxLines?: number | undefined;
   readonly editable?: boolean | undefined;
+  readonly pastesPictures?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onWords: (event: NativeSyntheticEvent<NativeWords>) => void;
   readonly onHeight: (event: NativeSyntheticEvent<{ readonly height: number }>) => void;
   readonly onFocusChange: (event: NativeSyntheticEvent<{ readonly focused: boolean }>) => void;
   readonly onPillPress?:
     | ((event: NativeSyntheticEvent<{ readonly markdown: string }>) => void)
+    | undefined;
+  readonly onPastePictures?:
+    | ((
+        event: NativeSyntheticEvent<{ readonly uris: readonly string[]; readonly dropped: number }>,
+      ) => void)
     | undefined;
   readonly offer?: string | undefined;
   readonly offerBare?: string | undefined;

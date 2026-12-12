@@ -1,5 +1,7 @@
 import { Schema as EffectSchema } from "effect";
+import { PAGE_KEYS_SCRIPT } from "./page-keys.js";
 import { PAGE_LINK_SCRIPT } from "./page-link.js";
+import { PAGE_OUTLINE_SCRIPT } from "./page-outline.js";
 import { PAGE_PICK_SCRIPT } from "./page-pick.js";
 import { PAGE_SIZE_SCRIPT } from "./page-size.js";
 import { PAGE_THEME_SCRIPT } from "./page-theme.js";
@@ -258,7 +260,7 @@ export function doctypeEnd(html: string): number {
 
 export function withPageScripts(html: string): string {
   const end = doctypeEnd(html);
-  const scripts = `<script>${PAGE_FIND_SCRIPT}</script><script>${PAGE_LINK_SCRIPT}</script><script>${PAGE_PICK_SCRIPT}</script><script>${PAGE_SIZE_SCRIPT}</script><script>${PAGE_THEME_SCRIPT}</script><script>${PAGE_ZOOM_SCRIPT}</script>`;
+  const scripts = `<script>${PAGE_FIND_SCRIPT}</script><script>${PAGE_LINK_SCRIPT}</script><script>${PAGE_OUTLINE_SCRIPT}</script><script>${PAGE_PICK_SCRIPT}</script><script>${PAGE_SIZE_SCRIPT}</script><script>${PAGE_THEME_SCRIPT}</script><script>${PAGE_ZOOM_SCRIPT}</script><script>${PAGE_KEYS_SCRIPT}</script>`;
 
   return `${html.slice(0, end)}${scripts}${html.slice(end)}`;
 }

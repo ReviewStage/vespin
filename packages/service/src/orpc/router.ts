@@ -59,6 +59,10 @@ import {
   pullRequestChaptersProcedures,
 } from "../chapters/pull-request-chapters-procedures.js";
 import {
+  type ComposerDraftsProcedureSeams,
+  composerDraftsProcedures,
+} from "../composer-drafts/composer-drafts-procedures.js";
+import {
   type CustomMcpProcedureSeams,
   customMcpProcedures,
 } from "../custom-mcp/custom-mcp-procedures.js";
@@ -107,6 +111,7 @@ import {
   type PushDevicesProcedureSeams,
   pushDevicesProcedures,
 } from "../push/push-devices-procedures.js";
+import { type SentProcedureSeams, sentProcedures } from "../sent/sent-procedures.js";
 import { type SlackBotProcedureSeams, slackBotProcedures } from "../slack/slack-bot-procedures.js";
 import {
   type SlackConfigTokenProcedureSeams,
@@ -188,7 +193,9 @@ export type HostedRouterSeams = AccountProcedureSeams &
   TaskFollowersProcedureSeams &
   AgentFollowersProcedureSeams &
   TaskSectionsProcedureSeams &
+  ComposerDraftsProcedureSeams &
   LaterProcedureSeams &
+  SentProcedureSeams &
   TasksProcedureSeams &
   WorkspaceEnvironmentProcedureSeams &
   CustomMcpProcedureSeams &
@@ -245,7 +252,9 @@ export function hostedRouter(seams: HostedRouterSeams): HostedRouter {
     taskFiles: taskFilesProcedures(seams),
     taskFollowers: taskFollowersProcedures(seams),
     taskSections: taskSectionsProcedures(seams),
+    composerDrafts: composerDraftsProcedures(seams),
     later: laterProcedures(seams),
+    sent: sentProcedures(seams),
     voice: voiceProcedures(seams),
     workspaceEnvironment: workspaceEnvironmentProcedures(seams),
     workspaceSandboxSetup: workspaceSandboxSetupProcedures(seams),

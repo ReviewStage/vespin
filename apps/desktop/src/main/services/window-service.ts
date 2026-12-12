@@ -188,7 +188,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     helper: guideHelper,
     bundlePath: appBundlePath(),
     appIcon: () =>
-      nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-light.png")),
+      nativeImage.createFromPath(path.join(config.resourceDirectory, "icon", "icon-dark.png")),
     openExternal: config.openExternal,
     onCoach: coachedBy(COACH_FLOW.GUIDE),
   });
@@ -460,7 +460,11 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
       panels.reconcile();
       configurePermissions();
 
-      const linkClaim = appLinkClaim({ packaged: config.packaged, live: runMode.sendsNetwork });
+      const linkClaim = appLinkClaim({
+        packaged: config.packaged,
+        live: runMode.sendsNetwork,
+        claimsLinks: config.flavor.claimsLinks,
+      });
 
       if (linkClaim === APP_LINK_CLAIM.CLAIM) app.setAsDefaultProtocolClient(APP_LINK_SCHEME);
 

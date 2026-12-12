@@ -31,6 +31,7 @@ import { integrationsQuery, integrationsRetryMutation } from "./live-reads.js";
 import { useAppStateSlice } from "./use-app-state.js";
 
 export interface IntegrationStatuses {
+  readonly loaded: boolean;
   readonly statusOf: (server: string) => IntegrationStatus | undefined;
   readonly accountsOf: (provider: IntegrationProvider) => readonly IntegrationAccount[];
   readonly canAdd: (provider: IntegrationProvider) => boolean;
@@ -214,6 +215,7 @@ export function useIntegrationStatuses(): IntegrationStatuses {
     const statusOf = (server: string) => serverStatus(standing, signIns, server);
 
     return {
+      loaded: standing !== undefined,
       statusOf,
       listed: (server) => accounts.some((account) => account.connection === server),
       accountsOf: (provider) => serverAccounts(provider, accounts, signIns, statusOf),

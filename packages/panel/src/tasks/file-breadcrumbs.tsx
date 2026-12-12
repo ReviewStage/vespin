@@ -9,6 +9,7 @@ import {
   RectFloat,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useSideBundles } from "../bundle-loader.js";
@@ -258,7 +259,9 @@ export function FileBreadcrumbs({
 
   return (
     <>
-      <Breadcrumbs label="Path" crumbs={crumbs} />
+      <ReplayPrivate>
+        <Breadcrumbs label="Path" crumbs={crumbs} />
+      </ReplayPrivate>
       {held === undefined ? null : (
         <CrumbTree
           key={held.at}

@@ -21,13 +21,15 @@ import {
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
-import { CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
+import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq, inArray } from "drizzle-orm";
 import { Effect, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { HOSTED_REFUSAL } from "../http/http-effect.js";
 import { modelCatalogOf } from "../providers/model-catalog.js";
 import {
@@ -471,6 +473,136 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           [after.rows.length, [long.from, long.to], long.rows.length],
           [0, ["2026-08-13", "2026-11-10"], 2],
         );
+
+        const named = yield* billingTokens(owner, acme, { userId: member }).pipe(
+          Effect.provide(catalog),
+        );
+
+        assert.deepEqual(
+          {
+            rows: named.rows.map((row) => [row.userId, row.model]),
+            days: named.days.map((row) => [row.userId, row.tokens]),
+            repositories: named.repositories,
+            agents: named.agents.map((row) => row.userId),
+          },
+          {
+            rows: [[member, "anthropic/unpriced"]],
+            days: [[member, 1_100]],
+            repositories: [
+              {
+                repository: "acme/api",
+                inputTokens: 1_000,
+                outputTokens: 100,
+                cachedInputTokens: 0,
+              },
+            ],
+            agents: [member],
+          },
+        );
+
+        const reaching = yield* billingTokens(member, acme, { userId: owner }).pipe(
+          Effect.provide(catalog),
+        );
+
+        assert.deepEqual(
+          reaching.rows.map((row) => row.userId),
+          [member],
+        );
+      }),
+  );
+
+  it.effect(
+    "aggregates tokens by source (interactive, manager, automation) and respects the person filter",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const db = yield* Database;
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        const record = Effect.fnUntraced(function* (
+          userId: string,
+          inputTokens: number,
+          patch: Partial<typeof agentTable.$inferInsert> = {},
+        ) {
+          const conversationId = yield* openAgentConversation(userId, acme);
+          const at = new Date("2026-11-10T00:00:00Z");
+
+          if (Object.keys(patch).length > 0) {
+            yield* db
+              .update(agentTable)
+              .set(patch)
+              .where(eq(agentTable.conversationId, conversationId));
+          }
+
+          yield* db.insert(turns).values({
+            userId,
+            conversationId,
+            origin: TURN_ORIGIN.TYPED,
+            status: TURN_STATUS.SETTLED,
+            model: "anthropic/priced",
+            usage: { inputTokens, outputTokens: 100, cachedInputTokens: 0, reasoningTokens: 0 },
+            queuedAt: at,
+            startedAt: at,
+            settledAt: at,
+          });
+        });
+
+        yield* record(owner, 4_000);
+        yield* record(owner, 2_000, { kind: AGENT_KIND.MANAGER });
+        yield* record(member, 1_000, {
+          automationOrigin: {
+            name: "Nightly check",
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: Date.parse("2026-11-10T00:00:00Z") },
+            prompt: "Run checks",
+          },
+        });
+
+        const catalog = modelCatalogOf([]);
+        const all = yield* billingTokens(owner, acme, {}).pipe(Effect.provide(catalog));
+
+        expect(all.sources).toEqual([
+          {
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            agents: 1,
+            turns: 1,
+            inputTokens: 4_000,
+            outputTokens: 100,
+            cachedInputTokens: 0,
+          },
+          {
+            source: BILLING_TOKEN_SOURCE.MANAGER,
+            agents: 1,
+            turns: 1,
+            inputTokens: 2_000,
+            outputTokens: 100,
+            cachedInputTokens: 0,
+          },
+          {
+            source: BILLING_TOKEN_SOURCE.AUTOMATION,
+            agents: 1,
+            turns: 1,
+            inputTokens: 1_000,
+            outputTokens: 100,
+            cachedInputTokens: 0,
+          },
+        ]);
+
+        const filtered = yield* billingTokens(owner, acme, { userId: member }).pipe(
+          Effect.provide(catalog),
+        );
+
+        expect(filtered.sources).toEqual([
+          {
+            source: BILLING_TOKEN_SOURCE.AUTOMATION,
+            agents: 1,
+            turns: 1,
+            inputTokens: 1_000,
+            outputTokens: 100,
+            cachedInputTokens: 0,
+          },
+        ]);
       }),
   );
 

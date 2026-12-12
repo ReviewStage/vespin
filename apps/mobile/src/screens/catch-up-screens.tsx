@@ -1,0 +1,380 @@
+import {
+  CATCH_UP_LEFT,
+  CATCH_UP_SEND,
+  CATCH_UP_WORDS,
+  type CatchUpLeft,
+  type CatchUpRun,
+  catchUpAsks,
+  catchUpDeck,
+  catchUpDraft,
+  catchUpLeave,
+  catchUpLeftWords,
+  catchUpNewFrom,
+  catchUpRun,
+  catchUpSend,
+  catchUpTally,
+  catchUpUndo,
+} from "@repo/features/catch-up-model";
+import type { InboxDraft } from "@repo/features/inbox-draft";
+import { holderName, knownAsk } from "@repo/features/inbox-list-model";
+import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
+import { selectAccountId } from "@repo/host/app-state-reads";
+import {
+  AskNote,
+  BUZZ,
+  buzz,
+  CatchUpCard,
+  CatchUpDeck,
+  CatchUpEnd,
+  CatchUpFace,
+  CatchUpSlot,
+  EmptyState,
+  GLYPH,
+  glyphSymbol,
+  Screen,
+  SWIPE_SIDE,
+  SwipeCard,
+  type SwipeCardHandle,
+  type SwipeSide,
+  useMinute,
+} from "@repo/ui-native";
+import { useQuery } from "@tanstack/react-query";
+import { Predicate } from "effect";
+import { Stack, useRouter } from "expo-router";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { appStateQuery } from "../host/app-state-query.js";
+import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
+import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
+import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { useReplyDrawnCount } from "../reply-drawn.js";
+import { SPLIT_TAB } from "../split-route.js";
+import { useBarRoom } from "../use-bar-room.js";
+import type { AskSeen } from "./inbox-ask.js";
+import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
+
+interface CardDoor {
+  readonly card: RefObject<SwipeCardHandle | null>;
+  readonly refuse: () => void;
+}
+
+interface DeckDoors {
+  readonly keep: (id: string, door: CardDoor | undefined) => void;
+  readonly left: (id: string, left: CatchUpLeft) => void;
+  readonly gone: (id: string) => void;
+}
+
+const CARD_STYLE = { flex: 1 } as const;
+
+const RIGHT_FACE_GLYPH = GLYPH.CHECK;
+
+const LEFT_FACE = {
+  title: CATCH_UP_WORDS.SKIP,
+  detail: CATCH_UP_WORDS.SKIP_DETAIL,
+  glyph: GLYPH.SKIP,
+} as const;
+
+function shownOf(seen: AskSeen | undefined, item: InboxItem, draft: InboxDraft): InboxDraft {
+  const asking = openAskOf(item.thread ?? []);
+
+  return seen === undefined || asking === undefined || !knownAsk(asking.ask)
+    ? draft
+    : seen(asking.ask, draft);
+}
+
+function DeckThreadCard({
+  listed,
+  readerId,
+  doors,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly doors: DeckDoors;
+}) {
+  const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
+  const [own, setOwn] = useState(false);
+  const [told, setTold] = useState(false);
+  const seen = own ? undefined : catchUpDraft;
+
+  useReplyDrawnCount(listed.item.thread);
+
+  const answer: ThreadAnswer = {
+    ...stored,
+    onDraft: (next) => {
+      setOwn(true);
+      setTold(false);
+      stored.onDraft(Predicate.isFunction(next) ? (now) => next(shownOf(seen, item, now)) : next);
+    },
+  };
+
+  const thread = useThreadDrawn(listed, readerId, answer, seen);
+  const card = useRef<SwipeCardHandle>(null);
+  const refused = useRef(false);
+  const { item } = thread;
+  const id = item.id;
+  const messages = item.thread ?? [];
+  const draft = shownOf(seen, item, useThreadDraft(stored).draft);
+  const { keep } = doors;
+
+  useEffect(() => {
+    keep(id, { card, refuse: () => setTold(true) });
+
+    return () => keep(id, undefined);
+  }, [id, keep]);
+
+  const sending = catchUpSend(messages, draft);
+  const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
+
+  const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
+    ?.writer;
+
+  if (writer === undefined) return null;
+
+  const committed = (side: SwipeSide) => {
+    if (side === SWIPE_SIDE.LEFT) {
+      doors.left(id, CATCH_UP_LEFT.SKIPPED);
+
+      return;
+    }
+
+    if (sending.kind === CATCH_UP_SEND.SENDS && answer.send(sending.draft)) {
+      doors.left(id, CATCH_UP_LEFT.SENT);
+
+      return;
+    }
+
+    refused.current = true;
+  };
+
+  const gone = () => {
+    if (!refused.current) {
+      doors.gone(id);
+
+      return;
+    }
+
+    refused.current = false;
+    void card.current?.bringBack();
+  };
+
+  const names =
+    thread.task === undefined ? [holderName(thread.holder)] : [thread.task.name, thread.agentName];
+
+  return thread.withPictures(
+    <>
+      <SwipeCard
+        ref={card}
+        label={thread.title}
+        right={{
+          title: CATCH_UP_WORDS.SEND,
+          detail: sending.kind === CATCH_UP_SEND.SENDS ? sending.detail : undefined,
+          glyph: RIGHT_FACE_GLYPH,
+        }}
+        left={LEFT_FACE}
+        rightBlocked={sending.kind === CATCH_UP_SEND.BLOCKED ? { title: sending.words } : undefined}
+        onCommit={committed}
+        onCancel={(side, blocked) => {
+          if (side === SWIPE_SIDE.RIGHT && blocked) setTold(true);
+        }}
+        onGone={gone}
+        style={CARD_STYLE}
+        testID="catch-up-card"
+      >
+        <CatchUpFace>
+          <CatchUpCard
+            pill={{ writer, names }}
+            messages={thread.messages}
+            newFrom={catchUpNewFrom(item, readerId)}
+            older={olderLine(thread.older, thread.carried)}
+            asking={
+              thread.asking === undefined || refusal === undefined
+                ? thread.asking
+                : {
+                    ...thread.asking,
+                    card: (
+                      <>
+                        {thread.asking.card}
+                        <AskNote words={refusal} />
+                      </>
+                    ),
+                  }
+            }
+            {...thread.drawing}
+          />
+        </CatchUpFace>
+      </SwipeCard>
+      {thread.later.sheet}
+      {thread.reacting.sheet}
+    </>,
+  );
+}
+
+function DeckCard({ id, doors }: { readonly id: string; readonly doors: DeckDoors }) {
+  const { listed, readerId } = useInboxThread(id);
+
+  if (listed === undefined) return null;
+
+  return <DeckThreadCard listed={listed} readerId={readerId} doors={doors} />;
+}
+
+function useCatchUpRun() {
+  const { entries, landed, read } = useInboxNeedsYou();
+  const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
+  const now = useMinute();
+  const [run, setHeld] = useState<CatchUpRun | undefined>(undefined);
+
+  const whole = landed && read.retryThreads === undefined;
+
+  const stillAsks = useMemo(
+    () => (whole ? new Set(catchUpAsks(entries, readerId, now)) : undefined),
+    [whole, entries, readerId, now],
+  );
+
+  let shown = run;
+
+  if (shown === undefined && stillAsks !== undefined) {
+    shown = catchUpRun([...stillAsks]);
+    setHeld(shown);
+  }
+
+  const setRun = useCallback(
+    (change: (run: CatchUpRun) => CatchUpRun) =>
+      setHeld((was) => (was === undefined ? was : change(was))),
+    [],
+  );
+
+  return { run: shown, stillAsks, setRun, read };
+}
+
+function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
+  return (
+    <>
+      <Stack.Screen options={{ title: CATCH_UP_WORDS.TITLE }} />
+      <Screen>
+        {inboxNotRead(read) ?? (
+          <EmptyState title={CATCH_UP_WORDS.READING} symbol={GLYPH.ACTIVITY} loading />
+        )}
+      </Screen>
+    </>
+  );
+}
+
+export function CatchUpScreen() {
+  const router = useRouter();
+  const { run, stillAsks, setRun, read } = useCatchUpRun();
+  const [leaving, setLeaving] = useState<string | undefined>(undefined);
+  const [gone, setGone] = useState<string | undefined>(undefined);
+  const cards = useRef(new Map<string, CardDoor>());
+  const barRoom = useBarRoom();
+
+  const doors = useMemo(
+    (): DeckDoors => ({
+      keep: (id, door) => {
+        if (door === undefined) cards.current.delete(id);
+        else cards.current.set(id, door);
+      },
+      left: (id, left) => {
+        setRun((was) => catchUpLeave(was, id, left));
+        setLeaving(id);
+        setGone(undefined);
+      },
+      gone: setGone,
+    }),
+    [setRun],
+  );
+
+  if (run === undefined) return <CatchUpReading read={read} />;
+
+  const deck = catchUpDeck(run, stillAsks);
+  const undoable = run.undo !== undefined && (stillAsks === undefined || stillAsks.has(run.undo));
+
+  const undoShown = undoable && gone === run.undo;
+  const closes = run.left.size > 0;
+  const mounted = new Set([deck.front, deck.behind, leaving]);
+
+  const press = async (side: SwipeSide) => {
+    if (deck.front === undefined) return;
+    const door = cards.current.get(deck.front);
+    const went = await door?.card.current?.commit(side);
+
+    if (went === true) return;
+    buzz(BUZZ.WARNING);
+
+    if (side === SWIPE_SIDE.RIGHT) door?.refuse();
+  };
+
+  const undo = () => {
+    const back = run.undo;
+
+    if (back === undefined || !undoable) return;
+    setRun(catchUpUndo);
+    setGone(undefined);
+    void cards.current.get(back)?.card.current?.bringBack();
+  };
+
+  const done = () => {
+    if (router.canGoBack()) router.back();
+    router.navigate(SPLIT_TAB.TASKS);
+  };
+
+  const acts =
+    deck.front === undefined
+      ? [{ label: CATCH_UP_WORDS.DONE, onPress: done, primary: true }]
+      : [
+          { label: CATCH_UP_WORDS.SKIP, onPress: () => void press(SWIPE_SIDE.LEFT) },
+          {
+            label: CATCH_UP_WORDS.SEND,
+            onPress: () => void press(SWIPE_SIDE.RIGHT),
+            primary: true,
+          },
+        ];
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: deck.remaining > 0 ? catchUpLeftWords(deck.remaining) : CATCH_UP_WORDS.TITLE,
+          headerBackVisible: !closes,
+          headerLargeTitleEnabled: false,
+          gestureEnabled: deck.front === undefined,
+        }}
+      />
+      {closes ? (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button
+            icon={glyphSymbol(GLYPH.CLOSE)}
+            accessibilityLabel={CATCH_UP_WORDS.CLOSE}
+            onPress={() => router.back()}
+          >
+            {CATCH_UP_WORDS.CLOSE}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
+      {undoShown ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button accessibilityLabel={CATCH_UP_WORDS.UNDO} onPress={undo}>
+            {CATCH_UP_WORDS.UNDO}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
+      <CatchUpDeck
+        barRoom={barRoom}
+        end={
+          <CatchUpEnd
+            title={CATCH_UP_WORDS.CAUGHT_UP}
+            description={catchUpTally(deck)}
+            symbol={GLYPH.CHECK}
+            shown={deck.front === undefined}
+          />
+        }
+        acts={acts}
+        testID="catch-up-deck"
+      >
+        {[...run.order].reverse().map((id) => (
+          <CatchUpSlot key={id} front={id === deck.front}>
+            {mounted.has(id) ? <DeckCard id={id} doors={doors} /> : null}
+          </CatchUpSlot>
+        ))}
+      </CatchUpDeck>
+    </>
+  );
+}

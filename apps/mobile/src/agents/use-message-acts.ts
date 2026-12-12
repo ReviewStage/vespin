@@ -14,7 +14,14 @@ import { IOS_NEW_AGENT_ROUTE } from "@repo/features/ios-app-links";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { GLYPH, type HeldAct, type MessageItem, TRANSCRIPT_ITEM, useKept } from "@repo/ui-native";
+import {
+  GLYPH,
+  type HeldAct,
+  type MessageItem,
+  saidFileNames,
+  TRANSCRIPT_ITEM,
+  useKept,
+} from "@repo/ui-native";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -131,8 +138,7 @@ export function useMessageActs(input: {
       const chatActs = (item: SaidItem, held: ReadonlySet<string>): readonly HeldAct[] => {
         const edit = item.answer?.edit;
 
-        const answer =
-          edit === undefined ? undefined : { edit, title: item.answer?.ask?.title ?? "" };
+        const answer = edit === undefined ? undefined : { edit, title: item.answer?.title ?? "" };
 
         return standing &&
           !item.received &&
@@ -146,6 +152,7 @@ export function useMessageActs(input: {
                   composer.editMessage({
                     messageId: item.place.row,
                     words: item.words,
+                    files: saidFileNames(item),
                     cuts: false,
                     takes: undefined,
                     answer,

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   type AgyToolListing,
   type ContentBlock,
+  GATEWAY_ENV,
   IMAGE_MEDIA_TYPE,
   INPUT_LINE,
   type InputLine,
@@ -10,6 +11,7 @@ import {
   type LaunchPath,
   RUNNER_END,
   RUNNER_ENV,
+  RUNNER_GATEWAY,
   type RunnerConfig,
   type RunnerEnd,
   type RunnerTrace,
@@ -17,7 +19,6 @@ import {
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { settleRunnerLostTurns, turnRunningIn } from "@repo/database/models/abandoned-turns";
 import {
-  AGENT_SANDBOX_HOLD_KIND,
   agentSandboxHeld,
   agentSandboxHolds,
   WORK_BEATS,
@@ -67,8 +68,12 @@ import {
   readInstallScript,
   readRepositorySetup,
 } from "@repo/database/models/workspace-sandbox-script-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { type ConversationTarget, storeWriter } from "@repo/database/models/writer";
-import type { AgentSandboxBeatKind } from "@repo/database/schemas/agent-sandbox";
+import {
+  AGENT_SANDBOX_BEAT_KIND,
+  type AgentSandboxBeatKind,
+} from "@repo/database/schemas/agent-sandbox";
 import type { RunnerLineFile, StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import {
   AGENT_PERMISSION_MODE,
@@ -81,8 +86,10 @@ import {
   AGENT_KIND,
   AGENT_MACHINE,
   type AgentMachineKind,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { HARNESS_SPEC } from "@repo/features/harness-spec";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { leadingCommand } from "@repo/features/slash-command";
 import { TURN_FAILURE } from "@repo/features/turn-run";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
@@ -205,6 +212,7 @@ import {
   type NativeSessions,
   RUNNER_ANSWER,
   RUNNER_CHOICE,
+  refusedLineEnd,
   TURN_HANDOVER,
   type TurnHandover,
 } from "./runtime-sessions.js";
@@ -268,6 +276,19 @@ export interface HarnessAhead {
 }
 
 const FINGERPRINT_CHARS = 32;
+
+const GATEWAY_URLS: ReadonlySet<string> = new Set([
+  GATEWAY_ENV.ANTHROPIC_BASE_URL,
+  GATEWAY_ENV.OPENAI_BASE_URL,
+]);
+
+const besideHandedGateway = (
+  environment: Readonly<Record<string, string>>,
+  handed: Readonly<Record<string, string>>,
+) =>
+  handed[RUNNER_ENV.GATEWAY] === RUNNER_GATEWAY.HANDED
+    ? Object.fromEntries(Object.entries(environment).filter(([name]) => !GATEWAY_URLS.has(name)))
+    : environment;
 
 const FAILED_STATUS = { UNAVAILABLE: 503, REFUSED: 422 } as const;
 
@@ -517,6 +538,22 @@ function stdinText(lines: readonly InputLine[]): string {
 
 function stopLine(launch: number): InputLine {
   return { type: INPUT_LINE.STOP, launch };
+}
+
+function resolvedInstructionsOf(agent: Agent) {
+  if (
+    agent.kind === AGENT_KIND.MANAGER &&
+    agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF &&
+    agent.instructions === null
+  ) {
+    return readAccountNames([agent.userId]).pipe(
+      Effect.map((names) => resolvedManagerInstructions(agent, names.get(agent.userId))),
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => resolvedManagerInstructions(agent)),
+    );
+  }
+
+  return Effect.succeed(resolvedManagerInstructions(agent));
 }
 
 function launchFingerprint(
@@ -846,6 +883,26 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
   );
 }
 
+function launchRefusalsOf(failure: { readonly _tag: string }) {
+  if (!(failure instanceof LaunchRefused)) return {};
+
+  return {
+    ...(failure.planRefusal !== undefined ? { planRefusal: failure.planRefusal } : undefined),
+    ...(failure.planResetsAt !== undefined ? { planResetsAt: failure.planResetsAt } : undefined),
+    ...(failure.keyRefusal !== undefined ? { keyRefusal: failure.keyRefusal } : undefined),
+    ...(failure.deviceRemoved === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
+      : undefined),
+    ...(failure.deviceAway === true ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY } : undefined),
+    ...(failure.modesUnsupported === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
+      : undefined),
+    ...(failure.modeRefused === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
+      : undefined),
+  };
+}
+
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
     return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE;
@@ -1040,14 +1097,18 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           delivered,
           sources,
           homeFiles: credential.homeFiles ?? [],
-          env: { ...environment, ...credential.env, ...delivered.env },
+          env: {
+            ...besideHandedGateway(environment, credential.env),
+            ...credential.env,
+            ...delivered.env,
+          },
           fingerprint: launchFingerprint(
             credential,
             delivered,
             integrations,
             permissionModeOf(agent),
             variables,
-            agent.instructions,
+            yield* resolvedInstructionsOf(agent),
           ),
         };
       }).pipe(Effect.withSpan("web/runnerLaunchPrepared"));
@@ -1474,27 +1535,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         {
           outcome: SESSION_SEND_OUTCOME.FAILED,
           status: failedStatus(failure),
-          ...(failure instanceof LaunchRefused && failure.planRefusal !== undefined
-            ? { planRefusal: failure.planRefusal }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.planResetsAt !== undefined
-            ? { planResetsAt: failure.planResetsAt }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.keyRefusal !== undefined
-            ? { keyRefusal: failure.keyRefusal }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.deviceRemoved === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.deviceAway === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.modesUnsupported === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.modeRefused === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
-            : undefined),
+          ...launchRefusalsOf(failure),
         } as const,
       );
 
@@ -1761,7 +1802,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),
-          agent.instructions,
+          yield* resolvedInstructionsOf(agent),
         );
 
         return now !== runner.fingerprint;
@@ -2229,26 +2270,41 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       (agent: Agent, sessionId: string) => (failure: { readonly _tag: string }) =>
         Effect.gen(function* () {
           const words = keptFailureWords(failureWords(failure));
+
+          const refused = refusedLineEnd({
+            status: failedStatus(failure),
+            ...launchRefusalsOf(failure),
+          })?.refused;
+
+          const turnFailure =
+            refused?.failure === TURN_FAILURE.PLAN_LIMIT
+              ? TURN_FAILURE.PLAN_LIMIT
+              : TURN_FAILURE.MODEL;
+
           yield* agentFailureSaid(
             `A ${HARNESS_SPEC[harness.harness].name} launch failed on a turn's delivery: ${words}`,
             failureKind(failure),
             !namedOutcome(failure),
-            TURN_FAILURE.MODEL,
+            turnFailure,
           );
           const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
           const detail =
-            failure instanceof CheckoutRefused
-              ? words
-              : failure instanceof LaunchRefused
-                ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
-                : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
+            refused !== undefined
+              ? refused.failureDetail
+              : failure instanceof CheckoutRefused
+                ? words
+                : failure instanceof LaunchRefused
+                  ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
+                  : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
 
           yield* settleRunnerLostTurns(
             writer,
             agent.conversationId,
             yield* Clock.currentTimeMillis,
             detail,
+            undefined,
+            turnFailure,
           );
         }).pipe(
           Effect.catchCause((cause) =>
@@ -2772,7 +2828,7 @@ export interface UnheldSandbox {
 }
 
 const STOP_HELD_BY = {
-  ...AGENT_SANDBOX_HOLD_KIND,
+  ...AGENT_SANDBOX_BEAT_KIND,
   TURN_AT_WORK: "turn at work",
   LINE_WAITING: "line waiting",
 } as const;

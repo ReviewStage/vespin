@@ -1,4 +1,5 @@
 import { onDrawnThemeChange } from "@repo/ui/appearance";
+import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -128,6 +129,7 @@ function hasRoom(element: HTMLElement): boolean {
 
 export function createTerminal(props: TerminalProps): TerminalHandle {
   const screen = document.createElement("div");
+  screen.classList.add(REPLAY_PRIVATE);
   screen.classList.add(SURFACE_CLASS);
   const stopAdopting = adoptInlineStyles(screen);
   const terminal = new Terminal(TERMINAL_LOOK);

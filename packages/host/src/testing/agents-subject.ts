@@ -35,6 +35,7 @@ import {
   CHECK_SUMMARY,
   PULL_REQUEST_STATE,
 } from "@repo/features/agent-wire";
+import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import { FAILURE_FACT, type FailureFacts } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_TYPE } from "@repo/features/github-image";
 import { GITHUB_TOKEN_STATUS, type GitHubTokenSummary } from "@repo/features/github-token-wire";
@@ -49,6 +50,7 @@ import {
 import {
   INBOX_IMAGE_TYPE,
   INBOX_MESSAGE_AUTHOR,
+  INBOX_SETTLED_REASON,
   INBOX_STATUS,
   INBOX_TAKE_BACK,
   INBOX_WIRE_VERSION,
@@ -308,6 +310,7 @@ function fakeService() {
     managerThreadsOlder: polledLive(["threads", "messages"]),
     hosts: polledLive(["hosts"]),
     later: polledLive<"items", { readonly failure: string }>(["items"]),
+    composerDrafts: polledLive<"drafts", { readonly failure: string }>(["drafts"]),
     preferences: polledLive(["preferences", "sounds", "soundChoices"], () => ({
       preferences: [],
       sounds: [],
@@ -584,6 +587,8 @@ function fakeService() {
             return answered(live.managerThreads);
           case LATER_READ.name:
             return answered(live.later);
+          case COMPOSER_DRAFTS_READ.name:
+            return answered(live.composerDrafts);
           case WORKSPACE_MEMORIES_READ.name:
             if (poll === undefined) asked.push(`memories-live:${params.workspaceId}`);
 
@@ -776,6 +781,12 @@ function fakeService() {
         asked.push(`chatVersions:${agentId}:${messageId}`);
 
         return { versions: [] };
+      }),
+    messagePreview: (agentId, messageId) =>
+      Effect.sync(() => {
+        asked.push(`messagePreview:${agentId}:${messageId}`);
+
+        return { failure: AGENT_CALL_FAILURE.NOT_FOUND };
       }),
     chatThreadDelete: (agentId, messageId) =>
       Effect.sync(() => {
@@ -1060,6 +1071,7 @@ function fakeService() {
     saveSlackConfigToken: () => Effect.succeed({ saved: true }),
     removeSlackConfigToken: () => Effect.succeed({ saved: false }),
     listSlackManagerApps: () => Effect.succeed({ managers: [] }),
+    listSent: () => Effect.succeed({ messages: [] }),
     createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
@@ -1076,6 +1088,8 @@ function fakeService() {
     putLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     changeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     removeLater: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    putComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
+    removeComposerDraft: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.NOT_FOUND }),
     markActive: () => Effect.sync(() => void asked.push("active")),
     registerPushDevice: () => Effect.succeed({ done: true as const }),
     unregisterPushDevice: () => Effect.succeed({ done: true as const }),
@@ -1128,6 +1142,12 @@ function fakeService() {
         asked.push(`inbox-home:${itemId}`);
 
         return { agentId: ITEM.agentId, taskId: TASK_ID, workspaceId: "workspace-1" };
+      }),
+    rankInboxNow: ({ workspaceId }) =>
+      Effect.sync(() => {
+        asked.push(`inbox-rank-now:${workspaceId}`);
+
+        return { queued: true };
       }),
     markInboxItemUnread: (itemId) =>
       Effect.sync(() => {
@@ -1258,6 +1278,19 @@ function fakeService() {
         asked.push(`answer:${itemId}:${request.revision}:${request.reply}:${request.clientKey}`);
 
         return { item: { ...ITEM, revision: 3, status: INBOX_STATUS.ANSWERED }, taken: true };
+      }),
+    handOffInbox: (itemId, request) =>
+      Effect.sync(() => {
+        asked.push(`hand-off:${itemId}:${request.revision}:${request.clientKey}`);
+
+        return {
+          item: {
+            ...ITEM,
+            status: INBOX_STATUS.CLOSED,
+            closedReason: INBOX_SETTLED_REASON.WITH_CHIEF_OF_STAFF,
+          },
+          taken: true,
+        };
       }),
     takeBackInbox: (itemId, request) =>
       Effect.sync(() => {
@@ -1600,6 +1633,7 @@ function olderAnswer(page: OlderPage) {
 const NO_PULL_REQUESTS: PullRequestClient = {
   pullRequest: () => Effect.succeed(UNANSWERED_CALL),
   changes: () => Effect.succeed(UNANSWERED_CALL),
+  editHistory: () => Effect.succeed(UNANSWERED_CALL),
   overviewPullRequest: () => Effect.succeed(UNANSWERED_CALL),
   overviewChecks: () => Effect.succeed(UNANSWERED_CALL),
   overviewConversation: () => Effect.succeed(UNANSWERED_CALL),
@@ -1896,6 +1930,7 @@ export function subject(
       allowedCommands: () => toldLive(LIVE_READ.ALLOWED_COMMANDS),
       memories: () => toldLive(LIVE_READ.MEMORIES),
       later: () => toldLive(LIVE_READ.LATER),
+      composerDrafts: () => toldLive(LIVE_READ.COMPOSER_DRAFTS),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
       replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),

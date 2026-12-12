@@ -1,4 +1,6 @@
 import type { FromMessage } from "@repo/features/agent-wire";
+import { markersAsNames } from "@repo/features/file-marker";
+import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { clippedWords } from "@repo/features/markdown-plain-text";
@@ -10,7 +12,14 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
 import { managerChatQuery, managerChatThreadQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections, useTaskListRow } from "../task-list-collections.js";
-import { linkChip } from "./mention-chip.js";
+import { chatFileChips } from "./chat-file-chips.js";
+import {
+  chatMessageAnswerSummary,
+  chatMessageAttachmentMarkers,
+  chatMessageAttachmentNames,
+} from "./chat-message-summary.js";
+import { drawnLinkChip } from "./mention-chip.js";
+import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
@@ -18,13 +27,22 @@ const FROM_LEAD_WORDS = "From your message";
 
 const SNIPPET_CHARS = 50;
 
-function useChatMessage(from: FromMessage): ManagerChatLiveMessage | undefined {
+interface ResolvedChatMessage {
+  readonly message: ManagerChatLiveMessage;
+  readonly asks: readonly InboxItem[] | undefined;
+}
+
+export function useChatMessage(from: FromMessage): ResolvedChatMessage | undefined {
   const inThread = from.threadRoot !== undefined;
   const chat = heldValue(useHeld(managerChatQuery(inThread ? undefined : from.agentId)));
   const thread = heldValue(useHeld(managerChatThreadQuery(from.agentId, from.threadRoot)));
-  const messages = inThread ? thread?.messages : chat?.messages;
+  const page = inThread ? thread : chat;
 
-  return messages?.find((each) => each.id === from.chatId);
+  const message =
+    page?.messages.find((each) => each.id === from.chatId) ??
+    (inThread && thread?.root?.id === from.chatId ? thread.root : undefined);
+
+  return message === undefined ? undefined : { message, asks: page?.asks };
 }
 
 function isWrittenBy(message: ManagerChatLiveMessage, readerId: string | undefined): boolean {
@@ -42,7 +60,8 @@ function FromOwnMessage({
   from: FromMessage;
   readerId: string | undefined;
 }): ReactNode {
-  const message = useChatMessage(from);
+  const resolved = useChatMessage(from);
+  const message = resolved?.message;
   const workspaceId = useTaskListRow(useTaskListCollections().agents, from.agentId)?.workspaceId;
   const stepOf = useWorkspaceStepOf();
   const workspace = workspaceId === undefined ? undefined : stepOf(workspaceId);
@@ -58,10 +77,43 @@ function FromOwnMessage({
     workspace,
   );
 
-  const words =
-    message === undefined ? href : clippedWords(plainWords(message.text), SNIPPET_CHARS);
+  const files = message === undefined ? [] : chatFileChips(message);
+  const hasText = message !== undefined && message.text.trim() !== "";
 
-  const chip = linkChip(href, words, doors);
+  const answer =
+    message === undefined || hasText
+      ? undefined
+      : chatMessageAnswerSummary(message, resolved?.asks);
+
+  const words =
+    message === undefined
+      ? href
+      : hasText
+        ? clippedWords(plainWords(markersAsNames(message.text)), SNIPPET_CHARS)
+        : answer !== undefined
+          ? clippedWords(answer, SNIPPET_CHARS)
+          : files.length > 0
+            ? clippedWords(chatMessageAttachmentNames(files), SNIPPET_CHARS)
+            : href;
+
+  const drawn =
+    message === undefined ? undefined : hasText ? (
+      <SentMessageWords
+        agentId={from.agentId}
+        files={files}
+        words={message.text}
+        clip={SNIPPET_CHARS}
+      />
+    ) : answer !== undefined || files.length === 0 ? undefined : (
+      <SentMessageWords
+        agentId={from.agentId}
+        files={files}
+        words={chatMessageAttachmentMarkers(files)}
+        clip={SNIPPET_CHARS}
+      />
+    );
+
+  const chip = drawnLinkChip(href, words, drawn, doors, from.threadRoot);
 
   if (chip === undefined) return null;
 

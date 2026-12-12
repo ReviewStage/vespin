@@ -262,6 +262,13 @@ export function composeThisMacHost(
     );
 
     const registered = Effect.gen(function* () {
+      if (!(yield* host.inApplications)) {
+        return yield* Effect.fail<FailedStep>({
+          step: "register it",
+          reason: "outside Applications",
+        });
+      }
+
       const done = yield* host.register;
 
       if (Result.isFailure(done))
@@ -432,6 +439,11 @@ export function composeThisMacHost(
     const turnedOn = oneAtATime(
       Effect.gen(function* () {
         if (HOST_RELEASE === undefined || !host.runsHost) return UNDONE;
+
+        if (host.registers && !(yield* host.inApplications)) {
+          return { ...UNDONE, outsideApplications: { appName: host.appName } };
+        }
+
         const record = yield* readHostDevice(host.stateRoot);
 
         if (Option.isSome(record) && !ownService(record.value)) return UNDONE;

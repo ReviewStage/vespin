@@ -66,6 +66,7 @@
         "server/orpc-route.ts",
         "server/workflows/workspace-drive-build.ts",
         "server/workflows/agent-repository-copy.ts",
+        "server/workflows/host-seed-build.ts",
         "server/workflows/web-workflow-steps.ts",
         "src/*.tsx",
         "src/app/main.tsx",
@@ -95,7 +96,8 @@
         "src/testing/index.ts",
         "src/effect/index.ts",
         "src/analytics/index.ts",
-        "src/member-mcp/coverage.ts"
+        "src/member-mcp/coverage.ts",
+        "src/agents/manager-coverage.ts"
       ],
       "project": ["src/**"]
     },

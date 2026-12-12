@@ -656,7 +656,7 @@ function managerEntry<Holder, Item extends InboxRow>(
   };
 }
 
-function itemEntry<Holder, Item extends InboxRow>(
+export function itemEntry<Holder, Item extends InboxRow>(
   holder: Holder,
   item: Item,
   readerId: string | undefined,
@@ -924,6 +924,7 @@ export const FEED_NOTHING_LAID: FeedLaid = {
 export interface FeedLaidOut<Entry> {
   readonly laid: FeedLaid;
   readonly needsYou: readonly Entry[];
+  readonly needing: number;
   readonly fresh: readonly Entry[];
   readonly earlier: readonly Entry[];
   readonly handled: readonly Entry[];
@@ -981,6 +982,7 @@ export function feedLay<Entry extends FeedStanding>(
   return {
     laid: { sections, activity },
     needsYou: out[FEED_SECTION.NEEDS_YOU],
+    needing: feedNeedsYouCount(out[FEED_SECTION.NEEDS_YOU]),
     fresh: out[FEED_SECTION.NEW],
     earlier: out[FEED_SECTION.EARLIER],
     handled: out[FEED_SECTION.HANDLED],

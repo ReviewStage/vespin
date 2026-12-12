@@ -59,7 +59,7 @@ export function mobileBarShown(
 
   if (agentView.agentId !== undefined) return agentView.agentId === standing.chief;
 
-  if (place === ROUTED_PLACE.PERSON) return false;
+  if (place === ROUTED_PLACE.PERSON || place === ROUTED_PLACE.DRAFTS) return false;
 
   if (place === ROUTED_PLACE.BOARD) return true;
 
@@ -129,7 +129,7 @@ export function MobileBar({
             <BarItem
               icon={<InboxIcon />}
               current={inInbox}
-              count={inboxCount}
+              count={inboxCount.count}
               onPress={go(inbox.open)}
             >
               Inbox

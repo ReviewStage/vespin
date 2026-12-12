@@ -11,7 +11,7 @@ import { readTaskHeader } from "@repo/database/models/task-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { githubWakesOffFrom } from "@repo/settings";
+import { githubWakesOffFrom, workingStyleFrom } from "@repo/settings";
 import { Effect, Layer, Option } from "effect";
 import { deploymentOrigin } from "../../deployment-origin.js";
 import { GitHubApp } from "../../github/github-app.js";
@@ -20,6 +20,7 @@ import {
   type ConnectionDoorServices,
   listConnectionTools,
   nativeAgentConnections,
+  nativeAgentUnconnected,
 } from "../../integrations/connection-door.js";
 import type { McpToolSchema } from "../../integrations/mcp-tools.js";
 import type { AgentMachine, MachineLayout } from "../machine/agent-machine.js";
@@ -109,25 +110,34 @@ const nativeCoderInstructions = (
   Effect.gen(function* () {
     const target = { userId, conversationId: agent.conversationId };
 
-    const [authorship, workspace, taskNumber, developerName, standing, preferences, repositories] =
-      yield* Effect.all(
-        [
-          hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
-          workspaceStepOf(userId, agent.organizationId).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => agent.organizationId),
-          ),
-          agentTaskNumber(userId, agent),
-          agentDeveloperName(agent),
-          standingOfAgent(Option.some(agent)),
-          readAccountPreferences(agent.userId).pipe(
-            Effect.tapError(logStoreFailure),
-            Effect.orElseSucceed(() => undefined),
-          ),
-          managerRepositories(userId, agent),
-        ],
-        { concurrency: "unbounded" },
-      );
+    const [
+      authorship,
+      workspace,
+      taskNumber,
+      developerName,
+      standing,
+      preferences,
+      repositories,
+      unconnected,
+    ] = yield* Effect.all(
+      [
+        hasRepository(agent) ? agentAuthorship(target, agent) : Effect.succeed(undefined),
+        workspaceStepOf(userId, agent.organizationId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed(() => agent.organizationId),
+        ),
+        agentTaskNumber(userId, agent),
+        agentDeveloperName(agent),
+        standingOfAgent(Option.some(agent)),
+        readAccountPreferences(agent.userId).pipe(
+          Effect.tapError(logStoreFailure),
+          Effect.orElseSucceed(() => undefined),
+        ),
+        managerRepositories(userId, agent),
+        nativeAgentUnconnected(launchAdmitted(userId, agent)),
+      ],
+      { concurrency: "unbounded" },
+    );
 
     return agentCoderInstructions(agent, {
       authorship,
@@ -138,7 +148,9 @@ const nativeCoderInstructions = (
       harness,
       place,
       repositories,
+      unconnected,
       wakesOff: githubWakesOffFrom(preferences?.preferences.githubWakesOff),
+      workingStyle: workingStyleFrom(preferences?.preferences.workingStyle),
     });
   });
 

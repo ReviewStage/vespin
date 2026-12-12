@@ -7,13 +7,20 @@ import {
   type ManagerChatThreadSummary,
 } from "@repo/features/manager-chat-live";
 import { managerChatView } from "@repo/features/manager-chat-view";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
+import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
+import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
   managerChatItems,
   managerThreadItems,
+  NO_TOGGLES,
+  saidFileNames,
+  sentByAgentIds,
   shownMediaIds,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
+  transcriptItems,
 } from "./transcript-model.js";
 
 const MANAGER_ID = "5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5";
@@ -310,6 +317,53 @@ describe("a member's picture in a Manager's chat", () => {
 
     expect(pictures?.get("screen.png")?.size).toEqual({ width: 1280, height: 800 });
   });
+
+  it("keeps an inline picture as a file pill when edited and saves its marker unescaped", () => {
+    const message: ManagerChatLiveMessage = {
+      ...said(11),
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: TEAMMATE.userId,
+      authorName: TEAMMATE.name,
+      text: "[Picture 1] Can we add this?",
+      attachments: [
+        { id: "picture-1", mediaType: "image/png", name: "Picture 1", width: 1280, height: 800 },
+      ],
+    };
+
+    const [row] = rowsOf([message]);
+
+    expect(row?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (row?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    const runs = typedPillRuns(row.words, saidFileNames(row));
+
+    expect(runs).toEqual([
+      {
+        kind: PILL_RUN.PILL,
+        pill: { kind: PILL_KIND.FILE, name: "Picture 1", markdown: "[Picture 1]" },
+      },
+      { kind: PILL_RUN.WORDS, text: " Can we add this?" },
+    ]);
+
+    const edited = typedRunsMarkdown(
+      runs.map((run) =>
+        run.kind === PILL_RUN.WORDS ? { ...run, text: " Can we add this soon?" } : run,
+      ),
+    );
+
+    expect(edited).toBe("[Picture 1] Can we add this soon?");
+
+    const [after] = rowsOf([{ ...message, text: edited, editedAt: 12_000 }]);
+
+    expect(after?.kind).toBe(TRANSCRIPT_ITEM.SAID);
+
+    if (after?.kind !== TRANSCRIPT_ITEM.SAID) return;
+
+    expect(after.drawn).toBeUndefined();
+    expect(after.pictures).toEqual([]);
+    expect(after.wordPictures?.has("Picture 1")).toBe(true);
+  });
 });
 
 describe("a Manager's thread on an ask a member resolved", () => {
@@ -421,5 +475,43 @@ describe("a Manager's message with words and pictures", () => {
     };
 
     expect(shownMediaIds(rowsOf([message]))).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("a message another agent sent into an agent's transcript", () => {
+  it("names the sending agent and its harness, so its row wears that agent's own face", () => {
+    const sender = "8d1f2c3b-4a5e-4f60-9a7b-1c2d3e4f5a6b";
+
+    const items = transcriptItems(
+      [
+        {
+          id: "line-1",
+          role: MESSAGE_ROLE.USER,
+          parts: [{ type: "text", text: "Arm it and let it merge on green." }],
+          sentBy: {
+            name: "Bug Fixer",
+            agent: true,
+            agentId: sender,
+            model: "anthropic/claude-opus-5.5",
+          },
+          sentAt: 1_000,
+        },
+      ],
+      {
+        writing: false,
+        readerId: TEAMMATE.userId,
+        toggles: NO_TOGGLES,
+        now: 2_000,
+        pullRequests: [],
+      },
+    );
+
+    const said = items.find((item) => item.kind === TRANSCRIPT_ITEM.SAID);
+
+    expect(said?.kind === TRANSCRIPT_ITEM.SAID ? said.agent : undefined).toEqual({
+      agentId: sender,
+      harness: MODEL_PROVIDER.ANTHROPIC,
+    });
+    expect(sentByAgentIds(items)).toEqual([sender]);
   });
 });

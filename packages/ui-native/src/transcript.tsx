@@ -112,7 +112,7 @@ import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
-import { Press } from "./press.js";
+import { OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
@@ -612,6 +612,7 @@ function ChannelSaid({
       mark={slackMarkOf(item.slack, drawing)}
       onOpenLink={drawing.onOpenLink}
       reminded={drawing.messageReminded?.(item)}
+      onOpen={thread === undefined || open === undefined ? undefined : () => open(thread.root)}
     >
       <HeldLeadProvider acts={threadAct} groups={reacting}>
         <PictureOriginProvider origin={{ by: sender.name, at: item.at }}>
@@ -641,7 +642,8 @@ function ChannelSaid({
           />
         ))}
       </HeldLeadProvider>
-      {item.answer === undefined ? null : (
+      {item.answer === undefined ||
+      (item.answer.stamp === undefined && item.answer.ask === undefined) ? null : (
         <InlineHost matchContents={{ vertical: true }}>
           <MessageAnswer
             message={chatAnswerParts(item.answer, {
@@ -707,11 +709,19 @@ function ChannelSaid({
             ),
           )}
       {chatAsk === undefined || chatAsk === null ? null : (
-        <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+        <OwnPresses>
+          <InlineHost matchContents={{ vertical: true }}>{chatAsk}</InlineHost>
+        </OwnPresses>
       )}
       <ChatReactionChips item={item} drawing={drawing} />
       {thread === undefined || open === undefined ? null : (
-        <ThreadReplies thread={thread} faces={faces} said={asked} onOpen={open} />
+        <ThreadReplies
+          thread={thread}
+          faces={faces}
+          said={asked}
+          drafted={thread.said.some((id) => drawing.draftedThreads?.has(id) === true)}
+          onOpen={open}
+        />
       )}
       <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
     </MessageRow>
@@ -1627,11 +1637,11 @@ function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined
   if (line === undefined) return null;
 
   return (
-    <View style={styles.undelivered}>
+    <OwnPresses style={styles.undelivered}>
       <InlineHost matchContents>
         <UndeliveredMark line={line} />
       </InlineHost>
-    </View>
+    </OwnPresses>
   );
 }
 
@@ -1643,6 +1653,7 @@ export interface TranscriptWriters {
   };
   readonly reader: { readonly name: string; readonly userId: string | undefined };
   readonly faces: MessageFaces;
+  readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
 }
 
 interface RowDrawing {
@@ -1679,6 +1690,7 @@ interface RowDrawing {
   readonly writers?: TranscriptWriters | undefined;
   readonly seated?: RowDrawing | undefined;
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
+  readonly draftedThreads?: ReadonlySet<string> | undefined;
   readonly usageLimitReset?: UsageLimitReset | undefined;
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;
   readonly onPickReaction?: ((messageId: string) => void) | undefined;
@@ -2080,13 +2092,7 @@ function LineSaid({
     <View style={styles.message}>
       <MessageRow
         name={name ?? ""}
-        face={
-          <SenderFace
-            sender={{ name: name ?? "", manager: false, userId }}
-            faces={writers?.faces ?? NO_FACES}
-            size={MARK_SIZE.MESSAGE_FACE}
-          />
-        }
+        face={<SaidFace item={item} name={name ?? ""} userId={userId} writers={writers} />}
         address={item.senderAddress}
         opens={opens}
         stamp={item.stamp}
@@ -2138,6 +2144,38 @@ function LineSaid({
         <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} />
       </MessageRow>
     </View>
+  );
+}
+
+function SaidFace({
+  item,
+  name,
+  userId,
+  writers,
+}: {
+  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+  readonly name: string;
+  readonly userId: string | undefined;
+  readonly writers: TranscriptWriters | undefined;
+}) {
+  const agent = item.received ? item.agent : undefined;
+
+  if (agent === undefined) {
+    return (
+      <SenderFace
+        sender={{ name, manager: false, userId }}
+        faces={writers?.faces ?? NO_FACES}
+        size={MARK_SIZE.MESSAGE_FACE}
+      />
+    );
+  }
+
+  const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
+
+  return (
+    <FaceHost size={MARK_SIZE.MESSAGE_FACE}>
+      <AgentTile harness={agent.harness} face={face} size={MARK_SIZE.MESSAGE_FACE} />
+    </FaceHost>
   );
 }
 

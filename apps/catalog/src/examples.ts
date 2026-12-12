@@ -23,6 +23,7 @@ import { CALL_CONTROLS_EXAMPLE } from "./examples/call-controls";
 import { CAPTION_CHIPS_EXAMPLE } from "./examples/caption-chips";
 import { CAPTION_FIELDS_EXAMPLE } from "./examples/caption-fields";
 import { CARD_PRESSES_EXAMPLE } from "./examples/card-presses";
+import { CARD_STACKS_EXAMPLE } from "./examples/card-stacks";
 import { CARDS_EXAMPLE } from "./examples/cards";
 import { CHECK_GLYPHS_EXAMPLE } from "./examples/check-glyphs";
 import { CHECKBOXES_EXAMPLE } from "./examples/checkboxes";
@@ -97,6 +98,7 @@ import { MANAGER_FACES_EXAMPLE } from "./examples/manager-faces";
 import { MARKDOWN_EXAMPLE } from "./examples/markdown";
 import { MENU_EXAMPLE } from "./examples/menu";
 import { MENU_SECTIONS_EXAMPLE } from "./examples/menu-sections";
+import { MESSAGE_QUOTES_EXAMPLE } from "./examples/message-quotes";
 import { MESSAGES_EXAMPLE } from "./examples/messages";
 import { MORE_BUTTONS_EXAMPLE } from "./examples/more-buttons";
 import { NAME_VALUE_ROWS_EXAMPLE } from "./examples/name-value-rows";
@@ -176,6 +178,7 @@ import { TEXT_BUTTONS_EXAMPLE } from "./examples/text-buttons";
 import { TEXT_FIELDS_EXAMPLE } from "./examples/text-fields";
 import { TEXT_LINKS_EXAMPLE } from "./examples/text-links";
 import { THUMB_STRIPS_EXAMPLE } from "./examples/thumb-strips";
+import { TIMELINE_EXAMPLE } from "./examples/timeline";
 import { TIMES_EXAMPLE } from "./examples/times";
 import { TOASTS_EXAMPLE } from "./examples/toasts";
 import { TOOLBARS_EXAMPLE } from "./examples/toolbars";
@@ -221,6 +224,7 @@ export const EXAMPLES: readonly Example[] = [
   CHECK_GLYPHS_EXAMPLE,
   SOCIAL_SIGN_IN_EXAMPLE,
   CARD_PRESSES_EXAMPLE,
+  CARD_STACKS_EXAMPLE,
   BLOCK_LISTS_EXAMPLE,
   COMPOSER_FRAMES_EXAMPLE,
   COMPOSER_FOOTS_EXAMPLE,
@@ -345,6 +349,7 @@ export const EXAMPLES: readonly Example[] = [
   SETTINGS_SECTION_EXAMPLE,
   SPINNERS_EXAMPLE,
   STEPS_EXAMPLE,
+  TIMELINE_EXAMPLE,
   LOADING_INDICATORS_EXAMPLE,
   MAC_DOWNLOAD_LINK_EXAMPLE,
   SETUP_CARDS_EXAMPLE,
@@ -369,6 +374,7 @@ export const EXAMPLES: readonly Example[] = [
   NESTED_ROWS_EXAMPLE,
   ZOOM_IMAGES_EXAMPLE,
   MESSAGES_EXAMPLE,
+  MESSAGE_QUOTES_EXAMPLE,
   FEED_CARDS_EXAMPLE,
   NEW_ABOVE_EXAMPLE,
   VOICE_CALLS_EXAMPLE,

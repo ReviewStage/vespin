@@ -136,6 +136,18 @@ describe("answerEdited", () => {
     expect(answerEdited(edit, edit.answered.draft, "Merge it")).toBe(undefined);
   });
 
+  it("adds a pick to an answer sent in words alone", () => {
+    const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED };
+    const edit = answerEditOf(DECIDE_THREAD, answers);
+
+    assert(edit !== undefined);
+    expect(answerEdited(edit, { ...edit.answered.draft, choices: ["Wait"] }, "Next week")).toEqual({
+      ask: ASK_ID,
+      reply: INBOX_REPLY.CHOSE,
+      choices: ["Wait"],
+    });
+  });
+
   it("keeps the picks when only the words are cleared", () => {
     const answers: InboxAnswers = { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Merge now"] };
     const edit = answerEditOf(DECIDE_THREAD, answers);

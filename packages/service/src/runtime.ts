@@ -8,6 +8,7 @@ import { agentWakeupsFromEnvironment } from "./agents/coder-host/agent-wakeups.j
 import { settledTurnListener } from "./agents/coder-host/settled-turns.js";
 import { startedTurnListener } from "./agents/coder-host/started-turns.js";
 import { queuedTurnListener, turnQueueFromEnvironment } from "./agents/coder-host/turn-delivery.js";
+import { HostSandbox } from "./agents/machine/host-sandbox.js";
 import { sandboxReleasesFromEnvironment } from "./agents/session-sandboxes.js";
 import { bearerCallersLayer } from "./auth/bearer-callers.js";
 import { signInRevocationFromEnvironment } from "./auth/sign-in-revocation.js";
@@ -75,6 +76,7 @@ const usageQueues = usageQueuesFromEnvironment.pipe(
 
 export const webServices = Layer.mergeAll(
   Layer.effect(Sandbox, Effect.service(Sandbox)),
+  Layer.effect(HostSandbox, Effect.service(HostSandbox)),
   endedSessionsChargedOnDelete.pipe(Layer.provide(Layer.merge(webSqlClient, usageQueues))),
   usageQueues,
   FetchHttpClient.layer,

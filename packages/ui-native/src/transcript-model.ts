@@ -448,11 +448,17 @@ export interface SlackMark {
 
 export interface ChatThreadMark {
   readonly root: string;
+  readonly said: readonly string[];
   readonly replies: number;
   readonly repliers: readonly ChatSender[];
   readonly words: string;
   readonly reason?: ThreadReason | undefined;
   readonly last?: string | undefined;
+}
+
+interface SaidAgent {
+  readonly agentId: string | undefined;
+  readonly harness: ModelProvider | undefined;
 }
 
 export interface SaidHead {
@@ -502,6 +508,7 @@ export type TranscriptItem = {
       readonly sender: string | undefined;
       readonly senderAddress?: string | undefined;
       readonly received: boolean;
+      readonly agent?: SaidAgent | undefined;
       readonly manager?: boolean | undefined;
       readonly chat?: boolean | undefined;
       readonly channel?: ChatSender | undefined;
@@ -956,6 +963,15 @@ function senderAddressOf(sentBy: AgentSender, reading: TranscriptReading): strin
   }
 }
 
+function saidAgentOf(sentBy: AgentSender | undefined): SaidAgent | undefined {
+  if (sentBy?.agent !== true) return undefined;
+
+  return {
+    agentId: sentBy.agentId,
+    harness: sentBy.model === undefined ? undefined : providerOf(sentBy.model),
+  };
+}
+
 const PICTURE_TYPES: ReadonlySet<string> = new Set([
   ...Object.values(PICTURE_TYPE),
   AGENT_ATTACHMENT_TYPE.GIF,
@@ -1228,6 +1244,7 @@ function saidItem(
         ? undefined
         : senderAddressOf(line.sentBy, reading),
     received: !own,
+    agent: started || own ? undefined : saidAgentOf(line.sentBy),
     from,
     head: steered.head,
     by: sender === undefined ? undefined : line.sentBy?.userId,
@@ -2806,6 +2823,7 @@ function threadMarkOf(
 
   return {
     root,
+    said: [...ids],
     replies: replies.count,
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
@@ -3414,6 +3432,18 @@ export function shownRecordingIds(items: readonly TranscriptItem[]): readonly st
   });
 }
 
+export function sentByAgentIds(items: readonly TranscriptItem[]): readonly string[] {
+  return [
+    ...new Set(
+      items.flatMap((item) =>
+        item.kind === TRANSCRIPT_ITEM.SAID && item.agent?.agentId !== undefined
+          ? [item.agent.agentId]
+          : [],
+      ),
+    ),
+  ];
+}
+
 export function shownMediaIds(items: readonly TranscriptItem[]): readonly string[] {
   return items.flatMap((item) => {
     if (item.kind === TRANSCRIPT_ITEM.MEDIA) return keptIds(item.media);
@@ -3436,6 +3466,19 @@ export function shownMediaIds(items: readonly TranscriptItem[]): readonly string
 }
 
 const GITHUB_PAGE_HOST = "github.com/";
+
+export function saidFileNames(
+  item: Pick<
+    Extract<TranscriptItem, { readonly kind: typeof TRANSCRIPT_ITEM.SAID }>,
+    "pictures" | "wordPictures" | "files"
+  >,
+): ReadonlySet<string> {
+  return new Set([
+    ...(item.wordPictures?.keys() ?? []),
+    ...(item.pictures ?? []).map((picture) => picture.name),
+    ...(item.files ?? []).map((file) => file.name),
+  ]);
+}
 
 export function transcriptGithubWords(items: readonly TranscriptItem[]): readonly string[] {
   return items

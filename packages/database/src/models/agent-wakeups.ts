@@ -63,6 +63,19 @@ const readStanding = SqlSchema.findOneOption({
     ),
 });
 
+const readByAgent = SqlSchema.findOneOption({
+  Request: Schema.Struct({ agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String, prompt: Schema.String }),
+  execute: ({ agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentWakeupTable.id, prompt: agentWakeupTable.prompt })
+        .from(agentWakeupTable)
+        .where(eq(agentWakeupTable.agentId, agentId))
+        .limit(1),
+    ),
+});
+
 const readOfAgent = SqlSchema.findOneOption({
   Request: Schema.Struct({ agentId: Schema.String, dueSince: Schema.Date }),
   Result: Schema.Struct({ id: Schema.String }),
@@ -100,6 +113,21 @@ export function cancelAgentWakeup(agentId: string): WakeupEffect<void> {
     deleteOfAgent({ agentId }),
     quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId),
   );
+}
+
+export function cancelAgentWakeupMatching(
+  agentId: string,
+  matches: (prompt: string) => boolean,
+): WakeupEffect<boolean> {
+  return Effect.gen(function* () {
+    const standing = yield* readByAgent({ agentId });
+
+    if (Option.isNone(standing) || !matches(standing.value.prompt)) return false;
+    yield* deleteOne({ id: standing.value.id });
+    yield* quietTaskChecksTried(QUIET_TASK_SUBJECT.AGENT, agentId);
+
+    return true;
+  });
 }
 
 export function agentWakeupBooked(agentId: string, dueSince: Date): WakeupEffect<boolean> {

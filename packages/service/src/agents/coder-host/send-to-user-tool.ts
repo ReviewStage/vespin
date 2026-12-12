@@ -111,40 +111,32 @@ const readPost = readEither(inboxThreadPostInputSchema, { excess: EXCESS_KEYS.DR
 const ASK_KEYS = ["ask", "to", "title", "replaces"] as const;
 
 const CHAT_THREAD_WORDS =
-  "Reply in threads. When you answer or follow up on a message, set thread_ts to its thread's " +
-  "parent message id. Leave thread_ts out only to bring up something new.";
+  "Reply in threads: set thread_ts to the parent message id when answering or following up; omit it only for a new topic.";
 
 const SLACK_THREAD_WORDS =
-  " A thread of your chat may mirror a Slack thread: its people's Slack messages land in it, and " +
-  "your reply there with thread_ts is posted in that Slack thread too, under your name, so answer " +
-  `a Slack thread's message this way rather than with ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
+  " Mirrored Slack threads deliver Slack replies here and mirror your thread_ts replies back under your name, " +
+  `so reply here rather than via ${AGENT_TOOL.SEND_SLACK_MESSAGE}.`;
 
 const SLACK_MIRRORED = "Also posted in the Slack thread this thread mirrors.";
 
 const SEND_TO_USER_WORDS =
-  "Send a message to your chat, the only way your words reach people: your page shows people's " +
-  `messages, these, and the files you show with ${AGENT_TOOL.SHOW_MEDIA} alone, never your other text or tool calls. ` +
-  "Everyone who can open you sees " +
-  "the same chat, so write to all of them, and each of them sees your row marked unread until they " +
-  "open it. Call it to answer someone, to report what is done, or " +
-  "to say what you are waiting on; a turn that sends nothing shows nothing. An acknowledgment " +
-  `with nothing new to add is a 👍 reaction with ${AGENT_TOOL.REACT_CHAT}, never a message. ` +
-  "Write as a coworker " +
-  "would on Slack: several short messages rather than one long one, one point to each, concise " +
-  "and straight to the point, with no greeting, filler, or recap, and no headers or long lists " +
-  "unless what you say needs them. " +
+  `Send a message to your chat — the only way your words reach people (only people's messages, these, and ${AGENT_TOOL.SHOW_MEDIA} files appear, never plain text or tool calls). ` +
+  "Everyone who can open you sees the same chat, marked unread until opened. " +
+  "Call it to answer, report what's done, or state what you're waiting on; sending nothing shows nothing. " +
+  `For a plain ack with nothing new, react 👍 with ${AGENT_TOOL.REACT_CHAT} instead. ` +
+  "Write like a coworker on Slack: short one-point messages, concise, no greeting/filler/recap, and no headers or long lists unless needed. " +
   pictureWords({ pdf: false }) +
-  "Draw the picture a message is about in it, since its reader never sees a transcript. " +
+  "Embed any picture you refer to (readers never see transcripts). " +
   CHAT_THREAD_WORDS +
   SLACK_THREAD_WORDS;
 
 const CHAT_ASK_WORDS =
-  "If you need someone to decide, answer, approve, or do something, even a small question, add an ask to that message rather than asking in its words alone: " +
-  "it stands on the message in your chat and in their Inbox, and their answer reaches you as a message naming the message's id as thread_ts, so reply in that thread. " +
-  `to is the member the ask waits on, by their [@Name](link) mention as ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} answers it, whoever asked for your turn where you leave it out; ` +
-  "title names the ask in their Inbox, the text's first line where you leave it out. " +
+  "Whenever you need someone to decide, answer, approve, or do something (even a small question), attach an ask rather than asking in prose alone: " +
+  "it appears in chat and their Inbox, and their reply arrives with the message id as thread_ts (reply in that thread). " +
+  `to is their [@Name](link) from ${AGENT_TOOL.LIST_WORKSPACE_MEMBERS} (default: whoever triggered the turn); ` +
+  "title names it in Inbox (default: first line of text). " +
   askWords("text") +
-  `Withdraw an ask you no longer need with ${INBOX_TOOL.WITHDRAW}, its key the message's id.`;
+  `Withdraw unneeded asks via ${INBOX_TOOL.WITHDRAW} (key = message id).`;
 
 export const SEND_TO_USER_TOOL = {
   name: AGENT_TOOL.SEND_TO_USER,

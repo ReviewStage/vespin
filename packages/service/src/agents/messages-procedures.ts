@@ -24,6 +24,7 @@ import {
   reactManagerChat,
   reactMessage,
 } from "@repo/database/models/manager-chat-reactions";
+import { type LinkedMessage, readLinkedMessage } from "@repo/database/models/message-previews";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { readAccountNames } from "@repo/database/models/workspace-store";
 import {
@@ -48,11 +49,17 @@ import {
   agentCursorSchema,
   TRANSCRIPT_PARTS_QUERY,
 } from "@repo/features/agent-wire";
-import type { InboxAnswers } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
 import { TRANSCRIPT_NOW_QUERY } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import {
+  MESSAGE_PREVIEW_BOUNDS,
+  MESSAGE_PREVIEW_SOURCE,
+  type MessagePreview,
+} from "@repo/features/message-preview-wire";
+import { agentName } from "@repo/features/model-label";
 import { PROVIDER_KEY_KIND } from "@repo/features/provider-key-wire";
-import { isRecord } from "@repo/wire";
+import { cutText, isRecord } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { DateTime, Effect, Option, Result, Schema } from "effect";
 import { unparsedWire, wireUuidSchema } from "../core.js";
@@ -334,6 +341,23 @@ const mirroredReply = (
   });
 
 const isRowId = Schema.is(wireUuidSchema);
+
+function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePreview {
+  const byMember = linked.author === INBOX_MESSAGE_AUTHOR.MEMBER;
+  const text = cutText(linked.text, MESSAGE_PREVIEW_BOUNDS.MAX_TEXT_CHARS);
+
+  return {
+    authorKind: byMember ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
+    ...(byMember && linked.userId !== null ? { authorUserId: linked.userId } : undefined),
+    authorName: linked.authorName ?? agentName(agent),
+    at: linked.createdAt.getTime(),
+    sourceKind:
+      linked.threadTitle === null ? MESSAGE_PREVIEW_SOURCE.CHAT : MESSAGE_PREVIEW_SOURCE.THREAD,
+    sourceName: linked.threadTitle ?? agentName(agent),
+    text,
+    ...(text.length < linked.text.length ? { cut: true } : undefined),
+  };
+}
 
 const markedByChatThenRow = <Outcome extends { readonly status: string }, E, R>(
   agent: Agent,
@@ -681,6 +705,23 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
           writtenAt: writtenAt.getTime(),
         })),
       };
+    }),
+
+    preview: signedIn.preview.effect(function* ({ input, context }) {
+      const { agent } = yield* reachedAgent(context.userId, input.id);
+      const named = input.message;
+
+      const linked = yield* hostedStoreOrUnavailable(
+        readLinkedMessage(context.userId, {
+          agentId: agent.id,
+          messageId: named,
+          rowId: isRowId(named) ? named : null,
+        }),
+      );
+
+      if (Option.isNone(linked)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return { preview: messagePreviewOf(agent, linked.value) };
     }),
 
     chatEdit: hosted.messages

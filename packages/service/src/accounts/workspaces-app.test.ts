@@ -32,11 +32,13 @@ import { readEither } from "@repo/wire/effect";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
 import {
+  Cause,
   Clock,
   ConfigProvider,
   type Context,
   Effect,
   Layer,
+  Logger,
   Option,
   Redacted,
   Result,
@@ -75,6 +77,14 @@ import { workspacesApp } from "./workspaces-app.js";
 import { workspacesProcedures } from "./workspaces-procedures.js";
 
 const ANALYTICS = recordingProductAnalytics();
+
+const LOGGED: string[] = [];
+
+const LOG_RECORDER = Logger.layer([
+  Logger.make(({ message, cause }) => {
+    LOGGED.push(`${JSON.stringify(message)} ${Cause.pretty(cause)}`);
+  }),
+]);
 
 const countedProperties = (userId: string, name: string) =>
   ANALYTICS.recorded
@@ -209,6 +219,7 @@ const answered = <A>(
       ANALYTICS.layer,
       INVITATION_MAIL,
       RECORDED_RESETS,
+      LOG_RECORDER,
     );
 
     if (HOSTED_PATHS.has(new URL(request.url).pathname)) {
@@ -1732,6 +1743,30 @@ it.effect(
         assert.deepEqual(unverifiedAddress.body, { refused: "unverified" });
         assert.equal(noSession.status, HOSTED_HTTP_STATUS.UNAUTHORIZED);
         assert.deepEqual(spentWhenExpired.body, { refused: "spent" });
+
+        const offerRefusals = (userId: string) =>
+          countedProperties(userId, SERVER_EVENT.WORKSPACE_INVITE_REFUSE);
+
+        assert.deepEqual(
+          [offerRefusals(alan), offerRefusals(kim), offerRefusals(una)],
+          [
+            [{ refusal: "spent" }, { refusal: "spent" }],
+            [{ refusal: "not-recipient" }],
+            [{ refusal: "unverified" }],
+          ],
+        );
+
+        for (const refusal of ["spent", "not-recipient", "unverified"]) {
+          assert.ok(
+            LOGGED.some((line) =>
+              line.startsWith(JSON.stringify(["an invitation offer was refused", { refusal }])),
+            ),
+          );
+        }
+
+        for (const kept of [alanAddress, `${una}@app.test`, forAlan.id, forUna.id, canceled.id]) {
+          assert.ok(LOGGED.every((line) => !line.includes(kept)));
+        }
       }).pipe(Effect.provide(plugin.database));
     }),
 );

@@ -450,6 +450,7 @@ function StartSheetPage(props: StartPageProps) {
             testId={testIds.field}
             onSend={props.onStart}
             sendAsk={props.startAsk}
+            onDropPictures={onDropPictures}
           />
           {notes.map((note) => (
             <StartNote key={note} words={note} />
@@ -533,6 +534,7 @@ function StartFittedPage(props: StartPageProps) {
               testId={testIds.field}
               onSend={props.onStart}
               sendAsk={props.startAsk}
+              onDropPictures={onDropPictures}
             />
             {notes.map((note) => (
               <StartNote key={note} words={note} />

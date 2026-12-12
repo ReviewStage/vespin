@@ -7,10 +7,14 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { Database } from "@repo/database/core/query";
 import { createAgent, recordAgentRunnerToken } from "@repo/database/models/agent-store";
 import { member, user } from "@repo/database/schemas/auth";
+import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
+import { COMPUTER_ACTION } from "@repo/features/machine-command-wire";
+import { RECORDING_FAILURE } from "@repo/features/recording-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { and, eq } from "drizzle-orm";
@@ -22,8 +26,10 @@ import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
+import { SlackApp, slackAppService } from "../../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { noSandboxBrowserLayer } from "../../testing/agent-browser-fake.js";
+import { SIZED_PNG } from "../../testing/agents-app-support.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import {
@@ -31,13 +37,21 @@ import {
   integrationConnectOf,
 } from "../../testing/integration-connect.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
+import type { RecordingStart } from "../browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
+import {
+  type DesktopPoint,
+  SandboxDesktop,
+  type SandboxDesktopService,
+} from "../desktop/sandbox-desktop.js";
+import type { SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { AgentSandbox } from "../terminal/agent-sandbox.js";
 import {
   WORKSPACE_INTEGRATION_MCP_PATH,
   WORKSPACE_MCP_PATH,
   type WorkspaceMcpAgentSandbox,
   type WorkspaceMcpBrowser,
+  type WorkspaceMcpDesktop,
   workspaceMcpApp,
 } from "./app.js";
 import { runnerTokenDigest } from "./bearer.js";
@@ -81,6 +95,7 @@ const doorServices = Effect.gen(function* () {
     Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackBot, slackBotOver(undefined)),
+    Layer.succeed(SlackApp, slackAppService(undefined, [])),
     NO_PAGE_SANDBOX,
   );
 });
@@ -89,21 +104,64 @@ const NO_SANDBOX: InboxSandboxDoor = () => Promise.reject(new Error("the sandbox
 
 const NO_AGENT_SANDBOX: WorkspaceMcpAgentSandbox = Layer.mock(AgentSandbox)({});
 
+const NO_DESKTOP: WorkspaceMcpDesktop = Layer.mock(SandboxDesktop)({});
+
+const SANDBOX_SESSION = "wrun_desktop_fixture";
+
+const HELLO_WINDOW = { id: "0x00a00003", pid: 4242, wmClass: "hello.Hello", title: "Hello" };
+
+const HELLO_BOUNDS = { x: 100, y: 50, width: 400, height: 300 };
+
+interface DesktopRecorderFake {
+  readonly start?: RecordingStart;
+  readonly stop?: SandboxRecordingRead;
+}
+
+function desktopFake(recorder: DesktopRecorderFake = {}) {
+  const clicks: { readonly session: string; readonly at: DesktopPoint }[] = [];
+  const touched: string[] = [];
+
+  const touch = (verb: string) => Effect.sync(() => void touched.push(verb));
+
+  const service: SandboxDesktopService = {
+    ensure: () => Effect.die("the fake desktop stands without ensure"),
+    listWindows: () => Effect.as(touch("windows"), [HELLO_WINDOW]),
+    screenshot: () => Effect.as(touch("shot"), { png: SIZED_PNG, bounds: HELLO_BOUNDS }),
+    activate: () => touch("activate"),
+    moveMouse: () => touch("move"),
+    click: (session, at) => Effect.sync(() => void clicks.push({ session, at })),
+    mouseButton: () => touch("button"),
+    scroll: () => touch("scroll"),
+    typeText: () => touch("type"),
+    pressKey: () => touch("key"),
+    startRecording: () =>
+      Effect.as(touch("record"), recorder.start ?? { ok: true, running: false }),
+    stopRecording: () =>
+      Effect.as(touch("stop"), recorder.stop ?? { ok: false, reason: RECORDING_FAILURE.NONE }),
+  };
+
+  return { layer: Layer.succeed(SandboxDesktop, service), clicks, touched };
+}
+
 const standingOver = (
   sandbox: InboxSandboxDoor = NO_SANDBOX,
   instead?: Layer.Layer<IntegrationConnect | HttpClient.HttpClient>,
   browser: WorkspaceMcpBrowser = noSandboxBrowserLayer,
   agentSandbox: WorkspaceMcpAgentSandbox = NO_AGENT_SANDBOX,
   pageLinks: Layer.Layer<PageLinks> = NO_PAGE_SANDBOX,
+  desktop: WorkspaceMcpDesktop = NO_DESKTOP,
 ) =>
   Effect.gen(function* () {
     const base = Layer.merge(yield* doorServices, pageLinks);
     const services = instead === undefined ? base : Layer.merge(base, instead);
 
     const web = HttpRouter.toWebHandler(
-      workspaceMcpApp({ sandbox: () => ({ files: sandbox }), browser, agentSandbox }).pipe(
-        HttpRouter.provideRequest(services),
-      ),
+      workspaceMcpApp({
+        sandbox: () => ({ files: sandbox }),
+        browser,
+        agentSandbox,
+        desktop,
+      }).pipe(HttpRouter.provideRequest(services)),
       { disableLogger: true },
     );
 
@@ -164,6 +222,30 @@ function connected(
     await client.connect(transport as Transport);
 
     return client;
+  });
+}
+
+function cloudAgentWith(desktop: WorkspaceMcpDesktop) {
+  return Effect.gen(function* () {
+    const fetch = yield* standingOver(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      desktop,
+    );
+
+    const agent = yield* agentWithBearer;
+
+    yield* Database.use((db) =>
+      db
+        .update(conversations)
+        .set({ runtimeSessionId: SANDBOX_SESSION })
+        .where(eq(conversations.id, agent.conversationId)),
+    );
+
+    return yield* connected(fetch, agent.bearer);
   });
 }
 
@@ -361,5 +443,102 @@ it.layer(SUITE)("Vespin's MCP server", (it) => {
         assert.equal(unbearered.status, 401);
         assert.equal(unknown.status, 404);
       }),
+  );
+  it.effect(
+    "a cloud agent's computer clicks on its own sandbox's desktop by default, at the window's origin plus the screenshot's point",
+    () =>
+      Effect.gen(function* () {
+        const desktop = desktopFake();
+        const client = yield* cloudAgentWith(desktop.layer);
+
+        const clicked = yield* Effect.promise(() =>
+          client.callTool({
+            name: AGENT_TOOL.COMPUTER,
+            arguments: { action: COMPUTER_ACTION.CLICK, app: "hello", target: { x: 10, y: 20 } },
+          }),
+        );
+
+        yield* Effect.promise(() => client.close());
+
+        assert.equal(clicked.isError, false);
+        assert.deepEqual(desktop.clicks, [{ session: SANDBOX_SESSION, at: { x: 110, y: 70 } }]);
+        assert.equal(firstJson(clicked).done, COMPUTER_ACTION.CLICK);
+      }),
+  );
+
+  it.effect("the sandbox's desktop refuses a point that rounds past the window's edge", () =>
+    Effect.gen(function* () {
+      const desktop = desktopFake();
+      const client = yield* cloudAgentWith(desktop.layer);
+
+      const refused = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.COMPUTER,
+          arguments: {
+            action: COMPUTER_ACTION.CLICK,
+            app: "hello",
+            target: { x: HELLO_BOUNDS.width - 0.25, y: 20 },
+          },
+        }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      assert.equal(refused.isError, true);
+      assert.deepEqual(desktop.clicks, []);
+    }),
+  );
+
+  it.effect.each([
+    {
+      called: "record while one runs",
+      recorder: { start: { ok: true, running: true } },
+      arguments: { action: COMPUTER_ACTION.RECORD, app: "hello" },
+      reason: /already runs/u,
+    },
+    {
+      called: "stop_recording with none running",
+      recorder: {},
+      arguments: { action: COMPUTER_ACTION.STOP_RECORDING },
+      reason: /no recording runs/u,
+    },
+  ] as const)("the sandbox's desktop refuses $called", ({ recorder, arguments: called, reason }) =>
+    Effect.gen(function* () {
+      const desktop = desktopFake(recorder);
+      const client = yield* cloudAgentWith(desktop.layer);
+
+      const refused = yield* Effect.promise(() =>
+        client.callTool({ name: AGENT_TOOL.COMPUTER, arguments: called }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      assert.equal(refused.isError, true);
+      assert.match(firstJson(refused).reason, reason);
+    }),
+  );
+
+  it.effect("the sandbox's desktop refuses an element number and points to x and y", () =>
+    Effect.gen(function* () {
+      const desktop = desktopFake();
+      const client = yield* cloudAgentWith(desktop.layer);
+
+      const refused = yield* Effect.promise(() =>
+        client.callTool({
+          name: AGENT_TOOL.COMPUTER,
+          arguments: {
+            action: COMPUTER_ACTION.CLICK,
+            app: "hello",
+            target: { element_index: 3 },
+          },
+        }),
+      );
+
+      yield* Effect.promise(() => client.close());
+
+      assert.equal(refused.isError, true);
+      assert.match(firstJson(refused).reason, /x and y/u);
+      assert.deepEqual([desktop.clicks, desktop.touched], [[], []]);
+    }),
   );
 });

@@ -55,6 +55,7 @@ const CHECK_TIMEOUT = Duration.seconds(10);
 const ANTHROPIC_KEY_PREFIX = "sk-ant-";
 const OPENAI_KEY_PREFIX = "sk-";
 const CURSOR_KEY_PREFIX = "crsr_";
+const GOOGLE_KEY_PREFIX = "AIza";
 
 export const PROVIDER_KEY_CHECK = {
   ACCEPTED: "accepted",
@@ -68,7 +69,16 @@ export const PROVIDER_KEY_CHECK = {
   NEEDS_VERIFICATION: PROVIDER_KEY_REJECTION.NEEDS_VERIFICATION,
 } as const;
 
-export type ProviderKeyCheck = (typeof PROVIDER_KEY_CHECK)[keyof typeof PROVIDER_KEY_CHECK];
+type ProviderKeyCheck = (typeof PROVIDER_KEY_CHECK)[keyof typeof PROVIDER_KEY_CHECK];
+
+export interface ProviderKeyChecked {
+  readonly check: ProviderKeyCheck;
+  readonly upstreamStatus?: number;
+}
+
+function checkedOf(check: ProviderKeyCheck, upstreamStatus?: number): ProviderKeyChecked {
+  return upstreamStatus === undefined ? { check } : { check, upstreamStatus };
+}
 
 const HTTP_STATUS = {
   OK: 200,
@@ -142,14 +152,15 @@ function spelledForOther(provider: ProviderKeyProvider, key: string): boolean {
   const anthropic = key.startsWith(ANTHROPIC_KEY_PREFIX);
   const openai = !anthropic && key.startsWith(OPENAI_KEY_PREFIX);
   const cursor = key.startsWith(CURSOR_KEY_PREFIX);
+  const google = key.startsWith(GOOGLE_KEY_PREFIX);
 
   switch (provider) {
     case PROVIDER_KEY_PROVIDER.ANTHROPIC:
-      return openai || cursor;
+      return openai || cursor || google;
     case PROVIDER_KEY_PROVIDER.OPENAI:
-      return anthropic || cursor;
+      return anthropic || cursor || google;
     case PROVIDER_KEY_PROVIDER.CURSOR:
-      return anthropic || openai;
+      return anthropic || openai || google;
     case PROVIDER_KEY_PROVIDER.GOOGLE:
       return anthropic || openai || cursor;
   }
@@ -189,7 +200,7 @@ export function providerKeyHint(key: Redacted.Redacted<string>): string {
 
 const checkGeminiKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   key: Redacted.Redacted<string>,
-): Effect.fn.Return<ProviderKeyCheck> {
+): Effect.fn.Return<ProviderKeyChecked> {
   const ai = new GoogleGenAI({
     apiKey: Redacted.value(key),
     vertexai: false,
@@ -214,24 +225,29 @@ const checkGeminiKey = /* @__PURE__ */ Effect.fnUntraced(function* (
     catch: (error) => error,
   }).pipe(Effect.timeout(CHECK_TIMEOUT), Effect.result);
 
-  if (Result.isSuccess(answered)) return PROVIDER_KEY_CHECK.ACCEPTED;
+  if (Result.isSuccess(answered)) return checkedOf(PROVIDER_KEY_CHECK.ACCEPTED);
   const error = answered.failure;
 
-  if (!(error instanceof ApiError)) return PROVIDER_KEY_CHECK.UNREACHABLE;
+  if (!(error instanceof ApiError)) return checkedOf(PROVIDER_KEY_CHECK.UNREACHABLE);
   const refused = modelRefusalOf(error.status, error.message);
 
-  if (refused !== undefined) return refused;
+  if (refused !== undefined) return checkedOf(refused, error.status);
 
-  return error.status === HTTP_STATUS.TOO_MANY_REQUESTS
-    ? PROVIDER_KEY_CHECK.ACCEPTED
-    : PROVIDER_KEY_CHECK.UNREACHABLE;
+  return checkedOf(
+    error.status === HTTP_STATUS.TOO_MANY_REQUESTS
+      ? PROVIDER_KEY_CHECK.ACCEPTED
+      : PROVIDER_KEY_CHECK.UNREACHABLE,
+    error.status,
+  );
 });
 
 export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
   provider: ProviderKeyProvider,
   key: Redacted.Redacted<string>,
-): Effect.fn.Return<ProviderKeyCheck, never, HttpClient.HttpClient> {
-  if (spelledForOther(provider, Redacted.value(key))) return PROVIDER_KEY_CHECK.WRONG_PROVIDER;
+): Effect.fn.Return<ProviderKeyChecked, never, HttpClient.HttpClient> {
+  if (spelledForOther(provider, Redacted.value(key))) {
+    return checkedOf(PROVIDER_KEY_CHECK.WRONG_PROVIDER);
+  }
 
   if (provider === PROVIDER_KEY_PROVIDER.GOOGLE) return yield* checkGeminiKey(key);
 
@@ -246,13 +262,13 @@ export const checkProviderKey = /* @__PURE__ */ Effect.fnUntraced(function* (
     ),
   );
 
-  if (answered === HTTP_STATUS.OK) return PROVIDER_KEY_CHECK.ACCEPTED;
+  if (answered === HTTP_STATUS.OK) return checkedOf(PROVIDER_KEY_CHECK.ACCEPTED, answered);
 
   if (answered === HTTP_STATUS.UNAUTHORIZED || answered === HTTP_STATUS.FORBIDDEN) {
-    return PROVIDER_KEY_CHECK.INVALID;
+    return checkedOf(PROVIDER_KEY_CHECK.INVALID, answered);
   }
 
-  return PROVIDER_KEY_CHECK.UNREACHABLE;
+  return checkedOf(PROVIDER_KEY_CHECK.UNREACHABLE, answered);
 });
 
 export const checkFastAccess = /* @__PURE__ */ Effect.fnUntraced(function* (

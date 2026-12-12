@@ -26,6 +26,16 @@ export const repositoryPullRequestParamsSchema = EffectSchema.Struct({
 
 export type RepositoryPullRequestParams = typeof repositoryPullRequestParamsSchema.Type;
 
+export const repositoryEditHistoryParamsSchema = EffectSchema.Struct({
+  ...repositoryPullRequestParamsSchema.fields,
+  subject: EffectSchema.String.check(
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(OVERVIEW_BOUNDS.MAX_NAME_CHARS),
+  ),
+});
+
+export type RepositoryEditHistoryParams = typeof repositoryEditHistoryParamsSchema.Type;
+
 export const repositoryPullRequestPartParamsSchema = EffectSchema.Struct({
   part: EffectSchema.Literals(Object.values(PULL_REQUEST_PART)),
   ...repositoryPullRequestParamsSchema.fields,
@@ -88,6 +98,10 @@ export const repositoryConversationOlderAnswerSchema = EffectSchema.Union([
 ]);
 
 export type RepositoryConversationOlderAnswer = typeof repositoryConversationOlderAnswerSchema.Type;
+
+export const repositoryEditHistoryAnswerViewSchema = answerView(pullRequestsContract.editHistory);
+
+export type RepositoryEditHistoryAnswerView = typeof repositoryEditHistoryAnswerViewSchema.Type;
 
 const repositoryReviewOptionsAnswerViewSchema = answerView(pullRequestsContract.reviewOptions);
 

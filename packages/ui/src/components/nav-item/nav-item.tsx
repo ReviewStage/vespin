@@ -76,7 +76,7 @@ export type NavItemProps = HintProps & {
   current?: NavCurrent | undefined;
   unread?: boolean | undefined;
   nested?: boolean | undefined;
-  count?: NavCount | undefined;
+  count?: NavCount | readonly NavCount[] | undefined;
   mark?: ReactNode;
   shortcut?: ReactNode;
   menu?: NavMenuTrigger | undefined;
@@ -113,26 +113,36 @@ function Name({ children }: { children: ReactNode }): React.JSX.Element {
   );
 }
 
-function AtRest({ mark, count }: { mark: ReactNode; count: NavCount | undefined }) {
-  const counted = count !== undefined && count.value > 0;
+function CountAtRest({ count }: { count: NavCount }): React.JSX.Element {
+  return (
+    <span
+      className="ui-nav-item-count"
+      data-shown={count.shown ?? NAV_COUNT_SHOWN.ALWAYS}
+      data-tone={count.tone ?? STATUS_TONE.NEUTRAL}
+    >
+      <CountFigure value={count.value} />
+      {count.noun === undefined ? null : <span className="ui-visually-hidden"> {count.noun}</span>}
+    </span>
+  );
+}
 
-  if (!said(mark) && !counted) return null;
+function AtRest({
+  mark,
+  count,
+}: {
+  mark: ReactNode;
+  count: NavCount | readonly NavCount[] | undefined;
+}) {
+  const counts = (count === undefined ? [] : [count].flat()).filter((each) => each.value > 0);
+
+  if (!said(mark) && counts.length === 0) return null;
 
   return (
     <span className="ui-nav-item-rest ml-auto">
       {said(mark) ? <span className={MARK}>{mark}</span> : null}
-      {counted ? (
-        <span
-          className="ui-nav-item-count"
-          data-shown={count.shown ?? NAV_COUNT_SHOWN.ALWAYS}
-          data-tone={count.tone ?? STATUS_TONE.NEUTRAL}
-        >
-          <CountFigure value={count.value} />
-          {count.noun === undefined ? null : (
-            <span className="ui-visually-hidden"> {count.noun}</span>
-          )}
-        </span>
-      ) : null}
+      {counts.map((each) => (
+        <CountAtRest key={each.noun ?? each.value} count={each} />
+      ))}
     </span>
   );
 }

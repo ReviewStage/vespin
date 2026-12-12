@@ -227,11 +227,11 @@ function LastRun({
               openPlace === undefined
                 ? undefined
                 : () =>
-                    openPlace({
-                      kind: LINK_DESTINATION.AGENT,
-                      taskId: agent.taskId,
-                      agentId: agent.id,
-                    })
+                    openPlace(
+                      agent.taskId === null
+                        ? { kind: LINK_DESTINATION.AGENT, agentId: agent.id }
+                        : { kind: LINK_DESTINATION.AGENT, taskId: agent.taskId, agentId: agent.id },
+                    )
             }
           />
         </ReplayMask>

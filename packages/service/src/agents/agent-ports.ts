@@ -9,14 +9,14 @@ import type {
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
 import { SANDBOX_CAPABILITY, type Sandbox, type SandboxError } from "@repo/sandbox";
-import { Data, Effect, Option, Predicate, Result } from "effect";
+import { Data, Effect, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
 import { PageLinks } from "../pages/page-links.js";
-import { previewNameOf, previewOrigin } from "../previews/preview-links.js";
+import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
 import { agentSandboxName } from "./agent-sandbox-open.js";
 import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
@@ -72,11 +72,9 @@ const linkOf = (userId: string, id: string, route: string) =>
     const { sandbox } = yield* PageLinks;
 
     if (sandbox === undefined) return route;
-    const key = yield* hostedStoreOrUnavailable(taskKeyOfAgent(userId, id));
+    const task = yield* hostedStoreOrUnavailable(taskKeyOfAgent(userId, id));
 
-    if (Option.isNone(key)) return yield* Effect.fail<HostedRefusal>(HOSTED_REFUSAL.NOT_FOUND);
-
-    return `${previewOrigin(sandbox, previewNameOf(key.value.slug, key.value.number, id))}/`;
+    return `${previewOrigin(sandbox, previewNameOfAgent(id, task))}/`;
   });
 
 export interface PortsForward {

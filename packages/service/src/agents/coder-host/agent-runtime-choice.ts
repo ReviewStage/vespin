@@ -134,6 +134,8 @@ const MACHINE_LOGIN = {
 
 const GATEWAY_HOST_FLOOR = "0.23.0";
 
+const HOST_VM_GATEWAY_HOST_FLOOR = "0.24.0";
+
 const ON_MACHINE_LOGIN: TurnPayer = { payer: AGENT_PAYER.MAC_SIGN_IN, subscriptionId: undefined };
 
 const HANDED_TO_MACHINE: ReadonlySet<ProviderKeyKind> = new Set([
@@ -222,12 +224,13 @@ const apiKeyOnHostVm = Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
   environment: AccountKeyEnvironment,
+  reach: KeyReach,
 ): Effect.fn.Return<
   void,
   StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable,
   DatabaseServices
 > {
-  const key = yield* agentApiKeyOf(userId, provider, environment, KEY_REACH.CLOUD, undefined);
+  const key = yield* agentApiKeyOf(userId, provider, environment, reach, undefined);
 
   if (key === undefined) return yield* Effect.fail(new AgentCredentialMissing({ provider }));
 
@@ -247,22 +250,38 @@ const deploymentEnvironment = Effect.map(
   Option.getOrUndefined,
 );
 
+const paysOnStandIn = (
+  userId: string,
+  provider: ModelProvider,
+  environment: AccountKeyEnvironment | undefined,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> =>
+  environment === undefined
+    ? Effect.succeed(false)
+    : Effect.map(
+        previewKeysOf(userId, environment),
+        (standIns) => standIns[provider] !== undefined,
+      );
+
 type RuntimeChoiceFailure = StoreFailure | AgentCredentialMissing | AgentApiKeyUnreadable;
+
+type PlacedAgent = SandboxedAgent & { readonly deviceId?: string | null | undefined };
 
 const providerRuntimeChoice = Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
   rows: AccountKeyRows,
-  place: SandboxedAgent,
+  place: PlacedAgent,
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const deployment = yield* deploymentEnvironment;
   const environment = deployment === undefined ? undefined : keyEnvironmentOn(place, deployment);
+
+  if (yield* paysOnStandIn(userId, provider, environment)) return onApiKey(provider);
   const plans = keptPlans(userId, provider, environment?.providerKeyEncryptionKeys, rows);
 
   if (plans.length > 0) return onPlan(provider);
 
   if (runsOnHostVm(place) && environment !== undefined) {
-    yield* apiKeyOnHostVm(userId, provider, environment);
+    yield* apiKeyOnHostVm(userId, provider, environment, yield* keyReachOf(userId, place));
 
     return onApiKey(provider);
   }
@@ -277,7 +296,7 @@ export const placedRuntimeChoice = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   model: string,
   rows: AccountKeyRows | undefined,
-  place: SandboxedAgent,
+  place: PlacedAgent,
 ): Effect.fn.Return<AgentRuntimeChoice, RuntimeChoiceFailure, DatabaseServices> {
   const provider = yield* providerOfModel(model);
 
@@ -470,25 +489,31 @@ const deviceRegistered = (userId: string, deviceId: string, capability: DeviceCa
     Option.exists(standing, (device) => device.capabilities.includes(capability)),
   );
 
-export const keyReachOf = (
-  userId: string,
-  agent: Pick<Agent, "deviceId"> & SandboxedAgent,
-): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
-  if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
+const hostMeets = (userId: string, deviceId: string | null | undefined, floor: string) => {
+  if (deviceId === null || deviceId === undefined) return Effect.succeed(false);
 
-  if (agent.deviceId === null || agent.deviceId === undefined) {
-    return Effect.succeed(KEY_REACH.NO_GATEWAY);
-  }
-
-  return Effect.map(deviceLayout(userId, agent.deviceId), (standing) => {
+  return Effect.map(deviceLayout(userId, deviceId), (standing) => {
     const version = Option.getOrUndefined(standing)?.version;
 
-    return version !== null &&
-      version !== undefined &&
-      hostVersionMeets(version, GATEWAY_HOST_FLOOR)
-      ? KEY_REACH.MACHINE
-      : KEY_REACH.NO_GATEWAY;
+    return version !== null && version !== undefined && hostVersionMeets(version, floor);
   });
+};
+
+export const keyReachOf = (
+  userId: string,
+  agent: PlacedAgent,
+): Effect.Effect<KeyReach, StoreFailure, DatabaseServices> => {
+  if (runsOnHostVm(agent)) {
+    return Effect.map(hostMeets(userId, agent.deviceId, HOST_VM_GATEWAY_HOST_FLOOR), (meets) =>
+      meets ? KEY_REACH.HOST_VM : KEY_REACH.CLOUD,
+    );
+  }
+
+  if (runsInSandbox(agent)) return Effect.succeed(KEY_REACH.CLOUD);
+
+  return Effect.map(hostMeets(userId, agent.deviceId, GATEWAY_HOST_FLOOR), (meets) =>
+    meets ? KEY_REACH.MACHINE : KEY_REACH.NO_GATEWAY,
+  );
 };
 
 const signsInOwnGithub = (userId: string, deviceId: string) =>
@@ -562,12 +587,13 @@ function plansToRead(ordered: readonly ProviderKeyRow[], now: number): readonly 
 export const nextTurnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   provider: ModelProvider,
+  reach: KeyReach = KEY_REACH.CLOUD,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const stood = yield* payersOf(userId, provider);
+  const stood = yield* payersOf(userId, provider, reach);
   const asked = yield* refreshStalePlanUsage(userId, plansToRead(stood.ordered, stood.now));
 
   const { rows, plans, keys, ordered, environment, now } = asked
-    ? yield* payersOf(userId, provider)
+    ? yield* payersOf(userId, provider, reach)
     : stood;
 
   const first = firstPayerRow(ordered, now) ?? keys[0];
@@ -586,8 +612,9 @@ const turnPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   agentId: string,
   provider: ModelProvider,
+  reach: KeyReach,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  const chosen = yield* nextTurnPayerOf(userId, provider);
+  const chosen = yield* nextTurnPayerOf(userId, provider, reach);
   yield* recordAgentPayer(userId, agentId, chosen.payer, chosen.subscriptionId ?? null);
 
   return chosen;
@@ -647,7 +674,20 @@ export const launchPayerOf = /* @__PURE__ */ Effect.fnUntraced(function* (
   agent: Pick<Agent, "id" | "deviceId"> & SandboxedAgent,
   provider: ModelProvider,
 ): Effect.fn.Return<TurnPayer, StoreFailure, DatabaseServices | HttpClient.HttpClient> {
-  if (runsInSandbox(agent)) return yield* turnPayerOf(userId, agent.id, provider);
+  if (runsInSandbox(agent)) {
+    const deployment = yield* deploymentEnvironment;
+    const environment = deployment === undefined ? undefined : keyEnvironmentOn(agent, deployment);
+
+    if (yield* paysOnStandIn(userId, provider, environment)) {
+      const onStandIn: TurnPayer = { payer: AGENT_PAYER.API_KEY, subscriptionId: undefined };
+      yield* recordAgentPayer(userId, agent.id, onStandIn.payer, null);
+
+      return onStandIn;
+    }
+
+    return yield* turnPayerOf(userId, agent.id, provider, yield* keyReachOf(userId, agent));
+  }
+
   const chosen = yield* machineTurnPayerOf(userId, agent.deviceId, provider);
   yield* recordAgentPayer(userId, agent.id, chosen.payer, chosen.subscriptionId ?? null);
 

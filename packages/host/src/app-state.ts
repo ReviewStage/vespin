@@ -33,6 +33,7 @@ import type {
   AutomationWorkspaceRun,
 } from "@repo/features/automation-wire";
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
+import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import type { DescriptionCommentThread } from "@repo/features/description-comment-wire";
 import type { FailureFacts } from "@repo/features/failure-facts";
 import type {
@@ -137,6 +138,7 @@ export const RUN_PROFILE = {
   INBOX_MANAGER_TOP: "inbox-manager-top",
   INBOX_ASKS: "inbox-asks",
   INBOX_DEVICE_MESSAGES: "inbox-device-messages",
+  INBOX_PRIORITY: "inbox-priority",
   TASKS_OPEN: "tasks-open",
   PERSON: "person",
   AGENT_PULL_REQUEST: "agent-pull-request",
@@ -423,6 +425,10 @@ export type AppMachineAsks = Readonly<Record<string, AppHostRead<readonly Machin
 export type AppViewChoices = Readonly<Record<string, AppHostRead<readonly ViewChoiceLiveRow[]>>>;
 
 export type AppLater = Readonly<Record<string, AppHostRead<readonly LaterLiveRow[]>>>;
+
+export type AppComposerDrafts = Readonly<
+  Record<string, AppHostRead<readonly ComposerDraftLiveRow[]>>
+>;
 
 export type AppWorkspaceInvitation = AppSending<WorkspaceInvitation>;
 
@@ -721,6 +727,7 @@ export interface AppHostReads {
   [LIVE_READ.MACHINE_ASKS]: readonly MachineAskLine[];
   [LIVE_READ.VIEW_CHOICES]: readonly ViewChoiceLiveRow[];
   [LIVE_READ.LATER]: readonly LaterLiveRow[];
+  [LIVE_READ.COMPOSER_DRAFTS]: readonly ComposerDraftLiveRow[];
   [LIVE_READ.WORKSPACE_INVITATIONS]: readonly AppWorkspaceInvitation[];
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHost;
   [LIVE_READ.TRANSCRIPT]: AppTranscript;
@@ -837,6 +844,7 @@ export interface AppState {
   [LIVE_READ.MACHINE_ASKS]: AppMachineAsks;
   [LIVE_READ.VIEW_CHOICES]: AppViewChoices;
   [LIVE_READ.LATER]: AppLater;
+  [LIVE_READ.COMPOSER_DRAFTS]: AppComposerDrafts;
   [LIVE_READ.WORKSPACE_INVITATIONS]: AppWorkspaceInvitations;
   [LIVE_READ.THIS_MAC_HOST]: AppThisMacHosts;
   [LIVE_READ.TRANSCRIPT]: AppTranscripts;
@@ -1032,6 +1040,7 @@ export const HOST_READ_SLICE = {
   [LIVE_READ.MACHINE_ASKS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.VIEW_CHOICES]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.LATER]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
+  [LIVE_READ.COMPOSER_DRAFTS]: { keys: READ_KEYS.ONE, on: KEYS_ON.SLICE },
   [LIVE_READ.WORKSPACE_INVITATIONS]: {
     keys: READ_KEYS.ONE,
     on: KEYS_ON.SLICE,

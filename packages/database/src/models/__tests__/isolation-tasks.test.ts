@@ -49,6 +49,7 @@ import {
   readTaskDescription,
   readTaskHeader,
   readTaskWorkspace,
+  retitleTaskIf,
   saveDescriptionText,
   setTaskParent,
   TaskAssigneeNotMember,
@@ -199,6 +200,10 @@ it.layer(getTestDB())(
             const theirs = yield* createTask(owner, { organizationId });
 
             assert.equal(yield* nameUntitledTask(outsider, theirs.id, "Expire invitations"), false);
+            assert.equal(
+              yield* retitleTaskIf(outsider, theirs.id, "Untitled", "Expire invitations"),
+              false,
+            );
 
             assert.equal((yield* listedTask(owner, theirs.id)).name, "Untitled");
           }),

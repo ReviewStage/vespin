@@ -127,6 +127,7 @@ import {
   modelCatalogOf,
   type OfferedModel,
 } from "../../providers/model-catalog.js";
+import { SlackApp, slackAppService } from "../../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { keepPictureNote } from "../../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../../testing/agent-credentials.js";
@@ -157,6 +158,7 @@ import {
 } from "../agent-tools.js";
 import { AUTOMATION_TOOL_REFUSAL } from "../automation-tools.js";
 import { AgentBrowser } from "../browser/agent-browser.js";
+import { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { NEW_MEMORY } from "../memory-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -502,10 +504,12 @@ const UNREACHED = Layer.mergeAll(
   blobs.layer,
   Layer.mock(AgentBrowser)({}),
   Layer.mock(AgentSandbox)({}),
+  Layer.mock(SandboxDesktop)({}),
   Layer.succeed(PageLinks, { sandbox: undefined }),
   integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
   LOCAL_AGENT_ENVIRONMENT,
   Layer.succeed(SlackBot, slackBotOver(undefined)),
+  Layer.succeed(SlackApp, slackAppService(undefined, [])),
 );
 
 function callAsAgent(

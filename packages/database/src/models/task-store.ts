@@ -1143,15 +1143,20 @@ const findAgentConversations = SqlSchema.findAll({
     ),
 });
 
-const nameUntitled = SqlSchema.findOneOption({
-  Request: Schema.Struct({ userId: Schema.String, taskId: Schema.String, name: Schema.String }),
+const renameStanding = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    taskId: Schema.String,
+    standing: Schema.String,
+    name: Schema.String,
+  }),
   Result: TaskIdRowSchema,
-  execute: ({ userId, taskId, name }) =>
+  execute: ({ userId, taskId, standing, name }) =>
     Database.use((db) =>
       db
         .update(task)
         .set({ name })
-        .where(and(reachableTask(userId, taskId), eq(task.name, UNTITLED_TASK_NAME)))
+        .where(and(reachableTask(userId, taskId), eq(task.name, standing)))
         .returning({ id: task.id }),
     ),
 });
@@ -2082,16 +2087,25 @@ export function setTaskParent(
   );
 }
 
-export function nameUntitledTask(
+export function retitleTaskIf(
   userId: string,
   taskId: string,
+  standing: string,
   name: string,
 ): TaskStoreEffect<boolean> {
   const named = name.trim();
 
   if (named.length === 0) return Effect.succeed(false);
 
-  return Effect.map(nameUntitled({ userId, taskId, name: named }), Option.isSome);
+  return Effect.map(renameStanding({ userId, taskId, standing, name: named }), Option.isSome);
+}
+
+export function nameUntitledTask(
+  userId: string,
+  taskId: string,
+  name: string,
+): TaskStoreEffect<boolean> {
+  return retitleTaskIf(userId, taskId, UNTITLED_TASK_NAME, name);
 }
 
 const assignUnassigned = SqlSchema.findOneOption({

@@ -16,12 +16,14 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
 import { GITHUB_DEFAULT_BRANCH, GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
 import { machineName } from "@repo/features/machine-name";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   chatReactionCard,
   chatReactionEmoji,
   chatReactionWords,
 } from "@repo/features/manager-chat-view";
 import { encodeMention, MENTION_KIND, mayNameChip } from "@repo/features/mention-link";
+import type { MessagePreview } from "@repo/features/message-preview-wire";
 import { providerOf } from "@repo/features/model-label";
 import type { CatalogModel, ModelChoice } from "@repo/features/models-wire";
 import { readReplyButtonLink } from "@repo/features/reply-button-wire";
@@ -155,6 +157,7 @@ import {
   UnlinkIcon,
   WrenchIcon,
 } from "@repo/ui/icons";
+import { MANAGER_FACE_SIZE, ManagerFace } from "@repo/ui/manager-face";
 import {
   MARKDOWN_STEP,
   type MarkdownComponents,
@@ -179,7 +182,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { ActorGlyph, ActorLine, ActorRef } from "../actor-ref.js";
+import { ACTOR_SIZE, ActorGlyph, ActorLine, ActorMark, ActorRef } from "../actor-ref.js";
 import { FoldBody } from "../ai-elements/fold.js";
 import { MessageResponse } from "../ai-elements/message.js";
 import {
@@ -205,6 +208,7 @@ import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
 import { useThisMac } from "../machine-name.js";
+import { usePerson } from "../member-directory.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
@@ -222,6 +226,7 @@ import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
+import { isMessageLink, MessageLinkCard } from "./message-link-card.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
@@ -232,6 +237,7 @@ import {
   TRANSCRIPT_CODE_AND_TABLE_COMPONENTS,
   TranscriptMarkdownSource,
 } from "./transcript-markdown.js";
+import { useAgentFace } from "./use-known-names.js";
 import { opensAsLink, useOpenLink } from "./use-open-link.js";
 import { useKeyTarget } from "./use-task-outside.js";
 import type { CutBody } from "./whole-parts.js";
@@ -310,6 +316,13 @@ const LONE_LINK_ELEMENT = {
   WORDS: "words",
 } as const;
 
+const MESSAGE_CARD_ELEMENT = {
+  TAG: "app-message-card",
+  TARGET: "to",
+} as const;
+
+const MAX_MESSAGE_CARDS = 3;
+
 const PICTURE_ROW_ELEMENT = {
   TAG: "app-pictures",
   CLASS: "transcript-pictures",
@@ -321,6 +334,7 @@ const MENTION_TAGS = {
   [PICTURE_ELEMENT.TAG]: [PICTURE_ELEMENT.ADDRESS, PICTURE_ELEMENT.WORDS, PICTURE_ELEMENT.CAPTION],
   [LONE_LINK_ELEMENT.TAG]: [LONE_LINK_ELEMENT.TARGET, LONE_LINK_ELEMENT.WORDS],
   [PICTURE_ROW_ELEMENT.TAG]: [],
+  [MESSAGE_CARD_ELEMENT.TAG]: [MESSAGE_CARD_ELEMENT.TARGET],
 };
 
 interface WordsNode {
@@ -526,10 +540,98 @@ function markTaskKeysStep(): (tree: MarkdownNode) => void {
   return markTaskKeys;
 }
 
+interface MessageLinkNode {
+  readonly node: MarkdownNode;
+  readonly target: string;
+}
+
+function messageLinksIn(
+  node: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): readonly MessageLinkNode[] {
+  const target =
+    node.type === "link"
+      ? node.url
+      : node.type === "linkReference" && node.identifier !== undefined
+        ? definitions.get(node.identifier)?.url
+        : undefined;
+
+  if (target !== undefined) return isMessageLink(target) ? [{ node, target }] : [];
+
+  return (node.children ?? []).flatMap((child) => messageLinksIn(child, definitions));
+}
+
+function messageCard(target: string): MarkdownNode {
+  return {
+    type: "paragraph",
+    children: [],
+    data: {
+      hName: MESSAGE_CARD_ELEMENT.TAG,
+      hProperties: { [MESSAGE_CARD_ELEMENT.TARGET]: target },
+    },
+  };
+}
+
+const MESSAGE_CARD_CONTAINERS: ReadonlySet<string> = new Set(["list", "listItem", "blockquote"]);
+
+const RAW_MESSAGE_ELEMENT = new RegExp(`<\\/?${MESSAGE_CARD_ELEMENT.TAG}\\b`, "i");
+
+interface CardBudget {
+  left: number;
+}
+
+function withoutRawMessageElements(node: MarkdownNode): void {
+  if (node.children === undefined) return;
+  node.children = node.children.filter(
+    (child) => !(child.type === "html" && RAW_MESSAGE_ELEMENT.test(child.value ?? "")),
+  );
+
+  for (const child of node.children) withoutRawMessageElements(child);
+}
+
+function paragraphCarded(
+  block: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+  budget: CardBudget,
+): readonly MarkdownNode[] {
+  const found = messageLinksIn(block, definitions);
+  const targets = [...new Set(found.map((link) => link.target))].slice(0, budget.left);
+  budget.left -= targets.length;
+
+  return [block, ...targets.map(messageCard)];
+}
+
+function cardsIn(
+  parent: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+  budget: CardBudget,
+): void {
+  parent.children = (parent.children ?? []).flatMap((block) => {
+    if (budget.left === 0) return [block];
+
+    if (MESSAGE_CARD_CONTAINERS.has(block.type)) {
+      cardsIn(block, definitions, budget);
+
+      return [block];
+    }
+
+    return block.type === "paragraph" ? paragraphCarded(block, definitions, budget) : [block];
+  });
+}
+
+function markMessageCards(
+  tree: MarkdownNode,
+  definitions: ReadonlyMap<string, MarkdownNode>,
+): void {
+  withoutRawMessageElements(tree);
+  cardsIn(tree, definitions, { left: MAX_MESSAGE_CARDS });
+}
+
 function markLinks(tree: MarkdownNode): void {
   const definitions = definitionsIn(tree);
   markMentions(tree, definitions);
   markPictures(tree, definitions);
+  markMessageCards(tree, definitions);
 }
 
 function markDocument(tree: MarkdownNode): void {
@@ -538,6 +640,7 @@ function markDocument(tree: MarkdownNode): void {
   markPictures(tree, definitions);
   markPictureRows(tree);
   markLoneLinks(tree, definitions);
+  markMessageCards(tree, definitions);
 }
 
 const UNNAMED_PICTURE = "Picture";
@@ -651,6 +754,70 @@ function LoneLinkElement({
   return <LoneLinkCard target={target} words={words} fallback={<p>{children}</p>} />;
 }
 
+function PersonFace({ userId, name }: { userId: string; name: string }): React.JSX.Element {
+  const person = usePerson({ userId, name });
+
+  return <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />;
+}
+
+function AgentFace({ agentId, name }: { agentId: string; name: string }): React.JSX.Element {
+  const face = useAgentFace(agentId);
+
+  if (face !== undefined) return <ManagerFace face={face} size={MANAGER_FACE_SIZE.MESSAGE} />;
+
+  return (
+    <ActorMark
+      actor={{
+        kind: ACTOR_KIND.AGENT,
+        agentId,
+        name,
+        provider: undefined,
+        state: ACTOR_STATE.REST,
+      }}
+      size={ACTOR_SIZE.CARD}
+    />
+  );
+}
+
+function MessageAuthorMark({
+  agentId,
+  preview,
+}: {
+  agentId: string;
+  preview: MessagePreview;
+}): React.JSX.Element {
+  const { authorKind, authorUserId, authorName } = preview;
+
+  return authorKind === MANAGER_CHAT_AUTHOR.PERSON && authorUserId !== undefined ? (
+    <PersonFace userId={authorUserId} name={authorName} />
+  ) : (
+    <AgentFace agentId={agentId} name={authorName} />
+  );
+}
+
+function authorFace(agentId: string, preview: MessagePreview): ReactNode {
+  return <MessageAuthorMark agentId={agentId} preview={preview} />;
+}
+
+const InsideMessageCard = createContext(false);
+
+function quotedWords(text: string): ReactNode {
+  return (
+    <InsideMessageCard value={true}>
+      <TranscriptWords text={text} />
+    </InsideMessageCard>
+  );
+}
+
+function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
+  const inside = useContext(InsideMessageCard);
+  const target = String(node?.properties[MESSAGE_CARD_ELEMENT.TARGET] ?? "");
+
+  if (inside) return null;
+
+  return <MessageLinkCard target={target} drawing={{ face: authorFace, words: quotedWords }} />;
+}
+
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   return (
     <div
@@ -737,6 +904,7 @@ const TRANSCRIPT_COMPONENTS: MarkdownComponents = {
   [PICTURE_ELEMENT.TAG]: PictureElement,
   [LONE_LINK_ELEMENT.TAG]: LoneLinkElement,
   [PICTURE_ROW_ELEMENT.TAG]: PictureRowElement,
+  [MESSAGE_CARD_ELEMENT.TAG]: MessageCardElement,
   img: () => null,
 };
 

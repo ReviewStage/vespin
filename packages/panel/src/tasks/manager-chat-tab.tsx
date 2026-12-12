@@ -173,7 +173,6 @@ import {
   PooledAskResolved,
 } from "./feed-message.js";
 import { sameFields, useKept } from "./kept-draws.js";
-import { kickoffLandingOf, useKickoffLanding } from "./kickoff-landing.js";
 import { LogGap } from "./log-gap.js";
 import {
   ChatMessageAsk,
@@ -227,7 +226,6 @@ import {
   useAgentComposer,
 } from "./use-agent-composer.js";
 import { useAgentEndDoors } from "./use-agent-end-doors.js";
-import { useAgentQueue, useQueueEditing } from "./use-agent-queue.js";
 import { useAgentTranscript } from "./use-agent-transcript.js";
 import type { AgentsControl } from "./use-agents.js";
 
@@ -336,8 +334,8 @@ function ChatFace({ face }: { face: ManagerFaceValue | undefined }): ReactNode {
   );
 }
 
-function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
-  const actor: Actor = {
+function managerActor(manager: ChatManagerLook): Actor {
+  return {
     kind: ACTOR_KIND.AGENT,
     agentId: manager.agentId,
     name: manager.name,
@@ -345,8 +343,10 @@ function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
     state: ACTOR_STATE.REST,
     face: manager.face,
   };
+}
 
-  return <ActorRef actor={actor} nameOnly />;
+function ManagerName({ manager }: { manager: ChatManagerLook }): ReactNode {
+  return <ActorRef actor={managerActor(manager)} nameOnly />;
 }
 
 function useWorkToggle(): ChatWorkToggle {
@@ -375,7 +375,12 @@ function ManagerMessage({
   const onMarkUnread = markUnread === undefined ? undefined : () => markUnread(message);
   const resolve = useMessageResolve(message.id);
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
-  const history = useChatEditHistory(doors.agentId, message);
+
+  const history = useChatEditHistory(
+    doors.agentId,
+    message,
+    <ActorRef actor={managerActor(doors.manager)} chip />,
+  );
 
   const actions = useChatRowActions({
     message,
@@ -476,6 +481,7 @@ function PersonMessage({ line, doors }: { line: ManagerChatLine; doors: ChatDoor
           line={line}
           doors={doors}
           own={own}
+          sender={sender}
           avatar={avatar}
           name={name}
           body={body}
@@ -489,6 +495,7 @@ function PersonMessageRow({
   line,
   doors,
   own,
+  sender,
   avatar,
   name,
   body,
@@ -496,6 +503,7 @@ function PersonMessageRow({
   line: ManagerChatLine;
   doors: ChatDoors;
   own: boolean;
+  sender: Actor;
   avatar: ReactNode;
   name: ReactNode;
   body: SentMessageBody;
@@ -504,7 +512,12 @@ function PersonMessageRow({
   const thread = threadOf(message, doors);
   const { markUnread } = doors;
   const later = doors.later(chatLaterSubject(doors.agentId, message.id));
-  const history = useChatEditHistory(doors.agentId, message);
+
+  const history = useChatEditHistory(
+    doors.agentId,
+    message,
+    <ActorRef actor={sender} byName chip />,
+  );
 
   const actions = useChatRowActions({
     message,
@@ -1405,8 +1418,6 @@ function ManagerChatTabBody({
     data: olderAnswer,
   } = older;
 
-  const queue = useAgentQueue(agent.id, transcript.queue);
-  const queueEditing = useQueueEditing(composer, queue, pictures);
   const list = useRef<HTMLDivElement>(null);
   const rowsHandle = useRef<VirtualRowsHandle>(null);
   const { newAfter, newOverOwn, unread, markUnread } = useManagerChatLooks(agent.id, agent);
@@ -1534,10 +1545,6 @@ function ManagerChatTabBody({
   useEffect(() => {
     if (askedRoot !== undefined) openAsked(askedRoot);
   }, [asked?.ask, askedRoot, openAsked]);
-
-  const chatAsks = useChatAsks();
-  const kickoff = useMemo(() => kickoffLandingOf(view.top, chatAsks), [view.top, chatAsks]);
-  useKickoffLanding(agent.id, shown, kickoff, opener === undefined ? undefined : openAsked);
 
   const toast = useToast();
   const rowKeys = useMemo(() => rowKeysById(rows), [rows]);
@@ -1768,7 +1775,7 @@ function ManagerChatTabBody({
                 box,
                 approvalsWaiting: approvals.waiting,
                 transcript,
-                queue: { working: standing.working, editing: queueEditing },
+                queue: undefined,
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
               })}
@@ -2160,6 +2167,7 @@ function ManagerThreadTabBody({
                 replyScope={askScope}
                 inThread={composer.sendWords}
                 askAt={logDrawn ? askAt : undefined}
+                takesFocus={takesFocus}
                 chatBox={chatBox.dock({
                   box: threadReplyBox(box),
                   approvalsWaiting: chatBox.approvals.waiting,

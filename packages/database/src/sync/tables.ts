@@ -16,6 +16,7 @@ import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { attachment } from "../schemas/attachment.js";
 import { invitation, member, organization, user } from "../schemas/auth.js";
 import { automation, automationRun } from "../schemas/automation.js";
+import { composerDraft } from "../schemas/composer-draft.js";
 import { descriptionComment, descriptionCommentThread } from "../schemas/description-comment.js";
 import { descriptionRevision } from "../schemas/description-revision.js";
 import { device } from "../schemas/device.js";
@@ -28,6 +29,7 @@ import { hostPairing } from "../schemas/host-pairing.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxItemRead } from "../schemas/inbox-item-read.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
+import { inboxRank, inboxRanking } from "../schemas/inbox-ranking.js";
 import { installedSkill } from "../schemas/installed-skill.js";
 import { integrationConnection } from "../schemas/integration.js";
 import { integrationInstallation } from "../schemas/integration-installation.js";
@@ -173,7 +175,12 @@ export const agentSync = defineSyncTable(agentTable, {
       ],
     },
   ],
-  ignore: [agentTable.lastStep, agentTable.publishedRead, agentTable.instructions],
+  ignore: [
+    agentTable.lastStep,
+    agentTable.publishedRead,
+    agentTable.instructions,
+    agentTable.managerTemplate,
+  ],
   log: LOG.EVERY,
 });
 
@@ -473,6 +480,23 @@ export const laterItemSync = defineSyncTable(laterItem, {
   logKey: [laterItem.id, laterItem.messageId],
 });
 
+export const inboxRankingSync = defineSyncTable(inboxRanking, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: inboxRanking.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRanking.userId },
+  ],
+  log: LOG.EVERY,
+});
+
+const inboxRankSync = defineSyncTable(inboxRank, {
+  topics: [
+    { kind: TOPIC.ACCOUNT, column: inboxRank.userId },
+    { kind: TOPIC.ACCOUNT_INBOX, column: inboxRank.userId },
+  ],
+  log: LOG.EVERY,
+  logKey: [inboxRank.rankingId, inboxRank.itemId],
+});
+
 export const machineCommandSync = defineSyncTable(machineCommand, {
   topics: [{ kind: TOPIC.ACCOUNT, column: machineCommand.userId }],
   ignore: [machineCommand.recording, machineCommand.agentId],
@@ -501,6 +525,11 @@ export const accountSoundChoiceSync = defineSyncTable(accountSoundChoice, {
 export const accountViewChoiceSync = defineSyncTable(accountViewChoice, {
   topics: [{ kind: TOPIC.ACCOUNT, column: accountViewChoice.userId }],
   ignore: [accountViewChoice.updatedAt],
+  log: LOG.EVERY,
+});
+
+export const composerDraftSync = defineSyncTable(composerDraft, {
+  topics: [{ kind: TOPIC.ACCOUNT, column: composerDraft.userId }],
   log: LOG.EVERY,
 });
 
@@ -897,12 +926,15 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   agentReadSync,
   threadReadSync,
   laterItemSync,
+  inboxRankingSync,
+  inboxRankSync,
   machineCommandSync,
   machineCommandAskSync,
   accountPreferenceSync,
   accountSoundSync,
   accountSoundChoiceSync,
   accountViewChoiceSync,
+  composerDraftSync,
   integrationConnectionSync,
   runnerLineSync,
   agentQueueSync,

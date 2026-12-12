@@ -40,6 +40,7 @@ import {
   type PullRequestChaptersAnswer,
 } from "@repo/features/pull-request-chapters-wire";
 import type {
+  RepositoryEditHistoryAnswerView,
   RepositoryOverviewChecksAnswerView,
   RepositoryOverviewConversationAnswerView,
   RepositoryOverviewPullRequestAnswerView,
@@ -798,6 +799,7 @@ const STATUS_COMMENT = {
 const OVERVIEW_CONVERSATION = {
   pullRequest: {
     descriptionSubject: "PR_fixture",
+    descriptionEditedAt: STARTED_AT + 30 * MINUTE,
     reviewers: [
       { by: GRACE, state: REVIEW_STATE.APPROVED },
       { by: REVIEW_BOT, state: REVIEW_STATE.COMMENTED },
@@ -829,6 +831,8 @@ const OVERVIEW_CONVERSATION = {
         body: "Reusing memberships keeps removal simple. Ship it.",
         at: STARTED_AT + 21 * MINUTE,
         url: `${PULL_REQUEST.url}#pullrequestreview-2`,
+        subject: "PRR_grace",
+        editedAt: STARTED_AT + 24 * MINUTE,
       },
       {
         kind: CONVERSATION_ENTRY.COMMENT,
@@ -842,6 +846,60 @@ const OVERVIEW_CONVERSATION = {
     earlier: 0,
   },
 };
+
+const DESCRIPTION_SUMMARY =
+  "## Summary\n\nA member invites a teammate by email; the link joins the workspace.";
+
+const DESCRIPTION_TESTING =
+  "## Testing\n\n- [x] An invite is accepted once\n- [x] A link past seven days reads as no longer valid";
+
+const EDIT_HISTORY: ReadonlyMap<string, RepositoryEditHistoryAnswerView> = new Map([
+  [
+    "PR_fixture",
+    {
+      edits: [
+        {
+          text: `${DESCRIPTION_SUMMARY} An invite is a \`memberships\` row with \`state = pending\`, so removing a member covers invites too.\n\n${DESCRIPTION_TESTING}`,
+          at: STARTED_AT + 30 * MINUTE,
+          by: ADA.login,
+        },
+        {
+          text: null,
+          at: STARTED_AT + 12 * MINUTE,
+          by: STATUS_BOT.login,
+          deletedBy: ADA.login,
+        },
+        {
+          text: `${DESCRIPTION_SUMMARY}\n\n${DESCRIPTION_TESTING}`,
+          at: STARTED_AT + 8 * MINUTE,
+          by: ADA.login,
+        },
+        {
+          text: `${DESCRIPTION_SUMMARY}\n\n## Testing\n\n- [ ] An invite is accepted once`,
+          at: STARTED_AT + 6 * MINUTE,
+          by: ADA.login,
+        },
+      ],
+    },
+  ],
+  [
+    "PRR_grace",
+    {
+      edits: [
+        {
+          text: "Reusing memberships keeps removal simple. Ship it.",
+          at: STARTED_AT + 24 * MINUTE,
+          by: GRACE.login,
+        },
+        {
+          text: "Reusing memberships keeps removal simple.",
+          at: STARTED_AT + 21 * MINUTE,
+          by: GRACE.login,
+        },
+      ],
+    },
+  ],
+]);
 
 const CHANGES = {
   pullRequest: {
@@ -1222,6 +1280,8 @@ const ANSWERS: StagedAnswers = {
     return sent;
   },
   [ACT_KIND.PULL_REQUESTS_CHANGES]: () => CHANGES,
+  [ACT_KIND.PULL_REQUESTS_EDIT_HISTORY]: ({ subject }) =>
+    EDIT_HISTORY.get(subject) ?? { edits: [] },
   [ACT_KIND.AGENTS_TURN_CHANGES]: ({ messageId }) =>
     TURN_CHANGES.get(messageId) ?? { files: INVITE_CHANGES, truncated: false },
   [ACT_KIND.AGENTS_PORTS]: () => ({ running: true, ports: [3000, 5173] }),

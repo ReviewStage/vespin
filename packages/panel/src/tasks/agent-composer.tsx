@@ -217,7 +217,7 @@ export function AgentComposer({
   onStop: () => Promise<boolean>;
   followsUp: boolean;
   keywords?: readonly string[] | undefined;
-  skills?: SkillSource | undefined;
+  skills: SkillSource | undefined;
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
   sendsEmpty?: boolean;
   closedRemedy?: ReactNode;

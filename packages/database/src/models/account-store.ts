@@ -31,6 +31,8 @@ import {
   type PullRequestOpen,
   SOUND_WHEN_LIST,
   type SoundWhen,
+  WORKING_STYLE_LIST,
+  type WorkingStyle,
 } from "@repo/settings";
 import { WireValueSchema } from "@repo/wire";
 import { COMPLETION_SOUNDS, type CompletionSound } from "@repo/wire/app-settings";
@@ -65,6 +67,7 @@ export interface AccountPreferencesWrite extends DiffDisplayWrite {
   agentEnter?: AgentEnter;
   commitAuthor?: CommitAuthor;
   agentPermissionMode?: AgentPermissionMode;
+  workingStyle?: WorkingStyle;
   setupFinished?: boolean;
   setupPlace?: string;
   soundWhen?: SoundWhen;
@@ -105,6 +108,7 @@ const PREFERENCE_COLUMNS = {
   agentEnter: accountPreference.agentEnter,
   commitAuthor: accountPreference.commitAuthor,
   agentPermissionMode: accountPreference.agentPermissionMode,
+  workingStyle: accountPreference.workingStyle,
   setupFinished: accountPreference.setupFinished,
   setupPlace: accountPreference.setupPlace,
   soundWhen: accountPreference.soundWhen,
@@ -133,6 +137,7 @@ const PreferenceRowSchema = Schema.Struct({
   agentEnter: Schema.NullOr(Schema.String),
   commitAuthor: Schema.NullOr(Schema.String),
   agentPermissionMode: Schema.NullOr(Schema.String),
+  workingStyle: Schema.NullOr(Schema.String),
   setupFinished: Schema.NullOr(Schema.Boolean),
   setupPlace: Schema.NullOr(Schema.String),
   soundWhen: Schema.NullOr(Schema.String),
@@ -184,6 +189,7 @@ function snapshotOf(row: PreferenceRow): AccountPreferencesRow {
         ...(row.agentEnter ? { agentEnter: row.agentEnter } : undefined),
         ...(row.commitAuthor ? { commitAuthor: row.commitAuthor } : undefined),
         ...(row.agentPermissionMode ? { agentPermissionMode: row.agentPermissionMode } : undefined),
+        ...(row.workingStyle ? { workingStyle: row.workingStyle } : undefined),
         ...(row.setupFinished === null ? undefined : { setupFinished: row.setupFinished }),
         ...(row.setupPlace ? { setupPlace: row.setupPlace } : undefined),
         ...(row.soundWhen ? { soundWhen: row.soundWhen } : undefined),
@@ -326,6 +332,7 @@ const PreferenceWriteSchema = Schema.Struct({
   agentEnter: Schema.optionalKey(Schema.Literals(AGENT_ENTER_LIST)),
   commitAuthor: Schema.optionalKey(Schema.Literals(COMMIT_AUTHOR_LIST)),
   agentPermissionMode: Schema.optionalKey(Schema.Literals(PERMISSION_MODE_LIST)),
+  workingStyle: Schema.optionalKey(Schema.Literals(WORKING_STYLE_LIST)),
   setupFinished: Schema.optionalKey(Schema.Boolean),
   setupPlace: Schema.optionalKey(Schema.String),
   soundWhen: Schema.optionalKey(Schema.Literals(SOUND_WHEN_LIST)),

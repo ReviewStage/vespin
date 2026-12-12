@@ -129,7 +129,7 @@ const relayedLineOfCaller = (caller: typeof CallerSchema.Type) =>
   and(
     eq(messages.userId, caller.userId),
     eq(messages.conversationId, caller.conversationId),
-    sql`${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.AGENT_MESSAGE}`,
+    sql`${messages.metadata} ->> 'channel' in (${MESSAGE_CHANNEL.AGENT_MESSAGE}, ${MESSAGE_CHANNEL.AUTOMATION})`,
   );
 
 const carriedOrigins = sql`jsonb_array_elements_text(coalesce(${messages.metadata} -> 'origins', '[]'::jsonb)) as carried(origin_id)`;
@@ -347,6 +347,13 @@ export function findTurnCause(
 
     return yield* turnCause(caller, ask.turnId);
   });
+}
+
+export function findTurnCarriedOrigins(
+  caller: FromMessageCaller,
+  turnId: string,
+): Effect.Effect<readonly CarriedOrigin[], StoreFailure, DatabaseServices> {
+  return Effect.map(findTurnCarried({ ...caller, turnId }), carriedOf);
 }
 
 export function fromMessageReachedBy(

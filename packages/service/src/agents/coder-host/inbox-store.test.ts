@@ -285,6 +285,7 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         recent: "",
         wordless: "",
         threadsPaged: "",
+        ranked: "",
       }),
     );
 

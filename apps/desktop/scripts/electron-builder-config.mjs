@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DMG_WINDOW } from "@repo/brand/dmg-window";
+import { APP_FLAVOR_NAME, resolveAppFlavor } from "./app-flavor.mjs";
 import {
   assertPackagedApp,
   finalizeElectronBuilderArtifacts,
@@ -10,7 +11,6 @@ import {
 } from "./electron-builder-hooks.mjs";
 import { packageAssetPaths } from "./package-assets.mjs";
 import {
-  APP_ID,
   APP_UPDATE_CACHE_DIR_NAME,
   APP_UPDATE_FEED_URL,
   APPLE_EVENTS_USAGE_DESCRIPTION,
@@ -24,18 +24,23 @@ import {
 import {
   BUNDLED_HOST,
   LIQUID_GLASS_ADDON,
+  launchAgentPlistPath,
   NATIVE_HELPERS,
   NODE_PTY,
   packagedAppPath,
 } from "./package-layout.mjs";
-import { builderReleaseArtifactDirectory, RELEASE_VOLUME_NAME } from "./release-config.mjs";
+import {
+  builderReleaseArtifactDirectory,
+  installerVolumeName,
+  releaseDmgArtifactName,
+  releaseZipArtifactName,
+} from "./release-config.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(scriptDirectory, "..");
 const repoRoot = path.resolve(appRoot, "../..");
 const desktopPackage = JSON.parse(fs.readFileSync(path.join(appRoot, "package.json"), "utf8"));
 const packageAssets = packageAssetPaths({ appRoot });
-const productName = desktopPackage.productName;
 const electronBuilderMetadataName = "desktop";
 
 export const ELECTRON_BUILDER_UPDATE_PUBLISH_CONFIG = {
@@ -58,20 +63,31 @@ function macBinaryPath(helper) {
 export function createElectronBuilderConfig(env = process.env) {
   const signing = resolveSigningMode(env);
   const developerIdSigned = signing.mode === SIGNING_MODE.DEVELOPER_ID;
+  const flavor = resolveAppFlavor(env);
+  const productName = flavor.appName;
+
+  if (flavor.flavor !== APP_FLAVOR_NAME.RELEASE && !developerIdSigned) {
+    throw new Error(
+      `The ${flavor.flavor} flavor is only built Developer ID signed, so its host never installs as the standalone one`,
+    );
+  }
 
   return {
-    appId: APP_ID,
+    appId: flavor.appId,
     productName,
     copyright: `Copyright (c) ${new Date().getFullYear()} Stage Inc.`,
     electronVersion: desktopPackage.devDependencies.electron,
     generateUpdatesFilesForAllChannels: true,
     extraMetadata: {
       name: electronBuilderMetadataName,
+      productName,
     },
-    publish: [
-      { ...ELECTRON_BUILDER_UPDATE_PUBLISH_CONFIG },
-      { ...ELECTRON_BUILDER_GITHUB_PUBLISH_CONFIG },
-    ],
+    publish: flavor.updates
+      ? [
+          { ...ELECTRON_BUILDER_UPDATE_PUBLISH_CONFIG },
+          { ...ELECTRON_BUILDER_GITHUB_PUBLISH_CONFIG },
+        ]
+      : null,
     directories: {
       output: builderReleaseArtifactDirectory(repoRoot),
     },
@@ -105,12 +121,15 @@ export function createElectronBuilderConfig(env = process.env) {
     extraFiles: [
       { from: packageAssets.host.launcher, to: BUNDLED_HOST.launcherPath },
       { from: packageAssets.host.node, to: BUNDLED_HOST.nodePath },
-      { from: packageAssets.host.plist, to: BUNDLED_HOST.plistPath },
+      { from: packageAssets.host.plist, to: launchAgentPlistPath(flavor.host.label) },
       {
         from: packageAssets.host.smolvmLauncher,
         to: BUNDLED_HOST.smolvmService.launcherPath,
       },
-      { from: packageAssets.host.smolvmPlist, to: BUNDLED_HOST.smolvmService.plistPath },
+      {
+        from: packageAssets.host.smolvmPlist,
+        to: launchAgentPlistPath(flavor.host.smolvmLabel),
+      },
     ],
     afterPack: assertPackagedApp,
     afterSign: notarizeElectronBuilderApp,
@@ -118,7 +137,7 @@ export function createElectronBuilderConfig(env = process.env) {
     mac: {
       category: "public.app-category.developer-tools",
       target: "default",
-      artifactName: `Vespin-\${version}-macos-\${arch}.\${ext}`,
+      artifactName: releaseZipArtifactName(flavor.artifactName),
       executableName: productName,
       icon: packageAssets.iconPath,
       identity: developerIdSigned ? signing.identity : "-",
@@ -140,11 +159,13 @@ export function createElectronBuilderConfig(env = process.env) {
         ].map((binary) => path.join("Contents", binary)),
       ],
       sign: (configuration) =>
-        signElectronBuilderApp(
-          configuration,
-          developerIdSigned ? Object.values(MAC_SIGNING_TEAM_ID) : undefined,
-        ),
-      protocols: [{ name: "Vespin link", schemes: ["vespin", "tryluke"], role: "Viewer" }],
+        signElectronBuilderApp(configuration, {
+          appId: flavor.appId,
+          teamIds: developerIdSigned ? Object.values(MAC_SIGNING_TEAM_ID) : undefined,
+        }),
+      ...(flavor.claimsLinks
+        ? { protocols: [{ name: "Vespin link", schemes: ["vespin", "tryluke"], role: "Viewer" }] }
+        : undefined),
       extendInfo: {
         CFBundleName: productName,
         CFBundleDisplayName: productName,
@@ -156,8 +177,8 @@ export function createElectronBuilderConfig(env = process.env) {
       },
     },
     dmg: {
-      artifactName: `Vespin-\${version}-\${arch}.\${ext}`,
-      title: RELEASE_VOLUME_NAME,
+      artifactName: releaseDmgArtifactName(flavor.artifactName),
+      title: installerVolumeName(productName),
       background: packageAssets.dmgBackgroundPath,
       iconSize: DMG_WINDOW.ICON_SIZE,
       iconTextSize: DMG_WINDOW.TEXT_SIZE,
@@ -173,7 +194,7 @@ export function createElectronBuilderConfig(env = process.env) {
           x: DMG_WINDOW.POSITIONS.APP.X,
           y: DMG_WINDOW.POSITIONS.APP.Y,
           type: "file",
-          path: packagedAppPath(repoRoot),
+          path: packagedAppPath(repoRoot, productName),
           name: `${productName}.app`,
         },
         {

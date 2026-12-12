@@ -37,6 +37,7 @@ import {
   type ToolbarTitleEdit,
   Tooltip,
   useKeptShown,
+  useKeptShownNow,
   useMenu,
   useSideSplit,
   whileKeptShown,
@@ -636,8 +637,13 @@ function OwnAgentPage({
     openPanelTab(threadTab(root, agent.id)),
   );
 
+  const pageShown = useKeptShownNow();
+  const shown = tasks.shown && pageShown;
+
   const besideThread = useSelector(held.besideThread);
   const reopened = useRef(held.besideThread.state);
+
+  if (!shown) reopened.current = besideThread;
 
   const setBesideThread = useCallback(
     (root: string | undefined) => {
@@ -774,7 +780,7 @@ function OwnAgentPage({
             cards={cards.agent(agent.id)}
             onGone={() => closeGone(besideThread)}
             place={held.threadPlace(besideThread)}
-            takesFocus={besideThread !== reopened.current || split.alone}
+            takesFocus={besideThread !== reopened.current || split.alone || asksThread}
           />
         </OptionKeysContext.Provider>
       </ThreadPane>
@@ -793,6 +799,7 @@ function OwnAgentPage({
               root={tab.thread}
               onOpenTarget={openTarget}
               cards={cards.agent(agent.id)}
+              takesFocus={sidePanel.fullScreen || asksThread || (sideFocused && shown)}
             />
           </OptionKeysContext.Provider>
         );
@@ -917,10 +924,10 @@ function OwnAgentPage({
                 </Fill>
               )}
             </Fill>
-            {drawing.panel !== undefined || sidePanel.toggleAsked ? (
+            {drawing.panel === undefined ? null : (
               <SidePanel
                 {...drawing}
-                panel={drawing.panel ?? sidePanel}
+                panel={drawing.panel}
                 unread={NO_UNREAD}
                 holder={SIDE_PANEL_HOLDER.INBOX}
                 taskId=""
@@ -935,10 +942,9 @@ function OwnAgentPage({
                 focused={sideFocused}
                 onOpenTarget={openTarget}
                 phone={away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }}
-                taskOfTab={tasks}
                 thread={thread}
               />
-            ) : null}
+            )}
           </div>
         </OpenAddressesHere>
       </ManagerAsksProvider>

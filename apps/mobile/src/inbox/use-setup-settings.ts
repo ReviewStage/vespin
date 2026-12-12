@@ -1,3 +1,4 @@
+import type { SetupDestination } from "@repo/features/inbox-wire";
 import {
   type IntegrationProvider,
   integrationProviderFromWire,
@@ -5,7 +6,8 @@ import {
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
-import { settingPlaceOf } from "@repo/settings/setting-tiers";
+import { setupPlaceOf } from "@repo/settings/setting-tiers";
+import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import {
   SETTINGS_VIEW,
   type SettingsView,
@@ -26,25 +28,52 @@ const PHONE_PREFERENCES: ReadonlySet<string> = new Set(
   Object.values(TOUCH_PREFERENCE_FIELDS).flat(),
 );
 
-function drawnOnPhone(page: SettingsView, key: string): boolean {
-  return page !== SETTINGS_VIEW.PREFERENCES || PHONE_PREFERENCES.has(key);
+const WEB_ONLY_ROWS: ReadonlySet<string> = new Set([
+  SETTINGS_SEARCH_ROW.ALWAYS_ALLOWED,
+  SETTINGS_SEARCH_ROW.MACHINE_DEFAULT,
+  SETTINGS_SEARCH_ROW.MACHINE_COMMANDS,
+  SETTINGS_SEARCH_ROW.MACHINE_APPS,
+  SETTINGS_SEARCH_ROW.HOSTS,
+]);
+
+function drawnOnPhone(page: SettingsView, key: string, anchor: string | undefined): boolean {
+  if (WEB_ONLY_ROWS.has(key) || (anchor !== undefined && WEB_ONLY_ROWS.has(anchor))) return false;
+
+  return (
+    page !== SETTINGS_VIEW.PREFERENCES ||
+    PHONE_PREFERENCES.has(key) ||
+    (anchor !== undefined && PHONE_PREFERENCES.has(anchor))
+  );
+}
+
+interface SetupDestined {
+  readonly key: string;
+  readonly destination?: SetupDestination | undefined;
 }
 
 export function useSetupSettings(
   connectionOf: (provider: IntegrationProvider) => string | undefined,
-): (key: string) => (() => void) | undefined {
+): (asked: SetupDestined) => (() => void) | undefined {
   const router = useRouter();
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
-  const { chosen } = useChosenWorkspace(workspaces ?? NO_WORKSPACES);
+  const { chosen, choose } = useChosenWorkspace(workspaces ?? NO_WORKSPACES);
 
   return useCallback(
-    (key: string) => {
-      const place = settingPlaceOf(key);
+    (asked: SetupDestined) => {
+      const { key } = asked;
+      const place = setupPlaceOf(asked);
 
       if (place === undefined) return undefined;
       const { link } = place;
 
-      const provider = integrationProviderFromWire(key);
+      const destined = (workspaces ?? NO_WORKSPACES).find(
+        (workspace) => workspace.id === link.workspaceId,
+      );
+
+      if (link.workspaceId !== undefined && destined === undefined) return undefined;
+
+      const workspace = destined ?? chosen;
+      const provider = link.sub ?? integrationProviderFromWire(key);
 
       if (link.page === SETTINGS_VIEW.CONNECTED_ACCOUNTS && provider !== undefined) {
         const connection = connectionOf(provider);
@@ -54,11 +83,16 @@ export function useSetupSettings(
           : () => router.push({ pathname: SETTINGS_ROUTE.INTEGRATION, params: { connection } });
       }
 
-      const page = drawnOnPhone(link.page, key) ? phonePage(link.page) : undefined;
+      const page = drawnOnPhone(link.page, key, place.anchor) ? phonePage(link.page) : undefined;
 
-      if (page !== undefined) return () => router.push(page.route, { withAnchor: true });
+      if (page !== undefined) {
+        return () => {
+          if (destined !== undefined) choose(destined.id);
+          router.push(page.route, { withAnchor: true });
+        };
+      }
 
-      if (chosen === undefined) return undefined;
+      if (workspace === undefined) return undefined;
 
       return () =>
         openInSafari(
@@ -66,10 +100,10 @@ export function useSetupSettings(
             link.sub === undefined
               ? { kind: LINK_DESTINATION.SETTINGS, page: link.page }
               : { kind: LINK_DESTINATION.SETTINGS, page: link.page, sub: link.sub },
-            linkWorkspaceStep(chosen.id, workspaces ?? NO_WORKSPACES),
+            linkWorkspaceStep(workspace.id, workspaces ?? NO_WORKSPACES),
           ),
         );
     },
-    [router, chosen, workspaces, connectionOf],
+    [router, chosen, choose, workspaces, connectionOf],
   );
 }

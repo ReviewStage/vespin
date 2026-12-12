@@ -1,17 +1,12 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
 import { dictationKeywords } from "@repo/features/dictation-keywords";
-import { encodeMention, MENTION_KIND } from "@repo/features/mention-link";
-import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo } from "react";
-import { appPlatform } from "../app-platform.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { MemberDirectory } from "../member-directory.js";
-import { repositorySkillsQueryOptions } from "../tasks/agent-reads.js";
 import type { MentionDoors } from "../tasks/mention-chip.js";
-import { keptSkills } from "../tasks/repository-skills.js";
-import { SkillFiles } from "../tasks/skill-chip.js";
+import { PlaceSkillFiles } from "../tasks/place-skill-files.js";
+import { usePlaceSkills } from "../tasks/repository-skills.js";
 import type { SkillSource } from "../tasks/skill-picker.js";
-import type { SkillWithFile } from "../tasks/skill-ref.js";
 import {
   TaskMentions,
   type TaskMentionsValue,
@@ -37,19 +32,7 @@ export function useOwnAgentPlace(
   const { workspaceId, repository } = agent;
   const listed = tasks.workspaces.find((each) => each.id === workspaceId);
   const linkWorkspace = listed?.slug ?? workspaceId;
-  const queryClient = useQueryClient();
-
-  const skills = useMemo(
-    () =>
-      keptSkills(() =>
-        queryClient.fetchQuery(
-          repositorySkillsQueryOptions(
-            repository === null ? { workspaceId } : { workspaceId, repository },
-          ),
-        ),
-      ),
-    [queryClient, workspaceId, repository],
-  );
+  const skills = usePlaceSkills(workspaceId, repository);
 
   const mentions = useTasklessMentions(
     {
@@ -90,23 +73,11 @@ export function OwnAgentPlaceProvider({
 }): React.JSX.Element {
   const { mentions } = place;
 
-  const openSkill = (skill: SkillWithFile) => {
-    if (mentions.repository === null) return;
-    const { onOpenFile } = mentions.doors;
-
-    if (onOpenFile !== undefined) return onOpenFile(skill.path, undefined);
-    appPlatform().openGitHub(
-      encodeMention({ kind: MENTION_KIND.FILE, path: skill.path }, mentions.doors.place),
-    );
-  };
-
   return (
     <LinkWorkspaceProvider value={place.linkWorkspace}>
       <MemberDirectory workspace={place.workspace} readerId={readerId}>
         <TaskMentions value={mentions}>
-          <SkillFiles source={place.skills} onOpen={openSkill}>
-            {children}
-          </SkillFiles>
+          <PlaceSkillFiles source={place.skills}>{children}</PlaceSkillFiles>
         </TaskMentions>
       </MemberDirectory>
     </LinkWorkspaceProvider>

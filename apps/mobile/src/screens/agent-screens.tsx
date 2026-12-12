@@ -110,6 +110,7 @@ import {
   Screen,
   SettingsForm,
   StackSubtitle,
+  sentByAgentIds,
   shownFiles,
   shownMediaIds,
   shownPictureIds,
@@ -165,6 +166,7 @@ import {
   appsDockMediaIds,
   useAgentDock,
 } from "../agents/agent-dock.js";
+import { useDraftedThreads } from "../agents/composer-drafts.js";
 import { CHANGE_FACE, FaceSheet } from "../agents/face-ask.js";
 import { useHandAgent } from "../agents/handed-agent.js";
 import { type ManagerViews, managerViewsItem } from "../agents/manager-views.js";
@@ -1142,6 +1144,7 @@ const AgentConversation = memo(function AgentConversation({
   useEffect(() => whole.ask(cuts), [whole, cuts]);
 
   const usagePause = useMemo(() => standsUsagePause(items), [items]);
+  const senders = useMemo(() => sentByAgentIds(items), [items]);
   const resetCredit = useResetCredit(transcript?.word?.payerSubscriptionId, usagePause);
 
   const inUse = useMemo(
@@ -1292,6 +1295,7 @@ const AgentConversation = memo(function AgentConversation({
     face: shown?.face,
     readerId,
     workspaceId: shown?.workspaceId,
+    senders,
   });
 
   useScreenActivity((workspaces) =>
@@ -1436,6 +1440,7 @@ const AgentConversation = memo(function AgentConversation({
     router.push(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: threadId })));
 
   const openChatThread = useOpenChatThread(id);
+  const draftedThreads = useDraftedThreads(id);
   useChatThreadPanel(id);
 
   const openWorker = ({ callId }: { readonly callId: string }) =>
@@ -1692,6 +1697,7 @@ const AgentConversation = memo(function AgentConversation({
             channel={chatFaces?.faces}
             writers={chat ? undefined : writers}
             onOpenChatThread={chat ? openChatThread : undefined}
+            draftedThreads={chat ? draftedThreads : undefined}
             onReact={chat ? reacting.react : undefined}
             onOpenEditHistory={chat ? editHistory.open : undefined}
             chatAsk={chat ? askDrawing.chatAsk : undefined}

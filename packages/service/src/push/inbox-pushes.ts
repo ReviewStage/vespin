@@ -68,7 +68,7 @@ import {
   readInboxItem,
   readInboxItemHome,
 } from "../inbox/inbox-store.js";
-import { APNS_PUSH_TYPE, type ApnsPayload, ApnsSender } from "./apns.js";
+import { APNS_INTERRUPTION_LEVEL, APNS_PUSH_TYPE, type ApnsPayload, ApnsSender } from "./apns.js";
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
 import { markdownLeads } from "./markdown-leads.js";
 
@@ -507,29 +507,55 @@ function heldNotification(hold: TakenHold) {
   });
 }
 
-function releaseHold(hold: TakenHold): Effect.Effect<void, StoreFailure, DatabaseServices> {
+function quietly(compose: (badge: number) => MemberNotification) {
+  return (badge: number): MemberNotification => {
+    const notification = compose(badge);
+    const { sound: _sound, ...aps } = notification.payload.aps;
+
+    return {
+      ...notification,
+      payload: {
+        ...notification.payload,
+        aps: { ...aps, "interruption-level": APNS_INTERRUPTION_LEVEL.PASSIVE },
+      },
+    };
+  };
+}
+
+function notSent(failure: StoreFailure) {
+  return Effect.logWarning("a held push was not sent", failure);
+}
+
+function heldCompose(hold: TakenHold) {
+  return heldNotification(hold).pipe(
+    Effect.map(Option.map((compose) => ({ heldAt: hold.heldAt.getTime(), compose }))),
+    Effect.catch((failure) => Effect.as(notSent(failure), Option.none())),
+  );
+}
+
+function releaseEach(userId: string, taken: readonly TakenHold[]) {
   return Effect.gen(function* () {
-    const compose = yield* heldNotification(hold);
+    const composed = yield* Effect.forEach(taken, heldCompose, {
+      concurrency: HELD_PUSH_SWEEP.CONCURRENCY,
+    });
 
-    if (Option.isNone(compose)) return;
+    const [newest, ...older] = composed
+      .flatMap((each) => (Option.isSome(each) ? [each.value] : []))
+      .toSorted((left, right) => right.heldAt - left.heldAt);
 
-    const away = (yield* listPushDevices(hold.userId)).filter(
+    if (newest === undefined) return;
+
+    const away = (yield* listPushDevices(userId)).filter(
       (device) => device.notify === PUSH_NOTIFY.AWAY,
     );
 
-    yield* sendToDevices(hold.userId, away, compose.value);
-  });
-}
-
-function releaseEach(taken: readonly TakenHold[]) {
-  return Effect.forEach(
-    taken,
-    (hold) =>
-      releaseHold(hold).pipe(
-        Effect.catch((failure) => Effect.logWarning("a held push was not sent", failure)),
-      ),
-    { concurrency: HELD_PUSH_SWEEP.CONCURRENCY, discard: true },
-  );
+    yield* Effect.forEach(
+      older,
+      ({ compose }) => sendToDevices(userId, away, quietly(compose)).pipe(Effect.catch(notSent)),
+      { concurrency: HELD_PUSH_SWEEP.CONCURRENCY, discard: true },
+    );
+    yield* sendToDevices(userId, away, newest.compose);
+  }).pipe(Effect.catch(notSent));
 }
 
 export const heldPushDueCheck: DueCheckHandler = {
@@ -550,7 +576,7 @@ export const heldPushDueCheck: DueCheckHandler = {
         });
       }
 
-      yield* releaseEach(taken);
+      yield* releaseEach(userId, taken);
 
       return taken.length === HELD_PUSH_SWEEP.BATCH ? dueCheckMoved(now + 1000) : DUE_CHECK_ACTED;
     }),

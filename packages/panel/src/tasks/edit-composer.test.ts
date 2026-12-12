@@ -12,7 +12,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
-import { editorBundleLanded, installEditorLayout, pressInComposer } from "../testing/composer.js";
+import {
+  composerEditor,
+  editorBundleLanded,
+  installEditorLayout,
+  pressInComposer,
+} from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { AgentPicturesProvider } from "./agent-pictures.js";
@@ -100,6 +105,7 @@ test("Edit on a sent message whose video was kept by upload sends it as an uploa
             words: "Watch this",
             edit: {
               agentId: AGENT,
+              skills: undefined,
               cuts: false,
               restorable: false,
               onCancel: () => undefined,
@@ -111,6 +117,11 @@ test("Edit on a sent message whose video was kept by upload sends it as an uploa
     ),
   );
   await settle();
+
+  assert.ok(
+    composerEditor(container).textContent?.includes("Screen Recording.mov"),
+    "a file its words never named stands in them, never sent unseen",
+  );
 
   pressInComposer(container, "Enter");
   await settle();

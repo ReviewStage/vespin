@@ -16,6 +16,7 @@ import {
   entityWordHeard,
   type KnownNames,
 } from "@repo/features/entity-kind";
+import { markersAsNames } from "@repo/features/file-marker";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import {
   issueAddressOf,
@@ -32,6 +33,7 @@ import {
   withTaskId,
 } from "@repo/features/link-grammar";
 import type { LinkStanding } from "@repo/features/link-standing-model";
+import { clippedWords } from "@repo/features/markdown-plain-text";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import {
   type DescriptionMention,
@@ -51,7 +53,9 @@ import {
   pastedLinkChip,
   sectionAnchors,
 } from "@repo/features/mention-link";
+import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
 import { placeChipLook } from "@repo/features/place-chip-model";
+import { plainWords } from "@repo/features/plain-words";
 import { isWebAddress } from "@repo/host/acts";
 import {
   HoverCard,
@@ -77,7 +81,7 @@ import type {
   MentionNodeDoors,
 } from "../description-editor/contract.js";
 import { usePullRequestTabAsked } from "../desktop/pages-on-demand.js";
-import { branchNote, entityCard } from "../entities/entity-card.js";
+import { branchNote, entityCard, entityHasCard } from "../entities/entity-card.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { type AgentTiles, entityMark } from "../entities/entity-mark.js";
 import type { LinkDrawer, MarkdownSpan } from "../markdown-message.js";
@@ -89,6 +93,7 @@ import {
   dateMentionNode,
 } from "./date-picker.js";
 import { useInboxItemTitle } from "./inbox-item-chip.js";
+import { LINKED_PREVIEW, useMessagePreview } from "./message-link-card.js";
 import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
@@ -317,6 +322,9 @@ function MentionCard({
   const whole = mention.kind === MENTION_KIND.FOLDER ? `${mention.path}/` : name;
   const note = noteOf(mention, state, standing);
 
+  const hasOwn =
+    mention.kind === MENTION_KIND.FOLDER || standing !== undefined || note !== undefined;
+
   const glyph = (
     <MentionGlyph
       mention={mention}
@@ -328,31 +336,31 @@ function MentionCard({
     />
   );
 
-  const card =
-    mention.kind === MENTION_KIND.LINK && standing?.pullRequest !== undefined ? (
-      <PullRequestCard
-        pullRequest={{ ...standing.pullRequest, title: standing.title, url: mention.url }}
-        place={{ taskId: null, workspaceId }}
+  const card = !hasOwn ? undefined : mention.kind === MENTION_KIND.LINK &&
+    standing?.pullRequest !== undefined ? (
+    <PullRequestCard
+      pullRequest={{ ...standing.pullRequest, title: standing.title, url: mention.url }}
+      place={{ taskId: null, workspaceId }}
+    />
+  ) : (
+    <HoverCard data-mention-card="">
+      <HoverCardHead
+        glyph={glyph}
+        name={standing?.title ?? whole}
+        sub={mention.kind === MENTION_KIND.FOLDER ? repository : undefined}
       />
-    ) : (
-      <HoverCard data-mention-card="">
-        <HoverCardHead
-          glyph={glyph}
-          name={standing?.title ?? whole}
-          sub={mention.kind === MENTION_KIND.FOLDER ? repository : undefined}
-        />
-        {mention.kind === MENTION_KIND.FOLDER ? (
-          <OptionalNote words={branchNote(repository)} />
-        ) : null}
-        {standing === undefined ? null : (
-          <HoverCardNote>
-            {standing.state === undefined ? standing.key : `${standing.key} · ${standing.state}`}
-          </HoverCardNote>
-        )}
-        {note === undefined ? null : <HoverCardNote>{note}</HoverCardNote>}
-        {standing?.opener === undefined ? null : <OpenedByRow opener={standing.opener} />}
-      </HoverCard>
-    );
+      {mention.kind === MENTION_KIND.FOLDER ? (
+        <OptionalNote words={branchNote(repository)} />
+      ) : null}
+      {standing === undefined ? null : (
+        <HoverCardNote>
+          {standing.state === undefined ? standing.key : `${standing.key} · ${standing.state}`}
+        </HoverCardNote>
+      )}
+      {note === undefined ? null : <HoverCardNote>{note}</HoverCardNote>}
+      {standing?.opener === undefined ? null : <OpenedByRow opener={standing.opener} />}
+    </HoverCard>
+  );
 
   return entityCard(entityOfMention(mention), {
     own: card,
@@ -492,7 +500,17 @@ function MentionChip({
   const appMachine = mention.kind === MENTION_KIND.MAC_APP ? mention.machine : undefined;
   const machineMark = useMachineNameMark(appMachine, machineWorkspace, label);
 
-  const card = (
+  const hasOwn =
+    mention.kind === MENTION_KIND.FOLDER ||
+    standing !== undefined ||
+    noteOf(mention, state, standing) !== undefined;
+
+  const hasCard =
+    (mention.kind === MENTION_KIND.AGENT && doors.agentOf?.(mention.agentId)?.card !== undefined) ||
+    (mention.kind === MENTION_KIND.LINK && doors.pullRequestOf?.(mention.url) !== undefined) ||
+    entityHasCard(entityOfMention(mention), hasOwn);
+
+  const card = hasCard ? (
     <MentionCard
       mention={mention}
       target={target}
@@ -502,7 +520,7 @@ function MentionChip({
       known={known}
       standing={standing}
     />
-  );
+  ) : undefined;
 
   return (
     <InlineRef
@@ -534,6 +552,7 @@ function MentionChip({
               chooseCard?.();
             }
       }
+      hint={hasCard ? undefined : false}
       card={card}
       linkHref={press === undefined ? undefined : target}
       leaves={leavesFor(mention, target, doors)}
@@ -663,6 +682,8 @@ function PlaceChip({
   label,
   doors,
   read,
+  drawnLabel,
+  threadRoot,
 }: {
   href: string;
   place: LinkDestination;
@@ -670,6 +691,8 @@ function PlaceChip({
   label: string | undefined;
   doors: MentionDoors;
   read?: ((known: KnownNames) => KnownNames) | undefined;
+  drawnLabel?: ReactNode;
+  threadRoot?: string | undefined;
 }): React.JSX.Element {
   const openLink = useOpenLink();
   const held = useNamesOf(place);
@@ -680,16 +703,26 @@ function PlaceChip({
     <PlaceGlyph place={place} name={name} workspace={workspace} known={known} doors={doors} />
   );
 
-  const own = (
-    <HoverCard data-mention-card="">
-      <HoverCardHead glyph={glyph} name={name} />
-      {under === undefined ? null : <HoverCardNote>{`In ${under}`}</HoverCardNote>}
-    </HoverCard>
-  );
+  const own =
+    under === undefined ? undefined : (
+      <HoverCard data-mention-card="">
+        <HoverCardHead glyph={glyph} name={name} />
+        <HoverCardNote>{`In ${under}`}</HoverCardNote>
+      </HoverCard>
+    );
 
-  const card = (
-    <PlaceCard place={place} workspace={workspace} name={name} glyph={glyph} fallback={own} />
-  );
+  const hasCard = entityHasCard(entityOfDestination(place), own !== undefined);
+
+  const card = hasCard ? (
+    <PlaceCard
+      place={place}
+      workspace={workspace}
+      name={name}
+      glyph={glyph}
+      fallback={own}
+      threadRoot={threadRoot}
+    />
+  ) : undefined;
 
   return (
     <InlineRef
@@ -697,10 +730,12 @@ function PlaceChip({
       glyph={glyph}
       kind={entityWordHeard(entityOfDestination(place).kind, name)}
       label={name}
+      drawnLabel={drawnLabel}
       onPress={(event) => {
         event.stopPropagation();
         openLink(href);
       }}
+      hint={hasCard ? undefined : false}
       card={card}
       linkHref={href}
       data-mention-ref=""
@@ -715,12 +750,14 @@ function PlaceCard({
   name,
   glyph,
   fallback,
+  threadRoot,
 }: {
   place: LinkDestination;
   workspace: string;
   name: string;
   glyph: ReactNode;
   fallback: ReactNode;
+  threadRoot?: string | undefined;
 }): ReactNode {
   const workspaceId = useWordsWorkspaceId({ taskId: placeTaskId(place), workspace });
 
@@ -732,7 +769,64 @@ function PlaceCard({
     wordsWorkspaceId: workspaceId,
     repository: undefined,
     gone: undefined,
+    threadRoot,
   });
+}
+
+const MESSAGE_CHIP_LABEL_CHARS = 50;
+
+const GENERIC_MESSAGE_LABEL = /^Message(?:\s+from\s+.+)?$/i;
+
+function isGenericMessageLabel(label: string | undefined, defaultLabel: string): boolean {
+  if (label === undefined) return true;
+  const trimmed = label.trim();
+
+  return (
+    trimmed === "" ||
+    trimmed === defaultLabel ||
+    GENERIC_MESSAGE_LABEL.test(trimmed) ||
+    isWebAddress(trimmed)
+  );
+}
+
+function messagePreviewLabel(preview: MessagePreview): string | undefined {
+  if (preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD && preview.sourceName.trim() !== "") {
+    return clippedWords(preview.sourceName.trim(), MESSAGE_CHIP_LABEL_CHARS);
+  }
+
+  const snippet = plainWords(markersAsNames(preview.text)).trim();
+
+  return snippet === "" ? undefined : clippedWords(snippet, MESSAGE_CHIP_LABEL_CHARS);
+}
+
+function MessageChip({
+  place,
+  label,
+  drawnLabel,
+  ...chip
+}: {
+  href: string;
+  place: Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.MESSAGE }>;
+  workspace: string;
+  label: string | undefined;
+  doors: MentionDoors;
+  drawnLabel?: ReactNode;
+}): React.JSX.Element {
+  const held = useNamesOf(place);
+  const defaultLabel = placeChipLook(place, undefined, held).name;
+  const generic = drawnLabel === undefined && isGenericMessageLabel(label, defaultLabel);
+
+  const preview = useMessagePreview(
+    { agentId: place.agentId, messageId: place.messageId },
+    generic,
+  );
+
+  const resolvedLabel =
+    generic && preview.state === LINKED_PREVIEW.SHOWN
+      ? (messagePreviewLabel(preview.preview) ?? label)
+      : label;
+
+  return <PlaceChip place={place} label={resolvedLabel} drawnLabel={drawnLabel} {...chip} />;
 }
 
 function InboxItemChip({
@@ -818,7 +912,26 @@ export function linkChip(
   at?: MarkdownSpan | undefined,
   after?: ReactNode,
 ): React.JSX.Element | undefined {
-  const chip = chipOfLink(href, label, doors, at, after);
+  const chip = chipOfLink(href, label, doors, { at, after, drawnLabel: undefined });
+
+  return chip === undefined ? undefined : (
+    <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
+  );
+}
+
+export function drawnLinkChip(
+  href: string,
+  label: string,
+  drawnLabel: ReactNode,
+  doors: MentionDoors,
+  threadRoot?: string | undefined,
+): React.JSX.Element | undefined {
+  const chip = chipOfLink(href, label, doors, {
+    at: undefined,
+    after: undefined,
+    drawnLabel,
+    threadRoot,
+  });
 
   return chip === undefined ? undefined : (
     <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
@@ -848,12 +961,18 @@ export function fileChip(written: string, doors: MentionDoors, state?: ReactNode
   );
 }
 
+interface ChipDrawing {
+  readonly at: MarkdownSpan | undefined;
+  readonly after: ReactNode;
+  readonly drawnLabel: ReactNode;
+  readonly threadRoot?: string | undefined;
+}
+
 function chipOfLink(
   href: string,
   label: string,
   doors: MentionDoors,
-  at: MarkdownSpan | undefined,
-  after: ReactNode,
+  { at, after, drawnLabel, threadRoot }: ChipDrawing,
 ): React.JSX.Element | undefined {
   const bare = isBareLink(label, href);
   const placed = pageDoors(doors, href);
@@ -896,6 +1015,19 @@ function chipOfLink(
     );
   }
 
+  if (read.place.kind === LINK_DESTINATION.MESSAGE) {
+    return (
+      <MessageChip
+        href={href}
+        place={read.place}
+        workspace={read.workspace}
+        label={chip.name}
+        doors={placed}
+        drawnLabel={drawnLabel}
+      />
+    );
+  }
+
   if (
     read.place.kind === LINK_DESTINATION.AUTOMATION ||
     read.place.kind === LINK_DESTINATION.AUTOMATION_RUN
@@ -920,6 +1052,8 @@ function chipOfLink(
       workspace={read.workspace}
       label={chip.name}
       doors={placed}
+      drawnLabel={drawnLabel}
+      threadRoot={threadRoot}
     />
   );
 }

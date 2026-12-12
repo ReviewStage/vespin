@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { Selection } from "@tiptap/pm/state";
 import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
-import { COMPOSER_INPUT, type ComposerEditorHandle } from "../description-editor/contract.js";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  COMPOSER_INPUT,
+  type ComposerEditorHandle,
+  type DescriptionEditorHandle,
+} from "../description-editor/contract.js";
 import { descriptionEditor } from "../description-editor/index.js";
+import { installEditorLayout } from "../testing/composer.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
 import type { BoxWords } from "./box-words.js";
 import { ComposerField, ComposerPoolProvider } from "./composer-field.js";
@@ -26,9 +33,13 @@ let root: Root | undefined;
 
 let focusing = false;
 
+let mountedDocument: DescriptionEditorHandle | undefined;
+
 afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
+  mountedDocument?.destroy();
+  mountedDocument = undefined;
   focusing = false;
   disabled.clear();
   vi.useRealTimers();
@@ -216,4 +227,106 @@ test("the field focuses on an agent opened from one whose field was disabled", (
   assert.ok(
     document.activeElement === document.querySelector(".agent-composer-input[contenteditable]"),
   );
+});
+
+function editorIn(host: HTMLElement): TiptapEditorHTMLElement {
+  // SAFETY: Tiptap's editable root is the one contenteditable element its host holds.
+  const element = host.querySelector<TiptapEditorHTMLElement>("[contenteditable]");
+  assert.ok(element);
+
+  return element;
+}
+
+const BOXES = [
+  {
+    box: "the message box",
+    opened: (host: HTMLElement) => {
+      root = createRoot(host);
+      shown(REVIEWER);
+      quoted(REVIEWER, "Retry the upload");
+    },
+  },
+  {
+    box: "a comment box that sends on Enter",
+    opened: (host: HTMLElement) => {
+      mountedDocument = descriptionEditor.mount(host, {
+        markdown: "> Retry the upload",
+        focus: true,
+        label: "Comment",
+        className: "comment",
+        sendsOnEnter: true,
+        onDraft: () => undefined,
+        onFinish: () => undefined,
+      });
+    },
+  },
+];
+
+const QUOTE_STARTS = [
+  {
+    start: "the start of a quote",
+    emptied: false,
+    after: "opens a line above it",
+    quotes: ["Retry the upload"],
+  },
+  {
+    start: "a quote emptied of its words",
+    emptied: true,
+    after: "takes the line out of the quote",
+    quotes: [],
+  },
+];
+
+test.each(BOXES.flatMap((box) => QUOTE_STARTS.map((start) => ({ ...box, ...start }))))(
+  "Shift+Enter at $start in $box $after",
+  ({ opened, emptied, quotes }) => {
+    installEditorLayout();
+    const host = document.body.appendChild(document.createElement("div"));
+    opened(host);
+    const element = editorIn(host);
+    const { editor } = element;
+    assert.ok(editor);
+    act(() => {
+      const caret = Selection.atStart(editor.state.doc);
+      const tr = editor.state.tr.setSelection(caret);
+      editor.view.dispatch(emptied ? tr.delete(caret.from, caret.$from.end()) : tr);
+    });
+
+    act(() => {
+      element.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    const lines = editor.state.doc.children.map((node) => [node.type.name, node.textContent]);
+    assert.deepEqual(lines[0], ["paragraph", ""]);
+    assert.deepEqual(
+      lines.filter(([type]) => type === "blockquote").map(([, words]) => words),
+      quotes,
+    );
+  },
+);
+
+test("composer keeps inline code inside bold, italic, strike, and link without raw backticks", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  shown(REVIEWER);
+
+  const line =
+    "**Drop deprecated `inbox_post`** *see `foo`* ~~old `bar`~~ [`store.ts`](https://example.com)";
+
+  quoted(REVIEWER, line);
+
+  const field = document.querySelector(".agent-composer-input[contenteditable]");
+  expect(field).not.toBeNull();
+  expect(field?.textContent).not.toContain("`");
+  expect(field?.querySelector("strong code")?.textContent).toBe("inbox_post");
+  expect(field?.querySelector("em code")?.textContent).toBe("foo");
+  expect(field?.querySelector("s code")?.textContent).toBe("bar");
+  expect(field?.querySelector("a code")?.textContent).toBe("store.ts");
+  expect(draftOf(REVIEWER).get()).toBe(`> ${line}\n\n`);
 });

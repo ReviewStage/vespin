@@ -1,4 +1,3 @@
-import type { SlackManagerAppCreateAnswerView } from "@repo/features/agent-view";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   SLACK_MANAGER_APP_FAILURE,
@@ -7,18 +6,21 @@ import {
   type SlackManagerAppFailure,
   type SlackManagerAppListAnswer,
   type SlackManagerAppRow,
+  slackHandleClashingChannel,
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
 import { BUTTON_VARIANT, Button, Inline, SettingsRow, TextField } from "@repo/ui";
+import { RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
+import { MenuRow } from "./menu-row.js";
 import {
   SLACK_MARK,
   slackConfigTokenMissing,
@@ -40,12 +42,10 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
 const WORDS = {
   LABEL: "Slack app",
   INSTALLED: "Installed",
-  CREATE: "Create",
-  CREATING: "Creating",
+  CREATE: "Add to Slack",
   INSTALL: "Install",
   REINSTALL: "Reinstall",
   OPENING: "Opening Slack",
-  CREATE_FAILED: "The app could not be created. Try again.",
   INSTALL_FAILED: "Slack could not be opened to install the app. Try again.",
   READ_FAILED: "This Manager's Slack app couldn't be read.",
   HANDLE: "Slack handle",
@@ -60,11 +60,11 @@ const TOKEN_FAILURES = [
   SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,
 ] as const;
 
+const INSTALL_POLL_MS = 2_000;
+
+const INSTALL_POLL_LIMIT_MS = 120_000;
+
 type TokenFailure = (typeof TOKEN_FAILURES)[number];
-
-const SLACK_USERNAME_MAX_CHARS = 21;
-
-const NAME_SEPARATORS = /[\s._-]+/gu;
 
 type ListAnswer = SlackManagerAppListAnswer | { readonly failure: string };
 
@@ -81,17 +81,10 @@ function standingOf(
   return answer.managers.find((manager) => manager.agentId === agentId);
 }
 
-function nameKey(name: string, maxChars: number): string {
-  return name.trim().toLowerCase().slice(0, maxChars).replace(NAME_SEPARATORS, "-");
-}
-
 function clashingChannel(answer: ListAnswer | undefined, handle: string): string | undefined {
   if (answer === undefined || "failure" in answer) return undefined;
-  const key = nameKey(handle, SLACK_USERNAME_MAX_CHARS);
 
-  if (key === "") return undefined;
-
-  return answer.channelNames?.find((name) => nameKey(name, name.length) === key);
+  return slackHandleClashingChannel(handle, answer.channelNames ?? []);
 }
 
 function clashWords(channel: string): string {
@@ -112,16 +105,6 @@ function tokenFailureOf(
   answer: { readonly failure?: string } | undefined,
 ): TokenFailure | undefined {
   return TOKEN_FAILURES.find((each) => each === answer?.failure);
-}
-
-function createFailureWords(
-  answer: SlackManagerAppCreateAnswerView | undefined,
-): string | undefined {
-  if (answer === undefined || !("app" in answer)) return WORDS.CREATE_FAILED;
-
-  if (answer.app !== null) return undefined;
-
-  return refusalWords(answer) ?? WORDS.CREATE_FAILED;
 }
 
 function ConnectSlackRow({ workspaceId }: { workspaceId: string }): React.JSX.Element {
@@ -185,14 +168,38 @@ export function ManagerSlackAppRow({
   const [problem, setProblem] = useState<string>();
   const [typed, setTyped] = useState<string>();
   const [tokenRefusal, setTokenRefusal] = useState<TokenFailure>();
+
+  const [waitingInstall, setWaitingInstall] = useState<{
+    readonly workspaceId: string;
+    readonly agentId: string;
+    readonly since: number;
+  }>();
+
   const asked = { workspaceId, agentId };
   const slack = useQuery(workspaceIntegrationsQuery(workspaceId)).data?.slack;
   const tokenRead = useQuery(slackConfigTokenQuery(workspaceId, useSignedInAccountId()));
+
+  const waitingSince =
+    waitingInstall !== undefined &&
+    waitingInstall.workspaceId === workspaceId &&
+    waitingInstall.agentId === agentId
+      ? waitingInstall.since
+      : undefined;
 
   const read = useQuery({
     queryKey: key,
     queryFn: (): Promise<ListAnswer> => askAct(ACT_KIND.SLACK_MANAGER_APP_LIST, { workspaceId }),
     refetchOnWindowFocus: "always",
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) => {
+      if (waitingSince === undefined || Date.now() - waitingSince >= INSTALL_POLL_LIMIT_MS) {
+        return false;
+      }
+
+      return standingOf(query.state.data, agentId)?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED
+        ? false
+        : INSTALL_POLL_MS;
+    },
   });
 
   const settle = (tokens: TokenFailure | undefined, shown: string | undefined) => {
@@ -200,25 +207,39 @@ export function ManagerSlackAppRow({
     setProblem(tokens === undefined ? shown : undefined);
   };
 
-  const creating = useMutation({
-    mutationKey: [ACT_KIND.SLACK_MANAGER_APP_CREATE, workspaceId, agentId],
-    mutationFn: (handle: string) =>
-      askAct(ACT_KIND.SLACK_MANAGER_APP_CREATE, { ...asked, handle }).catch(() => undefined),
-    onSuccess: (answer) => {
-      settle(tokenFailureOf(answer), createFailureWords(answer));
-      void client.invalidateQueries({ queryKey: key });
-    },
-  });
-
   const installing = useMutation({
     mutationKey: [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, workspaceId, agentId],
-    mutationFn: () => askAct(ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL, asked),
-    onSuccess: (opened) => settle(tokenFailureOf(opened), refusalWords(opened)),
+    mutationFn: (handle: string | undefined) =>
+      askAct(
+        ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL,
+        handle === undefined ? asked : { ...asked, handle },
+      ),
+    onSuccess: (opened) => {
+      settle(tokenFailureOf(opened), refusalWords(opened));
+
+      if (opened.failure === undefined) {
+        setWaitingInstall({ workspaceId, agentId, since: Date.now() });
+      }
+    },
     onError: () => setProblem(WORDS.INSTALL_FAILED),
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
 
   const readFailed = read.isError || (read.data !== undefined && "failure" in read.data);
   const standing = standingOf(read.data, agentId);
+  const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
+
+  useEffect(() => {
+    if (installed) return;
+
+    const refetchOnFocus = () => {
+      void client.invalidateQueries({ queryKey: listQueryKey(workspaceId) });
+    };
+
+    window.addEventListener("focus", refetchOnFocus);
+
+    return () => window.removeEventListener("focus", refetchOnFocus);
+  }, [client, installed, workspaceId]);
 
   if (slack?.configured === false) return null;
 
@@ -242,13 +263,12 @@ export function ManagerSlackAppRow({
     );
   }
 
-  const begin = (act: { mutate: () => void }) => () => {
+  const install = (handle: string | undefined) => () => {
     setProblem(undefined);
-    act.mutate();
+    installing.mutate(handle);
   };
 
   const shown = readFailed ? WORDS.READ_FAILED : problem;
-  const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
   const prefilled = standing?.defaultHandle ?? standing?.title ?? "";
   const handle = typed ?? prefilled.slice(0, SLACK_MANAGER_HANDLE_MAX_CHARS);
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
@@ -257,56 +277,62 @@ export function ManagerSlackAppRow({
   const standingWords = installed ? WORDS.INSTALLED : undefined;
   const description = unmade ? <ReplayMask>{handleWords}</ReplayMask> : standingWords;
 
-  return (
-    <SettingsRow
-      leading={SLACK_MARK}
-      label={WORDS.LABEL}
-      description={description}
-      error={replayMaskedError(
-        refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
-      )}
+  const actions = installed
+    ? [
+        {
+          label: WORDS.REINSTALL,
+          icon: <RefreshCwIcon />,
+          disabled: installing.isPending,
+          onSelect: install(undefined),
+        },
+      ]
+    : [];
+
+  const control = unmade ? (
+    <Inline wrap={false}>
+      <ReplayMask>
+        <TextField
+          label={WORDS.HANDLE}
+          autoCorrect={false}
+          spellCheck={false}
+          maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
+          invalid={clash !== undefined}
+          value={handle}
+          onChange={setTyped}
+        />
+      </ReplayMask>
+      <Button
+        variant={BUTTON_VARIANT.OUTLINE}
+        busy={installing.isPending}
+        busyLabel={WORDS.OPENING}
+        disabled={handle.trim() === ""}
+        onClick={install(typed)}
+      >
+        {WORDS.CREATE}
+      </Button>
+    </Inline>
+  ) : standing !== undefined && !installed ? (
+    <Button
+      variant={BUTTON_VARIANT.OUTLINE}
+      busy={installing.isPending}
+      busyLabel={WORDS.OPENING}
+      onClick={install(undefined)}
     >
-      {() => {
-        if (unmade) {
-          return (
-            <Inline wrap={false}>
-              <ReplayMask>
-                <TextField
-                  label={WORDS.HANDLE}
-                  autoCorrect={false}
-                  spellCheck={false}
-                  maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
-                  invalid={clash !== undefined}
-                  value={handle}
-                  onChange={setTyped}
-                />
-              </ReplayMask>
-              <Button
-                variant={BUTTON_VARIANT.OUTLINE}
-                busy={creating.isPending}
-                busyLabel={WORDS.CREATING}
-                disabled={handle.trim() === ""}
-                onClick={begin({ mutate: () => creating.mutate(handle) })}
-              >
-                {WORDS.CREATE}
-              </Button>
-            </Inline>
-          );
-        }
+      {WORDS.INSTALL}
+    </Button>
+  ) : undefined;
 
-        if (standing === undefined) return null;
-
-        return (
-          <Button
-            variant={BUTTON_VARIANT.OUTLINE}
-            busy={installing.isPending}
-            busyLabel={WORDS.OPENING}
-            onClick={begin(installing)}
-          >
-            {installed ? WORDS.REINSTALL : WORDS.INSTALL}
-          </Button>
-        );
+  return (
+    <MenuRow
+      thing={WORDS.LABEL}
+      actions={actions}
+      row={{
+        leading: SLACK_MARK,
+        label: WORDS.LABEL,
+        description,
+        error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
+        control,
       }}
-    </SettingsRow>
+    />
   );
 }

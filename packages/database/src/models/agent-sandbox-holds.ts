@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { Duration, Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -17,14 +17,6 @@ const AGENT_SANDBOX_HOLD = {
   WRITE_AFTER: Duration.subtract(BEAT_EVERY, Duration.seconds(15)),
   FRESH: Duration.times(BEAT_EVERY, 2),
 } as const;
-
-export const AGENT_SANDBOX_HOLD_KIND = {
-  TERMINAL: "terminal",
-  ...AGENT_SANDBOX_BEAT_KIND,
-} as const;
-
-export type AgentSandboxHoldKind =
-  (typeof AGENT_SANDBOX_HOLD_KIND)[keyof typeof AGENT_SANDBOX_HOLD_KIND];
 
 type HoldEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -150,6 +142,7 @@ const deleteTerminals = SqlSchema.void({
 const EVERY_BEAT: readonly AgentSandboxBeatKind[] = Object.values(AGENT_SANDBOX_BEAT_KIND);
 
 export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
+  AGENT_SANDBOX_BEAT_KIND.TERMINAL,
   AGENT_SANDBOX_BEAT_KIND.FORWARD,
   AGENT_SANDBOX_BEAT_KIND.VIEW,
   AGENT_SANDBOX_BEAT_KIND.COPY,
@@ -158,12 +151,7 @@ export const WORK_BEATS: readonly AgentSandboxBeatKind[] = [
 function heldAt(at: Date, beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT) {
   const fresh = before(at, AGENT_SANDBOX_HOLD.FRESH).toISOString();
 
-  return or(
-    sql`exists (select 1 from ${agentSandboxTerminalTable} where ${agentSandboxTerminalTable.sandboxName} = ${agentSandboxTable.sandboxName})`,
-    beats.length === 0
-      ? undefined
-      : sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${inArray(agentSandboxBeatTable.kind, [...beats])} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`,
-  );
+  return sql`exists (select 1 from ${agentSandboxBeatTable} where ${agentSandboxBeatTable.sandboxName} = ${agentSandboxTable.sandboxName} and ${inArray(agentSandboxBeatTable.kind, [...beats])} and ${agentSandboxBeatTable.beatAt} > ${fresh}::timestamptz)`;
 }
 
 const findHeld = SqlSchema.findAll({
@@ -179,19 +167,6 @@ const findHeld = SqlSchema.findAll({
         .select({ sandboxName: agentSandboxTable.sandboxName })
         .from(agentSandboxTable)
         .where(and(eq(agentSandboxTable.sandboxName, sandboxName), heldAt(at, beats))),
-    ),
-});
-
-const findTerminalHeld = SqlSchema.findAll({
-  Request: Schema.Struct({ sandboxName: Schema.String }),
-  Result: Schema.Struct({ sandboxName: Schema.String }),
-  execute: ({ sandboxName }) =>
-    Database.use((db) =>
-      db
-        .select({ sandboxName: agentSandboxTerminalTable.sandboxName })
-        .from(agentSandboxTerminalTable)
-        .where(eq(agentSandboxTerminalTable.sandboxName, sandboxName))
-        .limit(1),
     ),
 });
 
@@ -266,7 +241,13 @@ export function recordAgentSandboxTerminalEnded(
   sandboxName: string,
   terminalId: string,
 ): HoldEffect<void> {
-  return deleteTerminals({ sandboxName, ended: [terminalId] });
+  return Effect.andThen(
+    deleteTerminals({ sandboxName, ended: [terminalId] }),
+    deleteBeats({
+      sandboxName,
+      beat: { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: terminalId },
+    }),
+  );
 }
 
 export function keepAgentSandboxTerminals(
@@ -293,18 +274,10 @@ export function agentSandboxHolds(
   sandboxName: string,
   now: Date,
   beats: readonly AgentSandboxBeatKind[] = EVERY_BEAT,
-): HoldEffect<readonly AgentSandboxHoldKind[]> {
-  return Effect.gen(function* () {
-    const terminal = yield* findTerminalHeld({ sandboxName });
-
-    const fresh =
-      beats.length === 0 ? [] : yield* findFreshBeatKinds({ sandboxName, at: now, beats });
-
-    return [
-      ...(terminal.length === 0 ? [] : [AGENT_SANDBOX_HOLD_KIND.TERMINAL]),
-      ...beats.filter((kind) => fresh.some((row) => row.kind === kind)),
-    ];
-  });
+): HoldEffect<readonly AgentSandboxBeatKind[]> {
+  return Effect.map(findFreshBeatKinds({ sandboxName, at: now, beats }), (fresh) =>
+    beats.filter((kind) => fresh.some((row) => row.kind === kind)),
+  );
 }
 
 export function heldAgentSandboxes(now: Date, limit: number): HoldEffect<readonly string[]> {

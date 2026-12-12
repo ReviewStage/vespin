@@ -8,6 +8,7 @@ import { agentPullRequestsContract } from "./agent-pull-requests.js";
 import { agentsContract } from "./agents.js";
 import { automationsContract } from "./automations.js";
 import { billingContract } from "./billing.js";
+import { composerDraftsContract } from "./composer-drafts.js";
 import { customMcpServersContract } from "./custom-mcp-servers.js";
 import { descriptionCommentsContract } from "./description-comments.js";
 import { deviceAgentsContract } from "./device-agents.js";
@@ -31,6 +32,7 @@ import { pullRequestChaptersContract } from "./pull-request-chapters.js";
 import { pullRequestsContract } from "./pull-requests.js";
 import { pushDevicesContract } from "./push-devices.js";
 import { repositoryPinsContract } from "./repository-pins.js";
+import { sentContract } from "./sent.js";
 import { slackConfigTokenContract } from "./slack-config-token.js";
 import { slackManagerAppContract } from "./slack-manager-app.js";
 import { supportAccessContract } from "./support-access.js";
@@ -75,6 +77,7 @@ export type HostedContract = {
   agents: typeof agentsContract;
   automations: typeof automationsContract;
   billing: typeof billingContract;
+  composerDrafts: typeof composerDraftsContract;
   customMcpServers: typeof customMcpServersContract;
   dictation: typeof dictationContract;
   events: typeof eventsContract;
@@ -105,6 +108,7 @@ export type HostedContract = {
   taskFollowers: typeof taskFollowersContract;
   taskSections: typeof taskSectionsContract;
   later: typeof laterContract;
+  sent: typeof sentContract;
   voice: typeof voiceContract;
   workspaceEnvironment: typeof workspaceEnvironmentContract;
   workspaceSandboxSetup: typeof workspaceSandboxSetupContract;
@@ -127,6 +131,7 @@ export const hostedContract: HostedContract = {
   agents: agentsContract,
   automations: automationsContract,
   billing: billingContract,
+  composerDrafts: composerDraftsContract,
   customMcpServers: customMcpServersContract,
   dictation: dictationContract,
   events: eventsContract,
@@ -157,6 +162,7 @@ export const hostedContract: HostedContract = {
   taskFollowers: taskFollowersContract,
   taskSections: taskSectionsContract,
   later: laterContract,
+  sent: sentContract,
   voice: voiceContract,
   workspaceEnvironment: workspaceEnvironmentContract,
   workspaceSandboxSetup: workspaceSandboxSetupContract,

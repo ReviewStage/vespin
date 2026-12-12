@@ -111,6 +111,7 @@ export type TabSubject =
 export interface KindLook {
   readonly icon: React.JSX.Element;
   readonly label: string;
+  readonly labelReplayPrivate?: boolean;
 }
 
 export function PlanGlyph({ status }: { status: TaskStatus | undefined }) {
@@ -220,7 +221,11 @@ export function tabLook(subject: TabSubject): KindLook {
       const { tab, plan } = subject;
 
       if (tab === SIDE_PANEL_TAB.DESCRIPTION && plan !== undefined) {
-        return { icon: <PlanGlyph status={plan.status} />, label: plan.name };
+        return {
+          icon: <PlanGlyph status={plan.status} />,
+          label: plan.name,
+          labelReplayPrivate: true,
+        };
       }
 
       if (tab === SIDE_PANEL_TAB.INBOX && subject.thread === true) {
@@ -233,7 +238,11 @@ export function tabLook(subject: TabSubject): KindLook {
     }
 
     case TAB_KIND.PLAN:
-      return { icon: <PlanGlyph status={subject.status} />, label: subject.name };
+      return {
+        icon: <PlanGlyph status={subject.status} />,
+        label: subject.name,
+        labelReplayPrivate: true,
+      };
     case TAB_KIND.INBOX:
       return { icon: <EntityGlyph kind={ENTITY_KIND.INBOX} />, label: TAB_WORDS.INBOX };
     case TAB_KIND.DRAFT:

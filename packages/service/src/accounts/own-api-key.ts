@@ -8,7 +8,7 @@ import {
 import { listProviderKeyRows, type ProviderKeyRow } from "@repo/database/models/provider-key-store";
 import type { TaskStoreEffect } from "@repo/database/models/task-store";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
-import { GATEWAY_REACH, gatewayReach } from "@repo/features/gateway-base-url";
+import { GATEWAY_REACH, gatewayReach, gatewayThroughHost } from "@repo/features/gateway-base-url";
 import { PROVIDER_KEY_KIND, type ProviderKeyProvider } from "@repo/features/provider-key-wire";
 import { Effect, type Redacted, Result } from "effect";
 import { isAdminRole } from "../admin/admin-access.js";
@@ -61,6 +61,7 @@ function isOpened(own: OpenedKey): own is AgentApiKey {
 
 export const KEY_REACH = {
   CLOUD: "cloud",
+  HOST_VM: "host-vm",
   MACHINE: "machine",
   NO_GATEWAY: "no-gateway",
 } as const;
@@ -69,10 +70,14 @@ export type KeyReach = (typeof KEY_REACH)[keyof typeof KEY_REACH];
 
 const STRAIGHT_TO_PROVIDER: KeyAdmitted = (row) => row.baseUrl === null;
 
+const REACHED_FROM_CLOUD: KeyAdmitted = ({ baseUrl }) =>
+  baseUrl === null ||
+  (gatewayReach(baseUrl) === GATEWAY_REACH.CLOUD && new URL(baseUrl).port === "");
+
 const REACHED: Record<KeyReach, KeyAdmitted> = {
-  [KEY_REACH.CLOUD]: ({ baseUrl }) =>
-    baseUrl === null ||
-    (gatewayReach(baseUrl) === GATEWAY_REACH.CLOUD && new URL(baseUrl).port === ""),
+  [KEY_REACH.CLOUD]: REACHED_FROM_CLOUD,
+  [KEY_REACH.HOST_VM]: (row) =>
+    REACHED_FROM_CLOUD(row) || (row.baseUrl !== null && gatewayThroughHost(row.baseUrl)),
   [KEY_REACH.MACHINE]: () => true,
   [KEY_REACH.NO_GATEWAY]: STRAIGHT_TO_PROVIDER,
 };
@@ -119,6 +124,10 @@ export function ownApiKeyOf(
   keyId?: string,
 ): TaskStoreEffect<OwnApiKey> {
   return Effect.gen(function* () {
+    const standIn = (yield* previewKeysOf(userId, environment))[provider];
+
+    if (standIn !== undefined) return standIn;
+
     const own = yield* openedOwnKey(
       userId,
       provider,
@@ -128,9 +137,8 @@ export function ownApiKeyOf(
     );
 
     if (isOpened(own)) return own.key;
-    const standIns = yield* previewKeysOf(userId, environment);
 
-    return standIns[provider] ?? (own === PROVIDER_KEY_UNREADABLE ? own : undefined);
+    return own === PROVIDER_KEY_UNREADABLE ? own : undefined;
   });
 }
 
@@ -142,17 +150,16 @@ export function agentApiKeyOf(
   keyId: string | undefined,
 ): TaskStoreEffect<OpenedKey> {
   return Effect.gen(function* () {
-    const own = yield* openedOwnKey(
+    const standIn = (yield* previewKeysOf(userId, environment))[provider];
+
+    if (standIn !== undefined) return { key: standIn, baseUrl: undefined };
+
+    return yield* openedOwnKey(
       userId,
       provider,
       environment.providerKeyEncryptionKeys,
       keyId,
       keyReachedFrom(reach),
     );
-
-    if (isOpened(own)) return own;
-    const standIn = (yield* previewKeysOf(userId, environment))[provider];
-
-    return standIn === undefined ? own : { key: standIn, baseUrl: undefined };
   });
 }

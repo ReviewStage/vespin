@@ -1,6 +1,7 @@
 appId: dev.vespin.ios
 env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
 ---
 - runFlow:
     when:
@@ -31,6 +32,30 @@ env:
             TITLE: Home
             FIRST: Pinned
             SHOT: large-title-tasks
+      - runFlow:
+          file: subflows/tab.yaml
+          env:
+            TAB: Agents
+      - extendedWaitUntil:
+          visible: "Chief of Staff"
+          timeout: 30000
+      - scroll
+      - scroll
+      - waitForAnimationToEnd
+      - takeScreenshot: large-title-agents-scrolled
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL != 'true'}
+          commands:
+            - assertVisible:
+                text: "Agents"
+                rightOf:
+                  id: "workspace-switcher"
+      - runFlow:
+          when:
+            true: ${SIDE_RAIL == 'true'}
+          commands:
+            - assertVisible: "Agents"
       - launchApp:
           clearState: true
           arguments:

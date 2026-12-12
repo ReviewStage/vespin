@@ -25,6 +25,7 @@ import {
   runReactSlack,
   runReadSlack,
 } from "../../slack/slack-agent-tools.js";
+import type { SlackApp } from "../../slack/slack-app.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import { runSendSlackMessage, SEND_SLACK_MESSAGE_TOOL } from "../../slack/slack-message-tool.js";
 import {
@@ -114,6 +115,12 @@ import { INBOX_TOOLS, postThreadToolOf, withdrawToolOf } from "../coder-host/inb
 import { runAgentInbox } from "../coder-host/inbox-door.js";
 import type { InboxSandboxDoor } from "../coder-host/inbox-image.js";
 import {
+  LIST_OPEN_ASKS_TOOL,
+  RANK_INBOX_TOOL,
+  runListOpenAsks,
+  runRankInbox,
+} from "../coder-host/inbox-rank-tools.js";
+import {
   EDIT_CHAT_TOOL,
   REACT_CHAT_TOOL,
   READ_CHAT_MESSAGES_TOOL,
@@ -145,6 +152,7 @@ import {
   runComputerTool,
   storedComputerOutput,
 } from "../computer-tool.js";
+import type { SandboxDesktop } from "../desktop/sandbox-desktop.js";
 import { machineCommandNotRun, RUN_ON_MAC_TOOL, runOnMacTool } from "../machine-command.js";
 import { LIST_MACHINES_TOOL, runAgentListMachines } from "../machines-tool.js";
 import {
@@ -177,6 +185,7 @@ import {
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
+import { runSkills, SKILLS_TOOL } from "../skills-tool.js";
 import {
   CREATE_SECTION_TOOL,
   DELETE_SECTION_TOOL,
@@ -187,6 +196,7 @@ import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "..
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
+import { runWorkspaceSetup, WORKSPACE_SETUP_TOOL } from "../workspace-setup-tool.js";
 import {
   type AgentStanding,
   GATES,
@@ -208,9 +218,10 @@ export type WorkspaceMcpServices =
   | HostedEnvironment
   | SentryApp
   | SlackBot
+  | SlackApp
   | PageLinks;
 
-type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox;
+type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox | SandboxDesktop;
 
 export interface WorkspaceMcpCallContext {
   readonly sandbox: InboxSandboxDoor;
@@ -239,6 +250,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
   readonly deferredFor?: ToolGate;
+  readonly unlistedFor?: ToolGate;
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
@@ -254,7 +266,14 @@ interface ToolSpec<Name extends string> {
 
 type Served = Pick<
   CatalogTool,
-  "gates" | "alwaysLoad" | "deferredFor" | "content" | "watched" | "refused" | "variant"
+  | "gates"
+  | "alwaysLoad"
+  | "deferredFor"
+  | "unlistedFor"
+  | "content"
+  | "watched"
+  | "refused"
+  | "variant"
 >;
 
 function served<const Name extends string>(
@@ -470,7 +489,9 @@ function setupTool<const Name extends string>(
 
 const LOADED: Served = { alwaysLoad: true };
 
-const INBOX_LOADED: Served = { ...LOADED, gates: [TOOL_GATE.INBOX] };
+const CODER_LOADED: Served = { alwaysLoad: true, deferredFor: TOOL_GATE.MANAGER };
+
+const INBOX_LOADED: Served = { ...CODER_LOADED, gates: [TOOL_GATE.INBOX] };
 
 const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 
@@ -479,7 +500,7 @@ const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 const CATALOG = [
   served(INBOX_TOOLS.POST, postThreadDoor, {
     ...OWN_THREADS_LOADED,
-    deferredFor: TOOL_GATE.MANAGER,
+    unlistedFor: TOOL_GATE.MANAGER,
     variant: (_experiments, open) =>
       open.has(TOOL_GATE.MANAGER)
         ? MANAGER_POST_THREAD_TOOL
@@ -498,28 +519,29 @@ const CATALOG = [
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.WITHDRAW, input }),
     {
       ...OWN_THREADS_LOADED,
+      deferredFor: TOOL_GATE.MANAGER,
       variant: (_experiments, open) => withdrawToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
   served(OPEN_PULL_REQUEST_TOOL, (admitted, input) => runAgentOpenPullRequest(admitted, input), {
+    ...CODER_LOADED,
     gates: [TOOL_GATE.REPOSITORY],
-    alwaysLoad: true,
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
     (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
-    { gates: [TOOL_GATE.REPOSITORY], alwaysLoad: true },
+    { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
   ),
   served(
     EDIT_DESCRIPTION_TOOL,
     (admitted, input, { sandbox }) => runTurnCappedEditDescription(admitted, input, sandbox),
-    { alwaysLoad: true },
+    CODER_LOADED,
   ),
   served(
     LOOK_AT_PICTURE_TOOL,
     (admitted, input, { sandbox }) => runAgentLookAtPicture(admitted, input, sandbox),
     {
-      alwaysLoad: true,
+      ...CODER_LOADED,
       content: lookedPictureContent,
       refused: pictureNotLooked,
     },
@@ -528,18 +550,18 @@ const CATALOG = [
     SHOW_MEDIA_TOOL,
     (admitted, input, { sandbox, standing, callKey }) =>
       runAgentShowMedia(admitted, input, sandbox, { agent: standing.agent, callKey }),
-    LOADED,
+    CODER_LOADED,
   ),
   served(
     CODER_SHOW_PAGE_TOOL,
     (admitted, input, { sandbox, standing, callKey }) =>
       runAgentShowPage(admitted, input, sandbox, { agent: standing.agent, callKey }),
     {
-      ...LOADED,
+      ...CODER_LOADED,
       variant: (_experiments, open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
     },
   ),
-  agentTool(READ_PAGE_TOOL, runReadPage, LOADED),
+  agentTool(READ_PAGE_TOOL, runReadPage, CODER_LOADED),
   agentTool(START_AGENT_TOOL, runStartAgent, LOADED),
   agentTool(STOP_AGENT_TOOL, runStopAgent),
   agentTool(LIST_AGENTS_TOOL, runListAgents, LOADED),
@@ -573,7 +595,7 @@ const CATALOG = [
   agentTool(DELETE_AUTOMATION_TOOL, runDeleteAutomation),
   agentTool(RUN_AUTOMATION_TOOL, runRunAutomation),
   agentTool(SAVE_MEMORY_TOOL, runAgentRemember, {
-    ...LOADED,
+    ...CODER_LOADED,
     variant: (_experiments, open) => saveMemoryToolOf(open.has(TOOL_GATE.MANAGER)),
   }),
   agentTool(SEARCH_MEMORY_TOOL, runAgentRecall, LOADED),
@@ -587,7 +609,17 @@ const CATALOG = [
   }),
   served(
     COMPUTER_TOOL,
-    (admitted, input, { sandbox }) => runComputerTool(admitted.target, input, sandbox),
+    (admitted, input, { sandbox, standing }) =>
+      runComputerTool(
+        {
+          target: admitted.target,
+          sandbox,
+          ...(standing.open.has(TOOL_GATE.SANDBOX) && admitted.runtimeSessionId !== undefined
+            ? { sandboxSession: admitted.runtimeSessionId }
+            : undefined),
+        },
+        input,
+      ),
     {
       content: computerContent,
       watched: (result) => computerWatched(unparsedWire(result)),
@@ -612,22 +644,23 @@ const CATALOG = [
   agentTool(REACT_SLACK_TOOL, runReactSlack, SLACK_BOT),
   agentTool(DRAFT_MCP_SERVER_TOOL, runDraftMcpServer),
   agentTool(SEND_FEEDBACK_TOOL, runSendFeedback, { gates: [TOOL_GATE.UNMANAGED] }),
-  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, LOADED),
+  agentTool(SCHEDULE_WAKEUP_TOOL, runScheduleWakeup, CODER_LOADED),
   agentTool(SEND_TO_USER_TOOL, runSendToUser, {
     ...LOADED,
     gates: [TOOL_GATE.MANAGER],
     variant: sendToUserToolOf,
   }),
-  agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, {
-    ...LOADED,
-    gates: [TOOL_GATE.MANAGER],
-  }),
+  agentTool(READ_CHAT_MESSAGES_TOOL, runReadChatMessages, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(READ_CHAT_THREAD_TOOL, runReadChatThread, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
-  agentTool(SEARCH_CHAT_TOOL, runSearchChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(SEARCH_CHAT_TOOL, runSearchChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(REACT_CHAT_TOOL, runReactChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
-  agentTool(EDIT_CHAT_TOOL, runEditChat, { ...LOADED, gates: [TOOL_GATE.MANAGER] }),
+  agentTool(EDIT_CHAT_TOOL, runEditChat, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(CREATE_MANAGER_TOOL, runCreateManager, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
+  agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
+  agentTool(SKILLS_TOOL, runSkills, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];
@@ -649,7 +682,11 @@ function shutGate(tool: CatalogTool, standing: AgentStanding): ToolGate | undefi
 export function offers(standing: AgentStanding, tool: ServedTool): boolean {
   const served = TOOL_CATALOG.get(tool);
 
-  return served === undefined || shutGate(served, standing) === undefined;
+  if (served === undefined) return true;
+
+  if (served.unlistedFor !== undefined && standing.open.has(served.unlistedFor)) return false;
+
+  return shutGate(served, standing) === undefined;
 }
 
 export function listedTool(
