@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { ImageNotReady, Sandbox, SandboxUnavailable } from "@repo/sandbox";
-import { Context, Data, Effect } from "effect";
+import { Context, Data, Effect, type Ref } from "effect";
 
 export const AGENT_HOST_IMAGE_FILE = "host-image.txt";
 
@@ -55,9 +55,10 @@ export type AgentBaseSeam = <A, E, R>(
 export interface AgentImageService extends AgentImageFiles {
   readonly base: (
     vcpus: number | undefined,
+    published?: Ref.Ref<boolean>,
   ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady>;
   readonly baseGone: (snapshotId: string) => Effect.Effect<void>;
-  readonly fromBase: (vcpus: number | undefined) => FromBase;
+  readonly fromBase: (vcpus: number | undefined, published?: Ref.Ref<boolean>) => FromBase;
 }
 
 export class AgentImage extends Context.Service<AgentImage, AgentImageService>()("AgentImage") {}
