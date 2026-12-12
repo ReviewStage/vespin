@@ -9,7 +9,7 @@ import {
   steppedRange,
 } from "@repo/features/day-range";
 import { modelLabel } from "@repo/features/model-label";
-import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
+import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { formatDayRange } from "@repo/features/time-format";
@@ -34,7 +34,12 @@ import { billingActivityQuery, billingTokensQuery } from "../billing.js";
 import { ReadFailed } from "./marks.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
 import { DayStackChart, DayStackChartSkeleton } from "./usage-by-day.js";
-import { formatEstimatedUsd, MICRO_USD_PER_USD, sumListPriceMicroUsd } from "./usage-format.js";
+import {
+  formatEstimatedUsd,
+  formatUsdTick,
+  MICRO_USD_PER_USD,
+  sumListPriceMicroUsd,
+} from "./usage-format.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
 
 const DAILY_METRIC = {
@@ -53,7 +58,7 @@ const WORDS = {
   caption: (range: DayRange) => `${formatDayRange(range.from, range.to)} (UTC)`,
   DAILY_METRIC: "Daily usage metric",
   DAILY_TOKENS_CAPTION: "Tokens by model per day (UTC).",
-  DAILY_API_VALUE_CAPTION: `Estimated API list-price value by model per day (UTC) · not billed by ${PRODUCT_NAME}.`,
+  DAILY_API_VALUE_CAPTION: `Estimated API list-price value allocated by daily tokens (UTC) · not billed by ${PRODUCT_NAME}.`,
   UNKNOWN_MODEL: "Unknown model",
   OTHER_MODELS: "Other models",
   NONE_IN_RANGE: "No tokens in these days.",
@@ -166,7 +171,10 @@ function apiValueHint(overview: Overview): string {
 
   if (recent === 0 && prior === 0) return WORDS.API_VALUE_HINT;
 
-  return WORDS.apiValueTrend(formatTrendMove({ recent, prior }), rangeLength(range));
+  const move =
+    prior === 0 ? `+${formatUsd(recent / MICRO_USD_PER_USD)}` : formatTrendMove({ recent, prior });
+
+  return WORDS.apiValueTrend(move, rangeLength(range));
 }
 
 function shownCount(value: number | undefined): string {
@@ -390,11 +398,7 @@ function TokensByDay({
           restLabel={WORDS.OTHER_MODELS}
           emptyWords={emptyWords}
           emptyAction={emptyAction}
-          tick={
-            metric === DAILY_METRIC.API_VALUE
-              ? (value) => (value === 0 ? "$0" : `~$${formatCompact(value)}`)
-              : formatCompact
-          }
+          tick={metric === DAILY_METRIC.API_VALUE ? formatUsdTick : formatCompact}
           valueFormatter={
             metric === DAILY_METRIC.API_VALUE
               ? (value) => formatEstimatedUsd(value * MICRO_USD_PER_USD)

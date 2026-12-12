@@ -1,4 +1,4 @@
-import { formatUsd } from "@repo/features/number-format";
+import { formatCompact, formatUsd } from "@repo/features/number-format";
 
 export const MICRO_USD_PER_USD = 1_000_000;
 
@@ -10,6 +10,18 @@ export function formatEstimatedUsd(microUsd: number | null | undefined): string 
   const formatted = formatUsd(microUsd / MICRO_USD_PER_USD);
 
   return formatted.startsWith("<") ? formatted : `~${formatted}`;
+}
+
+export function formatUsdTick(usd: number): string {
+  if (usd === 0) return "$0";
+
+  if (usd < 1) {
+    const formatted = formatUsd(usd);
+
+    return formatted.startsWith("<") ? formatted : `~${formatted}`;
+  }
+
+  return `~$${formatCompact(usd)}`;
 }
 
 export function sumListPriceMicroUsd(
