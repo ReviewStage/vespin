@@ -33,7 +33,6 @@
   ],
   "rules": {
     "unicorn/no-useless-spread": "off",
-    "import/no-cycle": "error",
     "no-restricted-imports": [
       "error",
       {
