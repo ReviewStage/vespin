@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 8e7fa2f72f9976b5181b2957017bed541e098e42..cbd52b8b359be3300e755f9de150992301cd89a6 100644
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..d9ead75b4a0e158729344c3a27c14660b59b8c64 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -37,9 +37,7 @@ function resolveCredentials(config) {
@@ -201,17 +201,29 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..cbd52b8b359be3300e755f9de1509923
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -276,7 +305,7 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -274,9 +303,9 @@ var vercel = (0, import_provider.defineProvider)({
+         return {
+           id: sandbox.name,
            provider: "vercel",
-           status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
+-          status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
++          status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" || status === "snapshotting" ? "stopped" : "running",
            createdAt: sandbox.createdAt,
 -          timeout: sandbox.timeout ?? 3e5,
 +          timeout: sessionEndOf(sandbox) - sandbox.createdAt.getTime(),
            metadata: { vercelSandboxName: sandbox.name, vercelStatus: status }
          };
        },
+@@ -332,7 +361,7 @@ var vercel = (0, import_provider.defineProvider)({
+           id: snapshot.snapshotId,
+           provider: "vercel",
+           createdAt: snapshot.createdAt,
+-          metadata: { name: options?.name, sourceSessionId: snapshot.sourceSessionId }
++          metadata: { name: options?.name, sourceSessionId: snapshot.sourceSessionId, status: snapshot.status }
+         };
+       },
+       list: async (config) => {
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 22d1ce46cdb7a3262c06f321c49de617892aa068..b7e3163fcde9f6fe2259c5b6914dabf481de09df 100644
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..0a7f18e0ce4a2e41a5b0ae5564473941ce7911ea 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,5 +1,5 @@
@@ -420,12 +432,24 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..b7e3163fcde9f6fe2259c5b6914dabf4
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -252,7 +281,7 @@ var vercel = defineProvider({
+@@ -250,9 +279,9 @@ var vercel = defineProvider({
+         return {
+           id: sandbox.name,
            provider: "vercel",
-           status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
+-          status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
++          status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" || status === "snapshotting" ? "stopped" : "running",
            createdAt: sandbox.createdAt,
 -          timeout: sandbox.timeout ?? 3e5,
 +          timeout: sessionEndOf(sandbox) - sandbox.createdAt.getTime(),
            metadata: { vercelSandboxName: sandbox.name, vercelStatus: status }
          };
        },
+@@ -308,7 +337,7 @@ var vercel = defineProvider({
+           id: snapshot.snapshotId,
+           provider: "vercel",
+           createdAt: snapshot.createdAt,
+-          metadata: { name: options?.name, sourceSessionId: snapshot.sourceSessionId }
++          metadata: { name: options?.name, sourceSessionId: snapshot.sourceSessionId, status: snapshot.status }
+         };
+       },
+       list: async (config) => {
