@@ -48,7 +48,6 @@ function commandsStatement(params: CommandsParams, narrowed?: SQL) {
       columns: {
         id: machineCommand.id,
         kind: machineCommand.kind,
-        // SAFETY: a shell command, the one kind a Mac reads, always holds its text, which the column alone does not say; it is selected as the column, so the statement names it as it always did.
         command: columnAs<string>(machineCommand.command),
         timeoutSeconds: machineCommand.timeoutSeconds,
       },
