@@ -157,6 +157,10 @@ it.layer(getTestDB())("the message a steered worker's new work came from", (it) 
         const namedRun = Result.getOrThrow(yield* causeOfCall(manager, run.id));
         expect(namedRun.origins.map((each) => each.originId)).toEqual([runOriginId]);
 
+        yield* linkOrigins({ kind: ORIGIN_SUBJECT.AGENT, agentId: manager.id }, [
+          { originId: runOriginId, how: ORIGIN_LINK_HOW.INHERITED },
+        ]);
+
         const namedNone = Result.getOrThrow(yield* causeOfCall(manager, "none"));
         expect(namedNone.origins).toEqual([]);
         expect(namedNone.initiativeOf?.id).toBe(manager.id);

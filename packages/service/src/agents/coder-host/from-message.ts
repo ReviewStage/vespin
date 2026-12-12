@@ -201,6 +201,10 @@ export function causeOfCall(
     return Effect.map(carriedOrInheritedOf(caller), (origins) => Result.succeed({ origins }));
   }
 
+  if (named === FROM_MESSAGE_NONE) {
+    return Effect.succeed(Result.succeed({ origins: [], initiativeOf: caller }));
+  }
+
   return Effect.gen(function* () {
     const cause = yield* turnCauseOf(caller, named);
 

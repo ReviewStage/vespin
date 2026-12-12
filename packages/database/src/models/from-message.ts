@@ -296,7 +296,7 @@ function hasMultipleCauses(
 
     const carriedLines = new Set(carried.map((each) => each.lineId)).size;
 
-    if (carriedLines > 1 && memberCount + runCount > 0) return true;
+    if (carriedLines > 1 && uniqueCarried.length > 1 && memberCount + runCount > 0) return true;
   }
 
   return false;

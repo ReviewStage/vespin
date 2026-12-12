@@ -335,6 +335,23 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
         yield* takeChatLine(manager, { member: owner, chatId: "b2b2b2b2", turnId: sameMemberTwo });
         yield* takeChatLine(manager, { member: owner, chatId: "c3c3c3c3", turnId: sameMemberTwo });
 
+        const sharedOrigin = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.MEMBER_MESSAGE, managerId: manager.id, chatId: "a1a1a1a1" },
+          requesterUserId: owner,
+        });
+
+        const duplicateRelay = yield* openRunningTurn(targetOf(manager), []);
+        yield* takeRelayedLine(targetOf(manager), {
+          sender: manager.id,
+          turnId: duplicateRelay,
+          origins: [sharedOrigin],
+        });
+        yield* takeRelayedLine(targetOf(manager), {
+          sender: manager.id,
+          turnId: duplicateRelay,
+          origins: [sharedOrigin],
+        });
+
         const autoOnlyCause = yield* findTurnCause(caller, { turnId: autoOnly, named: undefined });
         const mixedUnnamed = yield* findTurnCause(caller, { turnId: mixed, named: undefined });
         const mixedNamedRun = yield* findTurnCause(caller, { turnId: mixed, named: run.id });
@@ -342,6 +359,11 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
 
         const sameMemberCause = yield* findTurnCause(caller, {
           turnId: sameMemberTwo,
+          named: undefined,
+        });
+
+        const duplicateRelayCause = yield* findTurnCause(caller, {
+          turnId: duplicateRelay,
           named: undefined,
         });
 
@@ -360,6 +382,12 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
         ).toEqual([ORIGIN_LINK_HOW.NAMED, [runOriginId]]);
         expect(mixedNamedNone).toEqual({ kind: TURN_CAUSE.NONE });
         expect(sameMemberCause.kind).toBe(TURN_CAUSE.SEVERAL);
+        expect(duplicateRelayCause.kind).toBe(TURN_CAUSE.CARRIED);
+        expect(
+          duplicateRelayCause.kind === TURN_CAUSE.CARRIED
+            ? duplicateRelayCause.origins.map((each) => each.originId)
+            : [],
+        ).toEqual([sharedOrigin]);
       }),
   );
 });
