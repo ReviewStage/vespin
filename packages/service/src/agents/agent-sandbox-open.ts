@@ -52,6 +52,7 @@ import {
   type SandboxRegistryService,
   type SandboxRunning,
   type SandboxService,
+  type SandboxSnapshot,
   SandboxUnavailable,
   SNAPSHOT_PROGRESS,
   SnapshotGone,
@@ -131,7 +132,7 @@ const PROVIDER_ID_LIKE_LABEL =
 
 const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
 
-const SAVED_SANDBOX_FORKED_WITHIN = Duration.days(29);
+const SAVED_SANDBOX_FORK_MARGIN = Duration.days(1);
 
 const SAVED_RECORD_RETRY = { FIRST: Duration.millis(200), TIMES: 4 } as const;
 
@@ -219,6 +220,7 @@ export interface RecordedSandbox {
   readonly agentId: string;
   readonly savedAs: string | undefined;
   readonly savedAt: Date | undefined;
+  readonly savedExpiresAt: Date | undefined;
 }
 
 const recordedWhere = (
@@ -234,6 +236,7 @@ const recordedWhere = (
             agentId: stored.value.agentId,
             savedAs: stored.value.snapshotId ?? undefined,
             savedAt: stored.value.snapshotAt ?? undefined,
+            savedExpiresAt: stored.value.snapshotExpiresAt ?? undefined,
           }
         : undefined,
     ),
@@ -422,6 +425,18 @@ export interface PutAwaySnapshot {
   readonly provider: SandboxProviderKey;
 }
 
+function savedExpiryOf(
+  savedAt: Date,
+  expiresAt: Date | undefined,
+  retention: Duration.Duration | undefined,
+): Date | undefined {
+  if (expiresAt !== undefined) return expiresAt;
+
+  return retention === undefined
+    ? undefined
+    : new Date(savedAt.getTime() + Duration.toMillis(retention));
+}
+
 export const putAwaySnapshotOf = (
   sessionId: string,
 ): Effect.Effect<PutAwaySnapshot | undefined, SandboxError, SandboxRegistry | DatabaseServices> =>
@@ -429,20 +444,28 @@ export const putAwaySnapshotOf = (
     const recorded = yield* recordedSandbox(sessionId);
 
     if (recorded?.savedAs === undefined || recorded.savedAt === undefined) return undefined;
-    const now = yield* DateTime.nowAsDate;
-
-    if (
-      now.getTime() - recorded.savedAt.getTime() >=
-      Duration.toMillis(SAVED_SANDBOX_FORKED_WITHIN)
-    ) {
-      return undefined;
-    }
-
     const registry = yield* SandboxRegistry;
     const provider = registry.cloudProviders.find((key) => key === recorded.provider);
 
     if (provider === undefined) return undefined;
-    const standing = yield* listedById(yield* registry.cloud(provider), recorded.name);
+    const api = yield* registry.cloud(provider);
+
+    const expiresAt = savedExpiryOf(
+      recorded.savedAt,
+      recorded.savedExpiresAt,
+      api.snapshotRetention,
+    );
+
+    const now = yield* DateTime.nowAsDate;
+
+    if (
+      expiresAt !== undefined &&
+      now.getTime() >= expiresAt.getTime() - Duration.toMillis(SAVED_SANDBOX_FORK_MARGIN)
+    ) {
+      return undefined;
+    }
+
+    const standing = yield* listedById(api, recorded.name);
 
     if (standing !== undefined) return undefined;
 
@@ -1016,12 +1039,13 @@ interface PutAwayTaking {
   readonly since: Date;
 }
 
-const takeOf = (taking: PutAwayTaking, snapshotId: string) => ({
+const takeOf = (taking: PutAwayTaking, taken: SandboxSnapshot) => ({
   sessionId: taking.sessionId,
   source: taking.source,
   instanceId: taking.sandboxName,
-  snapshotId,
+  snapshotId: taken.id,
   at: taking.since,
+  expiresAt: taken.expiresAt,
 });
 
 const takingMarked = (taking: PutAwayTaking) =>
@@ -1039,41 +1063,45 @@ const takingIdRecorded = (taking: PutAwayTaking, snapshotId: string) =>
 const unclaimedReleased = (api: SandboxService, snapshotId: string) =>
   Effect.andThen(Effect.logInfo(SNAPSHOT_RECORDED_ELSEWHERE), releasedSnapshot(api, snapshotId));
 
-const takenRecordedBeside = (api: SandboxService, taking: PutAwayTaking, snapshotId: string) =>
+const takenRecordedBeside = (api: SandboxService, taking: PutAwayTaking, taken: SandboxSnapshot) =>
   Effect.gen(function* () {
     const saved = yield* savedSnapshotRecorded(
-      recordSessionSnapshotTaken(takeOf(taking, snapshotId)),
-      snapshotId,
+      recordSessionSnapshotTaken(takeOf(taking, taken)),
+      taken.id,
     );
 
-    if (!saved.claimed) return yield* unclaimedReleased(api, snapshotId);
+    if (!saved.claimed) return yield* unclaimedReleased(api, taken.id);
 
-    if (!saved.kept) return yield* deletedSnapshotOrLogged(api, snapshotId);
-    yield* replacedReleased(api, saved, snapshotId);
+    if (!saved.kept) return yield* deletedSnapshotOrLogged(api, taken.id);
+    yield* replacedReleased(api, saved, taken.id);
   });
 
-const takenRecordedAndDeleted = (api: SandboxService, taking: PutAwayTaking, snapshotId: string) =>
+const takenRecordedAndDeleted = (
+  api: SandboxService,
+  taking: PutAwayTaking,
+  taken: SandboxSnapshot,
+) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const saved = yield* savedSnapshotRecorded(
-        recordAgentSandboxPutAway(takeOf(taking, snapshotId)),
-        snapshotId,
+        recordAgentSandboxPutAway(takeOf(taking, taken)),
+        taken.id,
       );
 
       if (!saved.claimed) {
-        yield* restore(unclaimedReleased(api, snapshotId));
+        yield* restore(unclaimedReleased(api, taken.id));
 
         return false;
       }
 
       if (!saved.kept) {
-        yield* deletedSnapshotOrLogged(api, snapshotId);
+        yield* deletedSnapshotOrLogged(api, taken.id);
 
         return false;
       }
 
       const displacedReleased = Effect.andThen(
-        restore(replacedReleased(api, saved, snapshotId)),
+        restore(replacedReleased(api, saved, taken.id)),
         restore(startSnapshotReleased(api, taking.agentId)),
       );
 
@@ -1084,19 +1112,19 @@ const takenRecordedAndDeleted = (api: SandboxService, taking: PutAwayTaking, sna
     }),
   );
 
-const takenSettled = (api: SandboxService, taking: PutAwayTaking, snapshotId: string) =>
+const takenSettled = (api: SandboxService, taking: PutAwayTaking, taken: SandboxSnapshot) =>
   Effect.gen(function* () {
     if (api.capabilities.snapshotKeepsSource && (yield* keptUpForChat(api, taking.sandboxName))) {
       yield* Effect.logInfo(
         "a put-away kept its sandbox up: a chat beat landed during its snapshot",
       );
 
-      yield* takenRecordedBeside(api, taking, snapshotId);
+      yield* takenRecordedBeside(api, taking, taken);
 
       return false;
     }
 
-    return yield* takenRecordedAndDeleted(api, taking, snapshotId);
+    return yield* takenRecordedAndDeleted(api, taking, taken);
   });
 
 const takingForgotten = (api: SandboxService, taking: PutAwayTaking, snapshotId?: string) =>
@@ -1194,7 +1222,7 @@ const savedAndDeleted = (
         Effect.andThen(credentialsCleared(api, place), api.snapshotStarted(place, source)),
       );
 
-      const snapshotId = Result.isSuccess(started) ? started.success : undefined;
+      const snapshotId = Result.isSuccess(started) ? started.success.id : undefined;
 
       if (snapshotId !== undefined) yield* takingIdRecorded(taking, snapshotId);
 
@@ -1206,7 +1234,13 @@ const savedAndDeleted = (
           : first;
 
       yield* progressSettled(api, taking, progress, (taken) =>
-        takenSettled(api, taking, taken).pipe(
+        takenSettled(
+          api,
+          taking,
+          Result.isSuccess(started) && started.success.id === taken
+            ? started.success
+            : { id: taken, expiresAt: undefined },
+        ).pipe(
           Effect.onError(() => credentialsUnsealed(api, place)),
           Effect.flatMap((deleted) => (deleted ? Effect.void : credentialsUnsealed(api, place))),
         ),
@@ -1256,8 +1290,8 @@ const takingSettledBeforeOpen = (api: SandboxService, of: AgentSandboxOf) =>
 
     yield* progressSettled(api, taking, progress, (taken) =>
       api.capabilities.snapshotKeepsSource
-        ? takenRecordedBeside(api, taking, taken)
-        : takenRecordedAndDeleted(api, taking, taken),
+        ? takenRecordedBeside(api, taking, { id: taken, expiresAt: undefined })
+        : takenRecordedAndDeleted(api, taking, { id: taken, expiresAt: undefined }),
     );
   });
 
@@ -1334,7 +1368,7 @@ export const putAwayResumed = (
     const progress = yield* standingProgress(api, taking, standing);
 
     return yield* progressSettled(api, taking, progress, (taken) =>
-      takenSettled(api, taking, taken),
+      takenSettled(api, taking, { id: taken, expiresAt: undefined }),
     );
   });
 

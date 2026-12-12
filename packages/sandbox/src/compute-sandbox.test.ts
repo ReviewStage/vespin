@@ -272,7 +272,7 @@ it.effect("a sweep the provider refuses fails neither the open nor the snapshot"
 
     const opened = yield* memory.service.create(CREATE_ASK);
     const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
-    const snapshotId = yield* memory.service.snapshot(opened);
+    const { id: snapshotId } = yield* memory.service.snapshot(opened);
 
     assert.equal(again.created, false);
     assert.equal(memory.state.snapshots[0]?.id, snapshotId);

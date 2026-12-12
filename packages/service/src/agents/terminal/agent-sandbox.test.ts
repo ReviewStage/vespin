@@ -430,6 +430,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           instanceId: SANDBOX,
           snapshotId: "snap_fixture",
           at,
+          expiresAt: undefined,
         });
 
         yield* renewed;

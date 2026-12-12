@@ -342,7 +342,11 @@ it.effect("a discard keeps the saved snapshot a waiting fork still starts from",
   Effect.gen(function* () {
     const savedAs = `snap_saved_${randomUUID()}`;
     const { sandboxes, userId, session, standing, context } = yield* forkStanding(undefined);
-    yield* recordSessionSnapshot(session, standing.name, savedAs, RECORDED_AT);
+    yield* recordSessionSnapshot(session, standing.name, {
+      id: savedAs,
+      at: RECORDED_AT,
+      expiresAt: undefined,
+    });
     yield* forkStanding(savedAs);
     const lifecycle = sandboxLifecycle(context);
     const found = yield* lifecycle.findPlace(userId, session);

@@ -181,7 +181,9 @@ We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes and drives are deleted shortly after an agent
 is archived, or after 7 days of inactivity; if a cleanup fails, a copy may
-remain.
+remain. Where a sandbox provider keeps snapshots, an agent's sandbox put away
+after a turn is kept as a snapshot of its disk until it expires, the agent's
+next put-away replaces it, or the agent's sandbox is deleted.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to

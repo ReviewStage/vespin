@@ -139,7 +139,12 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       const made: string[] = [];
       const first = yield* openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made));
       const at = new Date("2026-12-04T12:05:00Z");
-      yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, "snap_saved", at);
+      const expiresAt = new Date("2027-01-03T12:05:00Z");
+      yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, {
+        id: "snap_saved",
+        at,
+        expiresAt,
+      });
 
       const moved = yield* openedSessionSandbox(ask, FIXTURE_HOME, () =>
         openedOrMinted(made)(undefined),
@@ -155,6 +160,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           instanceId: made[1],
           snapshotId: "snap_saved",
           snapshotAt: at,
+          snapshotExpiresAt: expiresAt,
         }),
       );
     }),
@@ -222,6 +228,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           instanceId: made[0],
           snapshotId: null,
           snapshotAt: null,
+          snapshotExpiresAt: null,
         }),
       );
     }),
@@ -290,6 +297,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
             snapshotId: null,
             snapshotAt: null,
+            snapshotExpiresAt: null,
           }),
         );
       }),
@@ -305,30 +313,27 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
         const { instanceId } = yield* settledSessionSandbox(ask, FIXTURE_HOME, minting(made));
 
         assert.deepEqual(
-          yield* recordSessionSnapshot(
-            ask.sessionId,
-            "m_replaced",
-            "snap_stale",
-            new Date("2026-12-04T12:00:00Z"),
-          ),
+          yield* recordSessionSnapshot(ask.sessionId, "m_replaced", {
+            id: "snap_stale",
+            at: new Date("2026-12-04T12:00:00Z"),
+            expiresAt: undefined,
+          }),
           { kept: false },
         );
         assert.deepEqual(
-          yield* recordSessionSnapshot(
-            ask.sessionId,
-            instanceId,
-            "snap_first",
-            new Date("2026-12-04T12:00:00Z"),
-          ),
+          yield* recordSessionSnapshot(ask.sessionId, instanceId, {
+            id: "snap_first",
+            at: new Date("2026-12-04T12:00:00Z"),
+            expiresAt: undefined,
+          }),
           { kept: true, replaced: undefined },
         );
         assert.deepEqual(
-          yield* recordSessionSnapshot(
-            ask.sessionId,
-            instanceId,
-            "snap_second",
-            new Date("2026-12-04T12:00:00Z"),
-          ),
+          yield* recordSessionSnapshot(ask.sessionId, instanceId, {
+            id: "snap_second",
+            at: new Date("2026-12-04T12:00:00Z"),
+            expiresAt: undefined,
+          }),
           { kept: true, replaced: "snap_first" },
         );
         yield* forgetSessionSnapshot(ask.sessionId, "snap_first");
@@ -356,7 +361,11 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
     () =>
       Effect.gen(function* () {
         const putAway = (sandbox: { sandboxName: string; sessionId: string }, at: string) =>
-          recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, "snap_saved", new Date(at));
+          recordSessionSnapshot(sandbox.sessionId, sandbox.sandboxName, {
+            id: "snap_saved",
+            at: new Date(at),
+            expiresAt: undefined,
+          });
 
         yield* opened("2026-12-04T11:30:00Z", { provider: OTHER_PROVIDER, namespace: "" });
         yield* opened("2026-12-04T11:31:00Z", PREVIEW_HOME);
@@ -417,6 +426,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
               instanceId: sandbox.sandboxName,
               snapshotId: `snap_${randomUUID()}`,
               at,
+              expiresAt: undefined,
             });
           });
 
@@ -474,6 +484,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           instanceId: recorded.sandboxName,
           snapshotId: "snap_recorded",
           at: new Date("2026-12-04T11:51:00Z"),
+          expiresAt: undefined,
         });
 
         const read = yield* takingSessionSandboxes(
