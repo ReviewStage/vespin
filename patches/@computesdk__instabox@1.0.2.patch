@@ -1,0 +1,26 @@
+diff --git a/dist/index.js b/dist/index.js
+index 95e7da95c817d2bdc0c1bf8ea464ed1139598a75..68757be2edab758485926d62d6d355d5e834e6ca 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -125,7 +125,7 @@ var instabox = (0, import_provider.defineProvider)({
+     if (!shape) {
+       return { status: "unsupported", reason: `InstaBox has no ${profile.sizeClass} size; it offers 2/4, 4/8, 8/16, 16/32 and 32/64 (vCPU / GiB), by plan.` };
+     }
+-    return { status: "supported", nativeOptions: { ...shape }, resolved: { vcpus: shape.vcpus, memoryMiB: shape.memMiB } };
++    return { status: "unsupported", reason: "hosted InstaBox places every machine at its plan's size and refuses vcpus/memMiB (spec_not_allowed)" };
+   },
+   methods: {
+     instances: {
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 9a517bfa221ec97c97f774050a46d892c7acf40e..0cf1c4f4702ae0664f9c00e9745e17b0a3f84a13 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -97,7 +97,7 @@ var instabox = defineProvider({
+     if (!shape) {
+       return { status: "unsupported", reason: `InstaBox has no ${profile.sizeClass} size; it offers 2/4, 4/8, 8/16, 16/32 and 32/64 (vCPU / GiB), by plan.` };
+     }
+-    return { status: "supported", nativeOptions: { ...shape }, resolved: { vcpus: shape.vcpus, memoryMiB: shape.memMiB } };
++    return { status: "unsupported", reason: "hosted InstaBox places every machine at its plan's size and refuses vcpus/memMiB (spec_not_allowed)" };
+   },
+   methods: {
+     instances: {

@@ -73,6 +73,9 @@ catalogs:
     '@orpc/shared':
       specifier: 2.0.0-beta.44
       version: 2.0.0-beta.44
+    '@sailresearch/sdk':
+      specifier: 0.18.3
+      version: 0.18.3
     '@sentry/node':
       specifier: 11.9.0
       version: 11.9.0
@@ -288,6 +291,9 @@ patchedDependencies:
   '@better-auth/oauth-provider@1.7.30':
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
+  '@computesdk/instabox@1.0.2':
+    hash: fd32a539141e3053f0d145838dff77637adc7727a405e1be6647c61826f52bc7
+    path: patches/@computesdk__instabox@1.0.2.patch
   '@computesdk/sail@1.0.35':
     hash: 7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de
     path: patches/@computesdk__sail@1.0.35.patch
@@ -1595,7 +1601,7 @@ importers:
     dependencies:
       '@computesdk/instabox':
         specifier: 'catalog:'
-        version: 1.0.2
+        version: 1.0.2(patch_hash=fd32a539141e3053f0d145838dff77637adc7727a405e1be6647c61826f52bc7)
       '@computesdk/sail':
         specifier: 'catalog:'
         version: 1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)
@@ -1605,6 +1611,9 @@ importers:
       '@repo/wire':
         specifier: workspace:*
         version: link:../wire
+      '@sailresearch/sdk':
+        specifier: 'catalog:'
+        version: 0.18.3(patch_hash=d1aee429260283463c47b0ddbbead11c1c25a84c87c3990acf581213b12aea44)
       '@vercel/sandbox':
         specifier: 'catalog:'
         version: 4.1.0
@@ -12937,7 +12946,7 @@ snapshots:
 
   '@computesdk/cmd@0.4.2': {}
 
-  '@computesdk/instabox@1.0.2':
+  '@computesdk/instabox@1.0.2(patch_hash=fd32a539141e3053f0d145838dff77637adc7727a405e1be6647c61826f52bc7)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@insforge/instabox-sdk': 0.11.0
