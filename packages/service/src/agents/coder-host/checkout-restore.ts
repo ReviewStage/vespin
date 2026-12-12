@@ -19,6 +19,7 @@ import {
   Sandbox,
   type SandboxRunning,
   type SandboxService,
+  scrubbedOutput,
   UP_STATUSES,
 } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
@@ -54,7 +55,7 @@ function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
 }
 
 function stderrTail(stderr: string): string {
-  return redactCredentials(stderr)
+  return redactCredentials(scrubbedOutput(stderr))
     .trim()
     .replace(/\s*\n\s*/gu, " / ")
     .slice(-CHECKOUT_RESTORE.STDERR_TAIL);
