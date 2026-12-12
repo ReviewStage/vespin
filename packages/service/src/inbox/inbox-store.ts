@@ -28,6 +28,7 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
@@ -123,6 +124,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { INBOX_RECENT } from "@repo/features/live-wire";
+import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
@@ -162,7 +164,7 @@ import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
-import { causeOfThread, linkCause } from "../agents/coder-host/from-message.js";
+import { causeOfThread, linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
 import {
   clearThreadReminders,
   finishSettledAsksLater,
@@ -1009,7 +1011,10 @@ function deleteMessage(target: {
   readonly clientKey: string;
 }): InboxStoreEffect<void> {
   return Effect.andThen(
-    deletingAttachments(deleteMessageRow(target)),
+    Effect.andThen(
+      deleteThreadMessageQuotes(target),
+      deletingAttachments(deleteMessageRow(target)),
+    ),
     rereadLastWriter({ itemId: target.itemId }),
   );
 }
@@ -1431,12 +1436,7 @@ const findSettledStamps = SqlSchema.findAll({
 });
 
 function accountWaiting(userId: string) {
-  return and(
-    itemVisibleTo(userId),
-    eq(inboxItem.status, INBOX_STATUS.OPEN),
-    not(AGENTS_TURN),
-    not(setAsideFor(userId)),
-  );
+  return and(itemVisibleTo(userId), ASKING, not(AGENTS_TURN), not(setAsideFor(userId)));
 }
 
 function toDoCount(userId: string): SQL<number> {
@@ -2689,6 +2689,8 @@ const findItemHome = SqlSchema.findOneOption({
     agentId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     workspaceId: Schema.String,
+    agentKind: Schema.String,
+    itemKey: Schema.String,
   }),
   execute: ({ userId, itemId }) =>
     Database.use((db) =>
@@ -2697,8 +2699,11 @@ const findItemHome = SqlSchema.findOneOption({
           agentId: inboxItem.agentId,
           taskId: inboxItem.taskId,
           workspaceId: inboxItem.organizationId,
+          agentKind: agentTable.kind,
+          itemKey: inboxItem.key,
         })
         .from(inboxItem)
+        .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
         .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
     ),
 });
@@ -3103,6 +3108,7 @@ interface PostWrite {
   readonly pictures: readonly MessageFile[];
   readonly addresseeId: string | null;
   readonly onChatRow: boolean;
+  readonly cause?: WorkCause | undefined;
 }
 
 interface LockedWorkspace {
@@ -3290,7 +3296,11 @@ function keepPost(
       withdrawnAt: null,
     });
 
-    if (revision === 1) yield* linkThreadToCause(agent, workspace, message.id);
+    if (revision === 1) {
+      yield* post.cause === undefined
+        ? linkThreadToCause(agent, workspace, message.id)
+        : linkCause({ kind: ORIGIN_SUBJECT.MESSAGE, messageId: message.id }, post.cause);
+    }
 
     if (ask !== null) {
       yield* holdAsk({ itemId, messageId: message.id });
@@ -3323,6 +3333,7 @@ interface InboxThreadPost {
   readonly needsReply?: boolean | undefined;
   readonly addresseeId?: string | undefined;
   readonly onChatRow?: boolean | undefined;
+  readonly cause?: WorkCause | undefined;
 }
 
 function placeOf(
@@ -3461,6 +3472,7 @@ function postThreadWrite(
           pictures: [...kept, ...optionFiles],
           ...placed.success,
           onChatRow: post.onChatRow === true,
+          ...(post.cause === undefined ? undefined : { cause: post.cause }),
         };
 
         return Result.succeed({ ...(yield* keepPost(agent, locked.value, write, now)), waitedOn });
@@ -3705,6 +3717,10 @@ function scopeStamps(scope: InboxScope): InboxStoreEffect<readonly InboxStamp[]>
 }
 
 function waitingOnReader(userId: string): SQL<boolean> {
+  return sql<boolean>`(${ASKING} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
+}
+
+function openOnReader(userId: string): SQL<boolean> {
   return sql<boolean>`(${inboxItem.status} = ${INBOX_STATUS.OPEN} and ${WAITS_ON} = ${userId} and not ${AGENTS_TURN})`;
 }
 
@@ -3789,7 +3805,17 @@ export function readInboxItemHome(
   userId: string,
   itemId: string,
 ): InboxStoreEffect<Option.Option<InboxItemHome>> {
-  return findItemHome({ userId, itemId });
+  return Effect.map(
+    findItemHome({ userId, itemId }),
+    Option.map(({ agentId, taskId, workspaceId, agentKind, itemKey }) => {
+      const messageId =
+        agentKind === AGENT_KIND.MANAGER ? chatAskMessage({ key: itemKey }) : undefined;
+
+      return messageId === undefined
+        ? { agentId, taskId, workspaceId }
+        : { agentId, taskId, workspaceId, messageId };
+    }),
+  );
 }
 
 function markerFound(
@@ -4210,7 +4236,7 @@ const handOffItem = SqlSchema.findOneOption({
           and(
             eq(inboxItem.id, itemId),
             itemVisibleTo(userId),
-            waitingOnReader(userId),
+            openOnReader(userId),
             eq(inboxItem.revision, revision),
             itemMovesTo(INBOX_STATUS.CLOSED),
           ),
@@ -5435,7 +5461,10 @@ export function withdrawInboxThread(
   return Effect.flatMap(findItem({ userId, itemId }), (found) =>
     Option.isNone(found)
       ? Effect.void
-      : deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+      : Effect.andThen(
+          deleteThreadMessageQuotes({ itemId, clientKey }),
+          deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+        ),
   );
 }
 

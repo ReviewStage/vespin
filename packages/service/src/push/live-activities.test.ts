@@ -495,6 +495,10 @@ it.layer(getTestDB())("a member's live activity", (it) => {
         assert.deepEqual(widgetCounts(), [[1, 0]]);
 
         yield* TestClock.adjust(Duration.minutes(2));
+        yield* openInboxItem(owner, first.workspaceId, null, first.agentId, false);
+        yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ASKED);
+        assert.deepEqual(widgetCounts(), [[1, 0]]);
+
         yield* openInboxItem(owner, first.workspaceId, null, first.agentId, true);
         yield* refreshLiveActivity(owner, LIVE_ACTIVITY_CAUSE.ASKED);
         assert.deepEqual(widgetCounts(), [

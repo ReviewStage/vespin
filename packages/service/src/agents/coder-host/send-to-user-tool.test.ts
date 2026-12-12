@@ -4,26 +4,44 @@ import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
+import { createAutomation, recordAutomationRun } from "@repo/database/models/automation-store";
 import {
   MANAGER_CHAT_OUTCOME,
   readManagerChatPage,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { recordOrigin } from "@repo/database/models/origins";
 import {
   claimSlackThreadChatRoot,
   linkSlackInstallation,
   recordSlackAgentThread,
 } from "@repo/database/models/slack-installation-store";
 import { storeWriter } from "@repo/database/models/writer";
+import { ORIGIN_KIND, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
+import { origin, originLink } from "@repo/database/schemas/origin";
 import { CONVERSATION_RUNTIME, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
-import { getTestDB, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openRunningTurn,
+  openWorkspace,
+  takeAutomationLine,
+  takeChatLine,
+} from "@repo/database/testing";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
+import { and, eq } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
+import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
@@ -406,6 +424,171 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
         const replaced = yield* agentInboxItemOfKey(poster, queueKey);
         assert.equal(Option.getOrThrow(replaced).status, INBOX_STATUS.CLOSED);
+      }),
+  );
+
+  it.effect(
+    "on a mixed member + automation turn, a top-level chat_send ask is refused without fromMessage, links to AUTOMATION_RUN with no member fromMessage when naming the run, and auto-links on an automation-only turn",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const poster = { userId: manager.userId, agentId: manager.id };
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+
+        const auto = Option.getOrThrow(
+          yield* createAutomation(manager.userId, {
+            organizationId: manager.organizationId,
+            name: "Nightly check",
+            trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+            action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check status." },
+            guards: AUTOMATION_DEFAULT_GUARDS,
+            nextRunAt: null,
+            webhookSecretHash: null,
+          }),
+        );
+
+        const run = Option.getOrThrow(
+          yield* recordAutomationRun(auto, {
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+            firedAt: new Date(1_000),
+          }),
+        );
+
+        const runOriginId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id },
+          requesterUserId: null,
+        });
+
+        const autoTurn = yield* openRunningTurn(target, []);
+        yield* takeAutomationLine(target, {
+          automation: auto.name,
+          automationId: auto.id,
+          turnId: autoTurn,
+          origins: [runOriginId],
+        });
+
+        const autoPosted = yield* asked(manager, {
+          text: "Ship the nightly fix?",
+          ask: QUEUE_ASK,
+        });
+
+        expect(autoPosted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const autoItem = Option.getOrThrow(
+          yield* agentInboxItemOfKey(poster, String(autoPosted.message_id)),
+        );
+
+        expect(autoItem.fromMessage).toBeUndefined();
+
+        const autoMessageId = autoItem.thread?.[0]?.id ?? "";
+
+        const autoOrigins = yield* Database.use((db) =>
+          db
+            .select({ kind: origin.kind, runId: origin.automationRunId })
+            .from(originLink)
+            .innerJoin(origin, eq(origin.id, originLink.originId))
+            .where(
+              and(
+                eq(originLink.subjectKind, ORIGIN_SUBJECT.MESSAGE),
+                eq(originLink.inboxMessageId, autoMessageId),
+              ),
+            ),
+        );
+
+        expect(autoOrigins).toEqual([{ kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id }]);
+
+        const mixedTurn = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, {
+          member: manager.userId,
+          chatId: "a1a1a1a1",
+          turnId: mixedTurn,
+        });
+        yield* takeAutomationLine(target, {
+          automation: auto.name,
+          automationId: auto.id,
+          turnId: mixedTurn,
+          origins: [runOriginId],
+        });
+
+        const refused = yield* asked(manager, {
+          text: "Which region hosts it?",
+          ask: REGION_ASK,
+        });
+
+        expect(refused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(refused.reason)).toContain("Name fromMessage");
+        expect(String(refused.reason)).toContain("a1a1a1a1");
+        expect(String(refused.reason)).toContain(run.id);
+
+        const namedRun = yield* asked(manager, {
+          text: "Which region hosts it?",
+          ask: REGION_ASK,
+          fromMessage: run.id,
+        });
+
+        expect(namedRun.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const namedItem = Option.getOrThrow(
+          yield* agentInboxItemOfKey(poster, String(namedRun.message_id)),
+        );
+
+        expect(namedItem.fromMessage).toBeUndefined();
+
+        const namedMessageId = namedItem.thread?.[0]?.id ?? "";
+
+        const namedOrigins = yield* Database.use((db) =>
+          db
+            .select({ kind: origin.kind, runId: origin.automationRunId })
+            .from(originLink)
+            .innerJoin(origin, eq(origin.id, originLink.originId))
+            .where(
+              and(
+                eq(originLink.subjectKind, ORIGIN_SUBJECT.MESSAGE),
+                eq(originLink.inboxMessageId, namedMessageId),
+              ),
+            ),
+        );
+
+        expect(namedOrigins).toEqual([{ kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id }]);
+      }),
+  );
+
+  it.effect(
+    "on a multi-message turn from the same person, a top-level ask without fromMessage is refused, while an in-thread ask with thread_ts attributes to that thread rather than a later message",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openManager;
+        const poster = { userId: manager.userId, agentId: manager.id };
+        const target = { userId: manager.userId, conversationId: manager.conversationId };
+
+        const turnId = yield* openRunningTurn(target, []);
+        yield* takeChatLine(manager, { member: manager.userId, chatId: "a1a1a1a1", turnId });
+        yield* takeChatLine(manager, { member: manager.userId, chatId: "b2b2b2b2", turnId });
+
+        const topLevelRefused = yield* asked(manager, {
+          text: "Which queue sends the invitation emails?",
+          ask: QUEUE_ASK,
+        });
+
+        expect(topLevelRefused.status).toBe(ACTION_RESULT_STATUS.REJECTED);
+        expect(String(topLevelRefused.reason)).toContain("Name fromMessage");
+        expect(String(topLevelRefused.reason)).toContain("a1a1a1a1");
+        expect(String(topLevelRefused.reason)).toContain("b2b2b2b2");
+
+        const inThread = yield* asked(manager, {
+          text: "Which queue sends the invitation emails?",
+          thread_ts: "a1a1a1a1",
+          ask: QUEUE_ASK,
+        });
+
+        expect(inThread.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+
+        const item = Option.getOrThrow(
+          yield* agentInboxItemOfKey(poster, String(inThread.message_id)),
+        );
+
+        expect(item.fromMessage?.chatId).toBe("a1a1a1a1");
       }),
   );
 });

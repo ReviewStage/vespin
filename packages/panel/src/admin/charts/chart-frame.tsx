@@ -75,10 +75,19 @@ export function SeriesLegend({
   );
 }
 
-export function ChartEmpty({ children }: { children: React.ReactNode }): React.JSX.Element {
+export function ChartEmpty({
+  action,
+  children,
+}: {
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}): React.JSX.Element {
   return (
     <div className={CHART_EMPTY}>
-      <Text tone={TEXT_TONE.MUTED}>{children}</Text>
+      <Stack gap={GAP.CONTROL} align={ALIGN.CENTER}>
+        <Text tone={TEXT_TONE.MUTED}>{children}</Text>
+        {action}
+      </Stack>
     </div>
   );
 }

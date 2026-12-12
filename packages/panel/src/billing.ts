@@ -1,5 +1,6 @@
 import type { BillingDailyUsageAnswer, BillingStatusAnswer } from "@repo/features/billing-wire";
 import type { DayRange } from "@repo/features/day-range";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -77,8 +78,13 @@ export function billingTokensQuery(
   range: DayRange,
   manages: boolean,
   member?: string | undefined,
+  provider?: ModelProvider | undefined,
 ) {
-  const asked = rangeAsked(workspaceId, range);
+  const asked = {
+    ...rangeAsked(workspaceId, range),
+    ...(member === undefined ? undefined : { userId: member }),
+    ...(provider === undefined ? undefined : { provider }),
+  };
 
   return queryOptions({
     queryKey: [
@@ -88,16 +94,17 @@ export function billingTokensQuery(
       range.to,
       manages,
       member ?? null,
+      provider ?? null,
     ],
-    queryFn: () =>
-      askAct(
-        ACT_KIND.WORKSPACE_BILLING_TOKENS,
-        member === undefined ? asked : { ...asked, userId: member },
-      ),
+    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, asked),
     staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[5] === (member ?? null) &&
+      previousQuery?.queryKey[6] === (provider ?? null)
+        ? previousData
+        : undefined,
   });
 }
 
@@ -126,7 +133,8 @@ export function billingActivityQuery(
     staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[5] === (member ?? null) ? previousData : undefined,
   });
 }
 

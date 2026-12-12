@@ -2,12 +2,14 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import {
   type CarriedOrigin,
+  FROM_MESSAGE_NONE,
   findTurnCarriedOrigins,
   findTurnCause,
   TURN_CAUSE,
   type TurnCause,
   type TurnLine,
 } from "@repo/database/models/from-message";
+import { readManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { latestTurnsOf } from "@repo/database/models/message-reads";
 import {
   linkOrigins,
@@ -18,6 +20,7 @@ import {
 } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { Effect, Option, Result } from "effect";
 import { runningTurnOf } from "./manager-chat-row.js";
 
@@ -168,8 +171,28 @@ const relayedOrigins = (manager: Agent, cause: TurnCause): CauseEffect<readonly 
   }
 };
 
-function severalRequestersRefusal(names: readonly string[]): string {
-  return `Name fromMessage: this turn has messages from ${names.join(" and ")}.`;
+function candidateIdsOf(
+  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
+): readonly string[] {
+  const ids = new Set<string>();
+
+  for (const line of cause.lines) ids.add(line.chatId);
+
+  for (const each of cause.origins) {
+    if (each.said !== null) ids.add(each.said.chatId);
+
+    if (each.automationRunId !== null) ids.add(each.automationRunId);
+  }
+
+  return [...ids];
+}
+
+function severalCausesRefusal(
+  cause: Extract<TurnCause, { readonly kind: typeof TURN_CAUSE.SEVERAL }>,
+): string {
+  const choices = [...candidateIdsOf(cause), FROM_MESSAGE_NONE].join(", ");
+
+  return `Name fromMessage: this turn has several causes; pass one of ${choices}.`;
 }
 
 export function causeOfCall(
@@ -182,14 +205,58 @@ export function causeOfCall(
     return Effect.map(carriedOrInheritedOf(caller), (origins) => Result.succeed({ origins }));
   }
 
+  if (named === FROM_MESSAGE_NONE) {
+    return Effect.succeed(Result.succeed({ origins: [], initiativeOf: caller }));
+  }
+
   return Effect.gen(function* () {
     const cause = yield* turnCauseOf(caller, named);
 
     if (cause.kind === TURN_CAUSE.SEVERAL) {
-      return Result.fail(severalRequestersRefusal(cause.requesterNames));
+      return Result.fail(severalCausesRefusal(cause));
     }
 
     return Result.succeed(yield* managerCause(caller, cause));
+  });
+}
+
+const threadMemberLine = (manager: Agent, threadTs: string): CauseEffect<Option.Option<TurnLine>> =>
+  Effect.gen(function* () {
+    const parent = yield* readManagerChatMessage(manager.userId, manager.id, threadTs);
+
+    if (Option.isNone(parent)) return Option.none();
+
+    if (parent.value.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
+      return Option.some({ chatId: parent.value.id, requesterUserId: parent.value.authorUserId });
+    }
+
+    if (parent.value.threadRoot === null) return Option.none();
+
+    const root = yield* readManagerChatMessage(manager.userId, manager.id, parent.value.threadRoot);
+
+    if (Option.isSome(root) && root.value.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
+      return Option.some({ chatId: root.value.id, requesterUserId: root.value.authorUserId });
+    }
+
+    return Option.none();
+  });
+
+export function causeOfChatAsk(
+  manager: Agent,
+  ask: { readonly threadTs: string | undefined; readonly fromMessage: string | undefined },
+): CauseEffect<Result.Result<WorkCause, string>> {
+  if (ask.fromMessage !== undefined) return causeOfCall(manager, ask.fromMessage);
+
+  if (ask.threadTs === undefined) return causeOfCall(manager, undefined);
+  const { threadTs } = ask;
+
+  return Effect.gen(function* () {
+    const line = yield* threadMemberLine(manager, threadTs);
+
+    if (Option.isNone(line)) return Result.succeed(NO_CAUSE);
+    const origins = yield* lineOrigin(manager, line.value, ORIGIN_LINK_HOW.INFERRED);
+
+    return Result.succeed({ origins });
   });
 }
 

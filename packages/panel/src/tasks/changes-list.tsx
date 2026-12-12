@@ -24,6 +24,7 @@ import {
   DisclosureSummary,
   IconButton,
   OneLine,
+  Skeleton,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -386,6 +387,57 @@ function pointerOver(): PointerEvent {
   return new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" });
 }
 
+function FileHeadFrame({
+  standing = false,
+  collapsed = false,
+  onPointerEnter,
+  onFocusCapture,
+  onStand,
+  onToggle,
+  summaryLabel,
+  lead,
+  actions,
+  children,
+}: {
+  standing?: boolean;
+  collapsed?: boolean;
+  onPointerEnter?: ((event: React.PointerEvent<HTMLDivElement>) => void) | undefined;
+  onFocusCapture?: ((event: React.FocusEvent<HTMLDivElement>) => void) | undefined;
+  onStand?: (() => void) | undefined;
+  onToggle?: (() => void) | undefined;
+  summaryLabel?: string | undefined;
+  lead: ReactNode;
+  actions: ReactNode;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <div
+      className="diff-list-head group/head cursor-default bg-surface font-sans text-foreground"
+      data-standing={standing ? "" : undefined}
+      data-collapsed={collapsed ? "" : undefined}
+      onPointerEnter={onPointerEnter}
+      onFocusCapture={onFocusCapture}
+    >
+      <DisclosureFrame
+        fill={DISCLOSURE_FILL.ACTIONS}
+        lead={lead}
+        actions={actions}
+        onPointerDown={onStand}
+      >
+        <Disclosure open={!collapsed} onOpenChange={onToggle}>
+          <DisclosureSummary
+            look={DISCLOSURE_SUMMARY.ROW}
+            aria-label={summaryLabel}
+            aria-hidden={summaryLabel === undefined ? true : undefined}
+          >
+            {children}
+          </DisclosureSummary>
+        </Disclosure>
+      </DisclosureFrame>
+    </div>
+  );
+}
+
 export function FileHead({
   file,
   controls,
@@ -496,10 +548,9 @@ export function FileHead({
   );
 
   return (
-    <div
-      className="diff-list-head group/head cursor-default bg-surface font-sans text-foreground"
-      data-standing={standing ? "" : undefined}
-      data-collapsed={collapsed ? "" : undefined}
+    <FileHeadFrame
+      standing={standing}
+      collapsed={collapsed}
       onPointerEnter={(event) => {
         if (near || event.pointerType === "touch") return;
         arrived.current = { focused: -1, over: partOf(event.target) };
@@ -510,69 +561,80 @@ export function FileHead({
         arrived.current = { focused: partOf(event.target), over: -1 };
         setNear(true);
       }}
-    >
-      <DisclosureFrame
-        fill={DISCLOSURE_FILL.ACTIONS}
-        lead={hinted(`${label} \u00b7 ${HEAD_WORDS.ALL_HINT}`, fold, FOLD_CHORD.ONE)}
-        actions={
-          <>
-            <span className="flex min-w-0 flex-initial font-mono">
-              {file.previousPath === null ? (
-                pathCopy(
+      lead={hinted(`${label} \u00b7 ${HEAD_WORDS.ALL_HINT}`, fold, FOLD_CHORD.ONE)}
+      actions={
+        <>
+          <span className="flex min-w-0 flex-initial font-mono">
+            {file.previousPath === null ? (
+              pathCopy(file.path, 3, PATH_COPY_WORDS.PATH_COPIED, PATH_COPY_WORDS.COPY_PATH, false)
+            ) : (
+              <>
+                {pathCopy(
+                  file.previousPath,
+                  2,
+                  PATH_COPY_WORDS.PATH_COPIED,
+                  PATH_COPY_WORDS.COPY_OLD_PATH,
+                  true,
+                )}
+                <Text
+                  as={TEXT_ELEMENT.SPAN}
+                  variant={TEXT_VARIANT.INHERIT}
+                  truncate
+                  className="diff-list-folder text-muted-foreground"
+                  aria-hidden="true"
+                >
+                  {"\u00a0\u2192\u00a0"}
+                </Text>
+                {pathCopy(
                   file.path,
                   3,
                   PATH_COPY_WORDS.PATH_COPIED,
-                  PATH_COPY_WORDS.COPY_PATH,
+                  PATH_COPY_WORDS.COPY_NEW_PATH,
                   false,
-                )
-              ) : (
-                <>
-                  {pathCopy(
-                    file.previousPath,
-                    2,
-                    PATH_COPY_WORDS.PATH_COPIED,
-                    PATH_COPY_WORDS.COPY_OLD_PATH,
-                    true,
-                  )}
-                  <Text
-                    as={TEXT_ELEMENT.SPAN}
-                    variant={TEXT_VARIANT.INHERIT}
-                    truncate
-                    className="diff-list-folder text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    {"\u00a0\u2192\u00a0"}
-                  </Text>
-                  {pathCopy(
-                    file.path,
-                    3,
-                    PATH_COPY_WORDS.PATH_COPIED,
-                    PATH_COPY_WORDS.COPY_NEW_PATH,
-                    false,
-                  )}
-                </>
-              )}
-            </span>
-            <LinesChanged additions={file.additions} deletions={file.deletions} />
-            {controls}
-          </>
-        }
-        onPointerDown={onStand}
-      >
-        <Disclosure open={!collapsed} onOpenChange={onToggle}>
-          <DisclosureSummary
-            look={DISCLOSURE_SUMMARY.ROW}
-            aria-label={
-              file.previousPath === null
-                ? `${STATUS_WORDS[file.status]} ${file.path}`
-                : `${STATUS_WORDS[file.status]} ${file.previousPath} to ${file.path}`
-            }
-          >
-            {hinted(STATUS_WORDS[file.status], letter)}
-            <FileTypeIcon name={fileName(file.path)} />
-          </DisclosureSummary>
-        </Disclosure>
-      </DisclosureFrame>
-    </div>
+                )}
+              </>
+            )}
+          </span>
+          <LinesChanged additions={file.additions} deletions={file.deletions} />
+          {controls}
+        </>
+      }
+      onStand={onStand}
+      onToggle={onToggle}
+      summaryLabel={
+        file.previousPath === null
+          ? `${STATUS_WORDS[file.status]} ${file.path}`
+          : `${STATUS_WORDS[file.status]} ${file.previousPath} to ${file.path}`
+      }
+    >
+      {hinted(STATUS_WORDS[file.status], letter)}
+      <FileTypeIcon name={fileName(file.path)} />
+    </FileHeadFrame>
+  );
+}
+
+const FILE_HEAD_SKELETON = {
+  FOLD: "var(--ui-space-16)",
+  KIND: "var(--ui-space-40)",
+  LINES: "var(--ui-space-32)",
+  VIEWED: "var(--ui-space-64)",
+} as const;
+
+export function FileHeadSkeleton({ path }: { path: string }): React.JSX.Element {
+  return (
+    <FileHeadFrame
+      lead={<Skeleton width={FILE_HEAD_SKELETON.FOLD} />}
+      actions={
+        <>
+          <Skeleton width={path} />
+          <Skeleton width={FILE_HEAD_SKELETON.LINES} />
+          <span className="diff-list-viewed-skeleton">
+            <Skeleton width={FILE_HEAD_SKELETON.VIEWED} />
+          </span>
+        </>
+      }
+    >
+      <Skeleton width={FILE_HEAD_SKELETON.KIND} />
+    </FileHeadFrame>
   );
 }

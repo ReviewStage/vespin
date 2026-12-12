@@ -14,8 +14,12 @@ import {
   Button,
   CHIP_LOOK,
   CHIP_WIDTH,
+  EditActions,
   EmptyState,
   ErrorState,
+  GAP,
+  Inline,
+  JUSTIFY,
   RenamableName,
   SavedTick,
   SETTINGS_ROW_LEAD,
@@ -23,6 +27,7 @@ import {
   SettingsRow,
   SettingsSection,
   Spinner,
+  Stack,
 } from "@repo/ui";
 import { PlusIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -66,6 +71,7 @@ const WORDS = {
   INSTRUCTIONS_FAILED: "The instructions were not saved.",
   INSTRUCTIONS_UNCONFIRMED:
     "The latest instructions could not be read, so these can't be edited yet.",
+  CANCEL: "Cancel",
   ARCHIVE: "Archive",
   ARCHIVE_LINE: "It stops and leaves the sidebar. Unarchive brings it back.",
   READING: "Loading",
@@ -223,28 +229,34 @@ function InstructionsRow({
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const [saved, setSaved] = useState<string | undefined>(undefined);
   const [saves, setSaves] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [refused, setRefused] = useState(false);
   const sending = useRef<string | undefined>(undefined);
 
   if (agent.instructions === undefined) return null;
   const standing = saved ?? agent.instructions;
+  const draft = typed ?? standing;
+  const dirty = !agent.instructionsKept && typed !== undefined && typed.trim() !== standing.trim();
+
+  const cancel = () => {
+    if (saving) return;
+    setTyped(undefined);
+    setRefused(false);
+  };
 
   const save = () => {
-    const next = typed?.trim();
-
-    if (next === undefined || next === standing) {
-      setTyped(undefined);
-
-      return;
-    }
+    if (!dirty || saving) return;
+    const next = typed.trim();
 
     if (next === sending.current) return;
 
     sending.current = next;
+    setSaving(true);
     setRefused(false);
     void agents.onInstructions(agent.id, next).then((answer) => {
       if (sending.current !== next) return;
       sending.current = undefined;
+      setSaving(false);
 
       if ("failure" in answer) {
         setRefused(true);
@@ -270,20 +282,34 @@ function InstructionsRow({
         { agentId: agent.id },
       )}
       below={(control) => (
-        <>
+        <Stack gap={GAP.CONTROL}>
           <PromptEditor
             label={WORDS.INSTRUCTIONS}
             describedBy={control["aria-describedby"]}
             invalid={control["aria-invalid"]}
-            value={typed ?? standing}
-            onChange={setTyped}
-            onBlur={save}
+            value={draft}
+            onChange={(next) => {
+              setTyped(next);
+              setRefused(false);
+            }}
             onSave={save}
             readOnly={agent.instructionsKept}
+            disabled={saving}
             placeholder={WORDS.INSTRUCTIONS_PLACEHOLDER}
             maxLength={AGENT_BOUNDS.MAX_INSTRUCTIONS_CHARS}
             rows={5}
           />
+          {dirty || saving ? (
+            <Inline justify={JUSTIFY.END}>
+              <EditActions
+                leave={WORDS.CANCEL}
+                saving={saving}
+                canSave={dirty}
+                onLeave={cancel}
+                onSave={save}
+              />
+            </Inline>
+          ) : null}
           {agent.instructionsUnconfirmed === undefined ? null : (
             <ErrorState
               failure={readFailedShown(
@@ -295,7 +321,7 @@ function InstructionsRow({
               {WORDS.INSTRUCTIONS_UNCONFIRMED}
             </ErrorState>
           )}
-        </>
+        </Stack>
       )}
     />
   );

@@ -24,13 +24,17 @@
     );
     position: relative;
     min-width: calc(2 * var(--ui-space-8) + var(--ui-control-icon));
-    max-width: min(var(--ui-tab-max-width), 60%);
+    max-width: min(var(--ui-tab-max-width), 60cqi, 100%);
     flex: 0 0 auto;
     color: var(--ui-color-text-muted);
     transition:
       color var(--ui-duration-hover) var(--ui-motion-exit),
       opacity var(--ui-duration-hover) var(--ui-motion-exit),
       transform var(--ui-duration-fast) var(--ui-spring-fast);
+  }
+
+  .ui-tab:only-child {
+    max-width: min(var(--ui-tab-max-width), 100%);
   }
 
   [data-ui-profile="desktop"] .ui-tab {

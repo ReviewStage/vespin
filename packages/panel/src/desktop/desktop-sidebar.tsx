@@ -27,7 +27,7 @@ import {
   HoldPress,
   IconButton,
   joinRefs,
-  MENU_DETAIL,
+  MENU_HINT_SHOWN,
   NAV_CURRENT,
   NavItem,
   NOTE_LINE_LOOK,
@@ -43,7 +43,6 @@ import {
   ScrollArea,
   SidebarPlaces,
   SidebarRule,
-  STATUS_TONE,
   Tooltip,
   useMenu,
   useResizeEdge,
@@ -376,6 +375,8 @@ function SidebarMoreRow({
         count: drafts,
         countWords: `${drafts} ${drafts === 1 ? DRAFT_NOUN : DRAFTS_NOUN}`,
         current: inDrafts,
+        command: APP_COMMAND.DRAFTS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
         onSelect: onDrafts,
       },
       {
@@ -383,15 +384,17 @@ function SidebarMoreRow({
         icon: <EntityGlyph kind={ENTITY_KIND.BOARD} />,
         current: inTasks,
         command: APP_COMMAND.TASKS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
         onSelect: onTasks,
       },
       {
         label: MORE_WORDS.AUTOMATIONS,
         icon: <EntityGlyph kind={ENTITY_KIND.AUTOMATIONS} />,
-        detail: running > 0 ? `${running} ${RUNNING_NOUN}` : undefined,
-        detailPlace: MENU_DETAIL.BESIDE,
+        count: running,
+        countWords: `${running} ${RUNNING_NOUN}`,
         current: inAutomations,
         command: APP_COMMAND.AUTOMATIONS,
+        hintShown: MENU_HINT_SHOWN.ON_HOVER,
         onSelect: onAutomations,
       },
     ],
@@ -402,10 +405,7 @@ function SidebarMoreRow({
       <NavItem
         icon={<EllipsisIcon />}
         current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
-        count={[
-          { value: drafts, noun: DRAFTS_NOUN },
-          { value: running, noun: RUNNING_NOUN, tone: STATUS_TONE.WORKING },
-        ]}
+        count={{ value: drafts, noun: DRAFTS_NOUN }}
         mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
         disabled={disabled}
         onPointerEnter={preload}

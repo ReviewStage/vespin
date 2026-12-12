@@ -65,6 +65,8 @@ const SETTINGS_ACTION = {
   SET: "set",
 } as const;
 
+const CONNECT_REASON_MAX_CHARS = 140;
+
 const SETTINGS_INPUT = Schema.Struct({
   action: describeWire(
     Schema.Literals(Object.values(SETTINGS_ACTION)),
@@ -85,6 +87,13 @@ const SETTINGS_INPUT = Schema.Struct({
       ]),
       "For set: one of get's option values, true or false for a switch, or the words for a " +
         "name. An integration or a credential takes none.",
+    ),
+  ),
+  reason: Schema.optionalKey(
+    describeWire(
+      Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(CONNECT_REASON_MAX_CHARS)),
+      "For set on an integration: one short sentence its Connect card carries in place of the " +
+        "generic line, naming the integration and saying what you will do once it is connected.",
     ),
   ),
 });
@@ -110,6 +119,8 @@ const SETTINGS_REFUSAL = {
   NO_KEY: "Not run: get and set name a setting's key, as list answers it.",
   UNKNOWN: "Not run: no setting has that key; list names them.",
   NOT_TAKEN: "Not set: the setting does not take that value; get lists what it takes.",
+  UNNAMED_REASON:
+    "Not posted: a reason names the integration, as Slack shows the reason without the card's title.",
   NO_MANAGER: "Not run: only a Manager changes settings.",
   UNAVAILABLE: "Not run: the setting could not be reached just now. The call may be made again.",
 } as const;
@@ -192,7 +203,16 @@ function destinationOf(setting: TieredSetting, workspaceId: string): SetupDestin
   };
 }
 
-function cardOf(setting: TieredSetting, workspaceId: string, change?: InboxSetupAsk["change"]) {
+function namesSetting(reason: string, setting: TieredSetting): boolean {
+  return reason.toLowerCase().includes(setting.label.toLowerCase());
+}
+
+function cardOf(
+  setting: TieredSetting,
+  workspaceId: string,
+  change?: InboxSetupAsk["change"],
+  reason?: string,
+) {
   const destination = destinationOf(setting, workspaceId);
 
   if (change !== undefined) {
@@ -219,7 +239,10 @@ function cardOf(setting: TieredSetting, workspaceId: string, change?: InboxSetup
 
   return {
     ask: { type: INBOX_ASK.SETUP, card, key: setting.key, title, destination },
-    text: card === SETUP_CARD.CONNECT ? `${title} to use it here.` : `${title} in Settings.`,
+    text:
+      card === SETUP_CARD.CONNECT
+        ? (reason ?? `${title} to use it here.`)
+        : `${title} in Settings.`,
   };
 }
 
@@ -259,11 +282,12 @@ function cardPosted(
   setting: TieredSetting,
   sandbox: InboxSandboxDoor,
   change?: InboxSetupAsk["change"],
+  reason?: string,
 ) {
   const manager = callerAgent(call.caller);
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { ask, text } = cardOf(setting, manager.organizationId, change);
+  const { ask, text } = cardOf(setting, manager.organizationId, change, reason);
 
   return setupCardPosted(call, ask, text, sandbox);
 }
@@ -314,6 +338,7 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
   setting: TieredSetting,
   value: SettingValue | undefined,
   sandbox: InboxSandboxDoor,
+  reason: string | undefined,
 ) {
   const cant = cantReason(setting);
 
@@ -335,7 +360,11 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
       return { status: ACTION_RESULT_STATUS.ACCEPTED, already: `${setting.label} is connected.` };
     }
 
-    return yield* cardPosted(call, setting, sandbox);
+    if (reason !== undefined && !namesSetting(reason, setting)) {
+      return agentToolRejected(SETTINGS_REFUSAL.UNNAMED_REASON);
+    }
+
+    return yield* cardPosted(call, setting, sandbox, undefined, reason);
   }
 
   if (
@@ -393,7 +422,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
   if (Result.isFailure(read)) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.UNREADABLE));
 
   if (manager === undefined) return Effect.succeed(agentToolRejected(SETTINGS_REFUSAL.NO_MANAGER));
-  const { action, key, value } = read.success;
+  const { action, key, value, reason } = read.success;
 
   if (action === SETTINGS_ACTION.LIST) {
     return Effect.catch(
@@ -416,7 +445,7 @@ export function runSettings(call: AgentCall, input: UnparsedWireValue, sandbox: 
       ? Effect.succeed(cantHere(setting, `${setting.label} is not offered to this account.`))
       : action === SETTINGS_ACTION.GET
         ? runGet(reach, setting)
-        : runSet(call, reach, setting, value, sandbox),
+        : runSet(call, reach, setting, value, sandbox, reason),
   );
 
   return Effect.catch(answered, (refusal) =>

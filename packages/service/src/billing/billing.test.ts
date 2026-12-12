@@ -24,6 +24,7 @@ import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq, inArray } from "drizzle-orm";
@@ -508,6 +509,52 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           reaching.rows.map((row) => row.userId),
           [member],
         );
+
+        yield* ranTurn(owner, "gpt-6-astra");
+
+        const openai = yield* billingTokens(owner, acme, {
+          provider: MODEL_PROVIDER.OPENAI,
+        }).pipe(Effect.provide(catalog));
+
+        expect({
+          rows: openai.rows.map((row) => [row.userId, row.model]),
+          days: openai.days.map((row) => [row.userId, row.model, row.tokens]),
+          repositories: openai.repositories,
+          sources: openai.sources?.map((row) => [row.source, row.inputTokens]),
+          agents: openai.agents.map((row) => row.userId),
+        }).toEqual({
+          rows: [[owner, "gpt-6-astra"]],
+          days: [[owner, "gpt-6-astra", 1_100]],
+          repositories: [
+            {
+              repository: "acme/api",
+              inputTokens: 1_000,
+              outputTokens: 100,
+              cachedInputTokens: 0,
+            },
+          ],
+          sources: [[BILLING_TOKEN_SOURCE.INTERACTIVE, 1_000]],
+          agents: [owner],
+        });
+
+        const none = yield* billingTokens(owner, acme, {
+          userId: member,
+          provider: MODEL_PROVIDER.OPENAI,
+        }).pipe(Effect.provide(catalog));
+
+        expect({
+          rows: none.rows,
+          days: none.days,
+          repositories: none.repositories,
+          sources: none.sources,
+          agents: none.agents,
+        }).toEqual({
+          rows: [],
+          days: [],
+          repositories: [],
+          sources: [],
+          agents: [],
+        });
       }),
   );
 
@@ -603,6 +650,116 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
             cachedInputTokens: 0,
           },
         ]);
+      }),
+  );
+
+  it.effect(
+    "returns daily sandbox billed minutes by source within the requested range and enforces member isolation",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-20T00:00:00Z"));
+        const db = yield* Database;
+        const [owner, member] = [yield* openAccount, yield* openAccount];
+        const acme = yield* openWorkspace(owner);
+        yield* joinWorkspace(acme, member, WORKSPACE_ROLE.MEMBER);
+
+        const managerAgent = yield* openAgentOnOwnTask(owner, acme);
+        const memberAgent = yield* openAgentOnOwnTask(member, acme);
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.id, managerAgent));
+
+        const recordSandbox = Effect.fnUntraced(function* (
+          userId: string,
+          agentId: string,
+          billedMinutes: number,
+          occurredAt: string,
+        ) {
+          const charge = {
+            ...sessionCharge(acme, userId, 100_000),
+            occurredAt: new Date(occurredAt),
+          };
+
+          yield* recordSandboxOwner({
+            sandboxName: charge.figures.sandboxName,
+            organizationId: acme,
+            agentId,
+            userId,
+            createdAt: charge.occurredAt,
+          });
+          yield* recordUsageCharges([{ ...charge, figures: { ...charge.figures, billedMinutes } }]);
+        });
+
+        yield* recordSandbox(owner, managerAgent, 90, "2026-11-10T12:00:00Z");
+        yield* recordSandbox(member, memberAgent, 30, "2026-11-12T12:00:00Z");
+
+        const catalog = modelCatalogOf([]);
+
+        const all = yield* billingTokens(owner, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+        }).pipe(Effect.provide(catalog));
+
+        expect(all.sandboxDays).toEqual([
+          {
+            day: "2026-11-10",
+            userId: owner,
+            source: BILLING_TOKEN_SOURCE.MANAGER,
+            billedMinutes: 90,
+          },
+          {
+            day: "2026-11-12",
+            userId: member,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 30,
+          },
+        ]);
+
+        const filtered = yield* billingTokens(owner, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+          userId: member,
+        }).pipe(Effect.provide(catalog));
+
+        expect(filtered.sandboxDays).toEqual([
+          {
+            day: "2026-11-12",
+            userId: member,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 30,
+          },
+        ]);
+
+        const reaching = yield* billingTokens(member, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+          userId: owner,
+        }).pipe(Effect.provide(catalog));
+
+        expect(reaching.sandboxDays).toEqual([
+          {
+            day: "2026-11-12",
+            userId: member,
+            source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+            billedMinutes: 30,
+          },
+        ]);
+
+        const priorCharge = {
+          ...sessionCharge(acme, owner, 50_000),
+          occurredAt: new Date("2026-09-15T12:00:00Z"),
+        };
+
+        yield* recordUsageCharges([priorCharge]);
+
+        const withPrior = yield* billingTokens(owner, acme, {
+          from: "2026-11-10",
+          to: "2026-11-15",
+        }).pipe(Effect.provide(catalog));
+
+        expect(withPrior.months).toContain("2026-09");
       }),
   );
 

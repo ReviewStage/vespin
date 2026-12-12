@@ -720,6 +720,7 @@ function ChannelSaid({
           faces={faces}
           said={asked}
           drafted={thread.said.some((id) => drawing.draftedThreads?.has(id) === true)}
+          open={drawing.openChatThread === thread.root}
           onOpen={open}
         />
       )}
@@ -1690,6 +1691,7 @@ interface RowDrawing {
   readonly writers?: TranscriptWriters | undefined;
   readonly seated?: RowDrawing | undefined;
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
+  readonly openChatThread?: string | undefined;
   readonly draftedThreads?: ReadonlySet<string> | undefined;
   readonly usageLimitReset?: UsageLimitReset | undefined;
   readonly onReact?: ((press: ManagerChatReactionPress) => void) | undefined;

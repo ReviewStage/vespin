@@ -43,9 +43,10 @@ export const PRIORITY_ORDER_WORDS = {
 
 export const PRIORITY_WORDS = {
   ORDER: "Order",
-  RANKED: "Ranked by Chief of Staff",
+  RANKED_BY: "Ranked by",
+  CHIEF_OF_STAFF: "Chief of Staff",
   NOT_RANKED: "Chief of Staff hasn't ranked these yet",
-  HOLDS: "Order holds while you're here",
+  RERANKED: "re-ranked",
   REPRIORITIZE: "Re-prioritize",
   RANKING: "Ranking…",
   NOT_QUEUED: "Chief of Staff has nothing new to rank here",
@@ -61,7 +62,7 @@ const GROUP_ORDER = [
   PRIORITY_GROUP.LATER,
 ] as const satisfies readonly PriorityGroup[];
 
-const RERANKED = "Chief of Staff re-ranked";
+const RERANKED = `${PRIORITY_WORDS.CHIEF_OF_STAFF} ${PRIORITY_WORDS.RERANKED}`;
 
 export const PRIORITY_RANK_WAIT_MS = 3 * 60 * 1000;
 

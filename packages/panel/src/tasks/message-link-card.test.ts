@@ -97,6 +97,7 @@ test("a Manager chat message linking to a Vespin message draws the link chip and
 
   const container = await mount(
     createElement(ChatMessageBody, {
+      agentId: MANAGER_ID,
       message,
       children: (body) => createElement("div", null, body.words),
     }),
@@ -153,6 +154,7 @@ test("a Manager chat message with a lone message link draws both the chip and qu
 
   const container = await mount(
     createElement(ChatMessageBody, {
+      agentId: MANAGER_ID,
       message,
       children: (body) => createElement("div", null, body.words),
     }),
@@ -196,6 +198,7 @@ test("an agent Inbox thread message linking to a Vespin message draws the quote 
 
   const container = await mount(
     createElement(MessageWords, {
+      agentId: MANAGER_ID,
       itemId: "item-1",
       message,
       images: { read: () => Promise.resolve({ failure: AGENT_CALL_FAILURE.NOT_FOUND }) },
@@ -252,6 +255,7 @@ test("a Manager message link to an unreadable message keeps the link chip withou
 
   const container = await mount(
     createElement(ChatMessageBody, {
+      agentId: MANAGER_ID,
       message,
       children: (body) => createElement("div", null, body.words),
     }),

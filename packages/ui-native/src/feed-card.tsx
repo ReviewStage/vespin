@@ -63,6 +63,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
+import { HostedRoom } from "./hosted-views.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
@@ -601,8 +602,10 @@ function FeedSummary({
   const colors = useColors();
   const large = useAccessibilitySize();
   const inset = useRowInset();
+  const { width: windowWidth } = useWindowDimensions();
   const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
   const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
+  const footRoom = Math.min(windowWidth, READING_WIDTH) - words - inset.margin;
   const time = at === undefined ? null : <RowTime at={at} />;
 
   const titleLine = (
@@ -692,7 +695,7 @@ function FeedSummary({
             padding({ leading: words, trailing: inset.margin, bottom: SPACE_OFF_GRID.S2_5 }),
           ]}
         >
-          {foot}
+          <HostedRoom width={footRoom}>{foot}</HostedRoom>
         </HStack>
       )}
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE), padding({ leading: words })]} />

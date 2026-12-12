@@ -14,7 +14,6 @@ import {
   ProviderMark,
   RESIZE_EDGE_SIDE,
   type ResizeEdgeHandle,
-  SidePanelIcon,
   TEXT_ELEMENT,
   TEXT_FONT,
   TEXT_TRUNCATE,
@@ -24,6 +23,7 @@ import {
   useResizeEdge,
 } from "@repo/ui";
 import { isComposingKey } from "@repo/ui/composing-key";
+import { FolderTreeIcon } from "@repo/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
@@ -115,7 +115,7 @@ function PlaceToggle({
     <span ref={box} className="file-tree-toggle flex data-[place=over]:hidden" data-place={place}>
       <Tooltip label={label}>
         <IconButton
-          icon={<SidePanelIcon />}
+          icon={<FolderTreeIcon aria-hidden="true" />}
           label={label}
           aria-expanded={open}
           onClick={onToggle}
@@ -425,7 +425,7 @@ export function paneToggleAction(
 ): MenuAction {
   return {
     label: room.toggles.over && !room.toggles.peeked ? words.open : words.closed,
-    icon: <SidePanelIcon />,
+    icon: <FolderTreeIcon aria-hidden="true" />,
     detail,
     onSelect: room.toggle,
   };

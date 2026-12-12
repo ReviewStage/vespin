@@ -6,6 +6,7 @@ import {
   workspaceMonthRepositoryTotals,
   workspaceMonthTopAgents,
   workspaceMonthTotals,
+  workspaceRangeSandboxDayTotals,
 } from "@repo/database/models/usage-charges";
 import {
   earliestWorkspaceAgent,
@@ -39,6 +40,7 @@ import {
   monthRange,
   shiftedDay,
 } from "@repo/features/day-range";
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Clock, Effect, Option, Result } from "effect";
@@ -424,8 +426,35 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     workspaceTokenTotals(workspace.id, read.start, read.end, member),
   );
 
+  const sandboxDays = yield* hostedStoreOrUnavailable(
+    workspaceRangeSandboxDayTotals(workspace.id, read.start, read.end, member),
+  );
+
+  const filtered =
+    asked.provider === undefined
+      ? totals
+      : totals.filter(
+          (row) => row.model !== null && providerOf(catalogIdOf(row.model)) === asked.provider,
+        );
+
   const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(workspace.id, member));
+
+  const earliestAgent = yield* hostedStoreOrUnavailable(
+    earliestWorkspaceAgent(workspace.id, member),
+  );
+
+  const earliestUsage = yield* hostedStoreOrUnavailable(
+    earliestWorkspaceUsage(workspace.id, member),
+  );
+
+  const earliest =
+    earliestAgent === undefined
+      ? earliestUsage
+      : earliestUsage === undefined
+        ? earliestAgent
+        : earliestAgent <= earliestUsage
+          ? earliestAgent
+          : earliestUsage;
 
   return {
     month: read.month,
@@ -433,11 +462,12 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     to: read.to,
     months: offeredMonths(earliest, now, read.month),
     generatedAt: now,
-    days: tokenDays(totals),
-    repositories: tokenRepositories(totals),
-    sources: tokenSources(totals),
-    agents: topTokenAgents(totals),
-    rows: mergedTokenRows(totals.map((row) => pricedTokenRow(row, offered))),
+    days: tokenDays(filtered),
+    sandboxDays,
+    repositories: tokenRepositories(filtered),
+    sources: tokenSources(filtered),
+    agents: topTokenAgents(filtered),
+    rows: mergedTokenRows(filtered.map((row) => pricedTokenRow(row, offered))),
   };
 });
 
