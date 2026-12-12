@@ -22,7 +22,7 @@ import { Stack, useRouter } from "expo-router";
 import { type ReactNode, useMemo, useState } from "react";
 import { useWindowDimensions } from "react-native";
 
-export const CHANGED_FILE_WORDS = {
+const CHANGED_FILE_WORDS = {
   MORE: "More",
   VIEWED: "Viewed",
   SPLIT: "Split view",
