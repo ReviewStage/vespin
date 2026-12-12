@@ -125,26 +125,12 @@ const decodeSurvey = Schema.decodeUnknownOption(onboardingSurveyJson);
 
 const encodeSurvey = Schema.encodeSync(onboardingSurveyJson);
 
-const olderSurveyJson = Schema.fromJsonString(
-  Schema.Union([
-    Schema.Struct({ referral: Schema.String }),
-    Schema.Struct({ role: Schema.String }),
-    Schema.Struct({ intent: Schema.String }),
-  ]),
-);
-
-const decodeOlderSurvey = Schema.decodeUnknownOption(olderSurveyJson);
-
 export function onboardingSurveyFrom(value: UnparsedWireValue): OnboardingSurvey | undefined {
   return Option.getOrUndefined(decodeSurvey(value));
 }
 
 export function isOnboardingSurveyJson(value: UnparsedWireValue): value is string {
   return onboardingSurveyFrom(value) !== undefined;
-}
-
-export function isOlderOnboardingSurveyJson(value: UnparsedWireValue): boolean {
-  return Option.isSome(decodeOlderSurvey(value));
 }
 
 export function onboardingSurveyHasAnswer(survey: OnboardingSurvey): boolean {

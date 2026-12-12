@@ -14,8 +14,6 @@ export const CUSTOM_MCP_BOUNDS = {
   MAX_CLIENT_CHARS: 2048,
 } as const;
 
-export const CUSTOM_MCP_SWITCHES_API_VERSION = 14;
-
 export const CUSTOM_MCP_AUTH = {
   NONE: "none",
   HEADER: "header",

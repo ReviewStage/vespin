@@ -5,7 +5,6 @@ import { Database } from "@repo/database/core/query";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { user } from "@repo/database/schemas/auth";
 import { getTestDB } from "@repo/database/testing";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import {
   CHATGPT_DEVICE_LOGIN,
   type ChatGptDevicePollAnswer,
@@ -102,8 +101,6 @@ const FAST_CHECK_URL = "https://api.anthropic.com/v1/messages";
 
 const GEMINI_MODEL_CHECK_URL =
   "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent";
-
-const GEMINI_API_VERSION = 12;
 
 const NO_ENVIRONMENT: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -238,7 +235,6 @@ function request(
     body?: WireBoundaryInput;
     query?: string;
     path?: string;
-    apiVersion?: number | undefined;
   } = {},
 ) {
   const url = new URL(init.path ?? KEYS_PATH, ORIGIN);
@@ -250,19 +246,13 @@ function request(
     headers: {
       ...(userId === undefined ? undefined : { authorization: `Bearer ${userId}` }),
       ...(init.body === undefined ? undefined : { "content-type": "application/json" }),
-      ...(init.apiVersion === undefined
-        ? undefined
-        : {
-            [CLIENT_HEADER.CLIENT]: `${CLIENT_PLATFORM.DESKTOP}/1.0.0`,
-            [CLIENT_HEADER.API_VERSION]: String(init.apiVersion),
-          }),
     },
     ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
   });
 }
 
-const save = (userId: string, provider: ProviderKeyProvider, key: string, apiVersion?: number) =>
-  request(userId, { method: "PUT", body: { provider, key }, apiVersion });
+const save = (userId: string, provider: ProviderKeyProvider, key: string) =>
+  request(userId, { method: "PUT", body: { provider, key } });
 
 const remove = (userId: string, provider: string, kind?: string) =>
   request(userId, {
@@ -716,9 +706,7 @@ it.layer(getTestDB())("the provider keys route", (it) => {
         const { owner, ask, logged } = yield* openAccounts({ ring: KEK.ONE });
 
         for (const [{ key }, rejected] of refusals) {
-          const saved = yield* ask(
-            save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key, GEMINI_API_VERSION),
-          );
+          const saved = yield* ask(save(owner, PROVIDER_KEY_PROVIDER.GOOGLE, key));
 
           assert.deepEqual(keysOf(saved), { keys: [], rejected }, key);
           assert.ok(logged.every((line) => !line.includes(key)));

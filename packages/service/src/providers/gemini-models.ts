@@ -1,8 +1,5 @@
-import { presentedClient } from "@repo/features/client-identity";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { SUPPORTED_MODELS } from "./supported-models.js";
-
-const GEMINI_CLIENT_API_VERSION = 12;
 
 const GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 
@@ -51,10 +48,4 @@ export function geminiChoiceTaken<
   }
 
   return { ...choice, effort: taken.at(-1) ?? choice.effort };
-}
-
-export function readsGemini(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= GEMINI_CLIENT_API_VERSION;
 }

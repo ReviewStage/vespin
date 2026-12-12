@@ -126,7 +126,6 @@ import { AGENT_ORIGIN_READ, agentOriginOfLive } from "@repo/features/agent-origi
 import { STARTING_GRACE_MILLIS } from "@repo/features/agent-status";
 import {
   AGENT_TRANSCRIPT_READ,
-  SLACK_SENDER_ROWS,
   TRANSCRIPT_HEAD,
   type TranscriptHead,
 } from "@repo/features/agent-transcript-live";
@@ -1535,75 +1534,67 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
       }),
   );
 
-  it.effect(
-    "a line from a Slack teammate with no account reads as Slack's to a build that knows the kind, and as a former member's to an older one",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openUser;
-        const task = yield* startTask(owner, { name: "Team dinner" });
+  it.effect("a line from a Slack teammate with no account reads as Slack's", () =>
+    Effect.gen(function* () {
+      const owner = yield* openUser;
+      const task = yield* startTask(owner, { name: "Team dinner" });
 
-        const { agent } = Option.getOrThrow(
-          yield* createAgent(owner, {
-            taskId: task.id,
-            idempotencyKey: randomUUID(),
-            model: "anthropic/claude-opus-5.5",
-            effort: "high",
-            repository: "acme/relay",
-            descriptionSnapshot: "# Team dinner\n",
-            prompt: null,
-            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+      const { agent } = Option.getOrThrow(
+        yield* createAgent(owner, {
+          taskId: task.id,
+          idempotencyKey: randomUUID(),
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          repository: "acme/relay",
+          descriptionSnapshot: "# Team dinner\n",
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+        }),
+      );
+
+      yield* (yield* Database).insert(messages).values({
+        userId: owner,
+        conversationId: agent.conversationId,
+        seq: 1,
+        clientId: randomUUID(),
+        role: MESSAGE_ROLE.USER,
+        parts: [],
+        metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "8 of us, Friday 7pm", by: "Hunter" },
+        placedAt: new Date(0),
+        sender: MESSAGE_SENDER.SLACK,
+        senderName: "Hunter",
+      });
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const senders = () => {
+        const statement = Option.getOrThrow(
+          agentTranscriptRead.statements({
+            userId: owner,
+            id: agent.id,
+            call: "",
+            head: "",
+            ownerId: owner,
+            conversationId: agent.conversationId,
+            parentConversationId: agent.conversationId,
+            agentId: agent.id,
           }),
+        ).window;
+
+        return Effect.map(sql.unsafe(statement.sql, [...statement.params]), (rows) =>
+          Schema.decodeUnknownSync(
+            Schema.Array(
+              Schema.Struct({
+                sender: Schema.NullOr(Schema.String),
+                senderName: Schema.NullOr(Schema.String),
+              }),
+            ),
+          )(rows),
         );
+      };
 
-        yield* (yield* Database).insert(messages).values({
-          userId: owner,
-          conversationId: agent.conversationId,
-          seq: 1,
-          clientId: randomUUID(),
-          role: MESSAGE_ROLE.USER,
-          parts: [],
-          metadata: { channel: MESSAGE_CHANNEL.SLACK, words: "8 of us, Friday 7pm", by: "Hunter" },
-          placedAt: new Date(0),
-          sender: MESSAGE_SENDER.SLACK,
-          senderName: "Hunter",
-        });
-
-        const sql = yield* SqlClient.SqlClient;
-
-        const sendersFor = (slackSender: string) => {
-          const statement = Option.getOrThrow(
-            agentTranscriptRead.statements({
-              userId: owner,
-              id: agent.id,
-              call: "",
-              head: "",
-              ownerId: owner,
-              conversationId: agent.conversationId,
-              parentConversationId: agent.conversationId,
-              agentId: agent.id,
-              slackSender,
-            }),
-          ).window;
-
-          return Effect.map(sql.unsafe(statement.sql, [...statement.params]), (rows) =>
-            Schema.decodeUnknownSync(
-              Schema.Array(
-                Schema.Struct({
-                  sender: Schema.NullOr(Schema.String),
-                  senderName: Schema.NullOr(Schema.String),
-                }),
-              ),
-            )(rows),
-          );
-        };
-
-        assert.deepEqual(yield* sendersFor(SLACK_SENDER_ROWS.SHOWN), [
-          { sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" },
-        ]);
-        assert.deepEqual(yield* sendersFor(""), [
-          { sender: MESSAGE_SENDER.MEMBER, senderName: "Hunter" },
-        ]);
-      }),
+      assert.deepEqual(yield* senders(), [{ sender: MESSAGE_SENDER.SLACK, senderName: "Hunter" }]);
+    }),
   );
 
   it.effect(
@@ -1642,7 +1633,6 @@ it.layer(getTestDB())("an agent transcript's live read", (it) => {
               conversationId: agent.conversationId,
               parentConversationId: agent.conversationId,
               agentId: agent.id,
-              slackSender: "",
             }),
           ).boot;
 
@@ -2866,11 +2856,11 @@ const askHeld = (
   });
 
 const UNPAGED_BUILD = {
-  [CLIENT_HEADER.CLIENT]: "desktop/0.47.0",
-  [CLIENT_HEADER.API_VERSION]: "11",
+  [CLIENT_HEADER.CLIENT]: "desktop/0.60.1",
+  [CLIENT_HEADER.API_VERSION]: "21",
 };
 
-const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "13" };
+const PAGED_BUILD = { [CLIENT_HEADER.CLIENT]: "ios/1.0", [CLIENT_HEADER.API_VERSION]: "21" };
 
 const askTaskPage = (bearer: string, sync: string, page: string = LIVE_FIRST_PAGE) =>
   Effect.map(
@@ -3092,19 +3082,14 @@ const openItem = (userId: string) =>
 const clientKeysOf = (part: { readonly rows?: readonly unknown[] }) =>
   (part.rows ?? []).map((row) => (row as { readonly clientKey: string | null }).clientKey);
 
-const askPagedItems = (bearer: string, sync: string, apiVersion: string) =>
+const askPagedItems = (bearer: string, sync: string, paged: boolean) =>
   Effect.map(
     askHeld(
       bearer,
-      `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`,
+      paged
+        ? `/api/live/inbox-items?${INBOX_THREADS.QUERY}=${INBOX_THREADS.PAGED}`
+        : "/api/live/inbox-items",
       sync,
-      undefined,
-      {
-        build: {
-          [CLIENT_HEADER.CLIENT]: "desktop/0.48.0",
-          [CLIENT_HEADER.API_VERSION]: apiVersion,
-        },
-      },
     ),
     (body) => Schema.decodeUnknownSync(INBOX_ITEMS_READ.answer)(body).queries,
   );
@@ -3115,7 +3100,7 @@ const textsOf = (part: { readonly rows?: readonly unknown[] }) =>
 
 it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it) => {
   it.effect(
-    "a reply past the sync id carries the new message alone to a reader paging threads, and the thread whole to a released build",
+    "a reply past the sync id carries the new message alone to a reader paging threads, and the thread whole to one that does not page them",
     () =>
       Effect.gen(function* () {
         const dana = yield* openUser;
@@ -3133,15 +3118,13 @@ it.layer(getTestDB())("the account's inbox items' live read in delta mode", (it)
           yield* postInboxMessage(dana, itemId, { text, clientKey: randomUUID() });
         }
 
-        const current = String(INBOX_THREADS.API_VERSION);
-        const released = String(INBOX_THREADS.API_VERSION - 1);
-        const pagedPast = (yield* askPagedItems(dana, "", current)).stamps.sync?.next;
-        const releasedPast = (yield* askPagedItems(dana, "", released)).stamps.sync?.next;
-        assert.ok(pagedPast !== undefined && releasedPast !== undefined);
+        const pagedPast = (yield* askPagedItems(dana, "", true)).stamps.sync?.next;
+        const wholePast = (yield* askPagedItems(dana, "", false)).stamps.sync?.next;
+        assert.ok(pagedPast !== undefined && wholePast !== undefined);
 
         yield* postInboxMessage(dana, itemId, { text: "Shipped", clientKey: randomUUID() });
-        const paged = yield* askPagedItems(dana, pagedPast, current);
-        const whole = yield* askPagedItems(dana, releasedPast, released);
+        const paged = yield* askPagedItems(dana, pagedPast, true);
+        const whole = yield* askPagedItems(dana, wholePast, false);
 
         assert.deepEqual(idsOf(paged.items), [itemId]);
         assert.deepEqual(textsOf(paged.messages), ["Shipped"]);
@@ -3735,7 +3718,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
 
         const withheld = (reader: string) =>
           taskInboxRead.delta?.withheld?.(
-            { userId: reader, id: invites.id, wordless: "" },
+            { userId: reader, id: invites.id },
             itemsMoved([addressed, deleted]),
           ).items;
 
@@ -3745,7 +3728,7 @@ it.layer(getTestDB())("a task's inbox live read in delta mode", (it) => {
         assert.deepEqual(
           yield* selectedIds(
             taskInboxRead.delta?.lost?.(
-              { userId: dana, id: invites.id, wordless: "" },
+              { userId: dana, id: invites.id },
               itemsMoved([addressed, deleted]),
             ),
           ),

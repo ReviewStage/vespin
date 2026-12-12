@@ -320,12 +320,10 @@ export const SCOPE_INBOX_PARTS = {
   }),
 } as const;
 
-export const WORDLESS_NOTES = { API_VERSION: 17, SHOWN: "1" } as const;
-
 export const TASK_INBOX_READ = liveRead({
   name: "taskInbox",
   path: HOSTED_SERVICE_PATH.LIVE_TASK_INBOX,
-  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID, wordless: LIVE_PARAM.SERVED },
+  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
   mode: LIVE_MODE.DELTA,
   parts: SCOPE_INBOX_PARTS,
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
@@ -334,7 +332,7 @@ export const TASK_INBOX_READ = liveRead({
 export const AGENT_INBOX_READ = liveRead({
   name: "agentInbox",
   path: HOSTED_SERVICE_PATH.LIVE_AGENT_INBOX,
-  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID, wordless: LIVE_PARAM.SERVED },
+  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
   mode: LIVE_MODE.SNAPSHOT,
   parts: SCOPE_INBOX_PARTS,
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
@@ -552,7 +550,6 @@ export const INBOX_ITEMS_READ = liveRead({
     settledSince: LIVE_PARAM.SERVED,
     recent: LIVE_PARAM.SERVED,
     threadsPaged: LIVE_PARAM.SERVED,
-    wordless: LIVE_PARAM.SERVED,
     ranked: LIVE_PARAM.SERVED,
   },
   query: {
@@ -584,7 +581,6 @@ export const INBOX_OLDER_READ = liveRead({
     recent: LIVE_PARAM.SERVED,
     pageKeys: LIVE_PARAM.SERVED,
     pageNext: LIVE_PARAM.SERVED,
-    wordless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {
@@ -610,7 +606,6 @@ export const INBOX_THREAD_READ = liveRead({
     before: LIVE_PARAM.OPTIONAL_TEXT,
     pageKeys: LIVE_PARAM.SERVED,
     pageOlder: LIVE_PARAM.SERVED,
-    wordless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: SCOPE_INBOX_PARTS,
@@ -631,7 +626,6 @@ export const INBOX_SEARCH_READ = liveRead({
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
     query: LIVE_PARAM.TEXT,
     found: LIVE_PARAM.SERVED,
-    wordless: LIVE_PARAM.SERVED,
   },
   mode: LIVE_MODE.SNAPSHOT,
   parts: {

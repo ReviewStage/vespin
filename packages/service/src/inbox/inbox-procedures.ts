@@ -52,7 +52,6 @@ import { afterResponse } from "../http/after-response.js";
 import { ownRowOfClientId } from "../http/client-id.js";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable, pathUuid } from "../http/http-effect.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { wordlessShownTo } from "../live/manager-chat-rows.js";
 import { accountMiddleware, hosted, writeReceiptMiddleware } from "../orpc/base.js";
 import { refreshLiveActivitiesAfterResponse } from "../push/live-activities.js";
 import { handOffAsMember } from "./hand-off.js";
@@ -903,13 +902,7 @@ export function inboxProcedures(seams: InboxProcedureSeams) {
     close: signedIn.close.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.params.id);
 
-      return yield* closeAsMember(
-        writer,
-        context.userId,
-        itemId,
-        input.body,
-        wordlessShownTo(context.request),
-      );
+      return yield* closeAsMember(writer, context.userId, itemId, input.body, true);
     }),
     takeBack: signedIn.takeBack.use(writeReceiptMiddleware).effect(function* ({ input, context }) {
       const itemId = yield* pathUuid(input.params.id);

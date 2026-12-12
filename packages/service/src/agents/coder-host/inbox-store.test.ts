@@ -283,7 +283,6 @@ const accountItemIdsOf = (userId: string, since: number, settledSince: number) =
         settledFrom: "",
         settledSince: String(settledSince),
         recent: "",
-        wordless: "",
         threadsPaged: "",
         ranked: "",
       }),
@@ -491,11 +490,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
 
         for (const reader of [agent.userId, teammate, outsider]) {
           const plan = Option.getOrThrow(
-            taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
+            taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "" }),
           );
 
           const ofAgent = Option.getOrThrow(
-            agentInboxRead.statements({ userId: reader, id: agent.agentId, wordless: "" }),
+            agentInboxRead.statements({ userId: reader, id: agent.agentId }),
           );
 
           const liveOf = (statements: typeof plan) =>
@@ -578,7 +577,7 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         const fromMessageOf = (reader: string) =>
           Effect.gen(function* () {
             const statements = Option.getOrThrow(
-              taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
+              taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "" }),
             );
 
             const sql = yield* SqlClient.SqlClient;
@@ -887,17 +886,11 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
 
         assert.ok(
-          wakes(
-            remindedHeard,
-            agentInboxRead.topics({ userId: reader, id: agent.agentId, wordless: "" }),
-          ),
+          wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
           "the agent's open Inbox hears it",
         );
         assert.ok(
-          wakes(
-            remindedHeard,
-            taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "", wordless: "" }),
-          ),
+          wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
           "the task's open Inbox hears it",
         );
         assert.deepEqual(onAsk, [later, ask, undefined], "the open ask");

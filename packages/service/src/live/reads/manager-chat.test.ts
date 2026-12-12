@@ -42,7 +42,6 @@ import {
   MANAGER_CHAT_PAGE,
   MANAGER_CHAT_PAGING,
   MANAGER_CHAT_READ,
-  MANAGER_CHAT_SETTLED_ROWS,
   MANAGER_CHAT_THREAD_READ,
   MANAGER_CHAT_TOP_PAGE,
   type ManagerChatPaging,
@@ -193,20 +192,13 @@ const askedInChat = (
 const runLive = (statement: LiveStatement) =>
   Effect.flatMap(SqlClient.SqlClient, (sql) => sql.unsafe(statement.sql, [...statement.params]));
 
-const livePageOf = (
-  reader: string,
-  agentId: string,
-  before?: number,
-  paging?: ManagerChatPaging,
-  settledRows: string = MANAGER_CHAT_SETTLED_ROWS.SERVED,
-) =>
+const livePageOf = (reader: string, agentId: string, before?: number, paging?: ManagerChatPaging) =>
   Effect.gen(function* () {
     const asked = {
       userId: reader,
       id: agentId,
       before: before === undefined ? "" : String(before),
       paging: paging ?? "",
-      settledRows,
     };
 
     const statements = Option.getOrThrow(managerChatRead.statements(asked));
@@ -221,12 +213,7 @@ const livePageOf = (
     return managerChatPageOf(rows, paging);
   });
 
-const liveThreadOf = (
-  reader: string,
-  agentId: string,
-  root: string,
-  settledRows: string = MANAGER_CHAT_SETTLED_ROWS.SERVED,
-) =>
+const liveThreadOf = (reader: string, agentId: string, root: string) =>
   Effect.gen(function* () {
     const statements = Option.getOrThrow(
       managerChatThreadRead.statements({
@@ -234,7 +221,6 @@ const liveThreadOf = (
         id: agentId,
         root,
         before: "",
-        settledRows,
       }),
     );
 
@@ -275,7 +261,6 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
             id: agentId,
             before: "",
             paging: "",
-            settledRows: "",
           })).some((topic) => topic[0] === chatTopic[0] && topic[1] === chatTopic[1]),
         );
         const written = [first.value];
@@ -641,7 +626,7 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
   );
 
   it.effect(
-    "draws a member's answers and resolve notes on an ask in its thread for a client that reads them as chat rows, and keeps them out of the thread's summary and an older client's read, a re-asked answer included",
+    "draws a member's answers and resolve notes on an ask in its thread as chat rows, and keeps them out of the thread's summary, a re-asked answer included",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -688,21 +673,19 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           .where(eq(inboxMessage.clientKey, note.clientKey));
 
         const current = yield* liveThreadOf(owner, agentId, asked.id);
-        const older = yield* liveThreadOf(owner, agentId, asked.id, "");
 
         assert.deepEqual(
           {
             current: current.messages.map((message) => message.id),
-            older: older.messages.map((message) => message.id),
             count: current.root?.thread?.count,
           },
-          { current: [note.id, answer.id, said.id], older: [said.id], count: 1 },
+          { current: [note.id, answer.id, said.id], count: 1 },
         );
       }),
   );
 
   it.effect(
-    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, only for a client that draws one, and for none once the ask is asked again",
+    "draws a member's resolve without a word on an ask as its own row, and its thread's ask with it, and none once the ask is asked again",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount("Dean Stratakos");
@@ -739,129 +722,94 @@ it.layer(getTestDB())("a Manager's chat followed live", (it) => {
           .set({ itemId: item?.id ?? "" })
           .where(eq(inboxMessage.clientKey, resolve.clientKey));
 
-        const drawn = (settledRows: string) =>
-          Effect.map(liveThreadOf(owner, agentId, asked.id, settledRows), (thread) => ({
+        const drawn = () =>
+          Effect.map(liveThreadOf(owner, agentId, asked.id), (thread) => ({
             chat: thread.messages.map((message) => message.id),
             ask: (thread.asks?.[0]?.thread ?? []).map((message) => message.text),
           }));
 
-        assert.deepEqual(
-          {
-            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
-            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
-          },
-          {
-            drawing: { chat: [resolve.id, said.id], ask: [""] },
-            released: { chat: [said.id], ask: [] },
-          },
-        );
+        assert.deepEqual(yield* drawn(), { chat: [resolve.id, said.id], ask: [""] });
 
         yield* db
           .update(inboxItem)
           .set({ status: INBOX_STATUS.OPEN, answerKey: null, closedBy: null })
           .where(eq(inboxItem.id, item?.id ?? ""));
 
-        assert.deepEqual(
-          {
-            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
-            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
-            oldest: yield* drawn(""),
-          },
-          {
-            drawing: { chat: [said.id], ask: [] },
-            released: { chat: [said.id], ask: [] },
-            oldest: { chat: [said.id], ask: [] },
-          },
-        );
+        assert.deepEqual(yield* drawn(), { chat: [said.id], ask: [] });
       }),
   );
 
-  it.effect(
-    "draws an agent's withdraw of its ask as the agent's own row only for a client that draws one",
-    () =>
-      Effect.gen(function* () {
-        const owner = yield* openAccount("Dean Stratakos");
-        const workspace = yield* openWorkspace(owner);
-        const agentId = yield* openManager(owner, workspace);
-        const asked = yield* say(owner, agentId, "App icon: sign off?");
-        const said = yield* say(owner, agentId, "Looks good", asked.id);
-        const clientKey = randomUUID();
+  it.effect("draws an agent's withdraw of its ask as the agent's own row", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount("Dean Stratakos");
+      const workspace = yield* openWorkspace(owner);
+      const agentId = yield* openManager(owner, workspace);
+      const asked = yield* say(owner, agentId, "App icon: sign off?");
+      const said = yield* say(owner, agentId, "Looks good", asked.id);
+      const clientKey = randomUUID();
 
-        const withdrew = yield* writeManagerChatMessage(owner, {
+      const withdrew = yield* writeManagerChatMessage(owner, {
+        agentId,
+        id: randomUUID().slice(0, 8),
+        clientKey,
+        authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+        authorUserId: null,
+        authorName: "Chief of Staff",
+        text: "Went with the current icon.",
+        attachments: [],
+        inReplyTo: asked.id,
+        broadcast: false,
+        turnId: null,
+        lineId: null,
+        now: SENT_AT,
+      });
+
+      assert.equal(withdrew.status, MANAGER_CHAT_OUTCOME.DONE);
+      const db = yield* Database;
+
+      const [item] = yield* db
+        .insert(inboxItem)
+        .values({
+          userId: owner,
+          organizationId: workspace,
           agentId,
-          id: randomUUID().slice(0, 8),
-          clientKey,
-          authorKind: MANAGER_CHAT_AUTHOR.AGENT,
-          authorUserId: null,
-          authorName: "Chief of Staff",
-          text: "Went with the current icon.",
-          attachments: [],
-          inReplyTo: asked.id,
-          broadcast: false,
-          turnId: null,
-          lineId: null,
-          now: SENT_AT,
-        });
+          addresseeId: owner,
+          key: asked.id,
+          revision: 2,
+          version: INBOX_WIRE_VERSION,
+          title: "App icon: sign off?",
+          needsReply: false,
+          status: INBOX_STATUS.CLOSED,
+          answeredBy: null,
+          closedBy: null,
+          answerKey: null,
+          postedAt: SENT_AT,
+          updatedAt: SENT_AT,
+        })
+        .returning({ id: inboxItem.id });
 
-        assert.equal(withdrew.status, MANAGER_CHAT_OUTCOME.DONE);
-        const db = yield* Database;
+      yield* db
+        .update(inboxMessage)
+        .set({ itemId: item?.id ?? "" })
+        .where(eq(inboxMessage.clientKey, clientKey));
 
-        const [item] = yield* db
-          .insert(inboxItem)
-          .values({
-            userId: owner,
-            organizationId: workspace,
-            agentId,
-            addresseeId: owner,
-            key: asked.id,
-            revision: 2,
-            version: INBOX_WIRE_VERSION,
-            title: "App icon: sign off?",
-            needsReply: false,
-            status: INBOX_STATUS.CLOSED,
-            answeredBy: null,
-            closedBy: null,
-            answerKey: null,
-            postedAt: SENT_AT,
-            updatedAt: SENT_AT,
-          })
-          .returning({ id: inboxItem.id });
+      const thread = yield* liveThreadOf(owner, agentId, asked.id);
 
-        yield* db
-          .update(inboxMessage)
-          .set({ itemId: item?.id ?? "" })
-          .where(eq(inboxMessage.clientKey, clientKey));
-
-        const drawn = (settledRows: string) =>
-          Effect.map(liveThreadOf(owner, agentId, asked.id, settledRows), (thread) =>
-            thread.messages.map((message) => message.id),
-          );
-
-        assert.deepEqual(
-          {
-            drawing: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.WORDLESS),
-            released: yield* drawn(MANAGER_CHAT_SETTLED_ROWS.SERVED),
-            oldest: yield* drawn(""),
-          },
-          {
-            drawing: [withdrew.message.id, said.id],
-            released: [said.id],
-            oldest: [said.id],
-          },
-        );
-      }),
+      assert.deepEqual(
+        thread.messages.map((message) => message.id),
+        [withdrew.message.id, said.id],
+      );
+    }),
   );
 });
 
 const blobs = memoryBlobStore();
 
-const OLDER_THAN_SETTLED_ROWS = "";
-
 it.layer(Layer.merge(getTestDB(), blobs.layer))(
   "a Manager's chat ask kept on its chat row",
   (it) => {
     it.effect(
-      "reads, for a client of any version and beside an ask still kept on a second row, as one chat message whose ask joins by its key, on the chat's page and in its thread",
+      "reads, beside an ask still kept on a second row, as one chat message whose ask joins by its key, on the chat's page and in its thread",
       () =>
         Effect.gen(function* () {
           const owner = yield* openAccount("Dean Stratakos");
@@ -873,40 +821,35 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))(
           const twinnedInThread = yield* askedInChat(owner, agentId, root.id, false);
           const inThread = yield* askedInChat(owner, agentId, root.id, true);
 
-          for (const settledRows of [OLDER_THAN_SETTLED_ROWS, MANAGER_CHAT_SETTLED_ROWS.SERVED]) {
-            const page = yield* livePageOf(owner, agentId, undefined, undefined, settledRows);
-            const thread = yield* liveThreadOf(owner, agentId, root.id, settledRows);
-            const asks = chatAsksByMessage(page.asks ?? [], agentId);
+          const page = yield* livePageOf(owner, agentId);
+          const thread = yield* liveThreadOf(owner, agentId, root.id);
+          const asks = chatAsksByMessage(page.asks ?? [], agentId);
 
-            const threadAsks = (thread.asks ?? []).map((item) =>
-              chatThreadAsk(item, item.thread ?? []),
-            );
+          const threadAsks = (thread.asks ?? []).map((item) =>
+            chatThreadAsk(item, item.thread ?? []),
+          );
 
-            assert.deepEqual(
-              {
-                shown: [twinned, top].map(
-                  ({ chatId }) => page.messages.filter((message) => message.id === chatId).length,
-                ),
-                asking: [twinned, top].map(({ chatId }) =>
-                  asks.get(chatId)?.thread?.map(({ id, ask }) => [id, ask?.status]),
-                ),
-                lines: chatThreadLines(thread.messages, threadAsks)
-                  .map((line) =>
-                    line.kind === CHAT_THREAD_LINE.CHAT ? line.message.id : line.kind,
-                  )
-                  .sort(),
-              },
-              {
-                shown: [1, 1],
-                asking: [
-                  [[twinned.rowId, INBOX_ASK_STATUS.OPEN]],
-                  [[top.rowId, INBOX_ASK_STATUS.OPEN]],
-                ],
-                lines: [twinnedInThread.chatId, inThread.chatId].sort(),
-              },
-              `settled rows "${settledRows}"`,
-            );
-          }
+          assert.deepEqual(
+            {
+              shown: [twinned, top].map(
+                ({ chatId }) => page.messages.filter((message) => message.id === chatId).length,
+              ),
+              asking: [twinned, top].map(({ chatId }) =>
+                asks.get(chatId)?.thread?.map(({ id, ask }) => [id, ask?.status]),
+              ),
+              lines: chatThreadLines(thread.messages, threadAsks)
+                .map((line) => (line.kind === CHAT_THREAD_LINE.CHAT ? line.message.id : line.kind))
+                .sort(),
+            },
+            {
+              shown: [1, 1],
+              asking: [
+                [[twinned.rowId, INBOX_ASK_STATUS.OPEN]],
+                [[top.rowId, INBOX_ASK_STATUS.OPEN]],
+              ],
+              lines: [twinnedInThread.chatId, inThread.chatId].sort(),
+            },
+          );
         }),
     );
   },

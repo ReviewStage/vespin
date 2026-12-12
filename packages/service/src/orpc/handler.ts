@@ -4,12 +4,7 @@ import { type AnyProcedure, ORPCError, type Router } from "@orpc/server";
 import { ResponseHeadersHandlerPlugin } from "@orpc/server/plugins";
 import type { StandardHandlerInterceptor } from "@orpc/server/standard";
 import { presentedClient } from "@repo/features/client-identity";
-import {
-  getBodyCap,
-  type HostedContract,
-  isNavigable,
-  RETIRED_TASK_PATHS,
-} from "@repo/features/contract";
+import { getBodyCap, type HostedContract, isNavigable } from "@repo/features/contract";
 import { HOST_WIRE } from "@repo/features/host-wire";
 import { FUNCTION_BODY_LIMIT_BYTES } from "@repo/features/request-body-limit";
 import { HTTP_METHOD } from "@repo/wire";
@@ -38,30 +33,11 @@ const SAME_ORIGIN_ANSWER = {
 
 const HOSTED_BODY_CEILING_BYTES = FUNCTION_BODY_LIMIT_BYTES;
 
-const HOSTED_API_FLOOR = 11;
+const HOSTED_API_FLOOR = 21;
 
 const HTTP_METHOD_HEAD = "HEAD";
 
 const DEVICE_AGENTS: keyof HostedContract = "deviceAgents";
-
-const RELEASED_UNNAMED: ReadonlyMap<string, ReadonlySet<string>> = new Map<
-  keyof HostedContract,
-  ReadonlySet<string>
->([
-  [
-    "account",
-    new Set([
-      "access",
-      "preferences",
-      "writePreferences",
-    ] satisfies readonly (keyof HostedContract["account"])[]),
-  ],
-  ["events", new Set(["record"] satisfies readonly (keyof HostedContract["events"])[])],
-  [
-    "supportAccess",
-    new Set(["grant", "revoke"] satisfies readonly (keyof HostedContract["supportAccess"])[]),
-  ],
-]);
 
 const ORPC_PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE";
 
@@ -133,11 +109,11 @@ interface MatchedProcedure {
 }
 
 function servedUnnamed(found: MatchedProcedure, request: Request): boolean {
-  const [resource = "", procedure = ""] = found.path;
+  const [resource = ""] = found.path;
 
   if (resource === DEVICE_AGENTS) return request.headers.has(HOST_WIRE.VERSION_HEADER);
 
-  return isNavigable(found.procedure) || RELEASED_UNNAMED.get(resource)?.has(procedure) === true;
+  return isNavigable(found.procedure);
 }
 
 const PROCEDURE_METHODS: readonly string[] = Object.values(HTTP_METHOD);
@@ -231,18 +207,6 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
     });
 
     if (matched) return sameOriginOnly(answeredWithSessionCookies(settled(response), kept));
-
-    const { pathname } = new URL(request.url);
-
-    if (RETIRED_TASK_PATHS.some((retired) => retired.test(pathname))) {
-      return sameOriginOnly(
-        refusalResponse(
-          request,
-          HOSTED_HTTP_STATUS.UPGRADE_REQUIRED,
-          HOSTED_REFUSAL.HOST_UPGRADE_NEEDED,
-        ),
-      );
-    }
 
     return sameOriginOnly(
       (await servedUnderAnotherMethod(request))

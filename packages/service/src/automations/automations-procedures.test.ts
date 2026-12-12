@@ -44,7 +44,6 @@ import {
   automationWorkspaceRunsAnswerSchema,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
-import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import {
@@ -192,18 +191,12 @@ const standing = (bearers: ReadonlyMap<string, string>) =>
         readonly method?: string;
         readonly body?: unknown;
         readonly cookie?: string;
-        readonly apiVersion?: number;
       } = {},
     ) =>
       Effect.gen(function* () {
         const headers = new Headers({ "content-type": "application/json" });
 
         if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
-
-        if (init.apiVersion !== undefined) {
-          headers.set(CLIENT_HEADER.CLIENT, `${CLIENT_PLATFORM.DESKTOP}/0.50.0`);
-          headers.set(CLIENT_HEADER.API_VERSION, String(init.apiVersion));
-        }
 
         if (init.cookie !== undefined) headers.set("cookie", init.cookie);
         const sent = init.body === undefined ? undefined : JSON.stringify(init.body);
@@ -295,51 +288,6 @@ const pausedByAnOlderBuild = (id: string) =>
   );
 
 it.layer(getTestDB())("the automation routes", (it) => {
-  it.effect(
-    "keeps a member's own server off where an API 13 client's action drops it, and takes an API 14 client's action as it stands",
-    () =>
-      Effect.gen(function* () {
-        const { owner, task, ask } = yield* openAccounts;
-
-        const { automation } = readAnswer(
-          automationAnswerSchema,
-          HOSTED_HTTP_STATUS.CREATED,
-          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
-            method: "POST",
-            body: {
-              ...weekdays(task.workspaceId),
-              action: {
-                kind: AUTOMATION_ACTION.AGENT,
-                prompt: PROMPT,
-                disabledServers: ["linear", "tracker"],
-              },
-            },
-          }),
-        );
-
-        const changed = (servers: readonly string[], apiVersion: number) =>
-          Effect.map(
-            ask(automationPath(automation.id), owner, {
-              method: "PATCH",
-              apiVersion,
-              body: {
-                action: {
-                  kind: AUTOMATION_ACTION.AGENT,
-                  prompt: "Triage the newest issue.",
-                  disabledServers: servers,
-                },
-              },
-            }),
-            (answer) =>
-              readAnswer(automationAnswerSchema, HOSTED_HTTP_STATUS.OK, answer).automation.action
-                .disabledServers,
-          );
-
-        assert.deepEqual(yield* changed(["linear"], 13), ["linear", "tracker"]);
-        assert.deepEqual(yield* changed(["linear"], 14), ["linear"]);
-      }),
-  );
-
   it.effect(
     "an automation on a workspace is refused for an account outside it, one naming a plan, not naming its repositories, on a repository its installation does not reach, or on a GitHub event with no repository, and is made on a GitHub event, and in no repository on any other trigger",
     () =>

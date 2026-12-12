@@ -13,7 +13,7 @@ import {
   inboxRankingSync,
 } from "@repo/database/sync/tables";
 import { presentedClient } from "@repo/features/client-identity";
-import { INBOX_ITEMS_READ, INBOX_PRIORITY_SERVED, WORDLESS_NOTES } from "@repo/features/inbox-live";
+import { INBOX_ITEMS_READ, INBOX_PRIORITY_SERVED } from "@repo/features/inbox-live";
 import { ORDER } from "@repo/features/live-read";
 import {
   ACCOUNT_INBOX_ITEMS,
@@ -39,7 +39,6 @@ import type { SyncMoved } from "../../sync/live-query.js";
 import { readerAndWorkspaceTopics } from "../../sync/reader-topics.js";
 import { answerSpanAnnotated } from "../answer-span.js";
 import { bindLiveRead } from "../live-read-binding.js";
-import { wordlessShownTo } from "../manager-chat-rows.js";
 import { ITEM_GATES, SCOPE_INBOX_READS } from "./scope-inbox.js";
 
 const ITEMS_A_PAGE = 100;
@@ -50,7 +49,6 @@ export function itemsReaderOf(params: {
   readonly userId: string;
   readonly settledSince: string;
   readonly recent: string;
-  readonly wordless: string;
   readonly ranked?: string;
 }): AccountItemsReader {
   return {
@@ -60,7 +58,6 @@ export function itemsReaderOf(params: {
       params.recent === INBOX_RECENT.SERVED
         ? UNREAD_CARRIED.WAITING_ON_READER
         : UNREAD_CARRIED.NONE,
-    wordless: params.wordless === WORDLESS_NOTES.SHOWN,
     ranked: params.ranked === INBOX_PRIORITY_SERVED.RANKED,
   };
 }
@@ -109,14 +106,8 @@ export function settledFromAdmitted(settledFrom: string) {
 
 const THREADS_PAGED = "1";
 
-function threadsPagedFor(query: Readonly<Record<string, string | undefined>>, request: Request) {
-  const client = presentedClient(request.headers);
-
-  return (
-    query[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED &&
-    client !== undefined &&
-    client.apiVersion >= INBOX_THREADS.API_VERSION
-  );
+function threadsPagedFor(query: Readonly<Record<string, string | undefined>>) {
+  return query[INBOX_THREADS.QUERY] === INBOX_THREADS.PAGED;
 }
 
 function withheldItems(userId: string, moved: SyncMoved) {
@@ -154,8 +145,7 @@ export const inboxItemsRead = bindLiveRead(INBOX_ITEMS_READ, {
 
       return {
         ...window,
-        threadsPaged: threadsPagedFor(query, request) ? THREADS_PAGED : "",
-        wordless: wordlessShownTo(request) ? WORDLESS_NOTES.SHOWN : "",
+        threadsPaged: threadsPagedFor(query) ? THREADS_PAGED : "",
         ranked: rankedClient(request) ? INBOX_PRIORITY_SERVED.RANKED : "",
       };
     }),
