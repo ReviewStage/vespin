@@ -1266,6 +1266,7 @@ export const inboxItemHomeSchema = EffectSchema.Struct({
   agentId: wireUuidSchema,
   taskId: EffectSchema.NullOr(wireUuidSchema),
   workspaceId: EffectSchema.NonEmptyString,
+  messageId: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type InboxItemHome = typeof inboxItemHomeSchema.Type;

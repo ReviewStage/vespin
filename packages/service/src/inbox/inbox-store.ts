@@ -123,6 +123,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { INBOX_RECENT } from "@repo/features/live-wire";
+import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { insideCode } from "@repo/features/mention-link";
 import { unreadThroughOf } from "@repo/features/read-mark";
@@ -2684,6 +2685,8 @@ const findItemHome = SqlSchema.findOneOption({
     agentId: Schema.String,
     taskId: Schema.NullOr(Schema.String),
     workspaceId: Schema.String,
+    agentKind: Schema.String,
+    itemKey: Schema.String,
   }),
   execute: ({ userId, itemId }) =>
     Database.use((db) =>
@@ -2692,8 +2695,11 @@ const findItemHome = SqlSchema.findOneOption({
           agentId: inboxItem.agentId,
           taskId: inboxItem.taskId,
           workspaceId: inboxItem.organizationId,
+          agentKind: agentTable.kind,
+          itemKey: inboxItem.key,
         })
         .from(inboxItem)
+        .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
         .where(and(eq(inboxItem.id, itemId), itemVisibleTo(userId))),
     ),
 });
@@ -3788,7 +3794,17 @@ export function readInboxItemHome(
   userId: string,
   itemId: string,
 ): InboxStoreEffect<Option.Option<InboxItemHome>> {
-  return findItemHome({ userId, itemId });
+  return Effect.map(
+    findItemHome({ userId, itemId }),
+    Option.map(({ agentId, taskId, workspaceId, agentKind, itemKey }) => {
+      const messageId =
+        agentKind === AGENT_KIND.MANAGER ? chatAskMessage({ key: itemKey }) : undefined;
+
+      return messageId === undefined
+        ? { agentId, taskId, workspaceId }
+        : { agentId, taskId, workspaceId, messageId };
+    }),
+  );
 }
 
 function markerFound(
