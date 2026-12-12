@@ -162,9 +162,11 @@ import {
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptPlace,
+  type TurnFiles,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { TurnEndLine } from "./turn-end-line.js";
+import { TurnFilesLine } from "./turn-files-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
 
@@ -271,6 +273,7 @@ const styles = StyleSheet.create({
   atEnd: { alignSelf: "flex-end" },
   bubbleRow: { gap: SPACE.S1 },
   turnActs: { alignSelf: "flex-start", marginStart: -SPACE_OFF_GRID.S3_5 },
+  footLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
   originBody: { alignSelf: "stretch", gap: SPACE.S1 },
   openingHead: {
     flexDirection: "row",
@@ -1686,6 +1689,7 @@ interface RowDrawing {
   readonly messageReminded?: ((item: MessageItem) => MessageReminded | undefined) | undefined;
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   readonly onEndPress?: ((press: EndPress) => void) | undefined;
+  readonly onOpenTurnChanges?: ((files: TurnFiles) => void) | undefined;
   readonly onOpenPullRequest?: ((item: PullRequestItem) => void) | undefined;
   readonly pullRequestActs?: ((item: PullRequestItem) => readonly PullRequestAct[]) | undefined;
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
@@ -2327,9 +2331,14 @@ function RowBody({
     case TRANSCRIPT_ITEM.FOOT:
       return (
         <View style={[styles.row, { paddingBottom: SPACE_OFF_GRID.S2_5 }]}>
-          <Text selectable style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-            {item.words}
-          </Text>
+          <View style={styles.footLine}>
+            <Text selectable style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+              {item.words}
+            </Text>
+            {item.files === undefined ? null : (
+              <TurnFilesLine files={item.files} onOpen={drawing.onOpenTurnChanges} />
+            )}
+          </View>
           <View style={styles.turnActs}>
             <TurnActs
               words={item.copy}

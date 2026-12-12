@@ -228,6 +228,7 @@ import {
 import type { PortActCall, PortActKind, PortActPayload, PortActResult } from "./contract/index.js";
 import {
   FIXTURE_DIALOG_PICTURE_ID,
+  FIXTURE_TURN_CHANGES,
   fixtureAgentOlderMessages,
   fixtureAgentPicture,
   fixtureAgentTranscript,
@@ -3639,6 +3640,41 @@ function withQueued(transcript: AppTranscript): AppTranscript {
   if (word === undefined) return transcript;
 
   return { ...transcript, word: { ...word, queue: { messages: queued, revision: 1 } } };
+}
+
+const TURNED_ON = new WeakMap<AppStateSnapshot, AppStateSnapshot>();
+
+export function turnChangesAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const kept = TURNED_ON.get(state);
+
+  if (kept !== undefined) return kept;
+  const { settings } = state;
+  const held = state[LIVE_READ.AGENT_TURN_CHANGES];
+
+  const turned = {
+    ...state,
+    ...(settings === undefined
+      ? undefined
+      : {
+          settings: {
+            ...settings,
+            experiments: { ...settings.experiments, [EXPERIMENT.TURN_CHANGES]: true },
+          },
+        }),
+    [LIVE_READ.AGENT_TURN_CHANGES]: {
+      ...held,
+      [AGENT.INVITES]: {
+        ...held[AGENT.INVITES],
+        ...Object.fromEntries(
+          [...FIXTURE_TURN_CHANGES].map(([line, rows]) => [line, { rows }] as const),
+        ),
+      },
+    },
+  };
+
+  TURNED_ON.set(state, turned);
+
+  return turned;
 }
 
 const STAGED_TRANSCRIPTS = new WeakMap<
