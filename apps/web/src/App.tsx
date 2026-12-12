@@ -21,6 +21,7 @@ import {
 import { useId, useState } from "react";
 import {
   SITE_PAGE,
+  SiteBarDownload,
   SiteDownload,
   SiteFooterLinks,
   SiteNavigation,
@@ -169,6 +170,9 @@ export function App(): React.JSX.Element {
       <Announcer />
       <header>
         <SiteNavigation current={{ page: SITE_PAGE.HOME }} />
+        <div className="parallel-download">
+          <SiteBarDownload />
+        </div>
       </header>
       <main>
         <section className="parallel-hero">

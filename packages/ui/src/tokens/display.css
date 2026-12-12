@@ -2,6 +2,7 @@
   --ui-parallel-accent: #ffea16;
   --ui-parallel-ground: #060606;
   --ui-parallel-edge: #323232;
+  --ui-parallel-hairline: 1px;
   --ui-parallel-width: 92rem;
   --ui-parallel-brand: 1.4rem;
   --ui-parallel-title: min(7.65vw, 7.65rem);

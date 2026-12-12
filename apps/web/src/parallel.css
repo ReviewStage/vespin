@@ -7,6 +7,7 @@
   --ui-display-wordmark-size: var(--ui-parallel-brand);
   --ui-control-radius: var(--ui-radius-6);
   --ui-control-inset: var(--ui-space-20);
+  --parallel-border: var(--ui-parallel-hairline) solid var(--ui-parallel-edge);
   --parallel-inset: clamp(var(--ui-space-20), 4vw, var(--ui-space-64));
   container-type: inline-size;
   background: var(--ui-parallel-ground);
@@ -17,12 +18,23 @@
 .parallel > :is(header, main, footer) {
   width: min(92%, var(--ui-parallel-width));
   margin-inline: auto;
-  border-inline: 1px solid var(--ui-parallel-edge);
+  border-inline: var(--parallel-border);
 }
 
 .parallel header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-20);
+  background: var(--ui-parallel-ground);
   padding: var(--ui-space-16) var(--parallel-inset);
-  border-bottom: 1px solid var(--ui-parallel-edge);
+  border-bottom: var(--parallel-border);
+}
+
+.parallel header nav {
+  flex: 1;
 }
 
 .parallel-hero,
@@ -46,8 +58,8 @@
   width: var(--ui-space-16);
   height: var(--ui-space-16);
   background:
-    linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat,
-    linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+    linear-gradient(currentColor, currentColor) center / 100% var(--ui-parallel-hairline) no-repeat,
+    linear-gradient(currentColor, currentColor) center / var(--ui-parallel-hairline) 100% no-repeat;
 }
 
 .parallel-hero::before {
@@ -61,7 +73,10 @@
 }
 
 .parallel-art {
-  background-image: radial-gradient(var(--ui-parallel-edge) 1px, var(--ui-parallel-ground) 1px);
+  background-image: radial-gradient(
+    var(--ui-parallel-edge) var(--ui-parallel-hairline),
+    var(--ui-parallel-ground) var(--ui-parallel-hairline)
+  );
   background-position: center;
   background-size: var(--ui-space-20) var(--ui-space-20);
 }
@@ -142,12 +157,12 @@
 .parallel-close {
   justify-content: space-between;
   padding: var(--ui-space-24) var(--parallel-inset);
-  border-top: 1px solid var(--ui-parallel-edge);
+  border-top: var(--parallel-border);
 }
 
 .parallel-demo {
   background: color-mix(in srgb, var(--ui-color-text) 3%, transparent);
-  border-bottom: 1px solid var(--ui-parallel-edge);
+  border-bottom: var(--parallel-border);
 }
 
 .parallel-picker h2,
@@ -161,10 +176,20 @@
   gap: var(--ui-space-4);
 }
 
+@media (forced-colors: active) {
+  .parallel-demo [aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    inset-inline: var(--ui-space-8);
+    bottom: var(--ui-space-4);
+    border-bottom: var(--ui-space-2) solid currentColor;
+  }
+}
+
 .parallel-lanes {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  border-top: 1px solid var(--ui-parallel-edge);
+  border-top: var(--parallel-border);
   animation: parallel-assign var(--ui-duration-pane) var(--ui-motion-pane);
 }
 
@@ -177,7 +202,7 @@
 
 .parallel-lanes li {
   padding: var(--ui-space-32);
-  border-inline-start: 1px solid var(--ui-parallel-edge);
+  border-inline-start: var(--parallel-border);
 }
 
 .parallel-lanes li:first-child {
@@ -220,7 +245,7 @@
 }
 
 .parallel-details dl div + div {
-  border-top: 1px solid var(--ui-parallel-edge);
+  border-top: var(--parallel-border);
   padding-top: var(--ui-space-32);
   margin-top: var(--ui-space-32);
 }
@@ -232,7 +257,7 @@
 .parallel footer {
   display: grid;
   gap: var(--ui-space-24);
-  border-top: 1px solid var(--ui-parallel-edge);
+  border-top: var(--parallel-border);
   padding: var(--ui-space-40) var(--parallel-inset);
 }
 
@@ -247,6 +272,10 @@
 }
 
 @media (max-width: 54rem) {
+  .parallel-download {
+    display: none;
+  }
+
   .parallel {
     --ui-parallel-title: var(--ui-parallel-title-narrow);
   }
@@ -276,7 +305,7 @@
   }
 
   .parallel-lanes li:nth-child(n + 3) {
-    border-top: 1px solid var(--ui-parallel-edge);
+    border-top: var(--parallel-border);
   }
 
   .parallel-close {
