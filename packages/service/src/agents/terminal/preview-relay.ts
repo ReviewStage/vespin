@@ -144,6 +144,12 @@ const server = http.createServer((req, res) => {
     if (!res.headersSent) res.writeHead(down && restarting ? 503 : 502, { ...said, "${RELAYED_HEADER}": "1" });
     res.end();
   });
+  res.on("close", () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
+  const leftMidBody = () => upstream.destroy();
+  req.socket.once("close", leftMidBody);
+  req.once("end", () => req.socket.off("close", leftMidBody));
   req.pipe(upstream);
 });
 server.on("upgrade", (req, socket, head) => {
@@ -156,8 +162,14 @@ server.on("upgrade", (req, socket, head) => {
     upstream.pipe(socket);
     socket.pipe(upstream);
   });
-  upstream.on("error", () => socket.destroy());
-  socket.on("error", () => upstream.destroy());
+  const drop = () => {
+    upstream.destroy();
+    socket.destroy();
+  };
+  upstream.on("error", drop);
+  socket.on("error", drop);
+  upstream.on("close", drop);
+  socket.on("close", drop);
 });
 let tries = 0;
 server.on("error", (error) => {

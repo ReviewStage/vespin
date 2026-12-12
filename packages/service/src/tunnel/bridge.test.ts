@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -11,7 +11,13 @@ import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Predicate, Schema } from "effect";
 import type { TestContext } from "vitest";
 import { WebSocket } from "ws";
-import { TUNNEL_BRIDGE, TUNNEL_BRIDGE_SOURCE, tunnelBridgePath } from "./bridge.js";
+import {
+  startTunnelBridge,
+  TUNNEL_BRIDGE,
+  TUNNEL_BRIDGE_SOURCE,
+  tunnelBridgePath,
+  tunnelBridgeStarted,
+} from "./bridge.js";
 
 const ECHOED_BYTES = 70_000;
 
@@ -67,9 +73,11 @@ const runningBridge = (t: TestContext) =>
     yield* Effect.acquireRelease(
       Effect.sync(
         (): ChildProcess =>
-          spawn(process.execPath, [script, TUNNEL_BRIDGE.MODE.SERVE, String(port), directory], {
-            stdio: "ignore",
-          }),
+          spawn(
+            process.execPath,
+            [script, TUNNEL_BRIDGE.MODE.SERVE, String(port), directory, "fixture-mark"],
+            { stdio: "ignore" },
+          ),
       ),
       (child) => Effect.sync(() => child.kill()),
     );
@@ -141,4 +149,42 @@ it.effect("the tunnel bridge carries a channel's bytes to the forwarded port and
       assert.ok(echoed.equals(sent));
     }),
   ),
+);
+
+it.effect.runIf(process.platform === "linux")(
+  "the bridge's start never takes another build's bridge on its port for its own",
+  (t) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const home = yield* Effect.promise(() => temporaryDirectory(t, "tunnel-bridge-home-"));
+
+        const stale = yield* listening(
+          createHttpServer((_request, response) =>
+            response.writeHead(426, { [TUNNEL_BRIDGE.MARK_HEADER]: "1" }).end(),
+          ),
+        );
+
+        const ask = startTunnelBridge();
+
+        const args = ask.args.map((arg) =>
+          arg === String(TUNNEL_BRIDGE.PORT) ? String(stale) : arg,
+        );
+
+        const run = yield* Effect.promise(
+          () =>
+            new Promise<{ exitCode: number; stdout: string; stderr: string }>((done) => {
+              const child = execFile(
+                ask.command,
+                args,
+                { env: { ...process.env, HOME: home } },
+                (_failure, stdout, stderr) =>
+                  done({ exitCode: child.exitCode ?? -1, stdout, stderr }),
+              );
+            }),
+        );
+
+        assert.equal(tunnelBridgeStarted(run), false);
+        assert.match(run.stderr, /the tunnel bridge did not start/u);
+      }),
+    ),
 );

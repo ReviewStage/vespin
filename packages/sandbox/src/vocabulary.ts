@@ -23,6 +23,14 @@ export const ENDED_STATUSES: ReadonlySet<SandboxStatus | undefined> = new Set([
 
 export const SANDBOX_ROUTED_PORT = 9400;
 
+export const SANDBOX_PORT_AUTH = {
+  NONE: "none",
+  SOURCE_ALLOWLIST: "source-allowlist",
+  TOKEN_RETURNED_ONCE: "token-returned-once",
+} as const;
+
+export type SandboxPortAuth = (typeof SANDBOX_PORT_AUTH)[keyof typeof SANDBOX_PORT_AUTH];
+
 export const PUT_AWAY = {
   SNAPSHOT: "snapshot",
   PAUSE: "pause",
