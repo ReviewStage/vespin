@@ -4,46 +4,77 @@
 }
 
 .ui-remote-surface[data-driving] {
-  box-shadow: 0 0 0 2px var(--ui-color-attention-fill);
+  box-shadow: 0 0 0 1px var(--ui-color-border);
 }
 
 .ui-remote-surface[data-picking] {
   cursor: crosshair;
 }
 
-.ui-remote-notice-ring {
-  position: absolute;
-  width: var(--ui-space-32);
-  height: var(--ui-space-32);
-  border: 2px solid var(--ui-color-attention-fill);
-  border-radius: var(--ui-radius-full);
-  background: var(--ui-color-attention-tint);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
 .ui-remote-notice {
   position: absolute;
   top: var(--ui-space-12);
   left: 50%;
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-10);
   width: max-content;
   max-width: calc(100% - var(--ui-space-24));
-  padding: var(--ui-space-6) var(--ui-space-6) var(--ui-space-6) var(--ui-space-12);
+  padding: var(--ui-space-6) var(--ui-space-12);
   border: 1px solid var(--ui-color-card-edge);
   border-radius: var(--ui-radius-10);
   background: var(--ui-color-surface);
   box-shadow: 0 8px 24px var(--ui-color-shadow);
   transform: translateX(-50%);
-}
-
-.ui-remote-notice[data-at] {
-  transform: translate(-50%, var(--ui-space-24));
-}
-
-.ui-remote-notice:not([data-action]) {
-  padding-right: var(--ui-space-12);
   pointer-events: none;
+}
+
+.ui-remote-control {
+  position: absolute;
+  inset-inline: var(--ui-space-12);
+  bottom: var(--ui-space-12);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.ui-remote-control-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-10);
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--ui-space-4) var(--ui-space-4) var(--ui-space-4) var(--ui-space-12);
+  border: 1px solid var(--ui-color-card-edge);
+  border-radius: var(--ui-radius-full);
+  background: var(--ui-color-float-solid);
+  box-shadow: 0 8px 24px var(--ui-color-shadow);
+  pointer-events: auto;
+}
+
+.ui-remote-control-pill > :last-child {
+  flex: none;
+}
+
+.ui-remote-control-rule {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin-block: var(--ui-space-4);
+  background: var(--ui-color-border);
+}
+
+.ui-remote-control-pill[data-nudged] {
+  animation: ui-remote-control-nudge var(--ui-duration-showcase) var(--ui-motion-exit);
+}
+
+@keyframes ui-remote-control-nudge {
+  from {
+    box-shadow:
+      0 0 0 0 var(--ui-color-attention-fill),
+      0 8px 24px var(--ui-color-shadow);
+  }
+
+  to {
+    box-shadow:
+      0 0 0 10px transparent,
+      0 8px 24px var(--ui-color-shadow);
+  }
 }

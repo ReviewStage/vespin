@@ -1,17 +1,15 @@
 // @vitest-environment jsdom
 
-import { act, createElement, Fragment, useState } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { RemoteNotice, type RemotePoint, RemoteSurface } from "./remote-surface.js";
+import { type RemotePoint, RemoteSurface } from "./remote-surface.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-
-const REFUSED = "View only. Take control to click and type.";
 
 const roots: Root[] = [];
 
@@ -20,33 +18,27 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Watched({ driving }: { driving: boolean }): React.JSX.Element {
-  const [refused, setRefused] = useState<RemotePoint | undefined>(undefined);
-
-  return createElement(
-    Fragment,
-    null,
-    createElement(RemoteSurface, {
-      label: "The page",
-      width: 200,
-      height: 100,
-      driving,
-      onPointer: () => undefined,
-      onWheel: () => undefined,
-      onKey: () => false,
-      onPaste: () => undefined,
-      onRefused: setRefused,
-    }),
-    refused === undefined ? null : createElement(RemoteNotice, { at: refused, children: REFUSED }),
-  );
-}
-
-function pressed(driving: boolean): string {
+function refusedPresses(driving: boolean): RemotePoint[] {
+  const refused: RemotePoint[] = [];
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(createElement(Watched, { driving })));
+  act(() =>
+    root.render(
+      createElement(RemoteSurface, {
+        label: "The page",
+        width: 200,
+        height: 100,
+        driving,
+        onPointer: () => undefined,
+        onWheel: () => undefined,
+        onKey: () => false,
+        onPaste: () => undefined,
+        onRefused: (point: RemotePoint) => refused.push(point),
+      }),
+    ),
+  );
   const surface = host.querySelector("canvas");
 
   if (surface === null) throw new Error("The surface did not draw");
@@ -57,10 +49,10 @@ function pressed(driving: boolean): string {
     );
   });
 
-  return host.textContent ?? "";
+  return refused;
 }
 
 test("a press on a watched surface is refused where it landed, and a driven one is not", () => {
-  expect(pressed(false)).toContain(REFUSED);
-  expect(pressed(true)).not.toContain(REFUSED);
+  expect(refusedPresses(false)).toEqual([{ x: 40, y: 30 }]);
+  expect(refusedPresses(true)).toEqual([]);
 });

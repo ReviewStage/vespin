@@ -391,21 +391,6 @@
   border-radius: 0 0 var(--sheet-radius, 0) var(--sheet-radius, 0);
 }
 
-.cloud-browser-view-only {
-  min-width: 0;
-  margin-inline: var(--ui-space-6);
-}
-
-@container side-panel (width < 560px) {
-  .cloud-browser-view-only {
-    display: none;
-  }
-
-  .cloud-browser-view .page-review {
-    --ui-fold: folded;
-  }
-}
-
 .cloud-browser-view > .ui-reveal {
   padding: var(--ui-block-gap) var(--column-inset);
 }

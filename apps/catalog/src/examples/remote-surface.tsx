@@ -1,10 +1,10 @@
 import {
+  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   GAP,
   REMOTE_POINTER_ACTION,
-  RemoteNotice,
-  type RemotePoint,
+  RemoteControl,
   type RemotePointer,
   RemoteSurface,
   Stack,
@@ -22,7 +22,7 @@ const HEIGHT = 160;
 function RemoteSurfaces(): React.JSX.Element {
   const [driving, setDriving] = useState(false);
   const [said, setSaid] = useState("Nothing yet");
-  const [refused, setRefused] = useState<RemotePoint | undefined>(undefined);
+  const [nudges, setNudges] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
 
   const pointer = (input: RemotePointer) => {
@@ -43,15 +43,6 @@ function RemoteSurfaces(): React.JSX.Element {
   return (
     <CatalogSection id="remote-surface-driven" title="Driven, or watched">
       <Stack gap={GAP.FIELD}>
-        <Button
-          variant={driving ? BUTTON_VARIANT.OUTLINE : BUTTON_VARIANT.ATTENTION}
-          onClick={() => {
-            setRefused(undefined);
-            setDriving((on) => !on);
-          }}
-        >
-          {driving ? "Hand back" : "Take control"}
-        </Button>
         <div className="relative" style={{ width: WIDTH, height: HEIGHT }}>
           <RemoteSurface
             ref={canvas}
@@ -67,11 +58,24 @@ function RemoteSurfaces(): React.JSX.Element {
               return true;
             }}
             onPaste={(text) => setSaid(`pasted ${String(text.length)} characters`)}
-            onRefused={setRefused}
+            onRefused={() => setNudges((count) => count + 1)}
           />
-          {refused === undefined || driving ? null : (
-            <RemoteNotice at={refused}>View only. Take control to click.</RemoteNotice>
-          )}
+          <RemoteControl
+            key={nudges}
+            said={driving ? "You're in control" : "Watching the agent"}
+            nudged={nudges > 0}
+          >
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={driving ? BUTTON_VARIANT.OUTLINE : BUTTON_VARIANT.ATTENTION}
+              onClick={() => {
+                setNudges(0);
+                setDriving((on) => !on);
+              }}
+            >
+              {driving ? "Hand back" : "Take control"}
+            </Button>
+          </RemoteControl>
         </div>
         <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
           {driving ? `Last: ${said}` : "Watching · take control to send the page your input"}

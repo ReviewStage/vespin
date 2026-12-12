@@ -242,30 +242,32 @@ export function RemoteSurface({
   );
 }
 
-export function RemoteNotice({
-  at,
-  action,
-  children,
-}: {
-  at?: RemotePoint | undefined;
-  action?: ReactNode;
-  children: string;
-}): React.JSX.Element {
+export function RemoteNotice({ children }: { children: string }): React.JSX.Element {
   return (
-    <>
-      {at === undefined ? null : (
-        <span className="ui-remote-notice-ring" style={{ left: at.x, top: at.y }} />
-      )}
-      <div
-        className="ui-remote-notice"
-        data-at={at === undefined ? undefined : ""}
-        data-action={action === undefined ? undefined : ""}
-        style={at === undefined ? undefined : { left: at.x, top: at.y }}
-      >
-        <Text variant={TEXT_VARIANT.CAPTION}>{children}</Text>
-        {action}
-      </div>
-    </>
+    <div className="ui-remote-notice">
+      <Text variant={TEXT_VARIANT.CAPTION}>{children}</Text>
+    </div>
   );
 }
 
+export function RemoteControl({
+  said,
+  nudged = false,
+  children,
+}: {
+  said: string;
+  nudged?: boolean;
+  children: ReactNode;
+}): React.JSX.Element {
+  return (
+    <div className="ui-remote-control">
+      <div className="ui-remote-control-pill" data-nudged={nudged ? "" : undefined}>
+        <Text variant={TEXT_VARIANT.CAPTION} truncate>
+          {said}
+        </Text>
+        <span className="ui-remote-control-rule" aria-hidden="true" />
+        {children}
+      </div>
+    </div>
+  );
+}

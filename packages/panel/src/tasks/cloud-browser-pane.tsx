@@ -28,8 +28,8 @@ import {
   PickOutline,
   POPOVER_SIDE,
   RectFloat,
+  RemoteControl,
   RemoteNotice,
-  type RemotePoint,
   RemoteSurface,
   type RemoteWheel,
   SPINNER_SIZE,
@@ -125,8 +125,6 @@ type PickSaid = (typeof PICK_SAID)[keyof typeof PICK_SAID];
 
 const USING_THIS_TAB = "is using this tab";
 
-const VIEW_ONLY = "View only";
-
 const TAKE_CONTROL_HINT = "Take control to click and type.";
 
 const NUDGE_SHOWN = Duration.seconds(4);
@@ -194,7 +192,6 @@ function CloudBrowserBar({
   autoFocus = false,
   disabled = false,
   steer,
-  standing,
   children,
 }: {
   address: string;
@@ -206,7 +203,6 @@ function CloudBrowserBar({
   autoFocus?: boolean;
   disabled?: boolean;
   steer?: Steer | undefined;
-  standing?: string | undefined;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const field = useRef<HTMLInputElement>(null);
@@ -342,19 +338,7 @@ function CloudBrowserBar({
           />
         </>
       }
-      actions={
-        <>
-          {children}
-          {phone || standing === undefined ? null : (
-            <span className="cloud-browser-view-only">
-              <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED} truncate>
-                {standing}
-              </Text>
-            </span>
-          )}
-          {phone || steer === undefined ? null : <SteerPress steer={steer} />}
-        </>
-      }
+      actions={<>{children}</>}
     />
   );
 }
@@ -399,7 +383,7 @@ function useAgentLately(lastActedAt: number): boolean {
 }
 
 interface Standing {
-  readonly label: string | undefined;
+  readonly control: string;
   readonly said: string;
   readonly hint: string;
   readonly nudge: string;
@@ -417,7 +401,7 @@ function standingOf(input: {
 
   if (view.driver?.yours === true) {
     return {
-      label: undefined,
+      control: "You're in control",
       said: "You're driving",
       hint: `Hand the tab back to ${owner.name}`,
       nudge: "",
@@ -428,7 +412,7 @@ function standingOf(input: {
     const name = memberName(driver.userId) ?? "A teammate";
 
     return {
-      label: `${name} is driving`,
+      control: `${name} is driving`,
       said: `${name} is driving`,
       hint: TAKE_CONTROL_HINT,
       nudge: `${name} is driving this tab. Wait until they hand it back.`,
@@ -438,10 +422,10 @@ function standingOf(input: {
   const using = `${owner.name} ${USING_THIS_TAB}`;
 
   return {
-    label: VIEW_ONLY,
+    control: `Watching ${owner.name}`,
     said: lately ? using : "",
     hint: lately ? `${using}. ${TAKE_CONTROL_HINT}` : TAKE_CONTROL_HINT,
-    nudge: `${VIEW_ONLY}. ${TAKE_CONTROL_HINT}`,
+    nudge: TAKE_CONTROL_HINT,
   };
 }
 
@@ -542,7 +526,7 @@ export function CloudBrowserPane({
   const [inspected, setInspected] = useState<CloudBrowserInspected | undefined>(undefined);
   const [writing, setWriting] = useState<NoteWriting | undefined>(undefined);
   const [pickSaid, setPickSaid] = useState<PickSaid | undefined>(undefined);
-  const [nudge, setNudge] = useState<RemotePoint | undefined>(undefined);
+  const [nudges, setNudges] = useState(0);
   const [moves, setMoves] = useState(nextPageMove);
   const picked = useRef<(element: BrowserLivePickedElement | undefined) => void>(() => undefined);
 
@@ -603,12 +587,12 @@ export function CloudBrowserPane({
   useEffect(() => setMoves(nextPageMove()), [address, tab.lastActedAt, size.width, size.height]);
 
   useEffect(() => {
-    if (nudge === undefined) return;
+    if (nudges === 0) return;
 
     return forkEffect(
-      Effect.sleep(NUDGE_SHOWN).pipe(Effect.andThen(Effect.sync(() => setNudge(undefined)))),
+      Effect.sleep(NUDGE_SHOWN).pipe(Effect.andThen(Effect.sync(() => setNudges(0)))),
     );
-  }, [nudge]);
+  }, [nudges]);
 
   const page: BrowserNotePage = { title: view.page?.title ?? tab.title, address };
 
@@ -676,7 +660,7 @@ export function CloudBrowserPane({
   useAnnounceShown(ANNOUNCE.POLITE, pickSaid ?? "");
   useAnnounceShown(ANNOUNCE.ALERT, refusal ?? "");
   useAnnounceShown(ANNOUNCE.POLITE, notice?.waiting === false ? notice.words : "");
-  useAnnounceShown(ANNOUNCE.POLITE, nudge === undefined ? "" : standing.nudge);
+  useAnnounceShown(ANNOUNCE.POLITE, nudges === 0 ? "" : standing.nudge);
   const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
 
   const takeControl: Steer = {
@@ -686,10 +670,21 @@ export function CloudBrowserPane({
     hint: standing.hint,
     disabled: !isLive,
     onPress: () => {
-      setNudge(undefined);
+      setNudges(0);
       live.takeOver();
     },
   };
+
+  const handBack: Steer = {
+    label: "Hand back",
+    icon: <HandIcon aria-hidden="true" />,
+    variant: BUTTON_VARIANT.OUTLINE,
+    hint: standing.hint,
+    disabled: false,
+    onPress: live.handBack,
+  };
+
+  const steer = yours ? handBack : takeControl;
 
   return (
     <Fill
@@ -703,19 +698,7 @@ export function CloudBrowserPane({
         whyOff={stepsOffOf(view)}
         onOpen={live.navigate}
         disabled={!isLive}
-        standing={standing.label}
-        steer={
-          yours
-            ? {
-                label: "Hand back",
-                icon: <HandIcon aria-hidden="true" />,
-                variant: BUTTON_VARIANT.OUTLINE,
-                hint: standing.hint,
-                disabled: false,
-                onPress: live.handBack,
-              }
-            : takeControl
-        }
+        steer={steer}
       >
         <Tooltip label={COMMENT_PRESS}>
           <IconButton
@@ -754,7 +737,7 @@ export function CloudBrowserPane({
             onWheel={wheelInput}
             onKey={remote.key}
             onPaste={remote.paste}
-            onRefused={isLive && !picking ? setNudge : undefined}
+            onRefused={isLive && !picking ? () => setNudges((count) => count + 1) : undefined}
             picking={
               picking && isLive
                 ? {
@@ -860,16 +843,12 @@ export function CloudBrowserPane({
             hidden={driven || notice !== undefined}
             onDarkPage={onDarkPage}
           />
-          {said !== undefined ? (
-            <RemoteNotice>{said}</RemoteNotice>
-          ) : nudge === undefined || yours ? null : (
-            <RemoteNotice
-              at={nudge}
-              action={driven ? undefined : <SteerPress steer={takeControl} />}
-            >
-              {standing.nudge}
-            </RemoteNotice>
-          )}
+          {said === undefined ? null : <RemoteNotice>{said}</RemoteNotice>}
+          {isLive || yours ? (
+            <RemoteControl key={nudges} said={standing.control} nudged={nudges > 0}>
+              <SteerPress steer={steer} />
+            </RemoteControl>
+          ) : null}
         </div>
         {notice === undefined ? null : notice.waiting ? (
           <div className={CLOUD_LIVE_CLASS.NOTICE}>
