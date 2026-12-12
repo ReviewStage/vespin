@@ -1911,7 +1911,7 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel::after {
   position: absolute;
-  z-index: 1;
+  z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
   bottom: 0;
   left: 0;
