@@ -77,6 +77,7 @@ import {
   useAdminDoor,
   useAutomationsDoor,
   useBoardDoor,
+  useDraftsDoor,
   useInboxDoor,
   useVersionHistoryDoor,
 } from "../places/routed-doors.js";
@@ -469,6 +470,7 @@ function usePlaceCommands(
   const board = useBoardDoor(tasks);
   const admin = useAdminDoor(tasks);
   const automations = useAutomationsDoor(tasks);
+  const drafts = useDraftsDoor(tasks);
   const inbox = useInboxDoor(tasks);
 
   const overTasks = (door: () => void) =>
@@ -508,6 +510,10 @@ function usePlaceCommands(
   useAppCommand(
     APP_COMMAND.INBOX,
     pastGate && tasks.signedIn && inboxOn ? () => overTasks(inbox.open) : undefined,
+  );
+  useAppCommand(
+    APP_COMMAND.DRAFTS,
+    pastGate && tasks.signedIn ? () => overTasks(drafts.open) : undefined,
   );
   useAppCommand(
     APP_COMMAND.TASKS,
