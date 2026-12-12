@@ -1,6 +1,5 @@
-import { AGENT_KIND } from "@repo/features/agent-wire";
 import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { and, eq, or, type SQL, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
@@ -9,7 +8,7 @@ import { user } from "../schemas/auth.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { InstantColumnSchema } from "./columns.js";
-import { agentReachableBy, itemVisibleTo } from "./workspace-store.js";
+import { inboxMessageReachableBy } from "./inbox-message-reach.js";
 
 const LinkedMessageSchema = Schema.Struct({
   author: Schema.Literals(Object.values(INBOX_MESSAGE_AUTHOR)),
@@ -30,19 +29,6 @@ const LinkedMessageKeySchema = Schema.Struct({
   chatId: Schema.String,
   rowId: Schema.NullOr(Schema.String),
 });
-
-function ofChat(userId: string, agentId: string, chatId: string): SQL | undefined {
-  return and(
-    eq(inboxMessage.agentId, agentId),
-    eq(inboxMessage.chatId, chatId),
-    eq(agentTable.kind, AGENT_KIND.MANAGER),
-    agentReachableBy(userId),
-  );
-}
-
-function ofItemRow(userId: string, agentId: string, rowId: string): SQL | undefined {
-  return and(eq(inboxMessage.id, rowId), eq(inboxItem.agentId, agentId), itemVisibleTo(userId));
-}
 
 const findLinkedMessage = SqlSchema.findAll({
   Request: LinkedMessageKeySchema,
@@ -68,12 +54,7 @@ const findLinkedMessage = SqlSchema.findAll({
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
         .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
         .leftJoin(user, eq(user.id, inboxMessage.userId))
-        .where(
-          or(
-            ofChat(userId, agentId, chatId),
-            rowId === null ? undefined : ofItemRow(userId, agentId, rowId),
-          ),
-        )
+        .where(inboxMessageReachableBy(userId, { agentId, chatId, rowId }))
         .limit(1),
     ),
 });
