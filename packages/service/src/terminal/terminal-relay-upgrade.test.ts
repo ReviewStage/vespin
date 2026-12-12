@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { TERMINAL_RELAY } from "@repo/features/terminal-wire";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { RELAY_UPGRADE_STATUS } from "../http/relay-upgrade.js";
 import { admitRelayUpgrade } from "./service.js";
 
@@ -61,5 +61,11 @@ test("a page with no cookie, a cookie with no page's origin, and a missing, blan
   );
   assert.deepEqual(refused({ origin: OWN_ORIGIN, cookie: "  " }), {
     status: RELAY_UPGRADE_STATUS.UNAUTHORIZED,
+  });
+});
+
+test("a malformed request target is refused as not found instead of throwing", () => {
+  expect(admitRelayUpgrade("//[", PAGE, OWN)).toEqual({
+    status: RELAY_UPGRADE_STATUS.NOT_FOUND,
   });
 });

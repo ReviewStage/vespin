@@ -8,6 +8,7 @@ import {
   RELAY_UPGRADE_STATUS,
   type RelayServer,
   refuseUpgrade,
+  relayRequestUrl,
   relayServer,
 } from "../http/relay-upgrade.js";
 import type { PageSandbox } from "../pages/page-links.js";
@@ -43,8 +44,11 @@ interface PreviewUpgrade {
 }
 
 function askedPathOf(url: string | undefined): string | undefined {
+  const parsed = relayRequestUrl(url);
+
+  if (parsed === null) return undefined;
   const marker = `${PREVIEW_LINK.SOCKET_PATH_QUERY}=`;
-  const parts = new URL(url ?? "/", "http://localhost").search.slice(1).split("&");
+  const parts = parsed.search.slice(1).split("&");
   const carried = parts.find((part) => part.startsWith(marker));
 
   if (carried === undefined) return undefined;

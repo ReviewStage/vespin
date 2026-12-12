@@ -8,6 +8,7 @@ import {
   type RelayCredential,
   type RelayServer,
   relayCredential,
+  relayRequestUrl,
   relayServer,
   standRelay,
 } from "../http/relay-upgrade.js";
@@ -31,9 +32,12 @@ export function admitRelayUpgrade(
   headers: IncomingHttpHeaders,
   ownOrigins: ReadonlySet<string>,
 ): RelayUpgrade {
-  const address = new URL(url ?? "/", "http://localhost");
+  const address = relayRequestUrl(url);
 
-  if (address.pathname !== TERMINAL_RELAY.PATH) return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  if (address === null || address.pathname !== TERMINAL_RELAY.PATH) {
+    return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  }
+
   const credential = relayCredential(headers, ownOrigins);
 
   if ("status" in credential) return credential;

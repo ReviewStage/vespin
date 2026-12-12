@@ -16,6 +16,7 @@ import {
   type RelayCredential,
   type RelayServer,
   relayCredential,
+  relayRequestUrl,
   relayServer,
   standRelay,
 } from "../http/relay-upgrade.js";
@@ -121,9 +122,12 @@ function admitLiveSocketUpgrade(
   headers: IncomingHttpHeaders,
   ownOrigins: ReadonlySet<string>,
 ): { readonly status: number } | AdmittedUpgrade {
-  const address = new URL(url ?? "/", "http://localhost");
+  const address = relayRequestUrl(url);
 
-  if (address.pathname !== LIVE_SOCKET.PATH) return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  if (address === null || address.pathname !== LIVE_SOCKET.PATH) {
+    return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  }
+
   const credential = relayCredential(headers, ownOrigins);
 
   return "status" in credential ? credential : { credential, named: address.searchParams };
