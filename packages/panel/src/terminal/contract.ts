@@ -7,6 +7,7 @@ export interface TerminalProps {
   readonly onInput: (data: string) => void;
   readonly onResize: (size: TerminalSize) => void;
   readonly onLink: (url: string) => void;
+  readonly convertEol: boolean;
 }
 
 export const TERMINAL_FIND = {

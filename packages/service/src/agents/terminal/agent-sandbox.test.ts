@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { it } from "@effect/vitest";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import {
@@ -7,14 +9,29 @@ import {
 } from "@repo/database/models/workspace-sandbox-script-store";
 import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
+import {
+  type CommandAsk,
+  type CommandRun,
+  SANDBOX_STATUS,
+  Sandbox,
+  SandboxRegistry,
+  type SandboxService,
+  type SandboxStatus,
+  SandboxUnavailable,
+} from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
-import { DateTime, Effect, Layer, Redacted } from "effect";
+import { temporaryDirectory } from "@repo/wire/testing";
+import { DateTime, Effect, Layer, Redacted, Result } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
-import { RUN_ACTION_LOG } from "./run-action-log.js";
+import {
+  FOLLOWED_RUN_SCRIPT,
+  KEPT_RUN_ACTIONS,
+  RUN_ACTION_LOG,
+  readLog,
+} from "./run-action-log.js";
 import { TMUX_EXIT } from "./tmux.js";
 
 const SESSION = "wrun_fixture";
@@ -100,6 +117,136 @@ const SESSION_RUNNING = {
   name: SANDBOX,
   sandboxSessionId: RUNNING_SESSION,
 };
+
+const PRE_DEPLOY_WRAPPER = [
+  "dir=$1",
+  'kept="$3/$4"',
+  "umask 0002",
+  'mkdir -p "$3" 2>/dev/null && : > "$kept" 2>/dev/null',
+  "stopped=",
+  'setsid bash -lc "$2" > "$dir/log" 2>&1 < /dev/null &',
+  "child=$!",
+  `printf '%s' "$child" > "$dir/pid"`,
+  `trap 'stopped=1; kill -TERM "-$child" 2>/dev/null; (sleep 5; kill -KILL "-$child" 2>/dev/null) > /dev/null 2>&1 &' TERM INT HUP`,
+  "while :; do",
+  '  wait "$child"; status=$?',
+  '  kill -0 "$child" 2>/dev/null || break',
+  "done",
+  '[ -n "$stopped" ] || rm -f "$kept"',
+  `printf '%s' "$status" > "$dir/exit"`,
+].join("\n");
+
+const PRE_DEPLOY_START = [
+  'mkdir -p "$1"',
+  `printf 'Dev server' > "$1/title"`,
+  'date +%s%N > "$1/started"',
+  `cat ${RUN_ACTION_LOG.BOOT_ID} > "$1/boot" 2>/dev/null || : > "$1/boot"`,
+  `printf '%s' "$4" > "$1/command"`,
+  'sh -c "$5" vespin-run-action "$1" "$2" "$3" "$6" > /dev/null 2>&1 < /dev/null &',
+  'while [ ! -f "$1/pid" ]; do sleep 0.05; done',
+].join("\n");
+
+const SHELL_TIER_JOB = "jmb2x7k4q0123456789abcdef";
+
+const STOPPED_BY_TERM = 143;
+
+function placedIn(root: string, arg: string): string {
+  return arg
+    .replaceAll(RUN_ACTION_LOG.ROOT, `${root}/runs`)
+    .replaceAll(KEPT_RUN_ACTIONS, `${root}/kept`);
+}
+
+function ranHere(root: string, ask: CommandAsk): CommandRun | undefined {
+  if (!ask.args.some((arg) => arg.includes(RUN_ACTION_LOG.ROOT))) return undefined;
+
+  const ran = spawnSync(
+    ask.command,
+    ask.args.map((arg) => placedIn(root, arg)),
+    { encoding: "utf8" },
+  );
+
+  return { exitCode: ran.status ?? 1, stdout: ran.stdout, stderr: ran.stderr };
+}
+
+function startedBeforeDeploy(root: string, actionId: string) {
+  const folder = `${root}/runs/${actionId}`;
+  spawnSync("sh", [
+    "-c",
+    PRE_DEPLOY_START,
+    "sh",
+    folder,
+    "sleep 300",
+    `${root}/kept`,
+    SHELL_TIER_JOB,
+    PRE_DEPLOY_WRAPPER,
+    actionId,
+  ]);
+
+  return Effect.sync(() =>
+    spawnSync("sh", ["-c", 'kill -KILL "-$(cat "$1/pid")" 2>/dev/null', "sh", folder]),
+  );
+}
+
+const OTHER_RUN = "5d1e2f3a-4b5c-4d6e-8f70-81920a1b2c3d";
+
+const LOCAL_SESSION = "wrun_local_runs";
+
+const READ_SCRIPT_TEXT = readLog(SHELL, undefined).args[1];
+
+const SLEEPER = { command: "sleep", args: ["300"], sudo: false };
+
+function runLaid(root: string, actionId: string, files: Readonly<Record<string, string>>) {
+  const folder = `${root}/runs/${actionId}`;
+  mkdirSync(folder, { recursive: true });
+
+  for (const [name, text] of Object.entries({
+    [RUN_ACTION_LOG.FILE.TITLE]: "Dev server",
+    [RUN_ACTION_LOG.FILE.STARTED]: "1",
+    ...files,
+  })) {
+    writeFileSync(`${folder}/${name}`, text);
+  }
+
+  return folder;
+}
+
+function standingHere(hooks: Parameters<typeof memorySandbox>[0]) {
+  const sandbox = memorySandbox(hooks);
+  sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.RUNNING });
+
+  return sandbox;
+}
+
+function servedBy(sandbox: ReturnType<typeof memorySandbox>, service: SandboxService) {
+  return Layer.mergeAll(
+    Layer.succeed(Sandbox, service),
+    Layer.succeed(SandboxRegistry, {
+      ...sandbox.registry,
+      cloud: () => Effect.succeed(service),
+      open: () => Effect.succeed(service),
+    }),
+  );
+}
+
+const onLocalRuns = (
+  sandbox: ReturnType<typeof memorySandbox>,
+  sandboxes: Layer.Layer<Sandbox | SandboxRegistry> = sandbox.layer,
+) =>
+  Effect.gen(function* () {
+    const userId = yield* openAccount;
+    const task = yield* startTask(userId, { name: "Teammate invitations" });
+    const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+
+    yield* adoptedSessionSandbox(
+      { sessionId: LOCAL_SESSION, agentId, recordedAt: yield* DateTime.nowAsDate },
+      { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+    );
+
+    return Layer.provide(
+      agentSandboxLayer,
+      Layer.mergeAll(LOCAL_AGENT_ENVIRONMENT, Layer.succeed(AgentImage, FIXTURE_IMAGE), sandboxes),
+    );
+  });
 
 const GIT_CONFIG = "/vercel/.config/vespin/github.gitconfig";
 const GH_TOKEN = "/vercel/.config/vespin/github-token";
@@ -208,5 +355,140 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         assert.equal(asked.filter((each) => each.includes("pnpm db:seed")).length, 0);
         assert.equal(asked.filter((each) => each.includes("vespin-setup")).length, 0);
       }),
+  );
+
+  it.effect(
+    "a run action started before the deploy is still stopped, and its exit read, through its own files",
+    (t) =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "run-actions-"));
+        const layer = yield* onLocalRuns(standingHere({ run: ({ ask }) => ranHere(root, ask) }));
+
+        const read = Effect.flatMap(AgentSandbox, (agent) =>
+          agent.output(LOCAL_SESSION, SHELL, undefined),
+        ).pipe(
+          Effect.map((answer) =>
+            Result.isSuccess(answer)
+              ? { running: answer.success.running, exited: answer.success.exited }
+              : answer.failure,
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          assert.deepEqual(yield* read, { running: true, exited: undefined });
+
+          const stopped = yield* Effect.flatMap(AgentSandbox, (agent) =>
+            agent.stop(LOCAL_SESSION, SHELL),
+          );
+
+          assert.ok(Result.isSuccess(stopped));
+
+          assert.deepEqual(yield* read, {
+            running: false,
+            exited: { code: STOPPED_BY_TERM },
+          });
+        }).pipe(Effect.provide(layer), Effect.ensuring(startedBeforeDeploy(root, SHELL)));
+      }),
+  );
+  it.effect(
+    "a run action's last bytes are read when its command ends between the read and its exit",
+    (t) =>
+      Effect.gen(function* () {
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "run-actions-"));
+        const ending = { done: false };
+
+        const sandbox = standingHere({
+          run: ({ ask }) => {
+            const answered = ranHere(root, ask);
+
+            if (ask.args[1] === READ_SCRIPT_TEXT && !ending.done) {
+              ending.done = true;
+              const folder = `${root}/runs/${SHELL}`;
+              appendFileSync(`${folder}/${RUN_ACTION_LOG.FILE.LOG}`, "last\n");
+              writeFileSync(`${folder}/${RUN_ACTION_LOG.FILE.EXIT}`, "0");
+              const native = sandbox.state.commands.find((each) => each.detached);
+
+              if (native !== undefined) native.exit = 0;
+            }
+
+            return answered;
+          },
+        });
+
+        const layer = yield* onLocalRuns(sandbox);
+        const commandId = yield* sandbox.service.start(SANDBOX, SLEEPER);
+        runLaid(root, SHELL, {
+          [RUN_ACTION_LOG.FILE.COMMAND]: commandId,
+          [RUN_ACTION_LOG.FILE.LOG]: "first\n",
+        });
+
+        const answer = yield* Effect.flatMap(AgentSandbox, (agent) =>
+          agent.output(LOCAL_SESSION, SHELL, undefined),
+        ).pipe(Effect.provide(layer));
+
+        const read = Result.getOrThrow(answer);
+
+        assert.deepEqual(
+          { data: Buffer.from(read.data, "base64").toString("utf8"), running: read.running },
+          { data: "first\nlast\n", running: false },
+        );
+      }),
+  );
+
+  it.effect("a run action is stopped though another run's command cannot be read", (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "run-actions-"));
+
+      const sandbox = standingHere({ run: ({ ask }) => ranHere(root, ask) });
+      const commandId = yield* sandbox.service.start(SANDBOX, SLEEPER);
+
+      const unreadable: SandboxService = {
+        ...sandbox.service,
+        commandExit: (target, id, within) =>
+          id === commandId
+            ? Effect.fail(new SandboxUnavailable({}))
+            : sandbox.service.commandExit(target, id, within),
+      };
+
+      const layer = yield* onLocalRuns(sandbox, servedBy(sandbox, unreadable));
+      runLaid(root, SHELL, { [RUN_ACTION_LOG.FILE.EXIT]: "0" });
+      runLaid(root, OTHER_RUN, { [RUN_ACTION_LOG.FILE.COMMAND]: commandId });
+
+      const stopped = yield* Effect.flatMap(AgentSandbox, (agent) =>
+        agent.stop(LOCAL_SESSION, SHELL),
+      ).pipe(Effect.provide(layer));
+
+      assert.ok(Result.isSuccess(stopped));
+    }),
+  );
+
+  it.effect("a stopped run action's in-box follow ends, though its wrapper left no exit", (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "run-actions-"));
+      const sandbox = standingHere({ run: ({ ask }) => ranHere(root, ask) });
+      const layer = yield* onLocalRuns(sandbox);
+      const commandId = yield* sandbox.service.start(SANDBOX, SLEEPER);
+
+      const folder = runLaid(root, SHELL, {
+        [RUN_ACTION_LOG.FILE.COMMAND]: commandId,
+        [RUN_ACTION_LOG.FILE.LOG]: "listening\n",
+      });
+
+      const stopped = yield* Effect.flatMap(AgentSandbox, (agent) =>
+        agent.stop(LOCAL_SESSION, SHELL),
+      ).pipe(Effect.provide(layer));
+
+      assert.ok(Result.isSuccess(stopped));
+
+      const followed = spawnSync("sh", ["-c", FOLLOWED_RUN_SCRIPT, "sh", folder], {
+        encoding: "utf8",
+        timeout: 3_000,
+      });
+
+      assert.deepEqual(
+        { status: followed.status, stdout: followed.stdout },
+        { status: STOPPED_BY_TERM, stdout: "listening\n" },
+      );
+    }),
   );
 });

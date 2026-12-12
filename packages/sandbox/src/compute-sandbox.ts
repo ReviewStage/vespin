@@ -223,7 +223,7 @@ function neutralOf({ call, refusal, detail }: Refused, provider: string): Sandbo
   }
 }
 
-export function capabilitiesOf(provider: Provider): SandboxCapabilities {
+export function capabilitiesOf(provider: Provider, stdin: boolean): SandboxCapabilities {
   const snapshots = provider.snapshot;
 
   return {
@@ -235,6 +235,7 @@ export function capabilitiesOf(provider: Provider): SandboxCapabilities {
       isInstanceSizeManager(provider.sizes) &&
       provider.sizes.list().some((resolution) => resolution.status === "supported"),
     pause: provider.instances.pause !== undefined,
+    stdin,
   };
 }
 
@@ -362,7 +363,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const lifetime = provider.instances.lifetime;
   const providerName = config.name ?? provider.name;
   const commands = config.commands ?? SHELL_TIER_COMMANDS;
-  const capabilities = capabilitiesOf(provider);
+  const capabilities = capabilitiesOf(provider, commands.stdin);
   const putAway = putAwayOf(capabilities, config.putAway);
 
   const called = <A>(
@@ -828,7 +829,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     start: (target, ask) =>
       neutral(
         Effect.gen(function* () {
-          if (ask.stdin === true && !commands.stdin) {
+          if (ask.stdin === true && !capabilities.stdin) {
             return yield* unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN);
           }
 
