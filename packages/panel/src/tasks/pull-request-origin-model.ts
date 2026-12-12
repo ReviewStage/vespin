@@ -1,4 +1,5 @@
 import type { FromMessage, ListedAgent } from "@repo/features/agent-wire";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { TaskSummary } from "@repo/features/task-wire";
 
 export type OriginAgent = Pick<
@@ -176,4 +177,23 @@ export function taskOriginTrailOf(
     via: leaf.id,
     ...(openerTaskId === undefined ? undefined : { openerTaskId }),
   };
+}
+
+export interface SlackOrigin {
+  readonly fromSlack: boolean;
+  readonly href: string | undefined;
+}
+
+export function slackOriginOf(
+  from: Pick<FromMessage, "slackAuthor">,
+  message:
+    | Pick<ManagerChatLiveMessage, "slackWritten" | "slackMessageUrl" | "slackThreadUrl">
+    | undefined,
+): SlackOrigin {
+  const href = message?.slackMessageUrl ?? message?.slackThreadUrl;
+
+  const fromSlack =
+    from.slackAuthor !== undefined || message?.slackWritten === true || href !== undefined;
+
+  return { fromSlack, href };
 }

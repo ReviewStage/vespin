@@ -5,6 +5,7 @@ import {
   ORIGIN_ROOT,
   type OriginAgent,
   originTrailOf,
+  slackOriginOf,
   taskOriginTrailOf,
 } from "./pull-request-origin-model.js";
 
@@ -179,5 +180,34 @@ describe("taskOriginTrailOf", () => {
 
   it("returns undefined for a human-created task with no origin or fromMessage", () => {
     expect(taskOriginTrailOf({ id: "task-3", createdAt: 20 }, rows())).toBeUndefined();
+  });
+});
+
+describe("slackOriginOf", () => {
+  it("marks a Slack guest origin as from Slack even before the chat message loads", () => {
+    expect(slackOriginOf({ slackAuthor: { name: "Hunter" } }, undefined)).toEqual({
+      fromSlack: true,
+      href: undefined,
+    });
+  });
+
+  it("marks a member's Slack-written message and preserves the Slack permalink", () => {
+    expect(
+      slackOriginOf(
+        {},
+        {
+          slackWritten: true,
+          slackMessageUrl: "https://slack.com/archives/C1/p1",
+          slackThreadUrl: "https://slack.com/archives/C1/p0",
+        },
+      ),
+    ).toEqual({
+      fromSlack: true,
+      href: "https://slack.com/archives/C1/p1",
+    });
+  });
+
+  it("leaves a non-Slack Manager chat message unmarked", () => {
+    expect(slackOriginOf({}, {})).toEqual({ fromSlack: false, href: undefined });
   });
 });

@@ -282,6 +282,7 @@ function DescriptionByline({
     <DocumentByline
       creator={creator}
       maker={maker}
+      slack={task.fromMessage?.slackAuthor !== undefined}
       createdAt={task.createdAt}
       now={now}
       edited={

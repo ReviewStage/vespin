@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { ACTOR_KIND } from "@repo/ui/actor-model";
+import { ACTOR_KIND, slackPersonActor } from "@repo/ui/actor-model";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { ACTOR_SIZE, ActorMark } from "./actor-ref.js";
+import { ACTOR_SIZE, ActorMark, commentAuthor } from "./actor-ref.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -46,4 +46,19 @@ test("a person drawn at two sizes asks for one picture, so a picture loaded at o
   const addresses = [...container.querySelectorAll("img")].map((img) => img.getAttribute("src"));
   expect(addresses).toHaveLength(2);
   expect(new Set(addresses).size).toBe(1);
+});
+
+test("a Slack guest with a Slack profile picture renders that image in ActorMark and commentAuthor", () => {
+  const picture = "https://avatars.slack-edge.com/2026-12-01/hunter_72.png";
+  const guest = slackPersonActor({ name: "Hunter", picture });
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() => root.render(createElement(ActorMark, { actor: guest, size: ACTOR_SIZE.INLINE })));
+
+  const img = container.querySelector("img");
+  expect(img?.getAttribute("src")).toBe(picture);
+  expect(commentAuthor(guest)).toMatchObject({ name: "Hunter", picture });
 });

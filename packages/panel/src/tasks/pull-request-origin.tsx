@@ -7,7 +7,7 @@ import {
 } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
-import { TIME_LOOK, Time, Timeline, TimelineEntry, useMinute } from "@repo/ui";
+import { SlackThreadMark, TIME_LOOK, Time, Timeline, TimelineEntry, useMinute } from "@repo/ui";
 import { slackPersonActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
@@ -24,12 +24,14 @@ import {
   type OriginTask,
   type OriginTrail,
   originTrailOf,
+  slackOriginOf,
   taskOriginTrailOf,
 } from "./pull-request-origin-model.js";
 import { Section } from "./pull-request-section.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useChatMessage } from "./thread-from-message.js";
+import { useOpenLink } from "./use-open-link.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
 const ORIGIN_WORDS = {
@@ -167,6 +169,14 @@ function RootActor({ root, chip }: { root: OriginRoot; chip: Chip }): ReactNode 
   );
 }
 
+function SlackOriginMark({ from }: { from: FromMessage }): ReactNode {
+  const openLink = useOpenLink();
+  const message = useChatMessage(from)?.message;
+  const { fromSlack, href } = slackOriginOf(from, message);
+
+  return fromSlack ? <SlackThreadMark href={href} onOpen={openLink} /> : null;
+}
+
 function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactNode {
   const message = useChatMessage(from)?.message;
 
@@ -176,8 +186,15 @@ function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactN
     messageId: from.chatId,
   });
 
+  const slack = <SlackOriginMark from={from} />;
+
   if (message === undefined) {
-    return <div className="text-caption">{link}</div>;
+    return (
+      <div className="flex flex-wrap items-center gap-item-gap text-caption">
+        {link}
+        {slack}
+      </div>
+    );
   }
 
   return (
@@ -190,7 +207,10 @@ function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactN
             words={message.text}
           />
         </blockquote>
-        <figcaption className="text-caption">{link}</figcaption>
+        <figcaption className="flex flex-wrap items-center gap-item-gap text-caption">
+          {link}
+          {slack}
+        </figcaption>
       </figure>
     </ReplayPrivate>
   );
@@ -218,6 +238,7 @@ function MessageStep({
       <MessageWriter from={from} chip={chip} />
       <Words>{ORIGIN_WORDS.WROTE_TO}</Words>
       {chip(agentPlace(from.agentId))}
+      <SlackOriginMark from={from} />
     </TimelineEntry>
   );
 }
@@ -252,6 +273,7 @@ function CollapsedLine({ trail, chip }: { trail: OriginTrail; chip: Chip }): Rea
           {chip(agentPlace(trail.via))}
         </>
       )}
+      {root?.kind === ORIGIN_ROOT.MESSAGE ? <SlackOriginMark from={root.from} /> : null}
     </p>
   );
 }
