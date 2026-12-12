@@ -71,7 +71,6 @@ import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
   dragLink,
-  prominentInk,
   rowHeard,
   rowMenu,
   rowSwipes,
@@ -131,7 +130,6 @@ import {
 import { type PreviewTree, previewTree, type RowPreview } from "./row-preview-model.js";
 import { searchedTitleMarkdown } from "./searched-title-model.js";
 import { sectionInk } from "./section-ink.js";
-import { RowOnSelectionContext } from "./selection-ink.js";
 import { Text } from "./text.js";
 import { type BrandColors, STATUS_TONE, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -418,7 +416,6 @@ export function choiceContent(
 
 export function RowTime({ at }: { readonly at: number }) {
   const colors = useColors();
-  const onSelection = useContext(RowOnSelectionContext);
 
   return (
     <Text
@@ -426,9 +423,7 @@ export function RowTime({ at }: { readonly at: number }) {
         rowTime(at),
         font({ textStyle: TYPE_ROLE.TIME }),
         monospacedDigit(),
-        onSelection
-          ? prominentInk({ color: colors.TEXT_MUTED })
-          : foregroundStyle(colors.TEXT_MUTED),
+        foregroundStyle(colors.TEXT_MUTED),
         fixedSize(),
       ]}
     >
@@ -717,20 +712,17 @@ export function RowFrame({
   const pickedHere = pickedRows?.has(id) === true;
   const sidebarSelected = system && sidebarPicked === id;
 
-  const shown = (
-    <RowOnSelectionContext value={false}>
-      {pickedRows === undefined ? (
-        row
-      ) : (
-        <HStack spacing={SPACE_OFF_GRID.S2_5}>
-          {row}
-          <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
-            <PickedCheck />
-          </HStack>
+  const shown =
+    pickedRows === undefined ? (
+      row
+    ) : (
+      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        {row}
+        <HStack modifiers={pickedHere ? [] : [hidden(), accessibilityHidden(true)]}>
+          <PickedCheck />
         </HStack>
-      )}
-    </RowOnSelectionContext>
-  );
+      </HStack>
+    );
 
   const frameModifiers = [
     ...(pickedHere ? [accessibilityAddTraits(["isSelected"])] : []),
@@ -1418,7 +1410,6 @@ export function StatusRing({
 }) {
   const colors = useColors();
   const choosing = useContext(RowChoosingContext);
-  const onSelection = useContext(RowOnSelectionContext);
   const lead = useScaledSize(look.column.width);
   const target = Math.max(FOLD_TARGET, lead);
   const mark = <TaskStatusMark status={status} size={look.mark} />;
@@ -1446,7 +1437,7 @@ export function StatusRing({
       }
       modifiers={[
         menuStyle("button"),
-        buttonStyle(onSelection ? "plain" : "borderless"),
+        buttonStyle("borderless"),
         menuIndicator("hidden"),
         accessibilityLabel(STATUS_WORD),
         padding({
