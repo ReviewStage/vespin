@@ -403,7 +403,7 @@ export function normalizePastedSecret(pasted: string): string {
   return cleaned.replace(/\s/gu, "");
 }
 
-export function detectPastedKeyKind(key: string): DetectedPastedKey | undefined {
+function detectPastedKeyKind(key: string): DetectedPastedKey | undefined {
   if (key.startsWith(KEY_PREFIX.CLAUDE_SETUP_TOKEN)) {
     return {
       provider: PROVIDER_KEY_PROVIDER.ANTHROPIC,
