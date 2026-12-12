@@ -28,6 +28,7 @@ import {
   MANAGER_CHAT_OUTCOME,
   writeManagerChatMessage,
 } from "@repo/database/models/manager-chat-messages";
+import { deleteThreadMessageQuotes } from "@repo/database/models/message-quotes";
 import { linkOrigins, readAgentOriginsUngated } from "@repo/database/models/origins";
 import { QUIET_TASK_SUBJECT, quietTaskChecksTried } from "@repo/database/models/task-stalls";
 import {
@@ -1010,7 +1011,10 @@ function deleteMessage(target: {
   readonly clientKey: string;
 }): InboxStoreEffect<void> {
   return Effect.andThen(
-    deletingAttachments(deleteMessageRow(target)),
+    Effect.andThen(
+      deleteThreadMessageQuotes(target),
+      deletingAttachments(deleteMessageRow(target)),
+    ),
     rereadLastWriter({ itemId: target.itemId }),
   );
 }
@@ -5450,7 +5454,10 @@ export function withdrawInboxThread(
   return Effect.flatMap(findItem({ userId, itemId }), (found) =>
     Option.isNone(found)
       ? Effect.void
-      : deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+      : Effect.andThen(
+          deleteThreadMessageQuotes({ itemId, clientKey }),
+          deletingAttachments(deleteStartedItem({ itemId, clientKey })),
+        ),
   );
 }
 

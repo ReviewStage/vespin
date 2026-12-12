@@ -1,18 +1,34 @@
-import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
-import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import {
+  LINK_DESTINATION,
+  type LinkDestination,
+  linkOf,
+  readLink,
+} from "@repo/features/link-grammar";
+import {
+  type LinkedMessageKey,
+  linkedMessageOf,
+  MESSAGE_PREVIEW_SOURCE,
+  type MessagePreview,
+} from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { MessageQuoteCard, MessageQuoteCardSkeleton } from "@repo/ui";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 import { useOpenLink } from "./use-open-link.js";
 
 const PREVIEW_KEPT_MS = 60_000;
 
+const QUOTE_REREAD = {
+  EVERY_MS: 2_000,
+  TIMES: 3,
+} as const;
+
 const MESSAGE_SOURCE_WORDS = {
   CHAT: (manager: string) => `Chat with ${manager}`,
   THREAD: (thread: string) => `Thread: ${thread}`,
+  CHAT_WITH: "Chat with",
 } as const;
 
 export const LINKED_PREVIEW = {
@@ -21,64 +37,78 @@ export const LINKED_PREVIEW = {
   REFUSED: "refused",
 } as const;
 
-interface LinkedMessage {
-  readonly agentId: string;
-  readonly messageId: string;
-}
-
 type LinkedPreview =
   | { readonly state: typeof LINKED_PREVIEW.READING }
   | { readonly state: typeof LINKED_PREVIEW.REFUSED }
   | {
       readonly state: typeof LINKED_PREVIEW.SHOWN;
-      readonly linked: LinkedMessage;
+      readonly linked: LinkedMessageKey;
       readonly preview: MessagePreview;
     };
 
 export interface MessageCardDrawing {
   readonly face: (agentId: string, preview: MessagePreview) => ReactNode;
+  readonly chip: (href: string, label: string) => ReactNode;
   readonly words: (text: string) => ReactNode;
 }
 
 const REFUSED: LinkedPreview = { state: LINKED_PREVIEW.REFUSED };
 
-function linkedMessageOf(target: string): LinkedMessage | undefined {
-  const read = readLink(target);
-  const place = read?.place;
+const QuoteHolder = createContext<LinkedMessageKey | undefined>(undefined);
 
-  return read !== undefined &&
-    place?.kind === LINK_DESTINATION.MESSAGE &&
-    place.taskId === undefined
-    ? { agentId: place.agentId, messageId: place.messageId }
-    : undefined;
+export function QuoteHolderOf({
+  holder,
+  children,
+}: {
+  holder: LinkedMessageKey;
+  children: ReactNode;
+}): ReactNode {
+  return <QuoteHolder value={holder}>{children}</QuoteHolder>;
 }
 
 export function isMessageLink(target: string): boolean {
   return linkedMessageOf(target) !== undefined;
 }
 
-const NO_MESSAGE: LinkedMessage = { agentId: "", messageId: "" };
+const NO_MESSAGE: LinkedMessageKey = { agentId: "", messageId: "" };
 
-const messagePreviewQuery = (linked: LinkedMessage) =>
+const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey | undefined) =>
   queryOptions({
-    queryKey: [QUERY_ROOT.MESSAGE_PREVIEW, linked.agentId, linked.messageId],
+    queryKey: [
+      QUERY_ROOT.MESSAGE_PREVIEW,
+      linked.agentId,
+      linked.messageId,
+      holder?.agentId,
+      holder?.messageId,
+    ],
     queryFn: () =>
       askAct(ACT_KIND.AGENTS_MESSAGE_PREVIEW, {
         agentId: linked.agentId,
         messageId: linked.messageId,
+        ...(holder === undefined
+          ? undefined
+          : { holderAgentId: holder.agentId, holderMessageId: holder.messageId }),
       }),
     staleTime: PREVIEW_KEPT_MS,
     retry: false,
+    refetchInterval: (query) =>
+      holder !== undefined &&
+      query.state.data !== undefined &&
+      !("preview" in query.state.data) &&
+      query.state.dataUpdateCount <= QUOTE_REREAD.TIMES
+        ? QUOTE_REREAD.EVERY_MS
+        : false,
   });
 
 export function useMessagePreview(
-  linked: LinkedMessage | undefined,
+  linked: LinkedMessageKey | undefined,
   enabled = true,
+  holder: LinkedMessageKey | undefined = undefined,
 ): LinkedPreview {
   const active = enabled && linked !== undefined;
 
   const { data, isPending } = useQuery({
-    ...messagePreviewQuery(linked ?? NO_MESSAGE),
+    ...messagePreviewQuery(linked ?? NO_MESSAGE, holder),
     enabled: active,
   });
 
@@ -92,13 +122,42 @@ export function useMessagePreview(
 }
 
 function useLinkedPreview(target: string): LinkedPreview {
-  return useMessagePreview(linkedMessageOf(target));
+  return useMessagePreview(linkedMessageOf(target), true, useContext(QuoteHolder));
 }
 
-function sourceLine(preview: MessagePreview): string {
+function sourceWords(preview: MessagePreview): string {
   return preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD
     ? MESSAGE_SOURCE_WORDS.THREAD(preview.sourceName)
     : MESSAGE_SOURCE_WORDS.CHAT(preview.sourceName);
+}
+
+function sourceLine(
+  target: string,
+  linked: LinkedMessageKey,
+  preview: MessagePreview,
+  chip: MessageCardDrawing["chip"],
+): ReactNode {
+  const workspace = readLink(target)?.workspace;
+  const { agentName } = preview;
+
+  if (workspace === undefined || agentName === undefined) return sourceWords(preview);
+  const chipOf = (place: LinkDestination, label: string) => chip(linkOf(place, workspace), label);
+
+  if (preview.sourceKind !== MESSAGE_PREVIEW_SOURCE.THREAD) {
+    return (
+      <>
+        {MESSAGE_SOURCE_WORDS.CHAT_WITH}
+        {chipOf({ kind: LINK_DESTINATION.AGENT, agentId: linked.agentId }, agentName)}
+      </>
+    );
+  }
+
+  return preview.itemId === undefined
+    ? sourceWords(preview)
+    : chipOf(
+        { kind: LINK_DESTINATION.INBOX_ITEM, agentId: linked.agentId, itemId: preview.itemId },
+        preview.sourceName,
+      );
 }
 
 export function MessageLinkCard({
@@ -121,7 +180,7 @@ export function MessageLinkCard({
       face={drawing.face(linked.agentId, preview)}
       name={preview.authorName}
       at={preview.at}
-      source={sourceLine(preview)}
+      source={sourceLine(target, linked, preview, drawing.chip)}
       words={preview.text}
       onOpen={() => openLink(target)}
     >

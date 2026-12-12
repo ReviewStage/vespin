@@ -70,7 +70,7 @@ function QuoteHead({
       <span className="ui-message-quote-face flex flex-none">{face}</span>
       <span className="flex min-w-0 flex-col items-start gap-tight-gap">
         {named}
-        <span className="ui-message-quote-source flex min-w-0 max-w-full text-caption text-muted-foreground">
+        <span className="ui-message-quote-source flex min-w-0 max-w-full flex-wrap items-center gap-x-ui-4 text-caption text-muted-foreground">
           {source}
         </span>
       </span>
@@ -99,7 +99,7 @@ export function MessageQuoteCard({
   face: ReactNode;
   name: string;
   at: number;
-  source: string;
+  source: ReactNode;
   words: string;
   onOpen: () => void;
   children: ReactNode;

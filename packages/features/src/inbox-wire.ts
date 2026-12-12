@@ -1191,6 +1191,7 @@ export const inboxMessageRequestSchema = EffectSchema.Struct({
   answers: EffectSchema.optionalKey(inboxAnswersSchema),
   revision: EffectSchema.optionalKey(countedNumber),
   broadcast: EffectSchema.optionalKey(EffectSchema.Boolean),
+  showLinked: EffectSchema.optionalKey(EffectSchema.Literal(true)),
 }).check(
   EffectSchema.makeFilter(
     ({ id, text, clientKey, attachments, answers }) =>

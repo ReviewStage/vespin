@@ -336,6 +336,7 @@ export type ThreadSender = (
   text: string,
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
+  showLinked?: true,
 ) => void;
 
 function AskBox({
@@ -361,23 +362,27 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken) => {
+      onMessage: (on, draft, taken, showLinked) => {
         const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken);
+          asked.onMessage(on, draft, taken, showLinked);
 
           return;
         }
 
         const place = asked.placeOf(on);
         writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
-        inThread(message.text, message.attachments, (went) =>
-          writer.update(place, (was) => ({
-            ...was,
-            text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
-            attachments: [...went.attachments, ...was.attachments],
-          })),
+        inThread(
+          message.text,
+          message.attachments,
+          (went) =>
+            writer.update(place, (was) => ({
+              ...was,
+              text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
+              attachments: [...went.attachments, ...was.attachments],
+            })),
+          showLinked,
         );
         taken?.();
       },
