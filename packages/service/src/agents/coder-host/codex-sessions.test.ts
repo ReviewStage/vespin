@@ -41,7 +41,6 @@ import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provide
 import type { Sandbox } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import type { WireRecord } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -83,8 +82,6 @@ const TRANSCRIPTS_URL = "https://app.test/api/agents/runner-transcripts";
 const PICTURES_URL = "https://app.test/api/agents/runner-pictures";
 const MCP_URL = "https://app.test/api/agents/mcp";
 
-const SERVICE_HOST = "app.test";
-
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -94,8 +91,6 @@ const FIRST_LAUNCH = "?runnerLaunch=1";
 const MINUTE = 60 * 1000;
 
 const WORKSPACE = "chatgpt-workspace-fixture";
-
-const CODEX_BACKEND_HOST = "chatgpt.com";
 
 function ring(): KeyRing {
   const parsed = parseKeyRing(Redacted.make(KEK));
@@ -236,20 +231,6 @@ function sessionsFor(userId: string, sequence: { next: number } = { next: 0 }) {
 
   return codexSessions(options);
 }
-
-const openAiRules = (api: ReturnType<typeof runnerSandboxApi>, host = "api.openai.com") => {
-  // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-  const policy = api.policies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
-
-  return policy?.allow?.[host];
-};
-
-const swapRule = (placeholder: string, credential: string) => ({
-  match: {
-    headers: [{ key: { exact: "authorization" }, value: { exact: `Bearer ${placeholder}` } }],
-  },
-  transform: [{ headers: { authorization: `Bearer ${credential}` } }],
-});
 
 const developerContent = (line: InputLine | undefined) =>
   line?.type === INPUT_LINE.MESSAGE ? line.content.slice(1) : [];
@@ -437,7 +418,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
   );
 
   it.effect(
-    "open launches the runner in its Codex mode on the account's plan, which it asks our token route for, with no token of the plan's at the firewall or in the sandbox and the bearer's placeholder in its environment alone",
+    "open launches the runner in its Codex mode on the account's plan, which it asks our token route for, with no token of the plan's in the sandbox and the bearer in its environment alone",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -464,13 +445,10 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.equal(command.user, "agent");
         assert.equal(command.env.CODEX_HOME, "/home/agent/.codex");
         assert.equal(command.env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
-        const placeholder = command.env[RUNNER_ENV.BEARER];
-        const bearer = launchBearer(api, command, SERVICE_HOST);
-        assert.ok(placeholder !== undefined && bearer !== undefined && bearer.length > 20);
+        const bearer = launchBearer(command);
+        assert.ok(bearer !== undefined && bearer.length > 20);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
-        assert.equal(openAiRules(api, CODEX_BACKEND_HOST), undefined);
-        assert.equal(openAiRules(api), undefined);
 
         const {
           config,
@@ -510,16 +488,14 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           api.uploads.flatMap((upload) => [...upload.values()]),
         ]);
 
-        for (const secret of ["access-0", "refresh-0", "id-token-0", placeholder, bearer]) {
+        for (const secret of ["access-0", "refresh-0", "id-token-0", bearer]) {
           assert.equal(visible.includes(secret), false, "a secret outside the environment");
         }
-
-        assert.equal(JSON.stringify(command.env).includes(bearer), false);
       }),
   );
 
   it.effect(
-    "an agent its starter's OpenAI API key pays for launches with a placeholder as OPENAI_API_KEY, the key held at the firewall, an Ultrafast version on the ultrafast tier, never asks the plan, and is refused once the key is gone",
+    "an agent its starter's OpenAI API key pays for launches with the key as OPENAI_API_KEY and nowhere else, an Ultrafast version on the ultrafast tier, never asks the plan, and is refused once the key is gone",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -573,14 +549,12 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const [command] = api.commands;
         assert.ok(command !== undefined);
-        const placeholder = command.env[RUNNER_ENV.OPENAI_API_KEY];
-        assert.ok(placeholder !== undefined && placeholder.length > 20);
-        assert.deepEqual(openAiRules(api), [swapRule(placeholder, apiKey)]);
+        assert.equal(command.env[RUNNER_ENV.OPENAI_API_KEY], apiKey);
         assert.equal(command.env.CODEX_HOME, "/home/agent/.codex");
         const config = yield* launchConfig(command, readCodexConfig);
         assert.equal(config.model, "gpt-6.1-sol");
         assert.deepEqual([config.fast, config.ultrafast], [true, true]);
-        const visible = JSON.stringify([command, api.sandboxes]);
+        const visible = JSON.stringify([command.args, yield* launchLines(command), api.sandboxes]);
         assert.equal(visible.includes(apiKey), false);
         assert.equal(
           (yield* sessions.send(opened.sessionId, message(agent, "Also the emails."))).outcome,
@@ -668,16 +642,16 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const [command] = api.commands;
         assert.ok(command !== undefined);
-        const placeholder = command.env[RUNNER_ENV.OPENAI_API_KEY];
-        assert.ok(placeholder !== undefined && placeholder.length > 20);
-        assert.equal(command.env[GATEWAY_ENV.OPENAI_BASE_URL], gateway.url);
-        assert.equal(command.env[RUNNER_ENV.GATEWAY], RUNNER_GATEWAY.HANDED);
+        assert.deepEqual(
+          [
+            command.env[RUNNER_ENV.OPENAI_API_KEY],
+            command.env[GATEWAY_ENV.OPENAI_BASE_URL],
+            command.env[RUNNER_ENV.GATEWAY],
+          ],
+          [token, gateway.url, RUNNER_GATEWAY.HANDED],
+        );
         assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], undefined);
-        assert.deepEqual(openAiRules(api, gateway.host), [swapRule(placeholder, token)]);
-        assert.equal(openAiRules(api), undefined);
-        const visible = JSON.stringify([command, api.sandboxes]);
-        assert.equal(visible.includes(token), false);
-        assert.equal(visible.includes("host-only-token"), false);
+        assert.equal(JSON.stringify([command, api.sandboxes]).includes("host-only-token"), false);
 
         yield* removeProviderKey(userId, owner.provider, owner.kind, publicKey);
         const unreached = runnerSandboxApi();

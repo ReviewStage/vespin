@@ -27,8 +27,8 @@ import {
   Stream,
 } from "effect";
 import { CODER } from "../agents/coder-host/bounds.js";
-import type { FirewallSession, RepositoryCredential } from "../agents/sandbox-firewall.js";
-import type { AgentSandboxService } from "../agents/terminal/agent-sandbox.js";
+import type { RepositoryCredential } from "../agents/github-credential.js";
+import type { AgentSandboxService, TerminalSession } from "../agents/terminal/agent-sandbox.js";
 import { attachTerminal, TMUX } from "../agents/terminal/tmux.js";
 import { jsonOf } from "../http/http-effect.js";
 import { frameBytes } from "../http/socket.js";
@@ -107,7 +107,7 @@ const readPtyExit = readEither(ptyExitSchema);
 function setCredential(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
 ): Effect.Effect<void, unknown> {
   return Effect.flatMap(agent.repositoryCredential, (credential) =>
     deps.sandbox.setCredential(session, credential),
@@ -117,7 +117,7 @@ function setCredential(
 function renewCredential(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
   at: Date,
 ): Effect.Effect<boolean> {
   return Effect.gen(function* () {
@@ -146,7 +146,7 @@ function renewCredential(
 function credentialRound(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
 ): Effect.Effect<Duration.Duration> {
   return Effect.gen(function* () {
     const renewedAt = yield* deps.renewedAt(agent.conversationId, session.sandboxSessionId);
@@ -168,7 +168,7 @@ function credentialRound(
 function keepCredential(
   deps: RelayDependencies,
   agent: RelayAgent,
-  session: FirewallSession,
+  session: TerminalSession,
   firstSet: Deferred.Deferred<void>,
 ): Effect.Effect<void> {
   const firstDone = Deferred.succeed(firstSet, undefined);
@@ -321,8 +321,7 @@ export function relayTerminal(
     const overheld = yield* Deferred.make<void>();
     const deviceLeft = yield* Effect.forkScoped(readDevice(device, fromDevice, held, overheld));
 
-    const session: FirewallSession = {
-      userId: agent.userId,
+    const session: TerminalSession = {
       name: sandbox.sandboxName,
       sandboxSessionId: sandbox.sandboxSessionId,
     };

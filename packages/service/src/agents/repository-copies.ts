@@ -1,7 +1,12 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
-import type { SandboxService, SandboxTarget } from "@repo/sandbox";
-import { Effect } from "effect";
+import { type SandboxService, type SandboxTarget, SandboxUnavailable } from "@repo/sandbox";
+import { Effect, Redacted } from "effect";
+import {
+  cloneConfigFile,
+  includedConfigEnv,
+  type RepositoryCredential,
+} from "./github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 
 const REPOSITORY_COPY = {
@@ -43,7 +48,10 @@ const COPY_FILE = {
   OUTCOMES: "outcomes",
   LOCK: "lock",
   DONE: "done",
+  CREDENTIALS: "credentials.gitconfig",
 } as const;
+
+const CREDENTIALS_VARIABLE = "APP_COPY_CREDENTIALS";
 
 const COPY_ENVIRONMENT = {
   GIT_TERMINAL_PROMPT: "0",
@@ -119,6 +127,16 @@ const COPY_SCRIPT = [
   `: > "$run/${COPY_FILE.DONE}"`,
 ].join("\n");
 
+const CREDENTIALS_SCRIPT = [
+  "set -eu",
+  'path="$1"',
+  `install -d -o ${AGENT_USER} -m 0755 ${REPOSITORY_COPY.RUNS} "$(dirname "$path")"`,
+  `if [ -z "$${CREDENTIALS_VARIABLE}" ]; then rm -f -- "$path"; exit 0; fi`,
+  `(umask 077 && printf '%s' "$${CREDENTIALS_VARIABLE}" > "$path.new")`,
+  `chown ${AGENT_USER} "$path.new"`,
+  'mv -f "$path.new" "$path"',
+].join("\n");
+
 const PROGRESS_SCRIPT = [
   'run="$1"',
   `for file in "$run/${COPY_FILE.OUTCOMES}"/*; do`,
@@ -134,6 +152,10 @@ const PROGRESS_SCRIPT = [
 
 function runFolder(run: string): string {
   return `${REPOSITORY_COPY.RUNS}/${run}`;
+}
+
+function credentialsPath(run: string): string {
+  return `${runFolder(run)}/${COPY_FILE.CREDENTIALS}`;
 }
 
 function manifestOf(copies: readonly RepositoryCopy[]): string {
@@ -172,20 +194,54 @@ function progressOf(printed: string): CopyProgress {
   };
 }
 
+export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(function* (
+  api: SandboxService,
+  target: SandboxTarget,
+  run: string,
+  credentials: readonly RepositoryCredential[],
+) {
+  const written = yield* api.run(target, {
+    command: "sudo",
+    args: [
+      "-n",
+      `--preserve-env=${CREDENTIALS_VARIABLE}`,
+      "bash",
+      "-c",
+      CREDENTIALS_SCRIPT,
+      "credentials",
+      credentialsPath(run),
+    ],
+    env: {
+      [CREDENTIALS_VARIABLE]:
+        credentials.length === 0 ? "" : Redacted.value(cloneConfigFile(credentials)),
+    },
+  });
+
+  if (written.exitCode !== 0) {
+    return yield* new SandboxUnavailable({
+      detail: `a copy's clone credentials were not written: ${written.stderr.trim()}`,
+    });
+  }
+});
+
 export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   api: SandboxService,
   target: SandboxTarget,
   run: string,
   copies: readonly RepositoryCopy[],
+  credentials: readonly RepositoryCredential[],
   held: CopyHeld,
   root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {
+  if (credentials.length > 0) yield* copyCredentialsWritten(api, target, run, credentials);
+
   return yield* api.start(target, {
     command: "bash",
     args: ["-c", COPY_SCRIPT, "copy", runFolder(run)],
     cwd: root,
     env: {
       ...COPY_ENVIRONMENT,
+      ...includedConfigEnv(credentialsPath(run)),
       [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,
       [MANIFEST_VARIABLE]: manifestOf(copies),
       [HELD_VARIABLE]: held,
