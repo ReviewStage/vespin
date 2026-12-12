@@ -9,7 +9,7 @@ import {
   recordingCaptionSchema,
   recordingMarkNoteSchema,
   recordingMarkSchema,
-  recordingMarksSchema,
+  recordingMarksReadSchema,
   recordingMarkTextSchema,
 } from "./recording-wire.js";
 
@@ -514,7 +514,7 @@ const recordingStopped = Schema.Struct({
       width: Schema.Int,
       height: Schema.Int,
       byteCount: Schema.Int,
-      marks: Schema.optionalKey(recordingMarksSchema),
+      marks: Schema.optionalKey(recordingMarksReadSchema),
     }),
   ),
   omitted: Schema.optionalKey(Schema.Literals(Object.values(PICTURE_OMISSION))),

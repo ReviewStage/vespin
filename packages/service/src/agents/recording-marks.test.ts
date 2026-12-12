@@ -18,6 +18,9 @@ describe("recording marks and navigation fallback", () => {
     expect(navigationStepText("http://localhost:3000/settings/billing?tab=plan")).toBe(
       "Open /settings/billing",
     );
+    expect(navigationStepText("https://example.com/reset/eyJhbGciOiJIUzI1NiJ9.payload")).toBe(
+      "Open /reset/:id",
+    );
     expect(navigationStepText("https://example.com/")).toBe("Open example.com");
     expect(navigationStepText("about:blank")).toBeUndefined();
     expect(navigationStepText("chrome://extensions")).toBeUndefined();

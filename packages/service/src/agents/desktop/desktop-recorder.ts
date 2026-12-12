@@ -72,7 +72,7 @@ const RECORDER_SCRIPT = [
   `seconds=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$capture" 2>/dev/null | awk '$1 > 0 { printf "%.1f", $1 }')`,
   `[ -n "$seconds" ] || ${failed(RECORDING_FAILURE.ENCODER)}`,
   'size=$(stat -c %s -- "$capture")',
-  'kept() { if [ -s "$dir/marks.jsonl" ] && command -v node >/dev/null 2>&1; then end "$(node --no-warnings -e "$finish_marks" "$dir" "$seconds" "$size")"; fi; end "{\\"ok\\":true,\\"seconds\\":$seconds,\\"bytes\\":$size}"; }',
+  'kept() { if [ -s "$dir/marks.jsonl" ] && command -v node >/dev/null 2>&1; then marked=$(node --no-warnings -e "$finish_marks" "$dir" "$seconds" "$size" 2>/dev/null) && [ -n "$marked" ] && end "$marked"; fi; end "{\\"ok\\":true,\\"seconds\\":$seconds,\\"bytes\\":$size}"; }',
   'if [ "$size" -le "$bytes" ]; then mv "$capture" "$out"; kept; fi',
   `for pass in ${SMALLER_PASSES.map(({ crf, height }) => `"${crf} ${height}"`).join(" ")}; do`,
   '  read -r crf height <<<"$pass"',

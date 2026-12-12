@@ -76,6 +76,7 @@ import { clampRecordingMarks } from "./recording-marks.js";
 import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
 const COMPUTER_TOOL_TIMEOUT_SECONDS = 120;
+const MAC_RECORDING_MAX_SECONDS = 120;
 
 const COMPUTER_SHOTS = {
   MODEL: { edge: 1280, quality: 0.7 },
@@ -446,7 +447,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     ...(SETTLING_ACTIONS.has(action) ? { shot: COMPUTER_SHOTS.KEPT } : undefined),
     ...(action === COMPUTER_ACTION.RECORD
       ? {
-          max_seconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS,
+          max_seconds: MAC_RECORDING_MAX_SECONDS,
           max_bytes: COMPUTER_RECORDING_BOUNDS.MAX_BYTES,
         }
       : undefined),
@@ -522,7 +523,7 @@ function answeredOutcome(
 
     const done =
       outcome.done === COMPUTER_ACTION.RECORD
-        ? { done: outcome.done, maxSeconds: COMPUTER_RECORDING_BOUNDS.MAX_SECONDS }
+        ? { done: outcome.done, maxSeconds: MAC_RECORDING_MAX_SECONDS }
         : { done: outcome.done, ...cursorOf(outcome) };
 
     return Effect.gen(function* () {

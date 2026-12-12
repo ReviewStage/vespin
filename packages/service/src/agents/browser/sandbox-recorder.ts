@@ -66,9 +66,16 @@ const pages = new Map();
 const answers = new Map();
 let ended = false;
 let next = 0;
-const recordNav = (url) => {
-  if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+const recordNav = (rawUrl) => {
+  if (typeof rawUrl !== "string" || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://"))) return;
   if (navigations.length >= MAX_RAW_NAVIGATIONS) return;
+  let url;
+  try {
+    const parsed = new URL(rawUrl);
+    url = parsed.origin + parsed.pathname;
+  } catch {
+    return;
+  }
   const last = navigations[navigations.length - 1];
   if (last && last.url === url) return;
   navigations.push({ atMs: Date.now(), url });

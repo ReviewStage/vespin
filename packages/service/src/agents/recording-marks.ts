@@ -11,6 +11,17 @@ export interface RecordingNavigation {
 
 const HTTP_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const SECRET_SEGMENT =
+  /^(?:[A-Za-z0-9_-]{24,}|(?:sk|pk|ghp|gho|ghs|glpat|xoxb|xoxp|eyJ)[A-Za-z0-9_.-]+)$/u;
+
+function sanitizePathname(pathname: string): string {
+  if (pathname === "" || pathname === "/") return "/";
+
+  return pathname
+    .split("/")
+    .map((segment) => (SECRET_SEGMENT.test(segment) ? ":id" : segment))
+    .join("/");
+}
 
 function truncateMarkText(text: string): string {
   const singleLine = text.replace(/[\r\n]+/gu, " ").trim();
@@ -31,7 +42,7 @@ export function navigationStepText(rawUrl: string): string | undefined {
 
   if (!HTTP_PROTOCOLS.has(parsed.protocol)) return undefined;
 
-  const pathname = parsed.pathname === "" ? "/" : parsed.pathname;
+  const pathname = sanitizePathname(parsed.pathname);
 
   const target = pathname === "/" && !LOCAL_HOSTS.has(parsed.hostname) ? parsed.hostname : pathname;
 
