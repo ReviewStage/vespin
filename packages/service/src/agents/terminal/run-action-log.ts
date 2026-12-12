@@ -60,7 +60,7 @@ const ALIVE_SCRIPT = [
   `  [ "$(cat "$1/${FILE.BOOT}" 2>/dev/null)" = "$(cat ${RUN_ACTION_LOG.BOOT_ID} 2>/dev/null)" ]`,
   "}",
   "alive() {",
-  `  this_boot "$1" && { [ ! -f "$1/${FILE.PID}" ] || kill -0 "$(cat "$1/${FILE.PID}")" 2>/dev/null; }`,
+  `  this_boot "$1" && { [ ! -f "$1/${FILE.PID}" ] || kill -0 "-$(cat "$1/${FILE.PID}")" 2>/dev/null; }`,
   "}",
 ].join("\n");
 
@@ -85,12 +85,19 @@ const LIST_SCRIPT = [
 
 const READ_SCRIPT = [
   STATE_SCRIPT,
-  `[ -d "$1" ] || exit ${RUN_LOG_EXIT.NO_RUN}`,
-  `size=$(wc -c < "$1/${FILE.LOG}" 2>/dev/null || echo 0)`,
-  `at=$2; [ -n "$at" ] || at=$(( size > $3 ? size - $3 : 0 ))`,
-  `[ "$at" -le "$size" ] || at=$size`,
-  `printf '%s %s %s\\n' "$at" "$(state "$1" | tr ' ' ':')" "$(cat "$1/${FILE.STARTED}")"`,
-  `tail -c +"$((at + 1))" "$1/${FILE.LOG}" 2>/dev/null | head -c "$4" | base64 | tr -d '\\n'`,
+  "for _ in 1 2 3; do",
+  `  [ -d "$1" ] || exit ${RUN_LOG_EXIT.NO_RUN}`,
+  `  run=$(cat "$1/${FILE.STARTED}" 2>/dev/null)`,
+  `  size=$(wc -c < "$1/${FILE.LOG}" 2>/dev/null || echo 0)`,
+  `  at=$2; [ -n "$at" ] || at=$(( size > $3 ? size - $3 : 0 ))`,
+  `  [ "$at" -le "$size" ] || at=$size`,
+  `  standing=$(state "$1" | tr ' ' ':')`,
+  `  data=$(tail -c +"$((at + 1))" "$1/${FILE.LOG}" 2>/dev/null | head -c "$4" | base64 | tr -d '\\n')`,
+  `  [ "$(cat "$1/${FILE.STARTED}" 2>/dev/null)" = "$run" ] || continue`,
+  `  printf '%s %s %s\\n%s' "$at" "$standing" "$run" "$data"`,
+  "  exit 0",
+  "done",
+  "exit 1",
 ].join("\n");
 
 const WRAPPER_SCRIPT = [
@@ -107,6 +114,7 @@ const WRAPPER_SCRIPT = [
   `  wait "$child"; status=$?`,
   `  kill -0 "$child" 2>/dev/null || break`,
   "done",
+  'while kill -0 "-$child" 2>/dev/null; do sleep 1 & wait $!; done',
   '[ -n "$stopped" ] || rm -f "$kept"',
   `printf '%s' "$status" > "$dir/${FILE.EXIT}"`,
 ].join("\n");
@@ -117,7 +125,10 @@ export const FOLLOWED_RUN_SCRIPT = [
   "waited=0",
   `while [ ! -f "$run/${FILE.PID}" ] && [ ! -f "$run/${FILE.EXIT}" ] && this_boot "$run" && [ "$waited" -lt 50 ]; do sleep 0.2; waited=$((waited + 1)); done`,
   `if [ -f "$run/${FILE.PID}" ] && [ ! -f "$run/${FILE.EXIT}" ] && alive "$run"; then`,
-  `  tail -c +1 -F --pid="$(cat "$run/${FILE.PID}")" "$run/${FILE.LOG}" 2>/dev/null`,
+  `  tail -c +1 -F "$run/${FILE.LOG}" 2>/dev/null &`,
+  "  follower=$!",
+  `  while [ ! -f "$run/${FILE.EXIT}" ] && alive "$run"; do sleep 0.5; done`,
+  '  sleep 0.5; kill "$follower" 2>/dev/null; wait "$follower" 2>/dev/null',
   `else cat "$run/${FILE.LOG}" 2>/dev/null`,
   "fi",
   `for _ in 1 2 3 4 5; do [ -f "$run/${FILE.EXIT}" ] && break; sleep 0.2; done`,

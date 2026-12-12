@@ -1,6 +1,6 @@
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { RUN_ACTION_OUTPUT, SANDBOX_STATE } from "@repo/features/terminal-wire";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Schedule } from "effect";
 import { Argument, Command } from "effect/cli";
 import { answer, CommandFailed, columns, note } from "../output.js";
 import { askService, session } from "../session.js";
@@ -9,10 +9,32 @@ const FOLLOW_EVERY = Duration.seconds(1);
 
 const EXIT_READS = 3;
 
+const READ_RETRY = { FIRST: Duration.millis(500), TIMES: 5 } as const;
+
+const READING = { GOING: "going", READER_GONE: "reader-gone" } as const;
+
+type Reading = (typeof READING)[keyof typeof READING];
+
 function written(bytes: Uint8Array) {
-  return Effect.callback<void>((resume) => {
-    if (process.stdout.write(bytes)) return resume(Effect.void);
-    process.stdout.once("drain", () => resume(Effect.void));
+  return Effect.callback<Reading>((resume) => {
+    const drained = () => settle(READING.GOING);
+    const failed = () => settle(READING.READER_GONE);
+
+    function settle(reading: Reading) {
+      process.stdout.off("drain", drained);
+      process.stdout.off("error", failed);
+      resume(Effect.succeed(reading));
+    }
+
+    process.stdout.once("error", failed);
+
+    if (process.stdout.write(bytes)) settle(READING.GOING);
+    else process.stdout.once("drain", drained);
+
+    return Effect.sync(() => {
+      process.stdout.off("drain", drained);
+      process.stdout.off("error", failed);
+    });
   });
 }
 
@@ -28,18 +50,28 @@ function followed(agentId: string, actionId: string) {
         id: agentId,
         action: actionId,
         ...(at === undefined ? undefined : { at: String(at) }),
-      });
+      }).pipe(
+        Effect.retry({
+          while: (failure) => failure.exit === CLI_EXIT.UNAVAILABLE,
+          times: READ_RETRY.TIMES,
+          schedule: Schedule.exponential(READ_RETRY.FIRST),
+        }),
+      );
 
       if (run !== undefined && read.run !== run) {
         yield* note("\nThe run action started again.");
         run = read.run;
         at = undefined;
+        unrecorded = 0;
         continue;
       }
 
       run = read.run;
       at = read.next;
-      yield* written(Buffer.from(read.data, "base64"));
+
+      if ((yield* written(Buffer.from(read.data, "base64"))) === READING.READER_GONE) {
+        return READING.READER_GONE;
+      }
 
       if (read.more) continue;
 
@@ -87,7 +119,9 @@ export const shellCommand = Command.make(
       yield* note(
         `Following run action ${terminalId}'s output from its last ${RUN_ACTION_OUTPUT.TAIL_BYTES / 1024} KB. Ctrl-C stops following and leaves it running.`,
       );
-      yield* note(exitWords(yield* followed(agentId, terminalId)));
+      const ended = yield* followed(agentId, terminalId);
+
+      if (ended !== READING.READER_GONE) yield* note(exitWords(ended));
     }),
 ).pipe(
   Command.withDescription(
