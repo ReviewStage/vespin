@@ -67,6 +67,7 @@ import { useExpiredServerToasts } from "./expired-server-toasts.js";
 import { FeedbackDialog } from "./feedback-dialog.js";
 import { type GitHubConnectControl, GitHubConnectProvider } from "./github-connect.js";
 import { useInboxRoute } from "./inbox-route.js";
+import { IosAppBar } from "./ios-app-bar.js";
 import { useKeyboardModality } from "./keyboard-modality.js";
 import { useLastSignIn } from "./last-sign-in.js";
 import { LinkMenu } from "./link-menu.js";
@@ -686,6 +687,7 @@ function DrawnTask({
                         <GitHubConnectProvider value={gitHubConnect}>
                           <ListedAutomations tasks={tasks}>
                             <ViewingAs />
+                            <IosAppBar />
                             <ServiceReachedByWindow>
                               <div
                                 ref={stage.ref}

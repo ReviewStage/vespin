@@ -37,6 +37,7 @@ export const IOS_APP_LINK_COMPONENTS: readonly AppLinkComponent[] = [
   },
   { "/": "/*/agent/*", comment: "An agent, under its task or its workspace." },
   { "/": "/*/task/*/page/*", comment: "A page an agent showed on a task." },
+  { "/": "/*/task/*/agent/*", comment: "An agent on a task." },
   {
     "/": "/*/task/*/*",
     exclude: true,

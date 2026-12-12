@@ -1,5 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { iosRouteRenamed } from "./ios-app-links.js";
+import { IOS_APP_LINK_COMPONENTS, iosRouteRenamed } from "./ios-app-links.js";
+
+function matchesAasaPattern(pattern: string, pathname: string): boolean {
+  const escaped = pattern.replace(/[.+?^${}()|[\]\\]/gu, "\\$&").replaceAll("*", "[^/]+");
+
+  return new RegExp(`^${escaped}$`, "u").test(pathname);
+}
+
+function aasaClaims(pathname: string): boolean {
+  for (const component of IOS_APP_LINK_COMPONENTS) {
+    if (matchesAasaPattern(component["/"], pathname)) return component.exclude !== true;
+  }
+
+  return false;
+}
+
+describe("IOS_APP_LINK_COMPONENTS", () => {
+  it("claims task-nested agent links above the task-subpath exclusion", () => {
+    const taskAgentIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/task/*/agent/*" && component.exclude !== true,
+    );
+
+    const taskExcludeIndex = IOS_APP_LINK_COMPONENTS.findIndex(
+      (component) => component["/"] === "/*/task/*/*" && component.exclude === true,
+    );
+
+    expect(taskAgentIndex).toBeGreaterThanOrEqual(0);
+    expect(taskExcludeIndex).toBeGreaterThan(taskAgentIndex);
+    expect(aasaClaims("/stage/task/13410/agent/agent-1")).toBe(true);
+    expect(aasaClaims("/stage/task/13410/versions")).toBe(false);
+  });
+});
 
 describe("iosRouteRenamed", () => {
   it.each([

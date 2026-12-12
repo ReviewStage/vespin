@@ -1,7 +1,9 @@
 import type { UnparsedWireValue } from "@repo/wire";
 import { Schema } from "effect";
+import { iosAppRouteOfAddress, iosHostConnectCode } from "./ios-app-links.js";
 import { openTargetOf } from "./open-address.js";
 import { parsedUrl } from "./parsed-url.js";
+import { PRODUCT_NAME } from "./product-name.js";
 
 export const LINK_OPEN = {
   BROWSER: "browser",
@@ -19,8 +21,11 @@ export const LINK_OPEN_LABEL = {
 
 export const OPEN_IN_MAC_APP = "Open in the Mac app";
 
+export const OPEN_IN_APP = `Open in ${PRODUCT_NAME}`;
+
 export const LINK_PLATFORM = {
   MAC: "mac",
+  IOS: "ios",
   OTHER: "other",
 } as const;
 
@@ -59,4 +64,23 @@ export function linkOpenTarget(
   const url = parsedUrl(address);
 
   return url === undefined ? undefined : openTargetOf(url.pathname, url.hash, url.search)?.appLink;
+}
+
+export function iosAppLinkTarget(platform: LinkPlatform, address: string): string | undefined {
+  if (platform !== LINK_PLATFORM.IOS) return undefined;
+  const url = parsedUrl(address);
+
+  if (url === undefined) return undefined;
+  const target = openTargetOf(url.pathname, url.hash, url.search);
+
+  if (target === undefined) return undefined;
+
+  if (
+    iosAppRouteOfAddress(target.appLink, undefined) === undefined &&
+    iosHostConnectCode(target.appLink) === undefined
+  ) {
+    return undefined;
+  }
+
+  return target.appLink;
 }

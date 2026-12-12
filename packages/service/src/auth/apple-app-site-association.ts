@@ -22,7 +22,7 @@ const ASSOCIATION_CONTENT_TYPE = "application/json";
 
 const ASSOCIATION_HEADERS = {
   "x-content-type-options": "nosniff",
-  "cache-control": "no-store",
+  "cache-control": "public, max-age=3600",
 } as const;
 
 interface AssociatedApp {

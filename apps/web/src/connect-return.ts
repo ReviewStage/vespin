@@ -6,7 +6,7 @@ import type { AuthAction } from "@repo/ui";
 import { Option, Schema } from "effect";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { browserLinkPlatform } from "./link-platform";
-import { OPEN_APP, openMacApp } from "./open-app";
+import { OPEN_APP, openNativeApp } from "./open-app";
 
 export const CONNECT_CHANNEL = "app:connect";
 
@@ -126,7 +126,7 @@ function openApp(back: ConnectReturn, platform: LinkPlatform): AuthAction | unde
     case CONNECT_RETURN.ADDRESS:
       return { label: OPEN_APP, href: back.href };
     case CONNECT_RETURN.ELSEWHERE:
-      return openMacApp(platform);
+      return openNativeApp(platform);
   }
 }
 

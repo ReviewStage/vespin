@@ -1,6 +1,6 @@
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
 import { APP_HOME_LINK } from "@repo/features/link-home";
-import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
+import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
 import {
   INVITATION_OFFER_QUERY,
   INVITATION_OFFER_REFUSAL,
@@ -253,6 +253,7 @@ function titleOf(view: View): string {
 
 const NEXT_WORDS: Record<LinkPlatform, string> = {
   [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started.`,
+  [LINK_PLATFORM.IOS]: `Taking you to ${PRODUCT_NAME} in your browser.`,
   [LINK_PLATFORM.OTHER]: `Taking you to ${PRODUCT_NAME} in your browser.`,
 };
 
@@ -289,6 +290,7 @@ function markOf(view: View): React.JSX.Element {
 
 const OPEN_ON: Record<LinkPlatform, string> = {
   [LINK_PLATFORM.MAC]: APP_HOME_LINK,
+  [LINK_PLATFORM.IOS]: WEB_APP_URL,
   [LINK_PLATFORM.OTHER]: WEB_APP_URL,
 };
 
@@ -312,6 +314,17 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
       Continue in your browser
     </ButtonLink>
   );
+
+  if (platform === LINK_PLATFORM.IOS) {
+    return (
+      <>
+        {browser}
+        <ButtonLink href={APP_HOME_LINK} variant={BUTTON_VARIANT.OUTLINE}>
+          {OPEN_IN_APP}
+        </ButtonLink>
+      </>
+    );
+  }
 
   if (platform !== LINK_PLATFORM.MAC) return browser;
 
