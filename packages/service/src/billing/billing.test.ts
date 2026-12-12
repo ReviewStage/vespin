@@ -24,6 +24,7 @@ import { USAGE_KIND } from "@repo/database/usage-vocabulary";
 import { AGENT_KIND, CHECK_SUMMARY, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
 import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
+import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq, inArray } from "drizzle-orm";
@@ -508,6 +509,52 @@ it.layer(getTestDB())("a workspace's billing", (it) => {
           reaching.rows.map((row) => row.userId),
           [member],
         );
+
+        yield* ranTurn(owner, "gpt-6-astra");
+
+        const openai = yield* billingTokens(owner, acme, {
+          provider: MODEL_PROVIDER.OPENAI,
+        }).pipe(Effect.provide(catalog));
+
+        expect({
+          rows: openai.rows.map((row) => [row.userId, row.model]),
+          days: openai.days.map((row) => [row.userId, row.model, row.tokens]),
+          repositories: openai.repositories,
+          sources: openai.sources?.map((row) => [row.source, row.inputTokens]),
+          agents: openai.agents.map((row) => row.userId),
+        }).toEqual({
+          rows: [[owner, "gpt-6-astra"]],
+          days: [[owner, "gpt-6-astra", 1_100]],
+          repositories: [
+            {
+              repository: "acme/api",
+              inputTokens: 1_000,
+              outputTokens: 100,
+              cachedInputTokens: 0,
+            },
+          ],
+          sources: [[BILLING_TOKEN_SOURCE.INTERACTIVE, 1_000]],
+          agents: [owner],
+        });
+
+        const none = yield* billingTokens(owner, acme, {
+          userId: member,
+          provider: MODEL_PROVIDER.OPENAI,
+        }).pipe(Effect.provide(catalog));
+
+        expect({
+          rows: none.rows,
+          days: none.days,
+          repositories: none.repositories,
+          sources: none.sources,
+          agents: none.agents,
+        }).toEqual({
+          rows: [],
+          days: [],
+          repositories: [],
+          sources: [],
+          agents: [],
+        });
       }),
   );
 

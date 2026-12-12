@@ -14,6 +14,7 @@ import {
   steppedRange,
 } from "@repo/features/day-range";
 import { modelLabel } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { formatCompact, formatCount, formatPercent, formatUsd } from "@repo/features/number-format";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -47,6 +48,7 @@ import {
   formatUsdTick,
   MICRO_USD_PER_USD,
   MINUTES_PER_HOUR,
+  matchesProvider,
   sumListPriceMicroUsd,
 } from "./usage-format.js";
 import { defaultUsageRange, UsageRangePicker, usageToday } from "./usage-range.js";
@@ -84,9 +86,12 @@ const WORDS = {
   NO_PRICED_IN_RANGE: "No API list-price estimates for these models.",
   NO_SANDBOX_IN_RANGE: "No cloud sandbox hours in these days.",
   SHOW_EVERYONE: "Show everyone",
+  SHOW_ALL_PROVIDERS: "Show all providers",
+  RESET_FILTERS: "Reset filters",
   TOKENS: "Tokens",
   API_VALUE: "Est. API value",
   API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
+  ALL_PROVIDERS_SCOPE: "all providers",
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
   SANDBOX_HOURS: "Cloud sandbox hours",
@@ -130,6 +135,7 @@ interface PriorFigures {
 interface Overview {
   readonly shown: RangeFigures;
   readonly prior: PriorFigures;
+  readonly providerFiltered: boolean;
 }
 
 function answerRange(answer: { from: string; to: string }): DayRange {
@@ -151,9 +157,12 @@ function figuresOf(
   tokens: BillingTokensAnswer,
   activity: BillingActivityAnswer | undefined,
   member: string | undefined,
+  provider: ModelProvider | undefined,
 ): RangeFigures {
-  const rows =
-    member === undefined ? tokens.rows : tokens.rows.filter((row) => row.userId === member);
+  const rows = tokens.rows.filter(
+    (row) =>
+      (member === undefined || row.userId === member) && matchesProvider(row.model, provider),
+  );
 
   const sandboxDays =
     tokens.sandboxDays === undefined
@@ -234,6 +243,15 @@ function shownCount(value: number | undefined): string {
   return value === undefined ? WORDS.UNKNOWN : formatCount(value);
 }
 
+function activityHint(
+  overview: Overview,
+  pick: (figures: RangeFigures) => number | undefined,
+): string {
+  const hint = againstPrior(overview, pick);
+
+  return overview.providerFiltered ? `${hint} · ${WORDS.ALL_PROVIDERS_SCOPE}` : hint;
+}
+
 const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
   {
     key: "tokens",
@@ -262,13 +280,13 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     key: "agents",
     label: () => WORDS.AGENTS_STARTED,
     value: (overview) => shownCount(overview.shown.activity?.agentsStarted),
-    hint: (overview) => againstPrior(overview, (figures) => figures.activity?.agentsStarted),
+    hint: (overview) => activityHint(overview, (figures) => figures.activity?.agentsStarted),
   },
   {
     key: "merged",
     label: () => WORDS.PULL_REQUESTS_MERGED,
     value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
-    hint: (overview) => againstPrior(overview, (figures) => figures.activity?.pullRequestsMerged),
+    hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
   },
   {
     key: "sandbox-hours",
@@ -279,12 +297,23 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
   },
 ];
 
-function overviewCaption(range: DayRange, memberName: string | undefined): ReactNode {
-  if (memberName === undefined) return WORDS.caption(range);
+function overviewCaption(
+  range: DayRange,
+  memberName: string | undefined,
+  providerName: string | undefined,
+): ReactNode {
+  if (memberName === undefined && providerName === undefined) return WORDS.caption(range);
 
   return (
     <>
-      {WORDS.caption(range)} · <ReplayMask>{memberName}</ReplayMask>
+      {WORDS.caption(range)}
+      {memberName === undefined ? null : (
+        <>
+          {" · "}
+          <ReplayMask>{memberName}</ReplayMask>
+        </>
+      )}
+      {providerName === undefined ? null : ` · ${providerName}`}
     </>
   );
 }
@@ -316,6 +345,7 @@ function usePriorFigures(
   answer: BillingTokensAnswer | undefined,
   manages: boolean,
   member: string | undefined,
+  provider: ModelProvider | undefined,
 ): PriorFigures {
   const range = answer === undefined ? undefined : steppedRange(answerRange(answer), -1);
 
@@ -327,7 +357,7 @@ function usePriorFigures(
   const queryRange = range ?? { from: "1970-01-01", to: "1970-01-01" };
 
   const tokens = useQuery({
-    ...billingTokensQuery(workspaceId, queryRange, manages, member),
+    ...billingTokensQuery(workspaceId, queryRange, manages, member, provider),
     enabled: offered,
   });
 
@@ -358,7 +388,8 @@ function usePriorFigures(
 
   return {
     range,
-    figures: tokensRead === undefined ? undefined : figuresOf(tokensRead, activityRead, member),
+    figures:
+      tokensRead === undefined ? undefined : figuresOf(tokensRead, activityRead, member, provider),
     settled,
   };
 }
@@ -402,12 +433,16 @@ function TokensByDay({
   answer,
   member,
   memberName,
-  onResetMember,
+  provider,
+  providerName,
+  onResetFilters,
 }: {
   answer: BillingTokensAnswer | undefined;
   member: string | undefined;
   memberName: string | undefined;
-  onResetMember?: (() => void) | undefined;
+  provider: ModelProvider | undefined;
+  providerName: string | undefined;
+  onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
   const [metric, setMetric] = useState<DailyMetric>(DAILY_METRIC.TOKENS);
 
@@ -419,11 +454,15 @@ function TokensByDay({
 
   const activeMetric = offeredMetrics.includes(metric) ? metric : DAILY_METRIC.TOKENS;
 
-  const days =
-    member === undefined ? answer.days : answer.days.filter((row) => row.userId === member);
+  const days = answer.days.filter(
+    (row) =>
+      (member === undefined || row.userId === member) && matchesProvider(row.model, provider),
+  );
 
-  const rows =
-    member === undefined ? answer.rows : answer.rows.filter((row) => row.userId === member);
+  const rows = answer.rows.filter(
+    (row) =>
+      (member === undefined || row.userId === member) && matchesProvider(row.model, provider),
+  );
 
   const sandboxDays =
     member === undefined
@@ -453,21 +492,30 @@ function TokensByDay({
               : [{ day: row.day, key: row.model, value: row.tokens * rate }];
           });
 
-  const isEmptyMember =
-    memberName !== undefined &&
-    (activeMetric === DAILY_METRIC.SANDBOX_HOURS ? !hasSandbox : !hasTokens);
+  const filtered = memberName !== undefined || providerName !== undefined;
+  const isSandbox = activeMetric === DAILY_METRIC.SANDBOX_HOURS;
 
-  const emptyWords: ReactNode = isEmptyMember ? (
-    activeMetric === DAILY_METRIC.SANDBOX_HOURS ? (
+  const isFilteredEmpty = isSandbox
+    ? memberName !== undefined && !hasSandbox
+    : !hasTokens && filtered;
+
+  const emptyWords: ReactNode = isFilteredEmpty ? (
+    isSandbox ? (
       <>
         No cloud sandbox hours for <ReplayMask>{memberName}</ReplayMask> in these days.
       </>
-    ) : (
+    ) : memberName !== undefined && providerName !== undefined ? (
+      <>
+        No {providerName} usage for <ReplayMask>{memberName}</ReplayMask> in these days.
+      </>
+    ) : memberName !== undefined ? (
       <>
         No usage for <ReplayMask>{memberName}</ReplayMask> in these days.
       </>
+    ) : (
+      `No ${providerName} usage in these days.`
     )
-  ) : activeMetric === DAILY_METRIC.SANDBOX_HOURS ? (
+  ) : isSandbox ? (
     WORDS.NO_SANDBOX_IN_RANGE
   ) : activeMetric === DAILY_METRIC.API_VALUE && hasTokens ? (
     WORDS.NO_PRICED_IN_RANGE
@@ -475,10 +523,18 @@ function TokensByDay({
     WORDS.NONE_IN_RANGE
   );
 
+  const resetLabel = isSandbox
+    ? WORDS.SHOW_EVERYONE
+    : memberName !== undefined && providerName !== undefined
+      ? WORDS.RESET_FILTERS
+      : memberName !== undefined
+        ? WORDS.SHOW_EVERYONE
+        : WORDS.SHOW_ALL_PROVIDERS;
+
   const emptyAction =
-    isEmptyMember && onResetMember !== undefined ? (
-      <Button variant={BUTTON_VARIANT.SUBTLE} size={BUTTON_SIZE.COMPACT} onClick={onResetMember}>
-        {WORDS.SHOW_EVERYONE}
+    isFilteredEmpty && onResetFilters !== undefined ? (
+      <Button variant={BUTTON_VARIANT.SUBTLE} size={BUTTON_SIZE.COMPACT} onClick={onResetFilters}>
+        {resetLabel}
       </Button>
     ) : undefined;
 
@@ -554,10 +610,11 @@ function useOverview(
   answer: BillingTokensAnswer | undefined,
   manages: boolean,
   member: string | undefined,
+  provider: ModelProvider | undefined,
 ): Overview | undefined {
   const read = answer === undefined ? undefined : answerRange(answer);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
-  const prior = usePriorFigures(workspaceId, answer, manages, member);
+  const prior = usePriorFigures(workspaceId, answer, manages, member, provider);
 
   const activityRead =
     read !== undefined && activity.data !== undefined && sameRange(answerRange(activity.data), read)
@@ -567,7 +624,11 @@ function useOverview(
   const activitySettled = activityRead !== undefined || activity.isError;
 
   return answer !== undefined && activitySettled && prior.settled
-    ? { shown: figuresOf(answer, activityRead, member), prior }
+    ? {
+        shown: figuresOf(answer, activityRead, member, provider),
+        prior,
+        providerFiltered: provider !== undefined,
+      }
     : undefined;
 }
 
@@ -584,7 +645,7 @@ function MemberTiles({
   manages: boolean;
   userId: string;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, userId);
+  const overview = useOverview(workspaceId, range, answer, manages, userId, undefined);
 
   return (
     <ReplayMask>
@@ -624,9 +685,11 @@ export function UsageOverview({
   manages,
   member,
   memberName,
+  provider,
+  providerName,
   filter,
   onRange,
-  onResetMember,
+  onResetFilters,
 }: {
   workspaceId: string;
   range: DayRange;
@@ -635,24 +698,32 @@ export function UsageOverview({
   manages: boolean;
   member?: string | undefined;
   memberName?: string | undefined;
+  provider?: ModelProvider | undefined;
+  providerName?: string | undefined;
   filter?: ReactNode;
   onRange: (range: DayRange) => void;
-  onResetMember?: (() => void) | undefined;
+  onResetFilters?: (() => void) | undefined;
 }): React.JSX.Element {
-  const overview = useOverview(workspaceId, range, answer, manages, member);
+  const overview = useOverview(workspaceId, range, answer, manages, member, provider);
 
   return (
     <>
       <OverviewTiles
         overview={overview}
-        caption={overviewCaption(answer === undefined ? range : answerRange(answer), memberName)}
+        caption={overviewCaption(
+          answer === undefined ? range : answerRange(answer),
+          memberName,
+          providerName,
+        )}
         action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
       />
       <TokensByDay
         answer={answer}
         member={member}
         memberName={memberName}
-        onResetMember={onResetMember}
+        provider={provider}
+        providerName={providerName}
+        onResetFilters={onResetFilters}
       />
     </>
   );

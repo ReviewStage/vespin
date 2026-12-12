@@ -1,5 +1,6 @@
 import { literalsReadingUnknown } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import { modelProviderSchema } from "./models-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
 export const BILLING_USAGE_KIND = { SANDBOX_SESSION: "sandbox_session" } as const;
@@ -10,6 +11,7 @@ export const BILLING_QUERY = {
   FROM: "from",
   TO: "to",
   USER_ID: "userId",
+  PROVIDER: "provider",
 } as const;
 
 export const BILLING_RANGE_MAX_DAYS = 90;
@@ -60,6 +62,7 @@ export const billingRangeRequestSchema = EffectSchema.Struct({
   [BILLING_QUERY.FROM]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.TO]: EffectSchema.optionalKey(billingDaySchema),
   [BILLING_QUERY.USER_ID]: EffectSchema.optionalKey(EffectSchema.String),
+  [BILLING_QUERY.PROVIDER]: EffectSchema.optionalKey(modelProviderSchema),
 });
 
 export type BillingRangeRequest = typeof billingRangeRequestSchema.Type;

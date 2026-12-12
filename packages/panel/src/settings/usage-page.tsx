@@ -1,4 +1,5 @@
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { loadingWords } from "@repo/features/words";
 import { managesWorkspace } from "@repo/features/workspace-role";
@@ -7,6 +8,7 @@ import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   CHIP_WIDTH,
   GAP,
+  HarnessMark,
   Inline,
   POPOVER_ALIGN,
   POPOVER_WIDTH,
@@ -32,6 +34,22 @@ import { UsageTokenBreakdown } from "./usage-token-breakdown.js";
 
 const ALL_MEMBERS = "";
 
+const ALL_PROVIDERS = "";
+
+const PROVIDER_ORDER: readonly ModelProvider[] = [
+  MODEL_PROVIDER.ANTHROPIC,
+  MODEL_PROVIDER.OPENAI,
+  MODEL_PROVIDER.GOOGLE,
+  MODEL_PROVIDER.CURSOR,
+];
+
+const PROVIDER_LABEL = {
+  [MODEL_PROVIDER.ANTHROPIC]: "Anthropic",
+  [MODEL_PROVIDER.OPENAI]: "OpenAI",
+  [MODEL_PROVIDER.GOOGLE]: "Google",
+  [MODEL_PROVIDER.CURSOR]: "Cursor",
+} as const satisfies Record<ModelProvider, string>;
+
 const WORDS = {
   READING: "usage",
   FORMER: "Former member",
@@ -39,6 +57,10 @@ const WORDS = {
   ALL_MEMBERS: "All members",
   SEARCH_MEMBERS: "Search members",
   NO_MEMBERS_MATCH: "No members match",
+  PROVIDER: "Provider",
+  ALL_PROVIDERS: "All providers",
+  SEARCH_PROVIDERS: "Search providers",
+  NO_PROVIDERS_MATCH: "No providers match",
   MEMBERS_READ_FAILED: "Members could not be read, so usage by member is left out.",
   TOKENS_READ_FAILED: "Tokens could not be read.",
 } as const;
@@ -97,6 +119,43 @@ function UsageMemberPicker({
   );
 }
 
+function UsageProviderPicker({
+  provider,
+  onProvider,
+}: {
+  provider: ModelProvider | undefined;
+  onProvider: (provider: ModelProvider | undefined) => void;
+}): React.JSX.Element {
+  return (
+    <Picker
+      label={WORDS.PROVIDER}
+      value={provider ?? ALL_PROVIDERS}
+      valueLabel={provider === undefined ? WORDS.ALL_PROVIDERS : PROVIDER_LABEL[provider]}
+      valueIcon={provider === undefined ? undefined : <HarnessMark provider={provider} />}
+      width={CHIP_WIDTH.AUTO}
+      align={POPOVER_ALIGN.END}
+      menuWidth={POPOVER_WIDTH.REGULAR}
+      placeholder={WORDS.SEARCH_PROVIDERS}
+      noMatch={WORDS.NO_PROVIDERS_MATCH}
+      replayUnmasked
+      rows={[
+        {
+          id: ALL_PROVIDERS,
+          label: WORDS.ALL_PROVIDERS,
+        },
+        ...PROVIDER_ORDER.map((each) => ({
+          id: each,
+          label: PROVIDER_LABEL[each],
+          icon: <HarnessMark provider={each} />,
+        })),
+      ]}
+      onPick={(id) =>
+        onProvider(id === ALL_PROVIDERS ? undefined : PROVIDER_ORDER.find((each) => each === id))
+      }
+    />
+  );
+}
+
 function TokenSections({
   workspaceId,
   workspaceStep,
@@ -113,17 +172,28 @@ function TokenSections({
   const [today] = useState(usageToday);
   const [range, setRange] = useState(() => defaultUsageRange(today));
   const [member, setMember] = useState<string | undefined>(undefined);
+  const [provider, setProvider] = useState<ModelProvider | undefined>(undefined);
 
   const selected =
     manages && member !== undefined ? members?.find((each) => each.userId === member) : undefined;
 
   const activeMember = selected?.userId;
-  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages, activeMember));
+  const providerName = provider === undefined ? undefined : PROVIDER_LABEL[provider];
+  const tokens = useQuery(billingTokensQuery(workspaceId, range, manages, activeMember, provider));
 
-  const filter =
-    manages && members !== undefined && members.length > 0 ? (
-      <UsageMemberPicker members={members} member={activeMember} onMember={setMember} />
-    ) : undefined;
+  const resetFilters = () => {
+    setMember(undefined);
+    setProvider(undefined);
+  };
+
+  const filter = (
+    <>
+      {manages && members !== undefined && members.length > 0 ? (
+        <UsageMemberPicker members={members} member={activeMember} onMember={setMember} />
+      ) : null}
+      <UsageProviderPicker provider={provider} onProvider={setProvider} />
+    </>
+  );
 
   if (tokens.data === undefined && tokens.isError) {
     return (
@@ -131,14 +201,10 @@ function TokenSections({
         <SettingsSection
           {...settingsSectionHead(SECTION.USAGE_OVERVIEW)}
           action={
-            filter === undefined ? (
+            <Inline gap={GAP.CONTROL}>
+              {filter}
               <UsageRangePicker range={range} today={today} onRange={setRange} />
-            ) : (
-              <Inline gap={GAP.CONTROL}>
-                {filter}
-                <UsageRangePicker range={range} today={today} onRange={setRange} />
-              </Inline>
-            )
+            </Inline>
           }
         >
           <ReadFailed
@@ -168,9 +234,11 @@ function TokenSections({
         manages={manages}
         member={activeMember}
         memberName={selected?.name}
+        provider={provider}
+        providerName={providerName}
         filter={filter}
         onRange={setRange}
-        onResetMember={() => setMember(undefined)}
+        onResetFilters={resetFilters}
       />
       <UsageTokenBreakdown
         workspaceId={workspaceId}
@@ -179,9 +247,11 @@ function TokenSections({
         manages={manages}
         member={activeMember}
         memberName={selected?.name}
+        provider={provider}
+        providerName={providerName}
         answer={tokens.data}
         nameOf={nameOf}
-        onResetMember={() => setMember(undefined)}
+        onResetFilters={resetFilters}
       />
       <UsageActivitySection
         workspaceId={workspaceId}

@@ -6,6 +6,8 @@ import {
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
+import { MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import {
   WORKSPACE_ROLE,
   type Workspace,
@@ -56,7 +58,12 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function tokensAnswer(from: string, to: string, userId: string | undefined): BillingTokensAnswer {
+function tokensAnswer(
+  from: string,
+  to: string,
+  userId: string | undefined,
+  provider?: ModelProvider | undefined,
+): BillingTokensAnswer {
   const allRows: BillingTokensAnswer["rows"] = [
     {
       userId: "user-maya",
@@ -82,8 +89,15 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
     },
   ];
 
-  const rows = userId === undefined ? allRows : allRows.filter((row) => row.userId === userId);
+  const rows = allRows.filter(
+    (row) =>
+      (userId === undefined || row.userId === userId) &&
+      (provider === undefined ||
+        (row.model !== null && providerOf(catalogIdOf(row.model)) === provider)),
+  );
+
   const empty = rows.length === 0;
+  const onlyTheo = !empty && rows.every((row) => row.userId === "user-theo");
 
   return {
     month: to.slice(0, 7),
@@ -134,7 +148,7 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
           ],
     repositories: empty
       ? []
-      : userId === "user-theo"
+      : onlyTheo
         ? [
             {
               repository: "acme/api",
@@ -153,7 +167,7 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
           ],
     sources: empty
       ? []
-      : userId === "user-theo"
+      : onlyTheo
         ? [
             {
               source: BILLING_TOKEN_SOURCE.AUTOMATION,
@@ -192,7 +206,7 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
           ],
     agents: empty
       ? []
-      : userId === "user-theo"
+      : onlyTheo
         ? [
             {
               agentId: "agent-theo",
@@ -252,15 +266,22 @@ function activityAnswer(
 }
 
 function mountUsage(workspace: Workspace) {
-  const asked: { kind: string; userId: string | undefined }[] = [];
+  const asked: {
+    kind: string;
+    userId: string | undefined;
+    provider?: ModelProvider | undefined;
+  }[] = [];
 
   fakeActs({
     act: (request: AnyAct): Promise<FakeActAnswer> => {
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS) {
-        const { from = "2026-11-01", to = "2026-11-30", userId } = request.payload;
-        asked.push({ kind: request.kind, userId });
+        const { from = "2026-11-01", to = "2026-11-30", userId, provider } = request.payload;
+        asked.push({ kind: request.kind, userId, provider });
 
-        return Promise.resolve({ status: FAKE_ANSWER.DONE, value: tokensAnswer(from, to, userId) });
+        return Promise.resolve({
+          status: FAKE_ANSWER.DONE,
+          value: tokensAnswer(from, to, userId, provider),
+        });
       }
 
       if (request.kind === ACT_KIND.WORKSPACE_BILLING_ACTIVITY) {
@@ -354,7 +375,7 @@ test("a manager filters Overview, Breakdown, and Activity by person and hides th
   ).toBe(true);
 });
 
-test("a non-manager member sees no person filter", async () => {
+test("a non-manager member sees the provider filter but no person filter", async () => {
   const { container } = mountUsage({ ...ACME, role: WORKSPACE_ROLE.MEMBER });
 
   await vi.waitFor(() => {
@@ -362,6 +383,98 @@ test("a non-manager member sees no person filter", async () => {
   });
 
   expect(container.querySelector('button[aria-label^="Person:"]')).toBeNull();
+  expect(container.querySelector('button[aria-label="Provider: All providers"]')).not.toBeNull();
+});
+
+test("filters Overview, caption, and Breakdown by provider and resets empty filtered states", async () => {
+  const { container, asked } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("60K");
+    expect(container.textContent).toContain("Opus 5.5");
+    expect(container.textContent).toContain("GPT 6 Astra");
+  });
+
+  const providerPicker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Provider: All providers"]',
+  );
+
+  expect(providerPicker).not.toBeNull();
+  act(() => providerPicker?.click());
+
+  const openaiOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("OpenAI"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => openaiOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("10K");
+    expect(container.textContent).toContain("· OpenAI");
+    expect(container.textContent).toContain("· all providers");
+    expect(container.textContent).toContain("GPT 6 Astra");
+    expect(container.textContent).not.toContain("Opus 5.5");
+  });
+
+  expect(
+    asked.some(
+      (request) =>
+        request.kind === ACT_KIND.WORKSPACE_BILLING_TOKENS &&
+        request.provider === MODEL_PROVIDER.OPENAI,
+    ),
+  ).toBe(true);
+
+  const memberTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Member",
+  );
+
+  expect(memberTab).toBeDefined();
+  act(() => memberTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Theo Lindqvist");
+    expect(container.textContent).not.toContain("Maya Okafor");
+  });
+
+  const openaiPicker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Provider: OpenAI"]',
+  );
+
+  act(() => openaiPicker?.click());
+
+  const googleOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Google"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => googleOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("No Google usage in these days");
+  });
+
+  const resetButton = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Show all providers",
+  );
+
+  expect(resetButton).toBeDefined();
+  act(() => resetButton?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("60K");
+    expect(container.textContent).toContain("Maya Okafor");
+  });
 });
 
 test("shows the Source breakdown tab and updates it when filtered by person", async () => {

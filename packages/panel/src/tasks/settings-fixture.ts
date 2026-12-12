@@ -49,7 +49,8 @@ import {
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import type { MemorySummary } from "@repo/features/memory-wire";
-import { type CatalogModel, MODEL_PROVIDER } from "@repo/features/models-wire";
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
+import { type CatalogModel, MODEL_PROVIDER, type ModelProvider } from "@repo/features/models-wire";
 import { FIRST_PARTY_OAUTH_CLIENT_ID } from "@repo/features/oauth-client-ids";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_STATUS } from "@repo/features/provider-key-wire";
@@ -1042,7 +1043,11 @@ function stagedSandboxDays(
   });
 }
 
-function stagedTokensAnswer(range: DayRange, member: string | undefined): BillingTokensAnswer {
+function stagedTokensAnswer(
+  range: DayRange,
+  member: string | undefined,
+  provider: ModelProvider | undefined,
+): BillingTokensAnswer {
   const days = rangeDays(range);
   const scale = rangeScale(days);
 
@@ -1054,7 +1059,11 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
       row.listPriceMicroUsd === null ? null : Math.round(row.listPriceMicroUsd * scale),
   }));
 
-  const rows = member === undefined ? allRows : allRows.filter((row) => row.userId === member);
+  const rows = allRows.filter(
+    (row) =>
+      (member === undefined || row.userId === member) &&
+      (provider === undefined || providerOf(catalogIdOf(row.model)) === provider),
+  );
 
   const sumRows = (list: typeof allRows) => ({
     inputTokens: list.reduce((sum, row) => sum + row.inputTokens, 0),
@@ -1067,7 +1076,12 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
   const hasTokens = total.inputTokens + total.outputTokens > 0;
   const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
   const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
-  const memberShare = member === undefined ? 1 : totalTurns / Math.max(1, allTurns);
+
+  const filterShare =
+    member === undefined && provider === undefined ? 1 : totalTurns / Math.max(1, allTurns);
+
+  const activeUsers = new Set(rows.map((row) => row.userId));
+  const agentBase = provider === undefined ? allTotal : total;
 
   return {
     month: range.to.slice(0, 7),
@@ -1086,24 +1100,26 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
     sources: hasTokens
       ? STAGED_TOKEN_SOURCE_SHARES.map(({ source, share, agents }) => ({
           source,
-          agents: Math.max(1, Math.round(agents * scale * memberShare)),
+          agents: Math.max(1, Math.round(agents * scale * filterShare)),
           turns: Math.max(1, Math.round(totalTurns * share)),
           ...scaledCounts(total, share),
         }))
       : [],
-    agents: STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
-      member !== undefined && person.userId !== member
-        ? []
-        : [
-            {
-              agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-              title,
-              repository,
-              userId: person.userId,
-              ...scaledCounts(allTotal, share),
-            },
-          ],
-    ),
+    agents: !hasTokens
+      ? []
+      : STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+          (member !== undefined && person.userId !== member) || !activeUsers.has(person.userId)
+            ? []
+            : [
+                {
+                  agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+                  title,
+                  repository,
+                  userId: person.userId,
+                  ...scaledCounts(agentBase, share),
+                },
+              ],
+        ),
     rows,
   };
 }
@@ -1541,7 +1557,7 @@ const ANSWERS: StagedAnswers = {
     ],
   }),
   [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
-    stagedTokensAnswer(stagedRange(asked), asked.userId),
+    stagedTokensAnswer(stagedRange(asked), asked.userId, asked.provider),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,
