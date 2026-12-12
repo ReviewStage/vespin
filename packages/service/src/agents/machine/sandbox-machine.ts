@@ -1437,7 +1437,7 @@ function machineOver(
         if (Exit.isFailure(readyExit)) return yield* Effect.failCause(readyExit.cause);
 
         const commandId = yield* api
-          .start(launch.name, {
+          .start(place, {
             user: AGENT_USER,
             command: "node",
             args: [RUNNER_SCRIPT],
