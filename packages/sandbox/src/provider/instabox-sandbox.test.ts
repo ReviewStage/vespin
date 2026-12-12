@@ -1,0 +1,88 @@
+import { assert, it } from "@effect/vitest";
+import { SANDBOX_PROVIDER } from "@repo/wire";
+import { Duration, Effect, Option, Schema } from "effect";
+import { afterEach, vi } from "vitest";
+import { sandboxRegistry } from "../registry.js";
+import { cloudSandboxEntries } from "./sandbox-provider.js";
+
+const MACHINE_ID = "m_fixture";
+
+const PLAN_VCPUS = 2;
+
+const CREATE_ASK = {
+  label: "agent-sandbox-fixture",
+  from: { blank: true },
+  tags: {},
+  env: {},
+  vcpus: 4,
+} as const;
+
+const MACHINE = {
+  id: MACHINE_ID,
+  name: CREATE_ASK.label,
+  metadata: {},
+  createdAt: "2026-12-09T00:00:00.000Z",
+  state: "running",
+  template: { id: "agent-browser" },
+  spec: { vcpus: PLAN_VCPUS, memMiB: 4096, persistentDiskGiB: 10 },
+} as const;
+
+const sizedBody = Schema.decodeUnknownOption(
+  Schema.Union([Schema.Struct({ vcpus: Schema.Number }), Schema.Struct({ memMiB: Schema.Number })]),
+);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+function answered(status: number, json: string) {
+  return new Response(json, {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function hostedInstabox(url: URL, init: RequestInit | undefined): Response {
+  if (url.pathname === "/v1/templates")
+    return answered(200, JSON.stringify({ templates: [{ id: "agent-browser" }] }));
+
+  if (url.pathname === "/v1/machines" && init?.method === "POST") {
+    return Option.isSome(sizedBody(JSON.parse(String(init.body))))
+      ? answered(
+          400,
+          JSON.stringify({ error: { code: "spec_not_allowed", message: "not on this plan" } }),
+        )
+      : answered(
+          200,
+          JSON.stringify({ id: "op_fixture", state: "succeeded", machineId: MACHINE_ID }),
+        );
+  }
+
+  if (url.pathname === `/v1/machines/${MACHINE_ID}`) return answered(200, JSON.stringify(MACHINE));
+
+  return answered(404, JSON.stringify({ error: { code: "not_found", message: "no such route" } }));
+}
+
+it.effect("a sized create on hosted Instabox opens a box of the plan's size", () =>
+  Effect.gen(function* () {
+    vi.stubEnv("INSTABOX_API_KEY", "fixture-key");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) =>
+      hostedInstabox(new URL(input instanceof Request ? input.url : String(input)), init),
+    );
+
+    const registry = sandboxRegistry(yield* cloudSandboxEntries, {
+      deploymentDefault: undefined,
+      unextendedCap: Duration.minutes(5),
+    });
+
+    const sandbox = yield* registry.cloud(SANDBOX_PROVIDER.INSTABOX);
+
+    const opened = yield* sandbox.create(CREATE_ASK);
+
+    assert.deepEqual(
+      { name: opened.name, vcpus: opened.vcpus },
+      { name: MACHINE_ID, vcpus: PLAN_VCPUS },
+    );
+  }),
+);

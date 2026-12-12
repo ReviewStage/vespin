@@ -10,6 +10,7 @@ import {
   computeSandbox,
   type SandboxSessionReader,
   type SnapshotCreatedReader,
+  type SandboxVcpusReader,
 } from "./compute-sandbox.js";
 import type { SandboxService } from "./sandbox.js";
 import {
@@ -61,6 +62,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly vcpus: number;
   readonly sessionOf?: SandboxSessionReader;
   readonly snapshotCreated?: SnapshotCreatedReader;
+  readonly vcpusOf?: SandboxVcpusReader;
 }
 
 export interface SandboxServiceEntry extends SandboxEntryTerms {
@@ -117,6 +119,7 @@ function openedOver(
     vcpus: entry.vcpus,
     sessionOf: entry.sessionOf,
     snapshotCreated: entry.snapshotCreated,
+    vcpusOf: entry.vcpusOf,
     putAway: entry.putAway,
   });
 }

@@ -11,6 +11,7 @@ import { Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
 import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
+import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
 
@@ -25,6 +26,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   vcpus: 2,
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
+  vcpusOf: vercelVcpusOf,
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
@@ -35,6 +37,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   open: () => sail({}),
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 2,
+  vcpusOf: sailVcpusOf,
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
@@ -45,6 +48,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   open: () => instabox({}),
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: 4,
+  vcpusOf: instaboxVcpusOf,
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
