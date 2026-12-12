@@ -6,6 +6,7 @@ import type {
   DetachedCommandAsk,
   ListedSandbox,
   OpenedSandbox,
+  PutAway,
   SandboxCapabilities,
   SandboxCreate,
   SandboxError,
@@ -15,6 +16,7 @@ import type {
   SandboxIds,
   SandboxRoute,
   SandboxTarget,
+  SandboxUnsupported,
 } from "./vocabulary.js";
 
 export interface SandboxService {
@@ -24,11 +26,13 @@ export interface SandboxService {
   readonly defaultVcpus: number;
   readonly untouchedLifetime: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
+  readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
   ) => Effect.Effect<SandboxGotOrCreated, SandboxError>;
+  readonly resume: (name: string) => Effect.Effect<OpenedSandbox | undefined, SandboxError>;
   readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
   readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
   readonly route: (

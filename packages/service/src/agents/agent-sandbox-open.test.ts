@@ -13,7 +13,14 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_IDS, SANDBOX_STATUS, SandboxRegistry, type SandboxService } from "@repo/sandbox";
+import {
+  PUT_AWAY,
+  SANDBOX_IDS,
+  SANDBOX_STATUS,
+  SandboxRegistry,
+  type SandboxService,
+  SandboxUnavailable,
+} from "@repo/sandbox";
 import {
   MEMORY_CALL,
   type MemorySandbox,
@@ -34,7 +41,7 @@ import {
   reopenedOf,
   settledSandboxName,
 } from "./agent-sandbox-open.js";
-import { AgentImage } from "./coder-host/agent-image.js";
+import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 
 const PRODUCTION = memorySandbox().service;
 
@@ -68,7 +75,17 @@ const forkedFrom = (sourceId: string, snapshot: string) =>
     return fork;
   });
 
-const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
+const NO_BASE_IMAGE: AgentImageService = {
+  ...fixtureAgentImage(),
+  fromBase: () => () =>
+    Effect.fail(new SandboxUnavailable({ retryable: false, detail: "no base image" })),
+};
+
+const reopened = (
+  sandboxes: MemorySandbox,
+  sessionId: string,
+  image: AgentImageService = fixtureAgentImage(),
+) =>
   Effect.gen(function* () {
     const standing = yield* agentSandboxOf(sandboxes.service, sessionId);
     assert.ok(standing !== undefined);
@@ -78,7 +95,7 @@ const reopened = (sandboxes: MemorySandbox, sessionId: string) =>
     return sandbox;
   }).pipe(
     Effect.provideService(SandboxRegistry, sandboxes.registry),
-    Effect.provideService(AgentImage, fixtureAgentImage()),
+    Effect.provideService(AgentImage, image),
   );
 
 const run = promisify(execFile);
@@ -275,6 +292,60 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
+      }),
+  );
+
+  it.effect.each([
+    {
+      name: "a provider that pauses but keeps no snapshots",
+      hooks: { keepsNoSnapshots: true, pauses: true },
+      putAway: undefined,
+    },
+    {
+      name: "an entry that keeps snapshots but prefers to pause",
+      hooks: { pauses: true },
+      putAway: PUT_AWAY.PAUSE,
+    },
+  ])(
+    "on $name is paused with its record kept, and opens again as the same sandbox resumed before any base image is asked for",
+    (row) =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox(row.hooks, { putAway: row.putAway });
+        sandboxes.stand({ name });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        const recorded = yield* inProduction(recordedSandbox(sessionId));
+
+        assert.deepEqual(
+          {
+            status: sandboxes.state.sandboxes.get(name)?.status,
+            name: recorded?.name,
+            savedAs: recorded?.savedAs,
+          },
+          { status: SANDBOX_STATUS.STOPPED, name, savedAs: undefined },
+        );
+
+        const resumed = yield* reopened(sandboxes, sessionId, NO_BASE_IMAGE);
+
+        assert.equal(resumed.name, name);
+        assert.deepEqual(sandboxes.state.deleted, []);
+      }),
+  );
+
+  it.effect(
+    "on a provider that keeps snapshots and could also pause is saved and deleted, never paused",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ pauses: true });
+        sandboxes.stand({ name });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.equal(sandboxes.state.sandboxes.has(name), false);
+        assert.ok((yield* inProduction(recordedSandbox(sessionId)))?.savedAs !== undefined);
       }),
   );
 

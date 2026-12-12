@@ -13,11 +13,8 @@ import {
 } from "@repo/features/checkout-restore";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import {
-  type ListedSandbox,
-  SANDBOX_STATUS,
   Sandbox,
   type SandboxRegistry,
-  type SandboxRunning,
   type SandboxService,
   scrubbedOutput,
   UP_STATUSES,
@@ -25,9 +22,8 @@ import {
 import { Duration, Effect, Option } from "effect";
 import {
   agentSandboxOf,
-  isPutAway,
   isRecordedSandbox,
-  savedSandboxRunning,
+  recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
 import {
   CHECKOUT_DIFF_OUTCOME,
@@ -46,12 +42,6 @@ const CHECKOUT_RESTORE = {
 export interface RestoreAsk {
   readonly sessionId: string;
   readonly snapshot: CheckoutRestoreSnapshot;
-}
-
-function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
-  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-    ? { name: sandbox.name, running: sandbox.running }
-    : undefined;
 }
 
 function stderrTail(stderr: string): string {
@@ -76,11 +66,7 @@ const ranInCheckout = (
       return undefined;
     }
 
-    const running =
-      runningOf(sandbox) ??
-      ((yield* isPutAway(sessionId, sandbox))
-        ? yield* savedSandboxRunning(sessionId, sandbox)
-        : undefined);
+    const running = yield* recordedSandboxRunning(sandboxes, sessionId, sandbox);
 
     if (running === undefined) return undefined;
     yield* touchAgentSandbox(sandbox.name);
