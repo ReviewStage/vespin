@@ -8,7 +8,7 @@ import type {
   PortShareAnswer,
   SharedPortAnswer,
 } from "@repo/features/listening-ports-wire";
-import { SANDBOX_CAPABILITY, type Sandbox, type SandboxError } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxError, type SandboxRegistry } from "@repo/sandbox";
 import { Data, Effect, Predicate, Result } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -17,7 +17,7 @@ import {
 } from "../http/http-effect.js";
 import { PageLinks, type PageSandbox } from "../pages/page-links.js";
 import { previewNameOfAgent, previewOrigin } from "../previews/preview-links.js";
-import { withRecordedSandbox } from "./agent-sandbox-open.js";
+import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
 import { runsInSandbox, sandboxLacks } from "./machine/in-sandbox.js";
 import { isSandboxServicePort } from "./sandbox-port-proxy.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
@@ -112,7 +112,11 @@ export function forwardedAgentPorts(
   userId: string,
   id: string,
   forward: PortsForward,
-): Effect.Effect<ListeningPortsAnswer, HostedRefusal, AgentSandbox | DatabaseServices | Sandbox> {
+): Effect.Effect<
+  ListeningPortsAnswer,
+  HostedRefusal,
+  AgentSandbox | DatabaseServices | SandboxRegistry
+> {
   return Effect.gen(function* () {
     const sessionId = yield* cloudSession(userId, id);
 
@@ -128,7 +132,7 @@ export function forwardedAgentPorts(
     const answer = yield* onSandbox((sandbox) => sandbox.listeningPorts(sessionId));
 
     if (forward.forwarding === AGENT_PORTS_FORWARDING.ON && answer.running) {
-      yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      yield* withPlacedRecordedSandbox(sessionId, (sandboxName) =>
         recordedSandboxBeat(sandboxName, beat),
       );
     }

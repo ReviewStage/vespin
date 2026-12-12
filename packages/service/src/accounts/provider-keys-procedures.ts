@@ -42,6 +42,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { Clock, DateTime, Duration, Effect, Option, Predicate, Redacted, Result } from "effect";
 import type { AgentBaseSeam } from "../agents/coder-host/agent-image.js";
+import { onDeploymentSandbox } from "../agents/sandbox-placement.js";
 import { recordServerEvent, SERVER_EVENT } from "../events/server-events.js";
 import {
   HOSTED_REFUSAL,
@@ -574,7 +575,7 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
 
-      const base = yield* Effect.option(seams.agentBase(Effect.succeed));
+      const base = yield* Effect.option(onDeploymentSandbox(seams.agentBase(Effect.succeed)));
 
       if (Option.isNone(base)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 

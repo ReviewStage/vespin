@@ -2,10 +2,9 @@ import { expect, it } from "@effect/vitest";
 import type { DatabaseServices } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import type { CommandRun } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
-import { Effect } from "effect";
+import { type CommandRun, SandboxRegistry } from "@repo/sandbox";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import { Context, Effect } from "effect";
 import { FAKE_IMAGE } from "../../testing/agent-browser-fake.js";
 import { DESKTOP_REFUSAL, DESKTOP_UNREACHABLE, sandboxDesktopOver } from "./sandbox-desktop.js";
 
@@ -21,16 +20,19 @@ const desktopAnswering = (answer: CommandRun) =>
     const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
     yield* adoptedSessionSandbox(
       { sessionId: SESSION, agentId, recordedAt: new Date(0) },
-      { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
+      { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
     );
     const sandbox = memorySandbox({ run: () => answer });
     sandbox.stand({ name: SANDBOX_NAME });
 
     return {
       desktop: sandboxDesktopOver(
-        sandbox.service,
         FAKE_IMAGE,
-        yield* Effect.context<DatabaseServices>(),
+        Context.add(
+          yield* Effect.context<DatabaseServices>(),
+          SandboxRegistry,
+          sandboxRegistryOver(sandbox.service),
+        ),
       ),
       lastArg: () => sandbox.state.commands.at(-1)?.ask.args.at(-1),
       ranCount: () => sandbox.state.commands.length,

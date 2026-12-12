@@ -1,5 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { SANDBOX_STATUS, Sandbox, type SandboxRunning, type SandboxService } from "@repo/sandbox";
+import {
+  SANDBOX_STATUS,
+  Sandbox,
+  type SandboxRegistry,
+  type SandboxRunning,
+  type SandboxService,
+} from "@repo/sandbox";
 import { type Context, Data, Duration, Effect, Match, Predicate, Schedule } from "effect";
 import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
@@ -45,7 +51,7 @@ export function runningAgentSandbox(
   api: SandboxService,
   image: AgentImageService,
   sessionId: string,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): Effect.Effect<SandboxRunning, AgentSandboxUnreachable> {
   const sandboxOf = Effect.provideContext(agentSandboxOf(api, sessionId), context);
 

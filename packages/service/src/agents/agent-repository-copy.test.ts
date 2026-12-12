@@ -6,8 +6,7 @@ import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandb
 import { createAgent } from "@repo/database/models/agent-store";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
@@ -33,7 +32,7 @@ const SANDBOX_NAME = "agent-sandbox-copy-fixture";
 const recordedSandbox = (agentId: string) =>
   adoptedSessionSandbox(
     { sessionId: SESSION, agentId, recordedAt: new Date(0) },
-    { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
   );
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {

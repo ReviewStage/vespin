@@ -1,4 +1,4 @@
-import { Sandbox } from "@repo/sandbox";
+import { SandboxRegistry } from "@repo/sandbox";
 import { SandboxSessions } from "@repo/sandbox/vercel-usage";
 import { ConfigProvider, Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -74,7 +74,7 @@ const usageQueues = usageQueuesFromEnvironment.pipe(
 );
 
 export const webServices = Layer.mergeAll(
-  Layer.effect(Sandbox, Effect.service(Sandbox)),
+  Layer.effect(SandboxRegistry, Effect.service(SandboxRegistry)),
   Layer.effect(HostSandbox, Effect.service(HostSandbox)),
   sandboxSessionsHanded,
   endedSessionsChargedOnDelete.pipe(
@@ -118,13 +118,7 @@ export const webServices = Layer.mergeAll(
   dueChecksFromEnvironment,
   dueCheckListener.pipe(
     Layer.provide(
-      Layer.mergeAll(
-        webSqlClient,
-        FetchHttpClient.layer,
-        Layer.effect(Sandbox, Effect.service(Sandbox)),
-        apnsSender,
-        blobStoreFromEnvironment,
-      ),
+      Layer.mergeAll(webSqlClient, FetchHttpClient.layer, apnsSender, blobStoreFromEnvironment),
     ),
   ),
   baseSnapshotBuildsFromEnvironment,

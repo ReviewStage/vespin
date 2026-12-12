@@ -445,7 +445,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const deleted = (name: string) =>
     Effect.gen(function* () {
       const before = yield* BeforeSandboxDelete;
-      yield* before(name);
+      yield* before({ name, provider: providerName });
       yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name)).pipe(
         Effect.catchIf(isGone, () => Effect.void),
       );

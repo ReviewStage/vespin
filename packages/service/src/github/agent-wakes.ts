@@ -32,7 +32,7 @@ import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-reposito
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
 import { isTaskSettled } from "@repo/features/task-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { GITHUB_WAKE, type GitHubWake, githubWakesOffFrom } from "@repo/settings";
 import {
   GITHUB_LINE_BOUNDS,
@@ -971,7 +971,7 @@ function agentIsWoken(
   return !atWork && (settledAt === undefined || settledAt < wake.at);
 }
 
-type WakeServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox;
+type WakeServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | SandboxRegistry;
 
 function headChecksFor(
   told: OwnedAgent,

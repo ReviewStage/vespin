@@ -26,10 +26,11 @@ import {
   TASK_BROWSER_TABS_READ,
 } from "@repo/features/browser-tabs-live";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { SandboxRegistry } from "@repo/sandbox";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { eq } from "drizzle-orm";
-import { type Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
+import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { recordingProductAnalytics } from "../events/server-events.js";
@@ -227,16 +228,17 @@ const openedAddresses = (peer: FakeCdpPeer) =>
 
 const runningBrowser = Effect.gen(function* () {
   const peer = yield* fakeCdpPeer();
+  const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
 
   return {
     peer,
     layer: Layer.succeed(
       AgentBrowser,
       agentBrowserOver(
-        fakeSandboxApi({ status: "running", sessionId: SESSION }).api,
+        sandbox.api,
         fakeCdpDialer(peer),
         FAKE_IMAGE,
-        yield* Effect.context<DatabaseServices>(),
+        Context.add(yield* Effect.context<DatabaseServices>(), SandboxRegistry, sandbox.registry),
       ),
     ),
   };

@@ -1,11 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
-import { putAwayIdleSandboxes } from "../agents/coder-host/sandbox-put-away.js";
+import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox-put-away.js";
 import { stopIdleHostSandboxes } from "../agents/machine/host-sandbox.js";
 import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { HostedEnvironment } from "../environment.js";
@@ -45,7 +45,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
 ): Effect.fn.Return<
   Response,
   unknown,
-  DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | Sandbox
+  DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
   const environment = yield* HostedEnvironment;
   const http = yield* HttpClient.HttpClient;
@@ -57,7 +57,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     monitor: sentryCronCheckIns(SWEEP_MONITOR),
     keepSandboxesUp: keepRunningSandboxesUp,
     putAwaySandboxes: (now) =>
-      Effect.provideService(putAwayIdleSandboxes(now), HttpClient.HttpClient, http),
+      Effect.provideService(putAwayIdleSandboxesOfEachProvider(now), HttpClient.HttpClient, http),
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
         Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
@@ -75,7 +75,7 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
 });
 
 export function maintenanceApp(): WebRoutes<
-  DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | Sandbox
+  DatabaseServices | HostedEnvironment | HttpClient.HttpClient | GitHubApp | SandboxRegistry
 > {
   return Layer.mergeAll(
     HttpRouter.add(ANY_METHOD, MAINTENANCE_SWEEP_PATH, effectPassthrough(maintenanceSweepEffect)),

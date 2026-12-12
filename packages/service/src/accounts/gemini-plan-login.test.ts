@@ -12,7 +12,7 @@ import {
   PROVIDER_KEY_KIND,
   PROVIDER_KEY_PROVIDER,
 } from "@repo/features/provider-key-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { type MemoryCommand, memorySandbox } from "@repo/sandbox/testing";
 import type { WireBoundaryInput } from "@repo/wire";
 import { Cause, Clock, Effect, Layer, Logger, Option, Redacted, Result } from "effect";
@@ -162,7 +162,7 @@ const openAccounts = (writesLogin = true, installs = true) =>
       body?: WireBoundaryInput,
       method = "POST",
       later = false,
-      sandboxes: Layer.Layer<Sandbox> = sandbox.layer,
+      sandboxes: Layer.Layer<SandboxRegistry> = sandbox.layer,
     ) =>
       Effect.gen(function* () {
         const recorder = Logger.make(({ message, cause }) => {

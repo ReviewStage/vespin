@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import {
   type CommandResult,
   defineProvider,
@@ -20,7 +21,7 @@ import {
 } from "../vocabulary.js";
 import { quotedWordAt, shellStatements } from "./shell-words.js";
 
-export const MEMORY_PROVIDER = "memory";
+export const MEMORY_PROVIDER = SANDBOX_PROVIDER.VERCEL;
 
 export const MEMORY_CALL = {
   CREATE: "create",

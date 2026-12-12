@@ -4,12 +4,12 @@ import {
   COMPUTER_SCROLL_DIRECTION,
 } from "@repo/features/machine-command-wire";
 import type { RecordingMarkInput } from "@repo/features/recording-wire";
-import {
-  type CommandAsk,
-  type CommandRun,
-  Sandbox,
-  type SandboxRunning,
-  type SandboxService,
+import type {
+  CommandAsk,
+  CommandRun,
+  SandboxRegistry,
+  SandboxRunning,
+  SandboxService,
 } from "@repo/sandbox";
 import { Context, Data, Effect, Layer, Result } from "effect";
 import type { ReservedUpload } from "../../storage/attachment-uploads.js";
@@ -29,6 +29,7 @@ import {
   stopRecording,
 } from "../browser/sandbox-recorder.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import { desktopRecordingVideo, startDesktopRecording } from "./desktop-recorder.js";
@@ -445,9 +446,8 @@ function pointArgs(at: DesktopPoint): readonly string[] {
 }
 
 export function sandboxDesktopOver(
-  api: SandboxService,
   image: AgentImageService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): SandboxDesktopService {
   const failureOf = (run: CommandRun, verb: DesktopVerb, subject: string): DesktopFailure => {
     switch (run.exitCode) {
@@ -466,20 +466,33 @@ export function sandboxDesktopOver(
     }
   };
 
-  const running = (sessionId: string) =>
-    Effect.mapError(runningAgentSandbox(api, image, sessionId, context), (failure) =>
-      unreachable(failure.reason),
-    );
+  const placed = (sessionId: string) =>
+    Effect.gen(function* () {
+      const api = yield* Effect.mapError(
+        Effect.provideContext(sessionPlacedSandbox(sessionId), context),
+        () => unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
+      );
 
-  const runIn = (sandbox: SandboxRunning, ask: CommandAsk) =>
-    Effect.mapError(api.run(sandbox, ask), () =>
+      const sandbox = yield* Effect.mapError(
+        runningAgentSandbox(api, image, sessionId, context),
+        (failure) => unreachable(failure.reason),
+      );
+
+      return { api, sandbox };
+    });
+
+  const runIn = (
+    at: { readonly api: SandboxService; readonly sandbox: SandboxRunning },
+    ask: CommandAsk,
+  ) =>
+    Effect.mapError(at.api.run(at.sandbox, ask), () =>
       unreachable(DESKTOP_UNREACHABLE.SANDBOX_UNAVAILABLE),
     );
 
   const ran = (sessionId: string, verb: DesktopVerb, args: readonly string[] = [], subject = "") =>
     Effect.gen(function* () {
-      const sandbox = yield* running(sessionId);
-      const run = yield* runIn(sandbox, desktopAsk(verb, args));
+      const at = yield* placed(sessionId);
+      const run = yield* runIn(at, desktopAsk(verb, args));
 
       if (run.exitCode !== 0) {
         const failure = failureOf(run, verb, subject);
@@ -490,7 +503,7 @@ export function sandboxDesktopOver(
         );
       }
 
-      return { stdout: run.stdout, sandboxSessionId: sandbox.running };
+      return { stdout: run.stdout, sandboxSessionId: at.sandbox.running };
     });
 
   const done = (sessionId: string, verb: DesktopVerb, args: readonly string[], subject = "") =>
@@ -565,22 +578,22 @@ export function sandboxDesktopOver(
     startRecording: (sessionId, maxSeconds, maxBytes) =>
       Effect.gen(function* () {
         yield* ran(sessionId, DESKTOP_VERB.ENSURE);
-        const sandbox = yield* running(sessionId);
+        const at = yield* placed(sessionId);
         const start = startDesktopRecording(RECORDED_DISPLAY, maxSeconds, maxBytes);
 
-        return recordingStartOf(yield* runIn(sandbox, start));
+        return recordingStartOf(yield* runIn(at, start));
       }),
     markRecording: (sessionId, mark) =>
-      Effect.flatMap(running(sessionId), (sandbox) =>
+      Effect.flatMap(placed(sessionId), (at) =>
         Effect.map(
-          runIn(sandbox, markRecording(SANDBOX_DESKTOP.STATE_DIRECTORY, mark)),
+          runIn(at, markRecording(SANDBOX_DESKTOP.STATE_DIRECTORY, mark)),
           recordingMarkOf,
         ),
       ),
     stopRecording: (sessionId, maxBytes, reserved) =>
-      Effect.flatMap(running(sessionId), (sandbox) =>
+      Effect.flatMap(placed(sessionId), (at) =>
         readSandboxRecording(
-          (ask) => runIn(sandbox, ask),
+          (ask) => runIn(at, ask),
           {
             stop: stopRecording(SANDBOX_DESKTOP.STATE_DIRECTORY),
             locate: locateRecording(desktopRecordingVideo(SANDBOX_DESKTOP.STATE_DIRECTORY)),
@@ -595,14 +608,13 @@ export function sandboxDesktopOver(
 export const sandboxDesktopServices: Layer.Layer<
   SandboxDesktop,
   never,
-  Sandbox | AgentImage | DatabaseServices
+  SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   SandboxDesktop,
   Effect.gen(function* () {
     return sandboxDesktopOver(
-      yield* Sandbox,
       yield* AgentImage,
-      yield* Effect.context<DatabaseServices>(),
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
     );
   }),
 );
