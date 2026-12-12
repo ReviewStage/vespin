@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import { AGENT_KIND } from "@repo/features/agent-wire";
+import { AUTOMATION_FIRING } from "@repo/features/automation-wire";
+import { BILLING_TOKEN_SOURCE } from "@repo/features/billing-wire";
 import { TURN_ORIGIN, TURN_STATUS } from "@repo/wire";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
+import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { conversations, type StoredTurnUsage, turns } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
@@ -146,6 +152,54 @@ it.layer(getTestDB())("a workspace's month of tokens", (it) => {
             row.inputTokens,
           ]),
           [[grace, 7]],
+        );
+      }),
+  );
+
+  it.effect(
+    "classifies each agent's tokens into interactive, manager, or automation without double-counting",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const ada = yield* openAccount;
+        const acme = yield* openWorkspace(ada);
+        const interactive = yield* openAgentConversation(ada, acme);
+        const manager = yield* openAgentConversation(ada, acme);
+        const automated = yield* openAgentConversation(ada, acme);
+
+        yield* db
+          .update(agentTable)
+          .set({ kind: AGENT_KIND.MANAGER })
+          .where(eq(agentTable.conversationId, manager));
+
+        yield* db
+          .update(agentTable)
+          .set({
+            automationOrigin: {
+              name: "Nightly triage",
+              firing: {
+                kind: AUTOMATION_FIRING.SCHEDULE,
+                dueAt: Date.parse("2026-11-10T00:00:00Z"),
+              },
+              prompt: "Check failures",
+            },
+          })
+          .where(eq(agentTable.conversationId, automated));
+
+        yield* settledTurn(ada, interactive, OPUS, counts(500, 50), "2026-11-10T00:00:00Z");
+        yield* settledTurn(ada, manager, OPUS, counts(300, 30), "2026-11-10T00:00:00Z");
+        yield* settledTurn(ada, automated, SONNET, counts(200, 20), "2026-11-10T00:00:00Z");
+
+        const totals = yield* workspaceTokenTotals(acme, NOVEMBER.from, NOVEMBER.to, null);
+
+        expect(
+          new Map(totals.map((row) => [row.source, row.inputTokens + row.outputTokens])),
+        ).toEqual(
+          new Map([
+            [BILLING_TOKEN_SOURCE.INTERACTIVE, 550],
+            [BILLING_TOKEN_SOURCE.MANAGER, 330],
+            [BILLING_TOKEN_SOURCE.AUTOMATION, 220],
+          ]),
         );
       }),
   );

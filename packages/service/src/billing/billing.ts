@@ -29,6 +29,7 @@ import {
   type BillingRangeRequest,
   type BillingSessionAnswer,
   type BillingStatusAnswer,
+  type BillingTokenSource,
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import {
@@ -259,6 +260,8 @@ type TokenDay = BillingTokensAnswer["days"][number];
 
 type TokenRepository = BillingTokensAnswer["repositories"][number];
 
+type TokenSource = NonNullable<BillingTokensAnswer["sources"]>[number];
+
 type TokenAgent = BillingTokensAnswer["agents"][number];
 
 interface TokenCounts {
@@ -317,6 +320,47 @@ function tokenRepositories(totals: readonly WorkspaceTokenTotal[]): readonly Tok
   }
 
   return [...byKey.values()].toSorted((a, b) => tokensOf(b) - tokensOf(a));
+}
+
+function tokenSources(totals: readonly WorkspaceTokenTotal[]): readonly TokenSource[] {
+  const bySource = new Map<
+    BillingTokenSource,
+    {
+      agents: Set<string>;
+      turns: number;
+      inputTokens: number;
+      outputTokens: number;
+      cachedInputTokens: number;
+    }
+  >();
+
+  for (const row of totals) {
+    const held = bySource.get(row.source) ?? {
+      agents: new Set<string>(),
+      turns: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+    };
+
+    held.agents.add(row.agentId);
+    bySource.set(row.source, {
+      ...addedCounts(held, row),
+      agents: held.agents,
+      turns: held.turns + row.turns,
+    });
+  }
+
+  return [...bySource.entries()]
+    .map(([source, held]) => ({
+      source,
+      agents: held.agents.size,
+      turns: held.turns,
+      inputTokens: held.inputTokens,
+      outputTokens: held.outputTokens,
+      cachedInputTokens: held.cachedInputTokens,
+    }))
+    .toSorted((a, b) => tokensOf(b) - tokensOf(a));
 }
 
 function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenAgent[] {
@@ -391,6 +435,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     generatedAt: now,
     days: tokenDays(totals),
     repositories: tokenRepositories(totals),
+    sources: tokenSources(totals),
     agents: topTokenAgents(totals),
     rows: mergedTokenRows(totals.map((row) => pricedTokenRow(row, offered))),
   };

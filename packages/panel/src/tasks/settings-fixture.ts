@@ -6,11 +6,12 @@ import type {
 import { AGENT_STATUS, type ListedAgent } from "@repo/features/agent-wire";
 import { samePrefix } from "@repo/features/allowed-command-model";
 import type { AllowedCommand } from "@repo/features/allowed-command-wire";
-import type {
-  BillingActivityAnswer,
-  BillingDailyUsageAnswer,
-  BillingStatusAnswer,
-  BillingTokensAnswer,
+import {
+  BILLING_TOKEN_SOURCE,
+  type BillingActivityAnswer,
+  type BillingDailyUsageAnswer,
+  type BillingStatusAnswer,
+  type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import { CHAPTERS_MODEL } from "@repo/features/chapters-model-choice";
 import type { CustomMcpAddView } from "@repo/features/custom-mcp-view";
@@ -926,6 +927,12 @@ const STAGED_TOKEN_REPOSITORY_SHARES = [
   { repository: null, share: 0.01 },
 ] as const;
 
+const STAGED_TOKEN_SOURCE_SHARES = [
+  { source: BILLING_TOKEN_SOURCE.INTERACTIVE, share: 0.64, agents: 24 },
+  { source: BILLING_TOKEN_SOURCE.MANAGER, share: 0.24, agents: 3 },
+  { source: BILLING_TOKEN_SOURCE.AUTOMATION, share: 0.12, agents: 11 },
+] as const;
+
 const STAGED_TOKEN_AGENTS = [
   {
     title: "Fix the relay's reconnect backoff",
@@ -1026,6 +1033,9 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
   const allTotal = sumRows(allRows);
   const total = sumRows(rows);
   const hasTokens = total.inputTokens + total.outputTokens > 0;
+  const allTurns = allRows.reduce((sum, row) => sum + row.turns, 0);
+  const totalTurns = rows.reduce((sum, row) => sum + row.turns, 0);
+  const memberShare = member === undefined ? 1 : totalTurns / Math.max(1, allTurns);
 
   return {
     month: range.to.slice(0, 7),
@@ -1037,6 +1047,14 @@ function stagedTokensAnswer(range: DayRange, member: string | undefined): Billin
     repositories: hasTokens
       ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
           repository,
+          ...scaledCounts(total, share),
+        }))
+      : [],
+    sources: hasTokens
+      ? STAGED_TOKEN_SOURCE_SHARES.map(({ source, share, agents }) => ({
+          source,
+          agents: Math.max(1, Math.round(agents * scale * memberShare)),
+          turns: Math.max(1, Math.round(totalTurns * share)),
           ...scaledCounts(total, share),
         }))
       : [],
