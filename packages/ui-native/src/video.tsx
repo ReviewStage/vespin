@@ -138,10 +138,12 @@ type VideoProps = {
 function VideoStepList({
   marks,
   currentTimeMs,
+  ready,
   onSeek,
 }: {
   readonly marks: readonly RecordingMark[];
   readonly currentTimeMs: number;
+  readonly ready: boolean;
   readonly onSeek: (timeMs: number) => void;
 }) {
   const colors = useColors();
@@ -166,11 +168,13 @@ function VideoStepList({
       style={[styles.stepList, { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE }]}
     >
       {groups.map((group) => {
-        const collapsed = group.chapter !== undefined && closedChapters.has(group.key);
+        const { chapter } = group;
+        const hasSteps = group.steps.length > 0;
+        const collapsed = chapter !== undefined && hasSteps && closedChapters.has(group.key);
 
         return (
           <View key={group.key}>
-            {group.chapter === undefined ? null : (
+            {chapter === undefined ? null : hasSteps ? (
               <Press
                 onPress={() => toggleChapter(group.key)}
                 accessibilityRole="button"
@@ -184,7 +188,38 @@ function VideoStepList({
                       color: colors.TEXT_MUTED,
                     }}
                   >
-                    {group.chapter.text}
+                    {chapter.text}
+                  </Text>
+                </View>
+              </Press>
+            ) : (
+              <Press
+                disabled={!ready}
+                onPress={() => onSeek(chapter.timeMs)}
+                accessibilityRole="button"
+                accessibilityLabel={`${chapter.text}, ${playheadText(chapter.timeMs)}`}
+                accessibilityState={{ disabled: !ready }}
+              >
+                <View style={styles.chapterRow}>
+                  <Text
+                    style={{
+                      fontSize: ROLE_SIZE.TIME,
+                      fontWeight: "600",
+                      color: colors.TEXT_BODY,
+                    }}
+                  >
+                    {chapter.text}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.stepTime,
+                      {
+                        fontSize: ROLE_SIZE.TIME,
+                        color: colors.TEXT_MUTED,
+                      },
+                    ]}
+                  >
+                    {playheadText(chapter.timeMs)}
                   </Text>
                 </View>
               </Press>
@@ -198,10 +233,11 @@ function VideoStepList({
                   return (
                     <Press
                       key={`${String(index)}-${String(step.timeMs)}-${step.text}`}
+                      disabled={!ready}
                       onPress={() => onSeek(step.timeMs)}
                       accessibilityRole="button"
                       accessibilityLabel={`${step.text}, ${time}`}
-                      accessibilityState={{ selected: current }}
+                      accessibilityState={{ selected: current, disabled: !ready }}
                     >
                       <View
                         style={[
@@ -377,7 +413,10 @@ export function Video({
     player.play();
   };
 
+  const ready = status === "readyToPlay";
+
   const seekTo = (timeMs: number) => {
+    if (!ready) return;
     player.currentTime = timeMs / MS_PER_SECOND;
     player.play();
     void view.current?.enterFullscreen();
@@ -429,7 +468,12 @@ export function Video({
     <MediaBox frame={frame}>
       <View style={styles.stack}>
         {playerBlock}
-        <VideoStepList marks={marks} currentTimeMs={currentTime * MS_PER_SECOND} onSeek={seekTo} />
+        <VideoStepList
+          marks={marks}
+          currentTimeMs={currentTime * MS_PER_SECOND}
+          ready={ready}
+          onSeek={seekTo}
+        />
       </View>
     </MediaBox>
   );

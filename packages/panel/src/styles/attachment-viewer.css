@@ -80,3 +80,16 @@
   flex: 1 1 auto;
   max-height: none;
 }
+
+.attachment-viewer-step-rail-stacked {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 40%;
+}
+
+.attachment-viewer-step-rail-stacked > .ui-recording-step-rail {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+}
