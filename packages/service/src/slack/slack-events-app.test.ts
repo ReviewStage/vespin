@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
-import { createAgent, readChosenIdHolder } from "@repo/database/models/agent-store";
+import {
+  createAgent,
+  readAgentOfConversation,
+  readChosenIdHolder,
+} from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -20,7 +24,7 @@ import {
   slackManagerAppOfAgent,
 } from "@repo/database/models/slack-manager-app-store";
 import { readTask } from "@repo/database/models/task-store";
-import { storeWriter } from "@repo/database/models/writer";
+import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { organization, user } from "@repo/database/schemas/auth";
 import { inboxItem } from "@repo/database/schemas/inbox";
@@ -95,6 +99,11 @@ import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+
+const postedOnSlack = (turn: SettledAgentTurn) =>
+  Effect.flatMap(readAgentOfConversation(turn.userId, turn.conversationId), (agent) =>
+    postTurnToSlack(turn, agent),
+  );
 
 const ORIGIN = "https://app.test";
 const EVENTS = "/api/slack/events";
@@ -1431,7 +1440,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           userId: owner,
           origin: SLACK_THREAD_ORIGIN.START,
         });
-        yield* postTurnToSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
+        yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
         const elsewhere = notices();
         yield* TestClock.adjust("1 minute");
         yield* touchSlackAgentThread({
@@ -1439,7 +1448,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           channelId: "C0001",
           threadTs: "1700000003.000100",
         });
-        yield* postTurnToSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
+        yield* postedOnSlack(yield* failedTurnOfLine).pipe(Effect.provide(bot));
 
         assert.deepEqual(elsewhere, [], "no word of it in the other member's thread");
         assert.deepEqual(notices(), [["C0001", "1700000003.000100"]], "said in its own");
@@ -2123,7 +2132,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         .where(eq(messages.conversationId, manager.conversationId));
       const sharedPosts = sharedCalls.length;
 
-      yield* postTurnToSlack({
+      yield* postedOnSlack({
         ...target,
         turnId,
         status: TURN_STATUS.FAILED,
