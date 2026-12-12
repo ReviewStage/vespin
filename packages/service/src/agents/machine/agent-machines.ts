@@ -48,6 +48,10 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
       bySession(session, (machine) => machine.phoneVideo(session, path)),
     phoneAudio: (session, path) =>
       bySession(session, (machine) => machine.phoneAudio(session, path)),
+    burnedVideo: (session, path, marks) =>
+      bySession(session, (machine) => machine.burnedVideo(session, path, marks)),
+    renderRecordingGif: (session, options) =>
+      bySession(session, (machine) => machine.renderRecordingGif(session, options)),
     selfUpload: (session) => bySession(session, (machine) => machine.selfUpload(session)),
   };
 }

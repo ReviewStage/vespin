@@ -14,8 +14,9 @@ import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
-import { m4aBytes, pngBytes } from "@repo/wire/testing";
+import { m4aBytes, mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { Effect, Layer, Option } from "effect";
 import { ACTION_RESULT_STATUS, MESSAGE_ROLE } from "../../core.js";
 import { keepPictureBytesOne, type PictureBytes } from "../../storage/attachment-keeps.js";
@@ -27,6 +28,7 @@ import {
   openGithubUser,
   type SentToGitHub,
 } from "../../testing/github-app-fake.js";
+import type { InboxSandboxDoor } from "./inbox-image.js";
 import { EVIDENCE_WORDS, postPullRequestEvidence } from "./pull-request-evidence.js";
 
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
@@ -206,8 +208,9 @@ const post = (
   opened: Effect.Success<ReturnType<typeof openAgent>>,
   github: ReturnType<typeof repository>,
   input: WireBoundaryInput,
+  sandbox?: InboxSandboxDoor,
 ) =>
-  postPullRequestEvidence(opened.target, opened.agent, unparsedWire(input)).pipe(
+  postPullRequestEvidence(opened.target, opened.agent, unparsedWire(input), sandbox).pipe(
     Effect.provide(githubReaching([opened.installation], undefined, {}, github.script).layer),
   );
 
@@ -339,5 +342,66 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
 
         assert.ok(github.sent.every((each) => each.method === "GET"));
       }),
+  );
+
+  it.effect("uploads an animated GIF and collapsed steps details for a marked recording", () =>
+    Effect.gen(function* () {
+      const opened = yield* openAgent(46);
+      const github = repository(ASSETS.STANDS);
+
+      const marks: readonly RecordingMark[] = [
+        { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Invite flow" },
+        { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link" },
+        { kind: RECORDING_MARK_KIND.STEP, timeMs: 2_000, text: "See expiry notice" },
+      ];
+
+      const videoId = yield* keptBeside(opened.target, 1, true, {
+        bytes: mp4Bytes(16, 12),
+        contentType: CONVERSATION_MEDIA_TYPE.MP4,
+        width: 16,
+        height: 12,
+        marks,
+      });
+
+      const fakeGif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00]);
+      let passedMarks: readonly RecordingMark[] = [];
+
+      const sandbox: InboxSandboxDoor = () =>
+        Promise.resolve({
+          checkout: "/workspace/repository",
+          readFile: () => Promise.resolve(null),
+          renderRecordingGif: (options) => {
+            passedMarks = options.marks;
+
+            return Promise.resolve(fakeGif);
+          },
+        });
+
+      const written = yield* post(
+        opened,
+        github,
+        {
+          repository: RELAY_FULL_NAME,
+          number: NUMBER,
+          lines: LINES,
+          media: [{ id: videoId, caption: "Expired invite walkthrough" }],
+        },
+        sandbox,
+      );
+
+      assert.equal(written.status, ACTION_RESULT_STATUS.ACCEPTED);
+      assert.deepEqual(passedMarks, marks);
+
+      const treeCall = github.sent.find((each) => each.path.endsWith("/git/trees"));
+      const uploadedPath = treeCall?.body.tree?.[0]?.path ?? "";
+
+      assert.match(uploadedPath, /^pr-12\/1-expired-invite-walkthrough-[0-9a-f]{12}\.gif$/u);
+      assert.ok(github.body().includes("**Expired invite walkthrough**"));
+      assert.ok(github.body().includes(`width="920"`));
+      assert.ok(github.body().includes(`/agent/${opened.agent.id}`));
+      assert.ok(github.body().includes("<summary>2 steps · open in Vespin</summary>"));
+      assert.ok(github.body().includes("- **Invite flow** (`0:00`)"));
+      assert.ok(github.body().includes("  - `0:02` See expiry notice"));
+    }),
   );
 });

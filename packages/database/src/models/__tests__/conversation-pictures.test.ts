@@ -29,6 +29,7 @@ import {
   keepConversationPictures,
   type PictureToKeep,
   readConversationPicture,
+  readConversationPictureMarks,
   readShownAgentPicture,
 } from "../conversation-pictures.js";
 import type { ConversationTarget } from "../writer.js";
@@ -134,8 +135,10 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
         },
       ];
 
+      const pic = picture(40_000, 10_000, WEBM_TYPE);
+
       const kept = yield* keepConversationPicture(target, {
-        ...picture(40_000, 10_000, WEBM_TYPE),
+        ...pic,
         marks,
       });
 
@@ -183,6 +186,10 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
       );
 
       expect(Option.isNone(otherRead)).toBe(true);
+
+      const otherConversation = yield* openAgentConversation(other, otherOrg);
+      expect(yield* readConversationPictureMarks(conversationId, pic.sha256)).toEqual(marks);
+      expect(yield* readConversationPictureMarks(otherConversation, pic.sha256)).toEqual([]);
     }),
   );
 
