@@ -31,7 +31,7 @@ export const PROMPT_WRITING_ACTIONS: readonly WritingAction[] = WRITING_ACTIONS.
   (action) => action !== WRITING_BLOCK.TODO_LIST,
 );
 
-export const DocumentHeading = Heading.extend({
+const DocumentHeading = Heading.extend({
   renderHTML({ node }) {
     const level = Number(node.attrs.level);
 
@@ -39,7 +39,7 @@ export const DocumentHeading = Heading.extend({
   },
 });
 
-export const DocumentParagraph = Paragraph.extend({
+const DocumentParagraph = Paragraph.extend({
   parseMarkdown(token, helpers) {
     const tokens = token.tokens ?? [];
 
@@ -91,7 +91,7 @@ function numberedOnly(tokenizer: MarkdownTokenizer | undefined): MarkdownTokeniz
   };
 }
 
-export const DocumentOrderedList = OrderedList.extend({
+const DocumentOrderedList = OrderedList.extend({
   markdownTokenizer: numberedOnly(OrderedList.config.markdownTokenizer),
   parseMarkdown(token, helpers) {
     const read = this.parent?.(token, helpers) ?? [];
@@ -102,7 +102,7 @@ export const DocumentOrderedList = OrderedList.extend({
   },
 });
 
-export function linkLook(namesChip: ((target: string) => boolean) | undefined): AnyExtension {
+function linkLook(namesChip: ((target: string) => boolean) | undefined): AnyExtension {
   return Extension.create({
     name: "linkLook",
     addGlobalAttributes() {

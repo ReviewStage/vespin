@@ -37,10 +37,6 @@ const MAX_LENGTH_KEY = new PluginKey("promptMaxLength");
 const MARKDOWN_HINT =
   /(?:^|\n)\s*(?:#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>\s|```|~~~)|`[^`\n]+`|\*\*[^*\n]+\*\*/u;
 
-const FAST_PATH_RATIO = 0.7;
-
-const FAST_PATH_FLOOR = 200;
-
 function isSaveChord(event: KeyboardEvent): boolean {
   return (
     event.key.toLowerCase() === "s" &&
@@ -65,10 +61,6 @@ function maxLengthExtension(
           key: MAX_LENGTH_KEY,
           filterTransaction(tr, state) {
             if (isReplacing() || !tr.docChanged) return true;
-
-            if (maxLength > FAST_PATH_FLOOR && tr.doc.content.size < maxLength * FAST_PATH_RATIO) {
-              return true;
-            }
 
             const nextLength = serialize(tr.doc).length;
 
@@ -119,7 +111,7 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
   let aria: EditorAria = initialAria;
 
   const serializeDoc = (doc: PmNode) =>
-    withLineEnding(documentMarkdown(manager, doc, held, BLANK_ENDS.KEPT), ending);
+    withLineEnding(documentMarkdown(manager, doc, held, BLANK_ENDS.DROPPED), ending);
 
   const written = () => serializeDoc(editor.state.doc);
 

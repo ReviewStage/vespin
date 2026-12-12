@@ -116,10 +116,45 @@ describe("mountPromptEditor", () => {
       onDraft: (next) => drafts.push(next),
     });
 
+    const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+
+    Object.defineProperty(paste, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? "## Extra heading" : ""),
+      },
+    });
+
+    prose?.dispatchEvent(paste);
+    expect(handle.markdown()).toBe("12345");
+
     handle.replace("1234567890");
     expect(handle.markdown()).toBe("1234567890");
     expect(drafts).toEqual([]);
 
+    handle.destroy();
+  });
+
+  test("serializes blank-only paragraphs as empty string", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+
+    const handle = mountPromptEditor(host, {
+      markdown: "",
+      label: "Instructions",
+      className: "test-prompt",
+      editable: true,
+      onDraft: () => undefined,
+    });
+
+    const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
+    prose?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    prose?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+
+    expect(handle.markdown().trim()).toBe("");
     handle.destroy();
   });
 

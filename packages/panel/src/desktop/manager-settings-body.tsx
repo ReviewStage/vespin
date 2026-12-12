@@ -232,11 +232,13 @@ function InstructionsRow({
   const save = () => {
     const next = typed?.trim();
 
-    if (next === undefined || next === (sending.current ?? standing)) {
+    if (next === undefined || next === standing) {
       setTyped(undefined);
 
       return;
     }
+
+    if (next === sending.current) return;
 
     sending.current = next;
     setRefused(false);
