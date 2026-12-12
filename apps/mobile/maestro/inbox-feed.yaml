@@ -169,6 +169,12 @@ env:
     visible: "Never on screen"
     timeout: 3000
     optional: true
+- runFlow:
+    file: subflows/slow-search.yaml
+    env:
+      ELEMENT: "Merge #128 now\\?"
+      TIMES: "6"
+      DIRECTION: "UP"
 - tapOn: "Merge #128 now\\?"
 - extendedWaitUntil:
     visible: "Merge it, the dialog looks right\\."

@@ -38,6 +38,12 @@ appId: dev.vespin.ios
     env:
       ID: "feed-card-composer-field"
       BELOW: "Wait for rounding"
+- swipe:
+    start: "50%, 65%"
+    end: "50%, 50%"
+    duration: 1000
+- waitForAnimationToEnd:
+    timeout: 5000
 - assertVisible: "Cut it now"
 - assertVisible: "Wait for rounding"
 - assertVisible:

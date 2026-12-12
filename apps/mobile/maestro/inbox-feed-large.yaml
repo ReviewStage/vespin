@@ -15,7 +15,7 @@ appId: dev.vespin.ios
     timeout: 5000
 - takeScreenshot: inbox-feed-large
 - repeat:
-    times: 14
+    times: 20
     commands:
       - swipe:
           direction: UP
