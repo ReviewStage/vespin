@@ -26,6 +26,8 @@ import {
   priorityReprioritized,
 } from "@repo/features/inbox-priority-model";
 import { INBOX_REPLY, type InboxItem } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import type { CatalogModel } from "@repo/features/models-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -60,10 +62,12 @@ import { inboxThreadTab } from "@repo/ui/tab-strip-model";
 import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
+import { ActorRef } from "../actor-ref.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { showToast } from "../toast.js";
+import { agentActor, agentName } from "./agent-model.js";
 import {
   type CardDoors,
   FeedItemCard,
@@ -74,7 +78,9 @@ import {
 import { InboxEmpty } from "./inbox-list.js";
 import type { AgentsControl } from "./use-agents.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
+import { useOpenPlace } from "./use-open-link.js";
 import type { TasksControl } from "./use-tasks-tab.js";
+import { useChiefOfStaff } from "./workspace-managers.js";
 
 const unreached = unreachedAs(AGENT_CALL_FAILURE.UNANSWERED);
 
@@ -430,16 +436,47 @@ function RecentSections({
   );
 }
 
+export function useChiefOfStaffChip(
+  tasks: Pick<TasksControl, "workspace" | "me" | "signedIn" | "agentsCarried" | "agentView">,
+  models: readonly CatalogModel[] | undefined,
+): ReactNode {
+  const openPlace = useOpenPlace();
+
+  const chief = useChiefOfStaff(
+    tasks.workspace?.id,
+    tasks.me,
+    tasks.signedIn,
+    tasks.agentsCarried,
+  ).agent;
+
+  if (chief === undefined) return PRIORITY_WORDS.CHIEF_OF_STAFF;
+
+  const open =
+    openPlace === undefined
+      ? () => tasks.agentView.onOpen(chief.id)
+      : () => openPlace({ kind: LINK_DESTINATION.AGENT, agentId: chief.id });
+
+  return (
+    <ActorRef
+      actor={{ ...agentActor(chief, agentName(chief, models)), agentId: chief.id }}
+      onOpen={open}
+      chip
+    />
+  );
+}
+
 function OrderBar({
   order,
   onOrder,
   rankedAt,
+  chief,
   ranking,
   onReprioritize,
 }: {
   order: PriorityOrder;
   onOrder: (order: PriorityOrder) => void;
   rankedAt: number | undefined;
+  chief: ReactNode;
   ranking: boolean;
   onReprioritize: () => void;
 }): React.JSX.Element {
@@ -472,8 +509,7 @@ function OrderBar({
                 PRIORITY_WORDS.NOT_RANKED
               ) : (
                 <>
-                  {PRIORITY_WORDS.RANKED} <Time at={rankedAt} look={TIME_LOOK.AGO} /> ·{" "}
-                  {PRIORITY_WORDS.HOLDS}
+                  {PRIORITY_WORDS.RANKED_BY} {chief} <Time at={rankedAt} look={TIME_LOOK.AGO} />
                 </>
               )}
             </QuietWords>
@@ -540,6 +576,7 @@ export function InboxPriority({
 
   const rankNow = useRankNow(tasks.workspace?.id, setState);
   const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
+  const chief = useChiefOfStaffChip(tasks, agents.models);
   const empty = rows.length === 0;
 
   const body = (() => {
@@ -553,6 +590,7 @@ export function InboxPriority({
           order={order}
           onOrder={setOrder}
           rankedAt={state?.snapshot.rankedAt}
+          chief={chief}
           ranking={laid.ranking}
           onReprioritize={reprioritize}
         />
@@ -574,7 +612,13 @@ export function InboxPriority({
                 )
               }
             >
-              {priorityBannerWords(laid.banner)}
+              {laid.banner.newAsks === 0 ? (
+                <>
+                  {chief} {PRIORITY_WORDS.RERANKED}
+                </>
+              ) : (
+                priorityBannerWords(laid.banner)
+              )}
             </Banner>
           </ReplayUnmask>
         ) : null}
