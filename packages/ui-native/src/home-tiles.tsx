@@ -13,6 +13,7 @@ import {
   listRowInsets,
   listRowSeparator,
   type ModifierConfig,
+  minimumScaleFactor,
   monospacedDigit,
   padding,
 } from "@expo/ui/swift-ui/modifiers";
@@ -24,8 +25,10 @@ import { GlyphImage } from "./glyph-label.js";
 import { useRowInset } from "./layout-margin.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { CARD_SIZE, SPACE } from "./tokens/space.js";
+import { CARD_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+
+const TILE_LABEL_MIN_SCALE = 0.85;
 
 export interface HomeTileShown {
   readonly key: string;
@@ -71,7 +74,7 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         spacing={CARD_SIZE.GAP}
         modifiers={[
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          padding({ all: CARD_SIZE.PADDING }),
+          padding({ horizontal: SPACE_OFF_GRID.S2_5, vertical: CARD_SIZE.PADDING }),
           ...tileLook(colors, accent),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
@@ -91,9 +94,9 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         </HStack>
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
             foregroundStyle(labelInk),
-            ...(large ? [] : [lineLimit(1)]),
+            ...(large ? [] : [lineLimit(1), minimumScaleFactor(TILE_LABEL_MIN_SCALE)]),
           ]}
         >
           {tile.label}
