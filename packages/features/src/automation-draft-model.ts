@@ -418,6 +418,12 @@ function cronOf(schedule: ScheduleDraft): string {
   }
 }
 
+export function defaultTargetForTrigger(choice: TriggerChoice): AutomationTargetKind {
+  return choice === TRIGGER_CHOICE.SCHEDULE
+    ? AUTOMATION_TARGET.SAME_AGENT
+    : AUTOMATION_TARGET.NEW_AGENT;
+}
+
 export function automationDraft(
   automation: AutomationSummary | undefined,
   defaults: DraftDefaults,
@@ -436,7 +442,7 @@ export function automationDraft(
       repository: null,
       alsoRepositories: [],
       owner: defaults.owner,
-      target: AUTOMATION_TARGET.NEW_AGENT,
+      target: defaultTargetForTrigger(TRIGGER_CHOICE.SCHEDULE),
       agentId: null,
       choice: null,
       archiveSuccessful: true,
@@ -788,7 +794,13 @@ export function draftTriggerChoice(draft: AutomationDraft): TriggerChoice {
     : draft.triggerKind;
 }
 
-export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice): AutomationDraft {
+export function withTriggerChoice(
+  draft: AutomationDraft,
+  choice: TriggerChoice,
+  followRunnerDefault = false,
+): AutomationDraft {
+  const target = followRunnerDefault ? defaultTargetForTrigger(choice) : draft.target;
+
   switch (choice) {
     case TRIGGER_CHOICE.SENTRY:
     case TRIGGER_CHOICE.SLACK: {
@@ -797,11 +809,11 @@ export function withTriggerChoice(draft: AutomationDraft, choice: TriggerChoice)
       const integrationTrigger =
         had.provider === choice ? had : integrationTriggerOf(choice, had.event, {});
 
-      return { ...draft, triggerKind: AUTOMATION_TRIGGER.INTEGRATION, integrationTrigger };
+      return { ...draft, triggerKind: AUTOMATION_TRIGGER.INTEGRATION, integrationTrigger, target };
     }
 
     default:
-      return { ...draft, triggerKind: choice };
+      return { ...draft, triggerKind: choice, target };
   }
 }
 

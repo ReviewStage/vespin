@@ -118,6 +118,32 @@ export const AUTOMATION_TARGETS: readonly EditorChoice<AutomationTargetKind>[] =
   { value: AUTOMATION_TARGET.SAME_AGENT, label: "Same agent" },
 ];
 
+export const AUTOMATION_RUNNERS: readonly EditorChoice<AutomationTargetKind>[] = [
+  {
+    value: AUTOMATION_TARGET.SAME_AGENT,
+    label: "Manager",
+    detail: "Keeps context across runs; uses its own model.",
+  },
+  {
+    value: AUTOMATION_TARGET.NEW_AGENT,
+    label: "Isolated worker",
+    detail: "Fresh worker per run; best for independent events.",
+  },
+];
+
+export function automationPromptPlaceholder(
+  target: AutomationTargetKind,
+  managerName: string | undefined,
+): string {
+  if (target === AUTOMATION_TARGET.SAME_AGENT) {
+    return managerName === undefined
+      ? "Tell the Manager what to do each run"
+      : `Tell ${managerName} what to do each run`;
+  }
+
+  return "Tell the worker what to do each run";
+}
+
 export const AUTOMATION_EDITOR_WORDS = {
   NEW: "New automation",
   EDIT: "Edit automation",
@@ -143,12 +169,26 @@ export const AUTOMATION_EDITOR_WORDS = {
   NO_REPOSITORY: "None",
   TASK_REPOSITORY: "Its task's repository.",
   RUNS_LAND_IN: "Runs land in",
+  RUNNER: "Runner",
+  MANAGER: "Manager",
+  MANAGER_ROLE: "Manager",
+  CHIEF_OF_STAFF_ROLE: "Chief of Staff",
+  MANAGERS_SECTION: "Managers",
+  OTHER_AGENTS_SECTION: "Other agents",
+  CHOOSE_MANAGER: "Choose a manager",
+  SEARCH_MANAGERS: "Search managers and agents",
+  NO_MANAGERS: "No managers or agents match",
   FIRST_RUN_DETAIL: "Started by its first run. Later runs are sent to it.",
   AGENT_DETAIL: "Each run is sent to it as a message, on its own model.",
   MODEL: "Model",
   EFFORT: "Effort",
   DEFAULT_MODEL: "Your default model.",
   MARK_DONE: "Mark finished runs Done",
+  AUTO_ARCHIVE_QUIET_RUNS: "Auto-archive quiet runs",
+  AUTO_ARCHIVE_QUIET_RUNS_DETAIL:
+    "Archives finished worker runs when no ask or pull request is open.",
+  SHARING_AND_ADVANCED: "Sharing & advanced",
+  ADVANCED: "Advanced",
   SLACK_RESULT: "Send the result to me on Slack",
   SAVE: "Save",
   SAVING: "Saving",
@@ -232,8 +272,11 @@ export const HOURLY_MINUTES = [0, 15, 30, 45] as const;
 export const AUTOMATION_EDITOR_SECTION = {
   SHARING: "Sharing",
   TRIGGER: "Trigger",
+  WHEN: "When",
+  WHO_RUNS_IT: "Who runs it",
   PROMPT: "Prompt",
   WHERE_IT_RUNS: "Where it runs",
+  DELIVERY_AND_ADVANCED: "Delivery & Advanced",
 } as const;
 
 export function hourlyLabel(minute: number): string {
