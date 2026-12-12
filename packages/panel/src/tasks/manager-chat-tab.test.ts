@@ -719,12 +719,12 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   assert.ok(dialog?.querySelector(".ui-edit-history-meta [data-actor-ref]") !== null);
   assert.ok(dialog?.textContent?.includes(CHAT_EDIT_WORDS.HISTORY_CURRENT));
 
-  const cleanButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
-    (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_CLEAN,
+  const fullButton = [...(dialog?.querySelectorAll("button") ?? [])].find(
+    (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_FULL,
   );
 
-  assert.ok(cleanButton !== undefined);
-  await act(async () => cleanButton.click());
+  assert.ok(fullButton !== undefined);
+  await act(async () => fullButton.click());
   await settle();
   assert.deepEqual(
     { ...marked(), words: dialog?.querySelector(".ui-edit-history-diff")?.textContent },
@@ -755,7 +755,7 @@ test("a Manager's message it edited says (edited), whose press opens on the newe
   );
   assert.equal(
     [...(dialog?.querySelectorAll("button") ?? [])].find(
-      (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_CLEAN,
+      (button) => button.textContent === CHAT_EDIT_WORDS.HISTORY_FULL,
     ),
     undefined,
   );

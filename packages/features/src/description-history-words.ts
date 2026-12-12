@@ -13,7 +13,7 @@ export const VERSION_HISTORY_WORDS = {
   NONE: "No versions yet.",
   CURRENT: "Current",
   DIFF: "Diff",
-  CLEAN: "Clean",
+  FULL: "Full",
   VIEW: "Version view",
   RESTORE: "Restore this version",
   ALREADY_CURRENT: "This version is already current",

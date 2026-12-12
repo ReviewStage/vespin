@@ -30,7 +30,7 @@ import { TIME_LOOK, Time } from "../time/time.js";
 
 export const EDIT_HISTORY_VIEW = {
   DIFF: "diff",
-  CLEAN: "clean",
+  FULL: "full",
 } as const;
 
 export type EditHistoryView = (typeof EDIT_HISTORY_VIEW)[keyof typeof EDIT_HISTORY_VIEW];
@@ -53,7 +53,7 @@ export interface EditHistory {
 
 const VIEW_ITEMS: readonly ChoiceItem<EditHistoryView>[] = [
   { value: EDIT_HISTORY_VIEW.DIFF, label: CHAT_EDIT_WORDS.HISTORY_DIFF },
-  { value: EDIT_HISTORY_VIEW.CLEAN, label: CHAT_EDIT_WORDS.HISTORY_CLEAN },
+  { value: EDIT_HISTORY_VIEW.FULL, label: CHAT_EDIT_WORDS.HISTORY_FULL },
 ];
 
 const NOTE = "ui-edit-history-note m-0 text-body text-muted-foreground";

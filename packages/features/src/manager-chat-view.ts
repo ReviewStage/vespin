@@ -334,7 +334,7 @@ export const CHAT_EDIT_WORDS = {
   HISTORY_ORIGINAL: "Original",
   HISTORY_DELETED: "This version was deleted.",
   HISTORY_DIFF: "Diff",
-  HISTORY_CLEAN: "Clean",
+  HISTORY_FULL: "Full",
   HISTORY_VIEW: "Version view",
   HISTORY_CLOSE: "Close",
   HISTORY_OLDER: "Older version",

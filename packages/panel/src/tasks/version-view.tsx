@@ -65,14 +65,14 @@ const RESTORING = "Restoring";
 
 const VERSION_VIEW_MODE = {
   DIFF: "diff",
-  CLEAN: "clean",
+  FULL: "full",
 } as const;
 
 type VersionViewMode = (typeof VERSION_VIEW_MODE)[keyof typeof VERSION_VIEW_MODE];
 
 const VERSION_VIEW_ITEMS: readonly ChoiceItem<VersionViewMode>[] = [
   { value: VERSION_VIEW_MODE.DIFF, label: VERSION_HISTORY_WORDS.DIFF },
-  { value: VERSION_VIEW_MODE.CLEAN, label: VERSION_HISTORY_WORDS.CLEAN },
+  { value: VERSION_VIEW_MODE.FULL, label: VERSION_HISTORY_WORDS.FULL },
 ];
 
 const VERSION_HEAD = "version-view-head flex min-w-0 items-center gap-item-gap";
@@ -217,7 +217,7 @@ function VersionContent({
   }
 
   const diff =
-    view === VERSION_VIEW_MODE.CLEAN
+    view === VERSION_VIEW_MODE.FULL
       ? versionDiffOf({ previous: null, description: read.description })
       : versionDiffOf(read);
 
