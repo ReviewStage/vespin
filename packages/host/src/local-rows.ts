@@ -1,9 +1,10 @@
 import type { KeptAnswer, KeptHeldKeys, KeptLoad, KeptName, RowsStore } from "@repo/sync";
 import { Effect, Predicate, Schema, Semaphore } from "effect";
-import type {
-  LocalDatabaseConnection,
-  LocalDatabaseRow,
-  LocalDatabaseValue,
+import {
+  inTransaction,
+  type LocalDatabaseConnection,
+  type LocalDatabaseRow,
+  type LocalDatabaseValue,
 } from "./local-database.js";
 
 const NO_WORKSPACE = "";
@@ -58,18 +59,6 @@ function rowsRead(
   return allAsync === undefined
     ? Effect.try(() => connection.prepare(sql).all(...parameters))
     : Effect.tryPromise(() => allAsync(sql, parameters));
-}
-
-function inTransaction(connection: LocalDatabaseConnection, step: () => void): void {
-  connection.exec("BEGIN IMMEDIATE;");
-
-  try {
-    step();
-    connection.exec("COMMIT;");
-  } catch (cause) {
-    connection.exec("ROLLBACK;");
-    throw cause;
-  }
 }
 
 type Statements = ReturnType<typeof statementsOf>;
