@@ -1,5 +1,4 @@
-import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, desc, eq, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, ne, type SQL, sql } from "drizzle-orm";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type StoreFailure } from "../core/query.js";
@@ -8,7 +7,7 @@ import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { inboxMessageVersion } from "../schemas/inbox-message-version.js";
 import { InstantColumnSchema } from "./columns.js";
-import { agentReachableBy, itemVisibleTo } from "./workspace-store.js";
+import { inboxMessageReachableBy } from "./inbox-message-reach.js";
 
 const MAX_VERSIONS_READ = 100;
 
@@ -73,19 +72,6 @@ const VersionsKeySchema = Schema.Struct({
   rowId: Schema.NullOr(Schema.String),
 });
 
-function ofChat(userId: string, agentId: string, chatId: string): SQL | undefined {
-  return and(
-    eq(inboxMessage.agentId, agentId),
-    eq(inboxMessage.chatId, chatId),
-    eq(agentTable.kind, AGENT_KIND.MANAGER),
-    agentReachableBy(userId),
-  );
-}
-
-function ofItemRow(userId: string, agentId: string, rowId: string): SQL | undefined {
-  return and(eq(inboxMessage.id, rowId), eq(inboxItem.agentId, agentId), itemVisibleTo(userId));
-}
-
 const findVersions = SqlSchema.findAll({
   Request: VersionsKeySchema,
   Result: InboxMessageVersionSchema,
@@ -97,12 +83,7 @@ const findVersions = SqlSchema.findAll({
         .innerJoin(inboxMessage, eq(inboxMessage.id, inboxMessageVersion.messageId))
         .leftJoin(agentTable, eq(agentTable.id, inboxMessage.agentId))
         .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
-        .where(
-          or(
-            ofChat(userId, agentId, chatId),
-            rowId === null ? undefined : ofItemRow(userId, agentId, rowId),
-          ),
-        )
+        .where(inboxMessageReachableBy(userId, { agentId, chatId, rowId }))
         .orderBy(desc(inboxMessageVersion.replacedAt))
         .limit(MAX_VERSIONS_READ),
     ),
