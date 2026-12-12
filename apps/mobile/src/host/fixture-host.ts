@@ -441,6 +441,15 @@ function withPriorityInbox(
   };
 }
 
+function landedRanked(
+  state: Pick<AppStateStore, "snapshot" | "taskList" | "update">,
+  held: AppStateSnapshot,
+): AppStateSnapshot {
+  const ranks = INBOX_PRIORITY.has(state) ? PRIORITY_RANKS.get(state) : undefined;
+
+  return ranks === undefined ? held : inboxPriorityAppState(held, ranks);
+}
+
 const SUGGESTION_SENT = new WeakMap<object, number>();
 
 const SUGGESTION = {
@@ -917,15 +926,18 @@ export function stageFixture(
   );
 
   const sendsKept = threadRemindersAppState(
-    landedThreadsAppState(
-      chatSentAppState(
-        sendsAppState(
-          streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
-          KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+    landedRanked(
+      state,
+      landedThreadsAppState(
+        chatSentAppState(
+          sendsAppState(
+            streamedTurnAppState(saved, STREAMED_CHANGES.get(state) ?? 0),
+            KEPT_SENDS.get(state) ?? NO_KEPT_SENDS,
+          ),
+          KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
         ),
-        KEPT_CHAT.get(state) ?? NO_KEPT_CHAT,
+        LANDED_THREADS.get(state) ?? 0,
       ),
-      LANDED_THREADS.get(state) ?? 0,
     ),
     THREAD_REMINDERS.get(state) ?? NO_THREAD_REMINDERS,
   );
