@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Predicate } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -302,6 +302,92 @@ it.effect("a running session handed back seconds before its timeout is extended 
 
     assert.deepEqual(extended, [10 * 60_000 - left]);
   }),
+);
+
+it.effect(
+  "raising a shorter sandbox timeout never sends an extend-timeout duration under one second",
+  () =>
+    Effect.gen(function* () {
+      const oldLease = 5 * 60_000;
+      const newLease = 10 * 60_000;
+      const skew = 500;
+      yield* TestClock.setTime(CREATED_AT);
+
+      for (const initial of [
+        { createdAt: CREATED_AT + skew, sessionTimeout: oldLease },
+        { createdAt: CREATED_AT, sessionTimeout: newLease - skew },
+      ]) {
+        let sessionTimeout = initial.sessionTimeout;
+        let sandboxTimeout = oldLease;
+        const extended: number[] = [];
+
+        const api = yield* apiOver((url, init) => {
+          const path = new URL(url).pathname;
+
+          if (path.endsWith(`/sessions/${SESSION}/extend-timeout`)) {
+            const { duration } = JSON.parse(String(init.body));
+            extended.push(duration);
+
+            if (duration < 1_000) {
+              return Response.json(
+                {
+                  error: {
+                    code: "bad_request",
+                    message: "Invalid request: `duration` should be >= 1000.",
+                  },
+                },
+                { status: 400 },
+              );
+            }
+
+            sessionTimeout += duration;
+
+            return Response.json(
+              sessionAnswered({
+                id: SESSION,
+                status: "running",
+                createdAt: initial.createdAt,
+                timeout: sessionTimeout,
+              }),
+            );
+          }
+
+          if (init.method === "PATCH" && path.endsWith(`/sandboxes/${NAME}`)) {
+            const { timeout } = JSON.parse(String(init.body));
+
+            if (Predicate.isNumber(timeout)) sandboxTimeout = timeout;
+
+            return Response.json(
+              sandboxFound({
+                ...RUNNING_SANDBOX,
+                createdAt: initial.createdAt,
+                timeout: sandboxTimeout,
+              }),
+            );
+          }
+
+          const found = sandboxFound({
+            ...RUNNING_SANDBOX,
+            createdAt: initial.createdAt,
+            timeout: sandboxTimeout,
+          });
+
+          return Response.json({
+            ...found,
+            session: { ...found.session, timeout: sessionTimeout },
+          });
+        });
+
+        const { vcpus: _vcpus, ...unsized } = CREATE_ASK;
+        const opened = yield* api.getOrCreate(unsized);
+
+        expect(opened.name).toBe(NAME);
+        expect(sandboxTimeout).toBe(newLease);
+        expect(sessionTimeout).toBeGreaterThanOrEqual(newLease);
+        expect(extended.length).toBeGreaterThan(0);
+        expect(extended.every((duration) => duration >= 1_000)).toBe(true);
+      }
+    }),
 );
 
 it.effect("a delete that keeps snapshots leaves the snapshots taken of the sandbox", () =>
