@@ -494,7 +494,9 @@ function TokensByDay({
 
   const filtered = memberName !== undefined || providerName !== undefined;
   const isSandbox = activeMetric === DAILY_METRIC.SANDBOX_HOURS;
-  const isFilteredEmpty = isSandbox ? memberName !== undefined && !hasSandbox : !hasTokens && filtered;
+  const isFilteredEmpty = isSandbox
+    ? memberName !== undefined && !hasSandbox
+    : !hasTokens && filtered;
 
   const emptyWords: ReactNode = isFilteredEmpty ? (
     isSandbox ? (
