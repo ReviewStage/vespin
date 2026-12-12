@@ -1969,11 +1969,16 @@ body,
 
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
+  .side-panel[data-holder="inbox"]
+  > .side-panel-bar {
+  padding-inline: var(--column-inset);
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
   .side-panel[data-holder="inbox"][data-full-screen="false"]
   > .side-panel-bar {
   --ui-tabs-underline-drop: var(--ui-row-inset);
-
-  padding-inline: var(--column-inset);
 }
 
 .side-panel[data-full-screen="true"] > .side-panel-bar {
