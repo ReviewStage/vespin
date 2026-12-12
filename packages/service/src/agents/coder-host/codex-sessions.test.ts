@@ -57,11 +57,11 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../../environme
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import {
   launchBearer,
+  launchConfig,
   launchLines,
   launchRead,
   readCodexConfig,
   runnerSandboxApi,
-  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { saveWorkspaceVariables } from "../../workspace-environment/workspace-environment.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
@@ -489,7 +489,6 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           firstSequence: 0,
           eventsUrl: `${EVENTS_URL}${FIRST_LAUNCH}`,
           picturesUrl: `${PICTURES_URL}${FIRST_LAUNCH}`,
-          linesUrl: `${LINES_URL}${FIRST_LAUNCH}`,
           mcpUrl: MCP_URL,
           mcpToolTimeoutSeconds: 800,
           transcriptsUrl: `${TRANSCRIPTS_URL}${FIRST_LAUNCH}`,
@@ -499,6 +498,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
           permissionMode: PERMISSION_MODE.AUTO,
           warm: true,
         });
+        assert.equal(command.env[RUNNER_ENV.LINES_URL], `${LINES_URL}${FIRST_LAUNCH}&launch=0`);
         assert.ok(first?.type === INPUT_LINE.MESSAGE);
         assert.equal(first.uuid, lineId);
         assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
@@ -578,7 +578,7 @@ it.layer(SUITE)("a coding agent's sessions on Codex", (it) => {
         assert.ok(placeholder !== undefined && placeholder.length > 20);
         assert.deepEqual(openAiRules(api), [swapRule(placeholder, apiKey)]);
         assert.equal(command.env.CODEX_HOME, "/home/agent/.codex");
-        const { config } = stdinRead(command, readCodexConfig);
+        const config = yield* launchConfig(command, readCodexConfig);
         assert.equal(config.model, "gpt-6.1-sol");
         assert.deepEqual([config.fast, config.ultrafast], [true, true]);
         const visible = JSON.stringify([command, api.sandboxes]);

@@ -53,11 +53,6 @@ export interface SandboxService {
     target: SandboxTarget,
     ask: DetachedCommandAsk,
   ) => Effect.Effect<string, SandboxError>;
-  readonly writeStdin: (
-    target: SandboxTarget,
-    commandId: string,
-    text: string,
-  ) => Effect.Effect<void, SandboxError>;
   readonly commandExit: (
     target: SandboxTarget,
     commandId: string,

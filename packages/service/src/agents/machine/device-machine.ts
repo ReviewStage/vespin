@@ -544,12 +544,13 @@ function deviceMachineOver(
         yield* Effect.gen(function* () {
           const reads = yield* checkout;
           const layout = yield* layoutOf(pin.userId, pin.agentId, pin.deviceId);
-          const { lines, mark } = yield* launch.firstLines(ready, handle);
+          const { mark } = launch;
+          const lines = yield* launch.firstLines(ready, handle);
 
           const sealedSecrets = sealMacLaunchSecrets(
             ring,
             { userId: pin.userId, agentId: pin.agentId },
-            Redacted.make(encodeSecrets({ env: launch.env, stdin: lines })),
+            Redacted.make(encodeSecrets({ env: launch.env, stdin: lines ?? "" })),
           );
 
           const payload: DeviceAgentLaunchPayload = {

@@ -12,6 +12,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_GATEWAY,
+  RUNNER_LINES,
   type RunnerConfig,
   type RunnerEnd,
   type RunnerTrace,
@@ -532,6 +533,13 @@ function line(value: RunnerConfig | InputLine): string {
   return `${JSON.stringify(value)}\n`;
 }
 
+function pulledFrom(url: string, launch: number): string {
+  const pull = new URL(url);
+  pull.searchParams.set(RUNNER_LINES.QUERY.LAUNCH, String(launch));
+
+  return pull.href;
+}
+
 function stdinText(lines: readonly InputLine[]): string {
   return lines.map(line).join("");
 }
@@ -1040,7 +1048,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 eventsUrl: named(config.eventsUrl),
                 picturesUrl: named(options.picturesUrl),
                 ...("tokenUrl" in config ? { tokenUrl: named(config.tokenUrl) } : undefined),
-                ...(layout.linesRead ? { linesUrl: named(options.linesUrl) } : undefined),
                 ...(resumed.fromDisk !== true && harness.sessionsInPlace !== true
                   ? { transcriptsUrl: named(options.transcriptsUrl) }
                   : undefined),
@@ -1069,7 +1076,11 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             concurrency: "unbounded",
           });
 
-          return { firstSequence, ...config, opening };
+          const pull = layout.linesRead
+            ? { [RUNNER_ENV.LINES_URL]: pulledFrom(named(options.linesUrl), firstSequence) }
+            : undefined;
+
+          return { firstSequence, ...config, opening, pull };
         });
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
@@ -1101,6 +1112,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             ...besideHandedGateway(environment, credential.env),
             ...credential.env,
             ...delivered.env,
+            ...launch.pull,
           },
           fingerprint: launchFingerprint(
             credential,
@@ -1197,15 +1209,14 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           name: place.name,
           started,
           ready,
+          mark: {
+            firstSequence: made.firstSequence,
+            fingerprint: made.fingerprint,
+            permissionMode: permissionModeOf(agent),
+            ...(layout.linesRead ? { linesRead: true } : undefined),
+          },
           firstLines: () =>
             Effect.gen(function* () {
-              const mark: RunnerMark = {
-                firstSequence: made.firstSequence,
-                fingerprint: made.fingerprint,
-                permissionMode: permissionModeOf(agent),
-                ...(layout.linesRead ? { linesRead: true } : undefined),
-              };
-
               const config = { ...made.config, ...(trace === undefined ? undefined : { trace }) };
               const missed = yield* Ref.get(missedFiles);
 
@@ -1213,15 +1224,25 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
                 made.opening === undefined ? [] : [lineMissed(made.opening.line, missed)];
 
               if (layout.linesRead) {
+                const configQueued = yield* queueRunnerLine(userId, {
+                  agentId: agent.id,
+                  launch: made.firstSequence,
+                  text: JSON.stringify(config),
+                });
+
+                if (Option.isNone(configQueued)) {
+                  return yield* new LaunchRefused({ reason: "no agent" });
+                }
+
                 yield* queued(agent, made.firstSequence, opened, {
                   files: [...(first?.files ?? []), ...(made.opening?.files ?? [])],
                   handed: made.opening?.handed ?? Option.none(),
                 });
 
-                return { lines: line(config), mark };
+                return undefined;
               }
 
-              return { lines: [config, ...opened].map(line).join(""), mark };
+              return [config, ...opened].map(line).join("");
             }),
           abandon: () =>
             Effect.andThen(

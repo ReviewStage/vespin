@@ -109,10 +109,6 @@ export function providedSandbox(
       via(SANDBOX_CALL.RUN, nameOf(target), (provider) => provider.run(target, ask)),
     start: (target, ask) =>
       via(SANDBOX_CALL.CMD, nameOf(target), (provider) => provider.start(target, ask)),
-    writeStdin: (target, commandId, text) =>
-      via(SANDBOX_CALL.STDIN, nameOf(target), (provider) =>
-        provider.writeStdin(target, commandId, text),
-      ),
     commandExit: (target, commandId, within) =>
       via(SANDBOX_CALL.CMD, nameOf(target), (provider) =>
         provider.commandExit(target, commandId, within),
