@@ -1,5 +1,8 @@
 import { readChosenIdHolder } from "@repo/database/models/agent-store";
-import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
+import {
+  deleteSlackTeamInstallations,
+  workspaceSlackInstallation,
+} from "@repo/database/models/slack-installation-store";
 import {
   type SlackManagerApp,
   slackManagerAppByAgentId,
@@ -376,6 +379,14 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (scope !== undefined && (scope.agentId !== place.value.agentId || scope.teamId !== teamId)) {
     return;
+  }
+
+  if (scope === undefined) {
+    const installation = yield* hostedStoreOrUnavailable(
+      workspaceSlackInstallation(place.value.organizationId),
+    );
+
+    if (!Option.exists(installation, (linked) => linked.teamId === teamId)) return;
   }
 
   const slack = yield* SlackBot;

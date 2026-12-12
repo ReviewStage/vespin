@@ -2408,6 +2408,37 @@ it.layer(SUITE)("our Slack route", (it) => {
         const { owner, organizationId, item, askId, slackUserId } = yield* openAskedMember(bot);
         yield* recordSlackMemberLookup(organizationId, owner, null);
 
+        const wrongTeam = yield* answer(
+          bot,
+          slackRequest(
+            "application/x-www-form-urlencoded",
+            new URLSearchParams({
+              payload: JSON.stringify({
+                type: "block_actions",
+                user: { id: slackUserId, team_id: "T9999" },
+                team: { id: "T9999", domain: "other" },
+                container: { type: "message", channel_id: "D0001", message_ts: PRESSED_TS },
+                actions: [
+                  {
+                    ...askButton(item.id, askId, { choice: "A week" }),
+                    type: "button",
+                    block_id: "b",
+                    action_ts: "1700000001.000150",
+                  },
+                ],
+                state: { values: {} },
+              }),
+            }).toString(),
+          ),
+        );
+
+        assert.equal(wrongTeam.status, HOSTED_HTTP_STATUS.OK);
+        const stillOpen = Option.getOrThrow(yield* readInboxItem(owner, item.id));
+        assert.equal(
+          stillOpen.item.thread?.find((message) => message.id === askId)?.ask?.status,
+          INBOX_ASK_STATUS.OPEN,
+        );
+
         const pressed = yield* answer(
           bot,
           press(askButton(item.id, askId, { choice: "A week" }), slackUserId),

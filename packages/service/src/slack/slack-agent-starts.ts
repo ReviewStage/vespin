@@ -13,11 +13,11 @@ import { heardFromAnotherAccount } from "@repo/database/models/machine-command-s
 import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
 import {
   claimSlackThreadTurn,
+  currentSlackThread,
   moveSlackAgentThread,
   recordSlackAgentThread,
   recordSlackHeardMessage,
   recordSlackMemberLookup,
-  type SlackStoredThread,
   type SlackThread,
   slackAgentThreadAt,
   slackMemberByEmail,
@@ -1138,6 +1138,22 @@ const routeToChiefOfStaff = Effect.fnUntraced(function* (
     startTs: addressed.ts,
   });
 
+  const kept = yield* slackAgentThreadAt(organizationId, addressed.channel, thread);
+
+  if (Option.isSome(kept) && kept.value.agentId !== chiefId.value) {
+    if (kept.value.origin === SLACK_THREAD_ORIGIN.MANAGER_APP) return;
+
+    yield* sendToAgent(
+      { ...bot, managerApp: false },
+      addressed,
+      organizationId,
+      userId,
+      kept.value.agentId,
+    );
+
+    return;
+  }
+
   yield* sendToAgent(
     { ...bot, managerApp: false },
     addressed,
@@ -1297,7 +1313,7 @@ const actOnManagerAddressed = Effect.fnUntraced(function* (
     if (
       !Option.exists(
         kept,
-        (held) => held.agentId === managerId && held.origin === SLACK_THREAD_ORIGIN.MANAGER_APP,
+        (held) => held.agentId === managerId && held.origin !== SLACK_THREAD_ORIGIN.START,
       )
     ) {
       return;
@@ -1519,15 +1535,41 @@ const shownUploads = Effect.fnUntraced(function* (
   return uploads;
 });
 
-type TurnPlace = { readonly run: RunSlackDelivery } | { readonly thread: SlackStoredThread };
+type TurnPlace = { readonly run: RunSlackDelivery } | { readonly thread: SlackThread };
 
-const turnPlace = Effect.fnUntraced(function* (agent: Agent, turnId: string) {
-  const run = yield* claimRunSlackDelivery(agent.id);
+interface ClaimedTurnPlace {
+  readonly bot: SlackAgentBot;
+  readonly place: TurnPlace;
+}
 
-  if (Option.isSome(run)) return Option.some<TurnPlace>({ run: run.value });
+const claimedTurnPlace = Effect.fnUntraced(function* (
+  slack: SlackBot["Service"],
+  agent: Agent,
+  turnId: string,
+) {
+  const own = yield* slack.forAgent(agent);
+
+  if (own.connected) {
+    const run = yield* claimRunSlackDelivery(agent.id);
+
+    if (Option.isSome(run)) {
+      return Option.some<ClaimedTurnPlace>({ bot: own, place: { run: run.value } });
+    }
+  }
+
+  const standing = yield* currentSlackThread(agent.id);
+
+  if (Option.isNone(standing)) return Option.none<ClaimedTurnPlace>();
+
+  const bot =
+    standing.value.origin === SLACK_THREAD_ORIGIN.START
+      ? yield* sharedBotFor(slack.forWorkspace, agent)
+      : own;
+
+  if (!bot.connected) return Option.none<ClaimedTurnPlace>();
   const thread = yield* claimSlackThreadTurn(agent.id, turnId);
 
-  return Option.map(thread, (kept): TurnPlace => ({ thread: kept }));
+  return Option.map(thread, (kept): ClaimedTurnPlace => ({ bot, place: { thread: kept } }));
 });
 
 export function postTurnToSlack(
@@ -1540,16 +1582,10 @@ export function postTurnToSlack(
     if (!slack.configured) return;
 
     if (Option.isNone(agent)) return;
-    const place = yield* turnPlace(agent.value, turn.turnId);
+    const claimed = yield* claimedTurnPlace(slack, agent.value, turn.turnId);
 
-    if (Option.isNone(place)) return;
-
-    const bot =
-      "thread" in place.value && place.value.thread.origin === SLACK_THREAD_ORIGIN.START
-        ? yield* sharedBotFor(slack.forWorkspace, agent.value)
-        : yield* slack.forAgent(agent.value);
-
-    if (!bot.connected) return;
+    if (Option.isNone(claimed)) return;
+    const { bot, place } = claimed.value;
 
     const journal = yield* readMessageByClientId(
       turn.userId,
@@ -1564,8 +1600,8 @@ export function postTurnToSlack(
     const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
     const from = sender === undefined ? undefined : { sender };
 
-    if ("run" in place.value) {
-      const { userId, organizationId, automationName } = place.value.run;
+    if ("run" in place) {
+      const { userId, organizationId, automationName } = place.run;
 
       const uploads =
         newest === undefined ? [] : yield* shownUploads(turn.conversationId, newest.message);
@@ -1590,10 +1626,10 @@ export function postTurnToSlack(
       return;
     }
 
-    const { channelId, threadTs } = place.value.thread;
+    const { channelId, threadTs } = place.thread;
 
     const notice =
-      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, place.value.thread))
+      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, place.thread))
         ? Option.none()
         : turnNotice(turn);
 
