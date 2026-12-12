@@ -37,9 +37,8 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, usePathname, useRouter, useSegments } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
-import { useChiefOpeningOwed } from "../agents/chief-opening.js";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
@@ -440,8 +439,6 @@ function agentsEmpty(
 }
 
 function useAgentsListReady(shows: ListShows): void {
-  const owed = useChiefOpeningOwed(useSegments());
-
   const { data: kept = false } = useQuery({
     ...appStateQuery,
     select: (state) =>
@@ -449,10 +446,10 @@ function useAgentsListReady(shows: ListShows): void {
   });
 
   useAppReadyCount(
-    !owed && (shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY),
-    owed ? undefined : PRODUCT_LANDING.OTHER,
+    shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY,
+    PRODUCT_LANDING.OTHER,
     kept,
-    !owed && shows === LIST_SHOWS.FAILED,
+    shows === LIST_SHOWS.FAILED,
   );
 }
 

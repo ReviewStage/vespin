@@ -5,11 +5,11 @@ env:
 ---
 - runFlow:
     when:
-      true: ${FLOATING_TABS != 'true'}
+      true: ${FLOATING_TABS != 'true' && TAB != 'Automations'}
     commands:
       - extendedWaitUntil:
           visible:
-            id: "BackButton|(agents|inbox|tasks|automations|search)-tab"
+            id: "BackButton|(tasks|agents|inbox|search)-tab"
           timeout: 30000
           optional: true
       - waitForAnimationToEnd
@@ -40,6 +40,50 @@ env:
           timeout: 30000
       - tapOn:
           id: "${TAB.toLowerCase()}-tab"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && TAB == 'Automations'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: "BackButton|(tasks|agents|inbox|search)-tab"
+          timeout: 30000
+          optional: true
+      - waitForAnimationToEnd
+      - repeat:
+          times: 10
+          while:
+            notVisible:
+              id: "tasks-tab"
+          commands:
+            - runFlow:
+                when:
+                  visible: "Collapsed"
+                commands:
+                  - tapOn: "Collapsed"
+            - runFlow:
+                when:
+                  visible:
+                    id: "BackButton"
+                  notVisible:
+                    id: "tasks-tab"
+                commands:
+                  - tapOn:
+                      id: "BackButton"
+            - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible:
+            id: "tasks-tab"
+          timeout: 30000
+      - tapOn:
+          id: "tasks-tab"
+      - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible:
+            id: "home-tile-automations"
+          timeout: 30000
+      - tapOn:
+          id: "home-tile-automations"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

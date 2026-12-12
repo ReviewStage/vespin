@@ -15,7 +15,6 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
-import { useChiefOpeningOwed, useOwedChiefOpening } from "../../../agents/chief-opening.js";
 import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
@@ -53,8 +52,7 @@ function TabsKept() {
   useChiefAsks();
   useQuickActionRouting(hearChiefQuickAction);
   const segments: readonly string[] = useSegments();
-  useOwedChiefOpening(segments);
-  useAppReadyFallback(useChiefOpeningOwed(segments));
+  useAppReadyFallback();
   const tab = iosTabOfGroup(tabGroupOf(segments));
   useTabSurfaceOpen(tab);
   useKeepStandingTab();
@@ -116,6 +114,14 @@ function AppTabs() {
           </NativeTabs.BottomAccessory>
         ) : null}
         <NativeTabs.Trigger
+          name="(tasks)"
+          accessibilityLabel={IOS_PLACE_WORDS.HOME}
+          testID="tasks-tab"
+        >
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+        <NativeTabs.Trigger
           name="(agents)"
           accessibilityLabel={IOS_PLACE_WORDS.DMS}
           testID="agents-tab"
@@ -139,15 +145,8 @@ function AppTabs() {
           )}
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
-          name="(tasks)"
-          accessibilityLabel={IOS_PLACE_WORDS.HOME}
-          testID="tasks-tab"
-        >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger
           name="(automations)"
+          hidden
           accessibilityLabel={IOS_PLACE_WORDS.AUTOMATIONS}
           testID="automations-tab"
         >

@@ -670,6 +670,7 @@ export type ProductMentionSource =
   (typeof PRODUCT_MENTION_SOURCE)[keyof typeof PRODUCT_MENTION_SOURCE];
 
 export const PRODUCT_LANDING = {
+  HOME: "home",
   CHIEF: "chief",
   INBOX: "inbox",
   OTHER: "other",
