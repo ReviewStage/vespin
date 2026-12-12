@@ -50,12 +50,20 @@ export interface HeldPicture {
 interface ReadPicture {
   readonly data: string;
   readonly mediaType: typeof AGENT_ATTACHMENT_TYPE.JPEG | typeof AGENT_ATTACHMENT_TYPE.PNG;
+  readonly previewUri?: string | undefined;
 }
 
-function jpegOf(base64: string | null | undefined): ReadPicture | undefined {
-  return base64 === null || base64 === undefined
+interface EncodedPicture {
+  readonly data: string;
+  readonly uri: string;
+}
+
+const attachmentPreviews = new WeakMap<AgentAttachment, string>();
+
+function jpegOf(encoded: EncodedPicture | null | undefined): ReadPicture | undefined {
+  return encoded === null || encoded === undefined
     ? undefined
-    : { data: base64, mediaType: AGENT_ATTACHMENT_TYPE.JPEG };
+    : { data: encoded.data, mediaType: AGENT_ATTACHMENT_TYPE.JPEG, previewUri: encoded.uri };
 }
 
 function isText(file: AgentAttachment): boolean {
@@ -66,7 +74,11 @@ export function attachedFiles(files: readonly AgentAttachment[]): readonly Attac
   return files.map((file) =>
     isText(file)
       ? { id: file.name, name: file.name, detail: fileDetail(file) }
-      : { id: file.name, name: file.name, address: `data:${file.mediaType};base64,${file.data}` },
+      : {
+          id: file.name,
+          name: file.name,
+          address: attachmentPreviews.get(file) ?? `data:${file.mediaType};base64,${file.data}`,
+        },
   );
 }
 
@@ -84,16 +96,22 @@ export function deleteSaved(uri: string) {
   }
 }
 
-async function readPicture(uri: string, bounds: PictureBounds): Promise<string> {
+async function readPicture(
+  uri: string,
+  bounds: PictureBounds,
+  keepSaved: boolean,
+): Promise<EncodedPicture> {
   const context = ImageManipulator.manipulate(uri, {
     maxWidth: PICTURE_LONG_EDGE,
     maxHeight: PICTURE_LONG_EDGE,
   });
 
+  let keptUri: string | undefined;
+
   try {
     const image = await context.renderAsync();
 
-    return await encodeWithin(
+    const data = await encodeWithin(
       async (quality) => {
         const saved = await image.saveAsync({
           compress: quality,
@@ -101,7 +119,12 @@ async function readPicture(uri: string, bounds: PictureBounds): Promise<string> 
           base64: true,
         });
 
-        deleteSaved(saved.uri);
+        if (keepSaved) {
+          if (keptUri !== undefined && keptUri !== saved.uri) deleteSaved(keptUri);
+          keptUri = saved.uri;
+        } else {
+          deleteSaved(saved.uri);
+        }
 
         if (saved.base64 === undefined) throw new Error("The picture was saved without its bytes.");
 
@@ -110,6 +133,11 @@ async function readPicture(uri: string, bounds: PictureBounds): Promise<string> 
       bounds.pictureBytes,
       bounds.quality,
     );
+
+    return { data, uri: keepSaved ? (keptUri ?? uri) : uri };
+  } catch (cause: unknown) {
+    if (keptUri !== undefined) deleteSaved(keptUri);
+    throw cause;
   } finally {
     context.release();
   }
@@ -126,9 +154,11 @@ async function pickedPicture(
 
   const png = keepsPng ? await new File(asset.uri).base64().catch(() => undefined) : undefined;
 
-  if (png !== undefined) return { data: png, mediaType: AGENT_ATTACHMENT_TYPE.PNG };
+  if (png !== undefined) {
+    return { data: png, mediaType: AGENT_ATTACHMENT_TYPE.PNG, previewUri: asset.uri };
+  }
 
-  return readPicture(asset.uri, bounds)
+  return readPicture(asset.uri, bounds, false)
     .then(jpegOf)
     .catch(() => undefined);
 }
@@ -161,26 +191,29 @@ function pictureRefusal(
   ).refusal;
 }
 
+function deleteDropped(uris: readonly string[]): void {
+  for (const uri of uris) {
+    try {
+      const file = new File(uri);
+
+      if (file.exists) file.delete();
+    } catch (error: unknown) {
+      console.error("A dropped picture's file was not deleted.", error);
+    }
+  }
+}
+
 function readDropped(
   uris: readonly string[],
   bounds: PictureBounds,
 ): Promise<readonly (ReadPicture | undefined)[]> {
   return Promise.all(
-    uris.map((uri) => {
-      const file = new File(uri);
-
-      return readPicture(uri, bounds)
+    uris.map((uri) =>
+      readPicture(uri, bounds, true)
         .then(jpegOf)
-        .catch(() => undefined)
-        .finally(() => {
-          try {
-            if (file.exists) file.delete();
-          } catch (error: unknown) {
-            console.error("A dropped picture's file was not deleted.", error);
-          }
-        });
-    }),
-  );
+        .catch(() => undefined),
+    ),
+  ).finally(() => deleteDropped(uris));
 }
 
 export interface AttachedPictures {
@@ -198,7 +231,12 @@ export interface AttachedPictures {
   readonly pasteText: (words: string) => boolean;
 }
 
-export type PickedPictures = readonly (string | null | undefined)[];
+export type PickedPicture =
+  | { readonly data: string; readonly previewUri?: string | undefined }
+  | null
+  | undefined;
+
+export type PickedPictures = readonly PickedPicture[];
 
 export interface PicturesTaken {
   readonly files: readonly AgentAttachment[];
@@ -207,7 +245,7 @@ export interface PicturesTaken {
 
 export async function pickPictures(
   held: number,
-  chosen: (count: number) => void,
+  chosen: (uris: readonly string[]) => void,
   bounds: PictureBounds = MESSAGE_PICTURES,
 ): Promise<PickedPictures> {
   const picked = await launchImageLibraryAsync({
@@ -217,33 +255,43 @@ export async function pickPictures(
   });
 
   if (picked.canceled) return [];
-  chosen(picked.assets.length);
+  chosen(picked.assets.map((asset) => asset.uri));
 
   return Promise.all(
-    picked.assets.map((asset) => readPicture(asset.uri, bounds).catch(() => undefined)),
+    picked.assets.map((asset) =>
+      readPicture(asset.uri, bounds, false)
+        .then((encoded): PickedPicture => ({ data: encoded.data, previewUri: asset.uri }))
+        .catch(() => undefined),
+    ),
   );
 }
 
 export function takePictures(
   held: readonly AgentAttachment[],
-  picked: readonly { readonly name: string; readonly base64: string | null | undefined }[],
+  picked: readonly { readonly name: string; readonly picture: PickedPicture }[],
   bounds: PictureBounds = MESSAGE_PICTURES,
 ): PicturesTaken {
   const files: AgentAttachment[] = [];
   let note: string | undefined;
 
-  for (const { name, base64 } of picked) {
-    if (base64 === null || base64 === undefined) {
+  for (const { name, picture } of picked) {
+    if (picture === null || picture === undefined) {
       note ??= ATTACHMENT_REFUSAL.UNREADABLE(name);
       continue;
     }
 
-    const file = { name, mediaType: AGENT_ATTACHMENT_TYPE.JPEG, data: base64 };
+    const file: AgentAttachment = {
+      name,
+      mediaType: AGENT_ATTACHMENT_TYPE.JPEG,
+      data: picture.data,
+    };
 
     const refused = takeWithin([...held, ...files], [file], bounds).refusal;
 
-    if (refused === undefined) files.push(file);
-    else note ??= refused;
+    if (refused === undefined) {
+      if (picture.previewUri !== undefined) attachmentPreviews.set(file, picture.previewUri);
+      files.push(file);
+    } else note ??= refused;
   }
 
   return { files, note };
@@ -252,7 +300,11 @@ export function takePictures(
 export function heldPictureOf(file: AgentAttachment): HeldPicture {
   return isText(file)
     ? { id: randomUUID(), file }
-    : { id: randomUUID(), file, address: `data:${file.mediaType};base64,${file.data}` };
+    : {
+        id: randomUUID(),
+        file,
+        address: attachmentPreviews.get(file) ?? `data:${file.mediaType};base64,${file.data}`,
+      };
 }
 
 export async function dropPictures(
@@ -263,7 +315,10 @@ export async function dropPictures(
   const read = await readDropped(uris, bounds);
 
   return [
-    ...read.map((picture) => picture?.data),
+    ...read.map(
+      (picture): PickedPicture =>
+        picture === undefined ? undefined : { data: picture.data, previewUri: picture.previewUri },
+    ),
     ...Array.from({ length: unreadable }, () => null),
   ];
 }
@@ -284,7 +339,11 @@ export function takePastedText(
 export interface PendingPictures {
   readonly pending: readonly PendingPicture[];
   readonly waiting: () => readonly PendingPicture[];
-  readonly reserve: (taken: readonly string[], count: number) => readonly PendingPicture[];
+  readonly reserve: (
+    taken: readonly string[],
+    count: number,
+    addresses?: readonly (string | undefined)[],
+  ) => readonly PendingPicture[];
   readonly settle: (ids: readonly string[]) => void;
 }
 
@@ -302,19 +361,29 @@ export function usePendingPictures(scope?: string): PendingPictures {
   };
 
   const pending = useMemo(
-    () => held.flatMap((each) => (each.scope === scope ? [{ id: each.id, name: each.name }] : [])),
+    () =>
+      held.flatMap((each) =>
+        each.scope === scope
+          ? [
+              each.address === undefined
+                ? { id: each.id, name: each.name }
+                : { id: each.id, name: each.name, address: each.address },
+            ]
+          : [],
+      ),
     [held, scope],
   );
 
   return {
     pending,
     waiting: () => waiting.current,
-    reserve: (taken, count) => {
+    reserve: (taken, count, addresses) => {
       const ids = Array.from({ length: count }, () => randomUUID());
 
       const reserved = reservedPictures(
         [...taken, ...waiting.current.map(({ name }) => name)],
         ids,
+        addresses,
       );
 
       hold([...waiting.current, ...reserved.map((each) => ({ ...each, scope }))]);
@@ -356,10 +425,11 @@ export function useAttachedPictures(
     ...reservations.waiting().map(({ name }) => name),
   ];
 
-  const reserve = (count: number) =>
+  const reserve = (count: number, addresses?: readonly (string | undefined)[]) =>
     reservations.reserve(
       held.current.map(({ file }) => file.name),
       count,
+      addresses,
     );
 
   const add = (
@@ -381,7 +451,7 @@ export function useAttachedPictures(
         {
           id,
           file: { name, mediaType: picture.mediaType, data: picture.data },
-          address: `data:${picture.mediaType};base64,${picture.data}`,
+          address: picture.previewUri ?? `data:${picture.mediaType};base64,${picture.data}`,
         },
       ];
     });
@@ -425,7 +495,11 @@ export function useAttachedPictures(
       .then(async (picked) => {
         if (picked.canceled) return;
         setReads((count) => count + 1);
-        const reserved = reserve(picked.assets.length);
+
+        const reserved = reserve(
+          picked.assets.length,
+          picked.assets.map((asset) => asset.uri),
+        );
 
         try {
           add(
@@ -468,7 +542,7 @@ export function useAttachedPictures(
   };
 
   const dropped = (uris: readonly string[], unreadable: number) => {
-    const reserved = reserve(uris.length);
+    const reserved = reserve(uris.length, uris);
 
     return readDropped(uris, bounds)
       .then((contents) => add(contents, reserved, unreadable))

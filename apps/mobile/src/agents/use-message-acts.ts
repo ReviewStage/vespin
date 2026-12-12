@@ -19,6 +19,7 @@ import {
   type HeldAct,
   type MessageItem,
   saidFileNames,
+  saidPicturesByName,
   TRANSCRIPT_ITEM,
   useKept,
 } from "@repo/ui-native";
@@ -153,6 +154,7 @@ export function useMessageActs(input: {
                     messageId: item.place.row,
                     words: item.words,
                     files: saidFileNames(item),
+                    pictures: saidPicturesByName(item),
                     cuts: false,
                     takes: undefined,
                     answer,

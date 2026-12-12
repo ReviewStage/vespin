@@ -3546,6 +3546,23 @@ export function saidFileNames(
   ]);
 }
 
+export function saidPicturesByName(
+  item: Pick<
+    Extract<TranscriptItem, { readonly kind: typeof TRANSCRIPT_ITEM.SAID }>,
+    "pictures" | "wordPictures"
+  >,
+): ReadonlyMap<string, SaidPicture> {
+  const byName = new Map<string, SaidPicture>();
+
+  for (const [name, picture] of item.wordPictures ?? []) byName.set(name, picture);
+
+  for (const picture of item.pictures ?? []) {
+    if (!byName.has(picture.name)) byName.set(picture.name, picture);
+  }
+
+  return byName;
+}
+
 export function transcriptGithubWords(items: readonly TranscriptItem[]): readonly string[] {
   return items
     .flatMap((item) => {

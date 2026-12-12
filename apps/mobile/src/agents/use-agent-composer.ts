@@ -38,6 +38,7 @@ import { type AnswerEdit, answerEdited, answerEditSaves } from "@repo/features/i
 import { chiefWordsLaid } from "@repo/features/ios-chief-ask-link";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import { agentName } from "@repo/features/model-label";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import {
   QUEUE_EDIT_SEND,
   type QueueEditSend,
@@ -63,6 +64,7 @@ import {
   type ComposerSaving,
   type ComposerSend,
   type QueuedLine,
+  type SaidPicture,
   sentPictures,
   wordsHandedBack,
 } from "@repo/ui-native";
@@ -76,6 +78,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { donateManagerSuggestion } from "../share-suggestion.js";
 import { type HeldPicture, heldPictureOf, useAttachedPictures } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
+import { useKnownPictureThumbnails } from "../use-pictures.js";
 import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { useChiefAskLaid } from "./chief-ask.js";
@@ -170,6 +173,7 @@ interface MessageEdit {
   readonly messageId: string;
   readonly words: string;
   readonly files?: ReadonlySet<string> | undefined;
+  readonly pictures?: ReadonlyMap<string, SaidPicture> | undefined;
   readonly cuts: boolean;
   readonly takes: string | undefined;
   readonly answer?: { readonly edit: AnswerEdit; readonly title: string } | undefined;
@@ -413,8 +417,20 @@ export function useAgentComposer(
     noteOwnDraft(typed);
   };
 
+  const keptThumbnails = useKnownPictureThumbnails(
+    PICTURE_OWNER.AGENT,
+    agentId,
+    rewriting?.line.pictures,
+  );
+
   const pills = useComposerPills(
-    { words, onWords: onOwnWords, pictures, keptFiles: rewriting?.line.files },
+    {
+      words,
+      onWords: onOwnWords,
+      pictures,
+      keptFiles: rewriting?.line.files,
+      keptThumbnails,
+    },
     {
       workspaceId: agent?.workspaceId,
       taskId,

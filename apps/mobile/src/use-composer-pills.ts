@@ -68,6 +68,7 @@ export function useComposerPills(
     readonly pictures: Pick<AttachedPictures, "attached" | "detach"> &
       Partial<Pick<AttachedPictures, "pending">>;
     readonly keptFiles?: ReadonlySet<string> | undefined;
+    readonly keptThumbnails?: ReadonlyMap<string, string> | undefined;
   },
   place: Parameters<typeof useComposerMentions>[0],
   skills: TasksSkillsParams | undefined,
@@ -75,7 +76,14 @@ export function useComposerPills(
   commands?: SkillCommands | undefined,
   onBlur?: (() => void) | undefined,
 ): ComposerPills {
-  const pillField = usePillField(field.words, field.onWords, field.pictures, field.keptFiles, onBlur);
+  const pillField = usePillField(
+    field.words,
+    field.onWords,
+    field.pictures,
+    field.keptFiles,
+    onBlur,
+    field.keptThumbnails,
+  );
 
   const offered = useSkillOffer(
     field.words,
