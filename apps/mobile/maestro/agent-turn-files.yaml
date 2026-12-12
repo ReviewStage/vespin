@@ -36,8 +36,33 @@ env:
       ELEMENT: "3 files, 13 added, 1 removed"
       DIRECTION: UP
       BESIDE: ${FLOATING_TABS}
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      notVisible:
+        text: "3 files, 13 added, 1 removed"
+        above: "Approval, 1 waiting"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 40%"
+          duration: 1200
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+      notVisible:
+        text: "3 files, 13 added, 1 removed"
+        above: "Approval, 1 waiting"
+    commands:
+      - swipe:
+          start: "85%, 60%"
+          end: "85%, 40%"
+          duration: 1200
 - waitForAnimationToEnd:
     timeout: 5000
+- assertVisible:
+    text: "3 files, 13 added, 1 removed"
+    above: "Approval, 1 waiting"
 - takeScreenshot: agent-turn-files
 - tapOn: "3 files, 13 added, 1 removed"
 - extendedWaitUntil:
