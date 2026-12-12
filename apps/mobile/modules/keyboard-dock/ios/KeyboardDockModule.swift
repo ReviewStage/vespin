@@ -159,14 +159,14 @@ final class KeyboardDockView: ExpoView {
     edge.edge = .bottom
     edge.scrollView = scroller
     scroller.bottomEdgeEffect.style = .soft
-    scroller.topEdgeEffect.style = .hard
+    scroller.topEdgeEffect.style = .soft
     bar.addInteraction(edge)
     looksLeft = edgeLooks
   }
 
   private func keepTopEdge() {
-    guard let held = edge.scrollView, held.topEdgeEffect.style != .hard else { return }
-    held.topEdgeEffect.style = .hard
+    guard let held = edge.scrollView, held.topEdgeEffect.style != .soft else { return }
+    held.topEdgeEffect.style = .soft
   }
 
   private func edgeStands() -> Bool {
