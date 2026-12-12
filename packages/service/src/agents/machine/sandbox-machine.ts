@@ -1298,33 +1298,29 @@ export function sandboxMachine(api: SandboxService, run: SandboxRunner): AgentMa
             .pipe(Effect.withSpan("web/readyRunnerSandbox"));
 
           if (readied.exitCode !== 0) return yield* new SandboxUnavailable({ detail: NOT_READIED });
-
-          return yield* api
-            .start(launch.name, {
-              user: AGENT_USER,
-              command: "node",
-              args: [RUNNER_SCRIPT],
-              cwd: CODER.CHECKOUT_PATH,
-              env: {
-                ...SANDBOX_ENV,
-                HOME: `/home/${AGENT_USER}`,
-                USER: AGENT_USER,
-                LOGNAME: AGENT_USER,
-                ...launch.env,
-              },
-            })
-            .pipe(Effect.withSpan("web/startRunner"));
         });
 
-        const [readyExit, commandId] = yield* Effect.all([Effect.exit(launch.ready), started], {
+        const [readyExit] = yield* Effect.all([Effect.exit(launch.ready), started], {
           concurrency: "unbounded",
         });
 
-        if (Exit.isFailure(readyExit)) {
-          yield* Effect.ignore(api.kill(place, commandId));
+        if (Exit.isFailure(readyExit)) return yield* Effect.failCause(readyExit.cause);
 
-          return yield* Effect.failCause(readyExit.cause);
-        }
+        const commandId = yield* api
+          .start(launch.name, {
+            user: AGENT_USER,
+            command: "node",
+            args: [RUNNER_SCRIPT],
+            cwd: CODER.CHECKOUT_PATH,
+            env: {
+              ...SANDBOX_ENV,
+              HOME: `/home/${AGENT_USER}`,
+              USER: AGENT_USER,
+              LOGNAME: AGENT_USER,
+              ...launch.env,
+            },
+          })
+          .pipe(Effect.withSpan("web/startRunner"));
 
         const ready = readyExit.value;
         const handle: RunnerHandle = { ...place, command: commandId };

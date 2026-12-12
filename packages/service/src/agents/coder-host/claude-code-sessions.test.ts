@@ -1268,6 +1268,24 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       }),
   );
 
+  it.effect("a launch whose firewall could not be written starts no runner", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+      api.failPolicy.remaining = Number.MAX_SAFE_INTEGER;
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+      assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+      yield* Effect.result(sessions.deliverTurn(opened.sessionId, agent.conversationId));
+
+      expect(api.sandboxes.length).toBe(1);
+      expect(api.commands.filter((each) => each.command === "node")).toEqual([]);
+    }),
+  );
+
   it.effect(
     "a saved setup token that cannot be read on a turn's delivery fails the turn as an unreadable plan, not a sandbox failure",
     () =>
