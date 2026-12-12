@@ -5,6 +5,7 @@ import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
   type SlackManagerAppListAnswer,
+  type SlackManagerAppRowState,
 } from "@repo/features/slack-manager-app-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { act, createElement } from "react";
@@ -61,9 +62,7 @@ function mountRow(): HTMLElement {
   return container;
 }
 
-function listAnswer(
-  state: (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE],
-): SlackManagerAppListAnswer {
+function listAnswer(state: SlackManagerAppRowState): SlackManagerAppListAnswer {
   return {
     managers: [{ agentId: AGENT_ID, title: "Release manager", state }],
   };
@@ -125,8 +124,7 @@ test("installed Slack app tucks Reinstall into the overflow menu instead of an i
 test("clicking Install polls until the app flips to Installed and then stops polling", async () => {
   vi.useFakeTimers();
 
-  let state: (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE] =
-    SLACK_MANAGER_APP_ROW_STATE.CREATED;
+  let state: SlackManagerAppRowState = SLACK_MANAGER_APP_ROW_STATE.CREATED;
 
   let reads = 0;
 
@@ -235,8 +233,7 @@ test("pending install polling stops after the bounded window and never starts on
 });
 
 test("returning focus to the window refetches and flips Install to Installed", async () => {
-  let state: (typeof SLACK_MANAGER_APP_ROW_STATE)[keyof typeof SLACK_MANAGER_APP_ROW_STATE] =
-    SLACK_MANAGER_APP_ROW_STATE.CREATED;
+  let state: SlackManagerAppRowState = SLACK_MANAGER_APP_ROW_STATE.CREATED;
 
   fakeActPort({
     [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),

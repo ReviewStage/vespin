@@ -20,7 +20,7 @@ export const GRANT_OUTCOME = {
   REFUSED: "refused",
 } as const;
 
-type GrantOutcome = (typeof GRANT_OUTCOME)[keyof typeof GRANT_OUTCOME];
+export type GrantOutcome = (typeof GRANT_OUTCOME)[keyof typeof GRANT_OUTCOME];
 
 export interface IntegrationGrant {
   readonly begin: (server: string) => Promise<GrantOutcome>;

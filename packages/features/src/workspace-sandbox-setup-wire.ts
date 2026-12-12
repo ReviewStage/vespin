@@ -62,6 +62,8 @@ export const SETUP_SCRIPT_TARGET = {
   SETUP: "setup",
 } as const;
 
+export type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
+
 export const RUN_ACTION_PLACE = {
   CLOUD: "cloud",
   LOCAL: "local",
