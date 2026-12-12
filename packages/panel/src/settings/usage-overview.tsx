@@ -432,6 +432,7 @@ function TokensByDay({
 
   const hasTokens = days.some((row) => row.tokens > 0);
   const hasSandbox = sandboxDays.some((row) => row.billedMinutes > 0);
+
   const rates =
     activeMetric === DAILY_METRIC.API_VALUE ? usdPerTokenByMemberModel(rows) : undefined;
 
