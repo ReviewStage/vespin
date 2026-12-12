@@ -2,6 +2,8 @@ import { Clock, Duration, Effect, Layer, Predicate, Redacted, Result } from "eff
 import {
   EndedSessionsOnDelete,
   SANDBOX_LEASE_TTL,
+  SANDBOX_PUT_AWAY_GRACE,
+  SANDBOX_STOP_AFTER,
   Sandbox,
   type SandboxService,
 } from "../sandbox.js";
@@ -133,7 +135,7 @@ function listedOf(record: MemorySandboxRecord): OpenedSandbox {
     tags: record.tags,
     snapshotId: record.snapshotId,
     createdAt: record.createdAt,
-    timeout: Duration.toMillis(SANDBOX_LEASE_TTL),
+    timeout: Duration.toMillis(SANDBOX_STOP_AFTER),
     vcpus: record.vcpus,
     expiresAt: record.expiresAt,
     routes: record.routes,
@@ -210,11 +212,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
       if (state.drives.has(own))
         return Effect.succeed({ drive: { name: own, at: asked.at }, kept: true });
 
-      if ("own" in asked) {
-        state.drives.set(own, { name: own, forkedFrom: undefined });
-
-        return Effect.succeed({ drive: { name: own, at: asked.at }, kept: false });
-      }
+      if ("own" in asked) return Effect.succeed(undefined);
 
       const origin = "base" in asked.fork ? asked.fork.base : ownDriveName(asked.fork.ownedBy);
 
@@ -589,6 +587,14 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
           return id;
         }),
       ),
+    deleteSnapshot: (snapshotId) =>
+      scripted(
+        SANDBOX_CALL.SNAPSHOT,
+        snapshotId,
+        Effect.sync(() => {
+          state.goneSnapshots.add(snapshotId);
+        }),
+      ),
     touch: (name, bound = {}) =>
       scripted(
         SANDBOX_CALL.TOUCH,
@@ -605,7 +611,9 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
             return false;
           }
 
-          const wanted = Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), until ?? now);
+          const wanted =
+            Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), until ?? now) +
+            Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
 
           if (endsAt !== undefined && wanted <= endsAt) return false;
           record.expiresAt = wanted;

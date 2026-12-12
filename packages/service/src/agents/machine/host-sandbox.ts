@@ -1114,6 +1114,8 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ? Effect.void
         : Effect.fail(unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP)),
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
+    deleteSnapshot: () =>
+      Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
     seedBuilderOpened: ({ name, base, ...owner }) =>
       Effect.map(

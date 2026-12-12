@@ -20,6 +20,7 @@ function sweepRequest(
 
 interface Recorded {
   keptUp: number[];
+  putAway: number[];
   awayHosts: number[];
   commandsAway: number[];
   attachmentBlobs: number[];
@@ -29,6 +30,7 @@ interface Recorded {
 function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
   const recorded: Recorded = {
     keptUp: [],
+    putAway: [],
     awayHosts: [],
     commandsAway: [],
     attachmentBlobs: [],
@@ -42,6 +44,12 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     keepSandboxesUp: (now) =>
       Effect.sync(() => {
         recorded.keptUp.push(now);
+
+        return 0;
+      }),
+    putAwaySandboxes: (now) =>
+      Effect.sync(() => {
+        recorded.putAway.push(now);
 
         return 0;
       }),
@@ -93,6 +101,7 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
     assert.equal(answer.body.error, HOSTED_API_ERROR.UNAVAILABLE);
     assert.deepEqual(recorded, {
       keptUp: [],
+      putAway: [],
       awayHosts: [],
       commandsAway: [],
       attachmentBlobs: [],
@@ -113,6 +122,7 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     assert.equal(missingAnswer.status, 401);
     assert.deepEqual(wrong.recorded, {
       keptUp: [],
+      putAway: [],
       awayHosts: [],
       commandsAway: [],
       attachmentBlobs: [],
@@ -120,6 +130,7 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
     });
     assert.deepEqual(missing.recorded, {
       keptUp: [],
+      putAway: [],
       awayHosts: [],
       commandsAway: [],
       attachmentBlobs: [],

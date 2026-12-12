@@ -10,6 +10,10 @@ import {
   settleAgentSandboxRelease,
   settleDeletedHostSandboxReleases,
 } from "@repo/database/models/agent-sandboxes";
+import {
+  forgetSessionSnapshot,
+  instanceSnapshotOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
@@ -51,6 +55,7 @@ const ARCHIVE_DELETE = {
 export interface SessionSandbox {
   readonly sessionId: string;
   readonly instanceId: string | undefined;
+  readonly savedAs?: string | undefined;
 }
 
 export interface SessionSandboxesService {
@@ -63,7 +68,7 @@ export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionS
 
 function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   return {
-    deleteFor: ({ sessionId, instanceId }) =>
+    deleteFor: ({ sessionId, instanceId, savedAs }) =>
       Effect.gen(function* () {
         const tagged = (yield* api.listTagged(SESSION_TAG, sessionId)).map(
           (sandbox) => sandbox.name,
@@ -72,6 +77,8 @@ function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
         const names = new Set(instanceId === undefined ? tagged : [instanceId, ...tagged]);
 
         for (const name of names) yield* api.delete(name);
+
+        if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
 
         return names.size;
       }),
@@ -228,9 +235,15 @@ const releasedHolding = (sandboxName: string) =>
       return SANDBOX_RELEASE_OUTCOME.USED_SINCE;
     }
 
-    yield* (yield* Sandbox)
-      .delete(sandboxName)
-      .pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+    const api = yield* Sandbox;
+    yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+    const saved = yield* instanceSnapshotOf(row.value.agentId, sandboxName);
+
+    if (Option.isSome(saved)) {
+      yield* api.deleteSnapshot(saved.value.snapshotId);
+      yield* forgetSessionSnapshot(saved.value.sessionId, saved.value.snapshotId);
+    }
+
     yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
 
     return SANDBOX_RELEASE_OUTCOME.RELEASED;
