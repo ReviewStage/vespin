@@ -37,6 +37,7 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  AUTOMATION_WEBHOOK,
   automationAnswerSchema,
   automationListAnswerSchema,
   automationRunAnswerSchema,
@@ -59,6 +60,7 @@ import { eq } from "drizzle-orm";
 import { Clock, type Context, Effect, Layer, Option, Result, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { SqlClient } from "effect/sql";
+import { expect } from "vitest";
 import { CODER_REFUSAL } from "../agents/coder-host/bounds.js";
 import {
   type AgentSessions,
@@ -1189,6 +1191,113 @@ it.layer(getTestDB())("the automation routes", (it) => {
         assert.deepEqual(twice.body, { error: HOSTED_API_ERROR.INVALID_REQUEST });
         assert.equal(oversized.status, HOSTED_HTTP_STATUS.PAYLOAD_TOO_LARGE);
         assert.deepEqual(oversized.body, { error: HOSTED_API_ERROR.REQUEST_TOO_LARGE });
+      }),
+  );
+
+  it.effect(
+    "automations.run accepts a webhook test payload, replays a stored webhook run payload scoped to the automation, and rejects invalid or cross-automation requests",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, task, ask } = yield* openAccounts;
+
+        const { automation: hooked } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: {
+              ...weekdays(task.workspaceId),
+              name: "Webhook triage",
+              trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
+            },
+          }),
+        );
+
+        const { automation: scheduled } = readAnswer(
+          automationAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(HOSTED_SERVICE_PATH.AUTOMATIONS, owner, {
+            method: "POST",
+            body: { ...weekdays(task.workspaceId), name: "Scheduled triage" },
+          }),
+        );
+
+        const sample = '{"event":"dispute.created","id":"dp_123"}';
+
+        const { run: sent } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID(), payload: sample },
+          }),
+        );
+
+        expect(sent.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
+        expect(sent.firing).toEqual({
+          kind: AUTOMATION_FIRING.WEBHOOK,
+          bytes: Buffer.byteLength(sample, "utf8"),
+        });
+
+        const { run: replayed } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID(), replayRunId: sent.id },
+          }),
+        );
+
+        expect(replayed.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
+        expect(replayed.firing).toEqual({
+          kind: AUTOMATION_FIRING.WEBHOOK,
+          bytes: Buffer.byteLength(sample, "utf8"),
+        });
+
+        const both = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), payload: sample, replayRunId: sent.id },
+        });
+
+        expect(both.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const withNull = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), payload: "bad\u0000byte" },
+        });
+
+        expect(withNull.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const tooLarge = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: {
+            idempotencyKey: randomUUID(),
+            payload: "x".repeat(AUTOMATION_WEBHOOK.MAX_BODY_BYTES + 1),
+          },
+        });
+
+        expect(tooLarge.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const onScheduled = yield* ask(automationRunPath(scheduled.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), payload: sample },
+        });
+
+        expect(onScheduled.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+        const missingReplay = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), replayRunId: randomUUID() },
+        });
+
+        expect(missingReplay.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const strangerReplay = yield* ask(automationRunPath(hooked.id), other, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), replayRunId: sent.id },
+        });
+
+        expect(strangerReplay.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });

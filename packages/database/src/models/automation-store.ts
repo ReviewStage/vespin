@@ -625,6 +625,26 @@ const findRunByKey = SqlSchema.findOneOption({
     ),
 });
 
+const RunPayloadRowSchema = Schema.Struct({
+  payload: Schema.NullOr(Schema.String),
+});
+
+const findRunPayload = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    automationId: Schema.String,
+    runId: Schema.String,
+  }),
+  Result: RunPayloadRowSchema,
+  execute: ({ userId, automationId, runId }) =>
+    Database.use((db) =>
+      db
+        .select({ payload: automationRun.payload })
+        .from(automationRun)
+        .where(and(historyOf(userId, automationId), eq(automationRun.id, runId))),
+    ),
+});
+
 const writeNextRun = SqlSchema.void({
   Request: Schema.Struct({ id: Schema.String, nextRunAt: Schema.NullOr(Schema.Date) }),
   execute: ({ id, nextRunAt }) =>
@@ -1254,6 +1274,16 @@ export function automationRunByKey(
   dedupeKey: string,
 ): TaskStoreEffect<Option.Option<AutomationRunInHistory>> {
   return findRunByKey({ userId, automationId, dedupeKey });
+}
+
+export function automationRunPayload(
+  userId: string,
+  automationId: string,
+  runId: string,
+): TaskStoreEffect<Option.Option<string | null>> {
+  return Effect.map(findRunPayload({ userId, automationId, runId }), (found) =>
+    Option.map(found, ({ payload }) => payload),
+  );
 }
 
 export type OwnFailedRun = typeof FailedRunRowSchema.Type;

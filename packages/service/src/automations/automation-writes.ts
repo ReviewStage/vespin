@@ -7,6 +7,7 @@ import {
   type AutomationChanges,
   type AutomationRunInHistory,
   automationRunByKey,
+  automationRunPayload,
   automationRunsOn,
   createAutomationCommitted,
   deleteAutomationCommitted,
@@ -28,6 +29,7 @@ import {
   AUTOMATION_SCOPE,
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
+  AUTOMATION_WEBHOOK,
   type AutomationAction,
   type AutomationRunSummary,
   type AutomationScope,
@@ -589,6 +591,52 @@ export const memberAskedRun = (userId: string) => (runId: string) =>
     Effect.catchTag("OriginSourceGone", () => Effect.void),
   );
 
+export interface RunAutomationNowInput {
+  readonly payload?: string | undefined;
+  readonly replayRunId?: string | undefined;
+}
+
+const resolvedWebhookBody = Effect.fnUntraced(function* (
+  userId: string,
+  automation: Automation,
+  input: RunAutomationNowInput | undefined,
+): Effect.fn.Return<string | undefined, HostedRefusal, DatabaseServices> {
+  if (input?.payload === undefined && input?.replayRunId === undefined) return undefined;
+
+  if (input.payload !== undefined && input.replayRunId !== undefined) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  if (automation.trigger.kind !== AUTOMATION_TRIGGER.WEBHOOK) {
+    return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+  }
+
+  if (input.payload !== undefined) {
+    if (
+      input.payload.includes("\u0000") ||
+      Buffer.byteLength(input.payload, "utf8") > AUTOMATION_WEBHOOK.MAX_BODY_BYTES
+    ) {
+      return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+    }
+
+    return input.payload;
+  }
+
+  const { replayRunId } = input;
+
+  if (replayRunId === undefined) return undefined;
+
+  const found = yield* hostedStoreOrUnavailable(
+    automationRunPayload(userId, automation.id, replayRunId),
+  );
+
+  if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+  if (found.value === null) return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+
+  return found.value;
+});
+
 export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   userId: string,
   automation: Automation,
@@ -596,19 +644,34 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
   sessionsFor: SessionsForAccount,
   linkCaller: (runId: string) => Effect.Effect<void, StoreFailure, DatabaseServices> = () =>
     Effect.void,
+  input?: RunAutomationNowInput,
 ): Effect.fn.Return<
   AutomationRanNow,
   HostedRefusal,
   DatabaseServices | ModelCatalog | GitHubApp | HttpClient.HttpClient | Sandbox
 > {
+  const webhookBody = yield* resolvedWebhookBody(userId, automation, input);
   const firedAt = yield* DateTime.nowAsDate;
 
   const recorded = yield* hostedStoreOrUnavailable(
-    recordAutomationRun(automation, {
-      dedupeKey: key,
-      firing: { kind: AUTOMATION_FIRING.MANUAL, userId },
-      firedAt,
-    }),
+    recordAutomationRun(
+      automation,
+      webhookBody === undefined
+        ? {
+            dedupeKey: key,
+            firing: { kind: AUTOMATION_FIRING.MANUAL, userId },
+            firedAt,
+          }
+        : {
+            dedupeKey: key,
+            firing: {
+              kind: AUTOMATION_FIRING.WEBHOOK,
+              bytes: Buffer.byteLength(webhookBody, "utf8"),
+            },
+            payload: webhookBody,
+            firedAt,
+          },
+    ),
   );
 
   if (Option.isSome(recorded)) {

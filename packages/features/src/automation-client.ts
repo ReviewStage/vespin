@@ -116,12 +116,18 @@ export class HostedAutomationClient {
   runNow(
     params: AutomationRunParams,
   ): Effect.Effect<AutomationRunView, never, HttpClient.HttpClient> {
+    const body = {
+      idempotencyKey: params.idempotencyKey,
+      ...(params.payload === undefined ? undefined : { payload: params.payload }),
+      ...(params.replayRunId === undefined ? undefined : { replayRunId: params.replayRunId }),
+    };
+
     return Effect.map(
       hostedCall(
         this.#hosted.automations.run,
         {
           params: { id: params.automationId },
-          body: { idempotencyKey: params.idempotencyKey },
+          body,
         },
         { as: AUTOMATION_RENAMES },
       ),
