@@ -8,7 +8,7 @@ import {
   type ProviderInstance,
   type RunCommandOptions,
 } from "computesdk";
-import { Option, Schema } from "effect";
+import { Option, Predicate, Schema } from "effect";
 import { commandWords } from "../command-line.js";
 import type {
   SandboxFileBytes,
@@ -48,6 +48,7 @@ export const MEMORY_CALL = {
   WRITE: "write",
   READ_FILE: "read-file",
   SNAPSHOT: "snapshot",
+  VOLUME: "volume",
 } as const;
 
 export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
@@ -72,6 +73,7 @@ export interface MemorySandboxRecord {
   readonly vcpus: number | undefined;
   readonly env: Readonly<Record<string, string>>;
   expiresAt: number | undefined;
+  readonly mounts: Readonly<Record<string, string>>;
 }
 
 export interface MemoryCommand {
@@ -168,6 +170,8 @@ export interface MemorySandboxState {
   readonly started: { last: number };
   readonly sessions: { opened: number };
   readonly published: MemoryPublishedPort[];
+  readonly volumes: Set<string>;
+  readonly deletedVolumes: string[];
 }
 
 interface MemoryHandle {
@@ -628,6 +632,12 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
             vcpus,
             env: { ...options?.envs },
             expiresAt: options?.timeout === undefined ? undefined : createdAt + options.timeout,
+            mounts: Object.fromEntries(
+              (options?.volumes ?? []).map((mount) => [
+                mount.mountPath,
+                Predicate.isString(mount.volume) ? mount.volume : (mount.volume.name ?? ""),
+              ]),
+            ),
           };
 
           state.sandboxes.set(name, made);
@@ -755,6 +765,26 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
               },
             },
           }),
+      volume: {
+        create: async (_config, options) => {
+          refused(MEMORY_CALL.VOLUME, options.name);
+          state.volumes.add(options.name);
+
+          return { id: options.name, name: options.name };
+        },
+        get: async (_config, name) => {
+          refused(MEMORY_CALL.VOLUME, name);
+
+          return state.volumes.has(name) ? { id: name, name } : null;
+        },
+        list: async () => [...state.volumes].map((name) => ({ id: name, name })),
+        delete: async (_config, name) => {
+          refused(MEMORY_CALL.VOLUME, name);
+
+          if (!state.volumes.delete(name)) throw refusal(ANSWER.NOT_FOUND, "drive not found");
+          state.deletedVolumes.push(name);
+        },
+      },
     },
   })({});
 

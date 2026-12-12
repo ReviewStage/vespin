@@ -22,6 +22,7 @@ import {
   type SandboxSessionReader,
   type SandboxSnapshotExpiry,
   type SandboxVcpusReader,
+  type SandboxVolumeReader,
   type SnapshotCreatedReader,
   type SnapshotProgressReader,
   type SnapshotSourceReader,
@@ -73,6 +74,7 @@ interface SandboxEntryTerms {
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
   readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
+  readonly volumeStands?: SandboxVolumeReader;
 }
 
 export interface SandboxProviderEntry extends SandboxEntryTerms {
@@ -182,6 +184,7 @@ function openedOver(
     putAway: entry.putAway,
     portAuth: entry.declared.portAuth,
     snapshotExpiry: cappedSnapshotExpiry(entry.snapshotExpiry, options.cap),
+    volumeStands: entry.volumeStands,
   });
 }
 

@@ -2,15 +2,20 @@ import { sessionSandboxesOf } from "@repo/database/models/agent-session-sandboxe
 import { attachmentBlobPurgeNudged } from "@repo/database/models/attachment-blob-tombstones";
 import { workspaceScheduledAutomations } from "@repo/database/models/automation-store";
 import { deleteConversations } from "@repo/database/models/conversation-delete";
+import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { workspaceSeedsIn } from "@repo/database/models/workspace-seeds";
 import { workspaceAgentConversations } from "@repo/database/models/workspace-store";
 import { SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Effect } from "effect";
+import { nameBeforeRecorded } from "../agents/agent-sandbox-open.js";
 import { discardedWithWorkspace } from "../agents/device-discard.js";
+import { ownDriveOf, workspaceDrivesOf } from "../agents/drive-era.js";
 import {
   deletedWithWorkspace,
   deploymentSandboxDeletes,
   type SessionSandbox,
+  type WorkspaceDrivesLeft,
   type WorkspaceSeedLeft,
 } from "../agents/session-sandboxes.js";
 import { schedulesForgotten } from "../automations/automation-cadence.js";
@@ -19,6 +24,7 @@ export interface WorkspaceDeletionPending {
   readonly conversationIds: readonly string[];
   readonly sessions: readonly SessionSandbox[];
   readonly seeds: readonly WorkspaceSeedLeft[];
+  readonly drives: WorkspaceDrivesLeft;
   readonly devices: readonly {
     readonly userId: string;
     readonly agentId: string;
@@ -51,10 +57,33 @@ export const beforeWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/beforeWork
         : [],
     );
 
+    const repositories = [
+      ...agents.flatMap((agent) => (agent.repository === null ? [] : [agent.repository])),
+      ...(yield* workspaceDriveRepositories(organizationId, {
+        provider: SANDBOX_PROVIDER.VERCEL,
+        namespace,
+      })),
+    ];
+
+    const ownDrives = [
+      ...sessions.flatMap((session) =>
+        session.provider === SANDBOX_PROVIDER.VERCEL && session.instanceId !== undefined
+          ? [ownDriveOf(session.instanceId)]
+          : [],
+      ),
+      ...sessionIds.map((sessionId) => ownDriveOf(`${namespace}${nameBeforeRecorded(sessionId)}`)),
+    ];
+
     return {
       conversationIds: agents.map((agent) => agent.conversationId),
       sessions,
       seeds: seeds.map(({ provider, snapshotId }) => ({ provider, snapshotId })),
+      drives: {
+        provider: SANDBOX_PROVIDER.VERCEL,
+        names: [
+          ...new Set([...workspaceDrivesOf(namespace, organizationId, repositories), ...ownDrives]),
+        ],
+      },
       devices: agents.flatMap(({ userId, agentId, deviceId }) =>
         deviceId === null ? [] : [{ userId, agentId, deviceId }],
       ),
@@ -74,7 +103,12 @@ export const afterWorkspaceDeletion = /* @__PURE__ */ Effect.fn("web/afterWorksp
       ),
     );
     yield* attachmentBlobPurgeNudged;
-    yield* deletedWithWorkspace(deploymentSandboxDeletes, pending.sessions, pending.seeds);
+    yield* deletedWithWorkspace(
+      deploymentSandboxDeletes,
+      pending.sessions,
+      pending.seeds,
+      pending.drives,
+    );
     yield* discardedWithWorkspace(pending.devices);
     yield* schedulesForgotten(pending.schedules);
   },
