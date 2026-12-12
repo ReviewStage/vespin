@@ -640,8 +640,7 @@ catalog id into the id the provider's own API takes — model calls go to
 Anthropic and OpenAI directly on the account's own keys, or Vespin's for a title, never through the gateway — so
 `anthropic/claude-opus-5.5` is `claude-opus-5-5` and an OpenAI id is the
 catalog's after its prefix. `src/providers/model-catalog.test.ts` reads the catalog
-through a scripted gateway and the test clock; `src/accounts/models-procedures.test.ts`
-answers the route over a fixed catalog, byte for byte as the old group did.
+through a scripted gateway and the test clock.
 
 ## Accounts' own sounds
 
@@ -956,20 +955,11 @@ more than one sees exactly what it saw before:
   though Vespin no longer uses it. Deleting the account revokes every
   provider's grant the same way.
 - `GET /api/account/integrations/{provider}/tools` answers the tools the
-  provider's server offers the account's agents, `{ tools: [{ name, title?,
-  description, annotations?, parameters? }] }`, for the composer's MCP
-  popover and Settings › Connected accounts. It reads them as an MCP client does
+  provider's server offers the account's agents, `{ tools: [{ name,
+  description }] }`, or the problem why it listed none. It reads them as an MCP client does
   (`src/integrations/mcp-tools.ts`: `initialize`, then `tools/list` page by
   page, JSON or event-stream answers), with the account's token from
-  Connect. A title is the tool's own, else its annotations', the spec's
-  order; a description is kept whole up to 8,000 characters; the hints are
-  kept as the server spelled them; and the parameters are the input
-  schema's top-level arguments, gathered through `allOf` and its own
-  `$defs` references, each its name, its type in a few words,
-  whether it is required, and its description, values, and default where
-  the schema gives them, the required first and 64 at most, and none at all where the schema
-  cannot be read as an object's (`src/integrations/mcp-tool-parameters.ts`).
-  None of it is what a model is handed. It is held in the instance's memory
+  Connect. A description is kept whole up to 8,000 characters. It is held in the instance's memory
   for five minutes per account and connection. An account not connected is
   refused as unavailable before any token is read.
 - `GET /api/account/integrations/connected` is where Connect returns the
@@ -1889,7 +1879,6 @@ call, the whole run is bounded by `CHAPTERS_BOUNDS.TIMEOUT`, and a failure is
 one of the store's `PULL_REQUEST_CHAPTERS_FAILURE` kinds, logged by its kind alone. The prompt,
 ReviewStage's rules in one pass, and the diff laid out as stage-cli's `prep`
 lays it out are `src/chapters/chapters-prompt.ts`.
-`src/chapters/chapters-generator.test.ts` answers it over a scripted model.
 
 ## The member MCP server
 
@@ -2669,16 +2658,11 @@ a task deleted meanwhile, which a save never recreates because it is an
 `update` over the row that stands, and a store that could not be reached,
 each leaving the prior document in place.`src/tasks/tasks.test.ts` and `apps/web/tests/tasks-app.test.ts` hold both halves
 against a real dialect.
-**One tool registry** (`src/agents/agent-runtime/tools.ts`). Every tool
-Vespin offers either of its two agents is named once there, with the roles it
-serves: the agent and its worker.
-What each is offered is derived from it: each role's stored set names
-every tool the role is offered, the ones only eve's agents were offered
-among them, so a transcript an eve agent wrote reads back. A tool's
-module takes its name from the registry, so the registry imports none and
-every module may import it. The tools eve injected of its own (`task_wait`,
-`task_cancel`, `connection_search`, `connection_execute`) were eve's, and
-are not listed.
+**One tool name set** (`AGENT_TOOL` in `@repo/features`'s
+`agent-tools.ts`). Every tool Vespin offers its agents is named once there,
+and every module takes the name from it. The names only eve's agents used
+(`EVE_TOOL`, `CONNECTION_TOOL`) and the retired ones (`RETIRED_TOOL`) stay
+beside it, so a transcript that names them reads back.
 
 An agent's harness finds the skills its repository keeps in its own
 checkout, as Claude Code and Codex look for them, and, in the cloud, the
