@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { builtinModules } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import { basename, dirname, extname, join, posix, relative, sep } from "node:path";
 import type { BuildOptions, Loader, Metafile, Plugin } from "esbuild";
 import { ORPC_ROUTE_KEY } from "./function-dispatch.js";
@@ -26,9 +26,28 @@ const INLINE_EXCEPTION = {
   UTF8_VALIDATE: "utf-8-validate",
 } as const;
 
-const PROFILER_BINARY = "./sentry_cpu_profiler-linux-x64-glibc-137.node";
-const PROFILER_BINARY_SPECIFIER = /\/sentry_cpu_profiler[^/]*\.node$/;
-const PROFILER_STUB_NAMESPACE = "profiler-binary-stub";
+interface NativeBinary {
+  readonly file: string;
+  readonly specifier: RegExp;
+  readonly unshipped: string;
+  readonly fromPackage?: string;
+}
+
+const NATIVE_BINARIES: readonly NativeBinary[] = [
+  {
+    file: "./sentry_cpu_profiler-linux-x64-glibc-137.node",
+    specifier: /\/sentry_cpu_profiler[^/]*\.node$/,
+    unshipped: "",
+  },
+  {
+    file: "./sail-sdk.linux-x64-gnu.node",
+    specifier: /(\/sail-sdk\.[^/]*\.(node|cjs)|^@sailresearch\/sdk-[^/]+(\/package\.json)?)$/,
+    unshipped: 'throw new Error("only the linux-x64-gnu Sail binary ships beside the bundle");',
+    fromPackage: "@sailresearch/sdk-linux-x64-gnu",
+  },
+];
+
+const NATIVE_STUB_NAMESPACE = "native-binary-stub";
 
 const LOCAL_ONLY_MODULES = [join("server", "local-sign-in.ts")] as const;
 
@@ -113,17 +132,20 @@ function dispatcherPlugin(web: string, functions: readonly FunctionDefinition[])
   };
 }
 
-function profilerBinaryPlugin(): Plugin {
+function nativeBinaryPlugin(): Plugin {
   return {
-    name: PROFILER_STUB_NAMESPACE,
+    name: NATIVE_STUB_NAMESPACE,
     setup(build) {
-      build.onResolve({ filter: PROFILER_BINARY_SPECIFIER }, (args) =>
-        args.path === PROFILER_BINARY
-          ? { path: args.path, external: true }
-          : { path: args.path, namespace: PROFILER_STUB_NAMESPACE },
-      );
-      build.onLoad({ filter: /.*/, namespace: PROFILER_STUB_NAMESPACE }, () => ({
-        contents: "",
+      for (const binary of NATIVE_BINARIES) {
+        build.onResolve({ filter: binary.specifier }, (args) =>
+          args.path === binary.file
+            ? { path: args.path, external: true }
+            : { path: args.path, namespace: NATIVE_STUB_NAMESPACE, pluginData: binary.unshipped },
+        );
+      }
+
+      build.onLoad({ filter: /.*/, namespace: NATIVE_STUB_NAMESPACE }, (args) => ({
+        contents: String(args.pluginData),
         loader: "js",
       }));
     },
@@ -252,7 +274,11 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
 
   return {
     functions,
-    externalPackages: new Set([...exceptions, PROFILER_BINARY, ...builtins]),
+    externalPackages: new Set([
+      ...exceptions,
+      ...NATIVE_BINARIES.map((binary) => binary.file),
+      ...builtins,
+    ]),
     options: {
       absWorkingDir: web,
       entryPoints,
@@ -270,7 +296,7 @@ export async function functionBundlePlan(web: string): Promise<FunctionBundlePla
       plugins: [
         dispatcherPlugin(web, functions),
         zodEntryPlugin(),
-        profilerBinaryPlugin(),
+        nativeBinaryPlugin(),
         commonJsDynamicImportPlugin(),
       ],
       loader: { ".sh": "text", ".wasm": "binary" },
@@ -371,26 +397,49 @@ export function undeclaredImports(
   return [...undeclared].sort();
 }
 
-export async function profilerBinaryFiles(
+function installedManifest(from: string, fromPackage: string): string | undefined {
+  try {
+    return createRequire(from).resolve(`${fromPackage}/package.json`);
+  } catch {
+    return undefined;
+  }
+}
+
+function binarySource(web: string, importer: string, binary: NativeBinary): string | undefined {
+  const beside = join(web, dirname(importer));
+
+  if (binary.fromPackage === undefined) return join(beside, binary.file);
+  const manifest = installedManifest(join(beside, basename(importer)), binary.fromPackage);
+
+  return manifest === undefined ? undefined : join(dirname(manifest), binary.file);
+}
+
+export async function nativeBinaryFiles(
   metafile: Metafile,
   web: string,
-): Promise<ReadonlyMap<string, { readonly name: string; readonly contents: Uint8Array }>> {
-  const importer = Object.entries(metafile.inputs).find(([, input]) =>
-    input.imports.some((imported) => imported.external && imported.path === PROFILER_BINARY),
-  );
+): Promise<
+  ReadonlyMap<string, readonly { readonly name: string; readonly contents: Uint8Array }[]>
+> {
+  const shipped = new Map<string, { readonly name: string; readonly contents: Uint8Array }[]>();
 
-  if (importer === undefined) return new Map();
+  for (const binary of NATIVE_BINARIES) {
+    const importer = Object.entries(metafile.inputs).find(([, input]) =>
+      input.imports.some((imported) => imported.external && imported.path === binary.file),
+    );
 
-  const file = {
-    name: basename(PROFILER_BINARY),
-    contents: await readFile(join(web, dirname(importer[0]), PROFILER_BINARY)),
-  };
+    const source = importer === undefined ? undefined : binarySource(web, importer[0], binary);
 
-  return new Map(
-    Object.entries(metafile.outputs)
-      .filter(([, output]) => output.imports.some((imported) => imported.path === PROFILER_BINARY))
-      .map(([output]) => [join(web, output), file]),
-  );
+    if (source === undefined) continue;
+    const file = { name: basename(binary.file), contents: await readFile(source) };
+
+    for (const [output, built] of Object.entries(metafile.outputs)) {
+      if (!built.imports.some((imported) => imported.path === binary.file)) continue;
+      const bundle = join(web, output);
+      shipped.set(bundle, [...(shipped.get(bundle) ?? []), file]);
+    }
+  }
+
+  return shipped;
 }
 
 export function bundlesReaching(

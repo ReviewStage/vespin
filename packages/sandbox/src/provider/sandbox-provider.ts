@@ -1,3 +1,5 @@
+import { instabox } from "@computesdk/instabox";
+import { sail } from "@computesdk/sail";
 import { vercel } from "@computesdk/vercel";
 import {
   DEVICE_ARCH,
@@ -28,8 +30,30 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   cloudPlaceable: true,
 };
 
+const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
+  key: SANDBOX_PROVIDER.SAIL,
+  open: () => sail({}),
+  ids: SANDBOX_IDS.OPAQUE,
+  vcpus: 2,
+  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  arch: () => DEVICE_ARCH.X64,
+  cloudPlaceable: true,
+};
+
+const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
+  key: SANDBOX_PROVIDER.INSTABOX,
+  open: () => instabox({}),
+  ids: SANDBOX_IDS.OPAQUE,
+  vcpus: 4,
+  declared: { ports: [SANDBOX_ROUTED_PORT], stop: true, billed: true },
+  arch: () => DEVICE_ARCH.X64,
+  cloudPlaceable: true,
+};
+
 export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([
   VERCEL_SANDBOX_ENTRY,
+  SAIL_SANDBOX_ENTRY,
+  INSTABOX_SANDBOX_ENTRY,
 ]);
 
 export function deploymentSandboxProvider(
