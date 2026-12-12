@@ -49,7 +49,7 @@ import { MESSAGE_ROLE } from "@repo/wire";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HashIcon } from "lucide-react";
 import { createContext, type ReactNode, useContext } from "react";
-import { ActorGlyph, ActorHead, AutomationCard, actorCard } from "../actor-ref.js";
+import { ActorGlyph, ActorHead, ActorRef, AutomationCard, actorCard } from "../actor-ref.js";
 import {
   AutomationDirectory,
   useAutomation,
@@ -64,6 +64,7 @@ import {
   useHeld,
 } from "../live-reads.js";
 import {
+  chatPersonSender,
   type Directory,
   MemberDirectory,
   useMemberDirectory,
@@ -424,9 +425,7 @@ function chatFound(
   const sender =
     message.authorKind === MANAGER_CHAT_AUTHOR.AGENT
       ? agentActor(seat.agent, message.authorName)
-      : message.authorUserId === null
-        ? unnamedSender(message.authorName)
-        : personSender(seat, { userId: message.authorUserId, name: message.authorName });
+      : chatPersonSender(message, seat.directory, seat.readerId);
 
   return {
     sender,
@@ -654,6 +653,7 @@ function MessageCard({
   const links = usePlainLinkNames();
   const excerpt = namedPlainLinks(plainWords(found.text), links);
   const threadTitle = found.threadTitle?.trim();
+  const titled = threadTitle !== undefined && threadTitle !== "";
   const lead = found.inThread ? MESSAGE_PLACE_WORDS.IN_THREAD : MESSAGE_PLACE_WORDS.IN;
   const sourceActor = previewAgentActor(agent, agentName, face);
 
@@ -675,15 +675,15 @@ function MessageCard({
       <HoverCardRule />
       <HoverCardRow
         look={HOVER_CARD_ROW_LOOK.DETAIL}
-        glyph={<ActorGlyph actor={sourceActor} />}
+        glyph={titled ? <ActorGlyph actor={sourceActor} /> : undefined}
         label={
-          threadTitle !== undefined && threadTitle !== "" ? (
+          titled ? (
             <>
               {MESSAGE_PLACE_WORDS.IN} <ReplayMask>{threadTitle}</ReplayMask>
             </>
           ) : (
             <>
-              {lead} <ReplayMask>{agentName}</ReplayMask>
+              {lead} <ActorRef actor={sourceActor} chip carded={false} />
             </>
           )
         }

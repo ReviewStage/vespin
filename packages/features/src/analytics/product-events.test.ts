@@ -8,6 +8,8 @@ import {
   PRODUCT_HEADING_FROM,
   PRODUCT_KEY_SURFACE,
   PRODUCT_LOAD_WINDOW,
+  PRODUCT_MENTION_KIND,
+  PRODUCT_MENTION_SOURCE,
   PRODUCT_OPEN_ORDER,
   PRODUCT_PAGE_DATA,
   PRODUCT_PAGE_VERSION,
@@ -28,6 +30,7 @@ import {
   productLaunchSeconds,
   productLoadCount,
   productLoadMilliseconds,
+  productMentionKind,
   productOpenMilliseconds,
   productResumeCounted,
   productReturnHeld,
@@ -765,6 +768,55 @@ test("a command palette pick carries only closed-set kind, filter, and had_query
       properties: {
         ...pick,
         [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: "yes",
+      },
+    }),
+  ).toBeUndefined();
+});
+
+test("a mention picker pick carries only closed-set kind, source, and had_query, never query text, labels, or IDs", () => {
+  const pick = {
+    [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: productMentionKind("pull-request"),
+    [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: PRODUCT_MENTION_SOURCE.SUGGESTED,
+    [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: false,
+  };
+
+  expect(pick[PRODUCT_EVENT_PROPERTY.MENTION_KIND]).toBe(PRODUCT_MENTION_KIND.PULL_REQUEST);
+
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.MENTION_PICKER_PICK,
+      at: AT,
+      properties: {
+        ...pick,
+        query: "secret query",
+        label: "Secret agent",
+        id: "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10",
+      },
+    }),
+  ).toEqual({
+    name: PRODUCT_EVENT.MENTION_PICKER_PICK,
+    at: AT,
+    properties: pick,
+  });
+
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.MENTION_PICKER_PICK,
+      at: AT,
+      properties: {
+        ...pick,
+        [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: "arbitrary prose",
+      },
+    }),
+  ).toBeUndefined();
+
+  expect(
+    productEventFromWire({
+      name: PRODUCT_EVENT.MENTION_PICKER_PICK,
+      at: AT,
+      properties: {
+        ...pick,
+        [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: "arbitrary prose",
       },
     }),
   ).toBeUndefined();

@@ -207,6 +207,7 @@ import {
   type WorkspaceMachine,
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
+import { EXPERIMENT } from "@repo/settings";
 import { Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
@@ -356,6 +357,7 @@ const STAGED_PROFILES: ReadonlySet<string> = new Set<string>([
   RUN_PROFILE.INBOX_MANAGER_TOP,
   RUN_PROFILE.INBOX_ASKS,
   RUN_PROFILE.INBOX_DEVICE_MESSAGES,
+  RUN_PROFILE.INBOX_PRIORITY,
   RUN_PROFILE.PERSON,
   RUN_PROFILE.TASKS_OPEN,
 ]);
@@ -4200,12 +4202,126 @@ const REPOSITORIES: GitHubRepositoriesAnswer = {
   installationUrl: "https://github.com/apps/vespin/installations/new",
 };
 
+const PRIORITY_RANKING = {
+  rankingId: "5f0c2b7e-9d4a-4e6b-8a31-2c7d9e1f4a60",
+  rankedAt: LANDED - 12 * MINUTE,
+} as const;
+
+type FixtureRank = Omit<InboxPriority, "rankingId" | "rankedAt" | "position">;
+
+const ROUNDING_RULES = {
+  tier: INBOX_PRIORITY_TIER.LATER,
+  reason: "One rounding rule settles both",
+  bundle: "Rounding rules",
+} as const;
+
+const RANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
+  [fixtureId(60), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Unblocks today's release" }],
+  [fixtureId(2), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Blocks the invites preview" }],
+  [fixtureId(61), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Sets what the release ships" }],
+  [fixtureId(1), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "Teammate invitations waits on it" }],
+  [fixtureId(11), { tier: INBOX_PRIORITY_TIER.NEXT, reason: "The digest can't send until then" }],
+  [fixtureId(22), ROUNDING_RULES],
+  [fixtureId(23), ROUNDING_RULES],
+  [fixtureId(12), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
+  [fixtureId(3), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Needed before the rate limit" }],
+  [fixtureId(6), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A design call, no deadline" }],
+  [fixtureId(10), { tier: INBOX_PRIORITY_TIER.LATER, reason: "A recording to review" }],
+];
+
+const RERANKED_IN_ORDER: readonly (readonly [string, FixtureRank])[] = [
+  ...RANKED_IN_ORDER.slice(0, 2),
+  [fixtureId(4), { tier: INBOX_PRIORITY_TIER.NOW, reason: "Members can be added twice" }],
+  ...RANKED_IN_ORDER.slice(2, 7),
+  [fixtureId(24), ROUNDING_RULES],
+  ...RANKED_IN_ORDER.slice(7, 8),
+  [fixtureId(5), { tier: INBOX_PRIORITY_TIER.LATER, reason: "Copy, with no deadline" }],
+  ...RANKED_IN_ORDER.slice(8),
+];
+
+function numbered(
+  ranks: readonly (readonly [string, FixtureRank])[],
+): ReadonlyMap<string, Omit<InboxPriority, "rankingId" | "rankedAt">> {
+  return new Map(ranks.map(([itemId, rank], at) => [itemId, { ...rank, position: at + 1 }]));
+}
+
+const RANKED_ASKS = numbered(RANKED_IN_ORDER);
+
+const RERANKED_ASKS = numbered(RERANKED_IN_ORDER);
+
+const RERANKING_ID = "8e3d1a4f-2b6c-4d7e-9f80-3a5b6c7d8e91";
+
+let rerankedAt: number | undefined;
+
+const rankedItems = new WeakMap<
+  readonly InboxItem[],
+  Map<number | undefined, readonly InboxItem[]>
+>();
+
+function ranked(items: readonly InboxItem[]): readonly InboxItem[] {
+  const byRanking = rankedItems.get(items) ?? new Map<number | undefined, readonly InboxItem[]>();
+  rankedItems.set(items, byRanking);
+  const kept = byRanking.get(rerankedAt);
+
+  if (kept !== undefined) return kept;
+
+  const ranking =
+    rerankedAt === undefined
+      ? { ranks: RANKED_ASKS, at: PRIORITY_RANKING }
+      : { ranks: RERANKED_ASKS, at: { rankingId: RERANKING_ID, rankedAt: rerankedAt } };
+
+  const made = items.map((each) => {
+    const rank = ranking.ranks.get(each.id);
+
+    return rank === undefined ? each : { ...each, priority: { ...ranking.at, ...rank } };
+  });
+
+  byRanking.set(rerankedAt, made);
+
+  return made;
+}
+
+function priorityAppState(state: AppStateSnapshot): AppStateSnapshot {
+  const read = state[LIVE_READ.INBOX_ITEMS].rows;
+
+  if (read === undefined) return state;
+
+  const rows = {
+    ...read,
+    [INBOX_SCOPE_KIND.TASK]: Object.fromEntries(
+      Object.entries(read[INBOX_SCOPE_KIND.TASK]).map(([taskId, items]) => [taskId, ranked(items)]),
+    ),
+    agents: Object.fromEntries(
+      Object.entries(read.agents ?? {}).map(([agentId, items]) => [agentId, ranked(items)]),
+    ),
+  };
+
+  return {
+    ...state,
+    ...(state.settings === undefined
+      ? undefined
+      : {
+          settings: {
+            ...state.settings,
+            experiments: {
+              ...state.settings.experiments,
+              [EXPERIMENT.INBOX_VIEWS]: true,
+              [EXPERIMENT.INBOX_PRIORITY_VIEW]: true,
+            },
+          },
+        }),
+    [LIVE_READ.INBOX_ITEMS]: { ...state[LIVE_READ.INBOX_ITEMS], rows },
+  };
+}
+
 export function inboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
 ): AppStateSnapshot {
   if (!STAGED_PROFILES.has(state.run.profile)) return state;
   const laid = stagedInboxAppState(state, workspaceIds);
+
+  if (state.run.profile === RUN_PROFILE.INBOX_PRIORITY) return priorityAppState(laid);
 
   return state.run.profile === RUN_PROFILE.INBOX_DEVICE_MESSAGES
     ? deviceMessagesAppState(laid, DEVICE_ITEMS, DEVICE_MARKS, DEVICE_UNTWINNED)
@@ -6013,6 +6129,11 @@ const ANSWERS: StagedAnswers = {
     const replied = { ...thread, entries: [...thread.entries, reply] };
 
     return { thread: keepChanged(replied) };
+  },
+  [ACT_KIND.AGENTS_INBOX_RANK_NOW]: () => {
+    rerankedAt ??= Date.now();
+
+    return { queued: true };
   },
   [ACT_KIND.AGENTS_INBOX_READ_ALL]: () => ({
     marked: [...INBOXES.values()].flat().filter(({ unread }) => unread === true).length,

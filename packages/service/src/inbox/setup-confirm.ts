@@ -1,0 +1,31 @@
+import type { DatabaseServices } from "@repo/database/core/query";
+import type { InboxSetupAsk } from "@repo/features/inbox-wire";
+import type { Sandbox } from "@repo/sandbox";
+import type { Effect } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import type { GitHubApp } from "../github/github-app.js";
+import type { HostedRefusal } from "../http/http-effect.js";
+import type { IntegrationConnect } from "../integrations/integration-connect.js";
+import type { ModelCatalog } from "../providers/model-catalog.js";
+import type { SentryApp } from "../triggers/sentry/sentry-app-config.js";
+
+interface SetupConfirmReach {
+  readonly userId: string;
+  readonly workspaceId: string;
+}
+
+type SetupConfirmServices =
+  | DatabaseServices
+  | GitHubApp
+  | HttpClient.HttpClient
+  | ModelCatalog
+  | Sandbox
+  | IntegrationConnect
+  | SentryApp;
+
+export type SetupConfirmWrite = Effect.Effect<void, HostedRefusal, SetupConfirmServices>;
+
+export type SetupConfirm = (
+  reach: SetupConfirmReach,
+  ask: InboxSetupAsk,
+) => Effect.Effect<SetupConfirmWrite, HostedRefusal, SetupConfirmServices>;

@@ -72,10 +72,28 @@ function rangeAsked(workspaceId: string, range: DayRange | undefined) {
   return range === undefined ? { workspaceId } : { workspaceId, from: range.from, to: range.to };
 }
 
-export function billingTokensQuery(workspaceId: string, range: DayRange, manages: boolean) {
+export function billingTokensQuery(
+  workspaceId: string,
+  range: DayRange,
+  manages: boolean,
+  member?: string | undefined,
+) {
+  const asked = rangeAsked(workspaceId, range);
+
   return queryOptions({
-    queryKey: [QUERY_ROOT.WORKSPACE_BILLING_TOKENS, workspaceId, range.from, range.to, manages],
-    queryFn: () => askAct(ACT_KIND.WORKSPACE_BILLING_TOKENS, rangeAsked(workspaceId, range)),
+    queryKey: [
+      QUERY_ROOT.WORKSPACE_BILLING_TOKENS,
+      workspaceId,
+      range.from,
+      range.to,
+      manages,
+      member ?? null,
+    ],
+    queryFn: () =>
+      askAct(
+        ACT_KIND.WORKSPACE_BILLING_TOKENS,
+        member === undefined ? asked : { ...asked, userId: member },
+      ),
     staleTime: BILLING_READ_FRESH_MS,
     retry: false,
     refetchOnWindowFocus: true,

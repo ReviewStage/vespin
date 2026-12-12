@@ -18,7 +18,13 @@ import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MENTION_KIND } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { andList } from "@repo/features/words";
-import { GITHUB_WAKE, type GitHubWake } from "@repo/settings";
+import {
+  GITHUB_WAKE,
+  type GitHubWake,
+  WORKING_STYLE,
+  WORKING_STYLE_DEFAULT,
+  type WorkingStyle,
+} from "@repo/settings";
 import { agentRunsOnOf } from "../agent-tools.js";
 import { senderLabel } from "../attached-files.js";
 import { runsInSandbox } from "../machine/in-sandbox.js";
@@ -198,12 +204,34 @@ function githubLine(wakesOff: readonly GitHubWake[]): string {
   return untold.length === 0 ? `${head}${caveat}.` : `${head}${caveat}. Note that ${missed}.`;
 }
 
+const CODER_WORKING_STYLE_LINE = {
+  [WORKING_STYLE.CHECK_WITH_ME]:
+    "Leave the merge to the developer or your Manager: never merge or arm auto-merge unless they or the repository's instructions (`AGENTS.md`) say to.",
+  [WORKING_STYLE.BALANCED]:
+    "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change; for a visible change, share before and after pictures and leave the merge to the developer or your Manager. Where the developer, your Manager, or the repository's instructions (`AGENTS.md`) say otherwise, they win.",
+  [WORKING_STYLE.AUTONOMOUS]:
+    "Arm auto-merge with `gh pr merge --auto` once a pull request is ready, unless it is a risky change; share before and after pictures of any visible change. Where the developer, your Manager, or the repository's instructions (`AGENTS.md`) say otherwise, they win.",
+} as const satisfies Record<WorkingStyle, string>;
+
+const MANAGER_WORKING_STYLE_LINE = {
+  [WORKING_STYLE.CHECK_WITH_ME]:
+    "Your working style is Check with me. Start work a member asks for right away; before taking on work nobody asked for, offer it first as an ask. Never merge a pull request or arm auto-merge yourself: bring every pull request to the member as an ask with Approve to merge, with before and after pictures for any change they can see.",
+  [WORKING_STYLE.BALANCED]:
+    "Your working style is Balanced. Start work a member asks for without checking first; ask before starting only when the request is ambiguous or splits into many tasks, and offer first before taking on work nobody asked for. A pull request with no change a member can see (storage, the service, a refactor, tests, tooling) merges on green with `gh pr merge --auto`, without asking. Bring every change a member can see as an ask with before and after pictures and Approve to merge.",
+  [WORKING_STYLE.AUTONOMOUS]:
+    "Your working style is Autonomous. Start and finish work without checking in. Every pull request merges on green with `gh pr merge --auto` once its review passes, small visible fixes included; after a visible change merges, post a notice with its before and after pictures and no ask.",
+} as const satisfies Record<WorkingStyle, string>;
+
+const WORKING_STYLE_SAFETY_LINE =
+  "Whatever your working style, a product decision, a new design direction, or a risky change (a migration that drops data, a breaking wire change, security, billing or spend, a release) is always an ask. Where the member's instructions, memory, or the repository's instructions (`AGENTS.md`) say otherwise, they win.";
+
 function publishLines(
   authorship: CommitAuthorship | undefined,
   startBranch: string | null,
   memberToken: boolean,
   wakesOff: readonly GitHubWake[],
   posts: boolean,
+  workingStyle: WorkingStyle | undefined,
 ): string[] {
   const from = startBranch === null ? "the default branch" : `\`${startBranch}\``;
 
@@ -221,6 +249,7 @@ function publishLines(
     memberToken
       ? "You work on the developer's own GitHub token, so `gh pr` does not work: use `gh api repos/{owner}/{repo}/…`, and read your pull request's reviews yourself, since nothing on it reaches you."
       : githubLine(wakesOff),
+    ...(workingStyle === undefined ? [] : [CODER_WORKING_STYLE_LINE[workingStyle]]),
   ];
 }
 
@@ -294,6 +323,7 @@ export function coderInstructions(
   machine: CoderMachine = SANDBOX_MACHINE,
   workspace: string = EXAMPLE_WORKSPACE,
   wakesOff: readonly GitHubWake[] = [],
+  workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
 ): string {
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
@@ -321,7 +351,14 @@ export function coderInstructions(
     ...machineLines(machine, repository !== null),
     ...(posts && !chats ? [UNCLEAR_LINE] : []),
     ...(publishes
-      ? publishLines(authorship, startBranch, memberToken, wakesOff, posts && !chats)
+      ? publishLines(
+          authorship,
+          startBranch,
+          memberToken,
+          wakesOff,
+          posts && !chats,
+          chats ? undefined : workingStyle,
+        )
       : []),
     ...(showsPages
       ? [
@@ -407,7 +444,11 @@ function chiefOfStaffLines(place: ManagerPlace): readonly string[] {
   ];
 }
 
-export function managerInstructions(place: ManagerPlace, asks: boolean): string {
+export function managerInstructions(
+  place: ManagerPlace,
+  asks: boolean,
+  workingStyle: WorkingStyle = WORKING_STYLE_DEFAULT,
+): string {
   const manager = place.name === null ? "the <your name> Manager" : `the ${place.name} Manager`;
 
   return [
@@ -421,6 +462,8 @@ export function managerInstructions(place: ManagerPlace, asks: boolean): string 
       ? [
           `If one of your agents says something is for a person to decide, ask them with an \`ask\` on your \`${AGENT_TOOL.SEND_TO_USER}\` message instead of deciding it yourself.`,
           `An ask you send carries everything its reader needs to answer: the pictures, the facts, and the choice, never a pointer to another task, agent, or description.`,
+          MANAGER_WORKING_STYLE_LINE[workingStyle],
+          WORKING_STYLE_SAFETY_LINE,
         ]
       : []),
     `Only message me when it's worth my time. Tell me when you've got a plan for something I asked, when something I can actually use is done, or when something goes wrong or changes. I don't need play-by-plays of PRs, CI, or what your agents are up to, and don't remind me about stuff that's already in my inbox. Tell me what changed for me, not how you did it. If there's nothing worth saying, don't say anything.`,
@@ -456,6 +499,7 @@ export interface AgentInstructionsContext {
   readonly taskNumber?: number | undefined;
   readonly standing: AgentStanding;
   readonly wakesOff?: readonly GitHubWake[] | undefined;
+  readonly workingStyle?: WorkingStyle | undefined;
   readonly harness: Harness;
   readonly repositories?: readonly string[] | undefined;
   readonly unconnected?: readonly IntegrationProvider[] | undefined;
@@ -484,6 +528,8 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
           ),
         };
 
+  const workingStyle = context.workingStyle ?? WORKING_STYLE_DEFAULT;
+
   const coder = coderInstructions(
     agent.repository,
     agentBriefOf(agent),
@@ -506,6 +552,7 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
     },
     context.workspace,
     context.wakesOff,
+    workingStyle,
   );
 
   const told = [coder, ...unconnectedLines(context.standing, context.unconnected ?? [])].join("\n");
@@ -525,5 +572,6 @@ export function agentCoderInstructions(agent: Agent, context: AgentInstructionsC
       inSandbox: runsInSandbox(agent),
     },
     asksInChat(context.standing),
+    workingStyle,
   )}`;
 }

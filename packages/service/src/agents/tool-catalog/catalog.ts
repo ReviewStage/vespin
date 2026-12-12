@@ -25,6 +25,7 @@ import {
   runReactSlack,
   runReadSlack,
 } from "../../slack/slack-agent-tools.js";
+import type { SlackApp } from "../../slack/slack-app.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
 import { runSendSlackMessage, SEND_SLACK_MESSAGE_TOOL } from "../../slack/slack-message-tool.js";
 import {
@@ -184,6 +185,7 @@ import {
 } from "../sandbox-setup-tools.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import { runSettings, SETTINGS_TOOL } from "../settings-tool.js";
+import { runSkills, SKILLS_TOOL } from "../skills-tool.js";
 import {
   CREATE_SECTION_TOOL,
   DELETE_SECTION_TOOL,
@@ -194,6 +196,7 @@ import { CREATE_TASK_TOOL, READ_TASK_TOOL, runCreateTask, runReadTask } from "..
 import type { AgentSandbox } from "../terminal/agent-sandbox.js";
 import type { ExperimentsOn } from "../workspace-experiment-on.js";
 import { LIST_WORKSPACE_MEMBERS_TOOL, runListWorkspaceMembers } from "../workspace-member-tool.js";
+import { runWorkspaceSetup, WORKSPACE_SETUP_TOOL } from "../workspace-setup-tool.js";
 import {
   type AgentStanding,
   GATES,
@@ -215,6 +218,7 @@ export type WorkspaceMcpServices =
   | HostedEnvironment
   | SentryApp
   | SlackBot
+  | SlackApp
   | PageLinks;
 
 type WorkspaceMcpToolServices = WorkspaceMcpServices | AgentBrowser | AgentSandbox | SandboxDesktop;
@@ -655,6 +659,8 @@ const CATALOG = [
   agentTool(SETTINGS_TOOL, runSettings, { gates: [TOOL_GATE.MANAGER] }),
   agentTool(LIST_OPEN_ASKS_TOOL, runListOpenAsks, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
   agentTool(RANK_INBOX_TOOL, runRankInbox, { gates: [TOOL_GATE.CHIEF_OF_STAFF] }),
+  agentTool(SKILLS_TOOL, runSkills, { gates: [TOOL_GATE.MANAGER] }),
+  agentTool(WORKSPACE_SETUP_TOOL, runWorkspaceSetup, { gates: [TOOL_GATE.MANAGER] }),
 ] as const;
 
 export type ServedTool = (typeof CATALOG)[number]["name"];

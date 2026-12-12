@@ -47,6 +47,7 @@ import {
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
 import { InboxFocus } from "../tasks/inbox-focus.js";
+import { InboxPriority } from "../tasks/inbox-priority.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
 import type { ThreadOpening } from "../tasks/manager-chat-tab.js";
@@ -94,15 +95,15 @@ type InboxHeadView = (typeof INBOX_HEAD_VIEW)[keyof typeof INBOX_HEAD_VIEW];
 const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
   [INBOX_HEAD_VIEW.FEED]: "Inbox",
-  [INBOX_HEAD_VIEW.FOCUS]: "Focus",
   [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
+  [INBOX_HEAD_VIEW.FOCUS]: "Focus",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
 } as const satisfies Record<InboxHeadView, string> & { readonly LABEL: string };
 
 const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
-  [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
   [INBOX_HEAD_VIEW.PRIORITY]: <GLYPH.GOAL />,
+  [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
 } as const satisfies Record<InboxView, React.ReactNode>;
 
 function inboxViews(
@@ -469,8 +470,6 @@ const DrawnInbox = memo(function DrawnInbox({
       </ThreadPane>
     );
 
-  const feedDrawn = view === INBOX_HEAD_VIEW.FEED || view === INBOX_HEAD_VIEW.PRIORITY;
-
   return (
     <LinkWorkspaceProvider value={tasks.workspace?.slug ?? workspaceId}>
       <MemberDirectory workspace={tasks.workspace} readerId={tasks.me}>
@@ -496,7 +495,7 @@ const DrawnInbox = memo(function DrawnInbox({
                         as={FILL_ELEMENT.SECTION}
                         className="[&[hidden]]:hidden"
                         aria-label={INBOX_TITLE}
-                        hidden={!feedDrawn}
+                        hidden={view !== INBOX_HEAD_VIEW.FEED}
                       >
                         <ThreadDoorsProvider value={threadDoors}>
                           <InboxFeed
@@ -515,11 +514,33 @@ const DrawnInbox = memo(function DrawnInbox({
                             onViewThread={viewThread}
                             keysAside={sideFocused || split.sideHeld}
                             onFeedKeys={feedKeys}
-                            findable={feedDrawn}
-                            pagesOlder={feedDrawn && tasks.listRead}
+                            findable={view === INBOX_HEAD_VIEW.FEED}
+                            pagesOlder={view === INBOX_HEAD_VIEW.FEED && tasks.listRead}
                           />
                         </ThreadDoorsProvider>
                       </Fill>
+                      {view === INBOX_HEAD_VIEW.PRIORITY ? (
+                        <Fill
+                          as={FILL_ELEMENT.SECTION}
+                          aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.PRIORITY]}
+                        >
+                          <ThreadDoorsProvider value={threadDoors}>
+                            <InboxPriority
+                              tasks={tasks}
+                              agents={named}
+                              groups={shownGroups}
+                              whole={shownWhole}
+                              marks={marks}
+                              reading={reading}
+                              failed={failed}
+                              onRetry={onRetry}
+                              shown={tasks.shown}
+                              head={head}
+                              onViewThread={viewThread}
+                            />
+                          </ThreadDoorsProvider>
+                        </Fill>
+                      ) : null}
                       {view === INBOX_HEAD_VIEW.FOCUS ? (
                         <Fill
                           as={FILL_ELEMENT.SECTION}

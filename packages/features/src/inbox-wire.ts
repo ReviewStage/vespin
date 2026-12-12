@@ -581,6 +581,7 @@ const SETUP_FIELDS = {
   ...SETUP_WORDS,
   change: EffectSchema.optionalKey(setupChangeSchema),
   destination: EffectSchema.optionalKey(setupDestinationSchema),
+  subject: EffectSchema.optionalKey(filledText(INBOX_BOUNDS.MAX_FIELD_VALUE_CHARS)),
 };
 
 function answerFields<F extends EffectSchema.Top>(field: F) {

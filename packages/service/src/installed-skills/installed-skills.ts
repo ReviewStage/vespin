@@ -193,6 +193,14 @@ export const listSkills = /* @__PURE__ */ Effect.fnUntraced(function* (
   };
 });
 
+export const checkedInstallScope = /* @__PURE__ */ Effect.fnUntraced(function* (
+  userId: string,
+  workspaceId: string,
+  scope: InstalledSkillScope,
+) {
+  yield* checkedScope(yield* memberWorkspace(userId, workspaceId), scope);
+});
+
 export const readSkill = /* @__PURE__ */ Effect.fnUntraced(function* (userId: string, id: string) {
   const uuid = yield* pathUuid(id);
   const read = yield* hostedStoreOrUnavailable(readInstalledSkill(userId, uuid));

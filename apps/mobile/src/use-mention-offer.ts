@@ -1,6 +1,11 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
 import { handedServers, type NamedServer } from "@repo/features/agent-servers-model";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import {
+  PRODUCT_MENTION_SOURCE,
+  PRODUCT_SURFACE_EVENT,
+  productMentionKind,
+} from "@repo/features/analytics";
 import { readerZone } from "@repo/features/date-mention";
 import { entityOfDestination } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, MENTION_SIGIL } from "@repo/features/link-grammar";
@@ -13,6 +18,7 @@ import {
   isKindChoice,
   MENTION_NO_MATCH,
   MENTION_OFFER_KIND,
+  MENTION_SUGGESTED_GROUP,
   type MentionCandidate,
   type MentionOffered,
   type MentionOfferFrom,
@@ -57,7 +63,7 @@ import {
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
-import { useHostActs } from "./host/host-provider.js";
+import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
 import { useIntegrationTools } from "./integrations/use-integration-tools.js";
 import { useMentionSource } from "./mention-source.js";
@@ -210,6 +216,7 @@ function useFoundAgents(
               ),
               taskId: agent.taskId ?? undefined,
               archived: agent.archivedAt !== undefined && agent.archivedAt !== null,
+              summary: agent,
             }),
           ),
     [words, step, data, models, tasks],
@@ -284,6 +291,7 @@ function useMentionState(
   const building = asking || (settled && reading);
   const shared = useMentionSource(workspaceId, reading, building);
   const acts = useHostActs();
+  const count = useHostCount();
   const readTask = reading ? taskId : undefined;
   const readAgent = reading && taskId === undefined ? agentId : undefined;
 
@@ -570,6 +578,19 @@ function useMentionState(
 
         if (picked === undefined) return;
         buzz(BUZZ.SELECTION);
+
+        if (picked.offerKind !== undefined) {
+          count(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+            mention_kind: productMentionKind(picked.offerKind),
+            mention_source:
+              offered.narrowed !== undefined
+                ? PRODUCT_MENTION_SOURCE.NARROWED
+                : title === MENTION_SUGGESTED_GROUP
+                  ? PRODUCT_MENTION_SOURCE.SUGGESTED
+                  : PRODUCT_MENTION_SOURCE.SEARCH,
+            had_query: mentionTerm(words) !== "",
+          });
+        }
 
         if (picked.kind === MENTION_PICK.REWRITE) return pills.rewrite(picked.words);
         pills.pick(picked.pill);

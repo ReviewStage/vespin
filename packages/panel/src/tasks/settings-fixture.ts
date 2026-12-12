@@ -1003,11 +1003,11 @@ function stagedTokenDays(days: readonly string[], rows: typeof STAGED_TOKEN_ROWS
   });
 }
 
-function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
+function stagedTokensAnswer(range: DayRange, member: string | undefined): BillingTokensAnswer {
   const days = rangeDays(range);
   const scale = rangeScale(days);
 
-  const rows = STAGED_TOKEN_ROWS.map((row) => ({
+  const allRows = STAGED_TOKEN_ROWS.map((row) => ({
     ...row,
     ...scaledCounts(row, scale),
     turns: Math.round(row.turns * scale),
@@ -1015,11 +1015,17 @@ function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
       row.listPriceMicroUsd === null ? null : Math.round(row.listPriceMicroUsd * scale),
   }));
 
-  const total = {
-    inputTokens: rows.reduce((sum, row) => sum + row.inputTokens, 0),
-    outputTokens: rows.reduce((sum, row) => sum + row.outputTokens, 0),
-    cachedInputTokens: rows.reduce((sum, row) => sum + row.cachedInputTokens, 0),
-  };
+  const rows = member === undefined ? allRows : allRows.filter((row) => row.userId === member);
+
+  const sumRows = (list: typeof allRows) => ({
+    inputTokens: list.reduce((sum, row) => sum + row.inputTokens, 0),
+    outputTokens: list.reduce((sum, row) => sum + row.outputTokens, 0),
+    cachedInputTokens: list.reduce((sum, row) => sum + row.cachedInputTokens, 0),
+  });
+
+  const allTotal = sumRows(allRows);
+  const total = sumRows(rows);
+  const hasTokens = total.inputTokens + total.outputTokens > 0;
 
   return {
     month: range.to.slice(0, 7),
@@ -1028,17 +1034,25 @@ function stagedTokensAnswer(range: DayRange): BillingTokensAnswer {
     months: STAGED_USAGE_MONTHS,
     generatedAt: NOW,
     days: stagedTokenDays(days, rows),
-    repositories: STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
-      repository,
-      ...scaledCounts(total, share),
-    })),
-    agents: STAGED_TOKEN_AGENTS.map(({ title, repository, person, share }, index) => ({
-      agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
-      title,
-      repository,
-      userId: person.userId,
-      ...scaledCounts(total, share),
-    })),
+    repositories: hasTokens
+      ? STAGED_TOKEN_REPOSITORY_SHARES.map(({ repository, share }) => ({
+          repository,
+          ...scaledCounts(total, share),
+        }))
+      : [],
+    agents: STAGED_TOKEN_AGENTS.flatMap(({ title, repository, person, share }, index) =>
+      member !== undefined && person.userId !== member
+        ? []
+        : [
+            {
+              agentId: `7a1c0e00-0000-4000-8000-00000000001${index}`,
+              title,
+              repository,
+              userId: person.userId,
+              ...scaledCounts(allTotal, share),
+            },
+          ],
+    ),
     rows,
   };
 }
@@ -1082,7 +1096,22 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
 
   const at = members.findIndex((each) => each.userId === member);
   const theirs = members[at];
-  const shown = theirs ?? counts(38, 21);
+  const allCounts = counts(38, 21);
+
+  const shown =
+    member === undefined ? allCounts : (theirs ?? { agentsStarted: 0, pullRequestsMerged: 0 });
+
+  const repoScale =
+    member === undefined
+      ? 1
+      : theirs === undefined
+        ? 0
+        : theirs.agentsStarted / Math.max(1, allCounts.agentsStarted);
+
+  const repoCounts = (agentsStarted: number, pullRequestsMerged: number) => ({
+    agentsStarted: Math.round(scaled(agentsStarted) * repoScale),
+    pullRequestsMerged: Math.round(scaled(pullRequestsMerged) * repoScale),
+  });
 
   return {
     month: range.to.slice(0, 7),
@@ -1091,14 +1120,20 @@ function stagedActivityAnswer(range: DayRange, member: string | undefined): Bill
     agentsStarted: shown.agentsStarted,
     pullRequestsMerged: shown.pullRequestsMerged,
     generatedAt: NOW,
-    calendar: stagedCalendar(at + 1),
-    members: theirs === undefined ? members : [theirs],
-    repositories: [
-      { repository: "acme/relay", ...counts(19, 12) },
-      { repository: "acme/web", ...counts(11, 6) },
-      { repository: "acme/api", ...counts(7, 3) },
-      { repository: null, ...counts(1, 0) },
-    ],
+    calendar:
+      member !== undefined && theirs === undefined
+        ? stagedCalendar(0).map((each) => ({ ...each, agentsStarted: 0 }))
+        : stagedCalendar(at + 1),
+    members: member === undefined ? members : theirs === undefined ? [] : [theirs],
+    repositories:
+      repoScale === 0
+        ? []
+        : [
+            { repository: "acme/relay", ...repoCounts(19, 12) },
+            { repository: "acme/web", ...repoCounts(11, 6) },
+            { repository: "acme/api", ...repoCounts(7, 3) },
+            { repository: null, ...repoCounts(1, 0) },
+          ],
   };
 }
 
@@ -1454,7 +1489,8 @@ const ANSWERS: StagedAnswers = {
       stagedAgent(4, "Dark mode for the dashboard", "acme/web", FIXTURE_PERSON.ADA, 980_000),
     ],
   }),
-  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) => stagedTokensAnswer(stagedRange(asked)),
+  [ACT_KIND.WORKSPACE_BILLING_TOKENS]: (asked) =>
+    stagedTokensAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_BILLING_ACTIVITY]: (asked) =>
     stagedActivityAnswer(stagedRange(asked), asked.userId),
   [ACT_KIND.WORKSPACE_SANDBOX_SIZE_READ]: () => acmeSandboxSize,

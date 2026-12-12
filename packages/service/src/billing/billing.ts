@@ -372,7 +372,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 ): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? null : userId;
+  const member = managesWorkspace(workspace) ? (asked.userId ?? null) : userId;
   const read = readWindow(asked, now);
   const catalog = yield* ModelCatalog;
 

@@ -26,6 +26,7 @@ import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { IntegrationConnect } from "../../integrations/integration-connect.js";
 import { PageLinks } from "../../pages/page-links.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
+import { SlackApp, slackAppService } from "../../slack/slack-app.js";
 import { SlackBot, slackBotOver } from "../../slack/slack-bot.js";
 import { noSandboxBrowserLayer } from "../../testing/agent-browser-fake.js";
 import { SIZED_PNG } from "../../testing/agents-app-support.js";
@@ -94,6 +95,7 @@ const doorServices = Effect.gen(function* () {
     Layer.succeed(HostedEnvironment, NO_ENVIRONMENT),
     Layer.succeed(SentryApp, sentryAppService(undefined, [])),
     Layer.succeed(SlackBot, slackBotOver(undefined)),
+    Layer.succeed(SlackApp, slackAppService(undefined, [])),
     NO_PAGE_SANDBOX,
   );
 });

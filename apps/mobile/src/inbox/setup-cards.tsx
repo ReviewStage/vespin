@@ -20,6 +20,7 @@ import {
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
 import { ACT_KIND } from "@repo/host/acts";
+import { APP_SETTING_SCHEMA } from "@repo/settings";
 import { isPreferenceSettingKey, settingValueLabel } from "@repo/settings/setting-tiers";
 import {
   GLYPH,
@@ -67,6 +68,8 @@ function newestConnected(
 
 function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
   if (view.provider !== undefined) return { asset: INTEGRATION_MARK_ASSET[view.provider] };
+
+  if (view.key === APP_SETTING_SCHEMA.workingStyle.field) return { glyph: GLYPH.MANAGER };
 
   return { glyph: mac ? GLYPH.MAC : GLYPH.SETTINGS };
 }
@@ -181,6 +184,12 @@ export function SetupAskCard({
       case SETUP_ACT.DOWNLOAD:
         return doors.openDownload;
       case SETUP_ACT.CHANGE:
+      case SETUP_ACT.INSTALL:
+      case SETUP_ACT.REMOVE:
+      case SETUP_ACT.REVOKE:
+      case SETUP_ACT.DISCONNECT:
+      case SETUP_ACT.INVITE:
+      case SETUP_ACT.CANCEL:
         return reply(INBOX_REPLY.APPROVED);
       case SETUP_ACT.OPEN_SETTINGS:
         return settings;
