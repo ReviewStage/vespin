@@ -1387,7 +1387,7 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         const { id: taskId, workspaceId } = yield* startTask(reader, { name: "DMs" });
         yield* joinWorkspace(workspaceId, teammate);
 
-        const manager = yield* openManagerAgent(reader, workspaceId, "Release manager");
+        const manager = yield* openManagerAgent(reader, workspaceId);
         const startedByManager = yield* openAgent(reader, { taskId }, 10_000);
         const messagedCoder = yield* openAgent(reader, { taskId }, 20_000);
 
@@ -1459,25 +1459,27 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
           },
         ]);
 
-        const messagedBy = (rows: Awaited<ReturnType<typeof liveRowsOf>>) =>
-          Object.fromEntries(
-            [manager.id, startedByManager.id, messagedCoder.id].map((id) => {
-              const row = rows.agents.find((agent) => agent.id === id);
+        const messagedBy = (userId: string) =>
+          Effect.map(liveRowsOf(userId), (rows) =>
+            Object.fromEntries(
+              [manager.id, startedByManager.id, messagedCoder.id].map((id) => {
+                const row = rows.agents.find((agent) => agent.id === id);
 
-              return [
-                id,
-                row === undefined ? undefined : listedAgentOf(row, true, undefined).messagedAt,
-              ];
-            }),
+                return [
+                  id,
+                  row === undefined ? undefined : listedAgentOf(row, true, undefined).messagedAt,
+                ];
+              }),
+            ),
           );
 
-        expect(messagedBy(yield* liveRowsOf(reader))).toEqual({
+        expect(yield* messagedBy(reader)).toEqual({
           [manager.id]: readerAt.getTime(),
           [startedByManager.id]: undefined,
           [messagedCoder.id]: readerAt.getTime(),
         });
 
-        expect(messagedBy(yield* liveRowsOf(teammate))).toEqual({
+        expect(yield* messagedBy(teammate)).toEqual({
           [manager.id]: teammateAt.getTime(),
           [startedByManager.id]: undefined,
           [messagedCoder.id]: undefined,
