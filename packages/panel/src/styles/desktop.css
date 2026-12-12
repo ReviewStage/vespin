@@ -397,7 +397,11 @@ body,
   > .desktop-main
   .desktop-task:has(> .desktop-task-main):has(> .side-panel)
   .task-tabs {
-  --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+  --ui-toolbar-end-at: calc(
+    var(--panel-toggle-clearance) +
+    var(--ui-control-height) +
+    var(--ui-tight-gap)
+  );
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -1035,7 +1039,7 @@ body,
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--ui-control-gap);
+  gap: var(--ui-tight-gap);
   min-height: var(--desktop-bar-height);
   padding: var(--ui-row-inset) var(--panel-toggle-clearance) var(--ui-row-inset) var(--column-inset);
 }
@@ -1151,14 +1155,6 @@ body,
 
 .side-panel[data-pane-switch] > .side-panel-bar {
   display: none;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell[data-panel-toggle="true"]
-  > .desktop-main
-  .side-panel[data-holder="inbox"]
-  > .side-panel-bar {
-  padding-right: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
 }
 
 .person-top ~ * {
@@ -1633,7 +1629,11 @@ body,
   .places-shell[data-room][data-side-panel]
   > .desktop-main
   .task-topbar {
-  --ui-toolbar-end-at: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+  --ui-toolbar-end-at: calc(
+    var(--panel-toggle-clearance) +
+    var(--ui-control-height) +
+    var(--ui-tight-gap)
+  );
 }
 
 :where(:root):not([data-ui-room="narrow"])

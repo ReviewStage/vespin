@@ -665,7 +665,7 @@ export function CloudBrowserPane({
             onClick={() => (picking ? stopPicking() : setPicking(true))}
           />
         </Tooltip>
-        {phone ? null : (
+        {phone || review.held.length === 0 ? null : (
           <CommentReviewPress
             review={review}
             lead={REVIEW_LEAD}
