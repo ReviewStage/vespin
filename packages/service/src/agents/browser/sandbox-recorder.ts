@@ -1,7 +1,16 @@
 import { PLAYWRIGHT_PIN } from "@repo/agent-runner/pins";
-import { RECORDING_FAILURE, type RecordingFailure } from "@repo/features/recording-wire";
+import {
+  RECORDING_FAILURE,
+  RECORDING_LIMITS,
+  type RecordingFailure,
+  type RecordingMark,
+  type RecordingMarkInput,
+  recordingMarkSchema,
+  recordingMarksReadSchema,
+} from "@repo/features/recording-wire";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { Option, Schema } from "effect";
+import { resolveRecordingMarks } from "../recording-marks.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import { RECORDING_CURSOR_SOURCE, RECORDING_CURSOR_STOP } from "./recording-cursor.js";
 import { SANDBOX_BROWSER } from "./sandbox-browser.js";
@@ -49,12 +58,37 @@ const VP9 = ${JSON.stringify(RECORDING_ENCODER.VP9)};
 const PASSES = ${JSON.stringify(RECORDING_ENCODER.PASSES)};
 const TAIL_SECONDS = 0.5;
 const frames = [];
+const navigations = [];
+const MAX_RAW_NAVIGATIONS = ${RECORDING_LIMITS.MAX_MARKS * 2};
 const casting = new Set();
 const contexts = new Map();
 const pages = new Map();
 const answers = new Map();
 let ended = false;
 let next = 0;
+const recordNav = (url) => {
+  if (typeof url !== "string" || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+  if (navigations.length >= MAX_RAW_NAVIGATIONS) return;
+  const last = navigations[navigations.length - 1];
+  if (last && last.url === url) return;
+  navigations.push({ atMs: Date.now(), url });
+};
+const readMarks = (firstWallMs, durationMs) => {
+  const file = path.join(dir, "marks.jsonl");
+  if (!fs.existsSync(file)) return [];
+  const out = [];
+  for (const line of fs.readFileSync(file, "utf8").split("\\n")) {
+    if (!line.trim()) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (!entry || typeof entry.kind !== "string" || typeof entry.text !== "string") continue;
+      const atMs = typeof entry.atMs === "number" ? entry.atMs : firstWallMs;
+      const timeMs = Math.max(0, Math.min(durationMs, Math.round(atMs - firstWallMs)));
+      out.push(entry.note === undefined ? { kind: entry.kind, timeMs, text: entry.text } : { kind: entry.kind, timeMs, text: entry.text, note: entry.note });
+    } catch {}
+  }
+  return out;
+};
 const CURSOR_SOURCE = ${JSON.stringify(RECORDING_CURSOR_SOURCE)};
 const CURSOR_STOP = ${JSON.stringify(RECORDING_CURSOR_STOP)};
 const PAINTED_SOURCE = ${JSON.stringify(RECORDING_PAINTED_SOURCE)};
@@ -101,11 +135,15 @@ const finish = async (socket, send) => {
   const drawn = frames.filter((frame) => frame.painted);
   if (drawn.length > 0) frames.splice(0, frames.length, ...drawn);
   const seconds = Math.round((frames[frames.length - 1].at - frames[0].at + TAIL_SECONDS) * 10) / 10;
+  const firstWallMs = frames[0].wallMs;
+  const durationMs = Math.round(seconds * 1000);
+  const marks = readMarks(firstWallMs, durationMs);
+  const navs = navigations.map((nav) => ({ timeMs: Math.max(0, Math.min(durationMs, Math.round(nav.atMs - firstWallMs))), url: nav.url }));
   const out = path.join(dir, "recording.webm");
   for (const { crf, height } of PASSES) {
     if (!(await encode(out, crf, height))) return end({ ok: false, reason: "encoder" });
     const bytes = fs.statSync(out).size;
-    if (bytes <= maxBytes) return end({ ok: true, seconds, bytes });
+    if (bytes <= maxBytes) return end({ ok: true, seconds, bytes, marks, navigations: navs });
   }
   return end({ ok: false, reason: "too-large", seconds, bytes: fs.statSync(out).size });
 };
@@ -162,7 +200,8 @@ fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json
     } else if (message.method === "Target.attachedToTarget" && message.params.targetInfo.type === "page") {
       const sessionId = message.params.sessionId;
       casting.add(sessionId);
-      pages.set(sessionId, { painted: false, navigation: 0, asking: false, latest: undefined });
+      pages.set(sessionId, { painted: false, navigation: 0, asking: false, latest: undefined, mainFrameId: undefined });
+      recordNav(message.params.targetInfo.url);
       send("Page.enable", {}, sessionId);
       contexts.set(sessionId, new Set());
       send("Runtime.enable", {}, sessionId);
@@ -181,6 +220,13 @@ fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json
         page.painted = false;
         page.latest = undefined;
         page.navigation += 1;
+        page.mainFrameId = message.params.frame.id;
+      }
+      recordNav(message.params.frame.url);
+    } else if (message.method === "Page.navigatedWithinDocument") {
+      const page = pages.get(message.sessionId);
+      if (!page || !page.mainFrameId || page.mainFrameId === message.params.frameId) {
+        recordNav(message.params.url);
       }
     } else if (message.method === "Target.detachedFromTarget") {
       casting.delete(message.params.sessionId);
@@ -190,14 +236,15 @@ fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json
       send("Page.screencastFrameAck", { sessionId: message.params.sessionId }, message.sessionId);
       if (ended) return;
       const at = message.params.metadata.timestamp;
+      const wallMs = Date.now();
       const tick = Math.floor(at * FPS);
       const last = frames[frames.length - 1];
       // Only the latest frame of each tick of the output's rate is kept, so a page that redraws fast costs no more disk than the video's own rate.
       const held = last !== undefined && last.tick === tick ? last : undefined;
       const file = held ? held.file : path.join(dir, "frames", String(frames.length).padStart(6, "0") + ".jpg");
       fs.writeFileSync(file, Buffer.from(message.params.data, "base64"));
-      const frame = held ?? { at, tick, file };
-      if (held) held.at = at;
+      const frame = held ?? { at, wallMs, tick, file };
+      if (held) { held.at = at; held.wallMs = wallMs; }
       else frames.push(frame);
       markPainted(frame, message.sessionId);
     }
@@ -322,14 +369,87 @@ export function recordingStartOf(run: CommandRun): RecordingStart {
   return { ok: true, running: run.stdout.trim() === RECORDING_START_OUTPUT.RUNNING };
 }
 
+const MARK_NODE_SOURCE = [
+  'const fs = require("node:fs");',
+  'const path = require("node:path");',
+  "const [dir, raw] = process.argv.slice(1);",
+  "const mark = JSON.parse(raw);",
+  "const now = Date.now();",
+  "let started = now;",
+  'try { const ready = JSON.parse(fs.readFileSync(path.join(dir, "ready"), "utf8")); if (typeof ready.at === "number") started = ready.at; } catch {}',
+  'fs.appendFileSync(path.join(dir, "marks.jsonl"), JSON.stringify({ ...mark, atMs: now }) + "\\n");',
+  "const timeMs = Math.max(0, Math.round(now - started));",
+  "console.log(JSON.stringify({ ok: true, mark: { ...mark, timeMs } }));",
+].join("\n");
+
+const MARK_SCRIPT = [
+  "set -u",
+  'dir="$HOME/$1/recording" payload="$2" source="$3"',
+  `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
+  RECORDER_ALIVE,
+  `if [ -e "$dir/done.json" ] || ! alive; then echo '{"ok":false,"reason":"${RECORDING_FAILURE.NONE}"}'; exit 0; fi`,
+  'node --no-warnings -e "$source" "$dir" "$payload"',
+].join("\n");
+
+export function markRecording(stateDirectory: string, mark: RecordingMarkInput): CommandAsk {
+  return {
+    command: "bash",
+    args: [
+      "-c",
+      MARK_SCRIPT,
+      RECORDING_SCRIPT_NAME,
+      stateDirectory,
+      JSON.stringify(mark),
+      MARK_NODE_SOURCE,
+    ],
+  };
+}
+
+export type RecordingMarkResult =
+  | { readonly ok: true; readonly mark: RecordingMark }
+  | { readonly ok: false; readonly reason: typeof RECORDING_FAILURE.NONE };
+
+const decodeRecordingMark = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Union([
+      Schema.Struct({ ok: Schema.Literal(true), mark: recordingMarkSchema }),
+      Schema.Struct({ ok: Schema.Literal(false), reason: Schema.Literal(RECORDING_FAILURE.NONE) }),
+    ]),
+  ),
+);
+
+export function recordingMarkOf(run: CommandRun): RecordingMarkResult {
+  const none: RecordingMarkResult = { ok: false, reason: RECORDING_FAILURE.NONE };
+
+  if (run.exitCode !== 0) return none;
+
+  return Option.getOrElse(decodeRecordingMark(run.stdout.trim()), () => none);
+}
+
 export type RecordingStop =
-  | { readonly ok: true; readonly seconds: number; readonly bytes: number }
+  | {
+      readonly ok: true;
+      readonly seconds: number;
+      readonly bytes: number;
+      readonly marks: readonly RecordingMark[];
+    }
   | { readonly ok: false; readonly reason: RecordingFailure; readonly bytes?: number };
+
+const recordingNavigationSchema = Schema.Struct({
+  timeMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  url: Schema.String,
+});
 
 const decodeRecordingStop = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
-      Schema.Struct({ ok: Schema.Literal(true), seconds: Schema.Number, bytes: Schema.Number }),
+      Schema.Struct({
+        ok: Schema.Literal(true),
+        seconds: Schema.Number,
+        bytes: Schema.Number,
+        marks: Schema.optionalKey(recordingMarksReadSchema),
+        navigations: Schema.optionalKey(Schema.Array(recordingNavigationSchema)),
+      }),
       Schema.Struct({
         ok: Schema.Literal(false),
         reason: Schema.Literals(Object.values(RECORDING_FAILURE)),
@@ -343,6 +463,17 @@ export function recordingStopOf(run: CommandRun): RecordingStop {
   const failedRun: RecordingStop = { ok: false, reason: RECORDING_FAILURE.ENCODER };
 
   if (run.exitCode !== 0) return failedRun;
+  const decoded = decodeRecordingStop(run.stdout.trim());
 
-  return Option.getOrElse(decodeRecordingStop(run.stdout.trim()), () => failedRun);
+  if (Option.isNone(decoded)) return failedRun;
+
+  if (!decoded.value.ok) return decoded.value;
+  const { seconds, bytes, marks = [], navigations = [] } = decoded.value;
+
+  return {
+    ok: true,
+    seconds,
+    bytes,
+    marks: resolveRecordingMarks(marks, navigations, Math.round(seconds * 1000)),
+  };
 }

@@ -3,6 +3,7 @@ import type { ProviderMetadata } from "ai";
 import { Schema as EffectSchema, Option } from "effect";
 import { AUDIO_TYPE, type AudioType } from "./audio-signature.js";
 import { INBOX_IMAGE_TYPE } from "./inbox-wire.js";
+import { recordingMarksReadSchema } from "./recording-wire.js";
 import { MP4_TYPE, WEBM_TYPE } from "./video-signature.js";
 
 export const CONVERSATION_PICTURE_BOUNDS = {
@@ -85,6 +86,7 @@ export const keptPictureSchema = EffectSchema.Struct({
   width: EffectSchema.Number,
   height: EffectSchema.Number,
   byteCount: EffectSchema.Number,
+  marks: EffectSchema.optionalKey(recordingMarksReadSchema),
 });
 
 export type KeptPicture = typeof keptPictureSchema.Type;
@@ -99,7 +101,12 @@ export function withKeptPictures(
     ...metadata,
     [KEPT_IMAGE_PROVIDER_KEY]: {
       ...metadata?.[KEPT_IMAGE_PROVIDER_KEY],
-      pictures: pictures.map((picture) => ({ ...picture })),
+      pictures: pictures.map((picture) => ({
+        ...picture,
+        ...(picture.marks === undefined
+          ? undefined
+          : { marks: picture.marks.map((mark) => ({ ...mark })) }),
+      })),
     },
   };
 }

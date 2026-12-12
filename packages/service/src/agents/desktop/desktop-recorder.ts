@@ -23,9 +23,35 @@ const VP9_ARGS = RECORDING_ENCODER.VP9.join(" ");
 
 const failed = (reason: RecordingFailure) => `end '${JSON.stringify({ ok: false, reason })}'`;
 
+const DESKTOP_MARKS_FINISH_SOURCE = [
+  'const fs = require("node:fs");',
+  'const path = require("node:path");',
+  "const [dir, secondsArg, bytesArg] = process.argv.slice(1);",
+  "const seconds = Number(secondsArg);",
+  "const bytes = Number(bytesArg);",
+  "const durationMs = Math.round(seconds * 1000);",
+  "let started = 0;",
+  'try { const ready = JSON.parse(fs.readFileSync(path.join(dir, "ready"), "utf8")); if (typeof ready.at === "number") started = ready.at; } catch {}',
+  "const marks = [];",
+  'const file = path.join(dir, "marks.jsonl");',
+  "if (fs.existsSync(file)) {",
+  '  for (const line of fs.readFileSync(file, "utf8").split("\\n")) {',
+  "    if (!line.trim()) continue;",
+  "    try {",
+  "      const entry = JSON.parse(line);",
+  '      if (!entry || typeof entry.kind !== "string" || typeof entry.text !== "string") continue;',
+  '      const atMs = typeof entry.atMs === "number" ? entry.atMs : started;',
+  "      const timeMs = Math.max(0, Math.min(durationMs, Math.round(atMs - started)));",
+  "      marks.push(entry.note === undefined ? { kind: entry.kind, timeMs, text: entry.text } : { kind: entry.kind, timeMs, text: entry.text, note: entry.note });",
+  "    } catch {}",
+  "  }",
+  "}",
+  "console.log(JSON.stringify({ ok: true, seconds, bytes, marks }));",
+].join("\n");
+
 const RECORDER_SCRIPT = [
   "set -u",
-  'dir="$1" display="$2" width="$3" height="$4" max="$5" bytes="$6"',
+  'dir="$1" display="$2" width="$3" height="$4" max="$5" bytes="$6" finish_marks="$7"',
   'capture="$dir/capture.webm" out="$dir/recording.webm"',
   'end() { printf "%s" "$1" >"$dir/done.tmp" && mv "$dir/done.tmp" "$dir/done.json"; exit 0; }',
   `ffmpeg -nostdin -loglevel error -f x11grab -draw_mouse 1 -framerate ${RECORDING_ENCODER.FPS} -video_size "$width"x"$height" -i ":$display" -t "$max" -an -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" ${VP9_ARGS} -crf ${FIRST_PASS.crf} -progress "$dir/progress" -stats_period ${DESKTOP_RECORDING.PROGRESS_SECONDS} -y "$capture" &`,
@@ -35,7 +61,7 @@ const RECORDER_SCRIPT = [
   `  tries=$((tries + 1)); [ "$tries" -le ${DESKTOP_RECORDING.READY_WAIT_TENTHS} ] || break`,
   "  sleep 0.1",
   "done",
-  '! kill -0 "$ff" 2>/dev/null || touch "$dir/ready"',
+  '! kill -0 "$ff" 2>/dev/null || printf \'{"at":%s}\\n\' "$(date +%s%3N)" >"$dir/ready"',
   "stopping=",
   'while kill -0 "$ff" 2>/dev/null; do',
   '  if [ -z "$stopping" ] && [ -e "$dir/stop" ]; then kill -INT "$ff"; stopping=1; fi',
@@ -46,7 +72,7 @@ const RECORDER_SCRIPT = [
   `seconds=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$capture" 2>/dev/null | awk '$1 > 0 { printf "%.1f", $1 }')`,
   `[ -n "$seconds" ] || ${failed(RECORDING_FAILURE.ENCODER)}`,
   'size=$(stat -c %s -- "$capture")',
-  'kept() { end "{\\"ok\\":true,\\"seconds\\":$seconds,\\"bytes\\":$size}"; }',
+  'kept() { if [ -s "$dir/marks.jsonl" ] && command -v node >/dev/null 2>&1; then end "$(node --no-warnings -e "$finish_marks" "$dir" "$seconds" "$size")"; fi; end "{\\"ok\\":true,\\"seconds\\":$seconds,\\"bytes\\":$size}"; }',
   'if [ "$size" -le "$bytes" ]; then mv "$capture" "$out"; kept; fi',
   `for pass in ${SMALLER_PASSES.map(({ crf, height }) => `"${crf} ${height}"`).join(" ")}; do`,
   '  read -r crf height <<<"$pass"',
@@ -60,7 +86,7 @@ const RECORDER_SCRIPT = [
 
 const START_SCRIPT = [
   "set -u",
-  'display="$1" width="$2" height="$3" state="$HOME/$4" max="$5" bytes="$6" recorder="$7"',
+  'display="$1" width="$2" height="$3" state="$HOME/$4" max="$5" bytes="$6" recorder="$7" finish_marks="$8"',
   `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
   'dir="$state/recording"',
   RECORDER_ALIVE,
@@ -70,7 +96,7 @@ const START_SCRIPT = [
   `if [ ! -e "$dir/done.json" ] && alive; then echo ${RECORDING_START_OUTPUT.RUNNING}; exit 0; fi`,
   `command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null || { echo 'no encoder in the image' >&2; exit ${RECORDING_START_EXIT.NO_ENCODER}; }`,
   'rm -rf "$dir" && mkdir -p "$dir" && chmod 700 "$dir"',
-  `setsid bash -c "$recorder" ${DESKTOP_RECORDER_NAME} "$dir" "$display" "$width" "$height" "$max" "$bytes" >"$dir/recorder.log" 2>&1 </dev/null 8>&- &`,
+  `setsid bash -c "$recorder" ${DESKTOP_RECORDER_NAME} "$dir" "$display" "$width" "$height" "$max" "$bytes" "$finish_marks" >"$dir/recorder.log" 2>&1 </dev/null 8>&- &`,
   'echo "$!" >"$dir/pid"',
   "tries=0",
   'until [ -e "$dir/ready" ] || [ -e "$dir/done.json" ]; do',
@@ -110,6 +136,7 @@ export function startDesktopRecording(
       String(maxSeconds),
       String(maxBytes),
       RECORDER_SCRIPT,
+      DESKTOP_MARKS_FINISH_SOURCE,
     ],
   };
 }
