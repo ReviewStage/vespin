@@ -42,6 +42,7 @@ import { SpotlightIndex } from "../../system-activity/spotlight-index.js";
 import { useSystemActivity } from "../../system-activity/use-system-activity.js";
 import { useHandedTaskSignOut } from "../../tasks/handed-task.js";
 import { usePageDraftsSignOut } from "../../tasks/use-page-comments.js";
+import { useComposerDraftsSync } from "../../use-composer-drafts-sync.js";
 import { useNoticeForAccount, useOfflineNotice } from "../../use-write.js";
 
 const SHEET_ROUTE = {
@@ -117,6 +118,7 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  useComposerDraftsSync(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
   useKeptStandingSignOut(signedIn);

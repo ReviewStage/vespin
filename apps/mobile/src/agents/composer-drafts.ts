@@ -1,3 +1,4 @@
+import { withLocalAttachmentMarkers } from "@repo/features/composer-draft-sync";
 import { useEffect, useSyncExternalStore } from "react";
 import type { HeldPicture } from "../use-attached-pictures.js";
 
@@ -13,6 +14,12 @@ const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
 const unsentPictures = new Map<string, readonly HeldPicture[]>();
 
 const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
+
+type RemoteDraftListener = (words: string) => void;
+
+const agentListeners = new Map<string, Set<RemoteDraftListener>>();
+
+const replyListeners = new Map<string, Map<string, Set<RemoteDraftListener>>>();
 
 let wasSignedIn = false;
 
@@ -67,6 +74,67 @@ function heardDrafts(listener: () => void): () => void {
 
 export function useDraftedThreads(agentId: string): ReadonlySet<string> {
   return useSyncExternalStore(heardDrafts, () => draftedThreads.get(agentId) ?? NO_DRAFTED);
+}
+
+function notifyRemote(agentId: string, thread: string | undefined, words: string): void {
+  const listeners =
+    thread === undefined ? agentListeners.get(agentId) : replyListeners.get(agentId)?.get(thread);
+
+  if (listeners === undefined) return;
+
+  for (const listener of listeners) listener(words);
+}
+
+export function subscribeRemoteAgentDraft(
+  agentId: string,
+  thread: string | undefined,
+  listener: RemoteDraftListener,
+): () => void {
+  if (thread === undefined) {
+    const held = agentListeners.get(agentId) ?? new Set<RemoteDraftListener>();
+    held.add(listener);
+    agentListeners.set(agentId, held);
+
+    return () => {
+      held.delete(listener);
+
+      if (held.size === 0) agentListeners.delete(agentId);
+    };
+  }
+
+  const byThread = replyListeners.get(agentId) ?? new Map<string, Set<RemoteDraftListener>>();
+  const held = byThread.get(thread) ?? new Set<RemoteDraftListener>();
+  held.add(listener);
+  byThread.set(thread, held);
+  replyListeners.set(agentId, byThread);
+
+  return () => {
+    held.delete(listener);
+
+    if (held.size === 0) byThread.delete(thread);
+
+    if (byThread.size === 0) replyListeners.delete(agentId);
+  };
+}
+
+export function applyRemoteDraft(agentId: string, thread: string | undefined, words: string): void {
+  const existing = keptDraft(agentId, thread);
+  const pictureNames = keptPictures(agentId, thread).map((picture) => picture.file.name);
+  const merged = withLocalAttachmentMarkers(words, pictureNames);
+
+  if (existing?.words === merged) return;
+  keepDraft(
+    agentId,
+    thread,
+    merged === "" && existing?.laidFor === undefined
+      ? undefined
+      : { words: merged, laidFor: existing?.laidFor },
+  );
+  notifyRemote(agentId, thread, merged);
+}
+
+export function clearRemoteDraft(agentId: string, thread: string | undefined): void {
+  applyRemoteDraft(agentId, thread, "");
 }
 
 export function keptDraft(agentId: string, thread: string | undefined): UnsentDraft | undefined {

@@ -4384,6 +4384,10 @@ function stagedInboxAppState(
       },
     },
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
+    [LIVE_READ.COMPOSER_DRAFTS]: {
+      ...state[LIVE_READ.COMPOSER_DRAFTS],
+      [ADA.userId]: { rows: [] },
+    },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
       [AGENT.MANAGER]: { rows: pinnedManagerChat() },
@@ -5556,6 +5560,33 @@ const ANSWERS: StagedAnswers = {
 
     return { id };
   },
+  [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
+    workspaceId,
+    placeKey,
+    place,
+    text,
+    choices,
+    values,
+    steps,
+    press,
+    revision,
+    updatedAt,
+  }) => ({
+    draft: {
+      id: placeKey,
+      workspaceId,
+      placeKey,
+      place,
+      text,
+      choices: choices ?? null,
+      values: values ?? null,
+      steps: steps ?? null,
+      press: press ?? null,
+      revision: revision ?? null,
+      updatedAt,
+    },
+  }),
+  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => ({ workspaceId, placeKey }),
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);
