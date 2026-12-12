@@ -433,16 +433,12 @@ jobs:
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq .head.sha)
           git fetch --quiet --filter=blob:none origin "pull/$pr/head"
           actual=$(git rev-parse "$GROUP_SHA^{tree}")
-          if expected=$(git merge-tree --write-tree "$BASE_SHA" "$head" 2>/dev/null) && [ "$expected" = "$actual" ]; then
-            echo "PR #$pr head $head: expected tree $expected, merge group tree $actual"
-            exit 0
-          fi
           base_tree=$(git rev-parse "$BASE_SHA^{tree}")
           merge_base=$(git merge-base "$BASE_SHA" "$head")
-          for commit in $(git rev-list --topo-order "$BASE_SHA..$head"); do
-            if tree=$(git merge-tree --write-tree "$BASE_SHA" "$commit" 2>/dev/null) && [ "$tree" = "$base_tree" ]; then
+          for commit in $(git rev-list --reverse --topo-order "$BASE_SHA..$head"); do
+            [ "$commit" = "$head" ] && continue
+            if tree=$(git merge-tree --write-tree --merge-base="$merge_base" "$BASE_SHA" "$commit" 2>/dev/null) && [ "$tree" = "$base_tree" ]; then
               merge_base=$commit
-              break
             fi
           done
           if expected=$(git merge-tree --write-tree --merge-base="$merge_base" "$BASE_SHA" "$head" 2>/dev/null); then
