@@ -10,6 +10,7 @@ import {
   type RelayCredential,
   type RelayServer,
   relayCredential,
+  relayRequestUrl,
   relayServer,
   standRelay,
 } from "../http/relay-upgrade.js";
@@ -31,9 +32,12 @@ export function admitBrowserLiveUpgrade(
   headers: IncomingHttpHeaders,
   ownOrigins: ReadonlySet<string>,
 ): BrowserLiveUpgrade {
-  const address = new URL(url ?? "/", "http://localhost");
+  const address = relayRequestUrl(url);
 
-  if (address.pathname !== BROWSER_LIVE.PATH) return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  if (address === null || address.pathname !== BROWSER_LIVE.PATH) {
+    return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  }
+
   const query = (name: string) => unparsedWire(address.searchParams.get(name) ?? "");
 
   const named: Result.Result<BrowserTabsPlace, unknown> = address.searchParams.has(

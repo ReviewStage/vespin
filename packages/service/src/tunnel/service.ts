@@ -9,6 +9,7 @@ import {
   type RelayCredential,
   type RelayServer,
   relayCredential,
+  relayRequestUrl,
   relayServer,
   standRelay,
 } from "../http/relay-upgrade.js";
@@ -52,9 +53,12 @@ function admitTunnelUpgrade(
   headers: IncomingHttpHeaders,
   ownOrigins: ReadonlySet<string>,
 ): TunnelUpgrade {
-  const address = new URL(url ?? "/", "http://localhost");
+  const address = relayRequestUrl(url);
 
-  if (address.pathname !== SANDBOX_TUNNEL.PATH) return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  if (address === null || address.pathname !== SANDBOX_TUNNEL.PATH) {
+    return { status: RELAY_UPGRADE_STATUS.NOT_FOUND };
+  }
+
   const credential = relayCredential(headers, ownOrigins);
 
   if ("status" in credential) return credential;

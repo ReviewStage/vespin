@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { it } from "@effect/vitest";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { Effect, Redacted } from "effect";
+import { expect } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { PREVIEW_ORIGIN_HEADER } from "../agents/terminal/preview-relay.js";
 import { RELAY_UPGRADE_STATUS } from "../http/relay-upgrade.js";
@@ -129,4 +130,37 @@ it.effect(
         assert.equal(server.asked.length, 1, "no refused page reached the dev server");
       }),
     ),
+);
+
+it.effect("a malformed request target is refused with 404 instead of dropping the socket", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const server = yield* devServer;
+      const port = yield* standing(server.url);
+
+      const response = yield* Effect.callback<string>((resume) => {
+        const request = http.request({
+          host: "127.0.0.1",
+          port,
+          path: "//[",
+          headers: {
+            host: `${previewLabel(NAME)}.vespin.page`,
+            connection: "Upgrade",
+            upgrade: "websocket",
+          },
+        });
+
+        request.on("response", (res) => {
+          res.resume();
+          resume(Effect.succeed(String(res.statusCode)));
+        });
+        request.on("error", (err) => resume(Effect.succeed(err.message)));
+        request.end();
+
+        return Effect.sync(() => request.destroy());
+      });
+
+      expect(response).toBe(String(RELAY_UPGRADE_STATUS.NOT_FOUND));
+    }),
+  ),
 );
