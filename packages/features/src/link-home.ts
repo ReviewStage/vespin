@@ -21,6 +21,8 @@ const APP_LINK_PROTOCOL = `${LINK_HOME.APP_SCHEME}:`;
 
 export const APP_HOME_LINK = `${APP_LINK_PROTOCOL}//${LINK_HOME.HOST}/`;
 
+export const IOS_APP_HOME_LINK = `${APP_LINK_PROTOCOL}///`;
+
 export const PANEL_PATH = "/app";
 
 export const PANEL_ASSET_BASE = `${PANEL_PATH}/`;

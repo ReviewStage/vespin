@@ -49,7 +49,12 @@ body,
 
 .app-stage[data-surface="desktop"] {
   position: fixed;
-  top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px) + var(--viewing-as-height, 0px));
+  top: calc(
+    var(--ui-viewport-top) +
+    env(safe-area-inset-top, 0px) +
+    var(--viewing-as-height, 0px) +
+    var(--ios-app-bar-height, 0px)
+  );
   right: env(safe-area-inset-right, 0px);
   bottom: max(var(--ui-keyboard-inset), env(safe-area-inset-bottom, 0px));
   left: env(safe-area-inset-left, 0px);
@@ -62,6 +67,14 @@ body,
 .viewing-as {
   position: fixed;
   top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px));
+  right: env(safe-area-inset-right, 0px);
+  left: env(safe-area-inset-left, 0px);
+  background: var(--ui-color-ground);
+}
+
+.ios-app-bar {
+  position: fixed;
+  top: calc(var(--ui-viewport-top) + env(safe-area-inset-top, 0px) + var(--viewing-as-height, 0px));
   right: env(safe-area-inset-right, 0px);
   left: env(safe-area-inset-left, 0px);
   background: var(--ui-color-ground);
