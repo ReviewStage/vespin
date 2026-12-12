@@ -624,6 +624,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
               takingSince: new Date("2026-12-04T11:49:00Z"),
               takingSource: remarked.taking.source,
               takingSnapshotId: null,
+              takingKeepsSource: false,
             },
             {
               sessionId: stale.sessionId,
@@ -632,6 +633,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
               takingSince: new Date("2026-12-04T11:50:00Z"),
               takingSource: stale.taking.source,
               takingSnapshotId: null,
+              takingKeepsSource: false,
             },
           ],
         );

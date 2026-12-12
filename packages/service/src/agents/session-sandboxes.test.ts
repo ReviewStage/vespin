@@ -22,7 +22,12 @@ import { Deferred, Duration, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
-import { agentSandboxOf, openAgentSandbox, reopenedOf } from "./agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  openAgentSandbox,
+  putAwaySandbox,
+  reopenedOf,
+} from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { ownDriveOf } from "./drive-era.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
@@ -199,6 +204,54 @@ it.layer(getTestDB())("an unused sandbox's release", (it) => {
       yield* releasedUnused(sandboxes);
 
       assert.equal(yield* providerOf(agentId), row.provider);
+    }),
+  );
+
+  it.effect("of an archived agent destroys its paused sandbox an hour after the archive", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox({ pauses: true });
+      const name = `box_${randomUUID()}`;
+      const { running } = sandboxes.stand({ name });
+      const agentId = yield* openAgent();
+      const session = yield* recordedOn(agentId, name);
+      yield* unusedSince(agentId, name);
+
+      yield* putAwaySandbox(sandboxes.service, { name, running, session }).pipe(
+        Effect.provideService(SandboxRegistry, sandboxes.registry),
+      );
+      const paused = sandboxes.state.sandboxes.get(name)?.status;
+      yield* Database.use((db) =>
+        db.update(agentTable).set({ archivedAt: USED_AT }).where(eq(agentTable.id, agentId)),
+      );
+
+      const archivedFor = (since: Duration.Duration) =>
+        Effect.gen(function* () {
+          const now = USED_AT.getTime() + Duration.toMillis(since);
+          yield* TestClock.setTime(now);
+          yield* releaseUnusedSandboxes(now).pipe(
+            Effect.provideService(SandboxRegistry, sandboxes.registry),
+          );
+
+          return sandboxes.state.sandboxes.has(name);
+        });
+
+      const standingBefore = yield* archivedFor(Duration.minutes(59));
+      const standingAfter = yield* archivedFor(Duration.minutes(61));
+
+      assert.deepEqual(
+        {
+          paused,
+          standingBefore,
+          standingAfter,
+          recorded: Option.isSome(yield* sessionSandboxOf(session)),
+        },
+        {
+          paused: SANDBOX_STATUS.STOPPED,
+          standingBefore: true,
+          standingAfter: false,
+          recorded: false,
+        },
+      );
     }),
   );
 
