@@ -9,6 +9,7 @@ import {
   type SandboxVcpusReader,
   type SnapshotCreatedReader,
 } from "./compute-sandbox.js";
+import type { NativeCommands } from "./native-commands.js";
 import type { SandboxService } from "./sandbox.js";
 import {
   PUT_AWAY,
@@ -58,6 +59,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly ids: SandboxIds;
   readonly vcpus: number;
   readonly files: SandboxFileBytes;
+  readonly commands?: NativeCommands;
   readonly sessionOf?: SandboxSessionReader;
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly vcpusOf?: SandboxVcpusReader;
@@ -119,6 +121,7 @@ function openedOver(
     snapshotCreated: entry.snapshotCreated,
     vcpusOf: entry.vcpusOf,
     files: entry.files,
+    commands: entry.commands,
     putAway: entry.putAway,
   });
 }

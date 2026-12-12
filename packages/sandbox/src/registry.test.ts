@@ -8,7 +8,7 @@ import { PUT_AWAY, SANDBOX_CAPABILITY, SandboxUnavailable } from "./vocabulary.j
 it.effect("refuses to open a device-only provider for a cloud agent", () =>
   Effect.gen(function* () {
     const registry = sandboxRegistry(
-      [memorySandboxEntry(SANDBOX_PROVIDER.HOST, memorySandbox().provider, false)],
+      [memorySandboxEntry(SANDBOX_PROVIDER.HOST, memorySandbox(), false)],
       { deploymentDefault: undefined, unextendedCap: Duration.hours(1) },
     );
 
@@ -39,7 +39,7 @@ it.effect.each([
   },
 ])("refuses an entry that prefers to $case", ({ putAway, capability, hooks }) =>
   Effect.gen(function* () {
-    const entry = memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memorySandbox(hooks).provider, true);
+    const entry = memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, memorySandbox(hooks), true);
 
     const refused = yield* Effect.flip(putAwayChecked([{ ...entry, putAway }]));
 
