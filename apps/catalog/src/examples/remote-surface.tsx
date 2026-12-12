@@ -5,6 +5,7 @@ import {
   GAP,
   REMOTE_POINTER_ACTION,
   RemoteControl,
+  RemoteNotice,
   type RemotePointer,
   RemoteSurface,
   Stack,
@@ -60,6 +61,9 @@ function RemoteSurfaces(): React.JSX.Element {
             onPaste={(text) => setSaid(`pasted ${String(text.length)} characters`)}
             onRefused={() => setNudges((count) => count + 1)}
           />
+          {nudges > 0 && !driving ? (
+            <RemoteNotice>View only. Take control to click.</RemoteNotice>
+          ) : null}
           <RemoteControl
             key={nudges}
             said={driving ? "You're in control" : "Watching the agent"}
