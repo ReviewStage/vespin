@@ -1135,6 +1135,8 @@ export const githubTokenRetryMutation = () => actMutation(ACT_KIND.GITHUB_TOKEN_
 
 export const allowedCommandsRetryMutation = () => actMutation(ACT_KIND.ALLOWED_COMMANDS_RETRY);
 
+export const laterRetryMutation = () => actMutation(ACT_KIND.LATER_RETRY);
+
 export const hostsRetryMutation = () => actMutation(ACT_KIND.HOSTS_RETRY);
 
 export const machinesRetryMutation = () => actMutation(ACT_KIND.MACHINES_RETRY);

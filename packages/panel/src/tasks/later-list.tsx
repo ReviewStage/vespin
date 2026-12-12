@@ -9,9 +9,12 @@ import type { LaterLiveRow } from "@repo/features/later-live";
 import { LATER_FILTER, laterList, laterMessagePlace } from "@repo/features/later-model";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/features/later-wire";
 import type { LinkDestination } from "@repo/features/link-grammar";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   EmptyState,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
   FILL_ELEMENT,
   Fill,
   GROUP_LOOK,
@@ -34,7 +37,10 @@ import {
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
+import { useMutation } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { readFailedShown } from "../failure-report.js";
+import { laterRetryMutation } from "../live-reads.js";
 import { useLaterPicker } from "./inbox-remind.js";
 import { type LaterDoors, laterTimed, useLaterHeld, useLaterWrites } from "./message-later.js";
 
@@ -88,7 +94,11 @@ function useKnownLater() {
   const rows = heldValue(held) ?? NO_ROWS;
   const listed = useMemo(() => rows.filter(known), [rows]);
 
-  return { standing: held.standing, listed };
+  return {
+    standing: held.standing,
+    cause: held.standing === HELD_STANDING.NEVER_FAILED ? held.cause : undefined,
+    listed,
+  };
 }
 
 function LaterListSkeleton(): React.JSX.Element {
@@ -186,9 +196,10 @@ export function useLaterOverdue(): number {
 }
 
 export function LaterList({ onOpen }: { onOpen: LaterOpen }): React.JSX.Element {
-  const { standing, listed } = useKnownLater();
+  const { standing, cause, listed } = useKnownLater();
   const now = useMinute();
   const writes = useLaterWrites();
+  const { mutate: retry } = useMutation(laterRetryMutation());
   const room = useRef<HTMLElement | null>(null);
   const picker = useLaterPicker(room);
   const [sectionsOpen, setSectionsOpen] = useState(LATER_SECTIONS_OPEN_AT_FIRST);
@@ -212,7 +223,13 @@ export function LaterList({ onOpen }: { onOpen: LaterOpen }): React.JSX.Element 
     standing === HELD_STANDING.NEVER ? (
       <LaterListSkeleton />
     ) : standing === HELD_STANDING.NEVER_FAILED ? (
-      <LaterEmpty>{LATER_LIST_WORDS.NOT_READ}</LaterEmpty>
+      <ErrorState
+        failure={readFailedShown(FAILURE_SURFACE.LATER_READ, cause)}
+        onRetry={() => retry(undefined)}
+        placement={ERROR_STATE_PLACEMENT.CENTERED}
+      >
+        <ReplayUnmask>{LATER_LIST_WORDS.NOT_READ}</ReplayUnmask>
+      </ErrorState>
     ) : sections.length === 0 ? (
       <LaterEmpty>{LATER_LIST_WORDS.EMPTY}</LaterEmpty>
     ) : (
