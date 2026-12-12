@@ -161,9 +161,7 @@ import {
   readableBlock,
   shownOutput,
   TOOL_BLOCK,
-  TOOL_STATE,
   type ToolBlock,
-  type ToolState,
 } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -247,7 +245,12 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
-import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
+import {
+  GOAL_EVENT,
+  TOOL_PART_STATE,
+  type ToolPartState,
+  type UsageLimitNotice,
+} from "@repo/wire/ui-messages";
 import type { MediaSize } from "./media-frame.js";
 
 export const TRANSCRIPT_ITEM = {
@@ -902,10 +905,10 @@ function callBody(
   ];
 }
 
-function standingOf(state: ToolState, refused: boolean): CallStanding {
-  if (state === TOOL_STATE.OUTPUT_ERROR || refused) return CALL_STANDING.FAILED;
+function standingOf(state: ToolPartState, refused: boolean): CallStanding {
+  if (state === TOOL_PART_STATE.OUTPUT_ERROR || refused) return CALL_STANDING.FAILED;
 
-  return state === TOOL_STATE.OUTPUT_AVAILABLE ? CALL_STANDING.DONE : CALL_STANDING.RUNNING;
+  return state === TOOL_PART_STATE.OUTPUT_AVAILABLE ? CALL_STANDING.DONE : CALL_STANDING.RUNNING;
 }
 
 function unknownOutcome(output: WireValue | undefined): boolean {
@@ -915,7 +918,7 @@ function unknownOutcome(output: WireValue | undefined): boolean {
 function showedPictures(part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>): boolean {
   return (
     isShowMediaTool(part.tool) &&
-    part.state === TOOL_STATE.OUTPUT_AVAILABLE &&
+    part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
     isRecord(part.output) &&
     part.output.status === "accepted"
   );
@@ -1527,7 +1530,7 @@ function todosItems(
       callId: part.callId,
       summary: todosSummary(todos),
       standing: standingOf(part.state, false),
-      checked: part.state === TOOL_STATE.OUTPUT_AVAILABLE && !unknownOutcome(part.output),
+      checked: part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE && !unknownOutcome(part.output),
       open,
       todos,
       live: reading.todos.live === part.callId,
@@ -1811,7 +1814,7 @@ function workerItems(
       harness: choice === undefined ? undefined : providerOf(choice.model),
       standing: standingOf(state, false),
       checked:
-        state === TOOL_STATE.OUTPUT_AVAILABLE &&
+        state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
         standing?.status !== AGENT_STATUS.CANCELED &&
         limit === undefined &&
         !unknownOutcome(part.output),
