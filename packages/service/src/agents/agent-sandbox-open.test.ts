@@ -9,8 +9,8 @@ import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
-import { type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_IDS, SANDBOX_STATUS, Sandbox, type SandboxService } from "@repo/sandbox";
+import { MEMORY_CALL, type MemorySandbox, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -27,6 +27,8 @@ import {
 import { AgentImage } from "./coder-host/agent-image.js";
 
 const PRODUCTION = memorySandbox().service;
+
+const PROVIDER_ID = "sb_fixture0123";
 
 const inProduction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.provideService(effect, Sandbox, PRODUCTION);
@@ -150,6 +152,49 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
         assert.equal(yield* inProduction(recordedSandboxName(sessionId)), name);
       }),
   );
+
+  it.effect(
+    "one recorded only by the label it was minted with is never asked of a provider that answers its own ids, and opens by creating",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const asked: string[] = [];
+
+        const sandboxes = memorySandbox(
+          {
+            idOf: () => PROVIDER_ID,
+            refuse: (call, id) => {
+              if (call === MEMORY_CALL.GET) asked.push(id);
+
+              return undefined;
+            },
+          },
+          { ids: SANDBOX_IDS.OPAQUE },
+        );
+
+        assert.equal(yield* agentSandboxOf(sandboxes.service, sessionId), undefined);
+
+        const { sandbox, created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(Sandbox, sandboxes.service),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        assert.deepEqual([created, sandbox.name], [true, PROVIDER_ID]);
+        assert.equal(asked.includes(name), false);
+        assert.equal(
+          yield* recordedSandboxName(sessionId).pipe(
+            Effect.provideService(Sandbox, sandboxes.service),
+          ),
+          PROVIDER_ID,
+        );
+      }),
+  );
 });
 
 it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it) => {
@@ -242,24 +287,26 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
   );
 
   it.effect(
-    "whose snapshot was taken but never recorded resumes as itself, not rebuilt from the older snapshot",
+    "one its provider reads as gone while it still stands is deleted when the open replaces it",
     () =>
       Effect.gen(function* () {
-        const { sessionId, name } = yield* openRecordedSandbox;
-        const sandboxes = memorySandbox();
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox({ unseen: (id) => id === name });
         sandboxes.stand({ name });
-        yield* putAway(sandboxes, sessionId, name);
-        const resumed = yield* reopened(sandboxes, sessionId);
-        const unrecorded = yield* sandboxes.service.snapshot(resumed);
 
-        const again = yield* reopened(sandboxes, sessionId);
+        const { sandbox, created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(Sandbox, sandboxes.service),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
 
-        assert.equal(again.name, resumed.name);
-        assert.deepEqual(sandboxes.state.resumed.at(-1), {
-          name: resumed.name,
-          running: again.running,
-        });
-        assert.equal(sandboxes.state.sandboxes.get(resumed.name)?.snapshotId, unrecorded);
+        assert.deepEqual([created, sandbox.name === name], [true, false]);
+        assert.equal(sandboxes.state.sandboxes.has(name), false);
       }),
   );
 

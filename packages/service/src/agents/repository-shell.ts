@@ -23,6 +23,7 @@ export const REPOSITORY_REFUSAL = {
   GITHUB_UNAVAILABLE:
     "GitHub could not be read to confirm the repository. The call may be made again.",
   SANDBOX_UNAVAILABLE: "the sandbox could not be opened. The call may be made again.",
+  SANDBOX_REFUSED: "the sandbox could not be opened:",
   CHECKOUT_FAILED: "the repository could not be checked out. The call may be made again.",
 } as const;
 
@@ -129,10 +130,14 @@ function cloneUrl(repository: string): string {
   return `https://${GITHUB_HOST}/${repository}.git`;
 }
 
-function gitRefusal(failed: CommandRun): RepositoryRefusal {
-  const detail = scrubbedOutput(failed.stderr)
+export function stderrSaid(failed: CommandRun): string {
+  return scrubbedOutput(failed.stderr)
     .trim()
     .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+}
+
+function gitRefusal(failed: CommandRun): RepositoryRefusal {
+  const detail = stderrSaid(failed);
 
   return new RepositoryRefusal({
     reason:

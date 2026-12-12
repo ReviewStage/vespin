@@ -75,7 +75,7 @@ import {
 import type { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
-import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
+import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
@@ -187,7 +187,11 @@ function machineOver<E, R>(
 }
 
 function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
-  return api.runs.findLast((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
+  return (
+    api.runs.findLast(
+      (run) => run.args[0] === "-n" && run.args[1] === "bash" && run.args[2] === "-c",
+    )?.args[3] ?? ""
+  );
 }
 
 const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
@@ -1261,6 +1265,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* newestFailureDetail(agent),
           `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Error: Status code 400 is not ok: the command's start was refused`,
         );
+        assert.equal(
+          (yield* latestTurnsOfReached([agent.conversationId])).get(agent.conversationId)?.failure,
+          TURN_FAILURE.SANDBOX,
+        );
       }),
   );
 
@@ -1850,45 +1858,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           ),
           { handed: [ON_LOOPBACK.url, ON_LOOPBACK.token] },
         );
-      }),
-  );
-
-  it.effect(
-    "a relaunch that sets its resumed sandbox up again uploads the runner while the setup starts, and starts the runner after both",
-    () =>
-      Effect.gen(function* () {
-        const api = runnerSandboxApi();
-        const { agent, sessions } = yield* repositoryAgent(api);
-        yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
-        const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
-        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* runnerTook(agent.id);
-        api.idleStop();
-        const setUpBefore = api.commands.filter(settingUp).length;
-        const uploaded = Promise.withResolvers<void>();
-        api.hooks.runExit = (args) => (args.join(" ") === "-e /var/lib/vespin/readied" ? 1 : 0);
-
-        api.hooks.onWrite = (files) => {
-          if ([...files.keys()].some((path) => path.startsWith("/tmp/agent-runner/"))) {
-            uploaded.resolve();
-          }
-        };
-
-        api.hooks.onStart = async (command) => {
-          if (settingUp(command)) await uploaded.promise;
-        };
-
-        const sent = yield* sessions.send(
-          opened.sessionId,
-          yield* writtenLine(agent, "Now the tests."),
-        );
-
-        assert.equal(sent.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
-        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
-        const setUp = api.commands.findLastIndex(settingUp);
-        const runner = api.commands.findLastIndex((command) => command.command === "node");
-        assert.equal(api.commands.filter(settingUp).length, setUpBefore + 1);
-        assert.ok(setUp >= 0 && setUp < runner);
       }),
   );
 

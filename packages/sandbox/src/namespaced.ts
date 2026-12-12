@@ -44,7 +44,6 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     ...sandbox,
     namespace: scope.namespace,
     get: (name) => within(SANDBOX_CALL.GET, name, () => sandbox.get(name)),
-    resume: (name) => within(SANDBOX_CALL.RESUME, name, () => sandbox.resume(name)),
     create: (ask) => sandbox.create({ ...ask, label: labeled(ask.label) }),
     getOrCreate: (ask) => {
       const opened = () => sandbox.getOrCreate({ ...ask, label: labeled(ask.label) });

@@ -555,11 +555,6 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
       Option.filter(row, (each) => each.desiredState !== HOST_SANDBOX_STATE.DELETED),
     );
 
-  const rowOf = (call: SandboxCall, name: string) =>
-    Effect.flatMap(found(call, name), (row) =>
-      Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
-    );
-
   const held = (target: SandboxTarget) => (row: HostSandboxRow) =>
     Predicate.isString(target) || target.running === runningOf(row);
 
@@ -568,6 +563,11 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
 
   const targetRow = (call: SandboxCall, target: SandboxTarget) =>
     Effect.flatMap(foundTarget(call, target), (row) =>
+      Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
+    );
+
+  const rowOf = (call: SandboxCall, name: string) =>
+    Effect.flatMap(found(call, name), (row) =>
       Option.isSome(row) ? Effect.succeed(row.value) : Effect.fail(new SandboxGone({ call })),
     );
 
@@ -753,9 +753,6 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
 
       return listedOf(now.value, now.value.desiredState === HOST_SANDBOX_STATE.RUNNING);
     });
-
-  const resumed = (call: SandboxCall, name: string) =>
-    Effect.flatMap(rowOf(call, name), (row) => Effect.map(started(call, row), openedOf));
 
   const created = (call: SandboxCall, ask: HostSandboxCreate) =>
     Effect.gen(function* () {
@@ -1051,9 +1048,9 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     ids: SANDBOX_IDS.OPAQUE,
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
+    capabilities: { extendTimeout: false, snapshot: false, sizes: false },
     get: (name) => listed(name),
     ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
-    resume: (name) => resumed(SANDBOX_CALL.GET, name),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
     getOrCreate: (ask) => openedOrCreated(ask),
     delete: (name) => deleted(SANDBOX_CALL.DELETE, name),

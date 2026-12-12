@@ -25,6 +25,7 @@ export const TURN_FAILURE = {
   RUNNER_LOST: "runner_lost",
   PLAN_LIMIT: "plan_limit",
   REFUSAL: "refusal",
+  SANDBOX: "sandbox",
 } as const;
 
 export type TurnFailure = (typeof TURN_FAILURE)[keyof typeof TURN_FAILURE];

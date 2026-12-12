@@ -18,6 +18,8 @@ import {
 import { heldAgentSandboxes } from "@repo/database/models/agent-sandbox-holds";
 import {
   type Agent,
+  readAgent,
+  readAgentStarter,
   recordAgentRunnerToken,
   runnerLaunchOf,
 } from "@repo/database/models/agent-store";
@@ -478,14 +480,51 @@ export const reconciledBeforeWrite = (agent: ReconciledAgent) =>
     ),
   );
 
+function runnerSaid(stderr: string | undefined): string {
+  return redactCredentials(stderr === undefined ? "none" : scrubbedOutput(stderr)).slice(
+    0,
+    FAILURE_CHARS,
+  );
+}
+
+const bootRunnerFacts = (agentId: string) =>
+  Effect.gen(function* () {
+    const starter = yield* readAgentStarter(agentId);
+
+    const agent = Option.isNone(starter)
+      ? Option.none<Agent>()
+      : yield* readAgent(starter.value, agentId);
+
+    if (Option.isNone(agent)) return { runner: RUNNER.NONE, sandbox: "no agent" };
+    const runner = yield* runnerStanding(yield* deploymentLifecycle, agent.value);
+
+    switch (runner.kind) {
+      case RUNNER.EXITED:
+        return { runner: runner.kind, runnerEnd: runner.detail };
+      case RUNNER.RUNNING:
+      case RUNNER.UNKNOWN:
+        return { runner: runner.kind, runnerStderr: runnerSaid(yield* stderrOf(runner.runner)) };
+      case RUNNER.NONE:
+        return { runner: runner.kind, sandbox: runner.found === undefined ? "none" : "found" };
+      case RUNNER.UNREAD:
+        return { runner: runner.kind };
+    }
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.succeed({ runner: RUNNER.UNREAD, unread: causeKind(cause) }),
+    ),
+  );
+
 const failedLapsedBoot = (boot: AgentBootRow, now: Date) =>
   Effect.gen(function* () {
     if (!(yield* failLapsedAgentBoot(boot.agentId, now, boot.attempt))) {
       return false;
     }
 
+    const runner = yield* bootRunnerFacts(boot.agentId);
+
     yield* Effect.logWarning("an agent's first launch was failed past its deadline").pipe(
-      Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase }),
+      Effect.annotateLogs({ agentId: boot.agentId, phase: boot.phase, ...runner }),
     );
 
     return true;
