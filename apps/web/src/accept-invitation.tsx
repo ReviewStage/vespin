@@ -253,7 +253,7 @@ function titleOf(view: View): string {
 
 const NEXT_WORDS: Record<LinkPlatform, string> = {
   [LINK_PLATFORM.MAC]: `Open ${PRODUCT_NAME} on your Mac to get started.`,
-  [LINK_PLATFORM.IOS]: `Taking you to ${PRODUCT_NAME} in your browser.`,
+  [LINK_PLATFORM.IOS]: `Open ${PRODUCT_NAME} to get started, or continue in your browser.`,
   [LINK_PLATFORM.OTHER]: `Taking you to ${PRODUCT_NAME} in your browser.`,
 };
 
@@ -288,18 +288,19 @@ function markOf(view: View): React.JSX.Element {
   return <AuthMark tone={view.kind === VIEW.SAID ? view.tone : undefined} />;
 }
 
-const OPEN_ON: Record<LinkPlatform, string> = {
+const OPEN_ON: Record<LinkPlatform, string | undefined> = {
   [LINK_PLATFORM.MAC]: APP_HOME_LINK,
-  [LINK_PLATFORM.IOS]: WEB_APP_URL,
+  [LINK_PLATFORM.IOS]: undefined,
   [LINK_PLATFORM.OTHER]: WEB_APP_URL,
 };
 
 function useOpenWorkspace(view: View, platform: LinkPlatform): void {
   const opening = view.kind === VIEW.OPENING;
+  const destination = OPEN_ON[platform];
   useEffect(() => {
-    if (!opening) return;
-    window.location.replace(OPEN_ON[platform]);
-  }, [opening, platform]);
+    if (!opening || destination === undefined) return;
+    window.location.replace(destination);
+  }, [opening, destination]);
 }
 
 function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {

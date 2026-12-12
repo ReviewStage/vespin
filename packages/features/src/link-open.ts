@@ -31,6 +31,16 @@ export const LINK_PLATFORM = {
 
 export type LinkPlatform = (typeof LINK_PLATFORM)[keyof typeof LINK_PLATFORM];
 
+export function linkPlatformOf(userAgent: string, maxTouchPoints: number): LinkPlatform {
+  if (/\b(?:iPhone|iPad|iPod)\b/u.test(userAgent)) return LINK_PLATFORM.IOS;
+
+  if (/\bMacintosh\b/u.test(userAgent)) {
+    return maxTouchPoints > 1 ? LINK_PLATFORM.IOS : LINK_PLATFORM.MAC;
+  }
+
+  return LINK_PLATFORM.OTHER;
+}
+
 const STAY_ON_WEB = { QUERY: "stay", VALUE: "web" } as const;
 
 export function stayingOnWeb(link: string): string {
