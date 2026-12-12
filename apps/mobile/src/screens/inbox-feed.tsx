@@ -776,7 +776,10 @@ function ManagerThreadCard({
     const replies = earlierOpen
       ? [
           ...openedEarlierOf(
-            withThreadReplies(chat?.messages, threadMessagesOf(threadRead)),
+            withThreadReplies(
+              withThreadReplies(chat?.messages, threadMessagesOf(threadRead)),
+              held,
+            ),
             read,
             kept,
             latest,
