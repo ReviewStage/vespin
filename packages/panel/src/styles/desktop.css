@@ -1508,7 +1508,7 @@ body,
   .desktop-task
   > .side-panel {
   margin-left: 0;
-  box-shadow: inset 1px 0 0 var(--ui-color-border);
+  border-left: 1px solid var(--ui-color-border);
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -1905,7 +1905,7 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel::after {
   position: absolute;
-  z-index: 1;
+  z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
   bottom: 0;
   left: 0;
