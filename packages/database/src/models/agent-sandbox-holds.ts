@@ -206,6 +206,33 @@ const findHeldLive = SqlSchema.findAll({
     ),
 });
 
+const findBeats = SqlSchema.findAll({
+  Request: Schema.Struct({ sandboxName: Schema.String }),
+  Result: Schema.Struct({ ...BeatSchema.fields, beatAt: Schema.Date }),
+  execute: ({ sandboxName }) =>
+    Database.use((db) =>
+      db
+        .select({
+          sandboxName: agentSandboxBeatTable.sandboxName,
+          kind: agentSandboxBeatTable.kind,
+          holder: agentSandboxBeatTable.holder,
+          beatAt: agentSandboxBeatTable.beatAt,
+        })
+        .from(agentSandboxBeatTable)
+        .where(eq(agentSandboxBeatTable.sandboxName, sandboxName)),
+    ),
+});
+
+export interface StoredAgentSandboxBeat extends AgentSandboxBeat {
+  readonly beatAt: Date;
+}
+
+export function agentSandboxBeatsOf(
+  sandboxName: string,
+): HoldEffect<readonly StoredAgentSandboxBeat[]> {
+  return findBeats({ sandboxName });
+}
+
 export function recordAgentSandboxBeat(
   sandboxName: string,
   beat: AgentSandboxBeat,

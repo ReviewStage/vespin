@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
+import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import {
   adoptedSessionSandbox,
   agentStartSnapshotOf,
@@ -15,6 +16,7 @@ import {
   snapshotStillNeeded,
 } from "@repo/database/models/agent-session-sandboxes";
 import { recordAgentSandboxOwner } from "@repo/database/models/sandbox-owners";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
   isSandboxError,
   type ListedSandbox,
@@ -30,10 +32,11 @@ import {
   type SandboxService,
   SandboxUnavailable,
   sandboxProviderCan,
+  UP_STATUSES,
 } from "@repo/sandbox";
 import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
 import type { SandboxProviderKey } from "@repo/wire";
-import { DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } from "effect";
+import { Clock, DateTime, Duration, Effect, Option, Predicate, Ref, Schedule } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
@@ -650,6 +653,23 @@ const snapshotsKept = (api: SandboxService, name: string) =>
       sandboxProviderCan(standing.provider, SANDBOX_CAPABILITY.SNAPSHOT),
   );
 
+const keptUpForChat = (api: SandboxService, place: SandboxRunning) =>
+  Effect.gen(function* () {
+    const now = new Date(yield* Clock.currentTimeMillis);
+
+    if (!(yield* agentSandboxHeld(place.name, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]))) return false;
+    const standing = yield* api.get(place.name);
+
+    return standing !== undefined && UP_STATUSES.has(standing.status);
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a put-away's second look at its holds failed: ${failure._tag}`),
+        false,
+      ),
+    ),
+  );
+
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -667,6 +687,14 @@ export const putAwaySandbox = (
       Effect.gen(function* () {
         yield* restore(ownDriveMoved(api, place));
         const savedAs = yield* restore(api.snapshot(place));
+
+        if (yield* keptUpForChat(api, place)) {
+          yield* Effect.logInfo(
+            "a put-away kept its sandbox up: a chat beat landed during its snapshot",
+          );
+
+          return yield* deletedSnapshotOrLogged(api, savedAs);
+        }
 
         const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
           Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),

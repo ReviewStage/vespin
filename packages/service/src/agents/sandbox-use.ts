@@ -2,6 +2,7 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { agentBootStepped } from "@repo/database/models/agent-boot-store";
 import {
   type AgentSandboxBeat,
+  agentSandboxBeatsOf,
   keepAgentSandboxTerminals,
   recordAgentSandboxBeat,
   recordAgentSandboxTerminalEnded,
@@ -162,6 +163,24 @@ export const recordedSandboxStopped = (
     ),
   );
 
+const beatUnwrittenLogged = (sandboxName: string, beat: AgentSandboxBeat, now: number) =>
+  agentSandboxBeatsOf(sandboxName).pipe(
+    Effect.map((stored) =>
+      stored.find((each) => each.kind === beat.kind && each.holder === beat.holder),
+    ),
+    Effect.flatMap((last) =>
+      last === undefined
+        ? Effect.logInfo("a sandbox beat found no sandbox row to hold")
+        : Effect.logInfo(
+            `a sandbox beat was not written: the last one is ${now - last.beatAt.getTime()} ms old`,
+          ).pipe(Effect.annotateLogs({ beatAgeMs: now - last.beatAt.getTime() })),
+    ),
+    Effect.annotateLogs({ sandboxName, beatKind: beat.kind }),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a sandbox's unwritten beat was not read: ${failure._tag}`),
+    ),
+  );
+
 export const recordedSandboxBeat = (
   sandboxName: string,
   beat: AgentSandboxBeat,
@@ -175,7 +194,11 @@ export const recordedSandboxBeat = (
       ),
     );
 
-    if (written) yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
+    if (written) {
+      return yield* afterResponse("a held sandbox's touch", touchAgentSandbox(sandboxName));
+    }
+
+    yield* beatUnwrittenLogged(sandboxName, beat, now);
   });
 
 export const touchedHeldSandbox = (
