@@ -1239,6 +1239,7 @@ export function hostSandboxEntry(service: SandboxService): SandboxServiceEntry {
     declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
     arch: () => DEVICE_ARCH.ARM64,
     cloudPlaceable: false,
+    snapshotExpiry: undefined,
   };
 }
 

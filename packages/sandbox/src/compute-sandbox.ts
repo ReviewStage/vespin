@@ -375,6 +375,17 @@ interface Standing {
   readonly status: SandboxStatus;
 }
 
+export type ExpiringSnapshot = TakenSnapshot & { readonly expiresAt: Date | undefined };
+
+export interface SandboxSnapshotExpiry {
+  readonly after: Duration.Duration;
+  readonly take: (
+    instance: Pick<ProviderInstance, "getInstance">,
+    after: Duration.Duration,
+    name: string | undefined,
+  ) => Promise<ExpiringSnapshot>;
+}
+
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly sessionOf?: SandboxSessionReader | undefined;
@@ -386,10 +397,10 @@ export interface ComputeSandboxConfig {
   readonly vcpus: SandboxVcpus;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
-  readonly snapshotRetention?: Duration.Duration | undefined;
   readonly putAway?: PutAway | undefined;
   readonly commands?: NativeCommands | undefined;
   readonly portAuth?: SandboxPortAuth;
+  readonly snapshotExpiry?: SandboxSnapshotExpiry | undefined;
 }
 
 const ROUTE_TOKEN_PARAMETER = "_token";
@@ -862,7 +873,17 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const snapshots = yield* snapshotsOf();
 
-      yield* staleFilesSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
+      const instance = yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+
+      yield* staleFilesSwept(instance);
+
+      const expiry = config.snapshotExpiry;
+
+      if (expiry !== undefined) {
+        return yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+          expiry.take(instance, expiry.after, options.name),
+        );
+      }
 
       const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
         snapshots.create(nameOf(target), options),
@@ -874,7 +895,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
       }
 
-      return snapshot;
+      return { ...snapshot, expiresAt: undefined } satisfies ExpiringSnapshot;
     });
 
   return {
@@ -895,7 +916,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             }),
           )
         : Effect.succeed(putAway),
-    snapshotRetention: config.snapshotRetention,
+    snapshotRetention: config.snapshotExpiry?.after,
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(
@@ -999,7 +1020,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             yield* called(SANDBOX_CALL.SNAPSHOT, () => waitUntilReady.call(snapshots, snapshot.id));
           }
 
-          return snapshot.id;
+          return { id: snapshot.id, expiresAt: snapshot.expiresAt };
         }),
       ),
     snapshotSource: (target) =>
@@ -1010,7 +1031,12 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         ),
       ),
     snapshotStarted: (target, source) =>
-      neutral(Effect.map(snapshotTaken(target, { name: source }), (taken) => taken.id)),
+      neutral(
+        Effect.map(snapshotTaken(target, { name: source }), (taken) => ({
+          id: taken.id,
+          expiresAt: taken.expiresAt,
+        })),
+      ),
     snapshotProgress: (name, taking) =>
       neutral(
         Effect.gen(function* () {
