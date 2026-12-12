@@ -339,11 +339,11 @@ const FEED_WORDS = {
 
 const READER_SCROLLS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 
-const FEED_CARD_ESTIMATE_PX = 400;
+export const FEED_CARD_ESTIMATE_PX = 400;
 
 const FEED_ROW_ESTIMATE_PX = 40;
 
-const FEED_CARD_GAP_PX = 12;
+export const FEED_CARD_GAP_PX = 12;
 
 const NO_MESSAGES: readonly InboxMessage[] = [];
 

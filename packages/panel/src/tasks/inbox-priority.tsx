@@ -59,7 +59,17 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { inboxThreadTab } from "@repo/ui/tab-strip-model";
-import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
+import { VirtualRows } from "@repo/ui/virtual-rows";
+import {
+  type Dispatch,
+  memo,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { unreachedAs } from "../act.js";
 import { actMutation } from "../act-mutations.js";
 import { ActorRef } from "../actor-ref.js";
@@ -70,6 +80,8 @@ import { showToast } from "../toast.js";
 import { agentActor, agentName } from "./agent-model.js";
 import {
   type CardDoors,
+  FEED_CARD_ESTIMATE_PX,
+  FEED_CARD_GAP_PX,
   FeedItemCard,
   InboxFeedSkeleton,
   useCardDoors,
@@ -280,23 +292,59 @@ function BundleCard({
   );
 }
 
-function Cards({ children }: { children: ReactNode }): React.JSX.Element {
+interface Drawing {
+  readonly holders: ReadonlyMap<string, InboxAnyHolder>;
+  readonly whole: ReadonlyMap<string, InboxItem>;
+  readonly doors: CardDoors;
+  readonly scroller: RefObject<HTMLElement | null>;
+  readonly shiftedBy: RefObject<HTMLElement | null>;
+}
+
+function Cards<Card>({
+  cards,
+  keyOf,
+  drawing,
+  card,
+}: {
+  cards: readonly Card[];
+  keyOf: (each: Card) => string;
+  drawing: Drawing;
+  card: (each: Card) => ReactNode;
+}): React.JSX.Element {
+  const keys = useMemo(() => cards.map(keyOf), [cards, keyOf]);
+
   return (
     <ReplayMask>
       <GroupSectionBody>
-        <div className="flex min-w-0 flex-col gap-block-gap">{children}</div>
+        <VirtualRows
+          scroller={drawing.scroller}
+          shiftedBy={drawing.shiftedBy}
+          keys={keys}
+          estimate={FEED_CARD_ESTIMATE_PX}
+          gap={FEED_CARD_GAP_PX}
+          holdsFocus
+          className="min-w-0"
+        >
+          {(index) => {
+            const each = cards[index];
+
+            return each === undefined ? null : card(each);
+          }}
+        </VirtualRows>
       </GroupSectionBody>
     </ReplayMask>
   );
 }
 
-interface Drawing {
-  readonly holders: ReadonlyMap<string, InboxAnyHolder>;
-  readonly whole: ReadonlyMap<string, InboxItem>;
-  readonly doors: CardDoors;
+function rowKey(row: InboxRow): string {
+  return row.id;
 }
 
-function ItemCard({
+function cardKey(card: { readonly key: string }): string {
+  return card.key;
+}
+
+const ItemCard = memo(function ItemCard({
   row,
   drawing,
   reason,
@@ -314,6 +362,23 @@ function ItemCard({
       whole={drawing.whole.get(row.id)}
       doors={drawing.doors}
       ranked={{ mark: null, need: reason }}
+    />
+  );
+});
+
+function RowCards({
+  rows,
+  drawing,
+}: {
+  rows: readonly InboxRow[];
+  drawing: Drawing;
+}): React.JSX.Element {
+  return (
+    <Cards
+      cards={rows}
+      keyOf={rowKey}
+      drawing={drawing}
+      card={(row) => <ItemCard row={row} drawing={drawing} />}
     />
   );
 }
@@ -335,13 +400,7 @@ function HandledSection({
         count={{ value: rows.length }}
         fold={{ open, onOpenChange: setOpen }}
       >
-        {open ? (
-          <Cards>
-            {rows.map((row) => (
-              <ItemCard key={row.id} row={row} drawing={drawing} />
-            ))}
-          </Cards>
-        ) : null}
+        {open ? <RowCards rows={rows} drawing={drawing} /> : null}
       </GroupHeader>
     </ReplayUnmask>
   );
@@ -363,24 +422,19 @@ function PrioritySections({
             label={PRIORITY_GROUP_WORDS[section.group]}
             count={{ value: section.cards.length }}
           >
-            <Cards>
-              {section.cards.map((card) => {
+            <Cards
+              cards={section.cards}
+              keyOf={cardKey}
+              drawing={drawing}
+              card={(card) => {
                 const [only] = card.rows;
 
                 if (card.rows.length === 1 && only !== undefined) {
-                  return (
-                    <ItemCard
-                      key={card.key}
-                      row={only}
-                      drawing={drawing}
-                      reason={card.priority?.reason}
-                    />
-                  );
+                  return <ItemCard row={only} drawing={drawing} reason={card.priority?.reason} />;
                 }
 
                 return (
                   <BundleCard
-                    key={card.key}
                     bundle={card.priority?.bundle ?? card.key}
                     rows={card.rows}
                     reason={card.priority?.reason}
@@ -388,8 +442,8 @@ function PrioritySections({
                     doors={drawing.doors}
                   />
                 );
-              })}
-            </Cards>
+              }}
+            />
           </GroupHeader>
         </ReplayUnmask>
       ))}
@@ -423,11 +477,7 @@ function RecentSections({
               <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
             </GroupSectionBody>
           ) : (
-            <Cards>
-              {rows.map((row) => (
-                <ItemCard key={row.id} row={row} drawing={drawing} />
-              ))}
-            </Cards>
+            <RowCards rows={rows} drawing={drawing} />
           )}
         </GroupHeader>
       </ReplayUnmask>
@@ -562,7 +612,13 @@ export function InboxPriority({
   const [state, setState] = usePriorityState(rows, now, !reading, shown);
   const [order, setOrder] = useState<PriorityOrder>(PRIORITY_ORDER.PRIORITY);
   const doors = useCardDoors({ tasks, agents, marks, onViewThread });
-  const drawing: Drawing = { holders, whole, doors };
+  const scroller = useRef<HTMLDivElement>(null);
+  const shiftedBy = useRef<HTMLDivElement>(null);
+
+  const drawing: Drawing = useMemo(
+    () => ({ holders, whole, doors, scroller, shiftedBy }),
+    [holders, whole, doors],
+  );
 
   const laid = useMemo(
     () => (state === undefined ? undefined : priorityLaid(state, rows, now)),
@@ -634,8 +690,11 @@ export function InboxPriority({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-inbox-priority="">
       {head}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={shiftedBy}
+          className="mx-auto flex min-h-full w-full max-w-page-measure flex-col gap-section-gap px-list-inset pt-section-gap pb-list-inset"
+        >
           {failed ? (
             <ReplayUnmask>
               <ErrorState
