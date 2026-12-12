@@ -25,6 +25,7 @@ import { playCompletionSound } from "@repo/ui/completion-sound";
 import { useLinkOpener } from "@repo/ui/held-link";
 import { LINK_ROUTE, linkRoute } from "@repo/ui/link-route";
 import { changesTab } from "@repo/ui/tab-strip-model";
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
@@ -76,7 +77,6 @@ import { useOfflineRefusedToast } from "./offline-refused-toast.js";
 import { OpenConnectionRequestProvider, OpenFeedbackProvider } from "./open-feedback.js";
 import { OpenSettingsProvider } from "./open-settings.js";
 import { OpenAiKeyProvider } from "./openai-key.js";
-import { PANEL_TAB, type PanelTab } from "./panel-tabs.js";
 import { OpenPersonProvider, PreloadPersonProvider } from "./person-door.js";
 import { forgetPictures } from "./picture-query.js";
 import { useLinkDestinationLandings } from "./places/link-landings.js";
@@ -357,7 +357,10 @@ function DrawnTask({
 }: DrawnTaskInput): React.JSX.Element {
   const [launched] = useState(() => loadedTasksFixture()?.fixturePlace(run ?? IDLE_RUN));
   const routedHere = useRoutedStanding();
-  const tab = routedHere?.place === ROUTED_PLACE.SETTINGS ? PANEL_TAB.SETTINGS : PANEL_TAB.TASKS;
+
+  const tab =
+    routedHere?.place === ROUTED_PLACE.SETTINGS ? APP_PANEL_TAB.SETTINGS : APP_PANEL_TAB.TASKS;
+
   const routedExits = useRoutedExits();
   const { arrive } = placeLeave;
 
@@ -369,8 +372,8 @@ function DrawnTask({
   const { history: routerHistory } = useRouter();
   const { stayed } = placeLeave;
 
-  const changeTab = useSteadyDoor((next: PanelTab) => {
-    if (next === PANEL_TAB.SETTINGS) {
+  const changeTab = useSteadyDoor((next: AppPanelTab) => {
+    if (next === APP_PANEL_TAB.SETTINGS) {
       goSettings({ page: SETTINGS_VIEW.ACCOUNT, listed: true });
 
       return;
@@ -406,7 +409,7 @@ function DrawnTask({
     signedIn: account?.status === ACCOUNT_STATUS.SIGNED_IN,
     account: account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.email : undefined,
     accountId: account?.status === ACCOUNT_STATUS.SIGNED_IN ? account.id : undefined,
-    shown: tab === PANEL_TAB.TASKS,
+    shown: tab === APP_PANEL_TAB.TASKS,
     unseenAgents,
     onOpenSettings: openSettings,
     onOpenIntegrations: openIntegrations,
@@ -557,7 +560,7 @@ function DrawnTask({
 
   const leftWorkspace = useSteadyDoor((workspaceId: string) => {
     tasks.onLeftWorkspace(workspaceId);
-    changeTab(PANEL_TAB.TASKS);
+    changeTab(APP_PANEL_TAB.TASKS);
   });
 
   const workspace = useMemo(
@@ -822,7 +825,7 @@ function AppWindow(): React.JSX.Element {
         () => {
           if (entering) {
             appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PANEL_TAB_CHANGE, {
-              panel_tab: PANEL_TAB.SETTINGS,
+              panel_tab: APP_PANEL_TAB.SETTINGS,
             });
           }
 
@@ -837,7 +840,7 @@ function AppWindow(): React.JSX.Element {
 
   const countTasksTab = useCallback(() => {
     appPlatform().recordSurfaceEvent(PRODUCT_SURFACE_EVENT.PANEL_TAB_CHANGE, {
-      panel_tab: PANEL_TAB.TASKS,
+      panel_tab: APP_PANEL_TAB.TASKS,
     });
   }, []);
 
