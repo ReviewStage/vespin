@@ -1,6 +1,6 @@
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 
-export type NativeRecordingChapter = Extract<
+type NativeRecordingChapter = Extract<
   RecordingMark,
   { readonly kind: typeof RECORDING_MARK_KIND.CHAPTER }
 >;
@@ -10,7 +10,7 @@ export type NativeRecordingStep = Extract<
   { readonly kind: typeof RECORDING_MARK_KIND.STEP }
 >;
 
-export interface IndexedNativeStep {
+interface IndexedNativeStep {
   readonly index: number;
   readonly step: NativeRecordingStep;
 }
