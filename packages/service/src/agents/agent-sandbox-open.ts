@@ -203,6 +203,7 @@ export interface RecordedSandbox {
   readonly provider: string;
   readonly name: string;
   readonly agentId: string;
+  readonly deleted: boolean;
   readonly savedAs: string | undefined;
   readonly savedAt: Date | undefined;
   readonly savedExpiresAt: Date | undefined;
@@ -219,6 +220,7 @@ const recordedWhere = (
             provider: stored.value.provider,
             name: stored.value.instanceId,
             agentId: stored.value.agentId,
+            deleted: stored.value.instanceDeletedAt !== null,
             savedAs: stored.value.snapshotId ?? undefined,
             savedAt: stored.value.snapshotAt ?? undefined,
             savedExpiresAt: stored.value.snapshotExpiresAt ?? undefined,
@@ -392,6 +394,8 @@ export const agentSandboxOf = (
     const recorded = yield* recordedIn(homeOf(api), sessionId);
 
     if (recorded === undefined) return yield* adoptedBeforeRecorded(api, sessionId);
+
+    if (recorded.savedAs !== undefined && recorded.deleted) return putAwayOf(recorded);
     const standing = yield* listedById(api, recorded.name);
 
     if (standing !== undefined) return { ...standing, agentId: recorded.agentId };
@@ -450,7 +454,7 @@ export const putAwaySnapshotOf = (
       return undefined;
     }
 
-    const standing = yield* listedById(api, recorded.name);
+    const standing = recorded.deleted ? undefined : yield* listedById(api, recorded.name);
 
     if (standing !== undefined) return undefined;
 
@@ -615,10 +619,16 @@ const opener = (
   const open = (recorded: string | undefined, label = mintedSandboxName()) =>
     Effect.gen(function* () {
       yield* takingSettledBeforeOpen(api, of);
-      const saved = (yield* recordedIn(homeOf(api), of.sessionId))?.savedAs ?? of.savedAs;
+      const stored = yield* recordedIn(homeOf(api), of.sessionId);
+      const saved = stored?.savedAs ?? of.savedAs;
       yield* Ref.set(savedUsed, saved);
       const retired = recorded !== undefined && (yield* agentSandboxStillDeletePending(recorded));
-      const id = recorded === undefined || retired ? undefined : providerIdOf(api, recorded);
+      const known = recorded === undefined || retired ? undefined : providerIdOf(api, recorded);
+
+      const replacedGone =
+        saved !== undefined && stored?.name === recorded && stored?.deleted === true;
+
+      const id = replacedGone ? undefined : known;
       const snapshotId = saved ?? ("snapshotId" in from ? from.snapshotId : undefined);
 
       if (recorded !== undefined && !retired) yield* recordedSandboxUse(recorded);
@@ -646,10 +656,11 @@ const opener = (
             Effect.gen(function* () {
               const answered = yield* providerAnswered(api, got);
 
-              if (id !== undefined && saved !== undefined) yield* ownDriveReleased(api, id);
+              if (known !== undefined && saved !== undefined) yield* ownDriveReleased(api, known);
 
               return {
                 ...answered,
+                replacedGone,
                 drive:
                   drive === undefined
                     ? undefined
@@ -768,23 +779,32 @@ const createdFrom = (
       ),
     );
 
-    yield* hostNameResolved(api, opened.sandbox).pipe(
-      launchStepTimed(LAUNCH_STEP.HOST_NAME),
-      Effect.annotateLogs(stepAnnotations),
-    );
+    const onBox = Effect.andThen(
+      hostNameResolved(api, opened.sandbox).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME)),
+      opened.drive === undefined
+        ? Effect.void
+        : driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
+            launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
+          ),
+    ).pipe(Effect.annotateLogs(stepAnnotations));
 
-    if (opened.drive !== undefined) {
-      yield* driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
-        launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
-        Effect.annotateLogs(stepAnnotations),
-      );
-    }
+    const recorded = opened.created
+      ? Effect.andThen(
+          createdRecorded(of.agentId, opened.instanceId),
+          replaced === undefined
+            ? Effect.void
+            : opened.replacedGone
+              ? recordedSandboxReplaced(replaced)
+              : replacedForgotten(api, replaced),
+        )
+      : Effect.void;
 
-    if (opened.created) {
-      yield* createdRecorded(of.agentId, opened.instanceId);
+    const [boxed, booked] = yield* Effect.all([Effect.exit(onBox), Effect.exit(recorded)], {
+      concurrency: "unbounded",
+    });
 
-      if (replaced !== undefined) yield* replacedForgotten(api, replaced);
-    }
+    yield* boxed;
+    yield* booked;
 
     return { sandbox: opened.sandbox, created: opened.created, replaced };
   });
@@ -1014,8 +1034,13 @@ const replacedReleased = (api: SandboxService, saved: SessionSnapshotRecord, sav
     ? releasedSnapshot(api, saved.replaced)
     : Effect.void;
 
-const deletedRecorded = (sandboxName: string) =>
-  recordAgentSandboxDeleted(sandboxName).pipe(
+const instanceDeletedRecorded = (api: SandboxService, sandboxName: string) =>
+  Effect.flatMap(DateTime.nowAsDate, (at) =>
+    recordAgentSandboxDeleted(homeOf(api), sandboxName, at),
+  );
+
+const deletedRecorded = (api: SandboxService, sandboxName: string) =>
+  instanceDeletedRecorded(api, sandboxName).pipe(
     Effect.catch((failure) =>
       Effect.logWarning(`a put-away's deleted sandbox was not recorded: ${failure._tag}`),
     ),
@@ -1096,7 +1121,7 @@ const takenRecordedAndDeleted = (
       );
 
       yield* restore(api.delete(taking.sandboxName)).pipe(Effect.ensuring(displacedReleased));
-      yield* deletedRecorded(taking.sandboxName);
+      yield* deletedRecorded(api, taking.sandboxName);
 
       return true;
     }),
@@ -1317,7 +1342,7 @@ export const putAwayDeleteRetried = (
 
     if (yield* agentSandboxHeld(sandboxName, now)) return false;
     yield* api.delete(sandboxName);
-    yield* recordAgentSandboxDeleted(sandboxName);
+    yield* instanceDeletedRecorded(api, sandboxName);
 
     return true;
   });

@@ -13,6 +13,7 @@ export const agentSessionSandboxTable = pgTable(
     provider: text("provider").notNull(),
     namespace: text("namespace").notNull().default(""),
     instanceId: text("instance_id").notNull(),
+    instanceDeletedAt: timestamptz("instance_deleted_at"),
     snapshotId: text("snapshot_id"),
     snapshotAt: timestamptz("snapshot_at"),
     takingSince: timestamptz("taking_since"),

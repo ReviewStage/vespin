@@ -18,6 +18,7 @@ import {
   openWorkspace,
 } from "../../testing/index.js";
 import {
+  agentSandboxStillDeletePending,
   deletePendingAgentSandboxes,
   idleAgentSandboxes,
   recordAgentSandboxDeleted,
@@ -30,6 +31,7 @@ import {
   instanceSnapshotOf,
   markSessionSnapshotTaking,
   openedSessionSandbox,
+  recordSessionInstanceDeleted,
   recordSessionSnapshot,
   sessionSandboxOf,
   sessionSnapshotTakingOf,
@@ -133,37 +135,47 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
       }),
   );
 
-  it.effect("opened anew moves the record to the new instance and keeps its saved snapshot", () =>
-    Effect.gen(function* () {
-      const { ask } = yield* openSession;
-      const made: string[] = [];
-      const first = yield* openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made));
-      const at = new Date("2026-12-04T12:05:00Z");
-      const expiresAt = new Date("2027-01-03T12:05:00Z");
-      yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, {
-        id: "snap_saved",
-        at,
-        expiresAt,
-      });
+  it.effect(
+    "opened anew moves the record to the new instance, keeps its saved snapshot, and drops the old instance's deleted mark",
+    () =>
+      Effect.gen(function* () {
+        const { ask } = yield* openSession;
+        const made: string[] = [];
+        const first = yield* openedSessionSandbox(ask, FIXTURE_HOME, openedOrMinted(made));
+        const at = new Date("2026-12-04T12:05:00Z");
+        const expiresAt = new Date("2027-01-03T12:05:00Z");
+        yield* recordSessionSnapshot(ask.sessionId, first.opened.instanceId, {
+          id: "snap_saved",
+          at,
+          expiresAt,
+        });
+        const deletedAt = new Date("2026-12-04T12:06:00Z");
+        yield* recordSessionInstanceDeleted(FIXTURE_HOME, first.opened.instanceId, deletedAt);
 
-      const moved = yield* openedSessionSandbox(ask, FIXTURE_HOME, () =>
-        openedOrMinted(made)(undefined),
-      );
+        assert.deepEqual(
+          Option.map(yield* sessionSandboxOf(ask.sessionId), (stored) => stored.instanceDeletedAt),
+          Option.some(deletedAt),
+        );
 
-      assert.equal(moved.replaced, first.opened.instanceId);
-      assert.deepEqual(
-        yield* sessionSandboxOf(ask.sessionId),
-        Option.some({
-          agentId: ask.agentId,
-          provider: FIXTURE_PROVIDER,
-          namespace: "",
-          instanceId: made[1],
-          snapshotId: "snap_saved",
-          snapshotAt: at,
-          snapshotExpiresAt: expiresAt,
-        }),
-      );
-    }),
+        const moved = yield* openedSessionSandbox(ask, FIXTURE_HOME, () =>
+          openedOrMinted(made)(undefined),
+        );
+
+        assert.equal(moved.replaced, first.opened.instanceId);
+        assert.deepEqual(
+          yield* sessionSandboxOf(ask.sessionId),
+          Option.some({
+            agentId: ask.agentId,
+            provider: FIXTURE_PROVIDER,
+            namespace: "",
+            instanceId: made[1],
+            instanceDeletedAt: null,
+            snapshotId: "snap_saved",
+            snapshotAt: at,
+            snapshotExpiresAt: expiresAt,
+          }),
+        );
+      }),
   );
 
   it.effect(
@@ -226,6 +238,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
           provider: FIXTURE_PROVIDER,
           namespace: "",
           instanceId: made[0],
+          instanceDeletedAt: null,
           snapshotId: null,
           snapshotAt: null,
           snapshotExpiresAt: null,
@@ -295,6 +308,7 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
             provider: "vercel",
             namespace: "",
             instanceId: `agent-sandbox-${digest.slice(0, 32)}`,
+            instanceDeletedAt: null,
             snapshotId: null,
             snapshotAt: null,
             snapshotExpiresAt: null,
@@ -443,11 +457,91 @@ it.layer(getTestDB())("a session's sandbox instance", (it) => {
 
         const deleted = yield* opened("2026-12-04T11:50:00Z");
         yield* putAway(deleted);
-        yield* recordAgentSandboxDeleted(deleted.sandboxName);
+        yield* recordAgentSandboxDeleted(
+          FIXTURE_HOME,
+          deleted.sandboxName,
+          new Date("2026-12-04T11:57:00Z"),
+        );
 
         assert.deepEqual(yield* deletePendingAgentSandboxes(FIXTURE_HOME, 10), [
           { sandboxName: waiting.sandboxName, agentId: waiting.agentId },
         ]);
+      }),
+  );
+
+  it.effect("marks a deleted instance only in the home that deleted it", () =>
+    Effect.gen(function* () {
+      const instanceId = `m_${randomUUID()}`;
+
+      const savedIn = (home: typeof FIXTURE_HOME) =>
+        Effect.gen(function* () {
+          const { ask } = yield* openSession;
+          yield* openedSessionSandbox(ask, home, () =>
+            Effect.succeed({ instanceId, created: true }),
+          );
+          yield* recordSessionSnapshot(ask.sessionId, instanceId, {
+            id: `snap_${randomUUID()}`,
+            at: RECORDED_AT,
+            expiresAt: undefined,
+          });
+
+          return ask.sessionId;
+        });
+
+      const deleting = yield* savedIn(FIXTURE_HOME);
+      const standing = yield* savedIn(PREVIEW_HOME);
+      const deletedAt = new Date("2026-12-04T12:06:00Z");
+
+      yield* recordSessionInstanceDeleted(FIXTURE_HOME, instanceId, deletedAt);
+
+      const deletedAtOf = (sessionId: string) =>
+        Effect.map(sessionSandboxOf(sessionId), (stored) =>
+          Option.map(stored, (row) => row.instanceDeletedAt),
+        );
+
+      assert.deepEqual(yield* deletedAtOf(deleting), Option.some(deletedAt));
+      assert.deepEqual(yield* deletedAtOf(standing), Option.some(null));
+    }),
+  );
+
+  it.effect(
+    "keeps a put-away's delete pending when its session's deleted mark cannot be written",
+    () =>
+      Effect.gen(function* () {
+        const sandbox = yield* opened("2026-12-04T11:50:00Z");
+        const at = new Date("2026-12-04T11:55:00Z");
+        const taking = { sessionId: sandbox.sessionId, source: randomUUID() };
+        yield* markSessionSnapshotTaking(taking, sandbox.sandboxName, at);
+        yield* recordAgentSandboxPutAway({
+          ...taking,
+          instanceId: sandbox.sandboxName,
+          snapshotId: `snap_${randomUUID()}`,
+          at,
+          expiresAt: undefined,
+        });
+        const client = yield* SqlClient.SqlClient;
+        yield* client.unsafe(
+          "create function refuse_instance_deleted() returns trigger language plpgsql as $$ begin raise exception 'refused'; end $$",
+        );
+        yield* client.unsafe(
+          "create trigger refuse_instance_deleted before update of instance_deleted_at on agent_session_sandbox for each row when (new.instance_deleted_at is not null) execute function refuse_instance_deleted()",
+        );
+
+        const recorded = yield* Effect.exit(
+          recordAgentSandboxDeleted(FIXTURE_HOME, sandbox.sandboxName, at),
+        ).pipe(
+          Effect.ensuring(
+            Effect.orDie(
+              Effect.andThen(
+                client.unsafe("drop trigger refuse_instance_deleted on agent_session_sandbox"),
+                client.unsafe("drop function refuse_instance_deleted()"),
+              ),
+            ),
+          ),
+        );
+
+        assert.equal(Exit.isFailure(recorded), true);
+        assert.equal(yield* agentSandboxStillDeletePending(sandbox.sandboxName), true);
       }),
   );
   it.effect(
