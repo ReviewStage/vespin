@@ -163,7 +163,7 @@ import { type AnyPgColumn, type AnyPgTable, alias } from "drizzle-orm/pg-core";
 import { Data, DateTime, Effect, Option, Result, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { type AnswerReach, answersWhere, REACHED_ROW } from "../agents/answer-reach.js";
-import { causeOfThread, linkCause } from "../agents/coder-host/from-message.js";
+import { causeOfThread, linkCause, type WorkCause } from "../agents/coder-host/from-message.js";
 import {
   clearThreadReminders,
   finishSettledAsksLater,
@@ -3104,6 +3104,7 @@ interface PostWrite {
   readonly pictures: readonly MessageFile[];
   readonly addresseeId: string | null;
   readonly onChatRow: boolean;
+  readonly cause?: WorkCause | undefined;
 }
 
 interface LockedWorkspace {
@@ -3291,7 +3292,11 @@ function keepPost(
       withdrawnAt: null,
     });
 
-    if (revision === 1) yield* linkThreadToCause(agent, workspace, message.id);
+    if (revision === 1) {
+      yield* post.cause === undefined
+        ? linkThreadToCause(agent, workspace, message.id)
+        : linkCause({ kind: ORIGIN_SUBJECT.MESSAGE, messageId: message.id }, post.cause);
+    }
 
     if (ask !== null) {
       yield* holdAsk({ itemId, messageId: message.id });
@@ -3324,6 +3329,7 @@ interface InboxThreadPost {
   readonly needsReply?: boolean | undefined;
   readonly addresseeId?: string | undefined;
   readonly onChatRow?: boolean | undefined;
+  readonly cause?: WorkCause | undefined;
 }
 
 function placeOf(
@@ -3462,6 +3468,7 @@ function postThreadWrite(
           pictures: [...kept, ...optionFiles],
           ...placed.success,
           onChatRow: post.onChatRow === true,
+          ...(post.cause === undefined ? undefined : { cause: post.cause }),
         };
 
         return Result.succeed({ ...(yield* keepPost(agent, locked.value, write, now)), waitedOn });

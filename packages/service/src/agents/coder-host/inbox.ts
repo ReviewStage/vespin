@@ -92,6 +92,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
+import type { WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -1149,11 +1150,13 @@ function postReady(
   key: string,
   ready: ReadyPost,
   onChatRow = false,
+  cause?: WorkCause,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
       onChatRow,
+      ...(cause === undefined ? undefined : { cause }),
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1242,11 +1245,16 @@ export function readyChatAsk(
   return readyPost(agent, input, post, undefined, sandbox);
 }
 
-export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
+export function postChatAsk(
+  agent: ThreadPoster,
+  messageId: string,
+  ready: ReadyPost,
+  cause?: WorkCause,
+) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true),
+      : postReady(agent, messageId, ready, true, cause),
   );
 }
 

@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
+import {
+  AUTOMATION_ACTION,
+  AUTOMATION_DEFAULT_GUARDS,
+  AUTOMATION_FIRING,
+  AUTOMATION_TRIGGER,
+} from "@repo/features/automation-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
+import { expect } from "vitest";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW } from "../../origin-vocabulary.js";
 import {
   beginTurnSteps,
@@ -11,9 +18,11 @@ import {
   openManagerAgent,
   openRunningTurn,
   openWorkspace,
+  takeAutomationLine,
   takeChatLine,
   takeRelayedLine,
 } from "../../testing/index.js";
+import { createAutomation, recordAutomationRun } from "../automation-store.js";
 import { findTurnCause, TURN_CAUSE, type TurnCause } from "../from-message.js";
 import { writeManagerChatMessage } from "../manager-chat-messages.js";
 import { recordOrigin } from "../origins.js";
@@ -113,18 +122,18 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
             ["a1a1a1a1", ORIGIN_LINK_HOW.NAMED],
             ["b2b2b2b2", ORIGIN_LINK_HOW.NAMED],
             ["0a0a0a0a", ORIGIN_LINK_HOW.NAMED],
-            ["c3c3c3c3", ORIGIN_LINK_HOW.INFERRED],
-            ["c3c3c3c3", ORIGIN_LINK_HOW.INFERRED],
-            ["c3c3c3c3", ORIGIN_LINK_HOW.INFERRED],
-            ["c3c3c3c3", ORIGIN_LINK_HOW.INFERRED],
-            ["c3c3c3c3", ORIGIN_LINK_HOW.INFERRED],
+            [TURN_CAUSE.SEVERAL, 1],
+            [TURN_CAUSE.SEVERAL, 1],
+            [TURN_CAUSE.SEVERAL, 1],
+            [TURN_CAUSE.SEVERAL, 1],
+            [TURN_CAUSE.SEVERAL, 1],
           ],
         );
       }),
   );
 
   it.effect(
-    "with no name, a turn's one member line is its only source, of one member's several the latest taken before the call is inferred, and two members' lines are refused",
+    "with no name, a turn's one member line is its only source, and multiple lines taken before the call — whether from one member or two — are refused as several",
     () =>
       Effect.gen(function* () {
         const owner = yield* openAccount;
@@ -165,7 +174,7 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
 
         assert.deepEqual(found, [
           ["a1a1a1a1", ORIGIN_LINK_HOW.ONLY],
-          ["c3c3c3c3", ORIGIN_LINK_HOW.INFERRED],
+          [TURN_CAUSE.SEVERAL, 1],
           [TURN_CAUSE.SEVERAL, 2],
         ]);
       }),
@@ -267,7 +276,90 @@ it.layer(getTestDB())("the message a Manager's call came from", (it) => {
           findTurnCause(callerOf(manager), { turnId: null, named: undefined }),
         ]);
 
-        assert.deepEqual(found.map(chosen), [null, null, null]);
+        expect(found.map(chosen)).toEqual([null, null, null]);
+      }),
+  );
+
+  it.effect(
+    "an automation-only turn carries its automation run, a mixed member + automation turn is several and accepts naming the run or none, and two lines from the same member are several",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const caller = callerOf(manager);
+
+        const auto = Option.getOrThrow(
+          yield* createAutomation(owner, {
+            organizationId: workspaceId,
+            name: "Nightly check",
+            trigger: { kind: AUTOMATION_TRIGGER.SCHEDULE, cron: "0 9 * * *", timezone: "UTC" },
+            action: { kind: AUTOMATION_ACTION.AGENT, prompt: "Check status." },
+            guards: AUTOMATION_DEFAULT_GUARDS,
+            nextRunAt: null,
+            webhookSecretHash: null,
+          }),
+        );
+
+        const run = Option.getOrThrow(
+          yield* recordAutomationRun(auto, {
+            dedupeKey: randomUUID(),
+            firing: { kind: AUTOMATION_FIRING.SCHEDULE, dueAt: 1_000 },
+            firedAt: new Date(1_000),
+          }),
+        );
+
+        const runOriginId = yield* recordOrigin({
+          source: { kind: ORIGIN_KIND.AUTOMATION_RUN, runId: run.id },
+          requesterUserId: null,
+        });
+
+        const autoOnly = yield* openRunningTurn(targetOf(manager), []);
+        yield* takeAutomationLine(targetOf(manager), {
+          automation: auto.name,
+          automationId: auto.id,
+          turnId: autoOnly,
+          origins: [runOriginId],
+        });
+
+        const mixed = yield* openRunningTurn(targetOf(manager), []);
+        yield* takeChatLine(manager, { member: owner, chatId: "a1a1a1a1", turnId: mixed });
+        yield* takeAutomationLine(targetOf(manager), {
+          automation: auto.name,
+          automationId: auto.id,
+          turnId: mixed,
+          origins: [runOriginId],
+        });
+
+        const sameMemberTwo = yield* openRunningTurn(targetOf(manager), []);
+        yield* takeChatLine(manager, { member: owner, chatId: "b2b2b2b2", turnId: sameMemberTwo });
+        yield* takeChatLine(manager, { member: owner, chatId: "c3c3c3c3", turnId: sameMemberTwo });
+
+        const autoOnlyCause = yield* findTurnCause(caller, { turnId: autoOnly, named: undefined });
+        const mixedUnnamed = yield* findTurnCause(caller, { turnId: mixed, named: undefined });
+        const mixedNamedRun = yield* findTurnCause(caller, { turnId: mixed, named: run.id });
+        const mixedNamedNone = yield* findTurnCause(caller, { turnId: mixed, named: "none" });
+
+        const sameMemberCause = yield* findTurnCause(caller, {
+          turnId: sameMemberTwo,
+          named: undefined,
+        });
+
+        expect(autoOnlyCause.kind).toBe(TURN_CAUSE.CARRIED);
+        expect(
+          autoOnlyCause.kind === TURN_CAUSE.CARRIED
+            ? autoOnlyCause.origins.map((each) => each.originId)
+            : [],
+        ).toEqual([runOriginId]);
+        expect(mixedUnnamed.kind).toBe(TURN_CAUSE.SEVERAL);
+        expect(mixedNamedRun.kind).toBe(TURN_CAUSE.CARRIED);
+        expect(
+          mixedNamedRun.kind === TURN_CAUSE.CARRIED
+            ? [mixedNamedRun.how, mixedNamedRun.origins.map((each) => each.originId)]
+            : [],
+        ).toEqual([ORIGIN_LINK_HOW.NAMED, [runOriginId]]);
+        expect(mixedNamedNone).toEqual({ kind: TURN_CAUSE.NONE });
+        expect(sameMemberCause.kind).toBe(TURN_CAUSE.SEVERAL);
       }),
   );
 });

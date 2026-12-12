@@ -43,6 +43,8 @@ export interface FromMessageAsk {
   readonly named: string | undefined;
 }
 
+export const FROM_MESSAGE_NONE = "none";
+
 export const TURN_CAUSE = {
   LINE: "line",
   CARRIED: "carried",
@@ -58,6 +60,7 @@ export interface TurnLine {
 export interface CarriedOrigin {
   readonly originId: string;
   readonly said: { readonly managerId: string; readonly chatId: string } | null;
+  readonly automationRunId: string | null;
 }
 
 export type TurnCause =
@@ -92,9 +95,11 @@ const LineRowSchema = Schema.Struct({
 });
 
 const CarriedRowSchema = Schema.Struct({
+  lineId: Schema.String,
   originId: Schema.String,
   managerId: Schema.NullOr(Schema.String),
   chatId: Schema.NullOr(Schema.String),
+  automationRunId: Schema.NullOr(Schema.String),
   requesterUserId: Schema.NullOr(Schema.String),
   requesterName: Schema.NullOr(Schema.String),
 });
@@ -108,11 +113,13 @@ const threadOpening = alias(inboxMessage, "thread_opening");
 const threadManager = alias(agentTable, "thread_manager");
 
 const carriedColumns = {
+  lineId: messages.id,
   originId: origin.id,
   managerId: sql<
     string | null
   >`case when ${origin.kind} = ${ORIGIN_KIND.MEMBER_MESSAGE} then ${origin.agentId} end`,
   chatId: origin.chatId,
+  automationRunId: origin.automationRunId,
   requesterUserId: origin.requesterUserId,
   requesterName: user.name,
 };
@@ -192,8 +199,13 @@ const findNamedCarried = SqlSchema.findOneOption({
           and(
             relayedLineOfCaller(request),
             isNotNull(messages.turnId),
-            eq(origin.kind, ORIGIN_KIND.MEMBER_MESSAGE),
-            eq(origin.chatId, request.chatId),
+            or(
+              and(eq(origin.kind, ORIGIN_KIND.MEMBER_MESSAGE), eq(origin.chatId, request.chatId)),
+              and(
+                eq(origin.kind, ORIGIN_KIND.AUTOMATION_RUN),
+                sql`${origin.automationRunId}::text = ${request.chatId}`,
+              ),
+            ),
           ),
         )
         .orderBy(sql`${messages.seq} desc`)
@@ -259,11 +271,35 @@ function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly
           each.managerId === null || each.chatId === null
             ? null
             : { managerId: each.managerId, chatId: each.chatId },
+        automationRunId: each.automationRunId,
       },
     ]),
   );
 
   return [...byId.values()];
+}
+
+function hasMultipleCauses(
+  lines: readonly (typeof LineRowSchema.Type)[],
+  carried: readonly (typeof CarriedRowSchema.Type)[],
+  uniqueCarried: readonly CarriedOrigin[],
+): boolean {
+  if (lines.length > 1) return true;
+
+  if (lines.length === 1 && uniqueCarried.length > 0) return true;
+
+  if (lines.length === 0) {
+    const memberCount = uniqueCarried.filter((each) => each.said !== null).length;
+    const runCount = uniqueCarried.filter((each) => each.automationRunId !== null).length;
+
+    if (memberCount > 1 || runCount > 1) return true;
+
+    const carriedLines = new Set(carried.map((each) => each.lineId)).size;
+
+    if (carriedLines > 1 && memberCount + runCount > 0) return true;
+  }
+
+  return false;
 }
 
 function turnLine(line: typeof LineRowSchema.Type): TurnLine {
@@ -298,34 +334,34 @@ const turnCause = (caller: FromMessageCaller, turnId: string) =>
   Effect.gen(function* () {
     const request = { ...caller, turnId };
     const [lines, carried] = yield* Effect.all([findTurnLines(request), findTurnCarried(request)]);
-    const requesters = requestersOf(lines, carried);
+    const uniqueCarried = carriedOf(carried);
 
-    if (requesters.size > 1) {
+    if (hasMultipleCauses(lines, carried, uniqueCarried)) {
+      const requesters = requestersOf(lines, carried);
+
       return {
         kind: TURN_CAUSE.SEVERAL,
         requesterNames: [...requesters.values()],
         lines: lines.map(turnLine),
-        origins: carriedOf(carried),
+        origins: uniqueCarried,
       } satisfies TurnCause;
     }
 
-    const latest = lines.at(-1);
+    const [only] = lines;
 
-    if (latest !== undefined) {
-      const alone = lines.length === 1 && carried.length === 0;
-
+    if (only !== undefined) {
       return {
         kind: TURN_CAUSE.LINE,
-        how: alone ? ORIGIN_LINK_HOW.ONLY : ORIGIN_LINK_HOW.INFERRED,
-        ...turnLine(latest),
+        how: ORIGIN_LINK_HOW.ONLY,
+        ...turnLine(only),
       } satisfies TurnCause;
     }
 
-    if (carried.length > 0) {
+    if (uniqueCarried.length > 0) {
       return {
         kind: TURN_CAUSE.CARRIED,
         how: ORIGIN_LINK_HOW.INHERITED,
-        origins: carriedOf(carried),
+        origins: uniqueCarried,
       } satisfies TurnCause;
     }
 
@@ -338,6 +374,7 @@ export function findTurnCause(
 ): Effect.Effect<TurnCause, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     if (ask.named !== undefined) {
+      if (ask.named === FROM_MESSAGE_NONE) return { kind: TURN_CAUSE.NONE };
       const named = yield* namedCause(caller, ask.named);
 
       if (Option.isSome(named)) return named.value;
