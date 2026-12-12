@@ -221,6 +221,10 @@ function unavailable(call: SandboxCall, detail: string, retryable = false): Sand
   return new SandboxUnavailable({ call, detail, retryable });
 }
 
+function offline(call: SandboxCall): SandboxUnavailable {
+  return new SandboxUnavailable({ call, detail: SAID.OFFLINE, retryable: true, hostOffline: true });
+}
+
 function unsupported(call: SandboxCall, capability: SandboxCapability): SandboxUnsupported {
   return new SandboxUnsupported({ call, capability, provider: SANDBOX_PROVIDER.HOST });
 }
@@ -483,7 +487,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         Option.isNone(machine) ||
         now - machine.value.lastSeenAt.getTime() > MAC_PRESENCE.FRESH_MS
       ) {
-        return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+        return yield* Effect.fail(offline(call));
       }
 
       const { refusesVms, vmsUnavailable } = machine.value;
@@ -499,7 +503,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         );
       }
 
-      if (!machine.value.runsVms) return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+      if (!machine.value.runsVms) return yield* Effect.fail(offline(call));
 
       return machine.value;
     });
@@ -539,7 +543,7 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
         if (queued === QUEUED.SUPERSEDED) return Option.none();
 
         if (queued === QUEUED.OFFLINE) {
-          return yield* Effect.fail(unavailable(call, SAID.OFFLINE, true));
+          return yield* Effect.fail(offline(call));
         }
 
         const held = yield* heldUntil(

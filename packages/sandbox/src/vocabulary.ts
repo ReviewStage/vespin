@@ -53,6 +53,7 @@ export class SandboxUnavailable extends Data.TaggedError("SandboxUnavailable")<{
   readonly call?: SandboxCall;
   readonly retryable?: boolean;
   readonly detail?: string;
+  readonly hostOffline?: true;
   readonly hostRemoved?: true;
 }> {
   override get message(): string {

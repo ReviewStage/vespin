@@ -40,7 +40,13 @@ import { runnerLine } from "@repo/database/schemas/runner-line";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_FAILURE, AGENT_MACHINE, AGENT_PAYER, DEVICE_LEASE } from "@repo/features/agent-wire";
+import {
+  AGENT_FAILURE,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  DEVICE_LEASE,
+  MAC_PRESENCE,
+} from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -61,6 +67,7 @@ import {
   type Context,
   Duration,
   Effect,
+  ErrorReporter,
   Fiber,
   Layer,
   Logger,
@@ -174,6 +181,7 @@ const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
 const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
 const RELAY_THROUGH_A_GATEWAY: InstallationFixture = { ...RELAY_INSTALLATION, id: 11 };
 const RELAY_THROUGH_THE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 13 };
+const RELAY_ON_AN_OFFLINE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 14 };
 const RELAY_ON_AN_IDLE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 12 };
 
 const NO_KEYS: HostedEnvironmentValues = {
@@ -2047,6 +2055,47 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
           "Fix the invitations.",
         ]);
+      }),
+  );
+
+  it.effect(
+    "sending to a host VM agent whose Mac is offline fails as device away without reporting an error",
+    () =>
+      Effect.gen(function* () {
+        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+        const api = runnerSandboxApi();
+
+        const { agent, sessions, onHost } = yield* repositoryAgent(
+          api,
+          RELAY_ON_AN_OFFLINE_HOST,
+          true,
+        );
+
+        const opened = yield* onHost(
+          deliveredOpen(sessions, yield* writtenLine(agent, "Check the relay.")),
+        );
+
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+
+        yield* TestClock.adjust(Duration.millis(MAC_PRESENCE.FRESH_MS + 1));
+
+        const reported: string[] = [];
+
+        const recorder = ErrorReporter.make(({ cause }) => {
+          reported.push(String(cause));
+        });
+
+        const sent = yield* sessions
+          .send(opened.sessionId, yield* writtenLine(agent, "Still there?"))
+          .pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])));
+
+        expect(sent).toMatchObject({
+          outcome: SESSION_SEND_OUTCOME.FAILED,
+          runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY,
+        });
+        expect(reported).toEqual([]);
       }),
   );
 });
