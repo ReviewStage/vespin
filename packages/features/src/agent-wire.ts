@@ -1816,6 +1816,7 @@ export const AGENT_TODO_STATUS = {
   PENDING: "pending",
   IN_PROGRESS: "in_progress",
   DONE: "done",
+  CANCELED: "canceled",
 } as const;
 
 export type AgentTodoStatus = (typeof AGENT_TODO_STATUS)[keyof typeof AGENT_TODO_STATUS];

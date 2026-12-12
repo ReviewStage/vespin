@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { MESSAGE_ROLE } from "@repo/wire";
+import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
 import { Schema } from "effect";
 import { test } from "vitest";
+import { dockedTodos, newestTodos, taskTodos } from "./agent-todos.js";
+import { CURSOR_TOOL } from "./agent-tools.js";
 import {
   AGENT_CURSOR_START,
   AGENT_FAILURE,
@@ -14,6 +16,8 @@ import {
   DEVICE_STANDING,
   deviceStanding,
 } from "./agent-wire.js";
+import { TOOL_BLOCK } from "./tool-call-block.js";
+import { todosListView } from "./tool-call-model.js";
 
 function message(id: string, text: string): AgentTranscriptMessage {
   return { id, role: MESSAGE_ROLE.ASSISTANT, parts: [{ type: "text", text }] };
@@ -75,6 +79,54 @@ test("a page naming a failure this build does not know decodes, the failure read
   });
 
   assert.equal(page.failureReason, AGENT_FAILURE.OTHER);
+});
+
+test("a transcript page keeps Cursor's latest checklist without counting a canceled item as done", () => {
+  const cursorWrite = (toolCallId: string, todos: readonly WireRecord[]) => ({
+    type: `tool-${CURSOR_TOOL.UPDATE_TODOS}`,
+    toolCallId,
+    state: "output-available",
+    input: { todos },
+    output: { todos, totalCount: todos.length },
+  });
+
+  const { messages } = Schema.decodeUnknownSync(agentMessagesAnswerSchema)({
+    cursor: AGENT_CURSOR_START,
+    status: AGENT_STATUS.COMPLETED,
+    title: null,
+    messages: [
+      {
+        id: "turn",
+        role: MESSAGE_ROLE.ASSISTANT,
+        parts: [
+          cursorWrite("older", [
+            { content: "Add tests", status: "inProgress" },
+            { content: "Capture an optional screenshot", status: "pending" },
+          ]),
+          cursorWrite("final", [
+            { content: "Add tests", status: "completed" },
+            { content: "Capture an optional screenshot", status: "cancelled" },
+          ]),
+        ],
+      },
+    ],
+  });
+
+  const standing = newestTodos(messages, taskTodos(messages));
+  assert.deepEqual(standing, {
+    callId: "final",
+    todos: [
+      { content: "Add tests", status: "done" },
+      { content: "Capture an optional screenshot", status: "canceled" },
+    ],
+  });
+  assert.equal(dockedTodos(standing, true), undefined);
+  const view = todosListView(standing.todos);
+  assert.equal(view.subject, "1 of 2 done");
+  assert.deepEqual(view.input, {
+    kind: TOOL_BLOCK.TEXT,
+    text: "- [x] Add tests\n- Capture an optional screenshot (canceled)",
+  });
 });
 
 test("a device reads as there until it has missed four beats, as offline only once a read that landed lately found it so, and as unknown where the read failed or is late", () => {

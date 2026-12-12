@@ -256,6 +256,7 @@ export const GLYPH = {
   TODO_PENDING: lucide(LUCIDE_SYMBOL.CIRCLE),
   TODO_IN_PROGRESS: catalogLucide("CircleDotDashed"),
   TODO_DONE: lucide(LUCIDE_SYMBOL.CIRCLE_CHECK),
+  TODO_CANCELED: catalogLucide("CircleX"),
   LIST: lucide(LUCIDE_SYMBOL.LAYOUT_LIST),
   READ: lucide(LUCIDE_SYMBOL.SCROLL_TEXT),
   MODELS: lucide(LUCIDE_SYMBOL.CPU),

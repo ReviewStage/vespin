@@ -1108,6 +1108,7 @@ const TODO_LOOK = {
   [AGENT_TODO_STATUS.PENDING]: { glyph: GLYPH.TODO_PENDING, heard: "Pending" },
   [AGENT_TODO_STATUS.IN_PROGRESS]: { glyph: GLYPH.TODO_IN_PROGRESS, heard: "In progress" },
   [AGENT_TODO_STATUS.DONE]: { glyph: GLYPH.TODO_DONE, heard: "Done" },
+  [AGENT_TODO_STATUS.CANCELED]: { glyph: GLYPH.TODO_CANCELED, heard: "Canceled" },
 } as const satisfies Record<AgentTodoStatus, { glyph: Glyph; heard: string }>;
 
 function TodoLine({
@@ -1121,7 +1122,9 @@ function TodoLine({
   const size = useScaledSize(MARK_SIZE.GLYPH);
   const look = TODO_LOOK[todo.status];
   const taken = todo.status === AGENT_TODO_STATUS.IN_PROGRESS;
-  const done = todo.status === AGENT_TODO_STATUS.DONE;
+
+  const settled =
+    todo.status === AGENT_TODO_STATUS.DONE || todo.status === AGENT_TODO_STATUS.CANCELED;
 
   return (
     <View
@@ -1147,7 +1150,7 @@ function TodoLine({
         style={{
           flex: 1,
           fontSize: ROLE_SIZE.ROW_LINE,
-          color: done ? colors.TEXT_MUTED : colors.TEXT_BODY,
+          color: settled ? colors.TEXT_MUTED : colors.TEXT_BODY,
         }}
       >
         {todo.content}

@@ -402,6 +402,8 @@ function cursorTodoStatus(status: WireValue | undefined): WireValue | undefined 
 
   if (status === "completed") return AGENT_TODO_STATUS.DONE;
 
+  if (status === "cancelled") return AGENT_TODO_STATUS.CANCELED;
+
   return status;
 }
 
