@@ -54,6 +54,13 @@ appId: dev.vespin.ios
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
 - runFlow:
+    when:
+      visible: "How a refund's cents round|Where the invoice's tax rounds|Handled.*"
+    file: subflows/scroll-in.yaml
+    env:
+      ELEMENT: "Sandbox size"
+      DIRECTION: UP
+- runFlow:
     file: subflows/scroll-in.yaml
     env:
       ELEMENT: "Sandbox size"
