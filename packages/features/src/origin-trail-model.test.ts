@@ -298,6 +298,24 @@ describe("taskRequesterOf", () => {
     ).toEqual({ name: "Grace", userId: "grace" });
   });
 
+  it("does not fall back to ownerId or a different createdBy when requesterUserId is unresolved", () => {
+    expect(
+      taskRequesterOf(
+        {
+          ownerId: "dean",
+          createdBy: { userId: "dean", name: "Dean" },
+          fromMessage: {
+            agentId: "mgr",
+            chatId: "c1",
+            how: FROM_MESSAGE_HOW.NAMED,
+            requesterUserId: "departed-user",
+          },
+        },
+        nameOf,
+      ),
+    ).toBeUndefined();
+  });
+
   it("falls back to ownerId then createdBy when fromMessage has no requester", () => {
     expect(
       taskRequesterOf(

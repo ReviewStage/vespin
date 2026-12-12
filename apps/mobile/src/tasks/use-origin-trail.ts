@@ -1,4 +1,5 @@
 import type { FromMessage } from "@repo/features/agent-wire";
+import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
   type OriginAgent,
   type OriginTask,
@@ -6,14 +7,13 @@ import {
   originTrailOf,
   taskOriginTrailOf,
 } from "@repo/features/origin-trail-model";
-import type { AppStateSnapshot } from "@repo/host/app-state";
-import { selectManagerChat, selectManagerChatThread } from "@repo/host/app-state-reads";
+import { heldValue } from "@repo/host/held-read";
+import { windowRows } from "@repo/host/read-window";
 import type { OriginMessageRead } from "@repo/ui-native";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
-import { useShownAgentRead } from "../agents/use-agent.js";
-import { appStateQuery } from "../host/app-state-query.js";
+import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useManagerChat, useManagerChatThread, useShownAgentRead } from "../agents/use-agent.js";
 import { useTaskListCollections } from "../host/host-provider.js";
+import { useWindow } from "../host/use-window.js";
 
 export interface HeldOriginTrail {
   readonly trail: OriginTrail;
@@ -107,35 +107,47 @@ export function useTaskOriginTrail(
   return shown;
 }
 
-function noMessage(): OriginMessageRead | undefined {
-  return undefined;
+export function useListedPullRequestOpener(
+  repository: string,
+  number: number,
+  enabled: boolean,
+): string | undefined {
+  const { agentPullRequests } = useTaskListCollections();
+
+  const rows = windowRows(
+    useWindow((q) =>
+      enabled
+        ? q
+            .from({ listed: agentPullRequests })
+            .select(({ listed }) => ({ agentId: listed.agentId, url: listed.pullRequest.url }))
+        : undefined,
+    ),
+  );
+
+  return rows.find((row) => {
+    const address = pullRequestAddressOf(row.url);
+
+    return (
+      address !== undefined &&
+      address.number === number &&
+      address.repository.toLowerCase() === repository.toLowerCase()
+    );
+  })?.agentId;
 }
 
 export function useOriginMessage(from: FromMessage | undefined): OriginMessageRead | undefined {
-  const select = useMemo(() => {
-    if (from === undefined) return noMessage;
-    const inThread = from.threadRoot !== undefined;
-    const readChat = selectManagerChat(from.agentId);
+  const inThread = from?.threadRoot !== undefined;
+  const chat = heldValue(useManagerChat(from?.agentId ?? "", from !== undefined && !inThread));
+  const thread = heldValue(useManagerChatThread(from?.agentId ?? "", from?.threadRoot));
 
-    const readThread =
-      from.threadRoot === undefined
-        ? undefined
-        : selectManagerChatThread(from.agentId, from.threadRoot);
+  if (from === undefined) return undefined;
 
-    return (state: AppStateSnapshot): OriginMessageRead | undefined => {
-      if (inThread && readThread !== undefined) {
-        const thread = readThread(state)?.rows;
+  if (inThread) {
+    return (
+      thread?.messages.find((each) => each.id === from.chatId) ??
+      (thread?.root?.id === from.chatId ? thread.root : undefined)
+    );
+  }
 
-        const found =
-          thread?.messages.find((each) => each.id === from.chatId) ??
-          (thread?.root?.id === from.chatId ? thread.root : undefined);
-
-        if (found !== undefined) return found;
-      }
-
-      return readChat(state)?.rows?.messages.find((each) => each.id === from.chatId);
-    };
-  }, [from]);
-
-  return useQuery({ ...appStateQuery, select }).data;
+  return chat?.messages.find((each) => each.id === from.chatId);
 }

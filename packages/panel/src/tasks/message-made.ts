@@ -7,6 +7,7 @@ import {
   type MadeTaskRow,
   type MadeThreadRow,
   type MessagesMade,
+  madeThreadRowsOf,
   messagesMade,
   NOTHING_MADE,
 } from "@repo/features/message-made-model";
@@ -145,26 +146,19 @@ function useMadeThreads(managerId: string | undefined): readonly MadeThreadRow[]
 
     const managerWorkspace = managerId === undefined ? undefined : agentWorkspaces.get(managerId);
 
-    return posted.flatMap(({ item, taskId }) => {
-      const workspaceId =
-        (taskId === null ? undefined : taskWorkspaces.get(taskId)) ??
-        agentWorkspaces.get(item.agentId) ??
-        managerWorkspace;
-
-      return workspaceId === undefined
-        ? []
-        : [
-            {
-              id: item.id,
-              title: item.title,
-              workspaceId,
-              createdAt: item.postedAt,
-              fromMessage: item.fromMessage,
-              agentId: item.agentId,
-              taskId,
-            },
-          ];
-    });
+    return madeThreadRowsOf(
+      posted.map(({ item, taskId }) => ({
+        id: item.id,
+        title: item.title,
+        postedAt: item.postedAt,
+        fromMessage: item.fromMessage,
+        agentId: item.agentId,
+        taskId,
+      })),
+      taskWorkspaces,
+      agentWorkspaces,
+      managerWorkspace,
+    );
   }, [posted, placedTasks, placedAgents, managerId]);
 }
 

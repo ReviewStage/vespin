@@ -498,6 +498,43 @@ export function madeCountsWords(every: readonly MadeThing[]): string {
   }).join(", ");
 }
 
+export interface MadeThreadSource {
+  readonly id: string;
+  readonly title: string;
+  readonly postedAt: number;
+  readonly fromMessage?: FromMessage | undefined;
+  readonly agentId: string;
+  readonly taskId: string | null;
+}
+
+export function madeThreadRowsOf(
+  posted: readonly MadeThreadSource[],
+  taskWorkspaces: ReadonlyMap<string, string>,
+  agentWorkspaces: ReadonlyMap<string, string>,
+  managerWorkspace: string | undefined,
+): readonly MadeThreadRow[] {
+  return posted.flatMap((thread) => {
+    const workspaceId =
+      (thread.taskId === null ? undefined : taskWorkspaces.get(thread.taskId)) ??
+      agentWorkspaces.get(thread.agentId) ??
+      managerWorkspace;
+
+    return workspaceId === undefined
+      ? []
+      : [
+          {
+            id: thread.id,
+            title: thread.title,
+            workspaceId,
+            createdAt: thread.postedAt,
+            fromMessage: thread.fromMessage,
+            agentId: thread.agentId,
+            taskId: thread.taskId,
+          },
+        ];
+  });
+}
+
 export function madeThingKey(thing: MadeThing): string {
   switch (thing.kind) {
     case MADE_KIND.TASK:

@@ -179,7 +179,11 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestLines } from "../tasks/task-windows.js";
-import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail.js";
+import {
+  useAgentOriginTrail,
+  useListedPullRequestOpener,
+  useOriginMessage,
+} from "../tasks/use-origin-trail.js";
 
 const MENU_WORDS = {
   MORE: "More",
@@ -212,14 +216,19 @@ const PAGE_ROW_WORDS = {
 
 function PullRequestOriginSection({
   openerId,
+  repository,
+  number,
   openedAt,
   openLink,
 }: {
   readonly openerId: string | undefined;
+  readonly repository: string;
+  readonly number: number;
   readonly openedAt: number | undefined;
   readonly openLink: (href: string) => void;
 }) {
-  const held = useAgentOriginTrail(openerId);
+  const listed = useListedPullRequestOpener(repository, number, openerId === undefined);
+  const held = useAgentOriginTrail(openerId ?? listed);
   const stepOf = useWorkspaceStepOf();
   const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
   const message = useOriginMessage(from);
@@ -1331,6 +1340,8 @@ function PullRequestPage({
       </ListSection>
       <PullRequestOriginSection
         openerId={agent?.id}
+        repository={key.repository}
+        number={key.number}
         openedAt={pullRequest?.createdAt}
         openLink={openLink}
       />

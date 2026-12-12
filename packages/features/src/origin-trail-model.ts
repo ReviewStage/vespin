@@ -51,7 +51,7 @@ export type OriginRoot =
       readonly at: number;
     };
 
-export interface OriginStart {
+interface OriginStart {
   readonly by: string;
   readonly agentId: string;
   readonly taskId: string | undefined;
@@ -243,9 +243,10 @@ export function taskRequesterOf(
   const requesterId = fromMessage?.requesterUserId;
 
   if (requesterId !== undefined) {
-    const name = nameOf(requesterId);
+    const name =
+      nameOf(requesterId) ?? (createdBy?.userId === requesterId ? createdBy.name : undefined);
 
-    if (name !== undefined) return { name, userId: requesterId };
+    return name === undefined ? undefined : { name, userId: requesterId };
   }
 
   if (ownerId !== undefined) {
