@@ -295,7 +295,7 @@ patchedDependencies:
     hash: 04a037032ec46cbcb8cb8ddeeea8895d262282c55bf85c7a56103e0e7aafa7f8
     path: patches/@better-auth__oauth-provider@1.7.30.patch
   '@computesdk/instabox@1.0.2':
-    hash: fd32a539141e3053f0d145838dff77637adc7727a405e1be6647c61826f52bc7
+    hash: cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc
     path: patches/@computesdk__instabox@1.0.2.patch
   '@computesdk/sail@1.0.35':
     hash: 7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de
@@ -1607,7 +1607,7 @@ importers:
     dependencies:
       '@computesdk/instabox':
         specifier: 'catalog:'
-        version: 1.0.2(patch_hash=fd32a539141e3053f0d145838dff77637adc7727a405e1be6647c61826f52bc7)
+        version: 1.0.2(patch_hash=cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc)
       '@computesdk/sail':
         specifier: 'catalog:'
         version: 1.0.35(patch_hash=7ca13d4eae253043e26c18439fea7b4e4f2dabf7d900fa1bd2bd293f5ca493de)
@@ -12955,7 +12955,7 @@ snapshots:
 
   '@computesdk/cmd@0.4.2': {}
 
-  '@computesdk/instabox@1.0.2(patch_hash=fd32a539141e3053f0d145838dff77637adc7727a405e1be6647c61826f52bc7)':
+  '@computesdk/instabox@1.0.2(patch_hash=cf785a5399c2b2f81cddbedee128af5fed089b339afff545dc9f3f518bc278cc)':
     dependencies:
       '@computesdk/provider': 2.1.35
       '@insforge/instabox-sdk': 0.11.0(patch_hash=1c4f6a5c92d200aeef87a242955a292261ebb1cd27bc7d4a8a401a004c81a9c8)
