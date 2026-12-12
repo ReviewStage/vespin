@@ -28,7 +28,6 @@ import {
 import { literal, timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 import { user } from "./auth.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { inboxItem } from "./inbox.js";
 import { turns } from "./storage.js";
 

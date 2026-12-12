@@ -47,7 +47,6 @@ import {
   stripTabPin,
   stripTabReopens,
   TAB_PIN,
-  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "./strip-tab-kinds.js";
 import {
   type FixedSidePanelTab,
