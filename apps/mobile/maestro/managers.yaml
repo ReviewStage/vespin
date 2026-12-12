@@ -35,26 +35,28 @@ env:
       - assertVisible: "Ideas"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list
-      - scrollUntilVisible:
-          element: "Release manager"
-          direction: DOWN
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Release manager"
+      - assertVisible: "Managers(, 1)?"
       - assertNotVisible: "Send the weekly digest"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers-collapsed
-      - runFlow:
-          file: subflows/row-menu.yaml
-          env:
-            ROW: "Release manager"
-            ITEM: "Show agents"
-      - tapOn: "Show agents"
-      - scrollUntilVisible:
-          element: "Send the weekly digest"
-          direction: DOWN
-      - assertVisible: "Managers(, 1)?"
-      - assertVisible:
-          text: "Send the weekly digest"
-          below:
+      - tapOn:
+          id: "collapsed"
+          rightOf:
+            id: "task-row"
             text: "Release manager"
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Send the weekly digest"
+      - assertVisible: "Send the weekly digest"
+      - runFlow:
+          file: subflows/tree-row.yaml
+          env:
+            ROW: "Build teammate invitations"
       - assertVisible: "Build teammate invitations"
       - waitForAnimationToEnd
       - takeScreenshot: agents-list-managers
@@ -94,9 +96,10 @@ env:
 - extendedWaitUntil:
     visible: "Chief of Staff"
     timeout: 30000
-- scrollUntilVisible:
-    element: "Release manager"
-    direction: DOWN
+- runFlow:
+    file: subflows/tree-row.yaml
+    env:
+      ROW: "Release manager"
 - waitForAnimationToEnd
 - longPressOn: "Release manager"
 - extendedWaitUntil:
@@ -369,9 +372,11 @@ env:
 - tapOn: "Cancel"
 - tapOn: "Overview"
 - extendedWaitUntil:
-    visible: "Agents, 2"
+    visible: "Agents, 5"
     timeout: 10000
-- assertVisible: "Build teammate invitations"
+- scrollUntilVisible:
+    element: "Build teammate invitations"
+    direction: DOWN
 - scrollUntilVisible:
     element: "Invite a teammate by email"
 - assertVisible: "Pull requests(, \\d+)?"
