@@ -4,6 +4,7 @@ import { Schema as EffectSchema } from "effect";
 import {
   AUTOMATION_BOUNDS,
   AUTOMATION_LIST_QUERY,
+  AUTOMATION_WEBHOOK,
   automationAnswerSchema,
   automationChangeRequestSchema,
   automationCreateRequestSchema,
@@ -20,7 +21,8 @@ import { bodyCap, declaredProcedure, exactBodyInput, exactInput, refuses } from 
 
 const BODY_BYTES = AUTOMATION_BOUNDS.MAX_PROMPT_CHARS * 6 + 16_384;
 
-const RUN_BODY_BYTES = AUTOMATION_BOUNDS.MAX_KEY_CHARS * 4 + 64;
+const RUN_BODY_BYTES =
+  AUTOMATION_WEBHOOK.MAX_BODY_BYTES * 6 + AUTOMATION_BOUNDS.MAX_KEY_CHARS * 4 + 256;
 
 const AUTOMATION_PATH = `${HOSTED_SERVICE_PATH.AUTOMATIONS}/{id}` as const;
 

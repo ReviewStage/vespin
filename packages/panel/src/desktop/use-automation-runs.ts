@@ -60,6 +60,11 @@ function useRunsRead<Run>(
   return { read, reload };
 }
 
+export interface RunNowOptions {
+  readonly payload?: string | undefined;
+  readonly replayRunId?: string | undefined;
+}
+
 export function useAutomationRuns(automationId: string | undefined, workspaceId?: string) {
   const { mutateAsync: runAutomation } = useMutation(actMutation(ACT_KIND.AUTOMATIONS_RUN));
 
@@ -78,14 +83,20 @@ export function useAutomationRuns(automationId: string | undefined, workspaceId?
     return keys.size === 0 ? heldRead : { runs: heldRead.runs, starting: keys };
   }, [heldRead]);
 
-  const runNow = useCallback((): Promise<AutomationRunView> => {
-    if (automationId === undefined) return Promise.resolve(UNANSWERED);
-    const idempotencyKey = crypto.randomUUID();
+  const runNow = useCallback(
+    (options?: RunNowOptions): Promise<AutomationRunView> => {
+      if (automationId === undefined) return Promise.resolve(UNANSWERED);
+      const idempotencyKey = crypto.randomUUID();
 
-    return runAutomation({ automationId, idempotencyKey }).catch(
-      (): AutomationRunView => UNANSWERED,
-    );
-  }, [runAutomation, automationId]);
+      return runAutomation({
+        automationId,
+        idempotencyKey,
+        ...(options?.payload === undefined ? undefined : { payload: options.payload }),
+        ...(options?.replayRunId === undefined ? undefined : { replayRunId: options.replayRunId }),
+      }).catch((): AutomationRunView => UNANSWERED);
+    },
+    [runAutomation, automationId],
+  );
 
   const drawn = heldRead !== undefined && "runs" in heldRead ? heldRead.runs : NO_RUNS;
   const older = useOlderRuns(automationId, workspaceId, drawn.at(-1)?.id);

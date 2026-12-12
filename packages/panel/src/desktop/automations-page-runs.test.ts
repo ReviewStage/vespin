@@ -14,8 +14,9 @@ import {
   AUTOMATION_TARGET,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { showsInReplay } from "@repo/ui/session-replay-marks";
 import { act } from "react";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { AUTOMATIONS_PAGE } from "../tasks/automations-place.js";
 import {
   automation,
@@ -219,4 +220,79 @@ test("a workspace's earlier runs that could not be read say so under the runs wi
     },
     { said: true, asked: 1, askedAgain: 2, after: false },
   );
+});
+
+test("webhook curl snippet includes live secret only during reveal wrapped in ReplayPrivate and falls back to placeholder", async () => {
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.NEW });
+  await settle();
+
+  pick(page, "Type", "Webhook");
+  type(page.querySelector("input[aria-label='Automation name']"), "Stripe disputes");
+  writePrompt(page, "Inspect the Stripe dispute payload.");
+  act(() => button("Create automation").click());
+  await settle();
+
+  const curlCard = page.querySelector("[aria-label='Example request']");
+  expect(curlCard).not.toBeNull();
+  expect(curlCard?.textContent).toContain(`Authorization: Bearer ${MADE_SECRET}`);
+  expect(showsInReplay(curlCard)).toBe(false);
+
+  act(() => button("Done").click());
+  const curlAfterDone = page.querySelector("[aria-label='Example request']");
+  expect(curlAfterDone?.textContent).toContain("Authorization: Bearer <YOUR_SECRET>");
+  expect(curlAfterDone?.textContent).not.toContain(MADE_SECRET);
+  expect(page.ownerDocument.body.innerHTML).not.toContain(MADE_SECRET);
+});
+
+test("Send test payload popover sends custom payload and 1-click Replay last payload replays the latest webhook run", async () => {
+  const webhookRunId = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+
+  const hooked = automation(9, {
+    name: "Stripe disputes",
+    trigger: { kind: AUTOMATION_TRIGGER.WEBHOOK },
+    webhookUrl: "https://vespin.dev/api/automations/webhook?id=hooked",
+  });
+
+  world.standing = [hooked];
+  world.runs = [
+    {
+      id: webhookRunId,
+      firing: { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 1434 },
+      status: AUTOMATION_RUN_STATUS.STARTED,
+      reason: null,
+      agent: null,
+      firedAt: 5,
+      settledAt: 5,
+    },
+  ];
+
+  const page = mountPages({ kind: AUTOMATIONS_PAGE.EDIT, automationId: hooked.id });
+  await settle();
+
+  expect(page.textContent).toContain("1.4 KB");
+
+  act(() => button("Replay last payload").click());
+  await settle();
+
+  expect(world.runRequests).toEqual([
+    { automationId: hooked.id, payload: undefined, replayRunId: webhookRunId },
+  ]);
+
+  act(() => button("Send test payload").click());
+  await settle();
+
+  const textarea = page.querySelector<HTMLTextAreaElement>("textarea[aria-label='Payload body']");
+  expect(textarea).not.toBeNull();
+  expect(showsInReplay(textarea)).toBe(false);
+  type(textarea, '{"event":"dispute.created"}');
+
+  act(() => button("Send").click());
+  await settle();
+
+  expect(world.runRequests[1]).toEqual({
+    automationId: hooked.id,
+    payload: '{"event":"dispute.created"}',
+    replayRunId: undefined,
+  });
+  expect(page.querySelector("textarea[aria-label='Payload body']")).toBeNull();
 });

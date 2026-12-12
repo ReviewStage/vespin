@@ -218,6 +218,23 @@ export const WEBHOOK_WORDS = {
   NEW_SECRET_BODY: `The secret your sender uses now stops working until you give it the new one, which ${PRODUCT_NAME} shows you once. ${IRREVERSIBLE_WORDS}`,
   NEW_SECRET_VERB: "Make secret",
   NEW_SECRET_RUNNING: "Making",
+  CURL_LABEL: "Example request",
+  CURL_DETAIL: "Replace <YOUR_SECRET> with the secret you copied.",
+  CURL_DETAIL_LIVE: "Includes your new secret until you press Done or leave this page.",
+  CURL_WHAT: "curl command",
+  SECRET_PLACEHOLDER: "<YOUR_SECRET>",
+  TEST_LABEL: "Test",
+  SEND_TEST: "Send test payload",
+  SEND_TEST_TITLE: "Send test payload",
+  SEND_TEST_BODY_LABEL: "Payload body",
+  SEND_TEST_BODY_HINT: "Sent as the webhook body, up to 64 KB.",
+  SEND_TEST_VERB: "Send",
+  SEND_TEST_RUNNING: "Sending",
+  SEND_TEST_TOO_LARGE: "Payload must be 64 KB or smaller.",
+  SEND_TEST_INVALID_CHAR: "Payload cannot include null bytes.",
+  REPLAY_LAST: "Replay last payload",
+  REPLAY_RUNNING: "Replaying",
+  REPLAY_PAYLOAD: "Replay payload",
 } as const;
 
 export const SENTRY_WORDS = {

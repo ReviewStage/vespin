@@ -235,6 +235,11 @@ class AutomationsWorld {
   olderRunsAnswers: AutomationWorkspaceRunsOlderView[] = [];
   olderRunsAsked = 0;
   runsAsked: string[] = [];
+  runRequests: {
+    readonly automationId: string;
+    readonly payload?: string | undefined;
+    readonly replayRunId?: string | undefined;
+  }[] = [];
   runsHeld = false;
   runHeld = false;
   answerRun: ((failure: AutomationCallFailure) => void) | undefined;
@@ -308,6 +313,7 @@ beforeEach(() => {
   world.olderRunsAnswers = [];
   world.olderRunsAsked = 0;
   world.runsAsked = [];
+  world.runRequests = [];
   world.runsHeld = false;
   world.runHeld = false;
   world.answerRun = undefined;
@@ -403,6 +409,11 @@ beforeEach(() => {
 
       if (request.kind === ACT_KIND.AUTOMATIONS_RUN) {
         world.runsAsked.push(request.payload.automationId);
+        world.runRequests.push({
+          automationId: request.payload.automationId,
+          payload: request.payload.payload,
+          replayRunId: request.payload.replayRunId,
+        });
 
         if (world.runHeld) {
           return new Promise((resolve) => {
@@ -756,9 +767,15 @@ export function writePrompt(page: HTMLElement, words: string): void {
   });
 }
 
-export function type(field: HTMLInputElement | null, value: string): void {
+export function type(field: HTMLInputElement | HTMLTextAreaElement | null, value: string): void {
   assert.ok(field, "the field is drawn");
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  const prototype =
+    field instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+
+  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
   act(() => {
     setter?.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));

@@ -427,7 +427,7 @@ type Decision =
   | { readonly kind: typeof DECISION.CLAIMED; readonly automation: Automation }
   | { readonly kind: typeof DECISION.TAKEN };
 
-const decide = (automationId: string, run: ActedRun) =>
+const decide = (automationId: string, run: ActedRun, bypassPause = false) =>
   withAutomationLocked(
     automationId,
     Effect.gen(function* () {
@@ -449,7 +449,8 @@ const decide = (automationId: string, run: ActedRun) =>
           : ({ kind: DECISION.TAKEN } satisfies Decision);
       }
 
-      const paused = !automation.enabled && run.firing.kind !== AUTOMATION_FIRING.MANUAL;
+      const paused =
+        !bypassPause && !automation.enabled && run.firing.kind !== AUTOMATION_FIRING.MANUAL;
 
       const moved =
         run.firing.kind === AUTOMATION_FIRING.GITHUB &&
@@ -644,8 +645,12 @@ const startClaimed = Effect.fnUntraced(function* (
   return yield* startRunAgent(sessionsFor, automation, run, Option.some(held));
 });
 
-const outcomeOf = Effect.fnUntraced(function* (sessionsFor: SessionsForAccount, run: ActedRun) {
-  const decision = yield* decide(run.automationId, run);
+const outcomeOf = Effect.fnUntraced(function* (
+  sessionsFor: SessionsForAccount,
+  run: ActedRun,
+  bypassPause = false,
+) {
+  const decision = yield* decide(run.automationId, run, bypassPause);
 
   switch (decision.kind) {
     case DECISION.HELD:
@@ -695,8 +700,9 @@ const outcomeOf = Effect.fnUntraced(function* (sessionsFor: SessionsForAccount, 
 export const actOnAutomationRun = /* @__PURE__ */ Effect.fn("web/actOnAutomationRun")(function* (
   sessionsFor: SessionsForAccount,
   run: ActedRun,
+  options?: { readonly bypassPause?: boolean | undefined },
 ): Effect.fn.Return<AutomationRunOutcome | undefined, unknown, StartServices> {
-  const acted = yield* outcomeOf(sessionsFor, run);
+  const acted = yield* outcomeOf(sessionsFor, run, options?.bypassPause === true);
 
   return acted?.outcome;
 });
@@ -705,8 +711,9 @@ export const executeAutomationRun = /* @__PURE__ */ Effect.fn("web/executeAutoma
   function* (
     sessionsFor: SessionsForAccount,
     run: ActedRun,
+    options?: { readonly bypassPause?: boolean | undefined },
   ): Effect.fn.Return<AutomationRunOutcome | undefined, never, StartServices> {
-    return yield* actOnAutomationRun(sessionsFor, run).pipe(
+    return yield* actOnAutomationRun(sessionsFor, run, options).pipe(
       Effect.catch((failure) =>
         Effect.as(
           Effect.logWarning(`an automation run could not be acted on: ${failureKind(failure)}`),

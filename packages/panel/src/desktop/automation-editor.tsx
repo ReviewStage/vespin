@@ -224,13 +224,14 @@ import { automationDeleteQuestion } from "./automation-words.js";
 import { useRunsPanel } from "./folded-groups.js";
 import { type NarrowColumns, useNarrowFocus } from "./narrow-focus.js";
 import { PhoneHead, phoneFindGroups } from "./phone-head.js";
-import { useAutomationRuns } from "./use-automation-runs.js";
+import { type RunsRead, useAutomationRuns } from "./use-automation-runs.js";
 import {
   type AutomationWriteAnswer,
   useAutomationDeletion,
   WEBHOOK_SECRET_MUTATION,
 } from "./use-automations.js";
 import { type RunChoices, useRunChoices } from "./use-run-choices.js";
+import { WebhookCurlRow, WebhookTestRow } from "./webhook-tools.js";
 
 const AUTOMATION_FIELD = "automation-field w-automation-field max-w-full";
 
@@ -1461,11 +1462,17 @@ function ShownSecretRow({
 function WebhookRows({
   automation,
   secret,
+  runs,
   onSecret,
+  onSendTest,
+  onReplayRun,
 }: {
   automation: AutomationSummary | undefined;
   secret: string | undefined;
+  runs: RunsRead;
   onSecret: (secret: string | undefined) => void;
+  onSendTest: (payload: string) => Promise<string | undefined>;
+  onReplayRun: (runId: string) => Promise<string | undefined>;
 }): React.JSX.Element {
   const minting = useMutation(WEBHOOK_SECRET_MUTATION);
 
@@ -1542,6 +1549,13 @@ function WebhookRows({
       ) : (
         <ShownSecretRow key={secret} secret={secret} onDone={() => onSecret(undefined)} />
       )}
+      <WebhookCurlRow url={url} secret={secret} />
+      <WebhookTestRow
+        automationId={automation.id}
+        runs={runs}
+        onSendTest={onSendTest}
+        onReplayRun={onReplayRun}
+      />
       <ConfirmDialog
         open
         confirm={rotation}
@@ -2177,6 +2191,9 @@ function EditorForm({
   repositories,
   shownSecret,
   onSecret,
+  runs,
+  onSendTest,
+  onReplayRun,
   savedAgentId,
   sentry,
   slackBot,
@@ -2196,6 +2213,9 @@ function EditorForm({
   repositories: RepositoryChooser;
   shownSecret: string | undefined;
   onSecret: (secret: string | undefined) => void;
+  runs: RunsRead;
+  onSendTest: (payload: string) => Promise<string | undefined>;
+  onReplayRun: (runId: string) => Promise<string | undefined>;
   savedAgentId: string | null;
   sentry: SentryOffer;
   slackBot: boolean | undefined;
@@ -2332,7 +2352,14 @@ function EditorForm({
                 onDraft={onDraft}
               />
             ) : (
-              <WebhookRows automation={automation} secret={shownSecret} onSecret={onSecret} />
+              <WebhookRows
+                automation={automation}
+                secret={shownSecret}
+                runs={runs}
+                onSecret={onSecret}
+                onSendTest={onSendTest}
+                onReplayRun={onReplayRun}
+              />
             )
           }
         </RevealChoice>
@@ -2626,6 +2653,7 @@ export function AutomationEditor({
   slackBot: boolean | undefined;
 }): React.JSX.Element {
   const runs = useAutomationRuns(automation?.id, workspace?.id);
+  const toast = useToast();
   const linkedRun = linked?.runId;
 
   const [defaults] = useState<DraftDefaults>(() => ({
@@ -2761,6 +2789,40 @@ export function AutomationEditor({
     );
   };
 
+  const sendTestPayload = (payload: string) =>
+    runs
+      .runNow({ payload })
+      .then((answer) =>
+        "failure" in answer ? AUTOMATION_RUN_REFUSAL_WORDS[answer.failure] : undefined,
+      );
+
+  const replayRun = (replayRunId: string) =>
+    runs
+      .runNow({ replayRunId })
+      .then((answer) =>
+        "failure" in answer ? AUTOMATION_RUN_REFUSAL_WORDS[answer.failure] : undefined,
+      );
+
+  const replayFromPanel =
+    automation?.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK
+      ? (runId: string) => {
+          void replayRun(runId).then((reason) => {
+            if (reason !== undefined) {
+              toast({
+                words: reason,
+                replayUnmasked: true,
+                tone: STATUS_TONE.DANGER,
+                failure: {
+                  surface: FAILURE_SURFACE.AUTOMATION_RUN,
+                  cause: FAILURE_CONDITION.REFUSED,
+                  about: { automationId: automation.id },
+                },
+              });
+            }
+          });
+        }
+      : undefined;
+
   const leavingBy = useRef<{ readonly leave: () => void; readonly stay: () => void } | undefined>(
     undefined,
   );
@@ -2820,6 +2882,7 @@ export function AutomationEditor({
     onRetry: runs.reload,
     onOpenAgent,
     onOpenSetup: openSetup,
+    onReplay: replayFromPanel,
   };
 
   return (
@@ -2882,6 +2945,9 @@ export function AutomationEditor({
             repositories={repositories}
             shownSecret={shownSecret}
             onSecret={setShownSecret}
+            runs={runs.read}
+            onSendTest={sendTestPayload}
+            onReplayRun={replayRun}
             savedAgentId={savedAgentId}
             sentry={sentry}
             slackBot={slackBot}

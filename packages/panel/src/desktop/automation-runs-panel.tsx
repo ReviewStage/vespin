@@ -1,3 +1,4 @@
+import { WEBHOOK_WORDS } from "@repo/features/automation-editor-words";
 import {
   AUTOMATION_RUN_STANDING,
   type AutomationRunStanding,
@@ -28,6 +29,7 @@ import {
   ListRow,
   RESIZE_EDGE_SIDE,
   ResizeEdge,
+  RetryIcon,
   ScrollArea,
   SKELETON_KIND,
   Skeleton,
@@ -102,6 +104,7 @@ export function RunRow({
   now,
   onOpenAgent,
   onOpenAutomation,
+  onReplay,
 }: {
   run: AutomationRunSummary;
   keyHolder: string | undefined;
@@ -111,6 +114,7 @@ export function RunRow({
   now: number;
   onOpenAgent: (agentId: string) => void;
   onOpenAutomation: () => void;
+  onReplay?: ((runId: string) => void) | undefined;
 }): React.JSX.Element {
   const state = STANDING_GLYPH[automationRunStanding(run)];
   const line = automationRunLine(run, keyHolder);
@@ -133,9 +137,20 @@ export function RunRow({
       ? undefined
       : { label: subject.label, icon: <ExternalLinkIcon />, onSelect: () => openLink(subject.url) };
 
-  const groups = [links, openSubject === undefined ? [] : [openSubject]].filter(
-    (group) => group.length > 0,
-  );
+  const replayAction: MenuAction | undefined =
+    run.firing.kind === AUTOMATION_FIRING.WEBHOOK && onReplay !== undefined
+      ? {
+          label: WEBHOOK_WORDS.REPLAY_PAYLOAD,
+          icon: <RetryIcon />,
+          onSelect: () => onReplay(run.id),
+        }
+      : undefined;
+
+  const groups = [
+    links,
+    openSubject === undefined ? [] : [openSubject],
+    replayAction === undefined ? [] : [replayAction],
+  ].filter((group) => group.length > 0);
 
   const row = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -239,6 +254,7 @@ interface RunsShown {
   onRetry: () => void;
   onOpenAgent: (agentId: string) => void;
   onOpenSetup: () => void;
+  onReplay?: ((runId: string) => void) | undefined;
 }
 
 function RunsBody({
@@ -254,6 +270,7 @@ function RunsBody({
   onRetry,
   onOpenAgent,
   onOpenSetup,
+  onReplay,
 }: RunsShown & { headed: boolean }): React.JSX.Element {
   const now = useMinute();
   const runsScroll = useRef<HTMLDivElement>(null);
@@ -308,6 +325,7 @@ function RunsBody({
                   now={now}
                   onOpenAgent={onOpenAgent}
                   onOpenAutomation={onOpenSetup}
+                  onReplay={onReplay}
                 />
               ))}
             </List>
