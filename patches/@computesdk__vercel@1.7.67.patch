@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe9bdb58b4 100644
+index 8e7fa2f72f9976b5181b2957017bed541e098e42..e0fb34ab1a5726e6ca08c18816379ff44e609bc3 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -37,9 +37,7 @@ function resolveCredentials(config) {
@@ -111,7 +111,24 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
  var hasFailover = (value) => Array.isArray(value) ? value.length > 0 : value !== void 0;
  var vercel = (0, import_provider.defineProvider)({
    name: "vercel",
-@@ -193,15 +210,16 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -149,7 +166,7 @@ var vercel = (0, import_provider.defineProvider)({
+             timeout: _timeout,
+             envs,
+             name,
+-            metadata: _metadata,
++            metadata,
+             templateId,
+             snapshotId: optSnapshotId,
+             sandboxId: _sandboxId,
+@@ -165,6 +182,7 @@ var vercel = (0, import_provider.defineProvider)({
+           const optSource = options?.source;
+           const params = { timeout, ...providerOptions };
+           if (envs && Object.keys(envs).length > 0) params.env = { ...envs, ...providerOptions.env };
++          if (metadata && Object.keys(metadata).length > 0) params.tags = { ...Object.fromEntries(Object.entries(metadata).map(([k, v]) => [k, String(v)])), ...providerOptions.tags };
+           if (name) params.name = name;
+           params.persistent = providerOptions.persistent ?? providerOptions.ephemeral === false;
+           const optDaemonSsePort = options?.daemonSsePort;
+@@ -193,15 +211,16 @@ var vercel = (0, import_provider.defineProvider)({
            const sandbox = track(await import_sandbox.Sandbox.create(params), creds);
            return { instance: sandbox, instanceId: sandbox.name };
          } catch (error) {
@@ -131,7 +148,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
          }
        },
        getById: async (config, sandboxId) => {
-@@ -209,8 +227,9 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -209,8 +228,9 @@ var vercel = (0, import_provider.defineProvider)({
          try {
            const sandbox = creds.useOidc ? await import_sandbox.Sandbox.get({ name: sandboxId }) : await import_sandbox.Sandbox.get({ name: sandboxId, token: creds.token, teamId: creds.teamId, projectId: creds.projectId });
            return { instance: track(sandbox, creds), instanceId: sandboxId };
@@ -143,7 +160,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
          }
        },
        list: async (config) => {
-@@ -229,11 +248,15 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -229,11 +249,15 @@ var vercel = (0, import_provider.defineProvider)({
          let sandbox;
          try {
            sandbox = await import_sandbox.Sandbox.get({ name: sandboxId, ...credentialParams(creds) });
@@ -163,7 +180,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
          const automatic = [];
          if (sandbox.persistent) {
            try {
-@@ -243,7 +266,8 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -243,7 +267,8 @@ var vercel = (0, import_provider.defineProvider)({
            } catch {
            }
          }
@@ -173,7 +190,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
          });
          await Promise.all(automatic.map(async (snapshotId) => {
            try {
-@@ -267,6 +291,11 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -267,6 +292,11 @@ var vercel = (0, import_provider.defineProvider)({
          return track(resumed, creds);
        },
        pauseCapabilities: { memory: false, createOptions: { persistent: true } },
@@ -185,7 +202,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -276,7 +305,7 @@ var vercel = (0, import_provider.defineProvider)({
+@@ -276,7 +306,7 @@ var vercel = (0, import_provider.defineProvider)({
            provider: "vercel",
            status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
            createdAt: sandbox.createdAt,
@@ -195,7 +212,7 @@ index 8e7fa2f72f9976b5181b2957017bed541e098e42..1d4d12a010363e5813c5cdc90f1facfe
          };
        },
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935bc5f4c8a0 100644
+index 22d1ce46cdb7a3262c06f321c49de617892aa068..ac286653c8df4d30f8c2ef6f48b71adb122a4041 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,5 +1,5 @@
@@ -314,7 +331,24 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935b
  var hasFailover = (value) => Array.isArray(value) ? value.length > 0 : value !== void 0;
  var vercel = defineProvider({
    name: "vercel",
-@@ -169,15 +186,16 @@ var vercel = defineProvider({
+@@ -125,7 +142,7 @@ var vercel = defineProvider({
+             timeout: _timeout,
+             envs,
+             name,
+-            metadata: _metadata,
++            metadata,
+             templateId,
+             snapshotId: optSnapshotId,
+             sandboxId: _sandboxId,
+@@ -141,6 +158,7 @@ var vercel = defineProvider({
+           const optSource = options?.source;
+           const params = { timeout, ...providerOptions };
+           if (envs && Object.keys(envs).length > 0) params.env = { ...envs, ...providerOptions.env };
++          if (metadata && Object.keys(metadata).length > 0) params.tags = { ...Object.fromEntries(Object.entries(metadata).map(([k, v]) => [k, String(v)])), ...providerOptions.tags };
+           if (name) params.name = name;
+           params.persistent = providerOptions.persistent ?? providerOptions.ephemeral === false;
+           const optDaemonSsePort = options?.daemonSsePort;
+@@ -169,15 +187,16 @@ var vercel = defineProvider({
            const sandbox = track(await VercelSandbox.create(params), creds);
            return { instance: sandbox, instanceId: sandbox.name };
          } catch (error) {
@@ -334,7 +368,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935b
          }
        },
        getById: async (config, sandboxId) => {
-@@ -185,8 +203,9 @@ var vercel = defineProvider({
+@@ -185,8 +204,9 @@ var vercel = defineProvider({
          try {
            const sandbox = creds.useOidc ? await VercelSandbox.get({ name: sandboxId }) : await VercelSandbox.get({ name: sandboxId, token: creds.token, teamId: creds.teamId, projectId: creds.projectId });
            return { instance: track(sandbox, creds), instanceId: sandboxId };
@@ -346,7 +380,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935b
          }
        },
        list: async (config) => {
-@@ -205,11 +224,15 @@ var vercel = defineProvider({
+@@ -205,11 +225,15 @@ var vercel = defineProvider({
          let sandbox;
          try {
            sandbox = await VercelSandbox.get({ name: sandboxId, ...credentialParams(creds) });
@@ -366,7 +400,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935b
          const automatic = [];
          if (sandbox.persistent) {
            try {
-@@ -219,7 +242,8 @@ var vercel = defineProvider({
+@@ -219,7 +243,8 @@ var vercel = defineProvider({
            } catch {
            }
          }
@@ -376,7 +410,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935b
          });
          await Promise.all(automatic.map(async (snapshotId) => {
            try {
-@@ -243,6 +267,11 @@ var vercel = defineProvider({
+@@ -243,6 +268,11 @@ var vercel = defineProvider({
          return track(resumed, creds);
        },
        pauseCapabilities: { memory: false, createOptions: { persistent: true } },
@@ -388,7 +422,7 @@ index 22d1ce46cdb7a3262c06f321c49de617892aa068..fe91094cc061e9d16d8081f20d8e935b
        runCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        streamCommand: (sandbox, command, options) => execCommand(sandbox, command, options),
        getInfo: async (sandbox) => {
-@@ -252,7 +281,7 @@ var vercel = defineProvider({
+@@ -252,7 +282,7 @@ var vercel = defineProvider({
            provider: "vercel",
            status: status === "failed" || status === "aborted" ? "error" : status === "stopping" || status === "stopped" ? "stopped" : "running",
            createdAt: sandbox.createdAt,

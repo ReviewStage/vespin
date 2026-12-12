@@ -176,3 +176,15 @@ it.effect.each([
       assert.deepEqual(failed(failure), { tag: "SandboxCredentialRefused", retryable: undefined });
     }),
 );
+
+it.effect("a create hands Vercel the ask's tags", () =>
+  Effect.gen(function* () {
+    const created = Object.assign(runningBox(), { [Symbol.asyncDispose]: () => Promise.resolve() });
+    const create = vi.spyOn(VercelSandbox, "create").mockResolvedValue(created);
+    const tags = { "vespin-session": "session-fixture", "vespin-agent": "agent-fixture" };
+
+    yield* vercelSandbox().create({ ...CREATE_ASK, tags });
+
+    assert.deepEqual(create.mock.calls[0]?.[0]?.tags, tags);
+  }),
+);
