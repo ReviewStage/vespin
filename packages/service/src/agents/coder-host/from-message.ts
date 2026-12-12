@@ -18,7 +18,7 @@ import {
 } from "@repo/database/models/origins";
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, type OriginLinkHow } from "@repo/database/origin-vocabulary";
 import { AGENT_KIND, FROM_MESSAGE_HOW, type FromMessage } from "@repo/features/agent-wire";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import { runningTurnOf } from "./manager-chat-row.js";
 
 type CauseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
@@ -26,6 +26,7 @@ type CauseEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 export interface CauseOrigin {
   readonly originId: string;
   readonly how: OriginLinkHow;
+  readonly requesterUserId?: string | null;
   readonly said: { readonly managerId: string; readonly chatId: string } | null;
 }
 
@@ -52,7 +53,9 @@ export const recordedOrigins = (
   how: OriginLinkHow,
 ): CauseEffect<readonly CauseOrigin[]> =>
   recordOrigin({ source, requesterUserId }).pipe(
-    Effect.map((originId): readonly CauseOrigin[] => [{ originId, how, said: saidOf(source) }]),
+    Effect.map((originId): readonly CauseOrigin[] => [
+      { originId, how, requesterUserId, said: saidOf(source) },
+    ]),
     Effect.catchTag("OriginSourceGone", () => Effect.succeed([])),
   );
 
@@ -72,6 +75,7 @@ const inheritedOf = (agent: { readonly id: string }): CauseEffect<readonly Cause
     origins.map((each) => ({
       originId: each.id,
       how: ORIGIN_LINK_HOW.INHERITED,
+      requesterUserId: each.requesterUserId,
       said: saidOf(each.source),
     })),
   );
@@ -229,6 +233,12 @@ export function fromMessageOfCause(cause: WorkCause): FromMessage | undefined {
   const how = primary.how === ORIGIN_LINK_HOW.INHERITED ? FROM_MESSAGE_HOW.INFERRED : primary.how;
 
   return { agentId: primary.said.managerId, chatId: primary.said.chatId, how };
+}
+
+export function causeRequesterOf(cause: WorkCause): Option.Option<string | null> {
+  const [primary] = cause.origins;
+
+  return primary?.said == null ? Option.none() : Option.some(primary.requesterUserId ?? null);
 }
 
 const originsOfCause = (cause: WorkCause): CauseEffect<readonly CauseOrigin[]> =>

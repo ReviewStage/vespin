@@ -57,6 +57,7 @@ export interface TurnLine {
 
 export interface CarriedOrigin {
   readonly originId: string;
+  readonly requesterUserId: string | null;
   readonly said: { readonly managerId: string; readonly chatId: string } | null;
 }
 
@@ -244,15 +245,22 @@ const findTurnCarried = SqlSchema.findAll({
 function requestersOf(
   lines: readonly (typeof LineRowSchema.Type)[],
   carried: readonly (typeof CarriedRowSchema.Type)[],
-): ReadonlyMap<string, string> {
-  const named = [
-    ...lines.map((line) => [line.requesterUserId, line.requesterName] as const),
-    ...carried.flatMap((each) =>
-      each.managerId === null ? [] : [[each.requesterUserId, each.requesterName ?? ""] as const],
-    ),
-  ];
+): readonly string[] {
+  const members = new Map<string, string>();
+  const guests = new Set<string>();
 
-  return new Map(named.flatMap(([id, name]) => (id === null ? [] : [[id, name] as const])));
+  for (const line of lines) {
+    if (line.requesterUserId !== null) members.set(line.requesterUserId, line.requesterName);
+    else if (line.requesterName !== "") guests.add(line.requesterName);
+  }
+
+  for (const each of carried) {
+    if (each.managerId !== null && each.requesterUserId !== null) {
+      members.set(each.requesterUserId, each.requesterName ?? "");
+    }
+  }
+
+  return [...members.values(), ...guests];
 }
 
 function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly CarriedOrigin[] {
@@ -261,6 +269,7 @@ function carriedOf(carried: readonly (typeof CarriedRowSchema.Type)[]): readonly
       each.originId,
       {
         originId: each.originId,
+        requesterUserId: each.requesterUserId,
         said:
           each.managerId === null || each.chatId === null
             ? null
@@ -306,10 +315,10 @@ const turnCause = (caller: FromMessageCaller, turnId: string) =>
     const [lines, carried] = yield* Effect.all([findTurnLines(request), findTurnCarried(request)]);
     const requesters = requestersOf(lines, carried);
 
-    if (requesters.size > 1) {
+    if (requesters.length > 1) {
       return {
         kind: TURN_CAUSE.SEVERAL,
-        requesterNames: [...requesters.values()],
+        requesterNames: requesters,
         lines: lines.map(turnLine),
         origins: carriedOf(carried),
       } satisfies TurnCause;
@@ -399,7 +408,7 @@ export function fromMessageReachedBy(
         'threadRoot', ${inboxMessage.threadRoot},
         'requesterUserId', ${lineRequesterUserId},
         'slackAuthor', ${slackAuthor}
-      ))`,
+      )) || case when (${slackAuthor}) is not null then '{"requesterUserId": null}'::jsonb else '{}'::jsonb end`,
     })
     .from(inboxMessage)
     .where(
@@ -409,7 +418,7 @@ export function fromMessageReachedBy(
       ),
     );
 
-  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${details}), '{}'::jsonb) else null end`;
+  return sql<FromMessage | null>`case when ${reached} then jsonb_strip_nulls(${fromMessage} || coalesce((${details}), '{}'::jsonb)) else null end`;
 }
 
 export function threadFromMessage(

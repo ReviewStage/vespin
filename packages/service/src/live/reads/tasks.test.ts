@@ -1115,7 +1115,12 @@ it.layer(getTestDB())("the plan list's live statements", (it) => {
         yield* db
           .update(task)
           .set({
-            fromMessage: { agentId: manager, chatId: "d4d4d4d4", how: FROM_MESSAGE_HOW.ONLY },
+            fromMessage: {
+              agentId: manager,
+              chatId: "d4d4d4d4",
+              how: FROM_MESSAGE_HOW.ONLY,
+              requesterUserId: owner,
+            },
           })
           .where(eq(task.id, slackAsk.id));
         yield* db

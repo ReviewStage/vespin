@@ -1050,19 +1050,21 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
     "make-slack-guest",
   );
 
-  assert.ok(
-    isRecord(fromSlackGuest.task) && isWireString(fromSlackGuest.task.id),
-    JSON.stringify(fromSlackGuest),
-  );
+  const slackGuestTaskId =
+    isRecord(fromSlackGuest.task) && isWireString(fromSlackGuest.task.id)
+      ? fromSlackGuest.task.id
+      : undefined;
 
-  const storedSlackGuest = Option.getOrThrow(
-    await database.run(readTask(owner, fromSlackGuest.task.id)),
-  );
+  expect(slackGuestTaskId).toBeDefined();
+
+  if (slackGuestTaskId === undefined) return;
+
+  const storedSlackGuest = Option.getOrThrow(await database.run(readTask(owner, slackGuestTaskId)));
 
   expect(storedSlackGuest.task.assignee).toBeUndefined();
 
   const slackGuestFollowers = Option.getOrThrow(
-    await database.run(listTaskFollowers(owner, fromSlackGuest.task.id)),
+    await database.run(listTaskFollowers(owner, slackGuestTaskId)),
   );
 
   expect(slackGuestFollowers).toEqual([]);

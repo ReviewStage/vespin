@@ -6,6 +6,7 @@ import {
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
 import { turnMemberAsker } from "@repo/database/models/turn-asker";
+import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -53,7 +54,12 @@ import {
 } from "./agent-tools.js";
 import { answerReachOf, answers, REACHED_ROW } from "./answer-reach.js";
 import { calledId } from "./called-id.js";
-import { causeOfCall, fromMessageOfCause } from "./coder-host/from-message.js";
+import {
+  causeOfCall,
+  causeRequesterOf,
+  fromMessageOfCause,
+  type WorkCause,
+} from "./coder-host/from-message.js";
 import { assigneeIdOf, TASK_ASSIGNEE_INPUT } from "./task-assignee.js";
 import { TASK_IDS, taskBlockReadings } from "./task-block-changes.js";
 import { managerIdOf, TASK_MANAGER_INPUT } from "./task-manager.js";
@@ -433,12 +439,23 @@ function originOf(call: AgentCall): { readonly origin?: TaskOrigin } {
     : { origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: agent.id } };
 }
 
-function managerAskerOf(call: AgentCall) {
+function managerAskerOf(call: AgentCall, workspaceId: string, cause: WorkCause) {
   const agent = callerAgent(call.caller);
 
-  return agent?.kind === AGENT_KIND.MANAGER
-    ? turnMemberAsker({ userId: agent.userId, conversationId: agent.conversationId })
-    : Effect.succeed(undefined);
+  if (agent?.kind !== AGENT_KIND.MANAGER) return Effect.succeed(undefined);
+  const fromCause = causeRequesterOf(cause);
+
+  if (Option.isSome(fromCause)) {
+    const requester = fromCause.value;
+
+    if (requester === null) return Effect.succeed(undefined);
+
+    return Effect.map(isWorkspaceMember(requester, workspaceId), (member) =>
+      member ? requester : undefined,
+    );
+  }
+
+  return turnMemberAsker({ userId: agent.userId, conversationId: agent.conversationId });
 }
 
 const madeRefusal =
@@ -581,11 +598,16 @@ export function runCreateTask(
       if (Result.isFailure(named)) return agentToolRejected(named.failure);
       const { parentTaskId } = named.success;
       const relations = relationsOf(named.success);
-      const assigned = assignee === undefined ? yield* managerAskerOf(call) : assigneeId;
       const managerAgentId = managerAskedOf(call, managerNamed, parentTaskId !== undefined);
       const cause = yield* causeOfCall(callerAgent(call.caller), asked.success.fromMessage);
 
       if (Result.isFailure(cause)) return agentToolRejected(cause.failure);
+
+      const assigned =
+        assignee === undefined
+          ? yield* managerAskerOf(call, workspace.value, cause.success)
+          : assigneeId;
+
       const fromMessage = fromMessageOfCause(cause.success);
 
       const made = yield* createTaskAsked(
