@@ -38,6 +38,12 @@ appId: dev.vespin.ios
     env:
       ID: "feed-card-composer-field"
       BELOW: "Wait for rounding"
+- swipe:
+    start: "50%, 65%"
+    end: "50%, 50%"
+    duration: 1000
+- waitForAnimationToEnd:
+    timeout: 5000
 - assertVisible: "Cut it now"
 - assertVisible: "Wait for rounding"
 - assertVisible:
@@ -67,12 +73,12 @@ appId: dev.vespin.ios
     env:
       ELEMENT: "Reply-to address.*"
       TIMES: "10"
+- assertVisible: "Invites a member may send a day.*"
 - runFlow:
     file: subflows/slow-reveal.yaml
     env:
       ID: "feed-card-composer-field"
       BELOW: "Reply-to address.*"
-- assertVisible: "Invites a member may send a day.*"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: inbox-feed-inline-form

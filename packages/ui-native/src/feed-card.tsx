@@ -29,14 +29,17 @@ import {
   scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
+import { INBOX_FEED_WORDS, moreRepliesWords } from "@repo/features/inbox-feed-model";
+import { INBOX_EARLIER_WORDS, SETTLED_DID } from "@repo/features/inbox-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
-import { cardTitle, plainWords } from "@repo/features/plain-words";
+import { plainWords } from "@repo/features/plain-words";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard } from "@repo/features/time-format";
 import { countWords } from "@repo/features/words";
 import {
   createContext,
+  Fragment,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -58,7 +61,8 @@ import {
   CHIP_SIZE,
   type ListScopes,
 } from "./button.js";
-import { rowsHoldingField } from "./feed-card-model.js";
+import { TRY_AGAIN_WORDS } from "./empty-state.js";
+import { feedCardMessageWords, rowsHoldingField } from "./feed-card-model.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
@@ -85,7 +89,7 @@ import { RunEnd, ScopeRow, type SectionFold, SectionHeadRow } from "./row-list.j
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
-import { type ThreadMessage, WriterFace } from "./thread-page.js";
+import { MessageAnswer, type ThreadMessage, WriterFace } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
@@ -709,23 +713,220 @@ function summaryHeard(parts: readonly (string | undefined)[]): string {
   return parts.filter((part) => part !== undefined && part.length > 0).join(", ");
 }
 
-export type FeedLatest = Pick<ThreadMessage, "writer" | "at" | "words"> & {
-  readonly files: number;
-};
+export interface FeedCardMessage {
+  readonly id: string;
+  readonly writer: ThreadMessage["writer"];
+  readonly at: number;
+  readonly words: string;
+  readonly typed?: boolean | undefined;
+  readonly stamp?: ThreadMessage["stamp"] | undefined;
+  readonly settles?: ThreadMessage["settles"] | undefined;
+  readonly files?: number | undefined;
+  readonly continues?: boolean | undefined;
+}
 
-function latestPreview(latest: FeedLatest | undefined, title: string): string | undefined {
-  if (latest === undefined) return undefined;
-  const said = plainWords(latest.words);
+export interface FeedCardEarlier {
+  readonly count: number;
+  readonly busy?: boolean | undefined;
+  readonly failed?: boolean | undefined;
+  readonly onOpen: () => void;
+}
 
-  const head = [title, cardTitle(title)].find(
-    (each) => said === each || said.startsWith(`${each} `),
+function FeedNewRule({ unread }: { readonly unread: boolean }) {
+  const colors = useColors();
+
+  return (
+    <HStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[accessibilityElement("ignore"), accessibilityLabel(INBOX_FEED_WORDS.NEW)]}
+    >
+      <VStack>
+        <Divider
+          modifiers={[SwiftModifiers.overlay({ color: unread ? colors.ACCENT : colors.CHIP_EDGE })]}
+        />
+      </VStack>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.TIME, weight: "semibold" }),
+          foregroundStyle(unread ? colors.ACCENT_TEXT : colors.TEXT_MUTED),
+          fixedSize(),
+        ]}
+      >
+        {INBOX_FEED_WORDS.NEW}
+      </Text>
+    </HStack>
+  );
+}
+
+function FeedEarlierRow({ earlier }: { readonly earlier: FeedCardEarlier }) {
+  const colors = useColors();
+
+  if (earlier.failed === true) {
+    return (
+      <HStack spacing={SPACE_OFF_GRID.S2_5}>
+        <ProblemLine text={INBOX_EARLIER_WORDS.EARLIER_NOT_READ} />
+        <Button onPress={earlier.onOpen} modifiers={[buttonStyle("plain")]}>
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+              foregroundStyle(colors.TEXT),
+            ]}
+          >
+            {TRY_AGAIN_WORDS}
+          </Text>
+        </Button>
+        <Spacer />
+      </HStack>
+    );
+  }
+
+  if (earlier.busy === true) {
+    return (
+      <HStack
+        modifiers={[
+          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
+        ]}
+      >
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
+        >
+          {INBOX_EARLIER_WORDS.READING_EARLIER}
+        </Text>
+        <Spacer />
+      </HStack>
+    );
+  }
+
+  if (earlier.count <= 0) return null;
+  const words = moreRepliesWords(earlier.count);
+
+  return (
+    <Button
+      onPress={earlier.onOpen}
+      modifiers={[
+        buttonStyle("borderless"),
+        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+        accessibilityLabel(words),
+      ]}
+    >
+      <HStack
+        modifiers={[
+          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
+          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ]}
+      >
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            foregroundStyle(colors.ACCENT_TEXT),
+          ]}
+        >
+          {words}
+        </Text>
+        <Spacer />
+      </HStack>
+    </Button>
+  );
+}
+
+function FeedMessageRow({ message }: { readonly message: FeedCardMessage }) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const head = message.continues !== true;
+  const { writer } = message;
+  const body = feedCardMessageWords(message.words);
+  const files = message.files ?? 0;
+
+  const fileNote =
+    files === 0
+      ? undefined
+      : body.length === 0 && message.stamp === undefined
+        ? `${MEDIA_SENT} ${countWords(files, MEDIA_NOUN)}`
+        : countWords(files, MEDIA_NOUN);
+
+  const named = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+        foregroundStyle(colors.TEXT),
+        lineLimit(large ? TITLE_LINES.ACCESSIBILITY : 1),
+      ]}
+    >
+      {writer.name}
+    </Text>
   );
 
-  const after = head === undefined ? said : said.slice(head.length).trim();
+  const name =
+    message.settles === undefined ? (
+      named
+    ) : (
+      <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
+        {named}
+        <Text
+          modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
+        >
+          {SETTLED_DID[message.settles]}
+        </Text>
+      </HStack>
+    );
 
-  if (after.length > 0 || latest.files === 0) return after;
+  const time = <RowTime at={message.at} />;
 
-  return `${MEDIA_SENT} ${countWords(latest.files, MEDIA_NOUN)}`;
+  const writerHead = large ? (
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+      {name}
+      {time}
+    </VStack>
+  ) : (
+    <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
+      {name}
+      {time}
+      <Spacer />
+    </HStack>
+  );
+
+  const content = (
+    <VStack
+      alignment="leading"
+      spacing={SPACE.S1}
+      modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+    >
+      {head ? writerHead : null}
+      <MessageAnswer message={{ stamp: message.stamp, answered: undefined, values: undefined }} />
+      {body.length === 0 ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.INBOX_PREVIEW }),
+            foregroundStyle(colors.TEXT),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            fixedSize({ horizontal: false, vertical: true }),
+          ]}
+        >
+          {body}
+        </Text>
+      )}
+      {fileNote === undefined ? null : (
+        <Text modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}>
+          {fileNote}
+        </Text>
+      )}
+    </VStack>
+  );
+
+  if (!head) {
+    return (
+      <HStack alignment="top" spacing={0} modifiers={[padding({ leading: SPACE.S12 })]}>
+        {content}
+      </HStack>
+    );
+  }
+
+  return (
+    <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
+      <WriterFace writer={writer} />
+      {content}
+    </HStack>
+  );
 }
 
 export function FeedCard({
@@ -736,7 +937,12 @@ export function FeedCard({
   unread,
   need,
   reminder,
-  latest,
+  at,
+  root,
+  replies = [],
+  newAboveRoot = false,
+  newAt,
+  earlier,
   onOpenThread,
   foot,
   onInView,
@@ -748,15 +954,51 @@ export function FeedCard({
   readonly unread: boolean;
   readonly need?: string | undefined;
   readonly reminder?: MessageReminded | undefined;
-  readonly latest: FeedLatest | undefined;
+  readonly at: number | undefined;
+  readonly root?: FeedCardMessage | undefined;
+  readonly replies?: readonly FeedCardMessage[] | undefined;
+  readonly newAboveRoot?: boolean | undefined;
+  readonly newAt?: number | undefined;
+  readonly earlier?: FeedCardEarlier | undefined;
+  readonly repository?: string | null | undefined;
+  readonly onOpenLink?: ((address: string) => void) | undefined;
   readonly onOpenThread: () => void;
   readonly foot?: ((seen: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
 }) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const inset = useRowInset();
+  const { width: windowWidth } = useWindowDimensions();
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
-  const preview = latestPreview(latest, title);
   const settled = need === undefined ? standing?.settled : undefined;
+  const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
+  const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
+  const footRoom = Math.min(windowWidth, READING_WIDTH) - words - inset.margin;
+  const newest = replies.at(-1) ?? root;
+  const shownAt = at ?? newest?.at;
+  const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
+
+  const titleLine = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.INBOX_TITLE, weight: "bold" }),
+        foregroundStyle(colors.TEXT),
+        lineLimit(large ? TITLE_LINES.ACCESSIBILITY : 1),
+      ]}
+    >
+      {title}
+    </Text>
+  );
+
+  const heard = summaryHeard([
+    unread ? UNREAD_WORDS : undefined,
+    need ?? settled,
+    place,
+    newest === undefined ? undefined : `${newest.writer.name}: ${plainWords(newest.words)}`,
+    shownAt === undefined ? undefined : sinceHeard(shownAt, Date.now()),
+  ]);
 
   const reminded =
     reminder === undefined ? null : (
@@ -777,26 +1019,106 @@ export function FeedCard({
       </VStack>
     );
 
+  const hasEarlier =
+    earlier !== undefined &&
+    (earlier.count > 0 || earlier.failed === true || earlier.busy === true);
+
+  const hasMessages = root !== undefined || replies.length > 0 || hasEarlier;
+
   return (
-    <FeedSummary
-      face={latest === undefined ? null : <WriterFace writer={latest.writer} />}
-      title={title}
-      at={latest?.at}
-      unread={unread}
-      context={<FeedContext place={place} mark={mark} need={need} settled={settled} />}
-      preview={preview}
-      heard={summaryHeard([
-        unread ? UNREAD_WORDS : undefined,
-        need ?? settled,
-        place,
-        latest === undefined ? undefined : `${latest.writer.name}: ${preview ?? ""}`,
-        latest === undefined ? undefined : sinceHeard(latest.at, Date.now()),
-      ])}
-      onOpen={onOpenThread}
-      ring={standing === undefined ? undefined : <FeedRing standing={standing} />}
-      foot={footed}
-      viewed={viewed}
-    />
+    <VStack
+      alignment="leading"
+      spacing={0}
+      modifiers={[...viewed, frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+    >
+      <HStack alignment="top" spacing={0}>
+        <Button
+          onPress={onOpenThread}
+          modifiers={[
+            buttonStyle("plain"),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+            accessibilityLabel(title),
+            accessibilityValue(heard),
+            accessibilityAddTraits(["isLink"]),
+            accessibilityHint(EARLIER_HINT),
+          ]}
+        >
+          <HStack
+            alignment="top"
+            spacing={0}
+            modifiers={[
+              padding({
+                trailing: standing === undefined ? inset.margin : 0,
+                top: SPACE_OFF_GRID.S2_5,
+                bottom: hasMessages ? SPACE.S2 : SPACE_OFF_GRID.S2_5,
+              }),
+              frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+              SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+            ]}
+          >
+            <HStack modifiers={[frame({ width: inset.margin, height: MARK_SIZE.ROW_MARK })]}>
+              <UnreadDot unread={unread} />
+            </HStack>
+            <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+              {large ? (
+                <VStack alignment="leading" spacing={ROW_INSET.ACTIVITY_LINE_GAP}>
+                  {titleLine}
+                  {time}
+                </VStack>
+              ) : (
+                <HStack alignment="firstTextBaseline" spacing={GLYPH_GAP.ROW}>
+                  {titleLine}
+                  <Spacer />
+                  {time}
+                </HStack>
+              )}
+              <FeedContext place={place} mark={mark} need={need} settled={settled} />
+            </VStack>
+          </HStack>
+        </Button>
+        {standing === undefined ? null : (
+          <HStack modifiers={[padding({ trailing: GLYPH_GAP.COMPACT })]}>
+            <FeedRing standing={standing} />
+          </HStack>
+        )}
+      </HStack>
+      {hasMessages ? (
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S2}
+          modifiers={[
+            padding({
+              leading: inset.margin,
+              trailing: inset.margin,
+              bottom: SPACE_OFF_GRID.S2_5,
+            }),
+            frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          ]}
+        >
+          {newAboveRoot ? <FeedNewRule unread={unread} /> : null}
+          {root === undefined ? null : <FeedMessageRow message={root} />}
+          {hasEarlier ? <FeedEarlierRow earlier={earlier} /> : null}
+          {replies.map((reply, index) => (
+            <Fragment key={reply.id}>
+              {index === newAt ? <FeedNewRule unread={unread} /> : null}
+              <FeedMessageRow message={reply} />
+            </Fragment>
+          ))}
+        </VStack>
+      ) : null}
+      {footed === undefined || footed === null ? null : (
+        <HStack
+          modifiers={[
+            padding({ leading: words, trailing: inset.margin, bottom: SPACE_OFF_GRID.S2_5 }),
+          ]}
+        >
+          <HostedRoom width={footRoom}>{footed}</HostedRoom>
+        </HStack>
+      )}
+      <Divider
+        modifiers={[foregroundStyle(colors.CHIP_EDGE), padding({ leading: inset.margin })]}
+      />
+    </VStack>
   );
 }
 

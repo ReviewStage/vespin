@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
-import { rowsHoldingField } from "./feed-card-model.js";
+import { cardNewLineOf, type NewLineMessage } from "@repo/features/new-line-model";
+import { shownHolds } from "@repo/features/shown-replies-model";
+import { expect, test } from "vitest";
+import { feedCardMessageWords, feedCardSlice, rowsHoldingField } from "./feed-card-model.js";
 
 const row = (key: string) => ({ key });
 
@@ -30,5 +32,155 @@ test("the feed keeps its order while a card's field holds the keyboard, and new 
   assert.deepEqual(
     rowsHoldingField(DRAWN, next, "b").map(({ key }) => key),
     ["needs-you", "a", "d", "b", "new", "c"],
+  );
+});
+
+const msg = (id: string, at: number, own = false): NewLineMessage => ({ id, at, own });
+
+const identity = (reply: NewLineMessage) => reply;
+
+test("an unread thread shows every reply from New onward and hides earlier replies behind N more", () => {
+  const root = msg("r0", 10);
+  const replies = [msg("r1", 20), msg("r2", 30), msg("r3", 40), msg("r4", 50)];
+  const lineNow = cardNewLineOf({ root, replies, unread: true, readThrough: 30 });
+
+  const collapsed = feedCardSlice({
+    key: "k1",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow,
+    earlierOpen: false,
+  });
+
+  expect(collapsed.shown.map((each) => each.id)).toEqual(["r3", "r4"]);
+  expect(collapsed.skipped).toBe(2);
+  expect(collapsed.newAboveRoot).toBe(false);
+  expect(collapsed.newAt).toBe(0);
+
+  const expanded = feedCardSlice({
+    key: "k1",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow,
+    earlierOpen: true,
+  });
+
+  expect(expanded.shown.map((each) => each.id)).toEqual(["r1", "r2", "r3", "r4"]);
+  expect(expanded.skipped).toBe(0);
+  expect(expanded.newAboveRoot).toBe(false);
+  expect(expanded.newAt).toBe(2);
+});
+
+test("a read thread shows the latest reply and folds earlier replies", () => {
+  const root = msg("r0", 10);
+  const replies = [msg("r1", 20), msg("r2", 30), msg("r3", 40)];
+  const lineNow = cardNewLineOf({ root, replies, unread: false, readThrough: 40 });
+
+  const slice = feedCardSlice({
+    key: "k2",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow,
+    earlierOpen: false,
+  });
+
+  expect(slice.shown.map((each) => each.id)).toEqual(["r3"]);
+  expect(slice.skipped).toBe(2);
+  expect(slice.newAboveRoot).toBe(false);
+  expect(slice.newAt).toBeUndefined();
+});
+
+test("a thread unread from the root shows New above root and all replies", () => {
+  const root = msg("r0", 10);
+  const replies = [msg("r1", 20), msg("r2", 30)];
+  const lineNow = cardNewLineOf({ root, replies, unread: true, readThrough: null });
+
+  const slice = feedCardSlice({
+    key: "k3",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow,
+    earlierOpen: false,
+  });
+
+  expect(slice.shown.map((each) => each.id)).toEqual(["r1", "r2"]);
+  expect(slice.skipped).toBe(0);
+  expect(slice.newAboveRoot).toBe(true);
+  expect(slice.newAt).toBeUndefined();
+});
+
+test("an open ask and the replies after it stay unfolded", () => {
+  const root = msg("r0", 10);
+  const replies = [msg("r1", 20), msg("r2", 30), msg("r3", 40), msg("r4", 50)];
+  const lineNow = cardNewLineOf({ root, replies, unread: false, readThrough: 50 });
+
+  const slice = feedCardSlice({
+    key: "k4",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow,
+    openAskId: "r2",
+    earlierOpen: false,
+  });
+
+  expect(slice.shown.map((each) => each.id)).toEqual(["r2", "r3", "r4"]);
+  expect(slice.skipped).toBe(1);
+});
+
+test("shownHolds keeps unread replies visible after the card is marked read", () => {
+  const holds = shownHolds();
+  const root = msg("r0", 10);
+  const replies = [msg("r1", 20), msg("r2", 30), msg("r3", 40)];
+  const unreadLine = cardNewLineOf({ root, replies, unread: true, readThrough: 20 });
+
+  const first = feedCardSlice({
+    key: "k5",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow: unreadLine,
+    earlierOpen: false,
+    holds,
+  });
+
+  expect(first.shown.map((each) => each.id)).toEqual(["r2", "r3"]);
+
+  const afterRead = feedCardSlice({
+    key: "k5",
+    ready: true,
+    root,
+    replies,
+    lineOf: identity,
+    lineNow: null,
+    earlierOpen: false,
+    holds,
+  });
+
+  expect(afterRead.shown.map((each) => each.id)).toEqual(["r2", "r3"]);
+  expect(afterRead.skipped).toBe(1);
+});
+
+test("feedCardMessageWords strips standalone image lines and markdown syntax while keeping paragraphs", () => {
+  const raw = [
+    "[@Grace Hopper](https://vespin.dev/personal/person/user-grace) checked **both** paths.",
+    "",
+    "![The invite page](https://vespin.dev/personal/inbox/item-1/attachments/pic-1)",
+    "",
+    "Next step: run `pnpm test`.",
+  ].join("\n");
+
+  expect(feedCardMessageWords(raw)).toBe(
+    "Grace Hopper checked both paths.\n\nNext step: run pnpm test.",
   );
 });
