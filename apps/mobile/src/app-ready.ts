@@ -98,7 +98,7 @@ const BUILD_LAUNCH: ProductBuildLaunch | undefined =
 
 let landedOn: ProductLanding | undefined;
 
-export function noteLanding(landing: ProductLanding): void {
+function noteLanding(landing: ProductLanding): void {
   landedOn ??= landing;
 }
 

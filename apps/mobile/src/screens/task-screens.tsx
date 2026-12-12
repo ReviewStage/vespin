@@ -366,9 +366,7 @@ import { tasksViewMenu } from "./tasks-view-menu.js";
 const TASKS_TITLE = APP_SIDEBAR ? IOS_PLACE_WORDS.TASKS : IOS_PLACE_WORDS.HOME;
 
 function useHomeStands(): boolean {
-  const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
-
-  return compact && !APP_SIDEBAR;
+  return !APP_SIDEBAR;
 }
 
 const READING_TASKS = loadingWords(TERM.TASK.many);
