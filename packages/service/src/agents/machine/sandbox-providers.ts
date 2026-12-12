@@ -128,6 +128,7 @@ export function providedSandbox(
       via(SANDBOX_CALL.SNAPSHOT, nameOf(target), (provider) =>
         provider.snapshot(target, expiresAfter),
       ),
+    deleteSnapshot: (snapshotId) => providers[SANDBOX_PROVIDER.VERCEL].deleteSnapshot(snapshotId),
     touch: (name, bound) =>
       via(SANDBOX_CALL.TOUCH, name, (provider) => provider.touch(name, bound)),
   };

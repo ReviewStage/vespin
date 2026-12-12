@@ -72,9 +72,11 @@ import {
   isRecordedSandbox,
   legacySandboxOf,
   openAgentSandbox,
+  putAwaySandbox,
   recordedSandboxName,
   reopenedOf,
   SANDBOX_ENV,
+  savedSnapshotDeleted,
   settledSandboxName,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
@@ -352,20 +354,29 @@ function sandboxPlace(session: string, name: string, sandboxSessionId: string): 
   };
 }
 
-const CREATED_FROM = { SOURCE: "source", WORKSPACE: "workspace", IMAGE: "image" } as const;
+const CREATED_FROM = {
+  SOURCE: "source",
+  WORKSPACE: "workspace",
+  IMAGE: "image",
+  SAVED: "saved",
+} as const;
 
 type CreatedFrom = (typeof CREATED_FROM)[keyof typeof CREATED_FROM];
+
+const FALLS_BACK: ReadonlySet<CreatedFrom> = new Set([CREATED_FROM.SOURCE, CREATED_FROM.WORKSPACE]);
 
 const LAUNCH_PATH_OF = {
   [CREATED_FROM.SOURCE]: LAUNCH_PATH.SOURCE_SNAPSHOT,
   [CREATED_FROM.WORKSPACE]: LAUNCH_PATH.WORKSPACE_DRIVE,
   [CREATED_FROM.IMAGE]: LAUNCH_PATH.IMAGE,
+  [CREATED_FROM.SAVED]: LAUNCH_PATH.RESUMED,
 } as const satisfies Record<CreatedFrom, LaunchPath>;
 
 interface CreateAttempt {
   readonly from: CreatedFrom;
   readonly snapshot: AgentSnapshotSource | undefined;
   readonly drive: SandboxDrive | undefined;
+  readonly savedAs?: string;
 }
 
 const FROM_IMAGE: CreateAttempt = {
@@ -639,7 +650,7 @@ export function sandboxLifecycle(
         homeFilesWritten(api, place, githubCredentialFiles(held)),
       ),
 
-    stop: (place) => api.stop(place),
+    stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
     discard: (found) =>
       Effect.gen(function* () {
@@ -647,6 +658,7 @@ export function sandboxLifecycle(
 
         if (legacy !== undefined) yield* api.delete(legacy.name);
         yield* api.delete(found.name);
+        yield* savedSnapshotDeleted(api, found.session);
         yield* recordedSandboxDiscarded(found.name);
         yield* forgetAgentRunnerRecord(keptOf(found).userId, found.session, found.name);
         const recorded = yield* recordedSandboxName(found.session);
@@ -944,6 +956,7 @@ export function sandboxMachine(
           ...(attempt.snapshot === undefined ? undefined : { snapshot: attempt.snapshot }),
           ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
           ...(agent.sandboxProvider == null ? undefined : { provider: agent.sandboxProvider }),
+          ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
         },
         (opened) =>
           runUnder(
@@ -965,7 +978,8 @@ export function sandboxMachine(
         Effect.mapError((failure) => refused ?? failure),
       );
 
-      yield* recordedSandboxOpen(agent.id, sandboxName, created && !driveKept);
+      const workKept = driveKept || attempt.from === CREATED_FROM.SAVED;
+      yield* recordedSandboxOpen(agent.id, sandboxName, created && !workKept);
 
       return { ...runningOf(sandbox), created, driveKept, from: attempt.from };
     });
@@ -982,7 +996,7 @@ export function sandboxMachine(
 
         const gone =
           Result.isFailure(opened) &&
-          attempt.from !== CREATED_FROM.IMAGE &&
+          FALLS_BACK.has(attempt.from) &&
           snapshotUnusable(opened.failure) &&
           (yield* recordedSandboxName(sessionId).pipe(
             Effect.flatMap((recorded) =>
@@ -1214,12 +1228,14 @@ export function sandboxMachine(
           ? ((yield* api.get(found.name)) ?? keptOf(found).sandbox)
           : keptOf(found).sandbox;
 
-        const { snapshot } = yield* reopenedOf(found.session, standing);
+        const { snapshot, savedAs } = yield* reopenedOf(found.session, standing);
 
         const attempts: readonly CreateAttempt[] =
           snapshot === undefined
             ? [FROM_IMAGE]
-            : [{ from: CREATED_FROM.SOURCE, snapshot, drive: undefined }, FROM_IMAGE];
+            : savedAs === undefined
+              ? [{ from: CREATED_FROM.SOURCE, snapshot, drive: undefined }, FROM_IMAGE]
+              : [{ from: CREATED_FROM.SAVED, snapshot, drive: undefined, savedAs }];
 
         const opened = yield* openedFromFirst(agent, found.session, attempts, undefined);
 
