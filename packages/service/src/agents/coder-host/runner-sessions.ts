@@ -212,6 +212,7 @@ import {
   type NativeSessions,
   RUNNER_ANSWER,
   RUNNER_CHOICE,
+  refusedLineEnd,
   TURN_HANDOVER,
   type TurnHandover,
 } from "./runtime-sessions.js";
@@ -882,6 +883,26 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
   );
 }
 
+function launchRefusalsOf(failure: { readonly _tag: string }) {
+  if (!(failure instanceof LaunchRefused)) return {};
+
+  return {
+    ...(failure.planRefusal !== undefined ? { planRefusal: failure.planRefusal } : undefined),
+    ...(failure.planResetsAt !== undefined ? { planResetsAt: failure.planResetsAt } : undefined),
+    ...(failure.keyRefusal !== undefined ? { keyRefusal: failure.keyRefusal } : undefined),
+    ...(failure.deviceRemoved === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
+      : undefined),
+    ...(failure.deviceAway === true ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY } : undefined),
+    ...(failure.modesUnsupported === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
+      : undefined),
+    ...(failure.modeRefused === true
+      ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
+      : undefined),
+  };
+}
+
 function mayTakeAgain(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) {
     return failure.reason === CODER_REFUSAL.GITHUB_UNAVAILABLE;
@@ -1514,27 +1535,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         {
           outcome: SESSION_SEND_OUTCOME.FAILED,
           status: failedStatus(failure),
-          ...(failure instanceof LaunchRefused && failure.planRefusal !== undefined
-            ? { planRefusal: failure.planRefusal }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.planResetsAt !== undefined
-            ? { planResetsAt: failure.planResetsAt }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.keyRefusal !== undefined
-            ? { keyRefusal: failure.keyRefusal }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.deviceRemoved === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.deviceAway === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.modesUnsupported === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.MODES_UNSUPPORTED }
-            : undefined),
-          ...(failure instanceof LaunchRefused && failure.modeRefused === true
-            ? { runtimeRefusal: RUNTIME_REFUSAL.MODE_REFUSED }
-            : undefined),
+          ...launchRefusalsOf(failure),
         } as const,
       );
 
@@ -2277,18 +2278,29 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           );
           const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
 
+          const refused = refusedLineEnd({
+            status: failedStatus(failure),
+            ...launchRefusalsOf(failure),
+          })?.refused;
+
           const detail =
-            failure instanceof CheckoutRefused
-              ? words
-              : failure instanceof LaunchRefused
-                ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
-                : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
+            refused !== undefined
+              ? refused.failureDetail
+              : failure instanceof CheckoutRefused
+                ? words
+                : failure instanceof LaunchRefused
+                  ? `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE}: ${failure.reason}`
+                  : `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} ${words}`;
 
           yield* settleRunnerLostTurns(
             writer,
             agent.conversationId,
             yield* Clock.currentTimeMillis,
             detail,
+            undefined,
+            refused?.failure === TURN_FAILURE.PLAN_LIMIT
+              ? TURN_FAILURE.PLAN_LIMIT
+              : TURN_FAILURE.MODEL,
           );
         }).pipe(
           Effect.catchCause((cause) =>
