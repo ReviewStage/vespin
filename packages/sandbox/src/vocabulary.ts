@@ -157,6 +157,10 @@ export function isSandboxError(failure: { readonly _tag: string }): failure is S
   return SANDBOX_ERROR_TAGS.has(failure._tag);
 }
 
+export const SNAPSHOTS_KEPT = { snapshots: true } as const;
+
+export type SnapshotsKept = typeof SNAPSHOTS_KEPT;
+
 export interface SandboxRoute {
   readonly port: number;
   readonly url: string;
@@ -250,7 +254,10 @@ export interface CommandAsk {
 export type DetachedCommandAsk = CommandAsk &
   ({ readonly sudo: boolean } | { readonly user: string });
 
-export type SandboxSource = { readonly image: string } | { readonly snapshotId: string };
+export type SandboxSource =
+  | { readonly blank: true }
+  | { readonly image: string }
+  | { readonly snapshotId: string };
 
 export type DriveOrigin = { readonly base: string } | { readonly ownedBy: string };
 

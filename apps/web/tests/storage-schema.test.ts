@@ -57,6 +57,7 @@ const DECLARED_TABLES = [
   "attachment_blob_tombstone",
   "automation",
   "automation_run",
+  "base_snapshot",
   "claude_broken_sessions",
   "claude_session_blob",
   "claude_session_entries",

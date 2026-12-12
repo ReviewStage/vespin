@@ -53,6 +53,7 @@ import {
   SandboxNameTaken,
   type SandboxRoute,
   type SandboxSession,
+  type SandboxSource,
   type SandboxStatus,
   type SandboxTarget,
   SandboxUnavailable,
@@ -63,6 +64,8 @@ import {
   UP_STATUSES,
 } from "../vocabulary.js";
 import { openPtySocket } from "./pty.js";
+
+const VERCEL_PROVIDER = "vercel";
 
 const NOT_FOUND_STATUS = 404;
 
@@ -624,11 +627,17 @@ async function replacedOnOwnDrive(
   return true;
 }
 
+function sourceParams(from: SandboxSource) {
+  if ("blank" in from) return undefined;
+
+  return "image" in from
+    ? { image: from.image }
+    : { source: { type: "snapshot" as const, snapshotId: from.snapshotId } };
+}
+
 function createParams(ask: SandboxCreate, mounted: MountedDrive | undefined) {
   return {
-    ...("image" in ask.from
-      ? { image: ask.from.image }
-      : { source: { type: "snapshot" as const, snapshotId: ask.from.snapshotId } }),
+    ...sourceParams(ask.from),
     ...(mounted === undefined
       ? undefined
       : { mounts: { [mounted.at]: mounted.drive }, region: mounted.drive.region }),
@@ -1123,6 +1132,7 @@ function vercelSandbox(
     );
 
   return {
+    provider: VERCEL_PROVIDER,
     listTagged: (tag, value) => said(listTagged(tag, value)),
     sessionsOf: (name) =>
       said(
@@ -1289,7 +1299,7 @@ function vercelSandbox(
         Effect.ensuring(handedOn(captures)),
       );
     },
-    delete: (name) =>
+    delete: (name, keeping) =>
       said(
         Effect.andThen(
           Effect.flatMap(endedBeforeDelete(name), (capture) => handedOn([capture])),
@@ -1309,7 +1319,7 @@ function vercelSandbox(
               await own.delete({ signal });
             }
 
-            await sandbox?.delete({ deleteOrphanSnapshots: true, signal });
+            await sandbox?.delete({ deleteOrphanSnapshots: keeping === undefined, signal });
           }),
         ).pipe(Effect.catchIf(isGone, () => Effect.void)),
       ),

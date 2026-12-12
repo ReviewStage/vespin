@@ -63,7 +63,8 @@ function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>)
 }
 
 installWorkflowSteps({
-  driveBuildOpened: (workspaceId) => driveStep(workspaceId, driveBuildOpened(workspaceId)),
+  driveBuildOpened: (workspaceId, whenBaseMissing) =>
+    driveStep(workspaceId, driveBuildOpened(workspaceId, whenBaseMissing)),
   driveRoundStarted: (builder, round) =>
     driveStep(builder.workspaceId, driveRoundStarted(builder, round)),
   driveRoundPolled: (builder, round) =>

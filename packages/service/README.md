@@ -1569,12 +1569,18 @@ model. An account that saved no API key, as one on a plan alone, has its
 replays carried without a summary.
 
 The sandbox is one Vercel Sandbox per agent
-(`src/agents/machine/sandbox-machine.ts`), booted from the agents' custom image
-(`apps/web/agent-image/provision.sh`: Node, git, pnpm, Python, Playwright's
-Chromium, Claude Code, Codex, `gh`, and the runner itself), which CI pushes
-to the project's registry before the deploy that names it, and kept alive
-while the runner reports. The runner starts as the SDK's own `agent` user
-(`createUser`, `asUser`), whose environment the SDK writes on `sudo`'s
+(`src/agents/machine/sandbox-machine.ts`), booted from the agents' base
+snapshot and kept alive while the runner reports. The base snapshot is a
+blank sandbox that `apps/web/agent-image/provision.sh` provisioned (Node, git,
+pnpm, Python, Playwright's Chromium, Claude Code, Codex, `gh`, and the `agent`
+user), then snapshotted; `src/agents/base-snapshots.ts` builds it on a queue
+for the active provider alone, keyed in Postgres's `base_snapshot` by the
+provider, the hash of the files `provision.sh` installs (never the runner,
+which every launch uploads), and the size. While a new hash builds, launches
+boot from the provider's newest ready one; only a provider with none ready
+waits for its first. A launch that finds its snapshot expired marks it so and
+asks for it to be built again. The runner starts as the `agent` user
+(`asUser`), whose environment the SDK writes on `sudo`'s
 command line, so the placeholders in it are readable there by any process in
 the sandbox while it runs. As it opens, the agent's repository is
 checked out at its default branch, from the workspace's snapshot of the
