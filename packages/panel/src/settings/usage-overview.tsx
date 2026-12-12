@@ -91,6 +91,7 @@ const WORDS = {
   TOKENS: "Tokens",
   API_VALUE: "Est. API value",
   API_VALUE_HINT: `Public API list rates · not billed by ${PRODUCT_NAME}`,
+  ALL_PROVIDERS_SCOPE: "all providers",
   AGENTS_STARTED: "Coding agents started",
   PULL_REQUESTS_MERGED: "Pull requests merged",
   SANDBOX_HOURS: "Cloud sandbox hours",
@@ -134,6 +135,7 @@ interface PriorFigures {
 interface Overview {
   readonly shown: RangeFigures;
   readonly prior: PriorFigures;
+  readonly providerFiltered: boolean;
 }
 
 function answerRange(answer: { from: string; to: string }): DayRange {
@@ -241,6 +243,15 @@ function shownCount(value: number | undefined): string {
   return value === undefined ? WORDS.UNKNOWN : formatCount(value);
 }
 
+function activityHint(
+  overview: Overview,
+  pick: (figures: RangeFigures) => number | undefined,
+): string {
+  const hint = againstPrior(overview, pick);
+
+  return overview.providerFiltered ? `${hint} · ${WORDS.ALL_PROVIDERS_SCOPE}` : hint;
+}
+
 const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
   {
     key: "tokens",
@@ -269,13 +280,13 @@ const OVERVIEW_STATS: readonly StatSpec<Overview>[] = [
     key: "agents",
     label: () => WORDS.AGENTS_STARTED,
     value: (overview) => shownCount(overview.shown.activity?.agentsStarted),
-    hint: (overview) => againstPrior(overview, (figures) => figures.activity?.agentsStarted),
+    hint: (overview) => activityHint(overview, (figures) => figures.activity?.agentsStarted),
   },
   {
     key: "merged",
     label: () => WORDS.PULL_REQUESTS_MERGED,
     value: (overview) => shownCount(overview.shown.activity?.pullRequestsMerged),
-    hint: (overview) => againstPrior(overview, (figures) => figures.activity?.pullRequestsMerged),
+    hint: (overview) => activityHint(overview, (figures) => figures.activity?.pullRequestsMerged),
   },
   {
     key: "sandbox-hours",
@@ -610,7 +621,11 @@ function useOverview(
   const activitySettled = activityRead !== undefined || activity.isError;
 
   return answer !== undefined && activitySettled && prior.settled
-    ? { shown: figuresOf(answer, activityRead, member, provider), prior }
+    ? {
+        shown: figuresOf(answer, activityRead, member, provider),
+        prior,
+        providerFiltered: provider !== undefined,
+      }
     : undefined;
 }
 

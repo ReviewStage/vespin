@@ -417,6 +417,7 @@ test("filters Overview, caption, and Breakdown by provider and resets empty filt
   await vi.waitFor(() => {
     expect(container.textContent).toContain("10K");
     expect(container.textContent).toContain("· OpenAI");
+    expect(container.textContent).toContain("· all providers");
     expect(container.textContent).toContain("GPT 6 Astra");
     expect(container.textContent).not.toContain("Opus 5.5");
   });
