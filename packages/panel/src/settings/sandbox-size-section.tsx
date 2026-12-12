@@ -58,8 +58,14 @@ function SizeRow({
   );
 }
 
-export function SandboxSizeSection({ workspace }: { workspace: Workspace }): React.JSX.Element {
+export function SandboxSizeSection({
+  workspace,
+}: {
+  workspace: Workspace;
+}): React.JSX.Element | null {
   const size = useSandboxSize(workspace.id);
+
+  if (!size.sizable) return null;
 
   return (
     <SettingsSection {...settingsSectionHead(SECTION.ENVIRONMENT_SANDBOX)} caption={WORDS.CAPTION}>
