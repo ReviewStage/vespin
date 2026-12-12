@@ -12,7 +12,14 @@ import { slackPersonActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
-import { type ReactNode, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ActorRef } from "../actor-ref.js";
 import { useAgentsPending, useTaskListCollections } from "../task-list-collections.js";
 import { chatFileChips } from "./chat-file-chips.js";
@@ -93,7 +100,8 @@ function useOriginTrail(openerId: string): HeldTrail | undefined {
 
   const shown = useSyncExternalStore(subscribe, read, read);
   const missing = shown?.trail.missing;
-  useAgentsPending(missing === undefined ? NO_IDS : [missing]);
+  const pendingIds = useMemo(() => (missing === undefined ? NO_IDS : [missing]), [missing]);
+  useAgentsPending(pendingIds);
 
   return shown;
 }
@@ -190,10 +198,12 @@ function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactN
 
   if (message === undefined) {
     return (
-      <div className="flex flex-wrap items-center gap-item-gap text-caption">
-        {link}
-        {slack}
-      </div>
+      <ReplayPrivate>
+        <div className="flex flex-wrap items-center gap-item-gap text-caption">
+          {link}
+          {slack}
+        </div>
+      </ReplayPrivate>
     );
   }
 
@@ -315,18 +325,20 @@ function useTaskOriginTrail(
     );
 
     if (trail === undefined) return undefined;
+    const workspaceId = agents.get(trail.opener)?.workspaceId ?? task.workspaceId;
     const kept = held.current;
 
-    if (kept !== undefined && kept.workspaceId === task.workspaceId && sameTrail(kept.trail, trail))
+    if (kept !== undefined && kept.workspaceId === workspaceId && sameTrail(kept.trail, trail))
       return kept;
-    held.current = { trail, workspaceId: task.workspaceId };
+    held.current = { trail, workspaceId };
 
     return held.current;
   };
 
   const shown = useSyncExternalStore(subscribe, read, read);
   const missing = shown?.trail.missing;
-  useAgentsPending(missing === undefined ? NO_IDS : [missing]);
+  const pendingIds = useMemo(() => (missing === undefined ? NO_IDS : [missing]), [missing]);
+  useAgentsPending(pendingIds);
 
   return shown;
 }

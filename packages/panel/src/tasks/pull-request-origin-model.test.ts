@@ -178,6 +178,46 @@ describe("taskOriginTrailOf", () => {
     });
   });
 
+  it("prefers task.fromMessage over an earlier startup message on the Manager", () => {
+    const chief = agent("chief", { createdAt: 1 });
+
+    const manager = agent("manager", {
+      startedByAgentId: "chief",
+      fromMessage: {
+        agentId: "chief",
+        chatId: "chat-startup",
+        how: FROM_MESSAGE_HOW.NAMED,
+        requesterUserId: "dean",
+      },
+      createdAt: 2,
+    });
+
+    const taskMessage = {
+      agentId: "manager",
+      chatId: "chat-later",
+      how: FROM_MESSAGE_HOW.NAMED,
+      requesterUserId: "grace",
+    };
+
+    expect(
+      taskOriginTrailOf(
+        {
+          id: "task-later",
+          createdAt: 25,
+          origin: { actor: DESCRIPTION_ACTOR.AGENT, agentId: "manager" },
+          fromMessage: taskMessage,
+        },
+        rows(chief, manager),
+      ),
+    ).toEqual({
+      root: { kind: ORIGIN_ROOT.MESSAGE, from: taskMessage },
+      starts: [],
+      via: "manager",
+      opener: "manager",
+      missing: undefined,
+    });
+  });
+
   it("returns undefined for a human-created task with no origin or fromMessage", () => {
     expect(taskOriginTrailOf({ id: "task-3", createdAt: 20 }, rows())).toBeUndefined();
   });

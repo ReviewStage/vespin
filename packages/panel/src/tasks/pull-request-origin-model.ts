@@ -161,19 +161,31 @@ export function taskOriginTrailOf(
 
   const walked = originTrailOf(leaf, rowOf);
 
+  const sameMessage =
+    task.fromMessage !== undefined &&
+    walked.root?.kind === ORIGIN_ROOT.MESSAGE &&
+    walked.root.from.agentId === task.fromMessage.agentId &&
+    walked.root.from.chatId === task.fromMessage.chatId;
+
   const root =
-    task.fromMessage !== undefined && walked.root?.kind !== ORIGIN_ROOT.MESSAGE
+    task.fromMessage !== undefined
       ? { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage }
       : walked.root;
 
+  const starts =
+    task.fromMessage !== undefined && walked.root?.kind === ORIGIN_ROOT.MESSAGE && !sameMessage
+      ? []
+      : walked.starts;
+
   const openerTaskId =
-    leaf.taskId !== null && leaf.taskId !== task.id && walked.starts.length === 0
+    leaf.taskId !== null && leaf.taskId !== task.id && starts.length === 0
       ? leaf.taskId
       : undefined;
 
   return {
     ...walked,
     root,
+    starts,
     via: leaf.id,
     ...(openerTaskId === undefined ? undefined : { openerTaskId }),
   };
