@@ -1830,17 +1830,17 @@ const AgentConversation = memo(function AgentConversation({
     () =>
       items.filter(
         (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.WORKER }> =>
-          item.kind === TRANSCRIPT_ITEM.WORKER,
+          item.kind === TRANSCRIPT_ITEM.WORKER && !item.native,
       ),
     [items],
   );
 
   const titleMenu =
-    copyable || openable
+    copyable || openable || box.openModels !== undefined || box.submenus.length > 0
       ? menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, [
           {
-            items:
-              agent === undefined
+            items: [
+              ...(agent === undefined
                 ? []
                 : [
                     chat
@@ -1855,18 +1855,19 @@ const AgentConversation = memo(function AgentConversation({
                           },
                         ]
                       : []),
-                    ...(box.openModels === undefined
-                      ? []
-                      : [
-                          {
-                            label: MENU_WORDS.MODEL,
-                            symbol: GLYPH.MODELS,
-                            detail: box.modelLabel,
-                            onPress: box.openModels,
-                          },
-                        ]),
-                    ...box.submenus,
-                  ],
+                  ]),
+              ...(box.openModels === undefined
+                ? []
+                : [
+                    {
+                      label: MENU_WORDS.MODEL,
+                      symbol: GLYPH.MODELS,
+                      detail: box.modelLabel,
+                      onPress: box.openModels,
+                    },
+                  ]),
+              ...box.submenus,
+            ],
           },
           {
             items: [

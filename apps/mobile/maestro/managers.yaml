@@ -350,8 +350,7 @@ env:
     timeout: 5000
 - takeScreenshot: managers-settings-icon
 - tapOn: "Cancel"
-- tapOn:
-    id: "agent-drawer-button"
+- tapOn: "Details"
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "Agents, 5"
