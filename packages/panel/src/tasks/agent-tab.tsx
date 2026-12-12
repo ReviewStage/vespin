@@ -96,7 +96,7 @@ import { GOAL_LINE } from "@repo/features/slash-command";
 import { sentOf } from "@repo/features/suggestion-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
-import { TOOL_BLOCK, TOOL_STATE } from "@repo/features/tool-call-block";
+import { TOOL_BLOCK } from "@repo/features/tool-call-block";
 import {
   calledAgent,
   delegationView,
@@ -211,7 +211,7 @@ import {
   type SuggestedBy,
   type WireValue,
 } from "@repo/wire";
-import type { AgentMovedMark } from "@repo/wire/ui-messages";
+import { type AgentMovedMark, TOOL_PART_STATE } from "@repo/wire/ui-messages";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { WebhookIcon, ZapIcon } from "lucide-react";
 import {
@@ -717,7 +717,7 @@ function runningStandings(
   standings: ReadonlyMap<string, AgentSubagentStanding> | undefined,
 ): readonly AgentSubagentStanding[] {
   return [...(standings?.values() ?? [])].filter(
-    (standing) => workerToolState(standing.status) === TOOL_STATE.INPUT_AVAILABLE,
+    (standing) => workerToolState(standing.status) === TOOL_PART_STATE.INPUT_AVAILABLE,
   );
 }
 
@@ -886,7 +886,7 @@ function LoadedSkillView({
 }): ReactNode {
   const subject = useSkill(loadedSkill(part.input));
 
-  if (subject === undefined || part.state === TOOL_STATE.OUTPUT_ERROR) {
+  if (subject === undefined || part.state === TOOL_PART_STATE.OUTPUT_ERROR) {
     return <ToolCallView part={part} />;
   }
 
@@ -1067,12 +1067,12 @@ function ToolPartView({
     return <CutToolCallView part={part} cut={part.cut} jobs={delegation?.jobs} />;
   }
 
-  if (isShowMediaTool(part.tool) && part.state !== TOOL_STATE.OUTPUT_ERROR) {
+  if (isShowMediaTool(part.tool) && part.state !== TOOL_PART_STATE.OUTPUT_ERROR) {
     return <ShownPictures input={part.input} output={part.output} />;
   }
 
   if (delegates(part)) return <DelegationRow part={part} doors={delegation} />;
-  const target = part.state === TOOL_STATE.OUTPUT_ERROR ? undefined : toolTarget(part);
+  const target = part.state === TOOL_PART_STATE.OUTPUT_ERROR ? undefined : toolTarget(part);
 
   if (target !== undefined && target.kind !== TOOL_TARGET.AGENT) {
     return <MadeCallView part={part} target={target} doors={delegation} />;
