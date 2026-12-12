@@ -5,7 +5,12 @@ import {
 } from "@repo/wire";
 import type { Provider } from "computesdk";
 import { Context, type Duration, Effect, Layer } from "effect";
-import { capabilitiesOf, computeSandbox } from "./compute-sandbox.js";
+import {
+  capabilitiesOf,
+  computeSandbox,
+  type SandboxSessionReader,
+  type SnapshotCreatedReader,
+} from "./compute-sandbox.js";
 import type { SandboxService } from "./sandbox.js";
 import {
   PUT_AWAY,
@@ -54,6 +59,8 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly open: (placement: SandboxPlacement) => Provider;
   readonly ids: SandboxIds;
   readonly vcpus: number;
+  readonly sessionOf?: SandboxSessionReader;
+  readonly snapshotCreated?: SnapshotCreatedReader;
 }
 
 export interface SandboxServiceEntry extends SandboxEntryTerms {
@@ -108,6 +115,8 @@ function openedOver(
     lifetime: options.unextendedCap,
     ids: entry.ids,
     vcpus: entry.vcpus,
+    sessionOf: entry.sessionOf,
+    snapshotCreated: entry.snapshotCreated,
     putAway: entry.putAway,
   });
 }
