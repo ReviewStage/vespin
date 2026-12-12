@@ -88,7 +88,7 @@ export function sourceSandbox(source: SourceCheckout, status: string | undefined
   const answer = ({ url, method, headers, body }: SentToSandbox): Response | undefined => {
     const parsed = new URL(url);
 
-    if (parsed.host !== "vercel.com") return undefined;
+    if (parsed.host !== "api.vercel.com") return undefined;
     const session = /\/sessions\/([^/]+)\//u.exec(parsed.pathname)?.[1] ?? "";
 
     if (parsed.pathname.endsWith("/cmd")) {
@@ -133,8 +133,8 @@ export function sourceSandbox(source: SourceCheckout, status: string | undefined
       createdAt: 0,
     };
 
-    if (/^\/api\/v2\/sandboxes\/[^/]+$/u.test(parsed.pathname)) {
-      return parsed.pathname === `/api/v2/sandboxes/${name}` && state.status !== undefined
+    if (/^\/v2\/sandboxes\/[^/]+$/u.test(parsed.pathname)) {
+      return parsed.pathname === `/v2/sandboxes/${name}` && state.status !== undefined
         ? Response.json(sandboxFound(listed))
         : new Response(null, { status: 404 });
     }

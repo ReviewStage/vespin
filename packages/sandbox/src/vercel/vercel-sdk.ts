@@ -105,7 +105,7 @@ const SANDBOX_API = {
 } as const;
 
 const SESSIONS_API = {
-  BASE: "https://vercel.com/api",
+  BASE: "https://api.vercel.com",
   PATH: "/v2/sandboxes/sessions",
   PAGE: 50,
   ORDER: "desc",
