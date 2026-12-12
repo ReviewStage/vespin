@@ -507,6 +507,17 @@ function takeOver(view: LiveView, at: Date): Effect.Effect<void> {
       );
     }
 
+    if (took) {
+      const target = yield* Ref.get(view.live);
+
+      if (target !== undefined) {
+        const targetId = yield* Ref.get(view.targetId);
+        yield* Effect.ignore(
+          target.cdp.send({ method: "Target.activateTarget", params: { targetId } }),
+        );
+      }
+    }
+
     yield* checkTab(view);
   });
 }
@@ -954,6 +965,7 @@ function castTab(
     yield* Effect.addFinalizer(() => endCast(target));
     yield* Ref.set(view.live, target);
     yield* cdp.send({ method: "Page.enable", sessionId: target.sessionId });
+    yield* cdp.send({ method: "Target.activateTarget", params: { targetId } });
     const screencast = { ...BROWSER_LIVE_BOUNDS.SCREENCAST, everyNthFrame: 1 };
     yield* cdp.send({
       method: "Page.startScreencast",

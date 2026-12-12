@@ -14,6 +14,7 @@ import {
 } from "@repo/features/browser-live-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type Cause, Effect, Fiber, Option, Queue, Stream } from "effect";
+import { expect } from "vitest";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
 import type { RelayFrame } from "../terminal/relay.js";
 import {
@@ -380,6 +381,45 @@ it.effect(
         inputs(commands).map((command) => command.method),
         ["Input.dispatchKeyEvent", LET_GO],
       );
+
+      yield* panel.leave;
+      yield* Fiber.join(fiber);
+    }),
+);
+
+it.effect(
+  "casting a tab activates it before starting the screencast, and taking control activates it again",
+  () =>
+    Effect.gen(function* () {
+      const { peer, browser, commands } = yield* liveBrowser();
+      const panel = yield* scriptedViewer;
+      const store = world(browser);
+
+      const relay = Effect.scoped(
+        relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
+      );
+
+      const { fiber } = yield* started(peer, commands, relay);
+
+      const activateAt = commands.findIndex(
+        (command) => command.method === "Target.activateTarget",
+      );
+
+      const startAt = commands.findIndex((command) => command.method === "Page.startScreencast");
+
+      expect(activateAt).toBeGreaterThanOrEqual(0);
+      expect(activateAt).toBeLessThan(startAt);
+      expect(commands[activateAt]?.params).toEqual({ targetId: TARGET });
+
+      yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
+      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours === true);
+
+      const activations = commands.filter((command) => command.method === "Target.activateTarget");
+
+      expect(activations.map((command) => command.params)).toEqual([
+        { targetId: TARGET },
+        { targetId: TARGET },
+      ]);
 
       yield* panel.leave;
       yield* Fiber.join(fiber);
