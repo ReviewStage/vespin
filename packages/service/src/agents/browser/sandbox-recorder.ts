@@ -11,8 +11,13 @@ import {
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { Option, Schema } from "effect";
 import { resolveRecordingMarks } from "../recording-marks.js";
+import { RECORDING_TIMELINE_SOURCE } from "../recording-timeline.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
-import { RECORDING_CURSOR_SOURCE, RECORDING_CURSOR_STOP } from "./recording-cursor.js";
+import {
+  RECORDING_ACTIVITY_BINDING,
+  RECORDING_CURSOR_SOURCE,
+  RECORDING_CURSOR_STOP,
+} from "./recording-cursor.js";
 import { SANDBOX_BROWSER } from "./sandbox-browser.js";
 
 export const SANDBOX_RECORDING = {
@@ -59,7 +64,17 @@ const PASSES = ${JSON.stringify(RECORDING_ENCODER.PASSES)};
 const TAIL_SECONDS = 0.5;
 const frames = [];
 const navigations = [];
+const activities = [];
 const MAX_RAW_NAVIGATIONS = ${RECORDING_LIMITS.MAX_MARKS * 2};
+const MAX_ACTIVITIES = 4096;
+const ACTIVITY_BINDING = ${JSON.stringify(RECORDING_ACTIVITY_BINDING)};
+const recordActivity = (atMs) => {
+  if (activities.length >= MAX_ACTIVITIES) return;
+  const last = activities[activities.length - 1];
+  if (last !== undefined && atMs - last < 200) return;
+  activities.push(atMs);
+};
+${RECORDING_TIMELINE_SOURCE}
 const casting = new Set();
 const contexts = new Map();
 const pages = new Map();
@@ -105,7 +120,7 @@ const end = (word) => {
   write("done.json", word);
   process.exit(0);
 };
-const encode = (out, crf, scale) =>
+const encode = (out, crf, scale, timeline) =>
   new Promise((resolve) => {
     const args = ["-loglevel", "error", "-f", "image2pipe", "-avioflags", "direct", "-fpsprobesize", "0", "-probesize", "32", "-analyzeduration", "0", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "pipe:0", "-an"];
     args.push("-vf", scale ? "scale=-2:" + scale : "scale=trunc(iw/2)*2:trunc(ih/2)*2");
@@ -114,11 +129,12 @@ const encode = (out, crf, scale) =>
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
     const first = frames[0].at;
-    const last = frames[frames.length - 1].at + TAIL_SECONDS;
+    const totalCompressedSeconds = timeline.compressedDurationMs / 1000;
     let index = 0;
     const feed = async () => {
-      for (let tick = 0; first + tick / FPS <= last; tick += 1) {
-        const at = first + tick / FPS;
+      for (let tick = 0; tick / FPS <= totalCompressedSeconds; tick += 1) {
+        const sourceMs = mapCompressedMs(timeline, (tick * 1000) / FPS);
+        const at = first + sourceMs / 1000;
         while (index + 1 < frames.length && frames[index + 1].at <= at) index += 1;
         if (!child.stdin.write(fs.readFileSync(frames[index].file))) await new Promise((r) => child.stdin.once("drain", r));
       }
@@ -141,14 +157,24 @@ const finish = async (socket, send) => {
   // A frame a page drew before it had content is left out, unless no frame had any.
   const drawn = frames.filter((frame) => frame.painted);
   if (drawn.length > 0) frames.splice(0, frames.length, ...drawn);
-  const seconds = Math.round((frames[frames.length - 1].at - frames[0].at + TAIL_SECONDS) * 10) / 10;
+  const rawDurationMs = Math.max(0, Math.round((frames[frames.length - 1].at - frames[0].at + TAIL_SECONDS) * 1000));
   const firstWallMs = frames[0].wallMs;
-  const durationMs = Math.round(seconds * 1000);
-  const marks = readMarks(firstWallMs, durationMs);
-  const navs = navigations.map((nav) => ({ timeMs: Math.max(0, Math.min(durationMs, Math.round(nav.atMs - firstWallMs))), url: nav.url }));
+  const rawMarks = readMarks(firstWallMs, rawDurationMs);
+  const rawNavs = navigations.map((nav) => ({ timeMs: Math.max(0, Math.min(rawDurationMs, Math.round(nav.atMs - firstWallMs))), url: nav.url }));
+  const activityTimesMs = [
+    ...rawMarks.map((mark) => mark.timeMs),
+    ...rawNavs.map((nav) => nav.timeMs),
+    ...activities.map((atMs) => Math.max(0, Math.min(rawDurationMs, Math.round(atMs - firstWallMs)))),
+  ];
+  const timeline = buildTimeline(rawDurationMs, activityTimesMs);
+  const compressedDurationMs = Math.max(0, Math.round(timeline.compressedDurationMs));
+  const seconds = Math.round((compressedDurationMs / 1000) * 10) / 10;
+  const remap = (timeMs) => Math.max(0, Math.min(compressedDurationMs, Math.round(mapSourceMs(timeline, timeMs))));
+  const marks = rawMarks.map((mark) => ({ ...mark, timeMs: remap(mark.timeMs) }));
+  const navs = rawNavs.map((nav) => ({ ...nav, timeMs: remap(nav.timeMs) }));
   const out = path.join(dir, "recording.webm");
   for (const { crf, height } of PASSES) {
-    if (!(await encode(out, crf, height))) return end({ ok: false, reason: "encoder" });
+    if (!(await encode(out, crf, height, timeline))) return end({ ok: false, reason: "encoder" });
     const bytes = fs.statSync(out).size;
     if (bytes <= maxBytes) return end({ ok: true, seconds, bytes, marks, navigations: navs });
   }
@@ -209,11 +235,15 @@ fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json
       casting.add(sessionId);
       pages.set(sessionId, { painted: false, navigation: 0, asking: false, latest: undefined, mainFrameId: undefined });
       recordNav(message.params.targetInfo.url);
+      recordActivity(Date.now());
       send("Page.enable", {}, sessionId);
       contexts.set(sessionId, new Set());
       send("Runtime.enable", {}, sessionId);
+      send("Runtime.addBinding", { name: ACTIVITY_BINDING }, sessionId);
       send("Page.addScriptToEvaluateOnNewDocument", { source: CURSOR_SOURCE, runImmediately: true }, sessionId);
       send("Page.startScreencast", { format: "jpeg", quality: 70, maxWidth: width, maxHeight: height }, sessionId);
+    } else if (message.method === "Runtime.bindingCalled" && message.params.name === ACTIVITY_BINDING) {
+      recordActivity(Date.now());
     } else if (message.method === "Runtime.executionContextCreated") {
       const context = message.params.context;
       if (context.auxData && context.auxData.isDefault) contexts.get(message.sessionId)?.add(context.id);
@@ -230,10 +260,12 @@ fetch("http://127.0.0.1:" + port + "/json/version").then((answer) => answer.json
         page.mainFrameId = message.params.frame.id;
       }
       recordNav(message.params.frame.url);
+      recordActivity(Date.now());
     } else if (message.method === "Page.navigatedWithinDocument") {
       const page = pages.get(message.sessionId);
       if (!page || !page.mainFrameId || page.mainFrameId === message.params.frameId) {
         recordNav(message.params.url);
+        recordActivity(Date.now());
       }
     } else if (message.method === "Target.detachedFromTarget") {
       casting.delete(message.params.sessionId);
