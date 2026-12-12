@@ -149,6 +149,16 @@ export const billingTokensAnswerSchema = EffectSchema.Struct({
       tokens: EffectSchema.Number,
     }),
   ),
+  sandboxDays: EffectSchema.optionalKey(
+    EffectSchema.Array(
+      EffectSchema.Struct({
+        day: EffectSchema.String,
+        userId: EffectSchema.NullOr(EffectSchema.String),
+        source: billingTokenSourceSchema,
+        billedMinutes: EffectSchema.Number,
+      }),
+    ),
+  ),
   repositories: EffectSchema.Array(
     EffectSchema.Struct({
       repository: EffectSchema.NullOr(EffectSchema.String),

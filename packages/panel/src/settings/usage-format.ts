@@ -2,7 +2,15 @@ import { formatCompact, formatUsd } from "@repo/features/number-format";
 
 export const MICRO_USD_PER_USD = 1_000_000;
 
+export const MINUTES_PER_HOUR = 60;
+
 const UNKNOWN_PRICE = "—";
+
+const HOURS = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+const COMPACT_HOURS_FROM = 1_000;
+
+const MIN_SHOWN_HOURS = 0.05;
 
 export function formatEstimatedUsd(microUsd: number | null | undefined): string {
   if (microUsd === null || microUsd === undefined) return UNKNOWN_PRICE;
@@ -22,6 +30,30 @@ export function formatUsdTick(usd: number): string {
   }
 
   return `~$${formatCompact(usd)}`;
+}
+
+export function formatHours(hours: number): string {
+  if (hours === 0) return "0 h";
+
+  if (hours > 0 && hours < MIN_SHOWN_HOURS) return "<0.1 h";
+
+  return `${HOURS.format(hours)} h`;
+}
+
+export function formatSandboxHours(minutes: number | undefined): string {
+  if (minutes === undefined) return UNKNOWN_PRICE;
+
+  return formatHours(minutes / MINUTES_PER_HOUR);
+}
+
+export function formatHoursTick(hours: number): string {
+  if (hours === 0) return "0 h";
+
+  if (hours > 0 && hours < MIN_SHOWN_HOURS) return "<0.1 h";
+
+  if (hours >= COMPACT_HOURS_FROM) return `${formatCompact(hours)} h`;
+
+  return `${HOURS.format(hours)} h`;
 }
 
 export function sumListPriceMicroUsd(

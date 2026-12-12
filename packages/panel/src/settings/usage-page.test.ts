@@ -18,7 +18,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { type AnyAct, FAKE_ANSWER, type FakeActAnswer, fakeActs } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { formatUsdTick } from "./usage-format.js";
+import { formatHoursTick, formatSandboxHours, formatUsdTick } from "./usage-format.js";
 import { UsagePage } from "./usage-page.js";
 
 const ACME: Workspace = {
@@ -97,6 +97,41 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
       model: row.model,
       tokens: row.inputTokens + row.outputTokens,
     })),
+    sandboxDays: empty
+      ? []
+      : userId === "user-theo"
+        ? [
+            {
+              day: to,
+              userId: "user-theo",
+              source: BILLING_TOKEN_SOURCE.AUTOMATION,
+              billedMinutes: 90,
+            },
+          ]
+        : [
+            {
+              day: to,
+              userId: "user-maya",
+              source: BILLING_TOKEN_SOURCE.INTERACTIVE,
+              billedMinutes: 150,
+            },
+            {
+              day: to,
+              userId: "user-maya",
+              source: BILLING_TOKEN_SOURCE.MANAGER,
+              billedMinutes: 60,
+            },
+            ...(userId === undefined
+              ? [
+                  {
+                    day: to,
+                    userId: "user-theo",
+                    source: BILLING_TOKEN_SOURCE.AUTOMATION,
+                    billedMinutes: 90,
+                  },
+                ]
+              : []),
+          ],
     repositories: empty
       ? []
       : userId === "user-theo"
@@ -472,6 +507,7 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
             months: ["2026-01", to.slice(0, 7)],
             rows: from < "2026-11-01" ? [] : current.rows,
             days: from < "2026-11-01" ? [] : current.days,
+            sandboxDays: from < "2026-11-01" ? [] : current.sandboxDays,
           },
         });
       }
@@ -500,9 +536,12 @@ test("formats zero-baseline Est. API value trends in dollars, not microdollars",
   await vi.waitFor(() => {
     expect(container.textContent).toContain("~$1.20");
     expect(container.textContent).toContain("+$1.20 against the 30 days before");
+    expect(container.textContent).toContain("5 h");
+    expect(container.textContent).toContain("+5 h against the 30 days before");
   });
 
   expect(container.textContent).not.toContain("1,200,000");
+  expect(container.textContent).not.toContain("+300 against");
 });
 
 test("switching between members does not flash a false empty state while loading", async () => {
@@ -612,4 +651,85 @@ test("formatUsdTick distinguishes cent-scale values from zero", () => {
   expect(formatUsdTick(0.5)).toBe("~$0.50");
   expect(formatUsdTick(2)).toBe("~$2");
   expect(formatUsdTick(1500)).toBe("~$1.5K");
+});
+
+test("shows Cloud sandbox hours in Overview and Sandbox hrs in Daily usage, respecting person filter", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Cloud sandbox hours");
+    expect(container.textContent).toContain("5 h");
+    expect(container.textContent).toContain("Settings › Billing");
+    expect(
+      container.querySelector('[title="Billed at cost in Settings › Billing"]'),
+    ).not.toBeNull();
+  });
+
+  const sandboxToggle = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Sandbox hrs",
+  );
+
+  expect(sandboxToggle).toBeDefined();
+  act(() => sandboxToggle?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Cloud sandbox compute hours by source per day (UTC).");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const theoOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Theo Lindqvist"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => theoOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("1.5 h");
+  });
+
+  const theoPicker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: Theo Lindqvist"]',
+  );
+
+  act(() => theoPicker?.click());
+
+  const priyaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Priya Raman"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => priyaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("0 h");
+    expect(container.textContent).toContain("No cloud sandbox hours for Priya Raman in these days");
+  });
+});
+
+test("formatSandboxHours and formatHoursTick format zero, sub-tenth, decimal, and large hours", () => {
+  expect(formatSandboxHours(undefined)).toBe("—");
+  expect(formatSandboxHours(0)).toBe("0 h");
+  expect(formatSandboxHours(1)).toBe("<0.1 h");
+  expect(formatSandboxHours(90)).toBe("1.5 h");
+  expect(formatSandboxHours(300)).toBe("5 h");
+  expect(formatHoursTick(0)).toBe("0 h");
+  expect(formatHoursTick(0.02)).toBe("<0.1 h");
+  expect(formatHoursTick(2.5)).toBe("2.5 h");
+  expect(formatHoursTick(1500)).toBe("1.5K h");
 });
