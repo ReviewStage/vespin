@@ -160,8 +160,9 @@ data with:
   the keys or plans you saved. We use our own Anthropic key to generate titles.
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
-- **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Neon
-  (database), PostHog (usage data and Mac and web session replays), Sentry
+- **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
+  and Instabox (sandboxes, for a workspace that runs its cloud agents on
+  them), Neon (database), PostHog (usage data and Mac and web session replays), Sentry
   (error monitoring and iOS session replays), Resend (email), Metronome and
   Stripe (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
