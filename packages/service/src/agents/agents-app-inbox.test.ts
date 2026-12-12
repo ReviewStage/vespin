@@ -8,6 +8,7 @@ import {
   recordAutomationRun,
   settleAutomationRun,
 } from "@repo/database/models/automation-store";
+import { addCustomMcpServer } from "@repo/database/models/custom-mcp-server-store";
 import { installSkill } from "@repo/database/models/installed-skill-store";
 import {
   readManagerChatThread,
@@ -34,6 +35,7 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { CLIENT_HEADER, CLIENT_PLATFORM } from "@repo/features/client-identity";
+import { CUSTOM_MCP_AUTH, CUSTOM_MCP_STATUS } from "@repo/features/custom-mcp-wire";
 import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import {
   INBOX_APPROVAL_OPTION,
@@ -118,6 +120,7 @@ import { NativeAgentSessions } from "./coder-host/runtime-sessions.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { runSettings } from "./settings-tool.js";
 import { runSkills } from "./skills-tool.js";
+import { runWorkspaceSetup } from "./workspace-setup-tool.js";
 
 const readSetting = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -1648,6 +1651,93 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
       });
 
       assert.deepEqual([before, yield* listedNames], [true, false]);
+    }),
+  );
+
+  it.effect(
+    "the setup tool's remove member posts a card, and only the owner's press removes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, manager, db, message, transcript, run } = yield* managerOpened;
+        yield* joinWorkspace(manager.organizationId, other);
+
+        const memberNow = Effect.map(
+          db
+            .select({ id: member.id })
+            .from(member)
+            .where(
+              and(eq(member.userId, other), eq(member.organizationId, manager.organizationId)),
+            ),
+          (rows) => rows.length === 1,
+        );
+
+        const posted = yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "remove", subject: "members", id: other }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        );
+
+        assert.equal(posted.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(posted));
+        const before = yield* memberNow;
+
+        const items = yield* db
+          .select({ id: inboxItem.id })
+          .from(inboxItem)
+          .where(eq(inboxItem.agentId, manager.id));
+
+        const itemId = items[0]?.id ?? assert.fail("no card was posted");
+        const askId = Option.getOrThrow(yield* readOpenAsk(owner, itemId)).id;
+
+        const pressed = yield* message(itemId, {
+          text: "",
+          clientKey: randomUUID(),
+          answers: { ask: askId, reply: INBOX_REPLY.APPROVED },
+        });
+
+        assert.deepEqual(
+          {
+            before,
+            pressed: pressed.status,
+            after: yield* memberNow,
+            heard: (yield* transcript()).lines.some((line) => line?.includes(": changed: ")),
+          },
+          { before: true, pressed: HOSTED_HTTP_STATUS.OK, after: false, heard: true },
+        );
+      }),
+  );
+
+  it.effect("the setup tool's server list never hands the model a server's address", () =>
+    Effect.gen(function* () {
+      const { owner, manager, run } = yield* managerOpened;
+
+      yield* addCustomMcpServer({
+        id: randomUUID(),
+        userId: owner,
+        name: "Docs",
+        url: "https://mcp.example.com/sse?key=held-in-the-address",
+        auth: CUSTOM_MCP_AUTH.NONE,
+        status: CUSTOM_MCP_STATUS.CONNECTED,
+        sealed: undefined,
+        tools: [],
+        at: new Date(0),
+      });
+
+      const listed = JSON.stringify(
+        yield* run(
+          runWorkspaceSetup(
+            managerCall(manager),
+            unparsedWire({ action: "list", subject: "mcp-servers" }),
+            () => assert.fail("the sandbox was opened"),
+          ),
+        ),
+      );
+
+      assert.deepEqual(
+        [listed.includes("Docs"), listed.includes("mcp.example.com")],
+        [true, false],
+      );
     }),
   );
 

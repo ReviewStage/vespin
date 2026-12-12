@@ -9,11 +9,13 @@ import {
 import {
   type InboxSetupReadAsk,
   SETUP_ACT,
+  SETUP_NAMED,
   type SetupAct,
   setupAskCard,
   setupResultCard,
 } from "./setup-card-model.js";
 import { SETUP_RESULT } from "./tool-call-model.js";
+import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
 function ask(card: InboxSetupReadAsk["card"], key: string, title: string, answered: boolean) {
   return {
@@ -146,6 +148,38 @@ describe("setupResultCard", () => {
       "Play a sound: Always",
       "Was Off",
       SETUP_ACT.UNDO,
+    ]);
+  });
+});
+
+describe("a card that names someone or something", () => {
+  it("carries the name and id for its chip, and a done repository reads as a sentence", () => {
+    const removing = setupAskCard(
+      {
+        type: INBOX_ASK.SETUP,
+        card: SETUP_CARD.CONFIRM,
+        key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+        title: "Grace Hopper",
+        change: { from: "member", to: "removed" },
+        subject: "user-grace",
+        status: INBOX_ASK_STATUS.OPEN,
+      },
+      undefined,
+    );
+
+    const pinned = setupResultCard({
+      kind: SETUP_RESULT.DONE,
+      key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
+      title: "acme/storefront",
+      subject: "acme/storefront",
+      change: { from: "not pinned", to: "pinned" },
+    });
+
+    expect([removing.title, removing.named, pinned.title, pinned.named]).toEqual([
+      "Remove Grace Hopper",
+      { kind: SETUP_NAMED.PERSON, id: "user-grace", name: "Grace Hopper" },
+      "acme/storefront pinned",
+      { kind: SETUP_NAMED.REPOSITORY, id: "acme/storefront", name: "acme/storefront" },
     ]);
   });
 });
