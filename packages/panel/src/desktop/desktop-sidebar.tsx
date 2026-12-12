@@ -43,7 +43,6 @@ import {
   ScrollArea,
   SidebarPlaces,
   SidebarRule,
-  STATUS_TONE,
   Tooltip,
   useMenu,
   useResizeEdge,
@@ -402,10 +401,7 @@ function SidebarMoreRow({
       <NavItem
         icon={<EllipsisIcon />}
         current={inDrafts || inTasks || inAutomations ? NAV_CURRENT.PAGE : undefined}
-        count={[
-          { value: drafts, noun: DRAFTS_NOUN },
-          { value: running, noun: RUNNING_NOUN, tone: STATUS_TONE.WORKING },
-        ]}
+        count={{ value: drafts, noun: DRAFTS_NOUN }}
         mark={failed ? stateEndMark(GLYPH_STATE.FAILED, false) : undefined}
         disabled={disabled}
         onPointerEnter={preload}
