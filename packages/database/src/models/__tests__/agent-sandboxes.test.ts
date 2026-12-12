@@ -184,6 +184,7 @@ it.layer(getTestDB())("an agent's sandbox release", (it) => {
           id: replaced,
         },
         USED,
+        undefined,
       );
 
       const dueIn = (namespace: string) =>
