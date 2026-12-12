@@ -54,7 +54,6 @@ export const SKILLS_LINE = {
   SAVING: "Saving",
   CHOOSE: "Pick one skill to prefill",
   PICK_SKILLS: "Pick the skills to add",
-  PICK_HINT: "Each skill is added as it is. Edit it from its row afterwards.",
   SELECT_ALL: "Select all",
   ADD_ONE: "Add skill",
   ADDING: "Adding",

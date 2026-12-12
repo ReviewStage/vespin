@@ -217,37 +217,32 @@ function SkillPicks({
   const all = ticked.length === every.length;
 
   return (
-    <FormField label={SKILLS_LINE.PICK_SKILLS} description={SKILLS_LINE.PICK_HINT}>
-      {(field) => (
-        <Stack gap={GAP.CONTROL}>
-          {skills.length > 1 ? (
-            <Checkbox
-              checked={all}
-              mixed={!all && ticked.length > 0}
-              disabled={disabled}
-              onChange={(on) => onTick(on ? every : NONE_TICKED)}
-            >
-              {SKILLS_LINE.SELECT_ALL}
-            </Checkbox>
-          ) : null}
-          <ChoiceList
-            legend={SKILLS_LINE.PICK_SKILLS}
-            describedBy={field["aria-describedby"]}
-            select={CHOICE_SELECT.MANY}
-            look={CHOICE_LOOK.MARKED}
-            disabled={disabled}
-            options={skills.map((skill) => ({
-              value: skill.name,
-              label: skill.name,
-              detail: skill.description,
-              replayMasked: true,
-            }))}
-            value={ticked}
-            onChange={onTick}
-          />
-        </Stack>
-      )}
-    </FormField>
+    <Stack gap={GAP.CONTROL}>
+      {skills.length > 1 ? (
+        <Checkbox
+          checked={all}
+          mixed={!all && ticked.length > 0}
+          disabled={disabled}
+          onChange={(on) => onTick(on ? every : NONE_TICKED)}
+        >
+          {SKILLS_LINE.SELECT_ALL}
+        </Checkbox>
+      ) : null}
+      <ChoiceList
+        legend={SKILLS_LINE.PICK_SKILLS}
+        select={CHOICE_SELECT.MANY}
+        look={CHOICE_LOOK.MARKED}
+        disabled={disabled}
+        options={skills.map((skill) => ({
+          value: skill.name,
+          label: skill.name,
+          detail: skill.description,
+          replayMasked: true,
+        }))}
+        value={ticked}
+        onChange={onTick}
+      />
+    </Stack>
   );
 }
 
@@ -482,7 +477,7 @@ function useFromLink({
 
   if (offered?.kind === OFFERED.SOURCE && tickedFor !== offered.text) {
     setTickedFor(offered.text);
-    setTicked(offered.skills.flatMap((each) => (each.selected ? [each.name] : [])));
+    setTicked(offered.skills.map((each) => each.name));
   }
 
   const picked =
