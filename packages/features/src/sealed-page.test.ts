@@ -49,4 +49,14 @@ describe("sealedPageDocument", () => {
       expect(PAGE_DEFAULT_STYLES).toContain(`:where(${element}`);
     }
   });
+
+  it("applies the host inset on html:root with border-box so a page's html reset cannot zero it", () => {
+    const sealed = sealedPageDocument(
+      "<!doctype html><html><head><style>html,body{margin:0;padding:0}</style></head><body><p>Hi</p></body></html>",
+      { ...THEME, inset: "20px", narrowInset: "16px" },
+    );
+
+    expect(sealed).toContain("html:root{box-sizing:border-box;padding:");
+    expect(sealed).toContain("@media (max-width:479.98px){html:root{padding:");
+  });
 });

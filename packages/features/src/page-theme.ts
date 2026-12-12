@@ -161,8 +161,8 @@ export const PAGE_THEME_SCRIPT = `(() => {
       const head = document.head || document.documentElement;
       head.insertBefore(sheet, head.firstChild);
     }
-    let room = length(inset) ? "html{padding:" + inset + "}" : "";
-    if (room !== "" && length(narrowInset)) room += "@media (max-width:479.98px){html{padding:" + narrowInset + "}}";
+    let room = length(inset) ? "html:root{box-sizing:border-box;padding:" + inset + "}" : "";
+    if (room !== "" && length(narrowInset)) room += "@media (max-width:479.98px){html:root{padding:" + narrowInset + "}}";
     sheet.textContent = ":root{" + rules + "}" + room + READING + DEFAULTS;
     dispatchEvent(new Event(WORN));
   };
