@@ -32,7 +32,6 @@ import type { ManagerCreateRequest } from "@repo/features/manager-wire";
 import { AGENT_DEFAULT_CHOICE, MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
-import { SANDBOX_STATUS } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { FOLDER_FALLBACK_PART } from "@repo/wire/ui-messages";
@@ -60,6 +59,7 @@ import {
   type InstallationFixture,
   openGithubUser,
 } from "../../testing/github-app-fake.js";
+import { putAwaySandbox } from "../agent-sandbox-open.js";
 import { startRefusalWords } from "../agent-tools.js";
 import {
   type AgentSessions,
@@ -728,7 +728,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
   );
 
   it.effect(
-    "a cloud agent whose stopped sandbox holds its work, continued into a VM on a Mac, has that work copied from the sandbox to a branch it starts on, since the VM cannot open the sandbox",
+    "a cloud agent whose put-away sandbox holds its work, continued into a VM on a Mac, has that work copied from the sandbox to a branch it starts on, since the VM cannot open the sandbox",
     () =>
       Effect.gen(function* () {
         const { owner, workspaceId } = yield* openConnectedWorkspace;
@@ -753,7 +753,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           { sessionId, agentId: source.id, recordedAt: new Date(0) },
           { provider: SANDBOX_PROVIDER.VERCEL, namespace: "", instanceId: name },
         );
-        sandboxes.stand({ name, status: SANDBOX_STATUS.STOPPED });
+        const standing = sandboxes.stand({ name });
+        yield* putAwaySandbox(sandboxes.service, {
+          name,
+          running: standing.running,
+          session: sessionId,
+        }).pipe(Effect.provide(services));
 
         const continued = yield* startAgent(agentSessions, owner, {
           ...ask,
@@ -764,9 +769,12 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         }).pipe(Effect.provide(services));
 
         const agent = Option.getOrThrow(yield* readAgent(owner, continued.agent.id));
-        const copy = sandboxes.state.commands.find((each) => each.name === name);
-        const pushed = copy?.ask.args?.[3];
-        assert.ok(pushed !== undefined, "the copy ran in the source's stopped sandbox");
+        const pushed = agent.startedFrom?.branch;
+        assert.ok(
+          pushed !== undefined &&
+            sandboxes.state.commands.some((each) => each.ask.args?.[3] === pushed),
+          "the copy ran in the source's saved sandbox",
+        );
         assert.deepEqual(
           [
             agent.machine,
