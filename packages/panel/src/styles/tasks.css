@@ -298,6 +298,18 @@
   }
 }
 
+.page-outline-rail {
+  display: flex;
+  width: var(--page-outline-width);
+  flex: none;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--ui-color-border);
+  background: var(--ui-color-ground);
+  padding: var(--ui-page-inset) var(--ui-space-12);
+}
+
 .page-comments-column {
   position: relative;
   display: flex;

@@ -36,7 +36,7 @@ export interface DescriptionOutlineDoor {
   readonly answer: (jump: ((key: string) => void) | undefined) => void;
 }
 
-const OUTLINE_LABEL = "Sections";
+const OUTLINE_LABEL = "Outline";
 
 const NO_OUTLINE: OutlineState = {
   headings: [],
