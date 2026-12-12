@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_USER, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
@@ -122,6 +122,7 @@ import {
   runnerTook,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
+import { AgentRepositoryCopies } from "../agent-repository-copy.js";
 import { openAgentSandbox, withRecordedSandbox } from "../agent-sandbox-open.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
 import { claimedDeviceAgentLine } from "../device-agent.js";
@@ -684,6 +685,95 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       assert.equal(from, FIXTURE_BASE_SNAPSHOT);
       assert.ok(Option.isNone(kept));
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "holds this deploy's runner",
+      stale: false,
+      garbled: false,
+      exit: 0,
+      unreadable: false,
+      uploads: false,
+    },
+    {
+      name: "holds an older runner",
+      stale: true,
+      garbled: false,
+      exit: 0,
+      unreadable: false,
+      uploads: true,
+    },
+    {
+      name: "answers garbled digests",
+      stale: false,
+      garbled: true,
+      exit: 0,
+      unreadable: false,
+      uploads: true,
+    },
+    {
+      name: "fails its digest read",
+      stale: false,
+      garbled: false,
+      exit: 1,
+      unreadable: false,
+      uploads: true,
+    },
+    {
+      name: "holds this deploy's runner where the agent cannot read it",
+      stale: false,
+      garbled: false,
+      exit: 0,
+      unreadable: true,
+      uploads: true,
+    },
+  ])("a launch on a machine that $name uploads the runner only where it differs", (row) =>
+    Effect.gen(function* () {
+      const api = runnerSandboxApi();
+      const { userId, agent } = yield* openAgent;
+
+      const listed = RUNNER_FILES.map((file) => {
+        const digest = createHash("sha256")
+          .update(
+            row.stale && file.name === RUNNER_UNIT.BUNDLE ? "// last week's runner" : file.contents,
+          )
+          .digest("hex");
+
+        return row.garbled ? `${digest.slice(0, 12)}  ${file.name}` : `${digest}  ${file.name}`;
+      }).join("\n");
+
+      const digestRead = (args: readonly string[]) => args.includes(RUNNER_UNIT.BUNDLE);
+      const asAgent = (args: readonly string[]) => args[args.indexOf("-u") + 1] === "agent";
+
+      api.hooks.runStdout = (args) => (digestRead(args) ? listed : undefined);
+
+      api.hooks.runExit = (args) => {
+        if (!digestRead(args)) return 0;
+
+        return row.unreadable && asAgent(args) ? 1 : row.exit;
+      };
+
+      const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(Effect.provide(services(api)));
+
+      const opened = yield* deliveredOpen(
+        sessions,
+        yield* writtenLine(agent, "Fix the invitations."),
+      );
+
+      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+      const uploaded = api.uploads.flatMap((upload) => [...upload.keys()]);
+
+      const installs = readyingScript(api).includes(
+        "install -o root -g root -m 0444 -t /opt/agent/agent-runner ",
+      );
+
+      assert.deepEqual(
+        [uploaded.includes(`/tmp/agent-runner/${RUNNER_UNIT.BUNDLE}`), installs],
+        [row.uploads, row.uploads],
+      );
+      assert.deepEqual(api.commands[0]?.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
     }),
   );
 
@@ -1946,6 +2036,91 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           ),
           { handed: [ON_LOOPBACK.url, ON_LOOPBACK.token] },
         );
+      }),
+  );
+
+  it.effect(
+    "a second message sent while a new repository agent's sandbox is still cloning starts no runner until the clone is done",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { agent, sessions } = yield* repositoryAgent(api);
+        const cloning = Promise.withResolvers<void>();
+        const cloned = Promise.withResolvers<void>();
+        const startsAtClone: number[] = [];
+
+        api.hooks.onRun = async (env) => {
+          if (!Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) return;
+          startsAtClone.push(api.commands.length);
+          cloning.resolve();
+          await cloned.promise;
+        };
+
+        const first = yield* Effect.forkChild(
+          deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch.")),
+        );
+
+        yield* Effect.promise(() => cloning.promise);
+
+        const second = yield* Effect.forkChild(
+          deliveredOpen(sessions, yield* writtenLine(agent, "And open a pull request.")),
+        );
+
+        yield* TestClock.adjust(Duration.seconds(5));
+
+        assert.equal(api.commands.length, 0);
+
+        cloned.resolve();
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+
+        assert.deepEqual(startsAtClone, [0]);
+        assert.equal(api.runs.filter(isClone).length, 1);
+        assert.ok(api.commands.length > 0);
+      }),
+  );
+
+  it.effect.each([
+    { name: "fails", fails: true },
+    { name: "succeeds", fails: false },
+  ])(
+    "a new repository agent whose clone $name asks for its other repositories' copy only after it",
+    (row) =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const asked: string[] = [];
+
+        const copies = Layer.succeed(AgentRepositoryCopies, {
+          started: (agentId) => Effect.sync(() => asked.push(agentId) > 0),
+        });
+
+        const { agent, sessions } = yield* repositoryAgent(
+          api,
+          relayInstallation(),
+          false,
+          savePlan,
+          copies,
+        );
+
+        const failing = new WeakSet<readonly string[]>();
+
+        api.hooks.onRun = async (env, _command, args) => {
+          if (row.fails && Object.hasOwn(env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL)) {
+            failing.add(args);
+          }
+        };
+
+        api.hooks.runExit = (args) => (failing.has(args) ? 1 : 0);
+
+        const opened = yield* Effect.forkChild(
+          Effect.exit(deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."))),
+        );
+
+        yield* TestClock.adjust(Duration.minutes(10));
+        yield* Fiber.await(opened);
+
+        assert.ok(api.runs.some(isClone));
+        assert.deepEqual(asked, row.fails ? [] : [agent.id]);
       }),
   );
 

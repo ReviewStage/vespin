@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   AGENT_USER,
   AGY_FOLDER,
@@ -33,6 +33,7 @@ import {
   type CloudSetupScript,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
+  type CommandRun,
   type OpenedSandbox,
   SANDBOX_CAPABILITY,
   SANDBOX_STATUS,
@@ -76,7 +77,7 @@ import {
   settledSandboxName,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
-import { AgentImage, type AgentSnapshotSource } from "../coder-host/agent-image.js";
+import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
   type AgentRepositoryRead,
@@ -247,12 +248,31 @@ const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not b
 
 const READIED_MARK = "/var/lib/vespin/readied";
 
-function readyScript(): string {
+const RUNNER_DIGEST_LINE = /^([0-9a-f]{64}) [ *](.+)$/u;
+
+function runnerStanding(files: readonly ImageFile[], listed: CommandRun): boolean {
+  if (listed.exitCode !== 0 || files.length === 0) return false;
+  const standing = new Map<string, string>();
+
+  for (const line of listed.stdout.split("\n")) {
+    const found = RUNNER_DIGEST_LINE.exec(line.trim());
+
+    if (found?.[1] !== undefined && found[2] !== undefined) standing.set(found[2], found[1]);
+  }
+
+  return files.every(
+    (file) => standing.get(file.name) === createHash("sha256").update(file.contents).digest("hex"),
+  );
+}
+
+function readyScript(uploaded: boolean): string {
   return [
     "set -euo pipefail",
     LINK_TOOLS_DIRECTORY,
     JOIN_DOCKER_GROUP,
-    `install -o root -g root -m 0444 -t ${RUNNER_DIRECTORY} ${RUNNER_UPLOADS.join(" ")}`,
+    ...(uploaded
+      ? [`install -o root -g root -m 0444 -t ${RUNNER_DIRECTORY} ${RUNNER_UPLOADS.join(" ")}`]
+      : []),
     `rm -rf ${RUNNER_UPLOAD}`,
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
     ...sharedCheckout(CODER.CHECKOUT_PATH),
@@ -1012,25 +1032,35 @@ export function sandboxMachine(
 
       const opened = runningOf(sandbox);
 
-      if (created) {
-        yield* recordedSandboxBooting(agent.id, opened.name);
+      if (created) yield* recordedSandboxBooting(agent.id, opened.name);
 
-        yield* (
-          checkout === undefined
-            ? workspaceHanded(opened)
-            : checkedOutIn(context, later, checkout, attempt, opened).pipe(
-                launchStepTimed(LAUNCH_STEP.CHECKOUT),
-              )
-        ).pipe(Effect.tapError(() => setUpFailedDeleted(opened.name)));
-      }
-
-      yield* recordedSandboxOpen(
+      const recordedOpen = recordedSandboxOpen(
         agent.id,
         opened.name,
         created && attempt.from !== CREATED_FROM.SAVED,
       );
 
-      return { ...opened, created, from: attempt.from };
+      if (!created || checkout === undefined) {
+        if (created) {
+          yield* workspaceHanded(opened).pipe(
+            Effect.tapError(() => setUpFailedDeleted(opened.name)),
+          );
+        }
+
+        yield* recordedOpen;
+
+        return { ...opened, created, from: attempt.from, checkedOut: Effect.void };
+      }
+
+      const checkedOut = checkedOutIn(context, later, checkout, attempt, opened).pipe(
+        launchStepTimed(LAUNCH_STEP.CHECKOUT),
+        Effect.tapError(() => setUpFailedDeleted(opened.name)),
+        Effect.andThen(recordedOpen),
+        Effect.provideService(Sandbox, api),
+        Effect.provideContext(context),
+      );
+
+      return { ...opened, created, from: attempt.from, checkedOut };
     });
 
   const openedFromFirst = (
@@ -1223,7 +1253,7 @@ export function sandboxMachine(
             ),
           );
 
-          const [{ name, running, created, from }, [plan, beside]] = yield* Effect.all(
+          const [{ name, running, created, from, checkedOut }, [plan, beside]] = yield* Effect.all(
             [
               openedCheckout(
                 agent,
@@ -1236,18 +1266,25 @@ export function sandboxMachine(
             { concurrency: "unbounded" },
           );
 
-          if (created) {
-            yield* agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
-              launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
-            );
-          }
+          const copyContext = yield* Effect.context<DatabaseServices | Sandbox>();
+
+          const copyStarted = created
+            ? agentRepositoryCopyStarted(agent.id, agent.userId, ask.session).pipe(
+                launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
+                Effect.provideContext(copyContext),
+              )
+            : Effect.void;
 
           const repositorySandbox = checkoutIn({ name, running });
 
-          const finishCheckout = Effect.flatMap(plan, (read) =>
-            read === undefined
-              ? openWorkingFolder(repositorySandbox)
-              : finishCheckoutWith(repositorySandbox, read),
+          const finishCheckout = checkedOut.pipe(
+            Effect.andThen(copyStarted),
+            Effect.andThen(plan),
+            Effect.flatMap((read) =>
+              read === undefined
+                ? openWorkingFolder(repositorySandbox)
+                : finishCheckoutWith(repositorySandbox, read),
+            ),
           );
 
           yield* launching;
@@ -1336,6 +1373,19 @@ export function sandboxMachine(
       Effect.gen(function* () {
         const uploaded = Effect.gen(function* () {
           const runner = yield* Effect.flatMap(AgentImage, (agentImage) => agentImage.runner);
+
+          const standing = yield* api
+            .run(place, {
+              command: "sudo",
+              args: ["-n", "-u", AGENT_USER, "sha256sum", "--", ...runner.map((file) => file.name)],
+              cwd: RUNNER_DIRECTORY,
+            })
+            .pipe(
+              Effect.map((listed) => runnerStanding(runner, listed)),
+              Effect.orElseSucceed(() => false),
+            );
+
+          if (standing) return false;
           yield* api.writeFiles(
             place,
             runner.map((file) => ({
@@ -1344,18 +1394,19 @@ export function sandboxMachine(
               mode: RUNNER_UPLOAD_MODE,
             })),
           );
+
+          return true;
         }).pipe(launchStepTimed(LAUNCH_STEP.RUNNER_UPLOAD), Effect.withSpan("web/uploadRunner"));
 
         const started = Effect.gen(function* () {
-          yield* Effect.all([launch.started ?? Effect.void, uploaded], {
+          const [, wrote] = yield* Effect.all([launch.started ?? Effect.void, uploaded], {
             concurrency: "unbounded",
-            discard: true,
           });
 
           yield* api
             .run(place, {
               command: "sudo",
-              args: ["-n", "bash", "-c", readyScript()],
+              args: ["-n", "bash", "-c", readyScript(wrote)],
             })
             .pipe(
               Effect.flatMap((readied) =>
