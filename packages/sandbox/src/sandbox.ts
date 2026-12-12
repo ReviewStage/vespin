@@ -96,23 +96,6 @@ function loggedIfUnconfirmed<R>(
   );
 }
 
-function sameSandbox(one: ListedSandbox, other: ListedSandbox): boolean {
-  return one.createdAt === other.createdAt && one.running === other.running;
-}
-
-export const deletedIfStill = (read: ListedSandbox) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const now = yield* sandbox.get(read.name);
-
-    if (now === undefined) return true;
-
-    if (!sameSandbox(now, read)) return false;
-    yield* sandbox.delete(read.name);
-
-    return true;
-  });
-
 export const touchSandbox = (name: string, until?: number): Effect.Effect<void, never, Sandbox> =>
   loggedIfUnconfirmed(
     Effect.flatMap(Sandbox, (sandbox) =>
