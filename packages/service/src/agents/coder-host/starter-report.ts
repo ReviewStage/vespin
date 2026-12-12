@@ -1,5 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { type Agent, readAgent, readAgentOfConversation } from "@repo/database/models/agent-store";
+import { type Agent, readAgent } from "@repo/database/models/agent-store";
 import { agentWakeupBooked } from "@repo/database/models/agent-wakeups";
 import {
   readMessageByClientId,
@@ -141,10 +141,10 @@ const starterOf = (agent: Agent) =>
 export function reportToStarter(
   sessionsFor: SessionsForAccount,
   turn: SettledAgentTurn,
+  agent: Option.Option<Agent>,
 ): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox> {
   return Effect.gen(function* () {
     if (turn.status !== TURN_STATUS.FAILED && turn.status !== TURN_STATUS.SETTLED) return;
-    const agent = yield* readAgentOfConversation(turn.userId, turn.conversationId);
 
     if (Option.isNone(agent)) return;
     const starter = yield* starterOf(agent.value);

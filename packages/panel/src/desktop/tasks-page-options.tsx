@@ -209,7 +209,11 @@ function creatorFor(
   if (member !== undefined) return memberActor(member, reader.readerId);
   const named = tasks.find((task) => task.createdBy?.userId === creatorId);
 
-  return creatorActor(named ?? { ownerId: creatorId }, reader, undefined);
+  return creatorActor(
+    { createdBy: named?.createdBy, ownerId: named?.ownerId ?? creatorId },
+    reader,
+    undefined,
+  );
 }
 
 export function creatorWords(

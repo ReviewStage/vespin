@@ -574,7 +574,12 @@ function hostChannel({ context, keys }: HostSandboxNeeds) {
           }),
         );
 
-        return yield* Effect.fail(unavailable(call, SAID.FAILED));
+        return yield* Effect.fail(
+          unavailable(
+            call,
+            read.code === undefined ? SAID.FAILED : `${SAID.FAILED} (${read.code})`,
+          ),
+        );
       }
 
       if (!answered(read.answer, kind)) return yield* Effect.fail(unavailable(call, SAID.AMISS));

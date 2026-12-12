@@ -25,6 +25,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
+import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { clearOf, useColors } from "./tokens/colors.js";
@@ -137,15 +138,21 @@ export function BarHead({
   readonly children: ReactNode;
   readonly inPlace?: boolean | undefined;
 }) {
+  const body = (
+    <HostedRoomInset inset={BAR_HEAD_INSET.leading}>
+      <HostedRoomInset inset={BAR_HEAD_INSET.trailing}>{children}</HostedRoomInset>
+    </HostedRoomInset>
+  );
+
   if (!inPlace) {
     return (
       <VStack alignment="leading" modifiers={[padding(BAR_HEAD_INSET)]}>
-        {children}
+        {body}
       </VStack>
     );
   }
 
-  return <ScrolledHead>{children}</ScrolledHead>;
+  return <ScrolledHead>{body}</ScrolledHead>;
 }
 
 function ScrolledHead({ children }: { readonly children: ReactNode }) {

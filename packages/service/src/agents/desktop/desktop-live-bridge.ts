@@ -180,6 +180,7 @@ const acked = () => {
 const answers = {
   "Target.getTargets": () => ({ targetInfos: [{ targetId: target, type: "page", url: "", title: "" }] }),
   "Target.attachToTarget": () => ({ sessionId: target }),
+  "Target.activateTarget": () => ({}),
   "Target.setDiscoverTargets": () => ({}),
   "Target.detachFromTarget": () => ({}),
   "Page.enable": () => ({}),

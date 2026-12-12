@@ -110,8 +110,6 @@ const COMPOSER_IN_PLACE_ROOM_CLASS =
 
 export const COMPOSER_DOCK_CLASS = "px-ui-16 pt-0 pb-row-inset";
 
-export const LOG_OVER_COMPOSER_CLASS = "agent-log-over-composer";
-
 export function ComposerCard({
   children,
   inPlace = false,

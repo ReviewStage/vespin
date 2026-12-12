@@ -1,5 +1,5 @@
-import { githubUserAvatarUrl } from "@repo/features/account-picture";
-import type { GitHubPerson } from "@repo/features/agent-wire";
+import { githubUserAvatarUrl, slackAvatarUrl } from "@repo/features/account-picture";
+import type { FromMessage, GitHubPerson } from "@repo/features/agent-wire";
 import type { AutomationFiring, AutomationTrigger } from "@repo/features/automation-wire";
 import { githubLoginName, isBotLogin } from "@repo/features/github-login";
 import type { ManagerFace } from "@repo/features/manager-face";
@@ -218,15 +218,61 @@ export function accountActor(account: {
   return pictureUrl === undefined ? person : { ...person, pictureUrl };
 }
 
+export function slackPersonActor(author: {
+  readonly name: string;
+  readonly picture?: string | undefined;
+}): Actor {
+  const pictureUrl = slackAvatarUrl(author.picture);
+
+  return {
+    kind: ACTOR_KIND.SOMEONE,
+    reason: SOMEONE_REASON.UNNAMED,
+    name: author.name,
+    ...(pictureUrl === undefined ? undefined : { pictureUrl }),
+  };
+}
+
 export function creatorActor(
   task: {
     readonly createdBy?: DescriptionEditor | undefined;
     readonly ownerId?: string | undefined;
+    readonly fromMessage?: Pick<FromMessage, "requesterUserId" | "slackAuthor"> | undefined;
   },
   reader: EditReader,
   account: PersonActor | undefined,
 ): Actor {
-  const { createdBy, ownerId } = task;
+  const { createdBy, ownerId, fromMessage } = task;
+
+  if (fromMessage?.slackAuthor !== undefined) {
+    return slackPersonActor(fromMessage.slackAuthor);
+  }
+
+  const requesterId = fromMessage?.requesterUserId;
+
+  if (requesterId !== undefined) {
+    const member = reader.members?.find((each) => each.userId === requesterId);
+
+    if (member !== undefined) return memberActor(member, reader.readerId);
+
+    if (requesterId === reader.readerId && account !== undefined) return account;
+
+    const former = reader.former?.find((each) => each.userId === requesterId);
+
+    if (former !== undefined) {
+      return personActor(
+        { userId: requesterId, name: former.name },
+        reader.members,
+        reader.readerId,
+        reader.former,
+      );
+    }
+
+    if (createdBy?.userId === requesterId) {
+      return personActor(createdBy, reader.members, reader.readerId, reader.former);
+    }
+
+    return { kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, userId: requesterId };
+  }
 
   if (createdBy === undefined && ownerId === undefined) return DELETED_ACCOUNT_ACTOR;
 

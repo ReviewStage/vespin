@@ -67,6 +67,7 @@ import {
   type ViewedThread,
 } from "./inbox-feed.js";
 import { useInboxHandOff } from "./inbox-hand-off.js";
+import { useChiefOfStaffChip } from "./inbox-priority.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -177,10 +178,12 @@ function OrderBar({
   order,
   onOrder,
   rankedAt,
+  chief,
 }: {
   order: PriorityOrder;
   onOrder: (order: PriorityOrder) => void;
   rankedAt: number | undefined;
+  chief: ReactNode;
 }): React.JSX.Element {
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-icon-gap">
@@ -209,8 +212,7 @@ function OrderBar({
             PRIORITY_WORDS.NOT_RANKED
           ) : (
             <>
-              {PRIORITY_WORDS.RANKED} <Time at={rankedAt} look={TIME_LOOK.AGO} /> ·{" "}
-              {PRIORITY_WORDS.HOLDS}
+              {PRIORITY_WORDS.RANKED_BY} {chief} <Time at={rankedAt} look={TIME_LOOK.AGO} />
             </>
           )}
         </QuietWords>
@@ -270,6 +272,7 @@ function FocusDeck({
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
   const handOff = useInboxHandOff();
+  const chief = useChiefOfStaffChip(tasks, agents.models);
   const ranking = order === PRIORITY_ORDER.PRIORITY;
 
   const doors: CardDoors = useMemo(
@@ -453,7 +456,14 @@ function FocusDeck({
             [CARD_FLING.ON]: { label: FOCUS_WORDS.DONE, onFling: () => done(acting) },
           }}
           holdsKeys={() => shown && holds()}
-          lead={<OrderBar order={order} onOrder={onOrder} rankedAt={opened?.snapshot.rankedAt} />}
+          lead={
+            <OrderBar
+              order={order}
+              onOrder={onOrder}
+              rankedAt={opened?.snapshot.rankedAt}
+              chief={chief}
+            />
+          }
         >
           <ReplayMask>
             <InboxFocusCard

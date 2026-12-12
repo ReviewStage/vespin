@@ -99,6 +99,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useAgentBox } from "../agents/agent-box.js";
 import { useFollowedAgent, useShownAgent, useUnarchive } from "../agents/use-agent.js";
 import type { AnswerEditing } from "../agents/use-agent-composer.js";
+import { composerDraftSync } from "../composer-draft-sync.js";
 import { messageFiles } from "../inbox/message-files.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
 import type { InboxThreadHeld, ThreadFiles } from "../inbox/use-inbox.js";
@@ -810,6 +811,8 @@ export function ThreadComposer({
         ? { workspaceId: place.workspaceId }
         : { workspaceId: place.workspaceId, repository: place.repository },
     PRODUCT_KEY_SURFACE.INBOX_ASK,
+    undefined,
+    () => composerDraftSync.flushInboxDraft(item.id),
   );
 
   const asks = askInThread !== true && controlsStand(item) && !asNew;

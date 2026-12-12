@@ -1,4 +1,4 @@
-import { SCROLL_GUTTER, ScrollArea, TIME_LOOK, Time } from "@repo/ui";
+import { SCROLL_GUTTER, ScrollArea, SlackThreadMark, TIME_LOOK, Time } from "@repo/ui";
 import type { Actor } from "@repo/ui/actor-model";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import type { ReactNode } from "react";
@@ -33,6 +33,7 @@ export function DocumentScroll({
 export function DocumentByline({
   creator,
   maker,
+  slack,
   createdAt,
   now,
   edited,
@@ -40,7 +41,8 @@ export function DocumentByline({
   end,
 }: {
   creator: Actor | undefined;
-  maker?: { readonly actor: Actor; readonly fromTask?: string | undefined } | undefined;
+  maker?: { readonly actor: Actor } | undefined;
+  slack?: boolean | undefined;
   createdAt: number;
   now: number;
   edited?: ReactNode;
@@ -65,17 +67,15 @@ export function DocumentByline({
               <ActorRef actor={creator} sentence />
             </ReplayMask>
           )}
+          {slack === true ? (
+            <>
+              {" "}
+              <SlackThreadMark />
+            </>
+          ) : null}
           {" · "}
           <Time at={createdAt} now={now} look={TIME_LOOK.AGO} />
         </span>
-        {maker?.fromTask === undefined ? null : (
-          <>
-            {" "}
-            <span className="actor-line description-byline-from">
-              From <ReplayMask>{maker.fromTask}</ReplayMask>
-            </span>
-          </>
-        )}
         {edited === undefined ? null : (
           <>
             {" "}

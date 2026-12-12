@@ -27,8 +27,7 @@ import {
   BUTTON_SIZE,
   Button,
   Checkbox,
-  DISCLOSURE_FILL,
-  DisclosureFrame,
+  cssCustomProperties,
   DownloadIcon,
   EmptyState,
   ERROR_STATE_PLACEMENT,
@@ -43,7 +42,6 @@ import {
   PaneBar,
   type PaneBarMenu,
   type ScrollOverscroll,
-  Skeleton,
   SkeletonRegion,
   Stack,
   TabNotice,
@@ -70,6 +68,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { DIFF_LIST, diffLineHeight } from "../code-type.js";
 import { useDraft } from "../composer-drafts.js";
 import { useCopyToast } from "../copy-feedback.js";
 import type { MenuAction } from "../desktop/action-menu.js";
@@ -99,6 +98,7 @@ import { agentTurnChangesQueryOptions, pullRequestChangesQueryOptions } from "./
 import {
   type ChangesList,
   FileHead,
+  FileHeadSkeleton,
   FOLD_CHORD,
   LIST_WORDS,
   useChangesList,
@@ -184,24 +184,33 @@ const CHANGES_MENU_WORDS = {
 
 function useChangesMenu({
   pullRequest,
+  reading,
 }: {
   pullRequest: {
     readonly url: string;
     readonly truncated: boolean;
     readonly files: readonly AgentChangedFile[];
   } | null;
+  reading: boolean;
 }): PaneBarMenu | undefined {
   const copyWithToast = useCopyToast();
   const saveText = useSaveText();
 
-  if (pullRequest === null) return undefined;
-  const patch = pullRequest.truncated ? undefined : pullRequestPatch(treeOrder(pullRequest.files));
+  if (pullRequest === null && !reading) return undefined;
 
-  const why = pullRequest.truncated
-    ? CHANGES_MENU_WORDS.TRUNCATED
-    : patch === undefined
-      ? CHANGES_MENU_WORDS.NO_PATCH
-      : undefined;
+  const patch =
+    pullRequest === null || pullRequest.truncated
+      ? undefined
+      : pullRequestPatch(treeOrder(pullRequest.files));
+
+  const why =
+    pullRequest === null
+      ? CHANGES_WORDS.READING
+      : pullRequest.truncated
+        ? CHANGES_MENU_WORDS.TRUNCATED
+        : patch === undefined
+          ? CHANGES_MENU_WORDS.NO_PATCH
+          : undefined;
 
   return {
     thing: "Files changed",
@@ -222,7 +231,7 @@ function useChangesMenu({
           detail: why,
           disabled: patch === undefined,
           onSelect: () => {
-            if (patch !== undefined) {
+            if (patch !== undefined && pullRequest !== null) {
               void saveText(pullRequestPatchName(pullRequest.url), patch);
             }
           },
@@ -1550,12 +1559,23 @@ export interface ChangesBarHost {
   readonly view: HTMLElement | null;
 }
 
-const CHANGES_SKELETON_FOLD = "var(--ui-space-16)";
+const CHANGES_SKELETON = { UNKNOWN: 2, MOST: 8 } as const;
 
 const CHANGES_SKELETON_FILES = [
-  { path: "44%", lines: CODE_LINE_WIDTHS.slice(0, 6) },
-  { path: "32%", lines: CODE_LINE_WIDTHS.slice(5) },
+  { path: "28%", lines: CODE_LINE_WIDTHS.slice(0, 6) },
+  { path: "20%", lines: CODE_LINE_WIDTHS.slice(5) },
+  { path: "34%", lines: CODE_LINE_WIDTHS.slice(2, 8) },
 ] as const;
+
+function cycled<Item>(items: readonly Item[], count: number): readonly Item[] {
+  return Array.from({ length: Math.ceil(count / items.length) }, () => items)
+    .flat()
+    .slice(0, count);
+}
+
+function changesSkeletonCount(known: number | undefined): number {
+  return Math.min(Math.max(known ?? CHANGES_SKELETON.UNKNOWN, 1), CHANGES_SKELETON.MOST);
+}
 
 export function ChangesSkeleton({
   label,
@@ -1564,7 +1584,7 @@ export function ChangesSkeleton({
   label?: string | undefined;
   bar: boolean;
 }): React.JSX.Element {
-  const files = <ChangedFilesSkeleton />;
+  const files = <ChangedFilesSkeleton count={CHANGES_SKELETON.UNKNOWN} />;
 
   return (
     <Fill className="file-view">
@@ -1580,24 +1600,46 @@ export function ChangesSkeleton({
   );
 }
 
-function ChangedFilesSkeleton(): React.JSX.Element {
-  return (
-    <div className="changes-skeleton">
-      {CHANGES_SKELETON_FILES.map(({ path, lines }) => (
-        <div key={path} className="changes-skeleton-file">
+function ChangedFilesSkeleton({
+  count,
+  label,
+  boxRef,
+}: {
+  count: number;
+  label?: string | undefined;
+  boxRef?: ((element: HTMLDivElement | null) => void) | undefined;
+}): React.JSX.Element {
+  const look = useDiffLook(false);
+
+  const cards = (
+    <div
+      className="changes-skeleton"
+      style={cssCustomProperties({
+        "--changes-skeleton-gap": `${DIFF_LIST.FILE_GAP}px`,
+        "--changes-skeleton-head": `${DIFF_LIST.HEADER_HEIGHT}px`,
+        "--changes-skeleton-line": `${diffLineHeight(look)}px`,
+        "--changes-skeleton-font": `${look.fontSize}px`,
+      })}
+    >
+      {cycled(CHANGES_SKELETON_FILES, count).map(({ path, lines }, at) => (
+        <div key={at} className="changes-skeleton-file">
           <div className="changes-skeleton-head">
-            <DisclosureFrame
-              fill={DISCLOSURE_FILL.ACTIONS}
-              lead={<Skeleton width={CHANGES_SKELETON_FOLD} />}
-              actions={<Skeleton width={path} />}
-            >
-              {null}
-            </DisclosureFrame>
+            <FileHeadSkeleton path={path} />
           </div>
           <CodeLinesSkeleton widths={lines} />
         </div>
       ))}
     </div>
+  );
+
+  return label === undefined ? (
+    cards
+  ) : (
+    <Fill className="changes-skeleton-list" ref={boxRef}>
+      <SkeletonRegion label={label} delay>
+        {cards}
+      </SkeletonRegion>
+    </Fill>
   );
 }
 
@@ -1614,6 +1656,7 @@ export function AgentChangesTab({
   fileReveal,
   overscroll,
   host,
+  fileCount,
 }: {
   source: PullRequestSource;
   shown: boolean;
@@ -1627,6 +1670,7 @@ export function AgentChangesTab({
   fileReveal?: FileReveal | undefined;
   overscroll?: ScrollOverscroll | undefined;
   host?: ChangesBarHost | undefined;
+  fileCount?: number | undefined;
 }): React.JSX.Element {
   const { answer, refreshFailed, out, ask, pullRequest, viewedFiles } = reads;
   const room = usePaneRoom(tree, host?.view);
@@ -1709,14 +1753,15 @@ export function AgentChangesTab({
     threads?.refresh?.();
   };
 
-  const changesMenu = useChangesMenu({ pullRequest });
+  const reading = answer === undefined || (out && "failure" in answer);
+  const changesMenu = useChangesMenu({ pullRequest, reading });
   const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.DIFF, roomy });
   const phone = usePhoneRoom();
   useTabActions(
     phone &&
       shown &&
-      pullRequest?.url !== undefined &&
-      shownFileOf(changed.files, list.current) !== undefined
+      (reading ||
+        (pullRequest?.url !== undefined && shownFileOf(changed.files, list.current) !== undefined))
       ? host === undefined
         ? [
             [paneToggleAction(room), settings.action, foldAllAction(list)],
@@ -1741,38 +1786,18 @@ export function AgentChangesTab({
     if (revealGone && standing !== undefined) standing.onGone(standing.ask);
   }, [revealGone, revealAsk]);
 
-  if (answer === undefined || (out && "failure" in answer)) {
-    return <ChangesSkeleton label={CHANGES_WORDS.READING} bar={!phone && host === undefined} />;
-  }
+  const treeFrame = {
+    label: "Changed files",
+    over: room.docked ? undefined : room.over,
+    narrow: room.narrow,
+    pane: room.beside.pane,
+    width: tree.width?.width,
+    edge,
+  };
 
-  const unkept = refreshFailed && !out && (pullRequest === null || shownFile === undefined);
+  const search = { query: list.query, onQuery: list.onQuery };
 
-  if ("failure" in answer || unkept) {
-    return (
-      <ErrorState
-        failure={failureShown({
-          surface: FAILURE_SURFACE.AGENT_CHANGES_READ,
-          cause: "failure" in answer ? answer : FAILURE_CONDITION.UNREAD,
-        })}
-        onRetry={refresh}
-        placement={ERROR_STATE_PLACEMENT.CENTERED}
-      >
-        {CHANGES_WORDS.FAILED}
-      </ErrorState>
-    );
-  }
-
-  if (pullRequest === null) {
-    return (
-      <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHANGES_WORDS.NO_PULL_REQUEST}</EmptyState>
-    );
-  }
-
-  if (shownFile === undefined) {
-    return <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHANGES_WORDS.EMPTY}</EmptyState>;
-  }
-
-  return (
+  const frame = (notices: ReactNode, body: ReactNode, current: string | undefined) => (
     <Fill
       className="file-view"
       {...room.root}
@@ -1808,6 +1833,72 @@ export function AgentChangesTab({
           tree={room.toggles}
         />
       )}
+      {notices}
+      <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...room.body}>
+        {body}
+        {tree.open || host !== undefined ? null : (
+          <ChangesStrip
+            files={changed.ordered}
+            current={current}
+            viewed={list.viewed}
+            peek={room.strip}
+          />
+        )}
+      </Fill>
+      <FilesChangedKeysSheet open={shown && list.keysShown} onDismiss={hideKeys} />
+    </Fill>
+  );
+
+  if (reading) {
+    const count = changesSkeletonCount(files?.length ?? fileCount);
+
+    return frame(
+      null,
+      <>
+        <ChangedFilesSkeleton label={CHANGES_WORDS.READING} count={count} boxRef={setDiffBox} />
+        <FileTreePane
+          {...treeFrame}
+          file={shownFile?.path ?? ""}
+          only={changed.paths}
+          listFolder={changed.folders}
+          search={search}
+          onOpen={choose}
+          reading={count}
+        />
+      </>,
+      undefined,
+    );
+  }
+
+  const unkept = refreshFailed && !out && (pullRequest === null || shownFile === undefined);
+
+  if ("failure" in answer || unkept) {
+    return (
+      <ErrorState
+        failure={failureShown({
+          surface: FAILURE_SURFACE.AGENT_CHANGES_READ,
+          cause: "failure" in answer ? answer : FAILURE_CONDITION.UNREAD,
+        })}
+        onRetry={refresh}
+        placement={ERROR_STATE_PLACEMENT.CENTERED}
+      >
+        {CHANGES_WORDS.FAILED}
+      </ErrorState>
+    );
+  }
+
+  if (pullRequest === null) {
+    return (
+      <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHANGES_WORDS.NO_PULL_REQUEST}</EmptyState>
+    );
+  }
+
+  if (shownFile === undefined) {
+    return <EmptyState icon={<GLYPH.PULL_REQUEST_CHANGES />}>{CHANGES_WORDS.EMPTY}</EmptyState>;
+  }
+
+  return frame(
+    <>
       <PullRequestWriteNote writes={viewedFiles} />
       {refreshFailed && !out ? (
         <ErrorState failure={unreadShown(FAILURE_SURFACE.AGENT_CHANGES_REFRESH)} onRetry={refresh}>
@@ -1819,50 +1910,37 @@ export function AgentChangesTab({
           <p>{CHANGES_WORDS.TRUNCATED}</p>
         </TabNotice>
       ) : null}
-      <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...room.body}>
-        <FilesList
-          list={list}
-          threads={threads}
-          images={images}
-          commenting={commenting}
-          texts={texts}
-          filterShown={room.drawn}
-          roomy={roomy}
-          boxRef={setDiffBox}
-          reveal={
-            reveal === undefined || revealFile === undefined
-              ? undefined
-              : { ...reveal, file: revealFile }
-          }
-          flash={flash}
-          overscroll={overscroll}
-        />
-        <FileTreePane
-          file={shownFile.path}
-          only={changed.paths}
-          marks={marks}
-          label="Changed files"
-          listFolder={changed.folders}
-          search={{ query: list.query, onQuery: list.onQuery }}
-          onOpen={choose}
-          onViewed={list.markViewed}
-          over={room.docked ? undefined : room.over}
-          narrow={room.narrow}
-          pane={room.beside.pane}
-          width={tree.width?.width}
-          edge={edge}
-        />
-        {tree.open || host !== undefined ? null : (
-          <ChangesStrip
-            files={changed.ordered}
-            current={shownFile.path}
-            viewed={list.viewed}
-            peek={room.strip}
-          />
-        )}
-      </Fill>
-      <FilesChangedKeysSheet open={shown && list.keysShown} onDismiss={hideKeys} />
-    </Fill>
+    </>,
+    <>
+      <FilesList
+        list={list}
+        threads={threads}
+        images={images}
+        commenting={commenting}
+        texts={texts}
+        filterShown={room.drawn}
+        roomy={roomy}
+        boxRef={setDiffBox}
+        reveal={
+          reveal === undefined || revealFile === undefined
+            ? undefined
+            : { ...reveal, file: revealFile }
+        }
+        flash={flash}
+        overscroll={overscroll}
+      />
+      <FileTreePane
+        {...treeFrame}
+        file={shownFile.path}
+        only={changed.paths}
+        marks={marks}
+        listFolder={changed.folders}
+        search={search}
+        onOpen={choose}
+        onViewed={list.markViewed}
+      />
+    </>,
+    shownFile.path,
   );
 }
 

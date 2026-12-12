@@ -70,6 +70,7 @@ export const BROWSER_TOOL = {
     "call pass that name to go on in it. To show the developer a flow, record it: record " +
     "starts a video of what " +
     `the browser shows, your pointer drawn on it, up to ${BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS} seconds and across calls, ` +
+    'mark annotates the running recording with a chapter (kind "chapter", text) or step (kind "step", text, optional note), ' +
     "and stop_recording, with a caption, keeps it in your transcript; stop it before your turn " +
     "ends, or it is lost. Its answer names the video's path in your sandbox until your next " +
     "recording, by which you can post it to a thread. While the developer drives a tab, actions on " +
@@ -414,6 +415,18 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
 
       return BROWSER_AGENT_LIMITS.RECORDING_MAX_SECONDS;
     }),
+    mark: (mark) =>
+      Effect.gen(function* () {
+        const browser = yield* AgentBrowser;
+
+        const marked = yield* browser
+          .markRecording(call.browserSession, mark)
+          .pipe(Effect.mapError(unreachable));
+
+        if (!marked.ok) return yield* Effect.fail(RECORDING_REFUSAL[marked.reason]);
+
+        return marked.mark;
+      }),
     stop: (caption) =>
       Effect.gen(function* () {
         const browser = yield* AgentBrowser;
@@ -442,6 +455,7 @@ function sandboxRecorder(call: BrowserCall): BrowserRecorder<AgentBrowser | Data
             contentType: CONVERSATION_MEDIA_TYPE.WEBM,
             ...dimensions,
             stored: read.stored,
+            marks: read.marks,
           },
           { seconds: read.seconds, caption, path: read.path },
         );

@@ -280,7 +280,7 @@ import {
   type FirstHeld,
 } from "./agent-boot-line.js";
 import { type AgentBox, useAgentBox } from "./agent-box.js";
-import { COMPOSER_DOCK_CLASS, LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
+import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
 import { AgentEndRow, useTurnEndSaid } from "./agent-end-row.js";
 import { useForwardToast } from "./agent-forward.js";
@@ -368,6 +368,7 @@ import {
 import { RewindProvider, useEditingMessageId, useMessageEdit } from "./rewind-action.js";
 import { type SentLine as RailSentLine, sentLineOf } from "./sent-lines.js";
 import { MentionedServers, SentToAgent } from "./server-card.js";
+import { SetupCallCard } from "./setup-call-card.js";
 import { ShownPage } from "./shown-page.js";
 import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
 import type { SkillSource } from "./skill-picker.js";
@@ -688,6 +689,7 @@ export function ToolCallView({
       )}
       <ComputerPermissionNote tool={part.tool} output={part.output} />
       <MachineCallCard tool={part.tool} output={part.output} />
+      <SetupCallCard tool={part.tool} input={part.input} output={part.output} />
       <SentReactions part={part} />
       {part.outOfMemory === undefined ? null : <OutOfMemoryOffer outOfMemory={part.outOfMemory} />}
       {limit === undefined ? null : (
@@ -2401,7 +2403,6 @@ function AgentTranscriptView({
   gaps,
   onGap,
   fromStart,
-  overComposer = false,
   overEnd,
   earlierOmitted = false,
   briefTitle,
@@ -2451,7 +2452,6 @@ function AgentTranscriptView({
   gaps?: readonly AppTranscriptGap[] | undefined;
   onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
-  overComposer?: boolean;
   overEnd?: number | undefined;
   earlierOmitted?: boolean;
   briefTitle?: string | undefined;
@@ -2716,10 +2716,7 @@ function AgentTranscriptView({
               overEnd={overEnd}
             >
               {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
-              <ConversationContent
-                className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}
-                streams
-              >
+              <ConversationContent streams>
                 <ConversationRows
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
@@ -2841,7 +2838,7 @@ function AgentTranscriptView({
         : lead.startingLine;
 
     return (
-      <ConversationLead className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}>
+      <ConversationLead>
         {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
         {endTrail}
       </ConversationLead>
@@ -3340,7 +3337,6 @@ function AgentTabView({
                                   gaps={transcript.gaps}
                                   onGap={transcript.readGap}
                                   fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                  overComposer
                                   overEnd={appsRoom}
                                   bringIn={bringIn}
                                   approvals={mode === undefined ? undefined : approvals}

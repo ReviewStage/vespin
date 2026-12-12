@@ -92,6 +92,7 @@ import type { BlobStoreFailure } from "../../storage/blob-store.js";
 import { type AnswerReach, agentAnswerReach, answerableAgents } from "../answer-reach.js";
 import { placeholderLinksWords } from "../link-rule.js";
 import { taskIdOfInput } from "../task-ref.js";
+import type { WorkCause } from "./from-message.js";
 import {
   type InboxSandboxDoor,
   type SandboxImageRefusals,
@@ -125,38 +126,30 @@ function threadReachWords(slackOn: boolean): string {
 
 export function askWords(words: string): string {
   return (
-    "ask ends the message with what it asks: " +
-    `decide (two to ${INBOX_BOUNDS.MAX_OPTIONS} options, each a short label and an optional detail, and the label you recommend; multiple lets them pick several, and recommended then takes a list; ` +
-    `between designs or variants, give each option its own media, at most ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}, ` +
-    "as {path, caption} for a file in your sandbox, {page, version} for a page you showed with show_page, or {url, label} for an https address such as a preview, " +
-    `at most ${INBOX_BOUNDS.MAX_ASK_MEDIA} across the options with the ${words}'s pictures; ` +
-    `an option's media shows that option alone and is never drawn in ${words} as well, so name a page that compares them all in ${words} by its mention; ` +
-    `options with media also offer "${NONE_OF_THESE}", which you never offer yourself, and that answer reaches you as "Chose ${NONE_OF_THESE.toLowerCase()}."; ` +
-    "for a go-ahead on one step, two short options such as Approve and Request changes), " +
-    "do (a to-do only they can do by hand, such as changing a GitHub setting, adding a secret, or testing what you could not; " +
-    "its steps say exactly what to do, a command in a fenced block after the words saying where to run it), " +
-    "or answer (typed fields, text, number, select with its options and the one you recommend, or boolean with the answer you recommend, Yes or No, each by its label and required where it must be filled, " +
-    "or none for an answer in their own words; a text field takes one exact value, such as an ID, a name, or a price, never an opinion or a pick, " +
-    "a boolean only a question answered yes or no, never one naming its own alternatives, such as owner, president, or CEO, " +
-    "which is a select whose options are those alternatives, and a select's options say what each answer does, such as Count it and Set it aside, rather than Yes and No, " +
-    `since the reply box under every ask already takes their words, and picks among more than ${INBOX_BOUNDS.MAX_OPTIONS} are asked as an answer in their own words); ` +
-    "never ask for a credential or a secret in a form, since the answer reaches your transcript: that is a do. " +
-    "A reply under an ask from the member it waits on answers and closes it, a pick or not, and words without a pick reach you as " +
-    '"Answered in their own words." with their words: where those words ask you something instead, answer it and ask again. ' +
-    "A thread holds one open ask: an ask beside one still open there is refused with that ask's words, " +
-    "so ask again with one ask carrying every question still needed, the open one's and the new, and replaces naming the open ask's key, which closes it. "
+    "ask types: " +
+    `decide (2–${INBOX_BOUNDS.MAX_OPTIONS} options with short label, optional detail, and recommended label; multiple allows multi-pick with recommended as a list; ` +
+    `for designs/variants give each option its own media, max ${INBOX_BOUNDS.MAX_POSTED_OPTION_MEDIA}/option and ${INBOX_BOUNDS.MAX_ASK_MEDIA} total with ${words}'s pictures, ` +
+    "as {path, caption} (sandbox), {page, version} (show_page), or {url, label} (https preview); " +
+    `never duplicate option media in ${words} — link a comparison page by mention instead; ` +
+    `media options auto-add "${NONE_OF_THESE}" (never add it; arrives as "Chose ${NONE_OF_THESE.toLowerCase()}."); ` +
+    "for a single-step go-ahead use two options like Approve / Request changes), " +
+    "do (manual action only they can take, e.g. GitHub setting, adding a secret, manual test; steps give exact instructions with fenced commands after stating where to run them), " +
+    "or answer (typed fields by label with required if mandatory — text for one exact value like an ID/name/price, never an opinion/pick; number; " +
+    "select with concrete action options like Count it / Set it aside, not Yes/No, plus recommended; " +
+    "boolean for true yes/no only, never named alternatives which belong in select, with recommended Yes/No — " +
+    `or omit fields for free text; every ask already has a reply box, and >${INBOX_BOUNDS.MAX_OPTIONS} choices use free-text answer). ` +
+    "Never request credentials/secrets in a form (answers enter your transcript); use do. " +
+    'Any reply from the addressee closes the ask (free text arrives as "Answered in their own words."; if they asked a question instead, answer and re-ask). ' +
+    "One open ask per thread: another is refused with the open ask's text, so combine all remaining questions into one ask with replaces set to the open ask's key. "
   );
 }
 
 export function pictureWords(kept: { readonly pdf: boolean }): string {
   return (
-    `Draw a picture as ![alt](<path> "caption"), its path in your sandbox, relative to the checkout or absolute: ` +
-    `a PNG, JPEG, or WebP of at most ${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}a WebM or MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_VIDEO_MB} MB, which plays there` +
-    (kept.pdf ? `, or a PDF of at most ${MAX_PDF_MB} MB, kept as a file of the message` : "") +
-    `; at most ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} a message, ` +
-    "and pictures written next to each other stand side by side. " +
-    `In place of a path, draw a picture, recording, or clip an agent of your workspace showed with ${AGENT_TOOL.SHOW_MEDIA} by the id that call answered, ` +
-    `or a task's picture by the address ${AGENT_TOOL.READ_TASK} writes it at: either is copied into the message. `
+    `Embed media as ![alt](<path> "caption") using a sandbox path (relative to checkout or absolute), a ${AGENT_TOOL.SHOW_MEDIA} id, or a ${AGENT_TOOL.READ_TASK} picture address (copied in): ` +
+    `PNG/JPEG/WebP ≤${MAX_PICTURE_MB} MB, ${kept.pdf ? "" : "or "}WebM/MP4 video or WAV/MP3/M4A/AAC/Ogg audio ≤${MAX_VIDEO_MB} MB` +
+    (kept.pdf ? `, or PDF ≤${MAX_PDF_MB} MB` : "") +
+    `; max ${INBOX_BOUNDS.MAX_MESSAGE_PICTURES} per message (adjacent items show side by side). `
   );
 }
 
@@ -1157,11 +1150,13 @@ function postReady(
   key: string,
   ready: ReadyPost,
   onChatRow = false,
+  cause?: WorkCause,
 ): Effect.Effect<InboxWriteResult, StoreFailure | BlobStoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const thread = {
       ...threadPost({ ...ready.post, key }, ready.place, ready.options),
       onChatRow,
+      ...(cause === undefined ? undefined : { cause }),
     };
 
     const posted = yield* postInboxThreadWithReplaced(
@@ -1250,11 +1245,16 @@ export function readyChatAsk(
   return readyPost(agent, input, post, undefined, sandbox);
 }
 
-export function postChatAsk(agent: ThreadPoster, messageId: string, ready: ReadyPost) {
+export function postChatAsk(
+  agent: ThreadPoster,
+  messageId: string,
+  ready: ReadyPost,
+  cause?: WorkCause,
+) {
   return Effect.flatMap(agentInboxItemOfKey(agent, messageId), (standing) =>
     Option.isSome(standing)
       ? written(agent, standing.value)
-      : postReady(agent, messageId, ready, true),
+      : postReady(agent, messageId, ready, true, cause),
   );
 }
 

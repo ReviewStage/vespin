@@ -272,7 +272,13 @@ export * from "./components/message/channel-message.js";
 
 export * from "./components/message/chat-bubble.js";
 
-export { EditedMark, type EditHistory } from "./components/message/edit-history.js";
+export {
+  EDIT_HISTORY_VIEW,
+  EditedMark,
+  type EditHistory,
+  type EditHistoryBody,
+  type EditHistoryView,
+} from "./components/message/edit-history.js";
 
 export * from "./components/message/message.js";
 
@@ -442,6 +448,8 @@ export * from "./components/settings-section/settings-section.js";
 
 export * from "./components/setup-card/setup-card.js";
 
+export * from "./components/setup-change-card/setup-change-card.js";
+
 export * from "./components/shortcut/shortcut.js";
 
 export * from "./components/show-more-row/show-more-row.js";
@@ -506,6 +514,8 @@ export * from "./components/time/time.js";
 
 export * from "./components/time/time-clock.js";
 
+export * from "./components/timeline/timeline.js";
+
 export * from "./components/title-search/title-search.js";
 
 export * from "./components/toast/toast.js";
@@ -531,6 +541,10 @@ export * from "./components/unread-mark/unread-mark.js";
 export * from "./components/upload-cover/upload-cover.js";
 
 export * from "./components/usage-meters/usage-meters.js";
+
+export * from "./components/video-player/recording-marks.js";
+
+export * from "./components/video-player/recording-step-rail.js";
 
 export * from "./components/video-player/video-player.js";
 

@@ -6,6 +6,8 @@ import { workspaceIdSchema } from "./task-wire.js";
 
 export const WORKSPACE_SANDBOX_SETUP_QUERY = { WORKSPACE_ID: "workspaceId" } as const;
 
+export const TASKLESS_SCRIPT_RUN_API_VERSION = 25;
+
 export const WORKSPACE_SANDBOX_SETUP_BOUNDS = {
   MAX_SCRIPT_CHARS: 64 * 1024,
   MAX_RUN_ACTIONS: 20,
@@ -37,7 +39,7 @@ const scriptRunSchema = EffectSchema.Struct({
   exitCode: EffectSchema.Int,
   agent: EffectSchema.Struct({
     id: EffectSchema.String,
-    taskId: EffectSchema.String,
+    taskId: EffectSchema.NullOr(EffectSchema.String),
     name: EffectSchema.String,
   }),
 });
@@ -54,6 +56,11 @@ const repositorySetupSchema = EffectSchema.Struct({
   ...savedScriptSchema.fields,
   repository: EffectSchema.String,
 });
+
+export const SETUP_SCRIPT_TARGET = {
+  INSTALL: "install",
+  SETUP: "setup",
+} as const;
 
 export const RUN_ACTION_PLACE = {
   CLOUD: "cloud",

@@ -18,12 +18,7 @@ import {
   experimentGroups,
   type WorkspaceExperimentEntry,
 } from "@repo/settings/experimental-page";
-import {
-  INBOX_VIEW_LABEL,
-  INBOX_VIEW_LIST,
-  inboxViewWrites,
-  isInboxView,
-} from "@repo/settings/inbox-view";
+import { INBOX_VIEW_LABEL, inboxViewWrites, isInboxView } from "@repo/settings/inbox-view";
 import {
   ConfirmAsk,
   EmptyState,
@@ -44,6 +39,7 @@ import { useEffect, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
+import { IOS_INBOX_VIEWS } from "../../../inbox/inbox-view-menu.js";
 import { SETTINGS_ROUTE } from "../../../settings-button.js";
 import { useWrite } from "../../../use-write.js";
 
@@ -55,7 +51,7 @@ const SWITCHED = GROUPS.account.filter((entry) => entry.key !== EXPERIMENT.INBOX
 
 const INBOX_VIEW_ENTRY = GROUPS.account.find((entry) => entry.key === EXPERIMENT.INBOX_VIEWS);
 
-const INBOX_VIEW_OPTIONS = INBOX_VIEW_LIST.map((view) => ({
+const INBOX_VIEW_OPTIONS = IOS_INBOX_VIEWS.map((view) => ({
   id: view,
   label: INBOX_VIEW_LABEL[view],
 }));

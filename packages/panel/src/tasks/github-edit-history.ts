@@ -10,6 +10,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
+import { renderEditHistoryMarkdown } from "./edit-history-body.js";
+import { useGitHubAuthorChip } from "./pull-request-people.js";
 import { usePullRequestSource } from "./pull-request-source.js";
 
 export interface EditedGitHubBody {
@@ -31,6 +33,7 @@ function versionOf(edit: ContentEdit): EditVersion {
 export function useGitHubEditHistory(body: EditedGitHubBody): EditHistory | undefined {
   const [opened, setOpened] = useState(false);
   const pullRequest = usePullRequestSource()?.pullRequest;
+  const renderAuthor = useGitHubAuthorChip();
   const { subject, by, text, editedAt } = body;
 
   const edits = useQuery({
@@ -67,5 +70,12 @@ export function useGitHubEditHistory(body: EditedGitHubBody): EditHistory | unde
     if (failed) void edits.refetch();
   };
 
-  return { by, current: newest ?? { text, writtenAt: editedAt }, read, onOpen };
+  return {
+    by,
+    renderAuthor,
+    renderBody: renderEditHistoryMarkdown,
+    current: newest ?? { text, writtenAt: editedAt },
+    read,
+    onOpen,
+  };
 }

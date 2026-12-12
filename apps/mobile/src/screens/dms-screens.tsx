@@ -194,13 +194,14 @@ function sectionMenu(
 }
 
 function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
-  const { folds } = dms;
+  const { folds, shown } = dms;
+  const nested = dms.list.byManager.get(agent.id) ?? NO_AGENTS;
 
   return {
     agent,
-    nested: dms.list.byManager.get(agent.id) ?? NO_AGENTS,
-    open: !folds.group(agent.id),
-    onOpenChange: (open) => folds.onGroup(agent.id, !open),
+    nested,
+    open: folds.managerOpen(agent.id) || nested.some((each) => each.id === shown),
+    onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
   };
 }
 

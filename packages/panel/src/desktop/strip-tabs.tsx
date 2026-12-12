@@ -358,11 +358,13 @@ export function DoorsHead({
   thing,
   look,
   doors,
+  actions,
   onShown,
 }: {
   thing: string;
   look: TabLook;
   doors: TabDoors;
+  actions?: React.ReactNode;
   onShown?: ((shown: ShownTab | undefined) => void) | undefined;
 }): React.JSX.Element {
   const content = tabContentGroups(doors);
@@ -376,13 +378,18 @@ export function DoorsHead({
       title={look.label}
       titleReplayUnmasked={look.labelReplayUnmasked}
       actions={
-        content.length === 0 ? undefined : (
-          <PlaceMore
-            thing={thing}
-            shown={look.selected}
-            groups={(opener) => tabActionItems(content, opener)}
-            ends={() => doors.document}
-          />
+        actions === undefined && content.length === 0 ? undefined : (
+          <>
+            {actions}
+            {content.length === 0 ? null : (
+              <PlaceMore
+                thing={thing}
+                shown={look.selected}
+                groups={(opener) => tabActionItems(content, opener)}
+                ends={() => doors.document}
+              />
+            )}
+          </>
         )
       }
     />

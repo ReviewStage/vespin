@@ -2,6 +2,7 @@ import {
   COMPUTER_MOUSE_BUTTON,
   COMPUTER_SCROLL_DIRECTION,
 } from "@repo/features/machine-command-wire";
+import type { RecordingMarkInput } from "@repo/features/recording-wire";
 import {
   type CommandAsk,
   type CommandRun,
@@ -19,7 +20,10 @@ import {
 } from "../agent-sandbox-running.js";
 import {
   locateRecording,
+  markRecording,
+  type RecordingMarkResult,
   type RecordingStart,
+  recordingMarkOf,
   recordingStartOf,
   stopRecording,
 } from "../browser/sandbox-recorder.js";
@@ -354,6 +358,10 @@ export interface SandboxDesktopService {
     maxSeconds: number,
     maxBytes: number,
   ) => Effect.Effect<RecordingStart, DesktopFailure>;
+  readonly markRecording: (
+    sessionId: string,
+    mark: RecordingMarkInput,
+  ) => Effect.Effect<RecordingMarkResult, DesktopFailure>;
   readonly stopRecording: (
     sessionId: string,
     maxBytes: number,
@@ -560,6 +568,13 @@ export function sandboxDesktopOver(
 
         return recordingStartOf(yield* runIn(sandbox, start));
       }),
+    markRecording: (sessionId, mark) =>
+      Effect.flatMap(running(sessionId), (sandbox) =>
+        Effect.map(
+          runIn(sandbox, markRecording(SANDBOX_DESKTOP.STATE_DIRECTORY, mark)),
+          recordingMarkOf,
+        ),
+      ),
     stopRecording: (sessionId, maxBytes, reserved) =>
       Effect.flatMap(running(sessionId), (sandbox) =>
         readSandboxRecording(

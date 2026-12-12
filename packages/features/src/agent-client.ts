@@ -46,6 +46,7 @@ import {
   type AgentInboxAttachmentView,
   type AgentInboxItemHomeView,
   type AgentInboxMessagedView,
+  type AgentInboxRankNowView,
   type AgentInboxReadAllView,
   type AgentInboxReadStateView,
   type AgentInboxTakenBackView,
@@ -229,6 +230,7 @@ import {
   inboxCloseRequestSchema,
   inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
+  inboxRankNowRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
   inboxTakeBackRequestSchema,
@@ -259,6 +261,7 @@ import {
 } from "./manager-chat-live.js";
 import { type ManagerCreateRequest, managerCreateRequestSchema } from "./manager-wire.js";
 import { MEMORY_QUERY } from "./memory-wire.js";
+import type { LinkedMessageKey } from "./message-preview-wire.js";
 import {
   agentDefaultWriteSchema,
   type ModelChoice,
@@ -1287,8 +1290,15 @@ export class HostedAgentClient {
   messagePreview(
     agentId: string,
     messageId: string,
+    holder?: LinkedMessageKey,
   ): Effect.Effect<MessagePreviewAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.messages.preview, { id: agentId, message: messageId });
+    return hostedCall(this.#hosted.messages.preview, {
+      id: agentId,
+      message: messageId,
+      ...(holder === undefined
+        ? undefined
+        : { holderAgent: holder.agentId, holder: holder.messageId }),
+    });
   }
 
   chatEdit(
@@ -1879,6 +1889,16 @@ export class HostedAgentClient {
     if (body === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.inbox.start, body, { deadline: HOSTED_DEADLINE.STEER });
+  }
+
+  rankInboxNow(
+    request: typeof inboxRankNowRequestSchema.Type,
+  ): Effect.Effect<AgentInboxRankNowView, never, HttpClient.HttpClient> {
+    const body = wireRequestOf(inboxRankNowRequestSchema, request);
+
+    if (body === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.inbox.rankNow, body);
   }
 
   inboxItemHome(

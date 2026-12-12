@@ -6,6 +6,7 @@ import {
   workspaceMonthRepositoryTotals,
   workspaceMonthTopAgents,
   workspaceMonthTotals,
+  workspaceRangeSandboxDayTotals,
 } from "@repo/database/models/usage-charges";
 import {
   earliestWorkspaceAgent,
@@ -29,6 +30,7 @@ import {
   type BillingRangeRequest,
   type BillingSessionAnswer,
   type BillingStatusAnswer,
+  type BillingTokenSource,
   type BillingTokensAnswer,
 } from "@repo/features/billing-wire";
 import {
@@ -38,6 +40,7 @@ import {
   monthRange,
   shiftedDay,
 } from "@repo/features/day-range";
+import { catalogIdOf, providerOf } from "@repo/features/model-label";
 import { standardModelIdOf } from "@repo/features/models-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { Clock, Effect, Option, Result } from "effect";
@@ -259,6 +262,8 @@ type TokenDay = BillingTokensAnswer["days"][number];
 
 type TokenRepository = BillingTokensAnswer["repositories"][number];
 
+type TokenSource = NonNullable<BillingTokensAnswer["sources"]>[number];
+
 type TokenAgent = BillingTokensAnswer["agents"][number];
 
 interface TokenCounts {
@@ -319,6 +324,47 @@ function tokenRepositories(totals: readonly WorkspaceTokenTotal[]): readonly Tok
   return [...byKey.values()].toSorted((a, b) => tokensOf(b) - tokensOf(a));
 }
 
+function tokenSources(totals: readonly WorkspaceTokenTotal[]): readonly TokenSource[] {
+  const bySource = new Map<
+    BillingTokenSource,
+    {
+      agents: Set<string>;
+      turns: number;
+      inputTokens: number;
+      outputTokens: number;
+      cachedInputTokens: number;
+    }
+  >();
+
+  for (const row of totals) {
+    const held = bySource.get(row.source) ?? {
+      agents: new Set<string>(),
+      turns: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cachedInputTokens: 0,
+    };
+
+    held.agents.add(row.agentId);
+    bySource.set(row.source, {
+      ...addedCounts(held, row),
+      agents: held.agents,
+      turns: held.turns + row.turns,
+    });
+  }
+
+  return [...bySource.entries()]
+    .map(([source, held]) => ({
+      source,
+      agents: held.agents.size,
+      turns: held.turns,
+      inputTokens: held.inputTokens,
+      outputTokens: held.outputTokens,
+      cachedInputTokens: held.cachedInputTokens,
+    }))
+    .toSorted((a, b) => tokensOf(b) - tokensOf(a));
+}
+
 function topTokenAgents(totals: readonly WorkspaceTokenTotal[]): readonly TokenAgent[] {
   const byAgent = new Map<string, TokenAgent>();
 
@@ -372,7 +418,7 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
 ): Effect.fn.Return<BillingTokensAnswer, HostedRefusal, DatabaseServices | ModelCatalog> {
   const workspace = yield* answeredWorkspace(userId, workspaceId);
   const now = yield* Clock.currentTimeMillis;
-  const member = managesWorkspace(workspace) ? null : userId;
+  const member = managesWorkspace(workspace) ? (asked.userId ?? null) : userId;
   const read = readWindow(asked, now);
   const catalog = yield* ModelCatalog;
 
@@ -380,8 +426,35 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     workspaceTokenTotals(workspace.id, read.start, read.end, member),
   );
 
+  const sandboxDays = yield* hostedStoreOrUnavailable(
+    workspaceRangeSandboxDayTotals(workspace.id, read.start, read.end, member),
+  );
+
+  const filtered =
+    asked.provider === undefined
+      ? totals
+      : totals.filter(
+          (row) => row.model !== null && providerOf(catalogIdOf(row.model)) === asked.provider,
+        );
+
   const offered = Result.getOrElse(yield* Effect.result(catalog.read), () => []);
-  const earliest = yield* hostedStoreOrUnavailable(earliestWorkspaceAgent(workspace.id, member));
+
+  const earliestAgent = yield* hostedStoreOrUnavailable(
+    earliestWorkspaceAgent(workspace.id, member),
+  );
+
+  const earliestUsage = yield* hostedStoreOrUnavailable(
+    earliestWorkspaceUsage(workspace.id, member),
+  );
+
+  const earliest =
+    earliestAgent === undefined
+      ? earliestUsage
+      : earliestUsage === undefined
+        ? earliestAgent
+        : earliestAgent <= earliestUsage
+          ? earliestAgent
+          : earliestUsage;
 
   return {
     month: read.month,
@@ -389,10 +462,12 @@ export const billingTokens = Effect.fn("web/billingTokens")(function* (
     to: read.to,
     months: offeredMonths(earliest, now, read.month),
     generatedAt: now,
-    days: tokenDays(totals),
-    repositories: tokenRepositories(totals),
-    agents: topTokenAgents(totals),
-    rows: mergedTokenRows(totals.map((row) => pricedTokenRow(row, offered))),
+    days: tokenDays(filtered),
+    sandboxDays,
+    repositories: tokenRepositories(filtered),
+    sources: tokenSources(filtered),
+    agents: topTokenAgents(filtered),
+    rows: mergedTokenRows(filtered.map((row) => pricedTokenRow(row, offered))),
   };
 });
 

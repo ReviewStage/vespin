@@ -84,6 +84,7 @@ export interface DiffViewProps {
   readonly annotations?: readonly DiffAnnotation[] | undefined;
   readonly renderAnnotation?: ((key: string) => HTMLElement) | undefined;
   readonly pooled?: boolean | undefined;
+  readonly whole?: DiffFileTexts | undefined;
 }
 
 export const FILE_NOTE_LINE = 0;

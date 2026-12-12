@@ -261,7 +261,9 @@ export function AskAnswerMessage({
     ...offered,
   });
 
-  const words = <MessageWords itemId={item.id} message={message} images={images} />;
+  const words = (
+    <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
+  );
 
   return (
     <InboxPictures itemId={item.id} control={images}>
@@ -541,9 +543,34 @@ export function HeldItemMessage({
       }
     >
       <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
-      <MessageWords itemId={item.id} message={message} images={images} />
+      <MessageWords agentId={item.agentId} itemId={item.id} message={message} images={images} />
     </FeedMessage>
   );
+}
+
+function useWriterChip(writer: FeedWriter): ReactNode {
+  const person = usePerson(
+    writer.kind === FEED_WRITER.PERSON ? writer.who : undefined,
+    writer.kind === FEED_WRITER.PERSON ? writer.slackAuthor : undefined,
+  );
+
+  if (writer.kind === FEED_WRITER.PERSON) return <ActorRef actor={person} byName chip />;
+
+  const { subject, models, onOpen } = writer;
+
+  if (subject !== undefined) {
+    return <AgentActorRef subject={subject} models={models} onOpen={onOpen} />;
+  }
+
+  const actor: Actor = {
+    kind: ACTOR_KIND.AGENT,
+    name: writer.name,
+    provider: undefined,
+    state: ACTOR_STATE.REST,
+    face: writer.face,
+  };
+
+  return <ActorRef actor={actor} chip />;
 }
 
 export function ChatThreadMessage({
@@ -565,10 +592,11 @@ export function ChatThreadMessage({
   actions: ChatRowActions;
   under: ReactNode;
 }): React.JSX.Element {
-  const history = useChatEditHistory(agentId, message);
+  const author = useWriterChip(writer);
+  const history = useChatEditHistory(agentId, message, author);
 
   return (
-    <ChatMessageBody message={message}>
+    <ChatMessageBody agentId={agentId} message={message}>
       {(body) => (
         <FeedMessage
           messageId={message.id}

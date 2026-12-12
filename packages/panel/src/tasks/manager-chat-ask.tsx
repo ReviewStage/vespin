@@ -16,7 +16,10 @@ import {
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
-import { chatRowThreadReplies } from "@repo/features/manager-chat-thread-summary";
+import {
+  chatRowThreadReplies,
+  type PendingThreadReply,
+} from "@repo/features/manager-chat-thread-summary";
 import type { ManagerChatLine } from "@repo/features/manager-chat-view";
 import { setupItemAsked } from "@repo/features/setup-card-model";
 import { heldValue } from "@repo/host/held-read";
@@ -114,6 +117,7 @@ export function useThreadReplies(
   root: string,
   replies: readonly ManagerChatLine[],
   summary?: ManagerChatThreadSummary | undefined,
+  sending?: readonly PendingThreadReply[] | undefined,
 ): ChatThreadReplies {
   const asks = useContext(ManagerAsksContext);
   const messages = replies.map(({ message }) => message);
@@ -127,7 +131,7 @@ export function useThreadReplies(
     },
   );
 
-  return chatRowThreadReplies(messages, threadAsks, summary);
+  return chatRowThreadReplies(messages, threadAsks, summary, sending);
 }
 
 function readerAskOf(
@@ -336,6 +340,7 @@ export type ThreadSender = (
   text: string,
   attachments: readonly AgentAttachment[],
   unheard: (went: UnheardWords) => void,
+  showLinked?: true,
 ) => void;
 
 function AskBox({
@@ -361,23 +366,27 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken) => {
+      onMessage: (on, draft, taken, showLinked) => {
         const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken);
+          asked.onMessage(on, draft, taken, showLinked);
 
           return;
         }
 
         const place = asked.placeOf(on);
         writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
-        inThread(message.text, message.attachments, (went) =>
-          writer.update(place, (was) => ({
-            ...was,
-            text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
-            attachments: [...went.attachments, ...was.attachments],
-          })),
+        inThread(
+          message.text,
+          message.attachments,
+          (went) =>
+            writer.update(place, (was) => ({
+              ...was,
+              text: was.text === "" ? went.text : `${went.text}\n${was.text}`,
+              attachments: [...went.attachments, ...was.attachments],
+            })),
+          showLinked,
         );
         taken?.();
       },

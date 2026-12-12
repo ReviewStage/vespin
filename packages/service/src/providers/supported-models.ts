@@ -320,6 +320,11 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     efforts: GEMINI_EFFORTS,
     credentials: GEMINI_CREDENTIALS,
     contextWindow: 512_000,
+    pricing: {
+      inputUsd: 0.000003,
+      outputUsd: 0.000015,
+      cachedInputUsd: 0.00000015,
+    },
   },
   {
     id: "google/gemini-4-hydrogen",
@@ -328,6 +333,11 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     efforts: GEMINI_EFFORTS,
     credentials: GEMINI_CREDENTIALS,
     contextWindow: 1_048_576,
+    pricing: {
+      inputUsd: 0.0000015,
+      outputUsd: 0.0000075,
+      cachedInputUsd: 0.000000075,
+    },
   },
   {
     id: "google/gemini-4-carbon",
@@ -336,6 +346,11 @@ export const SUPPORTED_MODELS: readonly SupportedModel[] = [
     efforts: GEMINI_THREE_EFFORTS,
     credentials: GEMINI_CREDENTIALS,
     contextWindow: 1_048_576,
+    pricing: {
+      inputUsd: 0.000004,
+      outputUsd: 0.00002,
+      cachedInputUsd: 0.0000002,
+    },
   },
 ];
 

@@ -53,7 +53,7 @@ const NOT_FOUND_TITLE = "Not found";
 const TRAIL_LABEL = "Path";
 
 const LEAD = "ui-toolbar-lead flex min-w-0 flex-initial items-center gap-control-gap";
-const ACTIONS = "ui-toolbar-actions relative flex flex-none items-center gap-control-gap";
+const ACTIONS = "ui-toolbar-actions relative flex flex-none items-center gap-tight-gap";
 const TAG = "ui-toolbar-tag flex-none";
 
 const DETAIL =

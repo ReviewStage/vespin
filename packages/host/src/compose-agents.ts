@@ -444,6 +444,7 @@ export type AgentClient = Pick<
   | "markInboxItemRead"
   | "remindInboxItem"
   | "inboxItemHome"
+  | "rankInboxNow"
   | "markInboxItemUnread"
   | "markInboxItemReadMark"
   | "markInboxRead"
@@ -2563,8 +2564,16 @@ function composed(
       asked(client.agentPart(agentId, messageId, index, callId)),
     AGENTS_CHAT_VERSIONS: ({ agentId, messageId }) =>
       asked(client.chatVersions(agentId, messageId)),
-    AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId }) =>
-      asked(client.messagePreview(agentId, messageId)),
+    AGENTS_MESSAGE_PREVIEW: ({ agentId, messageId, holderAgentId, holderMessageId }) =>
+      asked(
+        client.messagePreview(
+          agentId,
+          messageId,
+          holderAgentId === undefined || holderMessageId === undefined
+            ? undefined
+            : { agentId: holderAgentId, messageId: holderMessageId },
+        ),
+      ),
     AGENTS_INBOX_ANSWER: inboxEither(leanWrites.answer, wholeWrites.answer),
     AGENTS_INBOX_CLOSE: inboxEither(leanWrites.close, wholeWrites.close),
     AGENTS_INBOX_TAKE_BACK: inboxEither(leanWrites.takeBack, wholeWrites.takeBack),
@@ -2582,6 +2591,7 @@ function composed(
     AGENTS_INBOX_READ_STATE: inboxEither(leanWrites.readState, wholeWrites.readState),
     AGENTS_INBOX_REMIND: inboxEither(leanWrites.remind, wholeWrites.remind),
     AGENTS_INBOX_ITEM_HOME: ({ itemId }) => asked(client.inboxItemHome(itemId)),
+    AGENTS_INBOX_RANK_NOW: (request) => asked(client.rankInboxNow(request)),
     AGENTS_INBOX_OLDER_PAGE: ({ before, workspaceId }) => olderPage(before, workspaceId),
     AGENTS_INBOX_THREAD_OLDER: ({ itemId, before, workspaceId, continues }) =>
       threadOlder(itemId, before, workspaceId, continues),

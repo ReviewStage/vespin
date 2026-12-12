@@ -471,6 +471,7 @@ function setupTool<const Name extends string>(
     reach: SetupReach,
     input: UnparsedWireValue,
   ) => Effect.Effect<WorkspaceMcpToolResult, never, WorkspaceMcpToolServices>,
+  gates: readonly ToolGate[] = [],
 ) {
   const door: Door = (_admitted, input, { standing }) => {
     if (Option.isNone(standing.agent)) {
@@ -484,8 +485,10 @@ function setupTool<const Name extends string>(
     return run({ userId, workspaceId: organizationId, repository }, input);
   };
 
-  return served(spec, door, { gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX] });
+  return served(spec, door, { gates: [TOOL_GATE.REPOSITORY, TOOL_GATE.SANDBOX, ...gates] });
 }
+
+const SETUP_WRITE = [TOOL_GATE.SETUP_MANAGER] as const;
 
 const LOADED: Served = { alwaysLoad: true };
 
@@ -634,8 +637,8 @@ const CATALOG = [
   portTool(LIST_PORTS_TOOL, runListPorts),
   portTool(SHARE_PORT_TOOL, runSharePort),
   setupTool(READ_SANDBOX_SETUP_TOOL, runReadSandboxSetup),
-  setupTool(EDIT_SANDBOX_SETUP_TOOL, runEditSandboxSetup),
-  setupTool(EDIT_RUN_ACTION_TOOL, runEditRunAction),
+  setupTool(EDIT_SANDBOX_SETUP_TOOL, runEditSandboxSetup, SETUP_WRITE),
+  setupTool(EDIT_RUN_ACTION_TOOL, runEditRunAction, SETUP_WRITE),
   agentTool(LIST_SLACK_CHANNELS_TOOL, runListSlackChannels, SLACK_BOT),
   agentTool(SEND_SLACK_MESSAGE_TOOL, runSendSlackMessage, {
     gates: [TOOL_GATE.SLACK, TOOL_GATE.UNMANAGED],

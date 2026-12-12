@@ -5,25 +5,38 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 
-const FEED_ALONE: readonly InboxView[] = [INBOX_VIEW.FEED];
+export const IOS_INBOX_VIEWS = [
+  INBOX_VIEW.FEED,
+  INBOX_VIEW.FOCUS,
+] as const satisfies readonly InboxView[];
+
+type IosInboxView = (typeof IOS_INBOX_VIEWS)[number];
+
+const FEED_ALONE: readonly IosInboxView[] = [INBOX_VIEW.FEED];
+
+function drawnOnIos(view: InboxView): view is IosInboxView {
+  return IOS_INBOX_VIEWS.some((each) => each === view);
+}
 
 const INBOX_VIEW_MENU_LABEL = "Inbox view";
 
 const INBOX_VIEW_FACE = {
   [INBOX_VIEW.FEED]: { label: "Feed", symbol: GLYPH.ACTIVITY },
   [INBOX_VIEW.FOCUS]: { label: "Focus", symbol: GLYPH.STACK },
-} as const satisfies Record<InboxView, { readonly label: string; readonly symbol: Glyph }>;
+} as const satisfies Record<IosInboxView, { readonly label: string; readonly symbol: Glyph }>;
 
 export interface InboxViewChoice {
-  readonly view: InboxView;
-  readonly shown: readonly InboxView[];
-  readonly choose: (view: InboxView) => void;
+  readonly view: IosInboxView;
+  readonly shown: readonly IosInboxView[];
+  readonly choose: (view: IosInboxView) => void;
 }
 
 export function useInboxViewChoice(): InboxViewChoice {
-  const chosen = useQuery({ ...appStateQuery, select: selectInboxView }).data ?? INBOX_VIEW.FEED;
-  const shown = useQuery({ ...appStateQuery, select: selectShownInboxViews }).data ?? FEED_ALONE;
-  const [picked, choose] = useState<InboxView | undefined>(undefined);
+  const stored = useQuery({ ...appStateQuery, select: selectInboxView }).data ?? INBOX_VIEW.FEED;
+  const listed = useQuery({ ...appStateQuery, select: selectShownInboxViews }).data;
+  const shown = listed?.filter(drawnOnIos) ?? FEED_ALONE;
+  const chosen = drawnOnIos(stored) ? stored : INBOX_VIEW.FEED;
+  const [picked, choose] = useState<IosInboxView | undefined>(undefined);
   const view = picked !== undefined && shown.includes(picked) ? picked : chosen;
 
   return { view, shown, choose };

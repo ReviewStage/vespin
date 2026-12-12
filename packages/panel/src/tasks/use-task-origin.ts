@@ -103,14 +103,11 @@ export function useTaskOrigin(asked: boolean): (task: OriginTask) => Actor | und
 
 export interface TaskMadeBy {
   readonly actor: Actor;
-  readonly fromTask?: string | undefined;
 }
 
 export function useTaskMaker(task: OriginTask): TaskMadeBy | undefined {
   const agent = useOriginAgent(task.origin?.agentId);
   const actor = originActor(task.origin, agent);
 
-  if (actor === undefined) return undefined;
-
-  return agent?.taskName === undefined ? { actor } : { actor, fromTask: agent.taskName };
+  return actor === undefined ? undefined : { actor };
 }

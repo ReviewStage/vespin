@@ -1,7 +1,15 @@
 import { arrayReadingKnown } from "@repo/wire";
 import { Schema as EffectSchema, Option } from "effect";
 import { type ClientIdentity, clientHeaders } from "./client-identity.js";
-import { managerFaceSchema } from "./manager-face.js";
+import {
+  drawableManagerFace,
+  MANAGER_FACE_CHARACTER,
+  MANAGER_FACE_COLOR,
+  type ManagerFace,
+  type ManagerFaceCharacter,
+  type ManagerFaceColor,
+  managerFaceSchema,
+} from "./manager-face.js";
 import { MODEL_PROVIDER } from "./models-wire.js";
 import { TASK_STATUS } from "./task-wire.js";
 
@@ -220,4 +228,73 @@ export function shareSnapshotOf(
     service: { origin: service.origin, headers: clientHeaders(service.client) },
     ...(destinations === undefined ? undefined : { destinations }),
   };
+}
+
+const shareSuggestionTargetSchema = EffectSchema.Struct({
+  workspaceId: EffectSchema.String.check(EffectSchema.isNonEmpty()),
+  agentId: EffectSchema.String.check(EffectSchema.isNonEmpty()),
+});
+
+export type ShareSuggestionTarget = typeof shareSuggestionTargetSchema.Type;
+
+const decodeSuggestionTarget = EffectSchema.decodeUnknownOption(
+  EffectSchema.fromJsonString(shareSuggestionTargetSchema),
+);
+
+export function shareSuggestionConversationId(target: ShareSuggestionTarget): string {
+  return JSON.stringify(EffectSchema.encodeSync(shareSuggestionTargetSchema)(target));
+}
+
+export function shareSuggestionTargetOf(conversationId: string): ShareSuggestionTarget | undefined {
+  return Option.getOrUndefined(decodeSuggestionTarget(conversationId));
+}
+
+export interface ManagerSuggestionDonation {
+  readonly conversationId: string;
+  readonly agentId: string;
+  readonly name: string;
+  readonly character: ManagerFaceCharacter;
+  readonly color: ManagerFaceColor;
+  readonly emoji?: string | undefined;
+  readonly glyph?: string | undefined;
+}
+
+export function managerSuggestionDonationOf(input: {
+  readonly workspaceId: string;
+  readonly agentId: string;
+  readonly name: string;
+  readonly face?: ManagerFace | undefined;
+}): ManagerSuggestionDonation {
+  const face = input.face === undefined ? undefined : drawableManagerFace(input.face);
+
+  return {
+    conversationId: shareSuggestionConversationId({
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+    }),
+    agentId: input.agentId,
+    name: input.name,
+    character: face?.character ?? MANAGER_FACE_CHARACTER.GHOST,
+    color: face?.color ?? MANAGER_FACE_COLOR.YELLOW,
+    ...(face?.emoji === undefined ? undefined : { emoji: face.emoji }),
+    ...(face?.glyph === undefined ? undefined : { glyph: face.glyph }),
+  };
+}
+
+export function suggestedSharePick(
+  conversationId: string | undefined,
+  destinations: ShareDestinations | undefined,
+): string | undefined {
+  if (conversationId === undefined || destinations === undefined) return undefined;
+  const target = shareSuggestionTargetOf(conversationId);
+
+  if (target === undefined || target.workspaceId !== destinations.workspaceId) return undefined;
+
+  const all =
+    destinations.chief === undefined
+      ? destinations.rows
+      : [destinations.chief, ...destinations.rows];
+
+  return all.find((row) => row.kind === SHARE_DESTINATION_KIND.MANAGER && row.id === target.agentId)
+    ?.id;
 }
