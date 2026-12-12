@@ -14,8 +14,11 @@ import {
   type MemorySandboxHooks,
   type MemorySandboxRecord,
   type MemorySandboxState,
+  memoryCreatedAt,
   memoryProvider,
-  memorySessionStart,
+  memorySessionOf,
+  memorySessionOpened,
+  memorySnapshotCreated,
 } from "./memory-provider.js";
 
 const MEMORY_VCPUS = 2;
@@ -27,7 +30,7 @@ export interface MemorySandbox {
   readonly service: SandboxService;
   readonly provider: Provider;
   readonly stand: (
-    sandbox: Partial<Omit<MemorySandboxRecord, "running">> & { readonly name: string },
+    sandbox: Partial<MemorySandboxRecord> & { readonly name: string },
   ) => MemorySandboxRecord;
   readonly exited: (commandId: string, code: number) => void;
 }
@@ -42,6 +45,8 @@ export function memorySandboxEntry(
     open: () => provider,
     ids: SANDBOX_IDS.LABELED,
     vcpus: MEMORY_VCPUS,
+    sessionOf: memorySessionOf,
+    snapshotCreated: memorySnapshotCreated,
     declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
@@ -109,6 +114,7 @@ export function memorySandbox(
     touched: [],
     sent: [],
     started: { last: 0 },
+    sessions: { opened: 0 },
   };
 
   const clock = { now: () => Date.now() };
@@ -116,6 +122,8 @@ export function memorySandbox(
 
   const service = computeSandbox(provider, {
     vcpus: MEMORY_VCPUS,
+    sessionOf: memorySessionOf,
+    snapshotCreated: memorySnapshotCreated,
     ...config,
   });
 
@@ -140,7 +148,7 @@ export function memorySandbox(
     service,
     provider,
     stand: (sandbox) => {
-      const createdAt = memorySessionStart(state, sandbox.createdAt ?? clock.now());
+      const createdAt = memoryCreatedAt(state, sandbox.createdAt ?? clock.now());
 
       const record: MemorySandboxRecord = {
         status: SANDBOX_STATUS.RUNNING,
@@ -153,7 +161,7 @@ export function memorySandbox(
         expiresAt: undefined,
         ...sandbox,
         createdAt,
-        running: String(createdAt),
+        running: sandbox.running ?? memorySessionOpened(state),
       };
 
       state.sandboxes.set(record.name, record);
