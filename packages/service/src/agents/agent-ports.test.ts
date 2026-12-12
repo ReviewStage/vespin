@@ -30,6 +30,7 @@ const SHARING: AgentSandboxService = {
   attach: unused,
   open: unused,
   setCredential: unused,
+  output: unused,
 };
 
 const SHARE_UNREADABLE: AgentSandboxService = {

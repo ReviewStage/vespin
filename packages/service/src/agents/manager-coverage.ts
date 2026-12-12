@@ -116,10 +116,7 @@ export const MANAGER_COVERAGE = {
       github: ["repositories", "tokenRepositories", "setTokenRepository", "setAppRepository"],
       repositoryPins: ["list", "set"],
     },
-    rows: [
-      SETTINGS_SEARCH_ROW.MCP_CLIENTS,
-      SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS,
-    ],
+    rows: [SETTINGS_SEARCH_ROW.MCP_CLIENTS, SETTINGS_SEARCH_ROW.CUSTOM_MCP_SERVERS],
   },
   [AGENT_TOOL.SETTINGS]: {
     procedures: {
@@ -282,6 +279,7 @@ export const MANAGER_EXCLUSIONS = {
     endTerminal: SCREEN_ONLY,
     runAction: CODING_AGENT,
     stopRunAction: CODING_AGENT,
+    runActionOutput: SCREEN_ONLY,
   },
   automations: { workspaceRuns: SCREEN_ONLY },
   billing: {

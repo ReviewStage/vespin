@@ -5,13 +5,12 @@ import { readEither } from "@repo/wire/effect";
 import { Result } from "effect";
 import { unparsedWire, wireUuidSchema } from "../../core.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
-import { SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
+import { FOLLOWED_RUN_SCRIPT, KEPT_RUN_ACTIONS, runFolderOf } from "./run-action-log.js";
 
 export const TMUX = {
   SESSION_PREFIX: "terminal-",
   TITLE_OPTION: "@terminal_title",
   RUN_ACTION_OPTION: "@run_action",
-  REMAIN_OPTION: "remain-on-exit",
   START_DIRECTORY: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
   SOCKET: "terminal",
 } as const;
@@ -20,29 +19,9 @@ const RUNNING_GROUP = "1";
 
 const SHELLS: ReadonlySet<string> = new Set(["bash", "zsh", "sh", "dash", "fish"]);
 
-const KEPT_RUN_ACTIONS = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}/run-actions`;
-
-const RUN_ACTION_SCRIPT = [
-  "umask 0002",
-  'kept="$2/$3"',
-  'mkdir -p "$2" 2>/dev/null && : > "$kept" 2>/dev/null',
-  'bash -lc "$1"',
-  "status=$?",
-  'rm -f "$kept"',
-  'exit "$status"',
-].join("\n");
-
-export const RUN_ACTION_PROCESS_NAME = "vespin-run-action";
-
-const RUN_ACTION_PROCESS = ["sh", "-c", RUN_ACTION_SCRIPT, RUN_ACTION_PROCESS_NAME] as const;
-
 const READ_KEPT_ACTION = `action=$(tmux show-options -qv -t "$1" ${TMUX.RUN_ACTION_OPTION} 2>/dev/null)`;
 
 const FORGET_KEPT_ACTION = `if [ -n "$action" ]; then rm -f "${KEPT_RUN_ACTIONS}/$action"; fi`;
-
-export const RUN_ACTION_SIGNAL = { TERM: "TERM", KILL: "KILL", PROBE: "0" } as const;
-
-export type RunActionSignal = (typeof RUN_ACTION_SIGNAL)[keyof typeof RUN_ACTION_SIGNAL];
 
 const LIST_SCRIPT = [
   "listed=$(tmux list-sessions -F '#{session_name} #{session_created}' 2>&1) || {",
@@ -116,13 +95,6 @@ function literal(word: string): string {
   return word.endsWith(";") ? `${word.slice(0, -1)}\\;` : word;
 }
 
-export interface RunActionStart {
-  readonly actionId: string;
-  readonly label: string;
-  readonly command: string;
-  readonly environment: Readonly<Record<string, string>>;
-}
-
 function environmentOf(environment: Readonly<Record<string, string>>): readonly string[] {
   return Object.entries(environment).flatMap(([name, value]) => [
     "-e",
@@ -130,72 +102,24 @@ function environmentOf(environment: Readonly<Record<string, string>>): readonly 
   ]);
 }
 
-function processOf(run: RunActionStart): readonly string[] {
-  return [...RUN_ACTION_PROCESS, literal(run.command), KEPT_RUN_ACTIONS, literal(run.actionId)];
-}
-
-export function startRunAction(terminalId: string, run: RunActionStart): CommandAsk {
-  const target = optionTargetOf(terminalId);
-  const unmarked = `#{==:#{${TMUX.RUN_ACTION_OPTION}},}`;
-
-  return script(
-    [
-      "target=$1 && shift",
-      `if tmux has-session -t "$target" 2>/dev/null; then`,
-      `  exec tmux -L ${TMUX.SOCKET} if-shell -F -t "$target:" '${unmarked}' "kill-session -t $target" ";" "$@"`,
-      "fi",
-      `exec tmux -L ${TMUX.SOCKET} "$@"`,
-    ].join("\n"),
-    [
-      targetOf(terminalId),
-      ...["new-session", "-d", "-s", sessionOf(terminalId), "-c", TMUX.START_DIRECTORY],
-      ...environmentOf(run.environment),
-      ...processOf(run),
-      ...[";", "set-option", "-w", "-t", target, TMUX.REMAIN_OPTION, "on"],
-      ...[";", "set-option", "-t", target, TMUX.TITLE_OPTION, literal(run.label)],
-      ...[";", "set-option", "-t", target, TMUX.RUN_ACTION_OPTION, run.actionId],
-    ],
-  );
-}
-
-export function rerunAction(terminalId: string, run: RunActionStart): CommandAsk {
-  const target = optionTargetOf(terminalId);
-
-  return tmux([
-    ...["respawn-pane", "-t", target, "-c", TMUX.START_DIRECTORY],
-    ...environmentOf(run.environment),
-    ...processOf(run),
-    ...[";", "set-option", "-t", target, TMUX.TITLE_OPTION, literal(run.label)],
-  ]);
-}
-
-export const RUN_ACTION_EXIT = {
-  NO_SESSION: 3,
-  ENDED: 4,
-} as const;
-
-export function signalRunAction(terminalId: string, signal: RunActionSignal): CommandAsk {
-  return script(
-    [
-      `group=$(tmux display-message -p -t "$1" '#{pane_pid}' 2>/dev/null) || exit ${RUN_ACTION_EXIT.NO_SESSION}`,
-      `[ -n "$group" ] || exit ${RUN_ACTION_EXIT.NO_SESSION}`,
-      `kill -"$2" "-$group" 2>/dev/null`,
-      ...(signal === RUN_ACTION_SIGNAL.PROBE ? [] : [READ_KEPT_ACTION, FORGET_KEPT_ACTION]),
-      `kill -0 "-$group" 2>/dev/null || exit ${RUN_ACTION_EXIT.ENDED}`,
-    ].join("\n"),
-    [optionTargetOf(terminalId), signal],
-  );
-}
-
 export function attachTerminal(terminalId: string): CommandAsk {
   return script(
     [
+      `if [ -d "$5" ]; then`,
+      `  exec sh -c '${FOLLOWED_RUN_SCRIPT.replaceAll("'", "'\\''")}' sh "$5"`,
+      "fi",
       `if [ -n "$(tmux show-options -qv -t "$2" ${TMUX.RUN_ACTION_OPTION} 2>/dev/null)" ]; then`,
       `  exec tmux -L ${TMUX.SOCKET} attach-session -f read-only -t "$1"`,
       "fi",
       `exec tmux -L ${TMUX.SOCKET} new-session -A -s "$3" -c "$4"`,
     ].join("\n"),
-    [targetOf(terminalId), optionTargetOf(terminalId), sessionOf(terminalId), TMUX.START_DIRECTORY],
+    [
+      targetOf(terminalId),
+      optionTargetOf(terminalId),
+      sessionOf(terminalId),
+      TMUX.START_DIRECTORY,
+      runFolderOf(terminalId),
+    ],
   );
 }
 
@@ -226,20 +150,6 @@ export function killTerminal(terminalId: string): CommandAsk {
     ].join("\n"),
     [optionTargetOf(terminalId), targetOf(terminalId)],
   );
-}
-
-export function listKeptRunActions(): CommandAsk {
-  return { command: "ls", args: ["-1A", KEPT_RUN_ACTIONS] };
-}
-
-export function forgetKeptRunActions(actionIds: readonly string[]): CommandAsk {
-  return { command: "rm", args: ["-f", ...actionIds.map((id) => `${KEPT_RUN_ACTIONS}/${id}`)] };
-}
-
-export function keptRunActionsOf(run: CommandRun): readonly string[] {
-  if (run.exitCode !== 0) return [];
-
-  return run.stdout.split("\n").filter((line) => line !== "");
 }
 
 function signalOf(printed: string): number | undefined {
