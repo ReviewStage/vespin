@@ -615,25 +615,35 @@ body,
 }
 
 .desktop-agent,
-.desktop-inbox {
+.desktop-inbox,
+.side-panel-content {
   --reading-room: calc((100% - var(--ui-page-measure)) / 2);
   --conversation-column-inset: max(var(--content-inset), var(--reading-room));
   position: relative;
 }
 
-.desktop-agent .conversation-log,
-.desktop-agent .agent-log-skeleton,
-.desktop-agent .agent-todos-dock,
-.desktop-agent .agent-published-dock,
-.desktop-agent .agent-threads-dock,
-.desktop-agent .agent-follow-offer-dock,
-.desktop-agent .agent-archived-dock,
-.desktop-agent .agent-computer-dock,
-.desktop-agent .agent-queue-dock,
-.desktop-agent .agent-goal-dock,
-.desktop-agent .draft-fork-dock,
-.desktop-agent .agent-composer {
-  padding-inline: max(var(--content-inset), var(--reading-room));
+.manager-thread-pane {
+  --reading-room: 0px;
+  --conversation-column-inset: var(--content-inset);
+}
+
+:is(.desktop-agent, .side-panel-content, .manager-thread-pane)
+  :is(
+    .conversation-log,
+    .agent-log-skeleton,
+    .agent-todos-dock,
+    .agent-published-dock,
+    .agent-threads-dock,
+    .agent-follow-offer-dock,
+    .agent-archived-dock,
+    .agent-computer-dock,
+    .agent-queue-dock,
+    .agent-goal-dock,
+    .draft-fork-dock,
+    .agent-tab-foot .agent-composer,
+    .manager-thread-ask .agent-composer
+  ) {
+  padding-inline: var(--conversation-column-inset);
 }
 
 .desktop-agent .agent-composer .agent-composer-input {
@@ -1081,32 +1091,7 @@ body,
 }
 
 .side-panel-content {
-  --reading-room: calc((100% - var(--ui-page-measure)) / 2);
-  --conversation-column-inset: max(var(--content-inset), var(--reading-room));
-  position: relative;
   container: side-panel find-scope / inline-size;
-}
-
-.side-panel-content .conversation-log,
-.side-panel-content .agent-log-skeleton,
-.side-panel-content .agent-todos-dock,
-.side-panel-content .agent-published-dock,
-.side-panel-content .agent-threads-dock,
-.side-panel-content .agent-follow-offer-dock,
-.side-panel-content .agent-archived-dock,
-.side-panel-content .agent-computer-dock,
-.side-panel-content .agent-queue-dock,
-.side-panel-content .agent-goal-dock,
-.side-panel-content .draft-fork-dock,
-.side-panel-content .agent-tab-foot .agent-composer,
-.side-panel-content .manager-thread-ask .agent-composer {
-  padding-inline: max(var(--content-inset), var(--reading-room));
-}
-
-.manager-thread-pane .agent-tab-foot .agent-archived-dock,
-.manager-thread-pane .agent-tab-foot .agent-composer,
-.manager-thread-pane .manager-thread-ask .agent-composer {
-  padding-inline: var(--content-inset);
 }
 
 .inbox-feed-cards .agent-composer {
@@ -1114,12 +1099,12 @@ body,
 }
 .desktop-agent .agent-computer-float,
 .side-panel-content .agent-computer-float {
-  inset-inline-end: max(var(--content-inset), var(--reading-room));
+  inset-inline-end: var(--conversation-column-inset);
 }
 @container agent-tab-foot (width < 480px) {
   .desktop-agent .agent-computer-float,
   .side-panel-content .agent-computer-float {
-    inset-inline-start: max(var(--content-inset), var(--reading-room));
+    inset-inline-start: var(--conversation-column-inset);
   }
 }
 
@@ -1653,7 +1638,7 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  .desktop-agent
+  :is(.desktop-agent, .manager-thread-pane)
   :is(
     .agent-todos-dock,
     .agent-published-dock,
@@ -1664,9 +1649,10 @@ body,
     .agent-queue-dock,
     .agent-goal-dock,
     .draft-fork-dock,
-    .agent-composer
+    .agent-tab-foot .agent-composer,
+    .manager-thread-ask .agent-composer
   ) {
-  padding-inline: calc(max(var(--content-inset), var(--reading-room)) - var(--row-inset));
+  padding-inline: calc(var(--conversation-column-inset) - var(--row-inset));
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -1680,13 +1666,13 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  .desktop-agent
+  :is(.desktop-agent, .manager-thread-pane)
   .agent-tab-foot
   > *,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
-  .desktop-agent
+  :is(.desktop-agent, .manager-thread-pane)
   .agent-tab-foot
   .agent-archived-dock {
   padding-bottom: var(--ui-block-gap);
@@ -1985,24 +1971,6 @@ body,
 
 .side-panel[data-full-screen="true"] > .side-panel-bar {
   --ui-tabs-underline-drop: var(--ui-tight-gap);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .manager-thread-pane
-  :is(.agent-tab-foot, .manager-thread-ask)
-  .agent-composer {
-  padding-inline: calc(var(--content-inset) - var(--row-inset));
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .manager-thread-pane
-  .agent-tab-foot
-  > * {
-  padding-bottom: var(--ui-block-gap);
 }
 
 :where(:root):not([data-ui-room="narrow"])

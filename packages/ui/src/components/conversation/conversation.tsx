@@ -86,6 +86,7 @@ interface ConversationScroll {
   readonly log: RefObject<HTMLDivElement | null>;
   readonly logEnd: number;
   readonly sayLogEnd: (room: number) => void;
+  readonly virtualized: boolean;
   readonly hold: (rows: RefObject<VirtualRowsHandle | null>) => () => void;
   readonly onScroll: (event: UIEvent<HTMLDivElement>) => void;
   readonly reader: ReaderMoves;
@@ -239,6 +240,7 @@ export function Conversation({
   );
 
   const rows = useRef<RefObject<VirtualRowsHandle | null> | undefined>(undefined);
+  const [virtualized, setVirtualized] = useState(false);
 
   const toEnd = useCallback(() => {
     const run = rows.current?.current;
@@ -280,12 +282,16 @@ export function Conversation({
   const hold = useCallback(
     (run: RefObject<VirtualRowsHandle | null>) => {
       rows.current = run;
+      setVirtualized(true);
 
       if (leftUp.current) leftUp.current = false;
       else stick();
 
       return () => {
-        if (rows.current === run) rows.current = undefined;
+        if (rows.current === run) {
+          rows.current = undefined;
+          setVirtualized(false);
+        }
       };
     },
     [stick],
@@ -347,6 +353,7 @@ export function Conversation({
       log,
       logEnd,
       sayLogEnd,
+      virtualized,
       hold,
       onScroll,
       reader,
@@ -363,6 +370,7 @@ export function Conversation({
       place,
       logEnd,
       sayLogEnd,
+      virtualized,
       hold,
       onScroll,
       reader,
@@ -411,7 +419,7 @@ export function ConversationContent({
   align = CONVERSATION_ALIGN.START,
   children,
 }: ConversationContentProps): ReactNode {
-  const { list, log, onScroll, sayLogEnd, older } = useConversation();
+  const { list, log, onScroll, sayLogEnd, older, virtualized } = useConversation();
   useLayoutEffect(() => {
     const element = log.current;
 
@@ -430,6 +438,7 @@ export function ConversationContent({
     >
       <div
         ref={log}
+        data-virtualized={virtualized ? "true" : undefined}
         className={cn(
           "conversation-log px-content-inset pt-section-gap",
           REPLAY_PRIVATE,

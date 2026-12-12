@@ -1450,10 +1450,6 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   }
 }
 
-.agent-log-over-composer {
-  --conversation-log-end: var(--ui-block-gap);
-}
-
 .todo-items {
   --state-glyph-size: 14px;
 }
