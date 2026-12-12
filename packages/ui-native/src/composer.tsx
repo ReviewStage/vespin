@@ -783,21 +783,31 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     pills?.onFocusChange?.(now);
   };
 
+  const inline = pill && !apart;
+
   const room = page
     ? padding({ all: 0 })
     : padding({
         top: pill ? PILL_FIELD_INSET : FIELD_INSET,
-        bottom: pill && !apart ? PILL_FIELD_INSET : 0,
+        bottom: inline ? PILL_FIELD_INSET : 0,
         trailing: FIELD_TRAILING,
         leading: leads ? 0 : FIELD_LEADING,
       });
 
-  const span = frame({
-    minWidth: pill ? FIELD_LEAST_WIDTH : 0,
-    minHeight: PRESS_SIZE,
-    maxWidth: Number.POSITIVE_INFINITY,
-    alignment: "leading",
-  });
+  const span = frame(
+    inline || page
+      ? {
+          minWidth: pill ? FIELD_LEAST_WIDTH : 0,
+          minHeight: PRESS_SIZE,
+          maxWidth: Number.POSITIVE_INFINITY,
+          alignment: inline ? "leading" : "topLeading",
+        }
+      : {
+          minWidth: pill ? FIELD_LEAST_WIDTH : 0,
+          maxWidth: Number.POSITIVE_INFINITY,
+          alignment: "topLeading",
+        },
+  );
 
   const field = (
     <VStack alignment="leading" modifiers={[room, span]}>
