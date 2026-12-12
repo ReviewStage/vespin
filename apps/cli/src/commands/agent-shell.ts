@@ -1,13 +1,13 @@
+import { HOSTED_API_ERROR } from "@repo/features";
 import { CLI_EXIT } from "@repo/features/cli-exit";
 import { RUN_ACTION_OUTPUT, SANDBOX_STATE } from "@repo/features/terminal-wire";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Option, Result } from "effect";
 import { Argument, Command } from "effect/cli";
+import { Base64 } from "effect/encoding";
 import { answer, CommandFailed, columns, note } from "../output.js";
-import { askService, session } from "../session.js";
+import { askService, askServiceOrNone, session } from "../session.js";
 
 const FOLLOW_EVERY = Duration.seconds(1);
-
-const EXIT_READS = 3;
 
 function written(bytes: Uint8Array) {
   return Effect.callback<void>((resume) => {
@@ -21,14 +21,16 @@ function followed(agentId: string, actionId: string) {
     const { hosted } = yield* session;
     let at: number | undefined;
     let run: string | undefined;
-    let unrecorded = 0;
 
     for (;;) {
-      const read = yield* askService(hosted.agents.runActionOutput, {
-        id: agentId,
-        action: actionId,
-        ...(at === undefined ? undefined : { at: String(at) }),
-      });
+      const asked = yield* askServiceOrNone(
+        hosted.agents.runActionOutput,
+        { id: agentId, action: actionId, ...(at === undefined ? undefined : { at: String(at) }) },
+        HOSTED_API_ERROR.NOT_FOUND,
+      );
+
+      if (Option.isNone(asked)) return undefined;
+      const read = asked.value;
 
       if (run !== undefined && read.run !== run) {
         yield* note("\nThe run action started again.");
@@ -37,17 +39,20 @@ function followed(agentId: string, actionId: string) {
         continue;
       }
 
+      const bytes = Base64.decode(read.data);
+
+      if (Result.isFailure(bytes)) {
+        yield* Effect.sleep(FOLLOW_EVERY);
+        continue;
+      }
+
       run = read.run;
       at = read.next;
-      yield* written(Buffer.from(read.data, "base64"));
+      yield* written(bytes.success);
 
       if (read.more) continue;
 
-      if (!read.running && (read.exited !== undefined || unrecorded >= EXIT_READS)) {
-        return read.exited;
-      }
-
-      if (!read.running) unrecorded += 1;
+      if (!read.running) return read.exited;
       yield* Effect.sleep(FOLLOW_EVERY);
     }
   });

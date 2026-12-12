@@ -579,9 +579,16 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (Option.isNone(base)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
 
-      return yield* hostedStoreOrUnavailable(
-        startGeminiPlanLogin(userId, seams.agentBase, input ?? {}),
+      const started = yield* hostedStoreOrUnavailable(
+        startGeminiPlanLogin(userId, seams.agentBase, input ?? {}).pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("SandboxUnsupported", () => Effect.succeedNone),
+        ),
       );
+
+      if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_UNSUPPORTED);
+
+      return started.value;
     }),
 
     pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {

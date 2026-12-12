@@ -39,6 +39,7 @@ const WORDS = {
   SENDING: "Signing in",
   SIGNING_IN: "Waiting for Gemini to sign in",
   START_FAILED: "Couldn't start Gemini's sign-in. Try again.",
+  START_UNSUPPORTED: "Gemini's sign-in can't run on this deployment's sandboxes.",
   WAIT_FAILED: "Couldn't reach Gemini to finish connecting. Try again.",
   CODE_FAILED: "Couldn't hand Gemini the code. Try again.",
 } as const;
@@ -146,7 +147,10 @@ function useGeminiPlanLogin(landing: GeminiPlanLoginStartRequest, onConnected: (
         if ("failure" in answer) {
           setStanding({
             kind: STANDING.FAILED,
-            words: WORDS.START_FAILED,
+            words:
+              answer.failure === AGENT_CALL_FAILURE.SANDBOX_UNSUPPORTED
+                ? WORDS.START_UNSUPPORTED
+                : WORDS.START_FAILED,
             reason: GEMINI_PLAN_FAILURE_REASON.START_FAILED,
           });
 
