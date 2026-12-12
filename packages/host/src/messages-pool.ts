@@ -68,6 +68,7 @@ import {
   type PoolThreadKey,
   UNSEQUENCED,
 } from "./pool-rows.js";
+import { preloadedRows } from "./pooled-kept.js";
 import { SWITCHED_STORED } from "./sync-switches.js";
 
 const MESSAGES_DRAWN = 500;
@@ -550,16 +551,8 @@ interface ReadQuery {
 }
 
 function readOnce(make: () => ReadQuery): Effect.Effect<readonly PooledMessage[]> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const query = yield* Effect.acquireRelease(Effect.sync(make), (made) =>
-        Effect.promise(() => made.cleanup()),
-      );
-
-      yield* Effect.promise(() => query.preload());
-
-      return query.toArray.map((row) => rowOf<PooledMessage, object>(row));
-    }),
+  return Effect.map(preloadedRows(make), (rows) =>
+    rows.map((row) => rowOf<PooledMessage, object>(row)),
   );
 }
 
