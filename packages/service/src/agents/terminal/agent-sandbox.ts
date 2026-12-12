@@ -17,6 +17,7 @@ import {
 import { RUN_ACTION_PLACE, runActionRunsIn } from "@repo/features/workspace-sandbox-setup-wire";
 import {
   type ListedSandbox,
+  SANDBOX_GIT_CREDENTIAL,
   SANDBOX_STATUS,
   Sandbox,
   type SandboxError,
@@ -36,8 +37,15 @@ import {
   reopenedOf,
 } from "../agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
-import { githubCredentialFiles, type RepositoryCredential } from "../github-credential.js";
+import {
+  type GitHubCredentialFile,
+  githubCredentialSetup,
+  githubHeaderFiles,
+  type RepositoryCredential,
+} from "../github-credential.js";
 import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
+import { boxGitCredential } from "../sandbox-git-credential-token.js";
+import { githubSetupRan } from "../sandbox-github-setup.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import type { PortProxy, PortProxyRefused } from "../sandbox-port-proxy.js";
 import { recordedTerminalEnded, recordedTerminalOpened } from "../sandbox-use.js";
@@ -189,6 +197,20 @@ export interface TerminalSession {
 export class AgentSandbox extends Context.Service<AgentSandbox, AgentSandboxService>()(
   "AgentSandbox",
 ) {}
+
+function terminalFiles(files: readonly GitHubCredentialFile[]) {
+  return files.flatMap(({ path, contents }) =>
+    contents === undefined
+      ? []
+      : [
+          {
+            path: `${TERMINAL_HOME}/${path}`,
+            contents: new TextEncoder().encode(Redacted.value(contents)),
+            mode: TERMINAL_CREDENTIAL_MODE,
+          },
+        ],
+  );
+}
 
 function stateOf(sandbox: ListedSandbox | undefined): SandboxState {
   if (sandbox === undefined) return SANDBOX_STATE.STARTING;
@@ -771,20 +793,25 @@ function agentSandboxOver(
         return { state: SANDBOX_STATE.RUNNING, running };
       }),
     setCredential: (session, credential) =>
-      api.writeFiles(
-        { name: session.name, running: session.sandboxSessionId },
-        githubCredentialFiles(credential).flatMap(({ path, contents }) =>
-          contents === undefined
-            ? []
-            : [
-                {
-                  path: `${TERMINAL_HOME}/${path}`,
-                  contents: new TextEncoder().encode(Redacted.value(contents)),
-                  mode: TERMINAL_CREDENTIAL_MODE,
-                },
-              ],
-        ),
-      ),
+      Effect.gen(function* () {
+        const place = { name: session.name, running: session.sandboxSessionId };
+
+        if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
+          return yield* api.writeFiles(place, terminalFiles(githubHeaderFiles(credential)));
+        }
+
+        const helper = yield* boxGitCredential({
+          session: session.sessionId,
+          name: session.name,
+          running: session.sandboxSessionId,
+        });
+
+        const setup = githubCredentialSetup(credential, helper);
+
+        yield* api.writeFiles(place, terminalFiles(setup.files));
+
+        yield* githubSetupRan(api, place, setup);
+      }),
     resume: resumed,
   };
 }

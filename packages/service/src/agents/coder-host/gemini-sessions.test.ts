@@ -43,6 +43,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
+import { AfterResponse } from "../../http/after-response.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import {
@@ -398,6 +399,39 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
           PLAN_REFUSAL.SIGNED_OUT,
           0,
         ]);
+      }),
+  );
+
+  it.effect(
+    "a message to an agent running on its plan writes agy's sign-in back before the runner is handed it, not after the answer",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent } = yield* openAgent({ plan: "standing" });
+        const api = runnerSandboxApi();
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        yield* runnerTook(agent.id);
+
+        const signIns = () =>
+          api.uploads.filter((upload) => [...upload.values()].includes(PLAN_TOKEN));
+
+        const before = signIns().length;
+        const launches = api.commands.length;
+
+        const sent = yield* sessions
+          .send(opened.sessionId, yield* writtenLine(agent, "Go on."))
+          .pipe(Effect.provideService(AfterResponse, { keep: () => Effect.void }));
+
+        assert.deepEqual(
+          [sent.outcome, api.commands.length, signIns().length],
+          [SESSION_SEND_OUTCOME.ACCEPTED, launches, before + 1],
+        );
       }),
   );
 

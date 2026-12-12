@@ -31,6 +31,14 @@ export const SANDBOX_PORT_AUTH = {
 
 export type SandboxPortAuth = (typeof SANDBOX_PORT_AUTH)[keyof typeof SANDBOX_PORT_AUTH];
 
+export const SANDBOX_GIT_CREDENTIAL = {
+  HELPER: "helper",
+  HEADER_FILE: "header-file",
+} as const;
+
+export type SandboxGitCredential =
+  (typeof SANDBOX_GIT_CREDENTIAL)[keyof typeof SANDBOX_GIT_CREDENTIAL];
+
 export const PUT_AWAY = {
   SNAPSHOT: "snapshot",
   PAUSE: "pause",

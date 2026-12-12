@@ -143,6 +143,10 @@
     "dest": "/api/default.js?route=account/integrations/connected"
   },
   {
+    "src": "/api/agents/git-credential",
+    "dest": "/api/default.js?route=agents/git-credential"
+  },
+  {
     "src": "/api/agents/runner-events",
     "dest": "/api/default.js?route=agents/runner-events"
   },

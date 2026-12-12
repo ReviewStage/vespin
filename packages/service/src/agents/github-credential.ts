@@ -17,9 +17,70 @@ const GH_TOKEN_ENV = "GH_TOKEN";
 const INCLUDE_PATH = "include.path";
 
 const GITHUB_HOME_FILE = {
+  HELPER: ".config/vespin/git-credential",
+  BOX_TOKEN: ".config/vespin/git-credential-token",
+  GH_LOGIN: ".config/vespin/gh-login",
+} as const;
+
+const HEADER_HOME_FILE = {
   TOKEN: ".config/vespin/github-token",
   GIT_CONFIG: ".config/vespin/github.gitconfig",
 } as const;
+
+const RETIRED_HOME_FILES = Object.values(HEADER_HOME_FILE);
+
+export const GITHUB_CREDENTIAL_HOME_FILES: readonly string[] = [
+  GITHUB_HOME_FILE.BOX_TOKEN,
+  GITHUB_HOME_FILE.GH_LOGIN,
+  ...RETIRED_HOME_FILES,
+];
+
+const GITHUB_HOST = "github.com";
+
+const CACHE_SECONDS = 1800;
+
+export const GITHUB_SETUP_MODE = {
+  HELPER: "helper",
+  LOGIN: "login",
+  NONE: "none",
+} as const;
+
+type GitHubSetupMode = (typeof GITHUB_SETUP_MODE)[keyof typeof GITHUB_SETUP_MODE];
+
+export const GH_LOGIN_FAILED_EXIT = 3;
+
+const HELPER_KEY = `credential.https://${GITHUB_HOST}.helper`;
+
+const HTTP_PATH_KEY = `credential.https://${GITHUB_HOST}.useHttpPath`;
+
+export const GITHUB_SETUP_SCRIPT = [
+  "set -u",
+  'mode="$1"',
+  "shift",
+  `login="$HOME/${GITHUB_HOME_FILE.GH_LOGIN}"`,
+  'for gone in "$@"; do rm -f -- "$HOME/$gone" || exit 1; done',
+  `git config --global --unset-all '${HELPER_KEY}' 2>/dev/null`,
+  `git config --global --unset-all '${HTTP_PATH_KEY}' 2>/dev/null`,
+  `if [ "$mode" = ${GITHUB_SETUP_MODE.HELPER} ]; then`,
+  `  git config --global --add '${HELPER_KEY}' '' &&`,
+  `    git config --global --add '${HELPER_KEY}' 'cache --timeout=${CACHE_SECONDS}' &&`,
+  `    git config --global --add '${HELPER_KEY}' '!sh ~/${GITHUB_HOME_FILE.HELPER}' &&`,
+  `    git config --global '${HTTP_PATH_KEY}' true || exit 1`,
+  "fi",
+  `if [ "$mode" = ${GITHUB_SETUP_MODE.LOGIN} ]; then`,
+  `  git config --global --add '${HELPER_KEY}' '' &&`,
+  `    git config --global --add '${HELPER_KEY}' '!gh auth git-credential' || exit 1`,
+  "fi",
+  'if [ -s "$login" ]; then',
+  `  gh auth login --hostname ${GITHUB_HOST} --git-protocol https --with-token < "$login" > /dev/null 2>&1`,
+  "  status=$?",
+  '  rm -f -- "$login"',
+  `  [ "$status" -eq 0 ] || exit ${GH_LOGIN_FAILED_EXIT}`,
+  "  exit 0",
+  "fi",
+  `gh auth logout --hostname ${GITHUB_HOST} > /dev/null 2>&1`,
+  "exit 0",
+].join("\n");
 
 export interface RepositoryCredential {
   readonly token: Redacted.Redacted;
@@ -27,9 +88,19 @@ export interface RepositoryCredential {
   readonly access: GitHubTokenAccess;
 }
 
-interface GitHubCredentialFile {
+export interface GitHubCredentialFile {
   readonly path: string;
   readonly contents: Redacted.Redacted<string> | undefined;
+}
+
+export interface BoxHelper {
+  readonly url: string;
+  readonly token: Redacted.Redacted<string>;
+}
+
+export interface GitHubCredentialSetup {
+  readonly files: readonly GitHubCredentialFile[];
+  readonly mode: GitHubSetupMode;
 }
 
 interface HeaderScope {
@@ -116,23 +187,90 @@ export function githubSecrets(credential: RepositoryCredential): readonly string
   return [Redacted.value(credential.token), gitHeader(credential)];
 }
 
-export function githubCredentialFiles(
+function helperScript(url: string): string {
+  return [
+    '[ "$1" = get ] || exit 0',
+    `answer="$(curl --fail --silent --max-time 30 --header @"$HOME/${GITHUB_HOME_FILE.BOX_TOKEN}" --data-binary @- '${url}')" || exit 0`,
+    "printf '%s\\n' \"$answer\"",
+    `printf '%s\\n' "$answer" | sed -n 's/^password=//p' | gh auth login --hostname ${GITHUB_HOST} --git-protocol https --with-token > /dev/null 2>&1`,
+    "exit 0",
+    "",
+  ].join("\n");
+}
+
+function removed(path: string): GitHubCredentialFile {
+  return { path, contents: undefined };
+}
+
+export function githubCredentialSetup(
+  credential: RepositoryCredential | undefined,
+  helper: BoxHelper | undefined,
+): GitHubCredentialSetup {
+  const retired = RETIRED_HOME_FILES.map(removed);
+
+  if (credential === undefined) {
+    return {
+      files: [...Object.values(GITHUB_HOME_FILE).map(removed), ...retired],
+      mode: GITHUB_SETUP_MODE.NONE,
+    };
+  }
+
+  const login = {
+    path: GITHUB_HOME_FILE.GH_LOGIN,
+    contents: Redacted.make(String(Redacted.value(credential.token))),
+  };
+
+  if (helper === undefined) {
+    return {
+      files: [
+        removed(GITHUB_HOME_FILE.HELPER),
+        removed(GITHUB_HOME_FILE.BOX_TOKEN),
+        login,
+        ...retired,
+      ],
+      mode: GITHUB_SETUP_MODE.LOGIN,
+    };
+  }
+
+  return {
+    files: [
+      { path: GITHUB_HOME_FILE.HELPER, contents: Redacted.make(helperScript(helper.url)) },
+      {
+        path: GITHUB_HOME_FILE.BOX_TOKEN,
+        contents: Redacted.make(`Authorization: Bearer ${Redacted.value(helper.token)}\n`),
+      },
+      login,
+      ...retired,
+    ],
+    mode: GITHUB_SETUP_MODE.HELPER,
+  };
+}
+
+export function githubHeaderFiles(
   credential: RepositoryCredential | undefined,
 ): readonly GitHubCredentialFile[] {
-  if (credential === undefined) {
-    return [
-      { path: GITHUB_HOME_FILE.TOKEN, contents: undefined },
-      { path: GITHUB_HOME_FILE.GIT_CONFIG, contents: undefined },
-    ];
-  }
+  if (credential === undefined) return RETIRED_HOME_FILES.map(removed);
 
   const { url, header } = agentScope(credential);
 
   return [
-    { path: GITHUB_HOME_FILE.TOKEN, contents: Redacted.make(Redacted.value(credential.token)) },
+    { path: HEADER_HOME_FILE.TOKEN, contents: Redacted.make(Redacted.value(credential.token)) },
     {
-      path: GITHUB_HOME_FILE.GIT_CONFIG,
+      path: HEADER_HOME_FILE.GIT_CONFIG,
       contents: Redacted.make(`[http "${url}"]\n\textraheader = ${header}\n`),
     },
   ];
+}
+
+export function githubCredentialAnswer(
+  credential: RepositoryCredential,
+  path: string | undefined,
+): string | undefined {
+  if (credential.access.kind === GITHUB_ACCESS.TOKEN) {
+    const held = `${credential.fullName}.git`.toLowerCase();
+
+    if (path?.toLowerCase() !== held) return undefined;
+  }
+
+  return `username=${gitUsername(credential.access)}\npassword=${Redacted.value(credential.token)}\n`;
 }

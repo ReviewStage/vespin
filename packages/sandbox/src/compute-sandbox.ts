@@ -52,6 +52,7 @@ import {
   type PutAway,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
+  SANDBOX_GIT_CREDENTIAL,
   SANDBOX_IDS,
   SANDBOX_PORT_AUTH,
   SANDBOX_STATUS,
@@ -824,6 +825,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     untouchedLifetime: lifetime?.extendable === true ? SANDBOX_STOP_AFTER : config.lifetime,
     capabilities,
     portAuth,
+    gitCredential: SANDBOX_GIT_CREDENTIAL.HELPER,
     putAway:
       putAway === undefined
         ? Effect.fail(
