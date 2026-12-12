@@ -16,3 +16,14 @@ export const StoredSandboxProviderSchema = readingUnknownAs(
   Schema.NullOr(Schema.Literals(SANDBOX_PROVIDER_KEYS)),
   null,
 );
+
+export function sandboxProviderOf(word: string | undefined): SandboxProviderKey | undefined {
+  return SANDBOX_PROVIDER_KEYS.find((key) => key === word?.trim());
+}
+
+export const DEVICE_ARCH = {
+  ARM64: "arm64",
+  X64: "x64",
+} as const;
+
+export type DeviceArch = (typeof DEVICE_ARCH)[keyof typeof DEVICE_ARCH];

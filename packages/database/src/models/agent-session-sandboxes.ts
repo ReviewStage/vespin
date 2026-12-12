@@ -318,6 +318,20 @@ export function sessionSandboxesOf(
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
 }
 
+export function sessionSandboxLocked<A, E, R>(
+  sessionId: string,
+  locked: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | StoreFailure, R | DatabaseServices> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(
+        client`select pg_advisory_xact_lock(hashtextextended(${sessionId}, 43))`,
+        locked,
+      ),
+    ),
+  );
+}
+
 const isHome = (stored: SandboxHome, home: SandboxHome) =>
   stored.provider === home.provider && stored.namespace === home.namespace;
 
@@ -326,22 +340,20 @@ export function settledSessionSandbox<E, R>(
   home: SandboxHome,
   settle: Effect.Effect<SessionSandboxInstance, E, R>,
 ): Effect.Effect<SessionSandboxInstance, E | StoreFailure, R | DatabaseServices> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        yield* client`select pg_advisory_xact_lock(hashtextextended(${ask.sessionId}, 43))`;
-        const standing = yield* findSessionSandbox(ask.sessionId);
+  return sessionSandboxLocked(
+    ask.sessionId,
+    Effect.gen(function* () {
+      const standing = yield* findSessionSandbox(ask.sessionId);
 
-        if (Option.isSome(standing) && isHome(standing.value, home)) {
-          return { ...home, instanceId: standing.value.instanceId };
-        }
+      if (Option.isSome(standing) && isHome(standing.value, home)) {
+        return { ...home, instanceId: standing.value.instanceId };
+      }
 
-        const settled = yield* settle;
-        yield* upsertSessionSandbox({ ...ask, ...settled });
+      const settled = yield* settle;
+      yield* upsertSessionSandbox({ ...ask, ...settled });
 
-        return settled;
-      }),
-    ),
+      return settled;
+    }),
   );
 }
 
@@ -354,34 +366,32 @@ export function openedSessionSandbox<A extends { readonly instanceId: string }, 
   E | StoreFailure,
   R | DatabaseServices
 > {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        yield* client`select pg_advisory_xact_lock(hashtextextended(${ask.sessionId}, 43))`;
-        const standing = yield* findSessionSandbox(ask.sessionId);
+  return sessionSandboxLocked(
+    ask.sessionId,
+    Effect.gen(function* () {
+      const standing = yield* findSessionSandbox(ask.sessionId);
 
-        const recorded =
-          Option.isSome(standing) && isHome(standing.value, home)
-            ? standing.value.instanceId
-            : undefined;
+      const recorded =
+        Option.isSome(standing) && isHome(standing.value, home)
+          ? standing.value.instanceId
+          : undefined;
 
-        const opened = yield* open(recorded);
+      const opened = yield* open(recorded);
 
-        if (opened.instanceId === recorded) return { opened, replaced: undefined };
+      if (opened.instanceId === recorded) return { opened, replaced: undefined };
 
-        if (recorded === undefined) {
-          yield* upsertSessionSandbox({ ...ask, ...home, instanceId: opened.instanceId });
-        } else {
-          yield* moveSessionSandbox({
-            sessionId: ask.sessionId,
-            instanceId: opened.instanceId,
-            recordedAt: ask.recordedAt,
-          });
-        }
+      if (recorded === undefined) {
+        yield* upsertSessionSandbox({ ...ask, ...home, instanceId: opened.instanceId });
+      } else {
+        yield* moveSessionSandbox({
+          sessionId: ask.sessionId,
+          instanceId: opened.instanceId,
+          recordedAt: ask.recordedAt,
+        });
+      }
 
-        return { opened, replaced: recorded };
-      }),
-    ),
+      return { opened, replaced: recorded };
+    }),
   );
 }
 

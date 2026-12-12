@@ -278,11 +278,12 @@ it.layer(getTestDB())(
           const owner = yield* openAccount;
           const [acme, globex] = [yield* openWorkspace(owner), yield* openWorkspace(owner)];
 
-          yield* recordWorkspaceDriveRepositories(acme, ["acme/relay"], new Date(1));
-          yield* forgetWorkspaceDriveRepositories(globex, ["acme/relay"]);
+          const home = { provider: "fixture-provider", namespace: "" };
+          yield* recordWorkspaceDriveRepositories(acme, home, ["acme/relay"], new Date(1));
+          yield* forgetWorkspaceDriveRepositories(globex, home, ["acme/relay"]);
 
-          assert.deepEqual(yield* workspaceDriveRepositories(globex), []);
-          assert.deepEqual(yield* workspaceDriveRepositories(acme), ["acme/relay"]);
+          assert.deepEqual(yield* workspaceDriveRepositories(globex, home), []);
+          assert.deepEqual(yield* workspaceDriveRepositories(acme, home), ["acme/relay"]);
         }),
       );
     });

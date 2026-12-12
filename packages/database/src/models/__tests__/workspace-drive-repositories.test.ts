@@ -6,12 +6,17 @@ import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
 import {
+  forgetWorkspaceDriveRepositories,
   recordWorkspaceDriveFailures,
   recordWorkspaceDriveRepositories,
   workspaceDriveFailures,
   workspaceDriveRepositories,
   workspacesWithRepositories,
 } from "../workspace-drive-repositories.js";
+
+const HOME = { provider: "fixture-provider", namespace: "" };
+
+const SECOND_HOME = { provider: "second-provider", namespace: "" };
 
 const BUILT = new Date("2026-12-03T12:00:00Z");
 const REBUILT = new Date("2026-12-03T13:00:00Z");
@@ -31,9 +36,10 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
       Effect.gen(function* () {
         const workspace = yield* openWorkspace(yield* openAccount);
 
-        yield* recordWorkspaceDriveRepositories(workspace, ["Acme/Relay"], BUILT);
+        yield* recordWorkspaceDriveRepositories(workspace, HOME, ["Acme/Relay"], BUILT);
         yield* recordWorkspaceDriveFailures(
           workspace,
+          HOME,
           [
             { repository: "acme/relay", failure: "the build's sandbox stopped" },
             { repository: "Acme/Monolith", failure: "fatal: early EOF" },
@@ -41,20 +47,44 @@ it.layer(getTestDB())("a workspace drive's repositories", (it) => {
           BUILT,
         );
 
-        assert.deepEqual(yield* workspaceDriveRepositories(workspace), ["acme/relay"]);
-        assert.deepEqual(yield* workspaceDriveFailures(workspace, BUILT), [
+        assert.deepEqual(yield* workspaceDriveRepositories(workspace, HOME), ["acme/relay"]);
+        assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, BUILT), [
           { repository: "acme/monolith", failure: "fatal: early EOF" },
         ]);
-        assert.deepEqual(yield* workspaceDriveFailures(workspace, REBUILT), []);
+        assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, REBUILT), []);
 
-        yield* recordWorkspaceDriveRepositories(workspace, ["acme/monolith"], REBUILT);
+        yield* recordWorkspaceDriveRepositories(workspace, HOME, ["acme/monolith"], REBUILT);
 
-        assert.deepEqual(yield* workspaceDriveRepositories(workspace), [
+        assert.deepEqual(yield* workspaceDriveRepositories(workspace, HOME), [
           "acme/monolith",
           "acme/relay",
         ]);
-        assert.deepEqual(yield* workspaceDriveFailures(workspace, BUILT), []);
+        assert.deepEqual(yield* workspaceDriveFailures(workspace, HOME, BUILT), []);
         assert.ok((yield* workspacesWithRepositories()).includes(workspace));
       }),
+  );
+
+  it.effect("each provider of a workspace keeps its own repositories and failures", () =>
+    Effect.gen(function* () {
+      const workspace = yield* openWorkspace(yield* openAccount);
+      yield* recordWorkspaceDriveRepositories(workspace, HOME, ["acme/relay"], BUILT);
+      yield* recordWorkspaceDriveRepositories(workspace, SECOND_HOME, ["acme/monolith"], BUILT);
+      yield* recordWorkspaceDriveFailures(
+        workspace,
+        SECOND_HOME,
+        [{ repository: "acme/relay", failure: "fatal: early EOF" }],
+        BUILT,
+      );
+      yield* forgetWorkspaceDriveRepositories(workspace, SECOND_HOME, ["acme/relay"]);
+
+      assert.deepEqual(
+        [
+          yield* workspaceDriveRepositories(workspace, HOME),
+          yield* workspaceDriveRepositories(workspace, SECOND_HOME),
+          yield* workspaceDriveFailures(workspace, HOME, BUILT),
+        ],
+        [["acme/relay"], ["acme/monolith"], []],
+      );
+    }),
   );
 });

@@ -11,9 +11,14 @@ import {
   readyBaseSnapshotFor,
 } from "@repo/database/models/base-snapshots";
 import { baseSnapshotTable } from "@repo/database/schemas";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
-import { Sandbox } from "@repo/sandbox";
+import {
+  type ImageNotReady,
+  Sandbox,
+  SandboxRegistry,
+  type SandboxUnavailable,
+} from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { and, eq, sql } from "drizzle-orm";
@@ -28,6 +33,7 @@ import {
   Option,
   Predicate,
   Queue,
+  type Ref,
 } from "effect";
 import { TestClock } from "effect/testing";
 import type { TestContext } from "vitest";
@@ -37,6 +43,7 @@ import {
   AGENT_RUNNER_FOLDER,
   AgentImage,
   type AgentImageService,
+  type AgentSnapshotSource,
   PROVISION_FILES,
   PROVISION_FOLDER,
 } from "./coder-host/agent-image.js";
@@ -79,9 +86,36 @@ const deployed = (t: TestContext, provisioning: string) =>
     return directory;
   });
 
+interface BoundImage extends Omit<AgentImageService, "base" | "baseGone" | "fromBase"> {
+  readonly base: (
+    vcpus: number | undefined,
+    published?: Ref.Ref<boolean>,
+  ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady>;
+  readonly baseGone: (snapshotId: string) => Effect.Effect<void>;
+  readonly fromBase: (
+    vcpus: number | undefined,
+    published?: Ref.Ref<boolean>,
+  ) => <A, E, R>(
+    create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, Exclude<R, Sandbox>>;
+}
+
+const onSandbox = (
+  image: AgentImageService,
+  sandbox: ReturnType<typeof memorySandbox>,
+): BoundImage => ({
+  ...image,
+  base: (vcpus, published) =>
+    Effect.provideService(image.base(vcpus, published), Sandbox, sandbox.service),
+  baseGone: (snapshotId) =>
+    Effect.provideService(image.baseGone(snapshotId), Sandbox, sandbox.service),
+  fromBase: (vcpus, published) => (create) =>
+    Effect.provideService(image.fromBase(vcpus, published)(create), Sandbox, sandbox.service),
+});
+
 const imageOf = (directory: string, sandbox: ReturnType<typeof memorySandbox>) =>
   Effect.provide(
-    Effect.service(AgentImage),
+    Effect.map(Effect.service(AgentImage), (image) => onSandbox(image, sandbox)),
     agentImageFromDirectory(directory).pipe(Layer.provide(sandbox.layer)),
   );
 
@@ -91,7 +125,7 @@ const queuedImageOf = (
   sending: Parameters<typeof baseSnapshotBuildsQueuedWith>[0],
 ) =>
   Effect.provide(
-    Effect.service(AgentImage),
+    Effect.map(Effect.service(AgentImage), (image) => onSandbox(image, sandbox)),
     agentImageFromDirectory(directory).pipe(
       Layer.provide(Layer.merge(sandbox.layer, baseSnapshotBuildsQueuedWith(sending))),
     ),
@@ -105,7 +139,7 @@ const olderBaseOf = (t: TestContext, sandbox: ReturnType<typeof memorySandbox>) 
     return yield* builtFor(first);
   });
 
-const openedSettled = (image: AgentImageService) =>
+const openedSettled = (image: BoundImage) =>
   Effect.gen(function* () {
     const opening = yield* Effect.forkChild(image.base(SANDBOX_SIZE.VCPUS));
 
@@ -116,7 +150,7 @@ const openedSettled = (image: AgentImageService) =>
     return (yield* Fiber.join(opening)).snapshotId;
   });
 
-const exactKeyOf = (image: AgentImageService) =>
+const exactKeyOf = (image: BoundImage) =>
   Effect.map(
     image.provision,
     ({ hash }): BaseSnapshotKey => ({
@@ -127,7 +161,7 @@ const exactKeyOf = (image: AgentImageService) =>
     }),
   );
 
-const unreadableBuildOf = (image: AgentImageService) =>
+const unreadableBuildOf = (image: BoundImage) =>
   Effect.gen(function* () {
     const key = yield* exactKeyOf(image);
     const now = yield* DateTime.nowAsDate;
@@ -146,7 +180,7 @@ const unreadableBuildOf = (image: AgentImageService) =>
     );
   });
 
-const builtFor = (image: AgentImageService) =>
+const builtFor = (image: BoundImage) =>
   Effect.gen(function* () {
     const { hash } = yield* image.provision;
 
@@ -393,7 +427,9 @@ it.layer(getTestDB())("a base snapshot of an older provisioning", (it) => {
 
         assert.equal(yield* claimBaseSnapshotBuild(key, now, now), true);
         assert.equal(yield* openedSettled(second), older);
-        assert.deepEqual(sent, [{ provisionHash: hash, vcpus: SANDBOX_SIZE.VCPUS }]);
+        assert.deepEqual(sent, [
+          { provider: MEMORY_PROVIDER, provisionHash: hash, vcpus: SANDBOX_SIZE.VCPUS },
+        ]);
       }),
   );
 
@@ -491,8 +527,10 @@ it.layer(getTestDB())("an agent's base snapshot an open waits on", (it) => {
       );
 
       const settled = yield* Queue.unbounded<void>();
+      const userId = yield* openAccount;
+      const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
 
-      const counted: AgentImageService = {
+      const counted: BoundImage = {
         ...image,
         fromBase: (vcpus, published) => (create) =>
           Effect.onExit(image.fromBase(vcpus, published)(create), () =>
@@ -503,13 +541,14 @@ it.layer(getTestDB())("an agent's base snapshot an open waits on", (it) => {
       const opening = yield* Effect.forkChild(
         openAgentSandbox({
           sessionId: "wrun_waited",
-          agentId: "agent-waited",
+          agentId,
           tags: {},
           vcpus: SANDBOX_SIZE.VCPUS,
           provider: undefined,
         }).pipe(
           Effect.provideService(AgentImage, counted),
           Effect.provideService(Sandbox, sandbox.service),
+          Effect.provideService(SandboxRegistry, sandbox.registry),
         ),
       );
 

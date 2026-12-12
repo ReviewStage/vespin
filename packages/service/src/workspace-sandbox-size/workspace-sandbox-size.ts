@@ -11,7 +11,7 @@ import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { Clock, DateTime, Duration, Effect } from "effect";
 import { answeredWorkspace, managedWorkspace } from "../accounts/workspace-access.js";
 import { sandboxStoppedForSize } from "../agents/coder-host/runner-sessions.js";
-import { PROVIDER_DEFAULT_VCPUS } from "../agents/sandbox-home.js";
+import { UNCHOSEN_SANDBOX_VCPUS } from "../agents/sandbox-home.js";
 import { afterResponse } from "../http/after-response.js";
 import { type HostedRefusal, hostedStoreOrUnavailable } from "../http/http-effect.js";
 import { settleWorkspaceSetupAsks } from "../inbox/setup-asks.js";
@@ -26,7 +26,7 @@ export const readSandboxSize = Effect.fn("web/readSandboxSize")(function* (
 
   return {
     vcpus: yield* hostedStoreOrUnavailable(
-      readWorkspaceSandboxVcpus(workspace.id, PROVIDER_DEFAULT_VCPUS),
+      readWorkspaceSandboxVcpus(workspace.id, UNCHOSEN_SANDBOX_VCPUS),
     ),
   };
 });

@@ -10,11 +10,11 @@ import {
 } from "@repo/database/models/host-sandboxes";
 import { HOST_SANDBOX_STATE } from "@repo/database/schemas/host-sandbox";
 import { DEVICE_AGENT_LINE_KIND } from "@repo/features/device-agent-wire";
-import { Sandbox } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { AGENT_TAG } from "./agent-sandbox-open.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
+import { hostVmSandbox } from "./machine/host-sandbox.js";
 import { runsInSandbox, runsOnHostVm } from "./machine/in-sandbox.js";
 
 const ACCOUNT_HOST_VMS = {
@@ -26,7 +26,7 @@ const vmsDeleted = /* @__PURE__ */ Effect.fnUntraced(function* (
   rows: readonly HostSandbox[],
   whose: string,
 ) {
-  const sandbox = yield* Sandbox;
+  const sandbox = yield* hostVmSandbox;
   const standing = rows.filter((row) => row.desiredState !== HOST_SANDBOX_STATE.DELETED);
 
   yield* Effect.forEach(

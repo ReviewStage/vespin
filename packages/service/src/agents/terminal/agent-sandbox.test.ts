@@ -8,8 +8,7 @@ import {
 import { getTestDB, openAccount, openTaskAgent, startTask } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { type CommandRun, SANDBOX_STATUS, type SandboxStatus } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { DateTime, Effect, Layer, Redacted } from "effect";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
@@ -95,7 +94,11 @@ function woken(kept: string, runs: string) {
   return { layer, sandbox };
 }
 
-const SESSION_RUNNING = { name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
+const SESSION_RUNNING = {
+  sessionId: "session-terminal",
+  name: SANDBOX,
+  sandboxSessionId: RUNNING_SESSION,
+};
 
 const GIT_CONFIG = "/vercel/.config/vespin/github.gitconfig";
 const GH_TOKEN = "/vercel/.config/vespin/github-token";
@@ -186,7 +189,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         sandbox.stand({ name: SANDBOX, status: SANDBOX_STATUS.STOPPED });
         yield* adoptedSessionSandbox(
           { sessionId: session, agentId, recordedAt: yield* DateTime.nowAsDate },
-          { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: SANDBOX },
+          { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
         );
 
         yield* Effect.flatMap(AgentSandbox, (agent) => agent.resume(session)).pipe(

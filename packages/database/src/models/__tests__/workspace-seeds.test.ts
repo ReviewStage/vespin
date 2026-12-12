@@ -5,13 +5,20 @@ import { Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { user } from "../../schemas/auth.js";
 import { getTestDB, openWorkspace } from "../../testing/index.js";
-import { forgetWorkspaceSeed, recordWorkspaceSeed, workspaceSeedOf } from "../workspace-seeds.js";
+import {
+  forgetWorkspaceSeed,
+  recordWorkspaceSeed,
+  workspaceSeedOf,
+  workspaceSeedsIn,
+} from "../workspace-seeds.js";
 
 const FIXTURE_PROVIDER = "fixture-provider";
 
 const FIXTURE_HOME = { provider: FIXTURE_PROVIDER, namespace: "" };
 
 const PREVIEW_HOME = { provider: FIXTURE_PROVIDER, namespace: "pv000000-" };
+
+const SECOND_HOME = { provider: "second-provider", namespace: "" };
 
 const BUILT = new Date("2026-12-04T12:00:00Z");
 const REBUILT = new Date("2026-12-04T13:00:00Z");
@@ -65,6 +72,24 @@ it.layer(getTestDB())("a workspace's seed", (it) => {
         Option.getOrUndefined(yield* workspaceSeedOf(workspace, PREVIEW_HOME))?.snapshotId,
         "snap_foreign",
       );
+    }),
+  );
+
+  it.effect("each provider keeps its own seed of a workspace, read by that workspace alone", () =>
+    Effect.gen(function* () {
+      const workspace = yield* openWorkspace(yield* openAccount);
+      const other = yield* openWorkspace(yield* openAccount);
+      yield* recordWorkspaceSeed(workspace, seedOf("snap_fixture", BUILT));
+      yield* recordWorkspaceSeed(workspace, { ...seedOf("snap_second", BUILT), ...SECOND_HOME });
+      yield* recordWorkspaceSeed(other, seedOf("snap_other", BUILT));
+
+      const kept = yield* workspaceSeedsIn(workspace, "");
+
+      assert.equal(
+        Option.getOrUndefined(yield* workspaceSeedOf(workspace, FIXTURE_HOME))?.snapshotId,
+        "snap_fixture",
+      );
+      assert.deepEqual(kept.map((seed) => seed.snapshotId).sort(), ["snap_fixture", "snap_second"]);
     }),
   );
 });

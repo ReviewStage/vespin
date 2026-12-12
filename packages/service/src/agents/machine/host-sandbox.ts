@@ -58,7 +58,6 @@ import {
   SANDBOX_IDS,
   SANDBOX_LEASE_TTL,
   SANDBOX_STATUS,
-  Sandbox,
   type SandboxCall,
   type SandboxCapability,
   type SandboxCreate,
@@ -68,13 +67,15 @@ import {
   SandboxGone,
   type SandboxGotOrCreated,
   SandboxNameTaken,
+  SandboxRegistry,
   type SandboxService,
+  type SandboxServiceEntry,
   type SandboxTarget,
   SandboxUnavailable,
   SandboxUnsupported,
   type TouchBound,
 } from "@repo/sandbox";
-import { SANDBOX_PROVIDER } from "@repo/wire";
+import { DEVICE_ARCH, SANDBOX_PROVIDER } from "@repo/wire";
 import {
   Clock,
   Context,
@@ -1045,7 +1046,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
   const service: HostSandboxService = {
     provider: SANDBOX_PROVIDER.HOST,
     namespace: "",
-    ids: SANDBOX_IDS.OPAQUE,
+    ids: SANDBOX_IDS.LABELED,
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
     capabilities: { extendTimeout: false, snapshot: false, sizes: false },
@@ -1178,11 +1179,32 @@ const stoppedIfStillIdle = (sandbox: SandboxService, row: HostSandboxRow, before
     return true;
   });
 
+export function hostSandboxEntry(service: SandboxService): SandboxServiceEntry {
+  return {
+    key: SANDBOX_PROVIDER.HOST,
+    service,
+    declared: { ports: [], stop: true, billed: false },
+    arch: () => DEVICE_ARCH.ARM64,
+    cloudPlaceable: false,
+  };
+}
+
+export const hostVmSandbox: Effect.Effect<SandboxService, SandboxUnavailable, SandboxRegistry> =
+  Effect.flatMap(SandboxRegistry, (registry) => {
+    const entry = registry.entry(SANDBOX_PROVIDER.HOST);
+
+    return entry !== undefined && "service" in entry
+      ? Effect.succeed(entry.service)
+      : Effect.fail(
+          new SandboxUnavailable({ retryable: false, detail: "this deployment runs no host VMs" }),
+        );
+  });
+
 export const stopIdleHostSandboxes = (
   now: number,
-): Effect.Effect<number, unknown, DatabaseServices | Sandbox> =>
+): Effect.Effect<number, unknown, DatabaseServices | SandboxRegistry> =>
   Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
+    const sandbox = yield* hostVmSandbox;
     const before = new Date(now - IDLE_MS);
     const idle = yield* idleHostSandboxes(before, IDLE_SWEEP.BATCH);
 
@@ -1223,7 +1245,7 @@ export const HOST_VM_IDLE_CHECK: DueCheckHandler = {
 
       if (Result.isFailure(read)) return read.failure;
 
-      if (yield* stoppedIfStillIdle(yield* Sandbox, read.success, new Date(now - IDLE_MS))) {
+      if (yield* stoppedIfStillIdle(yield* hostVmSandbox, read.success, new Date(now - IDLE_MS))) {
         return DUE_CHECK_ACTED;
       }
 

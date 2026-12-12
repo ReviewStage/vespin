@@ -7,10 +7,10 @@ import {
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { type Sandbox, SandboxUnavailable } from "@repo/sandbox";
+import { type SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import type { HttpClient } from "effect/http";
-import { withRecordedSandbox } from "../agents/agent-sandbox-open.js";
+import { withPlacedRecordedSandbox } from "../agents/agent-sandbox-open.js";
 import type { AgentImage } from "../agents/coder-host/agent-image.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "../agents/coder-host/checkout.js";
 import { touchedHeldSandbox } from "../agents/sandbox-use.js";
@@ -31,7 +31,7 @@ export type RelayServices =
   | HttpClient.HttpClient
   | GitHubApp
   | AgentImage
-  | Sandbox;
+  | SandboxRegistry;
 
 export const relayDependencies: Effect.Effect<RelayDependencies, never, RelayServices> = Effect.gen(
   function* () {
@@ -76,7 +76,7 @@ export const relayDependencies: Effect.Effect<RelayDependencies, never, RelaySer
       holdSandbox: (sessionId, terminalId) =>
         run(
           Effect.asVoid(
-            withRecordedSandbox(sessionId, (sandboxName) =>
+            withPlacedRecordedSandbox(sessionId, (sandboxName) =>
               touchedHeldSandbox(sandboxName, {
                 kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL,
                 holder: terminalId,
