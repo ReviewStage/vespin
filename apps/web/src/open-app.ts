@@ -11,7 +11,7 @@ import { browserLinkPlatform } from "./link-platform";
 
 export const OPEN_APP = `Open ${PRODUCT_NAME}`;
 
-export function openMacApp(platform: LinkPlatform): AuthAction | undefined {
+function openMacApp(platform: LinkPlatform): AuthAction | undefined {
   return platform === LINK_PLATFORM.MAC
     ? { label: OPEN_IN_MAC_APP, href: APP_HOME_LINK }
     : undefined;
