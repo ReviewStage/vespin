@@ -7,11 +7,20 @@ import {
 } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
-import { TIME_LOOK, Time, Timeline, TimelineEntry, useMinute } from "@repo/ui";
+import { SlackThreadMark, TIME_LOOK, Time, Timeline, TimelineEntry, useMinute } from "@repo/ui";
+import { slackPersonActor } from "@repo/ui/actor-model";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { samePullRequestAddress } from "@repo/ui/tab-strip-model";
 import { useLiveQuery } from "@tanstack/react-db";
-import { type ReactNode, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { ActorRef } from "../actor-ref.js";
 import { useAgentsPending, useTaskListCollections } from "../task-list-collections.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
@@ -19,24 +28,30 @@ import {
   ORIGIN_ROOT,
   type OriginAgent,
   type OriginRoot,
+  type OriginTask,
   type OriginTrail,
   originTrailOf,
+  slackOriginOf,
+  taskOriginTrailOf,
 } from "./pull-request-origin-model.js";
 import { Section } from "./pull-request-section.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useChatMessage } from "./thread-from-message.js";
+import { useOpenLink } from "./use-open-link.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
 
 const ORIGIN_WORDS = {
   TITLE: "Origin",
   STEPS: "How this pull request started",
+  TASK_STEPS: "How this task started",
   FROM: "from",
   VIA: "via",
   WROTE_TO: "wrote to",
   STARTED: "started",
   IN: "in",
   OPENED: "opened this pull request",
+  CREATED_TASK: "created this task",
 } as const;
 
 const NO_IDS: readonly string[] = [];
@@ -85,7 +100,8 @@ function useOriginTrail(openerId: string): HeldTrail | undefined {
 
   const shown = useSyncExternalStore(subscribe, read, read);
   const missing = shown?.trail.missing;
-  useAgentsPending(missing === undefined ? NO_IDS : [missing]);
+  const pendingIds = useMemo(() => (missing === undefined ? NO_IDS : [missing]), [missing]);
+  useAgentsPending(pendingIds);
 
   return shown;
 }
@@ -140,7 +156,13 @@ function writerOf(
 }
 
 function MessageWriter({ from, chip }: { from: FromMessage; chip: Chip }): ReactNode {
-  const writer = writerOf(from, useChatMessage(from)?.message);
+  const message = useChatMessage(from)?.message;
+
+  if (from.slackAuthor !== undefined) {
+    return <ActorRef actor={slackPersonActor(from.slackAuthor)} />;
+  }
+
+  const writer = writerOf(from, message);
 
   return writer === undefined
     ? null
@@ -155,10 +177,35 @@ function RootActor({ root, chip }: { root: OriginRoot; chip: Chip }): ReactNode 
   );
 }
 
+function SlackOriginMark({ from }: { from: FromMessage }): ReactNode {
+  const openLink = useOpenLink();
+  const message = useChatMessage(from)?.message;
+  const { fromSlack, href } = slackOriginOf(from, message);
+
+  return fromSlack ? <SlackThreadMark href={href} onOpen={openLink} /> : null;
+}
+
 function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactNode {
   const message = useChatMessage(from)?.message;
 
-  if (message === undefined) return null;
+  const link = chip({
+    kind: LINK_DESTINATION.MESSAGE,
+    agentId: from.agentId,
+    messageId: from.chatId,
+  });
+
+  const slack = <SlackOriginMark from={from} />;
+
+  if (message === undefined) {
+    return (
+      <ReplayPrivate>
+        <div className="flex flex-wrap items-center gap-item-gap text-caption">
+          {link}
+          {slack}
+        </div>
+      </ReplayPrivate>
+    );
+  }
 
   return (
     <ReplayPrivate>
@@ -170,8 +217,9 @@ function MessageQuote({ from, chip }: { from: FromMessage; chip: Chip }): ReactN
             words={message.text}
           />
         </blockquote>
-        <figcaption className="text-caption">
-          {chip({ kind: LINK_DESTINATION.MESSAGE, agentId: from.agentId, messageId: from.chatId })}
+        <figcaption className="flex flex-wrap items-center gap-item-gap text-caption">
+          {link}
+          {slack}
         </figcaption>
       </figure>
     </ReplayPrivate>
@@ -200,6 +248,7 @@ function MessageStep({
       <MessageWriter from={from} chip={chip} />
       <Words>{ORIGIN_WORDS.WROTE_TO}</Words>
       {chip(agentPlace(from.agentId))}
+      <SlackOriginMark from={from} />
     </TimelineEntry>
   );
 }
@@ -234,6 +283,7 @@ function CollapsedLine({ trail, chip }: { trail: OriginTrail; chip: Chip }): Rea
           {chip(agentPlace(trail.via))}
         </>
       )}
+      {root?.kind === ORIGIN_ROOT.MESSAGE ? <SlackOriginMark from={root.from} /> : null}
     </p>
   );
 }
@@ -254,6 +304,45 @@ function useListedOpener(pullRequest: RepositoryPullRequestParams): string | und
   })?.agentId;
 }
 
+function useTaskOriginTrail(
+  task: OriginTask & { readonly workspaceId: string },
+): HeldTrail | undefined {
+  const { agents } = useTaskListCollections();
+  const held = useRef<HeldTrail | undefined>(undefined);
+
+  const subscribe = useCallback(
+    (heard: () => void) => {
+      const subscription = agents.subscribeChanges(heard, { includeInitialState: false });
+
+      return () => subscription.unsubscribe();
+    },
+    [agents],
+  );
+
+  const read = (): HeldTrail | undefined => {
+    const trail = taskOriginTrailOf(task, (agentId): OriginAgent | undefined =>
+      agents.get(agentId),
+    );
+
+    if (trail === undefined) return undefined;
+    const workspaceId = agents.get(trail.opener)?.workspaceId ?? task.workspaceId;
+    const kept = held.current;
+
+    if (kept !== undefined && kept.workspaceId === workspaceId && sameTrail(kept.trail, trail))
+      return kept;
+    held.current = { trail, workspaceId };
+
+    return held.current;
+  };
+
+  const shown = useSyncExternalStore(subscribe, read, read);
+  const missing = shown?.trail.missing;
+  const pendingIds = useMemo(() => (missing === undefined ? NO_IDS : [missing]), [missing]);
+  useAgentsPending(pendingIds);
+
+  return shown;
+}
+
 export function PullRequestOrigin({
   pullRequest,
   openerId,
@@ -267,10 +356,12 @@ export function PullRequestOrigin({
 
   const opener = openerId ?? listed;
 
-  return opener === undefined ? null : <OriginSection openerId={opener} openedAt={openedAt} />;
+  return opener === undefined ? null : (
+    <PullRequestOriginSection openerId={opener} openedAt={openedAt} />
+  );
 }
 
-function OriginSection({
+function PullRequestOriginSection({
   openerId,
   openedAt,
 }: {
@@ -278,12 +369,54 @@ function OriginSection({
   openedAt: number | undefined;
 }): ReactNode {
   const held = useOriginTrail(openerId);
+
+  return held === undefined ? null : (
+    <OriginTrailSection
+      trail={held.trail}
+      workspaceId={held.workspaceId}
+      endedAt={openedAt}
+      stepsLabel={ORIGIN_WORDS.STEPS}
+      endedWords={ORIGIN_WORDS.OPENED}
+    />
+  );
+}
+
+export function TaskOrigin({
+  task,
+}: {
+  task: OriginTask & { readonly workspaceId: string };
+}): ReactNode {
+  const held = useTaskOriginTrail(task);
+
+  return held === undefined ? null : (
+    <div className="task-origin -mx-row-inset mb-block-gap" data-task-origin="">
+      <OriginTrailSection
+        trail={held.trail}
+        workspaceId={held.workspaceId}
+        endedAt={task.createdAt}
+        stepsLabel={ORIGIN_WORDS.TASK_STEPS}
+        endedWords={ORIGIN_WORDS.CREATED_TASK}
+      />
+    </div>
+  );
+}
+
+function OriginTrailSection({
+  trail,
+  workspaceId,
+  endedAt,
+  stepsLabel,
+  endedWords,
+}: {
+  trail: OriginTrail;
+  workspaceId: string;
+  endedAt: number | undefined;
+  stepsLabel: string;
+  endedWords: string;
+}): ReactNode {
   const [open, setOpen] = useState(false);
   const now = useMinute();
-  const chip = useChip(held?.workspaceId ?? "");
-
-  if (held === undefined) return null;
-  const { trail } = held;
+  const chip = useChip(workspaceId);
   const { root } = trail;
 
   return (
@@ -293,7 +426,7 @@ function OriginSection({
           {root?.kind === ORIGIN_ROOT.MESSAGE ? (
             <MessageQuote from={root.from} chip={chip} />
           ) : null}
-          <Timeline label={ORIGIN_WORDS.STEPS}>
+          <Timeline label={stepsLabel}>
             {root === undefined ? null : <RootStep root={root} chip={chip} now={now} />}
             {trail.starts.map((start) => (
               <TimelineEntry
@@ -313,13 +446,19 @@ function OriginSection({
             ))}
             <TimelineEntry
               end={
-                openedAt === undefined ? undefined : (
-                  <Time at={openedAt} now={now} look={TIME_LOOK.SINCE} />
+                endedAt === undefined ? undefined : (
+                  <Time at={endedAt} now={now} look={TIME_LOOK.SINCE} />
                 )
               }
             >
               {chip(agentPlace(trail.opener))}
-              <Words>{ORIGIN_WORDS.OPENED}</Words>
+              <Words>{endedWords}</Words>
+              {trail.openerTaskId === undefined ? null : (
+                <>
+                  <Words>{ORIGIN_WORDS.IN}</Words>
+                  {chip({ kind: LINK_DESTINATION.TASK, taskId: trail.openerTaskId })}
+                </>
+              )}
             </TimelineEntry>
           </Timeline>
         </div>

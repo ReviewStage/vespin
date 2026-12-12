@@ -1,4 +1,6 @@
 import type { FromMessage, ListedAgent } from "@repo/features/agent-wire";
+import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { TaskSummary } from "@repo/features/task-wire";
 
 export type OriginAgent = Pick<
   ListedAgent,
@@ -47,8 +49,11 @@ export interface OriginTrail {
   readonly starts: readonly OriginStart[];
   readonly via: string | undefined;
   readonly opener: string;
+  readonly openerTaskId?: string | undefined;
   readonly missing: string | undefined;
 }
+
+export type OriginTask = Pick<TaskSummary, "id" | "createdAt" | "origin" | "fromMessage">;
 
 interface OriginChain {
   readonly chain: readonly OriginAgent[];
@@ -130,4 +135,77 @@ export function originTrailOf(
     opener: leaf.id,
     missing,
   };
+}
+
+export function taskOriginTrailOf(
+  task: OriginTask,
+  rowOf: (agentId: string) => OriginAgent | undefined,
+): OriginTrail | undefined {
+  const creatorId = task.origin?.agentId ?? task.fromMessage?.agentId;
+
+  if (creatorId === undefined) return undefined;
+  const leaf = rowOf(creatorId);
+
+  if (leaf === undefined) {
+    return {
+      root:
+        task.fromMessage === undefined
+          ? undefined
+          : { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage },
+      starts: [],
+      via: creatorId,
+      opener: creatorId,
+      missing: creatorId,
+    };
+  }
+
+  const walked = originTrailOf(leaf, rowOf);
+
+  const sameMessage =
+    task.fromMessage !== undefined &&
+    walked.root?.kind === ORIGIN_ROOT.MESSAGE &&
+    walked.root.from.agentId === task.fromMessage.agentId &&
+    walked.root.from.chatId === task.fromMessage.chatId;
+
+  const root =
+    task.fromMessage !== undefined
+      ? { kind: ORIGIN_ROOT.MESSAGE, from: task.fromMessage }
+      : walked.root;
+
+  const starts =
+    task.fromMessage !== undefined && walked.root?.kind === ORIGIN_ROOT.MESSAGE && !sameMessage
+      ? []
+      : walked.starts;
+
+  const openerTaskId =
+    leaf.taskId !== null && leaf.taskId !== task.id && starts.length === 0
+      ? leaf.taskId
+      : undefined;
+
+  return {
+    ...walked,
+    root,
+    starts,
+    via: leaf.id,
+    ...(openerTaskId === undefined ? undefined : { openerTaskId }),
+  };
+}
+
+export interface SlackOrigin {
+  readonly fromSlack: boolean;
+  readonly href: string | undefined;
+}
+
+export function slackOriginOf(
+  from: Pick<FromMessage, "slackAuthor">,
+  message:
+    | Pick<ManagerChatLiveMessage, "slackWritten" | "slackMessageUrl" | "slackThreadUrl">
+    | undefined,
+): SlackOrigin {
+  const href = message?.slackMessageUrl ?? message?.slackThreadUrl;
+
+  const fromSlack =
+    from.slackAuthor !== undefined || message?.slackWritten === true || href !== undefined;
+
+  return { fromSlack, href };
 }

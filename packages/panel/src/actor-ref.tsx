@@ -373,7 +373,7 @@ export function commentAuthor(actor: Actor): CommentAuthor {
           }
         : { name: actor.login, picture: pictureOf(actor.avatarUrl) };
     case ACTOR_KIND.SOMEONE:
-      if (leftWithFace(actor)) {
+      if (leftWithFace(actor) || (actor.name !== undefined && actor.pictureUrl !== undefined)) {
         return {
           name: actorName(actor),
           id: actor.userId ?? actorName(actor),
@@ -659,7 +659,7 @@ function SomeoneCard({
   actor: Extract<Actor, { kind: typeof ACTOR_KIND.SOMEONE }>;
 }): React.JSX.Element {
   const former = actor.reason === SOMEONE_REASON.FORMER;
-  const note = former && actor.name !== undefined ? undefined : SOMEONE_NOTES[actor.reason];
+  const note = actor.name !== undefined ? undefined : SOMEONE_NOTES[actor.reason];
 
   return (
     <HoverCard data-actor-card={actor.kind}>
