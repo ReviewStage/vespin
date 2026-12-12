@@ -60,6 +60,7 @@ function mediaOf(
       key,
       source,
       label: each.name,
+      ...(each.marks === undefined ? undefined : { marks: each.marks }),
       onOpenElsewhere: openElsewhere,
       onRetry,
     };

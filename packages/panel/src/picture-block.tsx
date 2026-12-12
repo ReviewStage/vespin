@@ -1,5 +1,6 @@
 import { chipBase64, sizeLabel } from "@repo/features/attachment-model";
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
+import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
 import {
   ATTACHMENT_CHIP_HOVER,
   ATTACHMENT_CHIP_STATE,
@@ -16,11 +17,16 @@ import {
   isVideoDataUrl,
   PictureStandIn,
   PictureTile,
+  RecordingStepRail,
+  recordingChapters,
+  VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
+  type VideoPlayerHandle,
 } from "@repo/ui";
 import { PICTURE_STATE, type PictureState } from "@repo/ui/picture-read";
 import type { ReportedFailure, Unreported } from "@repo/ui/reported-failure";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useMemo, useRef, useState } from "react";
+import { toUiRecordingMarks } from "./recording-marks.js";
 import { FileTypeIcon } from "./tasks/file-type-icon.js";
 
 export const PICTURE_BLOCK_CLASS = "picture-block my-block-gap block w-fit max-w-full";
@@ -141,6 +147,49 @@ export function PdfFile({
   );
 }
 
+function InlineVideo({
+  dataUrl,
+  label,
+  marks,
+  onExpand,
+}: {
+  dataUrl: string;
+  label: string;
+  marks: readonly WireRecordingMark[] | undefined;
+  onExpand?: (() => void) | undefined;
+}): React.JSX.Element {
+  const uiMarks = useMemo(() => toUiRecordingMarks(marks), [marks]);
+  const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
+  const player = useRef<VideoPlayerHandle>(null);
+  const [timeMs, setTimeMs] = useState(0);
+
+  if (uiMarks.length === 0) {
+    return <VideoPlayer dataUrl={dataUrl} label={label} onExpand={onExpand} />;
+  }
+
+  const seek = (nextMs: number) => {
+    setTimeMs(nextMs);
+    player.current?.seek(nextMs);
+  };
+
+  return (
+    <span className="flex flex-col gap-item-gap">
+      <VideoPlayer
+        ref={player}
+        dataUrl={dataUrl}
+        label={label}
+        chapters={chapters.length > 0 ? chapters : undefined}
+        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+        onTimeChange={setTimeMs}
+        onExpand={onExpand}
+      />
+      <Card as={CARD_ELEMENT.SPAN} corner={CARD_CORNER.CONTROL} padding={CARD_PADDING.NONE}>
+        <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+      </Card>
+    </span>
+  );
+}
+
 export function PictureBlock({
   ref,
   state,
@@ -150,6 +199,7 @@ export function PictureBlock({
   onOpen,
   pointerOpens = true,
   size,
+  marks,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
@@ -159,6 +209,7 @@ export function PictureBlock({
   captionField?: React.ReactNode;
   onOpen?: (() => void) | undefined;
   pointerOpens?: boolean | undefined;
+  marks?: readonly WireRecordingMark[] | undefined;
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
@@ -184,7 +235,7 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READY && isVideoDataUrl(state.url)) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-video="">
-        <VideoPlayer dataUrl={state.url} label={alt} onExpand={onOpen} />
+        <InlineVideo dataUrl={state.url} label={alt} marks={marks} onExpand={onOpen} />
         {said}
       </span>
     );
