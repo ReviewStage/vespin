@@ -39,6 +39,8 @@ import {
   type CommandExit,
   type ListedSandbox,
   type OpenedSandbox,
+  PUT_AWAY,
+  type PutAway,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
@@ -95,6 +97,11 @@ const TOUCH = { LEAST: Duration.seconds(30) } as const;
 
 const UPLOAD_FOLDER = "/tmp/.sandbox-uploads";
 
+const STALE_SECRETS = {
+  OLDER_THAN_MINUTES: 10,
+  BOUND: Duration.seconds(10),
+} as const;
+
 const UPLOAD = {
   BATCH_BYTES: 4 * 1024 * 1024,
   LINE_CHARS: 76,
@@ -131,6 +138,7 @@ const SANDBOX_CALL_SPAN = {
   [SANDBOX_CALL.ROUTE]: "web/sandboxRoute",
   [SANDBOX_CALL.PAUSE]: "web/sandboxPause",
   [SANDBOX_CALL.NETWORK_POLICY]: "web/sandboxNetworkPolicy",
+  [SANDBOX_CALL.RESUME]: "web/sandboxResume",
 } as const satisfies Record<SandboxCall, string>;
 
 class Refused extends Data.TaggedError("Refused")<{
@@ -196,7 +204,7 @@ function neutralOf({ call, refusal, detail }: Refused, provider: string): Sandbo
   }
 }
 
-function capabilitiesOf(provider: Provider): SandboxCapabilities {
+export function capabilitiesOf(provider: Provider): SandboxCapabilities {
   const snapshots = provider.snapshot;
 
   return {
@@ -205,7 +213,19 @@ function capabilitiesOf(provider: Provider): SandboxCapabilities {
       snapshots !== undefined &&
       (snapshots.capabilities?.readiness !== "eventual" || snapshots.waitUntilReady !== undefined),
     sizes: isInstanceSizeManager(provider.sizes),
+    pause: provider.instances.pause !== undefined,
   };
+}
+
+function putAwayOf(
+  capabilities: SandboxCapabilities,
+  preferred: PutAway | undefined,
+): PutAway | undefined {
+  if (preferred !== undefined) return preferred;
+
+  if (capabilities.snapshot) return PUT_AWAY.SNAPSHOT;
+
+  return capabilities.pause ? PUT_AWAY.PAUSE : undefined;
 }
 
 function isSizeUnsupported(cause: unknown): boolean {
@@ -306,11 +326,18 @@ function uploadBatches(files: readonly SandboxFile[]): readonly (readonly Sandbo
   return batches;
 }
 
+interface Standing {
+  readonly instance: ProviderInstance;
+  readonly info: InstanceInfo;
+  readonly status: SandboxStatus;
+}
+
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly vcpus: number;
   readonly ids?: SandboxIds;
   readonly lifetime?: Duration.Duration | undefined;
+  readonly putAway?: PutAway | undefined;
 }
 
 function secondsOf(duration: Duration.Duration): string {
@@ -329,6 +356,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const lifetime = provider.instances.lifetime;
   const providerName = config.name ?? provider.name;
   const capabilities = capabilitiesOf(provider);
+  const putAway = putAwayOf(capabilities, config.putAway);
 
   const called = <A>(call: SandboxCall, run: () => Promise<A>): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
@@ -348,7 +376,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         found === null ? Effect.fail(gone(call, "no such sandbox")) : Effect.succeed(found),
     );
 
-  const standing = (call: SandboxCall, name: string) =>
+  const standing = (call: SandboxCall, name: string): Effect.Effect<Standing, Refused> =>
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
         called(call, () => instance.getInfo()),
@@ -451,33 +479,74 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       );
     });
 
+  const staleSecretsSwept = (instance: ProviderInstance) =>
+    called(SANDBOX_CALL.CMD, () =>
+      instance.runCommand(
+        `find -P ${ENV_FOLDER} ${UPLOAD_FOLDER} -mindepth 1 -maxdepth 1 -type f -mmin +${STALE_SECRETS.OLDER_THAN_MINUTES} -delete || true`,
+        { timeout: Duration.toMillis(STALE_SECRETS.BOUND) },
+      ),
+    ).pipe(Effect.timeout(STALE_SECRETS.BOUND), Effect.ignore);
+
+  const resumedOf = (instance: ProviderInstance) =>
+    Effect.gen(function* () {
+      yield* called(SANDBOX_CALL.RESUME, () => instance.resume?.() ?? Promise.reject());
+
+      return openedOf(instance, yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()));
+    });
+
   const paused = (target: SandboxTarget) =>
     Effect.flatMap(reached(SANDBOX_CALL.PAUSE, target), (instance) =>
       instance.pause === undefined
-        ? Effect.fail(unavailable(SANDBOX_CALL.PAUSE, "the sandbox cannot be paused"))
+        ? Effect.fail(unsupported(SANDBOX_CALL.PAUSE, SANDBOX_CAPABILITY.PAUSE))
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
     );
 
-  const gotOrCreated = (ask: SandboxGetOrCreate) =>
+  const found = (call: SandboxCall, name: string) =>
+    standing(call, name).pipe(
+      Effect.map(Option.some),
+      Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+    );
+
+  const upOf = ({ instance, info, status }: Standing) =>
     Effect.gen(function* () {
-      const found =
-        ask.id === undefined
-          ? Option.none()
-          : yield* standing(SANDBOX_CALL.GET_OR_CREATE, ask.id).pipe(
+      if (status === SANDBOX_STATUS.RUNNING) {
+        yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
+        yield* staleSecretsSwept(instance);
+
+        return Option.some(openedOf(instance, info));
+      }
+
+      const resumed =
+        putAway === PUT_AWAY.PAUSE && instance.resume !== undefined && info.status !== "error"
+          ? yield* resumedOf(instance).pipe(
               Effect.map(Option.some),
               Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
-            );
+            )
+          : Option.none();
 
-      if (Option.isSome(found)) {
-        const { instance, info, status } = found.value;
+      if (Option.isSome(resumed)) yield* staleSecretsSwept(instance);
 
-        if (status === SANDBOX_STATUS.RUNNING) {
-          yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {});
+      return resumed;
+    });
 
-          return { sandbox: openedOf(instance, info), created: false };
-        }
+  const resumedById = (name: string) =>
+    Effect.gen(function* () {
+      const stands = yield* found(SANDBOX_CALL.RESUME, name);
 
-        yield* deleted(instance.instanceId);
+      return Option.isSome(stands) ? Option.getOrUndefined(yield* upOf(stands.value)) : undefined;
+    });
+
+  const gotOrCreated = (ask: SandboxGetOrCreate) =>
+    Effect.gen(function* () {
+      const stands =
+        ask.id === undefined ? Option.none() : yield* found(SANDBOX_CALL.GET_OR_CREATE, ask.id);
+
+      if (Option.isSome(stands)) {
+        const up = yield* upOf(stands.value);
+
+        if (Option.isSome(up)) return { sandbox: up.value, created: false };
+
+        yield* deleted(stands.value.instance.instanceId);
       }
 
       return { sandbox: yield* created(SANDBOX_CALL.GET_OR_CREATE, ask), created: true };
@@ -655,6 +724,15 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     defaultVcpus: config.vcpus,
     untouchedLifetime: lifetime?.extendable === true ? SANDBOX_STOP_AFTER : config.lifetime,
     capabilities,
+    putAway:
+      putAway === undefined
+        ? Effect.fail(
+            new SandboxUnsupported({
+              capability: SANDBOX_CAPABILITY.PUT_AWAY,
+              provider: providerName,
+            }),
+          )
+        : Effect.succeed(putAway),
     get: (name) =>
       neutral(
         standing(SANDBOX_CALL.GET, name).pipe(
@@ -664,6 +742,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     create: (ask) => neutral(created(SANDBOX_CALL.CREATE, ask)),
     getOrCreate: (ask) => neutral(gotOrCreated(ask)),
+    resume: (name) => neutral(resumedById(name)),
     delete: (name) => neutral(deleted(name)),
     pause: (target) => neutral(paused(target)),
     route: (target, port) =>
@@ -753,7 +832,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
           const { waitUntilReady } = snapshots;
 
-          yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+          yield* staleSecretsSwept(yield* reached(SANDBOX_CALL.SNAPSHOT, target));
 
           const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
             snapshots.create(nameOf(target)),

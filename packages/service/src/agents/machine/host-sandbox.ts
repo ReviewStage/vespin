@@ -53,6 +53,7 @@ import {
   type ListedSandbox,
   type NetworkPolicy,
   type OpenedSandbox,
+  PUT_AWAY,
   SANDBOX_CALL,
   SANDBOX_CAPABILITY,
   SANDBOX_IDS,
@@ -935,6 +936,15 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       return { sandbox: openedOf(row), created: true } satisfies SandboxGotOrCreated;
     });
 
+  const resumed = (name: string) =>
+    Effect.gen(function* () {
+      const standingRow = yield* found(SANDBOX_CALL.RESUME, name);
+
+      if (Option.isNone(standingRow)) return undefined;
+
+      return Option.getOrUndefined(yield* standingOpened(SANDBOX_CALL.RESUME, standingRow.value));
+    });
+
   const ran = (
     target: SandboxTarget,
     ask: {
@@ -1049,11 +1059,13 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
-    capabilities: { extendTimeout: false, snapshot: false, sizes: false },
+    capabilities: { extendTimeout: false, snapshot: false, sizes: false, pause: true },
+    putAway: Effect.succeed(PUT_AWAY.PAUSE),
     get: (name) => listed(name),
     ownDriveStands: (name) => Effect.map(found(SANDBOX_CALL.GET, name), Option.isSome),
     create: (ask) => Effect.map(created(SANDBOX_CALL.CREATE, ask), openedOf),
     getOrCreate: (ask) => openedOrCreated(ask),
+    resume: (name) => resumed(name),
     delete: (name) => deleted(SANDBOX_CALL.DELETE, name),
     deleteDrive: (name) => deleted(SANDBOX_CALL.DELETE, name),
     pause: (target) => stopped(SANDBOX_CALL.PAUSE, target),
@@ -1183,7 +1195,7 @@ export function hostSandboxEntry(service: SandboxService): SandboxServiceEntry {
   return {
     key: SANDBOX_PROVIDER.HOST,
     service,
-    declared: { ports: [], stop: true, billed: false },
+    declared: { ports: [], billed: false },
     arch: () => DEVICE_ARCH.ARM64,
     cloudPlaceable: false,
   };

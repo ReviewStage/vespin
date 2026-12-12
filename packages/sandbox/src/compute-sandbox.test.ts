@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { it } from "@effect/vitest";
-import { Duration, Effect, Predicate } from "effect";
+import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
-import { MEMORY_CALL } from "./testing/memory-provider.js";
+import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import {
   COMMAND_GONE,
@@ -20,6 +32,78 @@ const SECRET = "fixture-secret-env-value-0123456789";
 const UPLOAD_WRITES_TAKEN = 4;
 
 const CREATE_ASK = { label: NAME, from: { blank: true }, tags: {}, env: {} } as const;
+
+const BOX_FILES: readonly (readonly [string, number])[] = [
+  ["/tmp/.sandbox-env/stale", 30],
+  ["/tmp/.sandbox-env/in-flight", 2],
+  ["/tmp/.sandbox-uploads/stale.sh", 45],
+  ["/home/agent/.config/kept", 90],
+];
+
+const FILES_LEFT = ["/tmp/.sandbox-env/in-flight", "/home/agent/.config/kept"];
+
+function boxOfAgedFiles() {
+  const left = new Map(BOX_FILES);
+
+  const run = (command: MemoryCommand) => {
+    const { args } = command.ask;
+
+    if (command.ask.command !== "find") return undefined;
+    const folders = args.slice(args.indexOf("-P") + 1, args.indexOf("-mindepth"));
+    const olderThan = Number(args[args.indexOf("-mmin") + 1]?.replace("+", ""));
+
+    for (const [path, minutes] of left) {
+      if (folders.some((folder) => path.startsWith(folder)) && minutes > olderThan) {
+        left.delete(path);
+      }
+    }
+
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  return { left, run };
+}
+
+function boxOnDisk() {
+  const root = mkdtempSync(join(tmpdir(), "stale-secrets-"));
+  const at = (path: string) => join(root, path);
+
+  const aged = (path: string, minutes: number) => {
+    writeFileSync(at(path), "fixture");
+
+    const when = new Date(Date.now() - minutes * 60_000);
+    utimesSync(at(path), when, when);
+  };
+
+  mkdirSync(at("/tmp/.sandbox-uploads"), { recursive: true });
+  mkdirSync(at("/workspace"), { recursive: true });
+  symlinkSync(at("/workspace"), at("/tmp/.sandbox-env"));
+  aged("/workspace/old-work", 30);
+  aged("/tmp/.sandbox-uploads/stale.sh", 45);
+  aged("/tmp/.sandbox-uploads/in-flight.sh", 2);
+
+  const run = (command: MemoryCommand) => {
+    if (command.ask.command !== "find") return undefined;
+    const { args } = command.ask;
+    const end = args.indexOf("||");
+    const words = end === -1 ? args : args.slice(0, end);
+    execFileSync(
+      "find",
+      words.map((word) => (word.startsWith("/tmp/") ? at(word) : word)),
+    );
+
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  const standing = () =>
+    [
+      "/workspace/old-work",
+      "/tmp/.sandbox-uploads/stale.sh",
+      "/tmp/.sandbox-uploads/in-flight.sh",
+    ].filter((path) => existsSync(at(path)));
+
+  return { run, standing, removed: () => rmSync(root, { recursive: true, force: true }) };
+}
 
 function detailOf(failure: SandboxError): string | undefined {
   return Predicate.isTagged(failure, "SandboxUnavailable") ? failure.detail : undefined;
@@ -106,6 +190,162 @@ it.effect.each([
         : failure._tag,
       { capability: SANDBOX_CAPABILITY.SNAPSHOT, made: 0 },
     );
+  }),
+);
+
+it.effect.each([
+  { case: "its provider reports it failed", failed: true, resumeAnswer: undefined },
+  { case: "its resume answers gone", failed: false, resumeAnswer: 404 },
+])("a paused sandbox is replaced when $case", ({ failed, resumeAnswer }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      keepsNoSnapshots: true,
+      pauses: true,
+      refuse: (call) =>
+        call === MEMORY_CALL.RESUME && resumeAnswer !== undefined
+          ? { status: resumeAnswer, message: "sandbox not found" }
+          : undefined,
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    yield* memory.service.pause(opened);
+    const record = memory.state.sandboxes.get(NAME);
+    assert.ok(record);
+    record.failed = failed;
+
+    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+    assert.deepEqual(
+      { created: again.created, resumed: memory.state.resumed },
+      { created: true, resumed: [] },
+    );
+  }),
+);
+
+it.effect(
+  "a paused sandbox on a provider that keeps no snapshots is resumed in place, never replaced",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ keepsNoSnapshots: true, pauses: true });
+      const opened = yield* memory.service.create(CREATE_ASK);
+      yield* memory.service.pause(opened);
+
+      const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual(
+        { created: again.created, name: again.sandbox.name, deleted: memory.state.deleted },
+        { created: false, name: NAME, deleted: [] },
+      );
+      assert.deepEqual(
+        memory.state.resumed.map((each) => each.name),
+        [NAME],
+      );
+    }),
+);
+
+it.effect(
+  "a stopped sandbox on a provider that keeps snapshots is replaced even when it could resume",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ pauses: true });
+      const opened = yield* memory.service.create(CREATE_ASK);
+      yield* memory.service.pause(opened);
+
+      const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual(
+        { created: again.created, deleted: memory.state.deleted, resumed: memory.state.resumed },
+        { created: true, deleted: [NAME], resumed: [] },
+      );
+    }),
+);
+
+it.effect(
+  "a running sandbox found again loses its secret files older than ten minutes, and nothing else",
+  () =>
+    Effect.gen(function* () {
+      const box = boxOfAgedFiles();
+      const memory = memorySandbox({ run: box.run });
+      yield* memory.service.create(CREATE_ASK);
+
+      yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      assert.deepEqual([...box.left.keys()], FILES_LEFT);
+    }),
+);
+
+it.effect("the sweep never follows a secret folder replaced by a link to other work", () =>
+  Effect.acquireUseRelease(
+    Effect.sync(boxOnDisk),
+    (box) =>
+      Effect.gen(function* () {
+        const memory = memorySandbox({ run: box.run });
+        yield* memory.service.create(CREATE_ASK);
+
+        yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+        assert.deepEqual(box.standing(), [
+          "/workspace/old-work",
+          "/tmp/.sandbox-uploads/in-flight.sh",
+        ]);
+      }),
+    (box) => Effect.sync(box.removed),
+  ),
+);
+
+it.effect("a snapshot is taken only once the stale secret files are gone", () =>
+  Effect.gen(function* () {
+    const box = boxOfAgedFiles();
+    const atSnapshot: string[][] = [];
+
+    const memory = memorySandbox({
+      run: box.run,
+      refuse: (call) => {
+        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push([...box.left.keys()]);
+
+        return undefined;
+      },
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    yield* memory.service.snapshot(opened);
+
+    assert.deepEqual(atSnapshot, [FILES_LEFT]);
+  }),
+);
+
+it.effect("a sweep the provider never answers holds a reopen for ten seconds at most", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      run: (command) => (command.ask.command === "find" ? new Promise(() => {}) : undefined),
+    });
+
+    yield* memory.service.create(CREATE_ASK);
+
+    const reopening = yield* Effect.forkChild(
+      memory.service.getOrCreate({ ...CREATE_ASK, id: NAME }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(10));
+    const again = yield* Fiber.join(reopening);
+
+    assert.equal(again.created, false);
+  }),
+);
+
+it.effect("a sweep the provider refuses fails neither the open nor the snapshot", () =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.RUN ? { status: 500, message: "the command was refused" } : undefined,
+    });
+
+    const opened = yield* memory.service.create(CREATE_ASK);
+    const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+    const snapshotId = yield* memory.service.snapshot(opened);
+
+    assert.equal(again.created, false);
+    assert.equal(memory.state.snapshots[0]?.id, snapshotId);
   }),
 );
 
