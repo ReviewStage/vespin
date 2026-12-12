@@ -11,8 +11,6 @@
   "packages/database/src/schemas/inbox.ts": ["packages/database/src/schemas/inbox-message.ts"],
   "packages/database/src/schemas/task.ts": ["packages/database/src/schemas/agent.ts"],
   "packages/panel/src/actor-ref.tsx": ["packages/panel/src/tasks/agent-ref.tsx"],
-  "packages/panel/src/admin/admin-route.ts": ["packages/panel/src/places/routed-places.ts"],
-  "packages/panel/src/automations-route.ts": ["packages/panel/src/places/routed-places.ts"],
   "packages/panel/src/desktop/agent-actions.tsx": [
     "packages/panel/src/desktop/sidebar-sections.tsx"
   ],
@@ -80,13 +78,7 @@
     "packages/panel/src/tasks/mentioned-agent-card.tsx",
     "packages/panel/src/tasks/workspace-machines.tsx"
   ],
-  "packages/panel/src/inbox-route.ts": ["packages/panel/src/places/routed-places.ts"],
-  "packages/panel/src/links-at-hand.ts": ["packages/panel/src/workspace-routes.ts"],
   "packages/panel/src/member-rows.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/places/routed-places.ts": [
-    "packages/panel/src/inbox-route.ts",
-    "packages/panel/src/links-at-hand.ts"
-  ],
   "packages/panel/src/tasks/add-to-description.tsx": ["packages/panel/src/tasks/task-mentions.tsx"],
   "packages/panel/src/tasks/agent-menu-row.tsx": [
     "packages/panel/src/actor-ref.tsx",
@@ -268,11 +260,5 @@
   "packages/panel/src/tasks/use-description-editing.ts": ["packages/panel/src/tasks/edit-ref.tsx"],
   "packages/panel/src/tasks/use-main-tabs.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
   "packages/panel/src/tasks/use-side-panel.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],
-  "packages/panel/src/tasks/workspace-machines.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/workspace-routes.ts": [
-    "packages/panel/src/admin/admin-route.ts",
-    "packages/panel/src/automations-route.ts",
-    "packages/panel/src/inbox-route.ts",
-    "packages/panel/src/places/routed-places.ts"
-  ]
+  "packages/panel/src/tasks/workspace-machines.tsx": ["packages/panel/src/actor-ref.tsx"]
 }

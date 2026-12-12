@@ -153,7 +153,8 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
-import { type CopyLink, inSidePanel, type LinkAtHand } from "../links-at-hand.js";
+import { type CopyLink, inSidePanel } from "../links-at-hand.js";
+import type { LinkAtHand } from "../links-at-hand-model.js";
 import {
   repositoryPathsQuery,
   repositoryPathsRetryMutation,
