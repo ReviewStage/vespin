@@ -680,7 +680,7 @@ export const runAutomationNowAs = /* @__PURE__ */ Effect.fnUntraced(function* (
         Effect.logWarning(`a run's caller was not linked to it: ${failure._tag}`),
       ),
     );
-    yield* executeAutomationRun(sessionsFor, recorded.value);
+    yield* executeAutomationRun(sessionsFor, recorded.value, { bypassPause: true });
   }
 
   const run = yield* hostedStoreOrUnavailable(automationRunByKey(userId, automation.id, key));

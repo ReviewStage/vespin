@@ -2,6 +2,7 @@ import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/featu
 import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
+  AUTOMATION_FIRING,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
@@ -641,7 +642,13 @@ const findRunPayload = SqlSchema.findOneOption({
       db
         .select({ payload: automationRun.payload })
         .from(automationRun)
-        .where(and(historyOf(userId, automationId), eq(automationRun.id, runId))),
+        .where(
+          and(
+            historyOf(userId, automationId),
+            eq(automationRun.id, runId),
+            sql`${automationRun.firing}->>'kind' = ${AUTOMATION_FIRING.WEBHOOK}`,
+          ),
+        ),
     ),
 });
 

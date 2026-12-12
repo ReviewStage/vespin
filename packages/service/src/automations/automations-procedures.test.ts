@@ -1298,6 +1298,40 @@ it.layer(getTestDB())("the automation routes", (it) => {
         });
 
         expect(strangerReplay.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+        const paused = yield* ask(automationPath(hooked.id), owner, {
+          method: "PATCH",
+          body: { enabled: false },
+        });
+
+        expect(paused.status).toBe(HOSTED_HTTP_STATUS.OK);
+
+        const { run: pausedReplay } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID(), replayRunId: sent.id },
+          }),
+        );
+
+        expect(pausedReplay.status).toBe(AUTOMATION_RUN_STATUS.STARTED);
+
+        const { run: manualRun } = readAnswer(
+          automationRunAnswerSchema,
+          HOSTED_HTTP_STATUS.CREATED,
+          yield* ask(automationRunPath(hooked.id), owner, {
+            method: "POST",
+            body: { idempotencyKey: randomUUID() },
+          }),
+        );
+
+        const replayManual = yield* ask(automationRunPath(hooked.id), owner, {
+          method: "POST",
+          body: { idempotencyKey: randomUUID(), replayRunId: manualRun.id },
+        });
+
+        expect(replayManual.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
       }),
   );
 });

@@ -2653,6 +2653,7 @@ export function AutomationEditor({
   slackBot: boolean | undefined;
 }): React.JSX.Element {
   const runs = useAutomationRuns(automation?.id, workspace?.id);
+  const toast = useToast();
   const linkedRun = linked?.runId;
 
   const [defaults] = useState<DraftDefaults>(() => ({
@@ -2805,7 +2806,20 @@ export function AutomationEditor({
   const replayFromPanel =
     automation?.trigger.kind === AUTOMATION_TRIGGER.WEBHOOK
       ? (runId: string) => {
-          void starting.run(() => replayRun(runId));
+          void replayRun(runId).then((reason) => {
+            if (reason !== undefined) {
+              toast({
+                words: reason,
+                replayUnmasked: true,
+                tone: STATUS_TONE.DANGER,
+                failure: {
+                  surface: FAILURE_SURFACE.AUTOMATION_RUN,
+                  cause: FAILURE_CONDITION.REFUSED,
+                  about: { automationId: automation.id },
+                },
+              });
+            }
+          });
         }
       : undefined;
 
