@@ -30,6 +30,6 @@ appId: dev.vespin.ios
     visible: "Details"
     timeout: 5000
 - tapOn: "Details"
-- assertVisible: "Sharing 3000"
+- assertVisible: "Ports, Sharing 3000"
 - waitForAnimationToEnd
 - takeScreenshot: agent-ports-lit

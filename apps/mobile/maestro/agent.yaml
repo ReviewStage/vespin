@@ -208,8 +208,7 @@ env:
     timeout: 5000
 - takeScreenshot: agent-allowed
 - tapOn:
-    text: "More"
-    index: -1
+    id: "agent-title-menu"
 - assertVisible: "Copy link"
 - assertVisible: "Rename"
 - assertVisible: "Pin"
