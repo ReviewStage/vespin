@@ -38,7 +38,7 @@ env:
       ELEMENT: "Next, someone should write the weekly digest email.*"
       DIRECTION: UP
       PARTIAL: "true"
-- tapOn: ".*Weekly digest email.*"
+- tapOn: "Task Weekly digest email"
 - extendedWaitUntil:
     visible: "Origin"
     timeout: 10000

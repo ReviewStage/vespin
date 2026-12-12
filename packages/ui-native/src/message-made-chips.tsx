@@ -72,6 +72,13 @@ const styles = StyleSheet.create({
     columnGap: SPACE_OFF_GRID.S1_5,
     rowGap: SPACE.S1,
   },
+  lineHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACE_OFF_GRID.S1_5,
+    flexShrink: 1,
+    maxWidth: "100%",
+  },
   morePress: {
     alignSelf: "flex-start",
     paddingVertical: SPACE_OFF_GRID.S0_5,
@@ -171,12 +178,14 @@ function MadeLinesView({
     <View style={styles.lines}>
       {shown.map(({ thing, follows }) => (
         <View key={madeThingKey(thing)} style={styles.line}>
-          <ChipSymbol
-            glyph={ENTITY_GLYPH[KIND_ENTITY[thing.kind]]}
-            size={MARK_SIZE.SMALL_GLYPH}
-            color={colors.TEXT_MUTED}
-          />
-          <MadeChip thing={thing} stepOf={stepOf} onOpenLink={onOpenLink} />
+          <View style={styles.lineHead}>
+            <ChipSymbol
+              glyph={ENTITY_GLYPH[KIND_ENTITY[thing.kind]]}
+              size={MARK_SIZE.SMALL_GLYPH}
+              color={colors.TEXT_MUTED}
+            />
+            <MadeChip thing={thing} stepOf={stepOf} onOpenLink={onOpenLink} />
+          </View>
           {follows.length === 0 ? null : (
             <>
               <ChipSymbol
