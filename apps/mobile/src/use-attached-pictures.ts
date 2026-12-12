@@ -254,7 +254,7 @@ async function readPickedFile(
         if (png !== undefined && png.length > 0) return { data: png, mediaType, name: picked.name };
       }
 
-      const converted = await readPicture(picked.uri, bounds)
+      const converted = await readPicture(picked.uri, bounds, true)
         .then(jpegOf)
         .catch(() => undefined);
 
