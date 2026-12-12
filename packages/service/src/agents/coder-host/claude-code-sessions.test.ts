@@ -59,6 +59,7 @@ import {
   AGENT_MACHINE,
   AGENT_PAYER,
   DEVICE_LEASE,
+  MAC_PRESENCE,
 } from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
@@ -3391,6 +3392,42 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.equal(yield* putAway, true);
         assert.equal(api.memory.state.snapshots.length, 1);
+      }),
+  );
+
+  it.effect(
+    "sending to a host VM agent whose Mac is offline fails as device away without reporting an error",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+
+        const { agent, sessions, onHost } = yield* repositoryAgent(api, relayInstallation(), true);
+
+        const opened = yield* onHost(
+          deliveredOpen(sessions, yield* writtenLine(agent, "Check the relay.")),
+        );
+
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+
+        yield* TestClock.adjust(Duration.millis(MAC_PRESENCE.FRESH_MS + 1));
+
+        const reported: string[] = [];
+
+        const recorder = ErrorReporter.make(({ cause }) => {
+          reported.push(String(cause));
+        });
+
+        const sent = yield* sessions
+          .send(opened.sessionId, yield* writtenLine(agent, "Still there?"))
+          .pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])));
+
+        expect(sent).toMatchObject({
+          outcome: SESSION_SEND_OUTCOME.FAILED,
+          runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY,
+        });
+        expect(reported).toEqual([]);
       }),
   );
 });
