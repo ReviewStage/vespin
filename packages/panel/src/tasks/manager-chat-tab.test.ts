@@ -24,17 +24,18 @@ import {
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
-import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
+import { CHAT_EDIT_WORDS, CHAT_RUN_ALONE } from "@repo/features/manager-chat-view";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import { VERB } from "@repo/features/words";
 import { ACT_KIND } from "@repo/host/acts";
 import { POOL_INDEX, POOL_KIND, type PoolKindRows, UNSEQUENCED } from "@repo/host/pool-rows";
+import { ThreadReplies } from "@repo/ui";
 import { TURN_STATUS, type TurnStatus } from "@repo/wire";
 import { act, createElement, createRef, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
-import { useDraftsOwner } from "../composer-drafts.js";
+import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
@@ -43,6 +44,7 @@ import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
 import { type ManagerAsks, ManagerAsksProvider } from "./manager-chat-ask.js";
 import { ManagerChatTab, ManagerThreadBox, ManagerThreadTab } from "./manager-chat-tab.js";
+import { ThreadSummary } from "./manager-chat-threads.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
 const MANAGER = "2185d442-8e33-44f1-8765-51e918ffa629";
@@ -972,4 +974,120 @@ test("a thread's box the reader is typing in keeps focus as an ask arrives, is r
   await act(async () => settled.blur());
   await draw(new Map([[root.id, asked]]));
   assert.ok(document.activeElement !== field(), String(document.activeElement?.outerHTML));
+});
+
+test("thread button hides the draft label while that exact thread is open and shows it when closed or another thread is open", async () => {
+  handState({}, {});
+
+  const container = document.body.appendChild(document.createElement("div"));
+  const rendered = createRoot(container);
+  roots.push(rendered);
+
+  const threadWithReply = "root-with-reply";
+  const threadWithoutReply = "root-without-reply";
+  const otherThread = "root-other";
+
+  const reply: ManagerChatLiveMessage = {
+    ...SAID,
+    id: "reply-1",
+    seq: 3,
+    clientKey: "key-reply-1",
+    threadRoot: threadWithReply,
+    text: "On it.",
+    createdAt: 3_000,
+  };
+
+  let writer: ReturnType<typeof useDraftWriter> | undefined;
+
+  function Harness({ openRoot }: { readonly openRoot: string | undefined }): ReactNode {
+    useDraftsOwner(undefined);
+    writer = useDraftWriter();
+
+    return createElement(
+      "div",
+      null,
+      createElement(
+        "div",
+        { "data-case": "with-reply" },
+        createElement(ThreadSummary, {
+          agentId: MANAGER,
+          root: threadWithReply,
+          replies: [{ message: reply, place: CHAT_RUN_ALONE }],
+          face: undefined,
+          open: openRoot === threadWithReply,
+          onOpen: () => undefined,
+        }),
+      ),
+      createElement(
+        "div",
+        { "data-case": "without-reply" },
+        createElement(ThreadSummary, {
+          agentId: MANAGER,
+          root: threadWithoutReply,
+          replies: [],
+          face: undefined,
+          open: openRoot === threadWithoutReply,
+          onOpen: () => undefined,
+        }),
+      ),
+      createElement(
+        "div",
+        { "data-case": "direct-zero-open" },
+        createElement(ThreadReplies, {
+          count: 0,
+          faces: [],
+          drafted: true,
+          open: openRoot === threadWithoutReply,
+          onOpen: () => undefined,
+        }),
+      ),
+    );
+  }
+
+  const draw = async (openRoot: string | undefined) => {
+    await act(async () => rendered.render(withQueryClient(createElement(Harness, { openRoot }))));
+    await settle();
+  };
+
+  const textOf = (name: string) =>
+    container.querySelector(`[data-case="${name}"]`)?.textContent ?? "";
+
+  await draw(undefined);
+
+  await act(async () => {
+    writer?.update(
+      { kind: DRAFT_PLACE.AGENT, taskId: null, agentId: MANAGER, thread: threadWithReply },
+      (was) => ({ ...was, text: "Only what makes most sense" }),
+    );
+    writer?.update(
+      { kind: DRAFT_PLACE.AGENT, taskId: null, agentId: MANAGER, thread: threadWithoutReply },
+      (was) => ({ ...was, text: "Unsent first reply" }),
+    );
+  });
+
+  try {
+    expect(textOf("with-reply")).toContain("1 reply & 1 draft");
+    expect(textOf("without-reply")).toContain("1 draft");
+    expect(textOf("direct-zero-open")).toContain("1 draft");
+
+    await draw(otherThread);
+    expect(textOf("with-reply")).toContain("1 reply & 1 draft");
+    expect(textOf("without-reply")).toContain("1 draft");
+    expect(textOf("direct-zero-open")).toContain("1 draft");
+
+    await draw(threadWithReply);
+    expect(textOf("with-reply")).toContain("1 reply");
+    expect(textOf("with-reply")).not.toContain("draft");
+    expect(textOf("without-reply")).toContain("1 draft");
+
+    await draw(threadWithoutReply);
+    expect(textOf("with-reply")).toContain("1 reply & 1 draft");
+    expect(textOf("without-reply")).toBe("");
+    expect(textOf("direct-zero-open")).toContain("Reply in thread");
+    expect(textOf("direct-zero-open")).not.toContain("draft");
+  } finally {
+    await act(async () => {
+      writer?.drop((place) => place.kind === DRAFT_PLACE.AGENT && place.agentId === MANAGER);
+    });
+  }
 });
