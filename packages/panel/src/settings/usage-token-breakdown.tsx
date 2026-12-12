@@ -501,6 +501,6 @@ export function UsageTokenBreakdown({
   );
 }
 
-export function UsageTokenBreakdownSkeleton(): React.JSX.Element {
+function UsageTokenBreakdownSkeleton(): React.JSX.Element {
   return <SettingsRowsSkeleton label={loadingWords(WORDS.READING)} rows={[ROW_SKELETON]} />;
 }

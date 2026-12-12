@@ -542,31 +542,6 @@ export function UsageOverview({
   );
 }
 
-export function UsageOverviewSkeleton({
-  range,
-  today,
-  memberName,
-  filter,
-  onRange,
-}: {
-  range: DayRange;
-  today: string;
-  memberName?: string | undefined;
-  filter?: ReactNode;
-  onRange: (range: DayRange) => void;
-}): React.JSX.Element {
-  return (
-    <>
-      <OverviewTiles
-        overview={undefined}
-        caption={overviewCaption(range, memberName)}
-        action={<OverviewControls range={range} today={today} filter={filter} onRange={onRange} />}
-      />
-      <TokensByDaySkeleton />
-    </>
-  );
-}
-
 export function MemberUsage({
   workspaceId,
   userId,
