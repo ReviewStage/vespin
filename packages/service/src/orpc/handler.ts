@@ -39,6 +39,10 @@ const HTTP_METHOD_HEAD = "HEAD";
 
 const DEVICE_AGENTS: keyof HostedContract = "deviceAgents";
 
+const PUSH_DEVICES: keyof HostedContract = "pushDevices";
+
+const PUSH_UNREGISTER: keyof HostedContract["pushDevices"] = "unregister";
+
 const ORPC_PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE";
 
 interface BodyAllowance {
@@ -116,6 +120,12 @@ function servedUnnamed(found: MatchedProcedure, request: Request): boolean {
   return isNavigable(found.procedure);
 }
 
+function servedBelowFloor(found: MatchedProcedure): boolean {
+  const [resource = "", procedure = ""] = found.path;
+
+  return resource === PUSH_DEVICES && procedure === PUSH_UNREGISTER;
+}
+
 const PROCEDURE_METHODS: readonly string[] = Object.values(HTTP_METHOD);
 
 function isHttpPath(pathname: string): pathname is `/${string}` {
@@ -183,12 +193,23 @@ export function hostedFetch(router: HostedRouter): HostedFetch {
     return found !== undefined && !servedUnnamed(found, request);
   };
 
+  const refusedBelowFloor = async (request: Request): Promise<boolean> => {
+    const { pathname } = new URL(request.url);
+
+    if (!isHttpPath(pathname)) return true;
+    const found = await matcher.match(request.method, pathname, undefined);
+
+    return found === undefined || !servedBelowFloor(found);
+  };
+
   return async (incoming, services) => {
     const request = counted(incoming);
     const client = presentedClient(request.headers);
 
     if (
-      client === undefined ? await refusedUnnamed(request) : client.apiVersion < HOSTED_API_FLOOR
+      client === undefined
+        ? await refusedUnnamed(request)
+        : client.apiVersion < HOSTED_API_FLOOR && (await refusedBelowFloor(request))
     ) {
       return sameOriginOnly(
         refusalResponse(

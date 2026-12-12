@@ -82,6 +82,8 @@ function post(
 
 const IOS_AT_21 = { "vespin-client": "ios/1.4.0", "vespin-api-version": "21" };
 
+const IOS_AT_11 = { "vespin-client": "ios/0.1.0", "vespin-api-version": "11" };
+
 const token = () => randomUUID().replaceAll("-", "").repeat(2).toUpperCase();
 
 const DONE: Answer = { status: HOSTED_HTTP_STATUS.OK, body: { done: true } };
@@ -118,6 +120,38 @@ it.layer(getTestDB())("the push devices route", (it) => {
         assert.deepEqual(yield* phonesOf(other), [phone.token.toLowerCase()], "another's stands");
         assert.deepEqual(yield* ask(post(UNREGISTER_PATH, other, leaving)), DONE);
         assert.deepEqual(yield* phonesOf(other), []);
+      }),
+  );
+
+  it.effect(
+    "a build below the floor may still unregister its own phone at sign-out, and is refused a register and another account's phone",
+    () =>
+      Effect.gen(function* () {
+        const { owner, other, ask } = yield* openAccounts;
+        const phonesOf = (userId: string) =>
+          Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.token));
+
+        const mine = { token: token(), environment: PUSH_ENVIRONMENT.SANDBOX, bundleId: BUNDLE_ID };
+        const theirs = { ...mine, token: token() };
+        yield* ask(post(REGISTER_PATH, owner, mine, IOS_AT_21));
+        yield* ask(post(REGISTER_PATH, other, theirs, IOS_AT_21));
+
+        const refused = yield* ask(
+          post(REGISTER_PATH, owner, { ...mine, token: token() }, IOS_AT_11),
+        );
+        assert.equal(refused.status, HOSTED_HTTP_STATUS.UPGRADE_REQUIRED);
+
+        const leaving = (phone: typeof mine) => ({
+          token: phone.token,
+          environment: phone.environment,
+        });
+        assert.deepEqual(
+          yield* ask(post(UNREGISTER_PATH, owner, leaving(theirs), IOS_AT_11)),
+          DONE,
+        );
+        assert.deepEqual(yield* phonesOf(other), [theirs.token.toLowerCase()]);
+        assert.deepEqual(yield* ask(post(UNREGISTER_PATH, owner, leaving(mine), IOS_AT_11)), DONE);
+        assert.deepEqual(yield* phonesOf(owner), []);
       }),
   );
 
