@@ -1,14 +1,10 @@
+import { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 import { playheadText } from "@repo/features/time-format";
 import type { SliderSegment } from "../slider/slider.js";
 
 const MS_PER_SECOND = 1_000;
 
-export const RECORDING_MARK_KIND = {
-  CHAPTER: "chapter",
-  STEP: "step",
-} as const;
-
-export type RecordingMarkKind = (typeof RECORDING_MARK_KIND)[keyof typeof RECORDING_MARK_KIND];
+export { RECORDING_MARK_KIND } from "@repo/features/recording-wire";
 
 export interface RecordingChapterMark {
   readonly kind: typeof RECORDING_MARK_KIND.CHAPTER;
