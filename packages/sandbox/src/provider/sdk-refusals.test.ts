@@ -47,3 +47,40 @@ it("a 404 whose words name a snapshot but carry no code never forgets the snapsh
 
   assert.equal(sandboxRefusal(cause).code, REFUSAL.GONE);
 });
+
+it("a 410 snapshot refusal on a snapshot create normalizes to snapshot gone", async () => {
+  vi.spyOn(Sandbox, "create").mockRejectedValue(
+    new APIError(new Response(null, { status: 410 }), {
+      message: "Status code 410 is not ok: Snapshot snap_fixture is no longer available",
+      json: {
+        error: { code: "gone", message: "Snapshot snap_fixture is no longer available" },
+      },
+    }),
+  );
+
+  await assert.rejects(
+    vercel(FIXTURE_CREDENTIAL).instances.create({ snapshotId: "snap_fixture" }),
+    (cause) => {
+      assert.equal(sandboxRefusal(cause).code, REFUSAL.SNAPSHOT_GONE);
+
+      return true;
+    },
+  );
+});
+
+it("a 410 refusal on a create without a snapshot stays plain gone", async () => {
+  vi.spyOn(Sandbox, "create").mockRejectedValue(
+    new APIError(new Response(null, { status: 410 }), {
+      message: "Status code 410 is not ok: Snapshot snap_fixture is no longer available",
+      json: {
+        error: { code: "gone", message: "Snapshot snap_fixture is no longer available" },
+      },
+    }),
+  );
+
+  await assert.rejects(vercel(FIXTURE_CREDENTIAL).instances.create({}), (cause) => {
+    assert.equal(sandboxRefusal(cause).code, REFUSAL.GONE);
+
+    return true;
+  });
+});
