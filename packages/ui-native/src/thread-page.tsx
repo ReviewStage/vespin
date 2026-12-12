@@ -64,6 +64,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
@@ -1498,11 +1499,17 @@ function CatchUpCardHead({
   readonly sendLabel: string | undefined;
 }) {
   const colors = useColors();
+  const insets = useSafeAreaInsets();
 
   return (
     <HStack
       spacing={SPACE.S2}
-      modifiers={[padding({ horizontal: SPACE.S4, vertical: PILL_INSET })]}
+      modifiers={[
+        padding({ horizontal: SPACE.S4, vertical: PILL_INSET }),
+        ...(insets.left > 0 || insets.right > 0
+          ? [padding({ leading: insets.left, trailing: insets.right })]
+          : []),
+      ]}
     >
       <CatchUpPillView pill={pill} />
       <Spacer />
