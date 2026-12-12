@@ -37,7 +37,6 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BUTTON_VARIANT,
   Button,
-  CommentsIcon,
   cn,
   cssCustomProperties,
   ERROR_STATE_PLACEMENT,
@@ -65,6 +64,7 @@ import {
   CodeXmlIcon,
   GLYPH,
   MessageSquarePlusIcon,
+  MessageSquareTextIcon,
   MinusIcon,
   PlusIcon,
   RotateCwIcon,
@@ -884,7 +884,7 @@ function PagePaneBody({
           },
           {
             label: commentsLabel,
-            icon: <CommentsIcon />,
+            icon: <MessageSquareTextIcon aria-hidden="true" />,
             onSelect: commenting.toggleColumn,
           },
         ];
@@ -1027,25 +1027,27 @@ function PagePaneBody({
               onClick={comment}
             />
           </Tooltip>
-          <CommentReviewPress
-            review={review}
-            lead={PAGE_REVIEW_LEAD}
-            pendingOf={(held, busy) => (
-              <PENDING_PAGE_COMMENT
-                comment={held}
-                review={review}
-                busy={busy}
-                title={page.title}
-                onShow={(path) => {
-                  setView(PAGE_VIEW.PAGE);
-                  setShowing(path);
-                }}
-              />
-            )}
-          />
+          {review.held.length > 0 ? (
+            <CommentReviewPress
+              review={review}
+              lead={PAGE_REVIEW_LEAD}
+              pendingOf={(held, busy) => (
+                <PENDING_PAGE_COMMENT
+                  comment={held}
+                  review={review}
+                  busy={busy}
+                  title={page.title}
+                  onShow={(path) => {
+                    setView(PAGE_VIEW.PAGE);
+                    setShowing(path);
+                  }}
+                />
+              )}
+            />
+          ) : null}
           <Tooltip label={commentsLabel}>
             <IconButton
-              icon={<CommentsIcon />}
+              icon={<MessageSquareTextIcon aria-hidden="true" />}
               label={commentsLabel}
               aria-expanded={commenting.column}
               onClick={commenting.toggleColumn}
