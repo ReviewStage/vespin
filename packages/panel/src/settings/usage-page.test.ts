@@ -40,6 +40,12 @@ const MEMBERS: readonly WorkspaceMember[] = [
     email: "theo@example.com",
     role: WORKSPACE_ROLE.MEMBER,
   },
+  {
+    userId: "user-priya",
+    name: "Priya Raman",
+    email: "priya@example.com",
+    role: WORKSPACE_ROLE.MEMBER,
+  },
 ];
 
 const roots: Root[] = [];
@@ -76,6 +82,7 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
   ];
 
   const rows = userId === undefined ? allRows : allRows.filter((row) => row.userId === userId);
+  const empty = rows.length === 0;
 
   return {
     month: to.slice(0, 7),
@@ -89,8 +96,9 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
       model: row.model,
       tokens: row.inputTokens + row.outputTokens,
     })),
-    repositories:
-      userId === "user-theo"
+    repositories: empty
+      ? []
+      : userId === "user-theo"
         ? [
             {
               repository: "acme/api",
@@ -107,8 +115,9 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
               cachedInputTokens: 20_000,
             },
           ],
-    sources:
-      userId === "user-theo"
+    sources: empty
+      ? []
+      : userId === "user-theo"
         ? [
             {
               source: BILLING_TOKEN_SOURCE.AUTOMATION,
@@ -145,8 +154,9 @@ function tokensAnswer(from: string, to: string, userId: string | undefined): Bil
               cachedInputTokens: 4_000,
             },
           ],
-    agents:
-      userId === "user-theo"
+    agents: empty
+      ? []
+      : userId === "user-theo"
         ? [
             {
               agentId: "agent-theo",
@@ -186,17 +196,20 @@ function activityAnswer(
   const picked =
     userId === undefined ? undefined : allMembers.find((each) => each.userId === userId);
 
+  const empty = userId !== undefined && picked === undefined;
+
   return {
     month: to.slice(0, 7),
     from,
     to,
-    agentsStarted: picked?.agentsStarted ?? 15,
-    pullRequestsMerged: picked?.pullRequestsMerged ?? 7,
+    agentsStarted: empty ? 0 : (picked?.agentsStarted ?? 15),
+    pullRequestsMerged: empty ? 0 : (picked?.pullRequestsMerged ?? 7),
     generatedAt: Date.parse(`${to}T12:00:00Z`),
-    calendar: [{ day: to, agentsStarted: picked?.agentsStarted ?? 15 }],
-    members: picked === undefined ? allMembers : [picked],
-    repositories:
-      userId === "user-theo"
+    calendar: [{ day: to, agentsStarted: empty ? 0 : (picked?.agentsStarted ?? 15) }],
+    members: userId === undefined ? allMembers : picked === undefined ? [] : [picked],
+    repositories: empty
+      ? []
+      : userId === "user-theo"
         ? [{ repository: "acme/api", agentsStarted: 3, pullRequestsMerged: 1 }]
         : [{ repository: "acme/relay", agentsStarted: 12, pullRequestsMerged: 6 }],
   };
@@ -360,5 +373,86 @@ test("shows the Source breakdown tab and updates it when filtered by person", as
     expect(container.textContent).toContain("Automations");
     expect(container.textContent).not.toContain("Interactive");
     expect(container.textContent).not.toContain("Managers");
+  });
+});
+
+test("shows Est. API value in Overview, Daily usage toggle, and Breakdown rows", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Est. API value");
+    expect(container.textContent).toContain("~$1.20");
+    expect(container.textContent).toContain("Public API list rates · not billed by Vespin");
+    expect(container.textContent).toContain("Daily usage");
+    expect(container.textContent).toContain("Breakdown");
+    expect(container.textContent).toContain("10 turns · 50% cached");
+    expect(container.textContent).toContain("~$1.00");
+    expect(container.textContent).toContain("~$0.20");
+  });
+
+  const apiValueToggle = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Est. API value",
+  );
+
+  expect(apiValueToggle).toBeDefined();
+  act(() => apiValueToggle?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain(
+      "Estimated API list-price value by model per day (UTC) · not billed by Vespin.",
+    );
+  });
+
+  const memberTab = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Member",
+  );
+
+  act(() => memberTab?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("12 agents · 6 merged · 50% cached");
+    expect(container.textContent).toContain("~$1.00");
+  });
+});
+
+test("shows filtered empty state with one-click reset when a person has no usage", async () => {
+  const { container } = mountUsage(ACME);
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+  });
+
+  const picker = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Person: All members"]',
+  );
+
+  act(() => picker?.click());
+
+  const priyaOption = await vi.waitFor(() => {
+    const found = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (option) => option.textContent?.includes("Priya Raman"),
+    );
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  act(() => priyaOption?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("No usage for Priya Raman in these days");
+  });
+
+  const resetButton = Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Show everyone",
+  );
+
+  expect(resetButton).toBeDefined();
+  act(() => resetButton?.click());
+
+  await vi.waitFor(() => {
+    expect(container.textContent).toContain("Opus 5.5");
+    expect(container.textContent).toContain("~$1.20");
   });
 });

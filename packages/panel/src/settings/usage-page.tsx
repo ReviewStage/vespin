@@ -151,7 +151,13 @@ function TokenSections({
           </SettingsSection>
         ) : (
           <>
-            <UsageOverviewSkeleton range={range} today={today} filter={filter} onRange={setRange} />
+            <UsageOverviewSkeleton
+              range={range}
+              today={today}
+              memberName={selected?.name}
+              filter={filter}
+              onRange={setRange}
+            />
             <UsageTokenBreakdownSkeleton />
           </>
         )}
@@ -174,8 +180,10 @@ function TokenSections({
         answer={tokens.data}
         manages={manages}
         member={activeMember}
+        memberName={selected?.name}
         filter={filter}
         onRange={setRange}
+        onResetMember={() => setMember(undefined)}
       />
       <UsageTokenBreakdown
         workspaceId={workspaceId}
@@ -183,8 +191,10 @@ function TokenSections({
         range={range}
         manages={manages}
         member={activeMember}
+        memberName={selected?.name}
         answer={tokens.data}
         nameOf={nameOf}
+        onResetMember={() => setMember(undefined)}
       />
       <UsageActivitySection
         workspaceId={workspaceId}

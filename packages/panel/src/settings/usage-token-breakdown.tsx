@@ -11,9 +11,13 @@ import { catalogIdOf, modelLabel, providerOf } from "@repo/features/model-label"
 import { formatCompact, formatCount, formatPercent } from "@repo/features/number-format";
 import { countWords, loadingWords, TERM } from "@repo/features/words";
 import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
   ChoiceBar,
+  GAP,
   HarnessMark,
   RepositoryRowMark,
   SETTINGS_ROW_MARK_WIDTH,
@@ -25,6 +29,11 @@ import {
   SettingsRowsSkeleton,
   SettingsRowValue,
   SettingsSection,
+  Stack,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
@@ -36,6 +45,7 @@ import { useRepositoryPictures } from "../repository-pictures.js";
 import { linkChip } from "../tasks/mention-chip.js";
 import { useMentionDoors } from "../tasks/task-mentions.js";
 import { SECTION, settingsSectionHead } from "./settings-sections.js";
+import { formatEstimatedUsd, sumListPriceMicroUsd } from "./usage-format.js";
 
 const BREAKDOWN = {
   MODEL: "model",
@@ -75,8 +85,10 @@ const WORDS = {
   NO_REPOSITORY: "No repository",
   UNTITLED: "Untitled agent",
   NONE: "No tokens",
+  SHOW_EVERYONE: "Show everyone",
   READING: "tokens",
   merged: (count: number) => `${formatCount(count)} merged`,
+  cached: (share: string) => `${share} cached`,
   value: (tokens: number, share: string) => `${formatCompact(tokens)} · ${share}`,
 } as const;
 
@@ -96,6 +108,7 @@ interface TokenCounts {
 
 interface ModelTotal extends TokenCounts {
   readonly turns: number;
+  readonly listPriceMicroUsd: number | null;
 }
 
 interface ActivityCounts {
@@ -109,6 +122,7 @@ interface ShareLine {
   readonly label: ReactNode;
   readonly detail: string;
   readonly tokens: number;
+  readonly listPriceMicroUsd?: number | null | undefined;
 }
 
 interface Named {
@@ -117,18 +131,16 @@ interface Named {
   readonly pictures: boolean;
 }
 
-const NO_TOKENS: ModelTotal = { turns: 0, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
-
 function tokensOf(counts: TokenCounts): number {
   return counts.inputTokens + counts.outputTokens;
 }
 
-function countsWords(counts: TokenCounts): string {
-  return [
-    `${formatCompact(counts.inputTokens)} input`,
-    `${formatCompact(counts.outputTokens)} output`,
-    `${formatCompact(counts.cachedInputTokens)} cached`,
-  ].join(" · ");
+function cachedWords(counts: TokenCounts): string | undefined {
+  if (counts.inputTokens === 0) return undefined;
+
+  return WORDS.cached(
+    formatPercent(Math.min(counts.cachedInputTokens, counts.inputTokens) / counts.inputTokens),
+  );
 }
 
 function activityWords(counts: ActivityCounts | undefined): readonly string[] {
@@ -148,20 +160,28 @@ function totalsBy<Key>(
   rows: readonly TokenRow[],
   keyOf: (row: TokenRow) => Key,
 ): readonly (readonly [Key, ModelTotal])[] {
-  const totals = new Map<Key, ModelTotal>();
+  const grouped = new Map<Key, TokenRow[]>();
 
   for (const row of rows) {
-    const held = totals.get(keyOf(row)) ?? NO_TOKENS;
+    const key = keyOf(row);
+    const list = grouped.get(key);
 
-    totals.set(keyOf(row), {
-      turns: held.turns + row.turns,
-      inputTokens: held.inputTokens + row.inputTokens,
-      outputTokens: held.outputTokens + row.outputTokens,
-      cachedInputTokens: held.cachedInputTokens + row.cachedInputTokens,
-    });
+    if (list === undefined) grouped.set(key, [row]);
+    else list.push(row);
   }
 
-  return [...totals.entries()].toSorted((a, b) => tokensOf(b[1]) - tokensOf(a[1]));
+  return [...grouped.entries()]
+    .map(([key, list]): readonly [Key, ModelTotal] => [
+      key,
+      {
+        turns: list.reduce((sum, row) => sum + row.turns, 0),
+        inputTokens: list.reduce((sum, row) => sum + row.inputTokens, 0),
+        outputTokens: list.reduce((sum, row) => sum + row.outputTokens, 0),
+        cachedInputTokens: list.reduce((sum, row) => sum + row.cachedInputTokens, 0),
+        listPriceMicroUsd: sumListPriceMicroUsd(list),
+      },
+    ])
+    .toSorted((a, b) => tokensOf(b[1]) - tokensOf(a[1]));
 }
 
 function MentionName({
@@ -208,8 +228,9 @@ function modelLines(rows: readonly TokenRow[]): readonly ShareLine[] {
     key: model ?? WORDS.UNKNOWN_MODEL,
     mark: <ModelMark model={model} />,
     label: model === null ? WORDS.UNKNOWN_MODEL : modelLabel(model),
-    detail: detailOf([countsWords(total), countWords(total.turns, TERM.TURN, { grouped: true })]),
+    detail: detailOf([countWords(total.turns, TERM.TURN, { grouped: true }), cachedWords(total)]),
     tokens: tokensOf(total),
+    listPriceMicroUsd: total.listPriceMicroUsd,
   }));
 }
 
@@ -229,7 +250,7 @@ function repositoryLines(
       key: row.repository ?? WORDS.NO_REPOSITORY,
       mark: <RepositoryRowMark repository={row.repository} pictures={pictures} />,
       label: row.repository ?? WORDS.NO_REPOSITORY,
-      detail: detailOf([...activityWords(counts.get(row.repository)), countsWords(row)]),
+      detail: detailOf([...activityWords(counts.get(row.repository)), cachedWords(row)]),
       tokens: tokensOf(row),
     }));
 }
@@ -244,7 +265,7 @@ function sourceLines(answer: BillingTokensAnswer): readonly ShareLine[] {
       detail: detailOf([
         countWords(row.agents, SOURCE_NOUN[row.source], { grouped: true }),
         countWords(row.turns, TERM.TURN, { grouped: true }),
-        countsWords(row),
+        cachedWords(row),
       ]),
       tokens: tokensOf(row),
     }));
@@ -271,7 +292,7 @@ function agentLines(
     detail: detailOf([
       row.repository ?? WORDS.NO_REPOSITORY,
       member === undefined ? named.nameOf?.(row.userId) : undefined,
-      countsWords(row),
+      cachedWords(row),
     ]),
     tokens: tokensOf(row),
   }));
@@ -295,8 +316,9 @@ function memberLines(
         workspaceStep={named.workspaceStep}
       />
     ),
-    detail: detailOf([...activityWords(counts.get(userId)), countsWords(total)]),
+    detail: detailOf([...activityWords(counts.get(userId)), cachedWords(total)]),
     tokens: tokensOf(total),
+    listPriceMicroUsd: total.listPriceMicroUsd,
   }));
 }
 
@@ -338,14 +360,59 @@ function ShareRow({ line, total }: { line: ShareLine; total: number }): React.JS
     >
       {() => (
         <SettingsRowValue>
-          <ReplayMask>{WORDS.value(line.tokens, formatPercent(share))}</ReplayMask>
+          <ReplayMask>
+            {line.listPriceMicroUsd === undefined ? (
+              WORDS.value(line.tokens, formatPercent(share))
+            ) : (
+              <Stack gap={GAP.NONE}>
+                <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.LABEL}>
+                  {WORDS.value(line.tokens, formatPercent(share))}
+                </Text>
+                <Text as={TEXT_ELEMENT.DIV} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                  {formatEstimatedUsd(line.listPriceMicroUsd)}
+                </Text>
+              </Stack>
+            )}
+          </ReplayMask>
         </SettingsRowValue>
       )}
     </SettingsRow>
   );
 }
 
-function NoTokensRow(): React.JSX.Element {
+function NoTokensRow({
+  memberName,
+  onResetMember,
+}: {
+  memberName: string | undefined;
+  onResetMember?: (() => void) | undefined;
+}): React.JSX.Element {
+  if (memberName !== undefined) {
+    return (
+      <SettingsRow
+        label={
+          <>
+            No usage for <ReplayMask>{memberName}</ReplayMask> in these days
+          </>
+        }
+      >
+        {() =>
+          onResetMember === undefined ? (
+            <SettingsRowValue>{formatCount(0)}</SettingsRowValue>
+          ) : (
+            <Button
+              variant={BUTTON_VARIANT.SUBTLE}
+              size={BUTTON_SIZE.COMPACT}
+              onClick={onResetMember}
+            >
+              {WORDS.SHOW_EVERYONE}
+            </Button>
+          )
+        }
+      </SettingsRow>
+    );
+  }
+
   return (
     <SettingsRow label={WORDS.NONE}>
       {() => <SettingsRowValue>{formatCount(0)}</SettingsRowValue>}
@@ -359,16 +426,20 @@ export function UsageTokenBreakdown({
   range,
   manages,
   member,
+  memberName,
   answer,
   nameOf,
+  onResetMember,
 }: {
   workspaceId: string;
   workspaceStep: string;
   range: DayRange;
   manages: boolean;
   member?: string | undefined;
+  memberName?: string | undefined;
   answer: BillingTokensAnswer;
   nameOf: ((userId: string) => string) | undefined;
+  onResetMember?: (() => void) | undefined;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState<Breakdown>(BREAKDOWN.MODEL);
   const activity = useQuery(billingActivityQuery(workspaceId, range, manages, member));
@@ -420,7 +491,7 @@ export function UsageTokenBreakdown({
       }
     >
       {lines.length === 0 ? (
-        <NoTokensRow />
+        <NoTokensRow memberName={memberName} onResetMember={onResetMember} />
       ) : (
         lines.map((line) => <ShareRow key={line.key} line={line} total={total} />)
       )}
