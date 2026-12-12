@@ -88,7 +88,7 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
 
         const mac = Layer.succeed(HostSandbox, {
           ...sandbox.service,
-          inBox: { github: () => Effect.void, clones: () => Effect.void },
+          updateNetworkPolicy: () => Effect.void,
           seedBuilderOpened: (ask) =>
             Effect.andThen(
               Effect.sync(() => opened.push(ask.base)),

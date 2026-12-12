@@ -116,7 +116,6 @@ import {
   Duration,
   Effect,
   Exit,
-  Match,
   Option,
   Predicate,
   Redacted,
@@ -150,7 +149,6 @@ import {
   AgentMachine,
   type AgentMachineService,
   ATTACHMENT_FILE_MODE,
-  type DeliveredCredentials,
   type FoundPlace,
   type HomeFile,
   LaunchRefused,
@@ -168,7 +166,6 @@ import {
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
-import { LAUNCH_SWAP } from "../sandbox-firewall.js";
 import { recordedSandboxStopped, touchAgentSandbox } from "../sandbox-use.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 import {
@@ -184,17 +181,17 @@ import {
 import { rerunKeptActions } from "../terminal/agent-sandbox.js";
 import { workspaceEnvironmentOf } from "../workspace-environment.js";
 import { experimentsOnIn, experimentsReadIn } from "../workspace-experiment-on.js";
-import { BEARER_PREFIX, launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
+import { launchUrl, runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { type AgentImage, AgentImageMissing } from "./agent-image.js";
 import { agentFailureSaid, agentLogIds, keptFailureWords, runningLogId } from "./agent-log.js";
 import { CODER, CODER_REFUSAL } from "./bounds.js";
 import {
   type AgentRepositoryRead,
-  agentFirewallSources,
+  agentGitHubCredential,
   agentRepositoryRead,
   CheckoutRefused,
   type CheckoutServices,
-  launchFirewallSources,
+  launchGitHubCredential,
   repositoryCredentialOf,
 } from "./checkout.js";
 import { contextWindowOf } from "./context.js";
@@ -303,17 +300,8 @@ function sessionIdOf(prefix: string, mintedAt: number): string {
 
 const BEARER_BYTES = 32;
 
-const BEARER_HEADER = "authorization";
-
-function runnerBearer(bearer: string, host: string): RunnerCredential {
-  return {
-    variable: RUNNER_ENV.BEARER,
-    value: Redacted.make(bearer),
-    target: { domain: host },
-    header: BEARER_HEADER,
-    scheme: BEARER_PREFIX,
-    slot: LAUNCH_SWAP.RUNNER,
-  };
+function credentialEnv(credentials: readonly RunnerCredential[]): Record<string, string> {
+  return Object.fromEntries(credentials.map((each) => [each.variable, Redacted.value(each.value)]));
 }
 
 const ATTACHMENT_NAME_CHARS = 80;
@@ -566,37 +554,17 @@ function resolvedInstructionsOf(agent: Agent) {
 
 function launchFingerprint(
   credential: HarnessLaunch,
-  delivered: DeliveredCredentials,
   integrations: readonly IntegrationServer[],
   mode: AgentPermissionMode,
   variables: readonly VariableStamp[],
   instructions: string | null | undefined,
 ): string {
-  const declared = credential.credentials ?? [];
-  const isHeld = (each: RunnerCredential) => delivered.swaps.has(each.slot);
-
-  const handed = declared.flatMap((each) => {
-    const value = delivered.env[each.variable];
-
-    return isHeld(each) || value === undefined ? [] : [[each.variable, value] as const];
-  });
-
-  const env = [...Object.entries(credential.env), ...handed].sort(([one], [other]) =>
-    one.localeCompare(other),
-  );
+  const env = Object.entries({
+    ...credential.env,
+    ...credentialEnv(credential.credentials ?? []),
+  }).sort(([one], [other]) => one.localeCompare(other));
 
   const names = integrations.map((each) => each.name).sort();
-
-  const slots = declared.filter(isHeld).map((each) => ({
-    slot: each.slot,
-    credential: Redacted.value(each.value),
-  }));
-
-  const swapped = Match.value(slots.length).pipe(
-    Match.when(0, () => undefined),
-    Match.when(1, () => slots[0]),
-    Match.orElse(() => slots),
-  );
 
   const asks = mode === AGENT_PERMISSION_MODE.FULL_ACCESS ? undefined : mode;
 
@@ -614,9 +582,7 @@ function launchFingerprint(
         ]);
 
   return createHash("sha256")
-    .update(
-      JSON.stringify({ env, names, held: swapped, mode: asks, variables: stamps, told, signIn }),
-    )
+    .update(JSON.stringify({ env, names, mode: asks, variables: stamps, told, signIn }))
     .digest("hex")
     .slice(0, FINGERPRINT_CHARS);
 }
@@ -933,7 +899,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const context = yield* Effect.context<RunnerServices>();
     const machine: AgentMachineService = yield* AgentMachine;
     const { userId } = options;
-    const serviceHost = new URL(options.eventsUrl).hostname;
 
     const agentOf = (conversationId: string) =>
       Effect.flatMap(readAgentOfConversation(userId, conversationId), (agent) =>
@@ -950,8 +915,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     const renewCredential = (target: ConversationTarget, agent: Agent, place: MachinePlace) =>
       Effect.gen(function* () {
         if (!hasRepository(agent) && agent.kind !== AGENT_KIND.MANAGER) return;
-        const sources = yield* agentFirewallSources(target, agent);
-        yield* machine.firewall.write(place, agent.userId, sources);
+        yield* machine.writeGitHubCredential(place, agentGitHubCredential(target, agent));
       });
 
     const installedSkillFiles = (
@@ -1001,9 +965,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         const bearer = randomBytes(BEARER_BYTES).toString("base64url");
 
-        const delivered = machine.deliverCredentials(agent, [
+        const handed = credentialEnv([
           ...(credential.credentials ?? []),
-          runnerBearer(bearer, serviceHost),
+          { variable: RUNNER_ENV.BEARER, value: Redacted.make(bearer) },
         ]);
 
         const target: ConversationTarget = { userId, conversationId: agent.conversationId };
@@ -1085,38 +1049,33 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const variables = yield* workspaceVariableStampsOf(agent, kind);
 
-        const [launch, sources, environment, integrations] = yield* Effect.all(
-          [
-            made,
-            !runsInSandbox(agent)
-              ? Effect.succeed(undefined)
-              : repositoryToken === undefined
-                ? launchFirewallSources(target, agent)
-                : Effect.flatMap(repositoryToken, (read) =>
-                    read === undefined
-                      ? launchFirewallSources(target, agent)
-                      : Effect.succeed({ github: repositoryCredentialOf(read) }),
-                  ),
-            workspaceEnvironmentOf(agent, kind),
-            options.integrations(agent),
-          ],
+        const github = !runsInSandbox(agent)
+          ? Effect.succeed(undefined)
+          : repositoryToken === undefined
+            ? launchGitHubCredential(target, agent)
+            : Effect.flatMap(repositoryToken, (read) =>
+                read === undefined
+                  ? launchGitHubCredential(target, agent)
+                  : Effect.succeed(repositoryCredentialOf(read)),
+              );
+
+        const [launch, environment, integrations] = yield* Effect.all(
+          [made, workspaceEnvironmentOf(agent, kind), options.integrations(agent)],
           { concurrency: "unbounded" },
         );
 
         return {
           ...launch,
-          delivered,
-          sources,
+          github,
           homeFiles: credential.homeFiles ?? [],
           env: {
             ...besideHandedGateway(environment, credential.env),
             ...credential.env,
-            ...delivered.env,
+            ...handed,
             ...launch.pull,
           },
           fingerprint: launchFingerprint(
             credential,
-            delivered,
             integrations,
             permissionModeOf(agent),
             variables,
@@ -1150,15 +1109,6 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           traced === undefined
             ? undefined
             : { ...traced, ...(path === undefined ? undefined : { path }) };
-
-        const { swaps } = made.delivered;
-
-        if (swaps.size > 0) {
-          yield* machine.firewall.keepLaunch(place.running, agent.userId, {
-            agentId: agent.id,
-            swaps,
-          });
-        }
 
         const recorded = {
           machine: place.running.machine,
@@ -1195,9 +1145,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             made.homeFiles.length === 0
               ? Effect.void
               : machine.writeHomeFiles(place.running, made.homeFiles),
-            made.sources === undefined
-              ? Effect.void
-              : machine.firewall.write(place.running, agent.userId, made.sources),
+            machine.writeGitHubCredential(place.running, made.github),
           ],
           { concurrency: "unbounded", discard: true },
         ).pipe(Effect.withSpan("web/runnerLaunchReady"));
@@ -1815,11 +1763,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         if (runner.fingerprint === undefined || turnRunning) return false;
         const credential = yield* harness.launch(agent, layout);
-        const delivered = machine.deliverCredentials(agent, credential.credentials ?? []);
 
         const now = launchFingerprint(
           credential,
-          delivered,
           yield* options.integrations(agent),
           permissionModeOf(agent),
           yield* workspaceVariableStampsOf(agent, kind),

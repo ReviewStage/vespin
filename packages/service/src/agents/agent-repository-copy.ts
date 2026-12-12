@@ -8,18 +8,17 @@ import { Sandbox, type SandboxRunning, UP_STATUSES } from "@repo/sandbox";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
 import { recordedSandboxName } from "./agent-sandbox-open.js";
-import { launchFirewallSources } from "./coder-host/checkout.js";
-import { firewallSessionOf } from "./machine/sandbox-checkout.js";
+import type { RepositoryCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
+  copyCredentialsWritten,
   copyProgress,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { sandboxFirewall } from "./sandbox-firewall.js";
 import { touchAgentSandbox } from "./sandbox-use.js";
 import {
   type ConnectedRepository,
@@ -85,31 +84,11 @@ const heldIn = (place: SandboxRunning) =>
     );
   });
 
-type CloneCredentials = Parameters<ReturnType<typeof sandboxFirewall>["keepClones"]>[2];
-
 const credentialsKept = (
-  agentId: string,
-  userId: string,
   place: SandboxRunning,
-  credentials: CloneCredentials,
-) =>
-  Effect.flatMap(Sandbox, (api) =>
-    sandboxFirewall(api).keepClones(firewallSessionOf(place, userId), agentId, credentials),
-  );
-
-const firewallWritten = (agentId: string, userId: string, place: SandboxRunning) =>
-  Effect.gen(function* () {
-    const agent = yield* readAgent(userId, agentId);
-
-    if (Option.isNone(agent)) return;
-
-    const sources = yield* launchFirewallSources(
-      { userId, conversationId: agent.value.conversationId },
-      agent.value,
-    );
-
-    yield* sandboxFirewall(yield* Sandbox).write(firewallSessionOf(place, userId), sources);
-  });
+  run: string,
+  credentials: readonly RepositoryCredential[],
+) => Effect.flatMap(Sandbox, (api) => copyCredentialsWritten(api, place, run, credentials));
 
 const mintedFor = (workspaceId: string, repositories: readonly ConnectedRepository[]) =>
   Effect.map(credentialsOf(workspaceId, repositories), ({ reached, unreached }) => ({
@@ -194,11 +173,9 @@ const copyStartedIn = Effect.fn("web/copyStartedIn")(function* (
   if (copies.length === 0) return null;
   const now = yield* DateTime.nowAsDate;
 
-  yield* Effect.gen(function* () {
-    yield* credentialsKept(agentId, userId, place, credentials);
-    yield* firewallWritten(agentId, userId, place);
-    yield* copiesStarted(yield* Sandbox, place, run, copies, COPY_HELD.KEEP);
-  }).pipe(Effect.onError(() => Effect.ignore(credentialsKept(agentId, userId, place, []))));
+  yield* copiesStarted(yield* Sandbox, place, run, copies, credentials, COPY_HELD.KEEP).pipe(
+    Effect.onError(() => Effect.ignore(credentialsKept(place, run, []))),
+  );
 
   yield* Effect.logInfo(`an agent's repository copy started: ${copies.length} repositories`);
 
@@ -237,10 +214,7 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 
   const renewed = minted !== undefined && minted.unreached.length === 0;
 
-  if (renewed) {
-    yield* credentialsKept(copy.agentId, copy.userId, place, minted.credentials);
-    yield* firewallWritten(copy.agentId, copy.userId, place);
-  }
+  if (renewed) yield* credentialsKept(place, copy.run, minted.credentials);
 
   const progress = yield* copyProgress(yield* Sandbox, place, copy.run);
   const recorded = new Set(copy.recorded);
@@ -274,19 +248,9 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
 const copyCredentialsCleared = (copy: AgentCopy) =>
   Effect.gen(function* () {
     const place = yield* runningSandbox(copy.sessionId);
-    const recorded = yield* recordedSandboxName(copy.sessionId);
-
-    if (recorded !== undefined) {
-      yield* credentialsKept(
-        copy.agentId,
-        copy.userId,
-        { name: recorded, running: copy.running },
-        [],
-      );
-    }
 
     if (place !== undefined && place.running === copy.running) {
-      yield* firewallWritten(copy.agentId, copy.userId, place);
+      yield* credentialsKept(place, copy.run, []);
     }
   });
 

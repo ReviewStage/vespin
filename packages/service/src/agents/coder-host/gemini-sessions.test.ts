@@ -37,7 +37,7 @@ import {
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
-import { SANDBOX_PROVIDER, TURN_STATUS, type WireRecord } from "@repo/wire";
+import { SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
@@ -119,13 +119,6 @@ function services(api: ReturnType<typeof runnerSandboxApi>) {
     }),
   );
 }
-
-const rulesOn = (api: ReturnType<typeof runnerSandboxApi>, host: string) => {
-  // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-  const policy = api.policies.at(-1)?.policy as { readonly allow?: WireRecord } | undefined;
-
-  return policy?.allow?.[host];
-};
 
 const openAgent = (credentials: Credentials = { key: true }, onHostVm = false) =>
   Effect.gen(function* () {
@@ -254,7 +247,7 @@ afterEach(() => {
 
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   it.effect(
-    "an agent on its starter's Gemini key launches with a placeholder as GEMINI_API_KEY, the key swapped in at the firewall on Google's Gemini API, resumes agy's session from the sandbox's own drive, after a stop too",
+    "an agent on its starter's Gemini key launches with the key as GEMINI_API_KEY and nowhere else, resumes agy's session from the sandbox's own drive, after a stop too",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -279,17 +272,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         const [first] = api.commands;
         assert.ok(first !== undefined);
-        const placeholder = first.env[RUNNER_ENV.GEMINI_API_KEY];
-        assert.ok(placeholder !== undefined && placeholder.length > 20);
-
-        assert.deepEqual(rulesOn(api, "generativelanguage.googleapis.com"), [
-          {
-            match: {
-              headers: [{ key: { exact: "x-goog-api-key" }, value: { exact: placeholder } }],
-            },
-            transform: [{ headers: { "x-goog-api-key": API_KEY } }],
-          },
-        ]);
+        assert.equal(first.env[RUNNER_ENV.GEMINI_API_KEY], API_KEY);
 
         const launched = (yield* launchRead(first, readGeminiConfig)).config;
         assert.equal(launched.harness, RUNNER_HARNESS.GEMINI);
@@ -297,7 +280,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         assert.equal(launched.session, undefined);
         assert.equal(launched.permissionMode, PERMISSION_MODE.AUTO);
         assert.equal(launched.instructions, INSTRUCTIONS);
-        assert.equal(JSON.stringify([first, api.sandboxes]).includes(API_KEY), false);
+        assert.equal(JSON.stringify([first.args, api.sandboxes]).includes(API_KEY), false);
 
         assert.equal(yield* recordAgentNativeSession(userId, agent.id, AGY_SESSION), true);
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
@@ -346,7 +329,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   );
 
   it.effect(
-    "an agent on its starter's Google AI plan, ahead of the key, launches on agy's sign-in written under the agent's own home, with no key, no swap, and its config on the plan",
+    "an agent on its starter's Google AI plan, ahead of the key, launches on agy's sign-in written under the agent's own home, with no key and its config on the plan",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -364,7 +347,6 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
         const [first] = api.commands;
         assert.ok(first !== undefined);
         assert.equal(first.env[RUNNER_ENV.GEMINI_API_KEY], undefined);
-        assert.equal(rulesOn(api, "generativelanguage.googleapis.com"), undefined);
         assert.equal((yield* launchRead(first, readGeminiConfig)).config.plan, true);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.payer, AGENT_PAYER.GEMINI_SUBSCRIPTION);
@@ -381,9 +363,7 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
 
         assert.ok(copy?.args.includes(".gemini/antigravity-cli/cache/acp-auth-state.json"));
         assert.equal(
-          JSON.stringify([api.commands, api.runs, api.policies, api.sandboxes]).includes(
-            "fixture-plan",
-          ),
+          JSON.stringify([api.commands, api.runs, api.sandboxes]).includes("fixture-plan"),
           false,
         );
       }),

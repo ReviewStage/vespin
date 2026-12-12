@@ -30,7 +30,6 @@ import {
   type RunnerCredential,
 } from "../machine/agent-machine.js";
 import type { SandboxedAgent } from "../machine/in-sandbox.js";
-import { LAUNCH_SWAP, type PlaceholderSwap } from "../sandbox-firewall.js";
 import {
   KEY_REFUSAL,
   PLAN_REFUSAL,
@@ -59,25 +58,8 @@ const CODEX_HOME_ENV = "CODEX_HOME";
 
 export const CODEX_TOKEN_MARGIN = Duration.minutes(45);
 
-const BEARER_HEADER = "authorization";
-const BEARER_SCHEME = "Bearer ";
-
-type SwapTarget = Pick<PlaceholderSwap, "domain" | "path">;
-
-const OPENAI_API: SwapTarget = { domain: "api.openai.com" };
-
-function apiKeyCredential(
-  key: Redacted.Redacted<string>,
-  target: SwapTarget = OPENAI_API,
-): RunnerCredential {
-  return {
-    variable: RUNNER_ENV.OPENAI_API_KEY,
-    value: key,
-    target,
-    header: BEARER_HEADER,
-    scheme: BEARER_SCHEME,
-    slot: LAUNCH_SWAP.OPENAI_KEY,
-  };
+function apiKeyCredential(key: Redacted.Redacted<string>): RunnerCredential {
+  return { variable: RUNNER_ENV.OPENAI_API_KEY, value: key };
 }
 
 const REFUSAL_OF_ACCESS = {
@@ -125,7 +107,7 @@ function apiKeyLaunch(
       [GATEWAY_ENV.OPENAI_BASE_URL]: baseUrl,
       [RUNNER_ENV.GATEWAY]: RUNNER_GATEWAY.HANDED,
     },
-    credentials: [apiKeyCredential(key, { domain: new URL(baseUrl).hostname })],
+    credentials: [apiKeyCredential(key)],
   };
 }
 

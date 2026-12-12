@@ -30,14 +30,18 @@ function identityOf(who: { readonly name: string; readonly email: string }) {
   };
 }
 
-function gitEnvironment(remote: string) {
+async function gitEnvironment(root: string) {
+  const global = join(root, "global.gitconfig");
+  const remote = join(root, "upstream");
+  await writeFile(
+    global,
+    `[url "file://${remote}"]\n\tinsteadOf = https://github.com/${REPOSITORY}.git\n`,
+  );
+
   return {
     PATH: process.env.PATH ?? "",
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_GLOBAL: global,
     GIT_CONFIG_SYSTEM: "/dev/null",
-    GIT_CONFIG_COUNT: "1",
-    GIT_CONFIG_KEY_0: `url.file://${remote}.insteadOf`,
-    GIT_CONFIG_VALUE_0: `https://github.com/${REPOSITORY}.git`,
     ...identityOf(AGENT),
   };
 }
@@ -62,7 +66,6 @@ function localSandbox(root: string, env: Readonly<Record<string, string>>): Repo
 
       return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
     },
-    firewall: { write: () => Effect.void },
   };
 }
 
@@ -82,7 +85,7 @@ it.effect(
   (t) =>
     Effect.gen(function* () {
       const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
-      const env = gitEnvironment(join(root, "upstream"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
       const remote = yield* Effect.promise(() => upstream(root, env));
 
       yield* cloneRepository(
