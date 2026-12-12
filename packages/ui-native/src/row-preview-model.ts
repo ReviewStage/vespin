@@ -10,7 +10,12 @@ import {
 } from "@repo/features/agent-wire";
 import { filesWords } from "@repo/features/changed-files";
 import { markersAsNames } from "@repo/features/file-marker";
-import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
+import {
+  agentGlyphState,
+  agentStateWords,
+  GLYPH_STATE,
+  GLYPH_STATE_WORDS,
+} from "@repo/features/glyph-state";
 import { type InboxThreadMessage, needsYouWords } from "@repo/features/inbox-list-model";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
@@ -19,7 +24,11 @@ import {
   PULL_REQUEST_MOMENT,
 } from "@repo/features/link-standing-model";
 import type { ManagerFace } from "@repo/features/manager-face";
-import { MANAGER_CARD_WORDS, type ManagerCardCount } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_CARD_WORDS,
+  type ManagerCardCount,
+  managerWorkingByDelegation,
+} from "@repo/features/manager-overview-model";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { cardTitle, plainWords } from "@repo/features/plain-words";
 import {
@@ -774,8 +783,10 @@ function agentNodes(
   ];
 }
 
-function managerStanding(facts: ManagerPreviewFacts): readonly PreviewPiece[] {
+function managerStanding(facts: ManagerPreviewFacts, delegated: boolean): readonly PreviewPiece[] {
   if (facts.archived) return [{ words: MANAGER_WORDS.ARCHIVED }];
+
+  if (delegated) return [{ words: GLYPH_STATE_WORDS[GLYPH_STATE.WORKING] }];
 
   const state = agentGlyphState(facts.status);
 
@@ -816,6 +827,7 @@ function managerNodes(
   look: PreviewLook,
 ): readonly (PreviewNode | undefined)[] {
   const { startedBy } = facts;
+  const delegated = managerWorkingByDelegation(facts.status, facts.counts);
 
   return [
     row(SPACE_OFF_GRID.S2_5, [
@@ -823,8 +835,10 @@ function managerNodes(
       heading(facts.name, look),
     ]),
     row(SPACE_OFF_GRID.S1_5, [
-      facts.archived ? undefined : agentStateMark(facts.status, look),
-      line(timedLineOf([managerStanding(facts), said(facts.model)]), look),
+      facts.archived
+        ? undefined
+        : agentStateMark(delegated ? AGENT_STATUS.RUNNING : facts.status, look),
+      line(timedLineOf([managerStanding(facts, delegated), said(facts.model)]), look),
     ]),
     startedBy === undefined
       ? undefined
