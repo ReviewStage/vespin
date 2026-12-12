@@ -1789,6 +1789,7 @@ function AgentRow({
   const managers = listed.filter(
     (agent) => agent.summary !== undefined && isManager(agent.summary),
   );
+
   const others = listed.filter((agent) => agent.summary === undefined || !isManager(agent.summary));
 
   const managerRow = (agent: MentionableAgent) => {
