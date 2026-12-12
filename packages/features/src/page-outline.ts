@@ -13,8 +13,6 @@ export const PAGE_OUTLINE_EVENT = {
   CURRENT: "current",
 } as const;
 
-export const PAGE_OUTLINE_MIN_HEADINGS = 3;
-
 export const PAGE_OUTLINE_MAX_HEADINGS = 120;
 
 export const PAGE_OUTLINE_MAX_LABEL_CHARS = 200;
@@ -63,7 +61,7 @@ export const pageOutlineAnswerSchema = EffectSchema.Union([
 const SPACING = /\s+/gu;
 
 export function hasPageOutline(headings: readonly PageOutlineHeading[]): boolean {
-  return headings.length >= PAGE_OUTLINE_MIN_HEADINGS;
+  return headings.length > 0;
 }
 
 export function normalizeHeadingWords(text: string): string {

@@ -7,7 +7,6 @@ import {
   PAGE_OUTLINE_EVENT,
   PAGE_OUTLINE_MAX_HEADINGS,
   PAGE_OUTLINE_MAX_LABEL_CHARS,
-  PAGE_OUTLINE_MIN_HEADINGS,
   PAGE_OUTLINE_TYPE,
   type PageOutlineHeading,
   pageOutlineAnswerSchema,
@@ -34,11 +33,10 @@ const THEME: PageTheme = {
 };
 
 describe("hasPageOutline", () => {
-  it("hides the outline below the minimum heading threshold and shows it at or above", () => {
-    expect(PAGE_OUTLINE_MIN_HEADINGS).toBe(3);
+  it("hides the outline only when a page has no headings", () => {
     expect(hasPageOutline(makeHeadings(0))).toBe(false);
-    expect(hasPageOutline(makeHeadings(1))).toBe(false);
-    expect(hasPageOutline(makeHeadings(2))).toBe(false);
+    expect(hasPageOutline(makeHeadings(1))).toBe(true);
+    expect(hasPageOutline(makeHeadings(2))).toBe(true);
     expect(hasPageOutline(makeHeadings(3))).toBe(true);
     expect(hasPageOutline(makeHeadings(8))).toBe(true);
   });
