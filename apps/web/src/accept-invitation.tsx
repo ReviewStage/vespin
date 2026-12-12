@@ -1,5 +1,5 @@
 import { LANDING_TONE, type LandingTone } from "@repo/features/landing-outcome";
-import { APP_HOME_LINK } from "@repo/features/link-home";
+import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
 import { LINK_PLATFORM, type LinkPlatform, OPEN_IN_APP } from "@repo/features/link-open";
 import {
   INVITATION_OFFER_QUERY,
@@ -320,7 +320,7 @@ function WaysIn({ platform }: { platform: LinkPlatform }): React.JSX.Element {
     return (
       <>
         {browser}
-        <ButtonLink href={APP_HOME_LINK} variant={BUTTON_VARIANT.OUTLINE}>
+        <ButtonLink href={IOS_APP_HOME_LINK} variant={BUTTON_VARIANT.OUTLINE}>
           {OPEN_IN_APP}
         </ButtonLink>
       </>

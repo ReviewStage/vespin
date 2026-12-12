@@ -1,4 +1,4 @@
-import { APP_HOME_LINK } from "@repo/features/link-home";
+import { APP_HOME_LINK, IOS_APP_HOME_LINK } from "@repo/features/link-home";
 import {
   LINK_PLATFORM,
   type LinkPlatform,
@@ -20,7 +20,7 @@ function openMacApp(platform: LinkPlatform): AuthAction | undefined {
 export function openNativeApp(platform: LinkPlatform): AuthAction | undefined {
   if (platform === LINK_PLATFORM.MAC) return { label: OPEN_IN_MAC_APP, href: APP_HOME_LINK };
 
-  if (platform === LINK_PLATFORM.IOS) return { label: OPEN_IN_APP, href: APP_HOME_LINK };
+  if (platform === LINK_PLATFORM.IOS) return { label: OPEN_IN_APP, href: IOS_APP_HOME_LINK };
 
   return undefined;
 }
