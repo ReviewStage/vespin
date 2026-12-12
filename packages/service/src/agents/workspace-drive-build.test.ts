@@ -6,7 +6,7 @@ import {
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
 import { getTestDB, openWorkspace } from "@repo/database/testing";
-import { SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
+import { ImageNotReady, SANDBOX_LEASE_TTL, SandboxUnavailable } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
   Cause,
@@ -21,6 +21,7 @@ import {
   Predicate,
 } from "effect";
 import { TestClock } from "effect/testing";
+import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -36,6 +37,7 @@ import {
   driveRoundStarted,
   driveStepTried,
 } from "./workspace-drive-build.js";
+import { DRIVE_BASE_MISSING } from "./workspace-drive-build-vocabulary.js";
 
 const EPOCH = new Date(0);
 
@@ -43,10 +45,7 @@ const RELAY = "acme/relay";
 
 const MONOLITH = "acme/monolith";
 
-const IMAGE = Layer.succeed(AgentImage, {
-  reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
-});
+const IMAGE = Layer.succeed(AgentImage, fixtureAgentImage());
 
 function ownInstallation(): InstallationFixture {
   const id = randomInt(100_000, 1_000_000_000);
@@ -88,6 +87,20 @@ function copyingSandbox(installation: InstallationFixture, reads: string[]) {
   };
 }
 
+const builderOpened = (
+  workspaceId: string,
+  services: ReturnType<typeof copyingSandbox>["services"],
+) =>
+  Effect.gen(function* () {
+    const opened = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+      Effect.provide(services),
+    );
+
+    assert.ok(opened !== null && !("waitingForBase" in opened));
+
+    return opened;
+  });
+
 it.layer(getTestDB())("a workspace drive's build", (it) => {
   it.effect(
     "a round copies each repository the drive misses, records each outcome a poll reads, landed or failed with git's words, and closing leaves the drive",
@@ -101,8 +114,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
           printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nfailed\nfatal: early EOF\n`], "done"),
         ]);
 
-        const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
-        assert.ok(builder !== null);
+        const builder = yield* builderOpened(workspaceId, services);
         const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
         assert.ok(round !== null);
         assert.deepEqual(round.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
@@ -129,8 +141,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
 
       const { services } = copyingSandbox(installation, [printed([`${RELAY}\nlanded\n`], "dead")]);
 
-      const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
-      assert.ok(builder !== null);
+      const builder = yield* builderOpened(workspaceId, services);
       const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
       assert.ok(round !== null);
 
@@ -165,8 +176,13 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
         });
 
         const services = Layer.mergeAll(sandbox.layer, github.layer, IMAGE);
-        const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
-        assert.ok(builder !== null);
+
+        const builder = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+          Effect.provide(services),
+        );
+
+        assert.ok(builder !== null && !("waitingForBase" in builder));
+
         holding = true;
 
         const starting = yield* Effect.forkChild(
@@ -194,19 +210,31 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
           printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done"),
         ]);
 
-        const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
-        assert.ok(builder !== null);
+        const builder = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+          Effect.provide(services),
+        );
+
+        assert.ok(builder !== null && !("waitingForBase" in builder));
         const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
         assert.ok(round !== null);
         yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
         yield* driveBuildClosed(workspaceId).pipe(Effect.provide(services));
 
         yield* TestClock.adjust(Duration.hours(1));
-        assert.equal(yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services)), null);
+        assert.equal(
+          yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+            Effect.provide(services),
+          ),
+          null,
+        );
 
         yield* TestClock.adjust(Duration.hours(20));
-        const refresher = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
-        assert.ok(refresher !== null);
+
+        const refresher = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+          Effect.provide(services),
+        );
+
+        assert.ok(refresher !== null && !("waitingForBase" in refresher));
         const refresh = yield* driveRoundStarted(refresher, 1).pipe(Effect.provide(services));
         assert.deepEqual(refresh?.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
       }),
@@ -218,8 +246,7 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
       const workspaceId = yield* openConnectedWorkspace(installation);
       const { sandbox, services } = copyingSandbox(installation, []);
 
-      const builder = yield* driveBuildOpened(workspaceId).pipe(Effect.provide(services));
-      assert.ok(builder !== null);
+      const builder = yield* builderOpened(workspaceId, services);
       const round = yield* driveRoundStarted(builder, 1).pipe(Effect.provide(services));
       assert.ok(round !== null);
       Option.getOrThrow(Option.fromNullishOr(sandbox.state.sandboxes.get(builder.name))).status =
@@ -230,6 +257,39 @@ it.layer(getTestDB())("a workspace drive's build", (it) => {
       assert.deepEqual([polled.done, polled.builderGone], [true, true]);
       assert.deepEqual(yield* workspaceDriveFailures(workspaceId, EPOCH), []);
     }),
+  );
+
+  it.effect(
+    "waits while the provider's base snapshot builds, and fails once told not to wait",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+        const sandbox = memorySandbox();
+
+        const services = Layer.mergeAll(
+          sandbox.layer,
+          githubReaching([installation]).layer,
+          Layer.succeed(AgentImage, {
+            ...fixtureAgentImage(),
+            base: () => Effect.fail(new ImageNotReady({})),
+            fromBase: () => () => Effect.fail(new ImageNotReady({})),
+          }),
+        );
+
+        const waiting = yield* driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.WAIT).pipe(
+          Effect.provide(services),
+        );
+
+        assert.deepEqual(waiting, { waitingForBase: true });
+        assert.equal(sandbox.state.sandboxes.size, 0);
+
+        const failed = yield* Effect.flip(
+          driveBuildOpened(workspaceId, DRIVE_BASE_MISSING.FAIL).pipe(Effect.provide(services)),
+        );
+
+        assert.equal(failed._tag, "ImageNotReady");
+      }),
   );
 });
 

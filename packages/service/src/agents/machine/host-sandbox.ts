@@ -1145,6 +1145,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     });
 
   const service: HostSandboxService = {
+    provider: SANDBOX_PROVIDER.HOST,
     listTagged: (tag, value) =>
       Effect.map(stored(SANDBOX_CALL.LIST)(hostSandboxesTagged(tag, value)), (rows) =>
         rows.map((row) => listedOf(row, row.desiredState === HOST_SANDBOX_STATE.RUNNING)),

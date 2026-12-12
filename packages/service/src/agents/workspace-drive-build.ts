@@ -49,6 +49,11 @@ import {
   workspaceDriveName,
   workspaceFolderOf,
 } from "./workspace-drive.js";
+import {
+  DRIVE_BASE_MISSING,
+  type DriveBaseMissing,
+  type DriveWaitingForBase,
+} from "./workspace-drive-build-vocabulary.js";
 
 const DRIVE_BUILD = {
   RENEW_AFTER: Duration.minutes(45),
@@ -157,15 +162,19 @@ const builderOpened = (workspaceId: string) =>
       ),
     );
 
-    const created = yield* api.create({
-      name,
-      from: { image: yield* (yield* AgentImage).reference },
-      drive: { fill: name, at: WORKSPACE_DRIVE.MOUNT },
-      tags: { [ORGANIZATION_TAG]: workspaceId },
-      vcpus: SANDBOX_SIZE.VCPUS,
-      env: {},
-      user: { name: AGENT_USER, homeFolders: [] },
-    });
+    const image = yield* AgentImage;
+
+    const created = yield* image.fromBase(SANDBOX_SIZE.VCPUS)(({ snapshotId, holdsUser }) =>
+      api.create({
+        name,
+        from: { snapshotId },
+        drive: { fill: name, at: WORKSPACE_DRIVE.MOUNT },
+        tags: { [ORGANIZATION_TAG]: workspaceId },
+        vcpus: SANDBOX_SIZE.VCPUS,
+        env: {},
+        ...(holdsUser ? undefined : { user: { name: AGENT_USER, homeFolders: [] } }),
+      }),
+    );
 
     const place = { name, running: created.running } satisfies SandboxRunning;
     const handed = yield* api.run(place, WORKSPACE_TO_AGENT);
@@ -210,7 +219,15 @@ const pruned = (
     yield* forgetWorkspaceDriveRepositories(workspaceId, folders);
   });
 
-export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (workspaceId: string) {
+const baseReady = Effect.flatMap(AgentImage, (image) => image.base(SANDBOX_SIZE.VCPUS)).pipe(
+  Effect.as(true),
+  Effect.catchTag("ImageNotReady", () => Effect.succeed(false)),
+);
+
+export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (
+  workspaceId: string,
+  whenBaseMissing: DriveBaseMissing,
+) {
   const owner = yield* workspaceDriveOwner(workspaceId);
 
   if (Option.isNone(owner)) return null;
@@ -220,6 +237,11 @@ export const driveBuildOpened = Effect.fn("web/driveBuildOpened")(function* (wor
   const due = [...wantedFolders].filter((folder) => dueForCopy(folder, held, stale));
 
   if (prune.length === 0 && due.length === 0) return null;
+
+  if (whenBaseMissing === DRIVE_BASE_MISSING.WAIT && !(yield* baseReady)) {
+    return { waitingForBase: true } satisfies DriveWaitingForBase;
+  }
+
   const place = yield* builderOpened(workspaceId);
   yield* pruned(yield* Sandbox, place, workspaceId, prune);
 

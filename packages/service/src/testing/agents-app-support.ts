@@ -112,6 +112,7 @@ import {
 import { refusedSession } from "../testing/recording-sessions.js";
 import { keepAwakeDetached } from "../testing/session-sandboxes-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
+import { fixtureAgentImage } from "./agent-image-fake.js";
 import { memoryBlobStore } from "./blob-store-fake.js";
 import { hostedFetchAsClient } from "./hosted-client.js";
 
@@ -516,8 +517,7 @@ export const standing = (
         sandbox: agentSandboxLayer.pipe(
           Layer.provide(
             Layer.succeed(AgentImage, {
-              reference: Effect.succeed("agent-image:fixture"),
-              runner: Effect.succeed([]),
+              ...fixtureAgentImage(),
             }),
           ),
         ),

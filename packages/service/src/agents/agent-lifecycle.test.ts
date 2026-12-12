@@ -14,6 +14,7 @@ import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
 import { Sandbox } from "@repo/sandbox";
+import { MEMORY_PROVIDER } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpClient } from "effect/http";
@@ -23,7 +24,7 @@ import { agentSandboxName } from "./agent-sandbox-open.js";
 const BEAT_AT = new Date("2026-12-10T05:00:00Z");
 
 const UNREACHED = Layer.mergeAll(
-  Layer.mock(Sandbox)({}),
+  Layer.mock(Sandbox)({ provider: MEMORY_PROVIDER }),
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make(() => Effect.die("unreached")),

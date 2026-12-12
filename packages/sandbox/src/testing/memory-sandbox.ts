@@ -33,6 +33,8 @@ import {
   SnapshotGone,
 } from "../vocabulary.js";
 
+export const MEMORY_PROVIDER = "memory";
+
 export interface MemorySandboxRecord {
   readonly name: string;
   status: SandboxStatus;
@@ -322,6 +324,7 @@ export function memorySandbox(hooks: MemorySandboxHooks = {}): MemorySandbox {
   const nameOf = (target: SandboxTarget) => (Predicate.isString(target) ? target : target.name);
 
   const service: SandboxService = {
+    provider: MEMORY_PROVIDER,
     listTagged: (tag, value) =>
       scripted(
         SANDBOX_CALL.LIST,

@@ -80,6 +80,7 @@ export function providedSandbox(
   ) => (ask.provider === undefined ? via(call, ask.name, use) : use(providers[ask.provider]));
 
   return {
+    provider: providers[SANDBOX_PROVIDER.VERCEL].provider,
     listTagged: (tag, value) =>
       Effect.zipWith(
         providers[SANDBOX_PROVIDER.VERCEL].listTagged(tag, value),
