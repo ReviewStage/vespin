@@ -603,18 +603,13 @@ const isScreenshotted = Schema.is(
   }),
 );
 
-const isRan = Schema.is(
-  Schema.Struct({
-    status: Schema.Literal(BROWSER_TOOL_STATUS.RAN),
-    steps: Schema.Array(Schema.Unknown),
-  }),
-);
+const isRan = Schema.is(Schema.Struct({ status: Schema.Literal(BROWSER_TOOL_STATUS.RAN) }));
 
 const KEPT_NOTE_KEYS: readonly string[] = ["picture", "omitted", "byteCount"];
 
 function withoutPictures(output: UnparsedWireValue, forModel: boolean): UnparsedWireValue {
-  if (!isRecord(output) || !isRan(output) || !Array.isArray(output.steps)) return output;
-  const steps: readonly UnparsedWireValue[] = output.steps;
+  if (!isRecord(output) || !isRan(output) || !isWireArray(output.steps)) return output;
+  const { steps } = output;
 
   return unparsedWire({
     ...output,
@@ -644,11 +639,11 @@ type BrowserModelOutput =
   | { readonly type: "content"; readonly value: readonly BrowserModelPart[] };
 
 export function browserModelOutput(output: UnparsedWireValue): BrowserModelOutput {
-  if (!isRecord(output) || !isRan(output) || !Array.isArray(output.steps)) {
+  if (!isRecord(output) || !isRan(output) || !isWireArray(output.steps)) {
     return { type: "json", value: output };
   }
 
-  const steps: readonly UnparsedWireValue[] = output.steps;
+  const { steps } = output;
 
   const pictures = steps.flatMap((step) =>
     isScreenshotted(step) ? [{ tab: step.tab, mime: step.image.mime, data: step.image.data }] : [],
