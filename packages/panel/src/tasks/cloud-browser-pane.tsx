@@ -844,11 +844,6 @@ export function CloudBrowserPane({
             onDarkPage={onDarkPage}
           />
           {said === undefined ? null : <RemoteNotice>{said}</RemoteNotice>}
-          {isLive || yours ? (
-            <RemoteControl key={nudges} said={standing.control} nudged={nudges > 0}>
-              <SteerPress steer={steer} />
-            </RemoteControl>
-          ) : null}
         </div>
         {notice === undefined ? null : notice.waiting ? (
           <div className={CLOUD_LIVE_CLASS.NOTICE}>
@@ -871,6 +866,11 @@ export function CloudBrowserPane({
           </div>
         )}
       </Fill>
+      {isLive || yours ? (
+        <RemoteControl key={nudges} said={standing.control} nudged={nudges > 0}>
+          <SteerPress steer={steer} />
+        </RemoteControl>
+      ) : null}
     </Fill>
   );
 }

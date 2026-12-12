@@ -44,26 +44,28 @@ function RemoteSurfaces(): React.JSX.Element {
   return (
     <CatalogSection id="remote-surface-driven" title="Driven, or watched">
       <Stack gap={GAP.FIELD}>
-        <div className="relative" style={{ width: WIDTH, height: HEIGHT }}>
-          <RemoteSurface
-            ref={canvas}
-            label="The page"
-            width={WIDTH}
-            height={HEIGHT}
-            driving={driving}
-            onPointer={pointer}
-            onWheel={(input) => setSaid(`wheel ${String(Math.round(input.deltaY))}px`)}
-            onKey={(input) => {
-              setSaid(`key ${input.action} ${input.key}`);
+        <div style={{ width: WIDTH }}>
+          <div className="relative" style={{ width: WIDTH, height: HEIGHT }}>
+            <RemoteSurface
+              ref={canvas}
+              label="The page"
+              width={WIDTH}
+              height={HEIGHT}
+              driving={driving}
+              onPointer={pointer}
+              onWheel={(input) => setSaid(`wheel ${String(Math.round(input.deltaY))}px`)}
+              onKey={(input) => {
+                setSaid(`key ${input.action} ${input.key}`);
 
-              return true;
-            }}
-            onPaste={(text) => setSaid(`pasted ${String(text.length)} characters`)}
-            onRefused={() => setNudges((count) => count + 1)}
-          />
-          {nudges > 0 && !driving ? (
-            <RemoteNotice>View only. Take control to click.</RemoteNotice>
-          ) : null}
+                return true;
+              }}
+              onPaste={(text) => setSaid(`pasted ${String(text.length)} characters`)}
+              onRefused={() => setNudges((count) => count + 1)}
+            />
+            {nudges > 0 && !driving ? (
+              <RemoteNotice>View only. Take control to click.</RemoteNotice>
+            ) : null}
+          </div>
           <RemoteControl
             key={nudges}
             said={driving ? "You're in control" : "Watching the agent"}

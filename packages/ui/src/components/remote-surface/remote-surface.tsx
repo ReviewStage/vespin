@@ -260,14 +260,11 @@ export function RemoteControl({
   children: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="ui-remote-control">
-      <div className="ui-remote-control-pill" data-nudged={nudged ? "" : undefined}>
-        <Text variant={TEXT_VARIANT.CAPTION} truncate>
-          {said}
-        </Text>
-        <span className="ui-remote-control-rule" aria-hidden="true" />
-        {children}
-      </div>
+    <div className="ui-remote-control" data-nudged={nudged ? "" : undefined}>
+      <Text variant={TEXT_VARIANT.CAPTION} truncate>
+        {said}
+      </Text>
+      {children}
     </div>
   );
 }

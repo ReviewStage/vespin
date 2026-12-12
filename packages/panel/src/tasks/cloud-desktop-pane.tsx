@@ -157,26 +157,6 @@ export function CloudDesktopPane({
             onPaste={remote.paste}
             onRefused={isLive ? () => setNudges((count) => count + 1) : undefined}
           />
-          {isLive || yours ? (
-            <RemoteControl
-              key={nudges}
-              said={standingOf(view, agentName, memberName)}
-              nudged={nudges > 0}
-            >
-              <Tooltip label={steer.hint}>
-                <Button
-                  size={BUTTON_SIZE.COMPACT}
-                  variant={steer.variant}
-                  icon={steer.icon}
-                  disabled={steerOff}
-                  focusableWhenDisabled
-                  onClick={steer.onPress}
-                >
-                  {steer.label}
-                </Button>
-              </Tooltip>
-            </RemoteControl>
-          ) : null}
         </div>
         {notice === undefined ? null : notice.waiting ? (
           <div className={CLOUD_LIVE_CLASS.NOTICE}>
@@ -199,6 +179,26 @@ export function CloudDesktopPane({
           </div>
         )}
       </Fill>
+      {isLive || yours ? (
+        <RemoteControl
+          key={nudges}
+          said={standingOf(view, agentName, memberName)}
+          nudged={nudges > 0}
+        >
+          <Tooltip label={steer.hint}>
+            <Button
+              size={BUTTON_SIZE.COMPACT}
+              variant={steer.variant}
+              icon={steer.icon}
+              disabled={steerOff}
+              focusableWhenDisabled
+              onClick={steer.onPress}
+            >
+              {steer.label}
+            </Button>
+          </Tooltip>
+        </RemoteControl>
+      ) : null}
     </Fill>
   );
 }
