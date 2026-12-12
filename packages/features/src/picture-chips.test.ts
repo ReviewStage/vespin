@@ -104,7 +104,7 @@ describe("composerThumbnails", () => {
   it("only treats file:// URIs as direct local file addresses", () => {
     expect(localFileAddress("file:///tmp/a.jpg")).toBe("file:///tmp/a.jpg");
     expect(localFileAddress("data:image/jpeg;base64,abc")).toBeUndefined();
-    expect(localFileAddress("https://vespin.dev/api/pictures/1")).toBeUndefined();
+    expect(localFileAddress("https://example.com/pictures/1")).toBeUndefined();
     expect(localFileAddress(undefined)).toBeUndefined();
   });
 });
