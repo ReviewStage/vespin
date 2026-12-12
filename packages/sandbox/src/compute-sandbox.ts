@@ -28,6 +28,7 @@ import {
   type SandboxService,
   type TouchBound,
 } from "./sandbox.js";
+import { scrubbedOutput } from "./scrubbed-output.js";
 import {
   COMMAND_GONE,
   type CommandAsk,
@@ -170,7 +171,7 @@ class Refused extends Data.TaggedError("Refused")<{
 
 function said(text: string): string {
   return cutText(
-    text.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim(),
+    scrubbedOutput(text).replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim(),
     DETAIL_CHARS,
   );
 }
@@ -275,7 +276,10 @@ function stderrTail(stderr: string, secrets: readonly string[]): string {
     .filter((secret) => secret.length > 0)
     .reduce((written, secret) => written.split(secret).join(REDACTED_DETAIL), stderr);
 
-  const tail = named.replace(TOKEN_LIKE, REDACTED_DETAIL).replace(/\s+/gu, " ").trim();
+  const tail = scrubbedOutput(named)
+    .replace(TOKEN_LIKE, REDACTED_DETAIL)
+    .replace(/\s+/gu, " ")
+    .trim();
 
   return tail.length > STDERR_TAIL_CHARS ? `…${tail.slice(-STDERR_TAIL_CHARS)}` : tail;
 }

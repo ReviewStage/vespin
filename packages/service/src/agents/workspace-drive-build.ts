@@ -21,6 +21,7 @@ import {
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
+import { builderDeleted } from "./base-snapshots.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import type { RepositoryCredential } from "./github-credential.js";
 import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
@@ -224,11 +225,10 @@ const builderOpened = <A, E, R>(
   use: (place: Effect.Success<ReturnType<typeof builderMade>>) => Effect.Effect<A, E, R>,
 ) =>
   Effect.gen(function* () {
-    const api = yield* Sandbox;
     const place = yield* builderMade(workspaceId, standing);
 
     return yield* Effect.andThen(builderOwned(workspaceId, place.name), use(place)).pipe(
-      Effect.tapError(() => Effect.ignore(api.delete(place.name))),
+      Effect.tapError(() => builderDeleted(place.name)),
     );
   });
 

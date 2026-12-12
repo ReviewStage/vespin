@@ -42,7 +42,7 @@ import { storeWriter } from "@repo/database/models/writer";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
 import { causeKind } from "@repo/runtime/effect";
-import { COMMAND_GONE, type CommandExit, Sandbox } from "@repo/sandbox";
+import { COMMAND_GONE, type CommandExit, Sandbox, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
 import { RUN_STATUS, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import {
@@ -156,7 +156,7 @@ const stderrOf = (runner: RecordedRunner) =>
       ).pipe(Effect.orElseSucceed(() => undefined));
 
 function exitedDetail(exit: Exclude<CommandExit, null>, stderr: string | undefined): string {
-  const ended = `exit ${exit === COMMAND_GONE ? "unknown" : String(exit)}, stderr: ${stderr ?? "none"}`;
+  const ended = `exit ${exit === COMMAND_GONE ? "unknown" : String(exit)}, stderr: ${stderr === undefined ? "none" : scrubbedOutput(stderr)}`;
 
   return `${RUNNER_LOST_DETAIL}: ${redactCredentials(ended)}`.slice(0, FAILURE_CHARS);
 }

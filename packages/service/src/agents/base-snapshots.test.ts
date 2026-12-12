@@ -9,7 +9,7 @@ import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { Sandbox } from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Layer, Option, Predicate } from "effect";
+import { Effect, Layer, Logger, Option, Predicate } from "effect";
 import type { TestContext } from "vitest";
 import { agentImageFromDirectory } from "./base-snapshots.js";
 import {
@@ -171,6 +171,91 @@ it.layer(getTestDB())("an agent's refused base snapshot", (it) => {
         ),
         true,
       );
+    }),
+  );
+});
+
+const unprovisionedOpen = (t: TestContext, provisioning: string, stderr: string) => {
+  const logged: string[] = [];
+
+  const logger = Logger.layer([
+    Logger.make((options) => {
+      logged.push([options.message].flat().map(String).join(" "));
+    }),
+  ]);
+
+  return Effect.gen(function* () {
+    const sandbox = memorySandbox({
+      run: (command) =>
+        command.ask.command === "sudo"
+          ? {
+              exitCode: 1,
+              stdout: "== step: provision_node\n== step: provision_browsers\n",
+              stderr,
+            }
+          : undefined,
+    });
+
+    const image = yield* imageOf(yield* deployed(t, provisioning), sandbox);
+    let waited = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+
+    for (
+      let poll = 0;
+      poll < BUILD_POLLS && Predicate.isTagged(waited, "ImageNotReady");
+      poll += 1
+    ) {
+      yield* Effect.yieldNow;
+      waited = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+    }
+
+    return { said: waited.message, logged };
+  }).pipe(Effect.provide(logger));
+};
+
+it.layer(getTestDB())("an agent's unprovisioned base snapshot", (it) => {
+  it.effect(
+    "fails the open with the step and the command that failed, and logs it, its credentials scrubbed",
+    (t) =>
+      Effect.gen(function* () {
+        const credential = "ghs_0123456789abcdefghijABCDEFGHIJ";
+
+        const { said, logged } = yield* unprovisionedOpen(
+          t,
+          "unprovisioned",
+          [
+            `provision.sh: line 9: 'git clone https://x-access-token:${credential}@github.com/o/r' exited 1`,
+            "/dev/root 20G 19G 1G 95% /",
+          ].join("\n"),
+        );
+
+        assert.equal(
+          said,
+          "Sandbox call failed: sandbox unavailable: the sandbox image could not be built: provisioning exited 1 in provision_browsers: provision.sh: line 9: 'git clone https://[redacted]@github.com/o/r' exited 1",
+        );
+        assert.ok(
+          logged.some((line) => line.includes("git clone https://[redacted]@github.com/o/r")),
+        );
+        assert.deepEqual(
+          logged.filter((line) => line.includes(credential)),
+          [],
+        );
+      }),
+  );
+
+  it.effect("keeps a long failing command to a bounded line", (t) =>
+    Effect.gen(function* () {
+      const { said } = yield* unprovisionedOpen(
+        t,
+        "unprovisioned at length",
+        `provision.sh: line 9: 'npm install ${"some-package ".repeat(400)}' exited 1`,
+      );
+
+      assert.ok(
+        said.startsWith(
+          "Sandbox call failed: sandbox unavailable: the sandbox image could not be built: provisioning exited 1 in provision_browsers: provision.sh: line 9: 'npm install some-package",
+        ),
+      );
+      assert.ok(said.length < 1000, `${said.length} characters`);
     }),
   );
 });
