@@ -1,7 +1,7 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { FOLLOWING_WORDS } from "@repo/features/task-followers-model";
-import { repositoryLabel } from "@repo/features/task-list-model";
+import { CHOOSE_REPOSITORY, repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskRelationSubject } from "@repo/features/task-relation-model";
 import {
   DESCRIPTION_ACTOR,
@@ -61,7 +61,7 @@ import {
 import { lastEditOf } from "../tasks/description-body.js";
 import { EditedBy, type EditPlace, editAgentsOf, useEditReader } from "../tasks/edit-ref.js";
 import { useFollowerWrites } from "../tasks/following-chip.js";
-import { CHOOSE_LABEL, RepositoryMenuPanel } from "../tasks/repository-chip.js";
+import { RepositoryMenuPanel } from "../tasks/repository-chip.js";
 import { PRIORITY_ROWS } from "../tasks/standing-rows.js";
 import { useTaskDelete } from "../tasks/task-delete.js";
 import {
@@ -457,7 +457,7 @@ function taskActionGroups(
     task === undefined
       ? change
       : {
-          label: task.repository === null ? CHOOSE_LABEL : change.label,
+          label: task.repository === null ? CHOOSE_REPOSITORY : change.label,
           icon: <GLYPH.REPOSITORY />,
           panel: ({ back, close }) => (
             <TaskRepositoryPanel task={task} writes={writes} onBack={back} onClose={close} />

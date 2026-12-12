@@ -40,7 +40,7 @@ import { afterPaint } from "@repo/ui/after-paint";
 import { LANDED_FAILURE, LazyBoundary } from "@repo/ui/lazy-boundary";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
-
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { Outlet, useMatch } from "@tanstack/react-router";
 import {
   Activity,
@@ -72,7 +72,6 @@ import { KeptPoolProvider } from "../kept-pool.js";
 import { NewWorkspaceSteps } from "../onboarding/new-workspace-steps.js";
 import { SetupSteps, useSetupGate } from "../onboarding/setup-steps.js";
 import { leaveWindowSpan, PANEL_SPAN } from "../panel-spans.js";
-import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   useAdminDoor,
   useAutomationsDoor,
@@ -111,7 +110,7 @@ import { DesktopInbox } from "./desktop-inbox.js";
 import type { SettingsStep } from "./desktop-settings.js";
 import { DesktopSidebar } from "./desktop-sidebar.js";
 import { ChiefOfStaffHomePage, DesktopTasks } from "./desktop-tasks.js";
-import { KEY_LAYERS, useFloatDismiss } from "./hover-pane.js";
+import { KEY_LAYERS, PANE_FLOAT, useFloatDismiss } from "./hover-pane.js";
 import { MobileBar, mobileBarShown, useBarStanding } from "./mobile-bar.js";
 import { NewWorkspaceOpener, useNewWorkspace } from "./new-workspace.js";
 import { OfflineMark } from "./offline-mark.js";
@@ -122,7 +121,7 @@ import { PhoneHead, phoneBar, type TaskHeadBack } from "./phone-head.js";
 import { PLACE_LIST, PLACE_PAGE, PLACE_SPLIT } from "./place-columns.js";
 import { ShellMarks, useShellMarks } from "./shell-marks.js";
 import { SidePanelToggle, usePanelToggleRoom } from "./side-panel.js";
-import { SIDEBAR_OVERLAY, type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
+import { type SidebarCollapse, WINDOW_FRAME } from "./sidebar-collapse.js";
 import { homeTaskCardOf } from "./task-card.js";
 import { awayBack } from "./task-pane-switcher.js";
 import { TasksPagesHeld } from "./tasks-page-held.js";
@@ -344,9 +343,9 @@ export interface DesktopGates {
 }
 
 function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Element {
-  const shown = !sidebar.collapsed || sidebar.overlay === SIDEBAR_OVERLAY.OPEN;
+  const shown = !sidebar.collapsed || sidebar.overlay === PANE_FLOAT.OPEN;
   const label = shown ? "Hide sidebar" : "Show sidebar";
-  const away = sidebar.collapsed && sidebar.overlay === SIDEBAR_OVERLAY.CLOSED;
+  const away = sidebar.collapsed && sidebar.overlay === PANE_FLOAT.CLOSED;
   useAppCommand(APP_COMMAND.TOGGLE_SIDEBAR, sidebar.onToggle);
 
   return (
@@ -357,7 +356,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
         onClick={sidebar.onToggle}
         onPointerEnter={(event) => {
           if (!away || event.pointerType === "touch") return;
-          sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK);
+          sidebar.onOverlay(PANE_FLOAT.PEEK);
         }}
       />
     </Tooltip>
@@ -365,7 +364,7 @@ function SidebarToggle({ sidebar }: { sidebar: SidebarCollapse }): React.JSX.Ele
 }
 
 function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElement>): void {
-  if (sidebar.overlay !== SIDEBAR_OVERLAY.PEEK) return;
+  if (sidebar.overlay !== PANE_FLOAT.PEEK) return;
   const pane = event.currentTarget.closest(".desktop-shell")?.querySelector(".desktop-sidebar");
   const to = event.relatedTarget;
 
@@ -390,7 +389,7 @@ function leaveFrame(sidebar: SidebarCollapse, event: React.PointerEvent<HTMLElem
     if (over) return;
   }
 
-  sidebar.onOverlay(SIDEBAR_OVERLAY.CLOSED);
+  sidebar.onOverlay(PANE_FLOAT.CLOSED);
 }
 
 function SidebarChord({ sidebar }: { sidebar: SidebarCollapse }): null {
@@ -461,8 +460,8 @@ function useFocusHandedBack(held: RefObject<Holder | undefined>): void {
 
 function usePlaceCommands(
   pastGate: boolean,
-  _tab: PanelTab,
-  onTabChange: (tab: PanelTab) => void,
+  _tab: AppPanelTab,
+  onTabChange: (tab: AppPanelTab) => void,
   tasks: TasksControl,
   settings: SettingsPanelProps,
   history: NavigationHistory,
@@ -474,7 +473,7 @@ function usePlaceCommands(
   const inbox = useInboxDoor(tasks);
 
   const overTasks = (door: () => void) =>
-    tasks.placeLeave.arrive(door, () => onTabChange(PANEL_TAB.TASKS));
+    tasks.placeLeave.arrive(door, () => onTabChange(APP_PANEL_TAB.TASKS));
 
   useAppCommand(APP_COMMAND.BACK, pastGate && history.canGoBack ? history.onBack : undefined);
   useAppCommand(
@@ -496,12 +495,15 @@ function usePlaceCommands(
     pastGate && tasks.signedIn
       ? () =>
           tasks.placeLeave.arrive(openChief, () => {
-            onTabChange(PANEL_TAB.TASKS);
+            onTabChange(APP_PANEL_TAB.TASKS);
             askChiefComposer();
           })
       : undefined,
   );
-  useAppCommand(APP_COMMAND.SETTINGS, pastGate ? () => onTabChange(PANEL_TAB.SETTINGS) : undefined);
+  useAppCommand(
+    APP_COMMAND.SETTINGS,
+    pastGate ? () => onTabChange(APP_PANEL_TAB.SETTINGS) : undefined,
+  );
   useAppCommand(
     APP_COMMAND.HOME,
     pastGate && tasks.signedIn ? () => overTasks(openChief) : undefined,
@@ -544,7 +546,7 @@ function usePlaceCommands(
 }
 
 function titleSubject(
-  tab: PanelTab,
+  tab: AppPanelTab,
   tasks: TasksControl,
   shownTask: Pick<TaskSummary, "name" | "workspaceId"> | undefined,
   place: RoutedPlace | undefined,
@@ -552,7 +554,8 @@ function titleSubject(
 ): Parameters<typeof useWindowTitle>[0] {
   const { signedIn } = tasks;
 
-  if (tab === PANEL_TAB.SETTINGS) return { signedIn, subject: "Settings", workspace: undefined };
+  if (tab === APP_PANEL_TAB.SETTINGS)
+    return { signedIn, subject: "Settings", workspace: undefined };
 
   if (place === ROUTED_PLACE.INBOX) {
     return { signedIn, subject: "Inbox", workspace: tasks.workspace };
@@ -926,8 +929,8 @@ function KeptPages(): React.JSX.Element {
 }
 
 interface ShellPlacesInput {
-  readonly tab: PanelTab;
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly tab: AppPanelTab;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly history: WindowHistory;
   readonly sidebar: SidebarCollapse;
@@ -976,8 +979,8 @@ export function DesktopShell({
   settings,
 }: {
   gates: DesktopGates;
-  tab: PanelTab;
-  onTabChange: (tab: PanelTab) => void;
+  tab: AppPanelTab;
+  onTabChange: (tab: AppPanelTab) => void;
   tasks: TasksControl;
   history: WindowHistory;
   sidebar: SidebarCollapse;
@@ -1004,23 +1007,23 @@ export function DesktopShell({
   }, [beforeApp]);
 
   const keptStanding =
-    !gated && tasks.signedIn && tab !== PANEL_TAB.SETTINGS && !tasks.history.open;
+    !gated && tasks.signedIn && tab !== APP_PANEL_TAB.SETTINGS && !tasks.history.open;
 
   const bar = useBarStanding(tasks);
   const inboxKept = usePageKept(bar.inbox.open, tasks.workspace?.id, keptStanding);
   const [tasksPagesHeld] = useState(() => new TasksPagesHeld());
-  const focusHolder = useSettingsFocusHolder(tab === PANEL_TAB.SETTINGS);
+  const focusHolder = useSettingsFocusHolder(tab === APP_PANEL_TAB.SETTINGS);
   const keepOverlay = useFloatDismiss({ state: sidebar.overlay, onState: sidebar.onOverlay });
   const { place } = bar;
   const inAutomations = bar.automations !== undefined;
   const coarse = useCoarsePointer();
   useDrawerSwipe({
     enabled: room === SHELL_ROOM.NARROW && coarse && !mobileBarShown(room, tasks, bar),
-    open: sidebar.overlay === SIDEBAR_OVERLAY.OPEN,
+    open: sidebar.overlay === PANE_FLOAT.OPEN,
     stage: shell,
     drawer: () => shell.current?.querySelector<HTMLElement>(":scope > .desktop-sidebar") ?? null,
-    onOpen: () => sidebar.onOverlay(SIDEBAR_OVERLAY.OPEN),
-    onClose: () => sidebar.onOverlay(SIDEBAR_OVERLAY.CLOSED),
+    onOpen: () => sidebar.onOverlay(PANE_FLOAT.OPEN),
+    onClose: () => sidebar.onOverlay(PANE_FLOAT.CLOSED),
   });
   const setToggleRoom = usePanelToggleRoom();
   const newWorkspace = useNewWorkspace(tasks.placeLeave);
@@ -1050,7 +1053,7 @@ export function DesktopShell({
     place === ROUTED_PLACE.UNKNOWN_WORKSPACE;
 
   const shownTask =
-    tab === PANEL_TAB.TASKS && !standingIn && region.kind === TASK_REGION.READY
+    tab === APP_PANEL_TAB.TASKS && !standingIn && region.kind === TASK_REGION.READY
       ? region.task
       : undefined;
 
@@ -1066,10 +1069,11 @@ export function DesktopShell({
       ? undefined
       : columnTab.agent;
 
-  const agentShown = tab === PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
+  const agentShown =
+    tab === APP_PANEL_TAB.TASKS ? (tasks.agentView.agentId ?? columnAgent) : undefined;
 
   const unreadTask = useNamedTask(
-    tab === PANEL_TAB.TASKS &&
+    tab === APP_PANEL_TAB.TASKS &&
       !standingIn &&
       (region.kind === TASK_REGION.READING || region.kind === TASK_REGION.FAILED)
       ? tasks.activeTaskId
@@ -1130,7 +1134,7 @@ export function DesktopShell({
         <PhoneAccount
           tasks={tasks}
           account={account}
-          onSettings={() => onTabChange(PANEL_TAB.SETTINGS)}
+          onSettings={() => onTabChange(APP_PANEL_TAB.SETTINGS)}
           onSignOut={onSignOut}
         />
       ) : null,
@@ -1155,7 +1159,7 @@ export function DesktopShell({
               accountId={signedInId}
               onFinish={() => {
                 setFinishedHere(signedInId);
-                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(PANEL_TAB.TASKS));
+                tasks.placeLeave.arrive(tasks.onGoHome, () => onTabChange(APP_PANEL_TAB.TASKS));
               }}
             />
           ) : null}
@@ -1192,7 +1196,7 @@ export function DesktopShell({
     );
   }
 
-  if (updateNeeded && tab !== PANEL_TAB.SETTINGS)
+  if (updateNeeded && tab !== APP_PANEL_TAB.SETTINGS)
     return <UpdateNeeded updates={settings.updates} />;
 
   if (founding) {
@@ -1303,12 +1307,12 @@ export function ShellPlaces(): React.JSX.Element {
 
   const panelToggle = descriptionToggle && room !== SHELL_ROOM.NARROW;
 
-  const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED;
+  const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== PANE_FLOAT.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
   const phoneTasks = barShown && boardOpen;
 
   const placed = phoneTasks
-    ? { ...sidebar, collapsed: false, overlay: SIDEBAR_OVERLAY.CLOSED }
+    ? { ...sidebar, collapsed: false, overlay: PANE_FLOAT.CLOSED }
     : sidebar;
 
   const leaveShellFrame = useCallback(
@@ -1406,16 +1410,16 @@ export function ShellPlaces(): React.JSX.Element {
           </main>
           {barShown ? <MobileBar tasks={tasks} /> : null}
           <CallCardDock docked={sidebar.collapsed} surface={CALL_CARD_SURFACE.FLOATING} />
-          {sidebar.overlay !== SIDEBAR_OVERLAY.CLOSED && room === SHELL_ROOM.WIDE ? (
+          {sidebar.overlay !== PANE_FLOAT.CLOSED && room === SHELL_ROOM.WIDE ? (
             <div className="sidebar-float-claim" />
           ) : null}
           {sidebar.collapsed &&
-          sidebar.overlay === SIDEBAR_OVERLAY.CLOSED &&
+          sidebar.overlay === PANE_FLOAT.CLOSED &&
           room === SHELL_ROOM.WIDE ? (
             <div
               className="sidebar-peek-edge"
               data-sidebar-peek-edge=""
-              onPointerEnter={() => sidebar.onOverlay(SIDEBAR_OVERLAY.PEEK)}
+              onPointerEnter={() => sidebar.onOverlay(PANE_FLOAT.PEEK)}
             />
           ) : null}
           {room === SHELL_ROOM.NARROW ? (
@@ -1544,14 +1548,16 @@ export function SettingsFrame({
   const { tasks, history, room, onTabChange } = useShellPlaces();
 
   const exitSettings =
-    history.away === undefined ? () => onTabChange(PANEL_TAB.TASKS) : history.onLeave;
+    history.away === undefined ? () => onTabChange(APP_PANEL_TAB.TASKS) : history.onLeave;
 
   const settingsBar = room === SHELL_ROOM.NARROW && tasks.signedIn;
 
   return (
     <div className="desktop-shell" data-room={room} data-mobile-bar={String(settingsBar)}>
       {children(exitSettings)}
-      {settingsBar ? <MobileBar tasks={tasks} leave={() => onTabChange(PANEL_TAB.TASKS)} /> : null}
+      {settingsBar ? (
+        <MobileBar tasks={tasks} leave={() => onTabChange(APP_PANEL_TAB.TASKS)} />
+      ) : null}
     </div>
   );
 }

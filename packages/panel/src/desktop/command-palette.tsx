@@ -110,6 +110,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
@@ -163,7 +164,6 @@ import {
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
-import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { useAutomationsDoor, useInboxDoor } from "../places/routed-doors.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
@@ -1769,7 +1769,7 @@ interface PaletteOpening {
 }
 
 interface PaletteDrawn {
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly links: CopyLink;
   readonly settings: PaletteSettings;
@@ -1879,7 +1879,8 @@ const PaletteBody = memo(function PaletteBody({
   const { placeLeave } = tasks;
 
   const onTasks = useCallback(
-    (run: () => void) => choose(() => placeLeave.arrive(run, () => onTabChange(PANEL_TAB.TASKS))),
+    (run: () => void) =>
+      choose(() => placeLeave.arrive(run, () => onTabChange(APP_PANEL_TAB.TASKS))),
     [choose, onTabChange, placeLeave],
   );
 
@@ -2441,8 +2442,8 @@ export function CommandPalette({
   settings,
 }: {
   readonly available: boolean;
-  readonly tab: PanelTab;
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly tab: AppPanelTab;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly links: CopyLink;
   readonly settings: PaletteSettings;
@@ -2481,7 +2482,7 @@ export function CommandPalette({
 
   const landing = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
-    if (tab !== PANEL_TAB.SETTINGS) landing.current?.();
+    if (tab !== APP_PANEL_TAB.SETTINGS) landing.current?.();
   }, [tab]);
   useEffect(() => () => landing.current?.(), []);
 
