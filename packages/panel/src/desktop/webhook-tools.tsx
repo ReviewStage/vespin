@@ -45,7 +45,7 @@ const DEFAULT_TEST_BODY = '{\n  "event": "test"\n}';
 
 const UTF8_ENCODER = new TextEncoder();
 
-export function webhookCurlSnippet(url: string, secret?: string): string {
+function webhookCurlSnippet(url: string, secret?: string): string {
   const token = secret ?? WEBHOOK_WORDS.SECRET_PLACEHOLDER;
 
   return [
@@ -56,7 +56,7 @@ export function webhookCurlSnippet(url: string, secret?: string): string {
   ].join("\n");
 }
 
-export function formatWebhookBytes(bytes: number): string {
+function formatWebhookBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
 
   return `${(bytes / 1024).toFixed(1)} KB`;
@@ -72,7 +72,7 @@ function webhookBodyProblem(body: string): string | undefined {
   return undefined;
 }
 
-export function latestWebhookRun(runs: RunsRead):
+function latestWebhookRun(runs: RunsRead):
   | (AutomationRunSummary & {
       readonly firing: { readonly kind: typeof AUTOMATION_FIRING.WEBHOOK; readonly bytes: number };
     })
