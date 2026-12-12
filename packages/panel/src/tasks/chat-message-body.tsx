@@ -62,7 +62,7 @@ function wordsWithPictures(text: string, shown: readonly PlacedShown[]): PlacedW
     markdown: pieces
       .map((piece) =>
         piece.kind === CHAT_PIECE.WORDS
-          ? piece.text.trim()
+          ? piece.text
           : piece.pictures.map(markdownMarker).join("\n"),
       )
       .join("\n\n"),
