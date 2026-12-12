@@ -353,8 +353,14 @@ function proseExtensions({
 export function promptMarkdownExtensions(
   drawCodeHeader?: CodeHeaderDrawer | undefined,
   colorCode?: CodeColorer | undefined,
+  drawMention?: MentionDrawer | undefined,
+  namesChip?: ((target: string) => boolean) | undefined,
 ): AnyExtension[] {
-  return [...proseExtensions({ drawCodeHeader, colorCode, guardCells: false }), RawBlock];
+  return [
+    ...proseExtensions({ namesChip, drawCodeHeader, colorCode, guardCells: false }),
+    RawBlock,
+    mentionNode(drawMention),
+  ];
 }
 
 function markdownExtensions(
