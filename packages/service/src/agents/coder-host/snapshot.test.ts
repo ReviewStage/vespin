@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { user } from "@repo/database/schemas/auth";
-import { getTestDB } from "@repo/database/testing";
+import { getTestDB, recordedSessionSandbox } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { commandRunStreamed, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
@@ -20,7 +20,7 @@ import {
   sourceCheckout,
   sourceSandbox,
 } from "../../testing/source-sandbox.js";
-import type { RepositoryCredential } from "../sandbox-firewall.js";
+import type { RepositoryCredential } from "../github-credential.js";
 import { SNAPSHOT, SNAPSHOT_MISS, snapshotSource } from "./snapshot.js";
 
 const SESSION = SOURCE_SANDBOX.SESSION;
@@ -59,6 +59,7 @@ function copyOver(
         .values({ id: SOURCE_OWNER, name: "Test User", email: `${SOURCE_OWNER}@app.test` })
         .onConflictDoNothing(),
     );
+    yield* recordedSessionSandbox(SOURCE_OWNER, SESSION, SOURCE_SANDBOX.NAME);
 
     return yield* snapshotSource({
       userId: SOURCE_OWNER,
@@ -150,8 +151,19 @@ it.layer(getTestDB())("a source agent's work copied", (it) => {
           "export const from = 'b';",
         );
         assert.deepEqual(standing(source), before);
-        assert.deepEqual(sandbox.policies, [
-          { session: SOURCE_SANDBOX.RUNNING, hosts: ["*", "github.com", "api.github.com"] },
+
+        const token = Redacted.value(CREDENTIAL.APP.token);
+        const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+
+        assert.deepEqual(sandbox.envs, [
+          {
+            GIT_CONFIG_COUNT: "2",
+            GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+            GIT_CONFIG_VALUE_0: "",
+            GIT_CONFIG_KEY_1: "http.https://github.com/.extraheader",
+            GIT_CONFIG_VALUE_1: `Authorization: Basic ${basic}`,
+            GH_TOKEN: token,
+          },
         ]);
         assert.deepEqual([sandbox.state.status, sandbox.stops], ["running", []]);
       }),

@@ -3,7 +3,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { portShareRequestSchema } from "@repo/features/listening-ports-wire";
 import { FORWARD_PORT } from "@repo/features/sandbox-tunnel-wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Result, Schema } from "effect";
+import { Effect, Predicate, Result, Schema } from "effect";
 import {
   ACTION_RESULT_STATUS,
   HOSTED_API_ERROR,
@@ -14,6 +14,7 @@ import type { HostedRefusal } from "../http/http-effect.js";
 import type { PageLinks } from "../pages/page-links.js";
 import {
   type PortsUnrouted,
+  type PreviewLinksMissing,
   routedAgentPorts,
   shareAgentPort,
   sharedAgentPort,
@@ -27,6 +28,9 @@ const PORT_TOOL_REFUSAL = {
     `Not shared: give a port from ${FORWARD_PORT.MIN} to ${FORWARD_PORT.MAX}, as ` +
     `${AGENT_TOOL.LIST_PORTS} lists them, or null to stop sharing.`,
   STOPPED: "Not shared: the sandbox is not running, so no link can open on it.",
+  NO_PREVIEW_LINKS: "Not shared: this deployment has no preview links.",
+  SERVICE_PORT:
+    "Not shared: that port is one the sandbox keeps for its own service. Share the port your app listens on.",
   SNAPSHOT_GONE: "Not run: the sandbox's snapshot is gone, so nothing in it can be reached.",
   UNREACHED: "Not run: the sandbox is not one you may reach.",
   UNAVAILABLE: "Not run: the sandbox could not be reached just now. The call may be made again.",
@@ -42,6 +46,7 @@ const PORT_TOOL_REFUSAL = {
 
 const REFUSAL_WORDS = new Map<HostedRefusal["error"], string>([
   [HOSTED_API_ERROR.SANDBOX_STOPPED, PORT_TOOL_REFUSAL.STOPPED],
+  [HOSTED_API_ERROR.INVALID_REQUEST, PORT_TOOL_REFUSAL.SERVICE_PORT],
   [HOSTED_API_ERROR.SANDBOX_SNAPSHOT_GONE, PORT_TOOL_REFUSAL.SNAPSHOT_GONE],
   [HOSTED_API_ERROR.NOT_FOUND, PORT_TOOL_REFUSAL.UNREACHED],
   [HOSTED_API_ERROR.NOT_PERMITTED, PORT_TOOL_REFUSAL.UNREACHED],
@@ -91,7 +96,12 @@ type UnroutedWords =
   | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER
   | typeof PORT_TOOL_REFUSAL.UNROUTED_MEMBER_LIST;
 
-function refusalWords(refusal: HostedRefusal | PortsUnrouted, unrouted: UnroutedWords): string {
+function refusalWords(
+  refusal: HostedRefusal | PortsUnrouted | PreviewLinksMissing,
+  unrouted: UnroutedWords,
+): string {
+  if (Predicate.isTagged(refusal, "PreviewLinksMissing")) return PORT_TOOL_REFUSAL.NO_PREVIEW_LINKS;
+
   if ("_tag" in refusal) return unrouted;
 
   return REFUSAL_WORDS.get(refusal.error) ?? PORT_TOOL_REFUSAL.UNAVAILABLE;
@@ -100,7 +110,7 @@ function refusalWords(refusal: HostedRefusal | PortsUnrouted, unrouted: Unrouted
 function answered<A extends object>(
   operation: Effect.Effect<
     A,
-    HostedRefusal | PortsUnrouted,
+    HostedRefusal | PortsUnrouted | PreviewLinksMissing,
     AgentSandbox | DatabaseServices | PageLinks
   >,
   unrouted: UnroutedWords,

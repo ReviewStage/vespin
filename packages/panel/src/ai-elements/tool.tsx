@@ -7,9 +7,7 @@ import {
   readableBlock,
   shownOutput,
   TOOL_BLOCK,
-  TOOL_STATE,
   type ToolBlock,
-  type ToolState,
 } from "@repo/features/tool-call-block";
 import {
   Badge,
@@ -35,6 +33,7 @@ import {
 } from "@repo/ui";
 import { UNREPORTED } from "@repo/ui/reported-failure";
 import { REPLAY_PRIVATE } from "@repo/ui/session-replay-marks";
+import { TOOL_PART_STATE, type ToolPartState } from "@repo/wire/ui-messages";
 import type { ReactNode } from "react";
 import { copyThroughShell } from "../copy-feedback.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
@@ -70,16 +69,16 @@ export function Tool({ children, ...props }: ToolProps): ReactNode {
   );
 }
 
-export function ToolStateMark({ state }: { state: ToolState }): ReactNode {
-  if (state === TOOL_STATE.OUTPUT_AVAILABLE) return null;
+export function ToolStateMark({ state }: { state: ToolPartState }): ReactNode {
+  if (state === TOOL_PART_STATE.OUTPUT_AVAILABLE) return null;
 
-  if (state === TOOL_STATE.OUTPUT_ERROR) return stateEndMark(GLYPH_STATE.FAILED, false);
+  if (state === TOOL_PART_STATE.OUTPUT_ERROR) return stateEndMark(GLYPH_STATE.FAILED, false);
 
   return <StateGlyph state={GLYPH_STATE.WORKING} />;
 }
 
 export interface ToolHeaderProps {
-  state: ToolState;
+  state: ToolPartState;
   icon: ReactNode;
   label: string | undefined;
   subject: string | undefined;
@@ -120,7 +119,7 @@ export function ToolLine({
   | "refused"
 >): ReactNode {
   const trailing = subject !== undefined || chip !== undefined;
-  const failed = state === TOOL_STATE.OUTPUT_ERROR || refused;
+  const failed = state === TOOL_PART_STATE.OUTPUT_ERROR || refused;
 
   return (
     <>
@@ -162,7 +161,7 @@ export function ToolLine({
           {status}
         </span>
       )}
-      {paused ? null : <ToolStateMark state={failed ? TOOL_STATE.OUTPUT_ERROR : state} />}
+      {paused ? null : <ToolStateMark state={failed ? TOOL_PART_STATE.OUTPUT_ERROR : state} />}
     </>
   );
 }

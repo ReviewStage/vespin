@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { ReachedBrowserTab } from "@repo/database/models/agent-browser-tabs";
+import { getTestDB, openAccount } from "@repo/database/testing";
 import { AGENT_BROWSER_TAB_OPENER } from "@repo/features/agent-browser-tab-wire";
 import {
   BROWSER_LIVE_CLIENT,
@@ -22,15 +24,17 @@ import {
   type FakeCdpAnswer,
   type FakeCdpCommand,
   type FakeCdpPeer,
-  fakeBridgePty,
+  fakeCdpDialer,
   fakeCdpPeer,
   fakeSandboxApi,
+  recordedFakeSandbox,
 } from "../testing/agent-browser-fake.js";
 import { type BrowserLiveDependencies, type BrowserLiveViewer, relayBrowserTab } from "./relay.js";
 
 const SESSION = "wrun_live_fixture";
 const TARGET = "page-live";
 const TARGET_SESSION = "target-session-1";
+const LET_GO = "Input.letGo";
 const MEMBER = "member-1";
 const TASK = "0f9e8d7c-6b5a-4f3e-8d2c-1b0a9f8e7d6c";
 
@@ -41,8 +45,6 @@ const ASK = {
 };
 
 const CONVERSATION = "conversation-agent";
-
-const LET_GO = "Input.letGo";
 
 function reachedTab(agent: ReachedBrowserTab["agent"] | undefined): ReachedBrowserTab {
   return {
@@ -141,7 +143,14 @@ function liveBrowser(
     });
 
     const sandbox = fakeSandboxApi({ status: "running", sessionId: SESSION });
-    const browser = agentBrowserOver(sandbox.api, fakeBridgePty(peer), FAKE_IMAGE);
+    yield* recordedFakeSandbox(yield* openAccount, SESSION);
+
+    const browser = agentBrowserOver(
+      sandbox.api,
+      fakeCdpDialer(peer),
+      FAKE_IMAGE,
+      yield* Effect.context<DatabaseServices>(),
+    );
 
     return { peer, browser, commands };
   });
@@ -250,180 +259,185 @@ const _CLICK = {
   modifiers: 0,
 } as const;
 
-it.effect(
-  "a tab the member stopped reaching while its browser was reached is never cast, and a store that could not say closes as unavailable",
-  () =>
-    Effect.gen(function* () {
-      const revoked = yield* liveBrowser();
-      const revokedPanel = yield* scriptedViewer;
-      const revokedStore = world(revoked.browser);
-      yield* Effect.scoped(
-        relayBrowserTab(revokedPanel.viewer, ASK, reachedTab(undefined), {
-          ...revokedStore.deps,
-          browser: {
-            connect: (sessionId) =>
-              Effect.andThen(
-                Effect.sync(() => revokedStore.close()),
-                revoked.browser.connect(sessionId),
-              ),
-          },
-        }),
-      );
-      assert.deepEqual(revokedPanel.closed, [
-        BROWSER_LIVE_CLOSE_CODE[BROWSER_LIVE_CLOSE_REASON.GONE],
-      ]);
-      assert.ok(!revoked.commands.some((command) => command.method === "Page.startScreencast"));
+it.layer(getTestDB())("a live browser tab relayed", (it) => {
+  it.effect(
+    "a tab the member stopped reaching while its browser was reached is never cast, and a store that could not say closes as unavailable",
+    () =>
+      Effect.gen(function* () {
+        const revoked = yield* liveBrowser();
+        const revokedPanel = yield* scriptedViewer;
+        const revokedStore = world(revoked.browser);
+        yield* Effect.scoped(
+          relayBrowserTab(revokedPanel.viewer, ASK, reachedTab(undefined), {
+            ...revokedStore.deps,
+            browser: {
+              connect: (sessionId) =>
+                Effect.andThen(
+                  Effect.sync(() => revokedStore.close()),
+                  revoked.browser.connect(sessionId),
+                ),
+            },
+          }),
+        );
+        assert.deepEqual(revokedPanel.closed, [
+          BROWSER_LIVE_CLOSE_CODE[BROWSER_LIVE_CLOSE_REASON.GONE],
+        ]);
+        assert.ok(!revoked.commands.some((command) => command.method === "Page.startScreencast"));
 
-      const failing = yield* liveBrowser();
-      const failingPanel = yield* scriptedViewer;
-      const failingStore = world(failing.browser);
-      let connected = false;
-      yield* Effect.scoped(
-        relayBrowserTab(failingPanel.viewer, ASK, reachedTab(undefined), {
-          ...failingStore.deps,
-          readTab: (...args) =>
-            connected ? Effect.fail("store unavailable") : failingStore.deps.readTab(...args),
-          browser: {
-            connect: (sessionId) =>
-              Effect.andThen(
-                Effect.sync(() => {
-                  connected = true;
-                }),
-                failing.browser.connect(sessionId),
-              ),
-          },
-        }),
-      );
-      assert.deepEqual(failingPanel.closed, [
-        BROWSER_LIVE_CLOSE_CODE[BROWSER_LIVE_CLOSE_REASON.UNAVAILABLE],
-      ]);
-      assert.ok(!failing.commands.some((command) => command.method === "Page.startScreencast"));
-    }),
-);
+        const failing = yield* liveBrowser();
+        const failingPanel = yield* scriptedViewer;
+        const failingStore = world(failing.browser);
+        let connected = false;
+        yield* Effect.scoped(
+          relayBrowserTab(failingPanel.viewer, ASK, reachedTab(undefined), {
+            ...failingStore.deps,
+            readTab: (...args) =>
+              connected ? Effect.fail("store unavailable") : failingStore.deps.readTab(...args),
+            browser: {
+              connect: (sessionId) =>
+                Effect.andThen(
+                  Effect.sync(() => {
+                    connected = true;
+                  }),
+                  failing.browser.connect(sessionId),
+                ),
+            },
+          }),
+        );
+        assert.deepEqual(failingPanel.closed, [
+          BROWSER_LIVE_CLOSE_CODE[BROWSER_LIVE_CLOSE_REASON.UNAVAILABLE],
+        ]);
+        assert.ok(!failing.commands.some((command) => command.method === "Page.startScreencast"));
+      }),
+  );
 
-const KEY_A = {
-  type: BROWSER_LIVE_CLIENT.KEY,
-  action: BROWSER_LIVE_KEY_ACTION.DOWN,
-  key: "a",
-  code: "KeyA",
-  keyCode: 65,
-  modifiers: 0,
-} as const;
+  const KEY_A = {
+    type: BROWSER_LIVE_CLIENT.KEY,
+    action: BROWSER_LIVE_KEY_ACTION.DOWN,
+    key: "a",
+    code: "KeyA",
+    keyCode: 65,
+    modifiers: 0,
+  } as const;
 
-function drivenTab(userId: string, heldUntil: Date, agent?: ReachedBrowserTab["agent"]) {
-  const reached = reachedTab(agent);
+  function drivenTab(userId: string, heldUntil: Date, agent?: ReachedBrowserTab["agent"]) {
+    const reached = reachedTab(agent);
 
-  return { ...reached, tab: { ...reached.tab, driverUserId: userId, heldUntil } };
-}
+    return { ...reached, tab: { ...reached.tab, driverUserId: userId, heldUntil } };
+  }
 
-const AN_HOUR_IN = new Date(Date.UTC(1970, 0, 1, 1));
+  const AN_HOUR_IN = new Date(Date.UTC(1970, 0, 1, 1));
 
-it.effect(
-  "a reconnecting socket of the takeover's member drives without taking the tab over again, and another member's socket is refused",
-  () =>
-    Effect.gen(function* () {
-      const { peer, browser, commands } = yield* liveBrowser();
-      const own = yield* scriptedViewer;
-      const other = yield* scriptedViewer;
-      const store = world(browser, { reached: drivenTab(MEMBER, AN_HOUR_IN) });
+  it.effect(
+    "a reconnecting socket of the takeover's member drives without taking the tab over again, and another member's socket is refused",
+    () =>
+      Effect.gen(function* () {
+        const { peer, browser, commands } = yield* liveBrowser();
+        const own = yield* scriptedViewer;
+        const other = yield* scriptedViewer;
+        const store = world(browser, { reached: drivenTab(MEMBER, AN_HOUR_IN) });
 
-      const relay = (panel: Effect.Success<typeof scriptedViewer>, userId: string) =>
-        Effect.scoped(
-          relayBrowserTab(panel.viewer, { ...ASK, userId }, reachedTab(undefined), store.deps),
+        const relay = (panel: Effect.Success<typeof scriptedViewer>, userId: string) =>
+          Effect.scoped(
+            relayBrowserTab(panel.viewer, { ...ASK, userId }, reachedTab(undefined), store.deps),
+          );
+
+        const mine = yield* started(peer, commands, relay(own, MEMBER));
+        const theirs = yield* Effect.forkChild(relay(other, "member-2"));
+        yield* until(() => other.ofType(BROWSER_LIVE_SERVER.DRIVER).length > 0);
+        assert.equal(own.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours, true);
+        assert.equal(other.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours, false);
+
+        yield* other.push(KEY_A);
+        yield* until(() => other.ofType(BROWSER_LIVE_SERVER.REFUSED).length === 1);
+        assert.deepEqual(inputs(commands), [], "another member's input never reaches the page");
+
+        yield* own.push(KEY_A);
+        yield* until(() => inputs(commands).length === 1);
+        assert.deepEqual(own.ofType(BROWSER_LIVE_SERVER.REFUSED), []);
+        assert.equal(inputs(commands)[0]?.sessionId, TARGET_SESSION);
+
+        yield* own.leave;
+        yield* other.leave;
+        yield* Fiber.join(mine.fiber);
+        yield* Fiber.join(theirs);
+        assert.deepEqual(store.handedBack, [MEMBER], "the socket that moved it on hands it back");
+      }),
+  );
+
+  it.effect(
+    "a member's hand-back lets go of what they held after the input they sent, and later input never reaches the page",
+    () =>
+      Effect.gen(function* () {
+        const { peer, browser, commands } = yield* liveBrowser();
+        const panel = yield* scriptedViewer;
+        const store = world(browser);
+
+        const relay = Effect.scoped(
+          relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
         );
 
-      const mine = yield* started(peer, commands, relay(own, MEMBER));
-      const theirs = yield* Effect.forkChild(relay(other, "member-2"));
-      yield* until(() => other.ofType(BROWSER_LIVE_SERVER.DRIVER).length > 0);
-      assert.equal(own.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours, true);
-      assert.equal(other.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours, false);
+        const { fiber } = yield* started(peer, commands, relay);
 
-      yield* other.push(KEY_A);
-      yield* until(() => other.ofType(BROWSER_LIVE_SERVER.REFUSED).length === 1);
-      assert.deepEqual(inputs(commands), [], "another member's input never reaches the page");
+        yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
+        yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours === true);
+        yield* panel.push(KEY_A);
+        yield* until(() => inputs(commands).length === 1);
+        yield* panel.push({ type: BROWSER_LIVE_CLIENT.HAND_BACK });
+        yield* panel.push(KEY_A);
+        yield* until(() => commands.some((command) => command.method === LET_GO));
 
-      yield* own.push(KEY_A);
-      yield* until(() => inputs(commands).length === 1);
-      assert.deepEqual(own.ofType(BROWSER_LIVE_SERVER.REFUSED), []);
-      assert.equal(inputs(commands)[0]?.sessionId, TARGET_SESSION);
+        assert.deepEqual(
+          inputs(commands).map((command) => command.method),
+          ["Input.dispatchKeyEvent", LET_GO],
+        );
 
-      yield* own.leave;
-      yield* other.leave;
-      yield* Fiber.join(mine.fiber);
-      yield* Fiber.join(theirs);
-      assert.deepEqual(store.handedBack, [MEMBER], "the socket that moved it on hands it back");
-    }),
-);
+        yield* panel.leave;
+        yield* Fiber.join(fiber);
+      }),
+  );
 
-it.effect(
-  "a member's hand-back lets go of what they held after the input they sent, and later input never reaches the page",
-  () =>
-    Effect.gen(function* () {
-      const { peer, browser, commands } = yield* liveBrowser();
-      const panel = yield* scriptedViewer;
-      const store = world(browser);
+  it.effect(
+    "casting a tab activates it before starting the screencast, and taking control activates it again",
+    () =>
+      Effect.gen(function* () {
+        const { peer, browser, commands } = yield* liveBrowser();
+        const panel = yield* scriptedViewer;
+        const store = world(browser);
 
-      const relay = Effect.scoped(
-        relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
-      );
+        const relay = Effect.scoped(
+          relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
+        );
 
-      const { fiber } = yield* started(peer, commands, relay);
+        const { fiber } = yield* started(peer, commands, relay);
 
-      yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
-      yield* until(() => panel.ofType(BROWSER_LIVE_SERVER.DRIVER).at(-1)?.yours === true);
-      yield* panel.push(KEY_A);
-      yield* until(() => inputs(commands).length === 1);
-      yield* panel.push({ type: BROWSER_LIVE_CLIENT.HAND_BACK });
-      yield* panel.push(KEY_A);
-      yield* until(() => commands.some((command) => command.method === LET_GO));
+        const activateAt = commands.findIndex(
+          (command) => command.method === "Target.activateTarget",
+        );
 
-      assert.deepEqual(
-        inputs(commands).map((command) => command.method),
-        ["Input.dispatchKeyEvent", LET_GO],
-      );
+        const startAt = commands.findIndex((command) => command.method === "Page.startScreencast");
 
-      yield* panel.leave;
-      yield* Fiber.join(fiber);
-    }),
-);
+        expect(activateAt).toBeGreaterThanOrEqual(0);
+        expect(activateAt).toBeLessThan(startAt);
+        expect(commands[activateAt]?.params).toEqual({ targetId: TARGET });
 
-it.effect(
-  "casting a tab activates it before starting the screencast, and taking control activates it again",
-  () =>
-    Effect.gen(function* () {
-      const { peer, browser, commands } = yield* liveBrowser();
-      const panel = yield* scriptedViewer;
-      const store = world(browser);
+        yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
+        yield* until(
+          () =>
+            commands.filter((command) => command.method === "Target.activateTarget").length === 2,
+        );
 
-      const relay = Effect.scoped(
-        relayBrowserTab(panel.viewer, ASK, reachedTab(undefined), store.deps),
-      );
+        const activations = commands.filter(
+          (command) => command.method === "Target.activateTarget",
+        );
 
-      const { fiber } = yield* started(peer, commands, relay);
+        expect(activations.map((command) => command.params)).toEqual([
+          { targetId: TARGET },
+          { targetId: TARGET },
+        ]);
 
-      const activateAt = commands.findIndex(
-        (command) => command.method === "Target.activateTarget",
-      );
-
-      const startAt = commands.findIndex((command) => command.method === "Page.startScreencast");
-
-      expect(activateAt).toBeGreaterThanOrEqual(0);
-      expect(activateAt).toBeLessThan(startAt);
-      expect(commands[activateAt]?.params).toEqual({ targetId: TARGET });
-
-      yield* panel.push({ type: BROWSER_LIVE_CLIENT.TAKE_OVER });
-      yield* until(
-        () => commands.filter((command) => command.method === "Target.activateTarget").length === 2,
-      );
-
-      const activations = commands.filter((command) => command.method === "Target.activateTarget");
-
-      expect(activations.map((command) => command.params)).toEqual([
-        { targetId: TARGET },
-        { targetId: TARGET },
-      ]);
-
-      yield* panel.leave;
-      yield* Fiber.join(fiber);
-    }),
-);
+        yield* panel.leave;
+        yield* Fiber.join(fiber);
+      }),
+  );
+});

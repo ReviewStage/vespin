@@ -216,14 +216,19 @@ describe("loadsFirst", () => {
 });
 
 describe("offeredTools", () => {
-  it("drops deprecated inbox_post for Managers while keeping it for unmanaged coding agents", () => {
+  it("drops inbox_post for Managers while keeping it for unmanaged coding agents", () => {
     const manager = standingWith([TOOL_GATE.MANAGER, TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
     const unmanagedCoder = standingWith([TOOL_GATE.INBOX, TOOL_GATE.UNMANAGED]);
+    const managedCoder = standingWith([TOOL_GATE.INBOX]);
 
     expect(offers(manager, INBOX_TOOL.POST)).toBe(false);
     expect(offeredTools(manager).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
 
     expect(offers(unmanagedCoder, INBOX_TOOL.POST)).toBe(true);
     expect(offeredTools(unmanagedCoder).map((tool) => tool.name)).toContain(INBOX_TOOL.POST);
+    expect(eagerToolsOf(unmanagedCoder)).toContain(INBOX_TOOL.POST);
+
+    expect(offers(managedCoder, INBOX_TOOL.POST)).toBe(false);
+    expect(offeredTools(managedCoder).map((tool) => tool.name)).not.toContain(INBOX_TOOL.POST);
   });
 });

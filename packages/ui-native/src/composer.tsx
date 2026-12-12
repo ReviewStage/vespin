@@ -181,7 +181,7 @@ function pageFieldLines(large: boolean, short: boolean): number {
   return large ? PAGE_FIELD_LINES.LARGE : PAGE_FIELD_LINES.REGULAR;
 }
 
-export const ADD_LABEL = "Add";
+const ADD_LABEL = "Add";
 
 export type ComposerMenu = {
   readonly actions: readonly {
@@ -578,7 +578,7 @@ function SendButton({
   );
 }
 
-export function AddMenuItems({ menu }: { readonly menu: ComposerMenu }) {
+function AddMenuItems({ menu }: { readonly menu: ComposerMenu }) {
   const submenus = menu.submenus ?? [];
   const switches = menu.switches ?? [];
 
@@ -632,7 +632,7 @@ function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testI
 
 const ADD_TEST_ID = "composer-add";
 
-export function AddPress({
+function AddPress({
   menu,
   onAdd,
   testId = ADD_TEST_ID,

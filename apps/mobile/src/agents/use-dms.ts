@@ -1,4 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { type Dms, dmsOf } from "@repo/features/dms-model";
 import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
   agentRowUnread,
@@ -62,6 +63,7 @@ interface AgentListFolds {
 }
 
 export interface DmsShown {
+  readonly dms: Dms;
   readonly list: SidebarAgentList;
   readonly drawn: readonly ListedAgent[];
   readonly needsYou: (agentId: string) => number;
@@ -199,6 +201,20 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     });
   }, [workspaceId, agents, managers, chief.agent, pins, sections, sort, tasks, readerId]);
 
+  const dms = useMemo(
+    () =>
+      dmsOf({
+        agents,
+        managers,
+        chief: chief.agent,
+        taskManagers: groupedTasksOf(tasks),
+        needsYou: byAgent,
+        taskById: new Map(tasks.map((task) => [task.id, unreadTaskOf(task)])),
+        place: { watched, staged: false },
+      }),
+    [agents, managers, chief.agent, byAgent, tasks, watched],
+  );
+
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
 
   const read =
@@ -215,18 +231,19 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     const unread = (agent: ListedAgent) => needsYou(agent.id) > 0 || rowUnread(agent);
 
     return {
+      dms,
       list,
       drawn,
       needsYou,
       unread,
-      unreadCount: drawn.filter(unread).length,
+      unreadCount: dms.unreadCount,
       folds,
       shown,
       workspaceId,
       sorting,
       read,
     };
-  }, [list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
+  }, [dms, list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
 }
 
 export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {

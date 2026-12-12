@@ -62,6 +62,7 @@ function scriptedSandbox(state: SandboxState) {
     share: () => Effect.die("the tab shares nothing"),
     unshare: () => Effect.die("the tab shares nothing"),
     preview: () => Effect.die("the tab previews nothing"),
+    revivePreview: () => Effect.die("the tab previews nothing"),
     shared: () => Effect.die("the tab shares nothing"),
     start: (sessionId, terminalId) =>
       Effect.sync(() => {
@@ -75,6 +76,7 @@ function scriptedSandbox(state: SandboxState) {
     kill: () => Effect.succeed(Result.succeed(undefined)),
     run: () => Effect.die("no test runs a run action here"),
     stop: () => Effect.die("no test stops a run action here"),
+    output: () => Effect.die("no test reads a run action's output here"),
     resume: (sessionId) =>
       Effect.sync(() => {
         asked.push({ what: "resume", sessionId });
@@ -208,7 +210,6 @@ const standing = (bearers: ReadonlyMap<string, string>, sandbox: Layer.Layer<Age
           ...(init.method === undefined ? undefined : { method: init.method }),
           ...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
         }),
-        // SAFETY: the router answers JSON; the test compares it as the wire value it is.
         (answered) => ({ status: answered.status, body: JSON.parse(answered.text) }),
       );
 

@@ -33,7 +33,7 @@ import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { menuItem } from "../testing/desktop-inbox.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
 import { agentsControl, pushedTranscripts } from "../testing/tasks-control.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { AgentTab } from "./agent-tab.js";
 
 const TASK = "7b0f5f3e-2c1d-4c7a-9a55-5e3b6f1d2a10";

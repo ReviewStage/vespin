@@ -92,10 +92,7 @@ function pageSource(): string {
   const groups = shownShortcutGroups(NO_EXPERIMENTS, DESKTOP, true).map((group) =>
     section(group.title, [
       ...group.commands.map(
-        (command): Row => [
-          shortcutLabel(command, NO_EXPERIMENTS),
-          commandKeys(APP_SHORTCUTS[command].chord),
-        ],
+        (command): Row => [shortcutLabel(command), commandKeys(APP_SHORTCUTS[command].chord)],
       ),
       ...group.keys.map(inContext),
     ]),

@@ -1,7 +1,6 @@
 import type { ProductSettingValue } from "@repo/features/analytics";
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
 import type { AppSettingId, DescribedSetting } from "@repo/wire/app-settings";
-import { Schema } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
 import { introsSeenUnion } from "./intros.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
@@ -16,7 +15,7 @@ import type {
   SettingsVisibility,
   StoredSettingValue,
 } from "./schema-types.js";
-import { SETTING_ROWS, SETTINGS_RESET_SCOPE } from "./schema-types.js";
+import { SETTING_ROWS } from "./schema-types.js";
 
 type GuardValue<Definition> = Definition extends {
   guard(value: UnparsedWireValue): SettingGuardResult<infer Value>;
@@ -252,14 +251,6 @@ export function accountPreferencesToPush(
   }
 
   return written;
-}
-
-const SettingsResetScopeSchema = Schema.Literals(Object.values(SETTINGS_RESET_SCOPE));
-
-const readsSettingsResetScope = Schema.is(SettingsResetScopeSchema);
-
-export function isSettingsResetScope(value: UnparsedWireValue): value is SettingsResetScope {
-  return readsSettingsResetScope(value);
 }
 
 export function settingFieldForId(id: string): AppSettingField | undefined {

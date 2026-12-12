@@ -22,7 +22,7 @@ import { useRef } from "react";
 import { appPlatform } from "../app-platform.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { useInboxPictureThumb } from "./inbox-pictures.js";
-import { PAGE_SANDBOX } from "./page-pane.js";
+import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { useOpenLink, useOpenPlace } from "./use-open-link.js";
 

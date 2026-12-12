@@ -52,6 +52,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useVirtualRuns, VIRTUAL_ROW_KEY_ATTRIBUTE } from "@repo/ui/virtual-rows";
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useAutomationsPlaceOf } from "../automations-route.js";
@@ -69,7 +70,6 @@ import {
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
 } from "../panel-spans.js";
-import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import {
   type AdminDoor,
   type AutomationsDoor,
@@ -547,8 +547,8 @@ interface SidebarColumnProps {
   sidebar: SidebarCollapse;
   tasks: SidebarTasksControl;
   placeStands: boolean;
-  tab: PanelTab;
-  onTabChange: (tab: PanelTab) => void;
+  tab: AppPanelTab;
+  onTabChange: (tab: AppPanelTab) => void;
   account: AccountSnapshot;
   updates: UpdateControl;
   onSignOut: () => Promise<void>;
@@ -594,14 +594,14 @@ function SidebarColumn({
 }: SidebarColumnProps): React.JSX.Element {
   const pins = useSteadyDoors(usePins(control.typedNamesNow));
   const tasks: SidebarTasks = useMemo(() => ({ ...control, ...pins }), [control, pins]);
-  const onTasks = tab === PANEL_TAB.TASKS;
+  const onTasks = tab === APP_PANEL_TAB.TASKS;
   const [carrying, setCarrying] = useState(false);
   const overlay = useFloatingSidebar(sidebar);
   useFirstUsableSpan(tasks);
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const scrollPlace = useCallback(() => sidebar.scroll, [sidebar.scroll]);
-  useScrollKept(scroller, tab === PANEL_TAB.SETTINGS ? undefined : scrollPlace);
+  useScrollKept(scroller, tab === APP_PANEL_TAB.SETTINGS ? undefined : scrollPlace);
   const runs = useVirtualRuns();
   const finding = useFindOpen();
 
@@ -677,7 +677,7 @@ function SidebarColumn({
 
   const arriveFor = (door: () => void, landed?: () => void) =>
     tasks.placeLeave.arrive(door, () => {
-      onTabChange(PANEL_TAB.TASKS);
+      onTabChange(APP_PANEL_TAB.TASKS);
       landed?.();
     });
 
@@ -870,7 +870,7 @@ function SidebarColumn({
     onBoard: chosen(openBoard),
     onAutomations: chosen(openAutomations),
     onMorePreload: preloadMore,
-    onSettings: chosen(() => onTabChange(PANEL_TAB.SETTINGS)),
+    onSettings: chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS)),
     onSettingsPreload: preloadSettings,
     onSignOut,
   });
@@ -937,7 +937,7 @@ function SidebarColumn({
               <PhoneAccount
                 tasks={tasks}
                 account={account}
-                onSettings={chosen(() => onTabChange(PANEL_TAB.SETTINGS))}
+                onSettings={chosen(() => onTabChange(APP_PANEL_TAB.SETTINGS))}
                 onSignOut={onSignOut}
               />
             ) : null
@@ -1027,7 +1027,7 @@ function SidebarColumn({
             account={account}
             updates={updates}
             shown={overlay.inSight}
-            settingsOpen={tab === PANEL_TAB.SETTINGS}
+            settingsOpen={tab === APP_PANEL_TAB.SETTINGS}
             callDocked={!sidebar.collapsed}
             onSettings={placeDoors.onSettings}
             onSettingsPreload={placeDoors.onSettingsPreload}

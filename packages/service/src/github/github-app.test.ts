@@ -5,7 +5,7 @@ import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { REPOSITORY_UNREACHED } from "@repo/features/repository-reach-wire";
 import { Effect, Option, Redacted, Result } from "effect";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import { AUTH_SECRET_ENVIRONMENT, GITHUB_APP_ENVIRONMENT } from "../auth/auth-deployment.js";
 import {
   connectWorkspaceGitHub,
@@ -235,6 +235,57 @@ it.layer(getTestDB())("a workspace's repositories through its installation", (it
           { contents: "write", pull_requests: "write" },
         ]);
         assert.equal(fake.sent.filter((sent) => sent.url.endsWith("/installations/200")).length, 1);
+      }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
+  );
+
+  it.effect(
+    "a write token asks merge queues write only of an installation that granted it, so one that has not yet accepted it, or granted it read alone, still mints a write token",
+    () =>
+      Effect.gen(function* () {
+        const writable = { contents: "write", metadata: "read", pull_requests: "write" };
+
+        const granted: InstallationFixture = {
+          id: 210,
+          login: "octo-accepted",
+          permissions: { ...writable, merge_queues: "write" },
+          repositories: [{ owner: "octo-accepted", name: "relay" }],
+        };
+
+        const readOnly: InstallationFixture = {
+          id: 211,
+          login: "octo-read",
+          permissions: { ...writable, merge_queues: "read" },
+          repositories: [{ owner: "octo-read", name: "relay" }],
+        };
+
+        const ungranted: InstallationFixture = {
+          id: 212,
+          login: "octo-pending",
+          repositories: [{ owner: "octo-pending", name: "relay" }],
+        };
+
+        const fake = githubReaching([granted, readOnly, ungranted]);
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        yield* connectWorkspaceGitHub(workspace, granted);
+        yield* connectWorkspaceGitHub(workspace, readOnly);
+        yield* connectWorkspaceGitHub(workspace, ungranted);
+        const app = yield* GitHubApp.pipe(Effect.provide(fake.layer));
+
+        const minted = yield* Effect.forEach(
+          ["octo-accepted/relay", "octo-read/relay", "octo-pending/relay"],
+          (fullName) =>
+            app
+              .repositoryWriteToken(workspace, fullName, undefined)
+              .pipe(Effect.provide(fake.layer)),
+        );
+
+        expect(minted.map(Option.isSome)).toEqual([true, true, true]);
+        expect(repositoryMints(fake.sent)).toEqual([
+          { contents: "write", pull_requests: "write", merge_queues: "write" },
+          { contents: "write", pull_requests: "write" },
+          { contents: "write", pull_requests: "write" },
+        ]);
       }).pipe(Effect.provide(overNoGitHub(fixtureGitHubApp(GITHUB_APP_SETTINGS)))),
   );
 });

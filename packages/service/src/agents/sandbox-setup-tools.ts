@@ -2,6 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   SETUP_SCRIPT_TARGET,
+  type SetupScriptTarget,
   type WorkspaceSandboxSetupAnswer,
   workspaceInstallScriptPutRequestSchema,
 } from "@repo/features/workspace-sandbox-setup-wire";
@@ -40,8 +41,6 @@ const SETUP_TOOL_REFUSAL = {
     "Not run: the service could not reach the workspace's cloud setup just now. The call may be " +
     "made again.",
 } as const;
-
-type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
 const READ_SANDBOX_SETUP_INPUT = Schema.Struct({});
 
@@ -134,21 +133,11 @@ function sameRepository(first: string, second: string): boolean {
   return first.toLowerCase() === second.toLowerCase();
 }
 
-function standingSetup(
-  reach: SetupReach,
-): Effect.Effect<WorkspaceSandboxSetupAnswer | undefined, never, DatabaseServices> {
-  return readSandboxSetup(reach.userId, reach.workspaceId).pipe(
-    Effect.orElseSucceed(() => undefined),
-  );
-}
-
 function replacedScript(
-  standing: WorkspaceSandboxSetupAnswer | undefined,
+  standing: WorkspaceSandboxSetupAnswer,
   target: SetupScriptTarget,
   repository: string,
 ): WireRecord {
-  if (standing === undefined) return {};
-
   const script =
     target === SETUP_SCRIPT_TARGET.INSTALL
       ? standing.install?.script
@@ -158,11 +147,11 @@ function replacedScript(
 }
 
 function replacedAction(
-  standing: WorkspaceSandboxSetupAnswer | undefined,
+  standing: WorkspaceSandboxSetupAnswer,
   repository: string,
   actionId: string | undefined,
 ): WireRecord {
-  if (actionId === undefined || standing === undefined) return {};
+  if (actionId === undefined) return {};
 
   const action = standing.runActions
     ?.find((list) => sameRepository(list.repository, repository))
@@ -191,7 +180,7 @@ export function runEditSandboxSetup(
 
   return answered(
     Effect.gen(function* () {
-      const standing = yield* standingSetup(reach);
+      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
 
       const saved =
         target === SETUP_SCRIPT_TARGET.INSTALL
@@ -227,7 +216,7 @@ export function runEditRunAction(
 
   return answered(
     Effect.gen(function* () {
-      const standing = yield* standingSetup(reach);
+      const standing = yield* readSandboxSetup(reach.userId, reach.workspaceId);
 
       const edited = yield* editRunAction(reach.userId, reach.workspaceId, {
         ...edit,

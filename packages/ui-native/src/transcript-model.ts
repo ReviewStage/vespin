@@ -161,9 +161,7 @@ import {
   readableBlock,
   shownOutput,
   TOOL_BLOCK,
-  TOOL_STATE,
   type ToolBlock,
-  type ToolState,
 } from "@repo/features/tool-call-block";
 import {
   calledAgent,
@@ -206,6 +204,7 @@ import {
   wakeupLineSubject,
   workerLines,
 } from "@repo/features/transcript-lines";
+import { turnLinesOf } from "@repo/features/turn-lines";
 import {
   agentCallLine,
   CALL_KIND,
@@ -246,7 +245,12 @@ import {
   UNKNOWN_ACTION_STATUS,
   type WireValue,
 } from "@repo/wire";
-import { GOAL_EVENT, type UsageLimitNotice } from "@repo/wire/ui-messages";
+import {
+  GOAL_EVENT,
+  TOOL_PART_STATE,
+  type ToolPartState,
+  type UsageLimitNotice,
+} from "@repo/wire/ui-messages";
 import type { MediaSize } from "./media-frame.js";
 
 export const TRANSCRIPT_ITEM = {
@@ -484,8 +488,15 @@ export interface SaidCard {
   readonly open: boolean;
 }
 
-export interface TurnHead {
-  readonly stamp: string | undefined;
+export interface TurnFiles {
+  readonly files: number;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly line: string | undefined;
+  readonly at: number;
+}
+
+interface TurnHead {
   readonly at: number | undefined;
 }
 
@@ -601,6 +612,7 @@ export type TranscriptItem = {
       readonly words: string;
       readonly copy: string;
       readonly spoken?: boolean | undefined;
+      readonly files?: TurnFiles | undefined;
     }
   | {
       readonly kind: typeof TRANSCRIPT_ITEM.CALL_MARK;
@@ -713,9 +725,11 @@ interface TranscriptReading {
   readonly calls?: readonly AgentStandingCall[] | undefined;
   readonly memberName?: ((userId: string) => string | undefined) | undefined;
   readonly gaps?: readonly TranscriptGap[] | undefined;
+  readonly turnChanges?: boolean | undefined;
 }
 
-interface ChatReading extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps"> {
+interface ChatReading
+  extends Omit<TranscriptReading, "origin" | "brief" | "worker" | "gaps" | "turnChanges"> {
   readonly chatGaps?: readonly ChatGap[] | undefined;
   readonly greeting?: string | undefined;
   readonly heads?: Set<string> | undefined;
@@ -891,10 +905,10 @@ function callBody(
   ];
 }
 
-function standingOf(state: ToolState, refused: boolean): CallStanding {
-  if (state === TOOL_STATE.OUTPUT_ERROR || refused) return CALL_STANDING.FAILED;
+function standingOf(state: ToolPartState, refused: boolean): CallStanding {
+  if (state === TOOL_PART_STATE.OUTPUT_ERROR || refused) return CALL_STANDING.FAILED;
 
-  return state === TOOL_STATE.OUTPUT_AVAILABLE ? CALL_STANDING.DONE : CALL_STANDING.RUNNING;
+  return state === TOOL_PART_STATE.OUTPUT_AVAILABLE ? CALL_STANDING.DONE : CALL_STANDING.RUNNING;
 }
 
 function unknownOutcome(output: WireValue | undefined): boolean {
@@ -904,7 +918,7 @@ function unknownOutcome(output: WireValue | undefined): boolean {
 function showedPictures(part: Extract<AgentPart, { kind: typeof AGENT_PART.TOOL }>): boolean {
   return (
     isShowMediaTool(part.tool) &&
-    part.state === TOOL_STATE.OUTPUT_AVAILABLE &&
+    part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
     isRecord(part.output) &&
     part.output.status === "accepted"
   );
@@ -1516,7 +1530,7 @@ function todosItems(
       callId: part.callId,
       summary: todosSummary(todos),
       standing: standingOf(part.state, false),
-      checked: part.state === TOOL_STATE.OUTPUT_AVAILABLE && !unknownOutcome(part.output),
+      checked: part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE && !unknownOutcome(part.output),
       open,
       todos,
       live: reading.todos.live === part.callId,
@@ -1800,7 +1814,7 @@ function workerItems(
       harness: choice === undefined ? undefined : providerOf(choice.model),
       standing: standingOf(state, false),
       checked:
-        state === TOOL_STATE.OUTPUT_AVAILABLE &&
+        state === TOOL_PART_STATE.OUTPUT_AVAILABLE &&
         standing?.status !== AGENT_STATUS.CANCELED &&
         limit === undefined &&
         !unknownOutcome(part.output),
@@ -2006,6 +2020,8 @@ type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
 
 function joinsRun(last: SaidItem, next: SaidItem): boolean {
   if (last.from !== undefined || next.from !== undefined || next.body !== undefined) return false;
+
+  if (last.card !== undefined || next.card !== undefined) return false;
 
   if (last.settled !== undefined || next.settled !== undefined) return false;
 
@@ -2257,7 +2273,7 @@ const UNDER_WRITER: ReadonlySet<TranscriptItem["kind"]> = new Set([
   TRANSCRIPT_ITEM.FOOT,
 ]);
 
-export function standsUnderWriter(item: TranscriptItem): boolean {
+function standsUnderWriter(item: TranscriptItem): boolean {
   return item.underWriter === true;
 }
 
@@ -2267,10 +2283,7 @@ function underWriter(
 ): readonly TranscriptItem[] {
   const first = items.findIndex((item) => UNDER_WRITER.has(item.kind));
 
-  const head: TurnHead = {
-    stamp: startedAt === undefined ? undefined : timeOfDayText(startedAt),
-    at: startedAt,
-  };
+  const head: TurnHead = { at: startedAt };
 
   return items.map((item, at) => {
     if (!UNDER_WRITER.has(item.kind)) return item;
@@ -2413,6 +2426,24 @@ function chatGapsOver(
   return { over, after: waiting.map((gap) => gapItem(String(gap.below), gap.above)) };
 }
 
+function turnFilesOf(
+  message: AgentTranscriptMessage,
+  lines: ReadonlyMap<string, string> | undefined,
+  at: number,
+): TurnFiles | undefined {
+  const changed = message.changedFiles;
+
+  if (lines === undefined || changed === undefined || changed.total === 0) return undefined;
+
+  return {
+    files: changed.total,
+    additions: changed.additions,
+    deletions: changed.deletions,
+    line: lines.get(message.id),
+    at,
+  };
+}
+
 function spokenFoot(message: AgentTranscriptMessage, now: number): TranscriptItem {
   return {
     place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
@@ -2450,6 +2481,8 @@ export function transcriptItems(
     : undefined;
 
   const writing = newest?.finishedAt === undefined ? newest?.id : undefined;
+
+  const turnLines = reading.turnChanges === true ? turnLinesOf(messages) : undefined;
 
   const running = new Map(
     [...(reading.workers?.values() ?? [])].map(
@@ -2513,9 +2546,9 @@ export function transcriptItems(
               place: { ...linePlace(message.id, message.id), piece: TRANSCRIPT_PIECE.FOOT },
               depth: 0,
               kind: TRANSCRIPT_ITEM.FOOT,
-              underWriter: turn.some(standsUnderWriter),
               words: workedForText(startedAt, finishedAt, reading.now),
               copy: messageWords(message),
+              files: turnFilesOf(message, turnLines, finishedAt),
             },
           ];
 
@@ -3514,6 +3547,23 @@ export function saidFileNames(
     ...(item.pictures ?? []).map((picture) => picture.name),
     ...(item.files ?? []).map((file) => file.name),
   ]);
+}
+
+export function saidPicturesByName(
+  item: Pick<
+    Extract<TranscriptItem, { readonly kind: typeof TRANSCRIPT_ITEM.SAID }>,
+    "pictures" | "wordPictures"
+  >,
+): ReadonlyMap<string, SaidPicture> {
+  const byName = new Map<string, SaidPicture>();
+
+  for (const [name, picture] of item.wordPictures ?? []) byName.set(name, picture);
+
+  for (const picture of item.pictures ?? []) {
+    if (!byName.has(picture.name)) byName.set(picture.name, picture);
+  }
+
+  return byName;
 }
 
 export function transcriptGithubWords(items: readonly TranscriptItem[]): readonly string[] {

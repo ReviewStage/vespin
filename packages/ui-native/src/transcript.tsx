@@ -1,6 +1,7 @@
 import { CUT_PART_WORDS, THOUGHT_LINE } from "@repo/features/agent-parts";
 import { AGENT_TODO_STATUS, type AgentTodoStatus } from "@repo/features/agent-wire";
 import { CHAT_PIECE } from "@repo/features/chat-picture-places";
+import { CHAT_SIDE } from "@repo/features/chat-place";
 import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import type { ManagerChatReactionPress } from "@repo/features/manager-chat-live";
@@ -13,7 +14,6 @@ import {
   chatWorkWords,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
-import type { ModelProvider } from "@repo/features/models-wire";
 import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
@@ -56,6 +56,7 @@ import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
+import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
 import { ChipMarkView } from "./chip-mark.js";
 import { CHIP_MARK } from "./chip-mark-model.js";
@@ -158,14 +159,14 @@ import {
   SHOWN_MEDIA,
   type ShownMedia,
   type SlackMark,
-  standsUnderWriter,
   TRANSCRIPT_ITEM,
   type TranscriptItem,
   type TranscriptPlace,
-  type TurnHead,
+  type TurnFiles,
 } from "./transcript-model.js";
 import { NoticeRow, type UsageLimitReset } from "./transcript-notice.js";
 import { TurnEndLine } from "./turn-end-line.js";
+import { TurnFilesLine } from "./turn-files-line.js";
 import { type UndeliveredLine, UndeliveredMark } from "./undelivered-mark.js";
 import { Video } from "./video.js";
 
@@ -267,10 +268,12 @@ const styles = StyleSheet.create({
   },
   row: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
   message: { paddingHorizontal: SPACE.S4 },
-  seated: { paddingLeft: MESSAGE_SEAT },
   cardRow: { gap: SPACE_OFF_GRID.S1_5, paddingTop: SPACE_OFF_GRID.S7 },
   undelivered: { alignSelf: "flex-start", paddingTop: SPACE.S1 },
+  atEnd: { alignSelf: "flex-end" },
+  bubbleRow: { gap: SPACE.S1 },
   turnActs: { alignSelf: "flex-start", marginStart: -SPACE_OFF_GRID.S3_5 },
+  footLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center" },
   originBody: { alignSelf: "stretch", gap: SPACE.S1 },
   openingHead: {
     flexDirection: "row",
@@ -1634,11 +1637,17 @@ function ThoughtRow({
   );
 }
 
-function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined }) {
+function UndeliveredUnder({
+  line,
+  atEnd = false,
+}: {
+  readonly line: UndeliveredLine | undefined;
+  readonly atEnd?: boolean | undefined;
+}) {
   if (line === undefined) return null;
 
   return (
-    <OwnPresses style={styles.undelivered}>
+    <OwnPresses style={[styles.undelivered, atEnd ? styles.atEnd : null]}>
       <InlineHost matchContents>
         <UndeliveredMark line={line} />
       </InlineHost>
@@ -1646,13 +1655,14 @@ function UndeliveredUnder({ line }: { readonly line: UndeliveredLine | undefined
   );
 }
 
+export const TRANSCRIPT_LOOK = {
+  CHANNEL: "channel",
+  BUBBLES: "bubbles",
+} as const;
+
+type TranscriptLook = (typeof TRANSCRIPT_LOOK)[keyof typeof TRANSCRIPT_LOOK];
+
 export interface TranscriptWriters {
-  readonly agent: {
-    readonly name: string;
-    readonly harness: ModelProvider | undefined;
-    readonly face: ManagerFaceValue | undefined;
-  };
-  readonly reader: { readonly name: string; readonly userId: string | undefined };
   readonly faces: MessageFaces;
   readonly agentFace?: ((agentId: string) => ManagerFaceValue | undefined) | undefined;
 }
@@ -1679,6 +1689,7 @@ interface RowDrawing {
   readonly messageReminded?: ((item: MessageItem) => MessageReminded | undefined) | undefined;
   readonly onOpenThread?: ((threadId: string) => void) | undefined;
   readonly onEndPress?: ((press: EndPress) => void) | undefined;
+  readonly onOpenTurnChanges?: ((files: TurnFiles) => void) | undefined;
   readonly onOpenPullRequest?: ((item: PullRequestItem) => void) | undefined;
   readonly pullRequestActs?: ((item: PullRequestItem) => readonly PullRequestAct[]) | undefined;
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
@@ -1688,8 +1699,8 @@ interface RowDrawing {
   readonly placeCall?: ((callId: string, row: HostInstance | null) => void) | undefined;
   readonly undelivered?: ((lineId: string) => UndeliveredLine | undefined) | undefined;
   readonly channel?: MessageFaces | undefined;
+  readonly look: TranscriptLook;
   readonly writers?: TranscriptWriters | undefined;
-  readonly seated?: RowDrawing | undefined;
   readonly onOpenChatThread?: ((root: string) => void) | undefined;
   readonly openChatThread?: string | undefined;
   readonly draftedThreads?: ReadonlySet<string> | undefined;
@@ -2032,20 +2043,22 @@ function SaidTime({ stamp }: { readonly stamp: string }) {
 
 const NO_FACES: MessageFaces = { manager: undefined };
 
-function LineSaid({
+type SaidItem = Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+
+function SaidCarried({
   item,
+  atEnd,
   drawing,
 }: {
-  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+  readonly item: SaidItem;
+  readonly atEnd: boolean;
   readonly drawing: RowDrawing;
 }) {
-  const { writers } = drawing;
-
-  const carried = (
+  return (
     <>
       <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
         <PictureSet
-          atEnd={false}
+          atEnd={atEnd}
           pictures={(item.pictures ?? []).map((picture) => ({
             key: picture.key,
             source: picture.url ?? saidSource(drawing, picture.pictureId),
@@ -2059,7 +2072,7 @@ function LineSaid({
       {(item.files ?? []).map((file) => (
         <FileChip
           key={file.key}
-          atEnd={false}
+          atEnd={atEnd}
           held={file.base64 !== undefined}
           name={file.name}
           mediaType={file.mediaType}
@@ -2070,6 +2083,96 @@ function LineSaid({
       ))}
     </>
   );
+}
+
+function bubbleWordsWidth(column: number): number {
+  return Math.floor(rowWidth(column) * BUBBLE_SHARE) - BUBBLE_PADDING.HORIZONTAL * 2;
+}
+
+function BubbleSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
+  const opens = !item.joinsAbove;
+  const named = opens && item.received ? item.sender : undefined;
+  const words = item.drawn ?? item.words;
+
+  return (
+    <View
+      style={[
+        styles.message,
+        styles.bubbleRow,
+        { alignItems: item.received ? "flex-start" : "flex-end" },
+        {
+          paddingTop: opens ? LAYOUT_SIZE.MESSAGE.WRITER_GAP : LAYOUT_SIZE.MESSAGE.RUN_GAP,
+        },
+      ]}
+    >
+      {opens ? (
+        <BubbleHead
+          face={
+            <SaidFace
+              item={item}
+              name={named ?? ""}
+              userId={item.by}
+              writers={drawing.writers}
+              size={MARK_SIZE.WRITER}
+            />
+          }
+          name={named}
+          address={item.senderAddress}
+          stamp={item.stamp}
+          onOpenLink={drawing.onOpenLink}
+        />
+      ) : null}
+      {item.from === undefined ? null : (
+        <OriginFrom parts={item.from} onOpenLink={drawing.onOpenLink} />
+      )}
+      {item.head === undefined ? null : (
+        <LineHead
+          head={item.head}
+          sender={named === undefined ? item.sender : undefined}
+          senderAddress={item.senderAddress}
+          drawing={drawing}
+        />
+      )}
+      <SaidCarried item={item} atEnd={!item.received} drawing={drawing} />
+      {words.trim() === "" ? null : (
+        <MessageMenu
+          words={item.words}
+          at={item.at}
+          link={drawing.messageLink?.(item.place.row)}
+          more={drawing.messageMore?.(item)}
+          groups={drawing.messageGroups?.(item)}
+          width={rowWidth(drawing.column)}
+        >
+          <ChatBubble
+            side={item.received ? CHAT_SIDE.RECEIVED : CHAT_SIDE.SENT}
+            run={chatRunOf(item.joinsAbove, item.joinsBelow)}
+          >
+            <MessageWords>
+              <PictureOriginProvider origin={{ by: item.sender ?? SENT_BY_YOU, at: item.at }}>
+                <Markdown
+                  words={words}
+                  typed
+                  repository={drawing.repository}
+                  linkStanding={drawing.linkStanding}
+                  onOpenLink={drawing.onOpenLink}
+                  width={bubbleWordsWidth(drawing.column)}
+                  wordPictures={item.wordPictures}
+                  wordPicture={(picture) => wordPictureOf(drawing, item.wordPictures?.get(picture))}
+                />
+              </PictureOriginProvider>
+            </MessageWords>
+          </ChatBubble>
+        </MessageMenu>
+      )}
+      {item.body === undefined ? null : <OriginBody body={item.body} />}
+      <UndeliveredUnder line={drawing.undelivered?.(item.place.row)} atEnd={!item.received} />
+    </View>
+  );
+}
+
+function LineSaid({ item, drawing }: { readonly item: SaidItem; readonly drawing: RowDrawing }) {
+  const { writers } = drawing;
+  const carried = <SaidCarried item={item} atEnd={false} drawing={drawing} />;
 
   if (item.card !== undefined) {
     return (
@@ -2085,16 +2188,26 @@ function LineSaid({
     );
   }
 
-  const name = item.received ? item.sender : (writers?.reader.name ?? SENT_BY_YOU);
+  if (drawing.look === TRANSCRIPT_LOOK.BUBBLES) return <BubbleSaid item={item} drawing={drawing} />;
+
+  const name = item.received ? item.sender : SENT_BY_YOU;
   const opens = name !== undefined && !item.joinsAbove;
-  const userId = item.received ? item.by : writers?.reader.userId;
+  const userId = item.received ? item.by : undefined;
   const width = rowWidth(drawing.column) - MESSAGE_SEAT;
 
   return (
     <View style={styles.message}>
       <MessageRow
         name={name ?? ""}
-        face={<SaidFace item={item} name={name ?? ""} userId={userId} writers={writers} />}
+        face={
+          <SaidFace
+            item={item}
+            name={name ?? ""}
+            userId={userId}
+            writers={writers}
+            size={MARK_SIZE.MESSAGE_FACE}
+          />
+        }
         address={item.senderAddress}
         opens={opens}
         stamp={item.stamp}
@@ -2154,11 +2267,13 @@ function SaidFace({
   name,
   userId,
   writers,
+  size,
 }: {
-  readonly item: Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }>;
+  readonly item: SaidItem;
   readonly name: string;
   readonly userId: string | undefined;
   readonly writers: TranscriptWriters | undefined;
+  readonly size: number;
 }) {
   const agent = item.received ? item.agent : undefined;
 
@@ -2167,7 +2282,7 @@ function SaidFace({
       <SenderFace
         sender={{ name, manager: false, userId }}
         faces={writers?.faces ?? NO_FACES}
-        size={MARK_SIZE.MESSAGE_FACE}
+        size={size}
       />
     );
   }
@@ -2175,34 +2290,9 @@ function SaidFace({
   const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
 
   return (
-    <FaceHost size={MARK_SIZE.MESSAGE_FACE}>
-      <AgentTile harness={agent.harness} face={face} size={MARK_SIZE.MESSAGE_FACE} />
+    <FaceHost size={size}>
+      <AgentTile harness={agent.harness} face={face} size={size} />
     </FaceHost>
-  );
-}
-
-function TurnWriter({
-  agent,
-  head,
-}: {
-  readonly agent: TranscriptWriters["agent"];
-  readonly head: TurnHead;
-}) {
-  return (
-    <View style={styles.message}>
-      <MessageRow
-        name={agent.name}
-        face={
-          <FaceHost size={MARK_SIZE.MESSAGE_FACE}>
-            <AgentTile harness={agent.harness} face={agent.face} size={MARK_SIZE.MESSAGE_FACE} />
-          </FaceHost>
-        }
-        opens
-        stamp={head.stamp}
-      >
-        {null}
-      </MessageRow>
-    </View>
   );
 }
 
@@ -2241,9 +2331,14 @@ function RowBody({
     case TRANSCRIPT_ITEM.FOOT:
       return (
         <View style={[styles.row, { paddingBottom: SPACE_OFF_GRID.S2_5 }]}>
-          <Text selectable style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
-            {item.words}
-          </Text>
+          <View style={styles.footLine}>
+            <Text selectable style={{ fontSize: ROLE_SIZE.TIME, color: colors.TEXT_MUTED }}>
+              {item.words}
+            </Text>
+            {item.files === undefined ? null : (
+              <TurnFilesLine files={item.files} onOpen={drawing.onOpenTurnChanges} />
+            )}
+          </View>
           <View style={styles.turnActs}>
             <TurnActs
               words={item.copy}
@@ -2522,19 +2617,6 @@ const TranscriptRow = memo(function TranscriptRow({
   readonly item: TranscriptItem;
   readonly drawing: RowDrawing;
 }) {
-  if (drawing.seated !== undefined && drawing.writers !== undefined && standsUnderWriter(item)) {
-    return (
-      <View>
-        {item.opensTurn === undefined ? null : (
-          <TurnWriter agent={drawing.writers.agent} head={item.opensTurn} />
-        )}
-        <View style={styles.seated}>
-          <TranscriptRow item={item} drawing={drawing.seated} />
-        </View>
-      </View>
-    );
-  }
-
   const held = item.kind === TRANSCRIPT_ITEM.CALL ? drawing.heldCall?.(item.callId) : undefined;
 
   if (item.group === undefined) return <RowBody item={item} held={held} drawing={drawing} />;
@@ -2695,10 +2777,7 @@ function asksAt(item: TranscriptItem, messageId: string | undefined): boolean {
   return item.kind === TRANSCRIPT_ITEM.SAID && item.place.row === messageId;
 }
 
-type HandedDrawing = Omit<
-  RowDrawing,
-  "column" | "placeCall" | "onPickReaction" | "onHoldReaction" | "seated"
->;
+type HandedDrawing = Omit<RowDrawing, "column" | "placeCall" | "onPickReaction" | "onHoldReaction">;
 
 const PRESS_NAME = /^on[A-Z]/;
 
@@ -2771,9 +2850,7 @@ function useRowDrawing(
       onHoldReaction,
     };
 
-    return row.writers === undefined
-      ? row
-      : { ...row, seated: { ...row, column: column - MESSAGE_SEAT } };
+    return row;
   }, [kept, column, placeCall, onPickReaction, onHoldReaction, letGo]);
 }
 

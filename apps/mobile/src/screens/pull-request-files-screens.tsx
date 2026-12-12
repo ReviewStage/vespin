@@ -2,11 +2,10 @@ import { DIFF_SIDE, type DiffSide, type ReviewThread } from "@repo/features/agen
 import {
   CHANGES_WORDS,
   changesLine,
-  fileNotice,
+  changesTally,
   filterFiles,
   folderAndName,
   gitHubFileDiffLink,
-  startsCollapsed,
   treeOrder,
 } from "@repo/features/changed-files";
 import {
@@ -23,11 +22,9 @@ import {
 } from "@repo/features/pull-request-write-wire";
 import {
   BAR_TITLE,
-  BUTTON_LOOK,
   ChangedFileRow,
   Composer,
   changesSubtitle,
-  DIFF_SPLIT_WIDTH,
   DiffView,
   diffLineText,
   EmptyState,
@@ -51,13 +48,18 @@ import {
 } from "@repo/ui-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { useWindowDimensions } from "react-native";
 import { openInSafari } from "../open-link.js";
 import { type PullRequestKey, usePullRequestWrites } from "../pull-requests/use-pull-request.js";
 import { usePullRequestChanges } from "../pull-requests/use-pull-request-changes.js";
 import { usePullRequestThreads } from "../pull-requests/use-pull-request-threads.js";
 import { useFileViewed, usePullRequestViewed } from "../pull-requests/use-pull-request-viewed.js";
 import { useOnOwnTab } from "../tab-route.js";
+import {
+  ChangedFileBar,
+  ChangedFileState,
+  ChangedFileUnreadable,
+  useChangedFile,
+} from "./changed-file-screen.js";
 
 function unplaced(threads: readonly ReviewThread[]): readonly ReviewThread[] {
   return threads.map((thread) => ({ ...thread, line: null, startLine: null }));
@@ -72,19 +74,7 @@ const FILES_WORDS = {
   ALL_VIEWED: "Every file is viewed.",
 } as const;
 
-const FILE_WORDS = {
-  MORE: "More",
-  VIEWED: "Viewed",
-  SPLIT: "Split view",
-  PREVIOUS: "Previous file",
-  NEXT: "Next file",
-  WRAP: "Wrap lines",
-  OPEN_ON_GITHUB: "Open on GitHub",
-  NOT_FOUND: "This file isn't in the pull request's changes.",
-  FOLDED: "Diff folded",
-  FOLDED_WHY: "Deleted, generated, and very large files start folded.",
-  SHOW_DIFF: "Show diff",
-} as const;
+const FILE_NOT_FOUND = "This file isn't in the pull request's changes.";
 
 function usePullRequestKey(): PullRequestKey {
   const {
@@ -112,14 +102,6 @@ function viewedWords(viewed: number): string {
   return viewed === 0 ? "" : ` · ${viewed} viewed`;
 }
 
-function tallyOf(files: readonly { readonly additions: number; readonly deletions: number }[]) {
-  return {
-    files: files.length,
-    additions: files.reduce((sum, file) => sum + file.additions, 0),
-    deletions: files.reduce((sum, file) => sum + file.deletions, 0),
-  };
-}
-
 export function PullRequestFilesScreen() {
   const key = usePullRequestKey();
   const router = useRouter();
@@ -131,7 +113,7 @@ export function PullRequestFilesScreen() {
   const [search, setSearch] = useState("");
   const [hideViewed, setHideViewed] = useState(false);
   const files = changes.files;
-  const tally = files === undefined ? undefined : tallyOf(files);
+  const tally = files === undefined ? undefined : changesTally(files);
 
   const viewedCount =
     files === undefined ? 0 : files.filter((file) => viewed.viewed(file.path)).length;
@@ -236,77 +218,24 @@ export function PullRequestFileScreen() {
   const key = usePullRequestKey();
   const { path = "" } = useLocalSearchParams<{ path: string }>();
   const router = useRouter();
-  const colors = useColors();
-  const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const changes = usePullRequestChanges(key);
   const viewed = useFileViewed(key, path);
   const live = usePullRequestThreads(key);
   const onOwnTab = useOnOwnTab();
-  const [wrap, setWrap] = useState(true);
-  const [split, setSplit] = useState(true);
-  const { width } = useWindowDimensions();
-  const splittable = regular && width >= DIFF_SPLIT_WIDTH;
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const ordered = changes.files === undefined ? [] : treeOrder(changes.files);
-  const at = ordered.findIndex((file) => file.path === path);
-  const file = ordered[at];
-  const { folder, name } = folderAndName(path);
+  const view = useChangedFile(changes.files, path);
   const url = gitHubAddressOf(key, changes.url);
   const openOnGitHub = () => openInSafari(gitHubFileDiffLink(url, path));
 
-  const stepTo = (next: string | undefined) => {
-    if (next !== undefined) router.setParams({ path: next });
-  };
-
   const bar = (
-    <>
-      <Stack.Screen
-        options={{ title: name, headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT } }}
-      />
-      <StackSubtitle words={folder} leading={regular} />
-      <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          accessibilityLabel={FILE_WORDS.PREVIOUS}
-          disabled={at <= 0}
-          icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-          onPress={() => stepTo(ordered[at - 1]?.path)}
-        >
-          {FILE_WORDS.PREVIOUS}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          accessibilityLabel={FILE_WORDS.NEXT}
-          disabled={at === -1 || at >= ordered.length - 1}
-          icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-          onPress={() => stepTo(ordered[at + 1]?.path)}
-        >
-          {FILE_WORDS.NEXT}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Menu icon={glyphSymbol(GLYPH.MORE)} accessibilityLabel={FILE_WORDS.MORE}>
-          <Stack.Toolbar.Label>{FILE_WORDS.MORE}</Stack.Toolbar.Label>
-          <Stack.Toolbar.MenuAction
-            isOn={viewed.viewed}
-            disabled={viewed.toggle === undefined || file === undefined}
-            onPress={() => viewed.toggle?.()}
-          >
-            {FILE_WORDS.VIEWED}
-          </Stack.Toolbar.MenuAction>
-          {splittable ? (
-            <Stack.Toolbar.MenuAction isOn={split} onPress={() => setSplit(!split)}>
-              {FILE_WORDS.SPLIT}
-            </Stack.Toolbar.MenuAction>
-          ) : null}
-          <Stack.Toolbar.MenuAction isOn={wrap} onPress={() => setWrap(!wrap)}>
-            {FILE_WORDS.WRAP}
-          </Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction
-            icon={glyphSymbol(GLYPH.OPEN_EXTERNALLY)}
-            onPress={openOnGitHub}
-          >
-            {FILE_WORDS.OPEN_ON_GITHUB}
-          </Stack.Toolbar.MenuAction>
-        </Stack.Toolbar.Menu>
-      </Stack.Toolbar>
-    </>
+    <ChangedFileBar
+      view={view}
+      viewed={{
+        on: viewed.viewed,
+        disabled: viewed.toggle === undefined || view.file === undefined,
+        toggle: () => viewed.toggle?.(),
+      }}
+      onOpenOnGitHub={openOnGitHub}
+    />
   );
 
   const current =
@@ -323,31 +252,22 @@ export function PullRequestFileScreen() {
     if (!current) void changes.refresh();
   }, [current, live.headSha]);
 
-  const notice = file === undefined ? undefined : fileNotice(file);
-  const folded = file !== undefined && startsCollapsed(file) && !unfolded.has(file.path);
+  const file = view.file;
 
-  if (file !== undefined && notice === undefined && !folded && file.patch !== null) {
+  if (file !== undefined && view.patch !== undefined) {
     return (
       <>
         {bar}
         <DiffView
-          patch={file.patch}
+          patch={view.patch}
           path={file.path}
-          wrap={wrap}
+          wrap={view.wrap}
           unreadable={
             <Screen>
-              <EmptyState
-                title={CHANGES_WORDS.UNREADABLE}
-                symbol={GLYPH.FILE}
-                action={{
-                  label: FILE_WORDS.OPEN_ON_GITHUB,
-                  onPress: openOnGitHub,
-                  look: BUTTON_LOOK.BORDERED,
-                }}
-              />
+              <ChangedFileUnreadable onOpenOnGitHub={openOnGitHub} />
             </Screen>
           }
-          split={splittable && split}
+          split={view.split}
           threads={threads}
           onThreadPress={(thread) => {
             const first = thread.comments[0]?.url;
@@ -373,46 +293,28 @@ export function PullRequestFileScreen() {
     );
   }
 
-  const state =
-    changes.files === undefined ? (
-      changes.failed ? (
-        <EmptyState
-          title={CHANGES_WORDS.FAILED}
-          symbol={GLYPH.FAILED}
-          retry={() => void changes.refresh()}
-        />
-      ) : (
-        <EmptyState title={CHANGES_WORDS.READING} symbol={GLYPH.CHANGES} loading />
-      )
-    ) : file === undefined ? (
-      <EmptyState title={FILE_WORDS.NOT_FOUND} symbol={GLYPH.CHANGES} />
-    ) : notice !== undefined ? (
+  const unread =
+    changes.files !== undefined ? undefined : changes.failed ? (
       <EmptyState
-        title={notice}
-        symbol={GLYPH.FILE}
-        action={{
-          label: FILE_WORDS.OPEN_ON_GITHUB,
-          onPress: openOnGitHub,
-          look: BUTTON_LOOK.BORDERED,
-        }}
+        title={CHANGES_WORDS.FAILED}
+        symbol={GLYPH.FAILED}
+        retry={() => void changes.refresh()}
       />
     ) : (
-      <EmptyState
-        title={FILE_WORDS.FOLDED}
-        description={FILE_WORDS.FOLDED_WHY}
-        symbol={GLYPH.CHANGES}
-        action={{
-          label: FILE_WORDS.SHOW_DIFF,
-          onPress: () => setUnfolded(new Set([...unfolded, file.path])),
-          look: BUTTON_LOOK.BORDERED,
-        }}
-      />
+      <EmptyState title={CHANGES_WORDS.READING} symbol={GLYPH.CHANGES} loading />
     );
 
   return (
     <>
       {bar}
-      <Screen>{state}</Screen>
+      <Screen>
+        <ChangedFileState
+          view={view}
+          unread={unread}
+          notFound={FILE_NOT_FOUND}
+          onOpenOnGitHub={openOnGitHub}
+        />
+      </Screen>
     </>
   );
 }

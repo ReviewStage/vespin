@@ -3,10 +3,21 @@ env:
   FLOATING_TABS: ${FLOATING_TABS || 'false'}
   SIDE_RAIL: ${SIDE_RAIL || 'false'}
   MENU_SCROLLS: ${MENU_SCROLLS || 'false'}
+  SHORT_MENU: ${SHORT_MENU || 'false'}
 ---
 - runFlow:
     when:
-      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS != 'true'}
+      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS != 'true' && SHORT_MENU != 'true'}
+    commands:
+      - swipe:
+          start: "60%, 75%"
+          end: "60%, 35%"
+          duration: 1000
+      - waitForAnimationToEnd:
+          timeout: 5000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true' && MENU_SCROLLS != 'true' && SHORT_MENU == 'true'}
       notVisible: "(?-i:Settings)"
     commands:
       - scrollUntilVisible:

@@ -1,7 +1,6 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import type { RecordingMarkInput } from "@repo/features/recording-wire";
 import {
-  type CommandAsk,
-  ptyLinesOf,
   SANDBOX_CAPABILITY,
   Sandbox,
   type SandboxRunning,
@@ -25,11 +24,12 @@ import {
   Scope,
   Stream,
 } from "effect";
+import type { WebSocket } from "ws";
 import { EXCESS_KEYS, type UnparsedWireValue, WireValueSchema } from "../../core.js";
 import { jsonOf } from "../../http/http-effect.js";
+import { voiceSocket } from "../../http/socket.js";
 import type { ReservedUpload } from "../../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import type { RelaySocket } from "../../terminal/relay.js";
 import {
   runningAgentSandbox,
   SANDBOX_UNREACHABLE,
@@ -37,7 +37,7 @@ import {
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
 import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
-import { type SandboxPtyService, sandboxPtyOf } from "../sandbox-pty.js";
+import { openPortProxy, type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
 import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import {
   CDP_FAILURE,
@@ -49,9 +49,7 @@ import {
   type PageTarget,
 } from "./browser-cdp.js";
 import {
-  BRIDGE_WORD,
   BROWSER_START_EXIT,
-  browserBridge,
   browserStartOf,
   SANDBOX_BROWSER,
   startBrowser,
@@ -69,13 +67,14 @@ import {
 } from "./sandbox-recorder.js";
 
 const AGENT_BROWSER = {
-  READY_TIMEOUT: Duration.seconds(15),
   BRIDGE_RETRIES: 2,
   BRIDGE_RETRY_SPACING: Duration.seconds(1),
   BRIDGE_BOUND: Duration.seconds(20),
   COMMAND_TIMEOUT: Duration.seconds(30),
   EVENT_BACKLOG: 4096,
-  PTY: { COLS: 80, ROWS: 24, CWD: "/", ENV: ["TERM=dumb", "LANG=C.UTF-8"] },
+  VERSION_PATH: "/json/version",
+  VERSION_TRIES: 5,
+  VERSION_SPACING: Duration.millis(500),
 } as const;
 
 export const BROWSER_UNREACHABLE = {
@@ -136,11 +135,20 @@ export class AgentBrowser extends Context.Service<AgentBrowser, AgentBrowserServ
   "AgentBrowser",
 ) {}
 
-const BridgeLineSchema = Schema.Union([
-  Schema.Struct({
-    bridge: Schema.Literals([BRIDGE_WORD.READY, BRIDGE_WORD.ERROR]),
-    reason: Schema.optional(Schema.String),
-  }),
+export interface CdpLink {
+  readonly messages: Stream.Stream<string>;
+  readonly send: (message: string) => Effect.Effect<void>;
+}
+
+export class CdpUndialed extends Data.TaggedError("CdpUndialed")<{
+  readonly detail: string;
+}> {}
+
+export interface CdpDialerService {
+  readonly dial: (proxy: PortProxy) => Effect.Effect<CdpLink, CdpUndialed, Scope.Scope>;
+}
+
+const CdpMessageSchema = Schema.Union([
   Schema.Struct({
     id: Schema.Number,
     result: Schema.optional(WireValueSchema),
@@ -166,15 +174,16 @@ const PagesSchema = Schema.Struct({
 
 const CreatedSchema = Schema.Struct({ targetId: Schema.String });
 
+const VersionSchema = Schema.Struct({ webSocketDebuggerUrl: Schema.String });
+
 const BRIDGE_FAILURE = {
-  NO_PTY: "the PTY did not open",
-  REFUSED: "the bridge could not reach the browser",
-  NOT_READY: "the bridge did not say it was ready in time",
-  CLOSED: "the bridge ended before it was ready",
+  NO_PROXY: "the port proxy did not start",
+  UNDIALED: "the browser's DevTools could not be reached through the port proxy",
   OUT_OF_TIME: "no attempt came up within the bound",
 } as const;
 
-const readLine = readEither(BridgeLineSchema, { excess: EXCESS_KEYS.DROP });
+const readMessage = readEither(CdpMessageSchema, { excess: EXCESS_KEYS.DROP });
+const readVersion = readEither(VersionSchema, { excess: EXCESS_KEYS.DROP });
 const readPages = readEither(PagesSchema, { excess: EXCESS_KEYS.DROP });
 const readCreated = readEither(CreatedSchema, { excess: EXCESS_KEYS.DROP });
 
@@ -201,9 +210,7 @@ function pagesOf(result: UnparsedWireValue): readonly PageTarget[] | undefined {
     .map(({ targetId, url, title }) => ({ targetId, url, title }));
 }
 
-function cdpSessionOver(
-  socket: RelaySocket,
-): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
+function cdpSessionOver(link: CdpLink): Effect.Effect<CdpSession, never, Scope.Scope> {
   return Effect.gen(function* () {
     const waiting = new Map<
       number,
@@ -212,12 +219,6 @@ function cdpSessionOver(
 
     const nextId = yield* Ref.make(0);
     const closed = yield* Ref.make(false);
-
-    const ready = yield* Deferred.make<
-      void,
-      { readonly how: string; readonly word?: string | undefined }
-    >();
-
     const events = yield* PubSub.sliding<CdpEvent | null>(AGENT_BROWSER.EVENT_BACKLOG);
 
     const settle = (id: number, exit: Exit.Exit<UnparsedWireValue, CdpFailure>) =>
@@ -228,18 +229,12 @@ function cdpSessionOver(
         return command === undefined ? Effect.void : Deferred.done(command.answer, exit);
       });
 
-    const dispatch = (line: string) =>
+    const dispatch = (message: string) =>
       Effect.suspend(() => {
-        const read = readLine(jsonOf(line));
+        const read = readMessage(jsonOf(message));
 
         if (Result.isFailure(read)) return Effect.void;
         const value = read.success;
-
-        if ("bridge" in value) {
-          return value.bridge === BRIDGE_WORD.READY
-            ? Deferred.succeed(ready, undefined)
-            : Deferred.fail(ready, { how: BRIDGE_FAILURE.REFUSED, word: value.reason });
-        }
 
         if ("id" in value) {
           const method = waiting.get(value.id)?.method ?? "";
@@ -269,7 +264,6 @@ function cdpSessionOver(
 
     const end = Effect.gen(function* () {
       yield* Ref.set(closed, true);
-      yield* Deferred.fail(ready, { how: BRIDGE_FAILURE.CLOSED });
 
       for (const [id, { method }] of [...waiting]) {
         yield* settle(id, Exit.fail(new CdpFailure({ kind: CDP_FAILURE.CLOSED, method })));
@@ -278,18 +272,7 @@ function cdpSessionOver(
       yield* PubSub.publish(events, null);
     });
 
-    yield* Effect.forkScoped(
-      Effect.ensuring(Stream.runForEach(ptyLinesOf(socket.frames), dispatch), end),
-    );
-    yield* Deferred.await(ready).pipe(
-      Effect.timeoutOrElse({
-        duration: AGENT_BROWSER.READY_TIMEOUT,
-        orElse: () => Effect.fail({ how: BRIDGE_FAILURE.NOT_READY }),
-      }),
-      Effect.catch((failure: { readonly how: string; readonly word?: string | undefined }) =>
-        bridgeFailed(failure.how, failure.word),
-      ),
-    );
+    yield* Effect.forkScoped(Effect.ensuring(Stream.runForEach(link.messages, dispatch), end));
 
     const send = (command: CdpCommand): Effect.Effect<UnparsedWireValue, CdpFailure> =>
       Effect.gen(function* () {
@@ -301,8 +284,7 @@ function cdpSessionOver(
 
         if (yield* Ref.get(closed))
           return yield* Effect.andThen(forget, failure(CDP_FAILURE.CLOSED));
-        const line = JSON.stringify({ id, ...command });
-        yield* socket.send({ bytes: new TextEncoder().encode(`${line}\n`) });
+        yield* link.send(JSON.stringify({ id, ...command }));
 
         return yield* Deferred.await(answer).pipe(
           Effect.timeoutOrElse({
@@ -349,6 +331,57 @@ function cdpSessionOver(
   });
 }
 
+export function cdpLinkOver(socket: WebSocket): Effect.Effect<CdpLink, never, Scope.Scope> {
+  return Effect.gen(function* () {
+    const frames = yield* voiceSocket(socket);
+    socket.resume();
+    const decoder = new TextDecoder();
+
+    return {
+      messages: Stream.map(frames.frames, (frame) =>
+        "text" in frame ? frame.text : decoder.decode(frame.bytes),
+      ),
+      send: (message) => frames.send({ text: message }),
+    };
+  });
+}
+
+const undialed = (detail: string) => () => new CdpUndialed({ detail });
+
+const browserSocketPath = (proxy: PortProxy) =>
+  proxyFetch(proxy, SANDBOX_BROWSER.DEVTOOLS_PORT, AGENT_BROWSER.VERSION_PATH).pipe(
+    Effect.mapError((failure) => new CdpUndialed({ detail: failure.message })),
+    Effect.flatMap((answer) =>
+      answer.ok
+        ? Effect.tryPromise({ try: () => answer.text(), catch: undialed("no version") })
+        : Effect.fail(new CdpUndialed({ detail: `version answered ${answer.status}` })),
+    ),
+    Effect.flatMap((text) => {
+      const read = readVersion(jsonOf(text));
+
+      return Result.isFailure(read) || !URL.canParse(read.success.webSocketDebuggerUrl)
+        ? Effect.fail(new CdpUndialed({ detail: "a malformed version" }))
+        : Effect.succeed(new URL(read.success.webSocketDebuggerUrl).pathname);
+    }),
+    Effect.retry({
+      schedule: Schedule.spaced(AGENT_BROWSER.VERSION_SPACING),
+      times: AGENT_BROWSER.VERSION_TRIES,
+    }),
+  );
+
+export const proxiedCdpDialer: CdpDialerService = {
+  dial: (proxy) =>
+    Effect.gen(function* () {
+      const path = yield* browserSocketPath(proxy);
+
+      const socket = yield* proxySocket(proxy, SANDBOX_BROWSER.DEVTOOLS_PORT, path).pipe(
+        Effect.mapError((failure) => new CdpUndialed({ detail: failure.message })),
+      );
+
+      return yield* cdpLinkOver(socket);
+    }),
+};
+
 function ownScope<A, E>(
   effect: Effect.Effect<A, E, Scope.Scope>,
 ): Effect.Effect<A, E, Scope.Scope> {
@@ -362,43 +395,34 @@ function ownScope<A, E>(
   });
 }
 
-export function cdpOverBridge(
+export function cdpOverProxy(
   api: SandboxService,
-  pty: SandboxPtyService,
   running: Effect.Effect<SandboxRunning, BrowserUnreachable>,
-  bridge: CommandAsk,
+  dial: (
+    proxy: PortProxy,
+    target: SandboxRunning,
+  ) => Effect.Effect<CdpLink, CdpUndialed, Scope.Scope>,
 ): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
   return ownScope(
     Effect.gen(function* () {
       const target = yield* running;
 
-      const shell = yield* api
-        .openInteractive(target)
-        .pipe(
-          Effect.mapError((failure) =>
-            Predicate.isTagged(failure, "SandboxUnsupported")
-              ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
-              : sandboxUnavailable(),
-          ),
-        );
+      const proxy = yield* openPortProxy(api, target).pipe(
+        Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
+        Effect.mapError((failure) => {
+          if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
 
-      const socket = yield* pty
-        .connect(shell)
-        .pipe(Effect.catch(() => bridgeFailed(BRIDGE_FAILURE.NO_PTY)));
-
-      yield* socket.send({
-        text: JSON.stringify({
-          type: "start",
-          command: bridge.command,
-          args: bridge.args,
-          env: AGENT_BROWSER.PTY.ENV,
-          cwd: AGENT_BROWSER.PTY.CWD,
-          cols: AGENT_BROWSER.PTY.COLS,
-          rows: AGENT_BROWSER.PTY.ROWS,
+          return Predicate.isTagged(failure, "SandboxUnsupported")
+            ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+            : sandboxUnavailable();
         }),
-      });
+      );
 
-      return yield* cdpSessionOver(socket);
+      const link = yield* dial(proxy, target).pipe(
+        Effect.catch((failure) => bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail)),
+      );
+
+      return yield* cdpSessionOver(link);
     }),
   ).pipe(
     Effect.retry({
@@ -421,11 +445,12 @@ export function hostsNoBrowser(agent: SandboxedAgent): boolean {
 
 export function agentBrowserOver(
   api: SandboxService,
-  pty: SandboxPtyService,
+  dialer: CdpDialerService,
   image: AgentImageService,
+  context: Context.Context<DatabaseServices>,
 ): AgentBrowserService {
   const runningSession = (sessionId: string): Effect.Effect<SandboxRunning, BrowserUnreachable> =>
-    Effect.mapError(runningAgentSandbox(api, image, sessionId), (failure) =>
+    Effect.mapError(runningAgentSandbox(api, image, sessionId, context), (failure) =>
       unreachable(failure.reason),
     );
 
@@ -497,22 +522,29 @@ export function agentBrowserOver(
     connect: (sessionId) =>
       Effect.andThen(
         ensure(sessionId),
-        cdpOverBridge(
+        cdpOverProxy(
           api,
-          pty,
           Effect.map(ensured(sessionId), ({ running }) => running),
-          browserBridge(),
+          dialer.dial,
         ),
       ),
   };
 }
 
-export const agentBrowserServices: Layer.Layer<AgentBrowser, never, Sandbox | AgentImage> =
-  Layer.effect(
-    AgentBrowser,
-    Effect.gen(function* () {
-      const sandbox = yield* Sandbox;
+export const agentBrowserServices: Layer.Layer<
+  AgentBrowser,
+  never,
+  Sandbox | AgentImage | DatabaseServices
+> = Layer.effect(
+  AgentBrowser,
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
 
-      return agentBrowserOver(sandbox, sandboxPtyOf(sandbox), yield* AgentImage);
-    }),
-  );
+    return agentBrowserOver(
+      sandbox,
+      proxiedCdpDialer,
+      yield* AgentImage,
+      yield* Effect.context<DatabaseServices>(),
+    );
+  }),
+);

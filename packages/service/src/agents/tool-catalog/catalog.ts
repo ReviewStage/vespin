@@ -137,8 +137,6 @@ import { OPEN_PULL_REQUEST_TOOL } from "../coder-host/pull-request.js";
 import { PULL_REQUEST_EVIDENCE_TOOL } from "../coder-host/pull-request-evidence.js";
 import { sessionsRouter } from "../coder-host/runtime-sessions.js";
 import {
-  MANAGER_POST_THREAD_TOOL,
-  runManagerPost,
   runSendToUser,
   SEND_TO_USER_TOOL,
   sendToUserToolOf,
@@ -250,7 +248,7 @@ export interface CatalogTool<Name extends string = string> {
   readonly gates?: readonly ToolGate[];
   readonly alwaysLoad?: true;
   readonly deferredFor?: ToolGate;
-  readonly unlistedFor?: ToolGate;
+  readonly closedFor?: { readonly gate: ToolGate; readonly refusal: string };
   readonly run: Door;
   readonly content?: (result: WorkspaceMcpToolResult) => readonly McpContent[];
   readonly watched?: (result: WorkspaceMcpToolResult) => UnparsedWireValue | undefined;
@@ -269,7 +267,7 @@ type Served = Pick<
   | "gates"
   | "alwaysLoad"
   | "deferredFor"
-  | "unlistedFor"
+  | "closedFor"
   | "content"
   | "watched"
   | "refused"
@@ -329,13 +327,6 @@ function agentTool<const Name extends string>(
 ) {
   return served(spec, agentDoor(run), options);
 }
-
-const managerPostDoor = agentDoor(runManagerPost);
-
-const postThreadDoor: Door = (admitted, input, context) =>
-  context.standing.open.has(TOOL_GATE.MANAGER)
-    ? managerPostDoor(admitted, input, context)
-    : runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox: context.sandbox });
 
 function commentTool<const Name extends CommentToolName>(spec: ToolSpec<Name>, options?: Served) {
   return served(spec, (admitted, input) => runAgentComment(admitted, spec.name, input), options);
@@ -501,14 +492,19 @@ const OWN_THREADS_LOADED: Served = { ...LOADED, gates: OWN_THREAD_GATES };
 const SLACK_BOT: Served = { gates: [TOOL_GATE.SLACK] };
 
 const CATALOG = [
-  served(INBOX_TOOLS.POST, postThreadDoor, {
-    ...OWN_THREADS_LOADED,
-    unlistedFor: TOOL_GATE.MANAGER,
-    variant: (_experiments, open) =>
-      open.has(TOOL_GATE.MANAGER)
-        ? MANAGER_POST_THREAD_TOOL
-        : postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
-  }),
+  served(
+    INBOX_TOOLS.POST,
+    (admitted, input, { sandbox }) =>
+      runAgentInbox(admitted, { tool: INBOX_TOOL.POST, input, sandbox }),
+    {
+      ...OWN_THREADS_LOADED,
+      closedFor: {
+        gate: TOOL_GATE.MANAGER,
+        refusal: `Not run: Managers reach people in their chat with ${SEND_TO_USER_TOOL.name} instead of ${INBOX_TOOL.POST}.`,
+      },
+      variant: (_experiments, open) => postThreadToolOf({ slackOn: open.has(TOOL_GATE.SLACK) }),
+    },
+  ),
   served(
     INBOX_TOOLS.LIST,
     (admitted, input) => runAgentInbox(admitted, { tool: INBOX_TOOL.LIST, input }),
@@ -678,18 +674,20 @@ export function isServedTool(name: string): name is ServedTool {
   return SERVED_NAMES.has(name);
 }
 
-function shutGate(tool: CatalogTool, standing: AgentStanding): ToolGate | undefined {
-  return tool.gates?.find((gate) => !standing.open.has(gate));
+function shutRefusal(tool: CatalogTool, standing: AgentStanding): string | undefined {
+  if (tool.closedFor !== undefined && standing.open.has(tool.closedFor.gate)) {
+    return tool.closedFor.refusal;
+  }
+
+  const gate = tool.gates?.find((each) => !standing.open.has(each));
+
+  return gate === undefined ? undefined : GATES[gate].refusal;
 }
 
 export function offers(standing: AgentStanding, tool: ServedTool): boolean {
   const served = TOOL_CATALOG.get(tool);
 
-  if (served === undefined) return true;
-
-  if (served.unlistedFor !== undefined && standing.open.has(served.unlistedFor)) return false;
-
-  return shutGate(served, standing) === undefined;
+  return served === undefined || shutRefusal(served, standing) === undefined;
 }
 
 export function listedTool(
@@ -734,8 +732,7 @@ export interface ToolCallAnswer {
   readonly watched?: UnparsedWireValue;
 }
 
-function gateRefusal(tool: CatalogTool, gate: ToolGate): WorkspaceMcpToolResult {
-  const { refusal } = GATES[gate];
+function refusalResult(tool: CatalogTool, refusal: string): WorkspaceMcpToolResult {
   const rejected = { status: ACTION_RESULT_STATUS.REJECTED, reason: refusal };
 
   return tool.refused?.(refusal) ?? rejected;
@@ -763,10 +760,10 @@ export function callTool(
   if (tool === undefined) return Effect.die(new Error(`${name} has no catalog entry`));
 
   return Effect.flatMap(standingOf(admitted), (standing) => {
-    const gate = shutGate(tool, standing);
+    const refusal = shutRefusal(tool, standing);
 
-    if (gate !== undefined) {
-      return Effect.succeed(answerOf(tool, gateRefusal(tool, gate)));
+    if (refusal !== undefined) {
+      return Effect.succeed(answerOf(tool, refusalResult(tool, refusal)));
     }
 
     return Effect.map(tool.run(admitted, input, { ...context, standing }), (result) =>

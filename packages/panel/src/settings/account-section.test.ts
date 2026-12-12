@@ -7,7 +7,7 @@ import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, test } from "vitest";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { ToastHost } from "../toast.js";
+import { ToastHost } from "../toast-host.js";
 import { AccountSection } from "./account-section.js";
 
 type SignedIn = Parameters<typeof AccountSection>[0]["account"];

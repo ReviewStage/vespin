@@ -1,3 +1,4 @@
+import { recordedSessionSandbox } from "@repo/database/testing";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import { MP4_TYPE } from "@repo/features/video-signature";
 import {
@@ -7,35 +8,21 @@ import {
   SANDBOX_STATUS,
   type SandboxError,
   type SandboxGetOrCreate,
+  type SandboxRoute,
   type SandboxService,
   type SandboxStatus,
   SandboxUnavailable,
 } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
-import {
-  type Cause,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Queue,
-  Redacted,
-  Ref,
-  Schema,
-  Stream,
-} from "effect";
-import { agentSandboxName } from "../agents/agent-sandbox-open.js";
+import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
 import {
   AgentBrowser,
   BROWSER_UNREACHABLE,
   BrowserUnreachable,
+  type CdpDialerService,
 } from "../agents/browser/agent-browser.js";
-import type { CdpEvent, PageTarget } from "../agents/browser/browser-cdp.js";
-import {
-  BRIDGE_SOURCE,
-  BROWSER_START_OUTPUT,
-  SANDBOX_BROWSER,
-} from "../agents/browser/sandbox-browser.js";
+import type { PageTarget } from "../agents/browser/browser-cdp.js";
+import { BROWSER_START_OUTPUT } from "../agents/browser/sandbox-browser.js";
 import {
   RECORDER_SOURCE,
   RECORDING_READ_EXIT,
@@ -45,8 +32,8 @@ import {
 } from "../agents/browser/sandbox-recorder.js";
 import type { AgentImageService } from "../agents/coder-host/agent-image.js";
 import { UPLOAD_URL_VARIABLE } from "../agents/machine/sandbox-upload.js";
-import type { SandboxPtyService } from "../agents/sandbox-pty.js";
-import type { RelayFrame } from "../terminal/relay.js";
+import { PORT_PROXY_SOURCE } from "../agents/sandbox-port-proxy.js";
+import { fixtureAgentImage } from "./agent-image-fake.js";
 import type { MemoryBlobStore } from "./blob-store-fake.js";
 
 const CHROME_ERROR = { NO_METHOD: -32601, INVALID_PARAMS: -32602 } as const;
@@ -58,44 +45,25 @@ export type FakeCdpAnswer =
 
 export interface FakeCdpCommand {
   readonly method: string;
-  readonly params: NonNullable<(typeof CommandLineSchema.Type)["params"]>;
+  readonly params: NonNullable<(typeof CommandMessageSchema.Type)["params"]>;
   readonly sessionId?: string | undefined;
 }
 
-const FAKE_BRIDGE = {
-  READY: "ready",
-  ERROR: "error",
-  SILENT: "silent",
-  ERROR_FIRST: "error-first",
-} as const;
-
-export type FakeBridge = (typeof FAKE_BRIDGE)[keyof typeof FAKE_BRIDGE];
-
 export interface FakeCdpPeer {
   readonly pages: Effect.Effect<readonly PageTarget[]>;
-  readonly emit: (event: CdpEvent) => Effect.Effect<void>;
-  readonly hangUp: Effect.Effect<void>;
-  readonly write: (text: string) => Effect.Effect<void>;
-  readonly attach: (output: Queue.Queue<RelayFrame, Cause.Done>) => Effect.Effect<void>;
   readonly answer: (command: FakeCdpCommand) => Effect.Effect<FakeCdpAnswer>;
 }
 
-const CommandLineSchema = Schema.Struct({
+const CommandMessageSchema = Schema.Struct({
   id: Schema.Number,
   method: Schema.String,
   params: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   sessionId: Schema.optional(Schema.String),
 });
 
-const decodeCommandLine = Schema.decodeUnknownOption(Schema.fromJsonString(CommandLineSchema));
-
-function framesOf(text: string): readonly RelayFrame[] {
-  const bytes = new TextEncoder().encode(text);
-  const wide = bytes.findIndex((byte) => byte >= 0x80);
-  const at = wide >= 0 ? wide + 1 : Math.floor(bytes.length / 2);
-
-  return [{ bytes: bytes.slice(0, at) }, { bytes: bytes.slice(at) }];
-}
+const decodeCommandMessage = Schema.decodeUnknownOption(
+  Schema.fromJsonString(CommandMessageSchema),
+);
 
 export function fakeCdpPeer(
   options: {
@@ -109,12 +77,6 @@ export function fakeCdpPeer(
     );
 
     const created = yield* Ref.make(0);
-    const outputs = new Set<Queue.Queue<RelayFrame, Cause.Done>>();
-
-    const write = (text: string) =>
-      Effect.forEach([...outputs], (output) => Queue.offerAll(output, framesOf(text)), {
-        discard: true,
-      });
 
     const known = (command: FakeCdpCommand): Effect.Effect<FakeCdpAnswer> =>
       Effect.gen(function* () {
@@ -169,12 +131,6 @@ export function fakeCdpPeer(
 
     return {
       pages: Ref.get(pages),
-      emit: (event) => write(`${JSON.stringify(event)}\r\n`),
-      hangUp: Effect.suspend(() =>
-        Effect.forEach([...outputs], (output) => Queue.end(output), { discard: true }),
-      ),
-      write,
-      attach: (output) => Effect.sync(() => void outputs.add(output)),
       answer: (command) => {
         const own = options.answer?.(command);
 
@@ -184,81 +140,26 @@ export function fakeCdpPeer(
   });
 }
 
-function startsBridge(text: string): boolean {
-  const parsed: unknown = JSON.parse(text);
-
-  if (!Predicate.isObjectOrArray(parsed) || !("args" in parsed)) return false;
-  const { args } = parsed;
-
-  return (
-    Array.isArray(args) &&
-    args.includes(BRIDGE_SOURCE) &&
-    args.at(-1) === String(SANDBOX_BROWSER.DEVTOOLS_PORT)
-  );
-}
-
-export function fakeBridgePty(
-  peer: FakeCdpPeer,
-  bridge: FakeBridge = FAKE_BRIDGE.READY,
-): SandboxPtyService {
-  let connections = 0;
-
+export function fakeCdpDialer(peer: FakeCdpPeer): CdpDialerService {
   return {
-    connect: () =>
+    dial: () =>
       Effect.gen(function* () {
-        connections += 1;
-
-        const word =
-          bridge === FAKE_BRIDGE.ERROR_FIRST
-            ? connections === 1
-              ? FAKE_BRIDGE.ERROR
-              : FAKE_BRIDGE.READY
-            : bridge;
-
-        const output = yield* Queue.make<RelayFrame, Cause.Done>();
+        const output = yield* Queue.make<string, Cause.Done>();
         yield* Effect.addFinalizer(() => Queue.end(output));
-        let held = "";
-        const say = (text: string) => Queue.offerAll(output, framesOf(text));
 
         return {
-          frames: Stream.fromQueue(output),
-          close: () => Queue.end(output).pipe(Effect.asVoid),
-          send: (frame) =>
+          messages: Stream.fromQueue(output),
+          send: (message) =>
             Effect.gen(function* () {
-              if ("text" in frame) {
-                if (!startsBridge(frame.text) || word === FAKE_BRIDGE.SILENT) return;
-                yield* peer.attach(output);
-                yield* say("a line the PTY printed before the bridge\r\n");
+              const command = decodeCommandMessage(message);
 
-                const said =
-                  word === FAKE_BRIDGE.ERROR
-                    ? { bridge: word, reason: "socket" }
-                    : { bridge: word };
+              if (Option.isNone(command)) return;
+              const { id, method, params, sessionId } = command.value;
+              const answer = yield* peer.answer({ method, params: params ?? {}, sessionId });
 
-                yield* say(`${JSON.stringify(said)}\r\n`);
-
-                return;
-              }
-
-              held += new TextDecoder().decode(frame.bytes);
-              const lines = held.split("\n");
-              held = lines.pop() ?? "";
-
-              for (const line of lines) {
-                const command = decodeCommandLine(line);
-
-                if (Option.isNone(command)) continue;
-                const { id, method, params, sessionId: target } = command.value;
-                const asked = { method, params: params ?? {}, sessionId: target };
-                const answer = yield* peer.answer(asked);
-
-                if ("silent" in answer) continue;
-
-                const sessionId =
-                  asked.sessionId === undefined ? {} : { sessionId: asked.sessionId };
-
-                yield* say(`${JSON.stringify({ id, ...answer, ...sessionId })}\r\n`);
-              }
+              if ("silent" in answer) return;
+              const session = sessionId === undefined ? {} : { sessionId };
+              yield* Queue.offer(output, JSON.stringify({ id, ...answer, ...session }));
             }),
         };
       }),
@@ -287,18 +188,21 @@ export interface FakeSandboxScenario {
 
 const FAKE_SANDBOX = {
   NAME: "eve-sbx-browser-fixture",
+  RECORDED_NAME: "agent-sandbox-browser-fixture",
   RUNNING_SESSION: "sbs_running",
   RESUMED_SESSION: "sbs_resumed",
   CREATED_SESSION: "sbs_created",
   TAGS: { sessionId: "fixture", agentId: "agent-fixture" },
 } as const;
 
-export const FAKE_IMAGE: AgentImageService = {
-  reference: Effect.succeed("agent-image:fixture"),
-  runner: Effect.succeed([]),
-};
+export const FAKE_IMAGE: AgentImageService = fixtureAgentImage();
+
+const FAKE_PROXY_BEARER = "fixture-port-proxy-bearer-0123456789abcdefg";
 
 const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
+
+export const recordedFakeSandbox = (userId: string, sessionId: string) =>
+  recordedSessionSandbox(userId, sessionId, FAKE_SANDBOX.RECORDED_NAME);
 
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   const ran: { readonly sandboxSessionId: string; readonly ask: CommandAsk }[] = [];
@@ -306,8 +210,9 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   let current: string = FAKE_SANDBOX.RUNNING_SESSION;
   let resumes = 0;
   let browserUp = false;
+  let routes: readonly SandboxRoute[] = [];
   const creates: SandboxGetOrCreate[] = [];
-  let name = scenario.legacy === true ? FAKE_SANDBOX.NAME : agentSandboxName(scenario.sessionId);
+  let name: string = scenario.legacy === true ? FAKE_SANDBOX.NAME : FAKE_SANDBOX.RECORDED_NAME;
 
   const refused = () =>
     scenario.unavailable === undefined ? undefined : Effect.fail(new SandboxUnavailable({}));
@@ -325,6 +230,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
     status,
     running: current,
     tags: FAKE_SANDBOX.TAGS,
+    routes,
     ...(scenario.vcpus === undefined ? undefined : { vcpus: scenario.vcpus }),
   });
 
@@ -356,7 +262,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
             status = SANDBOX_STATUS.RUNNING;
             current = FAKE_SANDBOX.CREATED_SESSION;
             browserUp = false;
-            await onCreate?.({ ...listed(), driveKept: false });
+            await onCreate?.(listed());
 
             return listed();
           })
@@ -386,6 +292,10 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
           );
 
           return { exitCode: 0, stdout: copy ? `${bytes.byteLength}` : "", stderr: "" };
+        }
+
+        if (ask.args.includes(PORT_PROXY_SOURCE)) {
+          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER}\n`, stderr: "" };
         }
 
         if (ask.args.includes(RECORDER_SOURCE)) {
@@ -420,11 +330,12 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
 
         return { exitCode, stdout: `${stdout}\n`, stderr: "" };
       }),
-    openInteractive: () =>
+    updatePorts: (_name, ports) =>
       refused() ??
-      Effect.succeed({
-        url: "wss://sbx-fixture.memory/ws",
-        token: Redacted.make("pty-token"),
+      Effect.sync(() => {
+        routes = ports.map((port) => ({ port, url: `https://sbx-fixture-${port}.memory` }));
+
+        return routes;
       }),
   };
 

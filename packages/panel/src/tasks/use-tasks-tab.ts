@@ -68,7 +68,8 @@ import { useCopyToast } from "../copy-feedback.js";
 import { useChosenWorkspace } from "../desktop/chosen-workspace.js";
 import { showAgentsColumn } from "../desktop/main-tabs.js";
 import { ManagerPagesHeld } from "../desktop/manager-page-held.js";
-import { keptItemHome, listedInboxChoice, useInboxRoute } from "../inbox-route.js";
+import { listedInboxChoice } from "../inbox-choice.js";
+import { keptItemHome, useInboxRoute } from "../inbox-route.js";
 import { heldTaskQuery, historyRetryMutation } from "../live-reads.js";
 import { useMutationCalls } from "../mutation-calls.js";
 import { PANEL_SPAN, PANEL_SPAN_ATTRIBUTE, recordPanelSpan } from "../panel-spans.js";
@@ -174,7 +175,7 @@ import {
   useSidePanel,
 } from "./use-side-panel.js";
 import { useTaskDocument, useTaskOpenSpan } from "./use-task-document.js";
-import { useEndTerminalTab, useHeldTerminalTabs } from "./use-terminal-session.js";
+import { useEndTerminalTab } from "./use-terminal-session.js";
 import { useWarmAgent, warmableAgent } from "./use-warm-agent.js";
 import { listedAgentIn } from "./use-workspace-agents.js";
 import { sayRestored } from "./version-restored.js";
@@ -872,7 +873,6 @@ export function useTasksTab(input: {
   );
 
   const stagedPanel = tasksFixture?.fixtureSidePanel(input.run);
-  useHeldTerminalTabs(stagedPanel?.terminals);
 
   const sidePanel = useSidePanel(
     stagedPanel,

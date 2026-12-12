@@ -71,6 +71,7 @@ import {
   launchStreamTurn,
   launchStubsAuthServer,
   launchSuggestion,
+  launchTurnChanges,
   launchUpdateNeeded,
 } from "./launch-arguments.js";
 import {
@@ -381,6 +382,7 @@ function launchOptions(): MobileHostStartOptions {
     fixtureSuggestion: launchSuggestion(),
     fixtureEmptyTasks: launchEmptyTasks(),
     fixtureNoChiefOfStaff: launchNoChiefOfStaff(),
+    fixtureTurnChanges: launchTurnChanges(),
     fixtureDueReminder: launchDueReminder(),
     fixturePullRequestChips: launchPullRequestChips(),
     fixtureLandThreads: launchLandThreads(),

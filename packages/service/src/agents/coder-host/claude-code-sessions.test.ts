@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { AGENT_USER, RUNNER_UNIT } from "@repo/agent-runner/pins";
 import {
@@ -33,6 +33,7 @@ import { saveProviderKey } from "@repo/database/models/provider-key-store";
 import { recordedRuntimeSession } from "@repo/database/models/recorded-session";
 import { ANY_LAUNCH } from "@repo/database/models/runner-line-store";
 import { setInstallScript } from "@repo/database/models/workspace-sandbox-script-store";
+import { recordWorkspaceSeed, workspaceSeedOf } from "@repo/database/models/workspace-seeds";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { user } from "@repo/database/schemas/auth";
@@ -76,6 +77,7 @@ import { afterEach, expect, vi } from "vitest";
 import { MESSAGE_AUTHOR, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
+import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { endedAt } from "../../testing/agent-turns.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
@@ -96,12 +98,12 @@ import { movedOntoHostVm } from "../../testing/host-vm-agent.js";
 import { sandboxLaunch } from "../../testing/runner-rig.js";
 import {
   launchBearer,
+  launchConfig,
   launchLines,
   launchRead,
   readClaudeCodeConfig,
   runnerSandboxApi,
   runnerTook,
-  stdinRead,
 } from "../../testing/runner-sandbox-fake.js";
 import { changedAgent } from "../agent-change.js";
 import { STORED_FILE_OPTION } from "../attached-files.js";
@@ -121,7 +123,6 @@ import {
   SESSION_RESET_OUTCOME,
   SESSION_SEND_OUTCOME,
 } from "../sessions/agent-sessions.js";
-import { WORKSPACE_DRIVE, workspaceDriveName } from "../workspace-drive.js";
 import { runnerTokenDigest } from "../workspace-mcp/bearer.js";
 import { AgentImage } from "./agent-image.js";
 import { CODER, HANDOVER_REFUSAL } from "./bounds.js";
@@ -135,11 +136,7 @@ import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
-const IMAGE = "agent-image:fixture";
-
 const HOST_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"ab".repeat(32)}`;
-
-const VESPIN_CONFIG = `/home/${AGENT_USER}/.config/vespin/`;
 
 const RUNNER_FILES = [
   { name: RUNNER_UNIT.BUNDLE, contents: new TextEncoder().encode("// the deploy's runner") },
@@ -154,8 +151,6 @@ const PICTURES_URL = "https://app.test/api/agents/runner-pictures";
 const FIRST_LAUNCH = "?runnerLaunch=1";
 const MCP_URL = "https://app.test/api/agents/mcp";
 
-const SERVICE_HOST = "app.test";
-
 const LINEAR_SERVER = { name: "linear", url: `${MCP_URL}/integrations/linear` };
 const INSTRUCTIONS = "You are a Vespin coding agent.";
 const PLAN_TOKEN = "sk-ant-oat01-fixture-plan-token";
@@ -163,18 +158,9 @@ const RING = `1:${Buffer.alloc(32, 3).toString("base64")}`;
 const RELAY = { owner: "Acme", name: "Relay", defaultBranch: "trunk" } as const;
 const RELAY_FULL_NAME = `${RELAY.owner}/${RELAY.name}`;
 
-const RELAY_INSTALLATION: InstallationFixture = {
-  id: 7,
-  login: RELAY.owner,
-  repositories: [RELAY],
-};
-
-const RELAY_ELSEWHERE: InstallationFixture = { ...RELAY_INSTALLATION, id: 8 };
-const RELAY_ON_A_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 9 };
-const RELAY_IN_THE_CLOUD: InstallationFixture = { ...RELAY_INSTALLATION, id: 10 };
-const RELAY_THROUGH_A_GATEWAY: InstallationFixture = { ...RELAY_INSTALLATION, id: 11 };
-const RELAY_THROUGH_THE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 13 };
-const RELAY_ON_AN_IDLE_HOST: InstallationFixture = { ...RELAY_INSTALLATION, id: 12 };
+function relayInstallation(): InstallationFixture {
+  return { id: randomInt(100_000, 1_000_000_000), login: RELAY.owner, repositories: [RELAY] };
+}
 
 const NO_KEYS: HostedEnvironmentValues = {
   posthogPersonalApiKey: undefined,
@@ -202,10 +188,7 @@ function readyingScript(api: ReturnType<typeof runnerSandboxApi>): string {
   return api.runs.findLast((run) => run.args[0] === "-n" && run.args[2] === "-c")?.args[3] ?? "";
 }
 
-const FIXTURE_IMAGE = Layer.succeed(AgentImage, {
-  reference: Effect.succeed(IMAGE),
-  runner: Effect.succeed(RUNNER_FILES),
-});
+const FIXTURE_IMAGE = Layer.succeed(AgentImage, fixtureAgentImage(RUNNER_FILES));
 
 function services(
   api: ReturnType<typeof runnerSandboxApi>,
@@ -432,7 +415,7 @@ const saveGatewayKey = (
 
 const repositoryAgent = (
   api: ReturnType<typeof runnerSandboxApi>,
-  installation = RELAY_INSTALLATION,
+  installation = relayInstallation(),
   onHostVm = false,
   pays: (
     userId: string,
@@ -533,7 +516,7 @@ const HOST_REACHING_ITS_LOOPBACK = "0.24.0";
 const gatewayLaunchedOnVm = (
   gateways: readonly (typeof ON_LAN)[],
   hostVersion = HOST_BEFORE_ITS_LOOPBACK,
-  installation = RELAY_THROUGH_A_GATEWAY,
+  installation = relayInstallation(),
 ) =>
   Effect.gen(function* () {
     const api = runnerSandboxApi();
@@ -556,7 +539,6 @@ const gatewayLaunchedOnVm = (
       .findLast((request) => request.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
 
     assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
-    assert.deepEqual(api.policies, []);
 
     return {
       handed: [
@@ -572,38 +554,54 @@ const settingUp = (command: { readonly command: string; readonly args: readonly 
 const isClone = (run: { readonly env: Readonly<Record<string, string>> }) =>
   Object.hasOwn(run.env, REPOSITORY_SANDBOX_CONTRACT.VARIABLE.URL);
 
-interface SentRule {
-  readonly match?: {
-    readonly headers?: readonly {
-      readonly key: { readonly exact: string };
-      readonly value: { readonly exact: string };
-    }[];
-  };
-  readonly transform?: readonly { readonly headers: Readonly<Record<string, string>> }[];
-}
-
-const anthropicSwaps = (
-  api: ReturnType<typeof runnerSandboxApi>,
-  session: string | undefined,
-  host = "api.anthropic.com",
-) => {
-  // SAFETY: the fake keeps each network policy as the service sent it, whose rules are listed by host under `allow`.
-  const sent = api.policies.filter((each) => each.session === session).at(-1)?.policy as
-    | { readonly allow?: Readonly<Record<string, readonly SentRule[]>> }
-    | undefined;
-
-  return (sent?.allow?.[host] ?? []).flatMap((rule) =>
-    (rule.match?.headers ?? []).map(({ key, value }) => ({
-      header: key.exact,
-      at: value.exact,
-      sets: rule.transform?.[0]?.headers[key.exact],
-    })),
-  );
-};
-
 it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
+  const openedOnSeed = (gone: boolean) =>
+    Effect.gen(function* () {
+      vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
+      const api = runnerSandboxApi();
+      const { agent, sessions } = yield* repositoryAgent(api);
+      const seed = `snap_seed_${randomUUID()}`;
+
+      yield* recordWorkspaceSeed(agent.organizationId, {
+        provider: SANDBOX_PROVIDER.VERCEL,
+        baseSnapshotId: FIXTURE_BASE_SNAPSHOT,
+        snapshotId: seed,
+        builtAt: new Date(yield* Clock.currentTimeMillis),
+      });
+
+      if (gone) api.goneSnapshots.add(seed);
+
+      const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
+
+      assert.equal(opened.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
+
+      return {
+        seed,
+        from: api.sandboxes.find((each) => !each.deleted)?.sourceSnapshotId,
+        kept: Option.map(yield* workspaceSeedOf(agent.organizationId), (each) => each.snapshotId),
+      };
+    });
+
+  it.effect("a new repository agent's sandbox is created from its workspace's seed", () =>
+    Effect.gen(function* () {
+      const { seed, from, kept } = yield* openedOnSeed(false);
+
+      assert.equal(from, seed);
+      assert.deepEqual(kept, Option.some(seed));
+    }),
+  );
+
+  it.effect("a new repository agent on a gone seed opens from the base and forgets the seed", () =>
+    Effect.gen(function* () {
+      const { from, kept } = yield* openedOnSeed(true);
+
+      assert.equal(from, FIXTURE_BASE_SNAPSHOT);
+      assert.ok(Option.isNone(kept));
+    }),
+  );
+
   it.effect(
-    "open starts the image's runner as the agent's own user, its bearer and the plan's placeholder in its environment and the plan's token at its firewall, and writes its config and first message to its stdin",
+    "open starts the image's runner as the agent's own user, its bearer and the plan's token in its environment alone, and queues its config and first message for its pull",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -624,7 +622,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const [sandbox] = api.sandboxes;
         assert.ok(sandbox !== undefined);
-        assert.equal(sandbox.image, IMAGE);
+        assert.equal(sandbox.sourceSnapshotId, FIXTURE_BASE_SNAPSHOT);
         assert.equal(sandbox.tags.sessionId, opened.sessionId);
         assert.equal(
           yield* recordedRuntimeSession({ userId, conversationId: agent.conversationId }),
@@ -634,8 +632,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.runs.some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
         );
 
-        assert.ok(api.runs.some((run) => run.args.join(" ") === "-m -s /bin/bash agent"));
-        assert.ok(api.runs.some((run) => run.args.slice(-2).join(" ") === "700 /home/agent"));
         assert.ok(
           api.runs.some(
             (run) =>
@@ -662,20 +658,13 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(command.command, "node");
         assert.deepEqual(command.args, ["/opt/agent/agent-runner/agent-runner.mjs"]);
 
-        const placeholder = command.env[RUNNER_ENV.CLAUDE_TOKEN];
-        assert.ok(
-          placeholder !== undefined && placeholder.length > 20 && placeholder !== PLAN_TOKEN,
-        );
-        assert.deepEqual(anthropicSwaps(api, sandbox.currentSessionId), [
-          { header: "authorization", at: `Bearer ${placeholder}`, sets: `Bearer ${PLAN_TOKEN}` },
-        ]);
-        const bearerPlaceholder = command.env[RUNNER_ENV.BEARER];
-        const bearer = launchBearer(api, command, SERVICE_HOST);
-        assert.ok(bearerPlaceholder !== undefined && bearer !== undefined && bearer.length > 20);
+        assert.equal(command.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
+        const bearer = launchBearer(command);
+        assert.ok(bearer !== undefined && bearer.length > 20);
         const routing = Option.getOrThrow(yield* readAgentRouting(userId, agent.id));
         assert.equal(routing.runnerTokenHash, runnerTokenDigest(bearer));
         const record = Option.getOrThrow(yield* readAgentRunnerRecord(userId, opened.sessionId));
-        assert.equal(record.fingerprint, "780f5f77680c20a5ad5b4c255021deb7");
+        assert.equal(record.fingerprint, "565ebd8a60dabac3ccb0d19bbc700e07");
 
         const {
           config,
@@ -694,7 +683,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           firstSequence: 0,
           eventsUrl: `${EVENTS_URL}${FIRST_LAUNCH}`,
           picturesUrl: `${PICTURES_URL}${FIRST_LAUNCH}`,
-          linesUrl: `${LINES_URL}${FIRST_LAUNCH}`,
           mcpUrl: MCP_URL,
           mcpToolTimeoutSeconds: 800,
           transcriptsUrl: `${TRANSCRIPTS_URL}${FIRST_LAUNCH}`,
@@ -702,6 +690,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           installedSkills: "/opt/agent/installed-skills",
           warm: true,
         });
+        assert.equal(command.env[RUNNER_ENV.LINES_URL], `${LINES_URL}${FIRST_LAUNCH}&launch=0`);
         assert.ok(first?.type === INPUT_LINE.MESSAGE);
         assert.equal(first.uuid, lineId);
         assert.deepEqual(developerContent(first), [{ type: "text", text: "Fix the invitations." }]);
@@ -713,12 +702,14 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           api.uploads.flatMap((upload) => [...upload.values()]),
         ]);
 
-        for (const secret of [PLAN_TOKEN, placeholder, bearerPlaceholder, bearer]) {
+        for (const secret of [PLAN_TOKEN, bearer]) {
           assert.equal(visible.includes(secret), false);
         }
 
         const environments = JSON.stringify(
-          [api.commands, api.runs].flat().map((each) => each.env),
+          [api.commands.filter((each) => each !== command), api.runs]
+            .flat()
+            .map((each) => each.env),
         );
 
         for (const secret of [PLAN_TOKEN, bearer])
@@ -784,7 +775,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const { env } = Schema.decodeUnknownSync(deviceAgentLaunchSecretsSchema)(claimed.secrets);
         assert.equal(env[RUNNER_ENV.API_KEY], undefined);
         assert.equal(env[RUNNER_ENV.CLAUDE_TOKEN], undefined);
-        assert.deepEqual(onMac.policies, []);
         assert.equal(launch.payload.fingerprint, "bd55028e0351bd98a7a597177af52640");
 
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
@@ -995,12 +985,11 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           payer: AGENT_PAYER.MAC_SIGN_IN,
           token: undefined,
         });
-        assert.deepEqual(onMac.policies, []);
       }),
   );
 
   it.effect(
-    "an Anthropic key's gateway is the CLI's base URL with the key as its bearer token: a cloud agent passes over a gateway only the member's machine reaches and holds the public one's token at that gateway's firewall, and a Mac is handed the first gateway's token itself only where its host is new enough to keep it",
+    "an Anthropic key's gateway is the CLI's base URL with the key as its bearer token: a cloud agent passes over a gateway only the member's machine reaches and is handed the public one's token, and a Mac is handed the first gateway's token itself only where its host is new enough to keep it",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -1016,11 +1005,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const onMachine = { url: "http://192.168.1.20:8317", token: "machine-gateway-token" };
 
-        const onCloud = {
-          host: "gateway.example.test",
-          url: "https://gateway.example.test",
-          token: "cloud-gateway-token",
-        };
+        const onCloud = { url: "https://gateway.example.test", token: "cloud-gateway-token" };
 
         for (const [gateway, add] of [
           [onMachine, false],
@@ -1049,17 +1034,19 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         const command = api.commands.at(-1);
         assert.ok(command !== undefined);
-        const placeholder = command.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN];
-        assert.ok(placeholder !== undefined && placeholder.length > 20);
-        assert.equal(command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL], onCloud.url);
-        assert.equal(command.env[RUNNER_ENV.API_KEY], undefined);
-        assert.deepEqual(anthropicSwaps(api, api.sandboxes[0]?.currentSessionId, onCloud.host), [
-          { header: "authorization", at: `Bearer ${placeholder}`, sets: `Bearer ${onCloud.token}` },
-        ]);
-        assert.deepEqual(anthropicSwaps(api, api.sandboxes[0]?.currentSessionId), []);
-        const visible = JSON.stringify([api.commands, api.sandboxes]);
-        assert.equal(visible.includes(onCloud.token), false);
-        assert.equal(visible.includes(onMachine.token), false);
+        assert.deepEqual(
+          [
+            command.env[GATEWAY_ENV.ANTHROPIC_BASE_URL],
+            command.env[GATEWAY_ENV.ANTHROPIC_AUTH_TOKEN],
+            command.env[RUNNER_ENV.GATEWAY],
+            command.env[RUNNER_ENV.API_KEY],
+          ],
+          [onCloud.url, onCloud.token, RUNNER_GATEWAY.HANDED, undefined],
+        );
+        assert.equal(
+          JSON.stringify([api.commands, api.sandboxes]).includes(onMachine.token),
+          false,
+        );
 
         yield* saveProviderKey(
           userId,
@@ -1162,7 +1149,6 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         assert.deepEqual(yield* launchedOnMac("0.22.1"), passedOver);
         assert.deepEqual(yield* launchedOnMac(undefined), passedOver);
-        assert.deepEqual(mac.policies, []);
       }),
   );
 
@@ -1229,8 +1215,8 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(Layer.merge(services(api), logger)),
         );
 
-        api.failStdin.remaining = 1;
-        api.failStdin.status = 400;
+        api.failStart.remaining = 1;
+        api.failStart.status = 400;
 
         const opened = yield* sessions
           .open(yield* writtenLine(agent, "Fix the invitations."))
@@ -1245,7 +1231,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(handed, TURN_HANDOVER.FAILED);
         assert.ok(
           logged.includes(
-            "A Claude Code launch failed on a turn's delivery: Sandbox stdin call failed: sandbox unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused",
+            "A Claude Code launch failed on a turn's delivery: Sandbox cmd call failed: sandbox unavailable: Vercel answered 400: start_refused: the command's start was refused",
           ),
           logged.join("\n"),
         );
@@ -1263,7 +1249,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         });
         assert.equal(
           yield* newestFailureDetail(agent),
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox stdin call failed: sandbox unavailable: Vercel answered 400: stdin_refused: the command's stdin was refused`,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Vercel answered 400: start_refused: the command's start was refused`,
         );
       }),
   );
@@ -1309,9 +1295,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        api.failStdin.remaining = Number.MAX_SAFE_INTEGER;
-        api.failStdin.status = 429;
-        api.failStdin.retryAfter = 60;
+        api.failStart.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStart.status = 429;
+        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1327,7 +1313,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.equal(handed, TURN_HANDOVER.FAILED);
         assert.equal(
           yield* newestFailureDetail(agent),
-          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox stdin call failed: sandbox unavailable: Vercel answered 429: stdin_refused: the command's stdin was refused`,
+          `${REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE} Sandbox cmd call failed: sandbox unavailable: Vercel answered 429: start_refused: the command's start was refused`,
         );
       }),
   );
@@ -1426,9 +1412,9 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           Effect.provide(services(api)),
         );
 
-        api.failStdin.remaining = Number.MAX_SAFE_INTEGER;
-        api.failStdin.status = 429;
-        api.failStdin.retryAfter = 60;
+        api.failStart.remaining = Number.MAX_SAFE_INTEGER;
+        api.failStart.status = 429;
+        api.failStart.retryAfter = 60;
         const opened = yield* sessions.open(yield* writtenLine(agent, "Fix the invitations."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
 
@@ -1566,7 +1552,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
-    "a repository agent's sandbox opens with the write token at its firewall, and never in a command",
+    "a repository agent's sandbox opens with the write token in its clone's command and in the agent's home for its git and gh, and in no other command",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -1583,16 +1569,29 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const clone = api.runs.findIndex(isClone);
         assert.ok(clone >= 0 && clone < (runsAtStart[0] ?? -1));
         const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
-        assert.ok(JSON.stringify(api.policies.at(-1)?.policy).includes(writeHeader));
+        const written = api.uploads.flatMap((upload) => [...upload.values()]);
+        assert.ok(written.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN));
+        assert.ok(
+          written.includes(
+            `[http "https://github.com/"]\n\textraheader = Authorization: ${writeHeader}\n`,
+          ),
+        );
+        assert.ok(JSON.stringify(api.runs[clone]?.env).includes(writeHeader));
         assert.equal(api.commands.length, 1);
-        const visible = JSON.stringify([api.commands, api.runs, api.sandboxes]);
+
+        const visible = JSON.stringify([
+          api.commands,
+          api.runs.filter((_, at) => at !== clone),
+          api.sandboxes,
+        ]);
+
         assert.equal(visible.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN), false);
         assert.equal(visible.includes(writeHeader), false);
       }),
   );
 
   it.effect(
-    "with the workspace's drive ready, a cloud agent's sandbox forks it, and a host VM agent's opens on the host from its image on its own drive, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM as its agent's own 0600 files, never in a command, a row, a log or a span",
+    "a host VM agent's sandbox opens on the host from its image, with no fork and no fill, on the VM's own disk, its runner held no Mac's warm window and its GitHub credentials sent sealed into the VM and written into its agent's home, never in a command, a row, a log or a span",
     () =>
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
@@ -1615,25 +1614,21 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         ]);
 
         const onHostApi = runnerSandboxApi();
-        const host = yield* repositoryAgent(onHostApi, RELAY_ON_A_HOST, true);
-        const hostDrive = workspaceDriveName(host.agent.organizationId);
-        onHostApi.drives.push({ id: "drv_workspace", name: hostDrive, deleted: false });
+        const host = yield* repositoryAgent(onHostApi, relayInstallation(), true);
 
         const onHost = yield* host
           .onHost(deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")))
           .pipe(Effect.provide(logger), Effect.withTracer(tracer));
 
         const inCloudApi = runnerSandboxApi();
-        const cloud = yield* repositoryAgent(inCloudApi, RELAY_IN_THE_CLOUD);
-        const workspaceDrive = workspaceDriveName(cloud.agent.organizationId);
-        inCloudApi.drives.push({ id: "drv_workspace", name: workspaceDrive, deleted: false });
+        const cloud = yield* repositoryAgent(inCloudApi);
 
         const inCloud = yield* deliveredOpen(
           cloud.sessions,
           yield* writtenLine(cloud.agent, "Push a branch."),
         );
 
-        const cloudRunner = inCloudApi.commands.find((command) => command.stdin !== "");
+        const cloudRunner = inCloudApi.commands.find((command) => command.command === "node");
 
         const cloudRouting = Option.getOrThrow(
           yield* readAgentRouting(cloud.userId, cloud.agent.id),
@@ -1643,35 +1638,25 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const requests = host.mac.seen.map(requestOf);
 
-        const [stdin] = requests.flatMap((request) =>
-          request.kind === SANDBOX_REQUEST_KIND.WRITE_STDIN ? [request.args] : [],
-        );
-
-        assert.ok(stdin !== undefined);
-
-        const [config = ""] = new TextDecoder().decode(stdin.data).split("\n");
-
         const runner = requests.find(
           (request) =>
             request.kind === SANDBOX_REQUEST_KIND.START_COMMAND &&
-            request.args.commandId === stdin.commandId,
+            request.args.env[RUNNER_ENV.LINES_URL] !== undefined,
         );
 
         assert.ok(runner?.kind === SANDBOX_REQUEST_KIND.START_COMMAND);
 
+        const hostConfig = yield* launchConfig(
+          { agentId: host.agent.id, env: runner.args.env },
+          readClaudeCodeConfig,
+        );
+
         const hostRouting = Option.getOrThrow(yield* readAgentRouting(host.userId, host.agent.id));
         const hostBearer = runner.args.env[RUNNER_ENV.BEARER];
 
-        const credentials = requests.flatMap((request) =>
+        const written = requests.flatMap((request) =>
           request.kind === SANDBOX_REQUEST_KIND.WRITE_FILES
-            ? request.args.files
-                .filter((file) => file.path.startsWith(VESPIN_CONFIG))
-                .map((file) => ({
-                  path: file.path,
-                  text: new TextDecoder().decode(file.contents),
-                  mode: file.mode,
-                  owner: file.owner,
-                }))
+            ? request.args.files.map((file) => new TextDecoder().decode(file.contents))
             : [],
         );
 
@@ -1690,43 +1675,37 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const writeHeader = `Basic ${Buffer.from(`x-access-token:${GITHUB_FIXTURE_INSTALLATION_TOKEN}`).toString("base64")}`;
 
-        const gitconfig = credentials.findLast(
-          (file) => file.path === `${VESPIN_CONFIG}github.gitconfig`,
-        );
-
         assert.equal(onHost.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(inCloud.outcome, SESSION_SEND_OUTCOME.ACCEPTED);
         assert.equal(ask.provider, SANDBOX_PROVIDER.HOST);
-        assert.deepEqual(ask.drive, { own: true, at: WORKSPACE_DRIVE.MOUNT });
-        assert.equal(readClaudeCodeConfig(JSON.parse(config)).warmForMs, undefined);
-        assert.equal(readClaudeCodeConfig(JSON.parse(config)).executable, "/usr/local/bin/claude");
+        assert.deepEqual(ask.from, { blank: true });
+        assert.ok(!("drive" in ask));
+        assert.ok(Option.isSome(yield* hostSandboxNamed(ask.name)));
+        assert.equal(hostConfig.warmForMs, undefined);
+        assert.equal(hostConfig.executable, "/usr/local/bin/claude");
         assert.equal(runner.args.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
         assert.ok(
           hostBearer !== undefined && hostRouting.runnerTokenHash === runnerTokenDigest(hostBearer),
         );
-        assert.deepEqual(onHostApi.policies, []);
-        assert.ok(gitconfig?.text.includes(`authorization: ${writeHeader}`));
-        assert.ok(gitconfig?.text.includes("path = clones.gitconfig"));
-        assert.deepEqual(
-          new Set(credentials.map(({ path }) => path)),
-          new Set([`${VESPIN_CONFIG}github.gitconfig`, `${VESPIN_CONFIG}github-token`]),
+        assert.ok(runner.args.env[RUNNER_ENV.LINES_URL]?.startsWith(LINES_URL));
+        assert.ok(
+          commands.every((line) => !line.includes(hostBearer) && !line.includes(LINES_URL)),
         );
-        assert.ok(credentials.every(({ mode, owner }) => mode === 0o600 && owner === AGENT_USER));
-        assert.equal(
-          credentials.findLast((file) => file.path === `${VESPIN_CONFIG}github-token`)?.text,
-          GITHUB_FIXTURE_INSTALLATION_TOKEN,
+        assert.ok(
+          written.some(
+            (text) =>
+              text.includes('[http "https://github.com/"]') &&
+              text.includes(`Authorization: ${writeHeader}`),
+          ),
         );
-        assert.notEqual(cloudRunner?.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
-        assert.equal(
+        assert.ok(written.includes(GITHUB_FIXTURE_INSTALLATION_TOKEN));
+        assert.ok(commands.some((line) => line.includes(`sudo -n -u ${AGENT_USER}`)));
+        assert.equal(cloudRunner?.env[RUNNER_ENV.CLAUDE_TOKEN], PLAN_TOKEN);
+        assert.ok(
           cloudBearer !== undefined &&
             cloudRouting.runnerTokenHash === runnerTokenDigest(cloudBearer),
-          false,
         );
         assert.equal(cloudAsk.provider, undefined);
-        assert.deepEqual(cloudAsk.drive, {
-          fork: { base: workspaceDrive },
-          at: WORKSPACE_DRIVE.MOUNT,
-        });
 
         const rows = JSON.stringify([
           yield* hostSandboxNamed(ask.name),
@@ -1748,7 +1727,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   it.effect("a host VM agent's runner gone idle pauses its VM at once, with no sweep run", () =>
     Effect.gen(function* () {
       vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-      const host = yield* repositoryAgent(runnerSandboxApi(), RELAY_ON_AN_IDLE_HOST, true);
+      const host = yield* repositoryAgent(runnerSandboxApi(), relayInstallation(), true);
 
       const opened = yield* host.onHost(
         deliveredOpen(host.sessions, yield* writtenLine(host.agent, "Push a branch.")),
@@ -1802,7 +1781,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
           yield* gatewayLaunchedOnVm(
             [ON_LAN, ON_LOOPBACK, ON_INTERNET],
             HOST_REACHING_ITS_LOOPBACK,
-            RELAY_THROUGH_THE_HOST,
+            relayInstallation(),
           ),
           { handed: [ON_LOOPBACK.url, ON_LOOPBACK.token] },
         );
@@ -1815,7 +1794,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       Effect.gen(function* () {
         vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const api = runnerSandboxApi();
-        const { agent, sessions } = yield* repositoryAgent(api, RELAY_ELSEWHERE);
+        const { agent, sessions } = yield* repositoryAgent(api);
         yield* setInstallScript(agent.organizationId, "echo installed", new Date(0));
         const opened = yield* deliveredOpen(sessions, yield* writtenLine(agent, "Push a branch."));
         assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
@@ -1887,18 +1866,18 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* Fiber.join(warming);
         const warm = api.commands[1];
         assert.ok(warm !== undefined);
-        assert.equal(stdinRead(warm, readClaudeCodeConfig).config.permissionMode, undefined);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+        assert.equal((yield* launchConfig(warm, readClaudeCodeConfig)).permissionMode, undefined);
+        assert.deepEqual((yield* sandboxLaunch(userId, warm)).texts, []);
 
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[2];
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Now the emails."]);
       }),
   );
 
@@ -1935,19 +1914,19 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const handover = yield* Fiber.join(delivering);
         const first = api.commands[0];
         assert.ok(first !== undefined);
-        const { config } = stdinRead(first, readClaudeCodeConfig);
+        const config = yield* launchConfig(first, readClaudeCodeConfig);
         assert.deepEqual([config.firstSequence, config.permissionMode], [ANY_LAUNCH, undefined]);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, first)).texts, []);
         assert.equal(handover, TURN_HANDOVER.AWAITED);
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[1];
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, [
           "Fix the invitations.",
           "Now the emails.",
         ]);
@@ -1983,17 +1962,17 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         yield* updateAgentPermissionModeCommitted(userId, agent.id, AGENT_PERMISSION_MODE.ASK);
         const warm = api.commands[0];
         assert.ok(warm !== undefined);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, warm)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, warm)).texts, []);
         sequence.next = 2;
         yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
         const asking = api.commands[1];
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, ["Now the emails."]);
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Now the emails."]);
       }),
   );
 
@@ -2030,7 +2009,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         const first = api.commands[0];
         assert.ok(first !== undefined);
-        assert.deepEqual((yield* sandboxLaunch(api, userId, first)).texts, []);
+        assert.deepEqual((yield* sandboxLaunch(userId, first)).texts, []);
         assert.deepEqual(
           published.map((turn) => turn.conversationId),
           [agent.conversationId],
@@ -2041,12 +2020,10 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         assert.ok(asking !== undefined);
 
         assert.equal(
-          stdinRead(asking, readClaudeCodeConfig).config.permissionMode,
+          (yield* launchConfig(asking, readClaudeCodeConfig)).permissionMode,
           PERMISSION_MODE.ASK,
         );
-        assert.deepEqual((yield* sandboxLaunch(api, userId, asking)).texts, [
-          "Fix the invitations.",
-        ]);
+        assert.deepEqual((yield* sandboxLaunch(userId, asking)).texts, ["Fix the invitations."]);
       }),
   );
 });

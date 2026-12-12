@@ -14,6 +14,7 @@ import {
   type InputLine,
   InputLineSchema,
   RUNNER_ENV,
+  RUNNER_LINES,
   type RunnerConfig,
   RunnerConfigSchema,
 } from "@repo/agent-runner/protocol";
@@ -26,8 +27,6 @@ import {
   commandAnswered,
   commandLogsStreamed,
   commandRunStreamed,
-  type FakeMounts,
-  fakeDrives,
   sandboxDeleted,
   sandboxesListed,
   sandboxFound,
@@ -67,7 +66,6 @@ export interface FakeSandbox {
   snapshotExpired?: boolean;
   createdAt: number;
   currentSnapshotId?: string;
-  mounted?: FakeMounts | undefined;
 }
 
 export interface FakeCommand {
@@ -80,14 +78,14 @@ export interface FakeCommand {
   readonly cwd: string | undefined;
   readonly env: Readonly<Record<string, string>>;
   readonly sudo: boolean;
-  policiesBeforeConfig?: number;
-  stdin: string;
   exitCode: number | null;
   stderr?: string;
   recorded?: boolean;
 }
 
-interface FailedStdin {
+type LaunchedCommand = Pick<FakeCommand, "agentId" | "env">;
+
+interface FailedStart {
   remaining: number;
   status: number;
   retryAfter?: number;
@@ -201,28 +199,19 @@ type StopsAt = { call?: ((rest: string) => boolean) | undefined };
 export function runnerSandboxApi() {
   const sandboxes: FakeSandbox[] = [];
 
-  const drives = fakeDrives((mountsIt) =>
-    sandboxes.some((each) => !each.deleted && each.status === "running" && mountsIt(each.mounted)),
-  );
-
-  const failStdin: FailedStdin = { remaining: 0, status: 502 };
-
   const commands: FakeCommand[] = [];
   const uploads: Map<string, string>[] = [];
-  const policies: { readonly session: string; readonly policy: unknown }[] = [];
 
   const runs: {
     readonly session: string;
     readonly args: readonly string[];
     readonly env: Readonly<Record<string, string>>;
-    readonly policiesBefore: number;
   }[] = [];
 
   const failCommandReads = { remaining: 0 };
-  const failPolicy = { remaining: 0 };
   const failStop = { remaining: 0 };
   const failCreate = { remaining: 0 };
-  const holdPolicy = { remaining: 0 };
+  const failStart: FailedStart = { remaining: 0, status: 502 };
   const waits = { hold: false };
   const exits = new EventEmitter();
 
@@ -299,12 +288,6 @@ export function runnerSandboxApi() {
       const tagsRefused = sandboxTagsRefusal(asked.tags);
 
       if (tagsRefused !== undefined) return tagsRefused;
-      const mounted = drives.mountsSent(asked);
-
-      if (!drives.mountable(mounted)) {
-        return Response.json({ error: { code: "not_found" } }, { status: 404 });
-      }
-
       const source: string | undefined = asked.source?.snapshotId;
 
       if (source !== undefined && goneSnapshots.has(source)) {
@@ -318,7 +301,6 @@ export function runnerSandboxApi() {
         tags: asked.tags,
         image: asked.image,
         ...(source === undefined ? undefined : { sourceSnapshotId: source }),
-        ...(mounted === undefined ? undefined : { mounted }),
         deleted: false,
         createdAt: sandboxes.length + 1,
         timeout: asked.timeout,
@@ -343,9 +325,6 @@ export function runnerSandboxApi() {
       return Response.json(sandboxesListed(found.map(listed)));
     }
 
-    const onDrive = await drives.answer(path, method, body);
-
-    if (onDrive !== undefined) return onDrive;
     const named = /^\/api\/v2\/sandboxes\/([^/]+)$/u.exec(path);
 
     if (named !== null) {
@@ -484,25 +463,6 @@ export function runnerSandboxApi() {
       });
     }
 
-    if (rest === "network-policy" && holdPolicy.remaining > 0) {
-      holdPolicy.remaining -= 1;
-      assert.ok(init.signal, "a held update needs a caller that can give up");
-      await once(init.signal, "abort");
-      throw new Error("the caller gave up");
-    }
-
-    if (rest === "network-policy" && failPolicy.remaining > 0) {
-      failPolicy.remaining -= 1;
-
-      return Response.json({ error: { code: "bad_request" } }, { status: 400 });
-    }
-
-    if (rest === "network-policy") {
-      policies.push({ session: sessionId, policy: await body() });
-
-      return Response.json(sessionAnswered({ id: sessionId, status: "running" }));
-    }
-
     if (rest === "fs/write") {
       assert.equal(new Headers(init.headers).get("content-type"), "application/gzip");
 
@@ -537,7 +497,6 @@ export function runnerSandboxApi() {
           session: sessionId,
           args: asked.args,
           env: asked.env ?? {},
-          policiesBefore: policies.length,
         });
         const exitCode = hooks.runExit?.(asked.args) ?? 0;
 
@@ -549,7 +508,6 @@ export function runnerSandboxApi() {
         return commandRunStreamed({ id: id("cmd"), sessionId }, { exitCode, stdout, stderr: "" });
       }
 
-      assert.equal(asked.attachStdin, true);
       const asUser = asUserCommand(asked.command, asked.args, asked.env ?? {});
 
       const command: FakeCommand = {
@@ -564,11 +522,25 @@ export function runnerSandboxApi() {
         cwd: asUser?.cwd ?? asked.cwd,
         env: asUser?.env ?? asked.env,
         sudo: asked.sudo,
-        stdin: "",
         exitCode: null,
       };
 
       commands.push(command);
+
+      if (failStart.remaining > 0) {
+        failStart.remaining -= 1;
+
+        return Response.json(
+          { error: { code: "start_refused", message: "the command's start was refused" } },
+          {
+            status: failStart.status,
+            ...(failStart.retryAfter === undefined
+              ? undefined
+              : { headers: { "Retry-After": String(failStart.retryAfter) } }),
+          },
+        );
+      }
+
       await hooks.onStart?.(command);
 
       return Response.json(commandAnswered({ id: command.id, sessionId, exitCode: null }));
@@ -590,49 +562,6 @@ export function runnerSandboxApi() {
 
     if (commandCall[2] === "/logs") return commandLogsStreamed(command.stderr ?? "");
 
-    if (commandCall[2] === "/stdin") {
-      if (command.exitCode !== null) {
-        return Response.json(
-          { error: { code: "command_not_found_or_exited", message: "the command exited" } },
-          { status: 404 },
-        );
-      }
-
-      const asked = await body();
-
-      if (asked.data !== undefined && failStdin.remaining > 0) {
-        failStdin.remaining -= 1;
-
-        return Response.json(
-          { error: { code: "stdin_refused", message: "the command's stdin was refused" } },
-          {
-            status: failStdin.status,
-            ...(failStdin.retryAfter === undefined
-              ? undefined
-              : { headers: { "Retry-After": String(failStdin.retryAfter) } }),
-          },
-        );
-      }
-
-      if (asked.data !== undefined) {
-        command.policiesBeforeConfig ??= policies.length;
-        const bytes = Buffer.from(command.stdin, "utf8");
-        const data = Buffer.from(asked.data, "base64");
-        command.stdin = Buffer.concat([bytes.subarray(0, asked.offset), data]).toString("utf8");
-      }
-
-      return Response.json(
-        commandAnswered(
-          {
-            id: command.id,
-            sessionId,
-            exitCode: command.recorded === true ? command.exitCode : null,
-          },
-          Buffer.byteLength(command.stdin),
-        ),
-      );
-    }
-
     if (failCommandReads.remaining > 0) {
       failCommandReads.remaining -= 1;
 
@@ -642,34 +571,20 @@ export function runnerSandboxApi() {
     return commandRead(command, parsed, init, waits.hold, exits);
   };
 
-  const policyAtConfig = (command: FakeCommand | undefined) =>
-    command?.policiesBeforeConfig === undefined
-      ? undefined
-      : policies
-          .slice(0, command.policiesBeforeConfig)
-          .findLast((each) => each.session === command.sandboxSessionId)?.policy;
-
   return {
     layer: Layer.provideMerge(vercelSandboxOver(respond), fakeHttpClientLayer(respond)),
     respond,
-    policyAtConfig,
     sandboxes,
-    drives: drives.drives,
-    mountedAt: (sandbox: FakeSandbox | undefined, at: string) =>
-      drives.mountedAt(sandbox?.mounted, at),
     commands,
     snapshots,
     goneSnapshots,
     snapshotExpirations,
     uploads,
-    policies,
     runs,
-    failStdin,
+    failStart,
     failCommandReads,
-    failPolicy,
     failStop,
     failCreate,
-    holdPolicy,
     waits,
     exit,
     idleStop,
@@ -704,52 +619,54 @@ export const readGeminiConfig = (input: UnparsedWireValue): GeminiConfig =>
 
 export const readInputLine = (input: UnparsedWireValue): InputLine => decodeInputLine(input, WHOLE);
 
-function linesOf(command: FakeCommand | undefined): WireValue[] {
-  assert.ok(command !== undefined);
+const decodeConfigOption = Schema.decodeUnknownOption(RunnerConfigSchema);
 
-  return command.stdin
-    .split("\n")
-    .filter((text) => text !== "")
-    .map((text): WireValue => JSON.parse(text));
+function launchOf(command: LaunchedCommand): number {
+  const pull = command.env[RUNNER_ENV.LINES_URL];
+  assert.ok(pull !== undefined, "the runner was handed no lines to pull");
+
+  return Number(new URL(pull).searchParams.get(RUNNER_LINES.QUERY.LAUNCH));
 }
 
-export const launchLines = (command: FakeCommand | undefined) =>
+export const launchLines = (command: LaunchedCommand | undefined) =>
   Effect.gen(function* () {
     assert.ok(command?.agentId !== undefined);
-    const [first, ...stdin] = linesOf(command);
-    const config = readRunnerConfig(first);
     const db = yield* Database;
 
     const queued = yield* db
       .select({ text: runnerLine.text })
       .from(runnerLine)
-      .where(
-        and(eq(runnerLine.agentId, command.agentId), eq(runnerLine.launch, config.firstSequence)),
-      )
+      .where(and(eq(runnerLine.agentId, command.agentId), eq(runnerLine.launch, launchOf(command))))
       .orderBy(asc(runnerLine.seq));
 
-    return [first, ...stdin, ...queued.map((row): WireValue => JSON.parse(row.text))];
+    return queued.map((row): WireValue => JSON.parse(row.text));
   });
 
 export const launchRead = <Config>(
-  command: FakeCommand | undefined,
+  command: LaunchedCommand | undefined,
   readConfig: (input: UnparsedWireValue) => Config,
 ) =>
-  Effect.map(launchLines(command), ([config, ...lines]) => ({
-    config: readConfig(config),
-    lines: lines.map(readInputLine),
-  }));
+  Effect.map(launchLines(command), (lines) => {
+    const at = lines.findIndex((line) => Option.isSome(decodeConfigOption(line)));
+    assert.ok(at !== -1, "the launch was handed no config");
 
-type StdinRead<Config> = { readonly config: Config; readonly lines: readonly InputLine[] };
+    return {
+      config: readConfig(lines[at]),
+      lines: lines.filter((_, index) => index !== at).map(readInputLine),
+    };
+  });
 
-export function stdinRead<Config>(
-  command: FakeCommand | undefined,
+export const launchConfig = <Config>(
+  command: LaunchedCommand | undefined,
   readConfig: (input: UnparsedWireValue) => Config,
-): StdinRead<Config> {
-  const [config, ...lines] = linesOf(command);
+) => Effect.map(launchRead(command, readConfig), ({ config }) => config);
 
-  return { config: readConfig(config), lines: lines.map(readInputLine) };
-}
+export const pulledInputLines = (texts: readonly string[]): readonly InputLine[] =>
+  texts.flatMap((text) => {
+    const value: WireValue = JSON.parse(text);
+
+    return Option.isSome(decodeConfigOption(value)) ? [] : [readInputLine(value)];
+  });
 
 export const runnerTook = (agentId: string) =>
   Effect.gen(function* () {
@@ -779,51 +696,6 @@ export const runnerTook = (agentId: string) =>
       .where(and(eq(runnerLine.agentId, agentId), isNull(runnerLine.acceptedAt)));
   });
 
-type SentPolicy =
-  | string
-  | {
-      readonly allow: Readonly<
-        Record<
-          string,
-          readonly {
-            readonly match?: {
-              readonly headers?: readonly {
-                readonly key: { readonly exact: string };
-                readonly value: { readonly exact: string };
-              }[];
-            };
-            readonly transform: readonly { readonly headers: Readonly<Record<string, string>> }[];
-          }[]
-        >
-      >;
-    };
-
-function swappedBearer(
-  sent: SentPolicy | undefined,
-  host: string,
-  placeholder: string | undefined,
-): string | undefined {
-  if (sent === undefined || Predicate.isString(sent) || placeholder === undefined) return undefined;
-
-  const swap = (sent.allow[host] ?? []).find((rule) =>
-    (rule.match?.headers ?? []).some(
-      (header) =>
-        header.key.exact === "authorization" && header.value.exact === `Bearer ${placeholder}`,
-    ),
-  );
-
-  const set = swap?.transform[0]?.headers.authorization;
-
-  return set?.startsWith("Bearer ") ? set.slice("Bearer ".length) : undefined;
-}
-
-export function launchBearer(
-  api: ReturnType<typeof runnerSandboxApi>,
-  command: FakeCommand | undefined,
-  host: string,
-): string | undefined {
-  // SAFETY: the policy is the body the API was sent, Vercel's network policy as the adapter spells it.
-  const sent = api.policyAtConfig(command) as SentPolicy | undefined;
-
-  return swappedBearer(sent, host, command?.env[RUNNER_ENV.BEARER]);
+export function launchBearer(command: FakeCommand | undefined): string | undefined {
+  return command?.env[RUNNER_ENV.BEARER];
 }

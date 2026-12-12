@@ -36,7 +36,7 @@ import { viewChoicesProcedures } from "./view-choices-procedures.js";
 
 export interface AccountProcedureSeams
   extends AccountPreferenceSeams,
-    Pick<ProviderKeysProcedureSeams, "agentImageReference"> {
+    Pick<ProviderKeysProcedureSeams, "agentBase"> {
   resolveUserId: UserIdResolver;
   readAccess: (userId: string) => AccountSeamEffect<AccountAccessRow>;
 }

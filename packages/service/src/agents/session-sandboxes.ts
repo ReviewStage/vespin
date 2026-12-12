@@ -10,18 +10,16 @@ import {
   settleAgentSandboxRelease,
   settleDeletedHostSandboxReleases,
 } from "@repo/database/models/agent-sandboxes";
+import {
+  forgetSessionSnapshot,
+  instanceSnapshotOf,
+} from "@repo/database/models/agent-session-sandboxes";
 import type { Agent } from "@repo/database/models/agent-store";
 import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import {
-  deletedFilledDrive,
-  isSandboxError,
-  Sandbox,
-  type SandboxError,
-  type SandboxService,
-} from "@repo/sandbox";
+import { isSandboxError, Sandbox, type SandboxError, type SandboxService } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Array as Arr,
@@ -48,8 +46,14 @@ const ARCHIVE_DELETE = {
   CONCURRENCY: 5,
 } as const;
 
+export interface SessionSandbox {
+  readonly sessionId: string;
+  readonly instanceId: string | undefined;
+  readonly savedAs?: string | undefined;
+}
+
 export interface SessionSandboxesService {
-  readonly deleteFor: (sessionId: string) => Effect.Effect<number, SandboxError>;
+  readonly deleteFor: (session: SessionSandbox) => Effect.Effect<number, SandboxError>;
 }
 
 export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionSandboxesService>()(
@@ -58,13 +62,19 @@ export class SessionSandboxes extends Context.Service<SessionSandboxes, SessionS
 
 function sessionSandboxesOver(api: SandboxService): SessionSandboxesService {
   return {
-    deleteFor: (sessionId) =>
+    deleteFor: ({ sessionId, instanceId, savedAs }) =>
       Effect.gen(function* () {
-        const sandboxes = yield* api.listTagged(SESSION_TAG, sessionId);
+        const tagged = (yield* api.listTagged(SESSION_TAG, sessionId)).map(
+          (sandbox) => sandbox.name,
+        );
 
-        for (const sandbox of sandboxes) yield* api.delete(sandbox.name);
+        const names = new Set(instanceId === undefined ? tagged : [instanceId, ...tagged]);
 
-        return sandboxes.length;
+        for (const name of names) yield* api.delete(name);
+
+        if (savedAs !== undefined) yield* api.deleteSnapshot(savedAs);
+
+        return names.size;
       }),
   };
 }
@@ -103,13 +113,43 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
+export interface WorkspaceSeedLeft {
+  readonly builder: string;
+  readonly snapshotId: string | undefined;
+}
+
+const seedPartDeleted = <E extends { readonly _tag: string }, R>(
+  deleted: Effect.Effect<void, E, R>,
+) =>
+  deleted.pipe(
+    Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `a deleted workspace's seed was not deleted: ${describeDeleteFailure(failure)}`,
+      ),
+    ),
+  );
+
+const seedDeleted = (seed: WorkspaceSeedLeft) =>
+  Effect.flatMap(Sandbox, (sandbox) =>
+    Effect.all(
+      [
+        seedPartDeleted(sandbox.delete(seed.builder)),
+        seed.snapshotId === undefined
+          ? Effect.void
+          : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
+      ],
+      { concurrency: 2, discard: true },
+    ),
+  );
+
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
-  sessionIds: readonly string[],
-  drives: readonly string[],
+  sessions: readonly SessionSandbox[],
+  seed: WorkspaceSeedLeft,
 ) {
-  const deleteSession = (sessionId: string) =>
-    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(sessionId)).pipe(
+  const deleteSession = (session: SessionSandbox) =>
+    SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)).pipe(
       Effect.provide(reach.sessionSandboxes),
       Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
       Effect.catch((failure) =>
@@ -119,27 +159,16 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
       ),
     );
 
-  const deleteDrive = (name: string) =>
-    deletedFilledDrive({ name, drive: name }).pipe(
-      Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
-      Effect.catch((failure) =>
-        Effect.logWarning(
-          `a deleted workspace's drive was not deleted: ${describeDeleteFailure(failure)}`,
-        ),
-      ),
-    );
+  const deleteSeed = seedDeleted(seed);
 
   yield* reach.keepAwake(
     Effect.all(
       [
-        Effect.forEach(sessionIds, deleteSession, {
+        Effect.forEach(sessions, deleteSession, {
           concurrency: ARCHIVE_DELETE.CONCURRENCY,
           discard: true,
         }),
-        Effect.forEach(drives, deleteDrive, {
-          concurrency: ARCHIVE_DELETE.CONCURRENCY,
-          discard: true,
-        }),
+        deleteSeed,
       ],
       { concurrency: 2, discard: true },
     ),
@@ -219,9 +248,15 @@ const releasedHolding = (sandboxName: string) =>
       return SANDBOX_RELEASE_OUTCOME.USED_SINCE;
     }
 
-    yield* (yield* Sandbox)
-      .delete(sandboxName)
-      .pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+    const api = yield* Sandbox;
+    yield* api.delete(sandboxName).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT));
+    const saved = yield* instanceSnapshotOf(row.value.agentId, sandboxName);
+
+    if (Option.isSome(saved)) {
+      yield* api.deleteSnapshot(saved.value.snapshotId);
+      yield* forgetSessionSnapshot(saved.value.sessionId, saved.value.snapshotId);
+    }
+
     yield* settleAgentSandboxRelease(sandboxName, AGENT_SANDBOX_STATE.RELEASED);
 
     return SANDBOX_RELEASE_OUTCOME.RELEASED;

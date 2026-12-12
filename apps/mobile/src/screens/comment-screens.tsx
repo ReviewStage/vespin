@@ -198,11 +198,13 @@ function copyThreadLink(link: string): void {
 }
 
 function fieldHead(pictures: CommentReply["pictures"], note: string | undefined) {
-  if (pictures.attached.length === 0 && note === undefined) return undefined;
+  const shown = [...pictures.attached, ...pictures.pending];
+
+  if (shown.length === 0 && note === undefined) return undefined;
 
   return (
     <>
-      <AttachedPictures pictures={pictures.attached} onDetach={pictures.detach} />
+      <AttachedPictures pictures={shown} onDetach={pictures.detach} />
       {note === undefined ? null : <AskNote words={note} />}
     </>
   );

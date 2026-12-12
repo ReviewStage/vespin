@@ -877,7 +877,7 @@ describe("the account's local database", () => {
     retiring: () => void,
   ) =>
     Layer.build(
-      hostStandingLayer.pipe(
+      hostStandingBesideOpeningLayer.pipe(
         Layer.provideMerge(hostAssemblyLayer([])),
         Layer.provide(
           Layer.mergeAll(
@@ -893,20 +893,26 @@ describe("the account's local database", () => {
   it.effect("tidies the kept store at a relaunch only once the kept task list stood", () =>
     Effect.gen(function* () {
       const stateRoot = yield* temporaryDirectoryScoped("host-local-database-");
-      let retired = 0;
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          let listed = false;
+          const listed = yield* Deferred.make<void>();
+          const retired = yield* Deferred.make<void>();
 
           const built = yield* keptLaunch(stateRoot, listedService(true), () => {
-            retired += 1;
+            Deferred.doneUnsafe(retired, Effect.void);
           });
 
           Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
-            listed ||= JSON.stringify(payload).includes(ACME_TASK.id);
+            if (JSON.stringify(payload).includes(ACME_TASK.id)) {
+              Deferred.doneUnsafe(listed, Effect.void);
+            }
           });
-          yield* settled(() => listed && retired > 0);
+          const opening = Context.get(built, HostOpeningTag);
+          yield* opening.begin;
+          yield* opening.opened;
+          yield* Deferred.await(listed);
+          yield* Deferred.await(retired);
         }),
       );
 
@@ -914,16 +920,21 @@ describe("the account's local database", () => {
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          let listStatus: unknown;
+          let listStood = false;
+          const retired = yield* Deferred.make<void>();
 
-          const built = yield* keptLaunch(stateRoot, listedService(false), () =>
-            stood.push(listStatus === TASKS_READ.READY),
-          );
+          const built = yield* keptLaunch(stateRoot, listedService(false), () => {
+            stood.push(listStood);
+            Deferred.doneUnsafe(retired, Effect.void);
+          });
 
           Context.get(built, HostAssemblyTag).gateway.on(GATEWAY_EVENT.TASKS_CHANGED, (payload) => {
-            if (isRecord(payload)) listStatus = payload.listStatus;
+            listStood ||= isRecord(payload) && payload.listStatus === TASKS_READ.READY;
           });
-          yield* settled(() => stood.length > 0);
+          const opening = Context.get(built, HostOpeningTag);
+          yield* opening.begin;
+          yield* opening.opened;
+          yield* Deferred.await(retired);
         }),
       );
 

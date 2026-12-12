@@ -1,5 +1,6 @@
+import type { DatabaseServices } from "@repo/database/core/query";
 import { SANDBOX_STATUS, Sandbox, type SandboxRunning, type SandboxService } from "@repo/sandbox";
-import { Data, Duration, Effect, Match, Predicate, Schedule } from "effect";
+import { type Context, Data, Duration, Effect, Match, Predicate, Schedule } from "effect";
 import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 
@@ -44,21 +45,28 @@ export function runningAgentSandbox(
   api: SandboxService,
   image: AgentImageService,
   sessionId: string,
+  context: Context.Context<DatabaseServices>,
 ): Effect.Effect<SandboxRunning, AgentSandboxUnreachable> {
+  const sandboxOf = Effect.provideContext(agentSandboxOf(api, sessionId), context);
+
   const reopened = Effect.gen(function* () {
-    const sandbox = yield* agentSandboxOf(api, sessionId);
+    const sandbox = yield* sandboxOf;
 
     if (sandbox === undefined) return yield* unreachable(SANDBOX_UNREACHABLE.NOT_OPENED);
 
     const opened = yield* Effect.flatMap(reopenedOf(sessionId, sandbox), (of) =>
       openAgentSandboxPromptly(of),
-    ).pipe(Effect.provideService(AgentImage, image), Effect.provideService(Sandbox, api));
+    ).pipe(
+      Effect.provideService(AgentImage, image),
+      Effect.provideService(Sandbox, api),
+      Effect.provideContext(context),
+    );
 
     return opened.sandbox;
   });
 
   return Effect.gen(function* () {
-    const sandbox = yield* agentSandboxOf(api, sessionId).pipe(Effect.mapError(sandboxUnavailable));
+    const sandbox = yield* sandboxOf.pipe(Effect.mapError(sandboxUnavailable));
 
     if (sandbox === undefined) return yield* unreachable(SANDBOX_UNREACHABLE.NOT_OPENED);
 

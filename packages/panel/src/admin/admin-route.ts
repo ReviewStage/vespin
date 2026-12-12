@@ -6,7 +6,6 @@ import {
   useWindowPlaceAt,
   useWindowPlaceNow,
   type WindowPlace,
-  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "../places/routed-places.js";
 import { ADMIN_TAB, type AdminView, adminLinkFields, adminViewOfLink } from "./routing.js";
 

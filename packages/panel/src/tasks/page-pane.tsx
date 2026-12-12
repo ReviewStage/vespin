@@ -140,6 +140,7 @@ import {
   type PageReviewControl,
   usePageReview,
 } from "./page-review.js";
+import { PAGE_SANDBOX } from "./page-sandbox.js";
 import { PAGE_ROOM, usePageTheme } from "./page-theme.js";
 import { usePageZoom } from "./page-zoom.js";
 import { pageSourceQueryOptions, pageSourcesKey } from "./repository-reads.js";
@@ -148,8 +149,6 @@ import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from ".
 import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
 const PAGE_SURFACES = [SURFACE_KIND.PAGE] as const;
-
-export const PAGE_SANDBOX = "allow-scripts";
 
 const PAGE_VIEW = {
   PAGE: "page",

@@ -1,9 +1,4 @@
 import { CLOUD_SCRIPT_WORDS, scriptLastRunWords } from "@repo/features/cloud-environment-words";
-import {
-  CLOUD_SETUP_ASK,
-  CLOUD_SETUP_ASK_WORDS,
-  cloudSetupAskOf,
-} from "@repo/features/cloud-setup-brief";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { knownTaskSectionIcon, type TaskSectionIcon } from "@repo/features/task-section-wire";
@@ -31,6 +26,7 @@ import {
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
+  type ButtonVariant,
   CONFIRM_LOSS,
   CodeEditor,
   CodePreview,
@@ -45,6 +41,7 @@ import {
   PlayIcon,
   PlusIcon,
   POPOVER_ALIGN,
+  type PopoverAlign,
   RenamableName,
   RepositoryPicture,
   SETTINGS_ORDER_HANDLE,
@@ -88,6 +85,7 @@ import type { SettingsSearchInput } from "../settings-search.js";
 import { useRepositoryMenu } from "../tasks/repository-chip.js";
 import { useRepositoriesIn } from "../tasks/task-repository-menus.js";
 import { useOpenPlace } from "../tasks/use-open-link.js";
+import { CLOUD_SETUP_ASK, CLOUD_SETUP_ASK_WORDS, cloudSetupAskOf } from "./cloud-setup-brief.js";
 import { ReadFailed, replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
 import { SECTION, settingsSectionDrawn, settingsSectionHead } from "./settings-sections.js";
@@ -399,11 +397,11 @@ function AddRepositoryButton({
 }: {
   workspaceId: string;
   label: string;
-  variant?: (typeof BUTTON_VARIANT)[keyof typeof BUTTON_VARIANT];
+  variant?: ButtonVariant;
   icon?: React.JSX.Element | null;
   taken: readonly string[];
   disabled?: boolean;
-  align?: (typeof POPOVER_ALIGN)[keyof typeof POPOVER_ALIGN];
+  align?: PopoverAlign;
   onPick: (repository: string) => void;
 }): React.JSX.Element {
   const chooser = useRepositoriesIn()(workspaceId);

@@ -2671,7 +2671,14 @@ function useManagerPreviewFacts(agent: ListedAgent, name: string) {
 export const MANAGER_ROW_AMONG = {
   MANAGERS: "managers",
   OTHERS: "others",
+  DMS: "dms",
 } as const;
+
+function amongBadged(among: ManagerRowAmong, agent: ListedAgent): boolean {
+  if (among === MANAGER_ROW_AMONG.DMS) return !isChiefOfStaff(agent);
+
+  return among === MANAGER_ROW_AMONG.OTHERS;
+}
 
 export type ManagerRowAmong = (typeof MANAGER_ROW_AMONG)[keyof typeof MANAGER_ROW_AMONG];
 
@@ -2701,7 +2708,7 @@ export function ManagerTaskRow({
       name={name}
       agent={{
         kind: KIND_BADGE.MANAGER,
-        badged: among === MANAGER_ROW_AMONG.OTHERS,
+        badged: amongBadged(among, agent),
         face,
         working: state === GLYPH_STATE.WORKING,
       }}
@@ -2737,32 +2744,31 @@ export type AgentListLine = {
 export function AgentListRow({
   line,
   asking,
+  among = MANAGER_ROW_AMONG.MANAGERS,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
+  readonly among?: ManagerRowAmong | undefined;
 }) {
   const { agent } = line;
 
   if (isPendingManager(agent)) return <PendingManagerRow agent={agent} />;
 
   return agent.kind === AGENT_KIND.MANAGER && agent.face !== undefined ? (
-    <ManagerTaskRow
-      agent={agent}
-      asking={asking}
-      among={MANAGER_ROW_AMONG.MANAGERS}
-      unread={line.unread}
-    />
+    <ManagerTaskRow agent={agent} asking={asking} among={among} unread={line.unread} />
   ) : (
-    <AgentLineRow line={line} asking={asking} />
+    <AgentLineRow line={line} asking={asking} among={among} />
   );
 }
 
 function AgentLineRow({
   line,
   asking,
+  among,
 }: {
   readonly line: AgentListLine;
   readonly asking: AgentAsking;
+  readonly among: ManagerRowAmong;
 }) {
   const { agent, needsYou, unread } = line;
   const name = agentName(agent);
@@ -2777,7 +2783,7 @@ function AgentLineRow({
       name={name}
       agent={{
         kind: KIND_BADGE.AGENT,
-        badged: false,
+        badged: among === MANAGER_ROW_AMONG.DMS,
         harness,
         working: state === GLYPH_STATE.WORKING,
       }}

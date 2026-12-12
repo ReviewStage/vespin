@@ -68,6 +68,7 @@ export function useComposerPills(
     readonly pictures: Pick<AttachedPictures, "attached" | "detach"> &
       Partial<Pick<AttachedPictures, "pending">>;
     readonly keptFiles?: ReadonlySet<string> | undefined;
+    readonly keptThumbnails?: ReadonlyMap<string, string> | undefined;
   },
   place: Parameters<typeof useComposerMentions>[0],
   skills: TasksSkillsParams | undefined,
@@ -81,6 +82,7 @@ export function useComposerPills(
     field.pictures,
     field.keptFiles,
     onBlur,
+    field.keptThumbnails,
   );
 
   const offered = useSkillOffer(

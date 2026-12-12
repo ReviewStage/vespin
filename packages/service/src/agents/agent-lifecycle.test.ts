@@ -7,23 +7,25 @@ import {
   recordAgentSandboxBeat,
 } from "@repo/database/models/agent-sandbox-holds";
 import { recordAgentSandboxOpen } from "@repo/database/models/agent-sandboxes";
+import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
+import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
 import { Sandbox } from "@repo/sandbox";
+import { MEMORY_PROVIDER } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpClient } from "effect/http";
 import { warmedAgent } from "./agent-lifecycle.js";
-import { agentSandboxName } from "./agent-sandbox-open.js";
 
 const BEAT_AT = new Date("2026-12-10T05:00:00Z");
 
 const UNREACHED = Layer.mergeAll(
-  Layer.mock(Sandbox)({}),
+  Layer.mock(Sandbox)({ provider: MEMORY_PROVIDER }),
   Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make(() => Effect.die("unreached")),
@@ -38,7 +40,11 @@ it.layer(getTestDB())("warming an agent", (it) => {
       yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
       const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
       const sessionId = randomUUID();
-      const sandboxName = agentSandboxName(sessionId);
+      const sandboxName = `agent-sandbox-${sessionId}`;
+      yield* adoptedSessionSandbox(
+        { sessionId, agentId, recordedAt: BEAT_AT },
+        { provider: SANDBOX_PROVIDER.VERCEL, instanceId: sandboxName },
+      );
 
       const [row] = yield* db
         .select({ conversationId: agentTable.conversationId })

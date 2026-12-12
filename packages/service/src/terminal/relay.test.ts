@@ -82,12 +82,14 @@ function world(options: {
     share: () => Effect.die("the relay shares nothing"),
     unshare: () => Effect.die("the relay shares nothing"),
     preview: () => Effect.die("the relay previews nothing"),
+    revivePreview: () => Effect.die("the relay previews nothing"),
     shared: () => Effect.die("the relay shares nothing"),
     start: () => Effect.die("the relay starts nothing"),
     rename: () => Effect.die("the relay renames nothing"),
     kill: () => Effect.die("the relay kills nothing"),
     run: () => Effect.die("the relay runs no run action"),
     stop: () => Effect.die("the relay stops no run action"),
+    output: () => Effect.die("the relay reads no run action's output"),
     resume: () =>
       Effect.sync(() => {
         asked.resumed += 1;

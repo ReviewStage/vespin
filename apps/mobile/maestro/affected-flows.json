@@ -29,7 +29,7 @@
       { "name": "iPhone 18 Pro@27.2" },
       {
         "name": "iPhone Duo@27.2",
-        "flows": ["duo-", "tasks-search-open", "sender", "description-edit"],
+        "flows": ["duo-", "dms", "tasks-search-open", "sender", "description-edit"],
         "paths": [
           "apps/mobile/maestro/accessibility-ax3.yaml",
           "apps/mobile/maestro/agent.yaml",
@@ -40,6 +40,7 @@
           "apps/mobile/maestro/automations.yaml",
           "apps/mobile/maestro/compose.yaml",
           "apps/mobile/maestro/description-comment.yaml",
+          "apps/mobile/maestro/dms.yaml",
           "apps/mobile/maestro/failure-notice.yaml",
           "apps/mobile/maestro/feedback.yaml",
           "apps/mobile/maestro/following.yaml",
@@ -70,6 +71,7 @@
           "apps/mobile/maestro/tasks-view.yaml",
           "apps/mobile/scripts/simulator-screenshots.sh",
           "apps/mobile/src/app/(app)/(tabs)/_layout.tsx",
+          "apps/mobile/src/screens/dms-screens.tsx",
           "apps/mobile/src/settings-button.tsx",
           "apps/mobile/src/stack-bar-menu.tsx",
           "apps/mobile/src/tasks/use-inline-description.ts",
@@ -602,12 +604,23 @@
       ],
       "flows": [
         "agent",
+        "agent-turn-files",
         "agent-description",
         "transcript-open",
         "transcript-switch",
         "manager-chat-gap",
         "manager-thread-apart",
         "link-same-route"
+      ]
+    },
+    {
+      "paths": ["packages/ui-native/src/chat-bubble.tsx"],
+      "flows": [
+        "agent",
+        "agent-not-delivered",
+        "agent-steered",
+        "agent-description",
+        "transcript-open"
       ]
     },
     {
@@ -714,10 +727,11 @@
         "apps/mobile/src/screens/dms-screens.tsx",
         "apps/mobile/src/agents/use-dms.ts",
         "apps/mobile/src/sidebar-folds.ts",
+        "packages/features/src/dms-model.ts",
         "packages/features/src/sidebar-agents-model.ts",
         "packages/ui-native/src/agent-tree.tsx"
       ],
-      "flows": ["managers", "ipad-sidebar", "large-titles"]
+      "flows": ["dms", "managers", "ipad-sidebar", "large-titles"]
     },
     {
       "paths": [
@@ -852,9 +866,20 @@
         "packages/ui-native/src/pull-request-",
         "packages/ui-native/src/review-sheet.tsx",
         "packages/host/src/fixture-pull-requests.ts",
-        "packages/ui-native/src/changed-file-row.tsx"
+        "packages/ui-native/src/changed-file-row.tsx",
+        "apps/mobile/src/screens/changed-file-screen.tsx"
       ],
-      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file"]
+      "flows": ["pull-request", "pull-request-files", "dms-pull-request-file", "agent-turn-files"]
+    },
+    {
+      "paths": [
+        "apps/mobile/src/agents/use-turn-changes.ts",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/agents/[id]/turn/",
+        "apps/mobile/src/screens/turn-changes-screens.tsx",
+        "packages/features/src/turn-lines.ts",
+        "packages/ui-native/src/turn-files-line.tsx"
+      ],
+      "flows": ["agent-turn-files"]
     },
     {
       "paths": ["apps/mobile/src/host/fixture-host.ts"],

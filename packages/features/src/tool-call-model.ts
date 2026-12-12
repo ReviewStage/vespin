@@ -1,5 +1,5 @@
 import { parseMcpToolName } from "@repo/agent-runner/protocol";
-import { isRecord, isWireNumber, isWireString, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, isWireNumber, isWireString, type WireValue } from "@repo/wire";
 import { Option, Predicate, Schema } from "effect";
 import {
   AGENT_TOOL,
@@ -263,8 +263,7 @@ export function computerPermissionsMissing(
   if (!computerCallRefused(output) || !isRecord(output)) return undefined;
   const listed = output.missingPermissions;
 
-  const permissions =
-    listed !== undefined && isWireArray(listed) ? listed.filter(isComputerPermission) : [];
+  const permissions = isWireArray(listed) ? listed.filter(isComputerPermission) : [];
 
   const reason = stringAt(output, "reason");
 
@@ -284,7 +283,7 @@ export function machineRefusalOf(output: WireValue | undefined): MachineRefusal 
   const { why, others } = output;
 
   if (!isMachineUnreached(why)) return undefined;
-  const listed = others !== undefined && isWireArray(others) ? others : [];
+  const listed = isWireArray(others) ? others : [];
 
   return {
     why,
@@ -384,15 +383,11 @@ function filesAt(input: WireValue | undefined): readonly string[] {
 }
 
 function shownPaths(input: WireValue | undefined): string {
-  const images = isRecord(input) && Array.isArray(input.images) ? input.images : [];
+  const images = isRecord(input) && isWireArray(input.images) ? input.images : [];
 
   return images
     .flatMap((image) => (isRecord(image) && isWireString(image.path) ? [image.path] : []))
     .join(", ");
-}
-
-function isWireArray(value: WireValue): value is readonly WireValue[] {
-  return Array.isArray(value);
 }
 
 function commandOutput(output: WireValue): ToolBlock {
@@ -419,9 +414,9 @@ const MACHINE_COMMAND_NOT_RUN = "not-run";
 const BROWSER_NOT_RUN = "not-run";
 
 function browserActions(input: WireValue | undefined): readonly string[] {
-  const actions = isRecord(input) && Array.isArray(input.actions) ? input.actions : [];
+  const actions = isRecord(input) && isWireArray(input.actions) ? input.actions : [];
 
-  return actions.flatMap((action: WireValue) => {
+  return actions.flatMap((action) => {
     const name = stringAt(action, "action");
 
     return name === undefined ? [] : [name];
@@ -432,7 +427,7 @@ function browserTabName(
   input: WireValue | undefined,
   output: WireValue | undefined,
 ): string | undefined {
-  const tabs = isRecord(output) && Array.isArray(output.tabs) ? output.tabs : [];
+  const tabs = isRecord(output) && isWireArray(output.tabs) ? output.tabs : [];
   const last: WireValue | undefined = tabs.at(-1);
   const title = stringAt(last, "title")?.trim();
 
@@ -442,8 +437,8 @@ function browserTabName(
   if (shown !== undefined && shown !== "") return pageName(shown);
 
   if (output !== undefined) return undefined;
-  const actions = isRecord(input) && Array.isArray(input.actions) ? input.actions : [];
-  const opened = actions.flatMap((action: WireValue) => stringAt(action, "url") ?? []).at(-1);
+  const actions = isRecord(input) && isWireArray(input.actions) ? input.actions : [];
+  const opened = actions.flatMap((action) => stringAt(action, "url") ?? []).at(-1);
 
   return opened === undefined ? undefined : pageName(opened);
 }
@@ -497,7 +492,7 @@ function computerOutput(output: WireValue): ToolBlock {
 function patchOutput(output: WireValue): ToolBlock {
   const files = isRecord(output) ? output.files : undefined;
 
-  if (files === undefined || !isWireArray(files)) return jsonBlock(output);
+  if (!isWireArray(files)) return jsonBlock(output);
 
   const lines = files.flatMap((file) => {
     const operation = stringAt(file, "operation");
@@ -508,7 +503,7 @@ function patchOutput(output: WireValue): ToolBlock {
 
   const diagnostics = isRecord(output) ? output.diagnostics : undefined;
 
-  if (diagnostics !== undefined && isWireArray(diagnostics)) {
+  if (isWireArray(diagnostics)) {
     for (const diagnostic of diagnostics) lines.push(asJson(diagnostic));
   }
 
@@ -550,9 +545,9 @@ function noteKind(note: WireValue): string {
 function descriptionEditSummary(input: WireValue | undefined): string {
   const notes = isRecord(input) ? input.notes : undefined;
 
-  if (notes === undefined || !isWireArray(notes)) return "";
+  if (!isWireArray(notes)) return "";
   const pictured = isRecord(input) ? input.pictures : undefined;
-  const pictures = pictured !== undefined && isWireArray(pictured) ? pictured.length : 0;
+  const pictures = isWireArray(pictured) ? pictured.length : 0;
 
   return Object.entries(NOTE_VERB)
     .flatMap(([kind, verb]) => {
@@ -725,7 +720,7 @@ function threadPostLines(post: InboxThreadPostRead): string {
 }
 
 function replyLines(input: WireValue | undefined): string {
-  const images = isRecord(input) && Array.isArray(input.images) ? input.images : [];
+  const images = isRecord(input) && isWireArray(input.images) ? input.images : [];
 
   const paths = images.flatMap((image) => {
     const path = stringAt(image, "path");
@@ -1272,7 +1267,7 @@ function memoryRefusal(output: WireValue | undefined): string | undefined {
 function recalledMemories(output: WireValue | undefined): readonly string[] | undefined {
   const memories = isRecord(output) ? output.memories : undefined;
 
-  if (memories === undefined || !isWireArray(memories)) return undefined;
+  if (!isWireArray(memories)) return undefined;
 
   return memories.flatMap((memory) => stringAt(memory, "text") ?? []);
 }
@@ -1796,8 +1791,7 @@ function namedThread(call: TargetedCall): ToolTarget {
   if (key === undefined || key === "") return INBOX_TARGET;
   const answered = isRecord(call.output) ? call.output.thread : undefined;
 
-  const threads =
-    isRecord(call.output) && Array.isArray(call.output.inbox) ? call.output.inbox : [];
+  const threads = isRecord(call.output) && isWireArray(call.output.inbox) ? call.output.inbox : [];
 
   const item = stringAt(
     stringAt(answered, "key") === key

@@ -17,7 +17,6 @@ import {
 } from "@repo/ui/tab-strip-model";
 import { absurd, Option, Schema } from "effect";
 import { useCallback, useEffect, useMemo, useState } from "react";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { stripTabKept, stripTabStays } from "./strip-tab-kinds.js";
 import { MAIN_TAB } from "./task-tab-model.js";
 

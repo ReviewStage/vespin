@@ -3,7 +3,7 @@ import { Clock, Effect, Layer } from "effect";
 import type { AccountSourceHost } from "./account-source.js";
 import { AccountSource } from "./effect/seams.js";
 
-export interface IssuedToken {
+interface IssuedToken {
   readonly token: string;
   readonly expiresAt: number;
 }

@@ -26,7 +26,6 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt, timestamptz, updatedAt } from "./_helpers.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { agentTable, type StoredArchive } from "./agent.js";
 import { organization, user } from "./auth.js";
 

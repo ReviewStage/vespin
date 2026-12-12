@@ -552,7 +552,7 @@ export function SidebarColumn({ view }: { readonly view: ReactNode }) {
   const colors = useColors();
 
   return (
-    <Host style={{ flex: 1 }} modifiers={[tint(colors.SELECTION_FILL)]}>
+    <Host style={{ flex: 1 }} modifiers={[tint(colors.TEXT)]}>
       {view}
     </Host>
   );

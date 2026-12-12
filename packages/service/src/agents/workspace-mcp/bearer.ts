@@ -12,7 +12,7 @@ import {
 } from "../../http/http-effect.js";
 import type { AdmittedConversation } from "../sessions/admitted-conversation.js";
 
-export const BEARER_PREFIX = "Bearer ";
+const BEARER_PREFIX = "Bearer ";
 
 const RUNNER_LAUNCH_PARAM = "runnerLaunch";
 

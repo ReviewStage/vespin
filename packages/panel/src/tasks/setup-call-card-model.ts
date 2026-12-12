@@ -3,8 +3,11 @@ import {
   type LooseTaskSectionIcon,
   looseTaskSectionIconSchema,
 } from "@repo/features/task-section-wire";
-import { SETUP_SCRIPT_TARGET } from "@repo/features/workspace-sandbox-setup-wire";
-import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
+import {
+  SETUP_SCRIPT_TARGET,
+  type SetupScriptTarget,
+} from "@repo/features/workspace-sandbox-setup-wire";
+import { isRecord, isWireArray, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 import { Array as Arr, Option, Schema } from "effect";
 
 export const SETUP_CARD_KIND = {
@@ -19,8 +22,6 @@ export const RUN_ACTION_CHANGE = {
 } as const;
 
 export type RunActionChange = (typeof RUN_ACTION_CHANGE)[keyof typeof RUN_ACTION_CHANGE];
-
-type SetupScriptTarget = (typeof SETUP_SCRIPT_TARGET)[keyof typeof SETUP_SCRIPT_TARGET];
 
 interface SetupRefusal {
   readonly line: string;
@@ -149,12 +150,10 @@ function listedAction(output: WireValue | undefined): WireRecord | undefined {
   const actionId = stringAt(output, "actionId");
   const lists = isRecord(output) ? output.runActions : undefined;
 
-  if (actionId === undefined || !Array.isArray(lists)) return undefined;
+  if (actionId === undefined || !isWireArray(lists)) return undefined;
 
   return Arr.findFirst(
-    lists.flatMap((list: WireValue) =>
-      isRecord(list) && Array.isArray(list.actions) ? list.actions : [],
-    ),
+    lists.flatMap((list) => (isRecord(list) && isWireArray(list.actions) ? list.actions : [])),
     (action: WireValue): action is WireRecord =>
       isRecord(action) && stringAt(action, "id") === actionId,
   ).pipe(Option.getOrUndefined);

@@ -22,22 +22,19 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { Clock, Context, DateTime, Duration, Effect, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
+import type { RepositoryCredential } from "./github-credential.js";
 import { HostSandbox } from "./machine/host-sandbox.js";
-import {
-  firewallSessionOf,
-  handoverWarned,
-  WORKSPACE_TO_AGENT,
-} from "./machine/sandbox-checkout.js";
+import { handoverWarned, WORKSPACE_TO_AGENT } from "./machine/sandbox-checkout.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
+  copyCredentialsWritten,
   copyProgress,
   type RepositoryCopy,
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-import { sandboxFirewall } from "./sandbox-firewall.js";
 import {
   type ConnectedRepository,
   connectedRepositories,
@@ -280,28 +277,20 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   } satisfies SeedBuilder;
 });
 
-const credentialsWritten = (builder: SeedBuilder, repositories: readonly ConnectedRepository[]) =>
-  Effect.gen(function* () {
-    const { reached, unreached } = yield* credentialsOf(builder.organizationId, repositories);
-    yield* sandboxFirewall(yield* Sandbox).write(
-      firewallSessionOf(runningOf(builder), builder.userId),
-      {
-        clones: reached.map(({ token }) => ({
-          token: token.bearer.token,
-          fullName: token.repository.fullName,
-          access: token.access,
-        })),
-      },
-    );
-
-    return { reached, unreached };
-  });
+const cloneCredentials = (
+  reached: Effect.Success<ReturnType<typeof credentialsOf>>["reached"],
+): readonly RepositoryCredential[] =>
+  reached.map(({ token }) => ({
+    token: token.bearer.token,
+    fullName: token.repository.fullName,
+    access: token.access,
+  }));
 
 export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (builder: SeedBuilder) {
   yield* keptUp(builder);
 
   if (builder.missing.length === 0) return null;
-  const { reached, unreached } = yield* credentialsWritten(builder, builder.missing);
+  const { reached, unreached } = yield* credentialsOf(builder.organizationId, builder.missing);
 
   yield* failuresRecorded(
     builder,
@@ -328,6 +317,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
     runningOf(builder),
     builder.mark,
     copies,
+    cloneCredentials(reached),
     COPY_HELD.REFRESH,
     REPOSITORY_SANDBOX_CONTRACT.PATH.SEED,
   );
@@ -366,7 +356,10 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
   const now = (yield* DateTime.nowAsDate).getTime();
   const renewed = now - round.credentialsAt >= Duration.toMillis(HOST_SEED.RENEW_AFTER);
 
-  if (renewed) yield* credentialsWritten(builder, round.copies);
+  if (renewed) {
+    const { reached } = yield* credentialsOf(builder.organizationId, round.copies);
+    yield* copyCredentialsWritten(api, runningOf(builder), round.run, cloneCredentials(reached));
+  }
 
   const progress = yield* copyProgress(api, runningOf(builder), round.run);
   const copying = new Set(round.copies.map((copy) => copy.folder));
@@ -464,12 +457,6 @@ export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(function* (
 
   const landed = round?.landed ?? [];
   const up = UP_STATUSES.has(standing.status) && standing.running === builder.running;
-
-  if (up) {
-    yield* sandboxFirewall(api)
-      .write(firewallSessionOf(runningOf(builder), builder.userId), {})
-      .pipe(Effect.ignore);
-  }
 
   const kept =
     up && round?.unfinished !== true && (landed.length > 0 || builder.pruned)

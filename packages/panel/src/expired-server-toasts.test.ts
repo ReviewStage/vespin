@@ -17,7 +17,8 @@ import { fakeActPort, fakeActPortCalls } from "./testing/app-bridge.js";
 import { handState, holdIntegrations } from "./testing/app-state.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "./testing/copy-feedback.js";
 import { standingToastWords } from "./testing/toast.js";
-import { forgetToasts, ToastHost } from "./toast.js";
+import { forgetToasts } from "./toast.js";
+import { ToastHost } from "./toast-host.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;

@@ -22,11 +22,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     findPlace: (userId, session) =>
       bySession(session, (machine) => machine.findPlace(userId, session)),
     recordRunner: (place, record) => of(place.machine).recordRunner(place, record),
-    firewall: {
-      write: (place, userId, sources) => of(place.machine).firewall.write(place, userId, sources),
-      keepLaunch: (place, userId, launch) =>
-        of(place.machine).firewall.keepLaunch(place, userId, launch),
-    },
+    writeGitHubCredential: (place, credential) =>
+      of(place.machine).writeGitHubCredential(place, credential),
     stop: (place) => of(place.machine).stop(place),
     discard: (found) => of(found.machine).discard(found),
     writeFiles: (place, files) => of(place.machine).writeFiles(place, files),
@@ -62,8 +59,6 @@ function routedMachine(cloud: AgentMachineService, mac: DeviceMachineService): A
   return {
     ...routedLifecycle(cloud, mac),
     layout: (agent) => ofAgent(agent).layout(agent),
-    deliverCredentials: (agent, credentials) =>
-      ofAgent(agent).deliverCredentials(agent, credentials),
     open: (ask, use) => ofAgent(ask.agent).open(ask, use),
     resume: (found, agent) => of(found.machine).resume(found, agent),
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
@@ -77,7 +72,10 @@ export const deploymentLifecycle: Effect.Effect<
   never,
   HttpClient.HttpClient | DatabaseServices | Sandbox
 > = Effect.gen(function* () {
-  return routedLifecycle(sandboxLifecycle(yield* Sandbox), yield* deviceMachine);
+  return routedLifecycle(
+    sandboxLifecycle(yield* Sandbox, yield* Effect.context<DatabaseServices>()),
+    yield* deviceMachine,
+  );
 });
 
 export function agentMachinesLayer(
@@ -86,7 +84,10 @@ export function agentMachinesLayer(
   return Layer.effect(
     AgentMachine,
     Effect.gen(function* () {
-      return routedMachine(sandboxMachine(yield* Sandbox, options.run), yield* deviceMachine);
+      return routedMachine(
+        sandboxMachine(yield* Sandbox, options.run, yield* Effect.context<DatabaseServices>()),
+        yield* deviceMachine,
+      );
     }),
   );
 }

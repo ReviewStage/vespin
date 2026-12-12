@@ -170,6 +170,7 @@ const agentLiveRowSchema = EffectSchema.Struct({
   readThrough: EffectSchema.optionalKey(countedNumber),
   markedUnread: EffectSchema.optionalKey(EffectSchema.Boolean),
   saidAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
+  messagedAt: EffectSchema.optionalKey(EffectSchema.NullOr(countedNumber)),
   face: EffectSchema.optionalKey(EffectSchema.NullOr(managerFaceSchema)),
   managerRole: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   createdAt: countedNumber,
@@ -790,6 +791,9 @@ export function listedAgentOf(
     workspaceId: row.workspaceId,
     repository: row.repository,
     ...(settledAt === null ? undefined : { settledAt }),
+    ...(row.messagedAt === undefined || row.messagedAt === null
+      ? undefined
+      : { messagedAt: row.messagedAt }),
   };
 }
 

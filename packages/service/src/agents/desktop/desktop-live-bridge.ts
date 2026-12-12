@@ -1,14 +1,19 @@
-import type { CommandAsk, SandboxService } from "@repo/sandbox";
-import { Effect, type Scope } from "effect";
+import { createHash } from "node:crypto";
+import type { DatabaseServices } from "@repo/database/core/query";
+import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
+import { type Context, Effect, type Scope } from "effect";
 import { runningAgentSandbox } from "../agent-sandbox-running.js";
 import {
   BROWSER_UNREACHABLE,
   BrowserUnreachable,
-  cdpOverBridge,
+  CdpUndialed,
+  cdpLinkOver,
+  cdpOverProxy,
 } from "../browser/agent-browser.js";
 import type { CdpSession } from "../browser/browser-cdp.js";
 import type { AgentImageService } from "../coder-host/agent-image.js";
-import type { SandboxPtyService } from "../sandbox-pty.js";
+import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
+import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
   DESKTOP_UNREACHABLE,
   SANDBOX_DESKTOP,
@@ -24,6 +29,18 @@ export const DESKTOP_LIVE = {
   LET_GO: "Input.letGo",
   TYPE_CHUNK: 16,
 } as const;
+
+const DESKTOP_BRIDGE = {
+  PORT: SANDBOX_SERVICE_PORT.DESKTOP_BRIDGE,
+  PATH: "/desktop",
+  DISPLAY_QUERY: "display",
+  MARK_HEADER: "x-vespin-desktop-bridge",
+  STATE_DIRECTORY: `${SANDBOX_STATE_FOLDER}/desktop-bridge`,
+  WAIT_TENTHS: 50,
+  MESSAGE_BYTES: 1024 * 1024,
+} as const;
+
+const DESKTOP_BRIDGE_START_EXIT = { NOT_STARTED: 6 } as const;
 
 const DESKTOP_BRIDGE_SOURCE = `"use strict";
 const { spawn, execFile } = require("node:child_process");
@@ -226,14 +243,161 @@ process.stdin.on("end", leave);
 process.stdin.on("close", leave);
 `;
 
-function desktopBridge(display: string): CommandAsk {
+const DESKTOP_SERVER_SOURCE = `"use strict";
+const http = require("node:http");
+const crypto = require("node:crypto");
+const { spawn } = require("node:child_process");
+const [listen, session, mark, ...fixed] = process.argv.slice(2).map(String);
+const ACCEPT_KEY = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const MESSAGE_BYTES = ${DESKTOP_BRIDGE.MESSAGE_BYTES};
+const OP = { TEXT: 1, CLOSE: 8, PING: 9, PONG: 10 };
+const DISPLAY = /^:[0-9]+$/;
+const said = (status) => "HTTP/1.1 " + status + " " + http.STATUS_CODES[status] + "\\r\\n${DESKTOP_BRIDGE.MARK_HEADER}: " + mark + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n";
+const frameOf = (opcode, payload) => {
+  const size = payload.length;
+  const head = Buffer.alloc(size < 126 ? 2 : size < 65536 ? 4 : 10);
+  head[0] = 0x80 | opcode;
+  if (size < 126) head[1] = size;
+  else if (size < 65536) { head[1] = 126; head.writeUInt16BE(size, 2); }
+  else { head[1] = 127; head.writeBigUInt64BE(BigInt(size), 2); }
+  return Buffer.concat([head, payload]);
+};
+const bridged = (socket, display) => {
+  const child = spawn(process.execPath, ["--no-warnings", session, display, ...fixed], { stdio: ["pipe", "pipe", "ignore"] });
+  let open = true;
+  let held = Buffer.alloc(0);
+  let parts = [];
+  let size = 0;
+  let lines = "";
+  const write = (opcode, payload) => {
+    if (open && socket.writable) socket.write(frameOf(opcode, payload));
+  };
+  const close = () => {
+    if (!open) return;
+    write(OP.CLOSE, Buffer.alloc(0));
+    open = false;
+    child.stdin.end();
+    socket.end();
+  };
+  const take = () => {
+    while (open && held.length >= 2) {
+      const fin = (held[0] & 0x80) !== 0;
+      const opcode = held[0] & 0x0f;
+      const masked = (held[1] & 0x80) !== 0;
+      let length = held[1] & 0x7f;
+      let at = 2;
+      if (length === 126) { if (held.length < 4) return; length = held.readUInt16BE(2); at = 4; }
+      else if (length === 127) { if (held.length < 10) return; length = Number(held.readBigUInt64BE(2)); at = 10; }
+      if (length > MESSAGE_BYTES) return close();
+      const mask = at;
+      if (masked) at += 4;
+      if (held.length < at + length) return;
+      const payload = Buffer.from(held.subarray(at, at + length));
+      if (masked) for (let i = 0; i < payload.length; i++) payload[i] ^= held[mask + (i % 4)];
+      held = held.subarray(at + length);
+      if (opcode === OP.CLOSE) return close();
+      if (opcode === OP.PING) { write(OP.PONG, payload); continue; }
+      if (opcode === OP.PONG) continue;
+      parts.push(payload);
+      size += length;
+      if (size > MESSAGE_BYTES) return close();
+      if (!fin) continue;
+      const message = Buffer.concat(parts).toString("utf8");
+      parts = [];
+      size = 0;
+      if (child.stdin.writable) child.stdin.write(message + "\\n");
+    }
+  };
+  child.stdin.on("error", () => {});
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk) => {
+    lines += chunk;
+    for (let at = lines.indexOf("\\n"); at >= 0; at = lines.indexOf("\\n")) {
+      const line = lines.slice(0, at);
+      lines = lines.slice(at + 1);
+      if (line !== "") write(OP.TEXT, Buffer.from(line));
+    }
+  });
+  child.on("exit", close);
+  child.on("error", close);
+  socket.on("data", (chunk) => {
+    held = held.length === 0 ? chunk : Buffer.concat([held, chunk]);
+    take();
+  });
+  socket.on("close", close);
+  socket.on("error", () => socket.destroy());
+};
+const server = http.createServer((_request, response) => {
+  response.writeHead(404, { "${DESKTOP_BRIDGE.MARK_HEADER}": mark }).end();
+});
+server.on("clientError", (_failure, socket) => socket.destroy());
+server.on("upgrade", (request, socket) => {
+  socket.on("error", () => socket.destroy());
+  const address = new URL(request.url || "/", "http://127.0.0.1");
+  const display = address.searchParams.get("${DESKTOP_BRIDGE.DISPLAY_QUERY}") || "";
+  const key = request.headers["sec-websocket-key"];
+  if (address.pathname !== "${DESKTOP_BRIDGE.PATH}" || !DISPLAY.test(display) || typeof key !== "string") {
+    return void socket.end(said(400));
+  }
+  const accept = crypto.createHash("sha1").update(key + ACCEPT_KEY).digest("base64");
+  socket.write(
+    "HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " +
+      accept + "\\r\\n${DESKTOP_BRIDGE.MARK_HEADER}: " + mark + "\\r\\n\\r\\n",
+  );
+  bridged(socket, display);
+});
+server.on("error", () => process.exit(1));
+server.listen(Number(listen), "127.0.0.1");
+`;
+
+const SOURCE_HASH = createHash("sha256")
+  .update(DESKTOP_SERVER_SOURCE)
+  .update(DESKTOP_BRIDGE_SOURCE)
+  .digest("hex")
+  .slice(0, 12);
+
+const START_SCRIPT = [
+  "set -u",
+  'server="$1" session="$2" hash="$3" port="$4" dir="$HOME/$5"',
+  "shift 5",
+  `(cd "$HOME" && ${LINK_SANDBOX_STATE_FOLDER})`,
+  'mkdir -p "$dir" && chmod 700 "$dir"',
+  'exec 9>"$dir/start.lock"',
+  "flock -w 30 9 || exit",
+  'script="$dir/desktop-bridge-$hash.cjs"',
+  'pid=$(cat "$dir/pid" 2>/dev/null)',
+  `cmdline=$(tr '\\0' '\\n' <"/proc/$pid/cmdline" 2>/dev/null)`,
+  `if ! printf '%s\\n' "$cmdline" | grep -qxF "$script"; then`,
+  `  if printf '%s\\n' "$cmdline" | grep -q '/desktop-bridge-[0-9a-f]*\\.cjs$' && kill "$pid" 2>/dev/null; then`,
+  "    tries=0",
+  '    while kill -0 "$pid" 2>/dev/null && [ "$tries" -le 20 ]; do tries=$((tries + 1)); sleep 0.1; done',
+  "  fi",
+  '  rm -f "$dir"/desktop-bridge-*.cjs "$dir"/desktop-session-*.cjs',
+  `  printf '%s' "$session" >"$dir/desktop-session-$hash.cjs"`,
+  `  printf '%s' "$server" >"$script"`,
+  '  setsid node "$script" "$port" "$dir/desktop-session-$hash.cjs" "$hash" "$@" >"$dir/bridge.log" 2>&1 </dev/null 9>&- &',
+  '  pid="$!"',
+  '  echo "$pid" >"$dir/pid"',
+  "  tries=0",
+  `  until kill -0 "$pid" 2>/dev/null && curl -s -o /dev/null -D - --max-time 1 "http://127.0.0.1:$port/" | tr -d '\\r' | grep -qixF "${DESKTOP_BRIDGE.MARK_HEADER}: $hash"; do`,
+  `    tries=$((tries + 1)); [ "$tries" -le ${DESKTOP_BRIDGE.WAIT_TENTHS} ] || { echo 'the desktop bridge did not start' >&2; tail -n 20 "$dir/bridge.log" >&2; exit ${DESKTOP_BRIDGE_START_EXIT.NOT_STARTED}; }`,
+  "    sleep 0.1",
+  "  done",
+  "fi",
+].join("\n");
+
+function startDesktopBridge(): CommandAsk {
   return {
-    command: "node",
+    command: "bash",
     args: [
-      "--no-warnings",
-      "-e",
+      "-c",
+      START_SCRIPT,
+      "desktop-bridge",
+      DESKTOP_SERVER_SOURCE,
       DESKTOP_BRIDGE_SOURCE,
-      display,
+      SOURCE_HASH,
+      String(DESKTOP_BRIDGE.PORT),
+      DESKTOP_BRIDGE.STATE_DIRECTORY,
       String(SANDBOX_DESKTOP.WIDTH),
       String(SANDBOX_DESKTOP.HEIGHT),
       String(DESKTOP_LIVE.FRAMES_PER_SECOND),
@@ -246,10 +410,39 @@ function desktopBridge(display: string): CommandAsk {
   };
 }
 
+function desktopBridgeStarted(run: CommandRun): boolean {
+  return run.exitCode === 0;
+}
+
+function desktopBridgePath(display: string): string {
+  return `${DESKTOP_BRIDGE.PATH}?${new URLSearchParams({ [DESKTOP_BRIDGE.DISPLAY_QUERY]: display })}`;
+}
+
+function dialDesktop(api: SandboxService, display: string) {
+  return (proxy: PortProxy, target: SandboxRunning) =>
+    Effect.gen(function* () {
+      const run = yield* api
+        .run(target, startDesktopBridge())
+        .pipe(Effect.mapError((failure) => new CdpUndialed({ detail: failure.message })));
+
+      if (!desktopBridgeStarted(run)) {
+        return yield* new CdpUndialed({ detail: "the desktop bridge did not start" });
+      }
+
+      const socket = yield* proxySocket(
+        proxy,
+        DESKTOP_BRIDGE.PORT,
+        desktopBridgePath(display),
+      ).pipe(Effect.mapError((failure) => new CdpUndialed({ detail: failure.message })));
+
+      return yield* cdpLinkOver(socket);
+    });
+}
+
 export function connectDesktopLive(
   api: SandboxService,
-  pty: SandboxPtyService,
   image: AgentImageService,
+  context: Context.Context<DatabaseServices>,
   desktop: SandboxDesktopService,
   sessionId: string,
 ): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
@@ -266,10 +459,10 @@ export function connectDesktopLive(
     );
 
     const running = Effect.mapError(
-      runningAgentSandbox(api, image, sessionId),
+      runningAgentSandbox(api, image, sessionId, context),
       (failure) => new BrowserUnreachable({ reason: failure.reason }),
     );
 
-    return yield* cdpOverBridge(api, pty, running, desktopBridge(standing.display));
+    return yield* cdpOverProxy(api, running, dialDesktop(api, standing.display));
   });
 }

@@ -22,7 +22,6 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { type PageLine, type PagePlace, pagePlaceId } from "@repo/features/page-wire";
 import type { PlainLinkNames } from "@repo/features/place-chip-model";
 import { cardTitle } from "@repo/features/plain-words";
-import { agentShellPlace } from "@repo/features/run-actions-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskPullRequestLine } from "@repo/features/task-wire";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -190,8 +189,6 @@ import {
   SIDE_PANEL_TAB,
   SIDE_PANEL_WIDTH,
 } from "../tasks/task-tab-model.js";
-import { useOpenTerminal } from "../tasks/terminal-commands.js";
-import { TERMINAL_ASK, TERMINAL_TARGET, terminalTarget } from "../tasks/terminal-entry.js";
 import { TERMINAL_KIND, type TerminalKind } from "../tasks/terminal-session.js";
 import { TerminalCount, TerminalTab } from "../tasks/terminal-tab.js";
 import {
@@ -226,7 +223,7 @@ import {
   sameHolder,
 } from "../tasks/use-side-panel.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
-import { type ShellTab, useOpenTerminalTab } from "../tasks/use-terminal-session.js";
+import { type ShellTab, useOpenLocalTab } from "../tasks/use-terminal-session.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { selectCapability, useAppStateSlice } from "../use-app-state.js";
 import { useFileTreeWidth } from "./folded-groups.js";
@@ -412,7 +409,6 @@ const NO_SUBAGENTS: readonly string[] = [];
 export const ADD_SECTION = {
   PULL_REQUESTS: "Pull requests",
   PAGES: "Pages",
-  CLOUD: "Cloud Terminal",
   LOCAL: "Local Terminal",
   BROWSER: "Browser",
 } as const;
@@ -434,8 +430,6 @@ interface ListedCloudBrowser {
 interface TerminalOffer {
   readonly agent: AgentSummary;
   readonly label: string;
-  readonly showsOnChord: boolean;
-  readonly unavailable: string | undefined;
 }
 
 export interface ChangesOffer {
@@ -754,10 +748,6 @@ function panelEntries(input: {
   kinds: readonly FixedSidePanelTab[];
   changes?: readonly ChangesOffer[];
   pages?: readonly PageLine[];
-  terminals?: {
-    readonly offers: readonly TerminalOffer[];
-    readonly onNew: (agentId: string) => void;
-  };
   locals?: {
     readonly offers: readonly TerminalOffer[];
     readonly onNew: (agentId: string) => void;
@@ -834,34 +824,6 @@ function panelEntries(input: {
     onPick: () => panel.onChoose(pageTab(page.id)),
   }));
 
-  const terminalRows = (input.terminals?.offers ?? []).map(
-    ({ agent, label, showsOnChord, unavailable }) => ({
-      row: {
-        id: terminalRowKey(TERMINAL_KIND.CLOUD, agent.id),
-        ...tabLook({ kind: TAB_KIND.TERMINAL, title: label }),
-        detail: <TerminalCount kind={TERMINAL_KIND.CLOUD} agentId={agent.id} />,
-        command: showsOnChord ? APP_COMMAND.SHOW_TERMINAL : undefined,
-        section: ADD_SECTION.CLOUD,
-        disabled: unavailable,
-        replayMasked: true,
-      },
-      card:
-        cards === undefined
-          ? undefined
-          : hungCard({
-              kind: TAB_KIND.TERMINAL,
-              subject: agentSubject(
-                cards.agents,
-                agent.id,
-                cards.held,
-                cards.shownAgent === agent.id,
-              ),
-              models: cards.agents.models,
-            }),
-      onPick: () => input.terminals?.onNew(agent.id),
-    }),
-  );
-
   const localRows = (input.locals?.offers ?? []).map(({ agent, label }) => ({
     row: {
       id: terminalRowKey(TERMINAL_KIND.LOCAL, agent.id),
@@ -889,15 +851,7 @@ function panelEntries(input: {
   const browserRows = browserEntries(input.browsers, cards);
   const desktopRows = desktopEntries(input.browsers, cards);
 
-  return [
-    ...kinds,
-    ...changesRows,
-    ...pageRows,
-    ...terminalRows,
-    ...localRows,
-    ...browserRows,
-    ...desktopRows,
-  ];
+  return [...kinds, ...changesRows, ...pageRows, ...localRows, ...browserRows, ...desktopRows];
 }
 
 export function panelOffers(input: {
@@ -906,7 +860,6 @@ export function panelOffers(input: {
   panel: SidePanelControl;
   agents: AgentsControl;
   pages: readonly PageLine[];
-  onNewTerminal: ((agentId: string) => void) | undefined;
   onNewLocal?: ((agentId: string) => void) | undefined;
   viewedAgent: string | undefined;
   listedBrowsers?: readonly ListedCloudBrowser[] | undefined;
@@ -914,7 +867,7 @@ export function panelOffers(input: {
   plan?: PlanStanding | undefined;
   cards: PanelCards;
 }): AddEntry[] {
-  const { account, taskId, panel, agents, onNewTerminal, cards } = input;
+  const { account, taskId, panel, agents, cards } = input;
   const only = panel.agent;
   const mine = (agentId: string) => only === undefined || agentId === only;
 
@@ -948,19 +901,11 @@ export function panelOffers(input: {
     kinds: DRAWN_KINDS,
     changes: changesOffers(input.pullRequests, agents),
     pages: input.pages,
-    ...(onNewTerminal === undefined
-      ? undefined
-      : {
-          terminals: {
-            offers: terminalOffers(agents, panel).filter(({ agent }) => mine(agent.id)),
-            onNew: onNewTerminal,
-          },
-        }),
     ...(input.onNewLocal === undefined
       ? undefined
       : {
           locals: {
-            offers: terminalOffers(agents, panel).filter(
+            offers: terminalOffers(agents).filter(
               ({ agent }) => agent.machine !== AGENT_MACHINE.DEVICE && mine(agent.id),
             ),
             onNew: input.onNewLocal,
@@ -1002,26 +947,8 @@ function changesLook(tab: ChangesKindTab, names: PullRequestNames): KindLook {
     : tabLook({ kind: TAB_KIND.CHANGES, pullRequest: named });
 }
 
-function terminalOffers(
-  agents: AgentsControl,
-  panel: Pick<SidePanelControl, "tab" | "lastTerminal">,
-): readonly TerminalOffer[] {
-  const listed = agents.agents ?? [];
-
-  const target = terminalTarget({
-    here: panel.tab === undefined ? undefined : agentOfTab(panel.tab),
-    agents: listed.filter((agent) => agentShellPlace(agent) !== undefined).map((agent) => agent.id),
-    lastUsed: panel.lastTerminal,
-  });
-
-  const chord = target.kind === TERMINAL_TARGET.AGENT ? target.agentId : undefined;
-
-  return listed.map((agent) => ({
-    agent,
-    label: agentName(agent, agents.models),
-    showsOnChord: agent.id === chord,
-    unavailable: interactiveUnavailable(agent, agents.me),
-  }));
+function terminalOffers(agents: AgentsControl): readonly TerminalOffer[] {
+  return (agents.agents ?? []).map((agent) => ({ agent, label: agentName(agent, agents.models) }));
 }
 
 const noFocusMove = () => undefined;
@@ -1286,7 +1213,6 @@ function stripTabs(input: {
 
 interface TranscriptDoors {
   readonly onOpenInTask: (agentId: string) => void;
-  readonly onOpenTerminal: ((agentId: string) => void) | undefined;
 }
 
 interface PanelWiring {
@@ -1534,7 +1460,7 @@ function PanelTabs({
               doors={doorsOf(entry, at)}
               surfaceOpen={shown}
               keys={keys}
-              terminals={{ onOpenTerminal: transcriptDoors.onOpenTerminal }}
+              terminals={{}}
               onShown={onShown}
             />
           );
@@ -2723,8 +2649,7 @@ function SidePanelBody({
   const tabId = useId();
   const panelId = useId();
   const wiring: PanelWiring | undefined = listing ? undefined : { tab: tabId, panel: panelId };
-  const openTerminal = useOpenTerminal(panel, noFocusMove);
-  const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, panel, noFocusMove);
+  const openLocal = useOpenLocalTab(panel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(taskId);
 
   const changesPeople = useChangesPeopleOf(
@@ -2743,9 +2668,6 @@ function SidePanelBody({
     panel,
     agents,
     pages: pageLines,
-    onNewTerminal: terminalsHere
-      ? (agentId: string) => openTerminal(agentId, TERMINAL_ASK.NEW)
-      : undefined,
     onNewLocal: localsHere ? (agentId: string) => openLocal(agentId, true) : undefined,
     viewedAgent,
     listedBrowsers,

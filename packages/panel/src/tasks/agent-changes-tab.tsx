@@ -11,7 +11,12 @@ import {
   PATCH_OMITTED,
   type ReviewThread,
 } from "@repo/features/agent-wire";
-import { CHANGES_WORDS, fileNotice, treeOrder } from "@repo/features/changed-files";
+import {
+  CHANGES_WORDS,
+  fileNotice,
+  TURN_CHANGES_WORDS,
+  treeOrder,
+} from "@repo/features/changed-files";
 import { imageTypeOfPath } from "@repo/features/github-image";
 import { pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
@@ -1943,15 +1948,6 @@ export function AgentChangesTab({
     shownFile.path,
   );
 }
-
-const TURN_CHANGES_WORDS = {
-  READING: "Loading the turn's changes",
-  FAILED: "The turn's changes could not be read.",
-  GONE: "These changes are no longer available.",
-  GONE_WHY: "The checkout the turn started from is gone from the agent's machine.",
-  EMPTY: "This turn changed no files.",
-  TRUNCATED: "This turn's changes are too large to show whole; some files or lines are left out.",
-} as const;
 
 const NO_TURN_FILES: readonly AgentChangedFile[] = [];
 

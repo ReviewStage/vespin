@@ -4,12 +4,9 @@ import { type SettingsView, settingsViewNamed } from "@repo/settings/settings-vi
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useSelector } from "@tanstack/react-store";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { useAdminView } from "./admin/admin-route.js";
 import type { AdminView } from "./admin/routing.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { useAutomationsPlace } from "./automations-route.js";
-// oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 import { type InboxRoute, useInboxRoute } from "./inbox-route.js";
 import { automationsQuery } from "./live-reads.js";
 import { placeParamsOf } from "./places/place-params.js";
@@ -20,7 +17,6 @@ import {
   useWindowPlace,
   useWindowPlaceAt,
   useWindowPlaceNow,
-  // oxlint-disable-next-line import/no-cycle -- held in tools/oxlint/vespin/cycle-baseline.json
 } from "./places/routed-places.js";
 import { useRouteAccess } from "./route-gates.js";
 import { AUTOMATIONS_PAGE, type AutomationsPlace } from "./tasks/automations-place.js";

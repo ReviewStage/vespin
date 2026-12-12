@@ -1,5 +1,12 @@
 import { fileMarker } from "@repo/features/file-marker";
-import { chipMoves, NO_CHIPS_SEEN } from "@repo/features/picture-chips";
+import {
+  chipMoves,
+  composerThumbnails,
+  localFileAddress,
+  NO_CHIPS_SEEN,
+  type PendingPicture,
+  type WrittenThumbnail,
+} from "@repo/features/picture-chips";
 import { filePill } from "@repo/features/pill-words";
 import {
   type AttachedPicture,
@@ -19,11 +26,6 @@ const HELD_PICTURE_PREFIX = "held-picture";
 
 const DATA_ADDRESS = /^data:([^;,]+);base64,(.+)$/u;
 
-interface WrittenPicture {
-  readonly address: string;
-  readonly file: string;
-}
-
 function deleteWritten(file: string) {
   try {
     const written = new File(file);
@@ -34,8 +36,12 @@ function deleteWritten(file: string) {
   }
 }
 
-function useHeldPictureFiles(attached: readonly AttachedPicture[]): ReadonlyMap<string, string> {
-  const [written, setWritten] = useState<ReadonlyMap<string, WrittenPicture>>(new Map());
+function useHeldPictureFiles(
+  attached: readonly AttachedPicture[],
+  pending: readonly PendingPicture[] | undefined,
+  keptThumbnails: ReadonlyMap<string, string> | undefined,
+): ReadonlyMap<string, string> {
+  const [written, setWritten] = useState<ReadonlyMap<string, WrittenThumbnail>>(new Map());
   const writing = useRef(new Map<string, string>());
 
   useEffect(() => {
@@ -51,11 +57,12 @@ function useHeldPictureFiles(attached: readonly AttachedPicture[]): ReadonlyMap<
     }
 
     for (const { id, address } of attached) {
-      const read = address === undefined ? undefined : DATA_ADDRESS.exec(address);
+      if (address === undefined || localFileAddress(address) !== undefined) continue;
+      const read = DATA_ADDRESS.exec(address);
 
       const settled = writing.current.get(id) === address || written.get(id)?.address === address;
 
-      if (address === undefined || read === null || read === undefined || settled) continue;
+      if (read === null || settled) continue;
 
       const [, mediaType = "", base64 = ""] = read;
       writing.current.set(id, address);
@@ -73,15 +80,8 @@ function useHeldPictureFiles(attached: readonly AttachedPicture[]): ReadonlyMap<
   }, [attached, written]);
 
   return useMemo(
-    () =>
-      new Map(
-        attached.flatMap(({ id, name, address }) => {
-          const file = written.get(id);
-
-          return file === undefined || file.address !== address ? [] : [[name, file.file] as const];
-        }),
-      ),
-    [attached, written],
+    () => composerThumbnails({ attached, pending, written, kept: keptThumbnails }),
+    [attached, pending, written, keptThumbnails],
   );
 }
 
@@ -97,6 +97,7 @@ export function usePillField(
     Partial<Pick<AttachedPictures, "pending">>,
   keptFiles?: ReadonlySet<string> | undefined,
   onBlur?: (() => void) | undefined,
+  keptThumbnails?: ReadonlyMap<string, string> | undefined,
 ): PillFieldHeld {
   const field = useRef<PillFieldHandle>(null);
   const [atWord, setAtWord] = useState<CaretAtWord | undefined>(undefined);
@@ -114,7 +115,7 @@ export function usePillField(
   );
 
   const seen = useRef(NO_CHIPS_SEEN);
-  const thumbnails = useHeldPictureFiles(attached);
+  const thumbnails = useHeldPictureFiles(attached, pending, keptThumbnails);
   const view = usePicturesView();
 
   useEffect(() => {

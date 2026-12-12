@@ -110,6 +110,7 @@ import {
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask, ReplayWords } from "@repo/ui/session-replay-marks";
 import { changesTab, fileTab, inTaskOrder, STRIP_TAB_KIND, tabKey } from "@repo/ui/tab-strip-model";
+import { APP_PANEL_TAB, type AppPanelTab } from "@repo/wire/app-settings";
 import { type UseQueryResult, useMutation, useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import {
@@ -152,7 +153,8 @@ import { EntityGlyph } from "../entities/entity-glyph.js";
 import { unreadShown } from "../failure-report.js";
 import { useInboxOn } from "../inbox-on.js";
 import { type InboxView, useInboxView } from "../inbox-route.js";
-import { type CopyLink, inSidePanel, type LinkAtHand } from "../links-at-hand.js";
+import { type CopyLink, inSidePanel } from "../links-at-hand.js";
+import type { LinkAtHand } from "../links-at-hand-model.js";
 import {
   repositoryPathsQuery,
   repositoryPathsRetryMutation,
@@ -163,7 +165,6 @@ import {
 import { useWorkspaceDirectory } from "../member-directory.js";
 import { memberRows } from "../member-rows.js";
 import { PANEL_SPAN, useKeystrokeSpans } from "../panel-spans.js";
-import { PANEL_TAB, type PanelTab } from "../panel-tabs.js";
 import { useAutomationsDoor, useInboxDoor } from "../places/routed-doors.js";
 import { Highlighted } from "../search-field.js";
 import { settingsPageOf } from "../settings/pages.js";
@@ -197,9 +198,6 @@ import { type RunOffer, runPaletteRows, useRunActions } from "../tasks/run-actio
 import { ManagerGlyph, openPlanStanding, TAB_KIND, tabLook } from "../tasks/tab-look.js";
 import { markReadItem, type OpenTaskRename, useTaskRenameOffer } from "../tasks/task-menu-items.js";
 import { ManagerMark, TaskKey } from "../tasks/task-standing.js";
-import { useOpenTerminal } from "../tasks/terminal-commands.js";
-import { TERMINAL_ASK } from "../tasks/terminal-entry.js";
-import { TERMINAL_KIND } from "../tasks/terminal-session.js";
 import {
   type AgentsControl,
   type HeldPeople,
@@ -226,7 +224,7 @@ import {
 } from "../tasks/use-task-relation-writes.js";
 import { useTaskPullRequests } from "../tasks/use-task-work.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { useOpenTerminalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
+import { useOpenLocalTab, useShowShellTab } from "../tasks/use-terminal-session.js";
 import { useUnarchivedAgents } from "../tasks/use-workspace-agents.js";
 import { useWindowAccount } from "../tasks/window-account.js";
 import { useManagerChoices } from "../tasks/workspace-managers.js";
@@ -466,7 +464,6 @@ const LISTED_COMMANDS: readonly AppCommand[] = [
   ...APP_SHORTCUT_GROUPS.flatMap((group) => group.commands).filter(
     (command) => !escapeOnly(command) && !ONE_STEP.has(command) && !LISTED_AS_AGENT.has(command),
   ),
-  APP_COMMAND.NEW_TERMINAL,
   APP_COMMAND.MARK_TASK_DONE,
   APP_COMMAND.SEND_FEEDBACK,
   ...PALETTE_COMMANDS,
@@ -878,7 +875,6 @@ function taskRows(
 
 interface PanelOfferDoors {
   readonly account: string | undefined;
-  readonly onNewTerminal: ((agentId: string) => void) | undefined;
   readonly onNewLocal: ((agentId: string) => void) | undefined;
 }
 
@@ -938,7 +934,6 @@ function agentRows(
         agents: taskAgents,
         pages,
         account: doors.account,
-        onNewTerminal: doors.onNewTerminal,
         onNewLocal: doors.onNewLocal,
         viewedAgent: undefined,
         pullRequests: changes.pullRequests,
@@ -966,10 +961,7 @@ function agentRows(
   const entries: readonly AddEntry[] = [...inbox, ...agents, ...places];
 
   const standing = entries.map(({ row, endMark, card, onPick, agent }) => {
-    const heading =
-      row.section === ADD_SECTION.CLOUD || row.section === ADD_SECTION.LOCAL
-        ? row.section
-        : undefined;
+    const heading = row.section === ADD_SECTION.LOCAL ? row.section : undefined;
 
     const detail = Predicate.isString(row.detail) ? row.detail : undefined;
     const named = [heading, taskName].filter((word) => word !== undefined);
@@ -1190,13 +1182,10 @@ function openThingCommands(inbox: InboxStanding): readonly AppCommand[] {
   return OPEN_THING_COMMANDS.filter((command) => command !== APP_COMMAND.TOGGLE_READ || inbox.open);
 }
 
-const OPEN_THING_SHOW_COMMANDS: readonly AppCommand[] = [APP_COMMAND.SHOW_TERMINAL];
-
 const OPEN_THING_LAST_COMMANDS: readonly AppCommand[] = [APP_COMMAND.DELETE];
 
 const OPEN_THING_ALL: ReadonlySet<AppCommand> = new Set([
   ...OPEN_THING_COMMANDS,
-  ...OPEN_THING_SHOW_COMMANDS,
   ...OPEN_THING_LAST_COMMANDS,
   ...OWN_ROW_COMMANDS,
 ]);
@@ -1207,12 +1196,12 @@ const WINDOW_COMMANDS = LISTED_COMMANDS.filter(
   (command) => !PLACE_COMMANDS.has(command) && !OPEN_THING_ALL.has(command),
 );
 
-function commandLabel(command: AppCommand, experiments: ExperimentChoices): string {
-  return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
+function commandLabel(command: AppCommand): string {
+  return isKeyedCommand(command) ? shortcutLabel(command) : appCommandLabel(command);
 }
 
-function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
-  const label = commandLabel(command, experiments);
+function actionLabel(command: AppCommand): string {
+  const label = commandLabel(command);
 
   return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
 }
@@ -1220,7 +1209,6 @@ function actionLabel(command: AppCommand, experiments: ExperimentChoices): strin
 function actionRows(
   commands: readonly AppCommand[],
   run: (command: AppCommand) => void,
-  experiments: ExperimentChoices,
 ): readonly PaletteRow[] {
   return commands.flatMap((command) => {
     const listed =
@@ -1231,7 +1219,7 @@ function actionRows(
 
     if (!listed) return [];
 
-    const label = actionLabel(command, experiments);
+    const label = actionLabel(command);
 
     return [
       {
@@ -1245,12 +1233,9 @@ function actionRows(
   });
 }
 
-function goToRows(
-  run: (command: AppCommand) => void,
-  experiments: ExperimentChoices,
-): readonly PaletteRow[] {
+function goToRows(run: (command: AppCommand) => void): readonly PaletteRow[] {
   return Object.values(GO_TO).flatMap((place) =>
-    actionRows([GO_TO_COMMAND[place]], run, experiments).map((row) => ({
+    actionRows([GO_TO_COMMAND[place]], run).map((row) => ({
       ...row,
       icon: GO_TO_GLYPH[place],
       label: GO_TO_TITLE[place],
@@ -1769,7 +1754,7 @@ interface PaletteOpening {
 }
 
 interface PaletteDrawn {
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly links: CopyLink;
   readonly settings: PaletteSettings;
@@ -1879,7 +1864,8 @@ const PaletteBody = memo(function PaletteBody({
   const { placeLeave } = tasks;
 
   const onTasks = useCallback(
-    (run: () => void) => choose(() => placeLeave.arrive(run, () => onTabChange(PANEL_TAB.TASKS))),
+    (run: () => void) =>
+      choose(() => placeLeave.arrive(run, () => onTabChange(APP_PANEL_TAB.TASKS))),
     [choose, onTabChange, placeLeave],
   );
 
@@ -1983,8 +1969,7 @@ const PaletteBody = memo(function PaletteBody({
   const standing = useStandingWrites(tasks.typedNamesNow);
   const standingDoor = useStandingDoor(tasks);
   const limit = filter === PALETTE_FILTER.ALL && !phone ? KIND_ROWS.ALL : KIND_ROWS.FILTERED;
-  const openTerminal = useOpenTerminal(tasks.sidePanel, noFocusMove);
-  const openLocal = useOpenTerminalTab(TERMINAL_KIND.LOCAL, tasks.sidePanel, noFocusMove);
+  const openLocal = useOpenLocalTab(tasks.sidePanel, noFocusMove);
   const taskPullRequests = useTaskPullRequests(tasks.activeTaskId ?? "");
   const idleAgents = useMemo(() => placeAgents(tasks.agents), [tasks.agents]);
   const taskAgents = useTaskAgents(open ? tasks.agents : idleAgents);
@@ -2021,10 +2006,6 @@ const PaletteBody = memo(function PaletteBody({
 
   const offerDoors: PanelOfferDoors = {
     account: useWindowAccount(),
-    onNewTerminal:
-      useAppStateSlice(selectCapability(HOST_CAPABILITY.TERMINALS)) === true
-        ? (agentId) => openTerminal(agentId, TERMINAL_ASK.NEW)
-        : undefined,
     onNewLocal:
       useAppStateSlice(selectCapability(HOST_CAPABILITY.LOCAL_TERMINALS)) === true
         ? (agentId) => openLocal(agentId, true)
@@ -2180,7 +2161,7 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.COMMANDS]: () => [
       [
         ...copyLinkRows(links.linksAt(fromPanel), (held) => choose(() => links.copy(held))),
-        ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
+        ...actionRows(openThingCommands(inboxStanding), runCommand),
         ...readMarkRows(tasks, reads, choose),
         ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
         ...taskManagerRows(
@@ -2193,10 +2174,9 @@ const PaletteBody = memo(function PaletteBody({
           choose,
         ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
-        ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
-        ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),
-        ...actionRows(GO_TO_COMMANDS, runCommand, experiments),
-        ...actionRows(WINDOW_COMMANDS, runCommand, experiments),
+        ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand),
+        ...actionRows(GO_TO_COMMANDS, runCommand),
+        ...actionRows(WINDOW_COMMANDS, runCommand),
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
@@ -2319,7 +2299,7 @@ const PaletteBody = memo(function PaletteBody({
           onTasks(() => tasks.agentView.onOpen(agentId)),
         ),
       },
-      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand, experiments) },
+      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand) },
     ];
   };
 
@@ -2441,8 +2421,8 @@ export function CommandPalette({
   settings,
 }: {
   readonly available: boolean;
-  readonly tab: PanelTab;
-  readonly onTabChange: (tab: PanelTab) => void;
+  readonly tab: AppPanelTab;
+  readonly onTabChange: (tab: AppPanelTab) => void;
   readonly tasks: TasksControl;
   readonly links: CopyLink;
   readonly settings: PaletteSettings;
@@ -2481,7 +2461,7 @@ export function CommandPalette({
 
   const landing = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
-    if (tab !== PANEL_TAB.SETTINGS) landing.current?.();
+    if (tab !== APP_PANEL_TAB.SETTINGS) landing.current?.();
   }, [tab]);
   useEffect(() => () => landing.current?.(), []);
 
