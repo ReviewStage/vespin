@@ -1,0 +1,1 @@
+{"tap_lag":[50,16,16,8,4],"tap_paint":[300,400,750],"key_lag":[4,0,0,0,0,0,0,0,0,0,16,150,0],"menu_shown":[150],"longest_record_us":32,"longest_js_hold_ms":1310,"longest_js_holds":[{"ms":1310,"at_ms":5758,"after":"inboxAnswered"},{"ms":629,"at_ms":22791,"after":"firstTap"},{"ms":590,"at_ms":32891,"after":"firstKey"}],"js_busy_percent":[22,22,13,14,13,13]}
