@@ -19,7 +19,7 @@ import {
 import {
   bundledFunction,
   functionBundlePlan,
-  profilerBinaryFiles,
+  nativeBinaryFiles,
 } from "../server/function-bundles";
 import {
   bundlePath,
@@ -75,7 +75,7 @@ async function emitTree(): Promise<EmittedTree> {
   const task = await functionBundlePlan(WEB);
   const outdir = mkdtempSync(join(tmpdir(), "function-bundles-"));
   const { metafile } = await build({ ...task.options, outdir, write: true });
-  const profilerBinary = await profilerBinaryFiles(metafile, WEB);
+  const nativeBinaries = await nativeBinaryFiles(metafile, WEB);
   const outputDirectory = mkdtempSync(join(tmpdir(), "build-output-"));
 
   const functions: EmittedFunction[] = [
@@ -87,7 +87,7 @@ async function emitTree(): Promise<EmittedTree> {
         ...(await bundledFunction(
           { metafile, web: WEB, outdir },
           join(outdir, relative(FUNCTION_BUNDLE_DIRECTORY, bundlePath(definition))),
-          (output) => [profilerBinary.get(output)].filter((file) => file !== undefined),
+          (output) => nativeBinaries.get(output) ?? [],
         )),
       })),
     )),
