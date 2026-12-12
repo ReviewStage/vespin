@@ -10,6 +10,7 @@ import {
 import { Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
+import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 
 const DEPLOYMENT_PROVIDER_ENVIRONMENT = "SANDBOX_PROVIDER";
 
@@ -22,6 +23,8 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
     }),
   ids: SANDBOX_IDS.LABELED,
   vcpus: 2,
+  sessionOf: vercelSessionOf,
+  snapshotCreated: vercelSnapshotCreated,
   declared: { ports: [SANDBOX_ROUTED_PORT], billed: true },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
