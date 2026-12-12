@@ -7,7 +7,11 @@ import {
   taskNumberOf,
   withTaskId,
 } from "@repo/features/link-grammar";
-import { type DescriptionMention, MENTION_KIND } from "@repo/features/mention-link";
+import {
+  type DescriptionMention,
+  MENTION_KIND,
+  type MentionLines,
+} from "@repo/features/mention-link";
 import type { PagePlace } from "@repo/features/page-wire";
 import { isGitHubAddress } from "@repo/host/acts";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -31,7 +35,7 @@ import {
   addressOf,
   beside,
   go,
-  type HERE,
+  HERE,
   NOTHING,
   placeAddress,
   ROUTE,
@@ -45,7 +49,7 @@ import { pullRequestsOnGitHubNow } from "./pull-request-opens.js";
 import { numberedTaskIdNow } from "./use-link-standing.js";
 
 export type PagesHere = {
-  readonly kind: typeof HERE.TASK;
+  readonly kind: typeof HERE.TASK | typeof HERE.INBOX_ITEM;
   readonly agentId?: string | undefined;
 } & Holding;
 
@@ -149,7 +153,7 @@ const PAGE_BESIDE: Readonly<Partial<Record<LinkDestinationName, PagePlaceBeside>
     if (at.kind !== LINK_DESTINATION.PAGE || taskNumberOf(at) !== undefined) return NOTHING;
 
     if ("agentId" in at) {
-      return here.agentId === undefined
+      return here.agentId === undefined && here.kind !== HERE.INBOX_ITEM
         ? NOTHING
         : beside({ kind: THING.PAGE, pageId: at.pageId, place: { agentId: at.agentId } });
     }
@@ -173,6 +177,15 @@ function besidePages(address: Address, here: PagesHere): Route {
 
     case ADDRESS.PULL_REQUEST:
       return pullRequestBeside(address, here);
+    case ADDRESS.FILE:
+      return address.repository === undefined || here.workspaceId === undefined
+        ? NOTHING
+        : beside({
+            kind: THING.FILE,
+            path: address.path,
+            lines: address.lines,
+            repository: address.repository,
+          });
     default:
       return NOTHING;
   }
@@ -182,6 +195,7 @@ export function openPullRequestsHere(
   here: PagesHere,
   open: (pullRequest: NumberedAddress) => void,
   openPage: (pageId: string, place: PagePlace) => void,
+  openFile?: (path: string, lines: MentionLines | undefined, repository: string) => void,
 ): OpenAddressHere {
   return (address) => {
     if (address.href === undefined) return false;
@@ -192,6 +206,13 @@ export function openPullRequestsHere(
 
     if (thing.kind === THING.PAGE && thing.place !== undefined) {
       openPage(thing.pageId, thing.place);
+
+      return true;
+    }
+
+    if (thing.kind === THING.FILE) {
+      if (thing.repository === undefined || openFile === undefined) return false;
+      openFile(thing.path, thing.lines, thing.repository);
 
       return true;
     }

@@ -310,13 +310,12 @@ export function AgentListSections() {
     <AgentTree
       groups={agentGroups(dms, placing, askIcon, acts)}
       keyOf={(agent) => agent.id}
-      row={(agent, fold) => (
+      row={(agent) => (
         <AgentListRow
           line={{
             agent,
             unread: dms.unread(agent),
             needsYou: dms.needsYou(agent.id),
-            fold,
           }}
           asking={asking}
         />
@@ -366,6 +365,7 @@ function DmsRows() {
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
+      barStands
       onSelect={(id) => {
         if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));

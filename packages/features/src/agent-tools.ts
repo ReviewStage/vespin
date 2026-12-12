@@ -89,6 +89,8 @@ export const AGENT_TOOL = {
   LIST_OPEN_ASKS: "list_open_asks",
   RANK_INBOX: "rank_inbox",
   SETTINGS: "settings",
+  SKILLS: "skills",
+  WORKSPACE_SETUP: "workspace_setup",
   SLEEP: "sleep",
 } as const;
 

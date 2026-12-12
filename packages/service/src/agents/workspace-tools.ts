@@ -24,7 +24,7 @@ export function runOnMacStanding(agent: Agent, target: ConversationTarget) {
 
     const route = yield* routedCall(target, MACHINE_COMMAND_KIND.SHELL, undefined);
 
-    const machine = route.kind === MACHINE_ROUTE.ACCOUNT ? undefined : route.machine;
+    const { machine } = route;
 
     if (machine !== undefined) {
       const named = { id: machine.id, name: machine.name };
@@ -40,10 +40,7 @@ export function runOnMacStanding(agent: Agent, target: ConversationTarget) {
     const userId = yield* machineOwnerOf(target);
     const owner = { userId, name: (yield* readAccountNames([userId])).get(userId) ?? "" };
 
-    const standing: RunOnMacStanding =
-      route.kind === MACHINE_ROUTE.ACCOUNT
-        ? { on: true, owner }
-        : { on: false, reason: RUN_ON_MAC_OFF.MAC_AWAY, owner };
+    const standing: RunOnMacStanding = { on: false, reason: RUN_ON_MAC_OFF.MAC_AWAY, owner };
 
     return standing;
   });

@@ -7,6 +7,7 @@ import {
 } from "@repo/wire/app-settings";
 import { Option, Schema } from "effect";
 import { readHostVersion } from "../host-wire.js";
+import type { MentionOfferKind } from "../mention-offer.js";
 import {
   MIRROR_FAILURE,
   MIRROR_STEP,
@@ -52,6 +53,8 @@ export const PRODUCT_EVENT = {
   KEPT_OPEN: "kept:open",
   KEPT_SIZE: "kept:size",
   SETUP_STEP: "setup:step",
+  COMMAND_PALETTE_PICK: "command_palette:pick",
+  MENTION_PICKER_PICK: "mention_picker:pick",
 } as const;
 
 export type ProductEventName = (typeof PRODUCT_EVENT)[keyof typeof PRODUCT_EVENT];
@@ -80,6 +83,8 @@ export const PRODUCT_SURFACE_EVENT = {
   MENU_SHOWN: PRODUCT_EVENT.MENU_SHOWN,
   KEPT_OPEN: PRODUCT_EVENT.KEPT_OPEN,
   SETUP_STEP: PRODUCT_EVENT.SETUP_STEP,
+  COMMAND_PALETTE_PICK: PRODUCT_EVENT.COMMAND_PALETTE_PICK,
+  MENTION_PICKER_PICK: PRODUCT_EVENT.MENTION_PICKER_PICK,
 } as const;
 
 export type ProductSurfaceEventName =
@@ -204,6 +209,11 @@ export const PRODUCT_EVENT_PROPERTY = {
   SETUP_OUTCOME: "setup_outcome",
   SETUP_AUDIENCE: "setup_audience",
   SETUP_WAY: "setup_way",
+  PALETTE_KIND: "palette_kind",
+  PALETTE_FILTER: "palette_filter",
+  MENTION_KIND: "mention_kind",
+  MENTION_SOURCE: "mention_source",
+  HAD_QUERY: "had_query",
 } as const;
 
 type ProductEventProperty = (typeof PRODUCT_EVENT_PROPERTY)[keyof typeof PRODUCT_EVENT_PROPERTY];
@@ -553,6 +563,94 @@ export const PRODUCT_SETUP_WAY = {
 } as const;
 
 export type ProductSetupWay = (typeof PRODUCT_SETUP_WAY)[keyof typeof PRODUCT_SETUP_WAY];
+
+export const PRODUCT_PALETTE_KIND = {
+  AGENTS: "agents",
+  INBOX: "inbox",
+  COMMANDS: "commands",
+  SETTINGS: "settings",
+  AUTOMATIONS: "automations",
+  TASKS: "tasks",
+  THIS_TASK: "this_task",
+  PEOPLE: "people",
+  FILES: "files",
+  RECENT: "recent",
+  MANAGERS: "managers",
+  GO_TO: "go_to",
+} as const;
+
+export type ProductPaletteKind = (typeof PRODUCT_PALETTE_KIND)[keyof typeof PRODUCT_PALETTE_KIND];
+
+export const PRODUCT_PALETTE_FILTER = {
+  ALL: "all",
+  AGENTS: "agents",
+  INBOX: "inbox",
+  COMMANDS: "commands",
+  SETTINGS: "settings",
+  AUTOMATIONS: "automations",
+  TASKS: "tasks",
+  THIS_TASK: "this_task",
+  PEOPLE: "people",
+  FILES: "files",
+} as const;
+
+export type ProductPaletteFilter =
+  (typeof PRODUCT_PALETTE_FILTER)[keyof typeof PRODUCT_PALETTE_FILTER];
+
+export const PRODUCT_MENTION_KIND = {
+  AGENT: "agent",
+  TASK: "task",
+  PERSON: "person",
+  SECTION: "section",
+  PAGE: "page",
+  FILE: "file",
+  FOLDER: "folder",
+  THREAD: "thread",
+  AUTOMATION: "automation",
+  PULL_REQUEST: "pull_request",
+  SKILL: "skill",
+  DATE: "date",
+  MACHINE: "machine",
+  APP: "app",
+  COMPUTER: "computer",
+  SERVER: "server",
+  TOOL: "tool",
+} as const;
+
+export type ProductMentionKind = (typeof PRODUCT_MENTION_KIND)[keyof typeof PRODUCT_MENTION_KIND];
+
+const PRODUCT_MENTION_KIND_OF_OFFER = {
+  agent: PRODUCT_MENTION_KIND.AGENT,
+  task: PRODUCT_MENTION_KIND.TASK,
+  person: PRODUCT_MENTION_KIND.PERSON,
+  section: PRODUCT_MENTION_KIND.SECTION,
+  page: PRODUCT_MENTION_KIND.PAGE,
+  file: PRODUCT_MENTION_KIND.FILE,
+  folder: PRODUCT_MENTION_KIND.FOLDER,
+  thread: PRODUCT_MENTION_KIND.THREAD,
+  automation: PRODUCT_MENTION_KIND.AUTOMATION,
+  "pull-request": PRODUCT_MENTION_KIND.PULL_REQUEST,
+  skill: PRODUCT_MENTION_KIND.SKILL,
+  date: PRODUCT_MENTION_KIND.DATE,
+  machine: PRODUCT_MENTION_KIND.MACHINE,
+  app: PRODUCT_MENTION_KIND.APP,
+  computer: PRODUCT_MENTION_KIND.COMPUTER,
+  server: PRODUCT_MENTION_KIND.SERVER,
+  tool: PRODUCT_MENTION_KIND.TOOL,
+} as const satisfies Record<MentionOfferKind, ProductMentionKind>;
+
+export function productMentionKind(kind: MentionOfferKind): ProductMentionKind {
+  return PRODUCT_MENTION_KIND_OF_OFFER[kind];
+}
+
+export const PRODUCT_MENTION_SOURCE = {
+  SUGGESTED: "suggested",
+  SEARCH: "search",
+  NARROWED: "narrowed",
+} as const;
+
+export type ProductMentionSource =
+  (typeof PRODUCT_MENTION_SOURCE)[keyof typeof PRODUCT_MENTION_SOURCE];
 
 export const PRODUCT_LANDING = {
   CHIEF: "chief",
@@ -1107,6 +1205,11 @@ interface ProductEventPropertyValue {
   [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: ProductSetupOutcome;
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: ProductSetupAudience;
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: ProductSetupWay;
+  [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: ProductPaletteKind;
+  [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: ProductPaletteFilter;
+  [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: ProductMentionKind;
+  [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: ProductMentionSource;
+  [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: boolean;
 }
 
 type EnumeratedProductEventProperty = Exclude<
@@ -1173,6 +1276,7 @@ type EnumeratedProductEventProperty = Exclude<
   | typeof PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS
   | typeof PRODUCT_EVENT_PROPERTY.KEYS
   | typeof PRODUCT_EVENT_PROPERTY.MENU_MS
+  | typeof PRODUCT_EVENT_PROPERTY.HAD_QUERY
 >;
 
 const PRODUCT_EVENT_PROPERTY_VALUES = {
@@ -1222,6 +1326,10 @@ const PRODUCT_EVENT_PROPERTY_VALUES = {
   [PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME]: Object.values(PRODUCT_SETUP_OUTCOME),
   [PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE]: Object.values(PRODUCT_SETUP_AUDIENCE),
   [PRODUCT_EVENT_PROPERTY.SETUP_WAY]: Object.values(PRODUCT_SETUP_WAY),
+  [PRODUCT_EVENT_PROPERTY.PALETTE_KIND]: Object.values(PRODUCT_PALETTE_KIND),
+  [PRODUCT_EVENT_PROPERTY.PALETTE_FILTER]: Object.values(PRODUCT_PALETTE_FILTER),
+  [PRODUCT_EVENT_PROPERTY.MENTION_KIND]: Object.values(PRODUCT_MENTION_KIND),
+  [PRODUCT_EVENT_PROPERTY.MENTION_SOURCE]: Object.values(PRODUCT_MENTION_SOURCE),
 } as const satisfies Record<EnumeratedProductEventProperty, readonly string[]>;
 
 const PRODUCT_EVENT_PROPERTIES = {
@@ -1333,6 +1441,16 @@ const PRODUCT_EVENT_PROPERTIES = {
     PRODUCT_EVENT_PROPERTY.SETUP_STEP,
     PRODUCT_EVENT_PROPERTY.SETUP_OUTCOME,
     PRODUCT_EVENT_PROPERTY.SETUP_AUDIENCE,
+  ],
+  [PRODUCT_EVENT.COMMAND_PALETTE_PICK]: [
+    PRODUCT_EVENT_PROPERTY.PALETTE_KIND,
+    PRODUCT_EVENT_PROPERTY.PALETTE_FILTER,
+    PRODUCT_EVENT_PROPERTY.HAD_QUERY,
+  ],
+  [PRODUCT_EVENT.MENTION_PICKER_PICK]: [
+    PRODUCT_EVENT_PROPERTY.MENTION_KIND,
+    PRODUCT_EVENT_PROPERTY.MENTION_SOURCE,
+    PRODUCT_EVENT_PROPERTY.HAD_QUERY,
   ],
 } as const satisfies { [Name in ProductEventName]: readonly ProductEventProperty[] };
 
@@ -1578,6 +1696,12 @@ function bucketReader(value: UnparsedWireValue): ProductSessionCountBucket | und
   return isProductSessionCountBucket(value) ? value : undefined;
 }
 
+const isWireBoolean = Schema.is(Schema.Boolean);
+
+function booleanReader(value: UnparsedWireValue): boolean | undefined {
+  return isWireBoolean(value) ? value : undefined;
+}
+
 const DEPLOYMENT_COMMIT_PATTERN = /^[0-9a-f]{40}$/;
 
 function isProductBuildVersion(value: string): boolean {
@@ -1658,6 +1782,7 @@ const PRODUCT_EVENT_PROPERTY_READER: PropertyReader = {
   [PRODUCT_EVENT_PROPERTY.LONGEST_LAG_MS]: lagReader,
   [PRODUCT_EVENT_PROPERTY.KEYS]: loadCountReader,
   [PRODUCT_EVENT_PROPERTY.MENU_MS]: lagReader,
+  [PRODUCT_EVENT_PROPERTY.HAD_QUERY]: booleanReader,
 };
 
 function hasOptionalProperties(
@@ -1683,7 +1808,7 @@ export function productEventFromWire(value: UnparsedWireValue): ProductEvent | u
   if (!isWireNumber(at) || !Number.isFinite(at) || at < 0) return undefined;
   const source = isRecord(value.properties) ? value.properties : undefined;
   const allowed: readonly ProductEventProperty[] = PRODUCT_EVENT_PROPERTIES[value.name];
-  const properties: Record<string, string | number> = {};
+  const properties: Record<string, string | number | boolean> = {};
 
   for (const property of allowed) {
     const read = PRODUCT_EVENT_PROPERTY_READER[property](source?.[property]);

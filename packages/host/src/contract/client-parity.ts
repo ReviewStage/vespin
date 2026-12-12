@@ -116,6 +116,9 @@ const IOS = {
     "iOS floats no window over other apps; a call keeps on with the screen locked, and its way back stands over the tab bar",
   ),
   DIFF: byDesign("iOS v1 opens the diff on GitHub"),
+  INBOX_VIEWS: notYet(
+    "Handing an Inbox thread to Chief of Staff comes to iOS with Focus's Let Chief of Staff handle",
+  ),
   AGENT_PULL_REQUEST_CARD: byDesign(
     "iOS draws an agent's pull request from the task list's line, which has no card of its own to read",
   ),
@@ -306,6 +309,10 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.LATER_PUT]: EVERYWHERE,
   [PORT_ACT_KIND.LATER_CHANGE]: EVERYWHERE,
   [PORT_ACT_KIND.LATER_REMOVE]: EVERYWHERE,
+  [PORT_ACT_KIND.COMPOSER_DRAFTS_FOLLOW]: panel(IOS.DRAFTS_AND_SENT),
+  [PORT_ACT_KIND.COMPOSER_DRAFTS_RETRY]: panel(IOS.DRAFTS_AND_SENT),
+  [PORT_ACT_KIND.COMPOSER_DRAFT_PUT]: panel(IOS.DRAFTS_AND_SENT),
+  [PORT_ACT_KIND.COMPOSER_DRAFT_REMOVE]: panel(IOS.DRAFTS_AND_SENT),
   [PORT_ACT_KIND.MACHINE_ASK_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.HOSTS_THIS_MAC_SET]: desktopOnly(
     byDesign("Runs agents on the Mac the app is on, which a tab is not"),
@@ -406,6 +413,7 @@ export const CLIENT_PARITY = {
   [PORT_ACT_KIND.AGENTS_INBOX_ANSWER]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_CLOSE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_TAKE_BACK]: EVERYWHERE,
+  [PORT_ACT_KIND.AGENTS_INBOX_HAND_OFF]: panel(IOS.INBOX_VIEWS),
   [PORT_ACT_KIND.AGENTS_INBOX_MESSAGE]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_START]: EVERYWHERE,
   [PORT_ACT_KIND.AGENTS_INBOX_READ_STATE]: EVERYWHERE,

@@ -23,6 +23,7 @@ import { CALL_CONTROLS_EXAMPLE } from "./examples/call-controls";
 import { CAPTION_CHIPS_EXAMPLE } from "./examples/caption-chips";
 import { CAPTION_FIELDS_EXAMPLE } from "./examples/caption-fields";
 import { CARD_PRESSES_EXAMPLE } from "./examples/card-presses";
+import { CARD_STACKS_EXAMPLE } from "./examples/card-stacks";
 import { CARDS_EXAMPLE } from "./examples/cards";
 import { CHECK_GLYPHS_EXAMPLE } from "./examples/check-glyphs";
 import { CHECKBOXES_EXAMPLE } from "./examples/checkboxes";
@@ -222,6 +223,7 @@ export const EXAMPLES: readonly Example[] = [
   CHECK_GLYPHS_EXAMPLE,
   SOCIAL_SIGN_IN_EXAMPLE,
   CARD_PRESSES_EXAMPLE,
+  CARD_STACKS_EXAMPLE,
   BLOCK_LISTS_EXAMPLE,
   COMPOSER_FRAMES_EXAMPLE,
   COMPOSER_FOOTS_EXAMPLE,

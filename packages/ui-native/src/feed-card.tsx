@@ -25,6 +25,7 @@ import {
   padding,
   refreshable,
   scrollContentBackground,
+  scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
@@ -417,6 +418,7 @@ export function FeedList<Entry>({
                 scrollContentBackground("hidden"),
                 background(colors.GROUND),
                 stackScrollEdge({ inline: true }),
+                scrollEdgeEffectStyle("hard", "top"),
                 holdsPlace(
                   shown
                     ? {

@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { type ExperimentChoices, NO_EXPERIMENTS } from "./experiments.js";
-import { chosenInboxView, INBOX_VIEW, type InboxView, inboxViewWrites } from "./inbox-view.js";
+import { EXPERIMENT } from "./experiments.js";
+import { chosenInboxView, INBOX_VIEW, inboxViewWrites } from "./inbox-view.js";
 
-function choose(choices: ExperimentChoices, next: InboxView): ExperimentChoices {
-  const written = inboxViewWrites(choices, next).map(({ experiment, on }) => [experiment, on]);
+describe("chosenInboxView", () => {
+  it("opens the Inbox on the flagged view a member chose, and on Feed once they choose Feed again", () => {
+    const writes = inboxViewWrites({}, INBOX_VIEW.FOCUS);
+    const chosen = Object.fromEntries(writes.map(({ experiment, on }) => [experiment, on]));
 
-  return { ...choices, ...Object.fromEntries(written) };
-}
+    expect(chosenInboxView(chosen)).toBe(INBOX_VIEW.FOCUS);
+    expect(chosenInboxView({ ...chosen, [EXPERIMENT.INBOX_VIEWS]: false })).toBe(INBOX_VIEW.FEED);
 
-describe("inboxViewWrites", () => {
-  it("opens the Inbox on a flagged view once it is chosen", () => {
-    expect(chosenInboxView(choose(NO_EXPERIMENTS, INBOX_VIEW.FOCUS))).toBe(INBOX_VIEW.FOCUS);
-  });
+    const back = Object.fromEntries(
+      inboxViewWrites(chosen, INBOX_VIEW.FEED).map(({ experiment, on }) => [experiment, on]),
+    );
 
-  it("opens the Inbox on the Feed again once the Feed is chosen", () => {
-    const focused = choose(NO_EXPERIMENTS, INBOX_VIEW.FOCUS);
-
-    expect(chosenInboxView(choose(focused, INBOX_VIEW.FEED))).toBe(INBOX_VIEW.FEED);
+    expect(chosenInboxView({ ...chosen, ...back })).toBe(INBOX_VIEW.FEED);
   });
 });

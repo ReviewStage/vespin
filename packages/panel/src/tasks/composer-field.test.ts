@@ -5,7 +5,7 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 import { Activity, act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   COMPOSER_INPUT,
   type ComposerEditorHandle,
@@ -311,3 +311,22 @@ test.each(BOXES.flatMap((box) => QUOTE_STARTS.map((start) => ({ ...box, ...start
     );
   },
 );
+
+test("composer keeps inline code inside bold, italic, strike, and link without raw backticks", () => {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  shown(REVIEWER);
+
+  const line =
+    "**Drop deprecated `inbox_post`** *see `foo`* ~~old `bar`~~ [`store.ts`](https://example.com)";
+
+  quoted(REVIEWER, line);
+
+  const field = document.querySelector(".agent-composer-input[contenteditable]");
+  expect(field).not.toBeNull();
+  expect(field?.textContent).not.toContain("`");
+  expect(field?.querySelector("strong code")?.textContent).toBe("inbox_post");
+  expect(field?.querySelector("em code")?.textContent).toBe("foo");
+  expect(field?.querySelector("s code")?.textContent).toBe("bar");
+  expect(field?.querySelector("a code")?.textContent).toBe("store.ts");
+  expect(draftOf(REVIEWER).get()).toBe(`> ${line}\n\n`);
+});

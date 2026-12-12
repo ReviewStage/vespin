@@ -186,6 +186,13 @@ import {
   chaptersModelOn,
   chaptersProviderOf,
 } from "./chapters-model-choice.js";
+import type {
+  ComposerDraftPutParams,
+  ComposerDraftRemovedView,
+  ComposerDraftRemoveParams,
+  ComposerDraftWrittenView,
+} from "./composer-draft-view.js";
+import { COMPOSER_DRAFT_QUERY } from "./composer-draft-wire.js";
 import { agentsContract } from "./contract/agents.js";
 import { HOSTED_REFUSAL_DATA, refusalCarriesData } from "./contract/errors.js";
 import { dictationRequestSchema } from "./dictation-wire.js";
@@ -210,6 +217,7 @@ import {
   INBOX_FILE_TYPE,
   type InboxAcknowledgeRequest,
   type InboxCloseRequest,
+  type InboxHandOffRequest,
   type InboxItemRemindRequest,
   type InboxMessageRequest,
   type InboxReadAllRequest,
@@ -219,6 +227,7 @@ import {
   type InboxTakeBackRequest,
   inboxAcknowledgeRequestSchema,
   inboxCloseRequestSchema,
+  inboxHandOffRequestSchema,
   inboxMessageRequestSchema,
   inboxReadAllRequestSchema,
   inboxStartRequestSchema,
@@ -667,6 +676,32 @@ export class HostedAgentClient {
     key?: string,
   ): Effect.Effect<LaterRemovedView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.later.remove, { id }, keyed(key));
+  }
+
+  putComposerDraft(
+    params: ComposerDraftPutParams,
+    key?: string,
+  ): Effect.Effect<ComposerDraftWrittenView, never, HttpClient.HttpClient> {
+    return hostedCall(this.#hosted.composerDrafts.put, params, keyed(key));
+  }
+
+  removeComposerDraft(
+    { workspaceId, placeKey, updatedAt }: ComposerDraftRemoveParams,
+    key?: string,
+  ): Effect.Effect<ComposerDraftRemovedView, never, HttpClient.HttpClient> {
+    return hostedCall(
+      this.#hosted.composerDrafts.remove,
+      {
+        query: {
+          [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
+          [COMPOSER_DRAFT_QUERY.PLACE_KEY]: placeKey,
+          ...(updatedAt === undefined
+            ? undefined
+            : { [COMPOSER_DRAFT_QUERY.UPDATED_AT]: String(updatedAt) }),
+        },
+      },
+      keyed(key),
+    );
   }
 
   readProviderKeys(): Effect.Effect<ProviderKeysAnswerView, never, HttpClient.HttpClient> {
@@ -1776,6 +1811,25 @@ export class HostedAgentClient {
     return Effect.map(
       hostedCall(
         this.#hosted.inbox.close,
+        { params: { id: itemId }, body },
+        inboxWrite(HOSTED_DEADLINE.STEER, key),
+      ),
+      writtenAlreadyKept,
+    );
+  }
+
+  handOffInbox(
+    itemId: string,
+    request: InboxHandOffRequest,
+    key?: string,
+  ): Effect.Effect<AgentInboxAnsweredView, never, HttpClient.HttpClient> {
+    const body = wireRequestOf(inboxHandOffRequestSchema, request);
+
+    if (body === undefined) return Effect.succeed(UNANSWERED);
+
+    return Effect.map(
+      hostedCall(
+        this.#hosted.inbox.handOff,
         { params: { id: itemId }, body },
         inboxWrite(HOSTED_DEADLINE.STEER, key),
       ),

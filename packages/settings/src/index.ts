@@ -254,6 +254,19 @@ export { isTheme, THEME, THEME_LIST, type Theme } from "./theme.js";
 export { voiceSamplePath } from "./voice-choice.js";
 
 export {
+  isWorkingStyle,
+  isWorkingStyleLoosening,
+  WORKING_STYLE,
+  WORKING_STYLE_DEFAULT,
+  WORKING_STYLE_DETAIL,
+  WORKING_STYLE_HINT,
+  WORKING_STYLE_LABEL,
+  WORKING_STYLE_LIST,
+  type WorkingStyle,
+  workingStyleFrom,
+} from "./working-style.js";
+
+export {
   inWorkspaceOrder,
   isWorkspaceOrderJson,
   workspaceOrderFrom,

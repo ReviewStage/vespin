@@ -28,7 +28,6 @@ export const ONLINE_WITHIN = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
 export const MACHINE_ROUTE = {
   MACHINE: "machine",
-  ACCOUNT: "account",
   REFUSED: "refused",
 } as const;
 
@@ -44,7 +43,6 @@ export type MacConnectNeed = { readonly owner: MachinePerson };
 
 export type MachineRoute =
   | { readonly kind: typeof MACHINE_ROUTE.MACHINE; readonly machine: RoutedMachine }
-  | { readonly kind: typeof MACHINE_ROUTE.ACCOUNT; readonly userId: string }
   | {
       readonly kind: typeof MACHINE_ROUTE.REFUSED;
       readonly reason: string;
@@ -252,7 +250,6 @@ function noMacWords(owner: MachinePerson): string {
 function needOf(
   routing: MachineRouting,
   candidates: readonly Candidate[],
-  accountListening: (userId: string) => TaskStoreEffect<boolean>,
 ): TaskStoreEffect<Option.Option<MacConnectNeed>> {
   return Effect.gen(function* () {
     const { userId } = routing;
@@ -261,7 +258,7 @@ function needOf(
       (machine) => machine.userId === userId && machine.platform === DEVICE_PLATFORM.DARWIN,
     );
 
-    if (hasMac || (yield* accountListening(userId))) return Option.none();
+    if (hasMac) return Option.none();
     const name = (yield* readAccountNames([userId])).get(userId);
 
     return name === undefined ? Option.none() : Option.some({ owner: { userId, name } });
@@ -274,30 +271,27 @@ export function macConnectWords(owner: MachinePerson): string {
 
 export function macConnectNeedOf(
   target: ConversationTarget,
-  accountListening: (userId: string) => TaskStoreEffect<boolean>,
 ): TaskStoreEffect<Option.Option<MacConnectNeed>> {
   return Effect.gen(function* () {
     const routing = yield* machineRoutingOf(target);
 
-    return yield* needOf(routing, yield* candidatesOf(routing), accountListening);
+    return yield* needOf(routing, yield* candidatesOf(routing));
   });
 }
 
 export interface RouteAsk {
   readonly kind: MachineCommandKind;
   readonly machine?: string | undefined;
-  readonly accountListening: (userId: string) => TaskStoreEffect<boolean>;
   readonly noMachine: string;
 }
 
 export function routeOf(
   target: ConversationTarget,
-  { kind, machine: asked, accountListening, noMachine }: RouteAsk,
+  { kind, machine: asked, noMachine }: RouteAsk,
 ): TaskStoreEffect<MachineRoute> {
   return Effect.gen(function* () {
     const routing = yield* machineRoutingOf(target);
     const candidates = yield* candidatesOf(routing);
-    const ownerListening = yield* Effect.cached(accountListening(routing.userId));
     const whyNotHere = (machine: Candidate) => whyNot(machine, kind);
     const reachable = candidates.filter((machine) => whyNotHere(machine) === undefined);
 
@@ -366,14 +360,6 @@ export function routeOf(
       return to(ownersDefault);
     }
 
-    const ownersOnline = candidates.some(
-      (machine) => machine.userId === routing.userId && machine.online,
-    );
-
-    if (!ownersOnline && (yield* ownerListening)) {
-      return { kind: MACHINE_ROUTE.ACCOUNT, userId: routing.userId };
-    }
-
     if (ownersDefault !== undefined) return to(ownersDefault);
 
     const owners = candidates.filter((machine) => machine.userId === routing.userId);
@@ -384,7 +370,7 @@ export function routeOf(
       return refusal({ code: MACHINE_UNREACHED.NO_COMMANDS, words }, reachable);
     }
 
-    const need = yield* needOf(routing, candidates, () => ownerListening);
+    const need = yield* needOf(routing, candidates);
 
     if (Option.isSome(need)) {
       const { owner } = need.value;

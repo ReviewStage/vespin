@@ -14,6 +14,7 @@ import {
   type InboxReplyKind,
   SETUP_CARD,
 } from "@repo/features/inbox-wire";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import type { IntegrationStatusesAnswer } from "@repo/features/integration-live";
 import {
   INTEGRATION_PROVIDER,
@@ -23,6 +24,7 @@ import {
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { SOUND_WHEN } from "@repo/settings";
 import { SETTINGS_SEARCH_ROW } from "@repo/settings/settings-anchors";
 import { MESSAGE_ROLE, type WireRecord } from "@repo/wire";
@@ -142,6 +144,61 @@ const SETUP_CASES: readonly SetupCase[] = [
     },
     reply: INBOX_REPLY.APPROVED,
   },
+  {
+    chatId: "c0a1e211",
+    n: 9,
+    said: "release-notes writes the changelog the way your team does. Install it for your agents?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: SKILL_SETUP_KEY.INSTALL_PERSONAL,
+      title: "release-notes",
+      detail: "For you at 4f2c9d1, from acme/skills/release-notes",
+      change: {
+        from: "",
+        to: "npx skills add https://github.com/acme/skills/tree/4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d/release-notes --skill release-notes",
+      },
+    },
+  },
+  {
+    chatId: "c0a1e212",
+    n: 10,
+    said: "pr-style is superseded by the workspace's own review skill. Remove it?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: SKILL_SETUP_KEY.REMOVE,
+      title: "pr-style",
+      detail: "Installed for you from acme/skills/pr-style",
+      change: { from: "8d0f3b52-6a1e-4c7d-9b2a-5e4f3c2d1b0a", to: "" },
+    },
+    reply: INBOX_REPLY.APPROVED,
+  },
+  {
+    chatId: "c0a1e20b",
+    n: 11,
+    said: "Remove Grace Hopper from the workspace?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+      title: "Grace Hopper",
+      detail: "They lose the workspace at once; coming back takes a new invitation.",
+      change: { from: "member", to: "removed" },
+      subject: "user-grace",
+    },
+  },
+  {
+    chatId: "c0a1e20c",
+    n: 12,
+    said: "Remove Alan Turing from the workspace?",
+    ask: {
+      card: SETUP_CARD.CONFIRM,
+      key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE,
+      title: "Alan Turing",
+      detail: "They lose the workspace at once; coming back takes a new invitation.",
+      change: { from: "admin", to: "removed" },
+      subject: "user-alan",
+    },
+    reply: INBOX_REPLY.APPROVED,
+  },
 ];
 
 const RESULTS: readonly SetupResult[] = [
@@ -156,6 +213,25 @@ const RESULTS: readonly SetupResult[] = [
     key: SETTINGS_SEARCH_ROW.DELETE_ACCOUNT,
     title: "Delete account",
     reason: "Deleting your account is done in Settings, not from a chat.",
+  },
+];
+
+const WORKSPACE_SETUP_TOOL = "workspace_setup";
+
+const WORKSPACE_RESULTS: readonly SetupResult[] = [
+  {
+    kind: SETUP_RESULT.DONE,
+    key: WORKSPACE_SETUP_KEY.REPOSITORY_PIN,
+    title: "acme/storefront",
+    subject: "acme/storefront",
+    change: { from: "not pinned", to: "pinned" },
+  },
+  {
+    kind: SETUP_RESULT.DONE,
+    key: WORKSPACE_SETUP_KEY.SLACK_CHANNEL,
+    title: "#deploys",
+    subject: "C0DEPLOYS",
+    change: { from: "not joined", to: "joined" },
   },
 ];
 
@@ -282,6 +358,16 @@ export function fixtureSetupChat(
   return { ...intro, messages: [...[asked, opener, ...lines].toReversed(), ...intro.messages] };
 }
 
+function workspaceSetupPart(result: SetupResult, at: number): WireRecord {
+  return {
+    type: `tool-${WORKSPACE_SETUP_TOOL}`,
+    toolCallId: `fixture-chief-of-staff-workspace-setup-${at}`,
+    state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+    input: { action: "add", subject: result.key },
+    output: { setup: { ...result } },
+  };
+}
+
 function settingsPart(result: SetupResult, at: number): WireRecord {
   return {
     type: `tool-${SETTINGS_TOOL}`,
@@ -305,7 +391,11 @@ export function fixtureSetupTranscript(reader: InboxPerson, started: number): Ap
       {
         id: SETUP_TURN,
         role: MESSAGE_ROLE.ASSISTANT,
-        parts: [{ type: "step-start" }, ...RESULTS.map(settingsPart)],
+        parts: [
+          { type: "step-start" },
+          ...RESULTS.map(settingsPart),
+          ...WORKSPACE_RESULTS.map(workspaceSetupPart),
+        ],
         startedAt: started + MINUTE,
         finishedAt: started + 20 * MINUTE,
       },

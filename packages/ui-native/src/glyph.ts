@@ -11,6 +11,7 @@ import {
   type TaskSectionGlyph,
   type TaskSectionIcon,
 } from "@repo/features/task-section-wire";
+import { WORKING_STYLE, type WorkingStyle } from "@repo/settings";
 import {
   WRITING_BLOCK,
   WRITING_INSERT,
@@ -158,6 +159,9 @@ export const GLYPH = {
   ASK_FIRST: lucide(LUCIDE_SYMBOL.HAND),
   AUTO_APPROVE: lucide(LUCIDE_SYMBOL.SHIELD_ELLIPSIS),
   FULL_ACCESS: lucide(LUCIDE_SYMBOL.SHIELD_ALERT),
+  WORKING_STYLE_CHECK_WITH_ME: catalogLucide("UserCheck"),
+  WORKING_STYLE_BALANCED: catalogLucide("Scale"),
+  WORKING_STYLE_AUTONOMOUS: lucide(LUCIDE_SYMBOL.ZAP),
   ADD: system("plus"),
   MORE: system("ellipsis"),
   SEND: system("arrow.up"),
@@ -358,6 +362,12 @@ export const PERMISSION_MODE_GLYPH = {
   [AGENT_PERMISSION_MODE.AUTO]: GLYPH.AUTO_APPROVE,
   [AGENT_PERMISSION_MODE.FULL_ACCESS]: GLYPH.FULL_ACCESS,
 } as const satisfies Record<AgentPermissionMode, Glyph>;
+
+export const WORKING_STYLE_GLYPH = {
+  [WORKING_STYLE.CHECK_WITH_ME]: GLYPH.WORKING_STYLE_CHECK_WITH_ME,
+  [WORKING_STYLE.BALANCED]: GLYPH.WORKING_STYLE_BALANCED,
+  [WORKING_STYLE.AUTONOMOUS]: GLYPH.WORKING_STYLE_AUTONOMOUS,
+} as const satisfies Record<WorkingStyle, Glyph>;
 
 export const ALERT_GLYPH = {
   [ALERT_KIND.NOTE]: lucide(LUCIDE_SYMBOL.INFO),

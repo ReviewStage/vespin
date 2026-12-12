@@ -1,12 +1,27 @@
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_MESSAGE_AUTHOR } from "@repo/features/inbox-wire";
-import { SENT_PLACE, type SentPlace } from "@repo/features/sent-wire";
+import { keptPictureIdOf } from "@repo/features/conversation-picture-wire";
+import {
+  INBOX_MESSAGE_AUTHOR,
+  type InboxAnswers,
+  inboxAnswersSchema,
+} from "@repo/features/inbox-wire";
+import {
+  type ManagerChatAttachment,
+  managerChatAttachmentSchema,
+} from "@repo/features/manager-chat-live";
+import {
+  SENT_PLACE,
+  type SentFile,
+  type SentPlace,
+  sentFileSchema,
+} from "@repo/features/sent-wire";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { Effect, Order, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { attachment } from "../schemas/attachment.js";
 import { inboxItem } from "../schemas/inbox.js";
 import { inboxMessage } from "../schemas/inbox-message.js";
 import { messages } from "../schemas/storage.js";
@@ -14,6 +29,12 @@ import { task } from "../schemas/task.js";
 import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 import { InstantColumnSchema } from "./columns.js";
 import { agentVisibleTo } from "./workspace-store.js";
+
+const TranscriptFilePartSchema = Schema.Struct({
+  name: Schema.String,
+  mediaType: Schema.String,
+  providerMetadata: Schema.optionalKey(Schema.Json),
+});
 
 const SentRowSchema = Schema.Struct({
   id: Schema.String,
@@ -27,6 +48,9 @@ const SentRowSchema = Schema.Struct({
   itemTitle: Schema.NullOr(Schema.String),
   chatId: Schema.NullOr(Schema.String),
   threadRoot: Schema.NullOr(Schema.String),
+  answers: Schema.NullOr(inboxAnswersSchema),
+  attachments: Schema.Array(managerChatAttachmentSchema),
+  itemFiles: Schema.Array(sentFileSchema),
 });
 
 const TranscriptRowSchema = Schema.Struct({
@@ -37,6 +61,7 @@ const TranscriptRowSchema = Schema.Struct({
   agentTitle: Schema.NullOr(Schema.String),
   taskId: Schema.NullOr(Schema.String),
   taskName: Schema.NullOr(Schema.String),
+  fileParts: Schema.Array(TranscriptFilePartSchema),
 });
 
 export interface SentMessage {
@@ -52,6 +77,8 @@ export interface SentMessage {
   readonly itemTitle: string | null;
   readonly chatId: string | null;
   readonly threadRoot: string | null;
+  readonly answers: InboxAnswers | null;
+  readonly files: readonly SentFile[];
 }
 
 const SentRequestSchema = Schema.Struct({
@@ -78,6 +105,9 @@ const findSentLines = SqlSchema.findAll({
           itemTitle: inboxItem.title,
           chatId: inboxMessage.chatId,
           threadRoot: inboxMessage.threadRoot,
+          answers: inboxMessage.answers,
+          attachments: inboxMessage.attachments,
+          itemFiles: sql<unknown>`coalesce((select jsonb_agg(jsonb_build_object('name', coalesce(${attachment.name}, ${attachment.contentType}), 'mediaType', ${attachment.contentType}, 'pictureId', ${attachment.id}) order by ${attachment.position}) from ${attachment} where ${attachment.inboxMessageId} = ${inboxMessage.id}), '[]'::jsonb)`,
         })
         .from(inboxMessage)
         .leftJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
@@ -114,6 +144,7 @@ const findSentTranscriptLines = SqlSchema.findAll({
           agentTitle: agentTable.title,
           taskId: agentTable.taskId,
           taskName: task.name,
+          fileParts: sql<unknown>`coalesce((select jsonb_agg(jsonb_build_object('name', coalesce(part ->> 'filename', part ->> 'mediaType', ''), 'mediaType', coalesce(part ->> 'mediaType', ''), 'providerMetadata', part -> 'providerMetadata')) from jsonb_array_elements(${messages.parts}) as part where part ->> 'type' = 'file' and part ->> 'mediaType' is not null), '[]'::jsonb)`,
         })
         .from(messages)
         .innerJoin(agentTable, eq(agentTable.conversationId, messages.conversationId))
@@ -135,8 +166,29 @@ const findSentTranscriptLines = SqlSchema.findAll({
     ),
 });
 
-function placeOf(row: typeof SentRowSchema.Type): SentPlace {
-  return row.itemId === null ? SENT_PLACE.CHAT : SENT_PLACE.ITEM;
+function chatSentFiles(attachments: readonly ManagerChatAttachment[]): readonly SentFile[] {
+  return attachments.map(
+    (file): SentFile =>
+      "id" in file
+        ? {
+            name: file.name ?? file.caption ?? file.mediaType,
+            mediaType: file.mediaType,
+            pictureId: file.id,
+          }
+        : { name: file.name, mediaType: file.mediaType },
+  );
+}
+
+function transcriptSentFiles(
+  parts: readonly (typeof TranscriptFilePartSchema.Type)[],
+): readonly SentFile[] {
+  return parts.map((part): SentFile => {
+    const pictureId = keptPictureIdOf(part.providerMetadata);
+
+    return pictureId === undefined
+      ? { name: part.name, mediaType: part.mediaType }
+      : { name: part.name, mediaType: part.mediaType, pictureId };
+  });
 }
 
 const newestFirst = Order.mapInput(Order.Number, (sent: SentMessage) => -sent.sentAt.getTime());
@@ -152,8 +204,12 @@ export function listSentMessages(
     const transcript = yield* findSentTranscriptLines(asked);
 
     const said: readonly SentMessage[] = [
-      ...lines.map((row) => ({ ...row, place: placeOf(row) })),
-      ...transcript.map((row) => ({
+      ...lines.map(({ attachments, itemFiles, ...row }) => ({
+        ...row,
+        place: row.itemId === null ? SENT_PLACE.CHAT : SENT_PLACE.ITEM,
+        files: row.itemId !== null && itemFiles.length > 0 ? itemFiles : chatSentFiles(attachments),
+      })),
+      ...transcript.map(({ fileParts, ...row }) => ({
         ...row,
         text: row.text.trim(),
         place: SENT_PLACE.TRANSCRIPT,
@@ -161,6 +217,8 @@ export function listSentMessages(
         itemTitle: null,
         chatId: null,
         threadRoot: null,
+        answers: null,
+        files: transcriptSentFiles(fileParts),
       })),
     ];
 

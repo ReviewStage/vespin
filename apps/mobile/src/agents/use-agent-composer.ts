@@ -299,12 +299,12 @@ export function useAgentComposer(
       read: transcript?.word !== undefined || transcript?.failure !== undefined,
     });
 
-  const reachesQueue = agent?.runtime !== undefined;
+  const manager = agent?.kind === AGENT_KIND.MANAGER;
+  const reachesQueue = agent?.runtime !== undefined && !manager;
 
   const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
 
-  const chat =
-    suggested === undefined && (thread !== undefined || agent?.kind === AGENT_KIND.MANAGER);
+  const chat = suggested === undefined && (thread !== undefined || manager);
 
   const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
@@ -357,7 +357,13 @@ export function useAgentComposer(
       apps: true,
       servers: true,
     },
-    taskId === undefined ? undefined : { taskId },
+    taskId !== undefined
+      ? { taskId }
+      : agent === undefined
+        ? undefined
+        : agent.repository === null
+          ? { workspaceId: agent.workspaceId }
+          : { workspaceId: agent.workspaceId, repository: agent.repository },
     thread === undefined ? PRODUCT_KEY_SURFACE.AGENT : PRODUCT_KEY_SURFACE.THREAD_REPLY,
     commands,
   );
@@ -824,7 +830,7 @@ export function useAgentComposer(
     });
   };
 
-  const queue = transcript?.word?.queue;
+  const queue = manager ? undefined : transcript?.word?.queue;
   const held = queue?.messages ?? [];
 
   const paused =
