@@ -10,6 +10,7 @@ import { MESSAGE_SENDER } from "../storage-vocabulary.js";
 
 export type TestLineSender =
   | { readonly member: string }
+  | { readonly slack: string }
   | { readonly automation: string; readonly automationId?: string }
   | { readonly agent: string };
 
@@ -26,6 +27,8 @@ let written = 0;
 
 function senderColumns(sender: TestLineSender) {
   if ("member" in sender) return { sender: MESSAGE_SENDER.MEMBER, senderUserId: sender.member };
+
+  if ("slack" in sender) return { sender: MESSAGE_SENDER.SLACK, senderName: sender.slack };
 
   if ("agent" in sender) {
     return { sender: MESSAGE_SENDER.AGENT, senderName: "Reporter", senderAgentId: sender.agent };

@@ -23,6 +23,7 @@ import { listMemories } from "@repo/database/models/memory-store";
 import { linkOrigins, readSubjectOrigins } from "@repo/database/models/origins";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import { readRunsOnPick } from "@repo/database/models/runs-on-pick";
+import { listTaskFollowers } from "@repo/database/models/task-follower-store";
 import { writePage } from "@repo/database/models/task-pages";
 import { listTaskSections, writeTaskSections } from "@repo/database/models/task-section-store";
 import {
@@ -98,7 +99,7 @@ import {
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Effect, Layer, Option, Predicate, Redacted } from "effect";
-import { afterAll, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 import {
   ACTION_RESULT_STATUS,
   AssistantMessageBuilder,
@@ -1034,6 +1035,37 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
     [stored.ownerId, stored.task.assignee?.userId],
     [owner, agents.teammates.userId],
   );
+
+  const teammateFollowers = Option.getOrThrow(
+    await database.run(listTaskFollowers(owner, made.task.id)),
+  );
+
+  expect(teammateFollowers.map(({ userId }) => userId)).toEqual([agents.teammates.userId]);
+
+  await database.run(openRunningTurn(manager, [{ slack: "Hunter" }]));
+
+  const fromSlackGuest = await call(
+    AGENT_TOOL.CREATE_TASK,
+    { name: "Slack guest request", repository: RELAY_FULL_NAME, status: TASK_STATUS.TODO },
+    "make-slack-guest",
+  );
+
+  assert.ok(
+    isRecord(fromSlackGuest.task) && isWireString(fromSlackGuest.task.id),
+    JSON.stringify(fromSlackGuest),
+  );
+
+  const storedSlackGuest = Option.getOrThrow(
+    await database.run(readTask(owner, fromSlackGuest.task.id)),
+  );
+
+  expect(storedSlackGuest.task.assignee).toBeUndefined();
+
+  const slackGuestFollowers = Option.getOrThrow(
+    await database.run(listTaskFollowers(owner, fromSlackGuest.task.id)),
+  );
+
+  expect(slackGuestFollowers).toEqual([]);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it came from, the one it names or else the latest its turn took, and a coding agent's record none", async () => {

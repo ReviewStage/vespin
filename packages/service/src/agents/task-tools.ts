@@ -5,7 +5,7 @@ import {
   type TaskIdTaken,
   type TaskManagerRefused,
 } from "@repo/database/models/task-store";
-import { turnAsker } from "@repo/database/models/turn-asker";
+import { turnMemberAsker } from "@repo/database/models/turn-asker";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import { githubRepositoryFullNameSchema } from "@repo/features/github-repositories-wire";
@@ -437,7 +437,7 @@ function managerAskerOf(call: AgentCall) {
   const agent = callerAgent(call.caller);
 
   return agent?.kind === AGENT_KIND.MANAGER
-    ? turnAsker({ userId: agent.userId, conversationId: agent.conversationId })
+    ? turnMemberAsker({ userId: agent.userId, conversationId: agent.conversationId })
     : Effect.succeed(undefined);
 }
 

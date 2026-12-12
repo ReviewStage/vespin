@@ -153,6 +153,12 @@ const takenBeforeCall = (request: typeof TurnRequestSchema.Type): SQL | undefine
 
 const takenOrder = sql`${messages.takenAfterStep} asc nulls first, ${messages.seq} asc`;
 
+const lineRequesterUserId = sql<
+  string | null
+>`case when ${inboxMessage.slackAuthor} is null then ${inboxMessage.userId} end`;
+
+const lineRequesterName = sql<string>`coalesce(${inboxMessage.slackAuthor} ->> 'name', ${inboxMessage.authorName}, '')`;
+
 const findNamedLine = SqlSchema.findOneOption({
   Request: NamedRequestSchema,
   Result: LineRowSchema,
@@ -161,8 +167,8 @@ const findNamedLine = SqlSchema.findOneOption({
       db
         .select({
           chatId: sql<string>`${inboxMessage.chatId}`,
-          requesterUserId: inboxMessage.userId,
-          requesterName: sql<string>`${inboxMessage.authorName}`,
+          requesterUserId: lineRequesterUserId,
+          requesterName: lineRequesterName,
         })
         .from(inboxMessage)
         .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
@@ -209,8 +215,8 @@ const findTurnLines = SqlSchema.findAll({
       db
         .select({
           chatId: sql<string>`${inboxMessage.chatId}`,
-          requesterUserId: inboxMessage.userId,
-          requesterName: sql<string>`${inboxMessage.authorName}`,
+          requesterUserId: lineRequesterUserId,
+          requesterName: lineRequesterName,
         })
         .from(inboxMessage)
         .innerJoin(messages, eq(messages.id, inboxMessage.lineId))
@@ -373,18 +379,37 @@ export function fromMessageReachedBy(
       ),
   );
 
-  const rooted = queryBuilder
-    .select({ root: sql`jsonb_build_object('threadRoot', ${inboxMessage.threadRoot})` })
+  const slackAuthor = sql`coalesce(
+    ${inboxMessage.slackAuthor},
+    case when ${inboxMessage.userId} is null then (
+      select jsonb_strip_nulls(jsonb_build_object(
+        'name', ${messages.metadata} ->> 'by',
+        'picture', ${messages.metadata} ->> 'by_avatar'
+      ))
+      from ${messages}
+      where ${messages.id} = ${inboxMessage.lineId}
+        and ${messages.metadata} ->> 'channel' = ${MESSAGE_CHANNEL.SLACK}
+        and ${messages.metadata} ->> 'by' is not null
+    ) end
+  )`;
+
+  const details = queryBuilder
+    .select({
+      details: sql`jsonb_strip_nulls(jsonb_build_object(
+        'threadRoot', ${inboxMessage.threadRoot},
+        'requesterUserId', ${lineRequesterUserId},
+        'slackAuthor', ${slackAuthor}
+      ))`,
+    })
     .from(inboxMessage)
     .where(
       and(
         sql`${inboxMessage.agentId}::text = ${fromMessage} ->> 'agentId'`,
         sql`${inboxMessage.chatId} = ${fromMessage} ->> 'chatId'`,
-        isNotNull(inboxMessage.threadRoot),
       ),
     );
 
-  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${rooted}), '{}'::jsonb) else null end`;
+  return sql<FromMessage | null>`case when ${reached} then ${fromMessage} || coalesce((${details}), '{}'::jsonb) else null end`;
 }
 
 export function threadFromMessage(
