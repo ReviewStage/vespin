@@ -8,20 +8,30 @@ import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import {
+  forgetWorkspaceSeed,
+  type WorkspaceSeed,
+  workspaceSeedOf,
+} from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
-import { type ListedSandbox, SANDBOX_STATUS, UP_STATUSES } from "@repo/sandbox";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { failureKind } from "@repo/runtime/effect";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
-
-const REPOSITORY_DRIVE_PREFIX = "agent-base-drive-";
+import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
+import { AgentImage } from "./coder-host/agent-image.js";
 
 export const WORKSPACE_DRIVE = {
-  NAME_PREFIX: "agent-workspace-drive-",
-  MOUNT: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+  BUILDER_PREFIX: "agent-workspace-seed-",
   FAILED_LATELY: Duration.hours(24),
+} as const;
+
+export const WORKSPACE_SEED = {
+  KEPT_FOR: Duration.days(30),
+  OPENED_WITHIN: Duration.days(29),
+  REBUILT_AFTER: Duration.days(7),
 } as const;
 
 export const DRIVE_BROKEN = {
@@ -37,7 +47,7 @@ class WorkspaceDriveBroken extends Data.TaggedError("WorkspaceDriveBroken")<{
   readonly detail: string | undefined;
 }> {
   override get message(): string {
-    return `a workspace's drive is not whole (${this.broken}), so its agents copy what it misses themselves`;
+    return `a workspace's seed is not whole (${this.broken}), so its agents copy what it misses themselves`;
   }
 
   override get [ErrorReporter.attributes]() {
@@ -57,41 +67,65 @@ export function reportedBroken(
   const why = detail === undefined ? "" : ` (${detail})`;
 
   return Effect.andThen(
-    Effect.logError(`a workspace's drive is not whole: ${broken}${why}`).pipe(
+    Effect.logError(`a workspace's seed is not whole: ${broken}${why}`).pipe(
       Effect.annotateLogs({ workspaceId, broken }),
     ),
     ErrorReporter.report(Cause.fail(new WorkspaceDriveBroken({ workspaceId, broken, detail }))),
   );
 }
 
-export const DRIVE_STATE = { READY: "ready", BUILDING: "building" } as const;
-
-export type DriveState = (typeof DRIVE_STATE)[keyof typeof DRIVE_STATE];
-
-export function workspaceDriveName(workspaceId: string): string {
+export function workspaceSeedBuilderName(workspaceId: string): string {
   const digest = createHash("sha256").update(workspaceId).update("\0").digest("hex");
 
-  return `${WORKSPACE_DRIVE.NAME_PREFIX}${digest.slice(0, 32)}`;
+  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${digest.slice(0, 32)}`;
 }
 
-export function driveStateOf(builder: ListedSandbox | undefined): DriveState {
-  if (builder === undefined) return DRIVE_STATE.READY;
-
-  return UP_STATUSES.has(builder.status) || builder.status === SANDBOX_STATUS.STOPPING
-    ? DRIVE_STATE.BUILDING
-    : DRIVE_STATE.READY;
+export interface SeedStanding {
+  readonly seed: WorkspaceSeed | undefined;
+  readonly fresh: boolean;
 }
 
-export function baseDriveName(workspaceId: string, fullName: string): string {
-  const digest = createHash("sha256")
-    .update(workspaceId)
-    .update("\0")
-    .update(fullName.toLowerCase())
-    .update("\0")
-    .digest("hex");
+const NO_SEED: SeedStanding = { seed: undefined, fresh: false };
 
-  return `${REPOSITORY_DRIVE_PREFIX}${digest.slice(0, 32)}`;
+function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
+  return Duration.millis(now - seed.builtAt.getTime());
 }
+
+export const seedStanding = (workspaceId: string) =>
+  Effect.gen(function* () {
+    const stored = yield* workspaceSeedOf(workspaceId);
+
+    if (Option.isNone(stored) || stored.value.provider !== ACTIVE_SANDBOX_PROVIDER) return NO_SEED;
+    const base = yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS);
+    const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
+
+    if (
+      stored.value.baseSnapshotId !== base.snapshotId ||
+      !Duration.isLessThan(age, WORKSPACE_SEED.OPENED_WITHIN)
+    ) {
+      return NO_SEED;
+    }
+
+    return {
+      seed: stored.value,
+      fresh: Duration.isLessThan(age, WORKSPACE_SEED.REBUILT_AFTER),
+    } satisfies SeedStanding;
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(`a workspace's seed was not read: ${failureKind(failure)}`),
+        NO_SEED,
+      ),
+    ),
+  );
+
+export const seedGoneForgotten = (workspaceId: string, snapshotId: string) =>
+  forgetWorkspaceSeed(workspaceId, snapshotId).pipe(
+    Effect.andThen(Effect.logWarning("a workspace's seed was gone; it is built again")),
+    Effect.catch((failure) =>
+      Effect.logWarning(`a gone workspace seed was not forgotten: ${failureKind(failure)}`),
+    ),
+  );
 
 export function workspaceFolderOf(fullName: string): string {
   return fullName.toLowerCase();
@@ -171,7 +205,7 @@ export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsServic
   {
     defaultValue: () => ({
       started: (workspaceId) =>
-        Effect.logDebug("a workspace's drive is built only on a Vercel deployment").pipe(
+        Effect.logDebug("a workspace's seed is built only on a Vercel deployment").pipe(
           Effect.annotateLogs({ workspaceId }),
         ),
     }),
@@ -180,7 +214,7 @@ export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsServic
 
 export const workspaceDriveBuildStarted = (workspaceId: string) =>
   Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
-    afterResponse("a workspace's drive build", builds.started(workspaceId)),
+    afterResponse("a workspace's seed build", builds.started(workspaceId)),
   );
 
 export const installationDriveBuilt = (installationId: number) =>
@@ -201,7 +235,8 @@ const driveMissesAny = (workspaceId: string) =>
       (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE.FAILED_LATELY),
     );
 
-    const held = new Set(yield* workspaceDriveRepositories(workspaceId));
+    const standing = yield* seedStanding(workspaceId);
+    const held = new Set(standing.fresh ? yield* workspaceDriveRepositories(workspaceId) : []);
 
     const failed = new Set(
       (yield* workspaceDriveFailures(workspaceId, since)).map((each) => each.repository),
@@ -212,7 +247,7 @@ const driveMissesAny = (workspaceId: string) =>
     return wanted.some((folder) => !held.has(folder) && !failed.has(folder));
   }).pipe(
     Effect.catch((failure) =>
-      Effect.as(Effect.logWarning(`a workspace's drive was not compared: ${failure._tag}`), false),
+      Effect.as(Effect.logWarning(`a workspace's seed was not compared: ${failure._tag}`), false),
     ),
   );
 
@@ -221,7 +256,7 @@ export const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (wor
 
   if (Option.isNone(app)) return;
   yield* afterResponse(
-    "a launch's workspace drive build",
+    "a launch's workspace seed build",
     Effect.gen(function* () {
       if (!(yield* driveMissesAny(workspaceId))) return;
       yield* (yield* WorkspaceDriveBuilds).started(workspaceId);

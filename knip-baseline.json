@@ -27,7 +27,6 @@
     "packages/panel/src/tasks/use-agents.ts": ["ArchivePress", "HandedDraft", "StartingAgent"],
     "packages/panel/src/tasks/use-tasks-tab.ts": ["InboxViewControl"],
     "packages/panel/src/testing/desktop-inbox.ts": ["OlderPage"],
-    "packages/sandbox/src/vercel/testing/vercel-sandbox-fake.ts": ["FakeDrive"],
     "packages/service/src/agents/coder-host/instructions.ts": ["OwnDeveloper"],
     "packages/service/src/agents/coder-host/takeover.ts": ["TaskWhere"],
     "packages/service/src/events/server-events.ts": ["ProductAnalyticsValues"],

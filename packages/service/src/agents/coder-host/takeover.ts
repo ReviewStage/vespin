@@ -36,7 +36,7 @@ import {
 } from "@repo/features/agent-wire";
 import type { ModelChoice } from "@repo/features/models-wire";
 import { bothInOrder } from "@repo/runtime/effect";
-import { SANDBOX_CAPABILITY, SANDBOX_STATUS, Sandbox, sandboxProviderCan } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type Sandbox, sandboxProviderCan } from "@repo/sandbox";
 import { DEFAULT_SANDBOX_PROVIDER, START_LINE_BRIEF } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -48,7 +48,7 @@ import {
 } from "../../http/http-effect.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { ModelCatalog } from "../../providers/model-catalog.js";
-import { agentSandboxOf } from "../agent-sandbox-open.js";
+import { putAwaySnapshotOf } from "../agent-sandbox-open.js";
 import { macCheckoutsOf } from "../machine/device-machine.js";
 import { sandboxLacks } from "../machine/in-sandbox.js";
 import { MENTIONED_BOUNDS } from "../mentioned-context.js";
@@ -380,13 +380,10 @@ const sourceWorkOf = (
         ? yield* standingSessionsOf(source.userId, [source.conversationId])
         : [];
 
-    if (session !== undefined) {
-      const sandbox = yield* Sandbox;
-      const found = yield* agentSandboxOf(sandbox, session.sessionId);
+    const saved = session === undefined ? undefined : yield* putAwaySnapshotOf(session.sessionId);
 
-      if (found?.status === SANDBOX_STATUS.STOPPED && (yield* sandbox.ownDriveStands(found.name))) {
-        return { on: TAKEN_ON.SNAPSHOT, sandbox: found.name } satisfies SourceWork;
-      }
+    if (saved !== undefined) {
+      return { on: TAKEN_ON.SNAPSHOT, snapshotId: saved } satisfies SourceWork;
     }
 
     const copy = yield* copySourceWork(userId, source, repository, forked, idempotencyKey);

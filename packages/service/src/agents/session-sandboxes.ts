@@ -19,13 +19,7 @@ import { hasOpenTurn } from "@repo/database/models/turn-state";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import { causeKind, failureKind } from "@repo/runtime/effect";
-import {
-  deletedFilledDrive,
-  isSandboxError,
-  Sandbox,
-  type SandboxError,
-  type SandboxService,
-} from "@repo/sandbox";
+import { isSandboxError, Sandbox, type SandboxError, type SandboxService } from "@repo/sandbox";
 import { send } from "@vercel/queue";
 import {
   Array as Arr,
@@ -119,10 +113,40 @@ export const archivedInBackground = /* @__PURE__ */ Effect.fnUntraced(function* 
   );
 });
 
+export interface WorkspaceSeedLeft {
+  readonly builder: string;
+  readonly snapshotId: string | undefined;
+}
+
+const seedPartDeleted = <E extends { readonly _tag: string }, R>(
+  deleted: Effect.Effect<void, E, R>,
+) =>
+  deleted.pipe(
+    Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `a deleted workspace's seed was not deleted: ${describeDeleteFailure(failure)}`,
+      ),
+    ),
+  );
+
+const seedDeleted = (seed: WorkspaceSeedLeft) =>
+  Effect.flatMap(Sandbox, (sandbox) =>
+    Effect.all(
+      [
+        seedPartDeleted(sandbox.delete(seed.builder)),
+        seed.snapshotId === undefined
+          ? Effect.void
+          : seedPartDeleted(sandbox.deleteSnapshot(seed.snapshotId)),
+      ],
+      { concurrency: 2, discard: true },
+    ),
+  );
+
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   sessions: readonly SessionSandbox[],
-  drives: readonly string[],
+  seed: WorkspaceSeedLeft,
 ) {
   const deleteSession = (session: SessionSandbox) =>
     SessionSandboxes.use((sandboxes) => sandboxes.deleteFor(session)).pipe(
@@ -135,15 +159,7 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
       ),
     );
 
-  const deleteDrive = (name: string) =>
-    deletedFilledDrive({ name, drive: name }).pipe(
-      Effect.timeout(ARCHIVE_DELETE.TIMEOUT),
-      Effect.catch((failure) =>
-        Effect.logWarning(
-          `a deleted workspace's drive was not deleted: ${describeDeleteFailure(failure)}`,
-        ),
-      ),
-    );
+  const deleteSeed = seedDeleted(seed);
 
   yield* reach.keepAwake(
     Effect.all(
@@ -152,10 +168,7 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
           concurrency: ARCHIVE_DELETE.CONCURRENCY,
           discard: true,
         }),
-        Effect.forEach(drives, deleteDrive, {
-          concurrency: ARCHIVE_DELETE.CONCURRENCY,
-          discard: true,
-        }),
+        deleteSeed,
       ],
       { concurrency: 2, discard: true },
     ),
