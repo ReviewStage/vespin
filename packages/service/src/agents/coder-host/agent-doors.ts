@@ -240,6 +240,7 @@ export function runAgentOpenPullRequest(
 export function runAgentPostPullRequestEvidence(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
+  sandbox?: InboxSandboxDoor,
 ): Effect.Effect<EvidenceToolResult, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
   return Effect.gen(function* () {
     const found = yield* agentOfConversation(admitted);
@@ -248,7 +249,7 @@ export function runAgentPostPullRequestEvidence(
 
     if (!hasRepository(found.success)) return evidenceRejected(CODER_REFUSAL.NO_REPOSITORY);
 
-    return yield* postPullRequestEvidence(admitted.target, found.success, input);
+    return yield* postPullRequestEvidence(admitted.target, found.success, input, sandbox);
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.catch(() => Effect.succeed(evidenceRejected(EVIDENCE_WORDS.UNAVAILABLE))),

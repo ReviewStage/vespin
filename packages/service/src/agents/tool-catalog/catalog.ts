@@ -524,7 +524,7 @@ const CATALOG = [
   }),
   served(
     PULL_REQUEST_EVIDENCE_TOOL,
-    (admitted, input) => runAgentPostPullRequestEvidence(admitted, input),
+    (admitted, input, { sandbox }) => runAgentPostPullRequestEvidence(admitted, input, sandbox),
     { ...CODER_LOADED, gates: [TOOL_GATE.REPOSITORY] },
   ),
   served(

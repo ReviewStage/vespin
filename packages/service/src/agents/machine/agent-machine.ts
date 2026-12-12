@@ -7,6 +7,7 @@ import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
 import type { AgentMachineKind } from "@repo/features/agent-wire";
 import type { CheckoutRestoreSnapshot } from "@repo/features/checkout-restore";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import type { CommandExit, SandboxError, SandboxFile } from "@repo/sandbox";
 import type { SandboxProviderKey } from "@repo/wire";
 import {
@@ -343,6 +344,19 @@ export interface AgentMachineService {
     session: string,
     path: string,
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly burnedVideo: (
+    session: string,
+    path: string,
+    marks: readonly RecordingMark[],
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly renderRecordingGif: (
+    session: string,
+    options: {
+      readonly bytes: Uint8Array;
+      readonly extension: string;
+      readonly marks: readonly RecordingMark[];
+    },
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
 }
 
 export const PHONE_COPY = {
@@ -361,6 +375,11 @@ export interface SelfUpload {
   readonly uploadPhoneCopy: (
     path: string,
     kind: PhoneCopyKind,
+    upload: SandboxUpload,
+  ) => Effect.Effect<boolean, SandboxError>;
+  readonly uploadBurnedVideo: (
+    path: string,
+    marks: readonly RecordingMark[],
     upload: SandboxUpload,
   ) => Effect.Effect<boolean, SandboxError>;
 }
