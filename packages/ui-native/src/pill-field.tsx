@@ -51,6 +51,20 @@ function toldMarkdown(runs: readonly NativeToldRun[]): string {
   );
 }
 
+function mayHoldUnparsedPill(runs: readonly NativeToldRun[], hasFiles: boolean): boolean {
+  for (const run of runs) {
+    if ("pill" in run) continue;
+
+    if (run.text.includes("\\[") || (run.text.includes("[@") && run.text.includes("]("))) {
+      return true;
+    }
+
+    if (hasFiles && run.text.includes("[") && run.text.includes("]")) return true;
+  }
+
+  return false;
+}
+
 const EMPTIED = { runs: [], before: "", after: "", caret: 0, selected: false } as const;
 
 function thumbnailOf(pill: Pill, thumbnails: ReadonlyMap<string, string>): string | undefined {
@@ -111,7 +125,7 @@ export function PillField({
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
   const newest = useRef(0);
-  const told = useRef({ markdown: value });
+  const told = useRef<{ markdown: string | undefined }>({ markdown: value });
   const atWord = useRef<CaretAtWord | undefined>(undefined);
 
   const markOf = useChipMarkOf();
@@ -153,13 +167,14 @@ export function PillField({
 
   const handedRunsOf = useRef(runsOf);
   const [handed, setHanded] = useState<NativeValue>(() => ({ runs: runsOf(value), seen: 0 }));
+  const [syncAsk, setSyncAsk] = useState(0);
 
   useLayoutEffect(() => {
     if (value === told.current.markdown && runsOf === handedRunsOf.current) return;
     told.current = { markdown: value };
     handedRunsOf.current = runsOf;
     setHanded({ runs: runsOf(value), seen: newest.current });
-  }, [value, runsOf]);
+  }, [value, runsOf, syncAsk]);
 
   const look = useMemo(
     () => ({
@@ -179,12 +194,17 @@ export function PillField({
 
     if (words.runs !== undefined) {
       const markdown = toldMarkdown(words.runs);
-      const changed = markdown !== told.current.markdown;
-      told.current = { markdown };
+      const previous = told.current.markdown;
+      const changed = markdown !== previous;
+      const unparsed = mayHoldUnparsedPill(words.runs, files.size > 0);
+      const multiChar = previous !== undefined && Math.abs(markdown.length - previous.length) > 1;
+      told.current = { markdown: unparsed ? undefined : markdown };
 
       if (words.typedAt !== undefined) keyHeard?.(words.typedAt, keyField);
 
       if (changed) onChange(markdown);
+
+      if (unparsed || multiChar) setSyncAsk((count) => count + 1);
     }
 
     const word = caretAtWord(words);

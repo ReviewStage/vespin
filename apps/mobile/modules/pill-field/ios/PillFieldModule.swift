@@ -672,6 +672,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
 
   private var measured: (minLength: Int, width: CGFloat)?
 
+  private var needsReveal = false
+
   private var atMaxHeight: Bool {
     guard textView.isScrollEnabled, let measured else { return false }
     let width = bounds.width
@@ -833,6 +835,8 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let held = heldRuns()
     redraw(held.isEmpty ? runs : runs + [.words("\n")] + held, force: false)
     textView.selectedRange = NSRange(location: textView.textStorage.length, length: 0)
+    needsReveal = true
+    setNeedsLayout()
     changed()
   }
 
@@ -1294,6 +1298,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
       if textView.frame != bounds { textView.frame = bounds }
       let placeholderFrame = CGRect(x: 0, y: 0, width: width, height: line)
       if placeholderLabel.frame != placeholderFrame { placeholderLabel.frame = placeholderFrame }
+      if needsReveal {
+        needsReveal = false
+        if textView.isFirstResponder { textView.scrollRangeToVisible(textView.selectedRange) }
+      }
       return
     }
 
@@ -1302,11 +1310,11 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     let scrolls = natural > most
     if scrolls {
       let excessLines = Int(floor((natural - most) / max(line, 1)))
-      let safeMin = max(0, length - excessLines)
+      let safeMin = max(1, length - excessLines)
       let kept = measured?.width == width ? min(measured!.minLength, safeMin) : safeMin
       measured = (kept, width)
     } else {
-      measured = (length, width)
+      measured = nil
     }
     if textView.frame != bounds { textView.frame = bounds }
     let placeholderFrame = CGRect(x: 0, y: 0, width: width, height: line)
@@ -1317,7 +1325,10 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
     }
 
     if scrolls, textView.isFirstResponder {
+      needsReveal = false
       textView.scrollRangeToVisible(textView.selectedRange)
+    } else {
+      needsReveal = false
     }
 
     if let toldHeight, abs(toldHeight - height) < heightStep { return }
