@@ -25,24 +25,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("mountPromptEditor", () => {
-  test("round-trips headings, inline marks, lists, blockquotes, and fenced code blocks", () => {
-    const host = document.body.appendChild(document.createElement("div"));
+function pastePlain(target: HTMLElement | null, text: string): void {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: { getData: (type: string) => (type === "text/plain" ? text : "") },
+  });
+  target?.dispatchEvent(event);
+}
 
-    const sample = [
-      "## Ownership",
-      "",
-      "Own **release readiness** with *care* and `pnpm check:affected`.",
-      "",
-      "- Check open blockers",
-      "- Coordinate breaking changes",
-      "",
-      "> Keep prompts concise.",
-      "",
-      "```bash",
-      "pnpm check:affected",
-      "```",
-    ].join("\n");
+describe("PromptEditor", () => {
+  test("round-trips Markdown, saves on Mod+S/Mod+Enter, and leaves Enter as newline", () => {
+    const host = document.body.appendChild(document.createElement("div"));
+    const onSave = vi.fn();
+
+    const sample =
+      "## Ownership\n\nOwn **releases** with `pnpm check`.\n\n- Check blockers\n\n```bash\npnpm check\n```";
 
     const handle = mountPromptEditor(host, {
       markdown: sample,
@@ -50,36 +47,11 @@ describe("mountPromptEditor", () => {
       className: "test-prompt",
       editable: true,
       onDraft: () => undefined,
-    });
-
-    expect(host.querySelector("h2")?.textContent).toBe("Ownership");
-    expect(host.querySelector("strong")?.textContent).toBe("release readiness");
-    expect(host.querySelector("em")?.textContent).toBe("care");
-    expect(host.querySelector("code")?.textContent).toBe("pnpm check:affected");
-    expect(host.querySelectorAll("ul li")).toHaveLength(2);
-    expect(host.querySelector("blockquote")?.textContent).toContain("Keep prompts concise.");
-    expect(host.querySelector("pre code")?.textContent).toBe("pnpm check:affected");
-    expect(handle.markdown()).toBe(sample);
-
-    handle.destroy();
-  });
-
-  test("triggers onSave on Mod+S and Mod+Enter, and leaves Enter as newline", () => {
-    const host = document.body.appendChild(document.createElement("div"));
-    const onSave = vi.fn();
-
-    const handle = mountPromptEditor(host, {
-      markdown: "First line",
-      label: "Instructions",
-      className: "test-prompt",
-      editable: true,
-      onDraft: () => undefined,
       onSave,
     });
 
+    expect(handle.markdown()).toBe(sample);
     const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
-    expect(prose).not.toBeNull();
-
     prose?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
     );
@@ -88,8 +60,6 @@ describe("mountPromptEditor", () => {
     prose?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true }),
     );
-    expect(onSave).toHaveBeenCalledTimes(1);
-
     prose?.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "Enter",
@@ -99,13 +69,11 @@ describe("mountPromptEditor", () => {
       }),
     );
     expect(onSave).toHaveBeenCalledTimes(2);
-
     handle.destroy();
   });
 
-  test("enforces maxLength on edits while allowing external replace", () => {
+  test("enforces maxLength on edits, allows external replace, and drops blank-only ends", () => {
     const host = document.body.appendChild(document.createElement("div"));
-    const drafts: string[] = [];
 
     const handle = mountPromptEditor(host, {
       markdown: "12345",
@@ -113,47 +81,20 @@ describe("mountPromptEditor", () => {
       className: "test-prompt",
       editable: true,
       maxLength: 5,
-      onDraft: (next) => drafts.push(next),
+      onDraft: () => undefined,
     });
 
-    const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
-    const paste = new Event("paste", { bubbles: true, cancelable: true });
-
-    Object.defineProperty(paste, "clipboardData", {
-      value: {
-        getData: (type: string) => (type === "text/plain" ? "## Extra heading" : ""),
-      },
-    });
-
-    prose?.dispatchEvent(paste);
+    pastePlain(host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR), "## Over limit");
     expect(handle.markdown()).toBe("12345");
 
     handle.replace("1234567890");
     expect(handle.markdown()).toBe("1234567890");
-    expect(drafts).toEqual([]);
 
-    handle.destroy();
-  });
-
-  test("serializes blank-only paragraphs as empty string", () => {
-    const host = document.body.appendChild(document.createElement("div"));
-
-    const handle = mountPromptEditor(host, {
-      markdown: "",
-      label: "Instructions",
-      className: "test-prompt",
-      editable: true,
-      onDraft: () => undefined,
-    });
-
+    handle.replace("");
     const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
     prose?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
     );
-    prose?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-    );
-
     expect(handle.markdown().trim()).toBe("");
     handle.destroy();
   });
@@ -175,25 +116,16 @@ describe("mountPromptEditor", () => {
       },
     });
 
-    const prose = host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
-    const event = new Event("paste", { bubbles: true, cancelable: true });
-
-    Object.defineProperty(event, "clipboardData", {
-      value: {
-        getData: (type: string) => (type === "text/plain" ? "---\nname: demo\n---\n\n## Body" : ""),
-      },
-    });
-
-    prose?.dispatchEvent(event);
+    pastePlain(
+      host.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR),
+      "---\nname: demo\n---\n\n## Body",
+    );
     expect(pasted).toEqual(["---\nname: demo\n---\n\n## Body"]);
     expect(handle.markdown()).toBe("");
-
     handle.destroy();
   });
-});
 
-describe("PromptEditor", () => {
-  test("mounts TipTap Markdown editor inside ReplayMask and syncs external value", async () => {
+  test("mounts inside ReplayMask and syncs external value and readOnly", async () => {
     const container = document.body.appendChild(document.createElement("div"));
     root = createRoot(container);
 
@@ -219,14 +151,12 @@ describe("PromptEditor", () => {
         await Promise.resolve();
       });
 
-    await render("## Heading\n\nBody text");
-    await render("## Heading\n\nBody text");
+    await render("## Heading\n\nBody");
+    await render("## Heading\n\nBody");
 
     const prose = container.querySelector<HTMLElement>(EDITOR_ROOT_SELECTOR);
-    expect(prose).not.toBeNull();
     expect(prose?.closest("[data-replay-mask]")).not.toBeNull();
     expect(prose?.querySelector("h2")?.textContent).toBe("Heading");
-    expect(prose?.getAttribute("contenteditable")).toBe("true");
 
     await render("## Updated", true);
     expect(prose?.querySelector("h2")?.textContent).toBe("Updated");

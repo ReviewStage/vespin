@@ -482,16 +482,13 @@ export interface PromptEditorProps {
   readonly onPasteText?: ((words: string) => boolean) | undefined;
   readonly drawCodeHeader?: CodeHeaderDrawer | undefined;
   readonly colorCode?: CodeColorer | undefined;
-  readonly mentions?: DescriptionEditorMentions | undefined;
 }
 
-export interface PromptEditorHandle extends EditorFormatting {
+export interface PromptEditorHandle {
   readonly markdown: () => string;
   readonly replace: (markdown: string) => void;
   readonly setEditable: (editable: boolean) => void;
   readonly setAria: (aria: EditorAria) => void;
-  readonly chooseMention: (mention: MentionNode) => void;
-  readonly retypeMention: (words: string) => void;
   readonly destroy: () => void;
 }
 

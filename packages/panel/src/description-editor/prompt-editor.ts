@@ -3,7 +3,6 @@ import { Placeholder } from "@tiptap/extensions";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { modEnterSends } from "../enter-sends.js";
-import { chipSpacing, typedAtChipSpace } from "./chip-spacing.js";
 import {
   type EditorAria,
   type PromptEditorHandle,
@@ -11,7 +10,7 @@ import {
   rootAria,
   sameAria,
 } from "./contract.js";
-import { descriptionMentions } from "./description-mentions.js";
+import { promptMarkdownExtensions } from "./description-editor.js";
 import {
   BLANK_ENDS,
   documentManager,
@@ -19,14 +18,10 @@ import {
   documentOpened,
   type HeldSources,
   lineEndingOf,
-  RawBlock,
   sourcesOf,
   withLf,
   withLineEnding,
 } from "./document-source.js";
-import { markdownPresetExtensions, PROMPT_WRITING_ACTIONS } from "./markdown-preset.js";
-import { mentionNode, pastedMention } from "./mention-node.js";
-import { editorFormatting } from "./writing-format.js";
 
 const COMPOSING_KEY_CODE = 229;
 
@@ -61,12 +56,9 @@ function maxLengthExtension(
           key: MAX_LENGTH_KEY,
           filterTransaction(tr, state) {
             if (isReplacing() || !tr.docChanged) return true;
-
             const nextLength = serialize(tr.doc).length;
 
-            if (nextLength <= maxLength) return true;
-
-            return nextLength <= serialize(state.doc).length;
+            return nextLength <= maxLength || nextLength <= serialize(state.doc).length;
           },
         }),
       ];
@@ -90,20 +82,9 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
     onPasteText,
     drawCodeHeader,
     colorCode,
-    mentions,
   } = props;
 
-  const extensions = [
-    ...markdownPresetExtensions({
-      namesChip: mentions?.namesChip,
-      drawCodeHeader,
-      colorCode,
-      writingActions: PROMPT_WRITING_ACTIONS,
-    }),
-    RawBlock,
-    ...(mentions === undefined ? [] : [mentionNode(mentions.drawMention)]),
-  ];
-
+  const extensions = promptMarkdownExtensions(drawCodeHeader, colorCode);
   const manager = documentManager(extensions);
   let ending = lineEndingOf(markdown);
   let held: HeldSources = { sources: new Map(), lead: "", ending: "" };
@@ -114,14 +95,8 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
     withLineEnding(documentMarkdown(manager, doc, held, BLANK_ENDS.DROPPED), ending);
 
   const written = () => serializeDoc(editor.state.doc);
-
-  const opened = documentOpened(manager, withLf(markdown), mentions);
+  const opened = documentOpened(manager, withLf(markdown));
   held = { sources: new Map(), lead: opened.lead, ending: opened.ending };
-
-  const picking =
-    mentions === undefined
-      ? undefined
-      : descriptionMentions(manager, (node) => held.sources.get(node), mentions);
 
   const editor: Editor = new Editor({
     element: host,
@@ -132,7 +107,6 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
       Placeholder.configure({
         placeholder: ({ editor: current }) => (current.isEmpty ? placeholder : ""),
       }),
-      ...(mentions === undefined ? [] : [chipSpacing]),
       maxLengthExtension(maxLength, serializeDoc, () => replacing),
     ],
     content: opened.content,
@@ -154,8 +128,6 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
           return true;
         }
 
-        if (mentions !== undefined && pastedMention(view, event, mentions.pasted)) return true;
-
         const html = event.clipboardData?.getData("text/html") ?? "";
 
         if (
@@ -164,8 +136,7 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
           view.state.selection.$from.parent.type.spec.code !== true &&
           MARKDOWN_HINT.test(plain)
         ) {
-          const parsed = documentOpened(manager, withLf(plain), mentions);
-          const blocks = parsed.content.content ?? [];
+          const blocks = documentOpened(manager, withLf(plain)).content.content ?? [];
 
           if (blocks.length > 0) {
             event.preventDefault();
@@ -177,14 +148,10 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
 
         return false;
       },
-      handleTextInput: (view, from, to, words) =>
-        mentions === undefined ? false : typedAtChipSpace(view, from, to, words),
       handleKeyDown: (view, event) => {
         if (event.isComposing || view.composing || event.keyCode === COMPOSING_KEY_CODE) {
           return false;
         }
-
-        if (mentions?.onKey(event) === true) return true;
 
         if (onSave !== undefined && (isSaveChord(event) || modEnterSends(event))) {
           event.preventDefault();
@@ -197,26 +164,19 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
       },
     },
     onUpdate: () => {
-      if (replacing) return;
-      onDraft(written());
+      if (!replacing) onDraft(written());
     },
-    onBlur: () => {
-      onBlur?.();
-    },
+    onBlur: () => onBlur?.(),
   });
 
-  if (picking !== undefined) editor.registerPlugin(picking.plugin);
   held = sourcesOf(editor.state.doc, opened);
 
   return {
-    ...editorFormatting(editor),
     markdown: written,
     replace: (next) => {
-      if (editor.isDestroyed) return;
-
-      if (next === written()) return;
+      if (editor.isDestroyed || next === written()) return;
       ending = lineEndingOf(next);
-      const nextOpened = documentOpened(manager, withLf(next), mentions);
+      const nextOpened = documentOpened(manager, withLf(next));
       held = { sources: new Map(), lead: nextOpened.lead, ending: nextOpened.ending };
       replacing = true;
       editor.commands.setContent(nextOpened.content, { emitUpdate: false });
@@ -224,8 +184,7 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
       replacing = false;
     },
     setEditable: (next) => {
-      if (editor.isDestroyed || editor.isEditable === next) return;
-      editor.setEditable(next, false);
+      if (!editor.isDestroyed && editor.isEditable !== next) editor.setEditable(next, false);
     },
     setAria: (next) => {
       if (sameAria(aria, next) || editor.isDestroyed) return;
@@ -233,8 +192,6 @@ export function mountPromptEditor(host: HTMLElement, props: PromptEditorProps): 
 
       if (!editor.view.composing) editor.view.updateState(editor.state);
     },
-    chooseMention: (mention) => picking?.choose(editor, mention),
-    retypeMention: (words) => picking?.retype(editor, words),
     destroy: () => editor.destroy(),
   };
 }

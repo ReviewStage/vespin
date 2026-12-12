@@ -11,7 +11,7 @@ import {
 import { markdownClass } from "@repo/ui/markdown-class";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useSideBundles } from "./bundle-loader.js";
 import { heldColoring } from "./code-coloring.js";
@@ -19,11 +19,11 @@ import type {
   DescriptionEditorModule,
   EditorAria,
   EditorCodeBlock,
-  EditorDrawing,
   PromptEditorProps as MountedPromptEditorProps,
   PromptEditorHandle,
 } from "./description-editor/contract.js";
 import { EditorCodeHeader } from "./tasks/code-fence-heading.js";
+import { useEditorDrawings } from "./tasks/markdown-editor.js";
 
 const COUNTER_THRESHOLD = 0.8;
 
@@ -46,31 +46,6 @@ export interface PromptEditorProps {
   readonly placeholder?: string | undefined;
   readonly maxLength?: number | undefined;
   readonly rows?: number | undefined;
-}
-
-interface DrawnCodeHeader {
-  readonly element: HTMLElement;
-  readonly block: EditorCodeBlock;
-  readonly key: number;
-}
-
-function useCodeHeaders() {
-  const [drawn, setDrawn] = useState<readonly DrawnCodeHeader[]>([]);
-  const counted = useRef(0);
-
-  const keep = (element: HTMLElement, block: EditorCodeBlock): EditorDrawing<EditorCodeBlock> => {
-    counted.current += 1;
-    const key = counted.current;
-    setDrawn((was) => [...was, { element, block, key }]);
-
-    return {
-      redraw: (next) =>
-        setDrawn((was) => was.map((each) => (each.key === key ? { ...each, block: next } : each))),
-      undraw: () => setDrawn((was) => was.filter((each) => each.key !== key)),
-    };
-  };
-
-  return { drawn, keep };
 }
 
 function MountedPrompt({
@@ -127,7 +102,7 @@ export function PromptEditor({
   const module = useQuery(useSideBundles().descriptionEditor);
   const queryClient = useQueryClient();
   const handle = useRef<PromptEditorHandle | undefined>(undefined);
-  const codeHeaders = useCodeHeaders();
+  const codeHeaders = useEditorDrawings<EditorCodeBlock>();
   const editable = !readOnly && !disabled;
   const isInvalid = invalid ?? field?.["aria-invalid"] === true;
 
@@ -182,23 +157,6 @@ export function PromptEditor({
   const counterTone =
     maxLength !== undefined && value.length >= maxLength ? TEXT_TONE.DANGER : TEXT_TONE.MUTED;
 
-  const mountedProps: MountedPromptEditorProps = {
-    markdown: value,
-    id: field?.id,
-    label: field === undefined ? label : undefined,
-    placeholder,
-    className: markdownClass("text-body-size leading-reading text-foreground"),
-    editable,
-    aria,
-    maxLength,
-    onDraft: onChange,
-    onBlur,
-    onSave,
-    onPasteText,
-    drawCodeHeader: codeHeaders.keep,
-    colorCode: (language, code) => heldColoring(queryClient, language, code),
-  };
-
   return (
     <ReplayMask>
       <ComposerFrame
@@ -209,7 +167,26 @@ export function PromptEditor({
         data-readonly={readOnly ? "true" : undefined}
         style={cssCustomProperties({ "--prompt-editor-rows": rows })}
       >
-        <MountedPrompt module={module.data} props={mountedProps} handle={handle} />
+        <MountedPrompt
+          module={module.data}
+          props={{
+            markdown: value,
+            id: field?.id,
+            label: field === undefined ? label : undefined,
+            placeholder,
+            className: markdownClass("text-body-size leading-reading text-foreground"),
+            editable,
+            aria,
+            maxLength,
+            onDraft: onChange,
+            onBlur,
+            onSave,
+            onPasteText,
+            drawCodeHeader: codeHeaders.keep,
+            colorCode: (language, code) => heldColoring(queryClient, language, code),
+          }}
+          handle={handle}
+        />
         {showCounter && maxLength !== undefined ? (
           <div className="prompt-editor-foot">
             <Text variant={TEXT_VARIANT.CAPTION} tone={counterTone}>
@@ -218,7 +195,7 @@ export function PromptEditor({
           </div>
         ) : null}
         {codeHeaders.drawn.map((each) =>
-          createPortal(<EditorCodeHeader block={each.block} />, each.element, each.key),
+          createPortal(<EditorCodeHeader block={each.what} />, each.element, each.key),
         )}
       </ComposerFrame>
     </ReplayMask>
