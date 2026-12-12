@@ -96,7 +96,11 @@
       display: none;
     }
 
-    .ui-menu-item:is(:focus-visible, [data-highlighted="true"]) .ui-menu-item-hint-rest {
+    .ui-menu-item:is(:focus-visible, [data-highlighted="true"]):not(
+        :disabled,
+        [aria-disabled="true"]
+      )
+      .ui-menu-item-hint-rest {
       opacity: 1;
     }
   }

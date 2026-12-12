@@ -513,7 +513,9 @@ function usePlaceCommands(
   );
   useAppCommand(
     APP_COMMAND.DRAFTS,
-    pastGate && tasks.signedIn ? () => overTasks(drafts.open) : undefined,
+    pastGate && tasks.signedIn && tasks.workspace !== undefined
+      ? () => overTasks(drafts.open)
+      : undefined,
   );
   useAppCommand(
     APP_COMMAND.TASKS,
