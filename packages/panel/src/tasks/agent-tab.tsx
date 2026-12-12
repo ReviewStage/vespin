@@ -280,7 +280,7 @@ import {
   type FirstHeld,
 } from "./agent-boot-line.js";
 import { type AgentBox, useAgentBox } from "./agent-box.js";
-import { COMPOSER_DOCK_CLASS, LOG_OVER_COMPOSER_CLASS } from "./agent-composer.js";
+import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { AgentComposerDock, boxTakesWords } from "./agent-composer-dock.js";
 import { AgentEndRow, useTurnEndSaid } from "./agent-end-row.js";
 import { useForwardToast } from "./agent-forward.js";
@@ -2401,7 +2401,6 @@ function AgentTranscriptView({
   gaps,
   onGap,
   fromStart,
-  overComposer = false,
   overEnd,
   earlierOmitted = false,
   briefTitle,
@@ -2451,7 +2450,6 @@ function AgentTranscriptView({
   gaps?: readonly AppTranscriptGap[] | undefined;
   onGap?: ((gap: AppTranscriptGap) => Promise<object>) | undefined;
   fromStart: boolean;
-  overComposer?: boolean;
   overEnd?: number | undefined;
   earlierOmitted?: boolean;
   briefTitle?: string | undefined;
@@ -2716,10 +2714,7 @@ function AgentTranscriptView({
               overEnd={overEnd}
             >
               {olderFailed && onOlder !== undefined ? <OlderReadFailed onRetry={onOlder} /> : null}
-              <ConversationContent
-                className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}
-                streams
-              >
+              <ConversationContent streams>
                 <ConversationRows
                   keys={rowKeys}
                   estimate={ROW_ESTIMATE_PX}
@@ -2841,7 +2836,7 @@ function AgentTranscriptView({
         : lead.startingLine;
 
     return (
-      <ConversationLead className={overComposer ? LOG_OVER_COMPOSER_CLASS : undefined}>
+      <ConversationLead>
         {starting ?? <WorkingLine startedAt={undefined} words={leadLine} />}
         {endTrail}
       </ConversationLead>
@@ -3340,7 +3335,6 @@ function AgentTabView({
                                   gaps={transcript.gaps}
                                   onGap={transcript.readGap}
                                   fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                  overComposer
                                   overEnd={appsRoom}
                                   bringIn={bringIn}
                                   approvals={mode === undefined ? undefined : approvals}
