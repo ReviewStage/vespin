@@ -125,7 +125,7 @@ import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
 import { pullRequestChangesRead } from "./pull-request-changes.js";
 import { pressReplyButton, readReplyButtonView } from "./reply-buttons/press.js";
-import { ranRunAction, stoppedRunAction } from "./run-actions.js";
+import { ranRunAction, runActionOutput, stoppedRunAction } from "./run-actions.js";
 import {
   keptSandboxTerminals,
   recordedTerminalEnded,
@@ -901,6 +901,11 @@ export function agentsProcedures(
       const actionId = yield* pathUuid(input.action);
 
       return yield* inSandbox(stoppedRunAction(context.userId, input.id, actionId));
+    }),
+    runActionOutput: signedIn.runActionOutput.effect(function* ({ input, context }) {
+      const actionId = yield* pathUuid(input.action);
+
+      return yield* inSandbox(runActionOutput(context.userId, input.id, actionId, input.at));
     }),
     endTerminal: signedIn.endTerminal.effect(function* ({ input, context }) {
       const terminalId = yield* pathUuid(input.terminal);

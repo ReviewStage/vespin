@@ -14,6 +14,7 @@ import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { agentSandboxTags } from "../agent-sandbox-open.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import { AgentSandbox, agentSandboxLayer } from "./agent-sandbox.js";
+import { RUN_ACTION_LOG } from "./run-action-log.js";
 import { TMUX_EXIT } from "./tmux.js";
 
 const SESSION = "wrun_fixture";
@@ -71,9 +72,13 @@ function standing(
   return { layer, state: sandbox.state, sandbox };
 }
 
-function woken(kept: string) {
+function woken(kept: string, runs: string) {
   const sandbox = memorySandbox({
-    run: ({ ask }) => (ask.command === "ls" ? ran(0, `${kept}\n`) : ran(0)),
+    run: ({ ask }) => {
+      if (ask.command === "ls") return ran(0, `${kept}\n`);
+
+      return ask.args.at(-1) === RUN_ACTION_LOG.ROOT ? ran(0, runs) : ran(0);
+    },
   });
 
   const layer = Layer.provide(
@@ -149,9 +154,15 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
     }),
   );
 
-  it.effect(
-    "a woken sandbox runs again the run action that was running when it stopped, and nothing else",
-    () =>
+  it.effect.each([
+    ["no run of it left", () => ""],
+    [
+      "its ended run left from before the stop",
+      (id: string) => `${id} 1 ${btoa("Dev server")} ended\n`,
+    ],
+  ] as const)(
+    "a woken sandbox runs again the run action that was running when it stopped, and nothing else, with %s",
+    ([, left]) =>
       Effect.gen(function* () {
         const userId = yield* openAccount;
         const task = yield* startTask(userId, { name: "Teammate invitations" });
@@ -168,7 +179,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         const [devServer] = yield* readRunActions(task.workspaceId, "acme/api");
         assert.ok(devServer !== undefined);
 
-        const { layer, sandbox } = woken(devServer.id);
+        const { layer, sandbox } = woken(devServer.id, left(devServer.id));
         sandbox.stand({
           name: SANDBOX,
           status: SANDBOX_STATUS.STOPPED,
@@ -181,7 +192,9 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
 
         const asked = sandbox.state.commands.map((each) => each.ask.args.join(" "));
         assert.deepEqual(
-          asked.filter((each) => each.includes("new-session") || each.includes("respawn-pane")),
+          sandbox.state.commands
+            .filter((each) => each.detached)
+            .map((each) => each.ask.args.join(" ")),
           asked.filter((each) => each.includes("pnpm dev:cloud")),
         );
         assert.equal(asked.filter((each) => each.includes("pnpm dev:cloud")).length, 1);

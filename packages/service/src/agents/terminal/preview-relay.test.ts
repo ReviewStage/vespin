@@ -12,7 +12,7 @@ import {
   recordingRelay,
   restoringRelay,
 } from "./preview-relay.js";
-import { RUN_ACTION_PROCESS_NAME } from "./tmux.js";
+import { RUN_ACTION_PROCESS_NAME } from "./run-action-log.js";
 
 const PREVIEW_ORIGIN = "https://acme-42-a1b2c3.vespin.page";
 

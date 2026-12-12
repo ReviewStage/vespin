@@ -41,6 +41,7 @@ import { replyButtonSentSchema, replyButtonViewSchema } from "../reply-button-wi
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
 import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
 import {
+  runActionOutputAnswerSchema,
   sandboxResumedAnswerSchema,
   terminalCreatedAnswerSchema,
   terminalCreateRequestSchema,
@@ -463,6 +464,15 @@ export const agentsContract = {
     .meta(openapi({ method: HTTP_METHOD.POST, path: `${RUN_ACTION_PATH}/stop` }))
     .input(runActionParams)
     .output(EffectSchema.flip(terminalsAnswerSchema)),
+  runActionOutput: shellProcedure
+    .meta(openapi({ method: HTTP_METHOD.GET, path: `${RUN_ACTION_PATH}/output` }))
+    .input(
+      EffectSchema.Struct({
+        ...runActionParams.fields,
+        at: EffectSchema.optionalKey(offsetQuery),
+      }),
+    )
+    .output(EffectSchema.flip(runActionOutputAnswerSchema)),
   endTerminal: shellProcedure
     .meta(openapi({ method: HTTP_METHOD.DELETE, path: `${TERMINALS_PATH}/{terminal}` }))
     .input(terminalParams)
