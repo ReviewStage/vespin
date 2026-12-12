@@ -27,7 +27,7 @@ appId: dev.vespin.ios
     timeout: 10000
 - assertVisible: "Open task"
 - assertVisible: "Later"
-- assertVisible: "Mark read"
+- assertVisible: "Mark as read"
 - takeScreenshot: catch-up-pill-menu
 - tapOn: "Later"
 - extendedWaitUntil:
@@ -60,11 +60,11 @@ appId: dev.vespin.ios
 - assertVisible: ".*withdrawing one deletes it.*"
 - longPressOn: ".*withdrawing one deletes it.*"
 - extendedWaitUntil:
-    visible: "Reply"
+    visible: "Reply in thread"
     timeout: 10000
 - assertVisible: "Later"
 - takeScreenshot: catch-up-long-press
-- tapOn: "Reply"
+- tapOn: "Reply in thread"
 - extendedWaitUntil:
     visible:
       id: "composer-field"
