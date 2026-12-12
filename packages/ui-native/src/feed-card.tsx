@@ -68,6 +68,7 @@ import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
 import { PictureSetProvider } from "./held-menu.js";
+import { HostedRoom } from "./hosted-views.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
@@ -968,11 +969,13 @@ export function FeedCard({
   const colors = useColors();
   const large = useAccessibilitySize();
   const inset = useRowInset();
+  const { width: windowWidth } = useWindowDimensions();
   const viewed = useInViewModifiers(onInView);
   const row = useRecycledRow();
   const settled = need === undefined ? standing?.settled : undefined;
   const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
   const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
+  const footRoom = Math.min(windowWidth, READING_WIDTH) - words - inset.margin;
   const newest = replies.at(-1) ?? root;
   const shownAt = at ?? newest?.at;
   const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
@@ -1109,7 +1112,7 @@ export function FeedCard({
             padding({ leading: words, trailing: inset.margin, bottom: SPACE_OFF_GRID.S2_5 }),
           ]}
         >
-          {footed}
+          <HostedRoom width={footRoom}>{footed}</HostedRoom>
         </HStack>
       )}
       <Divider
