@@ -56,6 +56,8 @@ export function namespacedSandbox(sandbox: SandboxService, scope: SandboxScope):
     route: (target, port) => within(SANDBOX_CALL.ROUTE, target, () => sandbox.route(target, port)),
     run: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.run(target, ask)),
     start: (target, ask) => within(SANDBOX_CALL.CMD, target, () => sandbox.start(target, ask)),
+    commandInput: (target, commandId, input) =>
+      within(SANDBOX_CALL.CMD, target, () => sandbox.commandInput(target, commandId, input)),
     commandExit: (target, commandId, bound) =>
       within(SANDBOX_CALL.CMD, target, () => sandbox.commandExit(target, commandId, bound)),
     commandStderrTail: (target, commandId, secrets) =>

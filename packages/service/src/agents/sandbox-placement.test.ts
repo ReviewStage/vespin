@@ -18,7 +18,7 @@ import { agentSandboxPlacement, sessionPlacedSandbox } from "./sandbox-placement
 
 const SET_AT = new Date("2026-12-08T12:00:00Z");
 
-const PROVIDER = memorySandbox().provider;
+const PROVIDER = memorySandbox();
 
 const registryOf = (deploymentDefault: SandboxProviderKey, hostInCloud: boolean) =>
   sandboxRegistry(
