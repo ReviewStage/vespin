@@ -1207,12 +1207,12 @@ const WINDOW_COMMANDS = LISTED_COMMANDS.filter(
   (command) => !PLACE_COMMANDS.has(command) && !OPEN_THING_ALL.has(command),
 );
 
-function commandLabel(command: AppCommand, experiments: ExperimentChoices): string {
-  return isKeyedCommand(command) ? shortcutLabel(command, experiments) : appCommandLabel(command);
+function commandLabel(command: AppCommand): string {
+  return isKeyedCommand(command) ? shortcutLabel(command) : appCommandLabel(command);
 }
 
-function actionLabel(command: AppCommand, experiments: ExperimentChoices): string {
-  const label = commandLabel(command, experiments);
+function actionLabel(command: AppCommand): string {
+  const label = commandLabel(command);
 
   return PLACE_COMMANDS.has(command) ? `Go to ${label.toLowerCase()}` : label;
 }
@@ -1220,7 +1220,6 @@ function actionLabel(command: AppCommand, experiments: ExperimentChoices): strin
 function actionRows(
   commands: readonly AppCommand[],
   run: (command: AppCommand) => void,
-  experiments: ExperimentChoices,
 ): readonly PaletteRow[] {
   return commands.flatMap((command) => {
     const listed =
@@ -1231,7 +1230,7 @@ function actionRows(
 
     if (!listed) return [];
 
-    const label = actionLabel(command, experiments);
+    const label = actionLabel(command);
 
     return [
       {
@@ -1245,12 +1244,9 @@ function actionRows(
   });
 }
 
-function goToRows(
-  run: (command: AppCommand) => void,
-  experiments: ExperimentChoices,
-): readonly PaletteRow[] {
+function goToRows(run: (command: AppCommand) => void): readonly PaletteRow[] {
   return Object.values(GO_TO).flatMap((place) =>
-    actionRows([GO_TO_COMMAND[place]], run, experiments).map((row) => ({
+    actionRows([GO_TO_COMMAND[place]], run).map((row) => ({
       ...row,
       icon: GO_TO_GLYPH[place],
       label: GO_TO_TITLE[place],
@@ -2180,7 +2176,7 @@ const PaletteBody = memo(function PaletteBody({
     [PALETTE_FILTER.COMMANDS]: () => [
       [
         ...copyLinkRows(links.linksAt(fromPanel), (held) => choose(() => links.copy(held))),
-        ...actionRows(openThingCommands(inboxStanding), runCommand, experiments),
+        ...actionRows(openThingCommands(inboxStanding), runCommand),
         ...readMarkRows(tasks, reads, choose),
         ...taskCommandRows(tasks, rows, relationWrites, standing, reads, renameOffer, choose),
         ...taskManagerRows(
@@ -2193,10 +2189,10 @@ const PaletteBody = memo(function PaletteBody({
           choose,
         ),
         ...panelTabRows(tasks, rows, inboxStanding, onTasks),
-        ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand, experiments),
-        ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand, experiments),
-        ...actionRows(GO_TO_COMMANDS, runCommand, experiments),
-        ...actionRows(WINDOW_COMMANDS, runCommand, experiments),
+        ...actionRows(OPEN_THING_SHOW_COMMANDS, runCommand),
+        ...actionRows(OPEN_THING_LAST_COMMANDS, runCommand),
+        ...actionRows(GO_TO_COMMANDS, runCommand),
+        ...actionRows(WINDOW_COMMANDS, runCommand),
       ].map((row) => ({ ...row, loose: true })),
     ],
     [PALETTE_FILTER.SETTINGS]: () => [
@@ -2319,7 +2315,7 @@ const PaletteBody = memo(function PaletteBody({
           onTasks(() => tasks.agentView.onOpen(agentId)),
         ),
       },
-      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand, experiments) },
+      { id: PAGE_GROUP.GO_TO, label: GO_TO_WORDS.TITLE, rows: goToRows(runCommand) },
     ];
   };
 

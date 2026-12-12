@@ -282,7 +282,6 @@ export interface AppShortcut {
   label: string;
   chord: ShortcutChord;
   experiment?: Experiment;
-  renamed?: { readonly experiment: Experiment; readonly label: string };
   capability?: HostCapability;
   inbox?: true;
 }
@@ -1139,13 +1138,8 @@ export function experimentsOffered(commands: readonly AppCommand[]): WorkspaceEx
   return on;
 }
 
-export function shortcutLabel(command: KeyedCommand, experiments: ExperimentChoices): string {
-  const shortcut: AppShortcut = APP_SHORTCUTS[command];
-  const { renamed } = shortcut;
-
-  return renamed !== undefined && experimentOn(experiments, renamed.experiment)
-    ? renamed.label
-    : shortcut.label;
+export function shortcutLabel(command: KeyedCommand): string {
+  return APP_SHORTCUTS[command].label;
 }
 
 export function inContextShown(
