@@ -180,7 +180,7 @@ const keyFor = (provision: Provision, vcpus: number | undefined) =>
       provider: sandbox.provider,
       namespace: sandbox.namespace,
       provisionHash: provision.hash,
-      vcpus: vcpus ?? sandbox.defaultVcpus,
+      vcpus: sandbox.capabilities.sizes ? (vcpus ?? sandbox.defaultVcpus) : sandbox.defaultVcpus,
     }),
   );
 
