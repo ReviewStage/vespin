@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,8 +9,10 @@ import {
   checkoutDiffEnv,
 } from "@repo/agent-runner/checkout-diff";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect, Redacted } from "effect";
+import { Effect, Exit, Redacted } from "effect";
 import { expect } from "vitest";
+import { claimAgentCheckout, cloneAgentRepository } from "./coder-host/checkout.js";
+import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { cloneRepository, type RepositorySandbox } from "./repository-shell.js";
 
 const run = promisify(execFile);
@@ -58,13 +60,18 @@ async function git(
 
 function localSandbox(root: string, env: Readonly<Record<string, string>>): RepositorySandbox {
   return {
-    run: async (options) => {
-      const ran = await run("bash", ["-c", options.command], {
+    run: (options) => {
+      const ran = spawnSync("bash", ["-c", options.command], {
         cwd: root,
         env: { ...env, ...options.env },
+        encoding: "utf8",
       });
 
-      return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+      return Promise.resolve({
+        exitCode: ran.status ?? 1,
+        stdout: ran.stdout ?? "",
+        stderr: ran.stderr ?? "",
+      });
     },
   };
 }
@@ -124,5 +131,99 @@ it.effect(
       );
 
       expect(listed.stdout.split("\0").filter((field) => field !== "")).toEqual(["1\t0\tmine.txt"]);
+    }),
+);
+
+it.effect(
+  "cloning an agent whose start branch was deleted on origin falls back to the repository's default branch",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      yield* Effect.promise(() => upstream(root, env));
+
+      yield* cloneAgentRepository(
+        { repository: REPOSITORY, startBranch: "agent/merged-base" },
+        localSandbox(root, env),
+        {
+          fullName: REPOSITORY,
+          defaultBranch: "main",
+          bearer: { token: Redacted.make("token") },
+          access: { kind: "app" },
+        },
+      );
+
+      const checkout = join(root, "repository");
+
+      const branch = yield* Effect.promise(() =>
+        git(checkout, env, "rev-parse", "--abbrev-ref", "HEAD"),
+      );
+
+      expect(branch).toBe("main");
+    }),
+);
+
+it.effect(
+  "claiming a workspace checkout whose start branch was deleted on origin falls back to the default branch",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      const remote = yield* Effect.promise(() => upstream(root, env));
+      const seeded = join(root, "acme-relay");
+      yield* Effect.promise(() => git(root, env, "clone", "--quiet", remote, seeded));
+
+      yield* claimAgentCheckout(
+        { repository: REPOSITORY, startBranch: "agent/merged-base" },
+        localSandbox(root, env),
+        {
+          fullName: REPOSITORY,
+          defaultBranch: "main",
+          bearer: { token: Redacted.make("token") },
+          access: { kind: "app" },
+        },
+        "acme-relay",
+      );
+
+      const checkout = join(root, "repository");
+
+      const branch = yield* Effect.promise(() =>
+        git(checkout, env, "rev-parse", "--abbrev-ref", "HEAD"),
+      );
+
+      expect(branch).toBe("main");
+    }),
+);
+
+it.effect(
+  "cloning an agent does not fall back to the default branch when origin itself cannot be reached",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "repository-shell-"));
+      const env = yield* Effect.promise(() => gitEnvironment(root));
+      const calls: string[] = [];
+      const sandbox = localSandbox(root, env);
+
+      const exit = yield* Effect.exit(
+        cloneAgentRepository(
+          { repository: REPOSITORY, startBranch: "agent/merged-base" },
+          {
+            run: (options) => {
+              calls.push(options.env?.[REPOSITORY_SANDBOX_CONTRACT.VARIABLE.BRANCH] ?? "");
+
+              return sandbox.run(options);
+            },
+          },
+          {
+            fullName: REPOSITORY,
+            defaultBranch: "main",
+            bearer: { token: Redacted.make("token") },
+            access: { kind: "app" },
+          },
+        ),
+      );
+
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(calls).toEqual(["agent/merged-base"]);
     }),
 );

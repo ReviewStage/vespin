@@ -1,4 +1,4 @@
-import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
+import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
   CHECKOUT_IDENTITY_SCRIPT,
   type CheckoutIdentity,
@@ -52,7 +52,7 @@ const CLONED_AT_BRANCH = [
   '  rm -rf "$partial"',
   '  git init --quiet --shared=group "$partial"',
   `  git -C "$partial" remote add origin "$${SANDBOX_VARIABLE.URL}"`,
-  `  (cd "$partial" && on_branch "$${SANDBOX_VARIABLE.BRANCH}") || { rm -rf "$partial"; exit 1; }`,
+  `  (cd "$partial" && on_branch "$${SANDBOX_VARIABLE.BRANCH}") || { status=$?; rm -rf "$partial"; exit "$status"; }`,
   "fi",
 ];
 
@@ -112,6 +112,7 @@ export interface RepositorySandbox {
 export class RepositoryRefusal extends Data.TaggedError("RepositoryRefusal")<{
   readonly reason: string;
   readonly detail?: string | undefined;
+  readonly branchMissing?: boolean | undefined;
 }> {}
 
 export interface CheckoutRepository {
@@ -136,6 +137,7 @@ function gitRefusal(failed: CommandRun): RepositoryRefusal {
       detail === ""
         ? REPOSITORY_REFUSAL.CHECKOUT_FAILED
         : `${REPOSITORY_REFUSAL.CHECKOUT_FAILED} git said: ${detail}`,
+    ...(failed.exitCode === CHECKOUT_BRANCH_EXIT.MISSING ? { branchMissing: true } : undefined),
   });
 }
 

@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { test } from "vitest";
-import { CHECKOUT_BRANCH_FUNCTIONS } from "./checkout-branch.js";
+import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "./checkout-branch.js";
 
 const GIT_ENVIRONMENT = {
   PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -85,7 +85,7 @@ test(
   async (t) => {
     const { checkout } = await originAndCheckout(t, false);
 
-    assert.equal(onBranch(checkout, "gone"), 1);
+    assert.equal(onBranch(checkout, "gone"), CHECKOUT_BRANCH_EXIT.MISSING);
     assert.throws(() => git(checkout, ["rev-parse", "--verify", "--quiet", "HEAD"]));
   },
   GIT_DEADLINE,
