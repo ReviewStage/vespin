@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import type { SandboxService } from "./sandbox.js";
@@ -346,6 +346,28 @@ it.effect(
       yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
       assert.deepEqual(memory.state.touched, [{ name: NAME, running: standing.running }]);
+    }),
+);
+
+it.effect(
+  "a running sandbox that stops before get-or-create can extend it is deleted and created anew",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({
+        refuse: (call) =>
+          call === MEMORY_CALL.TOUCH ? { status: 410, message: "sandbox stopped" } : undefined,
+      });
+
+      const ranFor = Duration.toMillis(Duration.minutes(28));
+      const left = Duration.toMillis(Duration.seconds(5));
+      const standing = memory.stand({ name: NAME, createdAt: 0, expiresAt: ranFor });
+      yield* TestClock.setTime(ranFor - left);
+
+      const opened = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
+
+      expect(opened.created).toBe(true);
+      expect(opened.sandbox.running).not.toBe(standing.running);
+      expect(memory.state.deleted).toEqual([NAME]);
     }),
 );
 
