@@ -128,6 +128,7 @@ it.layer(getTestDB())("the push devices route", (it) => {
     () =>
       Effect.gen(function* () {
         const { owner, other, ask } = yield* openAccounts;
+
         const phonesOf = (userId: string) =>
           Effect.map(listPushDevices(userId), (rows) => rows.map((row) => row.token));
 
@@ -139,12 +140,14 @@ it.layer(getTestDB())("the push devices route", (it) => {
         const refused = yield* ask(
           post(REGISTER_PATH, owner, { ...mine, token: token() }, IOS_AT_11),
         );
+
         assert.equal(refused.status, HOSTED_HTTP_STATUS.UPGRADE_REQUIRED);
 
         const leaving = (phone: typeof mine) => ({
           token: phone.token,
           environment: phone.environment,
         });
+
         assert.deepEqual(
           yield* ask(post(UNREGISTER_PATH, owner, leaving(theirs), IOS_AT_11)),
           DONE,
