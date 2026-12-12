@@ -3,7 +3,7 @@ import { beginTaskWork, readTaskHeader } from "@repo/database/models/task-store"
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { isTaskSettled, TASK_STATUS_ORDER } from "@repo/features/task-wire";
 import { failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { Effect, Option } from "effect";
 import { archivedWithDoneTask } from "../agents/agent-change.js";
 
@@ -22,7 +22,7 @@ export function settleTaskAfterTurn(
   userId: string,
   taskId: string,
   agentId: string,
-): Effect.Effect<void, never, DatabaseServices | Sandbox> {
+): Effect.Effect<void, never, DatabaseServices | SandboxRegistry> {
   return logged("a done task's agent archive", archivedWithDoneTask(userId, taskId, agentId));
 }
 

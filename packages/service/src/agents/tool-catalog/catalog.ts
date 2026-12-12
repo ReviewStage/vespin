@@ -5,7 +5,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
 import { pictureTypeSchema } from "@repo/features/picture-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue, unparsedWire } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Effect, Exit, Option, Schema } from "effect";
@@ -207,7 +207,7 @@ import {
 type WorkspaceMcpToolResult = { readonly status?: string } & object;
 
 export type WorkspaceMcpServices =
-  | Sandbox
+  | SandboxRegistry
   | DatabaseServices
   | HttpClient.HttpClient
   | GitHubApp

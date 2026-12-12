@@ -14,9 +14,9 @@ import { user } from "@repo/database/schemas/auth";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
-import { SANDBOX_IDS, Sandbox } from "@repo/sandbox";
-import { ACTIVE_SANDBOX_PROVIDER } from "@repo/sandbox/provider";
+import { SANDBOX_IDS, Sandbox, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { HttpClient } from "effect/http";
@@ -32,6 +32,12 @@ const UNREACHED = Layer.mergeAll(
     defaultVcpus: 2,
     untouchedLifetime: undefined,
     capabilities: { extendTimeout: false, snapshot: false, sizes: false },
+  }),
+  Layer.mock(SandboxRegistry)({
+    deploymentDefault: SANDBOX_PROVIDER.VERCEL,
+    namespace: "",
+    cloudProviders: [SANDBOX_PROVIDER.VERCEL],
+    entry: () => undefined,
   }),
   Layer.succeed(
     HttpClient.HttpClient,
@@ -50,7 +56,7 @@ it.layer(getTestDB())("warming an agent", (it) => {
       const sandboxName = `agent-sandbox-${sessionId}`;
       yield* adoptedSessionSandbox(
         { sessionId, agentId, recordedAt: BEAT_AT },
-        { provider: ACTIVE_SANDBOX_PROVIDER, namespace: "", instanceId: sandboxName },
+        { provider: MEMORY_PROVIDER, namespace: "", instanceId: sandboxName },
       );
 
       const [row] = yield* db
