@@ -36,13 +36,11 @@ import {
   PROVIDER_KEY_STATUS,
 } from "@repo/features/provider-key-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
-import { fixtureToken, vercelSandboxOver } from "@repo/sandbox/vercel/testing";
 import { SANDBOX_PROVIDER, TURN_STATUS } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
-import { afterEach, vi } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
@@ -107,7 +105,7 @@ function ring(): KeyRing {
 }
 
 function services(api: ReturnType<typeof runnerSandboxApi>) {
-  const http = Layer.provideMerge(vercelSandboxOver(api.respond), fakeHttpClientLayer(api.respond));
+  const http = Layer.merge(api.sandboxLayer, fakeHttpClientLayer(api.respond));
 
   return Layer.mergeAll(
     http,
@@ -241,16 +239,11 @@ const writtenLine = (agent: Agent, text: string) =>
     };
   });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
   it.effect(
     "an agent on its starter's Gemini key launches with the key as GEMINI_API_KEY and nowhere else, resumes agy's session from the sandbox's own drive, after a stop too",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgent();
         const api = runnerSandboxApi();
         const sequence = { next: 0 };
@@ -332,7 +325,6 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     "an agent on its starter's Google AI plan, ahead of the key, launches on agy's sign-in written under the agent's own home, with no key and its config on the plan",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgent({ plan: "standing", key: true });
         const api = runnerSandboxApi();
 
@@ -373,8 +365,6 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     "a plan its sign-in was refused on is passed over for the key, and with no key the agent is refused as signed out and nothing is launched",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
-
         const outcomeOf = (credentials: Credentials, onHostVm = false) =>
           Effect.gen(function* () {
             const { userId, agent } = yield* openAgent(credentials, onHostVm);
@@ -415,7 +405,6 @@ it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
     "a message to an agent running on its plan is refused as ineligible once a turn found the plan ineligible, as a launch on it would be",
     () =>
       Effect.gen(function* () {
-        vi.stubEnv("VERCEL_OIDC_TOKEN", fixtureToken());
         const { userId, agent } = yield* openAgent({ plan: "standing" });
         const api = runnerSandboxApi();
 

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   type BaseDriveWorkspace,
   baseDriveWorkspaceOfInstallation,
@@ -14,22 +14,21 @@ import {
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
 import { failureKind } from "@repo/runtime/effect";
+import { Sandbox } from "@repo/sandbox";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
+import { sandboxHome } from "./sandbox-home.js";
 
 export const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
   FAILED_LATELY: Duration.hours(24),
 } as const;
 
-export const WORKSPACE_SEED = {
-  KEPT_FOR: Duration.days(30),
+const WORKSPACE_SEED = {
   OPENED_WITHIN: Duration.days(29),
   REBUILT_AFTER: Duration.days(7),
 } as const;
@@ -74,10 +73,8 @@ export function reportedBroken(
   );
 }
 
-export function workspaceSeedBuilderName(workspaceId: string): string {
-  const digest = createHash("sha256").update(workspaceId).update("\0").digest("hex");
-
-  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${digest.slice(0, 32)}`;
+export function mintedSeedBuilderName(): string {
+  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${randomUUID().replaceAll("-", "")}`;
 }
 
 export interface SeedStanding {
@@ -93,10 +90,10 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
 
 export const seedStanding = (workspaceId: string) =>
   Effect.gen(function* () {
-    const stored = yield* workspaceSeedOf(workspaceId);
+    const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
 
-    if (Option.isNone(stored) || stored.value.provider !== ACTIVE_SANDBOX_PROVIDER) return NO_SEED;
-    const base = yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS);
+    if (Option.isNone(stored)) return NO_SEED;
+    const base = yield* (yield* AgentImage).base((yield* Sandbox).defaultVcpus);
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
     if (

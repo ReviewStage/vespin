@@ -60,12 +60,13 @@ function asAgent(ask: SandboxRunOptions): CommandAsk {
     ],
     ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
     ...(ask.env === undefined ? undefined : { env: ask.env }),
+    ...(ask.within === undefined ? undefined : { within: ask.within }),
   };
 }
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-export function runUnder<A, E>(
+function runUnder<A, E>(
   run: SandboxRunner,
   parent: Option.Option<Tracer.AnySpan>,
   effect: Effect.Effect<A, E>,

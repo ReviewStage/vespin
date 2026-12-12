@@ -1,0 +1,1 @@
+ALTER TABLE "base_snapshot" ADD COLUMN "failure" text;
