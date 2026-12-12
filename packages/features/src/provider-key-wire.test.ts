@@ -2,6 +2,7 @@ import { Schema as EffectSchema } from "effect";
 import { expect, it } from "vitest";
 import { pastedKeyRejectionWords } from "./agent-credentials-model.js";
 import {
+  apiKeyName,
   normalizePastedSecret,
   PASTED_KEY_REJECTION,
   PROVIDER_KEY_BOUNDS,
@@ -231,4 +232,19 @@ it("gives actionable copy for credential mix-ups", () => {
       },
     ),
   ).toMatch(/Gemini key.*Gemini/i);
+});
+
+it("names an unnamed custom endpoint by its host, port kept, and falls back to the key's hint", () => {
+  expect(apiKeyName({ hint: "…1234", baseUrl: "https://litellm.example.com/v1" })).toBe(
+    "litellm.example.com",
+  );
+  expect(apiKeyName({ hint: "…1234", baseUrl: "http://127.0.0.1:8317" })).toBe("127.0.0.1:8317");
+  expect(apiKeyName({ hint: "…1234", baseUrl: "https://gateway.example.com:443" })).toBe(
+    "gateway.example.com",
+  );
+  expect(apiKeyName({ hint: "…1234", baseUrl: "not a url" })).toBe("API key · …1234");
+  expect(apiKeyName({ hint: "…1234", baseUrl: null })).toBe("API key · …1234");
+  expect(
+    apiKeyName({ label: "Work proxy", hint: "…1234", baseUrl: "https://litellm.example.com" }),
+  ).toBe("Work proxy");
 });
