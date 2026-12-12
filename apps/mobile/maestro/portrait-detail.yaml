@@ -122,7 +122,6 @@ onFlowComplete:
             text: "Ledger rounding"
             id: "task-row"
           direction: DOWN
-          centerElement: true
       - waitForAnimationToEnd
       - tapOn:
           text: "Ledger rounding"

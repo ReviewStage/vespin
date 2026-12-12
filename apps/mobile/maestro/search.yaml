@@ -91,7 +91,18 @@ onFlowComplete:
       text: "Ledger rounding"
       id: "task-row"
     direction: DOWN
-    centerElement: true
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+      notVisible:
+        text: "Ledger rounding"
+        id: "task-row"
+        above: "rounding"
+    commands:
+      - swipe:
+          start: "50%, 60%"
+          end: "50%, 35%"
+          duration: 800
 - waitForAnimationToEnd
 - tapOn:
     text: "Ledger rounding"
