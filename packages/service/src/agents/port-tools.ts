@@ -65,14 +65,26 @@ const SHARE_PORT_INPUT = Schema.Struct({
 
 const readShareAsked = Schema.decodeUnknownResult(SHARE_PORT_INPUT);
 
+const LIST_PORTS_WORDS =
+  "List the TCP ports a server listens on in your own sandbox, such as a dev server you " +
+  "started, the lowest first, each labeled with what serves it where that could be read";
+
 export const LIST_PORTS_TOOL = {
   name: AGENT_TOOL.LIST_PORTS,
   description:
-    "List the TCP ports a server listens on in your own sandbox, such as a dev server you " +
-    `started, the lowest first, each labeled with what serves it where that could be read, to choose one to share with ${AGENT_TOOL.SHARE_PORT}, ` +
+    `${LIST_PORTS_WORDS}, to choose one to share with ${AGENT_TOOL.SHARE_PORT}, ` +
     "and the port shared now with its link, null where none is, or left out where it could not be read.",
   inputSchema: LIST_PORTS_INPUT,
 } as const;
+
+const UNSHARED_LIST_PORTS_TOOL = {
+  ...LIST_PORTS_TOOL,
+  description: `${LIST_PORTS_WORDS}.`,
+} as const;
+
+export function listPortsToolOf(previewLinks: boolean) {
+  return previewLinks ? LIST_PORTS_TOOL : UNSHARED_LIST_PORTS_TOOL;
+}
 
 export const SHARE_PORT_TOOL = {
   name: AGENT_TOOL.SHARE_PORT,

@@ -8,7 +8,7 @@ env:
       fixture: inbox-manager-top
       agent: 81e2a425-6d3f-4a07-92df-9eafb0c1d2e8
 - extendedWaitUntil:
-    visible: "37 replies.*"
+    visible: "Clear the release backlog.*"
     timeout: 30000
 - runFlow:
     file: subflows/scroll-in.yaml

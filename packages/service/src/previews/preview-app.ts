@@ -10,11 +10,12 @@ import {
 import { PREVIEW_SIGN_IN } from "@repo/features/preview-sign-in";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { SANDBOX_STATE } from "@repo/features/terminal-wire";
-import type { Sandbox, SandboxError } from "@repo/sandbox";
+import type { SandboxError, SandboxRegistry } from "@repo/sandbox";
 import { HTTP_METHOD } from "@repo/wire";
 import { Clock, Duration, Effect, Layer, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
+  isRouteRefusal,
   type PortProxyRefused,
   portProxyHeaders,
   proxyRequest,
@@ -422,7 +423,7 @@ const relayed = (
       if (answered.headers.has(RELAYED_HEADER)) return answered;
       void answered.body?.cancel();
 
-      return answered.status === HOSTED_HTTP_STATUS.UNAUTHORIZED
+      return answered.status === HOSTED_HTTP_STATUS.UNAUTHORIZED || isRouteRefusal(answered)
         ? RELAY_MISS.STALE
         : RELAY_MISS.DOWN;
     }),
@@ -489,7 +490,7 @@ const passedBack = (request: Request, answered: Response, proxyUrl: string, orig
 };
 
 export interface PreviewProxySeams {
-  readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | Sandbox>;
+  readonly sandbox: Layer.Layer<AgentSandbox, never, DatabaseServices | SandboxRegistry>;
 }
 
 const proxyEndpoint = (seams: PreviewProxySeams) =>
@@ -580,7 +581,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
   Effect.gen(function* (): Effect.fn.Return<
     PreviewUpstream,
     HostedRefusal,
-    DatabaseServices | Sandbox
+    DatabaseServices | SandboxRegistry
   > {
     if (!(yield* namesTokenAgent(name, member))) {
       return { status: HOSTED_HTTP_STATUS.UNAUTHORIZED };
@@ -613,7 +614,7 @@ const upstreamOf = (seams: PreviewProxySeams, name: PreviewName, member: Preview
 
 export const previewUpstreams = (seams: PreviewProxySeams) =>
   Effect.map(
-    Effect.context<DatabaseServices | Sandbox>(),
+    Effect.context<DatabaseServices | SandboxRegistry>(),
     (context) =>
       (name: PreviewName, member: PreviewMember): Effect.Effect<PreviewUpstream> =>
         Effect.provideContext(upstreamOf(seams, name, member), context),
@@ -621,6 +622,6 @@ export const previewUpstreams = (seams: PreviewProxySeams) =>
 
 export function previewProxyApp(
   seams: PreviewProxySeams,
-): WebRoutes<DatabaseServices | PageLinks | Sandbox> {
+): WebRoutes<DatabaseServices | PageLinks | SandboxRegistry> {
   return HttpRouter.add(ANY_METHOD, ANY_PATH, hostedRefusing(refusedAsPage(proxyEndpoint(seams))));
 }

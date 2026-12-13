@@ -10,6 +10,10 @@ export const SANDBOX_RELEASE = {
   RETENTION: Duration.hours(1),
   FAILED_AGAIN: Duration.minutes(1),
   DELETE_TIMEOUT: Duration.seconds(30),
+  RECORD_TIMEOUT: Duration.seconds(10),
   PUBLISH_WAIT: Duration.seconds(5),
   PUBLISH_CONCURRENCY: 10,
+  DELETED_RETRY: Duration.minutes(10),
+  DELETED_CONCURRENCY: 5,
+  DELETED_BUDGET: Duration.seconds(60),
 } as const;

@@ -151,7 +151,7 @@ function serverMenus(servers: AgentServers, listed: boolean): readonly BarMenu[]
   ];
 }
 
-export interface AgentPortsDock {
+interface AgentPortsDock {
   readonly shared: number | undefined;
   readonly onOpen: () => void;
 }
@@ -160,6 +160,7 @@ export interface AgentBox {
   readonly trailing: ReactNode;
   readonly sheet: ReactNode;
   readonly openModels: (() => void) | undefined;
+  readonly modelLabel: string | undefined;
   readonly submenus: readonly BarMenu[];
   readonly ports: AgentPortsDock | undefined;
   readonly notes: readonly (string | undefined)[];
@@ -182,6 +183,11 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
   const chip = <AgentModelChip pick={pick} onOpen={openModels} />;
   const choices = agentModelChoices(pick, mode);
 
+  const chosenModel =
+    pick.model === undefined
+      ? undefined
+      : (pick.models.find((option) => option.id === pick.model)?.label ?? modelLabel(pick.model));
+
   return {
     trailing: !chipped ? undefined : pops ? (
       <ModelChoicePopover
@@ -197,6 +203,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
       <ModelChoiceSheet presented={shown} onDismiss={() => setShown(false)} {...choices} />
     ),
     openModels,
+    modelLabel: chosenModel,
     submenus:
       agent === undefined
         ? NO_SUBMENUS

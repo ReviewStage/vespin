@@ -1,4 +1,5 @@
-import { SANDBOX_SIZE, SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/features/sandbox-size";
+import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { SANDBOX_VCPU_SIZES, type SandboxVcpus } from "@repo/wire";
 import { sql } from "drizzle-orm";
 import { check, integer, pgTable, text } from "drizzle-orm/pg-core";
 import { updatedAt } from "./_helpers.js";

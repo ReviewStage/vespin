@@ -1,7 +1,12 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
-import { type SandboxService, type SandboxTarget, SandboxUnavailable } from "@repo/sandbox";
-import { Effect, Redacted } from "effect";
+import {
+  type SandboxService,
+  type SandboxTarget,
+  SandboxUnavailable,
+  scrubbedOutput,
+} from "@repo/sandbox";
+import { Duration, Effect, Redacted } from "effect";
 import {
   cloneConfigFile,
   includedConfigEnv,
@@ -42,6 +47,13 @@ export interface CopyOutcome {
 export interface CopyProgress {
   readonly outcomes: readonly CopyOutcome[];
   readonly state: CopyState;
+  readonly copyingKib: number;
+}
+
+export interface CopyPace {
+  readonly outcomes: number;
+  readonly copyingKib: number;
+  readonly movedAt: number;
 }
 
 const COPY_FILE = {
@@ -49,9 +61,13 @@ const COPY_FILE = {
   LOCK: "lock",
   DONE: "done",
   CREDENTIALS: "credentials.gitconfig",
+  MANIFEST: "manifest",
 } as const;
 
-const CREDENTIALS_VARIABLE = "APP_COPY_CREDENTIALS";
+const COPY_FILE_MODE = {
+  CREDENTIALS: 0o600,
+  MANIFEST: 0o644,
+} as const;
 
 const COPY_ENVIRONMENT = {
   GIT_TERMINAL_PROMPT: "0",
@@ -62,9 +78,16 @@ const COPY_ENVIRONMENT = {
   GIT_PAGER: "cat",
 } as const;
 
-const COPY_ONE_VARIABLE = "APP_COPY_ONE";
+const COPY_STALL = {
+  AFTER: Duration.sum(
+    Duration.seconds(Number(COPY_ENVIRONMENT.GIT_HTTP_LOW_SPEED_TIME)),
+    Duration.minutes(5),
+  ),
+} as const;
 
-const MANIFEST_VARIABLE = "APP_COPY_MANIFEST";
+const COPYING_KIB = "copying-kib ";
+
+const COPY_ONE_VARIABLE = "APP_COPY_ONE";
 
 const HELD_VARIABLE = "APP_COPY_HELD";
 
@@ -123,22 +146,37 @@ const COPY_SCRIPT = [
   "while IFS= read -r line; do",
   `  printf '%s${"\\t"}%s\\0' "$index" "$line"`,
   "  index=$((index + 1))",
-  `done < <(printf '%s' "$${MANIFEST_VARIABLE}") | xargs -0 -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$${COPY_ONE_VARIABLE}" copy-one`,
+  `done < "$run/${COPY_FILE.MANIFEST}" | xargs -0 -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$${COPY_ONE_VARIABLE}" copy-one`,
   `: > "$run/${COPY_FILE.DONE}"`,
 ].join("\n");
 
 const CREDENTIALS_SCRIPT = [
   "set -eu",
   'path="$1"',
+  "trap 'rm -f -- \"$path.new\"' EXIT",
   `install -d -o ${AGENT_USER} -m 0755 ${REPOSITORY_COPY.RUNS} "$(dirname "$path")"`,
-  `if [ -z "$${CREDENTIALS_VARIABLE}" ]; then rm -f -- "$path"; exit 0; fi`,
-  `(umask 077 && printf '%s' "$${CREDENTIALS_VARIABLE}" > "$path.new")`,
+  'chmod 0600 "$path.new"',
   `chown ${AGENT_USER} "$path.new"`,
   'mv -f "$path.new" "$path"',
 ].join("\n");
 
+const CREDENTIALS_CLEARED_SCRIPT = [
+  "set -eu",
+  'path="$1"',
+  `install -d -o ${AGENT_USER} -m 0755 ${REPOSITORY_COPY.RUNS} "$(dirname "$path")"`,
+  'rm -f -- "$path" "$path.new"',
+].join("\n");
+
 const PROGRESS_SCRIPT = [
   'run="$1"',
+  "kib=0",
+  `while IFS="${TAB}" read -r folder rest; do`,
+  `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
+  '  [ -d "$partial" ] || continue',
+  '  size="$(du -sk -- "$partial" 2>/dev/null | cut -f1)"',
+  '  [ -n "$size" ] && kib=$((kib + size))',
+  `done < "$run/${COPY_FILE.MANIFEST}"`,
+  `printf '${COPYING_KIB}%s\\0' "$kib"`,
   `for file in "$run/${COPY_FILE.OUTCOMES}"/*; do`,
   '  case "$file" in *.part) continue ;; esac',
   '  [ -f "$file" ] || continue',
@@ -167,6 +205,10 @@ function credentialsPath(run: string): string {
   return `${runFolder(run)}/${COPY_FILE.CREDENTIALS}`;
 }
 
+function manifestPath(run: string): string {
+  return `${runFolder(run)}/${COPY_FILE.MANIFEST}`;
+}
+
 function manifestOf(copies: readonly RepositoryCopy[]): string {
   return copies.map((copy) => `${copy.folder}\t${copy.url}\t${copy.branch}\n`).join("");
 }
@@ -181,7 +223,7 @@ function outcomeOf(record: string): CopyOutcome | undefined {
   }
 
   if (kind !== COPY_OUTCOME.FAILED) return undefined;
-  const reason = said.join("\n").trim();
+  const reason = scrubbedOutput(said.join("\n")).trim();
 
   return { folder, outcome: COPY_OUTCOME.FAILED, reason: reason || undefined };
 }
@@ -193,14 +235,36 @@ function progressOf(printed: string): CopyProgress {
   const state: CopyState =
     last === COPY_STATE.DONE || last === COPY_STATE.DEAD ? last : COPY_STATE.RUNNING;
 
+  const copying = records.find((record) => record.startsWith(COPYING_KIB));
+
   return {
     outcomes: records.flatMap((record) => {
-      const outcome = outcomeOf(record);
+      const outcome = record.startsWith(COPYING_KIB) ? undefined : outcomeOf(record);
 
       return outcome === undefined ? [] : [outcome];
     }),
     state,
+    copyingKib: Number(copying?.slice(COPYING_KIB.length)) || 0,
   };
+}
+
+export function copyPaceFrom(now: number): CopyPace {
+  return { outcomes: 0, copyingKib: 0, movedAt: now };
+}
+
+export function copyPaced(pace: CopyPace, progress: CopyProgress, now: number): CopyPace {
+  const moved =
+    progress.outcomes.length !== pace.outcomes || progress.copyingKib !== pace.copyingKib;
+
+  return {
+    outcomes: progress.outcomes.length,
+    copyingKib: progress.copyingKib,
+    movedAt: moved ? now : pace.movedAt,
+  };
+}
+
+export function copyStalled(pace: CopyPace, now: number): boolean {
+  return now - pace.movedAt >= Duration.toMillis(COPY_STALL.AFTER);
 }
 
 export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(function* (
@@ -209,21 +273,34 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
   run: string,
   credentials: readonly RepositoryCredential[],
 ) {
+  const path = credentialsPath(run);
+
+  if (credentials.length === 0) {
+    const cleared = yield* api.run(target, {
+      command: "sudo",
+      args: ["-n", "bash", "-c", CREDENTIALS_CLEARED_SCRIPT, "credentials", path],
+    });
+
+    if (cleared.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: `a copy's clone credentials were not cleared: ${cleared.stderr.trim()}`,
+      });
+    }
+
+    return;
+  }
+
+  yield* api.writeFiles(target, [
+    {
+      path: `${path}.new`,
+      contents: new TextEncoder().encode(Redacted.value(cloneConfigFile(credentials))),
+      mode: COPY_FILE_MODE.CREDENTIALS,
+    },
+  ]);
+
   const written = yield* api.run(target, {
     command: "sudo",
-    args: [
-      "-n",
-      `--preserve-env=${CREDENTIALS_VARIABLE}`,
-      "bash",
-      "-c",
-      CREDENTIALS_SCRIPT,
-      "credentials",
-      credentialsPath(run),
-    ],
-    env: {
-      [CREDENTIALS_VARIABLE]:
-        credentials.length === 0 ? "" : Redacted.value(cloneConfigFile(credentials)),
-    },
+    args: ["-n", "bash", "-c", CREDENTIALS_SCRIPT, "credentials", path],
   });
 
   if (written.exitCode !== 0) {
@@ -242,7 +319,38 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
   held: CopyHeld,
   root: string = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
 ) {
-  if (credentials.length > 0) yield* copyCredentialsWritten(api, target, run, credentials);
+  yield* api.writeFiles(target, [
+    {
+      path: manifestPath(run),
+      contents: new TextEncoder().encode(manifestOf(copies)),
+      mode: COPY_FILE_MODE.MANIFEST,
+    },
+  ]);
+
+  if (credentials.length > 0) {
+    yield* copyCredentialsWritten(api, target, run, credentials);
+  } else {
+    const prepared = yield* api.run(target, {
+      command: "sudo",
+      args: [
+        "-n",
+        "install",
+        "-d",
+        "-o",
+        AGENT_USER,
+        "-m",
+        "0755",
+        REPOSITORY_COPY.RUNS,
+        runFolder(run),
+      ],
+    });
+
+    if (prepared.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: `a copy's run folder was not prepared: ${prepared.stderr.trim()}`,
+      });
+    }
+  }
 
   return yield* api.start(target, {
     command: "bash",
@@ -252,7 +360,6 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
       ...COPY_ENVIRONMENT,
       ...includedConfigEnv(credentialsPath(run)),
       [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,
-      [MANIFEST_VARIABLE]: manifestOf(copies),
       [HELD_VARIABLE]: held,
     },
     user: AGENT_USER,

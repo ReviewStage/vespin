@@ -1,26 +1,12 @@
 import { EventEmitter, on } from "node:events";
-import { readFile, unlink } from "node:fs/promises";
-import { setTimeout as sleep } from "node:timers/promises";
+import { createInterface } from "node:readline";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 
-const INBOX = process.argv[2];
-const INBOX_DIGITS = 6;
-const INBOX_POLL_MS = 200;
+async function* inputLines() {
+  for await (const text of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    const line = parsed(text);
 
-async function* inboxLines() {
-  for (let next = 0; ; ) {
-    const path = `${INBOX}/${String(next).padStart(INBOX_DIGITS, "0")}.json`;
-    const text = await readFile(path, "utf8").catch(() => undefined);
-    const line = text === undefined ? undefined : parsed(text);
-
-    if (line === undefined) {
-      await sleep(INBOX_POLL_MS);
-      continue;
-    }
-
-    await unlink(path);
-    next += 1;
-    yield line;
+    if (line !== undefined) yield line;
   }
 }
 
@@ -32,7 +18,7 @@ function parsed(text) {
   }
 }
 
-const lines = inboxLines();
+const lines = inputLines();
 
 function emit(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);

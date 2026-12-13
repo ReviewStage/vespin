@@ -1,54 +1,64 @@
+import type { SandboxVcpus } from "@repo/wire";
 import { Context, Duration, Effect, Schedule, type Scope } from "effect";
-import type { WebSocket } from "ws";
-import {
-  type CommandAsk,
-  type CommandExit,
-  type CommandRun,
-  type DetachedCommandAsk,
-  type InteractiveShell,
-  type ListedSandbox,
-  type OpenedSandbox,
-  SANDBOX_STATUS,
-  type SandboxCreate,
-  type SandboxError,
-  type SandboxFile,
-  type SandboxGetOrCreate,
-  type SandboxRoute,
-  type SandboxRunning,
-  type SandboxSession,
-  type SandboxTarget,
-  type SnapshotsKept,
+import type {
+  CommandAsk,
+  CommandExit,
+  CommandInput,
+  CommandRun,
+  DetachedCommandAsk,
+  ListedSandbox,
+  OpenedSandbox,
+  PutAway,
+  SandboxCapabilities,
+  SandboxCreate,
+  SandboxError,
+  SandboxFile,
+  SandboxGetOrCreate,
+  SandboxGitCredential,
+  SandboxGotOrCreated,
+  SandboxIds,
+  SandboxPortAuth,
+  SandboxRoute,
+  SandboxSnapshot,
+  SandboxTarget,
+  SandboxUnsupported,
+  SnapshotProgress,
+  SnapshotTaking,
 } from "./vocabulary.js";
 
 export interface SandboxService {
   readonly provider: string;
-  readonly listTagged: (
-    tag: string,
-    value: string,
-  ) => Effect.Effect<readonly ListedSandbox[], SandboxError>;
-  readonly sessionsOf: (name: string) => Effect.Effect<readonly SandboxSession[], SandboxError>;
+  readonly namespace: string;
+  readonly ids: SandboxIds;
+  readonly defaultVcpus: SandboxVcpus;
+  readonly untouchedLifetime: Duration.Duration | undefined;
+  readonly snapshotRetention: Duration.Duration | undefined;
+  readonly capabilities: SandboxCapabilities;
+  readonly portAuth: SandboxPortAuth;
+  readonly gitCredential: SandboxGitCredential;
+  readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
-  readonly resume: (name: string) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
   readonly getOrCreate: (
     ask: SandboxGetOrCreate,
-    onCreate?: (created: OpenedSandbox) => Promise<void>,
-  ) => Effect.Effect<OpenedSandbox, SandboxError>;
-  readonly delete: (name: string, keeping?: SnapshotsKept) => Effect.Effect<void, SandboxError>;
-  readonly stop: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
-  readonly updateTags: (
-    name: string,
-    tags: Readonly<Record<string, string>>,
-  ) => Effect.Effect<void, SandboxError>;
-  readonly updatePorts: (
-    name: string,
-    ports: readonly number[],
-  ) => Effect.Effect<readonly SandboxRoute[], SandboxError>;
+  ) => Effect.Effect<SandboxGotOrCreated, SandboxError>;
+  readonly resume: (name: string) => Effect.Effect<OpenedSandbox | undefined, SandboxError>;
+  readonly delete: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly pause: (target: SandboxTarget) => Effect.Effect<void, SandboxError>;
+  readonly route: (
+    target: SandboxTarget,
+    port: number,
+  ) => Effect.Effect<SandboxRoute, SandboxError>;
   readonly run: (target: SandboxTarget, ask: CommandAsk) => Effect.Effect<CommandRun, SandboxError>;
   readonly start: (
     target: SandboxTarget,
     ask: DetachedCommandAsk,
   ) => Effect.Effect<string, SandboxError>;
+  readonly commandInput: (
+    target: SandboxTarget,
+    commandId: string,
+    input: CommandInput,
+  ) => Effect.Effect<void, SandboxError>;
   readonly commandExit: (
     target: SandboxTarget,
     commandId: string,
@@ -64,17 +74,25 @@ export interface SandboxService {
     target: SandboxTarget,
     files: readonly SandboxFile[],
   ) => Effect.Effect<void, SandboxError>;
-  readonly openInteractive: (
+  readonly readFile: (
     target: SandboxTarget,
-  ) => Effect.Effect<InteractiveShell, SandboxError>;
-  readonly connectPty: (
-    shell: InteractiveShell,
-  ) => Effect.Effect<WebSocket, SandboxError, Scope.Scope>;
-  readonly snapshot: (
+    path: string,
+    maxBytes: number,
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly snapshot: (target: SandboxTarget) => Effect.Effect<SandboxSnapshot, SandboxError>;
+  readonly snapshotSource: (target: SandboxTarget) => Effect.Effect<string, SandboxError>;
+  readonly snapshotStarted: (
     target: SandboxTarget,
-    expiresAfter: Duration.Duration,
-  ) => Effect.Effect<string, SandboxError>;
+    source: string,
+  ) => Effect.Effect<SandboxSnapshot, SandboxError>;
+  readonly snapshotProgress: (
+    name: string,
+    taking: SnapshotTaking,
+  ) => Effect.Effect<SnapshotProgress, SandboxError>;
   readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<void, SandboxError>;
+  readonly volumeStands: (name: string) => Effect.Effect<boolean, SandboxError>;
+  readonly deleteVolume: (name: string) => Effect.Effect<void, SandboxError>;
+  readonly volumeNames: Effect.Effect<readonly string[], SandboxError>;
   readonly touch: (name: string, bound?: TouchBound) => Effect.Effect<boolean, SandboxError>;
 }
 
@@ -85,9 +103,14 @@ export interface TouchBound {
 
 export class Sandbox extends Context.Service<Sandbox, SandboxService>()("@repo/sandbox/Sandbox") {}
 
-export const EndedSessionsOnDelete = Context.Reference<
-  (sessions: readonly SandboxSession[]) => Effect.Effect<void>
->("@repo/sandbox/EndedSessionsOnDelete", { defaultValue: () => () => Effect.void });
+export interface SandboxDeleting {
+  readonly name: string;
+  readonly provider: string;
+}
+
+export const BeforeSandboxDelete = Context.Reference<
+  (deleting: SandboxDeleting) => Effect.Effect<void>
+>("@repo/sandbox/BeforeSandboxDelete", { defaultValue: () => () => Effect.void });
 
 export const SANDBOX_LEASE_TTL = Duration.minutes(5);
 
@@ -95,9 +118,9 @@ export const SANDBOX_PUT_AWAY_GRACE = Duration.minutes(5);
 
 export const SANDBOX_STOP_AFTER = Duration.sum(SANDBOX_LEASE_TTL, SANDBOX_PUT_AWAY_GRACE);
 
-export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
+export const SANDBOX_UNEXTENDED_LIFETIME = Duration.hours(5);
 
-const RESUME_WAIT = { POLL: Duration.seconds(1) } as const;
+export const SANDBOX_TOUCH_EVERY = Duration.minutes(1);
 
 function loggedIfUnconfirmed<R>(
   touch: Effect.Effect<void, SandboxError, R>,
@@ -106,23 +129,6 @@ function loggedIfUnconfirmed<R>(
     Effect.logWarning(`a sandbox was not touched: ${failure.message}`),
   );
 }
-
-function sameSandbox(one: ListedSandbox, other: ListedSandbox): boolean {
-  return one.createdAt === other.createdAt && one.running === other.running;
-}
-
-export const deletedIfStill = (read: ListedSandbox) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const now = yield* sandbox.get(read.name);
-
-    if (now === undefined) return true;
-
-    if (!sameSandbox(now, read)) return false;
-    yield* sandbox.delete(read.name);
-
-    return true;
-  });
 
 export const touchSandbox = (name: string, until?: number): Effect.Effect<void, never, Sandbox> =>
   loggedIfUnconfirmed(
@@ -139,19 +145,3 @@ export const touchedWhileOpen = (
       Effect.repeat(loggedIfUnconfirmed(touch), { schedule: Schedule.spaced(SANDBOX_TOUCH_EVERY) }),
     ),
   );
-
-export const resumedRunning = (name: string) =>
-  Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-    const resumed = yield* sandbox.resume(name);
-
-    const running = yield* sandbox.get(name).pipe(
-      Effect.map((found) => (found?.status === SANDBOX_STATUS.RUNNING ? found.running : undefined)),
-      Effect.repeat({
-        schedule: Schedule.spaced(RESUME_WAIT.POLL),
-        until: (found) => found !== undefined,
-      }),
-    );
-
-    return { name: resumed.name, running: running ?? resumed.running } satisfies SandboxRunning;
-  });

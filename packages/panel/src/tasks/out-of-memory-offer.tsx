@@ -5,6 +5,7 @@ import {
   sandboxMemoryGb,
 } from "@repo/features/sandbox-size";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { sandboxSizable } from "@repo/features/workspace-sandbox-size-wire";
 import { BANNER_GLYPH, BUTTON_VARIANT, Button, NoticeCard, STATUS_TONE } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useQuery } from "@tanstack/react-query";
@@ -38,7 +39,7 @@ export function OutOfMemoryOffer({ outOfMemory }: { outOfMemory: OutOfMemory }):
   const { data: size } = useQuery({ ...sandboxSizeQuery(workspaceId), enabled: manages });
   const choose = useChooseSandboxSize(workspaceId);
 
-  if (!manages || size === undefined) return null;
+  if (!manages || size === undefined || !sandboxSizable(size)) return null;
   const offer = outOfMemoryOffer(outOfMemory.memoryGb, size.vcpus);
 
   if (offer.kind === OUT_OF_MEMORY_OFFER.NONE) return null;

@@ -1,11 +1,11 @@
-import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
+import { CHECKOUT_BRANCH_EXIT, CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
   CHECKOUT_IDENTITY_SCRIPT,
   type CheckoutIdentity,
   checkoutIdentityEnv,
 } from "@repo/features/checkout-identity";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import type { CommandRun } from "@repo/sandbox";
+import { type CommandRun, scrubbedOutput } from "@repo/sandbox";
 import { Data, Duration, Effect, Option, type Redacted, Tracer } from "effect";
 import type { GitHubTokenAccess } from "../github/github-app.js";
 import { cloneCommandEnv, type RepositoryCredential } from "./github-credential.js";
@@ -23,6 +23,7 @@ export const REPOSITORY_REFUSAL = {
   GITHUB_UNAVAILABLE:
     "GitHub could not be read to confirm the repository. The call may be made again.",
   SANDBOX_UNAVAILABLE: "the sandbox could not be opened. The call may be made again.",
+  SANDBOX_REFUSED: "the sandbox could not be opened:",
   CHECKOUT_FAILED: "the repository could not be checked out. The call may be made again.",
 } as const;
 
@@ -52,7 +53,7 @@ const CLONED_AT_BRANCH = [
   '  rm -rf "$partial"',
   '  git init --quiet --shared=group "$partial"',
   `  git -C "$partial" remote add origin "$${SANDBOX_VARIABLE.URL}"`,
-  `  (cd "$partial" && on_branch "$${SANDBOX_VARIABLE.BRANCH}") || { rm -rf "$partial"; exit 1; }`,
+  `  (cd "$partial" && on_branch "$${SANDBOX_VARIABLE.BRANCH}") || { status=$?; rm -rf "$partial"; exit "$status"; }`,
   "fi",
 ];
 
@@ -103,6 +104,7 @@ export interface SandboxRunOptions {
   readonly command: string;
   readonly workingDirectory?: string;
   readonly env?: Record<string, string>;
+  readonly within?: Duration.Duration;
 }
 
 export interface RepositorySandbox {
@@ -112,6 +114,7 @@ export interface RepositorySandbox {
 export class RepositoryRefusal extends Data.TaggedError("RepositoryRefusal")<{
   readonly reason: string;
   readonly detail?: string | undefined;
+  readonly branchMissing?: boolean | undefined;
 }> {}
 
 export interface CheckoutRepository {
@@ -128,14 +131,21 @@ function cloneUrl(repository: string): string {
   return `https://${GITHUB_HOST}/${repository}.git`;
 }
 
+export function stderrSaid(failed: CommandRun): string {
+  return scrubbedOutput(failed.stderr)
+    .trim()
+    .slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+}
+
 function gitRefusal(failed: CommandRun): RepositoryRefusal {
-  const detail = failed.stderr.trim().slice(0, REPOSITORY_SHELL_BOUNDS.CHECKOUT_ERROR_MAX_CHARS);
+  const detail = stderrSaid(failed);
 
   return new RepositoryRefusal({
     reason:
       detail === ""
         ? REPOSITORY_REFUSAL.CHECKOUT_FAILED
         : `${REPOSITORY_REFUSAL.CHECKOUT_FAILED} git said: ${detail}`,
+    ...(failed.exitCode === CHECKOUT_BRANCH_EXIT.MISSING ? { branchMissing: true } : undefined),
   });
 }
 
@@ -164,7 +174,11 @@ const underCloneCredential = /* @__PURE__ */ Effect.fn("web/underCloneCredential
 ): Effect.fn.Return<number, RepositoryRefusal> {
   const ran = yield* runInSandbox(
     sandbox,
-    { ...options, env: { ...options.env, ...cloneCommandEnv([credential]) } },
+    {
+      ...options,
+      env: { ...options.env, ...cloneCommandEnv([credential]) },
+      within: REPOSITORY_SHELL_BOUNDS.CHECKOUT_TIMEOUT,
+    },
     REPOSITORY_REFUSAL.CHECKOUT_FAILED,
   ).pipe(
     Effect.timeoutOrElse({

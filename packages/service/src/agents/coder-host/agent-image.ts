@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { ImageNotReady, Sandbox, SandboxUnavailable } from "@repo/sandbox";
-import { Context, Data, Effect } from "effect";
+import type { ImageNotReady, Sandbox, SandboxRegistry, SandboxUnavailable } from "@repo/sandbox";
+import { Context, Data, Effect, type Ref } from "effect";
 
 export const AGENT_HOST_IMAGE_FILE = "host-image.txt";
 
@@ -37,7 +37,6 @@ export interface Provision {
 
 export interface AgentSnapshotSource {
   readonly snapshotId: string;
-  readonly holdsUser: boolean;
 }
 
 export interface AgentImageFiles {
@@ -47,18 +46,23 @@ export interface AgentImageFiles {
 
 type FromBase = <A, E, R>(
   create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
-) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, R>;
+) => Effect.Effect<A, E | SandboxUnavailable | ImageNotReady, R | Sandbox>;
 
 export type AgentBaseSeam = <A, E, R>(
   create: (from: AgentSnapshotSource) => Effect.Effect<A, E, R>,
-) => Effect.Effect<A, unknown, R | DatabaseServices | Sandbox>;
+) => Effect.Effect<
+  A,
+  E | SandboxUnavailable | ImageNotReady,
+  R | DatabaseServices | Sandbox | SandboxRegistry
+>;
 
 export interface AgentImageService extends AgentImageFiles {
   readonly base: (
     vcpus: number | undefined,
-  ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady>;
-  readonly baseGone: (snapshotId: string) => Effect.Effect<void>;
-  readonly fromBase: (vcpus: number | undefined) => FromBase;
+    published?: Ref.Ref<boolean>,
+  ) => Effect.Effect<AgentSnapshotSource, SandboxUnavailable | ImageNotReady, Sandbox>;
+  readonly baseGone: (snapshotId: string) => Effect.Effect<void, never, Sandbox>;
+  readonly fromBase: (vcpus: number | undefined, published?: Ref.Ref<boolean>) => FromBase;
 }
 
 export class AgentImage extends Context.Service<AgentImage, AgentImageService>()("AgentImage") {}

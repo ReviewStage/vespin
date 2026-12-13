@@ -25,6 +25,7 @@ struct OfferMarkData: Decodable, Equatable {
   let letterSize: Double?
   let letterInk: String?
   let picture: String?
+  let edge: String?
   let original: Bool?
 
   struct TileMark: Decodable, Equatable {
@@ -195,7 +196,10 @@ private struct OfferMark: View {
       case "face":
         OfferFace(mark: mark, size: size)
       case "glyph" where mark.original == true:
-        Image(mark.asset ?? "").resizable().scaledToFit()
+        Image(mark.asset ?? "")
+          .resizable()
+          .scaledToFit()
+          .foregroundStyle(offerColor(mark.ink))
       default:
         offerImage(asset: mark.asset, system: mark.system)
           .font(.system(size: size))
@@ -211,16 +215,30 @@ private struct OfferFace: View {
   let mark: OfferMarkData
   let size: CGFloat
 
+  private var corner: CGFloat {
+    CGFloat(mark.corner ?? Double(size / 2))
+  }
+
   var body: some View {
-    if let picture = mark.picture, let url = URL(string: picture) {
+    if let picture = mark.picture, let decoded = dataURIImage(picture) {
+      Image(uiImage: decoded)
+        .resizable()
+        .scaledToFill()
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+    } else if let picture = mark.picture, let url = URL(string: picture) {
       AsyncImage(url: url) { phase in
         switch phase {
         case .success(let image):
-          image.resizable().scaledToFill().frame(width: size, height: size).clipShape(Circle())
+          image
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         case .failure:
           letter
         default:
-          Color.clear
+          letter
         }
       }
     } else {
@@ -230,7 +248,12 @@ private struct OfferFace: View {
 
   private var letter: some View {
     ZStack {
-      Circle().foregroundStyle(offerColor(mark.hue))
+      RoundedRectangle(cornerRadius: corner, style: .continuous)
+        .foregroundStyle(offerColor(mark.hue))
+      if let edge = mark.edge {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+          .strokeBorder(offerColor(edge), lineWidth: 0.5)
+      }
       Text(mark.letter ?? "")
         .font(.system(size: CGFloat(mark.letterSize ?? 0), weight: .semibold, design: .rounded))
         .foregroundStyle(offerColor(mark.letterInk))
@@ -240,7 +263,19 @@ private struct OfferFace: View {
 
 private let widenWords = "All kinds"
 
-private let markColumn: CGFloat = 20
+private let markColumn: CGFloat = 18
+
+private let rowInsets = EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
+
+private let crumbInsets = EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)
+
+private let headerInsets = EdgeInsets(top: 6, leading: 12, bottom: 2, trailing: 12)
+
+private let emptyInsets = EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
+
+private let minRowHeight: CGFloat = 34
+
+private let minHeaderHeight: CGFloat = 22
 
 struct OfferListView: View {
   @ObservedObject var model: OfferModel
@@ -255,8 +290,10 @@ struct OfferListView: View {
           }
           if tree.groups.isEmpty, let empty = tree.empty {
             Text(empty)
-              .font(.subheadline)
+              .font(.footnote)
               .foregroundStyle(offerColor(tree.inks.muted))
+              .listRowInsets(emptyInsets)
+              .listRowSeparator(.hidden)
               .listRowBackground(Color.clear)
           }
           ForEach(Array(tree.groups.enumerated()), id: \.offset) { group, each in
@@ -266,12 +303,19 @@ struct OfferListView: View {
               }
             } header: {
               if let title = each.title {
-                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(offerColor(tree.inks.muted))
+                Text(title)
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(offerColor(tree.inks.muted))
+                  .textCase(nil)
+                  .listRowInsets(headerInsets)
               }
             }
           }
         }
         .listStyle(.plain)
+        .listSectionSpacing(4)
+        .environment(\.defaultMinListRowHeight, minRowHeight)
+        .environment(\.defaultMinListHeaderHeight, minHeaderHeight)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.never)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -290,13 +334,19 @@ struct OfferListView: View {
     Button {
       model.onBack?()
     } label: {
-      HStack(spacing: 4) {
+      HStack(spacing: 6) {
         offerImage(asset: tree.back.asset, system: tree.back.system)
+          .font(.caption.weight(.semibold))
           .foregroundStyle(offerColor(tree.inks.muted))
         OfferMark(mark: crumb.mark)
-        Text(crumb.title).font(.body.weight(.semibold)).foregroundStyle(offerColor(tree.inks.text))
+        Text(crumb.title)
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(offerColor(tree.inks.text))
+          .lineLimit(1)
       }
     }
+    .listRowInsets(crumbInsets)
+    .listRowSeparator(.visible, edges: .bottom)
     .listRowBackground(Color.clear)
     .accessibilityLabel(widenWords)
     .accessibilityHint(crumb.title)
@@ -308,30 +358,38 @@ struct OfferListView: View {
     return Button {
       model.onPick?(group, row)
     } label: {
-      HStack(spacing: 10) {
+      HStack(spacing: 8) {
         OfferMark(mark: item.mark).frame(width: markColumn)
-        VStack(alignment: .leading, spacing: 1) {
-          Text(item.title).font(.body).foregroundStyle(offerColor(tree.inks.text)).lineLimit(lines)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(item.title)
+            .font(.subheadline)
+            .foregroundStyle(offerColor(tree.inks.text))
+            .lineLimit(lines)
           if let detail = item.detail {
-            Text(detail).font(.subheadline).foregroundStyle(offerColor(tree.inks.muted)).lineLimit(lines)
+            Text(detail)
+              .font(.caption)
+              .foregroundStyle(offerColor(tree.inks.muted))
+              .lineLimit(lines)
           }
         }
         if item.opens {
           Spacer()
           offerImage(asset: tree.chevron.asset, system: tree.chevron.system)
-            .font(.footnote.weight(.semibold))
+            .font(.caption2.weight(.semibold))
             .foregroundStyle(offerColor(tree.inks.muted))
             .accessibilityHidden(true)
         }
       }
     }
     .id(flat)
+    .listRowInsets(rowInsets)
+    .listRowSeparator(.hidden)
     .listRowBackground(model.chosen == flat ? offerColor(tree.inks.selected) : Color.clear)
     .accessibilityLabel(item.title)
   }
 }
 
-private let offerMost: CGFloat = 300
+private let offerMost: CGFloat = 320
 
 private let offerLeast: CGFloat = 100
 
@@ -485,7 +543,10 @@ final class OfferController: NSObject, UIPopoverPresentationControllerDelegate {
     let wide = min(offerWidest, window.bounds.width - 2 * offerMargin)
     let room = min(offerMost, max(offerLeast, under ? roomUnder(anchor, in: window) : roomOver(anchor, in: window)))
     let rows = CGFloat(model.tree?.rowCount ?? 0)
-    let guessed = rows * 52 + CGFloat(model.tree?.groups.count ?? 0) * 34
+    let guessed =
+      rows * 38
+      + CGFloat(model.tree?.groups.count ?? 0) * 24
+      + (model.tree?.crumb != nil ? 36 : 0)
     let tall = model.contentHeight > 0 ? model.contentHeight : guessed
     host.preferredContentSize = CGSize(width: wide, height: min(room, max(tall, 44)))
   }

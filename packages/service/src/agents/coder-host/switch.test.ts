@@ -430,6 +430,7 @@ it.layer(SUITE)("an agent switched to another provider's harness", (it) => {
               agent.conversationId,
               yield* Clock.currentTimeMillis,
             );
+            harnesses.api.exit(command, 0);
 
             return lines.map((line) => line.text).join("\n");
           });

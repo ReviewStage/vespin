@@ -141,5 +141,11 @@ describe("showPageToolOf", () => {
       expect(description).toContain("margin-left: 50%");
       expect(description).toContain("translateX(-50%)");
     }
+
+    expect(manager).toContain("it posts no message of its own");
+    expect(manager).toContain("`chat_send`");
+    expect(manager).toContain("`message_agent`");
+    expect(manager).toContain("task-owned pages");
+    expect(manager).not.toContain("stands as a card");
   });
 });

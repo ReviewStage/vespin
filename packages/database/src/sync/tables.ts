@@ -180,6 +180,7 @@ export const agentSync = defineSyncTable(agentTable, {
     agentTable.publishedRead,
     agentTable.instructions,
     agentTable.managerTemplate,
+    agentTable.sandboxProvider,
   ],
   log: LOG.EVERY,
 });

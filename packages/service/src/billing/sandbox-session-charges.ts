@@ -5,7 +5,7 @@ import {
   unsentChargeIdsOf,
 } from "@repo/database/models/usage-charges";
 import { USAGE_KIND } from "@repo/database/usage-vocabulary";
-import { type SandboxSession, SESSION_END } from "@repo/sandbox";
+import { type SandboxSession, SESSION_END } from "@repo/sandbox/vercel-usage";
 import { Effect } from "effect";
 import { pricedSession } from "./sandbox-session-price.js";
 

@@ -319,7 +319,7 @@ function MentionCrumbRow({ crumb }: { readonly crumb: MentionCrumb }) {
       >
         <Image {...glyphImage(GLYPH.BACK)} size={size} color={colors.TEXT_MUTED} />
         <HStack spacing={GLYPH_GAP.REGULAR}>
-          <Image {...glyphImage(crumb.glyph)} size={size} color={colors.TEXT_MUTED} />
+          <SuggestionMark glyph={crumb.glyph} mark={crumb.mark} />
           <Text
             modifiers={[
               font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
@@ -337,6 +337,7 @@ function MentionCrumbRow({ crumb }: { readonly crumb: MentionCrumb }) {
 export type MentionCrumb = {
   readonly name: string;
   readonly glyph: Glyph;
+  readonly mark?: ChipMark | undefined;
   readonly onBack: () => void;
 };
 

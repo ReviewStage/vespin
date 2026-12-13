@@ -1,4 +1,5 @@
-import { causeKind } from "@repo/runtime/effect";
+import { causeKind, failureKind } from "@repo/runtime/effect";
+import { isFinalRefusal } from "@repo/sandbox";
 import {
   agentCopyEnded,
   agentCopyPolled,
@@ -20,17 +21,25 @@ import {
 } from "@repo/service/agents/workspace-drive-build";
 import type { WebServices } from "@repo/service/runtime";
 import { Cause, Effect } from "effect";
-import { getStepMetadata } from "workflow";
+import { FatalError, getStepMetadata, RetryableError } from "workflow";
 import { agentImage } from "../native-agents.js";
 import { runWeb } from "../runtime.js";
 import { installWorkflowSteps } from "./workflow-steps.js";
+
+function stepFailed<E>(failure: E): Effect.Effect<never> {
+  const words = failure instanceof Error ? failure.message : failureKind(failure);
+
+  return Effect.die(isFinalRefusal(failure) ? new FatalError(words) : new RetryableError(words));
+}
 
 function driveStep<A, E>(
   workspaceId: string,
   step: Effect.Effect<A, E, WebServices | AgentImage>,
 ): Promise<A> {
   return runWeb(
-    driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))),
+    driveStepTried(workspaceId, getStepMetadata(), step.pipe(Effect.provide(agentImage))).pipe(
+      Effect.catch(stepFailed),
+    ),
   );
 }
 
@@ -58,19 +67,20 @@ function copyStep<A, E>(agentId: string, step: Effect.Effect<A, E, WebServices>)
               Effect.annotateLogs({ agentId }),
             ),
       ),
+      Effect.catch(stepFailed),
     ),
   );
 }
 
 installWorkflowSteps({
-  driveBuildOpened: (workspaceId, whenBaseMissing) =>
-    driveStep(workspaceId, driveBuildOpened(workspaceId, whenBaseMissing)),
+  driveBuildOpened: (workspaceId, provider, whenBaseMissing) =>
+    driveStep(workspaceId, driveBuildOpened(workspaceId, provider, whenBaseMissing)),
   driveRoundStarted: (builder, round, landed) =>
     driveStep(builder.workspaceId, driveRoundStarted(builder, round, landed)),
   driveRoundPolled: (builder, round) =>
     driveStep(builder.workspaceId, driveRoundPolled(builder, round)),
-  driveBuildClosed: (workspaceId, built) =>
-    driveStep(workspaceId, driveBuildClosed(workspaceId, built)),
+  driveBuildClosed: (workspaceId, provider, built) =>
+    driveStep(workspaceId, driveBuildClosed(workspaceId, provider, built)),
   agentCopyStarted: (agentId, userId, sessionId, run) =>
     copyStep(agentId, agentCopyStarted(agentId, userId, sessionId, run)),
   agentCopyPolled: (copy) => copyStep(copy.agentId, agentCopyPolled(copy)),

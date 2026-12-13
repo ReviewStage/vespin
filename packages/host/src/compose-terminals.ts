@@ -41,8 +41,6 @@ const TERMINAL_OPENING_RETRY = {
   LONGEST: Duration.seconds(30),
 } as const;
 
-const BYTE = { LINE_FEED: 0x0a, CARRIAGE_RETURN: 0x0d } as const;
-
 const SCREEN_RESET = new TextEncoder().encode("\u001bc");
 
 type TerminalClient = Pick<HostedTerminalClient, "list" | "kill" | "resume" | "output">;
@@ -83,7 +81,6 @@ interface Connection {
   readonly terminalId: string;
   run: string | undefined;
   at: number | undefined;
-  afterReturn: boolean;
   told: TerminalConnection | undefined;
   toldCode: number | undefined;
 }
@@ -106,19 +103,6 @@ function refusalEnding(refused: TerminalRefusal): RefusalEnding {
     default:
       return { kind: REFUSAL_ENDING.END, state: TERMINAL_CONNECTION.GONE };
   }
-}
-
-function screenLines(bytes: Uint8Array, afterReturn: boolean): Uint8Array {
-  const out: number[] = [];
-  let returned = afterReturn;
-
-  for (const byte of bytes) {
-    if (byte === BYTE.LINE_FEED && !returned) out.push(BYTE.CARRIAGE_RETURN);
-    out.push(byte);
-    returned = byte === BYTE.CARRIAGE_RETURN;
-  }
-
-  return Uint8Array.from(out);
 }
 
 function exitCodeOf(answer: RunActionOutputAnswer): number | undefined {
@@ -181,7 +165,6 @@ function composed(
         Object.assign(connection, {
           run: answer.run,
           at: undefined,
-          afterReturn: false,
           told: undefined,
           toldCode: undefined,
         });
@@ -190,14 +173,10 @@ function composed(
       }
 
       const bytes = Base64.decode(answer.data);
-      const fresh = Result.isSuccess(bytes) ? bytes.success : new Uint8Array();
-      yield* shown(connection, screenLines(fresh, connection.afterReturn));
-      Object.assign(connection, {
-        run: answer.run,
-        at: answer.next,
-        afterReturn:
-          fresh.length === 0 ? connection.afterReturn : fresh.at(-1) === BYTE.CARRIAGE_RETURN,
-      });
+
+      if (Result.isFailure(bytes)) return RUN_LOG_POLL.RUNNING;
+      yield* shown(connection, bytes.success);
+      Object.assign(connection, { run: answer.run, at: answer.next });
 
       if (answer.running && connection.told !== TERMINAL_CONNECTION.ATTACHED) {
         yield* tell(connection, TERMINAL_CONNECTION.ATTACHED);
@@ -335,7 +314,6 @@ function composed(
           terminalId: ask.terminalId,
           run: undefined,
           at: undefined,
-          afterReturn: false,
           told: undefined,
           toldCode: undefined,
         };

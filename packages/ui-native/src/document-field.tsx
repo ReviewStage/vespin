@@ -39,6 +39,7 @@ import {
   type NativeSyntheticEvent,
   ScrollView,
   type StyleProp,
+  useColorScheme,
   View,
   type ViewStyle,
 } from "react-native";
@@ -105,7 +106,7 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
-import { pillLook } from "./pill-look.js";
+import { nativePillLook } from "./pill-look.js";
 import { askForWords, WORDS_KIND, type WordsAct } from "./system-asks.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import { PRESS_SIZE } from "./tokens/space.js";
@@ -555,14 +556,21 @@ function nativeRun(
   drawn: DrawnBlocks | undefined,
   linkStanding: ((page: string) => LinkStanding | undefined) | undefined,
   colors: BrandColors,
+  dark: boolean,
 ): NativeDocumentRun {
   if (run.kind === INLINE_RUN.WORDS) return { text: run.text, marks: run.marks, link: run.link };
 
   if (run.kind === INLINE_RUN.PILL) {
-    const { tone, ...look } = pillLook(run.pill, reading, markOf, linkStanding);
-    const tint = tone === undefined ? undefined : toneColor(colors, tone);
-
-    return { pill: { markdown: run.pill.markdown, ...look, tint } };
+    return {
+      pill: nativePillLook(
+        run.pill,
+        reading,
+        (tone) => toneColor(colors, tone),
+        dark,
+        markOf,
+        linkStanding,
+      ),
+    };
   }
 
   if (line.kind === BLOCK_KIND.LOCKED) {
@@ -656,6 +664,7 @@ function FieldWords({
   onComment,
 }: DocumentFieldProps) {
   const colors = useColors();
+  const dark = useColorScheme() === "dark";
   const native = useRef<NativeDocumentFieldDoors>(null);
   const linkAsking = useRef(false);
   const [height, setHeight] = useState<number | undefined>(undefined);
@@ -705,13 +714,13 @@ function FieldWords({
       (line): NativeDocumentLine => ({
         ...line,
         runs: line.runs.map((run) =>
-          nativeRun(run, line, reading, markOf, drawn, linkStanding, colors),
+          nativeRun(run, line, reading, markOf, drawn, linkStanding, colors, dark),
         ),
       }),
     );
 
     return { markdown: base, value: { lines, seen } };
-  }, [own, told, read, base, repository, seen, markOf, drawn, linkStanding, colors]);
+  }, [own, told, read, base, repository, seen, markOf, drawn, linkStanding, colors, dark]);
 
   const [landed, setLanded] = useState(NOTHING_LANDED);
 
@@ -952,7 +961,7 @@ function FieldWords({
     () => ({
       pick: (pill) => {
         void native.current?.insertPills(
-          [drawnPill(pill, repository, markOf)],
+          [drawnPill(pill, repository, (tone) => toneColor(colors, tone), dark, markOf)],
           toldWord(atWord.current),
         );
       },
@@ -964,7 +973,7 @@ function FieldWords({
         latest.current();
       },
     }),
-    [repository, markOf],
+    [repository, colors, dark, markOf],
   );
 
   if (!ready && fitsWords)

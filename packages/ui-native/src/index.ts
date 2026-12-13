@@ -213,8 +213,9 @@ export {
   FEED_NOTICE_TONE,
   FeedAskFoot,
   FeedCard,
+  type FeedCardEarlier,
+  type FeedCardMessage,
   type FeedCardStanding,
-  type FeedLatest,
   FeedList,
   type FeedListSection,
   FeedNotice,
@@ -224,7 +225,13 @@ export {
   type FeedSwipes,
 } from "./feed-card.js";
 
-export { FEED_FOOT, type FeedFoot, feedFootOf } from "./feed-card-model.js";
+export {
+  FEED_FOOT,
+  type FeedCardSlice,
+  type FeedFoot,
+  feedCardSlice,
+  feedFootOf,
+} from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
@@ -388,6 +395,8 @@ export {
   type WorkspaceMentions,
 } from "./mention-source-model.js";
 
+export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
+
 export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -419,6 +428,8 @@ export {
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
+
+export { type OriginMessageRead, OriginSection, OriginTrailStrip } from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 
@@ -644,6 +655,8 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
+  type StackTitleFace,
+  StackTitleMenu,
 } from "./split-view.js";
 
 export {

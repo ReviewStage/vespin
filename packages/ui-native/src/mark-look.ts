@@ -22,6 +22,8 @@ export const HARNESS_MARK_ASSET = {
   [MODEL_PROVIDER.GOOGLE]: "GeminiMark",
 } as const satisfies Record<ModelProvider, string>;
 
+export const BRAND_MARK_ASSET = "BrandMark";
+
 export const REPOSITORY_CORNER = 0.25;
 
 export const WORKING_SIDE = 16;

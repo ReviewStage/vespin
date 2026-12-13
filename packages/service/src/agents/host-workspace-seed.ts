@@ -11,7 +11,6 @@ import {
 } from "@repo/database/models/host-workspace-seeds";
 import { SANDBOX_SEED } from "@repo/features/sandbox-request-wire";
 import {
-  Sandbox,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -118,7 +117,7 @@ const runningOf = (builder: SeedBuilder): SandboxRunning => ({
 });
 
 const keptUp = (builder: SeedBuilder) =>
-  Effect.flatMap(Sandbox, (api) => {
+  Effect.flatMap(HostSandbox, (api) => {
     const touch = Effect.asVoid(api.touch(builder.name));
 
     return Effect.andThen(touch, touchedWhileOpen(touch));
@@ -193,7 +192,7 @@ const prunedIn = (api: SandboxService, place: SandboxRunning, folders: readonly 
 
 const builderOpened = (key: HostWorkspaceSeedKey, base: string) =>
   Effect.gen(function* () {
-    const api = yield* Sandbox;
+    const api = yield* HostSandbox;
     const host = yield* HostSandbox;
     const name = seedBuilderName(key);
 
@@ -256,7 +255,7 @@ export const seedBuildOpened = Effect.fn("web/seedBuildOpened")(function* (
   };
 
   const pruned = standing.filter((folder) => !wanted.has(folder));
-  const api = yield* Sandbox;
+  const api = yield* HostSandbox;
   yield* prunedIn(api, place, pruned).pipe(
     Effect.onError(() => Effect.ignore(api.delete(place.name))),
   );
@@ -313,7 +312,7 @@ export const seedRoundStarted = Effect.fn("web/seedRoundStarted")(function* (bui
   );
 
   yield* copiesStarted(
-    yield* Sandbox,
+    yield* HostSandbox,
     runningOf(builder),
     builder.mark,
     copies,
@@ -339,7 +338,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
   builder: SeedBuilder,
   round: SeedRound,
 ) {
-  const api = yield* Sandbox;
+  const api = yield* HostSandbox;
   const standing = yield* api.get(builder.name);
 
   if (
@@ -450,7 +449,7 @@ export const seedBuildClosed = Effect.fn("web/seedBuildClosed")(function* (
   builder: SeedBuilder,
   round: SeedRound | null,
 ) {
-  const api = yield* Sandbox;
+  const api = yield* HostSandbox;
   const standing = yield* api.get(builder.name);
 
   if (standing === undefined) return;

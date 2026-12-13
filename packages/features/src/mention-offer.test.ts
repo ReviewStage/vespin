@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { atWordAround } from "./at-word.js";
+import { INTEGRATION_PROVIDER } from "./integration-wire.js";
+import { MENTION_FROM } from "./mention-kind.js";
 import {
   MENTION_OFFER_KIND,
   type MentionCandidate,
   type MentionSources,
+  mentionEmptyHidden,
   mentionOffer,
   mentionPaths,
   placedPages,
@@ -193,5 +197,68 @@ describe("mentionOffer category order", () => {
       "Apps",
       "MCP servers",
     ]);
+  });
+
+  it("narrows connected integration servers with provider metadata for the crumb", () => {
+    const offered = mentionOffer(
+      {
+        ...allSources,
+        connected: [
+          { provider: INTEGRATION_PROVIDER.LINEAR, connection: "linear", name: "Linear" },
+        ],
+      },
+      "linear:",
+    );
+
+    expect(offered.narrowed).toEqual({
+      from: MENTION_FROM.SERVERS,
+      name: "Linear",
+      provider: INTEGRATION_PROVIDER.LINEAR,
+      back: undefined,
+    });
+    expect(offered.term).toBe("");
+  });
+
+  it("keeps the folder crumb while filtering inside a walked folder", () => {
+    const rows = repositoriesPathCandidates(
+      [
+        {
+          repository: "ReviewStage/vespin",
+          paths: [
+            { path: "src", folder: true },
+            { path: "src/invites.ts", folder: false },
+            { path: "README.md", folder: false },
+          ],
+        },
+      ],
+      "stage",
+    );
+
+    const offered = mentionOffer({ ...allSources, files: mentionPaths(rows) }, "files:src/inv");
+
+    expect(offered.narrowed).toEqual({
+      from: MENTION_FROM.FILES,
+      name: "src/",
+      back: "files:",
+    });
+    expect(offered.term).toBe("inv");
+    expect(offered.groups.flatMap((group) => group.rows.map((item) => item.name))).toEqual([
+      "invites.ts",
+    ]);
+  });
+});
+
+describe("atWordAround and mentionEmptyHidden", () => {
+  it("keeps multi-word @ queries active across a single trailing space but not bare @ or double spaces", () => {
+    expect(atWordAround("@Teammate ", "")).toEqual({ query: "Teammate ", rest: 0 });
+    expect(atWordAround("@agents: ", "")).toEqual({ query: "agents: ", rest: 0 });
+    expect(atWordAround("@ ", "")).toBeUndefined();
+    expect(atWordAround("@Teammate  ", "")).toBeUndefined();
+  });
+
+  it("hides empty offers only when the narrowed term itself contains multiple words", () => {
+    expect(mentionEmptyHidden("Teammate ")).toBe(false);
+    expect(mentionEmptyHidden(" ")).toBe(false);
+    expect(mentionEmptyHidden("Teammate invitations")).toBe(true);
   });
 });

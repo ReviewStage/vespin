@@ -79,6 +79,10 @@ import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import {
+  chiefOfStaffStarterInstructions,
+  MANAGER_TEMPLATE_DRAFT,
+} from "@repo/features/manager-templates";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
 import { TASK_SECTION_WRITE } from "@repo/features/task-section-wire";
@@ -148,10 +152,12 @@ import { LOCAL_AGENT_ENVIRONMENT } from "../../testing/local-agent.js";
 import { openedOnBoot, scriptedHarness } from "../../testing/native-harness-fake.js";
 import { SentryApp, sentryAppService } from "../../triggers/sentry/sentry-app-config.js";
 import {
+  AGENT_CALLER,
   AGENT_TOOL_BOUNDS,
   AGENT_TOOL_REFUSAL,
   ARCHIVE_AGENT_REFUSAL,
   READ_PAGE_REFUSAL,
+  runReadAgentStanding,
   START_AGENT_REFUSAL,
   STOP_AGENT_REFUSAL,
   UPDATE_AGENT_REFUSAL,
@@ -2695,7 +2701,7 @@ function sandboxHolding(path: string, text: string): InboxSandboxDoor {
     });
 }
 
-test("show_page from a Manager stands the page on the Manager and lands its link in the chat as a row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
+test("show_page from a Manager stands the page on the Manager with no chat row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -2718,18 +2724,16 @@ test("show_page from a Manager stands the page on the Manager and lands its link
 
   assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(shown));
   const page = isRecord(shown.page) ? shown.page : assert.fail(JSON.stringify(shown));
-  assert.deepEqual([page.version, page.agentId, page.taskId], [1, managerId, undefined]);
+  assert.deepEqual(
+    [page.version, page.agentId, page.taskId, shown.message_id],
+    [1, managerId, undefined, undefined],
+  );
 
   const chat = await database.run(
     queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
   );
 
-  const row = chat.find((message) => message.id === shown.message_id);
-  assert.ok(row !== undefined, "the page lands in the chat as a row of its own");
-  assert.match(
-    row.text,
-    new RegExp(`^\\[@Plan\\]\\(.+/agent/${managerId}/page/${String(page.id)}\\)$`, "u"),
-  );
+  assert.deepEqual(chat, []);
 
   const read = await coder(AGENT_TOOL.READ_PAGE, { pageId: String(page.id), version: "newest" });
   assert.deepEqual(
@@ -2750,6 +2754,31 @@ test("show_page from a Manager stands the page on the Manager and lands its link
       : [],
     [page.id, 2, managerId, undefined],
   );
+
+  const managerRevised = await call(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan, final", path: "plan.html", page: String(page.id) },
+    "call-manager-revise",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    isRecord(managerRevised.page)
+      ? [
+          managerRevised.page.id,
+          managerRevised.page.version,
+          managerRevised.page.agentId,
+          managerRevised.message_id,
+        ]
+      : [],
+    [page.id, 3, managerId, undefined],
+  );
+
+  const chatAfterUpdate = await database.run(
+    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+  );
+
+  assert.deepEqual(chatAfterUpdate, []);
 
   const coded = await coder(
     AGENT_TOOL.SHOW_PAGE,
@@ -4054,5 +4083,148 @@ test("list_tasks, read_task, read_page, and update_task's blocks never name a ta
   assert.equal(
     (await inside(AGENT_TOOL.READ_TASK, { taskId: hidden.taskId })).status,
     ACTION_RESULT_STATUS.ACCEPTED,
+  );
+});
+
+test("read_agent returns a Manager's resolved standing instructions only when includeInstructions is true, and omits them for coding agents", async () => {
+  const { workspaceId, agents } = await openWorkspaces();
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), agents.caller, agentSessions.services);
+  const owner = agents.teammates.userId;
+
+  const makeManager = async (
+    userId: string,
+    overrides: {
+      readonly instructions?: string;
+      readonly managerTemplate?: "backend";
+      readonly managerRole?: ManagerRole;
+    },
+  ) => {
+    const started = Option.getOrThrow(
+      await database.run(
+        createAgent(userId, {
+          ...AGENT_CHOICE,
+          payer: AGENT_PAYER.API_KEY,
+          idempotencyKey: randomUUID(),
+          taskId: null,
+          workspaceId,
+          descriptionSnapshot: null,
+          prompt: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          kind: AGENT_KIND.MANAGER,
+          ...overrides,
+        }),
+      ),
+    );
+
+    return started.agent;
+  };
+
+  const customInstructions = "Always check migrations before changing a table.";
+  const customManager = await makeManager(owner, { instructions: customInstructions });
+  const templateManager = await makeManager(owner, { managerTemplate: "backend" });
+
+  const chief = await makeManager(agents.caller.userId, {
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+  });
+
+  const blankManager = await makeManager(owner, {});
+
+  const omitted = await call(AGENT_TOOL.READ_AGENT, { agentId: customManager.id });
+  expect(omitted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(omitted.agent)).toBe(true);
+  expect(isRecord(omitted.agent) && "instructions" in omitted.agent).toBe(false);
+
+  const optedOut = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: customManager.id,
+    includeInstructions: false,
+  });
+
+  expect(optedOut.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(optedOut.agent) && "instructions" in optedOut.agent).toBe(false);
+
+  const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
+  expect(listed.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  const listedAgents = Array.isArray(listed.agents) ? listed.agents : [];
+
+  const listedCustom = listedAgents.find(
+    (entry) => isRecord(entry) && entry.id === customManager.id,
+  );
+
+  expect(isRecord(listedCustom)).toBe(true);
+  expect(isRecord(listedCustom) && "instructions" in listedCustom).toBe(false);
+
+  const customRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: customManager.id,
+    includeInstructions: true,
+  });
+
+  expect(customRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(customRead.agent) ? customRead.agent.instructions : undefined).toBe(
+    customInstructions,
+  );
+
+  const templateRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: templateManager.id,
+    includeInstructions: true,
+  });
+
+  expect(templateRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(templateRead.agent) ? templateRead.agent.instructions : undefined).toBe(
+    MANAGER_TEMPLATE_DRAFT.backend.instructions,
+  );
+
+  const chiefRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: chief.id,
+    includeInstructions: true,
+  });
+
+  expect(chiefRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(chiefRead.agent) ? chiefRead.agent.instructions : undefined).toBe(
+    chiefOfStaffStarterInstructions("Test User"),
+  );
+
+  const blankRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: blankManager.id,
+    includeInstructions: true,
+  });
+
+  expect(blankRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(blankRead.agent) ? blankRead.agent.instructions : undefined).toBe("");
+
+  const coderRead = await call(AGENT_TOOL.READ_AGENT, {
+    agentId: agents.teammates.id,
+    includeInstructions: true,
+  });
+
+  expect(coderRead.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(coderRead.agent) && "instructions" in coderRead.agent).toBe(false);
+
+  const standingCall = {
+    caller: { kind: AGENT_CALLER.MEMBER, userId: owner, workspaceId, clientId: "test-client" },
+  } as const;
+
+  const standingServices = Layer.mergeAll(
+    agentSessions.services,
+    modelCatalogOf(CATALOG),
+    memorySandbox().layer,
+  );
+
+  const standingOmitted = await database.run(
+    runReadAgentStanding(standingCall, customManager.id).pipe(Effect.provide(standingServices)),
+  );
+
+  expect(standingOmitted.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(standingOmitted.agent) && "instructions" in standingOmitted.agent).toBe(false);
+
+  const standingIncluded = await database.run(
+    runReadAgentStanding(standingCall, templateManager.id, true).pipe(
+      Effect.provide(standingServices),
+    ),
+  );
+
+  expect(standingIncluded.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
+  expect(isRecord(standingIncluded.agent) ? standingIncluded.agent.instructions : undefined).toBe(
+    MANAGER_TEMPLATE_DRAFT.backend.instructions,
   );
 });

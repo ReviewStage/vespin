@@ -1597,7 +1597,11 @@ const AgentFeedBar = memo(function AgentFeedBar({
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const { name, face, harness } = useAgentLabel(agentId);
-  const options = useMemo(() => ({ title: name, headerLargeTitleEnabled: false }), [name]);
+
+  const options = useMemo(
+    () => ({ title: name, headerTitle: name, headerLargeTitleEnabled: false }),
+    [name],
+  );
 
   return (
     <>

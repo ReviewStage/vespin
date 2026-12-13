@@ -142,7 +142,7 @@ import {
   workspacePhotoSetRequestSchema,
   workspaceRenameRequestSchema,
 } from "@repo/features/workspace-wire";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { isExperiment, isWorkspaceExperiment, type WorkspaceExperiment } from "@repo/settings";
 import { describeWire, type StandardSchemaWithJson, standardSchemaOf } from "@repo/wire/effect";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
@@ -198,6 +198,7 @@ import {
   type AgentReadCall,
   AUTOMATION_RUNS_ON,
   agentToolRejected,
+  CODER_READ_AGENT_TOOL,
   callerUserId,
   callerWorkspaceId,
   cutOnLine,
@@ -431,7 +432,7 @@ import {
 } from "./pull-request-tools.js";
 
 export type MemberMcpServices =
-  | Sandbox
+  | SandboxRegistry
   | WorkspacePlugin
   | AgentSandbox
   | AgentBrowser
@@ -460,6 +461,7 @@ export interface MemberMcpTool<Input extends MemberMcpToolInput = MemberMcpToolI
   readonly inputSchema: StandardSchemaWithJson<Input>;
   run(input: Input["Type"]): Effect.Effect<MemberMcpToolResult, StoreFailure, MemberMcpServices>;
   readonly experiment?: WorkspaceExperiment;
+  readonly needsPreviewLinks?: true;
 }
 
 export { MEMBER_MCP_TOOL, type MemberMcpToolName };
@@ -800,16 +802,19 @@ const ReadAgentInputSchema = Schema.Struct({
     wireUuidSchema,
     `The agent's id, as ${MEMBER_MCP_TOOL.LIST_AGENTS} answered it.`,
   ),
+  includeInstructions: CODER_READ_AGENT_TOOL.inputSchema.fields.includeInstructions,
 });
 
 const MEMBER_READ_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.READ_AGENT,
   description:
-    "Read one coding agent the member can see, by its id, on any task and started by any " +
+    "Read one coding agent or Manager the member can see, by its id, on any task and started by any " +
     "member, in whichever of the member's workspaces it stands: what " +
     `${MEMBER_MCP_TOOL.LIST_AGENTS} says of it, and the messages waiting in its queue, each ` +
     "by its id, its words cut short, how many files go with it, and whether a member holds it, " +
-    "with why the queue stands paused where it does. Read one to learn where an agent stands " +
+    "with why the queue stands paused where it does. Pass includeInstructions: true to also " +
+    "read a Manager's resolved standing instructions on agent.instructions (for example, before " +
+    `editing them with ${MEMBER_MCP_TOOL.UPDATE_AGENT}). Read one to learn where an agent stands ` +
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
     `did, and ${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} its branch and pull request. It only ` +
     "reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
@@ -819,7 +824,7 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     readAsMember(
       (userId) => agentWorkspace(userId, { id: asked.agentId }),
       AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runReadAgentStanding(call, asked.agentId),
+      (call) => runReadAgentStanding(call, asked.agentId, asked.includeInstructions === true),
     ),
 });
 
@@ -1936,12 +1941,13 @@ const UpdateAgentInputSchema = Schema.Struct({
 const MEMBER_UPDATE_AGENT_TOOL = memberMcpTool({
   name: MEMBER_MCP_TOOL.UPDATE_AGENT,
   description:
-    "Change a coding agent the member can see, by its id, as the member's own menu, model " +
+    "Change a coding agent or Manager the member can see, by its id, as the member's own menu, model " +
     "chip, and composer would: rename it (empty clears the title), move it to another model " +
     `and effort, and context window, from its next step, as ${MEMBER_MCP_TOOL.LIST_MODELS} ` +
     "lists them, pin or unpin it in the member's sidebar, or replace the list of MCP servers " +
-    "switched off for it, or change a Manager's face. Name at least one change, a model only " +
-    "with its effort and a " +
+    "switched off for it, or change a Manager's face or instructions (read its standing " +
+    `instructions first with ${MEMBER_MCP_TOOL.READ_AGENT} and includeInstructions: true). ` +
+    "Name at least one change, a model only with its effort and a " +
     "contextWindow only with them, required where the model's " +
     `${MEMBER_MCP_TOOL.LIST_MODELS} contextWindows are not empty; the changes land together ` +
     `or not at all. Archive it with ${MEMBER_MCP_TOOL.ARCHIVE_AGENT}. Answers \`accepted\` with ` +
@@ -2530,6 +2536,7 @@ const SHARE_AGENT_PORT_TOOL = memberMcpTool({
     `stopped, or \`rejected\` and why. ${MEMBER_MCP_TOOL.LIST_AGENT_PORTS} reads the link back.`,
   input: ShareAgentPortInputSchema,
   annotations: IDEMPOTENT_CHANGE,
+  needsPreviewLinks: true,
   run: ({ agentId, port }) =>
     Effect.flatMap(memberPortsReach(agentId), (reach) => runMemberSharePort(reach, { port })),
 });
