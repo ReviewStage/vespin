@@ -8,6 +8,7 @@ import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Redacted } from "effect";
 import type { TestContext } from "vitest";
+import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
   type BoxHelper,
   GITHUB_SETUP_MODE,
@@ -50,6 +51,7 @@ const LAUNCH_CREDENTIAL = {
 } as const;
 
 const setUpHome = async (t: TestContext, helper: BoxHelper | undefined) => {
+  boxShellToolsOnPath();
   const root = await temporaryDirectory(t, "git-credential-");
   const home = join(root, "home");
   const bin = join(root, "bin");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { mkdir, readlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import {
   PUT_AWAY,
   SANDBOX_IDS,
@@ -30,9 +31,10 @@ import {
 } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Fiber } from "effect";
+import { Clock, Effect, Fiber, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
+import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
 import {
   agentSandboxOf,
   openAgentSandbox,
@@ -43,6 +45,7 @@ import {
   settledSandboxName,
 } from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
+import { githubCredentialSetup } from "./github-credential.js";
 
 const PRODUCTION = memorySandbox().service;
 
@@ -157,9 +160,35 @@ const HOME_FILES = {
     "agent/work/notes.md": "kept",
     "default/.agent/port-proxy/proxy.log": "kept",
   },
+  BARRIER: [
+    "agent/.config/vespin/credentials-sealed",
+    "agent/.config/vespin/credentials.lock",
+    "default/.config/vespin/credentials-sealed",
+    "default/.config/vespin/credentials.lock",
+  ],
 } as const;
 
-const GH_FAILING_LOGOUT = ["#!/bin/sh", "exit 1"].join("\n");
+const SNAPSHOT_FILES = [...Object.keys(HOME_FILES.KEPT), ...HOME_FILES.BARRIER].toSorted();
+
+const GH_STORING_LOGIN = [
+  "#!/bin/sh",
+  '[ "$1 $2" = "auth login" ] || exit 1',
+  'mkdir -p "$HOME/.config/gh" && cat > "$HOME/.config/gh/hosts.yml"',
+].join("\n");
+
+const CURL_IN_FLIGHT = [
+  "#!/bin/sh",
+  "printf 'username=x-access-token\\npassword=ghs_in_flight\\n'",
+].join("\n");
+
+const IN_FLIGHT_HELPER = githubCredentialSetup(
+  {
+    token: Redacted.make("ghs_launch_fixture"),
+    fullName: "Acme/Relay",
+    access: { kind: GITHUB_ACCESS.APP },
+  },
+  { url: "https://app.test/api/agents/git-credential", token: Redacted.make("box-fixture") },
+).files.find((file) => file.path === ".config/vespin/git-credential")?.contents;
 
 const filesUnder = (root: string): string[] =>
   readdirSync(root, { recursive: true, withFileTypes: true })
@@ -167,12 +196,38 @@ const filesUnder = (root: string): string[] =>
     .map((entry) => relative(root, join(entry.parentPath, entry.name)))
     .toSorted();
 
-const credentialHomes = (root: string) =>
+const helperAnsweredIn = (home: string, bin: string) => {
+  assert.ok(IN_FLIGHT_HELPER);
+  writeFileSync(join(home, ".config/vespin/git-credential"), Redacted.value(IN_FLIGHT_HELPER));
+  execFileSync("sh", [join(home, ".config/vespin/git-credential"), "get"], {
+    input: "protocol=https\nhost=github.com\npath=Acme/Relay.git\n\n",
+    env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` },
+  });
+};
+
+const BOX_SCRIPT_MARKS: ReadonlySet<string> = new Set([
+  "credentials-cleared",
+  "credentials-unsealed",
+]);
+
+const SNAPSHOT_TIMED_OUT = { status: 504, message: "the snapshot timed out" } as const;
+
+interface CredentialHomesOptions {
+  readonly inFlight?: boolean;
+  readonly snapshotRefused?: boolean;
+}
+
+const credentialHomes = (
+  root: string,
+  { inFlight, snapshotRefused }: CredentialHomesOptions = {},
+) =>
   Effect.promise(async () => {
+    boxShellToolsOnPath();
     const homes = join(root, "homes");
     const bin = join(root, "bin");
     await mkdir(bin, { recursive: true });
-    await writeFile(join(bin, "gh"), GH_FAILING_LOGOUT, { mode: 0o755 });
+    await writeFile(join(bin, "gh"), GH_STORING_LOGIN, { mode: 0o755 });
+    await writeFile(join(bin, "curl"), CURL_IN_FLIGHT, { mode: 0o755 });
 
     for (const [path, contents] of Object.entries({
       ...HOME_FILES.AGENT,
@@ -190,7 +245,7 @@ const credentialHomes = (root: string) =>
         const { args } = command.ask;
         const at = args.indexOf("-c");
 
-        if (args[at + 2] !== "credentials-cleared") return undefined;
+        if (!BOX_SCRIPT_MARKS.has(args[at + 2] ?? "")) return undefined;
         const home = join(homes, command.ask.command === "sudo" ? "agent" : "default");
 
         return run("bash", args.slice(at), {
@@ -201,9 +256,13 @@ const credentialHomes = (root: string) =>
         );
       },
       refuse: (call) => {
-        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push(filesUnder(homes));
+        if (call !== MEMORY_CALL.SNAPSHOT) return undefined;
 
-        return undefined;
+        if (inFlight) helperAnsweredIn(join(homes, "agent"), bin);
+
+        atSnapshot.push(filesUnder(homes));
+
+        return snapshotRefused ? SNAPSHOT_TIMED_OUT : undefined;
       },
     });
 
@@ -382,8 +441,41 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
 
         yield* putAway(sandboxes, sessionId, name);
 
-        assert.deepEqual(atSnapshot, [Object.keys(HOME_FILES.KEPT).toSorted()]);
+        assert.deepEqual(atSnapshot, [SNAPSHOT_FILES]);
         assert.notEqual((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
+      }),
+  );
+
+  it.effect(
+    "leaves its credential seal standing when its snapshot fails, since the provider may still be capturing the disk",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "credentials-refused-"));
+        const { sandboxes } = yield* credentialHomes(root, { snapshotRefused: true });
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+
+        yield* Effect.flip(putAway(sandboxes, sessionId, name));
+
+        assert.deepEqual(
+          filesUnder(join(root, "homes")).filter((path) => path.endsWith("credentials-sealed")),
+          ["agent/.config/vespin/credentials-sealed", "default/.config/vespin/credentials-sealed"],
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps out of its snapshot the gh sign-in a git credential ask in flight writes after the clear",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "credentials-in-flight-"));
+        const { sandboxes, atSnapshot } = yield* credentialHomes(root, { inFlight: true });
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.deepEqual(atSnapshot, [SNAPSHOT_FILES]);
       }),
   );
 
