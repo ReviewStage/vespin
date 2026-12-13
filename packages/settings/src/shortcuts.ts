@@ -569,6 +569,9 @@ export const IN_CONTEXT_KEY = {
   LINK: "in-context-link",
   MENTION_WRITE: "in-context-mention-write",
   MENTION_OPEN: "in-context-mention-open",
+  MESSAGE_THREAD: "in-context-message-thread",
+  MESSAGE_EDIT: "in-context-message-edit",
+  MESSAGE_COPY: "in-context-message-copy",
 } as const;
 
 export type InContextKey = (typeof IN_CONTEXT_KEY)[keyof typeof IN_CONTEXT_KEY];
@@ -695,6 +698,18 @@ export const IN_CONTEXT_SHORTCUTS = {
     label: "Open highlighted folder or place",
     chord: { key: SHORTCUT_KEY.RIGHT, plain: true },
   },
+  [IN_CONTEXT_KEY.MESSAGE_THREAD]: {
+    label: "Reply in thread",
+    chord: { key: SHORTCUT_KEY.T, plain: true },
+  },
+  [IN_CONTEXT_KEY.MESSAGE_EDIT]: {
+    label: "Edit message",
+    chord: { key: SHORTCUT_KEY.E, plain: true },
+  },
+  [IN_CONTEXT_KEY.MESSAGE_COPY]: {
+    label: "Copy message",
+    chord: { key: SHORTCUT_KEY.C },
+  },
 } as const satisfies Record<InContextKey, InContextShortcut>;
 
 export const APP_SHORTCUT_GROUPS = [
@@ -748,6 +763,11 @@ export const APP_SHORTCUT_GROUPS = [
       APP_COMMAND.SET_STATUS,
       APP_COMMAND.AUTOMATIONS,
     ],
+  },
+  {
+    title: "Message menu",
+    keys: [IN_CONTEXT_KEY.MESSAGE_THREAD, IN_CONTEXT_KEY.MESSAGE_EDIT, IN_CONTEXT_KEY.MESSAGE_COPY],
+    commands: [],
   },
   {
     title: "Tabs & panels",

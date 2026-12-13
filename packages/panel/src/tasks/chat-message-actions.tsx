@@ -26,7 +26,7 @@ import { MessageAction } from "../ai-elements/message.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { useMenuCopy } from "../copy-feedback.js";
 import { useLinkItems } from "../copy-link-item.js";
-import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { useMessageCopy } from "./copy-message.js";
@@ -40,6 +40,7 @@ import {
 } from "./manager-chat-reactions.js";
 import { THREAD_WORDS } from "./manager-chat-threads.js";
 import type { MessageLater } from "./message-later.js";
+import { keyedIn, keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 
 const ACTION_WORDS = {
   COPY: "Copy",
@@ -129,7 +130,7 @@ export function useMessageActions({
   const room = useRef<HTMLElement | null>(typeof document === "undefined" ? null : document.body);
   const picker = useLaterPicker(room);
   const linkItemsOf = useLinkItems();
-  const linkItems = link === undefined ? [] : linkItemsOf(link);
+  const linkItems = link === undefined ? [] : keyedLinks(linkItemsOf(link));
 
   const threadItem: MenuAction | undefined =
     onThread === undefined
@@ -138,6 +139,7 @@ export function useMessageActions({
           label: THREAD_WORDS.REPLY,
           icon: <MessageSquareTextIcon aria-hidden="true" />,
           onSelect: onThread,
+          chord: MESSAGE_MENU_CHORD.THREAD,
         };
 
   const copyItem: MenuAction | undefined =
@@ -147,17 +149,29 @@ export function useMessageActions({
           label: ACTION_WORDS.COPY,
           icon: <CopyIcon aria-hidden="true" />,
           onSelect: () => menuCopy(() => copyMessage(words), ACTION_WORDS.COPIED),
+          chord: MESSAGE_MENU_CHORD.COPY,
         };
 
   const editItem: MenuAction | undefined =
     onEdit === undefined
       ? undefined
-      : { label: REWIND_WORDS.EDIT, icon: <GLYPH.RENAME aria-hidden="true" />, onSelect: onEdit };
+      : {
+          label: REWIND_WORDS.EDIT,
+          icon: <GLYPH.RENAME aria-hidden="true" />,
+          onSelect: onEdit,
+          chord: resolve === undefined ? MESSAGE_MENU_CHORD.EDIT : undefined,
+        };
 
-  const readItem =
+  const readItem = keyedIn(
     onMarkUnread === undefined
       ? undefined
-      : commandAction(PANEL_COMMAND.MARK_UNREAD, onMarkUnread, undefined);
+      : commandAction(PANEL_COMMAND.MARK_UNREAD, onMarkUnread, undefined),
+    MESSAGE_MENU_CHORD.UNREAD,
+  );
+
+  const pinItem = keyedIn(pin, MESSAGE_MENU_CHORD.PIN);
+
+  const resolveItem = keyedIn(resolve, MESSAGE_MENU_CHORD.RESOLVE);
 
   const workItem: MenuAction | undefined =
     work === undefined
@@ -185,6 +199,7 @@ export function useMessageActions({
           icon: <GLYPH.DELETE aria-hidden="true" />,
           danger: true,
           onSelect: deleting.ask,
+          chord: MESSAGE_MENU_CHORD.DELETE,
         };
 
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
@@ -192,10 +207,10 @@ export function useMessageActions({
 
   const leading = [
     reactions?.items ?? [],
-    [...present(threadItem, pin, copyItem), ...linkItems],
+    [...present(threadItem, pinItem, copyItem), ...linkItems],
     present(editItem),
     present(readItem),
-    resolve === undefined ? [] : [resolve],
+    present(resolveItem),
   ];
 
   const pickFrom = (placement: MenuPlacement | undefined) =>
@@ -208,20 +223,23 @@ export function useMessageActions({
             later.at,
           );
 
+  const laterItems = (placement: MenuPlacement | undefined): MenuEntry[] =>
+    later === undefined
+      ? []
+      : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }];
+
   const groups = () =>
     [
       ...leading,
-      later === undefined
-        ? removeDueEntries(removeDue)
-        : [laterEntry(later, pickFrom(menu.open?.placement))],
+      later === undefined ? removeDueEntries(removeDue) : laterItems(menu.open?.placement),
       present(workItem),
       present(deleteItem),
     ].filter((group) => group.length > 0);
 
   const moreGroups = () =>
     [
-      present(copyItem, pin),
-      later === undefined ? [] : [laterEntry(later, pickFrom(more.open?.placement))],
+      present(copyItem, pinItem),
+      laterItems(more.open?.placement),
       [...linkItems, ...present(readItem)],
       present(deleteItem),
     ].filter((group) => group.length > 0);

@@ -29,6 +29,7 @@ export interface MenuSubmenu {
   items: readonly MenuAction[];
   command?: KeyedCommand;
   subject?: ShortcutSubject | undefined;
+  chord?: ShortcutChord | undefined;
 }
 
 export interface MenuPage {
@@ -77,13 +78,12 @@ function sharedEntry(entry: MenuEntry): SharedMenuEntry {
     return { ...entry, groups: entry.groups.map((group) => group.map(sharedEntry)) };
 
   if (!("items" in entry)) return sharedAction(entry);
-  const { command, subject, ...submenu } = entry;
+  const { command, subject, chord, ...submenu } = entry;
   const items = submenu.items.map(sharedAction);
   const acting = actingCommand({ command, subject });
+  const printed = acting === undefined ? chord : APP_SHORTCUTS[acting].chord;
 
-  return acting === undefined
-    ? { ...submenu, items }
-    : { ...submenu, items, ...keyedBy(APP_SHORTCUTS[acting].chord) };
+  return printed === undefined ? { ...submenu, items } : { ...submenu, items, ...keyedBy(printed) };
 }
 
 export function rowMenu(
