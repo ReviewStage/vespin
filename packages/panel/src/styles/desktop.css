@@ -758,15 +758,8 @@ body,
   }
 }
 
-.description-outline {
-  position: absolute;
-  z-index: 1;
-  top: var(--ui-page-inset);
-  left: var(--ui-space-16);
-  width: var(--description-outline-width);
-  max-height: calc(100% - 2 * var(--ui-page-inset));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+.desktop-document .description-document-body[data-outlined] {
+  padding-right: calc(var(--comment-gutter) + var(--ui-space-16) + 2 * var(--ui-space-8));
 }
 
 .desktop-document .description-body,

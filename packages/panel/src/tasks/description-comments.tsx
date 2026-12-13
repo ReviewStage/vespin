@@ -322,6 +322,8 @@ function MarginSlot({
 
 const MARGIN_ROOM = 48 + 288;
 
+const OUTLINE_ROOM = 32;
+
 const READING_WIDTH = 720;
 
 const COMMENT_MARK_CLASS = "description-comment-mark";
@@ -1919,7 +1921,7 @@ export function DescriptionCommentLayer({
     if (element === null) return;
 
     const measure = () => {
-      setWide(element.clientWidth >= READING_WIDTH + 2 * MARGIN_ROOM);
+      setWide(element.clientWidth >= READING_WIDTH + 2 * (MARGIN_ROOM + OUTLINE_ROOM));
       setCardRoom(Math.max(0, element.clientHeight - 2 * VIEW_EDGE));
       setResized((count) => count + 1);
     };
