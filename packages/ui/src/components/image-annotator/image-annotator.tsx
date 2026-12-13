@@ -84,6 +84,7 @@ export interface ImageAnnotatorProps {
   readonly src: string;
   readonly alt: string;
   readonly sending?: boolean | undefined;
+  readonly maxNoteLength?: number | undefined;
   readonly initialBoxes?: readonly AnnotationBox[] | undefined;
   readonly initialNote?: string | undefined;
   readonly onSend: (result: AnnotatedImageResult) => void | Promise<void>;
@@ -207,6 +208,7 @@ export function ImageAnnotator({
   src,
   alt,
   sending = false,
+  maxNoteLength,
   initialBoxes = [],
   initialNote = "",
   onSend,
@@ -471,6 +473,7 @@ export function ImageAnnotator({
               placeholder={ANNOTATOR_LABEL.NOTE_PLACEHOLDER}
               value={note}
               onChange={setNote}
+              maxLength={maxNoteLength}
               rows={1}
               grow
               submitKey={TEXT_AREA_SUBMIT.ENTER}

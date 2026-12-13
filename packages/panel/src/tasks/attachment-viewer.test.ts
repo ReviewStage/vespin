@@ -182,12 +182,13 @@ describe("AttachmentViewer annotation", () => {
 
     expect(sendButton?.disabled).toBe(false);
 
-    await act(async () => {
+    act(() => {
       sendButton?.click();
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
 
-    expect(sent.length).toBe(1);
+    await vi.waitFor(() => {
+      expect(sent.length).toBe(1);
+    });
     expect(sent[0]?.note).toBe("Tighten this spacing");
     expect(sent[0]?.attachment.name).toBe("shot-annotated.png");
     expect(sent[0]?.attachment.mediaType).toBe("image/png");

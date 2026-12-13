@@ -33,6 +33,7 @@ const CORNER_RADIUS_FACTOR = 2;
 const BADGE_SIZE_FACTOR = 5.5;
 const MIN_BADGE_PX = 20;
 const MAX_BADGE_PX = 40;
+const MAX_EXPORT_EDGE_PX = 4096;
 
 function clamp(value: number, least: number, most: number): number {
   return Math.min(most, Math.max(least, value));
@@ -234,10 +235,14 @@ export async function compositeAnnotatedImage(
   strokeColor: string,
   badgeTextColor: string,
 ): Promise<Blob | undefined> {
-  const width = image.naturalWidth;
-  const height = image.naturalHeight;
+  const naturalWidth = image.naturalWidth;
+  const naturalHeight = image.naturalHeight;
 
-  if (width === 0 || height === 0) return undefined;
+  if (naturalWidth === 0 || naturalHeight === 0) return undefined;
+
+  const scale = Math.min(1, MAX_EXPORT_EDGE_PX / Math.max(naturalWidth, naturalHeight));
+  const width = Math.max(1, Math.round(naturalWidth * scale));
+  const height = Math.max(1, Math.round(naturalHeight * scale));
 
   const canvas = document.createElement("canvas");
   canvas.width = width;

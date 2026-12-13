@@ -1463,7 +1463,13 @@ function TaskThreadBody({
     !boxed || inbox === undefined || setup !== undefined
       ? undefined
       : (attachment, note) => {
-          inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, note, attachments: [attachment] });
+          inbox.onMessage(
+            item,
+            { ...EMPTY_INBOX_DRAFT, note, attachments: [attachment] },
+            undefined,
+            undefined,
+            true,
+          );
         };
 
   return (

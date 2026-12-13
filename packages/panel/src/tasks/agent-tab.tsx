@@ -3248,8 +3248,11 @@ function AgentTabView({
   const stop = useSteadyDoor(onStop);
 
   const annotateImage = useMemo<AttachmentAnnotateSend | undefined>(
-    () => (replies ? (attachment, note) => composer.sendWords(note, [attachment]) : undefined),
-    [replies, composer],
+    () =>
+      replies && onUnarchive === undefined
+        ? (attachment, note) => composer.sendWords(note, [attachment])
+        : undefined,
+    [replies, onUnarchive, composer],
   );
 
   return (

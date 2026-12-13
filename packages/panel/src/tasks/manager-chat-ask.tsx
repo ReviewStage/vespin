@@ -367,17 +367,21 @@ function AskBox({
   const inbox: TaskInboxControl = useMemo(
     () => ({
       ...asked,
-      onMessage: (on, draft, taken, showLinked) => {
+      onMessage: (on, draft, taken, showLinked, preserveDraft) => {
         const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
 
         if (message === undefined || message.answers !== undefined) {
-          asked.onMessage(on, draft, taken, showLinked);
+          asked.onMessage(on, draft, taken, showLinked, preserveDraft);
 
           return;
         }
 
         const place = asked.placeOf(on);
-        writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
+
+        if (preserveDraft !== true) {
+          writer.update(place, (was) => ({ ...was, text: "", attachments: [] }));
+        }
+
         inThread(
           message.text,
           message.attachments,
@@ -398,7 +402,13 @@ function AskBox({
   return (
     <AttachmentAnnotateProvider
       value={(attachment, note) =>
-        inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, note, attachments: [attachment] })
+        inbox.onMessage(
+          item,
+          { ...EMPTY_INBOX_DRAFT, note, attachments: [attachment] },
+          undefined,
+          undefined,
+          true,
+        )
       }
     >
       <InboxPictures itemId={item.id} control={inbox.images}>

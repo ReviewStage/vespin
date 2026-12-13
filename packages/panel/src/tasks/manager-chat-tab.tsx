@@ -1819,10 +1819,10 @@ function ManagerChatTabBody({
 
   const annotateImage = useMemo<AttachmentAnnotateSend | undefined>(
     () =>
-      chatBox.boxOpen
+      chatBox.boxOpen && (!chief || chiefBox.sendable)
         ? (attachment, note) => chatBox.composer.sendWords(note, [attachment])
         : undefined,
-    [chatBox.boxOpen, chatBox.composer],
+    [chatBox.boxOpen, chatBox.composer, chief, chiefBox.sendable],
   );
 
   return (

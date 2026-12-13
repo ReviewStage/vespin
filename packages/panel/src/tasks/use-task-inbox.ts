@@ -304,6 +304,7 @@ export interface TaskInboxControl {
     draft: InboxDraft,
     taken?: () => void,
     showLinked?: true,
+    preserveDraft?: true,
   ) => void;
   readonly images: InboxImageReads;
 }
@@ -965,7 +966,13 @@ export function useHeldTaskInbox(input: {
   const sendReply = fromDevice ? sendThrough : sendHeld;
 
   const onMessage = useCallback(
-    (item: InboxItem, draft: InboxDraft, taken?: () => void, showLinked?: true) => {
+    (
+      item: InboxItem,
+      draft: InboxDraft,
+      taken?: () => void,
+      showLinked?: true,
+      preserveDraft?: true,
+    ) => {
       const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
 
       if (message === undefined || out.current.has(item.id)) return;
@@ -978,7 +985,8 @@ export function useHeldTaskInbox(input: {
 
       const key = keyFor(attempts.current, item.id, sentWords(sent));
       note(item.id, undefined);
-      writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
+
+      if (preserveDraft !== true) writer.update(draftPlace(item, draftsOn), () => EMPTY_DRAFT);
       sendReply(item, queuedReply(item.id, sent, key), taken);
     },
     [note, writer, draftsOn, sendReply, readerId],

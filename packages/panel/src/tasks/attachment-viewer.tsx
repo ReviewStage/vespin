@@ -1,4 +1,4 @@
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_VIEW,
   attachmentText,
@@ -7,6 +7,7 @@ import {
   type FileChip,
   sizeLabel,
 } from "@repo/features/attachment-model";
+import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { diagramAlt } from "@repo/features/mermaid-diagram";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
@@ -97,17 +98,20 @@ const VIEWER_LABEL = {
 } as const;
 
 const ANNOTATABLE_MEDIA_TYPES: ReadonlySet<string> = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
+  AGENT_ATTACHMENT_TYPE.PNG,
+  AGENT_ATTACHMENT_TYPE.JPEG,
+  AGENT_ATTACHMENT_TYPE.WEBP,
 ]);
 
 const ANNOTATE_FAILED_WORDS = "Could not prepare the annotated screenshot.";
 
-function annotatedFileName(name: string): string {
-  const stem = name.replace(/\.[^.]*$/u, "");
+const ANNOTATED_SUFFIX = "-annotated.png";
 
-  return `${stem === "" ? "screenshot" : stem}-annotated.png`;
+function annotatedFileName(name: string): string {
+  const stem = name.replace(/\.[^.]*$/u, "") || "screenshot";
+  const maxStem = AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS - ANNOTATED_SUFFIX.length;
+
+  return `${stem.slice(0, maxStem)}${ANNOTATED_SUFFIX}`;
 }
 
 const COPY_WHAT = {
@@ -378,6 +382,7 @@ function AttachmentBody({
           src={file.url}
           alt={file.alt ?? file.name}
           sending={sendingAnnotation}
+          maxNoteLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
           onSend={onAnnotateSend}
           onCancel={onAnnotateCancel}
         />
@@ -543,6 +548,7 @@ export function AttachmentViewer({
   const sendAnnotation = onAnnotate ?? contextAnnotate;
   const [annotatingKey, setAnnotatingKey] = useState<string | undefined>(undefined);
   const [sendingAnnotation, setSendingAnnotation] = useState(false);
+  const annotateSession = useRef(0);
   const file = files[at];
   const fileKey = `${String(at)}:${file?.url ?? ""}`;
   const base64 = file === undefined ? "" : chipBase64(file);
@@ -598,18 +604,29 @@ export function AttachmentViewer({
   const walking = !phone && files.length > 1;
   const hug = !phone && video;
 
-  const toggleAnnotate = () => setAnnotatingKey((was) => (was === fileKey ? undefined : fileKey));
+  const cancelAnnotate = () => {
+    annotateSession.current += 1;
+    setAnnotatingKey(undefined);
+  };
+
+  const toggleAnnotate = () => {
+    annotateSession.current += 1;
+    setAnnotatingKey((was) => (was === fileKey ? undefined : fileKey));
+  };
 
   const handleAnnotateSend = async (result: AnnotatedImageResult) => {
     if (sendAnnotation === undefined) return;
+    const session = annotateSession.current;
     setSendingAnnotation(true);
 
     try {
       const annotatedFile = new File([result.blob], annotatedFileName(file.name), {
-        type: "image/png",
+        type: AGENT_ATTACHMENT_TYPE.PNG,
       });
 
       const encoded = await encodeImage(annotatedFile, AGENT_BOUNDS.MAX_IMAGE_BYTES);
+
+      if (annotateSession.current !== session) return;
 
       if ("unreadable" in encoded) {
         toast({
@@ -832,7 +849,7 @@ export function AttachmentViewer({
                 annotating={annotating}
                 sendingAnnotation={sendingAnnotation}
                 onAnnotateSend={handleAnnotateSend}
-                onAnnotateCancel={() => setAnnotatingKey(undefined)}
+                onAnnotateCancel={cancelAnnotate}
               />
             </DialogCard>
           </div>
