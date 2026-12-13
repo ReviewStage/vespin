@@ -56,6 +56,7 @@ import { QUERY_ROOT } from "../query-keys.js";
 import { showToast } from "../toast.js";
 import { drawAhead } from "../use-app-state.js";
 import { withChatMessagesDrawn } from "./manager-chat-drawn.js";
+import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 
 const OFFERED: readonly ManagerChatReaction[] = Object.values(MANAGER_CHAT_REACTION);
 
@@ -284,6 +285,7 @@ export function useChatReactionMenu(
       label: CHAT_ADD_REACTION_WORDS,
       icon: <SmilePlusIcon aria-hidden="true" />,
       width: POPOVER_WIDTH.FIT,
+      chord: MESSAGE_MENU_CHORD.REACT,
       panel: ({ close }) => (
         <IconPickerMenuPanel>
           <ReactionEmojiPicker

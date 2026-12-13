@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { copyingInto, fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { withQueryClient } from "../testing/copy-feedback.js";
-import { type MessageOffers, useMessageActions } from "./chat-message-actions.js";
+import {
+  type MessageOffers,
+  useChatMarkOffers,
+  useMessageActions,
+} from "./chat-message-actions.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -17,7 +22,28 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const WORDS = "Ship main tonight.";
 
+const MESSAGE: ManagerChatLiveMessage = {
+  id: "message-1",
+  seq: 1,
+  clientKey: "message-1",
+  authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+  authorUserId: null,
+  authorName: "Release manager",
+  text: WORDS,
+  attachments: [],
+  threadRoot: null,
+  broadcast: false,
+  turnId: null,
+  lineId: null,
+  createdAt: 7_000,
+  editedAt: null,
+  pinnedAt: null,
+  pinnedById: null,
+  pinnedByName: null,
+};
+
 const KEY = {
+  REACT: { key: "r" },
   THREAD: { key: "t" },
   PIN: { key: "p" },
   COPY: { key: "c", metaKey: true },
@@ -28,6 +54,25 @@ const KEY = {
   LATER: { key: "h" },
   DELETE: { key: "Backspace", metaKey: true },
 } as const satisfies Record<string, KeyboardEventInit>;
+
+const PRINTED = {
+  "Add reaction": "R",
+  "Reply in thread": "T",
+  "Pin message": "P",
+  Copy: "⌘C",
+  "Copy link": "⇧⌘C",
+  Edit: "E",
+  "Mark as unread": "U",
+  Later: "H",
+  "Delete message": "⌘⌫",
+} as const;
+
+const MENU = {
+  RIGHT_CLICK: "right-click",
+  MORE: "⋯",
+} as const;
+
+type MenuKind = (typeof MENU)[keyof typeof MENU];
 
 const roots: Root[] = [];
 
@@ -46,8 +91,17 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function Message(offers: MessageOffers): React.JSX.Element {
-  const actions = useMessageActions(offers);
+interface Doors {
+  readonly onThread: () => void;
+  readonly onEdit: () => void;
+  readonly onMarkUnread: () => void;
+  readonly react: () => void;
+  readonly pin: () => void;
+}
+
+function Message({ offers, doors }: { offers: MessageOffers; doors: Doors }): React.JSX.Element {
+  const marks = useChatMarkOffers(MESSAGE, doors.react, doors.pin);
+  const actions = useMessageActions({ ...marks, ...offers });
 
   return createElement(
     "div",
@@ -58,7 +112,29 @@ function Message(offers: MessageOffers): React.JSX.Element {
   );
 }
 
-function draw(offers: MessageOffers): void {
+function doorsOf(): Doors {
+  return {
+    onThread: vi.fn(),
+    onEdit: vi.fn(),
+    onMarkUnread: vi.fn(),
+    react: vi.fn(),
+    pin: vi.fn(),
+  };
+}
+
+function offersOf(doors: Doors): MessageOffers {
+  return {
+    words: WORDS,
+    onThread: doors.onThread,
+    onEdit: doors.onEdit,
+    onMarkUnread: doors.onMarkUnread,
+    link: { kind: LINK_DESTINATION.MESSAGE, agentId: "manager-1", messageId: "message-1" },
+    later: { held: false, at: undefined, onLater: vi.fn(), onRemove: vi.fn(), mark: undefined },
+    deleteThread: { replies: 0, onDelete: vi.fn() },
+  };
+}
+
+function draw(doors: Doors, offers: MessageOffers = offersOf(doors)): void {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -66,46 +142,49 @@ function draw(offers: MessageOffers): void {
   act(() =>
     root.render(
       withQueryClient(
-        createElement(LinkWorkspaceProvider, { value: "acme" }, createElement(Message, offers)),
+        createElement(
+          LinkWorkspaceProvider,
+          { value: "acme" },
+          createElement(Message, { offers, doors }),
+        ),
       ),
     ),
   );
 }
 
-function openContextMenu(): HTMLElement {
-  const said = [...document.querySelectorAll("p")].find((each) => each.textContent === WORDS);
-  expect(said).toBeDefined();
-  act(() => {
-    said?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-  });
+function openMenu(kind: MenuKind): HTMLElement {
+  if (kind === MENU.RIGHT_CLICK) {
+    const said = [...document.querySelectorAll("p")].find((each) => each.textContent === WORDS);
+    expect(said).toBeDefined();
+    act(() => {
+      said?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+  } else {
+    const more = document.querySelector<HTMLElement>(
+      '[data-bar] button[aria-label="Message actions"]',
+    );
 
-  return openMenu();
-}
+    expect(more).not.toBeNull();
+    act(() => {
+      more?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      more?.click();
+    });
+  }
 
-function openMoreMenu(): HTMLElement {
-  const more = document.querySelector<HTMLElement>("[data-bar] button[aria-haspopup]");
-  expect(more).not.toBeNull();
-  act(() => {
-    more?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-    more?.click();
-  });
-
-  return openMenu();
-}
-
-function openMenu(): HTMLElement {
   const menu = document.querySelector<HTMLElement>("[role=menu]");
   expect(menu).not.toBeNull();
 
   return menu ?? document.body;
 }
 
-function printed(menu: HTMLElement, label: string): string | undefined {
-  const item = [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")].find((each) =>
-    each.textContent?.startsWith(label),
+function itemOf(menu: HTMLElement, label: string): HTMLElement | undefined {
+  return [...menu.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
+    (each) => each.querySelector(".ui-menu-item-label")?.textContent === label,
   );
+}
 
-  return item?.querySelector(".ui-menu-item-hint")?.textContent ?? undefined;
+function printed(menu: HTMLElement, label: string): string | undefined {
+  return itemOf(menu, label)?.querySelector(".ui-menu-item-hint")?.textContent ?? undefined;
 }
 
 function press(menu: HTMLElement, init: KeyboardEventInit): void {
@@ -115,83 +194,62 @@ function press(menu: HTMLElement, init: KeyboardEventInit): void {
   });
 }
 
-function offers(): MessageOffers & {
-  readonly onThread: () => void;
-  readonly onEdit: () => void;
-  readonly onMarkUnread: () => void;
-} {
-  return {
-    words: WORDS,
-    onThread: vi.fn(),
-    onEdit: vi.fn(),
-    onMarkUnread: vi.fn(),
-    pin: { label: "Pin", onSelect: vi.fn() },
-    link: { kind: LINK_DESTINATION.MESSAGE, agentId: "manager-1", messageId: "message-1" },
-    later: { held: false, at: undefined, onLater: vi.fn(), onRemove: vi.fn(), mark: undefined },
-    deleteThread: { replies: 0, onDelete: vi.fn() },
-  };
-}
+const BOTH_MENUS = [MENU.RIGHT_CLICK, MENU.MORE] as const;
 
-test("the message's right-click menu prints each item's key", () => {
-  draw(offers());
-  const menu = openContextMenu();
+test.each(BOTH_MENUS)("the %s menu prints each item's key", (kind) => {
+  draw(doorsOf());
+  const menu = openMenu(kind);
 
-  expect({
-    thread: printed(menu, "Reply in thread"),
-    pin: printed(menu, "Pin"),
-    copy: printed(menu, "Copy"),
-    link: printed(menu, "Copy link"),
-    edit: printed(menu, "Edit"),
-    unread: printed(menu, "Mark as unread"),
-    later: printed(menu, "Later"),
-    delete: printed(menu, "Delete message"),
-  }).toEqual({
-    thread: "T",
-    pin: "P",
-    copy: "⌘C",
-    link: "⇧⌘C",
-    edit: "E",
-    unread: "U",
-    later: "H",
-    delete: "⌘⌫",
-  });
+  expect(
+    Object.fromEntries(Object.keys(PRINTED).map((label) => [label, printed(menu, label)])),
+  ).toEqual(PRINTED);
 });
 
-test.each([
-  ["T replies in thread", KEY.THREAD, "onThread"],
-  ["E edits the message", KEY.EDIT, "onEdit"],
-  ["U marks the message unread", KEY.UNREAD, "onMarkUnread"],
-] as const)("in the open right-click menu, %s", (_, key, door) => {
-  const given = offers();
-  draw(given);
-  press(openContextMenu(), key);
+test.each(
+  BOTH_MENUS.flatMap((kind) =>
+    (
+      [
+        ["T replies in thread", KEY.THREAD, "onThread"],
+        ["E edits the message", KEY.EDIT, "onEdit"],
+        ["U marks the message unread", KEY.UNREAD, "onMarkUnread"],
+        ["P pins the message", KEY.PIN, "pin"],
+      ] as const
+    ).map(([named, key, door]) => [kind, named, key, door] as const),
+  ),
+)("in the open %s menu, %s", (kind, _, key, door) => {
+  const doors = doorsOf();
+  draw(doors);
+  press(openMenu(kind), key);
 
-  expect(given[door]).toHaveBeenCalledOnce();
+  expect(doors[door]).toHaveBeenCalledOnce();
   expect(document.querySelector("[role=menu]")).toBeNull();
 });
 
-test("in the open right-click menu, P pins the message", () => {
-  const given = offers();
-  draw(given);
-  press(openContextMenu(), KEY.PIN);
+test.each(BOTH_MENUS)("in the open %s menu, R opens the reaction picker", (kind) => {
+  draw(doorsOf());
+  const menu = openMenu(kind);
+  press(menu, KEY.REACT);
 
-  expect(given.pin?.onSelect).toHaveBeenCalledOnce();
+  expect(itemOf(menu, "Add reaction")?.getAttribute("aria-expanded")).toBe("true");
 });
 
-test("in the open right-click menu, ⌘C copies the message's words and ⇧⌘C its link", async () => {
-  draw(offers());
-  press(openContextMenu(), KEY.COPY);
-  press(openContextMenu(), KEY.COPY_LINK);
-  await act(() => Promise.resolve());
+test.each(BOTH_MENUS)(
+  "in the open %s menu, ⌘C copies the message's words and ⇧⌘C its link",
+  async (kind) => {
+    draw(doorsOf());
+    press(openMenu(kind), KEY.COPY);
+    press(openMenu(kind), KEY.COPY_LINK);
+    await act(() => Promise.resolve());
 
-  expect(copied).toHaveLength(2);
-  expect(copied[0]).toBe(WORDS);
-  expect(copied[1]).toContain("message-1");
-});
+    expect(copied).toHaveLength(2);
+    expect(copied[0]).toBe(WORDS);
+    expect(copied[1]).toContain("message-1");
+  },
+);
 
-test("in the open right-click menu, H opens Later's times", () => {
-  draw(offers());
-  press(openContextMenu(), KEY.LATER);
+test.each(BOTH_MENUS)("in the open %s menu, H opens Later's times", (kind) => {
+  draw(doorsOf());
+  press(openMenu(kind), KEY.LATER);
 
   expect(
     [...document.querySelectorAll<HTMLElement>("[role=menu]")].some((menu) =>
@@ -202,45 +260,35 @@ test("in the open right-click menu, H opens Later's times", () => {
   ).toBe(true);
 });
 
-test("in the open right-click menu, ⌘⌫ asks before deleting the message", () => {
-  draw(offers());
-  press(openContextMenu(), KEY.DELETE);
+test.each(BOTH_MENUS)("in the open %s menu, ⌘⌫ asks before deleting the message", (kind) => {
+  draw(doorsOf());
+  press(openMenu(kind), KEY.DELETE);
 
   expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Delete message");
 });
 
-test("the ⋯ menu prints the same keys and they act on the message", () => {
-  const given = offers();
-  draw(given);
-  const menu = openMoreMenu();
+test.each(BOTH_MENUS)(
+  "a %s menu offering both Edit and Resolve keys E to Resolve alone",
+  (kind) => {
+    const doors = doorsOf();
+    const onResolve = vi.fn();
+    draw(doors, { ...offersOf(doors), resolve: { label: "Resolve", onSelect: onResolve } });
+    const menu = openMenu(kind);
 
-  expect(printed(menu, "Pin")).toBe("P");
-  expect(printed(menu, "Mark as unread")).toBe("U");
-  press(menu, KEY.UNREAD);
+    expect(printed(menu, "Resolve")).toBe("E");
+    expect(printed(menu, "Edit")).toBeUndefined();
+    press(menu, KEY.RESOLVE);
 
-  expect(given.onMarkUnread).toHaveBeenCalledOnce();
-});
-
-test("a message offering both Edit and Resolve keys E to Resolve alone", () => {
-  const given = offers();
-  const onResolve = vi.fn();
-  draw({ ...given, resolve: { label: "Resolve", onSelect: onResolve } });
-  const menu = openContextMenu();
-
-  expect(printed(menu, "Resolve")).toBe("E");
-  expect(printed(menu, "Edit")).toBeUndefined();
-  press(menu, KEY.RESOLVE);
-
-  expect(onResolve).toHaveBeenCalledOnce();
-  expect(given.onEdit).not.toHaveBeenCalled();
-});
+    expect(onResolve).toHaveBeenCalledOnce();
+    expect(doors.onEdit).not.toHaveBeenCalled();
+  },
+);
 
 test("a key the menu does not print does nothing to the message", () => {
-  const given = offers();
-  draw({ ...given, onThread: undefined, pin: undefined });
-  const menu = openContextMenu();
+  const doors = doorsOf();
+  draw(doors, { ...offersOf(doors), onThread: undefined });
+  const menu = openMenu(MENU.RIGHT_CLICK);
   press(menu, KEY.THREAD);
-  press(menu, KEY.PIN);
 
   expect(document.querySelector("[role=menu]")).not.toBeNull();
 });

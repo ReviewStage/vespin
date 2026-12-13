@@ -569,6 +569,7 @@ export const IN_CONTEXT_KEY = {
   LINK: "in-context-link",
   MENTION_WRITE: "in-context-mention-write",
   MENTION_OPEN: "in-context-mention-open",
+  MESSAGE_REACT: "in-context-message-react",
   MESSAGE_THREAD: "in-context-message-thread",
   MESSAGE_EDIT: "in-context-message-edit",
   MESSAGE_COPY: "in-context-message-copy",
@@ -698,6 +699,10 @@ export const IN_CONTEXT_SHORTCUTS = {
     label: "Open highlighted folder or place",
     chord: { key: SHORTCUT_KEY.RIGHT, plain: true },
   },
+  [IN_CONTEXT_KEY.MESSAGE_REACT]: {
+    label: "Add reaction",
+    chord: { key: SHORTCUT_KEY.R, plain: true },
+  },
   [IN_CONTEXT_KEY.MESSAGE_THREAD]: {
     label: "Reply in thread",
     chord: { key: SHORTCUT_KEY.T, plain: true },
@@ -766,7 +771,12 @@ export const APP_SHORTCUT_GROUPS = [
   },
   {
     title: "Message menu",
-    keys: [IN_CONTEXT_KEY.MESSAGE_THREAD, IN_CONTEXT_KEY.MESSAGE_EDIT, IN_CONTEXT_KEY.MESSAGE_COPY],
+    keys: [
+      IN_CONTEXT_KEY.MESSAGE_REACT,
+      IN_CONTEXT_KEY.MESSAGE_THREAD,
+      IN_CONTEXT_KEY.MESSAGE_EDIT,
+      IN_CONTEXT_KEY.MESSAGE_COPY,
+    ],
     commands: [],
   },
   {

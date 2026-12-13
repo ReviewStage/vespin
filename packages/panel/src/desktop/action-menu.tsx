@@ -9,10 +9,10 @@ import {
   type ListRowMenu,
   Menu,
   type MenuKeyMatch,
-  type MenuPanel,
   type MenuSubject,
   type MenuAction as SharedMenuAction,
   type MenuEntry as SharedMenuEntry,
+  type MenuPanel as SharedMenuPanel,
   Shortcut,
 } from "@repo/ui";
 import { type ShortcutSubject, shortcutActsOn, useShortcutTargets } from "../shortcut-target.js";
@@ -29,6 +29,10 @@ export interface MenuSubmenu {
   items: readonly MenuAction[];
   command?: KeyedCommand;
   subject?: ShortcutSubject | undefined;
+  chord?: ShortcutChord | undefined;
+}
+
+export interface MenuPanel extends Omit<SharedMenuPanel, "pressedBy"> {
   chord?: ShortcutChord | undefined;
 }
 
@@ -72,7 +76,11 @@ function sharedAction({ command, subject, chord, ...action }: MenuAction): Share
 }
 
 function sharedEntry(entry: MenuEntry): SharedMenuEntry {
-  if ("panel" in entry) return entry;
+  if ("panel" in entry) {
+    const { chord, ...panel } = entry;
+
+    return chord === undefined ? panel : { ...panel, ...keyedBy(chord) };
+  }
 
   if ("groups" in entry)
     return { ...entry, groups: entry.groups.map((group) => group.map(sharedEntry)) };

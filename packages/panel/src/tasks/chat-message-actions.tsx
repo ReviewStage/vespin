@@ -205,14 +205,6 @@ export function useMessageActions({
   const present = (...given: (MenuAction | undefined)[]): MenuAction[] =>
     given.filter((item): item is MenuAction => item !== undefined);
 
-  const leading = [
-    reactions?.items ?? [],
-    [...present(threadItem, pinItem, copyItem), ...linkItems],
-    present(editItem),
-    present(readItem),
-    present(resolveItem),
-  ];
-
   const pickFrom = (placement: MenuPlacement | undefined) =>
     later === undefined || placement === undefined
       ? undefined
@@ -223,41 +215,35 @@ export function useMessageActions({
             later.at,
           );
 
-  const laterItems = (placement: MenuPlacement | undefined): MenuEntry[] =>
-    later === undefined
-      ? []
-      : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }];
+  const reactionItems = reactions?.items ?? [];
 
-  const groups = () =>
+  const addReaction = reactionItems.filter((entry) => "panel" in entry);
+
+  const sections = (
+    placement: MenuPlacement | undefined,
+    reacting: readonly MenuEntry[],
+    worked: readonly MenuEntry[],
+  ): MenuEntry[][] =>
     [
-      ...leading,
-      later === undefined ? removeDueEntries(removeDue) : laterItems(menu.open?.placement),
-      present(workItem),
+      [...reacting],
+      [...present(threadItem, pinItem, copyItem), ...linkItems],
+      present(editItem),
+      present(readItem),
+      present(resolveItem),
+      later === undefined
+        ? removeDueEntries(removeDue)
+        : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }],
+      [...worked],
       present(deleteItem),
     ].filter((group) => group.length > 0);
 
-  const moreGroups = () =>
-    [
-      present(copyItem, pinItem),
-      laterItems(more.open?.placement),
-      [...linkItems, ...present(readItem)],
-      present(deleteItem),
-    ].filter((group) => group.length > 0);
+  const groups = () => sections(menu.open?.placement, reactionItems, present(workItem));
 
-  const offered =
-    leading.some((group) => group.length > 0) ||
-    later !== undefined ||
-    removeDue !== undefined ||
-    workItem !== undefined ||
-    deleteItem !== undefined;
+  const moreGroups = () => sections(more.open?.placement, addReaction, []);
 
-  const moreOffered =
-    copyItem !== undefined ||
-    pin !== undefined ||
-    later !== undefined ||
-    linkItems.length > 0 ||
-    readItem !== undefined ||
-    deleteItem !== undefined;
+  const offered = sections(undefined, reactionItems, present(workItem)).length > 0;
+
+  const moreOffered = sections(undefined, addReaction, []).length > 0;
 
   const barItems = (
     [
