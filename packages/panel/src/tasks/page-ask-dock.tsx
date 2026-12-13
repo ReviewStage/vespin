@@ -14,7 +14,7 @@ import type { AgentsControl } from "./use-agents.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
-export const PAGE_ASK_WORDS = {
+const PAGE_ASK_WORDS = {
   LABEL: "Ask on this page",
   LEAD: "Asked you",
   OPEN: "Decide",
