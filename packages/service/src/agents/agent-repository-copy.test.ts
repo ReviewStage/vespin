@@ -9,6 +9,7 @@ import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testi
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -37,7 +38,7 @@ const recordedSandbox = (agentId: string) =>
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
   it.effect(
-    "holds its sandbox from its ask to its end, copies only what its disk lacks under a credential file of its own run, written from env and never argv, ends once the copy says it is done, and empties that file as it ends",
+    "holds its sandbox from its ask to its end, copies only what its disk lacks under a credential file of its own run, handed over as a file and never in env or argv, ends once the copy says it is done, and empties that file as it ends",
     () =>
       Effect.gen(function* () {
         const id = randomInt(100_000, 1_000_000_000);
@@ -106,15 +107,24 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         const credentialWrites = () =>
           sandbox.state.commands.filter(
-            (each) => each.ask.command === "sudo" && each.ask.args.at(-1) === credentials,
+            (each) => each.ask.command === "sudo" && each.ask.args.includes(credentials),
           );
 
         const [written] = credentialWrites();
-        assert.match(
-          written?.ask.env?.APP_COPY_CREDENTIALS ?? "",
+        const staged = written?.ask.args.at(-1);
+        expect(staged).not.toBe(credentials);
+        expect(
+          new TextDecoder().decode(
+            sandbox.state.files.find(({ file }) => file.path === staged)?.file.contents,
+          ),
+        ).toMatch(
           /^\[http "https:\/\/github\.com\/Acme\/Monolith\.git"\]\n\textraheader =\n\textraheader = Authorization: Basic /u,
         );
-        assert.ok(written?.ask.args.every((arg) => !arg.includes("Authorization")));
+        expect(
+          sandbox.state.commands.filter((each) =>
+            JSON.stringify([each.ask.args, each.ask.env ?? {}]).includes("Authorization"),
+          ),
+        ).toEqual([]);
         const detached = sandbox.state.commands.find((each) => each.detached);
         assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
         assert.ok(detached !== undefined && "user" in detached.ask);
@@ -128,7 +138,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
 
         assert.equal(polled.done, true);
-        assert.equal(credentialWrites().at(-1)?.ask.env?.APP_COPY_CREDENTIALS, "");
+        expect(credentialWrites().at(-1)?.ask.args.at(-1)).toBe(credentials);
         assert.equal(yield* held, false);
       }),
   );

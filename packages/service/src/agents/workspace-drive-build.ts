@@ -17,10 +17,11 @@ import {
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
+  scrubbedOutput,
   touchedWhileOpen,
   UP_STATUSES,
 } from "@repo/sandbox";
-import type { SandboxProviderKey } from "@repo/wire";
+import { cutText, type SandboxProviderKey } from "@repo/wire";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
@@ -89,6 +90,17 @@ export interface DriveStepAttempt {
 }
 
 const SEED_UNSEALED = "the build's seed was not snapshotted";
+
+const STEP_DETAIL_CHARS = 300;
+
+const stepFailure = (cause: Cause.Cause<unknown>): string =>
+  Option.match(Cause.findErrorOption(cause), {
+    onNone: () => causeKind(cause),
+    onSome: (error) =>
+      error instanceof SandboxUnavailable && error.detail !== undefined
+        ? `${causeKind(cause)}: ${cutText(scrubbedOutput(error.message), STEP_DETAIL_CHARS)}`
+        : causeKind(cause),
+  });
 
 const SEED_SKIPPED = {
   TURN_QUEUED: "seed build skipped: a turn in the workspace is queued",
@@ -680,11 +692,11 @@ export const driveStepTried = <A, E, R>(
       const endsBuild = Option.exists(Cause.findErrorOption(cause), isFinalRefusal);
 
       if (tried.attempt >= tried.maxAttempts || endsBuild) {
-        return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, causeKind(cause));
+        return reportedBroken(workspaceId, DRIVE_BROKEN.BUILD_FAILED, stepFailure(cause));
       }
 
       return Effect.logWarning(
-        `a workspace's drive build step failed and will be tried again (attempt ${tried.attempt} of ${tried.maxAttempts}): ${causeKind(cause)}`,
+        `a workspace's drive build step failed and will be tried again (attempt ${tried.attempt} of ${tried.maxAttempts}): ${stepFailure(cause)}`,
       ).pipe(Effect.annotateLogs({ workspaceId }));
     }),
   );

@@ -45,6 +45,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -856,11 +857,14 @@ function brokenReports() {
 }
 
 it.effect(
-  "a drive step that fails on every attempt reports the build broken once, on its last",
+  "a drive step that fails on every attempt reports the build broken once, on its last, with why the sandbox refused and no credential",
   () =>
     Effect.gen(function* () {
       const { reported, recorder } = brokenReports();
-      const failing = Effect.fail(new SandboxUnavailable({ detail: "sandbox_stopped" }));
+
+      const failing = Effect.fail(
+        new SandboxUnavailable({ detail: "sandbox_stopped, Authorization: Bearer fixture-secret" }),
+      );
 
       const exits = yield* Effect.forEach([1, 2, 3, 4], (attempt) =>
         Effect.exit(
@@ -874,7 +878,13 @@ it.effect(
         exits.map((exit) => Exit.isFailure(exit)),
         [true, true, true, true],
       );
-      assert.deepEqual(reported, [{ broken: "fill_failed", detail: "SandboxUnavailable" }]);
+      expect(reported).toEqual([
+        {
+          broken: "fill_failed",
+          detail: expect.stringMatching(/^SandboxUnavailable: .*sandbox_stopped/u),
+        },
+      ]);
+      expect(JSON.stringify(reported)).not.toContain("fixture-secret");
     }),
 );
 
@@ -882,12 +892,15 @@ it.effect.each([
   {
     said: "the provider refuses for good",
     failure: new SandboxCredentialRefused({ detail: "token expired" }),
+    detail: "SandboxCredentialRefused",
   },
   {
     said: "a sandbox call says is never worth taking again",
     failure: new SandboxUnavailable({ retryable: false, detail: "not this deployment's sandbox" }),
+    detail:
+      "SandboxUnavailable: Sandbox call failed: sandbox unavailable: not this deployment's sandbox",
   },
-])("a drive step $said reports the build broken on its first attempt", ({ failure }) =>
+])("a drive step $said reports the build broken on its first attempt", ({ failure, detail }) =>
   Effect.gen(function* () {
     const { reported, recorder } = brokenReports();
 
@@ -897,6 +910,6 @@ it.effect.each([
       ),
     );
 
-    assert.deepEqual(reported, [{ broken: "fill_failed", detail: failure._tag }]);
+    expect(reported).toEqual([{ broken: "fill_failed", detail }]);
   }),
 );

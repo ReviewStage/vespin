@@ -521,7 +521,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
     stdin: true,
     run: async (handle, { ask }) => {
       const record = upOf(handle);
-      refused(MEMORY_CALL.RUN, record.name);
+      refused(MEMORY_CALL.RUN, record.name, { ...ask, sudo: false });
       sentOf({ ...ask, sudo: false });
       const made = commandMade(record, ask, false);
 

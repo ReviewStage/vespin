@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import { CHECKOUT_BRANCH_FUNCTIONS } from "@repo/features/checkout-branch";
 import {
@@ -64,7 +65,9 @@ const COPY_FILE = {
   MANIFEST: "manifest",
 } as const;
 
-const CREDENTIALS_VARIABLE = "APP_COPY_CREDENTIALS";
+const CREDENTIALS_STAGING_PREFIX = "/tmp/vespin-copy-credentials-";
+
+const CREDENTIALS_STAGING_MODE = 0o600;
 
 const COPY_ENVIRONMENT = {
   GIT_TERMINAL_PROMPT: "0",
@@ -152,11 +155,11 @@ const COPY_SCRIPT = [
 
 const CREDENTIALS_SCRIPT = [
   "set -eu",
-  'path="$1"',
+  'path="$1"; staged="${2-}"',
   `install -d -o ${AGENT_USER} -m 0755 ${REPOSITORY_COPY.RUNS} "$(dirname "$path")"`,
-  `if [ -z "$${CREDENTIALS_VARIABLE}" ]; then rm -f -- "$path"; exit 0; fi`,
-  `(umask 077 && printf '%s' "$${CREDENTIALS_VARIABLE}" > "$path.new")`,
-  `chown ${AGENT_USER} "$path.new"`,
+  'if [ -z "$staged" ]; then rm -f -- "$path"; exit 0; fi',
+  `install -o ${AGENT_USER} -m 0600 -- "$staged" "$path.new"`,
+  'rm -f -- "$staged"',
   'mv -f "$path.new" "$path"',
 ].join("\n");
 
@@ -187,7 +190,7 @@ const CLEARED_SCRIPT = [
   "done",
   "pkill -KILL -f '[c]opy-one' || true",
   "pkill -KILL -f '[g]it clone' || true",
-  `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
+  `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying ${CREDENTIALS_STAGING_PREFIX}*`,
 ].join("\n");
 
 function runFolder(run: string): string {
@@ -262,28 +265,48 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
   run: string,
   credentials: readonly RepositoryCredential[],
 ) {
-  const written = yield* api.run(target, {
-    command: "sudo",
-    args: [
-      "-n",
-      `--preserve-env=${CREDENTIALS_VARIABLE}`,
-      "bash",
-      "-c",
-      CREDENTIALS_SCRIPT,
-      "credentials",
-      credentialsPath(run),
-    ],
-    env: {
-      [CREDENTIALS_VARIABLE]:
-        credentials.length === 0 ? "" : Redacted.value(cloneConfigFile(credentials)),
-    },
+  const staged = credentials.length === 0 ? [] : [`${CREDENTIALS_STAGING_PREFIX}${randomUUID()}`];
+
+  const written = Effect.gen(function* () {
+    for (const path of staged) {
+      yield* api.writeFiles(target, [
+        {
+          path,
+          contents: new TextEncoder().encode(Redacted.value(cloneConfigFile(credentials))),
+          mode: CREDENTIALS_STAGING_MODE,
+        },
+      ]);
+    }
+
+    const ran = yield* api.run(target, {
+      command: "sudo",
+      args: [
+        "-n",
+        "bash",
+        "-c",
+        CREDENTIALS_SCRIPT,
+        "credentials",
+        credentialsPath(run),
+        ...staged,
+      ],
+    });
+
+    if (ran.exitCode !== 0) {
+      return yield* new SandboxUnavailable({
+        detail: `a copy's clone credentials were not written: ${scrubbedOutput(ran.stderr).trim()}`,
+      });
+    }
   });
 
-  if (written.exitCode !== 0) {
-    return yield* new SandboxUnavailable({
-      detail: `a copy's clone credentials were not written: ${written.stderr.trim()}`,
-    });
-  }
+  yield* written.pipe(
+    Effect.onError(() =>
+      staged.length === 0
+        ? Effect.void
+        : Effect.ignore(
+            api.run(target, { command: "sudo", args: ["-n", "rm", "-f", "--", ...staged] }),
+          ),
+    ),
+  );
 });
 
 export const copiesStarted = Effect.fn("web/copiesStarted")(function* (

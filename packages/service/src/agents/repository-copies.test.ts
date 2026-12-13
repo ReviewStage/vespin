@@ -3,9 +3,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
-import { memorySandbox } from "@repo/sandbox/testing";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import { MEMORY_CALL, memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { expect } from "vitest";
 import {
   COPY_HELD,
@@ -19,6 +20,10 @@ import {
 const run = promisify(execFile);
 
 const SANDBOX = "copy-sandbox";
+
+const COMMAND_ENV_BYTES = 32_768;
+
+const BAD_REQUEST = 400;
 
 function under(root: string, path: string): string {
   return join(root, path);
@@ -203,5 +208,60 @@ it.effect(
       expect(yield* Effect.promise(() => readFile(join(held, "README.md"), "utf8"))).toBe(
         "relay, later\n",
       );
+    }),
+);
+
+it.effect(
+  "a copy of a workspace with hundreds of repositories hands every one its clone credentials, though the box refuses a command whose env passes 32 KiB",
+  () =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox({
+        refuse: (call, _name, ask) =>
+          (call === MEMORY_CALL.RUN || call === MEMORY_CALL.START) &&
+          Buffer.byteLength(Object.entries(ask?.env ?? {}).join("")) > COMMAND_ENV_BYTES
+            ? { status: BAD_REQUEST, message: "request entity too large" }
+            : undefined,
+      });
+
+      const target = sandbox.stand({ name: SANDBOX });
+      const repositories = Array.from({ length: 300 }, (_, index) => `acme/repository-${index}`);
+      const tokens = repositories.map((_, index) => `clone-token-${index}`);
+
+      yield* copiesStarted(
+        sandbox.service,
+        { name: target.name, running: target.running },
+        "run-1",
+        repositories.map((fullName) => ({
+          folder: fullName,
+          url: `https://github.com/${fullName}.git`,
+          branch: "main",
+        })),
+        repositories.map((fullName, index) => ({
+          fullName,
+          token: Redacted.make(tokens[index] ?? ""),
+          access: { kind: GITHUB_ACCESS.APP },
+        })),
+        COPY_HELD.KEEP,
+      );
+
+      const handed = sandbox.state.files
+        .map(({ file }) => new TextDecoder().decode(file.contents))
+        .join("");
+
+      const basic = (token: string) => Buffer.from(`x-access-token:${token}`).toString("base64");
+
+      expect(
+        repositories.filter(
+          (fullName, index) =>
+            !handed.includes(
+              `[http "https://github.com/${fullName}.git"]\n\textraheader =\n\textraheader = Authorization: Basic ${basic(tokens[index] ?? "")}\n`,
+            ),
+        ),
+      ).toEqual([]);
+      expect(
+        sandbox.state.commands.filter((command) =>
+          tokens.some((token) => JSON.stringify(command.ask).includes(basic(token))),
+        ),
+      ).toEqual([]);
     }),
 );
