@@ -3,7 +3,12 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { DocumentOutline, type OutlineHeading, outlineLinesOf } from "./document-outline.js";
+import {
+  DocumentOutline,
+  minimapLinesOf,
+  type OutlineHeading,
+  outlineLinesOf,
+} from "./document-outline.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -79,8 +84,12 @@ function rowWords(): readonly string[] {
 }
 
 async function settle(): Promise<void> {
-  await act(async () => {
-    await new Promise((done) => setTimeout(done, 0));
+  await act(async () => undefined);
+}
+
+function key(target: Element | null, name: string): void {
+  act(() => {
+    target?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
   });
 }
 
@@ -153,31 +162,41 @@ test("choosing a heading jumps to it and closes the card", async () => {
   expect(minimap().getAttribute("aria-expanded")).toBe("false");
 });
 
-test("Escape closes the card", async () => {
+test("Escape from a focused heading closes the card and hands focus back to the minimap", async () => {
   draw();
-  await openByPress();
+  act(() => minimap().focus());
+  key(minimap(), "ArrowDown");
+  await settle();
 
-  expect(minimap().getAttribute("aria-expanded")).toBe("true");
-
-  act(() => {
-    document.activeElement?.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-    );
-  });
+  key(document.activeElement, "Escape");
   await settle();
 
   expect(minimap().getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(minimap());
 });
 
-test("arrow keys step through the card's headings", async () => {
+test("an arrow key on the minimap opens the card on the current heading, then steps through it", async () => {
   draw();
-  await openByPress();
-  const [first, second] = rows();
-  act(() => first?.focus());
+  act(() => minimap().focus());
 
-  act(() => {
-    first?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-  });
+  key(minimap(), "ArrowDown");
+  await settle();
 
-  expect(document.activeElement).toBe(second);
+  expect(document.activeElement?.textContent).toBe("Schema");
+
+  key(document.activeElement, "ArrowDown");
+
+  expect(document.activeElement?.textContent).toBe("Columns");
+});
+
+test("a long outline keeps the minimap short and always keeps the current tick", () => {
+  const lines = outlineLinesOf(
+    Array.from({ length: 120 }, (_, at) => ({ key: String(at), words: `Part ${at}`, level: 2 })),
+  );
+
+  const shown = minimapLinesOf(lines, "117", 40);
+
+  expect(shown).toHaveLength(40);
+  expect(shown.map((line) => line.heading.key)).toContain("117");
+  expect(minimapLinesOf(lines.slice(0, 12), "3", 40)).toHaveLength(12);
 });

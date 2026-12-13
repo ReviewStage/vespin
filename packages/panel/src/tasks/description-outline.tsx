@@ -1,4 +1,4 @@
-import { DocumentOutline, motionHeld, type OutlineHeading } from "@repo/ui";
+import { cssCustomProperties, DocumentOutline, motionHeld, type OutlineHeading } from "@repo/ui";
 import { land } from "@repo/ui/landed";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import { NO_OUTLINE_HEADING, outlineCurrentAt } from "@repo/ui/outline-current";
@@ -8,6 +8,7 @@ interface OutlineState {
   readonly headings: readonly OutlineHeading[];
   readonly current: string | undefined;
   readonly shown: boolean;
+  readonly edge: number;
 }
 
 export interface DescriptionOutlineDoor {
@@ -24,6 +25,7 @@ const NO_OUTLINE: OutlineState = {
   headings: [],
   current: undefined,
   shown: false,
+  edge: 0,
 };
 
 const HEADING_SELECTOR = `:is(.description-unit, .description-document-text) > .${MARKDOWN_CLASS.HEADING}`;
@@ -78,6 +80,7 @@ function sameState(left: OutlineState, right: OutlineState): boolean {
   return (
     left.current === right.current &&
     left.shown === right.shown &&
+    left.edge === right.edge &&
     sameHeadings(left.headings, right.headings)
   );
 }
@@ -181,6 +184,7 @@ export function useDescriptionOutline(
         headings: headingsOf(elements),
         current: at === NO_OUTLINE_HEADING ? undefined : String(at),
         shown: box.clientWidth > 0,
+        edge: box.offsetWidth - box.clientWidth,
       });
     };
 
@@ -274,11 +278,16 @@ export function DescriptionOutline({
   if (!outlinedOf(state)) return null;
 
   return (
-    <DocumentOutline
-      headings={headings}
-      current={current}
-      label={OUTLINE_LABEL}
-      onJump={door.jump}
-    />
+    <div
+      className="description-outline"
+      style={cssCustomProperties({ "--description-outline-edge": `${state.edge}px` })}
+    >
+      <DocumentOutline
+        headings={headings}
+        current={current}
+        label={OUTLINE_LABEL}
+        onJump={door.jump}
+      />
+    </div>
   );
 }

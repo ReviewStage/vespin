@@ -105,11 +105,13 @@ export function PageOutline({
   if (!outline.hasOutline) return null;
 
   return (
-    <DocumentOutline
-      headings={outline.headings}
-      current={outline.current}
-      label={OUTLINE_LABEL}
-      onJump={outline.jump}
-    />
+    <div className="page-outline-gutter relative w-ui-32 flex-none">
+      <DocumentOutline
+        headings={outline.headings}
+        current={outline.current}
+        label={OUTLINE_LABEL}
+        onJump={outline.jump}
+      />
+    </div>
   );
 }

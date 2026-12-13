@@ -1,5 +1,5 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { cssCustomProperties } from "../../css.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
 import { PopoverContent } from "../../shadcn/popover.js";
@@ -48,6 +48,16 @@ const HOVER = {
 
 const CARD_GAP = 4;
 
+const MOST_TICKS = 40;
+
+const CURRENT_ROW = '[aria-current="location"]';
+
+const ROW_SELECTOR = "li > button";
+
+const ENTRY_KEYS = ["ArrowDown", "ArrowLeft"] as const;
+
+const PRESS_KEYS = ["Enter", " "] as const;
+
 interface OutlineEntry {
   readonly heading: OutlineHeading;
   readonly parts: OutlineEntry[];
@@ -79,8 +89,38 @@ export function outlineLinesOf(headings: readonly OutlineHeading[]): readonly Ou
   return linesAt(entriesOf(headings), 0);
 }
 
+export function minimapLinesOf(
+  lines: readonly OutlineLine[],
+  current: string | undefined,
+  most: number = MOST_TICKS,
+): readonly OutlineLine[] {
+  if (lines.length <= most) return lines;
+  const step = (lines.length - 1) / (most - 1);
+  const picked = new Set(Array.from({ length: most }, (_, n) => Math.round(n * step)));
+  const at = lines.findIndex((line) => line.heading.key === current);
+
+  if (at !== -1 && !picked.has(at)) {
+    const nearest = [...picked].reduce((best, each) =>
+      Math.abs(each - at) < Math.abs(best - at) ? each : best,
+    );
+
+    picked.delete(nearest);
+    picked.add(at);
+  }
+
+  return [...picked].sort((left, right) => left - right).flatMap((index) => lines[index] ?? []);
+}
+
+function rowToFocus(card: HTMLElement | null): HTMLElement | null {
+  return (
+    card?.querySelector<HTMLElement>(CURRENT_ROW) ??
+    card?.querySelector<HTMLElement>(ROW_SELECTOR) ??
+    null
+  );
+}
+
 function revealCurrent(card: HTMLElement): void {
-  const row = card.querySelector<HTMLElement>('[aria-current="location"]');
+  const row = card.querySelector<HTMLElement>(CURRENT_ROW);
 
   if (row === null) return;
   const top = row.offsetTop - card.offsetTop;
@@ -91,22 +131,23 @@ function revealCurrent(card: HTMLElement): void {
 }
 
 function OutlineCard({
+  card,
   lines,
   current,
   label,
   onJump,
 }: {
+  card: RefObject<HTMLDivElement | null>;
   lines: readonly OutlineLine[];
   current: string | undefined;
   label: string;
   onJump: (key: string) => void;
 }): React.JSX.Element {
-  const card = useRef<HTMLDivElement>(null);
   const roving = useRovingKeys<HTMLOListElement>({ orientation: ROVING_ORIENTATION.VERTICAL });
 
   useLayoutEffect(() => {
     if (card.current !== null) revealCurrent(card.current);
-  }, []);
+  }, [card]);
 
   return (
     <div ref={card} className={CARD}>
@@ -147,13 +188,20 @@ export function DocumentOutline({
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const minimap = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const keyed = useRef(false);
   const lines = outlineLinesOf(headings);
 
   if (lines.length === 0) return null;
 
+  const show = (next: boolean) => {
+    if (!next) keyed.current = false;
+    setOpen(next);
+  };
+
   return (
     <div className={DOCK}>
-      <PopoverPrimitive.Root open={open} onOpenChange={(next) => setOpen(next)}>
+      <PopoverPrimitive.Root open={open} onOpenChange={show}>
         <PopoverPrimitive.Trigger
           ref={minimap}
           openOnHover
@@ -161,17 +209,18 @@ export function DocumentOutline({
           closeDelay={HOVER.CLOSE}
           className={MINIMAP}
           aria-label={label}
-          onFocus={(event) => {
-            if (event.currentTarget.matches(":focus-visible")) setOpen(true);
-          }}
           onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "ArrowLeft") {
-              event.preventDefault();
-              setOpen(true);
-            }
+            if (PRESS_KEYS.some((key) => key === event.key)) keyed.current = true;
+
+            if (!ENTRY_KEYS.some((key) => key === event.key)) return;
+            event.preventDefault();
+            keyed.current = true;
+
+            if (open) rowToFocus(card.current)?.focus();
+            else setOpen(true);
           }}
         >
-          {lines.map(({ heading, depth }) => (
+          {minimapLinesOf(lines, current).map(({ heading, depth }) => (
             <span
               key={heading.key}
               aria-hidden="true"
@@ -186,15 +235,18 @@ export function DocumentOutline({
           align="center"
           sideOffset={CARD_GAP}
           aria-label={label}
-          initialFocus={false}
+          initialFocus={(type) =>
+            type === "keyboard" || keyed.current ? rowToFocus(card.current) : false
+          }
           finalFocus={minimap}
         >
           <OutlineCard
+            card={card}
             lines={lines}
             current={current}
             label={label}
             onJump={(key) => {
-              setOpen(false);
+              show(false);
               onJump(key);
             }}
           />

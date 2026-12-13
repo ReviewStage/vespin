@@ -1449,6 +1449,7 @@ export const DescriptionBody = memo(function DescriptionBody({
               text={task.description.body}
               doors={{ control: comments, agents, me: reader.readerId }}
               editor={editing.editor === undefined ? undefined : editorHandle}
+              outlined={outlined}
             />
           )}
         </WordsDatePickerRoom>

@@ -1850,6 +1850,7 @@ export function DescriptionCommentLayer({
   text,
   doors,
   editor,
+  outlined = false,
 }: {
   body: RefObject<HTMLDivElement | null>;
   scroller: RefObject<HTMLDivElement | null>;
@@ -1859,6 +1860,7 @@ export function DescriptionCommentLayer({
   text: string;
   doors: ThreadDoors;
   editor: RefObject<DescriptionEditorHandle | undefined> | undefined;
+  outlined?: boolean | undefined;
 }): React.JSX.Element | null {
   const { active, onActive, pending, revealed, listing, onListing } = useCommentFocus();
   const setPending = useContext(PendingSetter);
@@ -1921,7 +1923,9 @@ export function DescriptionCommentLayer({
     if (element === null) return;
 
     const measure = () => {
-      setWide(element.clientWidth >= READING_WIDTH + 2 * (MARGIN_ROOM + OUTLINE_ROOM));
+      setWide(
+        element.clientWidth >= READING_WIDTH + 2 * MARGIN_ROOM + (outlined ? OUTLINE_ROOM : 0),
+      );
       setCardRoom(Math.max(0, element.clientHeight - 2 * VIEW_EDGE));
       setResized((count) => count + 1);
     };
@@ -1931,7 +1935,7 @@ export function DescriptionCommentLayer({
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [scroller]);
+  }, [scroller, outlined]);
 
   useEffect(() => {
     const element = scroller.current;
