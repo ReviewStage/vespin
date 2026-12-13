@@ -19,7 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { NativeSyntheticEvent } from "react-native";
+import { type NativeSyntheticEvent, useColorScheme } from "react-native";
 import { type CaretAtWord, caretAtWord, drawnPill, sameAtWord, toldWord } from "./caret-at-word.js";
 import { useChipMarkOf } from "./chip-mark.js";
 import type { TakenWords } from "./composer-press.js";
@@ -34,8 +34,8 @@ import {
   type NativeValue,
   type NativeWords,
 } from "./pill-field-native.js";
-import { pillLook } from "./pill-look.js";
-import { useColors } from "./tokens/colors.js";
+import { nativePillLook } from "./pill-look.js";
+import { toneColor, useColors } from "./tokens/colors.js";
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
@@ -122,6 +122,7 @@ export function PillField({
   testID,
 }: PillFieldProps) {
   const colors = useColors();
+  const dark = useColorScheme() === "dark";
   const native = useRef<NativePillFieldDoors>(null);
   const focusedFirst = useRef(false);
   const newest = useRef(0);
@@ -151,18 +152,22 @@ export function PillField({
       const reading = { repository, now: Date.now(), zone: readerZone() };
 
       const drawn = (pill: Pill) => ({
-        pill: {
-          markdown: pill.markdown,
-          ...pillLook(pill, reading, markOf),
-          thumbnail: thumbnailOf(pill, thumbnails),
-        },
+        pill: nativePillLook(
+          pill,
+          reading,
+          (tone) => toneColor(colors, tone),
+          dark,
+          markOf,
+          undefined,
+          thumbnailOf(pill, thumbnails),
+        ),
       });
 
       return typedPillRuns(markdown, files).map((run) =>
         run.kind === PILL_RUN.WORDS ? { text: run.text } : drawn(run.pill),
       );
     },
-    [files, thumbnails, repository, markOf],
+    [files, thumbnails, repository, colors, dark, markOf],
   );
 
   const handedRunsOf = useRef(runsOf);
@@ -219,17 +224,23 @@ export function PillField({
     () => ({
       pick: (pill) => {
         void native.current?.insertPills(
-          [drawnPill(pill, repository, markOf)],
+          [drawnPill(pill, repository, (tone) => toneColor(colors, tone), dark, markOf)],
           toldWord(atWord.current),
         );
       },
       rewrite: (words) => void native.current?.rewriteWord(words, toldWord(atWord.current)),
       place: (pills) => {
         void native.current?.insertPills(
-          pills.map((pill) => ({
-            ...drawnPill(pill, repository, markOf),
-            thumbnail: thumbnailOf(pill, thumbnails),
-          })),
+          pills.map((pill) =>
+            drawnPill(
+              pill,
+              repository,
+              (tone) => toneColor(colors, tone),
+              dark,
+              markOf,
+              thumbnailOf(pill, thumbnails),
+            ),
+          ),
           undefined,
         );
       },
@@ -256,7 +267,7 @@ export function PillField({
       focus: () => void native.current?.focus(),
       blur: () => void native.current?.blur(),
     }),
-    [repository, thumbnails, markOf, runsOf, heard],
+    [repository, thumbnails, colors, dark, markOf, runsOf, heard],
   );
 
   const onPillPress = ({ nativeEvent }: NativeSyntheticEvent<{ readonly markdown: string }>) => {

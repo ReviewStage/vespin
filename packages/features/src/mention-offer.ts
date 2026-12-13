@@ -207,10 +207,12 @@ export interface MentionOffered {
     | {
         readonly from: MentionOfferFrom;
         readonly name: string;
+        readonly provider?: IntegrationProvider | undefined;
         readonly back?: string | undefined;
       }
     | undefined;
   readonly groups: readonly MentionGroup[];
+  readonly term: string;
 }
 
 export interface MentionPaths<Row extends MentionCandidate = MentionCandidate> {
@@ -1334,6 +1336,10 @@ function heldKinds(sources: MentionSources): ReadonlySet<MentionOfferFrom> {
   );
 }
 
+export function mentionEmptyHidden(term: string): boolean {
+  return /\s/u.test(term.trim());
+}
+
 function walkedByWords(
   files: MentionPaths,
   scope: MentionScope,
@@ -1341,8 +1347,12 @@ function walkedByWords(
 ): { readonly scope: MentionScope; readonly name: string; readonly back: string } | undefined {
   const term = scope.term.trim();
 
-  if (scope.kind?.narrow.from !== MENTION_FROM.FILES || !term.endsWith("/")) return undefined;
-  const path = term.slice(0, -1);
+  if (scope.kind?.narrow.from !== MENTION_FROM.FILES) return undefined;
+  const slash = term.lastIndexOf("/");
+
+  if (slash <= 0) return undefined;
+  const path = term.slice(0, slash);
+  const rest = term.slice(slash + 1);
 
   const folder = files.rows.find(
     (row) => row.kind === MENTION_OFFER_KIND.FOLDER && row.id === path,
@@ -1352,7 +1362,11 @@ function walkedByWords(
   const up = parentOf(path);
 
   return {
-    scope: { ...scope, walked: [{ path, entry: query }], term: "" },
+    scope: {
+      ...scope,
+      walked: [{ path, entry: query.slice(0, query.length - rest.length) }],
+      term: rest,
+    },
     name: folder.name,
     back: narrowingQuery(MENTION_FROM.FILES, up === "" ? "" : `${up}/`),
   };
@@ -1369,14 +1383,28 @@ export function mentionOffer(sources: MentionSources, query: string): MentionOff
 
   const scope = mentionScope({ start: 0, query }, undefined, kinds);
   const walked = walkedByWords(sources.files, scope, query);
-  const groups = mentionGroups(sources, walked?.scope ?? scope, kinds);
-  const from = scope.kind === undefined ? undefined : ownFrom(scope.kind);
+  const active = walked?.scope ?? scope;
+  const groups = mentionGroups(sources, active, kinds);
+
+  const narrowed =
+    scope.kind === undefined
+      ? undefined
+      : scope.kind.narrow.from === MENTION_FROM.SERVER
+        ? {
+            from: MENTION_FROM.SERVERS,
+            name: scope.kind.name,
+            provider: scope.kind.narrow.provider,
+            back: undefined,
+          }
+        : {
+            from: scope.kind.narrow.from,
+            name: walked?.name ?? scope.kind.name,
+            back: walked?.back,
+          };
 
   return {
-    narrowed:
-      scope.kind === undefined || from === undefined
-        ? undefined
-        : { from, name: walked?.name ?? scope.kind.name, back: walked?.back },
+    narrowed,
     groups,
+    term: active.term,
   };
 }

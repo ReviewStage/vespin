@@ -12,6 +12,12 @@ export interface NativePill {
   readonly emojiFill?: string | undefined;
   readonly emojiFillDark?: string | undefined;
   readonly emojiEdge?: string | undefined;
+  readonly faceLetter?: string | undefined;
+  readonly faceHue?: string | undefined;
+  readonly faceHueDark?: string | undefined;
+  readonly faceInk?: string | undefined;
+  readonly facePicture?: string | undefined;
+  readonly faceRound?: boolean | undefined;
   readonly tint?: ColorValue | undefined;
 }
 

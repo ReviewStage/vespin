@@ -8,6 +8,7 @@ import {
   PULL_REQUEST_STATE,
   type PullRequestState,
 } from "@repo/features/agent-wire";
+import { FIRING_MARK } from "@repo/features/automation-firing-mark";
 import { filesWords } from "@repo/features/changed-files";
 import { markersAsNames } from "@repo/features/file-marker";
 import { agentGlyphState, agentStateWords, GLYPH_STATE } from "@repo/features/glyph-state";
@@ -32,9 +33,12 @@ import type { TaskStatus } from "@repo/features/task-wire";
 import { CALL_KIND, CALL_WORDS, madeCallLine } from "@repo/features/turn-rows";
 import { countWords } from "@repo/features/words";
 import { identityLetter } from "@repo/features/workspace-tile";
+import { Predicate } from "effect";
 import { CHIP_MARK, type ChipMark } from "./chip-mark-model.js";
+import { firingLook } from "./firing-look.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { PULL_REQUEST_LOOK } from "./inbox-line-model.js";
+import { INTEGRATION_MARK_ASSET, LINK_SITE_MARK_ASSET } from "./integration-marks.js";
 import {
   MANAGER_FACE_EMOJI_SCALE,
   MANAGER_FACE_GLYPH_SCALE,
@@ -45,6 +49,7 @@ import {
   managerFaceInk,
 } from "./manager-face-look.js";
 import {
+  BRAND_MARK_ASSET,
   HARNESS_MARK_ASSET,
   LETTER_SCALE,
   TILE_GLYPH_SCALE,
@@ -1029,6 +1034,82 @@ export function suggestionMark(
         size,
         original: true,
       };
+    case CHIP_MARK.PROVIDER:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: INTEGRATION_MARK_ASSET[mark.provider],
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    case CHIP_MARK.SITE:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: LINK_SITE_MARK_ASSET[mark.site],
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    case CHIP_MARK.BRAND:
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        asset: BRAND_MARK_ASSET,
+        ink: look.colors.TEXT_MUTED,
+        size,
+        original: true,
+      };
+    case CHIP_MARK.AUTOMATION:
+      return mark.firing.kind === FIRING_MARK.PROVIDER
+        ? {
+            kind: PREVIEW_NODE.GLYPH,
+            asset: INTEGRATION_MARK_ASSET[mark.firing.provider],
+            ink: look.colors.TEXT_MUTED,
+            size,
+            original: true,
+          }
+        : {
+            kind: PREVIEW_NODE.GLYPH,
+            ...previewGlyph(firingLook(mark.firing).symbol),
+            ink: look.colors.TEXT_MUTED,
+            size,
+          };
+    case CHIP_MARK.APP_ICON:
+      if (Predicate.isString(mark.icon)) {
+        return {
+          kind: PREVIEW_NODE.FACE,
+          size,
+          corner: size * TILE_ROUNDING,
+          hue: look.colors.WELL,
+          letter: "",
+          letterSize: 0,
+          letterInk: look.colors.TEXT_MUTED,
+          picture: mark.icon,
+        };
+      }
+
+      return {
+        kind: PREVIEW_NODE.GLYPH,
+        ...previewGlyph(GLYPH.APP),
+        ink: look.colors.TEXT_MUTED,
+        size,
+      };
+    case CHIP_MARK.TILE: {
+      const pinned = pinnedPictureUrl(mark.workspace.picture);
+
+      return {
+        kind: PREVIEW_NODE.FACE,
+        size,
+        corner: size * TILE_ROUNDING,
+        hue: tileHue(mark.workspace.id, look.dark),
+        letter: identityLetter(mark.workspace.name),
+        letterSize: size * LETTER_SCALE,
+        letterInk: ON_IDENTITY,
+        picture:
+          mark.workspace.photo ??
+          (pinned === undefined ? undefined : accountPictureAt(pinned, size * look.pixelRatio)),
+      };
+    }
+
     default:
       return {
         kind: PREVIEW_NODE.GLYPH,
