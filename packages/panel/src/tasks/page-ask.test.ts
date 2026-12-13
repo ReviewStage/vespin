@@ -98,6 +98,12 @@ describe("pageAskOf", () => {
     expect(pageAskOf({ items: [showing], pageId: PAGE_ID, readerId: READER })?.id).toBe(ITEM_B);
   });
 
+  test("finds a bare page link that ends a sentence", () => {
+    const bare = item(ITEM_B, askMessage(MESSAGE_B, `Which header? See ${pageLink(PAGE_ID)}.`));
+
+    expect(pageAskOf({ items: [bare], pageId: PAGE_ID, readerId: READER })?.id).toBe(ITEM_B);
+  });
+
   test("names nothing for a page no open ask refers to", () => {
     expect(pageAskOf({ items: [linking], pageId: OTHER_PAGE_ID, readerId: READER })).toBe(
       undefined,

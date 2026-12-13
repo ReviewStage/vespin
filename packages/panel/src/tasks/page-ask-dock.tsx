@@ -5,14 +5,13 @@ import { heldValue } from "@repo/host/held-read";
 import { DockedTray } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { createContext, useContext, useMemo, useRef, useState } from "react";
-import { MarkdownMessage } from "../markdown-message.js";
+import { HeldReplies } from "./held-reply.js";
+import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { ItemReplyBox } from "./manager-chat-ask.js";
-import { type PlacedPageAsk, placedPageAskOf } from "./page-ask.js";
-import { useMentionLink } from "./task-mentions.js";
+import { messageNamesPage, type PlacedPageAsk, placedPageAskOf } from "./page-ask.js";
 import type { AgentsControl } from "./use-agents.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
-import { useOpenLink } from "./use-open-link.js";
 import { useTaskInbox } from "./use-task-inbox.js";
 
 export const PAGE_ASK_WORDS = {
@@ -51,21 +50,21 @@ export function PageAskDock({
 
   if (found === undefined) return null;
 
-  return <PageAskTray key={found.item.id} found={found} agents={agents} />;
+  return <PageAskTray key={found.item.id} found={found} pageId={pageId} agents={agents} />;
 }
 
 function PageAskTray({
   found,
+  pageId,
   agents,
 }: {
   found: PlacedPageAsk;
+  pageId: string;
   agents: AgentsControl;
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const readerId = agents.me;
   const scope = useRef<HTMLDivElement>(null);
-  const link = useMentionLink();
-  const openLink = useOpenLink();
 
   const inbox = useTaskInbox({
     taskId: found.taskId,
@@ -76,11 +75,22 @@ function PageAskTray({
     agents,
   });
 
-  const item = inbox.board.open.find((each) => each.id === found.item.id) ?? found.item;
+  const held = [...inbox.board.open, ...inbox.board.settled].find(
+    (each) => each.id === found.item.id,
+  );
+
+  const item = held ?? found.item;
   const asked = chatAskOf(item, readerId);
   const message = openAskOf(inboxAskingThread(item))?.message;
 
-  if (asked?.kind !== CHAT_ASK.READER || asked.ask.type === INBOX_ASK.SETUP) return null;
+  if (
+    asked?.kind !== CHAT_ASK.READER ||
+    asked.ask.type === INBOX_ASK.SETUP ||
+    message === undefined ||
+    !messageNamesPage(message, pageId)
+  ) {
+    return null;
+  }
 
   return (
     <DockedTray
@@ -93,9 +103,13 @@ function PageAskTray({
       <ReplayPrivate>
         <InboxPictures itemId={item.id} control={inbox.images}>
           <div ref={scope} className="page-ask-tray flex min-w-0 flex-col gap-block-gap">
-            {message === undefined || message.text.trim() === "" ? null : (
-              <MarkdownMessage words={message.text} link={link} openLink={openLink} />
-            )}
+            <MessageWords
+              agentId={item.agentId}
+              itemId={item.id}
+              message={message}
+              images={inbox.images}
+            />
+            <HeldReplies inbox={inbox} item={item} readerId={readerId} />
             <ItemReplyBox
               inbox={inbox}
               agents={agents}

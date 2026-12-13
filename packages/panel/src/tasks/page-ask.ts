@@ -12,9 +12,11 @@ import type { AppInboxItems } from "@repo/host/app-state";
 
 const WEB_TARGET = /https?:\/\/[^\s<>()[\]"'`]+/gu;
 
+const SENTENCE_END = /[.,;:!?]+$/u;
+
 function linksPage(text: string, pageId: string): boolean {
   return [...text.matchAll(WEB_TARGET)].some(([target]) => {
-    const place = readLink(target)?.place;
+    const place = readLink(target.replace(SENTENCE_END, ""))?.place;
 
     return place?.kind === LINK_DESTINATION.PAGE && place.pageId === pageId;
   });

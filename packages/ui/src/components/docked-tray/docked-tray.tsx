@@ -3,7 +3,7 @@ import { useId } from "react";
 import { DockChevronIcon } from "../../icons/lucide-glyphs.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
 import { OneLine } from "../one-line/one-line.js";
-import { TEXT_ELEMENT, TEXT_VARIANT, Text } from "../text/text.js";
+import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 export interface DockedTrayWords {
   readonly lead: string;
@@ -35,13 +35,11 @@ export function DockedTray({
       data-open={open ? "" : undefined}
     >
       <div className="ui-docked-tray-bar flex min-w-0 flex-none items-center gap-control-gap px-list-inset py-tight-gap">
-        <Text
-          as={TEXT_ELEMENT.SPAN}
-          variant={TEXT_VARIANT.LABEL}
-          className="ui-docked-tray-lead flex-none text-muted-foreground"
-        >
-          {words.lead}
-        </Text>
+        <span className="ui-docked-tray-lead flex-none">
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
+            {words.lead}
+          </Text>
+        </span>
         <span className="ui-docked-tray-rule flex-none text-muted-foreground" aria-hidden="true">
           ·
         </span>
