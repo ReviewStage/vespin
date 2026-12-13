@@ -543,7 +543,7 @@ export function InboxFocus({
   };
 
   const subject: readonly BarFootItem[] = [
-    ...(undoable ? [{ label: FOCUS_WORDS.UNDO, onPress: onUndo }] : []),
+    ...(undoable ? [{ label: FOCUS_WORDS.UNDO, symbol: GLYPH.UNDO, onPress: onUndo }] : []),
     ...(front === undefined ? [] : [focusLater(front, held.later, readerId)]),
   ];
 
