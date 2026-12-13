@@ -124,6 +124,7 @@ import { useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   MARK_SIZE,
+  PRESS_SIZE,
   RADIUS_OFF_GRID,
   READING_WIDTH,
   SPACE,
@@ -570,22 +571,23 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-export function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+export function WriterFace({
+  writer,
+  size = MARK_SIZE.MESSAGE_FACE,
+}: {
+  readonly writer: ThreadWriter;
+  readonly size?: number | undefined;
+}) {
   return writer.agent ? (
     <AgentTile
       harness={writer.harness}
       face={writer.manager?.face}
       working={writer.manager?.working}
-      size={MARK_SIZE.MESSAGE_FACE}
+      size={size}
       look={AGENT_TILE_LOOK.BARE}
     />
   ) : (
-    <Avatar
-      name={writer.name}
-      id={writer.id}
-      picture={writer.picture}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
+    <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />
   );
 }
 
@@ -1482,7 +1484,8 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
 
   const modifiers = useMemo(
     () => [
-      padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 }),
+      padding({ leading: SPACE.S2, trailing: SPACE_OFF_GRID.S3_5, vertical: SPACE.S2 }),
+      frame({ minHeight: PRESS_SIZE }),
       PILL_GLASS,
       accessibilityElement("ignore"),
       accessibilityLabel(words),
@@ -1492,8 +1495,8 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   );
 
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={modifiers}>
-      <WriterFace writer={pill.writer} />
+    <HStack spacing={GLYPH_GAP.ROW} modifiers={modifiers}>
+      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
       <Text
         modifiers={[
           font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
@@ -1523,7 +1526,7 @@ function CatchUpCardHead({
     <HStack
       spacing={SPACE.S2}
       modifiers={[
-        padding({ horizontal: SPACE.S4, vertical: PILL_INSET }),
+        padding({ horizontal: SPACE.S4, top: SPACE.S3, bottom: PILL_INSET }),
         ...(insets.left > 0 || insets.right > 0
           ? [padding({ leading: insets.left, trailing: insets.right })]
           : []),
@@ -1535,15 +1538,22 @@ function CatchUpCardHead({
         <Button
           onPress={onSend}
           modifiers={[
-            buttonStyle("borderedProminent"),
+            buttonStyle("glassProminent"),
             SwiftModifiers.buttonBorderShape("circle"),
+            SwiftModifiers.controlSize("large"),
             SwiftModifiers.tint(colors.ACCENT),
             foregroundStyle(colors.ON_ACCENT),
             accessibilityLabel(sendLabel ?? "Send"),
             accessibilityIdentifier("catch-up-header-send"),
           ]}
         >
-          <Image {...glyphImage(GLYPH.CHECK)} size={MARK_SIZE.GLYPH} />
+          <Image
+            {...glyphImage(GLYPH.CHECK)}
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+              frame({ width: MARK_SIZE.ROW_MARK, height: MARK_SIZE.ROW_MARK }),
+            ]}
+          />
         </Button>
       )}
     </HStack>
