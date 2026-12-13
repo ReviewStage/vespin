@@ -643,7 +643,6 @@ it.effect(
               effort: "high",
               scope: "personal",
               archiveSuccessful: false,
-              slackDelivery: false,
               runsOn: { machine: "vercel" },
             },
           ],

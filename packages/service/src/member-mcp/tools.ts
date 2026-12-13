@@ -4202,13 +4202,6 @@ const MEMBER_AUTOMATION_FIELDS = {
         "neon, sentry, or notion-2 for a second Notion account; the whole list.",
     ),
   ),
-  slackDelivery: Schema.optionalKey(
-    describeWire(
-      Schema.Boolean,
-      `Send each run's result to the member on Slack from ${PRODUCT_NAME}'s bot, so the run's ` +
-        "agent needs no Slack of its own; the workspace must have the bot connected.",
-    ),
-  ),
 };
 
 const ListAutomationsInputSchema = Schema.Struct({
@@ -4270,7 +4263,6 @@ const CreateAutomationInputSchema = Schema.Struct({
   ...CREATE_AUTOMATION_TOOL.inputSchema.fields,
   ...MEMBER_AUTOMATION_FIELDS,
   repositories: MEMBER_AUTOMATION_FIELDS.repositories.schema,
-  slackDelivery: MEMBER_AUTOMATION_FIELDS.slackDelivery.schema,
   runsOn: describeWire(
     AUTOMATION_RUNS_ON,
     `Where each run's agent starts: ${JSON.stringify({ machine: AGENT_MACHINE.VERCEL })} for ` +
@@ -4292,7 +4284,7 @@ const MEMBER_CREATE_AUTOMATION_TOOL = memberMcpTool({
     "one watching, or hands the run to the one agent named. It is on as it is made, runs as the " +
     "member, and the desktop shows it as one they made. It works in the repositories named, " +
     "or in none where you name []. Name its repositories, model, effort, scope, " +
-    "archiveSuccessful, slackDelivery, and the machine its runs start on (runsOn): none is " +
+    "archiveSuccessful, and the machine its runs start on (runsOn): none is " +
     `taken from the member's defaults; ${MEMBER_MCP_TOOL.LIST_MODELS} answers the models and ` +
     `efforts, and ${MEMBER_MCP_TOOL.LIST_MACHINES} the machines. One fired by Sentry needs ${PRODUCT_NAME}'s Sentry ` +
     `integration installed on the workspace first. ${WEBHOOK_WORDS} ${WORKSPACE_WORDS} Make ` +

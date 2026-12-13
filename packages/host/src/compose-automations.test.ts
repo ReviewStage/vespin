@@ -88,7 +88,6 @@ const ROW: AutomationsLiveRows["automations"][number] = {
   targetKind: AUTOMATION_TARGET.NEW_AGENT,
   targetAgentId: null,
   archiveSuccessful: false,
-  slackDelivery: false,
   preset: null,
   createdAt: 1,
   mine: true,

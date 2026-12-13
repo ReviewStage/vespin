@@ -75,7 +75,6 @@ const AutomationRowSchema = Schema.Struct({
   targetKind: automationTargetKindSchema,
   targetAgentId: Schema.NullOr(Schema.String),
   archiveSuccessful: Schema.Boolean,
-  slackDelivery: Schema.Boolean,
   preset: Schema.NullOr(Schema.String),
   runsOnMachine: Schema.NullOr(Schema.String),
   runsOnDeviceId: Schema.NullOr(Schema.String),
@@ -100,7 +99,6 @@ export const AUTOMATION_COLUMNS = {
   targetKind: automation.targetKind,
   targetAgentId: automation.targetAgentId,
   archiveSuccessful: automation.archiveSuccessful,
-  slackDelivery: automation.slackDelivery,
   preset: automation.preset,
   runsOnMachine: automation.runsOnMachine,
   runsOnDeviceId: automation.runsOnDeviceId,
@@ -139,7 +137,6 @@ export interface NewAutomation {
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly slackDelivery?: boolean;
   readonly preset?: AutomationPresetName | null;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
@@ -157,7 +154,6 @@ export interface AutomationChanges {
   readonly targetKind?: AutomationTargetKind;
   readonly targetAgentId?: string | null;
   readonly archiveSuccessful?: boolean;
-  readonly slackDelivery?: boolean;
   readonly runsOn?: AgentRunsOnRequest | null;
 }
 
@@ -307,7 +303,6 @@ const insertAutomation = SqlSchema.findAll({
     targetKind: automationTargetKindSchema,
     targetAgentId: Schema.NullOr(Schema.String),
     archiveSuccessful: Schema.Boolean,
-    slackDelivery: Schema.Boolean,
     preset: Schema.NullOr(Schema.String),
     runsOnMachine: Schema.NullOr(Schema.Literals(Object.values(AGENT_MACHINE))),
     runsOnDeviceId: Schema.NullOr(Schema.String),
@@ -327,7 +322,6 @@ const insertAutomation = SqlSchema.findAll({
           targetKind: row.targetKind,
           targetAgentId: row.targetAgentId,
           archiveSuccessful: row.archiveSuccessful,
-          slackDelivery: row.slackDelivery,
           preset: row.preset,
           runsOnMachine: row.runsOnMachine,
           runsOnDeviceId: row.runsOnDeviceId,
@@ -393,7 +387,6 @@ const writeAutomation = SqlSchema.findAll({
     targetKind: Schema.optionalKey(automationTargetKindSchema),
     targetAgentId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     archiveSuccessful: Schema.optionalKey(Schema.Boolean),
-    slackDelivery: Schema.optionalKey(Schema.Boolean),
     runsOnMachine: Schema.optionalKey(Schema.NullOr(Schema.Literals(Object.values(AGENT_MACHINE)))),
     runsOnDeviceId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     now: Schema.Date,
@@ -1095,7 +1088,6 @@ export function createAutomationCommitted(
       targetKind: made.targetKind ?? AUTOMATION_TARGET.NEW_AGENT,
       targetAgentId: made.targetAgentId ?? null,
       archiveSuccessful: made.archiveSuccessful ?? true,
-      slackDelivery: made.slackDelivery ?? false,
       preset: made.preset ?? null,
       ...runsOnColumns(runsOn ?? null),
       now,
@@ -1354,71 +1346,6 @@ const writeArchiveSettled = SqlSchema.void({
 
 export function settleRunArchive(runId: string): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => writeArchiveSettled({ runId, now }));
-}
-
-const SlackDeliverySchema = Schema.Struct({
-  runId: Schema.String,
-  automationId: Schema.String,
-  automationName: Schema.String,
-  userId: Schema.String,
-  organizationId: Schema.String,
-});
-
-export type RunSlackDelivery = typeof SlackDeliverySchema.Type;
-
-const findUndeliveredRun = SqlSchema.findOneOption({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  Result: SlackDeliverySchema,
-  execute: ({ agentId }) =>
-    Database.use((db) =>
-      db
-        .select({
-          runId: automationRun.id,
-          automationId: automation.id,
-          automationName: automation.name,
-          userId: automation.userId,
-          organizationId: automation.organizationId,
-        })
-        .from(automationRun)
-        .innerJoin(automation, eq(automation.id, automationRun.automationId))
-        .where(
-          and(
-            eq(automationRun.agentId, agentId),
-            eq(automationRun.status, AUTOMATION_RUN_STATUS.STARTED),
-            isNull(automationRun.slackDeliveredAt),
-            eq(automation.slackDelivery, true),
-          ),
-        )
-        .orderBy(desc(automationRun.firedAt))
-        .limit(1),
-    ),
-});
-
-const writeSlackDelivered = SqlSchema.findAll({
-  Request: Schema.Struct({ runId: Schema.String, now: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String }),
-  execute: ({ runId, now }) =>
-    Database.use((db) =>
-      db
-        .update(automationRun)
-        .set({ slackDeliveredAt: now })
-        .where(and(eq(automationRun.id, runId), isNull(automationRun.slackDeliveredAt)))
-        .returning({ id: automationRun.id }),
-    ),
-});
-
-export function claimRunSlackDelivery(
-  agentId: string,
-): TaskStoreEffect<Option.Option<RunSlackDelivery>> {
-  return Effect.gen(function* () {
-    const found = yield* findUndeliveredRun({ agentId });
-
-    if (Option.isNone(found)) return found;
-    const now = yield* DateTime.nowAsDate;
-    const claimed = yield* writeSlackDelivered({ runId: found.value.runId, now });
-
-    return claimed.length === 0 ? Option.none() : found;
-  });
 }
 
 const findCreatorMembership = SqlSchema.findAll({

@@ -394,14 +394,6 @@ answer. An email miss is kept too, for a day
 accounts, so one who connects Slack after a miss is found at the next write. `dm` and `update` log and
 swallow every failure; never yield either inside a transaction.
 
-An automation with "Send the result to me on Slack" on (`automation.slack_delivery`)
-has each run's result sent to its owner by the bot as the run's agent's turn
-settles (`src/automations/automation-slack-delivery.ts`, heard through
-`SettledTurnListener`): the agent's final message in a `markdown` block, which
-Slack draws as standard Markdown, or that the run
-failed or was stopped, with a link to the agent. The run is claimed first
-(`automation_run.slack_delivered_at`), so each run sends once.
-
 A member's @mention of the bot in a channel, or a direct message to it,
 reaches our Slack route (`/api/slack/events`) as an `app_mention` or
 `message.im` event and starts a coding agent as them on no task

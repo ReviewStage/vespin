@@ -24,7 +24,6 @@ const BASE_CREATE = {
   effort: "high",
   scope: AUTOMATION_SCOPE.PERSONAL,
   archiveSuccessful: false,
-  slackDelivery: false,
   runsOn: { machine: AGENT_MACHINE.VERCEL },
 } as const;
 
