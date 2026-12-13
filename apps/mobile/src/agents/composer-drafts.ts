@@ -1,6 +1,13 @@
 import { withLocalAttachmentMarkers } from "@repo/features/composer-draft-sync";
+import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
+import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { useEffect, useSyncExternalStore } from "react";
 import type { HeldPicture } from "../use-attached-pictures.js";
+
+export interface LocalDraftsSnapshot {
+  readonly drafts: readonly ListedComposerDraft[];
+  readonly cleared: ReadonlyMap<string, number>;
+}
 
 export interface UnsentDraft {
   readonly words: string;
@@ -14,6 +21,79 @@ const unsentReplies = new Map<string, Map<string, UnsentDraft>>();
 const unsentPictures = new Map<string, readonly HeldPicture[]>();
 
 const unsentReplyPictures = new Map<string, Map<string, readonly HeldPicture[]>>();
+
+const unsentUpdatedAt = new Map<string, number>();
+
+const clearedLocalAt = new Map<string, number>();
+
+const EMPTY_LOCAL_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new Map() };
+
+let localAgentDraftsSnapshot: LocalDraftsSnapshot = EMPTY_LOCAL_DRAFTS;
+
+function agentDraftKey(agentId: string, thread: string | undefined): string {
+  return composerDraftPlaceKey({
+    kind: COMPOSER_DRAFT_PLACE.AGENT,
+    taskId: null,
+    agentId,
+    ...(thread === undefined ? undefined : { thread }),
+  });
+}
+
+function buildLocalAgentDrafts(): LocalDraftsSnapshot {
+  const entries: ListedComposerDraft[] = [];
+  const agents = new Set([...unsentWords.keys(), ...unsentPictures.keys()]);
+
+  for (const agentId of agents) {
+    const place = { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId } as const;
+    const placeKey = composerDraftPlaceKey(place);
+    const text = unsentWords.get(agentId)?.words ?? "";
+    const attachmentCount = unsentPictures.get(agentId)?.length ?? 0;
+
+    const draft: ListedComposerDraft = {
+      placeKey,
+      place,
+      text,
+      attachmentCount,
+      choices: [],
+      values: [],
+      updatedAt: unsentUpdatedAt.get(placeKey) ?? 0,
+    };
+
+    if (draftHasContent(draft)) entries.push(draft);
+  }
+
+  const replyAgents = new Set([...unsentReplies.keys(), ...unsentReplyPictures.keys()]);
+
+  for (const agentId of replyAgents) {
+    const threadIds = new Set([
+      ...(unsentReplies.get(agentId)?.keys() ?? []),
+      ...(unsentReplyPictures.get(agentId)?.keys() ?? []),
+    ]);
+
+    for (const thread of threadIds) {
+      const place = { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId, thread } as const;
+      const placeKey = composerDraftPlaceKey(place);
+      const text = unsentReplies.get(agentId)?.get(thread)?.words ?? "";
+      const attachmentCount = unsentReplyPictures.get(agentId)?.get(thread)?.length ?? 0;
+
+      const draft: ListedComposerDraft = {
+        placeKey,
+        place,
+        text,
+        attachmentCount,
+        choices: [],
+        values: [],
+        updatedAt: unsentUpdatedAt.get(placeKey) ?? 0,
+      };
+
+      if (draftHasContent(draft)) entries.push(draft);
+    }
+  }
+
+  if (entries.length === 0 && clearedLocalAt.size === 0) return EMPTY_LOCAL_DRAFTS;
+
+  return { drafts: entries, cleared: new Map(clearedLocalAt) };
+}
 
 type RemoteDraftListener = (words: string) => void;
 
@@ -67,6 +147,8 @@ function draftsChanged(): void {
     }),
   );
 
+  localAgentDraftsSnapshot = buildLocalAgentDrafts();
+
   for (const listener of draftListeners) listener();
 }
 
@@ -78,6 +160,14 @@ function heardDrafts(listener: () => void): () => void {
 
 export function useDraftedThreads(agentId: string): ReadonlySet<string> {
   return useSyncExternalStore(heardDrafts, () => draftedThreads.get(agentId) ?? NO_DRAFTED);
+}
+
+export function localAgentDrafts(): LocalDraftsSnapshot {
+  return localAgentDraftsSnapshot;
+}
+
+export function useLocalAgentDrafts(): LocalDraftsSnapshot {
+  return useSyncExternalStore(heardDrafts, localAgentDrafts);
 }
 
 function notifyRemote(agentId: string, thread: string | undefined, words: string): void {
@@ -145,21 +235,58 @@ export function keptDraft(agentId: string, thread: string | undefined): UnsentDr
   return thread === undefined ? unsentWords.get(agentId) : unsentReplies.get(agentId)?.get(thread);
 }
 
+export function discardAgentDraft(agentId: string, thread: string | undefined): void {
+  const key = agentDraftKey(agentId, thread);
+
+  if (thread === undefined) {
+    unsentWords.delete(agentId);
+    unsentPictures.delete(agentId);
+  } else {
+    const replies = unsentReplies.get(agentId);
+    replies?.delete(thread);
+
+    if (replies !== undefined && replies.size === 0) unsentReplies.delete(agentId);
+
+    const pictures = unsentReplyPictures.get(agentId);
+    pictures?.delete(thread);
+
+    if (pictures !== undefined && pictures.size === 0) unsentReplyPictures.delete(agentId);
+  }
+
+  unsentUpdatedAt.delete(key);
+  clearedLocalAt.set(key, Date.now());
+  notifyRemote(agentId, thread, "");
+  draftsChanged();
+}
+
 export function keepDraft(
   agentId: string,
   thread: string | undefined,
   draft: UnsentDraft | undefined,
 ): void {
+  const key = agentDraftKey(agentId, thread);
+  const nowWorded = hasWords(draft?.words);
+
+  if (nowWorded) {
+    unsentUpdatedAt.set(key, Date.now());
+    clearedLocalAt.delete(key);
+  } else if (keptPictures(agentId, thread).length === 0) {
+    unsentUpdatedAt.delete(key);
+  }
+
   if (thread === undefined) {
+    const was = unsentWords.get(agentId);
+
     if (draft === undefined) unsentWords.delete(agentId);
     else unsentWords.set(agentId, draft);
+
+    if (was?.words !== draft?.words) draftsChanged();
 
     return;
   }
 
   const replies = unsentReplies.get(agentId) ?? new Map<string, UnsentDraft>();
-  const wasWorded = hasWords(replies.get(thread)?.words);
-  const nowWorded = hasWords(draft?.words);
+  const was = replies.get(thread);
 
   if (draft === undefined) replies.delete(thread);
   else replies.set(thread, draft);
@@ -167,7 +294,7 @@ export function keepDraft(
   if (replies.size === 0) unsentReplies.delete(agentId);
   else unsentReplies.set(agentId, replies);
 
-  if (wasWorded !== nowWorded) draftsChanged();
+  if (was?.words !== draft?.words) draftsChanged();
 }
 
 export function keptPictures(agentId: string, thread: string | undefined): readonly HeldPicture[] {
@@ -183,9 +310,20 @@ export function keepPictures(
   thread: string | undefined,
   pictures: readonly HeldPicture[],
 ): void {
+  const key = agentDraftKey(agentId, thread);
+
+  if (pictures.length > 0) {
+    unsentUpdatedAt.set(key, Date.now());
+    clearedLocalAt.delete(key);
+  } else if (!hasWords(keptDraft(agentId, thread)?.words)) {
+    unsentUpdatedAt.delete(key);
+  }
+
   if (thread === undefined) {
     if (pictures.length === 0) unsentPictures.delete(agentId);
     else unsentPictures.set(agentId, pictures);
+
+    draftsChanged();
 
     return;
   }
@@ -207,6 +345,8 @@ export function followDraftsAccount(signedIn: boolean): void {
     unsentReplies.clear();
     unsentPictures.clear();
     unsentReplyPictures.clear();
+    unsentUpdatedAt.clear();
+    clearedLocalAt.clear();
     draftsChanged();
   }
 

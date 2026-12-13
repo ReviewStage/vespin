@@ -1,0 +1,57 @@
+appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- launchApp:
+    clearState: true
+    arguments:
+      fixture: inbox
+- runFlow:
+    file: subflows/tab.yaml
+    env:
+      TAB: Tasks
+- extendedWaitUntil:
+    visible: "Pinned"
+    timeout: 30000
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true' && SIDE_RAIL != 'true'}
+    commands:
+      - assertVisible:
+          id: "home-tile-drafts"
+      - waitForAnimationToEnd
+      - takeScreenshot: home-drafts-tile
+      - tapOn:
+          id: "home-tile-drafts"
+      - extendedWaitUntil:
+          visible: "Drafts & sent"
+          timeout: 15000
+      - assertVisible: "Update the onboarding guide.*"
+      - assertVisible: "Group the iOS crash reports.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: drafts-list
+      - tapOn: "Update the onboarding guide.*"
+      - extendedWaitUntil:
+          visible: "Update the onboarding guide.*"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - takeScreenshot: draft-opened
+      - tapOn:
+          id: "BackButton"
+      - extendedWaitUntil:
+          visible: "Drafts & sent"
+          timeout: 15000
+      - tapOn: "Sent"
+      - extendedWaitUntil:
+          visible: "Run the rounding test.*"
+          timeout: 15000
+      - assertVisible: "Ship the Resend button.*"
+      - waitForAnimationToEnd
+      - takeScreenshot: sent-list
+      - tapOn: "Run the rounding test.*"
+      - extendedWaitUntil:
+          visible: "Find why the rounding test flakes"
+          timeout: 15000
+      - waitForAnimationToEnd
+      - takeScreenshot: sent-opened
