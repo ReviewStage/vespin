@@ -1360,6 +1360,8 @@ function machineOver(
           (yield* api.run({ name, running }, { command: "test", args: ["-e", READIED_MARK] }))
             .exitCode !== 0;
 
+        if (remade) yield* workspaceHanded({ name, running });
+
         if (created || remade) {
           yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session).pipe(
             launchStepTimed(LAUNCH_STEP.REPOSITORY_COPY_START),
