@@ -1,0 +1,22 @@
+import { chromium } from "playwright";
+import { readFileSync } from "node:fs";
+const [, , input, out] = process.argv;
+const H = 1591, M = 180, P = 30;
+const b64 = readFileSync(input).toString("base64");
+const browser = await chromium.launch();
+const probe = await browser.newPage();
+const info = await probe.evaluate(async (src) => {
+  const img = new Image(); img.src = src; await img.decode();
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+  const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+  const [r, gg, b] = g.getImageData(2, 2, 1, 1).data;
+  return { w: img.width, h: img.height, bg: `rgb(${r},${gg},${b})` };
+}, `data:image/png;base64,${b64}`);
+const s = (H - 2 * M) / (info.h - 2 * P), W = Math.round((info.w - 2 * P) * s) + 2 * M;
+const cw = info.w * s, ch = info.h * s, off = M - P * s;
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+await page.setContent(`<html><body style="margin:0;background:${info.bg}"><img style="position:absolute;left:${off}px;top:${off}px;width:${cw}px;height:${ch}px" src="data:image/png;base64,${b64}"></body></html>`);
+await page.waitForTimeout(500);
+await page.screenshot({ path: out });
+console.log(JSON.stringify({ ...info, W, H, M }));
+await browser.close();
