@@ -32,7 +32,7 @@ export interface MenuSubmenu {
   chord?: ShortcutChord | undefined;
 }
 
-export interface MenuPanel extends Omit<SharedMenuPanel, "pressedBy"> {
+interface MenuPanel extends Omit<SharedMenuPanel, "pressedBy"> {
   chord?: ShortcutChord | undefined;
 }
 
