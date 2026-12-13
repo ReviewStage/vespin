@@ -12,7 +12,13 @@ import {
   takeWithinBounds,
 } from "@repo/features/attachment-bounds";
 import { chipSize } from "@repo/features/attachment-model";
-import { nextPictureName, pictureName, unusedName, writableName } from "@repo/features/file-marker";
+import {
+  isPictureName,
+  nextPictureName,
+  pictureName,
+  unusedName,
+  writableName,
+} from "@repo/features/file-marker";
 import { PASTED_TEXT_BYTES, pastedFile } from "@repo/features/long-paste";
 import { type PendingPicture, reservedPictures } from "@repo/features/picture-chips";
 import { encodeWithin, PICTURE_LONG_EDGE } from "@repo/features/picture-fit";
@@ -86,10 +92,6 @@ function jpegOf(encoded: EncodedPicture | null | undefined): ReadPicture | undef
   return encoded === null || encoded === undefined
     ? undefined
     : { data: encoded.data, mediaType: AGENT_ATTACHMENT_TYPE.JPEG, previewUri: encoded.uri };
-}
-
-function isText(file: AgentAttachment): boolean {
-  return file.mediaType === AGENT_ATTACHMENT_TYPE.TEXT;
 }
 
 export function attachedFiles(files: readonly AgentAttachment[]): readonly AttachedPicture[] {
@@ -195,15 +197,26 @@ function maxBytesFor(mediaType: AgentAttachmentType, bounds: PictureBounds): num
   return AGENT_BOUNDS.MAX_FILE_BYTES;
 }
 
-function clampAttachmentName(name: string): string {
-  const max = AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS;
-
+function clampAttachmentName(
+  name: string,
+  max: number = AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS,
+): string {
   if (name.length <= max) return name;
   const dot = name.lastIndexOf(".");
   const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
   const stem = name.slice(0, Math.max(1, max - ext.length));
 
   return `${stem}${ext}`;
+}
+
+function uniqueAttachmentName(raw: string, used: ReadonlySet<string>): string {
+  const max = AGENT_BOUNDS.MAX_ATTACHMENT_NAME_CHARS;
+  const written = writableName(raw);
+  const first = unusedName(clampAttachmentName(written, max), used);
+
+  if (first.length <= max) return first;
+
+  return unusedName(clampAttachmentName(written, Math.max(1, max - (first.length - max))), used);
 }
 
 function jpgNameOf(name: string): string {
@@ -571,7 +584,7 @@ export function useAttachedPictures(
 
       const finalName =
         picture.name !== undefined && picture.name.trim() !== ""
-          ? unusedName(clampAttachmentName(writableName(picture.name)), usedNames)
+          ? uniqueAttachmentName(picture.name, usedNames)
           : name;
 
       usedNames.add(finalName);
@@ -815,7 +828,7 @@ export function useAttachedPictures(
       let number = 0;
 
       const next = [...carried, ...held.current].map((picture) => {
-        if (isText(picture.file)) return picture;
+        if (!isPictureName(picture.file.name)) return picture;
         number += 1;
 
         return { ...picture, file: { ...picture.file, name: pictureName(number) } };

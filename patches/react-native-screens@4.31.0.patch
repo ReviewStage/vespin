@@ -230,10 +230,10 @@ index fdbd403e95cfde4d6c33fe7e18fd546ed6fa9163..084cd79699b54d0bd0586790f958ac01
          break;
        }
 diff --git a/ios/RNSScreenStackHeaderSubview.mm b/ios/RNSScreenStackHeaderSubview.mm
-index ea332b05cd4714d6b2838e8148b09b204d300e7e..02a5de01059773068b9987b32074ccdcc7588b9a 100644
+index ea332b05cd4714d6b2838e8148b09b204d300e7e..8db676a1eb6d2b5340fdce219f4e9d07c656815b 100644
 --- a/ios/RNSScreenStackHeaderSubview.mm
 +++ b/ios/RNSScreenStackHeaderSubview.mm
-@@ -155,17 +155,17 @@ RNS_IGNORE_SUPER_CALL_BEGIN
+@@ -155,17 +155,25 @@ RNS_IGNORE_SUPER_CALL_BEGIN
          self);
    } else {
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
@@ -253,6 +253,14 @@ index ea332b05cd4714d6b2838e8148b09b204d300e7e..02a5de01059773068b9987b32074ccdc
      }
 +    if (sizeHasChanged) {
 +      [self invalidateIntrinsicContentSize];
++      if ((_type == RNSScreenStackHeaderSubviewTypeCenter || _type == RNSScreenStackHeaderSubviewTypeTitle) &&
++          frame.size.width > 0 && frame.size.height > 0) {
++        UINavigationItem *navitem = [[[self getHeaderConfig] screenView] reactViewController].navigationItem;
++        if (navitem.titleView == self) {
++          navitem.titleView = nil;
++          navitem.titleView = self;
++        }
++      }
 +    }
 +#else
 +    self.bounds = CGRect{CGPointZero, frame.size};
@@ -260,7 +268,7 @@ index ea332b05cd4714d6b2838e8148b09b204d300e7e..02a5de01059773068b9987b32074ccdc
      [self layoutNavigationBar];
    }
  }
-@@ -196,7 +196,10 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -196,7 +204,10 @@ RNS_IGNORE_SUPER_CALL_END
  {
    BOOL needsAutoLayout = NO;
    if (@available(iOS 26.0, *)) {

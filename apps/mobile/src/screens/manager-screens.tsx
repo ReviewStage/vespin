@@ -390,6 +390,7 @@ export function ManagerOverviewPage({
       <Stack.Screen
         options={{
           title: name,
+          headerTitle: name,
           headerTitleStyle: { ...BAR_TITLE.SCREEN, color: colors.TEXT },
           unstable_headerRightItems: () => [managerViewsItem(views)],
         }}
