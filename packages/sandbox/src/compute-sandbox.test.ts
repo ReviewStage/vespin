@@ -155,9 +155,20 @@ it.effect.each([
 );
 
 it.effect.each([
-  { case: "its provider reports it failed", failed: true, resumeAnswer: undefined },
-  { case: "its resume answers gone", failed: false, resumeAnswer: 404 },
-])("a paused sandbox is replaced when $case", ({ failed, resumeAnswer }) =>
+  {
+    case: "its provider reports it failed",
+    failed: true,
+    resumeAnswer: undefined,
+    snapshotGone: false,
+  },
+  { case: "its resume answers gone", failed: false, resumeAnswer: 404, snapshotGone: false },
+  {
+    case: "its resume finds the snapshot it opens from gone",
+    failed: false,
+    resumeAnswer: undefined,
+    snapshotGone: true,
+  },
+])("a paused sandbox is replaced when $case", ({ failed, resumeAnswer, snapshotGone }) =>
   Effect.gen(function* () {
     const memory = memorySandbox({
       keepsNoSnapshots: true,
@@ -174,11 +185,17 @@ it.effect.each([
     assert.ok(record);
     record.failed = failed;
 
+    if (snapshotGone) {
+      record.snapshotId = "snap_expired";
+      memory.state.goneSnapshots.add(record.snapshotId);
+    }
+
+    const resumed = yield* memory.service.resume(NAME);
     const again = yield* memory.service.getOrCreate({ ...CREATE_ASK, id: NAME });
 
     assert.deepEqual(
-      { created: again.created, resumed: memory.state.resumed },
-      { created: true, resumed: [] },
+      { resumed, created: again.created, resumedBoxes: memory.state.resumed },
+      { resumed: undefined, created: true, resumedBoxes: [] },
     );
   }),
 );
