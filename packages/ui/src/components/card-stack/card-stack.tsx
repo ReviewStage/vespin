@@ -4,9 +4,9 @@ import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { PAGER_AXIS, Pager, type PagerStep } from "../pager/pager.js";
 import { PROGRESS_SIZE, PROGRESS_WIDTH, Progress } from "../progress/progress.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { CARD_FLING, type CardFling, flingCardOut, useCardFling } from "./use-card-fling.js";
+import { type CardFling, flingCardOut } from "./card-fling.js";
 
-export { CARD_FLING, type CardFling } from "./use-card-fling.js";
+export { CARD_FLING, type CardFling } from "./card-fling.js";
 
 const MOST_BEHIND = 2;
 
@@ -39,11 +39,6 @@ export interface CardStackPlace {
   readonly total: number;
   readonly settled: number;
   readonly whole: number;
-}
-
-export interface CardStackFlings {
-  readonly [CARD_FLING.BACK]: { readonly label: string; readonly onFling: () => void };
-  readonly [CARD_FLING.ON]: { readonly label: string; readonly onFling: () => void };
 }
 
 function stackStepOf(event: KeyboardEvent): StackStep | undefined {
@@ -116,7 +111,6 @@ export function CardStack({
   previous,
   next,
   acts,
-  flings,
   holdsKeys,
   lead,
   children,
@@ -127,23 +121,12 @@ export function CardStack({
   previous: PagerStep;
   next: PagerStep;
   acts: readonly CardStackAct[];
-  flings: CardStackFlings;
   holdsKeys: () => boolean;
   lead?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null);
   const behind = Math.min(MOST_BEHIND, Math.max(0, place.total - place.at));
-  const flingsHeld = useRef(flings);
-  flingsHeld.current = flings;
-
-  useCardFling({
-    enabled: true,
-    card,
-    cardKey,
-    onFling: (fling) => flingsHeld.current[fling].onFling,
-  });
-
   const stack = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -188,12 +171,6 @@ export function CardStack({
           />
         ))}
         <div key={cardKey} ref={card} className="ui-card-stack-card">
-          <span className="ui-card-stack-hint" data-side={CARD_FLING.BACK} aria-hidden="true">
-            {flings[CARD_FLING.BACK].label}
-          </span>
-          <span className="ui-card-stack-hint" data-side={CARD_FLING.ON} aria-hidden="true">
-            {flings[CARD_FLING.ON].label}
-          </span>
           {children}
         </div>
       </div>
