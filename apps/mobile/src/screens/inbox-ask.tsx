@@ -30,8 +30,10 @@ import {
 import {
   type InboxAnsweredAsk,
   inboxAnsweredAsks,
+  inboxAnsweredInWords,
   inboxAskCardFiles,
   inboxOpenAskFiles,
+  inboxResolvedNoteAsks,
 } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
@@ -50,7 +52,7 @@ import {
   optionsCarryMedia,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { CHAT_ASK, chatAskOf, chatHeldAsk } from "@repo/features/manager-chat-ask";
+import { CHAT_ASK, chatAskOf, chatSetAsideAsk } from "@repo/features/manager-chat-ask";
 import type { PendingPicture } from "@repo/features/picture-chips";
 import { storedTitle } from "@repo/features/plain-words";
 import { setupThreadCard } from "@repo/features/setup-card-model";
@@ -428,10 +430,11 @@ interface AnsweredParts {
 
 export function answeredParts(
   message: Pick<InboxThreadMessage, "stamp" | "values">,
-  answered: InboxAnsweredAsk | undefined,
+  answered: (InboxAnsweredAsk & { readonly folded?: boolean | undefined }) | undefined,
   card: {
     readonly title: string;
     readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+    readonly doors?: OptionMediaDoors | undefined;
   },
 ): AnsweredParts {
   const { stamp } = message;
@@ -444,6 +447,8 @@ export function answeredParts(
           draft={answered.draft}
           title={card.title}
           links={card.links}
+          doors={card.doors}
+          folded={answered.folded}
         />
       ),
     values: answered === undefined ? message.values : undefined,
@@ -479,17 +484,30 @@ export function rowMessageParts(
       ? undefined
       : messageStamp(latest.answers, answeredAsk);
 
-  const answered = inboxAnsweredAsks(
-    tail,
+  const askedBefore =
     askedId === undefined || answeredAsk === undefined
       ? undefined
-      : new Map([[askedId, answeredAsk]]),
-  );
+      : new Map([[askedId, answeredAsk]]);
+
+  const answered = inboxAnsweredAsks(tail, askedBefore);
+  const inWords = inboxAnsweredInWords(tail, askedBefore);
+  const resolvedNotes = inboxResolvedNoteAsks(rowItem(item, tail), tail);
 
   const card = { title: storedTitle(item.title), links };
 
   return thread.map((message) => {
     const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
+    const picked = answered.get(message.id);
+    const wordsAsk = inWords.get(message.id);
+    const resolvedAsk = resolvedNotes.get(message.id);
+
+    const shownAnswer =
+      picked ??
+      (wordsAsk !== undefined
+        ? { ...wordsAsk, folded: true }
+        : resolvedAsk !== undefined
+          ? { ask: resolvedAsk, draft: EMPTY_INBOX_DRAFT, folded: true }
+          : undefined);
 
     return {
       message,
@@ -498,7 +516,7 @@ export function rowMessageParts(
         typed: message.typed,
         ...messageFiles(message, files.files, files.openElsewhere),
         pictureScope: files.scope,
-        ...answeredParts({ stamp, values: message.values }, answered.get(message.id), card),
+        ...answeredParts({ stamp, values: message.values }, shownAnswer, card),
       },
     };
   });
@@ -513,7 +531,8 @@ export function heldChatAsk(
 ): ReactNode {
   if (row === undefined) return undefined;
   const ask = chatAskOf(rowItem(row), readerId);
-  const shown = ask?.kind === CHAT_ASK.OTHER ? ask.ask : chatHeldAsk(row, kept);
+  const forOther = ask?.kind === CHAT_ASK.OTHER;
+  const shown = forOther ? ask.ask : chatSetAsideAsk(row, kept);
 
   if (shown === undefined) return undefined;
   const held = media?.(row.id);
@@ -530,10 +549,21 @@ export function heldChatAsk(
           repository: links.repository,
         };
 
-  const card = (
+  const title = storedTitle(row.title);
+
+  const card = forOther ? (
+    <SettledAskCard
+      ask={shown}
+      draft={EMPTY_INBOX_DRAFT}
+      title={title}
+      links={links}
+      doors={doors}
+      look={CHOICE_LIST_LOOK.BUTTONS}
+    />
+  ) : (
     <HeldAskCard
       ask={shown}
-      title={storedTitle(row.title)}
+      title={title}
       links={links}
       doors={doors}
       look={CHOICE_LIST_LOOK.BUTTONS}
@@ -542,11 +572,7 @@ export function heldChatAsk(
 
   const scoped = held?.files.scope === undefined ? card : held.files.scope(card);
 
-  return ask?.kind === CHAT_ASK.OTHER ? (
-    <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} />
-  ) : (
-    scoped
-  );
+  return forOther ? <HeldAsk card={scoped} waiting={waitingOnWords(ask.waitsOn.name)} /> : scoped;
 }
 
 function undeliveredWords(
@@ -684,6 +710,7 @@ export function ThreadComposer({
   agentName,
   inColumn,
   askInThread,
+  forOther = false,
   inCard,
   place,
   doors,
@@ -700,6 +727,7 @@ export function ThreadComposer({
   readonly agentName: string;
   readonly inColumn?: boolean | undefined;
   readonly askInThread?: boolean | undefined;
+  readonly forOther?: boolean | undefined;
   readonly inCard?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
 }) {
@@ -816,7 +844,7 @@ export function ThreadComposer({
     () => composerDraftSync.flushInboxDraft(item.id),
   );
 
-  const asks = askInThread !== true && controlsStand(item) && !asNew;
+  const asks = askInThread !== true && !forOther && controlsStand(item) && !asNew;
 
   const head = composerHead({
     lead: replies,
@@ -828,7 +856,7 @@ export function ThreadComposer({
 
   const placeholder = asNew
     ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
-    : controlsStand(item)
+    : !forOther && controlsStand(item)
       ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
       : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 

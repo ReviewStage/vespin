@@ -1,5 +1,7 @@
+import { HStack, Image, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
+import { buttonStyle, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { ASK_PRESS, unnamedStep } from "@repo/features/inbox-ask-words";
+import { ASK_PRESS, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import { fieldValueOf, type InboxDraft, picksNone } from "@repo/features/inbox-draft";
 import {
   decideButtons,
@@ -26,7 +28,8 @@ import {
 import type { ChatAnswerShown } from "@repo/features/manager-chat-ask";
 import { storedTitle } from "@repo/features/plain-words";
 import { Predicate } from "effect";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { useScaledSize } from "./accessibility.js";
 import {
   ANSWER_FIELD,
   type AnswerField,
@@ -39,9 +42,14 @@ import {
 } from "./ask-card.js";
 import { CHOICE_LIST_LOOK, type Choice, ChoiceList, type ChoiceListLook } from "./choice-list.js";
 import { CHOICE_MEDIA, type ChoiceMedia } from "./choice-media.js";
-import { GLYPH } from "./glyph.js";
+import { font } from "./font.js";
+import { GLYPH, glyphImage } from "./glyph.js";
 import type { PictureRef } from "./picture-source.js";
+import { Text } from "./text.js";
 import type { ThreadMessage } from "./thread-page.js";
+import { useColors } from "./tokens/colors.js";
+import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { TYPE_ROLE } from "./tokens/type.js";
 
 const FIELD_KIND = {
   [INBOX_FIELD.TEXT]: ANSWER_FIELD.TEXT,
@@ -181,7 +189,39 @@ export function decideActs(
   });
 }
 
-export function SettledAskCard({
+function FoldedAskCard({
+  ask,
+  children,
+}: {
+  readonly ask: InboxKnownAsk;
+  readonly children: ReactNode;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const colors = useColors();
+  const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+
+  return (
+    <VStack alignment="leading" spacing={SPACE.S2}>
+      <SwiftUIButton onPress={() => setOpen((was) => !was)} modifiers={[buttonStyle("plain")]}>
+        <HStack alignment="center" spacing={GLYPH_GAP.COMPACT}>
+          <Image
+            {...glyphImage(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
+            size={glyph}
+            color={colors.TEXT_MUTED}
+          />
+          <Text
+            modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
+          >
+            {unpickedAskWords(ask)}
+          </Text>
+        </HStack>
+      </SwiftUIButton>
+      {open ? children : null}
+    </VStack>
+  );
+}
+
+function SettledAskBody({
   ask,
   draft,
   title,
@@ -240,6 +280,23 @@ export function SettledAskCard({
   return <AnswerFields fields={cardFields(ask.fields, draft)} />;
 }
 
+export function SettledAskCard({
+  folded = false,
+  ...props
+}: {
+  readonly ask: InboxKnownAsk;
+  readonly draft: InboxDraft;
+  readonly title: string;
+  readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
+  readonly doors?: OptionMediaDoors | undefined;
+  readonly look?: ChoiceListLook | undefined;
+  readonly folded?: boolean | undefined;
+}): ReactNode {
+  const body = <SettledAskBody {...props} />;
+
+  return folded ? <FoldedAskCard ask={props.ask}>{body}</FoldedAskCard> : body;
+}
+
 export function chatAnswerParts(
   answer: ChatAnswerShown,
   links: Pick<OptionMediaDoors, "repository" | "openLink">,
@@ -256,6 +313,7 @@ export function chatAnswerParts(
           draft={ask.draft}
           title={storedTitle(ask.title)}
           links={links}
+          folded={ask.folded}
         />
       ),
   };

@@ -5,6 +5,7 @@ import {
   inboxAskingThread,
   inboxRowThread,
 } from "./inbox-digest.js";
+import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import {
   ANSWER_TONE,
   answerPicksNothing,
@@ -29,9 +30,10 @@ import {
   type AnswerEdit,
   answerEditOf,
   type InboxAnsweredAsk,
-  inboxHeldAsks,
   inboxSetAsideAsks,
   threadAnsweredAsk,
+  threadAnsweredInWords,
+  threadResolvedAsk,
 } from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
@@ -118,6 +120,7 @@ export type ChatThreadLine<Message, Item> =
   | {
       readonly kind: typeof CHAT_THREAD_LINE.RESOLVED;
       readonly item: Item;
+      readonly thread: readonly InboxMessage[];
       readonly resolve: ChatAskResolve;
     };
 
@@ -241,7 +244,10 @@ interface ChatLaidMessage {
 
 interface ChatLineAsks<Item> {
   readonly byMessage: ReadonlyMap<string, ChatThreadAsk<Item>>;
-  readonly byNote: ReadonlyMap<string, ChatAskResolve>;
+  readonly byNote: ReadonlyMap<
+    string,
+    { readonly asked: ChatThreadAsk<Item>; readonly resolve: ChatAskResolve }
+  >;
   readonly byWithdraw: ReadonlyMap<string, ChatAskQuiet>;
 }
 
@@ -253,7 +259,7 @@ function chatLineAsks<Item>(asks: readonly ChatThreadAsk<Item>[]): ChatLineAsks<
     byNote: new Map(
       asks.flatMap((asked) =>
         asked.resolves.flatMap((resolve) =>
-          resolve.note === undefined ? [] : [[resolve.note.id, resolve] as const],
+          resolve.note === undefined ? [] : [[resolve.note.id, { asked, resolve }] as const],
         ),
       ),
     ),
@@ -272,9 +278,17 @@ function chatLineOf<Message extends ChatLaidMessage, Item>(
   lineAsks: ChatLineAsks<Item>,
 ): ChatThreadLine<Message, Item> {
   const noted = message.inboxMessageId ?? undefined;
-  const resolve = noted === undefined ? undefined : lineAsks.byNote.get(noted);
+  const resolved = noted === undefined ? undefined : lineAsks.byNote.get(noted);
 
-  if (resolve !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, resolve };
+  if (resolved !== undefined) {
+    return {
+      kind: CHAT_THREAD_LINE.CHAT,
+      message,
+      asked: resolved.asked,
+      resolve: resolved.resolve,
+    };
+  }
+
   const withdraw = noted === undefined ? undefined : lineAsks.byWithdraw.get(noted);
 
   if (withdraw !== undefined) return { kind: CHAT_THREAD_LINE.CHAT, message, withdraw };
@@ -381,7 +395,7 @@ function laidThreadLines<Message extends ChatLaidMessage, Item extends Pick<Inbo
                   after: afterAt(resolve.at),
                   createdAt: resolve.at,
                   id: resolve.id,
-                  line: { kind: CHAT_THREAD_LINE.RESOLVED, item, resolve },
+                  line: { kind: CHAT_THREAD_LINE.RESOLVED, item, thread, resolve },
                 },
               ],
       );
@@ -485,7 +499,10 @@ interface ChatStamp {
 export interface ChatAnswerShown {
   readonly stamp?: ChatStamp;
   readonly values?: readonly { readonly label: string; readonly words: string }[];
-  readonly ask?: InboxAnsweredAsk & { readonly title: string };
+  readonly ask?: InboxAnsweredAsk & {
+    readonly title: string;
+    readonly folded?: boolean | undefined;
+  };
   readonly edit?: AnswerEdit;
   readonly title?: string;
 }
@@ -515,14 +532,35 @@ export function chatAnswerShown(
   },
 ): ChatAnswerShown | undefined {
   const answers = line.message.answers ?? undefined;
-
-  if (answers === undefined) return undefined;
   const thread = line.askThread ?? [];
+
+  if (answers === undefined) {
+    if (line.resolve === undefined) return undefined;
+    const resolved = threadResolvedAsk(thread, line.resolve.key);
+
+    return resolved === undefined
+      ? undefined
+      : {
+          ask: {
+            ask: resolved,
+            draft: EMPTY_INBOX_DRAFT,
+            title: line.askItem?.title ?? "",
+            folded: true,
+          },
+        };
+  }
 
   if (answerPicksNothing(answers)) {
     const edit = answerEditOf(thread, answers);
+    const inWords = threadAnsweredInWords(thread, answers);
+    const title = line.askItem?.title ?? "";
 
-    return edit === undefined ? undefined : { edit, title: line.askItem?.title ?? "" };
+    if (edit === undefined && inWords === undefined) return undefined;
+
+    return {
+      ...(inWords === undefined ? undefined : { ask: { ...inWords, title, folded: true } }),
+      ...(edit === undefined ? undefined : { edit, title }),
+    };
   }
 
   const sent = sentStamp(answers, thread.find((message) => message.id === answers.ask)?.ask);
@@ -743,13 +781,6 @@ function latestAskHeld(
   const asked = thread.findLast((message) => message.ask !== undefined);
 
   return asked === undefined ? undefined : held(thread).get(asked.id);
-}
-
-export function chatHeldAsk(
-  row: InboxRow,
-  kept: readonly InboxMessage[] | undefined,
-): InboxKnownAsk | undefined {
-  return latestAskHeld(row, kept, inboxHeldAsks);
 }
 
 export function chatSetAsideAsk(

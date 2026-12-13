@@ -6,7 +6,13 @@ import {
   editedAnswers,
   type InboxDraft,
 } from "./inbox-draft.js";
-import { answerPicksNothing, type InboxKnownAsk, knownAsk } from "./inbox-list-model.js";
+import {
+  answerPicksNothing,
+  INBOX_THREAD_EVENT,
+  type InboxKnownAsk,
+  inboxThreadEvents,
+  knownAsk,
+} from "./inbox-list-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -130,6 +136,27 @@ export function inboxAnsweredAsks(
   );
 }
 
+export function inboxAnsweredInWords(
+  thread: readonly InboxMessage[],
+  askedBefore: ReadonlyMap<string, InboxReadAsk> = new Map(),
+): ReadonlyMap<string, InboxAnsweredAsk> {
+  const byId = new Map(thread.map((message) => [message.id, message]));
+
+  return new Map(
+    thread.flatMap((message): (readonly [string, InboxAnsweredAsk])[] => {
+      const answers = message.answers;
+
+      if (answers === undefined || !answerPicksNothing(answers)) return [];
+
+      const ask = byId.get(answers.ask)?.ask ?? askedBefore.get(answers.ask);
+
+      if (ask === undefined || !knownAsk(ask) || !askHasControls(ask)) return [];
+
+      return [[message.id, { ask, draft: EMPTY_INBOX_DRAFT }]];
+    }),
+  );
+}
+
 export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet<string> {
   return new Set(
     thread.flatMap((message) => {
@@ -148,20 +175,21 @@ export function inboxAnsweredMarks(thread: readonly InboxMessage[]): ReadonlySet
   );
 }
 
-function settledInWords(thread: readonly InboxMessage[], message: InboxMessage): boolean {
-  const answers = answerOf(thread, message.id)?.answers;
+function resolvedWithoutAnswer(message: InboxMessage): boolean {
+  const ask = message.ask;
 
-  return (
-    message.ask?.status === INBOX_ASK_STATUS.ANSWERED &&
-    answers !== undefined &&
-    answerPicksNothing(answers)
-  );
+  return ask?.status === INBOX_ASK_STATUS.WITHDRAWN && ask.withdrawnReason === undefined;
 }
 
 function setAside(message: InboxMessage): boolean {
-  const status = message.ask?.status;
+  const ask = message.ask;
 
-  return status === INBOX_ASK_STATUS.WITHDRAWN || status === INBOX_ASK_STATUS.REPLACED;
+  if (ask === undefined) return false;
+
+  return (
+    ask.status === INBOX_ASK_STATUS.REPLACED ||
+    (ask.status === INBOX_ASK_STATUS.WITHDRAWN && ask.withdrawnReason !== undefined)
+  );
 }
 
 function asksHeldWhere(
@@ -189,11 +217,42 @@ export function inboxSetAsideAsks(
   return asksHeldWhere(thread, (message, ask) => setAside(message) && stepsShown(ask));
 }
 
-export function inboxHeldAsks(thread: readonly InboxMessage[]): ReadonlyMap<string, InboxKnownAsk> {
-  return asksHeldWhere(
-    thread,
-    (message, ask) => (setAside(message) && stepsShown(ask)) || settledInWords(thread, message),
-  );
+export function threadResolvedAsk(
+  thread: readonly InboxMessage[],
+  askMessageId: string,
+): InboxKnownAsk | undefined {
+  const message = thread.find((each) => each.id === askMessageId);
+  const ask = message?.ask;
+
+  if (
+    message === undefined ||
+    ask === undefined ||
+    !knownAsk(ask) ||
+    !askHasControls(ask) ||
+    !resolvedWithoutAnswer(message)
+  ) {
+    return undefined;
+  }
+
+  return ask;
+}
+
+export function inboxResolvedNoteAsks(
+  item: InboxItem,
+  thread: readonly InboxMessage[] = item.thread ?? [],
+): ReadonlyMap<string, InboxKnownAsk> {
+  const notes = new Map<string, InboxKnownAsk>();
+
+  for (const lines of inboxThreadEvents(item, thread).values()) {
+    for (const line of lines) {
+      if (line.kind !== INBOX_THREAD_EVENT.RESOLVED || line.note === undefined) continue;
+      const ask = threadResolvedAsk(thread, line.key);
+
+      if (ask !== undefined) notes.set(line.note.id, ask);
+    }
+  }
+
+  return notes;
 }
 
 function askOptionFiles(ask: InboxReadAsk | undefined): readonly InboxOptionFile[] {
@@ -211,9 +270,13 @@ export function inboxOpenAskFiles(item: InboxItem): readonly InboxOptionFile[] {
 }
 
 export function inboxAskCardFiles(item: InboxItem): readonly InboxOptionFile[] {
+  const thread = item.thread ?? [];
+
   return [
     ...inboxOpenAskFiles(item),
-    ...[...inboxHeldAsks(item.thread ?? []).values()].flatMap(askOptionFiles),
+    ...thread.flatMap((message) =>
+      message.ask?.status === INBOX_ASK_STATUS.OPEN ? [] : askOptionFiles(message.ask),
+    ),
   ];
 }
 
