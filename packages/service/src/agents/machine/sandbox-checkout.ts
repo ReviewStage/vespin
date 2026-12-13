@@ -8,6 +8,8 @@ const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
 const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
 
+export const SAFE_DIRECTORY_DECLARED = `git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || (umask 022 && git config --system --add safe.directory '*')`;
+
 function foldersToAgent(root: string): readonly string[] {
   return [
     `for folder in ${root}/*; do`,
@@ -26,7 +28,7 @@ export const WORKSPACE_TO_AGENT: CommandAsk = {
     [
       "set -e",
       `chown ${AGENT_USER} ${WORKSPACE}`,
-      "git config --system --add safe.directory '*'",
+      SAFE_DIRECTORY_DECLARED,
       ...foldersToAgent(WORKSPACE),
       `if mountpoint -q ${SEED}; then`,
       `  chown ${AGENT_USER} ${SEED}`,
@@ -42,11 +44,7 @@ export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = {
     "-n",
     "bash",
     "-c",
-    [
-      "set -e",
-      `chown ${AGENT_USER} ${WORKSPACE}`,
-      "git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'",
-    ].join("\n"),
+    ["set -e", `chown ${AGENT_USER} ${WORKSPACE}`, SAFE_DIRECTORY_DECLARED].join("\n"),
   ],
 };
 

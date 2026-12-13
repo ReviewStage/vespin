@@ -167,6 +167,7 @@ import {
 import {
   handoverWarned,
   repositorySandboxOver,
+  SAFE_DIRECTORY_DECLARED,
   type SandboxRunner,
   WORKSPACE_OPENED_TO_AGENT,
   WORKSPACE_TO_AGENT,
@@ -223,14 +224,9 @@ const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ]
 
 const JOIN_DOCKER_GROUP = `if getent group docker > /dev/null && ! id -nG ${AGENT_USER} | grep -qw docker; then usermod -aG docker ${AGENT_USER}; fi`;
 
-function sharedCheckout(path: string): readonly string[] {
-  return [
-    `git config --system --get-all safe.directory 2>/dev/null | grep -Fxq ${path} || git config --system --add safe.directory ${path}`,
-    `if [ -d ${path}/.git ] && ! git -C ${path} config --get core.sharedRepository | grep -Fxq group; then git -C ${path} config core.sharedRepository group; fi`,
-  ];
+function sharedCheckout(path: string): string {
+  return `if [ -d ${path}/.git ] && ! git -C ${path} config --get core.sharedRepository | grep -Fxq group; then git -C ${path} config core.sharedRepository group; fi`;
 }
-
-const SHARE_DRIVE_REPOSITORIES = `for git in ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*/.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/.[!.]*/.git; do [ -d "$git" ] || continue; folder="$(dirname "$git")"; git config --system --get-all safe.directory 2>/dev/null | grep -Fxq "$folder" || git config --system --add safe.directory "$folder"; done`;
 
 const CHECKOUT_GIT_PATH = `${CODER.CHECKOUT_PATH}/.git`;
 
@@ -267,8 +263,8 @@ function readyScript(uploaded: boolean): string {
       : []),
     `rm -rf ${RUNNER_UPLOAD}`,
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
-    ...sharedCheckout(CODER.CHECKOUT_PATH),
-    SHARE_DRIVE_REPOSITORIES,
+    SAFE_DIRECTORY_DECLARED,
+    sharedCheckout(CODER.CHECKOUT_PATH),
     ...STATE_FOLDERS_MADE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
