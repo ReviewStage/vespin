@@ -81,6 +81,26 @@ private let captionGap: CGFloat = 8
 
 private let captionMostWidth: CGFloat = 560
 
+private let scrubberHeight: CGFloat = 48
+
+private let scrubberThumbHeight: CGFloat = 36
+
+private let scrubberInactiveWidth: CGFloat = 26
+
+private let scrubberActiveWidth: CGFloat = 56
+
+private let scrubberInactiveInset: CGFloat = 1
+
+private let scrubberActiveInset: CGFloat = 8
+
+private let scrubberCornerRadius: CGFloat = 4
+
+private let scrubberBorderWidth: CGFloat = 1.5
+
+private let scrubberSnapSeconds: TimeInterval = 0.2
+
+private let decodedCacheLimit = 8
+
 struct PictureEntry {
   let source: URL
   let place: CGRect
@@ -100,13 +120,17 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   private let doubleTap = UITapGestureRecognizer()
   private var selectedAtTouch = false
   private let onTap: () -> Void
+  private let onDecoded: ((UIImage) -> Void)?
+  private let hasFullImage: Bool
 
-  init(entry: PictureEntry, index: Int, onTap: @escaping () -> Void) {
+  init(entry: PictureEntry, index: Int, initial: UIImage? = nil, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
     self.entry = entry
     self.index = index
     self.onTap = onTap
+    self.onDecoded = onDecoded
+    self.hasFullImage = initial != nil
     super.init(nibName: nil, bundle: nil)
-    imageView.image = entry.first
+    imageView.image = initial ?? entry.first
   }
 
   @available(*, unavailable)
@@ -188,6 +212,12 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
 
   private func readFullSize() {
+    if hasFullImage, let ready = imageView.image {
+      Task { [weak self] in
+        await self?.readWords(of: ready)
+      }
+      return
+    }
     let source = entry.source
     let read = Task.detached(priority: .userInitiated) { () -> UIImage? in
       guard let decoded = UIImage(data: try await bytes(at: source)) else { return nil }
@@ -197,6 +227,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
       do {
         guard let ready = try await read.value, let self else { return }
         imageView.image = ready
+        onDecoded?(ready)
         if !zoomedIn { fitPicture() }
         await readWords(of: ready)
       } catch {
@@ -253,12 +284,267 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   }
 }
 
+private final class ScrubberCell: UICollectionViewCell {
+  static let reuseId = "ScrubberCell"
+  private let thumbView = UIImageView()
+  private var active = false
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    thumbView.contentMode = .scaleAspectFill
+    thumbView.clipsToBounds = true
+    thumbView.backgroundColor = .secondarySystemFill
+    thumbView.layer.cornerRadius = scrubberCornerRadius
+    thumbView.layer.cornerCurve = .continuous
+    contentView.addSubview(thumbView)
+    isAccessibilityElement = true
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let horizontal = active ? scrubberActiveInset : scrubberInactiveInset
+    let vertical = max(0, (contentView.bounds.height - scrubberThumbHeight) / 2)
+    thumbView.frame = contentView.bounds.insetBy(dx: horizontal, dy: vertical)
+  }
+
+  override func tintColorDidChange() {
+    super.tintColorDidChange()
+    if active { thumbView.layer.borderColor = tintColor.cgColor }
+  }
+
+  func configure(image: UIImage?, active: Bool, index: Int, total: Int, title: String) {
+    self.active = active
+    thumbView.image = image
+    thumbView.layer.borderWidth = active ? scrubberBorderWidth : 0
+    thumbView.layer.borderColor = active ? tintColor.cgColor : nil
+    accessibilityIdentifier = "picture-viewer-scrubber-item-\(index)"
+    accessibilityLabel = "\(title), \(index + 1) of \(total)"
+    accessibilityTraits = active ? [.button, .selected] : [.button]
+    setNeedsLayout()
+  }
+
+  func updateImage(_ image: UIImage) {
+    thumbView.image = image
+  }
+}
+
+private final class PictureScrubber: UIView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+  private let entries: [PictureEntry]
+  private let onSelect: (Int) -> Void
+  private let layout = UICollectionViewFlowLayout()
+  private let collection: UICollectionView
+  private let feedback = UISelectionFeedbackGenerator()
+  private var thumbnails: [Int: UIImage] = [:]
+  private var loading: Set<Int> = []
+  private var selectedIndex: Int
+  private var suppressScrollSelection = false
+  private var lastInsetWidth: CGFloat = 0
+
+  init(entries: [PictureEntry], index: Int, onSelect: @escaping (Int) -> Void) {
+    self.entries = entries
+    self.selectedIndex = index
+    self.onSelect = onSelect
+    layout.scrollDirection = .horizontal
+    layout.minimumLineSpacing = 0
+    layout.minimumInteritemSpacing = 0
+    collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+    super.init(frame: .zero)
+
+    for (at, entry) in entries.enumerated() {
+      if let first = entry.first { thumbnails[at] = first }
+    }
+
+    accessibilityIdentifier = "picture-viewer-scrubber"
+    backgroundColor = .clear
+
+    collection.backgroundColor = .clear
+    collection.showsHorizontalScrollIndicator = false
+    collection.showsVerticalScrollIndicator = false
+    collection.alwaysBounceHorizontal = true
+    collection.decelerationRate = .fast
+    collection.contentInsetAdjustmentBehavior = .never
+    collection.dataSource = self
+    collection.delegate = self
+    collection.register(ScrubberCell.self, forCellWithReuseIdentifier: ScrubberCell.reuseId)
+    collection.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(collection)
+
+    NSLayoutConstraint.activate([
+      collection.topAnchor.constraint(equalTo: topAnchor),
+      collection.bottomAnchor.constraint(equalTo: bottomAnchor),
+      collection.leadingAnchor.constraint(equalTo: leadingAnchor),
+      collection.trailingAnchor.constraint(equalTo: trailingAnchor),
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let width = bounds.width
+    guard width > 0, width != lastInsetWidth else { return }
+    lastInsetWidth = width
+    let inset = max(0, (width - scrubberActiveWidth) / 2)
+    suppressScrollSelection = true
+    collection.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+    collection.contentOffset = CGPoint(x: targetOffsetX(for: selectedIndex), y: 0)
+    suppressScrollSelection = false
+  }
+
+  func select(_ index: Int, animated: Bool, notify: Bool) {
+    guard entries.indices.contains(index) else { return }
+    let changed = index != selectedIndex
+    selectedIndex = index
+    updateVisibleCells()
+    if animated {
+      UIView.animate(withDuration: scrubberSnapSeconds) {
+        self.layout.invalidateLayout()
+        self.collection.layoutIfNeeded()
+      }
+    } else {
+      layout.invalidateLayout()
+    }
+    let targetX = targetOffsetX(for: index)
+    if abs(collection.contentOffset.x - targetX) > 0.5 {
+      suppressScrollSelection = true
+      collection.setContentOffset(CGPoint(x: targetX, y: 0), animated: animated)
+      if !animated { suppressScrollSelection = false }
+    }
+    if changed && notify {
+      feedback.selectionChanged()
+      onSelect(index)
+    }
+  }
+
+  func cacheThumbnail(_ image: UIImage, at index: Int) {
+    guard entries.indices.contains(index), thumbnails[index] == nil else { return }
+    let scale = max(traitCollection.displayScale, 2)
+    let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
+    Task.detached(priority: .utility) { [weak self] in
+      let thumb = await image.byPreparingThumbnail(ofSize: targetSize) ?? image
+      await MainActor.run {
+        guard let self, self.thumbnails[index] == nil else { return }
+        self.thumbnails[index] = thumb
+        if let cell = self.collection.cellForItem(at: IndexPath(item: index, section: 0)) as? ScrubberCell {
+          cell.updateImage(thumb)
+        }
+      }
+    }
+  }
+
+  private func targetOffsetX(for index: Int) -> CGFloat {
+    CGFloat(index) * scrubberInactiveWidth - collection.contentInset.left
+  }
+
+  private func clampedIndex(forCenterX centerX: CGFloat) -> Int {
+    let raw = Int(round((centerX - scrubberActiveWidth / 2) / scrubberInactiveWidth))
+    return min(max(raw, 0), entries.count - 1)
+  }
+
+  private func updateVisibleCells() {
+    for indexPath in collection.indexPathsForVisibleItems {
+      guard let cell = collection.cellForItem(at: indexPath) as? ScrubberCell else { continue }
+      let at = indexPath.item
+      cell.configure(
+        image: thumbnails[at],
+        active: at == selectedIndex,
+        index: at,
+        total: entries.count,
+        title: entries[at].title
+      )
+    }
+  }
+
+  private func loadThumbnailIfNeeded(at index: Int) {
+    guard thumbnails[index] == nil, !loading.contains(index) else { return }
+    loading.insert(index)
+    let source = entries[index].source
+    let scale = max(traitCollection.displayScale, 2)
+    let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
+    Task.detached(priority: .utility) { [weak self] in
+      guard let data = try? await bytes(at: source), let full = UIImage(data: data) else { return }
+      let thumb = await full.byPreparingThumbnail(ofSize: targetSize) ?? full
+      await MainActor.run {
+        guard let self else { return }
+        self.thumbnails[index] = thumb
+        if let cell = self.collection.cellForItem(at: IndexPath(item: index, section: 0)) as? ScrubberCell {
+          cell.updateImage(thumb)
+        }
+      }
+    }
+  }
+
+  func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+    entries.count
+  }
+
+  func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+    guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ScrubberCell.reuseId, for: indexPath) as? ScrubberCell else {
+      return UICollectionViewCell()
+    }
+    let at = indexPath.item
+    cell.configure(
+      image: thumbnails[at],
+      active: at == selectedIndex,
+      index: at,
+      total: entries.count,
+      title: entries[at].title
+    )
+    loadThumbnailIfNeeded(at: at)
+    return cell
+  }
+
+  func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
+    let width = indexPath.item == selectedIndex ? scrubberActiveWidth : scrubberInactiveWidth
+    return CGSize(width: width, height: scrubberHeight)
+  }
+
+  func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+    feedback.prepare()
+    select(indexPath.item, animated: true, notify: true)
+  }
+
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    suppressScrollSelection = false
+    feedback.prepare()
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    guard !suppressScrollSelection, scrollView.isDragging || scrollView.isDecelerating else { return }
+    let centerX = scrollView.contentOffset.x + scrollView.bounds.width / 2
+    let target = clampedIndex(forCenterX: centerX)
+    guard target != selectedIndex else { return }
+    selectedIndex = target
+    updateVisibleCells()
+    layout.invalidateLayout()
+    feedback.selectionChanged()
+    onSelect(target)
+  }
+
+  func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+    let proposedCenter = targetContentOffset.pointee.x + scrollView.bounds.width / 2
+    let target = clampedIndex(forCenterX: proposedCenter)
+    targetContentOffset.pointee.x = targetOffsetX(for: target)
+  }
+
+  func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    suppressScrollSelection = false
+  }
+}
+
 final class PictureViewerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
   private var barsHidden = false
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
+  private var scrubber: PictureScrubber?
+  private var decoded: [Int: UIImage] = [:]
+  private var decodedOrder: [Int] = []
   var zoom: PictureZoom?
 
   init(entries: [PictureEntry], index: Int) {
@@ -290,7 +576,10 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     view.backgroundColor = ground.withAlphaComponent(left)
     navigationController?.navigationBar.alpha = left
     navigationController?.toolbar.alpha = left
-    if !barsHidden { captionBox.alpha = left }
+    if !barsHidden {
+      captionBox.alpha = left
+      scrubber?.alpha = left
+    }
   }
 
   override func viewDidLoad() {
@@ -314,7 +603,24 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     share.accessibilityIdentifier = "picture-viewer-share"
     toolbarItems = [share, UIBarButtonItem(systemItem: .flexibleSpace)]
 
+    placeScrubber()
     placeCaption()
+  }
+
+  private func placeScrubber() {
+    guard entries.count > 1 else { return }
+    let bar = PictureScrubber(entries: entries, index: shown?.index ?? 0) { [weak self] target in
+      self?.jump(to: target)
+    }
+    bar.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(bar)
+    NSLayoutConstraint.activate([
+      bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+      bar.heightAnchor.constraint(equalToConstant: scrubberHeight),
+    ])
+    scrubber = bar
   }
 
   override func viewDidLayoutSubviews() {
@@ -344,6 +650,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
     let margins = view.layoutMarginsGuide
     let widest = captionBox.widthAnchor.constraint(lessThanOrEqualToConstant: captionMostWidth)
+    let captionAnchor = scrubber?.topAnchor ?? view.safeAreaLayoutGuide.bottomAnchor
     NSLayoutConstraint.activate([
       captionLabel.topAnchor.constraint(equalTo: captionBox.contentView.topAnchor, constant: captionPadding),
       captionLabel.bottomAnchor.constraint(equalTo: captionBox.contentView.bottomAnchor, constant: -captionPadding),
@@ -352,13 +659,38 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       captionBox.centerXAnchor.constraint(equalTo: view.centerXAnchor),
       captionBox.leadingAnchor.constraint(greaterThanOrEqualTo: margins.leadingAnchor),
       captionBox.trailingAnchor.constraint(lessThanOrEqualTo: margins.trailingAnchor),
-      captionBox.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -captionGap),
+      captionBox.bottomAnchor.constraint(equalTo: captionAnchor, constant: -captionGap),
       widest,
     ])
   }
 
   private func page(_ index: Int) -> PicturePage {
-    PicturePage(entry: entries[index], index: index) { [weak self] in self?.toggleBars() }
+    PicturePage(
+      entry: entries[index],
+      index: index,
+      initial: decoded[index],
+      onTap: { [weak self] in self?.toggleBars() },
+      onDecoded: { [weak self] image in self?.rememberDecoded(image, at: index) }
+    )
+  }
+
+  private func rememberDecoded(_ image: UIImage, at index: Int) {
+    if decoded[index] == nil {
+      decodedOrder.append(index)
+      if decodedOrder.count > decodedCacheLimit, let oldest = decodedOrder.first {
+        decodedOrder.removeFirst()
+        decoded.removeValue(forKey: oldest)
+      }
+    }
+    decoded[index] = image
+    scrubber?.cacheThumbnail(image, at: index)
+  }
+
+  private func jump(to index: Int) {
+    guard entries.indices.contains(index), shown?.index != index else { return }
+    let direction: UIPageViewController.NavigationDirection = index > (shown?.index ?? 0) ? .forward : .reverse
+    setViewControllers([page(index)], direction: direction, animated: false)
+    name(index)
   }
 
   private func name(_ index: Int) {
@@ -382,7 +714,10 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
-    if completed, let at = shown?.index { name(at) }
+    if completed, let at = shown?.index {
+      name(at)
+      scrubber?.select(at, animated: true, notify: false)
+    }
   }
 
   private func toggleBars() {
@@ -397,12 +732,15 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       stack.setToolbarHidden(false, animated: false)
       captionBox.alpha = 0
       captionBox.isHidden = !captioned
+      scrubber?.alpha = 0
+      scrubber?.isHidden = false
       view.layoutIfNeeded()
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
       stack.navigationBar.alpha = hiding ? 0 : 1
       stack.toolbar.alpha = hiding ? 0 : 1
       self.captionBox.alpha = hiding ? 0 : 1
+      self.scrubber?.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
       self.setNeedsStatusBarAppearanceUpdate()
     }, completion: { _ in
@@ -410,11 +748,15 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       stack.setNavigationBarHidden(true, animated: false)
       stack.setToolbarHidden(true, animated: false)
       self.captionBox.isHidden = true
+      self.scrubber?.isHidden = true
     })
   }
 
   func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
     guard gesture === drag else { return true }
+    if let scrubber, !scrubber.isHidden, scrubber.bounds.contains(drag.location(in: scrubber)) {
+      return false
+    }
     let velocity = drag.velocity(in: view)
     return !(shown?.zoomedIn ?? false) && velocity.y > 0 && abs(velocity.y) > abs(velocity.x)
   }
