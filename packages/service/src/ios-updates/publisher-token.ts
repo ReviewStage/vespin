@@ -98,6 +98,7 @@ interface TokenParts {
 interface KeySetCache {
   keys: ReadonlyMap<string, KeyObject>;
   fetchedAt: number;
+  attemptedAt: number;
 }
 
 function refused(reason: PublisherRefusalReason): PublisherRefused {
@@ -189,7 +190,7 @@ export function publisherKeysOf(keySet: PublisherKeySet): ReadonlyMap<string, Ke
 }
 
 const fetchedKeySet = Effect.gen(function* () {
-  const client = yield* HttpClient.HttpClient;
+  const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient);
 
   return yield* client.get(IOS_UPDATES_PUBLISHER.OIDC_KEYS_URL).pipe(
     Effect.flatMap((response) => response.json),
@@ -201,19 +202,45 @@ const fetchedKeySet = Effect.gen(function* () {
   );
 });
 
+function refreshDue(cache: KeySetCache, keyId: string, now: number): boolean {
+  const stale = now - cache.fetchedAt >= Duration.toMillis(KEYS_FRESH_FOR);
+  const rested = now - cache.attemptedAt >= Duration.toMillis(KEYS_REFETCH_AFTER);
+
+  return rested && (stale || !cache.keys.has(keyId));
+}
+
+const refreshedKeys = /* @__PURE__ */ Effect.fnUntraced(function* (
+  cache: KeySetCache,
+  now: number,
+): Effect.fn.Return<void, never, HttpClient.HttpClient> {
+  cache.attemptedAt = now;
+  const fetched = yield* Effect.result(fetchedKeySet);
+
+  if (Result.isFailure(fetched)) {
+    yield* Effect.logWarning("GitHub's Actions key set could not be fetched");
+
+    return;
+  }
+
+  cache.keys = fetched.success;
+  cache.fetchedAt = now;
+});
+
 export function githubActionsKeys(): PublisherKeys<HttpClient.HttpClient> {
-  const cache: KeySetCache = { keys: new Map(), fetchedAt: Number.NEGATIVE_INFINITY };
+  const cache: KeySetCache = {
+    keys: new Map(),
+    fetchedAt: Number.NEGATIVE_INFINITY,
+    attemptedAt: Number.NEGATIVE_INFINITY,
+  };
 
   return (keyId) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      const age = now - cache.fetchedAt;
-      const stale = age >= Duration.toMillis(KEYS_FRESH_FOR);
-      const missing = !cache.keys.has(keyId) && age >= Duration.toMillis(KEYS_REFETCH_AFTER);
 
-      if (stale || missing) {
-        cache.keys = yield* fetchedKeySet;
-        cache.fetchedAt = now;
+      if (refreshDue(cache, keyId, now)) yield* refreshedKeys(cache, now);
+
+      if (cache.fetchedAt === Number.NEGATIVE_INFINITY) {
+        return yield* new PublisherKeysUnavailable({});
       }
 
       return Option.fromUndefinedOr(cache.keys.get(keyId));

@@ -373,7 +373,12 @@ it.effect(
 
       const posted = yield* ask(IOS_UPDATES.MANIFEST_PATH, { method: "POST" });
 
-      expect(statuses).toEqual(statuses.map(() => HOSTED_HTTP_STATUS.BAD_REQUEST));
+      expect(statuses).toEqual([
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+      ]);
       expect(posted.status).toBe(HOSTED_HTTP_STATUS.METHOD_NOT_ALLOWED);
     }),
 );
@@ -406,7 +411,12 @@ it.effect("an asset address that is not a SHA-256 in base64url finds nothing", (
       (path) => Effect.map(ask(path), (answer) => answer.status),
     );
 
-    expect(statuses).toEqual(statuses.map(() => HOSTED_HTTP_STATUS.NOT_FOUND));
+    expect(statuses).toEqual([
+      HOSTED_HTTP_STATUS.NOT_FOUND,
+      HOSTED_HTTP_STATUS.NOT_FOUND,
+      HOSTED_HTTP_STATUS.NOT_FOUND,
+      HOSTED_HTTP_STATUS.NOT_FOUND,
+    ]);
     expect(blobs.presigned).toEqual([]);
   }),
 );
@@ -434,12 +444,12 @@ it.effect(
         (answer) => Effect.map(answer, ({ status, text }) => ({ status, body: JSON.parse(text) })),
       );
 
-      expect(answers).toEqual(
-        answers.map(() => ({
-          status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
-          body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-        })),
-      );
+      const invalid = {
+        status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+        body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+      };
+
+      expect(answers).toEqual([invalid, invalid, invalid, invalid]);
 
       expect(blobs.presigned).toEqual([]);
       expect(blobs.objects.size).toBe(0);
@@ -461,6 +471,7 @@ it.effect(
           commit(manifestOf({ runtimeVersion: "another-runtime" })),
           commit(manifestOf({}, (hash) => `https://elsewhere.test/assets/${hash}`)),
           commit(manifestOf({}, (hash) => `http://vespin.test${iosUpdateAssetPath(hash)}`)),
+          commit(manifestOf({}, (hash) => `https://elsewhere.test${iosUpdateAssetPath(hash)}`)),
           commit(manifestOf({ id: "not-a-uuid" })),
           commit("not json"),
           commit(manifestOf(), { manifestSignature: 'sig="a"\r\nx-injected: 1' }),
@@ -468,7 +479,16 @@ it.effect(
         (answer) => Effect.map(answer, ({ status }) => status),
       );
 
-      expect(statuses).toEqual(statuses.map(() => HOSTED_HTTP_STATUS.BAD_REQUEST));
+      expect(statuses).toEqual([
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+        HOSTED_HTTP_STATUS.BAD_REQUEST,
+      ]);
 
       expect(blobs.objects.has(pointerBlobPath(IOS_UPDATE_CHANNEL.TESTFLIGHT, RUNTIME))).toBe(
         false,
@@ -502,5 +522,58 @@ it.effect(
       expect(refused.status).toBe(HOSTED_HTTP_STATUS.CONFLICT);
       expect(JSON.parse(refused.text)).toEqual({ error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT });
       expect(partsOf(yield* askManifest())[0]?.body).toBe(standingManifest);
+    }),
+);
+
+it.effect(
+  "an upload whose bytes are not its hash is refused at commit and removed, so a correct upload can replace it",
+  () =>
+    Effect.gen(function* () {
+      const { commit, publish, upload, blobs, askManifest } = yield* standing;
+
+      upload(PICTURE);
+      blobs.acceptUpload(
+        `https://blob.test/${assetBlobPath(BUNDLE.hash)}`,
+        BUNDLE.contentType,
+        new TextEncoder().encode("not the bundle"),
+      );
+      const manifest = manifestOf();
+      const refused = yield* commit(manifest);
+
+      const prepared = yield* publish(IOS_UPDATES.PREPARE_PATH, {
+        assets: [{ hash: BUNDLE.hash, contentType: BUNDLE.contentType, size: BUNDLE.bytes.length }],
+      });
+
+      upload(BUNDLE);
+      const committed = yield* commit(manifest);
+
+      expect(refused.status).toBe(HOSTED_HTTP_STATUS.CONFLICT);
+      expect(preparedOf(prepared).uploads.map((entry) => entry.hash)).toEqual([BUNDLE.hash]);
+      expect(committed.status).toBe(HOSTED_HTTP_STATUS.OK);
+      expect(partsOf(yield* askManifest())[0]?.body).toBe(manifest);
+    }),
+);
+
+it.effect(
+  "an update published without a manifest signature is withheld from a client that expects one",
+  () =>
+    Effect.gen(function* () {
+      const { publish, upload, askManifest } = yield* standing;
+
+      upload(BUNDLE);
+      upload(PICTURE);
+      const manifest = manifestOf();
+
+      yield* publish(IOS_UPDATES.COMMIT_PATH, {
+        channel: IOS_UPDATE_CHANNEL.TESTFLIGHT,
+        runtimeVersion: RUNTIME,
+        manifest,
+      });
+
+      const expecting = yield* askManifest({ [IOS_UPDATE_HEADER.EXPECT_SIGNATURE]: "sig" });
+      const unsigned = yield* askManifest();
+
+      expect(expecting.status).toBe(HOSTED_HTTP_STATUS.NO_CONTENT);
+      expect(partsOf(unsigned)[0]?.body).toBe(manifest);
     }),
 );

@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { IOS_UPDATES_PUBLISHER } from "@repo/features/ios-updates-wire";
 import { Effect, Option } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import {
@@ -10,7 +11,9 @@ import {
   rsaKeyPair,
 } from "../testing/ios-update-publisher.js";
 import {
+  githubActionsKeys,
   PUBLISHER_REFUSAL,
+  type PublisherKeys,
   PublisherKeysUnavailable,
   publisherKeysOf,
   verifyPublisher,
@@ -20,7 +23,7 @@ const signer = publisherSigner();
 
 const atNow = TestClock.setTime(PUBLISHER_NOW_SECONDS * 1000);
 
-const reasonOf = (token: string, keys = signer.keys) =>
+const reasonOf = <R = never>(token: string, keys: PublisherKeys<R> = signer.keys) =>
   verifyPublisher(token, keys).pipe(
     Effect.match({ onSuccess: () => "admitted", onFailure: (refused) => refused.reason }),
   );
@@ -165,4 +168,84 @@ it.effect("GitHub's key set is read for its RSA keys by key id, skipping any oth
 
     expect(admitted).toBe("admitted");
   }),
+);
+
+interface KeyFetches {
+  count: number;
+  failing: boolean;
+}
+
+const keySetClient = (fetches: KeyFetches) =>
+  HttpClient.make((request) =>
+    Effect.sync(() => {
+      fetches.count += 1;
+      const jwk = signer.publicKey.export({ format: "jwk" });
+
+      return HttpClientResponse.fromWeb(
+        request,
+        fetches.failing
+          ? new Response("unavailable", { status: 503 })
+          : Response.json({ keys: [{ ...jwk, kid: PUBLISHER_KEY_ID }] }),
+      );
+    }),
+  );
+
+it.effect(
+  "GitHub's key set is fetched once for concurrent and repeated unknown key ids, and again only after a minute",
+  () =>
+    Effect.gen(function* () {
+      yield* atNow;
+      const fetches: KeyFetches = { count: 0, failing: false };
+      const keys = githubActionsKeys();
+
+      const reasons = yield* Effect.forEach(
+        [signer.mint(), signer.mint({}, { kid: "forged-a" }), signer.mint({}, { kid: "forged-b" })],
+        (token) => reasonOf(token, keys),
+        { concurrency: 1 },
+      ).pipe(Effect.provideService(HttpClient.HttpClient, keySetClient(fetches)));
+
+      yield* TestClock.adjust("61 seconds");
+
+      const later = yield* reasonOf(signer.mint({}, { kid: "forged-c" }), keys).pipe(
+        Effect.provideService(HttpClient.HttpClient, keySetClient(fetches)),
+      );
+
+      expect(reasons).toEqual([
+        "admitted",
+        PUBLISHER_REFUSAL.UNKNOWN_KEY,
+        PUBLISHER_REFUSAL.UNKNOWN_KEY,
+      ]);
+      expect(later).toBe(PUBLISHER_REFUSAL.UNKNOWN_KEY);
+      expect(fetches.count).toBe(2);
+    }),
+);
+
+it.effect(
+  "a failed key set fetch is not retried for a minute, and every token meanwhile is refused as unavailable",
+  () =>
+    Effect.gen(function* () {
+      yield* atNow;
+      const fetches: KeyFetches = { count: 0, failing: true };
+      const keys = githubActionsKeys();
+
+      const ask = reasonOf(signer.mint(), keys).pipe(
+        Effect.provideService(HttpClient.HttpClient, keySetClient(fetches)),
+      );
+
+      const failed = yield* Effect.all([ask, ask, ask], { concurrency: "unbounded" });
+
+      fetches.failing = false;
+      const meanwhile = yield* ask;
+      yield* TestClock.adjust("61 seconds");
+      const recovered = yield* ask;
+
+      expect(failed).toEqual([
+        PUBLISHER_REFUSAL.KEYS_UNAVAILABLE,
+        PUBLISHER_REFUSAL.KEYS_UNAVAILABLE,
+        PUBLISHER_REFUSAL.KEYS_UNAVAILABLE,
+      ]);
+      expect(meanwhile).toBe(PUBLISHER_REFUSAL.KEYS_UNAVAILABLE);
+      expect(recovered).toBe("admitted");
+      expect(fetches.count).toBe(2);
+    }),
 );

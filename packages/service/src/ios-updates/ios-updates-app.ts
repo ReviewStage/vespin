@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   IOS_UPDATE_HEADER,
   IOS_UPDATES,
@@ -241,6 +241,14 @@ const manifestEndpoint = /* @__PURE__ */ Effect.fn("web/iosUpdateManifestEndpoin
       return noUpdateResponse(ask.success, pointer.value.directiveSignature ?? undefined);
     }
 
+    if (ask.success.expectsSignature && pointer.value.manifestSignature === null) {
+      yield* Effect.logError("an iOS update is unsigned but its client expects a signature", {
+        id: pointer.value.id,
+      });
+
+      return noUpdateResponse(ask.success, pointer.value.directiveSignature ?? undefined);
+    }
+
     return updateResponse(pointer.value);
   },
 );
@@ -368,12 +376,13 @@ function manifestAssets(manifest: IosUpdateManifest): readonly IosUpdateManifest
   return [manifest.launchAsset, ...manifest.assets];
 }
 
-function servedHere(asset: IosUpdateManifestAsset): boolean {
+function servedFrom(origin: string, asset: IosUpdateManifestAsset): boolean {
   const parsed = Result.try(() => new URL(asset.url));
 
   return (
     Result.isSuccess(parsed) &&
     parsed.success.protocol === "https:" &&
+    parsed.success.origin === origin &&
     parsed.success.search === "" &&
     parsed.success.pathname === iosUpdateAssetPath(asset.hash)
   );
@@ -382,6 +391,7 @@ function servedHere(asset: IosUpdateManifestAsset): boolean {
 function committedManifest(
   text: string,
   runtimeVersion: string,
+  origin: string,
 ): Result.Result<IosUpdateManifest, HostedRefusal> {
   const read = readEither(iosUpdateManifestSchema, DROPPING_EXCESS)(jsonOf(text));
 
@@ -389,7 +399,7 @@ function committedManifest(
 
   if (
     read.success.runtimeVersion !== runtimeVersion ||
-    !manifestAssets(read.success).every(servedHere)
+    !manifestAssets(read.success).every((asset) => servedFrom(origin, asset))
   ) {
     return Result.fail(HOSTED_REFUSAL.INVALID_REQUEST);
   }
@@ -397,19 +407,41 @@ function committedManifest(
   return Result.succeed(read.success);
 }
 
+async function sha256Of(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const digest = createHash("sha256");
+
+  for await (const chunk of stream) digest.update(chunk);
+
+  return digest.digest("base64url");
+}
+
+const assetKept = /* @__PURE__ */ Effect.fnUntraced(function* (
+  hash: string,
+): Effect.fn.Return<boolean, HostedRefusal> {
+  const blobs = yield* BlobStore;
+  const path = assetBlobPath(hash);
+  const stored = yield* hostedStoreOrUnavailable(blobs.stream(path));
+
+  if (Option.isNone(stored)) return false;
+
+  const held = yield* Effect.tryPromise(() => sha256Of(stored.value.stream)).pipe(
+    Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+  );
+
+  if (held === hash) return true;
+  yield* Effect.logWarning("an iOS update asset held other bytes than its hash", { hash });
+  yield* hostedStoreOrUnavailable(blobs.delete([path]));
+
+  return false;
+});
+
 const assetsKept = /* @__PURE__ */ Effect.fnUntraced(function* (
   manifest: IosUpdateManifest,
 ): Effect.fn.Return<boolean, HostedRefusal> {
-  const blobs = yield* BlobStore;
   const hashes = [...new Set(manifestAssets(manifest).map((asset) => asset.hash))];
+  const kept = yield* Effect.forEach(hashes, assetKept, { concurrency: ASSET_CHECK_CONCURRENCY });
 
-  const kept = yield* Effect.forEach(
-    hashes,
-    (hash) => hostedStoreOrUnavailable(blobs.head(assetBlobPath(hash))),
-    { concurrency: ASSET_CHECK_CONCURRENCY },
-  );
-
-  return kept.every(Option.isSome);
+  return kept.every(Boolean);
 });
 
 function commitEndpoint<R>(seams: IosUpdatesSeams<R>) {
@@ -421,7 +453,9 @@ function commitEndpoint<R>(seams: IosUpdatesSeams<R>) {
       return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
     }
 
-    const manifest = committedManifest(request.manifest, request.runtimeVersion);
+    const incoming = yield* HttpServerRequest.HttpServerRequest;
+    const origin = new URL((yield* Effect.orDie(HttpServerRequest.toWeb(incoming))).url).origin;
+    const manifest = committedManifest(request.manifest, request.runtimeVersion, origin);
 
     if (Result.isFailure(manifest)) return yield* Effect.fail(manifest.failure);
 
