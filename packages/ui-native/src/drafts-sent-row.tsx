@@ -181,12 +181,15 @@ function DraftEnd() {
 
 function draftHeard(props: DraftRowProps): RowHeard {
   const plain = plainWords(props.body).trim();
+
   const picks =
     props.picks !== undefined && props.picks.length > 0 ? props.picks.join(PLACE_PART) : undefined;
+
   const files =
     props.attachmentCount !== undefined && props.attachmentCount > 0
       ? countWords(props.attachmentCount, FILE_NOUN)
       : undefined;
+
   const label = plain !== "" ? plain : (picks ?? files ?? props.place);
 
   return {
