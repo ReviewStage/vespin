@@ -15,7 +15,6 @@ import {
   resizedBox,
 } from "../../image-annotation.js";
 import { ReplayPrivate } from "../../session-replay-marks.js";
-import { Badge } from "../badge/badge.js";
 import { BUTTON_VARIANT, Button, IconButton } from "../button/button.js";
 import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 import { ENTER_KEY_HINT, TEXT_AREA_SUBMIT, TextArea } from "../text-field/text-field.js";
@@ -446,7 +445,9 @@ export function ImageAnnotator({
             </Text>
           ) : (
             <>
-              <Badge>{boxCountLabel(boxes.length)}</Badge>
+              <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+                {boxCountLabel(boxes.length)}
+              </Text>
               <Tooltip label={ANNOTATOR_LABEL.UNDO}>
                 <IconButton
                   icon={<Undo2Icon aria-hidden="true" />}
