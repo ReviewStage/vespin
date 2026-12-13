@@ -8,19 +8,26 @@ import {
   sessionSandboxOf,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
+import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
-import { PUT_AWAY, SANDBOX_STATUS, SandboxRegistry } from "@repo/sandbox";
+import {
+  PUT_AWAY,
+  SANDBOX_STATUS,
+  SandboxLeftBehind,
+  SandboxRegistry,
+  SandboxUnavailable,
+} from "@repo/sandbox";
 import { MEMORY_CALL, MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Deferred, Duration, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   agentSandboxOf,
@@ -30,6 +37,7 @@ import {
 } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { ownDriveOf } from "./drive-era.js";
+import { leftBehindRecorded } from "./sandbox-left-behind.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 import { recordedSandboxUse } from "./sandbox-use.js";
 import {
@@ -500,6 +508,88 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
         { standingBeforeRetry, standing: sandboxes.state.sandboxes.has(box) },
         { standingBeforeRetry: true, standing: false },
       );
+    }),
+  );
+
+  it.effect("deletes a box a failed create left behind, and acts on no snapshot", () =>
+    Effect.gen(function* () {
+      const box = `box_${randomUUID()}`;
+      const refusing = { on: true };
+
+      const sandboxes = memorySandbox({
+        refuse: (call) =>
+          call === MEMORY_CALL.INFO || (refusing.on && call === MEMORY_CALL.DESTROY)
+            ? { status: 503, message: "service unavailable" }
+            : undefined,
+      });
+
+      yield* Effect.flip(
+        leftBehindRecorded(sandboxes.service)(
+          sandboxes.service.create({ label: box, from: { blank: true }, tags: {}, env: {} }),
+        ),
+      );
+      const standingAfterCreate = sandboxes.state.sandboxes.has(box);
+      refusing.on = false;
+
+      yield* released(sandboxes, DELETED_AT);
+
+      const pending = yield* dueSandboxReleaseTombstones(
+        { namespace: HOME.namespace, providers: [HOME.provider] },
+        new Date(DELETED_AT),
+        SANDBOX_RELEASE.SWEEP_LIMIT,
+      );
+
+      expect({
+        standingAfterCreate,
+        standing: sandboxes.state.sandboxes.has(box),
+        tombstoned: pending.some((each) => each.instanceId === box),
+        snapshotsDeleted: sandboxes.state.goneSnapshots.size,
+      }).toEqual({
+        standingAfterCreate: true,
+        standing: false,
+        tombstoned: false,
+        snapshotsDeleted: 0,
+      });
+    }),
+  );
+
+  it.effect("records a box a failed create left behind even when its caller is interrupted", () =>
+    Effect.gen(function* () {
+      const box = `box_${randomUUID()}`;
+      const sandboxes = memorySandbox();
+      const failing = yield* Deferred.make<void>();
+      const fails = yield* Deferred.make<void>();
+
+      const left = new SandboxLeftBehind({
+        provider: MEMORY_PROVIDER,
+        instanceId: box,
+        cause: new SandboxUnavailable({ detail: "service unavailable" }),
+      });
+
+      const creating = yield* Effect.forkChild(
+        leftBehindRecorded(sandboxes.service)(
+          Effect.uninterruptible(
+            Deferred.succeed(failing, undefined).pipe(
+              Effect.andThen(Deferred.await(fails)),
+              Effect.andThen(Effect.fail(left)),
+            ),
+          ),
+        ),
+      );
+
+      yield* Deferred.await(failing);
+      const interrupting = yield* Effect.forkChild(Fiber.interrupt(creating));
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(fails, undefined);
+      yield* Fiber.join(interrupting);
+
+      const pending = yield* dueSandboxReleaseTombstones(
+        { namespace: HOME.namespace, providers: [HOME.provider] },
+        new Date(DELETED_AT),
+        SANDBOX_RELEASE.SWEEP_LIMIT,
+      );
+
+      expect(pending.some((each) => each.instanceId === box)).toBe(true);
     }),
   );
 

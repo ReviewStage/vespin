@@ -65,6 +65,18 @@ const insertSnapshotTombstone = SqlSchema.void({
     Database.use((db) => db.insert(sandboxReleaseTombstoneTable).values(tombstone)),
 });
 
+const insertLeftBehind = SqlSchema.void({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    instanceId: Schema.String,
+  }),
+  execute: ({ provider, namespace, instanceId }) =>
+    Database.use((db) =>
+      db.insert(sandboxReleaseTombstoneTable).values({ provider, namespace, instanceId }),
+    ),
+});
+
 const deleteTombstone = SqlSchema.void({
   Request: Schema.String,
   execute: (id) =>
@@ -101,6 +113,13 @@ export interface DeferredSnapshotRelease {
 
 export function deferSnapshotRelease(release: DeferredSnapshotRelease): TombstoneEffect<void> {
   return insertSnapshotTombstone(release);
+}
+
+export function recordSandboxLeftBehind(
+  home: { readonly provider: string; readonly namespace: string },
+  instanceId: string,
+): TombstoneEffect<void> {
+  return insertLeftBehind({ ...home, instanceId });
 }
 
 export function dropSandboxReleaseTombstone(id: string): TombstoneEffect<void> {
