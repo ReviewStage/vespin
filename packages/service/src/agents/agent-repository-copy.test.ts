@@ -109,12 +109,18 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
             (each) => each.ask.command === "sudo" && each.ask.args.at(-1) === credentials,
           );
 
+        const stagedCredentials = () =>
+          sandbox.state.files.filter(({ file }) => file.path === `${credentials}.new`);
+
         const [written] = credentialWrites();
+        const [staged] = stagedCredentials();
+        assert.equal(staged?.file.mode, 0o600);
         assert.match(
-          written?.ask.env?.APP_COPY_CREDENTIALS ?? "",
+          new TextDecoder().decode(staged?.file.contents),
           /^\[http "https:\/\/github\.com\/Acme\/Monolith\.git"\]\n\textraheader =\n\textraheader = Authorization: Basic /u,
         );
         assert.ok(written?.ask.args.every((arg) => !arg.includes("Authorization")));
+        assert.equal(written?.ask.env, undefined);
         const detached = sandbox.state.commands.find((each) => each.detached);
         assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
         assert.ok(detached !== undefined && "user" in detached.ask);
@@ -128,7 +134,9 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
 
         assert.equal(polled.done, true);
-        assert.equal(credentialWrites().at(-1)?.ask.env?.APP_COPY_CREDENTIALS, "");
+        assert.equal(stagedCredentials().length, 1);
+        assert.equal(credentialWrites().length, 2);
+        assert.match(credentialWrites().at(-1)?.ask.args.join(" ") ?? "", /rm -f -- "\$path"/u);
         assert.equal(yield* held, false);
       }),
   );

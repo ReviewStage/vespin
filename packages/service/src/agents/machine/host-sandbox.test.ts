@@ -1253,12 +1253,10 @@ it.layer(getTestDB())("a host sandbox", (it) => {
           ),
         );
         assert.ok(
-          runs.some((run) =>
-            Object.values(run.env).some(
-              (value) =>
-                value.includes('[http "https://github.com/acme/tools.git"]') &&
-                value.includes(`Authorization: ${cloneBasic}`),
-            ),
+          files.some(
+            (text) =>
+              text.includes('[http "https://github.com/acme/tools.git"]') &&
+              text.includes(`Authorization: ${cloneBasic}`),
           ),
         );
         assert.deepEqual(cloud.state.commands, []);
