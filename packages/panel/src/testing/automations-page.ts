@@ -38,6 +38,7 @@ import { act, createElement, Fragment, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, assert, beforeAll, beforeEach, vi } from "vitest";
 import { useAutomationsRoute } from "../automations-route.js";
+import { EDITOR_ROOT_SELECTOR } from "../description-editor/contract.js";
 import { AutomationsPage } from "../desktop/automations-page.js";
 import { OpenFeedbackProvider } from "../open-feedback.js";
 import { type ShellLeaveAsk, usePlaceLeave } from "../places/place-leave.js";
@@ -55,7 +56,7 @@ import {
   stateWith,
   type WrittenTasksView,
 } from "./app-state.js";
-import { composerEditor, editorBundleLanded, installEditorLayout } from "./composer.js";
+import { editorBundleLanded, installEditorLayout } from "./composer.js";
 import { settleQueries, withQueryClient } from "./copy-feedback.js";
 import { installScrollIntoView } from "./scroll-into-view.js";
 import { tasksControl } from "./tasks-control.js";
@@ -745,7 +746,11 @@ export function button(name: string): HTMLButtonElement {
 }
 
 function promptEditor(page: HTMLElement): TiptapEditorHTMLElement {
-  return composerEditor(page.querySelector(".automation-prompt") ?? assert.fail("no prompt"));
+  const prompt = page.querySelector(".automation-prompt") ?? assert.fail("no prompt");
+  const element = prompt.querySelector<TiptapEditorHTMLElement>(EDITOR_ROOT_SELECTOR);
+  assert.ok(element, "the prompt's editor is mounted");
+
+  return element;
 }
 
 export function writePrompt(page: HTMLElement, words: string): void {
