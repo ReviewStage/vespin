@@ -57,6 +57,7 @@ import {
   ThreadSlackMark,
 } from "../tasks/manager-chat-threads.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
+import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
@@ -586,24 +587,30 @@ const DrawnInbox = memo(function DrawnInbox({
                 />
               </PageFind>
               {drawing.panel === undefined ? null : (
-                <SidePanel
-                  {...drawing}
-                  panel={drawing.panel}
-                  unread={NO_UNREAD}
-                  holder={SIDE_PANEL_HOLDER.INBOX}
-                  taskId=""
-                  workspaceId={workspaceId}
-                  repository={null}
-                  pages={undefined}
-                  agents={named}
-                  openAgents={NO_OPEN_AGENTS}
-                  shownAgent={undefined}
-                  views={views}
-                  shown={tasks.shown}
-                  focused={sideFocused}
-                  onOpenTarget={openTarget}
-                  phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
-                />
+                <ChosenPageAsk
+                  value={
+                    paneTab?.kind === STRIP_TAB_KIND.INBOX_THREAD ? paneTab.inboxThread : undefined
+                  }
+                >
+                  <SidePanel
+                    {...drawing}
+                    panel={drawing.panel}
+                    unread={NO_UNREAD}
+                    holder={SIDE_PANEL_HOLDER.INBOX}
+                    taskId=""
+                    workspaceId={workspaceId}
+                    repository={null}
+                    pages={undefined}
+                    agents={named}
+                    openAgents={NO_OPEN_AGENTS}
+                    shownAgent={undefined}
+                    views={views}
+                    shown={tasks.shown}
+                    focused={sideFocused}
+                    onOpenTarget={openTarget}
+                    phone={phone ? { back: INBOX_TITLE, onBack: sidePanel.onToggle } : undefined}
+                  />
+                </ChosenPageAsk>
               )}
             </div>
           </OpenAddressesHere>

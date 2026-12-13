@@ -1,0 +1,14 @@
+@layer components {
+  .ui-docked-tray {
+    max-height: min(60%, calc(var(--ui-space-96) * 5));
+    background: var(--ui-color-ground);
+  }
+
+  .ui-docked-tray-chevron {
+    transition: transform var(--ui-duration-quick) var(--ui-motion-exit);
+  }
+
+  .ui-docked-tray[data-open] .ui-docked-tray-chevron {
+    transform: rotate(180deg);
+  }
+}

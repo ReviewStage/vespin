@@ -773,10 +773,12 @@ function PagePaneBody({
   findActive,
   bar,
   comments,
+  dock,
 }: {
   place: PagePlace;
   page: PageLine;
   findActive: boolean;
+  dock?: ReactNode;
   bar?:
     | { readonly room: HTMLElement | null; readonly shown: boolean; readonly menu: boolean }
     | undefined;
@@ -1156,6 +1158,7 @@ function PagePaneBody({
             </aside>
           )}
         </div>
+        {dock}
       </Fill>
     </FindScope>
   );

@@ -168,6 +168,7 @@ import { editAgentsOf } from "../tasks/edit-ref.js";
 import { FileView, type TreeShown } from "../tasks/file-view.js";
 import { OpenFileTabProvider } from "../tasks/open-file-tab.js";
 import { OpenPullRequestProvider } from "../tasks/open-pull-request.js";
+import { PageAskDock } from "../tasks/page-ask-dock.js";
 import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import type { PullRequestMarked } from "../tasks/pull-request-mark.js";
@@ -1875,9 +1876,11 @@ function taskAgentLabel(agents: AgentsControl, agentId: string): string | undefi
 
 function TaskPagePane({
   doors,
+  agents,
   ...pane
-}: Omit<Parameters<typeof PagePane>[0], "comments"> & {
+}: Omit<Parameters<typeof PagePane>[0], "comments" | "dock"> & {
   doors: NonNullable<Parameters<typeof PagePane>[0]["comments"]>["doors"];
+  agents: AgentsControl;
 }): React.JSX.Element {
   const taskId = "taskId" in pane.place ? pane.place.taskId : undefined;
   const pageId = pane.page.id;
@@ -1887,7 +1890,13 @@ function TaskPagePane({
     true,
   );
 
-  return <PagePane {...pane} comments={control === undefined ? undefined : { control, doors }} />;
+  return (
+    <PagePane
+      {...pane}
+      comments={control === undefined ? undefined : { control, doors }}
+      dock={<PageAskDock pageId={pageId} agents={agents} />}
+    />
+  );
 }
 
 function useKeptPages(
@@ -1940,6 +1949,7 @@ function KeptPageTabs({
                 page={page}
                 bar={barRoom === undefined ? undefined : { room: barRoom, shown, menu: ownMenu }}
                 findActive={shown && findActive}
+                agents={agents}
                 doors={{
                   agents: editAgentsOf(agents, (agent) =>
                     onOpenTarget({ kind: TOOL_TARGET.AGENT, agent }),
