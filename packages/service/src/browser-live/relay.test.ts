@@ -16,7 +16,7 @@ import {
 } from "@repo/features/browser-live-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { SandboxRegistry } from "@repo/sandbox";
-import { type Cause, Context, Effect, Fiber, Option, Queue, Stream } from "effect";
+import { type Cause, Context, Effect, Fiber, Layer, Option, Queue, Stream } from "effect";
 import { expect } from "vitest";
 import { agentBrowserOver } from "../agents/browser/agent-browser.js";
 import type { RelayFrame } from "../terminal/relay.js";
@@ -27,6 +27,7 @@ import {
   type FakeCdpPeer,
   fakeCdpDialer,
   fakeCdpPeer,
+  fakePortProxyKey,
   fakeSandboxApi,
   recordedFakeSandbox,
 } from "../testing/agent-browser-fake.js";
@@ -260,7 +261,7 @@ const _CLICK = {
   modifiers: 0,
 } as const;
 
-it.layer(getTestDB())("a live browser tab relayed", (it) => {
+it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab relayed", (it) => {
   it.effect(
     "a tab the member stopped reaching while its browser was reached is never cast, and a store that could not say closes as unavailable",
     () =>

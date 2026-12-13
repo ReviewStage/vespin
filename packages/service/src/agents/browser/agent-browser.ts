@@ -36,9 +36,10 @@ import {
   SANDBOX_UNREACHABLE_MESSAGE,
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { droppedPortProxy, heldPortProxy } from "../held-port-proxy.js";
 import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
-import { openPortProxy, type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
+import { type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
 import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import {
   CDP_FAILURE,
@@ -404,39 +405,46 @@ export function cdpOverProxy(
     target: SandboxRunning,
   ) => Effect.Effect<CdpLink, CdpUndialed, Scope.Scope>,
 ): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
-  return ownScope(
-    Effect.gen(function* () {
-      const target = yield* running;
+  return Effect.flatMap(Effect.zip(running, Ref.make(true)), ([first, firstTry]) =>
+    ownScope(
+      Effect.gen(function* () {
+        const target = (yield* Ref.getAndSet(firstTry, false)) ? first : yield* running;
 
-      const proxy = yield* openPortProxy(api, target).pipe(
-        Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
-        Effect.mapError((failure) => {
-          if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
+        const proxy = yield* heldPortProxy(api, target).pipe(
+          Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
+          Effect.mapError((failure) => {
+            if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
 
-          return Predicate.isTagged(failure, "SandboxUnsupported")
-            ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
-            : sandboxUnavailable();
-        }),
-      );
+            return Predicate.isTagged(failure, "SandboxUnsupported")
+              ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+              : sandboxUnavailable();
+          }),
+        );
 
-      const link = yield* dial(proxy, target).pipe(
-        Effect.catch((failure) => bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail)),
-      );
+        const link = yield* dial(proxy, target).pipe(
+          Effect.catch((failure) =>
+            Effect.andThen(
+              droppedPortProxy(target),
+              bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail),
+            ),
+          ),
+        );
 
-      return yield* cdpSessionOver(link);
-    }),
-  ).pipe(
-    Effect.retry({
-      schedule: Schedule.max([
-        Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
-        Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
-      ]),
-      while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
-    }),
-    Effect.timeoutOrElse({
-      duration: AGENT_BROWSER.BRIDGE_BOUND,
-      orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
-    }),
+        return yield* cdpSessionOver(link);
+      }),
+    ).pipe(
+      Effect.retry({
+        schedule: Schedule.max([
+          Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
+          Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
+        ]),
+        while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
+      }),
+      Effect.timeoutOrElse({
+        duration: AGENT_BROWSER.BRIDGE_BOUND,
+        orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
+      }),
+    ),
   );
 }
 
@@ -521,13 +529,10 @@ export function agentBrowserOver(
     markRecording: markRecordingIn,
     stopRecording: stopRecordingIn,
     connect: (sessionId) =>
-      Effect.andThen(
-        ensure(sessionId),
-        cdpOverProxy(
-          api,
-          Effect.map(ensured(sessionId), ({ running }) => running),
-          dialer.dial,
-        ),
+      cdpOverProxy(
+        api,
+        Effect.map(ensured(sessionId), ({ running }) => running),
+        dialer.dial,
       ),
   };
 }
