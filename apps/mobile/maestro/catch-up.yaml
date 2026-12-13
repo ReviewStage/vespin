@@ -25,9 +25,10 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Open thread"
     timeout: 10000
-- assertVisible: "Open task"
-- assertVisible: "Later"
+- assertNotVisible: "Open task"
+- assertVisible: "Copy link"
 - assertVisible: "Mark as read"
+- assertVisible: "Later"
 - takeScreenshot: catch-up-pill-menu
 - tapOn: "Later"
 - extendedWaitUntil:

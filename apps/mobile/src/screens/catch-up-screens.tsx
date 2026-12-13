@@ -23,10 +23,10 @@ import { holderName, INBOX_READ_MARK, isUnread, knownAsk } from "@repo/features/
 import { INBOX_ASK, INBOX_REPLY, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import type { LaterSubject } from "@repo/features/later-wire";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
-import { PATH_OPENS } from "@repo/features/words";
 import { selectAccountId } from "@repo/host/app-state-reads";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AskNote,
   type BarMenu,
@@ -49,7 +49,6 @@ import {
   SwipeCard,
   type SwipeCardHandle,
   type SwipeSide,
-  taskLead,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -68,6 +67,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
@@ -129,6 +129,7 @@ function DeckThreadCard({
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const inboxActs = useInboxActs();
+  const keeping = useKeeping();
   const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
   const [own, setOwn] = useState(false);
   const [told, setTold] = useState(false);
@@ -284,28 +285,27 @@ function DeckThreadCard({
       {
         items: [
           { label: CATCH_UP_WORDS.OPEN_THREAD, symbol: GLYPH.THREAD, onPress: openThread },
-          ...(task === undefined
-            ? []
-            : [
-                {
-                  label: PATH_OPENS.TASK,
-                  ...taskLead(task.status),
-                  onPress: () =>
-                    router.push(
-                      onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.TASK, taskId: task.id })),
-                    ),
-                },
-              ]),
+          {
+            label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
+            symbol: GLYPH.LINK,
+            onPress: () =>
+              keeping.copyWords(
+                linkOf(
+                  { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+                  thread.workspaceStep,
+                ),
+              ),
+          },
         ],
       },
       {
         items: [
-          laterMenu,
           {
             label: unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
             symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
             onPress: () => inboxActs.mark(inboxRowOf(item), !unread),
           },
+          laterMenu,
           ...(doing
             ? [{ label: ASK_PRESS.NOT_DONE, symbol: GLYPH.UNDO, onPress: sendNotDone }]
             : []),

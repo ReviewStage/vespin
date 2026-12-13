@@ -1662,6 +1662,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
     foot,
     ...drawing
   } = props;
+
   const reduceMotion = useReduceMotion();
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
