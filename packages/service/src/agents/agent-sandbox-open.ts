@@ -2,6 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import {
+  agentSandboxStillDeletePending,
+  recordAgentSandboxDeleted,
+  recordAgentSandboxPutAway,
+} from "@repo/database/models/agent-sandboxes";
+import {
   adoptedSessionSandbox,
   agentStartSnapshotOf,
   forgetAgentStartSnapshot,
@@ -11,6 +16,7 @@ import {
   recordSessionSnapshot,
   type SandboxHome,
   type SessionSandboxAsk,
+  type SessionSnapshotRecord,
   sessionAgentOf,
   sessionSandboxOf,
   settledSessionSandbox,
@@ -63,7 +69,12 @@ import {
   sessionPlacedSandbox,
 } from "./sandbox-placement.js";
 import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
-import { recordedSandboxOpen, recordedSandboxReplaced, recordedSandboxUse } from "./sandbox-use.js";
+import {
+  recordedSandboxOpen,
+  recordedSandboxReplaced,
+  recordedSandboxReplacedUndeleted,
+  recordedSandboxUse,
+} from "./sandbox-use.js";
 
 const SANDBOX_NAME = "agent-sandbox-";
 
@@ -102,6 +113,8 @@ const PROVIDER_ID_LIKE_LABEL =
 const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
 
 const SAVED_SANDBOX_FORKED_WITHIN = Duration.days(29);
+
+const SAVED_RECORD_RETRY = { FIRST: Duration.millis(200), TIMES: 4 } as const;
 
 const OWN_DRIVE_KEPT = "/var/tmp/vespin-workspace-kept";
 
@@ -464,20 +477,6 @@ export interface OpenedAgentSandbox {
   readonly replaced: string | undefined;
 }
 
-const replacedDeleted = (api: SandboxService, replaced: string) => {
-  const id = providerIdOf(api, replaced);
-
-  return id === undefined
-    ? Effect.void
-    : api
-        .delete(id)
-        .pipe(
-          Effect.catch((failure) =>
-            Effect.logWarning(`a replaced sandbox was not deleted: ${failure.message}`),
-          ),
-        );
-};
-
 const createdRecorded = (agentId: string, sandboxName: string) =>
   Effect.gen(function* () {
     yield* recordAgentSandboxOwner(sandboxName, agentId, yield* DateTime.nowAsDate).pipe(
@@ -504,8 +503,24 @@ const settledOpened = <A, E, R>(
       Effect.map(open(instanceId, instanceId), (opened) => ({ opened, replaced: undefined })),
   );
 
-const replacedForgotten = (api: SandboxService, replaced: string) =>
-  Effect.andThen(replacedDeleted(api, replaced), recordedSandboxReplaced(replaced));
+const replacedForgotten = (api: SandboxService, replaced: string) => {
+  const id = providerIdOf(api, replaced);
+
+  return id === undefined
+    ? recordedSandboxReplaced(replaced)
+    : api.delete(id).pipe(
+        Effect.matchEffect({
+          onSuccess: () => recordedSandboxReplaced(replaced),
+          onFailure: (failure) =>
+            Effect.andThen(
+              Effect.logWarning(
+                `a replaced sandbox was not deleted and waits on the sweep: ${failure.message}`,
+              ),
+              recordedSandboxReplacedUndeleted(replaced),
+            ),
+        }),
+      );
+};
 
 const providerAnswered = (api: SandboxService, got: SandboxGotOrCreated) => {
   const name = got.sandbox.name;
@@ -754,14 +769,22 @@ export const startSnapshotReleased = (
     ),
   );
 
-const savedSnapshotRecorded = (sessionId: string, instanceId: string, snapshotId: string) =>
-  Effect.gen(function* () {
-    const at = yield* DateTime.nowAsDate;
-
-    return yield* recordSessionSnapshot(sessionId, instanceId, snapshotId, at).pipe(
-      Effect.mapError(() => new SandboxUnavailable({ detail: SAVED_SANDBOX_UNRECORDED })),
-    );
-  });
+const savedSnapshotRecorded = (
+  record: Effect.Effect<SessionSnapshotRecord, StoreFailure, DatabaseServices>,
+  savedAs: string,
+) =>
+  record.pipe(
+    Effect.retry({
+      schedule: Schedule.exponential(SAVED_RECORD_RETRY.FIRST),
+      times: SAVED_RECORD_RETRY.TIMES,
+    }),
+    Effect.tapError((failure) =>
+      Effect.logError(`a put-away's snapshot is kept unrecorded: ${failure._tag}`).pipe(
+        Effect.annotateLogs({ savedAs }),
+      ),
+    ),
+    Effect.mapError(() => new SandboxUnavailable({ detail: SAVED_SANDBOX_UNRECORDED })),
+  );
 
 const savedWorkForgotten = (sessionId: string, savedAs: string, gone: SnapshotGone) =>
   Effect.andThen(
@@ -911,6 +934,82 @@ const pausedForLater = (api: SandboxService, place: SandboxRunning) =>
     yield* api.pause(place);
   });
 
+const replacedReleased = (api: SandboxService, saved: SessionSnapshotRecord, savedAs: string) =>
+  saved.kept && saved.replaced !== undefined && saved.replaced !== savedAs
+    ? releasedSnapshot(api, saved.replaced)
+    : Effect.void;
+
+const deletedRecorded = (sandboxName: string) =>
+  recordAgentSandboxDeleted(sandboxName).pipe(
+    Effect.catch((failure) =>
+      Effect.logWarning(`a put-away's deleted sandbox was not recorded: ${failure._tag}`),
+    ),
+  );
+
+const savedBesideKeptSandbox = (
+  api: SandboxService,
+  place: SandboxRunning & { readonly session: string },
+  savedAs: string,
+  at: Date,
+) =>
+  Effect.gen(function* () {
+    yield* Effect.logInfo("a put-away kept its sandbox up: a chat beat landed during its snapshot");
+
+    const saved = yield* savedSnapshotRecorded(
+      recordSessionSnapshot(place.session, place.name, savedAs, at),
+      savedAs,
+    );
+
+    if (!saved.kept) return yield* deletedSnapshotOrLogged(api, savedAs);
+    yield* replacedReleased(api, saved, savedAs);
+  });
+
+const savedAndDeleted = (
+  api: SandboxService,
+  place: SandboxRunning & { readonly session: string },
+  agentId: string,
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      yield* restore(ownDriveMoved(api, place));
+
+      yield* restore(credentialsCleared(api, place));
+      const at = yield* DateTime.nowAsDate;
+      const savedAs = yield* api.snapshot(place);
+
+      const sandboxDeleted = yield* Effect.gen(function* () {
+        if (api.capabilities.snapshotKeepsSource && (yield* keptUpForChat(api, place))) {
+          yield* savedBesideKeptSandbox(api, place, savedAs, at);
+
+          return false;
+        }
+
+        const saved = yield* savedSnapshotRecorded(
+          recordAgentSandboxPutAway(place.session, place.name, savedAs, at),
+          savedAs,
+        );
+
+        if (!saved.kept) {
+          yield* deletedSnapshotOrLogged(api, savedAs);
+
+          return false;
+        }
+
+        const displacedReleased = Effect.andThen(
+          restore(replacedReleased(api, saved, savedAs)),
+          restore(startSnapshotReleased(api, agentId)),
+        );
+
+        yield* restore(api.delete(place.name)).pipe(Effect.ensuring(displacedReleased));
+        yield* deletedRecorded(place.name);
+
+        return true;
+      }).pipe(Effect.onError(() => credentialsUnsealed(api, place)));
+
+      if (!sandboxDeleted) yield* credentialsUnsealed(api, place);
+    }),
+  );
+
 export const putAwaySandbox = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
@@ -926,52 +1025,25 @@ export const putAwaySandbox = (
 
     if ((yield* api.putAway) === PUT_AWAY.PAUSE) return yield* pausedForLater(api, place);
 
-    yield* withSessionClaim(
-      place.session,
-      Effect.uninterruptibleMask((restore) =>
-        Effect.gen(function* () {
-          yield* restore(ownDriveMoved(api, place));
-
-          yield* restore(credentialsCleared(api, place));
-          const savedAs = yield* restore(api.snapshot(place));
-
-          const sandboxDeleted = yield* Effect.gen(function* () {
-            if (yield* keptUpForChat(api, place)) {
-              yield* Effect.logInfo(
-                "a put-away kept its sandbox up: a chat beat landed during its snapshot",
-              );
-              yield* deletedSnapshotOrLogged(api, savedAs);
-
-              return false;
-            }
-
-            const saved = yield* savedSnapshotRecorded(place.session, place.name, savedAs).pipe(
-              Effect.tapError(() => deletedSnapshotOrLogged(api, savedAs)),
-            );
-
-            if (!saved.kept) {
-              yield* deletedSnapshotOrLogged(api, savedAs);
-
-              return false;
-            }
-
-            const displaced = saved.replaced !== savedAs ? saved.replaced : undefined;
-
-            const displacedReleased = Effect.andThen(
-              displaced === undefined ? Effect.void : restore(releasedSnapshot(api, displaced)),
-              restore(startSnapshotReleased(api, recorded.agentId)),
-            );
-
-            yield* restore(api.delete(place.name)).pipe(Effect.ensuring(displacedReleased));
-
-            return true;
-          }).pipe(Effect.onError(() => credentialsUnsealed(api, place)));
-
-          if (!sandboxDeleted) yield* credentialsUnsealed(api, place);
-        }),
-      ),
-    ).pipe(Effect.mapError(sandboxErrorOfClaimed));
+    yield* withSessionClaim(place.session, savedAndDeleted(api, place, recorded.agentId)).pipe(
+      Effect.mapError(sandboxErrorOfClaimed),
+    );
   }).pipe(Effect.withSpan("web/sandboxPutAway"));
+
+export const putAwayDeleteRetried = (
+  api: SandboxService,
+  sandboxName: string,
+): Effect.Effect<boolean, SandboxError | StoreFailure, DatabaseServices> =>
+  Effect.gen(function* () {
+    if (!(yield* agentSandboxStillDeletePending(sandboxName))) return false;
+    const now = new Date(yield* Clock.currentTimeMillis);
+
+    if (yield* agentSandboxHeld(sandboxName, now)) return false;
+    yield* api.delete(sandboxName);
+    yield* recordAgentSandboxDeleted(sandboxName);
+
+    return true;
+  });
 
 export const discardedSessionForgotten = (
   api: SandboxService,

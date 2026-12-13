@@ -137,7 +137,7 @@ import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
 import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
-import { agentSandboxOf, recordedSandbox, recordedSandboxName } from "../agent-sandbox-open.js";
+import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
 import {
   type FileWordsSwap,
   missedFileSwap,
@@ -2897,22 +2897,16 @@ const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
     ),
   );
 
-const keptForChat = (
-  machine: MachineLifecycle,
-  unheld: UnheldSandbox,
-  sandboxName: string,
-  savedBefore: string | undefined,
-) =>
+const keptForChat = (machine: MachineLifecycle, unheld: UnheldSandbox, sandboxName: string) =>
   Effect.gen(function* () {
-    const savedAfter = (yield* recordedSandbox(unheld.sessionId))?.savedAs;
-
-    if (savedAfter !== savedBefore) return false;
     const now = new Date(yield* Clock.currentTimeMillis);
 
     if (!(yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]))) return false;
     const after = yield* machine.findPlace(unheld.userId, unheld.sessionId);
 
-    return Option.isSome(after) && after.value.running !== undefined;
+    return (
+      Option.isSome(after) && after.value.name === sandboxName && after.value.running !== undefined
+    );
   }).pipe(Effect.orElseSucceed(() => false));
 
 const stoppedHolding = (
@@ -2951,7 +2945,6 @@ const stoppedHolding = (
       onHostVm ? stopDeclined(sandboxName, heldBy) : Effect.void;
 
     const place = recordOf(found.value, userId, agentId);
-    const savedBefore = (yield* recordedSandbox(sessionId))?.savedAs;
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
@@ -2986,7 +2979,7 @@ const stoppedHolding = (
           ),
         ).pipe(Effect.onError(() => runnerRestored));
 
-        if (!(yield* keptForChat(machine, unheld, sandboxName, savedBefore))) return true;
+        if (!(yield* keptForChat(machine, unheld, sandboxName))) return true;
         yield* runnerRestored;
 
         return false;
