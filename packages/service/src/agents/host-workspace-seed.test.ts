@@ -5,13 +5,16 @@ import { Database } from "@repo/database/core/query";
 import {
   hostWorkspaceSeed,
   hostWorkspaceSeedFailures,
+  recordHostWorkspaceSeedFailures,
 } from "@repo/database/models/host-workspace-seeds";
+import { agentTable } from "@repo/database/schemas/agent";
 import { device } from "@repo/database/schemas/device";
-import { getTestDB, openHost } from "@repo/database/testing";
+import { getTestDB, openAgentOnOwnTask, openHost } from "@repo/database/testing";
 import { DEVICE_CAPABILITY } from "@repo/features/device-agent-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
+import { SANDBOX_PROVIDER } from "@repo/wire";
 import { eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import {
   connectWorkspaceGitHub,
@@ -23,6 +26,8 @@ import {
   openTokenMember,
 } from "../testing/github-app-fake.js";
 import {
+  HostSeedBuilds,
+  launchSeedOf,
   seedBuildClosed,
   seedBuildOpened,
   seedRoundPolled,
@@ -189,6 +194,51 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
             },
           ],
         });
+      }),
+  );
+
+  it.effect(
+    "a launch asks for its Mac's seed build again though the last build failed to copy every repository",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const userId = yield* openTokenMember();
+        const host = yield* openHost(userId);
+        const key = { userId, deviceId: host.deviceId, organizationId: host.organizationId };
+        yield* connectWorkspaceGitHub(host.organizationId, installation);
+        yield* Database.use((db) =>
+          db
+            .update(device)
+            .set({ capabilities: [DEVICE_CAPABILITY.RUNS_VMS, DEVICE_CAPABILITY.VM_SEEDS] })
+            .where(eq(device.id, host.deviceId)),
+        );
+        const agentId = yield* openAgentOnOwnTask(userId, host.organizationId);
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ sandboxProvider: SANDBOX_PROVIDER.HOST, deviceId: host.deviceId })
+            .where(eq(agentTable.id, agentId)),
+        );
+        yield* recordHostWorkspaceSeedFailures(
+          key,
+          [
+            { repository: "acme/relay", failure: "the clone timed out" },
+            { repository: "acme/monolith", failure: "the clone timed out" },
+          ],
+          new Date(yield* Clock.currentTimeMillis),
+        );
+
+        const asked: string[] = [];
+
+        const builds = Layer.succeed(HostSeedBuilds, {
+          started: (started) => Effect.sync(() => void asked.push(started.deviceId)),
+        });
+
+        yield* launchSeedOf({ id: agentId, sandboxProvider: SANDBOX_PROVIDER.HOST }).pipe(
+          Effect.provide(Layer.merge(githubReaching([installation]).layer, builds)),
+        );
+
+        expect(asked).toEqual([host.deviceId]);
       }),
   );
 });

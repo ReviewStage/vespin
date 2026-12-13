@@ -5,10 +5,7 @@ import {
   baseDriveWorkspaceOfInstallation,
   workspaceDriveOwner,
 } from "@repo/database/models/base-drive-repositories";
-import {
-  workspaceDriveFailures,
-  workspaceDriveRepositories,
-} from "@repo/database/models/workspace-drive-repositories";
+import { workspaceDriveRepositories } from "@repo/database/models/workspace-drive-repositories";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import {
   forgetWorkspaceSeed,
@@ -32,9 +29,8 @@ import {
   workspaceSandboxProvider,
 } from "./sandbox-placement.js";
 
-export const WORKSPACE_DRIVE = {
+const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
-  FAILED_LATELY: Duration.hours(24),
 } as const;
 
 export const WORKSPACE_SEED = {
@@ -251,10 +247,6 @@ export const installationDriveBuilt = (installationId: number) =>
 
 const driveMissesAny = (workspaceId: string) =>
   Effect.gen(function* () {
-    const since = new Date(
-      (yield* Clock.currentTimeMillis) - Duration.toMillis(WORKSPACE_DRIVE.FAILED_LATELY),
-    );
-
     const standing = yield* seedStanding(workspaceId);
     const home = yield* sandboxHome;
 
@@ -262,13 +254,9 @@ const driveMissesAny = (workspaceId: string) =>
       standing.fresh ? yield* workspaceDriveRepositories(workspaceId, home) : [],
     );
 
-    const failed = new Set(
-      (yield* workspaceDriveFailures(workspaceId, home, since)).map((each) => each.repository),
-    );
-
     const wanted = yield* workspaceDriveWanted(workspaceId);
 
-    return wanted.some((folder) => !held.has(folder) && !failed.has(folder));
+    return wanted.some((folder) => !held.has(folder));
   }).pipe(
     Effect.catch((failure) =>
       Effect.as(Effect.logWarning(`a workspace's seed was not compared: ${failure._tag}`), false),
