@@ -68,7 +68,7 @@ import {
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
-import { slackReactionInbound } from "./slack-reactions.js";
+import { slackManagerReactionInbound, slackReactionInbound } from "./slack-reactions.js";
 
 const SLACK_EVENTS_PATH = "/api/slack/events";
 
@@ -479,7 +479,12 @@ function inboundOf(
     };
   }
 
-  if (manager !== undefined) return slackManagerInbound(payload, retried, manager);
+  if (manager !== undefined) {
+    return (
+      slackManagerReactionInbound(payload, retried, manager, managerTeam) ??
+      slackManagerInbound(payload, retried, manager)
+    );
+  }
 
   return slackReactionInbound(payload, retried) ?? slackEventInbound(payload, retried);
 }
@@ -724,9 +729,18 @@ const managerEventsEndpoint = Effect.gen(function* () {
 
   const inbound = yield* SlackInbound;
   const retried = request.headers[SLACK_RETRY_HEADER] !== undefined && !inbound.takesRetries;
-  const message = { payload: payload ?? null, retried, manager: app.agentId };
-  yield* slackManagerInbound(message.payload, retried, app.agentId).heard;
-  yield* inbound.hand(message);
+
+  const message = {
+    payload: payload ?? null,
+    retried,
+    manager: app.agentId,
+    managerTeam: app.teamId,
+  };
+
+  const heard = inboundOf(message.payload, retried, app.agentId, app.teamId);
+  yield* heard.heard;
+
+  if (heard.work !== undefined) yield* inbound.hand(message);
 
   return hostedJsonResponse(200, {});
 });

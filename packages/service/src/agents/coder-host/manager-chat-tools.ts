@@ -27,7 +27,7 @@ import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../../core.js";
 import { logStoreFailure } from "../../http/store-failure.js";
 import { type ChatAnswer, readChatAnswers } from "../../inbox/inbox-store.js";
 import type { SlackBot } from "../../slack/slack-bot.js";
-import { editChatReplyInSlack } from "../../slack/slack-chat-mirror.js";
+import { editChatReplyInSlack, mirrorChatReactionToSlack } from "../../slack/slack-chat-mirror.js";
 import { type AgentCall, agentToolRejected, callerAgent } from "../agent-tools.js";
 import { reactionNamed } from "../reaction-emoji.js";
 import { chatAnswerWords } from "./manager-chat-line.js";
@@ -566,9 +566,20 @@ export function runReactChat(
         now: yield* DateTime.nowAsDate,
       });
 
-      return outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE
-        ? agentToolRejected(CHAT_REFUSAL.UNKNOWN(react.message_id))
-        : { status: ACTION_RESULT_STATUS.ACCEPTED };
+      if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
+        return agentToolRejected(CHAT_REFUSAL.UNKNOWN(react.message_id));
+      }
+
+      if (outcome.changed) {
+        yield* mirrorChatReactionToSlack(
+          owner.manager,
+          react.message_id,
+          reaction.name,
+          react.remove !== true,
+        );
+      }
+
+      return { status: ACTION_RESULT_STATUS.ACCEPTED };
     }).pipe(
       Effect.tapError(logStoreFailure),
       Effect.orElseSucceed(() => agentToolRejected(CHAT_REFUSAL.UNREACTED)),
