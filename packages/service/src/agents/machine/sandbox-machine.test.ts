@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -12,17 +14,26 @@ import {
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
-import type { DatabaseServices } from "@repo/database/core/query";
-import { getTestDB } from "@repo/database/testing";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
+import {
+  recordSessionSnapshot,
+  settledSessionSandbox,
+} from "@repo/database/models/agent-session-sandboxes";
+import { agentTable } from "@repo/database/schemas/agent";
+import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { SandboxRegistry } from "@repo/sandbox";
-import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
-import { Brand, Context, Effect, Redacted, Result } from "effect";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import { eq } from "drizzle-orm";
+import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import { expect } from "vitest";
+import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { NO_GITHUB } from "../../testing/github-app-fake.js";
+import { AgentImage } from "../coder-host/agent-image.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
-import { sandboxLifecycle } from "./sandbox-machine.js";
+import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
 
@@ -193,6 +204,51 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
     };
   });
 
+const SANDBOX_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
+
+const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
+
+const forkStanding = (startedFrom: string | undefined) =>
+  Effect.gen(function* () {
+    const sandboxes = memorySandbox();
+    const userId = yield* openAccount;
+    const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+    const session = `wrun_${randomUUID()}`;
+    const standing = sandboxes.stand({ name: `box_${randomUUID()}` });
+
+    yield* Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({
+          sandboxProvider: MEMORY_PROVIDER,
+          startedFrom:
+            startedFrom === undefined
+              ? null
+              : {
+                  agentId: randomUUID(),
+                  steps: 1,
+                  totalSteps: 1,
+                  snapshot: startedFrom,
+                  snapshotNamespace: "",
+                },
+        })
+        .where(eq(agentTable.id, agentId)),
+    );
+    yield* settledSessionSandbox(
+      { sessionId: session, agentId, recordedAt: RECORDED_AT },
+      SANDBOX_HOME,
+      Effect.succeed({ ...SANDBOX_HOME, instanceId: standing.name }),
+    );
+
+    const context = Context.add(
+      yield* Effect.context<DatabaseServices>(),
+      SandboxRegistry,
+      sandboxes.registry,
+    );
+
+    return { sandboxes, userId, agentId, session, standing, context };
+  });
+
 it.effect(
   "a home file renewed while another renewal removes it still lands whole and private",
   (t) =>
@@ -248,4 +304,76 @@ it.effect("a home file write clears the staging an earlier killed write left beh
     expect(Result.isSuccess(written)).toBe(true);
     expect(left).toEqual([]);
   }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect(
+  "a discarded fork that never put its sandbox away releases the snapshot it started from",
+  () =>
+    Effect.gen(function* () {
+      const startedFrom = `snap_start_${randomUUID()}`;
+      const { sandboxes, userId, session, context } = yield* forkStanding(startedFrom);
+      const lifecycle = sandboxLifecycle(context);
+      const found = yield* lifecycle.findPlace(userId, session);
+
+      assert.ok(Option.isSome(found));
+      yield* lifecycle.discard(found.value);
+
+      expect(sandboxes.state.goneSnapshots.has(startedFrom)).toBe(true);
+    }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect("a discard keeps the saved snapshot a waiting fork still starts from", () =>
+  Effect.gen(function* () {
+    const savedAs = `snap_saved_${randomUUID()}`;
+    const { sandboxes, userId, session, standing, context } = yield* forkStanding(undefined);
+    yield* recordSessionSnapshot(session, standing.name, savedAs, RECORDED_AT);
+    yield* forkStanding(savedAs);
+    const lifecycle = sandboxLifecycle(context);
+    const found = yield* lifecycle.findPlace(userId, session);
+
+    assert.ok(Option.isSome(found));
+    yield* lifecycle.discard(found.value);
+
+    expect(sandboxes.state.goneSnapshots.has(savedAs)).toBe(false);
+  }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);
+
+it.effect("a runner whose first lines die is killed rather than left running", () =>
+  Effect.gen(function* () {
+    const { sandboxes, userId, agentId, session, standing, context } =
+      yield* forkStanding(undefined);
+
+    const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+
+    const launched = yield* Effect.exit(
+      machine.launchRunner(
+        {
+          machine: AGENT_MACHINE.VERCEL,
+          session,
+          name: nameOf(standing.name),
+          running: runningOf(standing.running),
+        },
+        {
+          env: {},
+          userId,
+          agentId,
+          name: nameOf(standing.name),
+          ready: Effect.succeed("ready"),
+          mark: { firstSequence: 0 },
+          firstLines: () => Effect.die(new Error("the runner's first lines broke")),
+          abandon: () => Effect.void,
+        },
+      ),
+    );
+
+    const runners = sandboxes.state.commands.filter((each) => each.ask.command === "node");
+
+    expect(launched._tag).toBe("Failure");
+    expect(runners.length).toBe(1);
+    expect(runners.map((each) => each.exit === null)).toEqual([false]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+    ),
+  ),
 );

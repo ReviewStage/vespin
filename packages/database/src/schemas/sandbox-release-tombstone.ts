@@ -1,0 +1,22 @@
+import { sql } from "drizzle-orm";
+import { check, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { timestamptz } from "./_helpers.js";
+
+export const sandboxReleaseTombstoneTable = pgTable(
+  "sandbox_release_tombstone",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull(),
+    namespace: text("namespace").notNull().default(""),
+    instanceId: text("instance_id"),
+    snapshotId: text("snapshot_id"),
+    dueAt: timestamptz("due_at").notNull().default(sql`now() + interval '10 minutes'`),
+  },
+  (table) => [
+    index("sandbox_release_tombstone_due").on(table.namespace, table.provider, table.dueAt),
+    check(
+      "sandbox_release_tombstone_names_one",
+      sql`${table.instanceId} is not null or ${table.snapshotId} is not null`,
+    ),
+  ],
+);
