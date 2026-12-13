@@ -8,7 +8,7 @@ const WORKSPACE = REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE;
 
 const SEED = REPOSITORY_SANDBOX_CONTRACT.PATH.SEED;
 
-export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; } && chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
+export const SAFE_DIRECTORY_DECLARED = `{ git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'; }; chmod a+r "\${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"`;
 
 function foldersToAgent(root: string): readonly string[] {
   return [
