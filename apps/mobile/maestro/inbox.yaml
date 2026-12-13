@@ -51,15 +51,17 @@ env:
 - assertVisible:
     id: "picture-viewer-scrubber"
 - assertVisible:
-    id: "picture-viewer-image"
-    text: "The invite page"
+    id: "picture-viewer-scrubber-item-0"
+    selected: true
+- assertVisible: ".*· 1 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture
 - tapOn:
     id: "picture-viewer-scrubber-item-1"
 - assertVisible:
-    id: "picture-viewer-image"
-    text: "The invite settings"
+    id: "picture-viewer-scrubber-item-1"
+    selected: true
+- assertVisible: ".*· 2 of 2"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture-scrubbed
 - tapOn:
