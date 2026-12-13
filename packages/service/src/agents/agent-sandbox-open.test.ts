@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { mkdir, readlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
@@ -132,6 +133,81 @@ const mountedDrive = (root: string) =>
         })();
       },
     });
+  });
+
+const HOME_FILES = {
+  AGENT: {
+    "agent/.config/vespin/git-credential-token": "Authorization: Bearer box-fixture",
+    "agent/.config/vespin/gh-login": "ghs_login_fixture",
+    "agent/.config/vespin/github-token": "ghs_legacy_fixture",
+    "agent/.config/vespin/github.gitconfig": "[http]\n\textraheader = Authorization: Basic fixture",
+    "agent/.config/gh/hosts.yml": "github.com:\n    oauth_token: ghs_gh_fixture",
+    "agent/.gemini/antigravity-cli/antigravity-oauth-token": "agy-token-fixture",
+    "agent/.gemini/antigravity-cli/cache/acp-auth-state.json": "{}",
+  },
+  DEFAULT: {
+    "default/.agent/port-proxy/bearer": "proxy-bearer-fixture",
+    "default/.agent/port-proxy/bearer.staged-1f2e": "proxy-bearer-fixture",
+    "default/.config/vespin/git-credential-token": "Authorization: Bearer box-fixture",
+    "default/.config/gh/hosts.yml": "github.com:\n    oauth_token: ghs_gh_fixture",
+  },
+  KEPT: {
+    "agent/.config/vespin/git-credential": "helper script",
+    "agent/.gitconfig": "[user]\n\tname = Fixture",
+    "agent/work/notes.md": "kept",
+    "default/.agent/port-proxy/proxy.log": "kept",
+  },
+} as const;
+
+const GH_FAILING_LOGOUT = ["#!/bin/sh", "exit 1"].join("\n");
+
+const filesUnder = (root: string): string[] =>
+  readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)))
+    .toSorted();
+
+const credentialHomes = (root: string) =>
+  Effect.promise(async () => {
+    const homes = join(root, "homes");
+    const bin = join(root, "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "gh"), GH_FAILING_LOGOUT, { mode: 0o755 });
+
+    for (const [path, contents] of Object.entries({
+      ...HOME_FILES.AGENT,
+      ...HOME_FILES.DEFAULT,
+      ...HOME_FILES.KEPT,
+    })) {
+      await mkdir(dirname(join(homes, path)), { recursive: true });
+      await writeFile(join(homes, path), contents);
+    }
+
+    const atSnapshot: string[][] = [];
+
+    const sandboxes = memorySandbox({
+      run: (command) => {
+        const { args } = command.ask;
+        const at = args.indexOf("-c");
+
+        if (args[at + 2] !== "credentials-cleared") return undefined;
+        const home = join(homes, command.ask.command === "sudo" ? "agent" : "default");
+
+        return run("bash", args.slice(at), {
+          env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` },
+        }).then(
+          (ran) => ({ exitCode: 0, stdout: ran.stdout, stderr: ran.stderr }),
+          (failure: { code?: number }) => ({ exitCode: failure.code ?? 1, stdout: "", stderr: "" }),
+        );
+      },
+      refuse: (call) => {
+        if (call === MEMORY_CALL.SNAPSHOT) atSnapshot.push(filesUnder(homes));
+
+        return undefined;
+      },
+    });
+
+    return { sandboxes, atSnapshot };
   });
 
 const putAway = (sandboxes: MemorySandbox, sessionId: string, name: string) =>
@@ -292,6 +368,22 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
         const second = (yield* inProduction(recordedSandbox(sessionId)))?.savedAs;
         assert.ok(second !== undefined && second !== first);
         assert.deepEqual([...sandboxes.state.goneSnapshots], [first]);
+      }),
+  );
+
+  it.effect(
+    "takes its snapshot only once no credential file is left in the agent's home or the sandbox user's, and keeps every other file",
+    (t) =>
+      Effect.gen(function* () {
+        const { sessionId, agentId, name } = yield* openRecordedSandbox;
+        const root = yield* Effect.promise(() => temporaryDirectory(t, "credentials-"));
+        const { sandboxes, atSnapshot } = yield* credentialHomes(root);
+        sandboxes.stand({ name, tags: { sessionId, agentId } });
+
+        yield* putAway(sandboxes, sessionId, name);
+
+        assert.deepEqual(atSnapshot, [Object.keys(HOME_FILES.KEPT).toSorted()]);
+        assert.notEqual((yield* inProduction(recordedSandbox(sessionId)))?.savedAs, undefined);
       }),
   );
 

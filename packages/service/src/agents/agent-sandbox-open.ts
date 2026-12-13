@@ -51,6 +51,7 @@ import { afterResponse } from "../http/after-response.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
+import { credentialsCleared } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import { leftBehindAsCause } from "./sandbox-left-behind.js";
 import {
@@ -891,6 +892,7 @@ export const putAwaySandbox = (
     yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         yield* restore(ownDriveMoved(api, place));
+        yield* restore(credentialsCleared(api, place));
         const savedAs = yield* restore(api.snapshot(place));
 
         if (yield* keptUpForChat(api, place)) {

@@ -13,6 +13,7 @@ import type {
   SandboxError,
   SandboxFile,
   SandboxGetOrCreate,
+  SandboxGitCredential,
   SandboxGotOrCreated,
   SandboxIds,
   SandboxPortAuth,
@@ -29,6 +30,7 @@ export interface SandboxService {
   readonly untouchedLifetime: Duration.Duration | undefined;
   readonly capabilities: SandboxCapabilities;
   readonly portAuth: SandboxPortAuth;
+  readonly gitCredential: SandboxGitCredential;
   readonly putAway: Effect.Effect<PutAway, SandboxUnsupported>;
   readonly get: (name: string) => Effect.Effect<ListedSandbox | undefined, SandboxError>;
   readonly create: (ask: SandboxCreate) => Effect.Effect<OpenedSandbox, SandboxError>;
