@@ -126,14 +126,7 @@ import {
 } from "./comment-focus.js";
 import type { PageComments } from "./description-comments.js";
 import { useFrameKeys } from "./page-keys.js";
-import {
-  PAGE_OUTLINE_ROOM,
-  PageOutlineRail,
-  PageOutlineToggle,
-  usePageOutline,
-  usePageOutlineHidden,
-  usePageOutlineRoom,
-} from "./page-outline.js";
+import { PageOutline, usePageOutline } from "./page-outline.js";
 import {
   CommentReviewPress,
   PAGE_REVIEW_LEAD,
@@ -796,7 +789,6 @@ function PagePaneBody({
 
   const frame = useRef<HTMLIFrameElement>(null);
   const room = useRef<HTMLDivElement>(null);
-  const row = useRef<HTMLDivElement>(null);
   const pageZoom = usePageZoom(frame);
   const threads = comments?.control.threads;
   const [chosen, setChosen] = useState<number | undefined>(undefined);
@@ -851,8 +843,6 @@ function PagePaneBody({
   const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
   const commentsWidth = usePageCommentsWidth();
   const outline = usePageOutline(frame, `${page.id}@${version}@${reloads}`);
-  const outlineRoom = usePageOutlineRoom(row, commenting.column, commentsWidth.width);
-  const [outlineHidden, setOutlineHidden] = usePageOutlineHidden();
 
   const commentsEdge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,
@@ -1005,14 +995,6 @@ function PagePaneBody({
           </Button>
         </Tooltip>
       )}
-      {showingSource ? null : (
-        <PageOutlineToggle
-          outline={outline}
-          room={outlineRoom.room}
-          hidden={outlineHidden}
-          onToggleHidden={() => setOutlineHidden(!outlineHidden)}
-        />
-      )}
       {showingSource ? <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.LINES }} /> : null}
       {comments === undefined ? null : (
         <>
@@ -1078,7 +1060,7 @@ function PagePaneBody({
             bar.room,
           )
         )}
-        <div ref={row} className="page-view-row relative flex min-h-0 flex-1">
+        <div className="page-view-row relative flex min-h-0 flex-1">
           {showingSource ? (
             <PageSource
               title={page.title}
@@ -1087,52 +1069,48 @@ function PagePaneBody({
               onRetry={() => void sourceQuery.refetch()}
             />
           ) : (
-            <>
-              {outlineRoom.room === PAGE_OUTLINE_ROOM.RAIL && !outlineHidden ? (
-                <PageOutlineRail outline={outline} width={outlineRoom.width} />
-              ) : null}
-              <PageFrame
-                key={reloads}
-                title={page.title}
-                src={appPlatform().pageFrameUrl({ ...place, pageId: page.id, version })}
-                frame={frame}
-                room={room}
-                onLoaded={() => {
-                  framed.loaded();
-                  outline.loaded();
-                }}
-              >
-                {comments === undefined ? null : (
-                  <PAGE_COMMENT_LAYER
-                    starting={startingCard}
-                    control={comments.control}
-                    doors={comments.doors}
-                    page={{ id: page.id, version }}
-                    room={room}
-                    marks={framed.said.marks}
-                    selected={framed.said.selected}
-                    over={framed.said.over}
-                    picking={commenting.picking}
-                    pending={commenting.pending}
-                    open={commenting.open}
-                    floats={!commenting.column}
-                    onOpen={commenting.setOpen}
-                    onHint={setHinted}
-                    onReply={(selected) => {
-                      framed.unselect();
-                      commenting.quote(selected);
-                    }}
-                    onWholePage={commenting.wholePage}
-                    onStopPick={commenting.stopPick}
-                    onStarted={commenting.started}
-                    onCancel={commenting.dismiss}
-                    drafted={commenting.drafted}
-                    onReopen={commenting.reopen}
-                    review={reviewing}
-                  />
-                )}
-              </PageFrame>
-            </>
+            <PageFrame
+              key={reloads}
+              title={page.title}
+              src={appPlatform().pageFrameUrl({ ...place, pageId: page.id, version })}
+              frame={frame}
+              room={room}
+              onLoaded={() => {
+                framed.loaded();
+                outline.loaded();
+              }}
+            >
+              {comments === undefined ? null : (
+                <PAGE_COMMENT_LAYER
+                  starting={startingCard}
+                  control={comments.control}
+                  doors={comments.doors}
+                  page={{ id: page.id, version }}
+                  room={room}
+                  marks={framed.said.marks}
+                  selected={framed.said.selected}
+                  over={framed.said.over}
+                  picking={commenting.picking}
+                  pending={commenting.pending}
+                  open={commenting.open}
+                  floats={!commenting.column}
+                  onOpen={commenting.setOpen}
+                  onHint={setHinted}
+                  onReply={(selected) => {
+                    framed.unselect();
+                    commenting.quote(selected);
+                  }}
+                  onWholePage={commenting.wholePage}
+                  onStopPick={commenting.stopPick}
+                  onStarted={commenting.started}
+                  onCancel={commenting.dismiss}
+                  drafted={commenting.drafted}
+                  onReopen={commenting.reopen}
+                  review={reviewing}
+                />
+              )}
+              <PageOutline outline={outline} />
+            </PageFrame>
           )}
           {comments === undefined || !commenting.column ? null : (
             <aside

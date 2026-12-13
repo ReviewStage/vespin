@@ -1,4 +1,4 @@
-import { DocumentOutline, DocumentOutlineButton, type OutlineHeading, Text } from "@repo/ui";
+import { DocumentOutline, type OutlineHeading, Text } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -25,30 +25,12 @@ function DocumentOutlines(): React.JSX.Element {
   const [current, setCurrent] = useState<string | undefined>("email");
 
   return (
-    <>
-      <CatalogSection id="document-outline-margin" title="In the margin">
-        <div className="catalog-frame">
-          <DocumentOutline
-            headings={HEADINGS}
-            current={current}
-            label={LABEL}
-            fold={{ defaultOpen: true }}
-            onJump={setCurrent}
-          />
-          <Text>Jumped to {wordsOf(current)}</Text>
-        </div>
-      </CatalogSection>
-      <CatalogSection id="document-outline-button" title="Folded to a toolbar button">
-        <div className="catalog-frame">
-          <DocumentOutlineButton
-            headings={HEADINGS}
-            current={current}
-            label={LABEL}
-            onJump={setCurrent}
-          />
-        </div>
-      </CatalogSection>
-    </>
+    <CatalogSection id="document-outline-minimap" title="Minimap on the right edge">
+      <div className="catalog-frame catalog-rail">
+        <DocumentOutline headings={HEADINGS} current={current} label={LABEL} onJump={setCurrent} />
+        <Text>Jumped to {wordsOf(current)}</Text>
+      </div>
+    </CatalogSection>
   );
 }
 

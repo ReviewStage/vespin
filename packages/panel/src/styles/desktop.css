@@ -740,6 +740,7 @@ body,
 
 .desktop-document {
   --comment-gutter: var(--ui-page-inset);
+  --description-outline-room: calc(var(--ui-space-16) + 2 * var(--ui-space-8));
 
   position: relative;
 }
@@ -758,15 +759,18 @@ body,
   }
 }
 
+.desktop-document .description-document-body[data-outlined] {
+  padding-right: calc(var(--comment-gutter) + var(--description-outline-room));
+}
+
 .description-outline {
   position: absolute;
   z-index: 1;
-  top: var(--ui-page-inset);
-  left: var(--ui-space-16);
-  width: var(--description-outline-width);
-  max-height: calc(100% - 2 * var(--ui-page-inset));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  top: 0;
+  right: var(--description-outline-edge, 0);
+  bottom: 0;
+  width: var(--description-outline-room);
+  pointer-events: none;
 }
 
 .desktop-document .description-body,

@@ -3,7 +3,12 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { DocumentOutline, type OutlineHeading } from "./document-outline.js";
+import {
+  DocumentOutline,
+  minimapLinesOf,
+  type OutlineHeading,
+  outlineLinesOf,
+} from "./document-outline.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -15,8 +20,8 @@ const HEADINGS: readonly OutlineHeading[] = [
   { key: "goal", words: "Goal", level: 2 },
   { key: "approach", words: "Approach", level: 2 },
   { key: "schema", words: "Schema", level: 3 },
+  { key: "columns", words: "Columns", level: 4 },
   { key: "testing", words: "Testing", level: 2 },
-  { key: "fixtures", words: "Fixtures", level: 3 },
 ];
 
 const roots: Root[] = [];
@@ -27,7 +32,7 @@ afterEach(() => {
 });
 
 interface Drawn {
-  readonly container: HTMLElement;
+  readonly jumps: string[];
   readonly read: (current: string) => void;
 }
 
@@ -36,108 +41,162 @@ function draw(headings: readonly OutlineHeading[] = HEADINGS, first = "schema"):
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
+  const jumps: string[] = [];
 
   const render = (current: string) =>
     root.render(
-      createElement(DocumentOutline, { headings, current, label: "Sections", onJump: render }),
+      createElement(DocumentOutline, {
+        headings,
+        current,
+        label: "Outline",
+        onJump: (key: string) => jumps.push(key),
+      }),
     );
 
   act(() => render(first));
 
-  return { container, read: (current) => act(() => render(current)) };
+  return { jumps, read: (current) => act(() => render(current)) };
 }
 
-function depthOf(row: Element): number {
-  let depth = -1;
+function minimap(): HTMLButtonElement {
+  const found = document.querySelector<HTMLButtonElement>('button[aria-label="Outline"]');
 
-  for (let at: Element | null = row; at !== null; at = at.parentElement) {
-    if (at.tagName === "OL") depth += 1;
-  }
+  if (found === null) throw new Error("no minimap");
 
-  return depth;
+  return found;
 }
 
-function rows(container: HTMLElement): readonly string[] {
-  return [...container.querySelectorAll("li button:not([aria-expanded])")].map(
-    (row) =>
-      `${"  ".repeat(depthOf(row))}${row.getAttribute("aria-current") === "location" ? "*" : ""}${row.textContent}`,
+function ticks(): readonly string[] {
+  return [...minimap().querySelectorAll("span")].map(
+    (tick) => `${tick.dataset.depth}${tick.hasAttribute("data-current") ? "*" : ""}`,
   );
 }
 
-function press(container: HTMLElement, words: string): void {
-  const row = [...container.querySelectorAll("button")].find((each) => each.textContent === words);
-  act(() => row?.click());
+function rows(): readonly HTMLButtonElement[] {
+  return [...document.querySelectorAll<HTMLButtonElement>("nav li button")];
 }
 
-test("opens only the section holding the current heading, following a jump", () => {
-  const { container } = draw();
+function rowWords(): readonly string[] {
+  return rows().map(
+    (row) =>
+      `${row.style.getPropertyValue("--ui-outline-depth")}${row.getAttribute("aria-current") === "location" ? "*" : ""}${row.textContent}`,
+  );
+}
 
-  expect(rows(container)).toEqual(["Goal", "Approach", "  *Schema", "Testing"]);
+async function settle(): Promise<void> {
+  await act(async () => undefined);
+}
 
-  press(container, "Testing");
+function key(target: Element | null, name: string): void {
+  act(() => {
+    target?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+  });
+}
 
-  expect(rows(container)).toEqual(["Goal", "Approach", "*Testing", "  Fixtures"]);
+async function openByPress(): Promise<void> {
+  act(() => minimap().click());
+  await settle();
+}
+
+test("draws one tick per heading, shortening by depth and inking the current one", () => {
+  const { read } = draw();
+
+  expect(ticks()).toEqual(["0", "0", "1*", "2", "0"]);
+
+  read("testing");
+
+  expect(ticks()).toEqual(["0", "0", "1", "2", "0*"]);
+});
+
+test("draws nothing for a document without headings", () => {
+  draw([]);
+
+  expect(document.querySelector('button[aria-label="Outline"]')).toBeNull();
 });
 
 test.each([
   {
-    name: "an H1 mid-document takes the H2s and H3s after it",
+    name: "an H1 mid-document takes the H2s after it",
     headings: [
       { key: "goal", words: "Goal", level: 2 },
       { key: "part", words: "Part two", level: 1 },
       { key: "approach", words: "Approach", level: 2 },
-      { key: "schema", words: "Schema", level: 3 },
     ],
-    current: "schema",
-    drawn: ["Goal", "Part two", "  Approach", "    *Schema"],
+    depths: [0, 0, 1],
   },
   {
-    name: "H4 and smaller nest one step under the nearest higher heading",
+    name: "a skipped level nests one step under the nearest higher heading",
     headings: [
       { key: "approach", words: "Approach", level: 2 },
       { key: "schema", words: "Schema", level: 4 },
-      { key: "columns", words: "Columns", level: 5 },
       { key: "testing", words: "Testing", level: 2 },
     ],
-    current: "columns",
-    drawn: ["Approach", "  Schema", "    *Columns", "Testing"],
+    depths: [0, 1, 0],
   },
-])("nests by heading level: $name", ({ headings, current, drawn }) => {
-  expect(rows(draw(headings, current).container)).toEqual(drawn);
+])("nests by heading level: $name", ({ headings, depths }) => {
+  expect(outlineLinesOf(headings).map((line) => line.depth)).toEqual(depths);
 });
 
-test.each([
-  {
-    name: "a section",
-    headings: HEADINGS,
-    first: "schema",
-    fold: "Approach",
-    away: "testing",
-    drawn: ["Goal", "Approach", "  *Schema", "Testing"],
-  },
-  {
-    name: "a nested part",
-    headings: [
-      { key: "approach", words: "Approach", level: 2 },
-      { key: "schema", words: "Schema", level: 3 },
-      { key: "columns", words: "Columns", level: 4 },
-      { key: "email", words: "Email", level: 3 },
-    ],
-    first: "columns",
-    fold: "Schema",
-    away: "email",
-    drawn: ["Approach", "  Schema", "    *Columns", "  Email"],
-  },
-])(
-  "reopens $name folded by hand once the reader comes back to it",
-  ({ headings, first, fold, away, drawn }) => {
-    const { container, read } = draw(headings, first);
-    act(() =>
-      container.querySelector<HTMLElement>(`[aria-label="Hide the parts of ${fold}"]`)?.click(),
-    );
-    read(away);
-    read(first);
+test("pressing the minimap opens a card of every heading with the current one marked", async () => {
+  draw();
 
-    expect(rows(container)).toEqual(drawn);
-  },
-);
+  expect(rows()).toEqual([]);
+
+  await openByPress();
+
+  expect(rowWords()).toEqual(["0Goal", "0Approach", "1*Schema", "2Columns", "0Testing"]);
+});
+
+test("choosing a heading jumps to it and closes the card", async () => {
+  const { jumps } = draw();
+  await openByPress();
+
+  act(() =>
+    rows()
+      .find((row) => row.textContent === "Testing")
+      ?.click(),
+  );
+  await settle();
+
+  expect(jumps).toEqual(["testing"]);
+  expect(minimap().getAttribute("aria-expanded")).toBe("false");
+});
+
+test("Escape from a focused heading closes the card and hands focus back to the minimap", async () => {
+  draw();
+  act(() => minimap().focus());
+  key(minimap(), "ArrowDown");
+  await settle();
+
+  key(document.activeElement, "Escape");
+  await settle();
+
+  expect(minimap().getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(minimap());
+});
+
+test("an arrow key on the minimap opens the card on the current heading, then steps through it", async () => {
+  draw();
+  act(() => minimap().focus());
+
+  key(minimap(), "ArrowDown");
+  await settle();
+
+  expect(document.activeElement?.textContent).toBe("Schema");
+
+  key(document.activeElement, "ArrowDown");
+
+  expect(document.activeElement?.textContent).toBe("Columns");
+});
+
+test("a long outline keeps the minimap short and always keeps the current tick", () => {
+  const lines = outlineLinesOf(
+    Array.from({ length: 120 }, (_, at) => ({ key: String(at), words: `Part ${at}`, level: 2 })),
+  );
+
+  const shown = minimapLinesOf(lines, "117", 40);
+
+  expect(shown).toHaveLength(40);
+  expect(shown.map((line) => line.heading.key)).toContain("117");
+  expect(minimapLinesOf(lines.slice(0, 12), "3", 40)).toHaveLength(12);
+});
