@@ -19,6 +19,7 @@ import {
   recordSessionSnapshot,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
+import { readAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
@@ -34,6 +35,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
+import { WORKSPACE_TO_AGENT } from "./sandbox-checkout.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
@@ -223,9 +225,12 @@ const SANDBOX_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
 const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
 
-const forkStanding = (startedFrom: string | undefined) =>
+const forkStanding = (
+  startedFrom: string | undefined,
+  hooks?: Parameters<typeof memorySandbox>[0],
+) =>
   Effect.gen(function* () {
-    const sandboxes = memorySandbox();
+    const sandboxes = memorySandbox(hooks);
     const userId = yield* openAccount;
     const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
     const session = `wrun_${randomUUID()}`;
@@ -433,4 +438,42 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
     ),
   ),
+);
+
+it.effect(
+  "resuming a running sandbox that was never readied hands /workspace to the agent user",
+  () =>
+    Effect.gen(function* () {
+      const { sandboxes, userId, agentId, session, context } = yield* forkStanding(undefined, {
+        run: (command) =>
+          command.ask.command === "test" &&
+          command.ask.args[0] === "-e" &&
+          command.ask.args[1] === "/var/lib/vespin/readied"
+            ? { exitCode: 1, stdout: "", stderr: "" }
+            : undefined,
+      });
+
+      const agent = yield* readAgent(userId, agentId);
+
+      assert.ok(Option.isSome(agent));
+      const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+      const found = yield* machine.findPlace(userId, session);
+
+      assert.ok(Option.isSome(found));
+      const resumed = yield* machine.resume(found.value, agent.value);
+
+      const handovers = sandboxes.state.commands.filter(
+        (each) =>
+          each.ask.command === WORKSPACE_TO_AGENT.command &&
+          each.ask.args.join(" ") === WORKSPACE_TO_AGENT.args.join(" "),
+      );
+
+      expect(resumed.created).toBe(true);
+      expect(resumed.setUpDue).toBe(true);
+      expect(handovers.length).toBe(1);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
 );
