@@ -32,7 +32,7 @@ const styles = StyleSheet.create({
   faceHost: { flex: 1 },
 });
 
-const UNDER_BARS_EDGES = ["bottom"] as const;
+const UNDER_BARS_EDGES = ["bottom", "left", "right"] as const;
 
 export function CatchUpSlot({
   front,
