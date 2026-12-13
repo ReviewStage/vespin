@@ -150,7 +150,7 @@ export function draftPlaceTitle(
     : undefined;
 }
 
-export function draftHasPicks(draft: DraftPicksInput): boolean {
+function draftHasPicks(draft: DraftPicksInput): boolean {
   return (
     draft.choices.length > 0 ||
     draft.values.some(({ value }) => String(value).trim() !== "") ||
