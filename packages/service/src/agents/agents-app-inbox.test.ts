@@ -1804,24 +1804,42 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
   );
 
   it.effect(
-    "a second Connect card for an integration whose card is still open posts nothing, while another integration's still posts",
+    "a second Connect card for an integration whose card the same Manager still has open posts nothing, while another integration's, or one only another agent's card asks for, still posts",
     () =>
       Effect.gen(function* () {
-        const { manager, db, settings } = yield* managerOpened;
+        const { owner, task, ask, manager, db, settings } = yield* managerOpened;
         yield* settings({ action: "set", key: "linear" });
         const again = yield* settings({ action: "set", key: "linear" });
         yield* settings({ action: "set", key: "sentry" });
+        const other = (yield* startedAgent(owner, task.id, ask)).agent;
+
+        yield* db
+          .update(inboxItem)
+          .set({ agentId: other.id })
+          .where(eq(inboxItem.agentId, manager.id));
+
+        yield* settings({ action: "set", key: "linear" });
 
         const posted = yield* db
-          .select({ ask: inboxMessage.ask })
+          .select({ agentId: inboxItem.agentId, ask: inboxMessage.ask })
           .from(inboxMessage)
-          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
-          .where(eq(inboxItem.agentId, manager.id));
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId));
+
+        const keysOf = (agentId: string) =>
+          posted
+            .filter((row) => row.agentId === agentId)
+            .map(({ ask }) => (ask !== null && "key" in ask ? ask.key : null))
+            .toSorted();
 
         expect({
           again: again.status,
-          keys: posted.map(({ ask }) => (ask !== null && "key" in ask ? ask.key : null)).toSorted(),
-        }).toEqual({ again: ACTION_RESULT_STATUS.ACCEPTED, keys: ["linear", "sentry"] });
+          other: keysOf(other.id),
+          manager: keysOf(manager.id),
+        }).toEqual({
+          again: ACTION_RESULT_STATUS.ACCEPTED,
+          other: ["linear", "sentry"],
+          manager: ["linear"],
+        });
       }),
   );
 

@@ -369,7 +369,12 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
     }
 
     const open = yield* hostedStoreOrUnavailable(
-      readOpenSetupAsks(reach.userId, setting.key, reach.workspaceId),
+      readOpenSetupAsks(
+        reach.userId,
+        setting.key,
+        reach.workspaceId,
+        callerAgent(call.caller)?.id ?? null,
+      ),
     );
 
     if (open.length > 0) {
