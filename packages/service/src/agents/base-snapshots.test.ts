@@ -344,12 +344,14 @@ it.layer(getTestDB())("an agent's failed base snapshot", (it) => {
       Effect.gen(function* () {
         const sandbox = memorySandbox();
         const sent: object[] = [];
+        const messages: { readonly seenAt?: number | null }[] = [];
 
         const image = yield* queuedImageOf(
           yield* deployed(t, "failed"),
           sandbox,
-          async (_topic, _message, options) => {
+          async (_topic, message, options) => {
             sent.push(options);
+            messages.push(message);
 
             return { messageId: `message-${sent.length}` };
           },
@@ -368,17 +370,20 @@ it.layer(getTestDB())("an agent's failed base snapshot", (it) => {
           "the sandbox image could not be built: the key was revoked",
         );
         expect(sent).toHaveLength(1);
+        expect(messages[0]?.seenAt).toBe(failedAt.getTime());
 
         yield* TestClock.adjust(Duration.seconds(1));
         const retriedAt = yield* DateTime.nowAsDate;
 
-        expect(yield* claimBaseSnapshotBuild(key, retriedAt, retriedAt)).toBe(true);
+        expect(yield* claimBaseSnapshotBuild(key, retriedAt, retriedAt, failedAt)).toBe(true);
 
         yield* TestClock.adjust(Duration.seconds(1));
         yield* baseSnapshotBuildFailed(key, retriedAt, yield* DateTime.nowAsDate, "still revoked");
         yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
 
         expect(sent).toHaveLength(2);
+        expect(messages[1]?.seenAt).not.toBe(failedAt.getTime());
+        expect(yield* claimBaseSnapshotBuild(key, retriedAt, retriedAt, failedAt)).toBe(false);
         expect(sent.some((options) => "idempotencyKey" in options)).toBe(false);
       }),
   );
@@ -503,7 +508,12 @@ it.layer(getTestDB())("a base snapshot of an older provisioning", (it) => {
         assert.equal(yield* claimBaseSnapshotBuild(key, now, now), true);
         assert.equal(yield* openedSettled(second), older);
         assert.deepEqual(sent, [
-          { provider: MEMORY_PROVIDER, provisionHash: hash, vcpus: SANDBOX_SIZE.VCPUS },
+          {
+            provider: MEMORY_PROVIDER,
+            provisionHash: hash,
+            vcpus: SANDBOX_SIZE.VCPUS,
+            seenAt: null,
+          },
         ]);
       }),
   );

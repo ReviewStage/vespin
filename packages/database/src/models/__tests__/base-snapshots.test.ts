@@ -155,6 +155,33 @@ it.layer(getTestDB())("a base snapshot", (it) => {
     }),
   );
 
+  it.effect(
+    "refuses a late copy of a build request once the build it raced failed, and claims a fresh one at once",
+    () =>
+      Effect.gen(function* () {
+        const key = keyOf(randomUUID());
+        const startedAt = yield* DateTime.nowAsDate;
+        const staleBefore = new Date(startedAt.getTime() - Duration.toMillis(STALE));
+
+        expect(yield* claimBaseSnapshotBuild(key, startedAt, staleBefore, null)).toBe(true);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* baseSnapshotBuildFailed(key, startedAt, yield* DateTime.nowAsDate, "refused");
+        yield* TestClock.adjust(Duration.seconds(1));
+        const now = yield* DateTime.nowAsDate;
+        const later = new Date(now.getTime() - Duration.toMillis(STALE));
+
+        const failedAt = Option.map(yield* baseSnapshotBuildOf(key), ({ updatedAt }) => updatedAt);
+
+        expect(yield* claimBaseSnapshotBuild(key, now, later, null)).toBe(false);
+        expect(yield* claimBaseSnapshotBuild(key, now, later, startedAt)).toBe(false);
+        expect(Option.isSome(failedAt)).toBe(true);
+        expect(yield* claimBaseSnapshotBuild(key, now, later, Option.getOrThrow(failedAt))).toBe(
+          true,
+        );
+      }),
+  );
+
   it.effect("is built again at once when it expired", () =>
     Effect.gen(function* () {
       const key = keyOf(randomUUID());

@@ -103,6 +103,7 @@ const buildMessageSchema = Schema.Struct({
   provisionHash: Schema.String,
   vcpus: Schema.Number,
   provider: Schema.String,
+  seenAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 
 type BaseSnapshotMessage = typeof buildMessageSchema.Type;
@@ -147,11 +148,21 @@ function buildSandboxName(key: BaseSnapshotKey, claimedAt: Date): string {
   return `${BUILD_SANDBOX.PREFIX}${digest.slice(0, BUILD_SANDBOX.DIGEST)}`;
 }
 
-const messageOf = (key: BaseSnapshotKey): BaseSnapshotMessage => ({
+const messageOf = (key: BaseSnapshotKey, seen: Date | null): BaseSnapshotMessage => ({
   provisionHash: key.provisionHash,
   vcpus: key.vcpus,
   provider: key.provider,
+  seenAt: seen === null ? null : seen.getTime(),
 });
+
+const seenOf = (build: Option.Option<BaseSnapshotBuild>) =>
+  Option.match(build, { onNone: () => null, onSome: ({ updatedAt }) => updatedAt });
+
+const seenIn = ({ seenAt }: BaseSnapshotMessage) => {
+  if (seenAt === undefined) return undefined;
+
+  return seenAt === null ? null : new Date(seenAt);
+};
 
 const keyFor = (provision: Provision, vcpus: number | undefined) =>
   Effect.map(
@@ -301,7 +312,7 @@ const consumeBaseSnapshotBuild = (
     const key = yield* keyFor(provision, message.vcpus);
     const claimedAt = yield* DateTime.nowAsDate;
 
-    if (!(yield* claimBaseSnapshotBuild(key, claimedAt, staleBefore(claimedAt)))) {
+    if (!(yield* claimBaseSnapshotBuild(key, claimedAt, staleBefore(claimedAt), seenIn(message)))) {
       return QUEUE_ACKNOWLEDGED;
     }
 
@@ -501,7 +512,7 @@ const publishedOnceIfClaimable = (
   Effect.gen(function* () {
     if (!claimable(build, now) || (yield* Ref.getAndSet(published, true))) return;
 
-    yield* buildPublished(messageOf(key));
+    yield* buildPublished(messageOf(key, seenOf(build)));
   });
 
 const fallenBack = (
@@ -550,6 +561,17 @@ const chosenBase = (
     return yield* notReady(build, now);
   });
 
+const expiredKeyRebuilt = (key: BaseSnapshotKey) =>
+  buildOf(key).pipe(
+    Effect.matchEffect({
+      onFailure: () =>
+        Effect.logWarning(
+          "an expired base snapshot's build row could not be read; the next open publishes its build",
+        ),
+      onSuccess: (build) => buildPublished(messageOf(key, seenOf(build))),
+    }),
+  );
+
 const expiredRebuilt = (provision: Provision, snapshotId: string) =>
   Effect.gen(function* () {
     const sandbox = yield* Sandbox;
@@ -563,7 +585,7 @@ const expiredRebuilt = (provision: Provision, snapshotId: string) =>
 
     yield* Effect.forEach(
       expired,
-      (key) => buildPublished(messageOf({ ...key, provisionHash: provision.hash })),
+      (key) => expiredKeyRebuilt({ ...key, provisionHash: provision.hash }),
       { discard: true },
     );
 
