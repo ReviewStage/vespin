@@ -15,6 +15,9 @@ const EVERY_DEVICE = DEVICES.map((device) => device.name);
 
 const ALWAYS_ON = DEVICES.flatMap((device) => (device.paths || device.flows ? [] : [device.name]));
 
+const IPAD = "iPad Pro 11-inch (M5)@27.2";
+const DUO = "iPhone Duo@27.2";
+
 const simulatorsFor = (paths: readonly string[]) => {
   const run = spawnSync("bash", [SCRIPT, "--simulators"], {
     input: `${paths.join("\n")}\n`,
@@ -27,16 +30,45 @@ const simulatorsFor = (paths: readonly string[]) => {
 };
 
 describe("affected-flows.sh --simulators", () => {
+  it("lists all three devices for nightly and manual runs", () => {
+    expect(EVERY_DEVICE).toEqual([...ALWAYS_ON, DUO, IPAD]);
+  });
+
   it.each([
     {
-      change: "a flow alone",
+      change: "a general flow alone",
       paths: ["apps/mobile/maestro/person.yaml"],
-      expected: EVERY_DEVICE,
+      expected: ALWAYS_ON,
     },
     {
       change: "a flow beside app code",
       paths: ["apps/mobile/maestro/person.yaml", "apps/mobile/src/refusal-place.ts"],
       expected: ALWAYS_ON,
+    },
+    {
+      change: "a native input",
+      paths: ["apps/mobile/app.config.ts", "apps/mobile/modules/pill-field/ios/OfferList.swift"],
+      expected: ALWAYS_ON,
+    },
+    {
+      change: "an iPad-specific screen",
+      paths: ["apps/mobile/src/screens/app-sidebar.tsx"],
+      expected: [...ALWAYS_ON, IPAD],
+    },
+    {
+      change: "an iPad-specific flow",
+      paths: ["apps/mobile/maestro/ipad-sidebar.yaml"],
+      expected: [...ALWAYS_ON, IPAD],
+    },
+    {
+      change: "a Duo-specific path",
+      paths: ["packages/ui-native/src/use-side-rail.ts"],
+      expected: [...ALWAYS_ON, DUO],
+    },
+    {
+      change: "window size class logic",
+      paths: ["packages/ui-native/src/window-size-class.ts"],
+      expected: EVERY_DEVICE,
     },
   ])("picks the simulators for $change", ({ paths, expected }) => {
     expect(simulatorsFor(paths)).toEqual(expected);
