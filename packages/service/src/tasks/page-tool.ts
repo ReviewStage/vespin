@@ -1,10 +1,7 @@
 import { posix } from "node:path";
-import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import type { Agent } from "@repo/database/models/agent-store";
+import type { DatabaseServices } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
-import { workspaceOf } from "@repo/database/models/workspace-store";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
-import { LINK_DESTINATION, linkOf, mentionMarkdownLink } from "@repo/features/link-grammar";
 import { PAGE_THEME_VARIABLE, PAGE_WIDE_CLASS } from "@repo/features/page-theme";
 import {
   PAGE_BOUNDS,
@@ -17,7 +14,6 @@ import {
 import { isSecretFile } from "@repo/features/task-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
-import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import {
   ACTION_RESULT_STATUS,
   type UnparsedWireValue,
@@ -33,16 +29,10 @@ interface PageSandbox {
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
 }
 
-interface ShowPageChat {
-  readonly manager: Agent;
-  readonly clientKey: Effect.Effect<string, StoreFailure, DatabaseServices>;
-}
-
 export interface PageToolBinding {
   readonly userId: string;
   readonly home: PageOwner;
   readonly sandbox?: () => Promise<PageSandbox>;
-  readonly chat?: ShowPageChat | undefined;
 }
 
 export const SHOW_PAGE_REFUSAL = {
@@ -56,8 +46,6 @@ export const SHOW_PAGE_REFUSAL = {
     "Not shown: your workspace has no page with that id. Leave `page` out to make a new page, or name a page of your workspace.",
   NO_TASK: "Not shown: this task no longer exists.",
   NO_AGENT: "Not shown: you could not be found just now. The call may be made again.",
-  NOT_POSTED:
-    "Saved, but not posted to your chat just now. Show it again with `page` set to the id answered, to post it rather than make another page.",
   UNAVAILABLE: "Not shown: the page could not be saved just now. The call may be made again.",
 } as const;
 
@@ -120,10 +108,12 @@ export const CODER_SHOW_PAGE_TOOL = {
 
 const MANAGER_SHOW_PAGE_TOOL = {
   ...CODER_SHOW_PAGE_TOOL,
-  description: CODER_SHOW_PAGE_TOOL.description.replace(
-    "in your transcript, your task's,",
-    "in your chat, where it stands as a card that opens it,",
-  ),
+  description:
+    CODER_SHOW_PAGE_TOOL.description.replace(
+      "in your transcript, your task's,",
+      "saved on you (it posts no message of its own),",
+    ) +
+    ` Link it in \`${AGENT_TOOL.SEND_TO_USER}\` where it belongs so people can open it, or share its id with another agent via \`${AGENT_TOOL.MESSAGE_AGENT}\` (ask option \`{ page, version }\` media only accepts task-owned pages).`,
 } as const;
 
 export function showPageToolOf(manager: boolean) {
@@ -205,32 +195,6 @@ function homeNamed(home: PageOwner | null) {
   return home.kind === PAGE_OWNER.TASK ? { taskId: home.taskId } : { agentId: home.agentId };
 }
 
-function writeChatRow(
-  chat: ShowPageChat,
-  page: { readonly id: string; readonly title: string; readonly home: PageOwner },
-): Effect.Effect<Option.Option<string>, StoreFailure, DatabaseServices> {
-  return Effect.gen(function* () {
-    const { manager } = chat;
-    const workspace = yield* workspaceOf(manager.userId, manager.organizationId);
-    const slug = Option.getOrUndefined(workspace)?.slug ?? manager.organizationId;
-
-    const target = linkOf(
-      page.home.kind === PAGE_OWNER.TASK
-        ? { kind: LINK_DESTINATION.PAGE, taskId: page.home.taskId, pageId: page.id }
-        : { kind: LINK_DESTINATION.PAGE, agentId: page.home.agentId, pageId: page.id },
-      slug,
-    );
-
-    const written = yield* writeManagerSaid(manager, {
-      clientKey: yield* chat.clientKey,
-      text: mentionMarkdownLink(page.title, target),
-      attachments: [],
-    });
-
-    return written.kind === MANAGER_SAID.KEPT ? Option.some(written.id) : Option.none();
-  });
-}
-
 export function runShowPage(
   binding: PageToolBinding,
   input: UnparsedWireValue,
@@ -265,25 +229,9 @@ export function runShowPage(
     if (Option.isNone(written.value)) return showPageRejected(writeRefusal(home, page));
     const shown = written.value.value;
 
-    const answer = {
+    return {
       status: ACTION_RESULT_STATUS.ACCEPTED,
       page: { id: shown.id, version: shown.version, ...homeNamed(shown.home) },
     } satisfies WireRecord;
-
-    if (binding.chat === undefined || shown.home === null) return answer;
-
-    const row = yield* writeChatRow(binding.chat, { id: shown.id, title, home: shown.home }).pipe(
-      Effect.tapError(logStoreFailure),
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
-
-    return Option.match(row, {
-      onNone: () => ({
-        ...answer,
-        status: ACTION_RESULT_STATUS.REJECTED,
-        reason: SHOW_PAGE_REFUSAL.NOT_POSTED,
-      }),
-      onSome: (messageId) => ({ ...answer, message_id: messageId }),
-    });
   });
 }

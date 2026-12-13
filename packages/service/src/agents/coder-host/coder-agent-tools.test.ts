@@ -2695,7 +2695,7 @@ function sandboxHolding(path: string, text: string): InboxSandboxDoor {
     });
 }
 
-test("show_page from a Manager stands the page on the Manager and lands its link in the chat as a row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
+test("show_page from a Manager stands the page on the Manager with no chat row, a coding agent of the workspace reads it and revises it in place, and the coder's own page stands on its task with no chat row", async () => {
   const { workspaceId, agents } = await openWorkspaces();
   const owner = agents.caller.userId;
   const manager = await managerOn(owner, workspaceId);
@@ -2718,18 +2718,16 @@ test("show_page from a Manager stands the page on the Manager and lands its link
 
   assert.equal(shown.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(shown));
   const page = isRecord(shown.page) ? shown.page : assert.fail(JSON.stringify(shown));
-  assert.deepEqual([page.version, page.agentId, page.taskId], [1, managerId, undefined]);
+  assert.deepEqual(
+    [page.version, page.agentId, page.taskId, shown.message_id],
+    [1, managerId, undefined, undefined],
+  );
 
   const chat = await database.run(
     queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
   );
 
-  const row = chat.find((message) => message.id === shown.message_id);
-  assert.ok(row !== undefined, "the page lands in the chat as a row of its own");
-  assert.match(
-    row.text,
-    new RegExp(`^\\[@Plan\\]\\(.+/agent/${managerId}/page/${String(page.id)}\\)$`, "u"),
-  );
+  assert.deepEqual(chat, []);
 
   const read = await coder(AGENT_TOOL.READ_PAGE, { pageId: String(page.id), version: "newest" });
   assert.deepEqual(
@@ -2750,6 +2748,31 @@ test("show_page from a Manager stands the page on the Manager and lands its link
       : [],
     [page.id, 2, managerId, undefined],
   );
+
+  const managerRevised = await call(
+    AGENT_TOOL.SHOW_PAGE,
+    { title: "Plan, final", path: "plan.html", page: String(page.id) },
+    "call-manager-revise",
+    sandbox,
+  );
+
+  assert.deepEqual(
+    isRecord(managerRevised.page)
+      ? [
+          managerRevised.page.id,
+          managerRevised.page.version,
+          managerRevised.page.agentId,
+          managerRevised.message_id,
+        ]
+      : [],
+    [page.id, 3, managerId, undefined],
+  );
+
+  const chatAfterUpdate = await database.run(
+    queryManagerChat(owner, managerId, { from: { manager: true }, limit: 10 }),
+  );
+
+  assert.deepEqual(chatAfterUpdate, []);
 
   const coded = await coder(
     AGENT_TOOL.SHOW_PAGE,
