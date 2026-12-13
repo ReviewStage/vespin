@@ -160,7 +160,7 @@ function mentionLook(
   return { words: run.chip.name, ...chipLead(run.chip, markOf), heard: run.chip.heard };
 }
 
-export function pillLook(
+function pillLook(
   pill: Pill,
   reading: MarkdownReading,
   markOf?: ChipMarkOf,
