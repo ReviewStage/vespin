@@ -101,6 +101,8 @@ private let scrubberSnapSeconds: TimeInterval = 0.2
 
 private let decodedCacheBytes = 64 * 1024 * 1024
 
+private let decodedCacheCount = 8
+
 struct PictureEntry {
   let source: URL
   let place: CGRect
@@ -341,6 +343,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   private var thumbnails: [Int: UIImage] = [:]
   private var authoritative: Set<Int> = []
   private var tasks: [Int: Task<Void, Never>] = [:]
+  private var generations: [Int: Int] = [:]
   private var selectedIndex: Int
   private var suppressScrollSelection = false
   private var lastInsetWidth: CGFloat = 0
@@ -429,6 +432,8 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   func cacheThumbnail(_ image: UIImage, at index: Int) {
     guard entries.indices.contains(index), !authoritative.contains(index) else { return }
     tasks[index]?.cancel()
+    let generation = (generations[index] ?? 0) + 1
+    generations[index] = generation
     let scale = max(traitCollection.displayScale, 2)
     let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
     tasks[index] = Task.detached(priority: .utility) { [weak self] in
@@ -436,7 +441,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
       let thumb = await image.byPreparingThumbnail(ofSize: targetSize) ?? image
       guard !Task.isCancelled else { return }
       await MainActor.run {
-        guard let self else { return }
+        guard let self, self.generations[index] == generation else { return }
         self.tasks.removeValue(forKey: index)
         self.thumbnails[index] = thumb
         self.authoritative.insert(index)
@@ -472,6 +477,8 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
 
   private func loadThumbnailIfNeeded(at index: Int) {
     guard !authoritative.contains(index), tasks[index] == nil else { return }
+    let generation = (generations[index] ?? 0) + 1
+    generations[index] = generation
     let source = entries[index].source
     let scale = max(traitCollection.displayScale, 2)
     let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
@@ -483,7 +490,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
         thumb = nil
       }
       await MainActor.run {
-        guard let self else { return }
+        guard let self, self.generations[index] == generation else { return }
         self.tasks.removeValue(forKey: index)
         guard !Task.isCancelled, let thumb else { return }
         self.thumbnails[index] = thumb
@@ -565,6 +572,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   init(entries: [PictureEntry], index: Int) {
     self.entries = entries
+    decoded.countLimit = decodedCacheCount
     decoded.totalCostLimit = decodedCacheBytes
     super.init(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: pageGap])
     dataSource = self
