@@ -558,8 +558,7 @@ const CATALOG = [
   ),
   served(
     CODER_SHOW_PAGE_TOOL,
-    (admitted, input, { sandbox, standing, callKey }) =>
-      runAgentShowPage(admitted, input, sandbox, { agent: standing.agent, callKey }),
+    (admitted, input, { sandbox }) => runAgentShowPage(admitted, input, sandbox),
     {
       ...CODER_LOADED,
       variant: (_experiments, open) => showPageToolOf(open.has(TOOL_GATE.MANAGER)),
