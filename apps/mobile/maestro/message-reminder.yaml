@@ -138,11 +138,10 @@ env:
       true: ${FLOATING_TABS == 'true'}
     commands:
       - extendedWaitUntil:
-          visible: "Messages"
+          visible: "Details"
           timeout: 30000
-      - tapOn:
-          text: "Inbox.*"
-          rightOf: "Messages"
+      - tapOn: "Details"
+      - tapOn: "Inbox.*"
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000

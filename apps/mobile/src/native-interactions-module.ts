@@ -5,8 +5,15 @@ type NativeInteractionsEvents = {
   onMenuShown: (menu: { readonly ms: number }) => void;
 };
 
+export interface PickedNativeFile {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string;
+}
+
 declare class NativeInteractionsModule extends NativeModule<NativeInteractionsEvents> {
   lowerKeyboard(): Promise<boolean>;
+  pickFiles(allowMultiple: boolean): Promise<readonly PickedNativeFile[]>;
 }
 
 const nativeInteractionsModule =
@@ -14,6 +21,10 @@ const nativeInteractionsModule =
 
 export function lowerKeyboard(): void {
   void nativeInteractionsModule.lowerKeyboard();
+}
+
+export function pickFiles(allowMultiple: boolean): Promise<readonly PickedNativeFile[]> {
+  return nativeInteractionsModule.pickFiles(allowMultiple);
 }
 
 export function hearInputs(

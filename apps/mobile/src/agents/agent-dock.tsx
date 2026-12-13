@@ -1,5 +1,4 @@
 import type { ComputerApp } from "@repo/features/agent-parts";
-import { AGENT_PORTS_WORDS } from "@repo/features/agent-ports-model";
 import type { AgentPullRequest } from "@repo/features/agent-wire";
 import type { AppsInUse } from "@repo/features/apps-in-use";
 import type { AgentThreadsLine } from "@repo/features/inbox-list-model";
@@ -14,7 +13,6 @@ import {
   usePicturesView,
 } from "@repo/ui-native";
 import { type ReactNode, useState } from "react";
-import type { AgentPortsDock } from "./agent-box.js";
 import type { AgentApprovals } from "./use-agent-approvals.js";
 import type { AgentComposer } from "./use-agent-composer.js";
 
@@ -28,13 +26,10 @@ const DOCK_WORDS = {
   DENIES: "Sending a message denies it",
   INBOX_HINT: "Opens its threads in the Inbox",
   PULL_REQUEST_HINT: "Opens the pull request",
-  PORTS_HINT: "Opens its listening ports",
   QUEUE_HINT: "Shows or hides the queued messages",
   APP_HINT: "Opens its newest window",
   ON_MACHINE: " on ",
 } as const;
-
-const PORTS_CHIP_ID = "agent-ports-chip";
 
 export interface AgentThreadsDock {
   readonly line: AgentThreadsLine;
@@ -75,7 +70,6 @@ export interface AgentDockReading {
   readonly pullRequest: AgentPullRequest | undefined;
   readonly onOpenPullRequest: (url: string) => void;
   readonly apps: AppsDock | undefined;
-  readonly ports: AgentPortsDock | undefined;
   readonly onUnarchive: (() => void) | undefined;
 }
 
@@ -169,26 +163,6 @@ function placeChips({ threads, pullRequest, onOpenPullRequest }: AgentDockReadin
   return chips;
 }
 
-function portsChip({ ports }: AgentDockReading): readonly DockChip[] {
-  if (ports === undefined) return [];
-
-  const sharing =
-    ports.shared === undefined ? undefined : `${AGENT_PORTS_WORDS.SHARING} ${ports.shared}`;
-
-  return [
-    {
-      id: "ports",
-      glyph: GLYPH.PLUG,
-      words: sharing ?? AGENT_PORTS_WORDS.PORTS,
-      active: sharing !== undefined,
-      heard: sharing === undefined ? undefined : `${AGENT_PORTS_WORDS.PORTS}: ${sharing}`,
-      hint: DOCK_WORDS.PORTS_HINT,
-      testId: PORTS_CHIP_ID,
-      onPress: ports.onOpen,
-    },
-  ];
-}
-
 function queueChip(
   { composer }: AgentDockReading,
   open: boolean,
@@ -233,7 +207,6 @@ export function useAgentDock(reading: AgentDockReading): AgentDock {
     ...approvalChip(reading, heldShown, () => setHeldFolded((was) => !was)),
     ...appChips(reading.apps, view),
     ...placeChips(reading),
-    ...portsChip(reading),
     ...queueChip(reading, queueOpen, () => setQueueOpened((was) => !was)),
   ];
 

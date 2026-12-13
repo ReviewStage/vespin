@@ -654,6 +654,8 @@ export {
   SidebarColumn,
   SplitView,
   StackBarMenu,
+  type StackTitleFace,
+  StackTitleMenu,
 } from "./split-view.js";
 
 export {

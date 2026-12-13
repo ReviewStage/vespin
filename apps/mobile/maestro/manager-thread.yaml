@@ -16,6 +16,7 @@ env:
       ELEMENT: "On it. The invitations agent has its pull request open.*"
       DIRECTION: UP
       PARTIAL: "true"
+      CLEAR: "true"
 - assertVisible: "On it. The invitations agent has its pull request open.*"
 - assertVisible: "3 replies.*"
 - assertNotVisible: "Which pull request is it?"

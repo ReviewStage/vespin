@@ -20,6 +20,7 @@ env:
 - extendedWaitUntil:
     visible: "Clear the release backlog.*"
     timeout: 15000
+- tapOn: "Details"
 - tapOn: "Overview"
 - extendedWaitUntil:
     visible: "Agents(, \\d+)?"
