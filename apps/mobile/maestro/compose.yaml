@@ -65,6 +65,17 @@ env:
     file: subflows/dismiss.yaml
     env:
       POINT: "50%, 30%"
+- runFlow:
+    when:
+      notVisible:
+        id: "agent-title-menu"
+    commands:
+      - swipe:
+          start: "50%, 15%"
+          end: "50%, 85%"
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 5000
 - tapOn:
     id: "agent-title-menu"
 - assertVisible: "MCP servers"

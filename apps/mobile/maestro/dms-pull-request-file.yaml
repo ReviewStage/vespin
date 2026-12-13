@@ -18,7 +18,7 @@ env:
     env:
       ROW: "Release manager"
 - extendedWaitUntil:
-    visible: "Left before it ships.*"
+    visible: "Clear the release backlog.*"
     timeout: 15000
 - tapOn: "Details"
 - tapOn: "Overview"
