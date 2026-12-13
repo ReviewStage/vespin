@@ -1,4 +1,5 @@
 import {
+  openedBounded,
   openedToggled,
   VIEW_CHOICE_KEY,
   type ViewChoiceValue,
@@ -88,6 +89,7 @@ export interface FoldedGroups {
   toggleTask: (taskId: string) => void;
   managerOpened: (managerId: string) => boolean;
   toggleManager: (managerId: string) => void;
+  setManagersOpened: (managerIds: readonly string[]) => void;
 }
 
 const NONE: readonly never[] = [];
@@ -149,6 +151,8 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
       managerOpened: (managerId) => openedManagers.includes(managerId),
       toggleManager: (managerId) =>
         press((all) => all.openedManagers.change((held) => openedToggled(held, managerId))),
+      setManagersOpened: (managerIds) =>
+        press((all) => all.openedManagers.choose(openedBounded([...new Set(managerIds)]))),
     }),
     [press, groups, pinned, following, tasks, managers, sections, opened, openedManagers],
   );

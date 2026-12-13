@@ -655,6 +655,10 @@ function Folding(): React.JSX.Element {
               setOpen(asked);
               setHeard((all) => [...all, asked ? "unfold" : "fold"]);
             },
+            onOpenAll: (asked: boolean) => {
+              setOpen(asked);
+              setHeard((all) => [...all, asked ? "unfold all" : "fold all"]);
+            },
             label: "Child tasks of Parent",
           },
         }),
@@ -678,6 +682,22 @@ test("a row's fold is a control beside its press, saying whether its rows stand 
   key("ArrowLeft");
   expect(fold.getAttribute("aria-expanded")).toBe("false");
   expect(container.querySelector("output")?.textContent).toBe("unfold,fold");
+});
+
+test("an Option-press of a row's fold, or Option with → and ← on the row, folds every row like it rather than this one alone", () => {
+  const container = draw(createElement(Folding));
+  const fold = button(container, "Child tasks of Parent");
+  act(() => {
+    fold.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey: true }));
+  });
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  act(() => button(container, "Parent").focus());
+  key("ArrowRight", { altKey: true });
+  key("ArrowLeft", { altKey: true });
+  press(fold);
+  expect(container.querySelector("output")?.textContent).toBe(
+    "unfold all,unfold all,fold all,unfold",
+  );
 });
 
 test("a nested row is read at its level and its place among the rows under the same parent, its parent at the top level among the rows there", () => {
