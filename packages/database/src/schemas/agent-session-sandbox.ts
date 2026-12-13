@@ -23,6 +23,7 @@ export const agentSessionSandboxTable = pgTable(
   },
   (table) => [
     index("agent_session_sandbox_agent").on(table.agentId),
+    index("agent_session_sandbox_instance").on(table.instanceId),
     index("agent_session_sandbox_snapshot")
       .on(table.snapshotId)
       .where(sql`${table.snapshotId} is not null`),

@@ -8,10 +8,10 @@ import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_CHAT } from "@repo/features/agent-wire";
-import { SandboxRegistry } from "@repo/sandbox";
+import { SANDBOX_IDS, type SandboxIds, SandboxRegistry } from "@repo/sandbox";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { warmedAgent } from "./agent-lifecycle.js";
 import { deploymentSandboxLayer } from "./deployment-sandboxes.js";
@@ -29,21 +29,31 @@ const UNREACHABLE = Layer.succeed(
   HttpClient.make(() => Effect.die("a test reached the network")),
 );
 
-const watchedSandbox = (standing: string) => {
+const BLANK_CREATE = { from: { blank: true }, tags: {}, env: {} } as const;
+
+const watchedSandbox = (standing: string, ids: SandboxIds = SANDBOX_IDS.LABELED) => {
   const asked: string[] = [];
 
-  const sandbox = memorySandbox({
-    refuse: (_call, name) => {
-      asked.push(name);
+  const sandbox = memorySandbox(
+    {
+      refuse: (_call, name) => {
+        asked.push(name);
 
-      return undefined;
+        return undefined;
+      },
     },
-  });
+    { ids },
+  );
 
   sandbox.stand({ name: standing });
 
   return Object.assign(sandbox, { asked });
 };
+
+const previewSandbox = (sandbox: ReturnType<typeof watchedSandbox>) =>
+  Effect.flatMap(SandboxRegistry, (registry) => registry.cloud(registry.deploymentDefault)).pipe(
+    Effect.provide(deploymentSandboxLayer(sandbox.layer, PREVIEW)),
+  );
 
 it.layer(getTestDB())("a deployment's sandboxes", (it) => {
   it.effect.each([
@@ -98,6 +108,57 @@ it.layer(getTestDB())("a deployment's sandboxes", (it) => {
 
       const standing = { NO_COLOR: "0", GH_STACK_NO_UPDATE_NOTIFIER: "1", TOKEN: "fixture" };
       assert.deepEqual(envs, [standing, standing]);
+    }),
+  );
+
+  it.effect(
+    "a Preview neither deletes nor restores a snapshot, nor reaches a box, that it never recorded",
+    () =>
+      Effect.gen(function* () {
+        const production = watchedSandbox(PRODUCTION_SANDBOX, SANDBOX_IDS.OPAQUE);
+        const snapshotId = yield* production.service.snapshot(PRODUCTION_SANDBOX);
+        const made = production.state.made.length;
+
+        const answers = yield* Effect.flatMap(previewSandbox(production), (preview) =>
+          Effect.all(
+            [
+              preview.deleteSnapshot(snapshotId),
+              preview.create({ ...BLANK_CREATE, label: "restored", from: { snapshotId } }),
+              preview.get(PRODUCTION_SANDBOX),
+            ].map(Effect.result),
+          ),
+        );
+
+        assert.deepEqual(
+          answers.map((answer) => (Result.isFailure(answer) ? answer.failure._tag : "answered")),
+          ["answered", "SnapshotGone", "SandboxUnavailable"],
+        );
+        assert.deepEqual(production.state.goneSnapshots, new Set());
+        assert.equal(production.state.made.length, made);
+      }),
+  );
+
+  it.effect("a Preview restores and deletes what it made itself", () =>
+    Effect.gen(function* () {
+      const sandbox = watchedSandbox(PRODUCTION_SANDBOX, SANDBOX_IDS.OPAQUE);
+      const preview = yield* previewSandbox(sandbox);
+
+      const made = yield* preview.create({ ...BLANK_CREATE, label: "made" });
+      const snapshotId = yield* preview.snapshot(made.name);
+
+      const restored = yield* preview.create({
+        ...BLANK_CREATE,
+        label: "restored",
+        from: { snapshotId },
+      });
+
+      yield* preview.deleteSnapshot(snapshotId);
+      yield* preview.delete(restored.name);
+
+      assert.deepEqual(
+        { gone: sandbox.state.goneSnapshots, deleted: sandbox.state.deleted },
+        { gone: new Set([snapshotId]), deleted: [restored.name] },
+      );
     }),
   );
 

@@ -3,6 +3,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { namespacedSandbox } from "./namespaced.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
+import { SandboxUnavailable } from "./vocabulary.js";
 
 const LABEL = "agent-workspace-seed-fixture";
 
@@ -64,4 +65,38 @@ it.effect("a namespace refuses another deployment's sandbox before the provider 
     assert.deepEqual(memory.state.deleted, []);
     assert.deepEqual(memory.state.snapshots, []);
   }),
+);
+
+it.effect(
+  "a namespace that cannot record what it made deletes it rather than leave it unreachable",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      const standing = memory.stand({ name: `${NAMESPACE}standing` });
+
+      const unrecorded = namespacedSandbox(memory.service, {
+        ...previewScope,
+        records: {
+          holds: () => Effect.succeed(true),
+          record: () => Effect.fail(new SandboxUnavailable({ retryable: true })),
+        },
+      });
+
+      const failed = [
+        yield* Effect.flip(
+          unrecorded.create({ label: LABEL, from: { blank: true }, tags: {}, env: {} }),
+        ),
+        yield* Effect.flip(unrecorded.snapshot(standing.name)),
+      ];
+
+      assert.deepEqual(
+        failed.map((failure) => failure._tag),
+        ["SandboxUnavailable", "SandboxUnavailable"],
+      );
+      assert.deepEqual(memory.state.deleted, [`${NAMESPACE}${LABEL}`]);
+      assert.deepEqual(
+        memory.state.snapshots.map((snapshot) => memory.state.goneSnapshots.has(snapshot.id)),
+        [true],
+      );
+    }),
 );

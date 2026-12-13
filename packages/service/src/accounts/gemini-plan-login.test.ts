@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { agyInstallScript } from "@repo/agent-runner/agy-install";
-import { Database } from "@repo/database/core/query";
+import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { openProviderKey } from "@repo/database/models/provider-key-seal";
 import { listProviderKeyRows } from "@repo/database/models/provider-key-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -390,7 +390,10 @@ it.layer(getTestDB())("a Google AI plan's login through agy", (it) => {
       const loginId = String(started.body.loginId);
       const commands = sandbox.state.commands.length;
       const touched = sandbox.state.touched.length;
-      const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW);
+
+      const preview = deploymentSandboxLayer(sandbox.layer, PREVIEW).pipe(
+        Layer.provide(Layer.succeedContext(yield* Effect.context<DatabaseServices>())),
+      );
 
       yield* ask(owner, PATH.POLL, { loginId }, "POST", false, preview);
       yield* ask(owner, PATH.CODE, { loginId, code: CODE }, "POST", false, preview);
