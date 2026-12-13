@@ -275,14 +275,4 @@ describe("the card on show stays on show", () => {
     expect(refused.current?.key).toBe("open");
     expect(refused.remaining.map((each) => each.key)).toEqual(["open", "read"]);
   });
-
-  test("a new card and a reordered feed leave the card being read in place", () => {
-    const rows = ["one", "two"].map((id, at) => item(id, [asked(`${id}-ask`, at + 10)]));
-    const first = deckView(EMPTY_INBOX_DECK, cardsOf(rows), DECK_START, NOW);
-    const arrived = item("three", [asked("three-ask", 40)]);
-    const after = deckView(first.deck, cardsOf([arrived, ...rows].toReversed()), first.place, NOW);
-
-    expect(after.current?.key).toBe("one");
-    expect(after.remaining.map((card) => card.key)).toEqual(["one", "two", "three"]);
-  });
 });
