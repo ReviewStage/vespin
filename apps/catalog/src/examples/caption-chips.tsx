@@ -16,7 +16,7 @@ import {
   Text,
   TextButton,
 } from "@repo/ui";
-import { CornerDownRightIcon, CornerUpLeftIcon, GLYPH } from "@repo/ui/icons";
+import { CornerDownRightIcon, CornerUpLeftIcon } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
@@ -64,7 +64,6 @@ function FoldExample(): React.JSX.Element {
       onToggle={() => setOpen(!open)}
     >
       <CaptionChipsLine
-        glyph={<GLYPH.TASK />}
         subject={
           <InlineRef
             look={INLINE_REF_LOOK.PILL}
@@ -81,7 +80,6 @@ function FoldExample(): React.JSX.Element {
         }
       />
       <CaptionChipsLine
-        glyph={<GLYPH.TASK />}
         subject={
           <InlineRef
             look={INLINE_REF_LOOK.PILL}
@@ -92,7 +90,6 @@ function FoldExample(): React.JSX.Element {
         }
       />
       <CaptionChipsLine
-        glyph={<GLYPH.INBOX />}
         subject={
           <InlineRef
             look={INLINE_REF_LOOK.PILL}

@@ -1,4 +1,3 @@
-import { ENTITY_KIND, type EntityKind } from "@repo/features/entity-kind";
 import {
   LINK_DESTINATION,
   type LinkDestination,
@@ -27,7 +26,6 @@ import {
 import { CornerDownRightIcon } from "@repo/ui/icons";
 import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
@@ -86,13 +84,6 @@ function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors):
 const SHOW_LESS_WORDS = "Show less";
 const showMoreWords = (count: number): string => `Show ${count} more`;
 
-const KIND_ENTITY = {
-  [MADE_KIND.TASK]: ENTITY_KIND.PLAN,
-  [MADE_KIND.AGENT]: ENTITY_KIND.AGENT,
-  [MADE_KIND.PULL_REQUEST]: ENTITY_KIND.PULL_REQUEST,
-  [MADE_KIND.THREAD]: ENTITY_KIND.INBOX_ITEM,
-} as const satisfies Record<MadeThing["kind"], EntityKind>;
-
 function chipsOf(
   things: readonly MadeThing[],
   stepOf: WorkspaceStepOf,
@@ -121,7 +112,6 @@ function MadeLines({
       {shown.map(({ thing, follows }) => (
         <CaptionChipsLine
           key={madeThingKey(thing)}
-          glyph={<EntityGlyph kind={KIND_ENTITY[thing.kind]} />}
           subject={chipOf(thing, stepOf, doors)}
           follows={follows.length === 0 ? undefined : chipsOf(follows, stepOf, doors)}
         />
