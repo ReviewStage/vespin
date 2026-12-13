@@ -5,15 +5,16 @@ import { LINK_ORIGIN } from "@repo/features/link-home";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { failureKind } from "@repo/runtime/effect";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import type { WorkspaceExperiment } from "@repo/settings";
-import { Cause, type Context, Effect, Exit, type Layer, Schema } from "effect";
+import { Cause, Context, Effect, Exit, type Layer, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { WorkspacePlugin } from "../accounts/workspace-create.js";
 import type { AgentBrowser } from "../agents/browser/agent-browser.js";
 import { linkRuleWords } from "../agents/link-rule.js";
 import type { AgentSandbox } from "../agents/terminal/agent-sandbox.js";
 import { ACTION_RESULT_STATUS } from "../core.js";
+import { PageLinks } from "../pages/page-links.js";
 import { AdmittedMember, type AdmittedMemberValues } from "./admission.js";
 import { MEMBER_MCP_TOOLS, type MemberMcpServices, type MemberMcpToolResult } from "./tools.js";
 
@@ -35,7 +36,7 @@ export type MemberMcpRequestServices = Exclude<
 export type MemberMcpAgentSandbox = Layer.Layer<
   AgentSandbox | AgentBrowser,
   never,
-  HttpClient.HttpClient | DatabaseServices | Sandbox
+  HttpClient.HttpClient | DatabaseServices | SandboxRegistry
 >;
 
 const isRefusal = Schema.is(
@@ -93,8 +94,12 @@ export function memberMcpServer(
     capabilities: { tools: { listChanged: false } },
   });
 
+  const previewLinks = Context.get(services, PageLinks).sandbox !== undefined;
+
   for (const tool of MEMBER_MCP_TOOLS) {
     if (tool.experiment !== undefined && !experimentsOn.has(tool.experiment)) continue;
+
+    if (tool.needsPreviewLinks === true && !previewLinks) continue;
     server.registerTool(
       tool.name,
       {

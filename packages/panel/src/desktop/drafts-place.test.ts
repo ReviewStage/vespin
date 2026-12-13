@@ -376,15 +376,12 @@ async function mountDrafts(
       ),
     );
     await settleQueries();
-    await new Promise((resolve) => setTimeout(resolve, 40));
   });
 
   await act(async () => {
     for (const message of container.querySelectorAll<HTMLElement>(".ui-channel-message")) {
-      message.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      message.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     }
-
-    await new Promise((resolve) => setTimeout(resolve, 80));
   });
 
   return { container, acts, openedLinks, openedAgents, revealedMessages };
@@ -690,7 +687,6 @@ test("SentCard renders markdown and clicking a non-threaded sent card opens it",
   await act(async () => {
     buttonByLabel(container, "Sent").click();
     await settleQueries();
-    await new Promise((resolve) => setTimeout(resolve, 40));
   });
 
   const bold = container.querySelector("strong");
@@ -794,7 +790,6 @@ test("SentCard renders mention and picture chips, ask answers, attachments, and 
   await act(async () => {
     buttonByLabel(container, "Sent").click();
     await settleQueries();
-    await new Promise((resolve) => setTimeout(resolve, 60));
   });
 
   const bodies = [...container.querySelectorAll(".ui-channel-message-words")].map(
@@ -849,7 +844,6 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
   await act(async () => {
     buttonByLabel(container, "Sent").click();
     await settleQueries();
-    await new Promise((resolve) => setTimeout(resolve, 40));
   });
 
   const managerWords = [...container.querySelectorAll<HTMLElement>("p")].find(
@@ -910,7 +904,6 @@ test("clicking an unloaded Manager inbox draft opens the Manager page and thread
   await act(async () => {
     buttonByLabel(container, "Edit").click();
     await settleQueries();
-    await new Promise((resolve) => setTimeout(resolve, 40));
   });
 
   expect(openedAgents).toEqual([MANAGER_ID]);

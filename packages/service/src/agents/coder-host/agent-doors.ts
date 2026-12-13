@@ -293,7 +293,6 @@ export function runAgentShowPage(
   admitted: AdmittedConversation,
   input: UnparsedWireValue,
   sandbox: InboxSandboxDoor,
-  shower: { readonly agent: Option.Option<Agent>; readonly callKey: ShowMediaChat["clientKey"] },
 ): Effect.Effect<WireRecord, never, DatabaseServices> {
   return Effect.gen(function* () {
     const found = yield* agentHeaderOfConversation(admitted);
@@ -301,21 +300,7 @@ export function runAgentShowPage(
     if (Result.isFailure(found)) return showPageRejected(found.failure);
     const { id: agentId, taskId } = found.success;
     const home = taskId === null ? agentPageOwner(agentId) : taskPageOwner(taskId);
-
-    const ownChat = Option.filter(
-      shower.agent,
-      (agent) =>
-        agent.kind === AGENT_KIND.MANAGER &&
-        agent.id === agentId &&
-        agent.conversationId === admitted.target.conversationId,
-    );
-
-    const chat = Option.match(ownChat, {
-      onNone: () => undefined,
-      onSome: (agent) => ({ manager: agent, clientKey: shower.callKey }),
-    });
-
-    const binding = { userId: admitted.target.userId, home, sandbox, chat };
+    const binding = { userId: admitted.target.userId, home, sandbox };
 
     return yield* runShowPage(binding, input, {
       kind: PAGE_SHOWER.AGENT,

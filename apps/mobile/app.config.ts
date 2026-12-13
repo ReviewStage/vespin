@@ -386,7 +386,7 @@ const SHARE_EXTENSION_MODULE = "share-extension";
 
 const BUILD_NUMBER = process.env.VESPIN_IOS_BUILD_NUMBER ?? "1";
 
-const CAMERA_USAGE = "Vespin never uses the camera: a call with an agent is audio only.";
+const CAMERA_USAGE = "Vespin takes photos and videos you choose to attach to a message.";
 
 const MICROPHONE_USAGE =
   "Vespin uses the microphone while you talk with an agent on a call or dictate a message.";

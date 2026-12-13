@@ -10,7 +10,7 @@ import {
   NO_INBOX_WAITING,
 } from "@repo/features/inbox-list-model";
 import type { InboxSearchPlace } from "@repo/features/inbox-service-search";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import type { InboxItem, InboxMessage } from "@repo/features/inbox-wire";
 import type { Workspace } from "@repo/features/workspace-wire";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -473,4 +473,33 @@ export function useChosenInbox(
   const held = useHeldValue(store, (inbox) => (shared ? inbox : undefined));
 
   return held ?? own;
+}
+
+function itemThreadIn(
+  whole: readonly InboxGroup<InboxAnyHolder, InboxItem>[],
+  itemId: string,
+): readonly InboxMessage[] | undefined {
+  for (const group of whole) {
+    const found = group.items.find((each) => each.id === itemId);
+
+    if (found !== undefined) return found.thread;
+  }
+
+  return undefined;
+}
+
+export function useChosenInboxItemThread(
+  itemId: string | undefined,
+): readonly InboxMessage[] | undefined {
+  const store = useContext(InboxGroupsShared).chosen;
+  const shared = itemId !== undefined && store !== UNSHARED.chosen;
+  const own = useChosenInboxOf(itemId === undefined || shared ? undefined : INBOX_WHOLE, undefined);
+
+  const held = useHeldValue(store, (inbox) =>
+    shared ? itemThreadIn(inbox.whole, itemId) : undefined,
+  );
+
+  if (itemId === undefined) return undefined;
+
+  return shared ? held : itemThreadIn(own.whole, itemId);
 }

@@ -15,10 +15,10 @@ env:
     file: subflows/open-row.yaml
     env:
       ROW: "Teammate invitations"
-- assertVisible: "Agents"
 - runFlow:
     file: subflows/to-row.yaml
     env:
       ROW: "Build teammate invitations"
+- assertVisible: "Agents"
 - waitForAnimationToEnd
 - takeScreenshot: task-agent-row

@@ -338,7 +338,7 @@ env:
     env:
       ROW: "Teammate invitations"
 - assertVisible: "Created by .*"
-- assertVisible: "Agents"
+- assertVisible: "Origin"
 - waitForAnimationToEnd
 - takeScreenshot: task-overview
 - runFlow:
@@ -352,7 +352,7 @@ env:
     env:
       POINT: 50%, 30%
 - assertNotVisible: "Stop"
-- assertVisible: "Created by .*"
+- assertVisible: "Build teammate invitations"
 - runFlow:
     when:
       true: ${FLOATING_TABS != 'true'}
@@ -364,7 +364,7 @@ env:
       - waitForAnimationToEnd
       - assertVisible: "Stop"
       - takeScreenshot: task-agent-swipe
-      - tapOn: "Created by .*"
+      - tapOn: "Task relations.*"
       - waitForAnimationToEnd
 - runFlow:
     file: subflows/scroll-in.yaml

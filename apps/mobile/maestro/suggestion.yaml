@@ -1,4 +1,6 @@
 appId: dev.vespin.ios
+env:
+  FLOATING_TABS: ${FLOATING_TABS || 'false'}
 ---
 - launchApp:
     clearState: true
@@ -40,7 +42,20 @@ appId: dev.vespin.ios
     visible: ".*Add a case for negative amounts too\\..*"
     timeout: 10000
 - assertVisible: ".*List the half-cent boundary cases you tested\\..*"
-- runFlow: subflows/lower-keyboard.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS == 'true'}
+    file: subflows/lower-keyboard.yaml
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - swipe:
+          start: "50%, 25%"
+          end: "50%, 92%"
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 5000
 - runFlow:
     file: subflows/scroll-to.yaml
     env:

@@ -160,8 +160,9 @@ data with:
   the keys or plans you saved. We use our own Anthropic key to generate titles.
 - **GitHub:** to check out repositories, push branches, and open pull requests.
 - **Apple:** to deliver push notifications to the iOS app.
-- **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Neon
-  (database), PostHog (usage data and Mac and web session replays), Sentry
+- **Infrastructure providers:** Vercel (hosting, sandboxes, storage), Sail
+  and Instabox (sandboxes, for a workspace that runs its cloud agents on
+  them), Neon (database), PostHog (usage data and Mac and web session replays), Sentry
   (error monitoring and iOS session replays), Resend (email), Metronome and
   Stripe (billing), and Slack.
 - **Integrations you connect:** they receive what your agents send them.
@@ -181,7 +182,11 @@ We retain your data while your account is active. Deleting a task, agent, or
 conversation deletes its content at once, and its attachments are purged from
 storage shortly after. Sandboxes and drives are deleted shortly after an agent
 is archived, or after 7 days of inactivity; if a cleanup fails, a copy may
-remain.
+remain. Where a sandbox provider keeps snapshots, an agent's sandbox put away
+after a turn is kept as a snapshot of its disk until it expires, the agent's
+next put-away replaces it, or the agent's sandbox is deleted. A drive still
+holding an agent's checkout is kept until that checkout is moved onto its
+sandbox's disk and snapshotted, or the agent or its workspace is deleted.
 
 When you delete your account, we delete your account data and your personal
 workspaces and their content, and ask GitHub, Google, and your integrations to

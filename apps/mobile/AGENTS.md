@@ -121,17 +121,13 @@ Revyl or any other cloud device service, and never dispatch
   its runtime by an `@` after its name (`iPhone 18 Pro@27.2`), which
   `scripts/simulator-screenshots.sh` takes: on a pull request, the iPhone 18
   Pro always, the iPad Pro 11-inch (M5) only where a changed path or a flow
-  the change runs is the iPad's (split views, the sidebar, the size class
-  and layout code, `ipad-` flows), the iPhone Duo as it boots only where one
-  is the Duo's (the fold and the tab rail, `duo-` flows), and all three
-  where a native input changed (`patches/`, Swift or Objective-C, a
-  podspec, a plist, an entitlement, `app.config.ts`, `simulator-build.sh`,
-  an extension's folder, the native assets: what `fingerprint.config.js`
-  hashes) or the change is flows and subflows alone, so a flow's fix runs
-  on every simulator it may have failed on, as
-  `scripts/affected-flows.sh --simulators` reads them; by hand, all three,
-  or those its `simulators` input names. A change only the iPad or the Duo
-  draws adds its paths to that simulator's in the map. No iOS 26 lane runs
+  the change runs is the iPad's (split views, the sidebar, the window size
+  class, `ipad-` flows), and the iPhone Duo as it boots only where one is the
+  Duo's (the side rail, the window size class, `duo-` flows), as
+  `scripts/affected-flows.sh --simulators` reads them; on nightly `schedule`
+  runs and by hand, all three, or those its `simulators` input names. A change
+  only the iPad or the Duo draws adds its paths to that simulator's in the
+  map. No iOS 26 lane runs
   there: the image has no iOS 26 runtime, and the 26.5 one it downloads has
   failed its first boot, so iOS 26's launches are checked on the Mac mini. Each simulator's flows are split
   into shards of at most 8, each shard a job of its own on its own runner,

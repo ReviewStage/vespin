@@ -76,6 +76,33 @@ published.
 
 ## 0.61.1 — 2026-12-11
 
+### Drafts & sent
+
+You can now view unsent drafts and sent messages from Drafts & sent in the
+sidebar, and edit or send a draft right from its card.
+
+[#14314](https://github.com/ReviewStage/vespin/pull/14314)
+
+![The Drafts & sent view showing the Drafts and Sent tabs with two unsent draft cards for Release manager](apps/web/public/changelog/0.61.1/drafts-and-sent.png)
+
+### Quote cards for message links
+
+Pasting a link to a Vespin chat or thread message now draws a bordered quote
+card underneath, showing the author, time, source, and message.
+
+[#14298](https://github.com/ReviewStage/vespin/pull/14298)
+
+![A Release manager chat message linking Dana's note with a bordered quote card underneath showing Dana Moreno's message from Thread: Invite link expiry](apps/web/public/changelog/0.61.1/chat-quote-card.png)
+
+### Pull request edit history
+
+Press (edited) on a pull request description, comment, or review to view
+earlier versions and see what changed.
+
+[#14342](https://github.com/ReviewStage/vespin/pull/14342)
+
+![The Edit history dialog opened from a pull request description, listing four versions on the left and highlighting the added text in green on the right](apps/web/public/changelog/0.61.1/pr-edit-history.png)
+
 ### Improvements
 
 - Agents in a local VM can now reach an LLM gateway on your machine or tailnet
@@ -92,12 +119,6 @@ published.
   [#14332](https://github.com/ReviewStage/vespin/pull/14332))
 - OpenAI's GPT-6.3 Astra and GPT-6.3 Astra Fast are now available
   ([#14372](https://github.com/ReviewStage/vespin/pull/14372))
-- You can now view unsent drafts and sent messages from Drafts & sent in the sidebar
-  ([#14314](https://github.com/ReviewStage/vespin/pull/14314))
-- Links to a Vespin message now draw a quote card in chat
-  ([#14298](https://github.com/ReviewStage/vespin/pull/14298))
-- Press (edited) on a pull request description, comment, or review to see its edit history
-  ([#14342](https://github.com/ReviewStage/vespin/pull/14342))
 - Connect a Manager to Slack in one press from Settings
   ([#14303](https://github.com/ReviewStage/vespin/pull/14303),
   [#14363](https://github.com/ReviewStage/vespin/pull/14363))
@@ -173,6 +194,8 @@ can't run VMs, the agent runs in a folder as before, and Vespin says why.
 [#14206](https://github.com/ReviewStage/vespin/pull/14206),
 [#14212](https://github.com/ReviewStage/vespin/pull/14212)
 
+![Two machine cards on Settings › Workspace machines: a MacBook Pro running two acme agents in their own VMs, at 46% CPU and 58% memory, and fra-01, a Linux server running one](apps/web/public/changelog/0.61.0/agents-run-in-their-own-vm.png)
+
 ### Your own LLM gateway
 
 Anthropic and OpenAI API keys in Settings › Agents now take an optional custom
@@ -183,6 +206,8 @@ proxy, in the cloud and on your own machines.
 [#14219](https://github.com/ReviewStage/vespin/pull/14219),
 [#14220](https://github.com/ReviewStage/vespin/pull/14220),
 [#14230](https://github.com/ReviewStage/vespin/pull/14230)
+
+![Claude's API key card in Settings › Agents, its Custom base URL set to https://llm.acme.dev/anthropic and its Auth token masked](apps/web/public/changelog/0.61.0/your-own-llm-gateway.png)
 
 ### Setup cards in chat
 
@@ -199,6 +224,8 @@ it matters.
 [#14308](https://github.com/ReviewStage/vespin/pull/14308),
 [#14318](https://github.com/ReviewStage/vespin/pull/14318),
 [#14312](https://github.com/ReviewStage/vespin/pull/14312)
+
+![Dean Stratakos asks the Chief of Staff to put Thursday's release review on everyone's calendar, and its reply asks for Google Calendar with a Connect Google Calendar card right in the chat](apps/web/public/changelog/0.61.0/setup-cards-in-chat.png)
 
 ### Improvements
 

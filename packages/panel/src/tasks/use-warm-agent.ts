@@ -2,7 +2,7 @@ import { AGENT_WARM_EVERY_MS, agentWarmable, agentWarmSayer } from "@repo/featur
 import { AGENT_CHAT, type AgentChat, type AgentSummary } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { Duration, Effect, Schedule } from "effect";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { askAct, tellAct } from "../act.js";
 import { rendererFork } from "../renderer-runtime.js";
 import { usePageVisible } from "../use-page-visible.js";
@@ -21,28 +21,40 @@ export function warmableAgent(agent: AgentSummary | undefined): boolean {
   return agent !== undefined && agentWarmable(agent);
 }
 
-export function useWarmAgent(agentId: string | undefined): void {
+export function useWarmAgent(agentId: string | undefined, warmable: boolean): void {
   const visible = usePageVisible();
-  const warmId = visible ? agentId : undefined;
+  const shownId = visible ? agentId : undefined;
+  const beatId = warmable ? shownId : undefined;
+  const beaten = useRef<string | undefined>(undefined);
+
   useEffect(() => {
-    if (warmId === undefined) return undefined;
-    const hidden = () => said(warmId, AGENT_CHAT.HIDDEN);
+    if (shownId === undefined) return undefined;
+
+    const hidden = () => {
+      if (beaten.current === shownId) said(shownId, AGENT_CHAT.HIDDEN);
+    };
+
     window.addEventListener("pagehide", hidden);
 
-    const beating = rendererFork(
+    return () => {
+      window.removeEventListener("pagehide", hidden);
+      hidden();
+      beaten.current = undefined;
+    };
+  }, [shownId]);
+
+  useEffect(() => {
+    if (beatId === undefined) return undefined;
+
+    return rendererFork(
       Effect.repeat(
         Effect.sync(() => {
-          said(warmId, AGENT_CHAT.SHOWN);
-          tellAct(ACT_KIND.MAC_SHELL_MIRROR, { agentId: warmId });
+          beaten.current = beatId;
+          said(beatId, AGENT_CHAT.SHOWN);
+          tellAct(ACT_KIND.MAC_SHELL_MIRROR, { agentId: beatId });
         }),
         Schedule.spaced(WARM_EVERY),
       ).pipe(Effect.asVoid),
     );
-
-    return () => {
-      window.removeEventListener("pagehide", hidden);
-      beating();
-      hidden();
-    };
-  }, [warmId]);
+  }, [beatId]);
 }

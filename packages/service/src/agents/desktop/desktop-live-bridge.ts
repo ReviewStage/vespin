@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices } from "@repo/database/core/query";
-import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
+import type {
+  CommandAsk,
+  CommandRun,
+  SandboxRegistry,
+  SandboxRunning,
+  SandboxService,
+} from "@repo/sandbox";
 import { type Context, Effect, type Scope } from "effect";
 import { runningAgentSandbox } from "../agent-sandbox-running.js";
 import {
@@ -12,6 +18,8 @@ import {
 } from "../browser/agent-browser.js";
 import type { CdpSession } from "../browser/browser-cdp.js";
 import type { AgentImageService } from "../coder-host/agent-image.js";
+import { sessionRouteLock } from "../held-port-proxy.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { type PortProxy, proxySocket, SANDBOX_SERVICE_PORT } from "../sandbox-port-proxy.js";
 import { LINK_SANDBOX_STATE_FOLDER, SANDBOX_STATE_FOLDER } from "../sandbox-state-folder.js";
 import {
@@ -440,9 +448,8 @@ function dialDesktop(api: SandboxService, display: string) {
 }
 
 export function connectDesktopLive(
-  api: SandboxService,
   image: AgentImageService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
   desktop: SandboxDesktopService,
   sessionId: string,
 ): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
@@ -458,11 +465,21 @@ export function connectDesktopLive(
         }),
     );
 
+    const api = yield* Effect.mapError(
+      Effect.provideContext(sessionPlacedSandbox(sessionId), context),
+      () => new BrowserUnreachable({ reason: BROWSER_UNREACHABLE.SANDBOX_UNAVAILABLE }),
+    );
+
     const running = Effect.mapError(
       runningAgentSandbox(api, image, sessionId, context),
       (failure) => new BrowserUnreachable({ reason: failure.reason }),
     );
 
-    return yield* cdpOverProxy(api, running, dialDesktop(api, standing.display));
+    return yield* cdpOverProxy(
+      api,
+      running,
+      sessionRouteLock(sessionId, context),
+      dialDesktop(api, standing.display),
+    );
   });
 }

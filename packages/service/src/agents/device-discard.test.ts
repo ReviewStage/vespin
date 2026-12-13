@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "@effect/vitest";
-import { Database, type DatabaseServices } from "@repo/database/core/query";
+import { Database } from "@repo/database/core/query";
 import { archiveAgent } from "@repo/database/models/agent-store";
 import { markHostSandboxWanted, recordHostSandbox } from "@repo/database/models/host-sandboxes";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -15,8 +15,14 @@ import {
 } from "@repo/database/testing";
 import { AGENT_ARCHIVER, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
-import { SANDBOX_CALL, Sandbox, SandboxUnavailable } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
+import {
+  SANDBOX_CALL,
+  type SandboxError,
+  SandboxRegistry,
+  type SandboxService,
+  SandboxUnavailable,
+} from "@repo/sandbox";
+import { memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
@@ -31,7 +37,6 @@ import { deletedStoppedAgent } from "./agent-lifecycle.js";
 import { CODER } from "./coder-host/bounds.js";
 import { holdingRunner } from "./coder-host/runner-lease.js";
 import { accountHostVmsDeleted, hostVmsDeletedOrLogged } from "./device-discard.js";
-import { providedSandbox } from "./machine/sandbox-providers.js";
 
 const hostVmAgent = (host: { userId: string; deviceId: string; organizationId: string }, vms = 1) =>
   Effect.gen(function* () {
@@ -66,17 +71,15 @@ const hostVmAgent = (host: { userId: string; deviceId: string; organizationId: s
     };
   });
 
-const hostAndCloud = (onHost: ReturnType<typeof memorySandbox>) =>
-  Effect.gen(function* () {
-    const cloud = memorySandbox();
+const deletesFailing = (
+  service: SandboxService,
+  failed: (name: string) => Effect.Effect<never, SandboxError> | undefined,
+): SandboxService => ({ ...service, delete: (name) => failed(name) ?? service.delete(name) });
 
-    const sandbox = providedSandbox(
-      {
-        [SANDBOX_PROVIDER.VERCEL]: cloud.service,
-        [SANDBOX_PROVIDER.HOST]: hostSandboxOver(onHost.service),
-      },
-      yield* Effect.context<DatabaseServices>(),
-    );
+const hostAndCloud = (onHost: SandboxService) =>
+  Effect.sync(() => {
+    const cloud = memorySandbox();
+    const sandbox = sandboxRegistryOver(cloud.service, hostSandboxOver(onHost));
 
     return { cloud, sandbox };
   });
@@ -89,7 +92,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
   it.effect("are deleted once it is archived, and left while it stands", () =>
     Effect.gen(function* () {
       const onHost = memorySandbox();
-      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const { cloud, sandbox } = yield* hostAndCloud(onHost.service);
       const userId = yield* openAccount;
       const archived = yield* hostVmAgent(yield* openHost(userId));
       const standing = yield* hostVmAgent(yield* openHost(userId));
@@ -98,7 +101,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       yield* archiveAgent(userId, archived.id, true);
 
       yield* Effect.forEach([archived, standing], hostVmsDeletedOrLogged).pipe(
-        Effect.provideService(Sandbox, sandbox),
+        Effect.provideService(SandboxRegistry, sandbox),
       );
 
       assert.deepEqual(onHost.state.deleted, archived.vms);
@@ -110,22 +113,23 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
     Effect.gen(function* () {
       let refused: string | undefined;
 
-      const onHost = memorySandbox({
-        fail: (call, name) => {
-          if (call !== SANDBOX_CALL.DELETE || refused !== undefined) return undefined;
+      const onHost = memorySandbox();
+
+      const { sandbox } = yield* hostAndCloud(
+        deletesFailing(onHost.service, (name) => {
+          if (refused !== undefined) return undefined;
           refused = name;
 
-          return new SandboxUnavailable({ call });
-        },
-      });
+          return Effect.fail(new SandboxUnavailable({ call: SANDBOX_CALL.DELETE }));
+        }),
+      );
 
-      const { sandbox } = yield* hostAndCloud(onHost);
       const userId = yield* openAccount;
       const archived = yield* hostVmAgent(yield* openHost(userId), 2);
 
       standingOn(onHost, archived.vms);
       yield* archiveAgent(userId, archived.id, true);
-      yield* hostVmsDeletedOrLogged(archived).pipe(Effect.provideService(Sandbox, sandbox));
+      yield* hostVmsDeletedOrLogged(archived).pipe(Effect.provideService(SandboxRegistry, sandbox));
 
       assert.deepEqual(
         onHost.state.deleted,
@@ -139,7 +143,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
     () =>
       Effect.gen(function* () {
         const onHost = memorySandbox();
-        const { sandbox } = yield* hostAndCloud(onHost);
+        const { sandbox } = yield* hostAndCloud(onHost.service);
         const userId = yield* openAccount;
         const ofTask = yield* hostVmAgent(yield* openHost(userId));
 
@@ -155,7 +159,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         const after = keptAfterResponse();
 
         yield* archivedWithDoneTask(userId, ofTask.taskId, ofTask.id).pipe(
-          Effect.provideService(Sandbox, sandbox),
+          Effect.provideService(SandboxRegistry, sandbox),
           Effect.provide(after.layer),
         );
 
@@ -170,7 +174,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
   it.effect("are deleted with their account before its rows go, and another account's stay", () =>
     Effect.gen(function* () {
       const onHost = memorySandbox();
-      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const { cloud, sandbox } = yield* hostAndCloud(onHost.service);
       const leaving = yield* openAccount;
       const staying = yield* openAccount;
       const left = yield* hostVmAgent(yield* openHost(leaving), 2);
@@ -179,7 +183,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       standingOn(onHost, [...left.vms, ...kept.vms]);
 
       yield* beforeAccountDeletion(leaving).pipe(
-        Effect.provideService(Sandbox, sandbox),
+        Effect.provideService(SandboxRegistry, sandbox),
         Effect.provide(accountDeletionTestServices),
       );
 
@@ -197,17 +201,19 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
         const loose = hostSandboxOn(host, {});
         yield* recordHostSandbox(loose);
 
-        const onHost = memorySandbox({
-          fail: (call, name) =>
-            call === SANDBOX_CALL.DELETE && name === loose.name
+        const onHost = memorySandbox();
+
+        const { cloud, sandbox } = yield* hostAndCloud(
+          deletesFailing(onHost.service, (name) =>
+            name === loose.name
               ? Effect.andThen(
                   Deferred.succeed(read, undefined),
-                  Effect.fail(new SandboxUnavailable({ call })),
+                  Effect.fail(new SandboxUnavailable({ call: SANDBOX_CALL.DELETE })),
                 )
               : undefined,
-        });
+          ),
+        );
 
-        const { cloud, sandbox } = yield* hostAndCloud(onHost);
         const archived = yield* hostVmAgent(host);
         standingOn(onHost, archived.vms);
         standingOn(cloud, archived.vms);
@@ -216,7 +222,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
           archived.id,
           Effect.gen(function* () {
             const forked = yield* Effect.forkChild(
-              accountHostVmsDeleted(leaving).pipe(Effect.provideService(Sandbox, sandbox)),
+              accountHostVmsDeleted(leaving).pipe(Effect.provideService(SandboxRegistry, sandbox)),
             );
 
             yield* Deferred.await(read);
@@ -238,7 +244,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
   it.effect("are deleted when it is deleted, though it was never archived", () =>
     Effect.gen(function* () {
       const onHost = memorySandbox();
-      const { cloud, sandbox } = yield* hostAndCloud(onHost);
+      const { cloud, sandbox } = yield* hostAndCloud(onHost.service);
       const userId = yield* openAccount;
       const deleted = yield* hostVmAgent(yield* openHost(userId));
       const standing = yield* hostVmAgent(yield* openHost(userId));
@@ -246,7 +252,7 @@ it.layer(getTestDB())("an archived agent's host VMs", (it) => {
       standingOn(onHost, [...deleted.vms, ...standing.vms]);
 
       yield* deletedStoppedAgent(userId, deleted.id).pipe(
-        Effect.provideService(Sandbox, sandbox),
+        Effect.provideService(SandboxRegistry, sandbox),
         Effect.provide(fakeHttpClientLayer(() => assert.fail("a delete reaches no network"))),
       );
 

@@ -1,7 +1,20 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { SANDBOX_STATUS, Sandbox, type SandboxRunning, type SandboxService } from "@repo/sandbox";
+import {
+  isFinalRefusal,
+  isRefusedForGood,
+  SANDBOX_STATUS,
+  Sandbox,
+  type SandboxRegistry,
+  type SandboxRunning,
+  type SandboxService,
+} from "@repo/sandbox";
 import { type Context, Data, Duration, Effect, Match, Predicate, Schedule } from "effect";
-import { agentSandboxOf, openAgentSandboxPromptly, reopenedOf } from "./agent-sandbox-open.js";
+import {
+  agentSandboxOf,
+  openAgentSandboxPromptly,
+  reopenedOf,
+  snapshotTakingStands,
+} from "./agent-sandbox-open.js";
 import { AgentImage, type AgentImageService } from "./coder-host/agent-image.js";
 
 const RESUME = {
@@ -15,6 +28,7 @@ export const SANDBOX_UNREACHABLE = {
   NOT_RESUMED: "not-resumed",
   STARTING: "starting",
   SNAPSHOT_GONE: "snapshot-gone",
+  SANDBOX_REFUSED: "sandbox-refused",
 } as const;
 
 export type SandboxUnreachableReason =
@@ -27,6 +41,8 @@ export const SANDBOX_UNREACHABLE_MESSAGE = {
   [SANDBOX_UNREACHABLE.STARTING]: "the agent's sandbox is starting; try again in a minute",
   [SANDBOX_UNREACHABLE.SNAPSHOT_GONE]:
     "the agent's sandbox shut down after being idle, and its next turn starts a fresh one",
+  [SANDBOX_UNREACHABLE.SANDBOX_REFUSED]:
+    "the sandbox provider refused to open the agent's sandbox, and trying again won't help",
 } as const satisfies Record<SandboxUnreachableReason, string>;
 
 export class AgentSandboxUnreachable extends Data.TaggedError("AgentSandboxUnreachable")<{
@@ -45,7 +61,7 @@ export function runningAgentSandbox(
   api: SandboxService,
   image: AgentImageService,
   sessionId: string,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): Effect.Effect<SandboxRunning, AgentSandboxUnreachable> {
   const sandboxOf = Effect.provideContext(agentSandboxOf(api, sessionId), context);
 
@@ -70,7 +86,16 @@ export function runningAgentSandbox(
 
     if (sandbox === undefined) return yield* unreachable(SANDBOX_UNREACHABLE.NOT_OPENED);
 
-    if (sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined) {
+    const taking = snapshotTakingStands(api, sessionId).pipe(
+      Effect.provideContext(context),
+      Effect.mapError(sandboxUnavailable),
+    );
+
+    if (
+      sandbox.status === SANDBOX_STATUS.RUNNING &&
+      sandbox.running !== undefined &&
+      !(yield* taking)
+    ) {
       return { name: sandbox.name, running: sandbox.running };
     }
 
@@ -90,7 +115,8 @@ export function runningAgentSandbox(
           Predicate.isTagged(failure, "AgentSandboxUnreachable") ||
           !(
             Predicate.isTagged(failure, "SnapshotGone") ||
-            Predicate.isTagged(failure, "ImageNotReady")
+            Predicate.isTagged(failure, "ImageNotReady") ||
+            isFinalRefusal(failure)
           ),
       }),
       Effect.mapError((failure) =>
@@ -98,6 +124,7 @@ export function runningAgentSandbox(
           Match.tag("AgentSandboxUnreachable", (refused) => refused),
           Match.tag("SnapshotGone", () => unreachable(SANDBOX_UNREACHABLE.SNAPSHOT_GONE)),
           Match.tag("ImageNotReady", () => unreachable(SANDBOX_UNREACHABLE.STARTING)),
+          Match.when(isRefusedForGood, () => unreachable(SANDBOX_UNREACHABLE.SANDBOX_REFUSED)),
           Match.orElse(() => sandboxUnavailable()),
         ),
       ),

@@ -44,6 +44,7 @@ import {
   type MentionServer,
   machineCandidates,
   mentionBack,
+  mentionEmptyHidden,
   mentionGroups,
   mentionKinds,
   mentionPaths,
@@ -1343,7 +1344,7 @@ export function useMentionPicker({
       ]
     : [];
 
-  const shown = open && (rows.length > 0 || !/\s/u.test(term.trim()));
+  const shown = open && (rows.length > 0 || !mentionEmptyHidden(term));
 
   const heldKey =
     highlight !== undefined &&

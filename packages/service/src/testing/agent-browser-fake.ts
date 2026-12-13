@@ -8,13 +8,23 @@ import {
   SANDBOX_STATUS,
   type SandboxError,
   type SandboxGetOrCreate,
-  type SandboxRoute,
   type SandboxService,
   type SandboxStatus,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import { memorySandbox } from "@repo/sandbox/testing";
-import { type Cause, Effect, Layer, Option, Predicate, Queue, Ref, Schema, Stream } from "effect";
+import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import {
+  type Cause,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Queue,
+  Redacted,
+  Ref,
+  Schema,
+  Stream,
+} from "effect";
 import {
   AgentBrowser,
   BROWSER_UNREACHABLE,
@@ -32,7 +42,7 @@ import {
 } from "../agents/browser/sandbox-recorder.js";
 import type { AgentImageService } from "../agents/coder-host/agent-image.js";
 import { UPLOAD_URL_VARIABLE } from "../agents/machine/sandbox-upload.js";
-import { PORT_PROXY_SOURCE } from "../agents/sandbox-port-proxy.js";
+import { PORT_PROXY, PORT_PROXY_SOURCE, PortProxyKey } from "../agents/sandbox-port-proxy.js";
 import { fixtureAgentImage } from "./agent-image-fake.js";
 import type { MemoryBlobStore } from "./blob-store-fake.js";
 
@@ -174,7 +184,6 @@ export interface FakeSandboxScenario {
   readonly unavailable?: true;
   readonly resumeRefusal?: SandboxError;
   readonly resumeRefusals?: number;
-  readonly legacy?: true;
   readonly snapshotGone?: true;
   readonly vcpus?: number;
   readonly recording?: {
@@ -187,22 +196,29 @@ export interface FakeSandboxScenario {
 }
 
 const FAKE_SANDBOX = {
-  NAME: "eve-sbx-browser-fixture",
   RECORDED_NAME: "agent-sandbox-browser-fixture",
   RUNNING_SESSION: "sbs_running",
   RESUMED_SESSION: "sbs_resumed",
   CREATED_SESSION: "sbs_created",
-  TAGS: { sessionId: "fixture", agentId: "agent-fixture" },
 } as const;
 
 export const FAKE_IMAGE: AgentImageService = fixtureAgentImage();
 
-const FAKE_PROXY_BEARER = "fixture-port-proxy-bearer-0123456789abcdefg";
+const FAKE_PROXY_BEARER_FILE = `/home/vercel-sandbox/${PORT_PROXY.BEARER_FILE}`;
+
+export const fakePortProxyKey = Layer.succeed(
+  PortProxyKey,
+  Redacted.make("fixture-auth-secret-0123456789abcdefg"),
+);
 
 const FAKE_RECORDING_PATH = `/home/vercel-sandbox/${SANDBOX_RECORDING.VIDEO}`;
 
 export const recordedFakeSandbox = (userId: string, sessionId: string) =>
-  recordedSessionSandbox(userId, sessionId, FAKE_SANDBOX.RECORDED_NAME);
+  recordedSessionSandbox(userId, sessionId, {
+    provider: MEMORY_PROVIDER,
+    namespace: "",
+    instanceId: FAKE_SANDBOX.RECORDED_NAME,
+  });
 
 export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   const ran: { readonly sandboxSessionId: string; readonly ask: CommandAsk }[] = [];
@@ -210,9 +226,8 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
   let current: string = FAKE_SANDBOX.RUNNING_SESSION;
   let resumes = 0;
   let browserUp = false;
-  let routes: readonly SandboxRoute[] = [];
   const creates: SandboxGetOrCreate[] = [];
-  let name: string = scenario.legacy === true ? FAKE_SANDBOX.NAME : FAKE_SANDBOX.RECORDED_NAME;
+  let name: string = FAKE_SANDBOX.RECORDED_NAME;
 
   const refused = () =>
     scenario.unavailable === undefined ? undefined : Effect.fail(new SandboxUnavailable({}));
@@ -229,8 +244,6 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
     name,
     status,
     running: current,
-    tags: FAKE_SANDBOX.TAGS,
-    routes,
     ...(scenario.vcpus === undefined ? undefined : { vcpus: scenario.vcpus }),
   });
 
@@ -248,29 +261,25 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
 
   const api: SandboxService = {
     ...memorySandbox().service,
-    listTagged: (_tag, sessionId) =>
-      refused() ??
-      Effect.succeed(sessionId === scenario.sessionId && status !== undefined ? [listed()] : []),
     get: (asked) =>
       refused() ?? Effect.succeed(asked === name && status !== undefined ? listed() : undefined),
-    getOrCreate: (ask, onCreate) =>
+    getOrCreate: (ask) =>
       refused() ??
       resumeRefused() ??
       (scenario.snapshotGone === true && status !== SANDBOX_STATUS.RUNNING
-        ? Effect.promise(async () => {
+        ? Effect.sync(() => {
             creates.push(ask);
             status = SANDBOX_STATUS.RUNNING;
             current = FAKE_SANDBOX.CREATED_SESSION;
             browserUp = false;
-            await onCreate?.(listed());
 
-            return listed();
+            return { sandbox: listed(), created: true };
           })
         : Effect.andThen(
             Effect.sync(() => {
-              name = ask.name;
+              name = ask.id ?? ask.label;
             }),
-            resumed(),
+            Effect.map(resumed(), (sandbox) => ({ sandbox, created: false })),
           )),
     run: (target, ask) =>
       refused() ??
@@ -295,7 +304,7 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
         }
 
         if (ask.args.includes(PORT_PROXY_SOURCE)) {
-          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER}\n`, stderr: "" };
+          return { exitCode: 0, stdout: `${FAKE_PROXY_BEARER_FILE}\n`, stderr: "" };
         }
 
         if (ask.args.includes(RECORDER_SOURCE)) {
@@ -330,16 +339,13 @@ export function fakeSandboxApi(scenario: FakeSandboxScenario) {
 
         return { exitCode, stdout: `${stdout}\n`, stderr: "" };
       }),
-    updatePorts: (_name, ports) =>
+    writeFiles: () => refused() ?? Effect.void,
+    route: (_target, port) =>
       refused() ??
-      Effect.sync(() => {
-        routes = ports.map((port) => ({ port, url: `https://sbx-fixture-${port}.memory` }));
-
-        return routes;
-      }),
+      Effect.succeed({ port, url: `https://sbx-fixture-${port}.memory`, token: undefined }),
   };
 
-  return { api, ran, creates };
+  return { api, registry: sandboxRegistryOver(api), ran, creates };
 }
 
 export const noSandboxBrowserLayer: Layer.Layer<AgentBrowser> = Layer.succeed(AgentBrowser, {

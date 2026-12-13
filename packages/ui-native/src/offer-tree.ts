@@ -129,7 +129,7 @@ function offerTree(
     crumb:
       crumb === undefined
         ? undefined
-        : { title: crumb.name, mark: suggestionMark(crumb.glyph, undefined, look) },
+        : { title: crumb.name, mark: suggestionMark(crumb.glyph, crumb.mark, look) },
     empty: source.empty,
     chevron: offerGlyph(GLYPH.DISCLOSURE),
     back: offerGlyph(GLYPH.BACK),

@@ -25,6 +25,7 @@ import {
   samePullRequest,
 } from "@repo/features/link-grammar";
 import { formatCount } from "@repo/features/number-format";
+import { ORIGIN_ROOT, ORIGIN_WORDS } from "@repo/features/origin-trail-model";
 import { PENDING_WORD, pendingStarts, withPendingReplies } from "@repo/features/pending-review";
 import { type Chapter, chapterPaths, chapterViewed } from "@repo/features/pull-request-chapters";
 import {
@@ -119,6 +120,7 @@ import {
   MergeActRow,
   markdownShows,
   NOTICE_KIND,
+  OriginSection,
   PATH_PART,
   PullRequestHead,
   PullRequestHeadSkeleton,
@@ -144,6 +146,7 @@ import { setStringAsync } from "expo-clipboard";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useEffect, useState } from "react";
 import { useFollowedAgent, useShownAgentRead } from "../agents/use-agent.js";
+import { useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useOpenDrawnCount } from "../open-drawn.js";
 import { openInSafari, useOpenLink } from "../open-link.js";
@@ -176,6 +179,11 @@ import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentPullRequestLines } from "../tasks/task-windows.js";
+import {
+  useAgentOriginTrail,
+  useListedPullRequestOpener,
+  useOriginMessage,
+} from "../tasks/use-origin-trail.js";
 
 const MENU_WORDS = {
   MORE: "More",
@@ -205,6 +213,39 @@ const PAGE_ROW_WORDS = {
   FILES_CHANGED: "Files changed",
   COMMENT: "Comment",
 } as const;
+
+function PullRequestOriginSection({
+  openerId,
+  repository,
+  number,
+  openedAt,
+  openLink,
+}: {
+  readonly openerId: string | undefined;
+  readonly repository: string;
+  readonly number: number;
+  readonly openedAt: number | undefined;
+  readonly openLink: (href: string) => void;
+}) {
+  const listed = useListedPullRequestOpener(repository, number, openerId === undefined);
+  const held = useAgentOriginTrail(openerId ?? listed);
+  const stepOf = useWorkspaceStepOf();
+  const from = held?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? held.trail.root.from : undefined;
+  const message = useOriginMessage(from);
+
+  if (held === undefined) return null;
+
+  return (
+    <OriginSection
+      trail={held.trail}
+      workspace={stepOf(held.workspaceId)}
+      endedAt={openedAt}
+      endedWords={ORIGIN_WORDS.OPENED}
+      message={message}
+      onOpenLink={openLink}
+    />
+  );
+}
 
 function gitHubPullRequestUrl(key: PullRequestKey): string {
   return gitHubPageLink({
@@ -1297,6 +1338,13 @@ function PullRequestPage({
           />
         )}
       </ListSection>
+      <PullRequestOriginSection
+        openerId={agent?.id}
+        repository={key.repository}
+        number={key.number}
+        openedAt={pullRequest?.createdAt}
+        openLink={openLink}
+      />
       {described ? (
         <ListSection title={DESCRIPTION_WORDS} foldable>
           <WordsRow

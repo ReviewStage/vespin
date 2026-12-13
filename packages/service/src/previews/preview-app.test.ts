@@ -253,6 +253,7 @@ it.layer(getTestDB())("a shared port's preview host", (it) => {
               proxy: {
                 url: "https://sb-dev-server-down.vercel.run",
                 bearer: Redacted.make("fixture-proxy-bearer"),
+                routeToken: undefined,
               },
               port: 3000,
             }),

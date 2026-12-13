@@ -3,25 +3,18 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import { type Agent, hasRepository, readAgentByKey } from "@repo/database/models/agent-store";
 import { standingSessionsOf } from "@repo/database/models/recorded-session";
 import { redactCredentials } from "@repo/features/credential-redaction";
-import {
-  type ListedSandbox,
-  resumedRunning,
-  SANDBOX_STATUS,
-  Sandbox,
-  type SandboxRunning,
-  UP_STATUSES,
-} from "@repo/sandbox";
+import { type SandboxRegistry, scrubbedOutput, UP_STATUSES } from "@repo/sandbox";
 import { Duration, Effect, Option } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { GitHubApp } from "../../github/github-app.js";
 import {
   agentSandboxOf,
-  isPutAway,
   isRecordedSandbox,
-  savedSandboxRunning,
+  recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
 import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
 import { CODER } from "./bounds.js";
 import { agentRepositoryToken, repositoryCredentialOf } from "./checkout.js";
 
@@ -96,14 +89,8 @@ function printedCommits(
     : undefined;
 }
 
-function runningOf(sandbox: ListedSandbox): SandboxRunning | undefined {
-  return sandbox.status === SANDBOX_STATUS.RUNNING && sandbox.running !== undefined
-    ? { name: sandbox.name, running: sandbox.running }
-    : undefined;
-}
-
 function stderrTail(stderr: string): string {
-  const line = redactCredentials(stderr)
+  const line = redactCredentials(scrubbedOutput(stderr))
     .trim()
     .replace(/\s*\n\s*/gu, " / ");
 
@@ -112,7 +99,7 @@ function stderrTail(stderr: string): string {
 
 const copyIn = <R>(ask: SnapshotAsk<R>) =>
   Effect.gen(function* () {
-    const sandboxes = yield* Sandbox;
+    const sandboxes = yield* sessionPlacedSandbox(ask.sessionId);
     const sandbox = yield* agentSandboxOf(sandboxes, ask.sessionId);
 
     if (sandbox === undefined) {
@@ -123,11 +110,11 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
       return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
     }
 
-    const running =
-      runningOf(sandbox) ??
-      ((yield* isPutAway(ask.sessionId, sandbox))
-        ? yield* savedSandboxRunning(ask.sessionId, sandbox)
-        : yield* resumedRunning(sandbox.name));
+    const running = yield* recordedSandboxRunning(sandboxes, ask.sessionId, sandbox);
+
+    if (running === undefined) {
+      return { copied: false, miss: SNAPSHOT_MISS.FAILED } as const;
+    }
 
     const credential = yield* ask.credential;
 
@@ -158,7 +145,7 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
 
 export const snapshotSource = /* @__PURE__ */ Effect.fn("web/snapshotSource")(function* <R>(
   ask: SnapshotAsk<R>,
-): Effect.fn.Return<SnapshotOutcome, never, R | DatabaseServices | Sandbox> {
+): Effect.fn.Return<SnapshotOutcome, never, R | DatabaseServices | SandboxRegistry> {
   const outcome = yield* copyIn(ask).pipe(
     Effect.timeoutOption(SNAPSHOT.TIMEOUT),
     Effect.catch((failure) =>
@@ -184,7 +171,11 @@ function snapshotBranch(source: Agent, forked: boolean, idempotencyKey: string):
   return `${base}-${forked ? TAKEN_UP.FORKED : TAKEN_UP.CONTINUED}-${start}`;
 }
 
-export type SourceCopyServices = DatabaseServices | HttpClient.HttpClient | GitHubApp | Sandbox;
+export type SourceCopyServices =
+  | DatabaseServices
+  | HttpClient.HttpClient
+  | GitHubApp
+  | SandboxRegistry;
 
 export const copySourceWork = /* @__PURE__ */ Effect.fn("web/copySourceWork")(function* (
   userId: string,

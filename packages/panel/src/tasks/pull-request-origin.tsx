@@ -6,6 +6,17 @@ import {
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import {
+  ORIGIN_ROOT,
+  ORIGIN_WORDS,
+  type OriginAgent,
+  type OriginRoot,
+  type OriginTask,
+  type OriginTrail,
+  originTrailOf,
+  slackOriginOf,
+  taskOriginTrailOf,
+} from "@repo/features/origin-trail-model";
 import type { RepositoryPullRequestParams } from "@repo/features/pull-request-view";
 import { SlackThreadMark, TIME_LOOK, Time, Timeline, TimelineEntry, useMinute } from "@repo/ui";
 import { slackPersonActor } from "@repo/ui/actor-model";
@@ -24,35 +35,12 @@ import { ActorRef } from "../actor-ref.js";
 import { useAgentsPending, useTaskListCollections } from "../task-list-collections.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
-import {
-  ORIGIN_ROOT,
-  type OriginAgent,
-  type OriginRoot,
-  type OriginTask,
-  type OriginTrail,
-  originTrailOf,
-  slackOriginOf,
-  taskOriginTrailOf,
-} from "./pull-request-origin-model.js";
 import { Section } from "./pull-request-section.js";
 import { SentMessageWords } from "./skill-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useChatMessage } from "./thread-from-message.js";
 import { useOpenLink } from "./use-open-link.js";
 import { useWorkspaceStepOf } from "./workspace-step.js";
-
-const ORIGIN_WORDS = {
-  TITLE: "Origin",
-  STEPS: "How this pull request started",
-  TASK_STEPS: "How this task started",
-  FROM: "from",
-  VIA: "via",
-  WROTE_TO: "wrote to",
-  STARTED: "started",
-  IN: "in",
-  OPENED: "opened this pull request",
-  CREATED_TASK: "created this task",
-} as const;
 
 const NO_IDS: readonly string[] = [];
 

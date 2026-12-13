@@ -154,9 +154,15 @@ export * from "./repository-pin.js";
 
 export * from "./runner-line.js";
 
+export * from "./sandbox-namespace-record.js";
+
 export * from "./sandbox-owner.js";
 
+export * from "./sandbox-release-tombstone.js";
+
 export * from "./sandbox-terminal-lease.js";
+
+export * from "./session-claim.js";
 
 export * from "./slack-config-token.js";
 
@@ -203,6 +209,8 @@ export * from "./workspace-experiment.js";
 export * from "./workspace-former-slug.js";
 
 export * from "./workspace-preference.js";
+
+export * from "./workspace-sandbox-provider.js";
 
 export * from "./workspace-sandbox-script.js";
 

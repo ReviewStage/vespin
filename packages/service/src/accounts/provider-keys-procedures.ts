@@ -574,13 +574,18 @@ export function providerKeysProcedures(seams: ProviderKeysProcedureSeams) {
 
       if (!(yield* brake.check(userId))) return yield* Effect.fail(HOSTED_REFUSAL.QUOTA_EXHAUSTED);
 
-      const base = yield* Effect.option(seams.agentBase(Effect.succeed));
-
-      if (Option.isNone(base)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
-
-      return yield* hostedStoreOrUnavailable(
-        startGeminiPlanLogin(userId, seams.agentBase, input ?? {}),
+      const started = yield* hostedStoreOrUnavailable(
+        startGeminiPlanLogin(userId, seams.agentBase, input ?? {}).pipe(
+          Effect.map(Option.some),
+          Effect.catchTag("SandboxUnsupported", () => Effect.succeedNone),
+        ),
       );
+
+      if (Option.isNone(started)) return yield* Effect.fail(HOSTED_REFUSAL.SANDBOX_UNSUPPORTED);
+
+      if (Option.isNone(started.value)) return yield* Effect.fail(HOSTED_REFUSAL.UNAVAILABLE);
+
+      return started.value.value;
     }),
 
     pollGeminiPlanLogin: keyed.pollGeminiPlanLogin.effect(function* ({ context, input }) {

@@ -95,8 +95,8 @@ it.layer(getTestDB())("a Mac's workspace seed build", (it) => {
             Effect.andThen(
               Effect.sync(() => opened.push(ask.base)),
               sandbox.service.create({
-                name: ask.name,
-                from: { image: "agent-image:fixture" },
+                label: ask.name,
+                from: { blank: true },
                 tags: {},
                 env: {},
               }),

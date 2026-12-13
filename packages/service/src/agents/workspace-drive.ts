@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { type Agent, hasRepository } from "@repo/database/models/agent-store";
 import {
   type BaseDriveWorkspace,
   baseDriveWorkspaceOfInstallation,
@@ -8,28 +9,35 @@ import {
   workspaceDriveFailures,
   workspaceDriveRepositories,
 } from "@repo/database/models/workspace-drive-repositories";
+import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
 import {
   forgetWorkspaceSeed,
   type WorkspaceSeed,
   workspaceSeedOf,
 } from "@repo/database/models/workspace-seeds";
 import { listWorkspaceTokenRepositories } from "@repo/database/models/workspace-token-repository-store";
-import { SANDBOX_SIZE } from "@repo/features/sandbox-size";
+import { AGENT_KIND, AGENT_MACHINE } from "@repo/features/agent-wire";
 import { failureKind } from "@repo/runtime/effect";
+import { Sandbox, SandboxRegistry } from "@repo/sandbox";
+import type { SandboxProviderKey, SandboxVcpus } from "@repo/wire";
 import { Cause, Clock, Context, Data, Duration, Effect, ErrorReporter, Option } from "effect";
 import { GitHubApp } from "../github/github-app.js";
 import { afterResponse } from "../http/after-response.js";
 import { logStoreFailure } from "../http/store-failure.js";
-import { ACTIVE_SANDBOX_PROVIDER } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
+import { forkStartSnapshot, sandboxHome } from "./sandbox-home.js";
+import {
+  agentSandboxPlacement,
+  onProviderSandbox,
+  workspaceSandboxProvider,
+} from "./sandbox-placement.js";
 
 export const WORKSPACE_DRIVE = {
   BUILDER_PREFIX: "agent-workspace-seed-",
   FAILED_LATELY: Duration.hours(24),
 } as const;
 
-export const WORKSPACE_SEED = {
-  KEPT_FOR: Duration.days(30),
+const WORKSPACE_SEED = {
   OPENED_WITHIN: Duration.days(29),
   REBUILT_AFTER: Duration.days(7),
 } as const;
@@ -74,10 +82,8 @@ export function reportedBroken(
   );
 }
 
-export function workspaceSeedBuilderName(workspaceId: string): string {
-  const digest = createHash("sha256").update(workspaceId).update("\0").digest("hex");
-
-  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${digest.slice(0, 32)}`;
+export function mintedSeedBuilderName(): string {
+  return `${WORKSPACE_DRIVE.BUILDER_PREFIX}${randomUUID().replaceAll("-", "")}`;
 }
 
 export interface SeedStanding {
@@ -91,12 +97,15 @@ function ageOf(seed: WorkspaceSeed, now: number): Duration.Duration {
   return Duration.millis(now - seed.builtAt.getTime());
 }
 
-export const seedStanding = (workspaceId: string) =>
-  Effect.gen(function* () {
-    const stored = yield* workspaceSeedOf(workspaceId);
+export const workspaceSeedVcpus = (workspaceId: string) =>
+  Effect.flatMap(Sandbox, (api) => readWorkspaceSandboxVcpus(workspaceId, api.defaultVcpus));
 
-    if (Option.isNone(stored) || stored.value.provider !== ACTIVE_SANDBOX_PROVIDER) return NO_SEED;
-    const base = yield* (yield* AgentImage).base(SANDBOX_SIZE.VCPUS);
+const seedStandingAt = (workspaceId: string, vcpus: SandboxVcpus) =>
+  Effect.gen(function* () {
+    const stored = yield* workspaceSeedOf(workspaceId, yield* sandboxHome);
+
+    if (Option.isNone(stored)) return NO_SEED;
+    const base = yield* (yield* AgentImage).base(vcpus);
     const age = ageOf(stored.value, yield* Clock.currentTimeMillis);
 
     if (
@@ -118,6 +127,9 @@ export const seedStanding = (workspaceId: string) =>
       ),
     ),
   );
+
+export const seedStanding = (workspaceId: string) =>
+  Effect.flatMap(workspaceSeedVcpus(workspaceId), (vcpus) => seedStandingAt(workspaceId, vcpus));
 
 export const seedGoneForgotten = (workspaceId: string, snapshotId: string) =>
   forgetWorkspaceSeed(workspaceId, snapshotId).pipe(
@@ -197,16 +209,16 @@ export const credentialsOf = (workspaceId: string, repositories: readonly Connec
   });
 
 interface WorkspaceDriveBuildsService {
-  readonly started: (workspaceId: string) => Effect.Effect<void>;
+  readonly started: (workspaceId: string, provider: SandboxProviderKey) => Effect.Effect<void>;
 }
 
 export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsService>(
   "@repo/service/WorkspaceDriveBuilds",
   {
     defaultValue: () => ({
-      started: (workspaceId) =>
+      started: (workspaceId, provider) =>
         Effect.logDebug("a workspace's seed is built only on a Vercel deployment").pipe(
-          Effect.annotateLogs({ workspaceId }),
+          Effect.annotateLogs({ workspaceId, provider }),
         ),
     }),
   },
@@ -214,7 +226,16 @@ export const WorkspaceDriveBuilds = Context.Reference<WorkspaceDriveBuildsServic
 
 export const workspaceDriveBuildStarted = (workspaceId: string) =>
   Effect.flatMap(WorkspaceDriveBuilds, (builds) =>
-    afterResponse("a workspace's seed build", builds.started(workspaceId)),
+    afterResponse(
+      "a workspace's seed build",
+      Effect.flatMap(workspaceSandboxProvider(workspaceId), (provider) =>
+        builds.started(workspaceId, provider),
+      ).pipe(
+        Effect.catch((failure) =>
+          Effect.logWarning(`a workspace's seed build was not asked for: ${failure.message}`),
+        ),
+      ),
+    ),
   );
 
 export const installationDriveBuilt = (installationId: number) =>
@@ -236,10 +257,14 @@ const driveMissesAny = (workspaceId: string) =>
     );
 
     const standing = yield* seedStanding(workspaceId);
-    const held = new Set(standing.fresh ? yield* workspaceDriveRepositories(workspaceId) : []);
+    const home = yield* sandboxHome;
+
+    const held = new Set(
+      standing.fresh ? yield* workspaceDriveRepositories(workspaceId, home) : [],
+    );
 
     const failed = new Set(
-      (yield* workspaceDriveFailures(workspaceId, since)).map((each) => each.repository),
+      (yield* workspaceDriveFailures(workspaceId, home, since)).map((each) => each.repository),
     );
 
     const wanted = yield* workspaceDriveWanted(workspaceId);
@@ -251,7 +276,10 @@ const driveMissesAny = (workspaceId: string) =>
     ),
   );
 
-export const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (workspaceId: string) {
+const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (
+  workspaceId: string,
+  provider: SandboxProviderKey,
+) {
   const app = yield* Effect.serviceOption(GitHubApp);
 
   if (Option.isNone(app)) return;
@@ -259,7 +287,36 @@ export const launchDriveBuilt = Effect.fn("web/launchDriveBuilt")(function* (wor
     "a launch's workspace seed build",
     Effect.gen(function* () {
       if (!(yield* driveMissesAny(workspaceId))) return;
-      yield* (yield* WorkspaceDriveBuilds).started(workspaceId);
-    }).pipe(Effect.provideService(GitHubApp, app.value)),
+      yield* (yield* WorkspaceDriveBuilds).started(workspaceId, provider);
+    }).pipe(
+      Effect.provideService(GitHubApp, app.value),
+      (missed) => onProviderSandbox(provider, missed),
+      Effect.catch((failure) =>
+        Effect.logWarning(`a launch's seed build was not asked for: ${failure.message}`),
+      ),
+    ),
   );
+});
+
+export const startedTurnDriveBuilt = Effect.fn("web/startedTurnDriveBuilt")(function* (
+  agent: Agent,
+) {
+  const seeding = hasRepository(agent) || agent.kind === AGENT_KIND.MANAGER;
+
+  if (agent.machine === AGENT_MACHINE.DEVICE || !seeding) return;
+  const { namespace } = yield* SandboxRegistry;
+
+  const placement = yield* Effect.option(
+    agentSandboxPlacement(agent.id).pipe(
+      Effect.tapError((failure) =>
+        Effect.logWarning(`a launch's seed build was not asked for: ${failure.message}`),
+      ),
+    ),
+  );
+
+  if (Option.isNone(placement)) return;
+  const home = { provider: placement.value.provider, namespace };
+
+  if (forkStartSnapshot(agent.startedFrom, home) !== undefined) return;
+  yield* launchDriveBuilt(agent.organizationId, placement.value.provider);
 });

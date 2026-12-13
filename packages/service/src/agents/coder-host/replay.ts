@@ -52,7 +52,7 @@ import type { ModelChoice } from "@repo/features/models-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { shellQuoted } from "@repo/features/shell-quote";
 import { CALL_KIND, CALL_WORDS as ROW_CALL_WORDS } from "@repo/features/turn-rows";
-import { cutText, sameRepository } from "@repo/wire";
+import { cutText, type SandboxProviderKey, sameRepository } from "@repo/wire";
 import { type FileUIPart, isFileUIPart, isTextUIPart } from "ai";
 import { Effect, Option, Schema } from "effect";
 import {
@@ -602,11 +602,24 @@ function carriedWhere(carried: CarriedWork): string {
 export const TAKEN_ON = { SNAPSHOT: "snapshot", COPY: "copy" } as const;
 
 export type SourceWork =
-  | { readonly on: typeof TAKEN_ON.SNAPSHOT; readonly snapshotId: string }
+  | {
+      readonly on: typeof TAKEN_ON.SNAPSHOT;
+      readonly snapshotId: string;
+      readonly provider: SandboxProviderKey;
+      readonly namespace: string;
+    }
   | { readonly on: typeof TAKEN_ON.COPY; readonly copy: SnapshotOutcome };
 
-function startedOn(work: SourceWork): Pick<StoredStartedFrom, "branch" | "snapshot"> {
-  if (work.on === TAKEN_ON.SNAPSHOT) return { snapshot: work.snapshotId };
+function startedOn(
+  work: SourceWork,
+): Pick<StoredStartedFrom, "branch" | "snapshot" | "snapshotNamespace" | "snapshotProvider"> {
+  if (work.on === TAKEN_ON.SNAPSHOT) {
+    return {
+      snapshot: work.snapshotId,
+      snapshotNamespace: work.namespace,
+      snapshotProvider: work.provider,
+    };
+  }
 
   return work.copy.copied ? { branch: work.copy.branch } : {};
 }

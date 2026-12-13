@@ -8,25 +8,43 @@ import { workspaceDriveRepository } from "../schemas/workspace-drive-repository.
 import { workspaceTokenRepository } from "../schemas/workspace-token-repository.js";
 import type { AgentStoreEffect } from "./agent-store.js";
 
+const HomeSchema = Schema.Struct({ provider: Schema.String, namespace: Schema.String });
+
+const OwnerSchema = Schema.Struct({ organizationId: Schema.String, home: HomeSchema });
+
 const RepositoriesRequestSchema = Schema.Struct({
-  organizationId: Schema.String,
+  ...OwnerSchema.fields,
   repositories: Schema.Array(Schema.String),
 });
 
+export interface WorkspaceDriveHome {
+  readonly provider: string;
+  readonly namespace: string;
+}
+
+const ownedBy = (organizationId: string, home: WorkspaceDriveHome) =>
+  and(
+    eq(workspaceDriveRepository.organizationId, organizationId),
+    eq(workspaceDriveRepository.provider, home.provider),
+    eq(workspaceDriveRepository.namespace, home.namespace),
+  );
+
+const KEY = [
+  workspaceDriveRepository.organizationId,
+  workspaceDriveRepository.provider,
+  workspaceDriveRepository.namespace,
+  workspaceDriveRepository.repository,
+];
+
 const findRepositories = SqlSchema.findAll({
-  Request: Schema.String,
+  Request: OwnerSchema,
   Result: Schema.Struct({ repository: Schema.String }),
-  execute: (organizationId) =>
+  execute: ({ organizationId, home }) =>
     Database.use((db) =>
       db
         .select({ repository: workspaceDriveRepository.repository })
         .from(workspaceDriveRepository)
-        .where(
-          and(
-            eq(workspaceDriveRepository.organizationId, organizationId),
-            isNull(workspaceDriveRepository.failure),
-          ),
-        )
+        .where(and(ownedBy(organizationId, home), isNull(workspaceDriveRepository.failure)))
         .orderBy(asc(workspaceDriveRepository.repository)),
     ),
 });
@@ -51,9 +69,9 @@ const findStale = SqlSchema.findAll({
 });
 
 const findFailures = SqlSchema.findAll({
-  Request: Schema.Struct({ organizationId: Schema.String, since: Schema.Date }),
+  Request: Schema.Struct({ ...OwnerSchema.fields, since: Schema.Date }),
   Result: Schema.Struct({ repository: Schema.String, failure: Schema.String }),
-  execute: ({ organizationId, since }) =>
+  execute: ({ organizationId, home, since }) =>
     Database.use((db) =>
       db
         .select({
@@ -63,7 +81,7 @@ const findFailures = SqlSchema.findAll({
         .from(workspaceDriveRepository)
         .where(
           and(
-            eq(workspaceDriveRepository.organizationId, organizationId),
+            ownedBy(organizationId, home),
             isNotNull(workspaceDriveRepository.failure),
             gte(workspaceDriveRepository.addedAt, since),
           ),
@@ -96,13 +114,15 @@ const findWorkspaces = SqlSchema.findAll({
 
 const upsertRepositories = SqlSchema.void({
   Request: Schema.Struct({ ...RepositoriesRequestSchema.fields, at: Schema.Date }),
-  execute: ({ organizationId, repositories, at }) =>
+  execute: ({ organizationId, home, repositories, at }) =>
     Database.use((db) =>
       db
         .insert(workspaceDriveRepository)
-        .values(repositories.map((repository) => ({ organizationId, repository, addedAt: at })))
+        .values(
+          repositories.map((repository) => ({ organizationId, ...home, repository, addedAt: at })),
+        )
         .onConflictDoUpdate({
-          target: [workspaceDriveRepository.organizationId, workspaceDriveRepository.repository],
+          target: KEY,
           set: { addedAt: sql`excluded.added_at`, failure: null },
         }),
     ),
@@ -110,24 +130,25 @@ const upsertRepositories = SqlSchema.void({
 
 const upsertFailures = SqlSchema.void({
   Request: Schema.Struct({
-    organizationId: Schema.String,
+    ...OwnerSchema.fields,
     failures: Schema.Array(Schema.Struct({ repository: Schema.String, failure: Schema.String })),
     at: Schema.Date,
   }),
-  execute: ({ organizationId, failures, at }) =>
+  execute: ({ organizationId, home, failures, at }) =>
     Database.use((db) =>
       db
         .insert(workspaceDriveRepository)
         .values(
           failures.map(({ repository, failure }) => ({
             organizationId,
+            ...home,
             repository,
             addedAt: at,
             failure,
           })),
         )
         .onConflictDoUpdate({
-          target: [workspaceDriveRepository.organizationId, workspaceDriveRepository.repository],
+          target: KEY,
           set: { addedAt: sql`excluded.added_at`, failure: sql`excluded.failure` },
           setWhere: isNotNull(workspaceDriveRepository.failure),
         }),
@@ -136,13 +157,13 @@ const upsertFailures = SqlSchema.void({
 
 const deleteRepositories = SqlSchema.void({
   Request: RepositoriesRequestSchema,
-  execute: ({ organizationId, repositories }) =>
+  execute: ({ organizationId, home, repositories }) =>
     Database.use((db) =>
       db
         .delete(workspaceDriveRepository)
         .where(
           and(
-            eq(workspaceDriveRepository.organizationId, organizationId),
+            ownedBy(organizationId, home),
             inArray(workspaceDriveRepository.repository, [...repositories]),
           ),
         ),
@@ -155,8 +176,11 @@ function driveNames(repositories: readonly string[]): readonly string[] {
 
 export function workspaceDriveRepositories(
   organizationId: string,
+  home: WorkspaceDriveHome,
 ): AgentStoreEffect<readonly string[]> {
-  return Effect.map(findRepositories(organizationId), (rows) => rows.map((row) => row.repository));
+  return Effect.map(findRepositories({ organizationId, home }), (rows) =>
+    rows.map((row) => row.repository),
+  );
 }
 
 export function staleWorkspaceDriveRepositories(
@@ -170,6 +194,7 @@ export function staleWorkspaceDriveRepositories(
 
 export function recordWorkspaceDriveRepositories(
   organizationId: string,
+  home: WorkspaceDriveHome,
   repositories: readonly string[],
   at: Date,
 ): AgentStoreEffect<void> {
@@ -177,7 +202,7 @@ export function recordWorkspaceDriveRepositories(
 
   if (names.length === 0) return Effect.void;
 
-  return upsertRepositories({ organizationId, repositories: names, at });
+  return upsertRepositories({ organizationId, home, repositories: names, at });
 }
 
 export interface WorkspaceDriveFailure {
@@ -187,6 +212,7 @@ export interface WorkspaceDriveFailure {
 
 export function recordWorkspaceDriveFailures(
   organizationId: string,
+  home: WorkspaceDriveHome,
   failures: readonly WorkspaceDriveFailure[],
   at: Date,
 ): AgentStoreEffect<void> {
@@ -198,6 +224,7 @@ export function recordWorkspaceDriveFailures(
 
   return upsertFailures({
     organizationId,
+    home,
     failures: [...byName].map(([repository, failure]) => ({ repository, failure })),
     at,
   });
@@ -205,20 +232,22 @@ export function recordWorkspaceDriveFailures(
 
 export function workspaceDriveFailures(
   organizationId: string,
+  home: WorkspaceDriveHome,
   since: Date,
 ): AgentStoreEffect<readonly WorkspaceDriveFailure[]> {
-  return findFailures({ organizationId, since });
+  return findFailures({ organizationId, home, since });
 }
 
 export function forgetWorkspaceDriveRepositories(
   organizationId: string,
+  home: WorkspaceDriveHome,
   repositories: readonly string[],
 ): AgentStoreEffect<void> {
   const names = driveNames(repositories);
 
   if (names.length === 0) return Effect.void;
 
-  return deleteRepositories({ organizationId, repositories: names });
+  return deleteRepositories({ organizationId, home, repositories: names });
 }
 
 export function workspacesWithRepositories(): AgentStoreEffect<readonly string[]> {

@@ -28,7 +28,6 @@ import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { agentApproval } from "../../schemas/agent-approval.js";
 import { agentPin } from "../../schemas/agent-pin.js";
-import { SANDBOX_PROVIDER } from "../../schemas/agent-session-sandbox.js";
 import { member, organization, user } from "../../schemas/auth.js";
 import { conversations, turns } from "../../schemas/storage.js";
 import { task } from "../../schemas/task.js";
@@ -115,6 +114,8 @@ import {
   readVoiceCall,
 } from "../voice-calls.js";
 import { type ConversationTarget, storeWriter } from "../writer.js";
+
+const FIXTURE_PROVIDER = "fixture-provider";
 
 it.layer(getTestDB())(
   "an agent and its conversation, which no account outside its reach reads or writes",
@@ -1387,7 +1388,7 @@ it.layer(getTestDB())(
           const instanceId = `m_${randomUUID()}`;
           yield* adoptedSessionSandbox(
             { sessionId, agentId, recordedAt: at },
-            { provider: SANDBOX_PROVIDER.VERCEL, instanceId },
+            { provider: FIXTURE_PROVIDER, namespace: "", instanceId },
           );
           yield* recordAgentSandboxOpen(agentId, useAt(instanceId, at));
 

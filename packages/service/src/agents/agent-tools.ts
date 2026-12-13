@@ -34,7 +34,7 @@ import {
   setTaskParent,
   type TaskChanges,
 } from "@repo/database/models/task-store";
-import { isWorkspaceMember } from "@repo/database/models/workspace-store";
+import { isWorkspaceMember, readAccountNames } from "@repo/database/models/workspace-store";
 import type { ConversationTarget, StoreWriter } from "@repo/database/models/writer";
 import type { StoredArchive } from "@repo/database/schemas/agent";
 import {
@@ -73,6 +73,7 @@ import {
   LOCAL_AGENT_REFUSAL,
   type LocalAgentRefusal,
   MAC_PRESENCE,
+  MANAGER_ROLE,
   managerInstructionsSchema,
   type RefusedDevice,
   startBranchSchema,
@@ -85,6 +86,7 @@ import { githubRepositoryFullNameSchema } from "@repo/features/github-repositori
 import { HARNESS_SPEC, harnessOfProvider } from "@repo/features/harness-spec";
 import { cleanMachineName, machineName } from "@repo/features/machine-name";
 import { type ManagerFace, managerFacePickSchema } from "@repo/features/manager-face";
+import { resolvedManagerInstructions } from "@repo/features/manager-templates";
 import { MEMBER_MCP_TOOL } from "@repo/features/member-mcp-tool";
 import { contextWindowsOf, windowOf } from "@repo/features/model-effort";
 import { agentName, modelLabel, providerOf } from "@repo/features/model-label";
@@ -111,7 +113,7 @@ import {
 import { usageLimitTitle } from "@repo/features/usage-limit-words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import { SANDBOX_CAPABILITY, type Sandbox } from "@repo/sandbox";
+import { SANDBOX_CAPABILITY, type SandboxRegistry } from "@repo/sandbox";
 import { cutText } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import {
@@ -603,7 +605,7 @@ export type AgentToolServices =
   | HttpClient.HttpClient
   | GitHubApp
   | ModelCatalog
-  | Sandbox;
+  | SandboxRegistry;
 
 const AGENT_ID = describeWire(
   wireUuidSchema,
@@ -665,6 +667,13 @@ const CODER_READ_AGENT_INPUT = Schema.Struct({
       ),
       "At most how many entries of its transcript the page holds, such as 1 for what it last " +
         `said or did; as many as fit in ${AGENT_TOOL_BOUNDS.PAGE_CHARS} characters when left out.`,
+    ),
+  ),
+  includeInstructions: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "When true, include a Manager's resolved standing instructions as agent.instructions " +
+        "(omitted by default and for coding agents).",
     ),
   ),
 });
@@ -976,7 +985,9 @@ export const CODER_READ_AGENT_TOOL = {
   description:
     "Read one agent of your workspace by its id, on any task and started by any member: " +
     `what ${AGENT_TOOL.LIST_AGENTS} says of it, the branch it pushed and its pull request, ` +
-    `and ${TRANSCRIPT_PAGE_WORDS} Read one to learn why an agent went quiet, what it is ` +
+    `and ${TRANSCRIPT_PAGE_WORDS} Pass includeInstructions: true to also read a Manager's ` +
+    "resolved standing instructions on agent.instructions (for example, before editing them " +
+    `with ${AGENT_TOOL.UPDATE_AGENT}). Read one to learn why an agent went quiet, what it is ` +
     "stuck on, or what was said to it, before you message it or decide what comes next. " +
     "The agent is not told.",
   inputSchema: CODER_READ_AGENT_INPUT,
@@ -1241,7 +1252,9 @@ const UPDATE_AGENT_INPUT = Schema.Struct({
     describeWire(
       managerInstructionsSchema,
       "A Manager's instructions, the whole text, which replaces what stands and which it " +
-        "follows from its next turn; empty clears them. Refused for a coding agent.",
+        `follows from its next turn; read what stands first with ${AGENT_TOOL.READ_AGENT} ` +
+        "(includeInstructions: true) before editing another Manager's instructions, and pass " +
+        "empty to clear them. Refused for a coding agent.",
     ),
   ),
 }).check(Schema.makeFilter(updateNamesAChange));
@@ -1255,8 +1268,9 @@ export const UPDATE_AGENT_TOOL = {
     "composer would, for the developer you work for: rename it, move it to another model, effort, " +
     "and context window from its next step, the window named wherever the model's " +
     `${AGENT_TOOL.LIST_MODELS} contextWindows are not empty, pin it, or replace the MCP servers ` +
-    "switched off for it, or change a Manager's face or instructions as its Settings would; the changes land " +
-    "together or not at all. Change a teammate's agent " +
+    "switched off for it, or change a Manager's face or instructions as its Settings would " +
+    `(read another Manager's standing instructions first with ${AGENT_TOOL.READ_AGENT} and ` +
+    "includeInstructions: true); the changes land together or not at all. Change a teammate's agent " +
     "still in use only where the developer asked for it. A rejected model or effort lists the " +
     "choices. Then say which agent you changed and how.",
   inputSchema: UPDATE_AGENT_INPUT,
@@ -2034,7 +2048,18 @@ export function queueRecord(queue: AgentQueue): WireRecord {
   };
 }
 
-const agentStandingOf = (caller: AgentCaller, agentId: string) =>
+const resolvedInstructionsOf = (agent: Agent) =>
+  Effect.gen(function* () {
+    if (agent.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF && agent.instructions === null) {
+      const names = yield* readAccountNames([agent.userId]);
+
+      return resolvedManagerInstructions(agent, names.get(agent.userId)) ?? "";
+    }
+
+    return resolvedManagerInstructions(agent) ?? "";
+  });
+
+const agentStandingOf = (caller: AgentCaller, agentId: string, includeInstructions = false) =>
   Effect.gen(function* () {
     const found = yield* answerableAgentOf(caller, agentId);
 
@@ -2051,11 +2076,19 @@ const agentStandingOf = (caller: AgentCaller, agentId: string) =>
       yield* offeredModels,
     );
 
+    const instructions =
+      includeInstructions && agent.kind === AGENT_KIND.MANAGER
+        ? yield* resolvedInstructionsOf(agent)
+        : undefined;
+
     const queue = yield* queueOnPage(agent.id);
 
     return Option.some({
       agent,
-      reading: readingRecord(reading),
+      reading: {
+        ...readingRecord(reading),
+        ...(instructions === undefined ? undefined : { instructions }),
+      },
       queue: queue.messages.length === 0 ? undefined : queueRecord(queue),
     });
   });
@@ -2073,7 +2106,11 @@ export function runReadAgent(
 
   return orStoreRefusal(
     Effect.gen(function* () {
-      const found = yield* agentStandingOf(call.caller, asked.success.agentId);
+      const found = yield* agentStandingOf(
+        call.caller,
+        asked.success.agentId,
+        asked.success.includeInstructions === true,
+      );
 
       if (Option.isNone(found)) return agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT);
       const { agent, reading, queue } = found.value;
@@ -2098,9 +2135,10 @@ export function runReadAgent(
 export function runReadAgentStanding(
   call: AgentReadCall,
   agentId: string,
+  includeInstructions = false,
 ): Effect.Effect<WireRecord, never, AgentToolServices> {
   return orStoreRefusal(
-    Effect.map(agentStandingOf(call.caller, agentId), (found) =>
+    Effect.map(agentStandingOf(call.caller, agentId, includeInstructions), (found) =>
       Option.match(found, {
         onNone: () => agentToolRejected(AGENT_TOOL_REFUSAL.NO_AGENT),
         onSome: ({ reading, queue }) => ({

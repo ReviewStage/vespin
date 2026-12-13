@@ -130,6 +130,7 @@ function cloudRunLink(agentId: string, onGone: () => void): ShellLink {
   return {
     agentId,
     readOnly: true,
+    convertEol: true,
     attach: (terminalId, size) =>
       askAct(ACT_KIND.TERMINAL_ATTACH, { agentId, terminalId, ...size }).then(
         () => ({ asked: true }),

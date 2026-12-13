@@ -386,22 +386,6 @@ const setRunBegun = SqlSchema.void({
     ),
 });
 
-const setTags = SqlSchema.findAll({
-  Request: Schema.Struct({
-    name: Schema.String,
-    tags: Schema.Record(Schema.String, Schema.String),
-  }),
-  Result: NamedSchema,
-  execute: ({ name, tags }) =>
-    Database.use((db) =>
-      db
-        .update(hostSandboxTable)
-        .set({ tags })
-        .where(and(eq(hostSandboxTable.name, name), notDeleted))
-        .returning({ name: hostSandboxTable.name }),
-    ),
-});
-
 const HostAgentSchema = Schema.Struct({
   userId: Schema.String,
   deviceId: Schema.String,
@@ -537,13 +521,6 @@ export function idleHostSandboxes(
   limit: number,
 ): HostSandboxEffect<readonly HostSandbox[]> {
   return findIdle({ before, limit });
-}
-
-export function retagHostSandbox(
-  name: string,
-  tags: Readonly<Record<string, string>>,
-): HostSandboxEffect<boolean> {
-  return Effect.map(setTags({ name, tags }), (rows) => rows.length > 0);
 }
 
 export function hostSandboxesOnDevice(

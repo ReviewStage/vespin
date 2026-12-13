@@ -1,12 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { vercelSandboxLayer } from "@repo/sandbox/vercel";
+import { sandboxRegistryLayer } from "@repo/sandbox";
+import { cloudSandboxEntries } from "@repo/sandbox/provider";
+import { vercelSandboxSessionsLayer } from "@repo/sandbox/vercel-usage";
 import type { NativeAgentSessions } from "@repo/service/agents/coder-host/runtime-sessions";
-import { deploymentSandboxLayer } from "@repo/service/agents/deployment-sandboxes";
+import {
+  deploymentSandboxCap,
+  deploymentSandboxLayer,
+} from "@repo/service/agents/deployment-sandboxes";
 import { agentMachinesLayer } from "@repo/service/agents/machine/agent-machines";
-import { hostSandboxLayer } from "@repo/service/agents/machine/host-sandbox";
-import { providedSandboxLayer } from "@repo/service/agents/machine/sandbox-providers";
+import {
+  HostSandbox,
+  hostSandboxEntry,
+  hostSandboxLayer,
+} from "@repo/service/agents/machine/host-sandbox";
+import { SANDBOX_UNEXTENDED_CAP } from "@repo/service/agents/sandbox-lifetime";
 import { agentSandboxDoors } from "@repo/service/agents/workspace-mcp/sandbox-door";
 import { webSqlClient } from "@repo/service/db/sql-client";
 import { hostedEnvironment } from "@repo/service/environment";
@@ -15,12 +24,9 @@ import { sentryLayer, sentryQueueSent } from "@repo/service/observability/sentry
 import { type WebServices, type WebServicesError, webServices } from "@repo/service/runtime";
 import { waitUntil } from "@vercel/functions";
 import { type Context, Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { agentRepositoryCopiesLayer } from "./workflows/agent-copies.js";
 import { workspaceDriveBuildsLayer } from "./workflows/drive-builds.js";
 import { hostSeedBuildsLayer } from "./workflows/seed-builds.js";
-
-let standing: ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> | undefined;
 
 const afterResponseLayer = Layer.succeed(AfterResponse, {
   keep: (work) => Effect.sync(() => waitUntil(runWeb(work).finally(sentryQueueSent))),
@@ -32,29 +38,43 @@ const hostImage = Effect.tryPromise(() =>
   readFile(join(dirname(fileURLToPath(import.meta.url)), HOST_IMAGE_FILE), "utf8"),
 ).pipe(Effect.map((pinned) => pinned.trim()));
 
-const sandboxLayer = providedSandboxLayer(
-  deploymentSandboxLayer(
-    vercelSandboxLayer.pipe(Layer.provide(FetchHttpClient.layer)),
-    process.env,
-  ),
-).pipe(
-  Layer.provideMerge(hostSandboxLayer(hostImage)),
+const sandboxEntries = Effect.map(
+  Effect.all([cloudSandboxEntries, HostSandbox]),
+  ([clouds, host]) => [...clouds, hostSandboxEntry(host)],
+);
+
+const hostLayer = hostSandboxLayer(hostImage).pipe(
   Layer.provide(Layer.mergeAll(webSqlClient, hostedEnvironment)),
 );
+
+const registryLayer = sandboxRegistryLayer(sandboxEntries, {
+  unextendedCap: SANDBOX_UNEXTENDED_CAP,
+  cap: deploymentSandboxCap(process.env),
+}).pipe(Layer.provide(hostLayer));
+
+const sandboxLayer = Layer.mergeAll(
+  deploymentSandboxLayer(registryLayer, process.env).pipe(Layer.provide(webSqlClient)),
+  vercelSandboxSessionsLayer,
+  hostLayer,
+);
+
+type WebLayerError = WebServicesError | Layer.Error<typeof sandboxLayer>;
+
+let standing: ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> | undefined;
 
 const driveBuildsLayer =
   process.env.VERCEL_DEPLOYMENT_ID === undefined
     ? Layer.empty
     : Layer.mergeAll(workspaceDriveBuildsLayer, agentRepositoryCopiesLayer, hostSeedBuildsLayer);
 
-function webLayer(): Layer.Layer<WebServices, WebServicesError> {
+function webLayer(): Layer.Layer<WebServices, WebLayerError> {
   return Layer.provideMerge(
     webServices,
     Layer.mergeAll(sentryLayer(), afterResponseLayer, sandboxLayer, driveBuildsLayer),
   );
 }
 
-function webRuntime(): ManagedRuntime.ManagedRuntime<WebServices, WebServicesError> {
+function webRuntime(): ManagedRuntime.ManagedRuntime<WebServices, WebLayerError> {
   standing ??= ManagedRuntime.make(webLayer());
 
   return standing;

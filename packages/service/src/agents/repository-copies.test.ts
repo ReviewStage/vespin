@@ -3,15 +3,18 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { expect } from "vitest";
+import type { RepositoryCredential } from "./github-credential.js";
 import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
   copiesStarted,
+  copyCredentialsWritten,
   copyProgress,
   type RepositoryCopy,
 } from "./repository-copies.js";
@@ -27,33 +30,51 @@ function under(root: string, path: string): string {
 function localSandbox(root: string) {
   const ends: Promise<void>[] = [];
 
+  const flushFiles = async () => {
+    for (const { file } of sandbox.state.files) {
+      await mkdir(dirname(under(root, file.path)), { recursive: true });
+      await writeFile(under(root, file.path), file.contents);
+    }
+  };
+
   const sandbox = memorySandbox({
-    run: (command) =>
-      Effect.promise(async () => {
-        const [script, name, ...rest] = command.ask.args.slice(1);
+    run: async (command) => {
+      await flushFiles();
 
-        const ran = await run(
-          "bash",
-          ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
-          {
-            cwd: under(root, command.ask.cwd ?? "/"),
-            env: { ...process.env, ...command.ask.env },
-          },
-        );
+      if (command.ask.command === "sudo") {
+        await run("true", command.ask.args, {
+          env: { ...process.env, ...command.ask.env },
+        });
+        const target = command.ask.args.at(-1);
 
-        return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
-      }),
+        if (target !== undefined) {
+          await mkdir(dirname(under(root, target)), { recursive: true });
+        }
+
+        return { exitCode: 0, stdout: "", stderr: "" };
+      }
+
+      const [script, name, ...rest] = command.ask.args.slice(1);
+
+      const ran = await run(
+        "bash",
+        ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
+        {
+          cwd: under(root, command.ask.cwd ?? "/"),
+          env: { ...process.env, ...command.ask.env },
+        },
+      );
+
+      return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+    },
     start: (command) => {
       ends.push(
         (async () => {
-          for (const { file } of sandbox.state.files) {
-            await mkdir(dirname(under(root, file.path)), { recursive: true });
-            await writeFile(under(root, file.path), file.contents);
-          }
+          await flushFiles();
 
           const [script, name, ...rest] = command.ask.args.slice(1);
 
-          await new Promise<void>((resolve) => {
+          await new Promise<void>((resolve, reject) => {
             spawn(
               "bash",
               ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
@@ -62,7 +83,9 @@ function localSandbox(root: string) {
                 env: { ...process.env, ...command.ask.env },
                 stdio: "ignore",
               },
-            ).on("exit", () => resolve());
+            )
+              .on("error", reject)
+              .on("exit", () => resolve());
           });
         })(),
       );
@@ -203,6 +226,74 @@ it.effect(
       expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
       expect(yield* Effect.promise(() => readFile(join(held, "README.md"), "utf8"))).toBe(
         "relay, later\n",
+      );
+    }),
+);
+
+it.effect(
+  "starting a copy and renewing credentials for hundreds of repositories keeps command env within OS exec limits",
+  () =>
+    Effect.gen(function* () {
+      const sandbox = memorySandbox({
+        run: async (command) => {
+          await run("true", command.ask.args, {
+            env: { ...process.env, ...command.ask.env },
+          });
+
+          return { exitCode: 0, stdout: "", stderr: "" };
+        },
+        start: async (command) => {
+          await run("true", command.ask.args, {
+            env: { ...process.env, ...command.ask.env },
+          });
+        },
+      });
+
+      const target = sandbox.stand({ name: SANDBOX });
+      const running = { name: target.name, running: target.running };
+      const count = 1600;
+
+      const copies: readonly RepositoryCopy[] = Array.from({ length: count }, (_, index) => ({
+        folder: `acme/repository-with-a-long-name-${index}`,
+        url: `https://github.com/acme/repository-with-a-long-name-${index}.git`,
+        branch: "main",
+      }));
+
+      const credentials: readonly RepositoryCredential[] = Array.from(
+        { length: count },
+        (_, index) => ({
+          token: Redacted.make(`ghs_${String(index).padStart(36, "0")}`),
+          fullName: `acme/repository-with-a-long-name-${index}`,
+          access: { kind: GITHUB_ACCESS.APP },
+        }),
+      );
+
+      yield* copiesStarted(
+        sandbox.service,
+        running,
+        "run-large",
+        copies,
+        credentials,
+        COPY_HELD.REFRESH,
+      );
+      yield* copyCredentialsWritten(sandbox.service, running, "run-large", credentials);
+
+      const manifest = sandbox.state.files.find(
+        ({ file }) => file.path === "/tmp/vespin-copies/run-large/manifest",
+      );
+
+      const stagedCredentials = sandbox.state.files.find(
+        ({ file }) => file.path === "/tmp/vespin-copies/run-large/credentials.gitconfig.new",
+      );
+
+      expect(manifest).toBeDefined();
+      expect(new TextDecoder().decode(manifest?.file.contents).trim().split("\n")).toHaveLength(
+        count,
+      );
+      expect(stagedCredentials).toBeDefined();
+      expect(stagedCredentials?.file.mode).toBe(0o600);
+      expect(new TextDecoder().decode(stagedCredentials?.file.contents)).toContain(
+        `https://github.com/acme/repository-with-a-long-name-${count - 1}.git`,
       );
     }),
 );

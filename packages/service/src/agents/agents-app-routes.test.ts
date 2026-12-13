@@ -556,7 +556,10 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
       yield* movedOntoHostVm(owner, agent.id, "Studio Mac");
       const onMac = yield* opened;
 
-      assert.notDeepEqual(onCloud.calls, [], JSON.stringify(onCloud.answer.body));
+      assert.deepEqual(
+        onCloud.answer,
+        refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
+      );
       assert.deepEqual(onMac, {
         answer: refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
         calls: [],

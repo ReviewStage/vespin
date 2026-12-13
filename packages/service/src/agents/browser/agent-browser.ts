@@ -2,7 +2,7 @@ import type { DatabaseServices } from "@repo/database/core/query";
 import type { RecordingMarkInput } from "@repo/features/recording-wire";
 import {
   SANDBOX_CAPABILITY,
-  Sandbox,
+  type SandboxRegistry,
   type SandboxRunning,
   type SandboxService,
 } from "@repo/sandbox";
@@ -36,8 +36,15 @@ import {
   SANDBOX_UNREACHABLE_MESSAGE,
 } from "../agent-sandbox-running.js";
 import { AgentImage, type AgentImageService } from "../coder-host/agent-image.js";
+import { droppedPortProxy, heldPortProxy, sessionRouteLock } from "../held-port-proxy.js";
 import { type SandboxedAgent, sandboxLacks } from "../machine/in-sandbox.js";
-import { openPortProxy, type PortProxy, proxyFetch, proxySocket } from "../sandbox-port-proxy.js";
+import { sessionPlacedSandbox } from "../sandbox-placement.js";
+import {
+  type PortProxy,
+  type PortRouteLock,
+  proxyFetch,
+  proxySocket,
+} from "../sandbox-port-proxy.js";
 import { readSandboxRecording, type SandboxRecordingRead } from "../sandbox-recording-read.js";
 import {
   CDP_FAILURE,
@@ -398,44 +405,52 @@ function ownScope<A, E>(
 export function cdpOverProxy(
   api: SandboxService,
   running: Effect.Effect<SandboxRunning, BrowserUnreachable>,
+  routeLocked: PortRouteLock,
   dial: (
     proxy: PortProxy,
     target: SandboxRunning,
   ) => Effect.Effect<CdpLink, CdpUndialed, Scope.Scope>,
 ): Effect.Effect<CdpSession, BrowserUnreachable, Scope.Scope> {
-  return ownScope(
-    Effect.gen(function* () {
-      const target = yield* running;
+  return Effect.flatMap(Effect.zip(running, Ref.make(true)), ([first, firstTry]) =>
+    ownScope(
+      Effect.gen(function* () {
+        const target = (yield* Ref.getAndSet(firstTry, false)) ? first : yield* running;
 
-      const proxy = yield* openPortProxy(api, target).pipe(
-        Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
-        Effect.mapError((failure) => {
-          if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
+        const proxy = yield* heldPortProxy(api, target, routeLocked).pipe(
+          Effect.catchTag("PortProxyRefused", () => bridgeFailed(BRIDGE_FAILURE.NO_PROXY)),
+          Effect.mapError((failure) => {
+            if (Predicate.isTagged(failure, "BrowserUnreachable")) return failure;
 
-          return Predicate.isTagged(failure, "SandboxUnsupported")
-            ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
-            : sandboxUnavailable();
-        }),
-      );
+            return Predicate.isTagged(failure, "SandboxUnsupported")
+              ? unreachable(BROWSER_UNREACHABLE.UNSUPPORTED)
+              : sandboxUnavailable();
+          }),
+        );
 
-      const link = yield* dial(proxy, target).pipe(
-        Effect.catch((failure) => bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail)),
-      );
+        const link = yield* dial(proxy, target).pipe(
+          Effect.catch((failure) =>
+            Effect.andThen(
+              droppedPortProxy(target),
+              bridgeFailed(BRIDGE_FAILURE.UNDIALED, failure.detail),
+            ),
+          ),
+        );
 
-      return yield* cdpSessionOver(link);
-    }),
-  ).pipe(
-    Effect.retry({
-      schedule: Schedule.max([
-        Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
-        Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
-      ]),
-      while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
-    }),
-    Effect.timeoutOrElse({
-      duration: AGENT_BROWSER.BRIDGE_BOUND,
-      orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
-    }),
+        return yield* cdpSessionOver(link);
+      }),
+    ).pipe(
+      Effect.retry({
+        schedule: Schedule.max([
+          Schedule.spaced(AGENT_BROWSER.BRIDGE_RETRY_SPACING),
+          Schedule.recurs(AGENT_BROWSER.BRIDGE_RETRIES),
+        ]),
+        while: (failure) => failure.reason === BROWSER_UNREACHABLE.BRIDGE_FAILED,
+      }),
+      Effect.timeoutOrElse({
+        duration: AGENT_BROWSER.BRIDGE_BOUND,
+        orElse: () => bridgeFailed(BRIDGE_FAILURE.OUT_OF_TIME),
+      }),
+    ),
   );
 }
 
@@ -447,7 +462,7 @@ export function agentBrowserOver(
   api: SandboxService,
   dialer: CdpDialerService,
   image: AgentImageService,
-  context: Context.Context<DatabaseServices>,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
 ): AgentBrowserService {
   const runningSession = (sessionId: string): Effect.Effect<SandboxRunning, BrowserUnreachable> =>
     Effect.mapError(runningAgentSandbox(api, image, sessionId, context), (failure) =>
@@ -520,31 +535,54 @@ export function agentBrowserOver(
     markRecording: markRecordingIn,
     stopRecording: stopRecordingIn,
     connect: (sessionId) =>
-      Effect.andThen(
-        ensure(sessionId),
-        cdpOverProxy(
-          api,
-          Effect.map(ensured(sessionId), ({ running }) => running),
-          dialer.dial,
-        ),
+      cdpOverProxy(
+        api,
+        Effect.map(ensured(sessionId), ({ running }) => running),
+        sessionRouteLock(sessionId, context),
+        dialer.dial,
       ),
+  };
+}
+
+export function agentBrowserPlaced(
+  dialer: CdpDialerService,
+  image: AgentImageService,
+  context: Context.Context<DatabaseServices | SandboxRegistry>,
+): AgentBrowserService {
+  const on = <A, E, R>(
+    sessionId: string,
+    call: (placed: AgentBrowserService) => Effect.Effect<A, E | BrowserUnreachable, R>,
+  ) =>
+    Effect.flatMap(
+      Effect.provideContext(sessionPlacedSandbox(sessionId), context).pipe(
+        Effect.mapError(sandboxUnavailable),
+      ),
+      (api) => call(agentBrowserOver(api, dialer, image, context)),
+    );
+
+  return {
+    ensure: (sessionId) => on(sessionId, (placed) => placed.ensure(sessionId)),
+    startRecording: (sessionId, maxSeconds, maxBytes) =>
+      on(sessionId, (placed) => placed.startRecording(sessionId, maxSeconds, maxBytes)),
+    markRecording: (sessionId, mark) =>
+      on(sessionId, (placed) => placed.markRecording(sessionId, mark)),
+    stopRecording: (sessionId, maxBytes, reserved) =>
+      on(sessionId, (placed) => placed.stopRecording(sessionId, maxBytes, reserved)),
+    connect: (sessionId) => on(sessionId, (placed) => placed.connect(sessionId)),
   };
 }
 
 export const agentBrowserServices: Layer.Layer<
   AgentBrowser,
   never,
-  Sandbox | AgentImage | DatabaseServices
+  SandboxRegistry | AgentImage | DatabaseServices
 > = Layer.effect(
   AgentBrowser,
   Effect.gen(function* () {
-    const sandbox = yield* Sandbox;
-
-    return agentBrowserOver(
-      sandbox,
+    return agentBrowserPlaced(
       proxiedCdpDialer,
       yield* AgentImage,
-      yield* Effect.context<DatabaseServices>(),
+      yield* Effect.context<DatabaseServices | SandboxRegistry>(),
     );
   }),
 );

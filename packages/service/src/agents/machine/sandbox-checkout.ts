@@ -36,6 +36,20 @@ export const WORKSPACE_TO_AGENT: CommandAsk = {
   ],
 };
 
+export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = {
+  command: "sudo",
+  args: [
+    "-n",
+    "bash",
+    "-c",
+    [
+      "set -e",
+      `chown ${AGENT_USER} ${WORKSPACE}`,
+      "git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'",
+    ].join("\n"),
+  ],
+};
+
 export const handoverWarned = (ran: CommandRun) =>
   ran.stderr.trim() === ""
     ? Effect.void
@@ -60,12 +74,13 @@ function asAgent(ask: SandboxRunOptions): CommandAsk {
     ],
     ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
     ...(ask.env === undefined ? undefined : { env: ask.env }),
+    ...(ask.within === undefined ? undefined : { within: ask.within }),
   };
 }
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;
 
-export function runUnder<A, E>(
+function runUnder<A, E>(
   run: SandboxRunner,
   parent: Option.Option<Tracer.AnySpan>,
   effect: Effect.Effect<A, E>,

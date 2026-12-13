@@ -51,7 +51,7 @@ import {
 import { AGENT_START_STATUS, type HostedContract } from "@repo/features/contract";
 import { READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
 import { isChiefOfStaff } from "@repo/features/workspace-managers-model";
-import type { Sandbox } from "@repo/sandbox";
+import type { SandboxRegistry } from "@repo/sandbox";
 import { and, eq, or } from "drizzle-orm";
 import { Clock, Effect, type Layer, Option, Result } from "effect";
 import type { HttpClient } from "effect/http";
@@ -150,7 +150,7 @@ export interface AgentsProcedureSeams extends PublishedReach, SandboxDeleteReach
   readonly sandbox: Layer.Layer<
     AgentSandbox,
     never,
-    HttpClient.HttpClient | DatabaseServices | Sandbox
+    HttpClient.HttpClient | DatabaseServices | SandboxRegistry
   >;
   summaryModel?: SummaryModelOf;
 }
@@ -824,7 +824,12 @@ export function agentsProcedures(
       return listed;
     }),
     openTerminal: signedIn.openTerminal.effect(function* ({ input, context }) {
-      const { sessionId, agent } = yield* reachedShellSession(context.userId, input.params.id);
+      const { sessionId, agent, machine } = yield* reachedShellSession(
+        context.userId,
+        input.params.id,
+      );
+
+      if (machine !== AGENT_MACHINE.DEVICE) return yield* Effect.fail(HOSTED_REFUSAL.NOT_PERMITTED);
 
       if (sessionId === undefined) return yield* Effect.fail(HOSTED_REFUSAL.AGENT_NOT_READY);
       const { title } = input.body;

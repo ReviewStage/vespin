@@ -4,11 +4,11 @@ import { it } from "@effect/vitest";
 import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
 import { createAgent } from "@repo/database/models/agent-store";
-import { SANDBOX_PROVIDER } from "@repo/database/schemas/agent-session-sandbox";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
-import { memorySandbox } from "@repo/sandbox/testing";
-import { Clock, Effect, Layer, Option } from "effect";
+import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
+import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
+import { TestClock } from "effect/testing";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -32,7 +32,7 @@ const SANDBOX_NAME = "agent-sandbox-copy-fixture";
 const recordedSandbox = (agentId: string) =>
   adoptedSessionSandbox(
     { sessionId: SESSION, agentId, recordedAt: new Date(0) },
-    { provider: SANDBOX_PROVIDER.VERCEL, instanceId: SANDBOX_NAME },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX_NAME },
   );
 
 it.layer(getTestDB())("an agent's background repository copy", (it) => {
@@ -89,6 +89,7 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(yield* held, false);
         yield* agentRepositoryCopyStarted(manager.id, owner, SESSION).pipe(
           Effect.provideService(AgentRepositoryCopies, { started: () => Effect.succeed(true) }),
+          Effect.provide(sandbox.layer),
         );
 
         assert.equal(yield* held, true);
@@ -108,22 +109,142 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
             (each) => each.ask.command === "sudo" && each.ask.args.at(-1) === credentials,
           );
 
+        const stagedCredentials = () =>
+          sandbox.state.files.filter(({ file }) => file.path === `${credentials}.new`);
+
         const [written] = credentialWrites();
+        const [staged] = stagedCredentials();
+        assert.equal(staged?.file.mode, 0o600);
         assert.match(
-          written?.ask.env?.APP_COPY_CREDENTIALS ?? "",
+          new TextDecoder().decode(staged?.file.contents),
           /^\[http "https:\/\/github\.com\/Acme\/Monolith\.git"\]\n\textraheader =\n\textraheader = Authorization: Basic /u,
         );
         assert.ok(written?.ask.args.every((arg) => !arg.includes("Authorization")));
+        assert.equal(written?.ask.env, undefined);
         const detached = sandbox.state.commands.find((each) => each.detached);
         assert.equal(detached?.ask.env?.GIT_CONFIG_VALUE_0, credentials);
+        assert.ok(detached !== undefined && "user" in detached.ask);
+        assert.equal(detached.ask.user, "agent");
+        assert.equal(
+          sandbox.state.sent.some((line) => line.includes("Authorization")),
+          false,
+        );
 
         const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
         yield* agentCopyEnded(polled).pipe(Effect.provide(services));
 
         assert.equal(polled.done, true);
-        assert.equal(credentialWrites().at(-1)?.ask.env?.APP_COPY_CREDENTIALS, "");
+        assert.equal(stagedCredentials().length, 1);
+        assert.equal(credentialWrites().length, 2);
+        assert.match(credentialWrites().at(-1)?.ask.args.join(" ") ?? "", /rm -f -- "\$path"/u);
         assert.equal(yield* held, false);
       }),
+  );
+
+  it.effect("a copy that neither lands a repository nor grows on disk ends", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+
+      const installation: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Monolith" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, installation);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      const sandbox = memorySandbox({
+        run: (command) =>
+          command.ask.args[2] === "progress"
+            ? { exitCode: 0, stdout: "copying-kib 40\0", stderr: "" }
+            : undefined,
+      });
+
+      yield* recordedSandbox(manager.id);
+      sandbox.stand({ name: SANDBOX_NAME });
+
+      const services = Layer.mergeAll(
+        sandbox.layer,
+        githubReaching([installation]).layer,
+        LOCAL_AGENT_ENVIRONMENT,
+      );
+
+      const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
+        Effect.provide(services),
+      );
+
+      assert.ok(started !== null);
+
+      yield* TestClock.adjust(Duration.minutes(14));
+      const grown = yield* agentCopyPolled(started).pipe(Effect.provide(services));
+      yield* TestClock.adjust(Duration.minutes(15));
+      const stalled = yield* agentCopyPolled(grown).pipe(Effect.provide(services));
+
+      assert.deepEqual([grown.done, stalled.done], [false, true]);
+    }),
+  );
+
+  it.effect("a repository it could not copy is logged in git's words with no credential", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+      const secret = "hunter2-clone-pass";
+      const logged: string[] = [];
+
+      const installation: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Monolith" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, installation);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      const sandbox = memorySandbox({
+        run: (command) =>
+          command.ask.args[2] === "progress"
+            ? {
+                exitCode: 0,
+                stdout: `acme/monolith\nfailed\nfatal: unable to access 'https://oauth2:${secret}@github.com/Acme/Monolith.git/'\n\0done`,
+                stderr: "",
+              }
+            : undefined,
+      });
+
+      yield* recordedSandbox(manager.id);
+      sandbox.stand({ name: SANDBOX_NAME });
+
+      const services = Layer.mergeAll(
+        sandbox.layer,
+        githubReaching([installation]).layer,
+        LOCAL_AGENT_ENVIRONMENT,
+        Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]),
+      );
+
+      const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
+        Effect.provide(services),
+      );
+
+      assert.ok(started !== null);
+      yield* agentCopyPolled(started).pipe(Effect.provide(services));
+
+      const failure = logged.find((line) => line.includes("could not copy acme/monolith"));
+      assert.ok(failure?.includes("fatal: unable to access"));
+      assert.equal(
+        logged.some((line) => line.includes(secret)),
+        false,
+      );
+    }),
   );
 
   it.effect("a coding agent leaves its own repository to its open and copies the rest", () =>

@@ -26,7 +26,10 @@ import { managersFirst } from "@repo/features/workspace-managers-model";
 export interface SharedAgentMention extends MentionCandidate {
   readonly taskId: string | undefined;
   readonly archived: boolean;
-  readonly summary?: Pick<AgentSummary, "kind" | "managerRole" | "taskId"> | undefined;
+  readonly summary?:
+    | (Pick<AgentSummary, "kind" | "managerRole" | "taskId" | "face"> &
+        Partial<Pick<AgentSummary, "status" | "model">>)
+    | undefined;
 }
 
 export interface SharedThreadMention extends MentionCandidate {
@@ -116,7 +119,11 @@ export function placeMentionSources(
   const { taskId, agentId } = place;
 
   const ownAgents =
-    taskId === undefined ? [] : shared.agents.filter((agent) => agent.taskId === taskId);
+    taskId === undefined
+      ? []
+      : shared.agents
+          .filter((agent) => agent.taskId === taskId)
+          .map((agent) => ({ ...agent, detail: undefined }));
 
   const threads = offeredThreads(shared.threads, taskId);
   const own = threads.filter((thread) => thread.holderTaskId === taskId);

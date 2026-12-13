@@ -37,6 +37,7 @@ export const HOSTED_API_ERROR = {
   ALREADY_INVITED: "already-invited",
   SANDBOX_STOPPED: "sandbox-stopped",
   SANDBOX_SNAPSHOT_GONE: "sandbox-snapshot-gone",
+  SANDBOX_UNSUPPORTED: "sandbox-unsupported",
   CHECKOUT_SNAPSHOT_MISSING: "checkout-snapshot-missing",
   SKILL_NAME_TAKEN: "skill-name-taken",
   SKILL_FILES_REFUSED: "skill-files-refused",
@@ -61,6 +62,7 @@ export const HOSTED_API_ERROR = {
   ALLOWED_COMMANDS_FULL: "allowed-commands-full",
   ID_TAKEN: "id-taken",
   UPLOAD_NOT_KEPT: "upload-not-kept",
+  SANDBOX_SIZE_FIXED: "sandbox-size-fixed",
 } as const;
 
 export type HostedApiError = (typeof HOSTED_API_ERROR)[keyof typeof HOSTED_API_ERROR];
