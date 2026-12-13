@@ -22,9 +22,6 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonVariant,
-  CHOICE_BAR_LOOK,
-  CHOICE_BAR_SIZE,
-  ChoiceBar,
   ErrorState,
   FILL_ELEMENT,
   Fill,
@@ -154,18 +151,21 @@ const VIEWPORT_PRESET_ITEMS = [
   {
     value: BROWSER_VIEWPORT_PRESET.DESKTOP,
     label: "Desktop",
+    detail: `${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].height}`,
     icon: <MonitorIcon aria-hidden="true" />,
     hint: `Desktop (${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.DESKTOP].height})`,
   },
   {
     value: BROWSER_VIEWPORT_PRESET.TABLET,
     label: "Tablet",
+    detail: `${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].height}`,
     icon: <TabletIcon aria-hidden="true" />,
     hint: `Tablet (${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET].height})`,
   },
   {
     value: BROWSER_VIEWPORT_PRESET.PHONE,
     label: "Phone",
+    detail: `${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].height}`,
     icon: <SmartphoneIcon aria-hidden="true" />,
     hint: `Phone (${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].width}×${BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE].height})`,
   },
@@ -183,12 +183,9 @@ export function viewportPresetOf(
   });
 }
 
-const VIEWPORT_CHOICE_BAR_MIN_WIDTH = 560;
-
 interface ViewportControl {
   readonly value: BrowserViewportPreset;
   readonly disabled: boolean;
-  readonly compact: boolean;
   readonly onChange: (preset: BrowserViewportPreset) => void;
 }
 
@@ -217,6 +214,7 @@ function ViewportMenuButton({ viewport }: { viewport: ViewportControl }): React.
           groups={[
             VIEWPORT_PRESET_ITEMS.map((item) => ({
               label: item.label,
+              detail: item.detail,
               icon: item.icon,
               checked: viewport.value === item.value,
               disabled: viewport.disabled,
@@ -382,6 +380,7 @@ function CloudBrowserBar({
             ? []
             : VIEWPORT_PRESET_ITEMS.map((item) => ({
                 label: item.label,
+                detail: item.detail,
                 icon: item.icon,
                 checked: viewport.value === item.value,
                 disabled: viewport.disabled,
@@ -451,19 +450,7 @@ function CloudBrowserBar({
       }
       actions={
         <>
-          {phone || viewport === undefined ? null : viewport.compact ? (
-            <ViewportMenuButton viewport={viewport} />
-          ) : (
-            <ChoiceBar<BrowserViewportPreset>
-              label="Viewport"
-              look={CHOICE_BAR_LOOK.SEGMENTED}
-              size={CHOICE_BAR_SIZE.COMPACT}
-              value={viewport.value}
-              disabled={viewport.disabled}
-              items={VIEWPORT_PRESET_ITEMS}
-              onChange={viewport.onChange}
-            />
-          )}
+          {phone || viewport === undefined ? null : <ViewportMenuButton viewport={viewport} />}
           {children}
         </>
       }
@@ -677,7 +664,7 @@ export function CloudBrowserPane({
   const sandboxWaited = useSandboxOpen(tab.agentId) === false;
   const watched = shown && visible && !sandboxWaited;
 
-  const { body, bodyWidth, size, pageSize, live, view, watchAgain } = useCloudLiveSurface({
+  const { body, size, pageSize, live, view, watchAgain } = useCloudLiveSurface({
     canvas,
     target: { agentId: tab.agentId, tabId: tab.id },
     watched,
@@ -854,7 +841,6 @@ export function CloudBrowserPane({
         viewport={{
           value: preset,
           disabled: !isLive,
-          compact: bodyWidth > 0 && bodyWidth < VIEWPORT_CHOICE_BAR_MIN_WIDTH,
           onChange: selectPreset,
         }}
       >
