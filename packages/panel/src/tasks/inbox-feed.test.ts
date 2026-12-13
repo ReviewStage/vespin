@@ -430,7 +430,7 @@ test("the reader's own reply on a Manager's thread card offers Edit, which opens
   await settleWindow();
 
   const edit = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
-    (item) => item.textContent === "Edit",
+    (item) => item.querySelector(".ui-menu-item-label")?.textContent === "Edit",
   );
 
   assert.ok(edit, "the reply's menu offers Edit");
@@ -523,7 +523,7 @@ test("Edit on the reader's answer on a Manager's thread card opens the ask's pic
   await settleWindow();
 
   const edit = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(
-    (each) => each.textContent === "Edit",
+    (each) => each.querySelector(".ui-menu-item-label")?.textContent === "Edit",
   );
 
   assert.ok(edit, "the answer's menu offers Edit");
