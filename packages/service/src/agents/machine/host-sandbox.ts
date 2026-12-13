@@ -1075,6 +1075,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
       extendTimeout: false,
       snapshot: false,
       snapshotKeepsSource: false,
+      snapshotEventual: false,
       sizes: false,
       pause: true,
       stdin: false,
@@ -1152,6 +1153,12 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
         ? Effect.void
         : Effect.fail(unsupported(SANDBOX_CALL.NETWORK_POLICY, SANDBOX_CAPABILITY.EGRESS_SWAP)),
     snapshot: () => Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
+    snapshotSource: () =>
+      Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
+    snapshotStarted: () =>
+      Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
+    snapshotProgress: () =>
+      Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     deleteSnapshot: () =>
       Effect.fail(unsupported(SANDBOX_CALL.SNAPSHOT, SANDBOX_CAPABILITY.SNAPSHOT)),
     touch: (name, bound = {}) => touched(name, bound),
