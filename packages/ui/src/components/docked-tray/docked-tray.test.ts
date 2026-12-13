@@ -11,7 +11,9 @@ declare global {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-const WORDS = { lead: "Asked you", open: "Decide", close: "Hide" } as const;
+const WORDS = { reason: "Asked you", open: "Decide", close: "Hide" } as const;
+
+const QUESTION = "Which header should ship?";
 
 const TRAY_WORDS = "Pick the dense header";
 
@@ -28,7 +30,9 @@ function Held(): React.JSX.Element {
   return createElement(DockedTray, {
     label: "Ask on this page",
     words: WORDS,
-    summary: "Which header should ship?",
+    place: { label: "Release manager", glyph: null },
+    summary: QUESTION,
+    summaryWords: QUESTION,
     open,
     onOpenChange: setOpen,
     children: TRAY_WORDS,
@@ -44,7 +48,8 @@ test("starts as one quiet line, opens into the tray on Decide, and folds back on
   const press = () => container.querySelector("button");
 
   expect(container.textContent).toContain("Asked you");
-  expect(container.textContent).toContain("Which header should ship?");
+  expect(container.textContent).toContain(QUESTION);
+  expect(container.textContent).toContain("Release manager");
   expect(container.textContent).not.toContain(TRAY_WORDS);
   expect(press()?.textContent).toContain("Decide");
   expect(press()?.getAttribute("aria-expanded")).toBe("false");

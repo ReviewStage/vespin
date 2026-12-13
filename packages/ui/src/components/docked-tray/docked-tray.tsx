@@ -1,27 +1,39 @@
 import type { ReactNode } from "react";
 import { useId } from "react";
 import { DockChevronIcon } from "../../icons/lucide-glyphs.js";
+import { STATUS_TONE } from "../../status-tone.js";
 import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
+import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
+import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
+import { MetaReason } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
-import { TEXT_ELEMENT, TEXT_TONE, TEXT_VARIANT, Text } from "../text/text.js";
 
 export interface DockedTrayWords {
-  readonly lead: string;
+  readonly reason: string;
   readonly open: string;
   readonly close: string;
+}
+
+export interface DockedTrayPlace {
+  readonly label: string;
+  readonly glyph: ReactNode;
 }
 
 export function DockedTray({
   label,
   words,
+  place,
   summary,
+  summaryWords,
   open,
   onOpenChange,
   children,
 }: {
   label: string;
   words: DockedTrayWords;
+  place: DockedTrayPlace;
   summary: ReactNode;
+  summaryWords: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
@@ -34,18 +46,25 @@ export function DockedTray({
       aria-label={label}
       data-open={open ? "" : undefined}
     >
-      <div className="ui-docked-tray-bar flex min-w-0 flex-none items-center gap-control-gap px-list-inset py-tight-gap">
-        <span className="ui-docked-tray-lead flex-none">
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.LABEL} tone={TEXT_TONE.MUTED}>
-            {words.lead}
-          </Text>
+      <div className="ui-docked-tray-head flex min-w-0 flex-none items-center gap-ui-8 bg-muted px-card-head-inline py-ui-6">
+        <span className="ui-docked-tray-line flex min-w-0 flex-1 items-center gap-icon-gap-compact text-caption">
+          <span className="ui-docked-tray-place flex min-w-0 max-w-1/2 flex-none items-center">
+            <InlineRef
+              look={INLINE_REF_LOOK.WASH}
+              fit={INLINE_REF_FIT.LINE}
+              glyph={place.glyph}
+              label={place.label}
+              hint={false}
+            />
+          </span>
+          <span className="text-muted-foreground" aria-hidden="true">
+            ·
+          </span>
+          <OneLine className="ui-docked-tray-summary text-foreground" words={summaryWords}>
+            {summary}
+          </OneLine>
+          <MetaReason reason={{ words: words.reason, tone: STATUS_TONE.ATTENTION }} />
         </span>
-        <span className="ui-docked-tray-rule flex-none text-muted-foreground" aria-hidden="true">
-          ·
-        </span>
-        <div className="ui-docked-tray-summary min-w-0 flex-1 text-label">
-          <OneLine>{summary}</OneLine>
-        </div>
         <Button
           variant={BUTTON_VARIANT.QUIET}
           size={BUTTON_SIZE.COMPACT}
@@ -59,7 +78,7 @@ export function DockedTray({
       </div>
       <div
         id={body}
-        className="ui-docked-tray-body min-h-0 flex-1 overflow-y-auto px-list-inset pb-list-inset"
+        className="ui-docked-tray-body min-h-0 flex-1 overflow-y-auto border-t border-card-edge px-card-head-inline pt-ui-8 pb-card-head-block"
         hidden={!open}
       >
         {open ? children : null}

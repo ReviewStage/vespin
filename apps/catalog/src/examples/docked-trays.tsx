@@ -1,9 +1,13 @@
-import { BUTTON_VARIANT, Button, DockedTray, Text } from "@repo/ui";
+import { BUTTON_VARIANT, Button, DockedTray, TerminalIcon, Text } from "@repo/ui";
 import { useState } from "react";
 import type { Example } from "../example";
 import { CatalogSection } from "../section";
 
-const WORDS = { lead: "Asked you", open: "Decide", close: "Hide" } as const;
+const WORDS = { reason: "Asked you", open: "Decide", close: "Hide" } as const;
+
+const PLACE = { label: "Release manager", glyph: <TerminalIcon /> } as const;
+
+const QUESTION = "Which header should ship with 0.63?";
 
 function Tray({ startsOpen }: { startsOpen: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(startsOpen);
@@ -12,7 +16,9 @@ function Tray({ startsOpen }: { startsOpen: boolean }): React.JSX.Element {
     <DockedTray
       label="Ask on this page"
       words={WORDS}
-      summary="Which header should ship with 0.63?"
+      place={PLACE}
+      summary={QUESTION}
+      summaryWords={QUESTION}
       open={open}
       onOpenChange={setOpen}
     >
