@@ -215,7 +215,12 @@ export function DockedRow({ children }: { readonly children: ReactNode }) {
   return (
     <DockedFoot unsized={-1}>
       {children === undefined ? null : (
-        <Host matchContents={{ vertical: true }} style={styles.content}>
+        <Host
+          matchContents={{ vertical: true }}
+          alignment="bottomLeading"
+          ignoreSafeArea="all"
+          style={styles.content}
+        >
           {children}
         </Host>
       )}
@@ -259,7 +264,12 @@ export function GlassBar({
     );
 
   const bar = (
-    <Host matchContents={{ vertical: true }} style={[styles.content, styles.bar]}>
+    <Host
+      matchContents={{ vertical: true }}
+      alignment="bottomLeading"
+      ignoreSafeArea="all"
+      style={[styles.content, styles.bar]}
+    >
       {alone ? (
         row
       ) : (
@@ -281,7 +291,12 @@ export function GlassBar({
   return (
     <DockedFoot unsized={above === undefined ? 0 : ABOVE_GAP}>
       {above === undefined ? null : (
-        <Host matchContents={{ vertical: true }} style={[styles.content, styles.above]}>
+        <Host
+          matchContents={{ vertical: true }}
+          alignment="bottomLeading"
+          ignoreSafeArea="all"
+          style={[styles.content, styles.above]}
+        >
           {above}
         </Host>
       )}
