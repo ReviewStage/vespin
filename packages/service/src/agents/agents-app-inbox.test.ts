@@ -77,6 +77,7 @@ import {
 } from "effect";
 import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { authApp } from "../auth/auth-app.js";
 import { authDatabaseHooks } from "../auth/auth-counts.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
@@ -1799,6 +1800,28 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
             },
           ],
         );
+      }),
+  );
+
+  it.effect(
+    "a second Connect card for an integration whose card is still open posts nothing, while another integration's still posts",
+    () =>
+      Effect.gen(function* () {
+        const { manager, db, settings } = yield* managerOpened;
+        yield* settings({ action: "set", key: "linear" });
+        const again = yield* settings({ action: "set", key: "linear" });
+        yield* settings({ action: "set", key: "sentry" });
+
+        const posted = yield* db
+          .select({ ask: inboxMessage.ask })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(eq(inboxItem.agentId, manager.id));
+
+        expect({
+          again: again.status,
+          keys: posted.map(({ ask }) => (ask !== null && "key" in ask ? ask.key : null)).toSorted(),
+        }).toEqual({ again: ACTION_RESULT_STATUS.ACCEPTED, keys: ["linear", "sentry"] });
       }),
   );
 

@@ -50,6 +50,7 @@ import {
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import { HOSTED_API_ERROR } from "../core.js";
 import { hostedStoreOrUnavailable } from "../http/http-effect.js";
+import { readOpenSetupAsks } from "../inbox/inbox-store.js";
 import { githubIntegrationStatus } from "../integrations/github-integration.js";
 import { accountIntegrationConnect } from "../integrations/integration-connect.js";
 import { readIntegrationConnections } from "../integrations/integration-store.js";
@@ -110,7 +111,10 @@ export const SETTINGS_TOOL = {
     "the field, since a secret never passes through you (an integration's key is its " +
     "provider, such as gmail); never, or a setting their role cannot change, answers " +
     "can't-here with where it lives. A card's answer reaches you as a message. Offer a " +
-    "setting only when they ask for it, or right after a call failed for lack of it.",
+    "setting only when they ask for it, or right after a call failed for lack of it. Offer a " +
+    "Connect card only when the missing integration blocks what they asked for, or they ask " +
+    "to connect it, and at most one a turn unless they asked for several; name access that " +
+    "would merely help in plain words instead.",
   inputSchema: SETTINGS_INPUT,
 } as const;
 
@@ -362,6 +366,17 @@ const runSet = /* @__PURE__ */ Effect.fnUntraced(function* (
 
     if (reason !== undefined && !namesSetting(reason, setting)) {
       return agentToolRejected(SETTINGS_REFUSAL.UNNAMED_REASON);
+    }
+
+    const open = yield* hostedStoreOrUnavailable(
+      readOpenSetupAsks(reach.userId, setting.key, reach.workspaceId),
+    );
+
+    if (open.length > 0) {
+      return {
+        status: ACTION_RESULT_STATUS.ACCEPTED,
+        already: `A ${setting.label} card is already open. ${WAITING}`,
+      };
     }
 
     return yield* cardPosted(call, setting, sandbox, undefined, reason);
