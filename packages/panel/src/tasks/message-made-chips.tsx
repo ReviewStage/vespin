@@ -9,7 +9,6 @@ import {
   MADE_KIND,
   MADE_LEAD_WORDS,
   MADE_LINES_BEFORE_MORE,
-  MADE_SHOWN_INLINE,
   type MadeLine,
   type MadeThing,
   madeCountsWords,
@@ -17,7 +16,6 @@ import {
   madeThingKey,
 } from "@repo/features/message-made-model";
 import {
-  CaptionChips,
   CaptionChipsFold,
   CaptionChipsLine,
   TEXT_ELEMENT,
@@ -177,17 +175,5 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
 
   if (every.length === 0) return null;
 
-  if (every.length > MADE_SHOWN_INLINE) {
-    return <MadeFold lines={lines} every={every} stepOf={stepOf} doors={doors} />;
-  }
-
-  return (
-    <CaptionChips
-      glyph={<CornerDownRightIcon />}
-      lead={<ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>}
-      data-message-made=""
-    >
-      {chipsOf(every, stepOf, doors)}
-    </CaptionChips>
-  );
+  return <MadeFold lines={lines} every={every} stepOf={stepOf} doors={doors} />;
 }
