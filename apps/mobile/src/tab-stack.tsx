@@ -31,6 +31,7 @@ const SPLIT_ROOTS: ReadonlySet<string> = new Set(Object.values(SPLIT_ROOT));
 
 const TAB_ROOT = {
   ...SPLIT_ROOT,
+  MORE: "more/index",
   SEARCH: "search/index",
   AUTOMATIONS: "automations/index",
 } as const;
@@ -40,9 +41,10 @@ const TAB_ROOTS: ReadonlySet<string> = new Set(Object.values(TAB_ROOT));
 const AGENTS_ROOT = "agents/index";
 
 const ROOT_TITLES: ReadonlyMap<string, string> = new Map([
-  [AGENTS_ROOT, IOS_PLACE_WORDS.DMS],
-  [TAB_ROOT.INBOX, IOS_PLACE_WORDS.ACTIVITY],
-  [TAB_ROOT.TASKS, APP_SIDEBAR ? IOS_PLACE_WORDS.TASKS : IOS_PLACE_WORDS.HOME],
+  [AGENTS_ROOT, IOS_PLACE_WORDS.HOME],
+  [TAB_ROOT.INBOX, APP_SIDEBAR ? IOS_PLACE_WORDS.ACTIVITY : IOS_PLACE_WORDS.INBOX],
+  [TAB_ROOT.TASKS, IOS_PLACE_WORDS.TASKS],
+  [TAB_ROOT.MORE, IOS_PLACE_WORDS.MORE],
   [TAB_ROOT.SEARCH, IOS_PLACE_WORDS.SEARCH],
   [TAB_ROOT.AUTOMATIONS, IOS_PLACE_WORDS.AUTOMATIONS],
 ]);

@@ -335,6 +335,7 @@ export const PRODUCT_SURFACE = {
   MERGE_QUEUE: "merge_queue",
   SEARCH: "search",
   DMS: "dms",
+  MORE: "more",
 } as const;
 
 export type ProductSurface = (typeof PRODUCT_SURFACE)[keyof typeof PRODUCT_SURFACE];
@@ -670,6 +671,7 @@ export type ProductMentionSource =
   (typeof PRODUCT_MENTION_SOURCE)[keyof typeof PRODUCT_MENTION_SOURCE];
 
 export const PRODUCT_LANDING = {
+  HOME: "home",
   CHIEF: "chief",
   INBOX: "inbox",
   OTHER: "other",

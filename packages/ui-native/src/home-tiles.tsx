@@ -1,4 +1,4 @@
-import { HStack, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
+import { HStack, ScrollView, Spacer, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
   accessibilityIdentifier,
@@ -43,7 +43,6 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
       onPress={tile.onPress}
       modifiers={[
         buttonStyle("plain"),
-        frame({ maxWidth: Number.POSITIVE_INFINITY }),
         accessibilityIdentifier(`home-tile-${tile.key}`),
         accessibilityLabel(tile.label),
         ...(counted === undefined ? [] : [accessibilityValue(counted)]),
@@ -53,7 +52,7 @@ function HomeTile({ tile }: { readonly tile: HomeTileShown }) {
         alignment="leading"
         spacing={CARD_SIZE.GAP}
         modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          frame({ minWidth: CARD_SIZE.TILE_WIDTH, alignment: "leading" }),
           padding({ all: CARD_SIZE.PADDING }),
           ...cardLook(colors),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
@@ -91,22 +90,30 @@ export function HomeTiles({ tiles }: { readonly tiles: readonly HomeTileShown[] 
   const inset = useRowInset();
 
   return (
-    <HStack
-      spacing={SPACE.S2}
+    <ScrollView
+      axes="horizontal"
+      showsIndicators={false}
       modifiers={[
-        listRowInsets({
-          leading: inset.margin,
-          trailing: inset.margin,
-          top: SPACE.S2,
-          bottom: SPACE.S2,
-        }),
+        listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
         listRowBackground(colors.GROUND),
         listRowSeparator("hidden"),
       ]}
     >
-      {tiles.map((tile) => (
-        <HomeTile key={tile.key} tile={tile} />
-      ))}
-    </HStack>
+      <HStack
+        spacing={SPACE.S2}
+        modifiers={[
+          padding({
+            leading: inset.margin,
+            trailing: inset.margin,
+            top: SPACE.S2,
+            bottom: SPACE.S2,
+          }),
+        ]}
+      >
+        {tiles.map((tile) => (
+          <HomeTile key={tile.key} tile={tile} />
+        ))}
+      </HStack>
+    </ScrollView>
   );
 }

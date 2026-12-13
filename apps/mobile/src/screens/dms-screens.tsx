@@ -21,6 +21,7 @@ import {
   BUTTON_LOOK,
   EmptyState,
   GLYPH,
+  HomeTiles,
   LIST_LOOK,
   type LongPressGroup,
   NoSelection,
@@ -37,9 +38,8 @@ import {
   WORDS_KIND,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, usePathname, useRouter, useSegments } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
-import { useChiefOpeningOwed } from "../agents/chief-opening.js";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
@@ -55,7 +55,8 @@ import { StackBarLead } from "../stack-column-bar.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { type SectionIconAsk, useSectionIconAsk } from "../tasks/section-icon-ask.js";
-import { type TaskPlacing, useTaskPlacing } from "../tasks/use-tasks.js";
+import { useHomeTiles } from "../tasks/use-home-tiles.js";
+import { type TaskPlacing, useTaskPlacing, useTasksWorkspace } from "../tasks/use-tasks.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
@@ -67,7 +68,7 @@ import {
 } from "./task-screens.js";
 
 const AGENTS_WORDS = {
-  TITLE: IOS_PLACE_WORDS.DMS,
+  TITLE: IOS_PLACE_WORDS.HOME,
   MORE: "More",
   ADD: "Add",
   NEW_MANAGER: "New Manager",
@@ -440,8 +441,6 @@ function agentsEmpty(
 }
 
 function useAgentsListReady(shows: ListShows): void {
-  const owed = useChiefOpeningOwed(useSegments());
-
   const { data: kept = false } = useQuery({
     ...appStateQuery,
     select: (state) =>
@@ -449,27 +448,30 @@ function useAgentsListReady(shows: ListShows): void {
   });
 
   useAppReadyCount(
-    !owed && (shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY),
-    owed ? undefined : PRODUCT_LANDING.OTHER,
+    shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY,
+    PRODUCT_LANDING.HOME,
     kept,
-    !owed && shows === LIST_SHOWS.FAILED,
+    shows === LIST_SHOWS.FAILED,
   );
 }
 
 function DmsRows({ show }: { readonly show: DmsShow }) {
   const { dms, read, folds, shown } = useDms();
+  const workspaceId = useTasksWorkspace()?.id;
+  const tiles = useHomeTiles(workspaceId);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
   const rows = dmsShown(dms, show === DMS_SHOW.UNREAD);
   const shows = listShows(rows.length > 0, read);
-  useTabDrawnCount(PRODUCT_SURFACE.DMS, shows === LIST_SHOWS.ROWS);
+  useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
   useAgentsListReady(shows);
 
   return (
     <RowList
       look={LIST_LOOK.PLAIN}
       barStands
+      lead={<HomeTiles tiles={tiles} />}
       onSelect={(id) => {
         if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
         router.push(onOwnTab(iosAgentRoute(id)));

@@ -33,7 +33,7 @@ env:
           notVisible: "Created by .*"
           timeout: 15000
       - tapOn:
-          id: "tasks-tab"
+          id: "agents-tab"
       - extendedWaitUntil:
           visible: "Created by .*"
           timeout: 15000

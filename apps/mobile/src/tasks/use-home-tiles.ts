@@ -1,8 +1,11 @@
 import { AUTOMATION_PHONE_WORDS } from "@repo/features/automation-words";
 import { HOME_TILE, type HomeTile, homeTiles } from "@repo/features/home-groups-model";
 import { iosRouteOnTab } from "@repo/features/ios-app-links";
-import { ACTIVITY_SCOPE } from "@repo/features/ios-place-words";
+import { ACTIVITY_SCOPE, IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
+import { LIST_READ } from "@repo/features/list-read-model";
+import { taskFinished } from "@repo/features/task-list-model";
+import { TASK_WINDOW } from "@repo/host/task-list-windows";
 import { GLYPH, type HomeTileShown } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
@@ -13,10 +16,13 @@ import { ACTIVITY_SCOPE_PARAM } from "../inbox/inbox-view-choices.js";
 import { useLaterRows } from "../later/use-later.js";
 import { SPLIT_TAB } from "../split-route.js";
 import { useOwnTab } from "../tab-route.js";
+import { useTaskWindow } from "./task-windows.js";
+import { useListRead } from "./use-list-read.js";
 
 interface TileOpens {
   readonly later: (() => void) | undefined;
   readonly automations: () => void;
+  readonly tasks: () => void;
 }
 
 function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown | undefined {
@@ -41,6 +47,14 @@ function tileShown(tile: HomeTile, opens: TileOpens): HomeTileShown | undefined 
         count: tile.count,
         onPress: opens.automations,
       };
+    case HOME_TILE.TASKS:
+      return {
+        key: tile.kind,
+        glyph: GLYPH.TASK,
+        label: IOS_PLACE_WORDS.TASKS,
+        count: tile.count,
+        onPress: opens.tasks,
+      };
   }
 }
 
@@ -50,8 +64,16 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
   const activityShown = useInboxShown();
   const later = useLaterRows();
   const automations = useWorkspaceAutomations(workspaceId).rows;
+  const tasksRead = useListRead();
+
+  const tasks = useTaskWindow(
+    workspaceId === undefined ? undefined : { kind: TASK_WINDOW.WORKSPACE, workspaceId },
+  );
 
   return useMemo(() => {
+    const pushOnOwn = (route: string) =>
+      router.push(own === undefined ? iosRouteOnTab(route, undefined) : `/(${own})${route}`);
+
     const opens: TileOpens = {
       later: activityShown
         ? () =>
@@ -60,18 +82,19 @@ export function useHomeTiles(workspaceId: string | undefined): readonly HomeTile
               params: { [ACTIVITY_SCOPE_PARAM]: ACTIVITY_SCOPE.LATER },
             })
         : undefined,
-      automations: () =>
-        router.push(
-          own === undefined
-            ? iosRouteOnTab(AUTOMATIONS_ROUTE, undefined)
-            : `/(${own})${AUTOMATIONS_ROUTE}`,
-        ),
+      automations: () => pushOnOwn(AUTOMATIONS_ROUTE),
+      tasks: () => pushOnOwn(SPLIT_TAB.TASKS),
     };
 
-    return homeTiles({ later, automations }).flatMap((tile) => {
+    const openTasks =
+      tasksRead === LIST_READ.READING
+        ? undefined
+        : tasks.filter((task) => !taskFinished(task)).length;
+
+    return homeTiles({ later, automations, tasks: openTasks }).flatMap((tile) => {
       const shown = tileShown(tile, opens);
 
       return shown === undefined ? [] : [shown];
     });
-  }, [router, own, activityShown, later, automations]);
+  }, [router, own, activityShown, later, automations, tasks, tasksRead]);
 }
