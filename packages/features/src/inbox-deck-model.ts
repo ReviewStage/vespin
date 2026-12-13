@@ -320,3 +320,74 @@ export function deckUnhandled<Holder, Item extends InboxRow>(
 
   return { ...deck, handled };
 }
+
+export interface DeckTrail<Holder, Item extends InboxRow> {
+  readonly cards: readonly DeckCard<Holder, Item>[];
+  readonly viewing: string | undefined;
+}
+
+export function deckTrailStart<Holder, Item extends InboxRow>(): DeckTrail<Holder, Item> {
+  return { cards: [], viewing: undefined };
+}
+
+export function deckTrailed<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  live: DeckCard<Holder, Item> | undefined,
+): DeckTrail<Holder, Item> {
+  if (live === undefined || trail.cards.at(-1)?.key === live.key) return trail;
+
+  return {
+    cards: [...trail.cards.filter((card) => card.key !== live.key), live],
+    viewing: trail.viewing === live.key ? undefined : trail.viewing,
+  };
+}
+
+function trailViewingAt<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  liveKey: string | undefined,
+): number | undefined {
+  if (trail.viewing === undefined || trail.viewing === liveKey) return undefined;
+  const at = trail.cards.findIndex((card) => card.key === trail.viewing);
+
+  return at === -1 ? undefined : at;
+}
+
+export function deckTrailCard<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  ordered: readonly DeckCard<Holder, Item>[],
+  liveKey: string | undefined,
+): DeckCard<Holder, Item> | undefined {
+  const at = trailViewingAt(trail, liveKey);
+  const kept = at === undefined ? undefined : trail.cards[at];
+
+  if (kept === undefined) return undefined;
+
+  return ordered.find((card) => card.key === kept.key) ?? kept;
+}
+
+export function deckTrailBack<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  liveKey: string | undefined,
+): DeckTrail<Holder, Item> | undefined {
+  const viewing = trailViewingAt(trail, liveKey);
+  const onLive = trail.cards.at(-1)?.key === liveKey;
+  const from = viewing ?? (onLive ? trail.cards.length - 1 : trail.cards.length);
+  const earlier = trail.cards[from - 1];
+
+  return earlier === undefined ? undefined : { ...trail, viewing: earlier.key };
+}
+
+export function deckTrailForward<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  liveKey: string | undefined,
+): DeckTrail<Holder, Item> | undefined {
+  const viewing = trailViewingAt(trail, liveKey);
+
+  if (viewing === undefined) return undefined;
+  const later = trail.cards[viewing + 1];
+
+  return {
+    ...trail,
+    viewing: later === undefined || later.key === liveKey ? undefined : later.key,
+  };
+}

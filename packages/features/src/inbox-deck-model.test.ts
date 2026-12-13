@@ -8,13 +8,18 @@ import {
   deckHandled,
   deckPlaceOf,
   deckStep,
+  deckTrailBack,
+  deckTrailCard,
+  deckTrailed,
+  deckTrailForward,
+  deckTrailStart,
   deckUnhandled,
   deckView,
   EMPTY_INBOX_DECK,
   type InboxDeck,
 } from "./inbox-deck-model.js";
 import { type InboxRow, inboxRowOf } from "./inbox-digest.js";
-import { inboxFeedEntries } from "./inbox-feed-model.js";
+import { FEED_ENTRY, inboxFeedEntries } from "./inbox-feed-model.js";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -274,5 +279,139 @@ describe("the card on show stays on show", () => {
 
     expect(refused.current?.key).toBe("open");
     expect(refused.remaining.map((each) => each.key)).toEqual(["open", "read"]);
+  });
+});
+
+describe("the card trail", () => {
+  const rows = ["one", "two", "three"].map((id, at) => item(id, [asked(`${id}-ask`, at + 10)]));
+
+  function walked(cards: readonly (readonly DeckCard<undefined, InboxRow>[])[]) {
+    let deck = EMPTY_INBOX_DECK;
+    let place = DECK_START;
+    let trail = deckTrailStart<undefined, InboxRow>();
+
+    for (const held of cards) {
+      const view = deckView(deck, held, place, NOW);
+      deck = view.deck;
+      place = { key: view.current?.key, index: view.at };
+      trail = deckTrailed(trail, view.current);
+    }
+
+    return { deck, place, trail, live: deckView(deck, cards.at(-1) ?? [], place, NOW).current };
+  }
+
+  function answered(id: string, at: number): InboxRow {
+    return item(id, [said(`${id}-ask`, at), said(`${id}-reply`, at + 1)], {
+      status: INBOX_STATUS.ANSWERED,
+    });
+  }
+
+  test("steps back through cards answered, Done, and handed off, showing the answer, and forward to the live card", () => {
+    const four = item("four", [asked("four-ask", 13)]);
+    const all = [...rows, four];
+    const first = deckView(EMPTY_INBOX_DECK, cardsOf(all), DECK_START, NOW);
+    const one = first.current;
+
+    if (one === undefined) throw new Error("no card was admitted");
+    let trail = deckTrailed(deckTrailStart<undefined, InboxRow>(), one);
+    const afterAnswer = cardsOf([answered("one", 10), ...all.slice(1)]);
+    const onTwo = deckView(first.deck, afterAnswer, { key: "one", index: 0 }, NOW);
+    trail = deckTrailed(trail, onTwo.current);
+    const two = onTwo.current;
+
+    if (two === undefined) throw new Error("the deck did not move on");
+    const doneDeck = deckHandled(onTwo.deck, two);
+    const onThree = deckView(doneDeck, afterAnswer, { key: "two", index: 0 }, NOW);
+    trail = deckTrailed(trail, onThree.current);
+    const three = onThree.current;
+
+    if (three === undefined) throw new Error("the deck did not move on");
+    const handedOff = deckHandled(onThree.deck, three);
+    const onFour = deckView(handedOff, afterAnswer, { key: "three", index: 0 }, NOW);
+    trail = deckTrailed(trail, onFour.current);
+
+    expect(onFour.current?.key).toBe("four");
+    expect(onFour.remaining.map((card) => card.key)).toEqual(["four"]);
+
+    const live = onFour.current?.key;
+    const keys: (string | undefined)[] = [];
+    let step = deckTrailBack(trail, live);
+
+    while (step !== undefined) {
+      trail = step;
+      keys.push(deckTrailCard(trail, afterAnswer, live)?.key);
+      step = deckTrailBack(trail, live);
+    }
+
+    expect(keys).toEqual(["three", "two", "one"]);
+
+    const shownOne = deckTrailCard(trail, afterAnswer, live);
+
+    expect(shownOne?.kind === FEED_ENTRY.TASK_THREAD ? shownOne.item.status : undefined).toBe(
+      INBOX_STATUS.ANSWERED,
+    );
+
+    const forward: (string | undefined)[] = [];
+    let ahead = deckTrailForward(trail, live);
+
+    while (ahead !== undefined) {
+      trail = ahead;
+      forward.push(deckTrailCard(trail, afterAnswer, live)?.key ?? live);
+      ahead = deckTrailForward(trail, live);
+    }
+
+    expect(forward).toEqual(["two", "three", "four"]);
+  });
+
+  test("a skipped card stays in the queue while it can be stepped back to", () => {
+    const cards = cardsOf(rows);
+    const first = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
+    let trail = deckTrailed(deckTrailStart<undefined, InboxRow>(), first.current);
+    const skipped = deckStep(first.remaining, first.at, 1) ?? DECK_START;
+    const onTwo = deckView(first.deck, cards, skipped, NOW);
+    trail = deckTrailed(trail, onTwo.current);
+    const back = deckTrailBack(trail, onTwo.current?.key);
+
+    expect(back === undefined ? undefined : deckTrailCard(back, cards, "two")?.key).toBe("one");
+    expect(onTwo.remaining.map((card) => card.key)).toEqual(["one", "two", "three"]);
+  });
+
+  test("has no step back at the first card and no step forward on the live card", () => {
+    const { trail, live } = walked([cardsOf(rows)]);
+
+    expect(live?.key).toBe("one");
+    expect(deckTrailBack(trail, live?.key)).toBeUndefined();
+    expect(deckTrailForward(trail, live?.key)).toBeUndefined();
+  });
+
+  test("steps back from Inbox zero to the last card answered", () => {
+    const only = item("only", [asked("only-ask", 10)]);
+    const { trail, live } = walked([cardsOf([only]), cardsOf([answered("only", 10)])]);
+
+    expect(live).toBeUndefined();
+    const back = deckTrailBack(trail, undefined);
+
+    expect(back === undefined ? undefined : deckTrailCard(back, [], undefined)?.key).toBe("only");
+    expect(back === undefined ? undefined : deckTrailForward(back, undefined)?.viewing).toBe(
+      undefined,
+    );
+  });
+
+  test("a card that arrives while an earlier card is on show leaves the earlier card on show", () => {
+    const cards = cardsOf(rows.slice(0, 2));
+    const first = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
+    let trail = deckTrailed(deckTrailStart<undefined, InboxRow>(), first.current);
+    const onTwo = deckView(first.deck, cards, deckStep(first.remaining, 0, 1) ?? DECK_START, NOW);
+    trail = deckTrailed(trail, onTwo.current);
+    trail = deckTrailBack(trail, "two") ?? trail;
+
+    const arrived = cardsOf([...rows.slice(0, 2), item("new", [asked("new-ask", 5)])]);
+    const after = deckView(onTwo.deck, arrived, { key: "two", index: 1 }, NOW);
+    const still = deckTrailed(trail, after.current);
+
+    expect(after.current?.key).toBe("two");
+    expect(still).toBe(trail);
+    expect(deckTrailCard(still, arrived, after.current?.key)?.key).toBe("one");
+    expect(deckTrailForward(still, after.current?.key)?.viewing).toBeUndefined();
   });
 });
