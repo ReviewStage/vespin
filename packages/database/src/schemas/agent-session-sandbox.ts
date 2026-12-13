@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { timestamptz } from "./_helpers.js";
 import { agentTable } from "./agent.js";
 
@@ -19,6 +19,7 @@ export const agentSessionSandboxTable = pgTable(
     takingSince: timestamptz("taking_since"),
     takingSource: text("taking_source"),
     takingSnapshotId: text("taking_snapshot_id"),
+    takingKeepsSource: boolean("taking_keeps_source").notNull().default(false),
     sourceMissedAt: timestamptz("source_missed_at"),
     snapshotExpiresAt: timestamptz("snapshot_expires_at"),
     recordedAt: timestamptz("recorded_at").notNull(),
