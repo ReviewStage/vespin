@@ -32,9 +32,9 @@ onFlowComplete:
       - assertVisible:
           id: "inbox-tab"
       - assertVisible:
-          id: "more-tab"
-      - assertVisible:
           id: "search-tab"
+      - assertNotVisible:
+          id: "more-tab"
       - assertNotVisible:
           id: "tasks-tab"
       - assertNotVisible:
@@ -50,26 +50,9 @@ onFlowComplete:
           rightOf:
             id: "agents-tab"
       - assertVisible:
-          id: "more-tab"
-          rightOf:
-            id: "inbox-tab"
-      - assertVisible:
           id: "search-tab"
           rightOf:
-            id: "more-tab"
-- runFlow:
-    when:
-      true: ${FLOATING_TABS != 'true'}
-    commands:
-      - tapOn:
-          id: "more-tab"
-      - extendedWaitUntil:
-          visible: "Tasks"
-          timeout: 15000
-      - assertVisible: "Later"
-      - assertVisible: "Automations"
-      - waitForAnimationToEnd
-      - takeScreenshot: more-tab
+            id: "inbox-tab"
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}

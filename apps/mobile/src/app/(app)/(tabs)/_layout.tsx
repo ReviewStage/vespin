@@ -137,14 +137,6 @@ function AppTabs() {
           )}
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
-          name="(more)"
-          accessibilityLabel={IOS_PLACE_WORDS.MORE}
-          testID="more-tab"
-        >
-          <NativeTabs.Trigger.Icon sf="ellipsis" />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.MORE}</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger
           name="(tasks)"
           hidden
           accessibilityLabel={IOS_PLACE_WORDS.TASKS}

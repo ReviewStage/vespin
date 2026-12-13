@@ -58,7 +58,6 @@ const TAB_PLACE = {
   [IOS_TAB.AUTOMATIONS]: SIDEBAR_PLACE.AUTOMATIONS,
   [IOS_TAB.SEARCH]: SIDEBAR_PLACE.SEARCH,
   [IOS_TAB.AGENTS]: undefined,
-  [IOS_TAB.MORE]: undefined,
 } as const satisfies Record<IosTab, SidebarPlace | undefined>;
 
 function sidebarStep(opensIn: IosTab | undefined, ownRow: boolean): SidebarStep {
