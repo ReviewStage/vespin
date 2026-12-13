@@ -4,12 +4,19 @@ import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
 import { heldValue } from "@repo/host/held-read";
 import { DockedTray } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
-import { createContext, useContext, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from "react";
+import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { HeldReplies } from "./held-reply.js";
 import { MessageWords } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { ItemReplyBox } from "./manager-chat-ask.js";
-import { messageNamesPage, type PlacedPageAsk, placedPageAskOf } from "./page-ask.js";
+import {
+  heldItems,
+  messageNamesPage,
+  type PlacedPageAsk,
+  placedPageAskOf,
+  threadAskOf,
+} from "./page-ask.js";
 import type { AgentsControl } from "./use-agents.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 import { useTaskInbox } from "./use-task-inbox.js";
@@ -29,7 +36,46 @@ const TRAY_WORDS = {
 
 const ChosenPageAskContext = createContext<string | undefined>(undefined);
 
-export const ChosenPageAsk = ChosenPageAskContext.Provider;
+export interface ChosenThread {
+  readonly managerId: string;
+  readonly root: string;
+}
+
+export function ChosenPageAsk({
+  item,
+  thread,
+  readerId,
+  children,
+}: {
+  item?: string | undefined;
+  thread?: ChosenThread | undefined;
+  readerId: string | undefined;
+  children: ReactNode;
+}): React.JSX.Element {
+  const held = heldValue(useInboxItems(INBOX_ITEMS_REACH.ATTENTION));
+
+  const threads = heldValue(
+    useHeld(managerThreadsQuery(thread === undefined ? undefined : readerId)),
+  );
+
+  const summary = threads?.threads.find(
+    (each) => each.agentId === thread?.managerId && each.rootId === thread?.root,
+  );
+
+  const chosen = useMemo(() => {
+    if (item !== undefined || thread === undefined || held === undefined) return item;
+
+    const messageIds = [
+      thread.root,
+      ...(summary?.askedEarlier ?? []).map((each) => each.id),
+      ...(summary?.replies ?? []).map((each) => each.id),
+    ];
+
+    return threadAskOf({ items: heldItems(held), managerId: thread.managerId, messageIds });
+  }, [item, thread, held, summary]);
+
+  return <ChosenPageAskContext value={chosen}>{children}</ChosenPageAskContext>;
+}
 
 export function PageAskDock({
   pageId,

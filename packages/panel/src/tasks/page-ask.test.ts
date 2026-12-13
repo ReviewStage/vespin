@@ -10,7 +10,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { describe, expect, test } from "vitest";
-import { pageAskOf } from "./page-ask.js";
+import { pageAskOf, threadAskOf } from "./page-ask.js";
 
 const READER = "reader-1";
 const TASK_ID = "33333333-3333-4333-8333-333333333333";
@@ -161,5 +161,27 @@ describe("pageAskOf", () => {
     expect(pageAskOf({ items: [linking], pageId: PAGE_ID, readerId: "someone-else" })).toBe(
       undefined,
     );
+  });
+});
+
+describe("threadAskOf", () => {
+  const ROOT = "c5555555";
+  const REPLY = "d6666666";
+
+  test("finds the ask a Manager thread's reply asks, not only its root", () => {
+    const asked = item(ITEM_B, askMessage(REPLY, "Which header?"), { key: REPLY });
+
+    expect(threadAskOf({ items: [asked], managerId: AGENT_ID, messageIds: [ROOT, REPLY] })).toBe(
+      ITEM_B,
+    );
+  });
+
+  test("prefers the latest ask in the thread", () => {
+    const earlier = item(ITEM_A, askMessage(ROOT, "First?"), { key: ROOT });
+    const later = item(ITEM_B, askMessage(REPLY, "Second?"), { key: REPLY });
+
+    expect(
+      threadAskOf({ items: [earlier, later], managerId: AGENT_ID, messageIds: [ROOT, REPLY] }),
+    ).toBe(ITEM_B);
   });
 });

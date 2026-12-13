@@ -927,9 +927,12 @@ function OwnAgentPage({
             </Fill>
             {drawing.panel === undefined ? null : (
               <ChosenPageAsk
-                value={
-                  besideThread === undefined ? undefined : asks.byMessage.get(besideThread)?.id
+                thread={
+                  besideThread === undefined
+                    ? undefined
+                    : { managerId: agent.id, root: besideThread }
                 }
+                readerId={tasks.me}
               >
                 <SidePanel
                   {...drawing}

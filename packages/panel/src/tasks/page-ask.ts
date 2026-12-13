@@ -8,6 +8,7 @@ import {
   knownOptionMedia,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
+import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import type { AppInboxItems } from "@repo/host/app-state";
 
 const WEB_TARGET = /https?:\/\/[^\s<>()[\]"'`]+/gu;
@@ -96,12 +97,31 @@ export function placedPageAskOf({
     for (const each of items) tasks.set(each.id, taskId);
   }
 
-  const items = [
+  const item = pageAskOf({ items: heldItems(held), pageId, readerId, chosen });
+
+  return item === undefined ? undefined : { item, taskId: tasks.get(item.id) };
+}
+
+export function heldItems(held: AppInboxItems): readonly InboxItem[] {
+  return [
     ...Object.values(held[INBOX_SCOPE_KIND.TASK]).flat(),
     ...Object.values(held.agents ?? {}).flat(),
   ];
+}
 
-  const item = pageAskOf({ items, pageId, readerId, chosen });
+export function threadAskOf({
+  items,
+  managerId,
+  messageIds,
+}: {
+  items: readonly InboxItem[];
+  managerId: string;
+  messageIds: readonly string[];
+}): string | undefined {
+  const byMessage = chatAsksByMessage(items, managerId);
 
-  return item === undefined ? undefined : { item, taskId: tasks.get(item.id) };
+  return messageIds
+    .toReversed()
+    .map((id) => byMessage.get(id))
+    .find((item) => item !== undefined)?.id;
 }

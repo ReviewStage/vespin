@@ -588,9 +588,15 @@ const DrawnInbox = memo(function DrawnInbox({
               </PageFind>
               {drawing.panel === undefined ? null : (
                 <ChosenPageAsk
-                  value={
+                  item={
                     paneTab?.kind === STRIP_TAB_KIND.INBOX_THREAD ? paneTab.inboxThread : undefined
                   }
+                  thread={
+                    paneTab?.kind === STRIP_TAB_KIND.THREAD
+                      ? { managerId: paneTab.manager, root: paneTab.thread }
+                      : undefined
+                  }
+                  readerId={tasks.me}
                 >
                   <SidePanel
                     {...drawing}
