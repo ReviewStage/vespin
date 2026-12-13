@@ -113,7 +113,7 @@ const MANAGER_SHOW_PAGE_TOOL = {
       "in your transcript, your task's,",
       "saved on you (it posts no message of its own),",
     ) +
-    ` Link it in \`${AGENT_TOOL.SEND_TO_USER}\` where it belongs (or pass \`{ page, version }\` in an ask option's media) so people can open it.`,
+    ` Link it in \`${AGENT_TOOL.SEND_TO_USER}\` where it belongs so people can open it, or share its id with another agent via \`${AGENT_TOOL.MESSAGE_AGENT}\` (ask option \`{ page, version }\` media only accepts task-owned pages).`,
 } as const;
 
 export function showPageToolOf(manager: boolean) {

@@ -362,7 +362,7 @@ export function coderInstructions(
       : []),
     ...(showsPages
       ? [
-          `For a plan, a design, or research, ${publishes ? "commit no document: " : ""}show a page with \`${AGENT_TOOL.SHOW_PAGE}\`${chats ? ` and link it in \`${AGENT_TOOL.SEND_TO_USER}\`` : posts ? " and post it in a thread" : ""}.`,
+          `For a plan, a design, or research, ${publishes ? "commit no document: " : ""}show a page with \`${AGENT_TOOL.SHOW_PAGE}\`${chats ? ` and link it in \`${AGENT_TOOL.SEND_TO_USER}\` when it is for people` : posts ? " and post it in a thread" : ""}.`,
         ]
       : []),
     chats ? chatLine(asks) : replyLine(standing),
