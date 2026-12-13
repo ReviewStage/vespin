@@ -57,7 +57,7 @@ import {
   PROVISION_FILE,
   type Provision,
 } from "./coder-host/agent-image.js";
-import { leftBehindAsCause } from "./sandbox-left-behind.js";
+import { leftBehindRecorded } from "./sandbox-left-behind.js";
 
 type BaseSnapshotBuildServices = DatabaseServices | Sandbox | SandboxRegistry | AgentImage;
 
@@ -291,7 +291,7 @@ const builtSnapshot = (
     const api = yield* Sandbox;
     const runner = yield* files.runner;
 
-    const created = yield* leftBehindAsCause(
+    const created = yield* leftBehindRecorded(api)(
       api.create({
         label: buildSandboxName(key, claimedAt),
         from: { blank: true },

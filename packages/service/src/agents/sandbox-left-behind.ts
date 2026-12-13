@@ -1,14 +1,23 @@
-import type { SandboxError } from "@repo/sandbox";
+import type { DatabaseServices } from "@repo/database/core/query";
+import { recordSandboxLeftBehind } from "@repo/database/models/sandbox-release-tombstones";
+import type { SandboxError, SandboxLeftBehind, SandboxService } from "@repo/sandbox";
 import { Effect } from "effect";
+import { homeOf } from "./sandbox-home.js";
 
-export const leftBehindAsCause = <A, R>(
-  created: Effect.Effect<A, SandboxError, R>,
-): Effect.Effect<A, SandboxError, R> =>
-  Effect.catchTag(created, "SandboxLeftBehind", (left) =>
-    Effect.andThen(
-      Effect.logWarning(left.message).pipe(
-        Effect.annotateLogs({ sandboxName: left.instanceId, provider: left.provider }),
-      ),
-      Effect.fail(left.cause),
+const tombstoned = (api: Pick<SandboxService, "provider" | "namespace">, left: SandboxLeftBehind) =>
+  recordSandboxLeftBehind(homeOf(api), left.instanceId).pipe(
+    Effect.tap(() => Effect.logWarning(`${left.message}; its delete is left to the release sweep`)),
+    Effect.catch((failure) =>
+      Effect.logError(`${left.message}; its release was not recorded: ${failure._tag}`),
     ),
+    Effect.annotateLogs({ sandboxName: left.instanceId, provider: api.provider }),
   );
+
+export const leftBehindRecorded =
+  (api: Pick<SandboxService, "provider" | "namespace">) =>
+  <A, R>(
+    created: Effect.Effect<A, SandboxError, R>,
+  ): Effect.Effect<A, SandboxError, R | DatabaseServices> =>
+    Effect.catchTag(created, "SandboxLeftBehind", (left) =>
+      Effect.andThen(tombstoned(api, left), Effect.fail(left.cause)),
+    );

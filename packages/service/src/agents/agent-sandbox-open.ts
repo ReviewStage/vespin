@@ -91,7 +91,7 @@ import {
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
-import { leftBehindAsCause } from "./sandbox-left-behind.js";
+import { leftBehindRecorded } from "./sandbox-left-behind.js";
 import {
   agentPlacedSandbox,
   agentSandboxPlaced,
@@ -759,7 +759,7 @@ const opener = (
           ...(drive === undefined ? undefined : { volumes: [drive] }),
         })
         .pipe(
-          leftBehindAsCause,
+          leftBehindRecorded(api),
           launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
           Effect.annotateLogs(stepAnnotations),
           Effect.flatMap((got) =>

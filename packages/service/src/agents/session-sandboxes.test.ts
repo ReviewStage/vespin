@@ -8,6 +8,7 @@ import {
   sessionSandboxOf,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
+import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -30,6 +31,7 @@ import {
 } from "./agent-sandbox-open.js";
 import { AgentImage } from "./coder-host/agent-image.js";
 import { ownDriveOf } from "./drive-era.js";
+import { leftBehindRecorded } from "./sandbox-left-behind.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 import { recordedSandboxUse } from "./sandbox-use.js";
 import {
@@ -499,6 +501,46 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
       assert.deepEqual(
         { standingBeforeRetry, standing: sandboxes.state.sandboxes.has(box) },
         { standingBeforeRetry: true, standing: false },
+      );
+    }),
+  );
+
+  it.effect("deletes a box a failed create left behind, and acts on no snapshot", () =>
+    Effect.gen(function* () {
+      const box = `box_${randomUUID()}`;
+      const refusing = { on: true };
+
+      const sandboxes = memorySandbox({
+        refuse: (call) =>
+          call === MEMORY_CALL.INFO || (refusing.on && call === MEMORY_CALL.DESTROY)
+            ? { status: 503, message: "service unavailable" }
+            : undefined,
+      });
+
+      yield* Effect.flip(
+        leftBehindRecorded(sandboxes.service)(
+          sandboxes.service.create({ label: box, from: { blank: true }, tags: {}, env: {} }),
+        ),
+      );
+      const standingAfterCreate = sandboxes.state.sandboxes.has(box);
+      refusing.on = false;
+
+      yield* released(sandboxes, DELETED_AT);
+
+      const pending = yield* dueSandboxReleaseTombstones(
+        { namespace: HOME.namespace, providers: [HOME.provider] },
+        new Date(DELETED_AT),
+        SANDBOX_RELEASE.SWEEP_LIMIT,
+      );
+
+      assert.deepEqual(
+        {
+          standingAfterCreate,
+          standing: sandboxes.state.sandboxes.has(box),
+          tombstoned: pending.some((each) => each.instanceId === box),
+          snapshotsDeleted: sandboxes.state.goneSnapshots.size,
+        },
+        { standingAfterCreate: true, standing: false, tombstoned: false, snapshotsDeleted: 0 },
       );
     }),
   );

@@ -34,7 +34,7 @@ import {
 } from "@repo/sandbox";
 import { Data, DateTime, Duration, Effect, Match, Option, Redacted } from "effect";
 import type { AgentBaseSeam, AgentSnapshotSource } from "../agents/coder-host/agent-image.js";
-import { leftBehindAsCause } from "../agents/sandbox-left-behind.js";
+import { leftBehindRecorded } from "../agents/sandbox-left-behind.js";
 import { onAccountSandbox } from "../agents/sandbox-placement.js";
 import { afterResponse } from "../http/after-response.js";
 import { sealGeminiPlan } from "./gemini-plan-credential.js";
@@ -200,7 +200,7 @@ const loginStarted = (label: string, base: AgentSnapshotSource, fromBase: AgentB
     const api = yield* Sandbox;
 
     const created = (from: AgentSnapshotSource) =>
-      leftBehindAsCause(
+      leftBehindRecorded(api)(
         api.create({
           label,
           from: { snapshotId: from.snapshotId },

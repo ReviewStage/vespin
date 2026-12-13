@@ -45,7 +45,7 @@ import {
 } from "./repository-copies.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { sandboxHome } from "./sandbox-home.js";
-import { leftBehindAsCause } from "./sandbox-left-behind.js";
+import { leftBehindRecorded } from "./sandbox-left-behind.js";
 import { onProviderSandbox } from "./sandbox-placement.js";
 import {
   connectedRepositories,
@@ -190,7 +190,7 @@ const builderCreated = (
       env: {},
     })
     .pipe(
-      leftBehindAsCause,
+      leftBehindRecorded(api),
       Effect.tap((created) => handedToAgent(api, { name: created.name, running: created.running })),
     );
 
