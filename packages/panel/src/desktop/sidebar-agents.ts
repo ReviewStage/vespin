@@ -167,7 +167,7 @@ export function useSidebarAgents({
       onToggle: folds.toggleManager,
       everyOpen: holding.every((managerId) => folds.managerOpened(managerId)),
       noneOpen: !holding.some((managerId) => folds.managerOpened(managerId)),
-      onOpenAll: (open) => folds.setManagersOpened(open ? holding : []),
+      onOpenAll: (open) => folds.setManagersOpened(holding, open),
       shown,
       rows,
     };

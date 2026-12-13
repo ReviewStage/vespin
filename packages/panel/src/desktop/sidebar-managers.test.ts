@@ -67,6 +67,10 @@ const LISTED: ListedTasksView = {
   taskAgents: [RELEASE, SUPPORT, ...CODERS],
 };
 
+const OPENED_MANAGERS = "app.sidebarOpenedManagers";
+
+const ELSEWHERE = "9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f";
+
 const FOLD_OF = {
   RELEASE: "Agents of Release manager",
   SUPPORT: "Agents of Support manager",
@@ -176,4 +180,17 @@ test("View options expands and collapses every Manager, each offered only where 
   expect(menuItem("Expand all").getAttribute("aria-disabled")).toBe("true");
   await click(menuItem("Collapse all"));
   expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
+});
+
+test("expanding and collapsing every Manager here leaves a Manager opened in another workspace open", async () => {
+  localStorage.setItem(OPENED_MANAGERS, JSON.stringify([ELSEWHERE]));
+  const managers = await drawSidebar();
+
+  await click(foldOf(managers, FOLD_OF.RELEASE), { altKey: true });
+  expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "true", [FOLD_OF.SUPPORT]: "true" });
+  await openViewOptions(managers);
+  await click(menuItem("Collapse all"));
+  expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
+
+  expect(JSON.parse(localStorage.getItem(OPENED_MANAGERS) ?? "[]")).toEqual([ELSEWHERE]);
 });
