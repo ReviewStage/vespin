@@ -2722,6 +2722,53 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
     }),
   );
 
+  it.effect(
+    "an agent without a repository makes its working folder again when its put-away sandbox comes back for its next turn",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const { userId, agent } = yield* openAgent;
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const opened = yield* deliveredOpen(
+          sessions,
+          yield* writtenLine(agent, "Fix the invitations."),
+        );
+
+        assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* runnerTook(agent.id);
+        const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+        yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        const after = keptAfterResponse();
+
+        yield* Effect.andThen(putAwayIdleSandboxes(yield* Clock.currentTimeMillis), after.run).pipe(
+          Effect.provide(Layer.merge(api.layer, after.layer)),
+        );
+
+        expect(api.sandboxes.every((each) => each.deleted)).toBe(true);
+        const before = api.runs.length;
+
+        const sent = yield* sessions.send(
+          opened.sessionId,
+          yield* writtenLine(agent, "Now the emails."),
+        );
+
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+
+        expect(api.commands.length).toBe(2);
+        expect(
+          api.runs
+            .slice(before)
+            .some((run) => run.args.join(" ").includes("mkdir -p /workspace/repository")),
+        ).toBe(true);
+      }),
+  );
+
   it.effect("the sweep lets every runner it claimed go when another claim fails", () =>
     Effect.scoped(
       Effect.gen(function* () {

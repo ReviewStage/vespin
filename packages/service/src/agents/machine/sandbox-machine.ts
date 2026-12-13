@@ -1353,6 +1353,7 @@ function machineOver(
 
     checkOutMissing: (place, target, agent, setup, setUpDue) =>
       Effect.gen(function* () {
+        if (!hasRepository(agent)) yield* openWorkingFolder(checkoutIn(place));
         const restored = hasRepository(agent) && (yield* ownCheckoutRestored(place, target, agent));
 
         if (restored || setUpDue) {
