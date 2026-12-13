@@ -19,6 +19,7 @@ import {
   recordSessionSnapshot,
   settledSessionSandbox,
 } from "@repo/database/models/agent-session-sandboxes";
+import { readAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
@@ -356,6 +357,94 @@ it.effect("a discard keeps the saved snapshot a waiting fork still starts from",
 
     expect(sandboxes.state.goneSnapshots.has(savedAs)).toBe(false);
   }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
+);
+
+const READIED_PROBE = ["-e", "/var/lib/vespin/readied"];
+
+const WORKSPACE = "/workspace";
+
+const TARGET_WORKSPACE_CHOWN = `chown agent ${WORKSPACE}`;
+
+const WORKSPACE_REFUSED = {
+  exitCode: 1,
+  stdout: "",
+  stderr: `mkdir: cannot create directory '${WORKSPACE}/repository': Permission denied`,
+};
+
+function imageWorkspaceBox() {
+  let handed = false;
+
+  return memorySandbox({
+    run: (command) => {
+      const { ask } = command;
+
+      if (ask.command === "test" && ask.args.join(" ") === READIED_PROBE.join(" ")) {
+        return { exitCode: 1, stdout: "", stderr: "" };
+      }
+
+      if (ask.command !== "sudo") return undefined;
+
+      if (!ask.args.includes("-u")) {
+        if (ask.args.some((arg) => arg.includes(TARGET_WORKSPACE_CHOWN))) handed = true;
+
+        return undefined;
+      }
+
+      return ask.cwd === WORKSPACE && !handed ? WORKSPACE_REFUSED : undefined;
+    },
+  });
+}
+
+it.effect(
+  "a resumed box that came back without its readied mark lets its agent work in /workspace",
+  () =>
+    Effect.gen(function* () {
+      const sandboxes = imageWorkspaceBox();
+      const userId = yield* openAccount;
+      const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
+      const session = `wrun_${randomUUID()}`;
+      const standing = sandboxes.stand({ name: `box_${randomUUID()}` });
+
+      yield* Database.use((db) =>
+        db
+          .update(agentTable)
+          .set({ sandboxProvider: MEMORY_PROVIDER, repository: null })
+          .where(eq(agentTable.id, agentId)),
+      );
+      yield* settledSessionSandbox(
+        { sessionId: session, agentId, recordedAt: RECORDED_AT },
+        SANDBOX_HOME,
+        Effect.succeed({ ...SANDBOX_HOME, instanceId: standing.name }),
+      );
+
+      const context = Context.add(
+        yield* Effect.context<DatabaseServices>(),
+        SandboxRegistry,
+        sandboxes.registry,
+      );
+
+      const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+      const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
+      const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+      const resumed = yield* machine.resume(found, agent);
+
+      const checkedOut = yield* Effect.exit(
+        machine.checkOutMissing(
+          resumed.place,
+          { userId, conversationId: agent.conversationId },
+          agent,
+          undefined,
+          false,
+        ),
+      );
+
+      expect(resumed.created).toBe(true);
+      expect(checkedOut._tag).toBe("Success");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+      ),
+    ),
 );
 
 it.effect("starts no runner for a launch whose readying failed", () =>

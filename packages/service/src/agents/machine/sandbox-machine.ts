@@ -32,6 +32,7 @@ import {
   type CloudSetupScript,
 } from "@repo/features/workspace-sandbox-setup-wire";
 import {
+  type CommandAsk,
   type CommandRun,
   type OpenedSandbox,
   SANDBOX_GIT_CREDENTIAL,
@@ -167,6 +168,7 @@ import {
   handoverWarned,
   repositorySandboxOver,
   type SandboxRunner,
+  WORKSPACE_OPENED_TO_AGENT,
   WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
@@ -973,8 +975,8 @@ function machineOver(
       yield* setUp(context, later, agent, opened, yield* setup, github);
     });
 
-  const workspaceHanded = (opened: SandboxRunning) =>
-    Effect.flatMap(api.run(opened, WORKSPACE_TO_AGENT), (ran) =>
+  const workspaceHanded = (opened: SandboxRunning, handover: CommandAsk = WORKSPACE_TO_AGENT) =>
+    Effect.flatMap(api.run(opened, handover), (ran) =>
       ran.exitCode === 0
         ? handoverWarned(ran)
         : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
@@ -1359,6 +1361,8 @@ function machineOver(
           !created &&
           (yield* api.run({ name, running }, { command: "test", args: ["-e", READIED_MARK] }))
             .exitCode !== 0;
+
+        if (remade) yield* workspaceHanded({ name, running }, WORKSPACE_OPENED_TO_AGENT);
 
         if (created || remade) {
           yield* agentRepositoryCopyStarted(agent.id, agent.userId, found.session).pipe(

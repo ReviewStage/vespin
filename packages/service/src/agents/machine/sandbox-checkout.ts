@@ -36,6 +36,20 @@ export const WORKSPACE_TO_AGENT: CommandAsk = {
   ],
 };
 
+export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = {
+  command: "sudo",
+  args: [
+    "-n",
+    "bash",
+    "-c",
+    [
+      "set -e",
+      `chown ${AGENT_USER} ${WORKSPACE}`,
+      "git config --system --get-all safe.directory 2>/dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'",
+    ].join("\n"),
+  ],
+};
+
 export const handoverWarned = (ran: CommandRun) =>
   ran.stderr.trim() === ""
     ? Effect.void
