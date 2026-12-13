@@ -165,6 +165,13 @@ import {
   phoneVideoUploadAsk,
 } from "./phone-video.js";
 import {
+  burnedGifOf,
+  burnedMp4Of,
+  burnRecordingGifAsk,
+  burnRecordingMp4Ask,
+  burnRecordingMp4UploadAsk,
+} from "./recording-burn-script.js";
+import {
   handoverWarned,
   repositorySandboxOver,
   SAFE_DIRECTORY_DECLARED,
@@ -809,6 +816,32 @@ function lifecycleOver(
         Effect.map(api.run(running, phoneAudioAsk(path)), phoneAudioOf),
       ),
 
+    burnedVideo: (session, path, marks) =>
+      Effect.flatMap(runningSession(session), (running) =>
+        Effect.map(api.run(running, burnRecordingMp4Ask(path, marks)), burnedMp4Of),
+      ),
+
+    renderRecordingGif: (session, options) =>
+      Effect.flatMap(runningSession(session), (running) =>
+        Effect.gen(function* () {
+          const safeExt = options.extension.replace(/[^a-z0-9]/giu, "") || "webm";
+          const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
+
+          return yield* Effect.gen(function* () {
+            yield* api.writeFiles(running, [
+              { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
+            ]);
+            const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
+
+            return burnedGifOf(run);
+          }).pipe(
+            Effect.ensuring(
+              api.run(running, { command: "rm", args: ["-f", tempPath] }).pipe(Effect.ignore),
+            ),
+          );
+        }),
+      ),
+
     selfUpload: (session) =>
       Effect.succeed({
         probe: (path, headBytes) =>
@@ -828,6 +861,13 @@ function lifecycleOver(
                   ? phoneVideoUploadAsk(path, upload)
                   : phoneAudioUploadAsk(path, upload),
               ),
+              copyUploaded,
+            ),
+          ),
+        uploadBurnedVideo: (path, marks, upload) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.map(
+              api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
               copyUploaded,
             ),
           ),
@@ -1555,6 +1595,12 @@ export function sandboxLifecycle(
     phoneVideo: (session, path) => at(session, (on) => on.phoneVideo(session, path)),
 
     phoneAudio: (session, path) => at(session, (on) => on.phoneAudio(session, path)),
+
+    burnedVideo: (session, path, marks) =>
+      at(session, (on) => on.burnedVideo(session, path, marks)),
+
+    renderRecordingGif: (session, options) =>
+      at(session, (on) => on.renderRecordingGif(session, options)),
 
     selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
   };
