@@ -354,6 +354,7 @@ interface LiveView {
   readonly reached: ReachedBrowserTab;
   readonly deps: BrowserLiveDependencies;
   readonly driving: Ref.Ref<number | undefined>;
+  readonly emulated: Ref.Ref<boolean>;
   readonly releasePending: Ref.Ref<boolean>;
   readonly lastDriver: Ref.Ref<
     { readonly userId: string; readonly heldUntil: number } | null | undefined
@@ -403,6 +404,7 @@ function openView(
       reached,
       deps,
       driving: yield* Ref.make<number | undefined>(undefined),
+      emulated: yield* Ref.make(false),
       releasePending: yield* Ref.make(false),
       lastDriver: yield* Ref.make<
         { readonly userId: string; readonly heldUntil: number } | null | undefined
@@ -736,6 +738,15 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
 
       for (const input of foldMoves(batch)) {
         if ("letGo" in input) {
+          if (yield* Ref.getAndSet(view.emulated, false)) {
+            yield* Effect.ignore(
+              target.cdp.send({
+                method: CDP_METHOD.CLEAR_DEVICE_METRICS,
+                sessionId: target.sessionId,
+              }),
+            );
+          }
+
           yield* view.deps.letGo(target.cdp, target.sessionId);
           continue;
         }
@@ -751,8 +762,15 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
         }
 
         if ("step" in input) yield* stepHistory(target, input.step);
-        else
+        else {
+          if (input.command.method === CDP_METHOD.SET_DEVICE_METRICS) {
+            yield* Ref.set(view.emulated, true);
+          } else if (input.command.method === CDP_METHOD.CLEAR_DEVICE_METRICS) {
+            yield* Ref.set(view.emulated, false);
+          }
+
           yield* Effect.ignore(target.cdp.send({ ...input.command, sessionId: target.sessionId }));
+        }
       }
     }),
   );

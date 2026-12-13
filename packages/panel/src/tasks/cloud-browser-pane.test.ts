@@ -1,3 +1,4 @@
+import { it } from "@effect/vitest";
 import {
   BROWSER_LIVE_CLIENT,
   BROWSER_LIVE_SERVER,
@@ -28,65 +29,61 @@ describe("cloud browser viewport presets", () => {
     expect(viewportPresetOf({ width: 999, height: 777 })).toBeUndefined();
   });
 
-  test("cloudBrowserLive sends viewport-preset messages over the live socket", async () => {
-    const sent: string[] = [];
-    let activeListener: BrowserLiveListener | undefined;
+  it.effect("cloudBrowserLive sends viewport-preset messages over the live socket", () =>
+    Effect.gen(function* () {
+      const sent: string[] = [];
+      let activeListener: BrowserLiveListener | undefined;
 
-    const live = cloudBrowserLive({
-      open: (_target, listener) => {
-        activeListener = listener;
+      const live = cloudBrowserLive({
+        open: (_target, listener) => {
+          activeListener = listener;
 
-        return {
-          send: (text) => void sent.push(text),
-          close: () => undefined,
-        };
-      },
-      target: { agentId: "agent-1", tabId: "tab-1" },
-      viewport: () => ({ width: 800, height: 600 }),
-      onFrame: () => undefined,
-      onInspected: () => undefined,
-      onPicked: () => undefined,
-    });
+          return {
+            send: (text) => void sent.push(text),
+            close: () => undefined,
+          };
+        },
+        target: { agentId: "agent-1", tabId: "tab-1" },
+        viewport: () => ({ width: 800, height: 600 }),
+        onFrame: () => undefined,
+        onInspected: () => undefined,
+        onPicked: () => undefined,
+      });
 
-    await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fiber = yield* Effect.forkChild(Stream.runForEach(live.views, () => Effect.void));
+      const fiber = yield* Effect.forkChild(Stream.runForEach(live.views, () => Effect.void));
 
-          for (let step = 0; step < 50 && activeListener === undefined; step += 1) {
-            yield* Effect.yieldNow;
-          }
+      for (let step = 0; step < 50 && activeListener === undefined; step += 1) {
+        yield* Effect.yieldNow;
+      }
 
-          activeListener?.message(
-            JSON.stringify({
-              type: BROWSER_LIVE_SERVER.PAGE,
-              address: "https://example.test",
-              title: "Example",
-              loading: false,
-            }),
-          );
-          yield* Effect.yieldNow;
-
-          live.setViewportPreset(BROWSER_VIEWPORT_PRESET.PHONE);
-          live.setViewportPreset(BROWSER_VIEWPORT_PRESET.TABLET);
-          live.setViewportPreset(BROWSER_VIEWPORT_PRESET.DESKTOP);
-
-          yield* Fiber.interrupt(fiber);
+      activeListener?.message(
+        JSON.stringify({
+          type: BROWSER_LIVE_SERVER.PAGE,
+          address: "https://example.test",
+          title: "Example",
+          loading: false,
         }),
-      ),
-    );
+      );
+      yield* Effect.yieldNow;
 
-    const parsed = sent.map((text) => JSON.parse(text));
+      live.setViewportPreset(BROWSER_VIEWPORT_PRESET.PHONE);
+      live.setViewportPreset(BROWSER_VIEWPORT_PRESET.TABLET);
+      live.setViewportPreset(BROWSER_VIEWPORT_PRESET.DESKTOP);
 
-    const presets = parsed.filter(
-      (message) => message.type === BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
-    );
+      yield* Fiber.interrupt(fiber);
 
-    expect(presets).toEqual([
-      { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.PHONE },
-      { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.TABLET },
-      { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.DESKTOP },
-    ]);
-    expect(CLOUD_BROWSER_PHASE.LIVE).toBe("live");
-  });
+      const parsed = sent.map((text) => JSON.parse(text));
+
+      const presets = parsed.filter(
+        (message) => message.type === BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+      );
+
+      expect(presets).toEqual([
+        { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.PHONE },
+        { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.TABLET },
+        { type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset: BROWSER_VIEWPORT_PRESET.DESKTOP },
+      ]);
+      expect(CLOUD_BROWSER_PHASE.LIVE).toBe("live");
+    }),
+  );
 });

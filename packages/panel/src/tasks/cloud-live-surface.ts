@@ -178,6 +178,7 @@ export function remoteInputOf(live: Pick<CloudBrowserLive, "input">): RemoteInpu
 
 interface CloudLiveSurface {
   readonly body: RefObject<HTMLDivElement | null>;
+  readonly bodyWidth: number;
   readonly size: CloudBrowserViewport;
   readonly pageSize: CloudBrowserViewport | undefined;
   readonly live: CloudBrowserLive;
@@ -287,5 +288,5 @@ export function useCloudLiveSurface(input: {
 
   const watchAgain = useCallback(() => setGeneration((count) => count + 1), []);
 
-  return { body, size, pageSize, live, view, watchAgain };
+  return { body, bodyWidth: bodySize.width, size, pageSize, live, view, watchAgain };
 }

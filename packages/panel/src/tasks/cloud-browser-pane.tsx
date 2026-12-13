@@ -30,6 +30,7 @@ import {
   Fill,
   forkEffect,
   IconButton,
+  Menu,
   PaneBar,
   PickOutline,
   POPOVER_SIDE,
@@ -45,6 +46,7 @@ import {
   Text,
   Tooltip,
   useAnnounce,
+  useMenu,
 } from "@repo/ui";
 import {
   GLYPH,
@@ -181,10 +183,50 @@ export function viewportPresetOf(
   });
 }
 
+const VIEWPORT_CHOICE_BAR_MIN_WIDTH = 560;
+
 interface ViewportControl {
   readonly value: BrowserViewportPreset;
   readonly disabled: boolean;
+  readonly compact: boolean;
   readonly onChange: (preset: BrowserViewportPreset) => void;
+}
+
+function ViewportMenuButton({ viewport }: { viewport: ViewportControl }): React.JSX.Element {
+  const menu = useMenu();
+
+  const active =
+    VIEWPORT_PRESET_ITEMS.find((item) => item.value === viewport.value) ?? VIEWPORT_PRESET_ITEMS[0];
+
+  return (
+    <>
+      <Tooltip label={`Viewport: ${active.hint}`}>
+        <IconButton
+          icon={active.icon}
+          label={`Viewport: ${active.label}`}
+          disabled={viewport.disabled}
+          focusableWhenDisabled
+          {...menu.trigger()}
+        />
+      </Tooltip>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label="Viewport"
+          menu={menu.drawn}
+          onClose={menu.close}
+          groups={[
+            VIEWPORT_PRESET_ITEMS.map((item) => ({
+              label: item.label,
+              icon: item.icon,
+              checked: viewport.value === item.value,
+              disabled: viewport.disabled,
+              onSelect: () => viewport.onChange(item.value),
+            })),
+          ]}
+        />
+      )}
+    </>
+  );
 }
 
 export interface CloudBrowserOwner {
@@ -341,7 +383,7 @@ function CloudBrowserBar({
             : VIEWPORT_PRESET_ITEMS.map((item) => ({
                 label: item.label,
                 icon: item.icon,
-                selected: viewport.value === item.value,
+                checked: viewport.value === item.value,
                 disabled: viewport.disabled,
                 onSelect: () => viewport.onChange(item.value),
               })),
@@ -409,7 +451,9 @@ function CloudBrowserBar({
       }
       actions={
         <>
-          {phone || viewport === undefined ? null : (
+          {phone || viewport === undefined ? null : viewport.compact ? (
+            <ViewportMenuButton viewport={viewport} />
+          ) : (
             <ChoiceBar<BrowserViewportPreset>
               label="Viewport"
               look={CHOICE_BAR_LOOK.SEGMENTED}
@@ -633,7 +677,7 @@ export function CloudBrowserPane({
   const sandboxWaited = useSandboxOpen(tab.agentId) === false;
   const watched = shown && visible && !sandboxWaited;
 
-  const { body, size, pageSize, live, view, watchAgain } = useCloudLiveSurface({
+  const { body, bodyWidth, size, pageSize, live, view, watchAgain } = useCloudLiveSurface({
     canvas,
     target: { agentId: tab.agentId, tabId: tab.id },
     watched,
@@ -644,14 +688,21 @@ export function CloudBrowserPane({
 
   const [chosenPreset, setChosenPreset] = useState<BrowserViewportPreset | undefined>(undefined);
   const inferredPreset = viewportPresetOf(pageSize);
+  const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
 
   useEffect(() => setChosenPreset(undefined), [tab.id]);
 
   useEffect(() => {
-    if (chosenPreset !== undefined && (inferredPreset === chosenPreset || view.stepRefused)) {
+    if (chosenPreset === undefined) return;
+
+    const settled =
+      pageSize !== undefined &&
+      (inferredPreset ?? BROWSER_VIEWPORT_PRESET.DESKTOP) === chosenPreset;
+
+    if (!isLive || view.stepRefused || settled) {
       setChosenPreset(undefined);
     }
-  }, [chosenPreset, inferredPreset, view.stepRefused]);
+  }, [chosenPreset, inferredPreset, isLive, pageSize, view.stepRefused]);
 
   const preset = chosenPreset ?? inferredPreset ?? BROWSER_VIEWPORT_PRESET.DESKTOP;
 
@@ -763,7 +814,6 @@ export function CloudBrowserPane({
   useAnnounceShown(ANNOUNCE.ALERT, refusal ?? "");
   useAnnounceShown(ANNOUNCE.POLITE, notice?.waiting === false ? notice.words : "");
   useAnnounceShown(ANNOUNCE.POLITE, nudges === 0 ? "" : standing.nudge);
-  const isLive = view.phase === CLOUD_BROWSER_PHASE.LIVE;
 
   const takeControl: Steer = {
     label: "Take control",
@@ -801,7 +851,12 @@ export function CloudBrowserPane({
         onOpen={live.navigate}
         disabled={!isLive}
         steer={steer}
-        viewport={{ value: preset, disabled: !isLive, onChange: selectPreset }}
+        viewport={{
+          value: preset,
+          disabled: !isLive,
+          compact: bodyWidth > 0 && bodyWidth < VIEWPORT_CHOICE_BAR_MIN_WIDTH,
+          onChange: selectPreset,
+        }}
       >
         <Tooltip label={COMMENT_PRESS}>
           <IconButton

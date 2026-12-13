@@ -507,6 +507,19 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
           commands.some((command) => command.method === "Emulation.clearDeviceMetricsOverride"),
         );
 
+        yield* own.push({
+          type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+          preset: BROWSER_VIEWPORT_PRESET.PHONE,
+        });
+        yield* until(
+          () =>
+            commands.filter((command) => command.method === "Emulation.setDeviceMetricsOverride")
+              .length === 3,
+        );
+
+        yield* own.push({ type: BROWSER_LIVE_CLIENT.HAND_BACK });
+        yield* until(() => commands.some((command) => command.method === LET_GO));
+
         const emulation = commands.filter((command) => command.method.startsWith("Emulation."));
         const phone = BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE];
         const tablet = BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET];
@@ -530,6 +543,19 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
               height: tablet.height,
               deviceScaleFactor: 1,
               mobile: tablet.mobile,
+            },
+          },
+          {
+            method: "Emulation.clearDeviceMetricsOverride",
+            params: {},
+          },
+          {
+            method: "Emulation.setDeviceMetricsOverride",
+            params: {
+              width: phone.width,
+              height: phone.height,
+              deviceScaleFactor: 1,
+              mobile: phone.mobile,
             },
           },
           {
