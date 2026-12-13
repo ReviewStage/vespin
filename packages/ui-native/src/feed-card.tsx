@@ -72,6 +72,7 @@ import { HostedRoom } from "./hosted-views.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
+import { AGENT_TILE_LOOK } from "./mark-look.js";
 import { AgentTile, FailedMark, TaskStatusMark, UnreadDot } from "./marks.js";
 import {
   ALWAYS_RESTING,
@@ -488,7 +489,9 @@ function PlaceMark({ mark }: { readonly mark: FeedPlaceMark }) {
 
   if (mark.status !== undefined) return <TaskStatusMark status={mark.status} />;
 
-  return <AgentTile face={mark.face} harness={mark.harness} size={size} />;
+  return (
+    <AgentTile face={mark.face} harness={mark.harness} size={size} look={AGENT_TILE_LOOK.BARE} />
+  );
 }
 
 export interface FeedCardStanding {
@@ -1414,7 +1417,12 @@ export function FeedNotice({
   return (
     <FeedSummary
       face={
-        <AgentTile face={agent.face} harness={agent.harness} size={LAYOUT_SIZE.INBOX_ROW.FACE} />
+        <AgentTile
+          face={agent.face}
+          harness={agent.harness}
+          size={LAYOUT_SIZE.INBOX_ROW.FACE}
+          look={AGENT_TILE_LOOK.BARE}
+        />
       }
       title={title}
       at={at}
