@@ -49,6 +49,7 @@ import {
 import { managerGreeting } from "@repo/features/manager-greeting";
 import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
 import { agentName, providerOf } from "@repo/features/model-label";
+import { ORIGIN_ROOT } from "@repo/features/origin-trail-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { cardTitle } from "@repo/features/plain-words";
@@ -110,6 +111,7 @@ import {
   menuOfGroups,
   NO_GROUND,
   NO_TOGGLES,
+  OriginTrailStrip,
   openCuts,
   PlaceholderScope,
   rowsNear,
@@ -220,6 +222,7 @@ import { useChatMessageResolve } from "../agents/use-chat-thread-ask.js";
 import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
+import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
 import {
   type OpenedSuggestion,
@@ -260,6 +263,7 @@ import { useOnOwnTab, useOnTab } from "../tab-route.js";
 import { useAgentRow, useHeldAgentOf, useTaskRow } from "../tasks/task-windows.js";
 import { useChipPullRequests } from "../tasks/use-chip-pull-requests.js";
 import { useTranscriptLinkStandings } from "../tasks/use-link-standings.js";
+import { useAgentOriginTrail, useOriginMessage } from "../tasks/use-origin-trail.js";
 import { useChatThreadPanel, useInspectorThread, useOpenChatThread } from "../thread-panel.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { useDictation } from "../use-dictation.js";
@@ -956,6 +960,34 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const chat = shown?.kind === AGENT_KIND.MANAGER;
+  const chatMade = useMessagesMade(chat ? id : undefined);
+  const workspaceStepOf = useWorkspaceStepOf();
+  const agentOrigin = useAgentOriginTrail(chat ? undefined : id);
+
+  const agentOriginFrom =
+    agentOrigin?.trail.root?.kind === ORIGIN_ROOT.MESSAGE ? agentOrigin.trail.root.from : undefined;
+
+  const agentOriginMessage = useOriginMessage(agentOriginFrom);
+
+  const agentOriginHead =
+    agentOrigin !== undefined &&
+    (agentOrigin.trail.root?.kind === ORIGIN_ROOT.MESSAGE ||
+      agentOrigin.trail.starts.length > 0 ||
+      agentOrigin.trail.via !== undefined) ? (
+      <OriginTrailStrip
+        trail={agentOrigin.trail}
+        workspace={workspaceStepOf(agentOrigin.workspaceId)}
+        endedAt={shown?.createdAt}
+        message={agentOriginMessage}
+        onOpenLink={openLink}
+      />
+    ) : null;
+
+  const messageMade = useCallback(
+    (messageId: string) => chatMade.rolled.get(messageId),
+    [chatMade.rolled],
+  );
+
   const chatMark = useManagerChatLooks(shown);
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
@@ -1677,7 +1709,7 @@ const AgentConversation = memo(function AgentConversation({
             onRowsShown={showRows}
             onDrawn={transcriptDrawn}
             reveal={reveal}
-            head={null}
+            head={agentOriginHead}
             empty={{
               title: failed ? TRANSCRIPT_WORDS.FAILED : read ? emptyLine : TRANSCRIPT_WORDS.READING,
               symbol: failed ? GLYPH.FAILED : GLYPH.COMMENT,
@@ -1709,6 +1741,8 @@ const AgentConversation = memo(function AgentConversation({
             messageMore={messageActs.more}
             messageGroups={reminders.groups}
             messageReminded={reminders.reminded}
+            messageMade={chat ? messageMade : undefined}
+            workspaceStepOf={chat ? workspaceStepOf : undefined}
             look={chat ? TRANSCRIPT_LOOK.CHANNEL : TRANSCRIPT_LOOK.BUBBLES}
             channel={chatFaces?.faces}
             writers={chat ? undefined : writers}

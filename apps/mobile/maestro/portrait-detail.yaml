@@ -151,7 +151,7 @@ onFlowComplete:
           id: "task-row"
           text: "Release manager"
       - extendedWaitUntil:
-          visible: "Left before it ships.*"
+          visible: "Clear the release backlog.*"
           timeout: 30000
       - waitForAnimationToEnd:
           timeout: 5000

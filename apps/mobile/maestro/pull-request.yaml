@@ -177,6 +177,10 @@ env:
     file: subflows/open-foot-row.yaml
     env:
       ROW: "Teammate invitations"
+- runFlow:
+    file: subflows/to-row.yaml
+    env:
+      ROW: "Build teammate invitations"
 - assertVisible: "Agents"
 - tapOn: "Build teammate invitations"
 - extendedWaitUntil:
@@ -376,6 +380,9 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-reactions
 - tapOn: "Heart"
+- scrollUntilVisible:
+    element: "src/invites/expiry.ts.*"
+    direction: DOWN
 - tapOn: "src/invites/expiry.ts.*"
 - extendedWaitUntil:
     visible: ".*Good catch, it takes the request's time now.*"

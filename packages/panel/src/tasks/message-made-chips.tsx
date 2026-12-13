@@ -6,6 +6,17 @@ import {
   pullRequestAddressOf,
 } from "@repo/features/link-grammar";
 import {
+  MADE_KIND,
+  MADE_LEAD_WORDS,
+  MADE_LINES_BEFORE_MORE,
+  MADE_SHOWN_INLINE,
+  type MadeLine,
+  type MadeThing,
+  madeCountsWords,
+  madeLines,
+  madeThingKey,
+} from "@repo/features/message-made-model";
+import {
   CaptionChips,
   CaptionChipsFold,
   CaptionChipsLine,
@@ -20,11 +31,8 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useState } from "react";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
-import { MADE_KIND, type MadeLine, type MadeThing, madeLines } from "./message-made-model.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { useWorkspaceStepOf, type WorkspaceStepOf } from "./workspace-step.js";
-
-const MADE_LEAD_WORDS = "Started";
 
 interface MadeLink {
   readonly href: string;
@@ -69,19 +77,6 @@ function madeLink(thing: MadeThing, stepOf: WorkspaceStepOf): MadeLink | undefin
   }
 }
 
-function thingKey(thing: MadeThing): string {
-  switch (thing.kind) {
-    case MADE_KIND.TASK:
-      return thing.taskId;
-    case MADE_KIND.AGENT:
-      return thing.agentId;
-    case MADE_KIND.PULL_REQUEST:
-      return thing.url;
-    case MADE_KIND.THREAD:
-      return thing.itemId;
-  }
-}
-
 const NOTHING_UNDER: readonly MadeThing[] = [];
 
 function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors): ReactNode {
@@ -90,24 +85,8 @@ function chipOf(thing: MadeThing, stepOf: WorkspaceStepOf, doors: MentionDoors):
   return link === undefined ? undefined : linkChip(link.href, link.words, doors);
 }
 
-const SHOWN_INLINE = 3;
-const LINES_BEFORE_MORE = 4;
 const SHOW_LESS_WORDS = "Show less";
 const showMoreWords = (count: number): string => `Show ${count} more`;
-
-const KIND_ORDER = [
-  MADE_KIND.TASK,
-  MADE_KIND.AGENT,
-  MADE_KIND.PULL_REQUEST,
-  MADE_KIND.THREAD,
-] as const;
-
-const KIND_COUNT_WORDS = {
-  [MADE_KIND.TASK]: { one: "task", many: "tasks" },
-  [MADE_KIND.AGENT]: { one: "agent", many: "agents" },
-  [MADE_KIND.PULL_REQUEST]: { one: "PR", many: "PRs" },
-  [MADE_KIND.THREAD]: { one: "ask", many: "asks" },
-} as const satisfies Record<MadeThing["kind"], { one: string; many: string }>;
 
 const KIND_ENTITY = {
   [MADE_KIND.TASK]: ENTITY_KIND.PLAN,
@@ -122,17 +101,8 @@ function chipsOf(
   doors: MentionDoors,
 ): ReactNode {
   return things.map((thing) => (
-    <Fragment key={thingKey(thing)}>{chipOf(thing, stepOf, doors)}</Fragment>
+    <Fragment key={madeThingKey(thing)}>{chipOf(thing, stepOf, doors)}</Fragment>
   ));
-}
-
-function countsWords(every: readonly MadeThing[]): string {
-  return KIND_ORDER.flatMap((kind) => {
-    const count = every.filter((thing) => thing.kind === kind).length;
-    const words = KIND_COUNT_WORDS[kind];
-
-    return count === 0 ? [] : [`${count} ${count === 1 ? words.one : words.many}`];
-  }).join(", ");
 }
 
 function MadeLines({
@@ -145,14 +115,14 @@ function MadeLines({
   doors: MentionDoors;
 }): ReactNode {
   const [more, setMore] = useState(false);
-  const hidden = lines.length - LINES_BEFORE_MORE;
-  const shown = more || hidden <= 0 ? lines : lines.slice(0, LINES_BEFORE_MORE);
+  const hidden = lines.length - MADE_LINES_BEFORE_MORE;
+  const shown = more || hidden <= 0 ? lines : lines.slice(0, MADE_LINES_BEFORE_MORE);
 
   return (
     <>
       {shown.map(({ thing, follows }) => (
         <CaptionChipsLine
-          key={thingKey(thing)}
+          key={madeThingKey(thing)}
           glyph={<EntityGlyph kind={KIND_ENTITY[thing.kind]} />}
           subject={chipOf(thing, stepOf, doors)}
           follows={follows.length === 0 ? undefined : chipsOf(follows, stepOf, doors)}
@@ -186,7 +156,7 @@ function MadeFold({
     <CaptionChipsFold
       glyph={<CornerDownRightIcon />}
       lead={<ReplayUnmask>{MADE_LEAD_WORDS}</ReplayUnmask>}
-      summary={<ReplayUnmask>{countsWords(every)}</ReplayUnmask>}
+      summary={<ReplayUnmask>{madeCountsWords(every)}</ReplayUnmask>}
       open={open}
       onToggle={() => setOpen(!open)}
       data-message-made=""
@@ -207,7 +177,7 @@ export function MessageMadeChips({ made }: { made: readonly MadeThing[] | undefi
 
   if (every.length === 0) return null;
 
-  if (every.length > SHOWN_INLINE) {
+  if (every.length > MADE_SHOWN_INLINE) {
     return <MadeFold lines={lines} every={every} stepOf={stepOf} doors={doors} />;
   }
 

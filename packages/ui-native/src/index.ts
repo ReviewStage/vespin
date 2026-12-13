@@ -394,6 +394,8 @@ export {
   type WorkspaceMentions,
 } from "./mention-source-model.js";
 
+export { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
+
 export type { MessageFaces } from "./message-row.js";
 
 export { useMinute, useToday } from "./minute.js";
@@ -425,6 +427,8 @@ export {
 export { ServiceReached, useServiceReached } from "./offline-read-model.js";
 
 export { type ChipAct, type ChipOption, OptionChips } from "./option-chips.js";
+
+export { type OriginMessageRead, OriginSection, OriginTrailStrip } from "./origin-section.js";
 
 export { type PageFollowing, PageHeader, type StandingMenus } from "./page-header.js";
 

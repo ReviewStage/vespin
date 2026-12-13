@@ -1,7 +1,6 @@
-import assert from "node:assert/strict";
-import { FROM_MESSAGE_HOW } from "@repo/features/agent-wire";
-import { test } from "vitest";
-import { MADE_KIND, madeLines, messagesMade } from "./message-made-model.js";
+import { describe, expect, test } from "vitest";
+import { FROM_MESSAGE_HOW } from "./agent-wire.js";
+import { MADE_KIND, madeCountsWords, madeLines, messagesMade } from "./message-made-model.js";
 
 const MANAGER = "manager";
 const OTHER_MANAGER = "other-manager";
@@ -64,8 +63,7 @@ test("a message shows what it made, an agent on its own task folding into the ta
     ],
   });
 
-  assert.deepEqual(
-    made,
+  expect(made).toEqual(
     new Map([
       [
         "ask",
@@ -170,8 +168,7 @@ test("a message's workers, tasks and PRs nest under what they work on, came from
     ],
   });
 
-  assert.deepEqual(
-    made,
+  expect(made).toEqual(
     new Map([
       [
         "ask",
@@ -247,8 +244,7 @@ test("an agent that makes a new parent for its own task folds under that parent,
     pullRequests: [],
   });
 
-  assert.deepEqual(
-    made,
+  expect(made).toEqual(
     new Map([
       [
         "ask",
@@ -284,14 +280,13 @@ test("what a thread's reply started rolls up to its root once rolled, and stays 
   const root = { kind: MADE_KIND.TASK, taskId: "task-root", workspaceId: HOME };
   const reply = { kind: MADE_KIND.TASK, taskId: "task-reply", workspaceId: HOME };
 
-  assert.deepEqual(
-    messagesMade(rows),
+  expect(messagesMade(rows)).toEqual(
     new Map([
       ["root", [root]],
       ["reply", [reply]],
     ]),
   );
-  assert.deepEqual(messagesMade({ ...rows, rolled: true }), new Map([["root", [root, reply]]]));
+  expect(messagesMade({ ...rows, rolled: true })).toEqual(new Map([["root", [root, reply]]]));
 });
 
 test("a thread joins the message it came from, under what posted it or on its own", () => {
@@ -329,8 +324,7 @@ test("a thread joins the message it came from, under what posted it or on its ow
     ],
   });
 
-  assert.deepEqual(
-    made,
+  expect(made).toEqual(
     new Map([
       [
         "ask",
@@ -404,13 +398,39 @@ test("each started task or agent is its own line, followed by the PRs and asks i
     under: [shipPull, subTask],
   } as const;
 
-  assert.deepEqual(
-    madeLines([shipTask, ask], () => true),
-    [
-      { thing: shipTask, follows: [shipPull] },
-      { thing: subTask, follows: [] },
-      { thing: subAgent, follows: [subPull] },
-      { thing: ask, follows: [] },
-    ],
-  );
+  expect(madeLines([shipTask, ask], () => true)).toEqual([
+    { thing: shipTask, follows: [shipPull] },
+    { thing: subTask, follows: [] },
+    { thing: subAgent, follows: [subPull] },
+    { thing: ask, follows: [] },
+  ]);
+});
+
+describe("madeCountsWords", () => {
+  test("formats singular and plural counts in canonical order", () => {
+    expect(
+      madeCountsWords([
+        { kind: MADE_KIND.PULL_REQUEST, url: "https://github.com/a/b/pull/1" },
+        { kind: MADE_KIND.TASK, taskId: "t1", workspaceId: HOME },
+        { kind: MADE_KIND.TASK, taskId: "t2", workspaceId: HOME },
+        { kind: MADE_KIND.AGENT, agentId: "a1", workspaceId: HOME },
+        {
+          kind: MADE_KIND.THREAD,
+          itemId: "i1",
+          title: "Ask",
+          agentId: "a1",
+          taskId: null,
+          workspaceId: HOME,
+        },
+        {
+          kind: MADE_KIND.THREAD,
+          itemId: "i2",
+          title: "Ask 2",
+          agentId: "a1",
+          taskId: null,
+          workspaceId: HOME,
+        },
+      ]),
+    ).toBe("2 tasks, 1 agent, 1 PR, 2 asks");
+  });
 });
