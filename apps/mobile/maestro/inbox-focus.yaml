@@ -20,19 +20,31 @@ env:
     timeout: 5000
 - assertVisible: "1 of [0-9]+"
 - assertVisible: ".*withdrawing one deletes it.*"
-- assertNotVisible: "Undo"
+- assertNotVisible:
+    text: "Undo"
+    above:
+      id: "focus-deck"
 - takeScreenshot: inbox-focus
 - tapOn: "Skip"
 - extendedWaitUntil:
-    visible: "Undo"
+    visible:
+      text: "Undo"
+      above:
+        id: "focus-deck"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "2 of [0-9]+"
 - takeScreenshot: inbox-focus-skipped
-- tapOn: "Undo"
+- tapOn:
+    text: "Undo"
+    above:
+      id: "focus-deck"
 - extendedWaitUntil:
-    notVisible: "Undo"
+    notVisible:
+      text: "Undo"
+      above:
+        id: "focus-deck"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -43,7 +55,10 @@ env:
     start: 70%, 45%
     end: 5%, 45%
 - extendedWaitUntil:
-    visible: "Undo"
+    visible:
+      text: "Undo"
+      above:
+        id: "focus-deck"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
@@ -60,7 +75,10 @@ env:
 - assertVisible:
     id: "focus-card"
 - extendedWaitUntil:
-    notVisible: "Undo"
+    notVisible:
+      text: "Undo"
+      above:
+        id: "focus-deck"
     timeout: 10000
 - takeScreenshot: inbox-focus-done
 - repeat:
