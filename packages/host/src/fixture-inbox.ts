@@ -5344,6 +5344,7 @@ const AUTOMATIONS: readonly AutomationSummary[] = [
     createdAt: LANDED - 9 * DAY,
     scope: AUTOMATION_SCOPE.PERSONAL,
     repositories: ["ada/relay"],
+    webhookUrl: `https://vespin.dev/api/automations/webhook?id=${AUTOMATION.DEPLOY}`,
   },
   {
     ...AUTOMATION_COMMON,
@@ -5526,13 +5527,26 @@ const ANSWERS: StagedAnswers = {
 
     return { automation: { ...automation, enabled: change.enabled ?? automation.enabled } };
   },
-  [ACT_KIND.AUTOMATIONS_RUN]: ({ automationId }) =>
+  [ACT_KIND.AUTOMATIONS_RUN]: ({ automationId, payload, replayRunId }) =>
     AUTOMATIONS.some((each) => each.id === automationId)
       ? {
-          run: automationRun(0, 0, { kind: AUTOMATION_FIRING.MANUAL, userId: ADA.userId }, null, {
-            status: AUTOMATION_RUN_STATUS.QUEUED,
-            settledAt: null,
-          }),
+          run: automationRun(
+            0,
+            0,
+            payload !== undefined
+              ? {
+                  kind: AUTOMATION_FIRING.WEBHOOK,
+                  bytes: new TextEncoder().encode(payload).byteLength,
+                }
+              : replayRunId !== undefined
+                ? { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 1420 }
+                : { kind: AUTOMATION_FIRING.MANUAL, userId: ADA.userId },
+            null,
+            {
+              status: AUTOMATION_RUN_STATUS.QUEUED,
+              settledAt: null,
+            },
+          ),
         }
       : { failure: AUTOMATION_CALL_FAILURE.NOT_FOUND },
   [ACT_KIND.DICTATION_TRANSCRIBE]: () => ({ text: DICTATED_WORDS }),

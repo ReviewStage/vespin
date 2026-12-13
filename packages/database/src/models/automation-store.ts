@@ -2,6 +2,7 @@ import { AGENT_BRIEF, AGENT_MACHINE, type AgentRunsOnRequest } from "@repo/featu
 import type { AutomationPresetName } from "@repo/features/automation-presets";
 import {
   AUTOMATION_BOUNDS,
+  AUTOMATION_FIRING,
   AUTOMATION_RUN_REASON,
   AUTOMATION_RUN_STATUS,
   AUTOMATION_SCOPE,
@@ -622,6 +623,32 @@ const findRunByKey = SqlSchema.findOneOption({
         .from(automationRun)
         .leftJoin(agentTable, eq(agentTable.id, automationRun.agentId))
         .where(and(historyOf(userId, automationId), eq(automationRun.dedupeKey, dedupeKey))),
+    ),
+});
+
+const RunPayloadRowSchema = Schema.Struct({
+  payload: Schema.NullOr(Schema.String),
+});
+
+const findRunPayload = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    automationId: Schema.String,
+    runId: Schema.String,
+  }),
+  Result: RunPayloadRowSchema,
+  execute: ({ userId, automationId, runId }) =>
+    Database.use((db) =>
+      db
+        .select({ payload: automationRun.payload })
+        .from(automationRun)
+        .where(
+          and(
+            historyOf(userId, automationId),
+            eq(automationRun.id, runId),
+            sql`${automationRun.firing}->>'kind' = ${AUTOMATION_FIRING.WEBHOOK}`,
+          ),
+        ),
     ),
 });
 
@@ -1254,6 +1281,16 @@ export function automationRunByKey(
   dedupeKey: string,
 ): TaskStoreEffect<Option.Option<AutomationRunInHistory>> {
   return findRunByKey({ userId, automationId, dedupeKey });
+}
+
+export function automationRunPayload(
+  userId: string,
+  automationId: string,
+  runId: string,
+): TaskStoreEffect<Option.Option<string | null>> {
+  return Effect.map(findRunPayload({ userId, automationId, runId }), (found) =>
+    Option.map(found, ({ payload }) => payload),
+  );
 }
 
 export type OwnFailedRun = typeof FailedRunRowSchema.Type;

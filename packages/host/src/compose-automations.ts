@@ -917,16 +917,26 @@ function composed(
       ({ idempotencyKey, at }) =>
       () =>
         ranFields(startingRun(idempotencyKey, at)),
-    send: ({ automationId, idempotencyKey }) =>
-      Effect.map(asked(client.runNow({ automationId, idempotencyKey })), (answer) => {
-        if (!("run" in answer)) return { refused: answer };
-        const { run } = answer;
+    send: ({ automationId, idempotencyKey, payload, replayRunId }) =>
+      Effect.map(
+        asked(
+          client.runNow({
+            automationId,
+            idempotencyKey,
+            ...(payload === undefined ? undefined : { payload }),
+            ...(replayRunId === undefined ? undefined : { replayRunId }),
+          }),
+        ),
+        (answer) => {
+          if (!("run" in answer)) return { refused: answer };
+          const { run } = answer;
 
-        const standsAs: FieldChange<AutomationRow> = (row) =>
-          row.runId === run.id || (row.runFiredAt ?? 0) > run.firedAt ? {} : ranFields(run);
+          const standsAs: FieldChange<AutomationRow> = (row) =>
+            row.runId === run.id || (row.runFiredAt ?? 0) > run.firedAt ? {} : ranFields(run);
 
-        return { answer, txid: answer.txid, standsAs };
-      }),
+          return { answer, txid: answer.txid, standsAs };
+        },
+      ),
   };
 
   const relaidRuns = (automationId: string, dropping: ReadonlySet<string>) => {
