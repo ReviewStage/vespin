@@ -37,6 +37,7 @@ const UNREACHED = Layer.mergeAll(
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: 2,
     untouchedLifetime: undefined,
+    snapshotRetention: undefined,
     portAuth: SANDBOX_PORT_AUTH.NONE,
     gitCredential: SANDBOX_GIT_CREDENTIAL.HELPER,
     capabilities: {

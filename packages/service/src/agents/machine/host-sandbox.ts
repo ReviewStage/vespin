@@ -1069,6 +1069,7 @@ export function hostSandboxOf(needs: HostSandboxNeeds): HostSandboxService {
     ids: SANDBOX_IDS.LABELED,
     defaultVcpus: HOST_SANDBOX.DEFAULT_VCPUS,
     untouchedLifetime: undefined,
+    snapshotRetention: undefined,
     portAuth: SANDBOX_PORT_AUTH.NONE,
     gitCredential: SANDBOX_GIT_CREDENTIAL.HEADER_FILE,
     capabilities: {

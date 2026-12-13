@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
+  forgetSandboxInNamespace,
   recordSandboxInNamespace,
   sandboxRecordedInNamespace,
 } from "@repo/database/models/sandbox-namespace-records";
@@ -14,7 +15,7 @@ import {
   SandboxUnavailable,
   standingEnvSandbox,
 } from "@repo/sandbox";
-import { type Context, DateTime, Effect, Layer } from "effect";
+import { type Context, DateTime, Duration, Effect, Layer } from "effect";
 import { DEPLOYMENT_ENVIRONMENT } from "../auth/auth-deployment.js";
 import { DATABASE_ENVIRONMENT } from "../db/index.js";
 import { SANDBOX_ENV } from "./agent-sandbox-open.js";
@@ -72,8 +73,19 @@ function namespaceRecords(services: Context.Context<DatabaseServices>): SandboxR
 
   return {
     holds: (record) => stored(sandboxRecordedInNamespace(record)),
-    record: (record) =>
-      stored(Effect.flatMap(DateTime.nowAsDate, (at) => recordSandboxInNamespace(record, at))),
+    record: (record, retention) =>
+      stored(
+        Effect.flatMap(DateTime.nowAsDate, (at) =>
+          recordSandboxInNamespace(
+            record,
+            at,
+            retention === undefined
+              ? undefined
+              : new Date(at.getTime() - Duration.toMillis(retention)),
+          ),
+        ),
+      ),
+    forget: (record) => stored(forgetSandboxInNamespace(record)),
   };
 }
 
