@@ -147,7 +147,9 @@ export * from "./components/dialog/dialog.js";
 export * from "./components/dialog/dialog-actions.js";
 
 export * from "./components/disclosure/disclosure.js";
+
 export * from "./components/docked-tray/docked-tray.js";
+
 export * from "./components/document-outline/document-outline.js";
 
 export * from "./components/document-rule/document-rule.js";
