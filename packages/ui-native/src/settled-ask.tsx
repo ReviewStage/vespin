@@ -1,5 +1,11 @@
 import { HStack, Image, Button as SwiftUIButton, VStack } from "@expo/ui/swift-ui";
-import { buttonStyle, foregroundStyle } from "@expo/ui/swift-ui/modifiers";
+import {
+  accessibilityHidden,
+  accessibilityLabel,
+  accessibilityValue,
+  buttonStyle,
+  foregroundStyle,
+} from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ASK_PRESS, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import { fieldValueOf, type InboxDraft, picksNone } from "@repo/features/inbox-draft";
@@ -189,6 +195,8 @@ export function decideActs(
   });
 }
 
+const OPEN_HEARD = { OPEN: "Expanded", FOLDED: "Collapsed" } as const;
+
 function FoldedAskCard({
   ask,
   children,
@@ -199,20 +207,29 @@ function FoldedAskCard({
   const [open, setOpen] = useState(false);
   const colors = useColors();
   const glyph = useScaledSize(MARK_SIZE.SMALL_GLYPH);
+  const label = unpickedAskWords(ask);
 
   return (
     <VStack alignment="leading" spacing={SPACE.S2}>
-      <SwiftUIButton onPress={() => setOpen((was) => !was)} modifiers={[buttonStyle("plain")]}>
+      <SwiftUIButton
+        onPress={() => setOpen((was) => !was)}
+        modifiers={[
+          buttonStyle("plain"),
+          accessibilityLabel(label),
+          accessibilityValue(open ? OPEN_HEARD.OPEN : OPEN_HEARD.FOLDED),
+        ]}
+      >
         <HStack alignment="center" spacing={GLYPH_GAP.COMPACT}>
           <Image
             {...glyphImage(open ? GLYPH.UNFOLDED : GLYPH.FOLDED)}
             size={glyph}
             color={colors.TEXT_MUTED}
+            modifiers={[accessibilityHidden()]}
           />
           <Text
             modifiers={[font({ textStyle: TYPE_ROLE.TIME }), foregroundStyle(colors.TEXT_MUTED)]}
           >
-            {unpickedAskWords(ask)}
+            {label}
           </Text>
         </HStack>
       </SwiftUIButton>
@@ -300,6 +317,7 @@ export function SettledAskCard({
 export function chatAnswerParts(
   answer: ChatAnswerShown,
   links: Pick<OptionMediaDoors, "repository" | "openLink">,
+  doors?: OptionMediaDoors | undefined,
 ): Pick<ThreadMessage, "stamp" | "answered" | "values"> {
   const { ask } = answer;
 
@@ -313,6 +331,7 @@ export function chatAnswerParts(
           draft={ask.draft}
           title={storedTitle(ask.title)}
           links={links}
+          doors={doors}
           folded={ask.folded}
         />
       ),

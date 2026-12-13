@@ -28,12 +28,13 @@ import {
   sentStamp,
 } from "@repo/features/inbox-list-model";
 import {
-  type InboxAnsweredAsk,
+  type InboxShownAnswer,
   inboxAnsweredAsks,
   inboxAnsweredInWords,
   inboxAskCardFiles,
   inboxOpenAskFiles,
   inboxResolvedNoteAsks,
+  shownSettledAnswer,
 } from "@repo/features/inbox-settled-asks";
 import {
   filesLost,
@@ -249,6 +250,7 @@ export function threadAsking(
   answer: ThreadAnswer,
   doors: OptionMediaDoors,
   seen?: AskSeen,
+  forOther = false,
 ): ThreadAsking | undefined {
   const setup = setupThreadCard(item.thread ?? []);
 
@@ -256,8 +258,10 @@ export function threadAsking(
     return {
       messageId: setup.messageId,
       head: { glyph: ASK_GLYPH[INBOX_ASK.SETUP], words: setup.ask.title },
-      card: <SetupAskCard item={item} answer={answer} />,
+      card: <SetupAskCard item={item} answer={forOther ? undefined : answer} />,
     };
+
+  if (forOther) return undefined;
 
   const asking = openAskOf(item.thread ?? []);
   const head = threadAskHead(item);
@@ -430,7 +434,7 @@ interface AnsweredParts {
 
 export function answeredParts(
   message: Pick<InboxThreadMessage, "stamp" | "values">,
-  answered: (InboxAnsweredAsk & { readonly folded?: boolean | undefined }) | undefined,
+  answered: InboxShownAnswer | undefined,
   card: {
     readonly title: string;
     readonly links: Pick<OptionMediaDoors, "repository" | "openLink">;
@@ -464,6 +468,7 @@ export type RowMessageLinks = Pick<OptionMediaDoors, "repository" | "openLink">;
 export interface RowFiles {
   readonly files: ThreadFiles;
   readonly openElsewhere: () => void;
+  readonly openPage?: OptionMediaDoors["openPage"] | undefined;
   readonly scope?: ((drawn: ReactNode) => ReactNode) | undefined;
 }
 
@@ -493,21 +498,28 @@ export function rowMessageParts(
   const inWords = inboxAnsweredInWords(tail, askedBefore);
   const resolvedNotes = inboxResolvedNoteAsks(rowItem(item, tail), tail);
 
-  const card = { title: storedTitle(item.title), links };
+  const doors: OptionMediaDoors | undefined =
+    files.openPage === undefined
+      ? undefined
+      : {
+          source: files.files.sourceOf,
+          retry: files.files.retry,
+          openPage: files.openPage,
+          openLink: links.openLink,
+          openVideoElsewhere: files.openElsewhere,
+          repository: links.repository,
+        };
+
+  const card = { title: storedTitle(item.title), links, doors };
 
   return thread.map((message) => {
     const stamp = message.id === latest?.id ? (latestStamp ?? message.stamp) : message.stamp;
-    const picked = answered.get(message.id);
-    const wordsAsk = inWords.get(message.id);
-    const resolvedAsk = resolvedNotes.get(message.id);
 
-    const shownAnswer =
-      picked ??
-      (wordsAsk !== undefined
-        ? { ...wordsAsk, folded: true }
-        : resolvedAsk !== undefined
-          ? { ask: resolvedAsk, draft: EMPTY_INBOX_DRAFT, folded: true }
-          : undefined);
+    const shownAnswer = shownSettledAnswer(
+      answered.get(message.id),
+      inWords.get(message.id),
+      resolvedNotes.get(message.id),
+    );
 
     return {
       message,

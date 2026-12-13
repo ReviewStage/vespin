@@ -530,6 +530,7 @@ export type TranscriptItem = {
       readonly thread?: ChatThreadMark | undefined;
       readonly slack?: SlackMark | undefined;
       readonly inbox?: ChatInboxReply | undefined;
+      readonly quiet?: true | undefined;
       readonly answer?: ChatAnswerShown | undefined;
       readonly editedAt?: number | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
@@ -3203,7 +3204,13 @@ function resolvedItems(
       : {
           ...reply,
           answer: {
-            ask: { ask: resolved, draft: EMPTY_INBOX_DRAFT, title: item.title ?? "", folded: true },
+            ask: {
+              ask: resolved,
+              draft: EMPTY_INBOX_DRAFT,
+              itemId: item.id,
+              title: item.title ?? "",
+              folded: true,
+            },
           },
         },
   ];
@@ -3222,6 +3229,7 @@ function quietItem(
     kind: TRANSCRIPT_ITEM.SAID,
     words: quiet.why ?? "",
     settled: quiet.said,
+    quiet: true,
     at: quiet.at,
     stamp: undefined,
     joinsAbove: false,

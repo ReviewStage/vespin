@@ -7,6 +7,7 @@ import {
   inboxAskCardFiles,
   inboxResolvedNoteAsks,
   inboxSetAsideAsks,
+  shownSettledAnswer,
   threadAnsweredAsk,
   threadAnsweredInWords,
   threadResolvedAsk,
@@ -319,5 +320,31 @@ describe("inboxAskCardFiles", () => {
     expect(new Set(files.map((file) => file.attachmentId))).toEqual(
       new Set([withdrawnFile, openFile]),
     );
+  });
+});
+
+describe("shownSettledAnswer", () => {
+  it("picks structured answer first, then words-only folded, then resolved note folded", () => {
+    const picked = {
+      ask: DECIDE_ASK,
+      draft: { choices: ["Merge now"], values: [], note: "", attachments: [] },
+    };
+
+    const inWords = {
+      ask: DECIDE_ASK,
+      draft: { choices: [], values: [], note: "", attachments: [] },
+    };
+
+    expect(shownSettledAnswer(picked, inWords, DECIDE_ASK)).toEqual(picked);
+    expect(shownSettledAnswer(undefined, inWords, DECIDE_ASK)).toEqual({
+      ...inWords,
+      folded: true,
+    });
+    expect(shownSettledAnswer(undefined, undefined, DECIDE_ASK)).toEqual({
+      ask: DECIDE_ASK,
+      draft: { choices: [], values: [], note: "", attachments: [] },
+      folded: true,
+    });
+    expect(shownSettledAnswer(undefined, undefined, undefined)).toBe(undefined);
   });
 });

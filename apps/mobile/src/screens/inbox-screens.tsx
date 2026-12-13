@@ -53,6 +53,7 @@ import {
   inboxAnsweredMarks,
   inboxResolvedNoteAsks,
   inboxSetAsideAsks,
+  shownSettledAnswer,
   threadResolvedAsk,
 } from "@repo/features/inbox-settled-asks";
 import {
@@ -831,22 +832,19 @@ export function useThreadDrawn(
   };
 
   const chatAsk = chatAskOf(item, readerId);
+  const setup = setupItemAsked(item);
 
   const otherAskedId =
-    chatAsk?.kind === CHAT_ASK.OTHER ? openAskOf(itemThread)?.message.id : undefined;
+    chatAsk?.kind === CHAT_ASK.OTHER && setup === undefined
+      ? openAskOf(itemThread)?.message.id
+      : undefined;
 
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
-    const picked = settledAsks.answered.get(message.id);
-    const inWords = settledAsks.inWords.get(message.id);
-    const resolvedNote = settledAsks.resolvedNotes.get(message.id);
-
-    const shownAnswer =
-      picked ??
-      (inWords !== undefined
-        ? { ...inWords, folded: true }
-        : resolvedNote !== undefined
-          ? { ask: resolvedNote, draft: EMPTY_INBOX_DRAFT, folded: true }
-          : undefined);
+    const shownAnswer = shownSettledAnswer(
+      settledAsks.answered.get(message.id),
+      settledAsks.inWords.get(message.id),
+      settledAsks.resolvedNotes.get(message.id),
+    );
 
     const otherAsk =
       chatAsk?.kind === CHAT_ASK.OTHER && message.id === otherAskedId ? chatAsk : undefined;
@@ -941,8 +939,8 @@ export function useThreadDrawn(
   const chipPullRequests = useChipPullRequests(task?.id);
 
   const otherAsk = chatAsk?.kind === CHAT_ASK.OTHER;
-  const threadAsk = otherAsk ? undefined : threadAsking(item, answer, askDoors, seen);
-  const composes = setupItemAsked(item) === undefined;
+  const threadAsk = threadAsking(item, answer, askDoors, seen, otherAsk);
+  const composes = setup === undefined;
 
   const asking = messages.some((message) => message.id === threadAsk?.messageId)
     ? threadAsk

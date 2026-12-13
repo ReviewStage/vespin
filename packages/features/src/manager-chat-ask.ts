@@ -152,7 +152,7 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
       ? [
           {
             key: line.key,
-            id: line.note?.id ?? item.id,
+            id: line.note?.id ?? line.key,
             closer: line.closer,
             note: line.note,
             at: line.at ?? item.settledAt ?? item.updatedAt,
@@ -500,6 +500,7 @@ export interface ChatAnswerShown {
   readonly stamp?: ChatStamp;
   readonly values?: readonly { readonly label: string; readonly words: string }[];
   readonly ask?: InboxAnsweredAsk & {
+    readonly itemId?: string | undefined;
     readonly title: string;
     readonly folded?: boolean | undefined;
   };
@@ -544,6 +545,7 @@ export function chatAnswerShown(
           ask: {
             ask: resolved,
             draft: EMPTY_INBOX_DRAFT,
+            ...(line.askItem === undefined ? undefined : { itemId: line.askItem.id }),
             title: line.askItem?.title ?? "",
             folded: true,
           },
@@ -558,7 +560,16 @@ export function chatAnswerShown(
     if (edit === undefined && inWords === undefined) return undefined;
 
     return {
-      ...(inWords === undefined ? undefined : { ask: { ...inWords, title, folded: true } }),
+      ...(inWords === undefined
+        ? undefined
+        : {
+            ask: {
+              ...inWords,
+              ...(line.askItem === undefined ? undefined : { itemId: line.askItem.id }),
+              title,
+              folded: true,
+            },
+          }),
       ...(edit === undefined ? undefined : { edit, title }),
     };
   }
@@ -571,7 +582,14 @@ export function chatAnswerShown(
   const changes = edit === undefined ? undefined : { edit, title: line.askItem?.title ?? "" };
 
   if (answered !== undefined) {
-    return { ask: { ...answered, title: line.askItem?.title ?? "" }, ...changes };
+    return {
+      ask: {
+        ...answered,
+        ...(line.askItem === undefined ? undefined : { itemId: line.askItem.id }),
+        title: line.askItem?.title ?? "",
+      },
+      ...changes,
+    };
   }
 
   const values = (answers.values ?? []).map(({ label, value }) => ({

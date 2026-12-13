@@ -465,7 +465,50 @@ describe("a member's answer edited to another pick", () => {
         resolve: { key: ASK.id, id: SAID.id, closer: ADA, note: SAID, at: 2_000 },
         message: {},
       })?.ask,
-    ).toMatchObject({ ask: resolvedAsk.ask, folded: true, title: WITHDRAWN_ITEM.title });
+    ).toMatchObject({
+      ask: resolvedAsk.ask,
+      itemId: WITHDRAWN_ITEM.id,
+      folded: true,
+      title: WITHDRAWN_ITEM.title,
+    });
+  });
+
+  it("keeps both resolve lines when two asks on one item are resolved without notes", () => {
+    const firstAsk: InboxMessage = {
+      ...ASK,
+      id: "0b0e0f0a-0000-4000-8000-000000000011",
+      createdAt: 1_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "First" }, { label: "Skip" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 2_000,
+      },
+    };
+
+    const secondAsk: InboxMessage = {
+      ...ASK,
+      id: "0b0e0f0a-0000-4000-8000-000000000012",
+      createdAt: 3_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Second" }, { label: "Skip" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 4_000,
+      },
+    };
+
+    const asked = chatThreadAsk(
+      { ...WITHDRAWN_ITEM, status: INBOX_STATUS.CLOSED, closedBy: ADA, settledAt: 4_000 },
+      [firstAsk, secondAsk],
+    );
+
+    expect(asked.resolves.map(({ id, key }) => ({ id, key }))).toEqual([
+      { id: firstAsk.id, key: firstAsk.id },
+      { id: secondAsk.id, key: secondAsk.id },
+    ]);
   });
 });
 

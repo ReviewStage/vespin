@@ -38,6 +38,24 @@ export interface InboxAnsweredAsk {
   readonly draft: InboxDraft;
 }
 
+export interface InboxShownAnswer extends InboxAnsweredAsk {
+  readonly folded?: boolean | undefined;
+}
+
+export function shownSettledAnswer(
+  picked: InboxAnsweredAsk | undefined,
+  inWords: InboxAnsweredAsk | undefined,
+  resolvedNote: InboxKnownAsk | undefined,
+): InboxShownAnswer | undefined {
+  if (picked !== undefined) return picked;
+
+  if (inWords !== undefined) return { ...inWords, folded: true };
+
+  return resolvedNote === undefined
+    ? undefined
+    : { ask: resolvedNote, draft: EMPTY_INBOX_DRAFT, folded: true };
+}
+
 function askHasControls(ask: InboxAsk): boolean {
   if (ask.type === INBOX_ASK.SETUP) return false;
 
