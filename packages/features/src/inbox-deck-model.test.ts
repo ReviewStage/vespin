@@ -207,3 +207,72 @@ test("the place stays on its card as a card ahead of it leaves, and a step wraps
   expect([after.settled, after.whole]).toEqual([1, 3]);
   expect(deckStep(after.remaining, after.at, 1)).toEqual({ key: "two", index: 0 });
 });
+
+describe("the card on show stays on show", () => {
+  const LATER = NOW + 60_000;
+  const DUE = NOW + 120_000;
+
+  function cardsAt(items: readonly InboxRow[], now: number) {
+    return deckCards(
+      inboxFeedEntries({
+        groups: [{ holder: undefined, items }],
+        threads: [],
+        agents: [],
+        readerId: READER,
+        now,
+      }),
+    );
+  }
+
+  test("a card put off and come due again queues behind the card being read", () => {
+    const asking = item("later", [asked("l1", 10)]);
+    const open = item("open", [asked("o1", 20)]);
+    const first = deckView(EMPTY_INBOX_DECK, cardsAt([asking, open], NOW), DECK_START, NOW);
+
+    expect(first.current?.key).toBe("later");
+
+    const putOff = item("later", [asked("l1", 10)], { remindAt: LATER });
+    const onOpen = deckView(first.deck, cardsAt([putOff, open], NOW), first.place, NOW);
+
+    expect(onOpen.current?.key).toBe("open");
+
+    const due = deckView(onOpen.deck, cardsAt([putOff, open], DUE), onOpen.place, DUE);
+
+    expect(due.current?.key).toBe("open");
+    expect(due.remaining.map((card) => card.key)).toEqual(["open", "later"]);
+  });
+
+  test("a card answered earlier that asks again queues behind the card being read", () => {
+    const one = item("one", [asked("one-ask", 10)]);
+    const two = item("two", [asked("two-ask", 20)]);
+    const first = deckView(EMPTY_INBOX_DECK, cardsOf([one, two]), DECK_START, NOW);
+    const answered = item("one", [said("one-ask", 10)], { status: INBOX_STATUS.ANSWERED });
+    const onTwo = deckView(first.deck, cardsOf([answered, two]), first.place, NOW);
+
+    expect(onTwo.current?.key).toBe("two");
+
+    const askedAgain = item("one", [said("one-ask", 10), asked("one-again", 30)]);
+    const after = deckView(onTwo.deck, cardsOf([askedAgain, two]), onTwo.place, NOW);
+
+    expect(after.current?.key).toBe("two");
+    expect(after.remaining.map((card) => card.key)).toEqual(["two", "one"]);
+  });
+
+  test("a card whose Done is refused comes back behind the card being read", () => {
+    const read = item("read", [said("r1", 10)], { status: INBOX_STATUS.ANSWERED, unread: true });
+    const open = item("open", [asked("o1", 20)]);
+    const cards = cardsOf([read, open]);
+    const first = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
+    const card = first.current;
+
+    if (card === undefined) throw new Error("no card was admitted");
+    const onOpen = deckView(deckHandled(first.deck, card), cards, first.place, NOW);
+
+    expect(onOpen.current?.key).toBe("open");
+
+    const refused = deckView(deckUnhandled(onOpen.deck, card), cards, onOpen.place, NOW);
+
+    expect(refused.current?.key).toBe("open");
+    expect(refused.remaining.map((each) => each.key)).toEqual(["open", "read"]);
+  });
+});
