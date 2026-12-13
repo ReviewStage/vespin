@@ -11,6 +11,7 @@ import {
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
+import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import {
@@ -34,6 +35,7 @@ import {
   type SlackMessageContent,
   type SlackUpload,
   type SlackWorkspaceBot,
+  sharedBotFor,
 } from "./slack-bot.js";
 import {
   type ChatAsk,
@@ -396,12 +398,14 @@ export function postChatReplyToSlack(
 
     if (Option.isNone(thread) || (text.trim() === "" && !shares)) return false;
     const slack = yield* SlackBot;
-    const { organizationId, channelId, threadTs } = thread.value;
+    const { organizationId, channelId, threadTs, origin } = thread.value;
 
     const bot: SlackAgentBot =
       "member" in author
         ? { ...(yield* slack.forWorkspace(organizationId)), managerApp: false }
-        : yield* slack.forAgent(manager);
+        : origin === SLACK_THREAD_ORIGIN.START
+          ? yield* sharedBotFor(slack.forWorkspace, manager)
+          : yield* slack.forAgent(manager);
 
     if (!bot.connected) return false;
 

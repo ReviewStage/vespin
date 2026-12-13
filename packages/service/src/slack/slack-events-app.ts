@@ -1,5 +1,8 @@
 import { readChosenIdHolder } from "@repo/database/models/agent-store";
-import { deleteSlackTeamInstallations } from "@repo/database/models/slack-installation-store";
+import {
+  deleteSlackTeamInstallations,
+  workspaceSlackInstallation,
+} from "@repo/database/models/slack-installation-store";
 import {
   type SlackManagerApp,
   slackManagerAppByAgentId,
@@ -378,6 +381,14 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
     return;
   }
 
+  if (scope === undefined) {
+    const installation = yield* hostedStoreOrUnavailable(
+      workspaceSlackInstallation(place.value.organizationId),
+    );
+
+    if (!Option.exists(installation, (linked) => linked.teamId === teamId)) return;
+  }
+
   const slack = yield* SlackBot;
   const bot = yield* slack.forWorkspace(place.value.organizationId);
   const tell = (text: string) => whisperToPresser(press, scope, bot, text);
@@ -390,7 +401,10 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
   const presser = yield* hostedStoreOrUnavailable(
     scope === undefined
       ? Effect.map(
-          bot.memberOf(teamId, press.user.id),
+          memberIn(bot, bot.userEmail(press.user.id), place.value.organizationId, {
+            teamId,
+            slackUserId: press.user.id,
+          }),
           (linked): SlackPresser => ({ linked, teammate: undefined }),
         )
       : managerAppPresser(place.value, teamId, press.user.id),
