@@ -16,7 +16,15 @@ import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { font } from "./font.js";
 import { GLYPH } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
-import { ROW_TEST_ID, type RowActs, RowFrame, type RowHeard, RowTime } from "./list-row.js";
+import {
+  type LongPressGroup,
+  ROW_ACTION_TONE,
+  ROW_TEST_ID,
+  type RowActs,
+  RowFrame,
+  type RowHeard,
+  RowTime,
+} from "./list-row.js";
 import { AgentTile } from "./marks.js";
 import { useMinute } from "./minute.js";
 import { Text } from "./text.js";
@@ -43,6 +51,9 @@ export type DraftRowProps = RowActs & {
   readonly picks?: readonly string[] | undefined;
   readonly attachmentCount?: number | undefined;
   readonly agent?: DraftsSentAgentLook | undefined;
+  readonly onEdit?: (() => void) | undefined;
+  readonly onOpenAgent?: (() => void) | undefined;
+  readonly onDelete?: (() => void) | undefined;
 };
 
 export type SentMessageRowProps = RowActs & {
@@ -52,6 +63,9 @@ export type SentMessageRowProps = RowActs & {
   readonly body: string;
   readonly sentAt: number;
   readonly agent?: DraftsSentAgentLook | undefined;
+  readonly onOpen?: (() => void) | undefined;
+  readonly onCopy?: (() => void) | undefined;
+  readonly onOpenAgent?: (() => void) | undefined;
 };
 
 function MessageListRowBody({
@@ -167,21 +181,87 @@ function DraftEnd() {
 
 function draftHeard(props: DraftRowProps): RowHeard {
   const plain = plainWords(props.body).trim();
-  const picks = props.picks?.join(PLACE_PART);
-  const label = plain !== "" ? plain : (picks ?? props.place);
+  const picks =
+    props.picks !== undefined && props.picks.length > 0 ? props.picks.join(PLACE_PART) : undefined;
+  const files =
+    props.attachmentCount !== undefined && props.attachmentCount > 0
+      ? countWords(props.attachmentCount, FILE_NOUN)
+      : undefined;
+  const label = plain !== "" ? plain : (picks ?? files ?? props.place);
 
   return {
     label,
-    value: [props.place, props.context, DRAFTS_SENT_WORDS.DRAFT],
+    value: [props.place, props.context, files, DRAFTS_SENT_WORDS.DRAFT],
   };
 }
 
+function draftMenu(props: DraftRowProps): readonly LongPressGroup[] | undefined {
+  if (props.menu !== undefined) return props.menu;
+
+  const primary = [
+    ...(props.onEdit === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.EDIT,
+            symbol: GLYPH.EDIT,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onEdit,
+          },
+        ]),
+    ...(props.onOpenAgent === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN_AGENT,
+            symbol: GLYPH.OPEN,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpenAgent,
+          },
+        ]),
+  ];
+
+  const destructive =
+    props.onDelete === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.DELETE,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: props.onDelete,
+          },
+        ];
+
+  const groups: LongPressGroup[] = [
+    ...(primary.length > 0 ? [primary] : []),
+    ...(destructive.length > 0 ? [destructive] : []),
+  ];
+
+  return groups.length > 0 ? groups : undefined;
+}
+
 export function DraftRow(props: DraftRowProps) {
+  const trailingActions =
+    props.trailingActions ??
+    (props.onDelete === undefined
+      ? undefined
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.DELETE,
+            symbol: GLYPH.DELETE,
+            tone: ROW_ACTION_TONE.DESTRUCTIVE,
+            onPress: props.onDelete,
+          },
+        ]);
+
   return (
     <RowFrame
       {...props}
       id={props.id}
       testId={ROW_TEST_ID.DRAFT}
+      menu={draftMenu(props)}
+      trailingActions={trailingActions}
       row={
         <MessageListRowBody
           place={props.place}
@@ -209,6 +289,45 @@ function sentHeard(props: SentMessageRowProps, now: number): RowHeard {
   };
 }
 
+function sentMenu(props: SentMessageRowProps): readonly LongPressGroup[] | undefined {
+  if (props.menu !== undefined) return props.menu;
+
+  const actions = [
+    ...(props.onOpen === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN,
+            symbol: GLYPH.OPEN,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpen,
+          },
+        ]),
+    ...(props.onCopy === undefined || props.body.trim() === ""
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.COPY,
+            symbol: GLYPH.COPY,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onCopy,
+          },
+        ]),
+    ...(props.onOpenAgent === undefined
+      ? []
+      : [
+          {
+            label: DRAFTS_SENT_WORDS.OPEN_AGENT,
+            symbol: GLYPH.AGENT,
+            tone: ROW_ACTION_TONE.NEUTRAL,
+            onPress: props.onOpenAgent,
+          },
+        ]),
+  ];
+
+  return actions.length > 0 ? [actions] : undefined;
+}
+
 export function SentMessageRow(props: SentMessageRowProps) {
   const now = useMinute();
 
@@ -217,6 +336,7 @@ export function SentMessageRow(props: SentMessageRowProps) {
       {...props}
       id={props.id}
       testId={ROW_TEST_ID.SENT}
+      menu={sentMenu(props)}
       row={
         <MessageListRowBody
           place={props.place}

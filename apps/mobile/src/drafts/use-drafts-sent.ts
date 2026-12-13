@@ -16,7 +16,6 @@ import { LIVE_READ } from "@repo/features/live-wire";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { agentName, providerOf } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppInboxItems, AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount } from "@repo/host/app-state-reads";
@@ -217,7 +216,6 @@ export function useDraftsSentInboxItems(): AppInboxItems | undefined {
 
 export function useDraftsSentActions(
   workspaceId: string | undefined,
-  agents: ReadonlyMap<string, ListedAgent>,
   inboxItems: AppInboxItems | undefined,
 ) {
   const router = useRouter();
@@ -245,14 +243,6 @@ export function useDraftsSentActions(
           return;
         }
 
-        const agent = agents.get(place.agentId);
-
-        if (agent !== undefined && isManager(agent)) {
-          router.push(onOwnTab(iosAgentRoute(place.agentId)));
-
-          return;
-        }
-
         router.push(
           onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: place.itemId })),
         );
@@ -268,7 +258,7 @@ export function useDraftsSentActions(
 
       router.push(onOwnTab(iosAgentRoute(place.agentId)));
     },
-    [agents, inboxItems, onOwnTab, router],
+    [inboxItems, onOwnTab, router],
   );
 
   const deleteDraft = useCallback(
@@ -276,7 +266,7 @@ export function useDraftsSentActions(
       const { place } = draft;
 
       if (place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-        discardInboxDraft(place.itemId);
+        discardInboxDraft(place);
 
         if (workspaceId !== undefined) composerDraftSync.clearInboxDraftOnSend(workspaceId, place);
       } else {
@@ -303,20 +293,11 @@ export function useDraftsSentActions(
         return;
       }
 
-      const agent = agents.get(sent.agentId);
-      const manager = agent !== undefined && isManager(agent);
-
-      if (sent.place === SENT_PLACE.ITEM && manager) {
-        router.push(onOwnTab(iosAgentRoute(sent.agentId)));
-
-        return;
-      }
-
-      const route = iosAppRouteOf(sentDestination(sent, inboxOn, manager));
+      const route = iosAppRouteOf(sentDestination(sent, inboxOn, false));
 
       if (route !== undefined) router.push(onOwnTab(route));
     },
-    [agents, inboxOn, onOwnTab, router],
+    [inboxOn, onOwnTab, router],
   );
 
   const copyText = useCallback((text: string) => {

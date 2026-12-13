@@ -266,13 +266,13 @@ export function useLocalInboxDrafts(): LocalDraftsSnapshot {
   return useHeldValue(localInboxDrafts);
 }
 
-export function discardInboxDraft(itemId: string): void {
-  const placeKey = `${COMPOSER_DRAFT_PLACE.INBOX}:${itemId}`;
-  inboxDraftMeta.delete(itemId);
+export function discardInboxDraft(place: InboxDraftPlace): void {
+  const placeKey = composerDraftPlaceKey(place);
+  inboxDraftMeta.delete(place.itemId);
   clearedInboxAt.set(placeKey, Date.now());
 
-  if (threads.has(itemId)) {
-    hold(itemId, (was) => ({ ...was, draft: EMPTY_INBOX_DRAFT, note: undefined }));
+  if (threads.has(place.itemId)) {
+    hold(place.itemId, (was) => ({ ...was, draft: EMPTY_INBOX_DRAFT, note: undefined }));
   }
 
   publishLocalInboxDrafts();

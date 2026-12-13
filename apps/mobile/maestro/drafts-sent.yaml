@@ -46,12 +46,12 @@ env:
       - extendedWaitUntil:
           visible: "Run the rounding test.*"
           timeout: 15000
-      - assertVisible: "Ship the Resend button.*"
+      - assertVisible: "Which pull request is it.*"
       - waitForAnimationToEnd
       - takeScreenshot: sent-list
       - tapOn: "Run the rounding test.*"
       - extendedWaitUntil:
-          visible: "Find why the rounding test flakes"
+          visible: "Fix ledger rounding"
           timeout: 15000
       - waitForAnimationToEnd
       - takeScreenshot: sent-opened

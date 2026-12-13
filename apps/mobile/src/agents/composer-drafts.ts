@@ -217,12 +217,13 @@ export function applyRemoteDraft(agentId: string, thread: string | undefined, wo
   const merged = withLocalAttachmentMarkers(words, pictureNames);
 
   if (existing?.words === merged) return;
-  keepDraft(
+  keepDraftInternal(
     agentId,
     thread,
     merged === "" && existing?.laidFor === undefined
       ? undefined
       : { words: merged, laidFor: existing?.laidFor },
+    false,
   );
   notifyRemote(agentId, thread, merged);
 }
@@ -264,11 +265,20 @@ export function keepDraft(
   thread: string | undefined,
   draft: UnsentDraft | undefined,
 ): void {
+  keepDraftInternal(agentId, thread, draft, true);
+}
+
+function keepDraftInternal(
+  agentId: string,
+  thread: string | undefined,
+  draft: UnsentDraft | undefined,
+  localEdit: boolean,
+): void {
   const key = agentDraftKey(agentId, thread);
   const nowWorded = hasWords(draft?.words);
 
   if (nowWorded) {
-    unsentUpdatedAt.set(key, Date.now());
+    if (localEdit) unsentUpdatedAt.set(key, Date.now());
     clearedLocalAt.delete(key);
   } else if (keptPictures(agentId, thread).length === 0) {
     unsentUpdatedAt.delete(key);

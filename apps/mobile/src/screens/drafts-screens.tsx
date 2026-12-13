@@ -21,8 +21,6 @@ import {
   LIST_LOOK,
   type ListScopes,
   ListSection,
-  type LongPressGroup,
-  ROW_ACTION_TONE,
   RowForEach,
   RowList,
   Screen,
@@ -86,7 +84,7 @@ export function DraftsScreen() {
   const sent = useSentMessages(workspaceId, tab === DRAFTS_TAB.SENT);
   const agents = useDraftsSentAgents(drafts, sent.messages);
   const inboxItems = useDraftsSentInboxItems();
-  const actions = useDraftsSentActions(workspaceId, agents, inboxItems);
+  const actions = useDraftsSentActions(workspaceId, inboxItems);
 
   const scopes = draftsTabs(tab, drafts.length, setTab);
 
@@ -166,31 +164,6 @@ export function DraftsScreen() {
                         )
                       : undefined;
 
-                  const menu: readonly LongPressGroup[] = [
-                    [
-                      {
-                        label: DRAFTS_SENT_WORDS.EDIT,
-                        symbol: GLYPH.EDIT,
-                        tone: ROW_ACTION_TONE.NEUTRAL,
-                        onPress: () => actions.openDraft(draft),
-                      },
-                      {
-                        label: DRAFTS_SENT_WORDS.OPEN_AGENT,
-                        symbol: GLYPH.OPEN,
-                        tone: ROW_ACTION_TONE.NEUTRAL,
-                        onPress: () => actions.openAgent(draft.place.agentId),
-                      },
-                    ],
-                    [
-                      {
-                        label: DRAFTS_SENT_WORDS.DELETE,
-                        symbol: GLYPH.DELETE,
-                        tone: ROW_ACTION_TONE.DESTRUCTIVE,
-                        onPress: () => setDeleting(draft),
-                      },
-                    ],
-                  ];
-
                   return (
                     <DraftRow
                       id={draft.placeKey}
@@ -200,15 +173,9 @@ export function DraftsScreen() {
                       picks={draftPickSummary(draft)}
                       attachmentCount={draft.attachmentCount}
                       agent={agentLookOf(agent)}
-                      menu={menu}
-                      trailingActions={[
-                        {
-                          label: DRAFTS_SENT_WORDS.DELETE,
-                          symbol: GLYPH.DELETE,
-                          tone: ROW_ACTION_TONE.DESTRUCTIVE,
-                          onPress: () => setDeleting(draft),
-                        },
-                      ]}
+                      onEdit={() => actions.openDraft(draft)}
+                      onOpenAgent={() => actions.openAgent(draft.place.agentId)}
+                      onDelete={() => setDeleting(draft)}
                     />
                   );
                 }}
@@ -222,33 +189,6 @@ export function DraftsScreen() {
                   const agent = agents.get(row.agentId);
                   const preview = sentPreviewText(row);
 
-                  const menu: readonly LongPressGroup[] = [
-                    [
-                      {
-                        label: DRAFTS_SENT_WORDS.OPEN,
-                        symbol: GLYPH.OPEN,
-                        tone: ROW_ACTION_TONE.NEUTRAL,
-                        onPress: () => actions.openSent(row),
-                      },
-                      ...(preview.trim() === ""
-                        ? []
-                        : [
-                            {
-                              label: DRAFTS_SENT_WORDS.COPY,
-                              symbol: GLYPH.COPY,
-                              tone: ROW_ACTION_TONE.NEUTRAL,
-                              onPress: () => actions.copyText(preview),
-                            },
-                          ]),
-                      {
-                        label: DRAFTS_SENT_WORDS.OPEN_AGENT,
-                        symbol: GLYPH.AGENT,
-                        tone: ROW_ACTION_TONE.NEUTRAL,
-                        onPress: () => actions.openAgent(row.agentId),
-                      },
-                    ],
-                  ];
-
                   return (
                     <SentMessageRow
                       id={row.id}
@@ -257,7 +197,9 @@ export function DraftsScreen() {
                       body={preview}
                       sentAt={row.sentAt}
                       agent={agentLookOf(agent)}
-                      menu={menu}
+                      onOpen={() => actions.openSent(row)}
+                      onCopy={() => actions.copyText(preview)}
+                      onOpenAgent={() => actions.openAgent(row.agentId)}
                     />
                   );
                 }}
