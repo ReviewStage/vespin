@@ -1596,6 +1596,12 @@ export function sandboxLifecycle(
 
     phoneAudio: (session, path) => at(session, (on) => on.phoneAudio(session, path)),
 
+    burnedVideo: (session, path, marks) =>
+      at(session, (on) => on.burnedVideo(session, path, marks)),
+
+    renderRecordingGif: (session, options) =>
+      at(session, (on) => on.renderRecordingGif(session, options)),
+
     selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
   };
 }
