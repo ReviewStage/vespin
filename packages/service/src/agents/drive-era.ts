@@ -19,12 +19,43 @@ const DRIVE_NAME = {
   KEY_DIGITS: 32,
 } as const;
 
+export const DRIVE_TO_DISK_EXIT = {
+  BUSY: 75,
+  NO_SPACE: 80,
+  COPY_OFF_DRIVE: 81,
+  UNMOUNT: 82,
+  LINK_ONTO_DISK: 83,
+  LINK_STATE: 84,
+  WRITE_MARK: 85,
+} as const;
+
+function driveToDiskFailure(exitCode: number): string | undefined {
+  switch (exitCode) {
+    case DRIVE_TO_DISK_EXIT.BUSY:
+      return "another migration held the lock";
+    case DRIVE_TO_DISK_EXIT.NO_SPACE:
+      return "no space left on disk while copying off the drive";
+    case DRIVE_TO_DISK_EXIT.COPY_OFF_DRIVE:
+      return "copying off the drive failed";
+    case DRIVE_TO_DISK_EXIT.UNMOUNT:
+      return "unmounting the drive failed";
+    case DRIVE_TO_DISK_EXIT.LINK_ONTO_DISK:
+      return "linking files onto disk failed";
+    case DRIVE_TO_DISK_EXIT.LINK_STATE:
+      return "linking the state folder failed";
+    case DRIVE_TO_DISK_EXIT.WRITE_MARK:
+      return "writing the migration mark failed";
+    default:
+      return undefined;
+  }
+}
+
 export const DRIVE_TO_DISK = {
   MIGRATION: "20261209-drive-to-disk",
   MARK: "/var/lib/vespin/migrations/20261209-drive-to-disk",
   KEPT: "/var/tmp/vespin-workspace-kept",
   BOUND: Duration.minutes(20),
-  BUSY_EXIT: 75,
+  BUSY_EXIT: DRIVE_TO_DISK_EXIT.BUSY,
   DELETES_AT_ONCE: 10,
 } as const;
 
@@ -50,7 +81,7 @@ const DRIVE_TO_DISK_SCRIPT = [
   'mode="$4"',
   'mkdir -p -- "$(dirname -- "$mark")" "$(dirname -- "$kept")"',
   'exec 9> "$kept.lock"',
-  `flock -n 9 || { echo "another drive-to-disk move holds $kept.lock" >&2; exit ${DRIVE_TO_DISK.BUSY_EXIT}; }`,
+  `flock -n 9 || { echo "another drive-to-disk move holds $kept.lock" >&2; exit ${DRIVE_TO_DISK_EXIT.BUSY}; }`,
   'if [ -e "$mark" ]; then rm -rf -- "$kept"; cat -- "$mark"; exit 0; fi',
   `if [ "$mode" = ${DRIVE_TO_DISK_MODE.MOVE} ] && mountpoint -q "$workspace"; then`,
   "  killed=0",
@@ -58,27 +89,31 @@ const DRIVE_TO_DISK_SCRIPT = [
   '    pid="${proc#/proc/}"',
   '    [ "$pid" = "$$" ] && continue',
   '    if readlink "$proc/cwd" 2>/dev/null | grep -q "^$workspace\\(/\\|$\\)" || ls -l "$proc/fd" 2>/dev/null | grep -q " $workspace\\(/\\|$\\)"; then',
-  '      kill -KILL "$pid" 2>/dev/null && killed=1',
+  '      if kill -KILL "$pid" 2>/dev/null; then killed=1; fi',
   "    fi",
   "  done",
   '  [ "$killed" = 0 ] || sleep 1',
   '  rm -rf -- "$kept"',
   '  mkdir -p -- "$kept"',
-  '  cp -a -- "$workspace"/. "$kept"/',
+  '  if ! cp_err="$(cp -a -- "$workspace"/. "$kept"/ 2>&1 >/dev/null | head -c 65536)"; then',
+  "    printf '%s\\n' \"$cp_err\" >&2",
+  '    case "$cp_err" in',
+  `      *"No space left on device"*|*"no space left on device"*) exit ${DRIVE_TO_DISK_EXIT.NO_SPACE} ;;`,
+  "    esac",
+  `    exit ${DRIVE_TO_DISK_EXIT.COPY_OFF_DRIVE}`,
+  "  fi",
   "  sync",
-  '  umount -- "$workspace"',
+  `  umount -- "$workspace" || exit ${DRIVE_TO_DISK_EXIT.UNMOUNT}`,
   "fi",
   `if mountpoint -q "$workspace"; then echo ${DRIVE_MOVE.NONE}; exit 0; fi`,
   'if [ -d "$kept" ]; then',
-  '  cp -alf -- "$kept"/. "$workspace"/',
+  `  cp -alf -- "$kept"/. "$workspace"/ || exit ${DRIVE_TO_DISK_EXIT.LINK_ONTO_DISK}`,
   `  moved=${DRIVE_MOVE.MOVED}`,
   "else",
   `  moved=${DRIVE_MOVE.NONE}`,
   "fi",
-  `(cd -- "$workspace" && ${LINK_SANDBOX_STATE_FOLDER})`,
-  'printf \'%s\\n\' "$moved" > "$mark.next"',
-  "sync",
-  'mv -f -- "$mark.next" "$mark"',
+  `(cd -- "$workspace" && ${LINK_SANDBOX_STATE_FOLDER}) || exit ${DRIVE_TO_DISK_EXIT.LINK_STATE}`,
+  `{ printf '%s\\n' "$moved" > "$mark.next" && sync && mv -f -- "$mark.next" "$mark"; } || exit ${DRIVE_TO_DISK_EXIT.WRITE_MARK}`,
   'rm -rf -- "$kept"',
   'echo "$moved"',
 ].join("\n");
@@ -210,10 +245,15 @@ export const driveMovedToDisk = (
           );
         }
 
+        const reason = driveToDiskFailure(ran.exitCode);
+
         return Effect.fail(
           new SandboxUnavailable({
             retryable: true,
-            detail: `the sandbox's drive-to-disk migration ended ${ran.exitCode}`,
+            detail:
+              reason === undefined
+                ? `the sandbox's drive-to-disk migration ended ${ran.exitCode}`
+                : `the sandbox's drive-to-disk migration ended ${ran.exitCode}: ${reason}`,
           }),
         );
       }),
