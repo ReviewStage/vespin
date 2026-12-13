@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -147,6 +148,19 @@ const SESSION_RUNNING = {
   name: SANDBOX,
   sandboxSessionId: RUNNING_SESSION,
 };
+
+const recordedRunning = Effect.gen(function* () {
+  const userId = yield* openAccount;
+  const task = yield* startTask(userId, { name: "Teammate invitations" });
+  const agentId = yield* openTaskAgent(userId, task.workspaceId, task.id);
+  const sessionId = `wrun_${randomUUID()}`;
+  yield* adoptedSessionSandbox(
+    { sessionId, agentId, recordedAt: yield* DateTime.nowAsDate },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: SANDBOX },
+  );
+
+  return { sessionId, name: SANDBOX, sandboxSessionId: RUNNING_SESSION };
+});
 
 const PRE_DEPLOY_WRAPPER = [
   "dir=$1",
@@ -324,9 +338,10 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
         vi.stubEnv("BETTER_AUTH_SECRET", DEPLOYMENT.SECRET);
         const root = yield* seededSetupRoot(t);
         const api = standing(SANDBOX_STATUS.RUNNING, [], 0, TMUX_EXIT.NO_SESSION, root);
+        const running = yield* recordedRunning;
 
         yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-          sandbox.setCredential(SESSION_RUNNING, {
+          sandbox.setCredential(running, {
             token: Redacted.make("ghs_fixture"),
             fullName: REPOSITORY,
             access: { kind: GITHUB_ACCESS.APP },
@@ -347,7 +362,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
           /'https:\/\/app\.test\/api\/agents\/git-credential'/u,
         );
         assert.deepEqual(boxGitCredentialClaims(key, presented ?? ""), {
-          session: SESSION_RUNNING.sessionId,
+          session: running.sessionId,
           name: SANDBOX,
           running: RUNNING_SESSION,
         });
@@ -437,6 +452,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
   it.effect("a renewal writes its files outside any transaction", () =>
     Effect.gen(function* () {
       const api = standing(SANDBOX_STATUS.RUNNING);
+      const running = yield* recordedRunning;
       const inTransaction: boolean[] = [];
 
       const probed: SandboxService = {
@@ -456,7 +472,7 @@ it.layer(getTestDB())("a coding agent's sandbox", (it) => {
       };
 
       yield* Effect.flatMap(AgentSandbox, (sandbox) =>
-        sandbox.setCredential(SESSION_RUNNING, {
+        sandbox.setCredential(running, {
           token: Redacted.make("ghs_fixture"),
           fullName: REPOSITORY,
           access: { kind: GITHUB_ACCESS.APP },
