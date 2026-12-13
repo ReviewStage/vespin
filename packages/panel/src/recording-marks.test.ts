@@ -8,7 +8,7 @@ import { RECORDING_MARK_KIND } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PictureBlock } from "./picture-block.js";
 import { toUiRecordingMarks } from "./recording-marks.js";
 
@@ -73,7 +73,7 @@ describe("toUiRecordingMarks", () => {
 });
 
 describe("PictureBlock chaptered video", () => {
-  it("renders plain video without a step rail when no marks are provided", () => {
+  it("renders plain video without a mark strip when no marks are provided", () => {
     const host = mount(
       createElement(PictureBlock, {
         state: { kind: PICTURE_STATE.READY, url: VIDEO_DATA_URL },
@@ -82,33 +82,31 @@ describe("PictureBlock chaptered video", () => {
       }),
     );
 
+    expect(host.querySelector(".ui-mark-strip")).toBeNull();
     expect(host.querySelector('nav[aria-label="Recording steps"]')).toBeNull();
   });
 
-  it("renders the step rail below the video and moves active step on click", () => {
+  it("renders a collapsed MarkStrip beside the inline video without timestamps and opens viewer on click", () => {
+    const onOpen = vi.fn();
+
     const host = mount(
       createElement(PictureBlock, {
         state: { kind: PICTURE_STATE.READY, url: VIDEO_DATA_URL },
         alt: "Invite flow",
         caption: undefined,
         marks: SAMPLE_MARKS,
+        onOpen,
       }),
     );
 
-    expect(host.querySelector('nav[aria-label="Recording steps"]')).not.toBeNull();
-    expect(host.textContent).toContain("Send invite");
-    expect(host.textContent).toContain("Accept invite");
-    expect(host.textContent).toContain("Shows pending badge");
+    expect(host.querySelector('nav[aria-label="Recording steps"]')).toBeNull();
+    expect(host.textContent).not.toContain("Shows pending badge");
 
-    const video = host.querySelector("video");
-    expect(video).not.toBeNull();
+    const strip = host.querySelector<HTMLElement>(".ui-mark-strip");
+    expect(strip).not.toBeNull();
+    expect(strip?.querySelectorAll(".ui-mark-strip-mark")).toHaveLength(3);
 
-    const buttons = [...host.querySelectorAll("button")];
-    const acceptStep = buttons.find((button) => button.textContent?.includes("Click accept link"));
-    expect(acceptStep).toBeDefined();
-    act(() => acceptStep?.click());
-
-    expect(acceptStep?.getAttribute("aria-current")).toBe("true");
-    expect(video?.currentTime).toBe(1.2);
+    act(() => strip?.click());
+    expect(onOpen).toHaveBeenCalledOnce();
   });
 });

@@ -17,8 +17,10 @@ import {
   isVideoDataUrl,
   PictureStandIn,
   PictureTile,
+  RECORDING_STEP_RAIL_VIEW,
   RecordingStepRail,
   recordingChapters,
+  recordingSteps,
   VIDEO_PLAYER_SCRUBBER,
   VideoPlayer,
   type VideoPlayerHandle,
@@ -161,6 +163,7 @@ function InlineVideo({
 }): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(marks), [marks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
+  const steps = useMemo(() => recordingSteps(uiMarks), [uiMarks]);
   const player = useRef<VideoPlayerHandle>(null);
   const [timeMs, setTimeMs] = useState(0);
 
@@ -173,8 +176,8 @@ function InlineVideo({
     player.current?.seek(nextMs);
   };
 
-  return (
-    <span className="flex flex-col gap-item-gap">
+  if (steps.length === 0) {
+    return (
       <VideoPlayer
         ref={player}
         dataUrl={dataUrl}
@@ -184,11 +187,29 @@ function InlineVideo({
         onTimeChange={setTimeMs}
         onExpand={onExpand}
       />
-      <Card as={CARD_ELEMENT.SPAN} corner={CARD_CORNER.CONTROL} padding={CARD_PADDING.NONE}>
-        <ReplayPrivate>
-          <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
-        </ReplayPrivate>
-      </Card>
+    );
+  }
+
+  return (
+    <span className="inline-flex max-w-full items-center gap-item-gap">
+      <VideoPlayer
+        ref={player}
+        dataUrl={dataUrl}
+        label={label}
+        chapters={chapters.length > 0 ? chapters : undefined}
+        scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
+        onTimeChange={setTimeMs}
+        onExpand={onExpand}
+      />
+      <ReplayPrivate>
+        <RecordingStepRail
+          marks={uiMarks}
+          currentTimeMs={timeMs}
+          onSeek={seek}
+          view={RECORDING_STEP_RAIL_VIEW.COLLAPSED}
+          onExpand={onExpand}
+        />
+      </ReplayPrivate>
     </span>
   );
 }
