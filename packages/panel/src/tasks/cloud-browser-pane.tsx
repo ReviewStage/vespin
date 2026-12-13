@@ -193,7 +193,7 @@ interface ViewportControl {
 }
 
 function ViewportMenuButton({ viewport }: { viewport: ViewportControl }): React.JSX.Element {
-  const menu = useMenu();
+  const menu = useMenu(!viewport.disabled);
 
   const active =
     VIEWPORT_PRESET_ITEMS.find((item) => item.value === viewport.value) ?? VIEWPORT_PRESET_ITEMS[0];
