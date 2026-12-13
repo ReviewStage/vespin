@@ -29,6 +29,7 @@ import {
   PdfPagesSkeleton,
   RecordingStepRail,
   recordingChapters,
+  SidePanelIcon,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -89,6 +90,8 @@ const VIEWER_LABEL = {
   NEXT: "Next file",
   ZOOM_OUT: "Zoom out",
   ZOOM_IN: "Zoom in",
+  SHOW_CHAPTERS: "Show chapters",
+  HIDE_CHAPTERS: "Hide chapters",
   DOWNLOAD: "Download file",
   CLOSE: "Close",
 } as const;
@@ -306,7 +309,15 @@ interface DiagramShown {
   readonly retry: (() => void) | undefined;
 }
 
-function ViewerVideo({ file, phone }: { file: FileChip; phone: boolean }): React.JSX.Element {
+function ViewerVideo({
+  file,
+  phone,
+  railOpen,
+}: {
+  file: FileChip;
+  phone: boolean;
+  railOpen: boolean;
+}): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(file.marks), [file.marks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
   const player = useRef<VideoPlayerHandle>(null);
@@ -337,8 +348,9 @@ function ViewerVideo({ file, phone }: { file: FileChip; phone: boolean }): React
       className={
         phone
           ? "attachment-viewer-body attachment-viewer-chaptered min-h-0 flex-auto flex flex-col overflow-hidden bg-surface"
-          : "attachment-viewer-body attachment-viewer-chaptered min-h-0 flex-auto flex overflow-hidden bg-surface"
+          : "attachment-viewer-body attachment-viewer-chaptered min-h-0 flex-auto flex items-stretch overflow-hidden bg-surface"
       }
+      data-rail-open={phone || railOpen}
       {...DIALOG_VEIL}
     >
       <div className="attachment-viewer-video-stage grid grid-cols-1 min-h-0 min-w-0 flex-auto place-items-center overflow-hidden bg-veil">
@@ -352,17 +364,19 @@ function ViewerVideo({ file, phone }: { file: FileChip; phone: boolean }): React
           onTimeChange={setTimeMs}
         />
       </div>
-      <aside
-        className={
-          phone
-            ? "attachment-viewer-step-rail attachment-viewer-step-rail-stacked flex-none border-t border-border bg-surface py-item-gap"
-            : "attachment-viewer-step-rail flex min-h-0 flex-none flex-col border-l border-border bg-surface py-item-gap"
-        }
-      >
-        <ReplayPrivate>
-          <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
-        </ReplayPrivate>
-      </aside>
+      {phone || railOpen ? (
+        <aside
+          className={
+            phone
+              ? "attachment-viewer-step-rail attachment-viewer-step-rail-stacked flex-none border-t border-border bg-well py-item-gap"
+              : "attachment-viewer-step-rail flex min-h-0 flex-none flex-col border-l border-border bg-well py-item-gap"
+          }
+        >
+          <ReplayPrivate>
+            <RecordingStepRail marks={uiMarks} currentTimeMs={timeMs} onSeek={seek} />
+          </ReplayPrivate>
+        </aside>
+      ) : null}
     </div>
   );
 }
@@ -374,6 +388,7 @@ function AttachmentBody({
   diagram,
   zoom,
   phone,
+  railOpen,
 }: {
   file: FileChip;
   base64: string;
@@ -381,6 +396,7 @@ function AttachmentBody({
   diagram: DiagramShown;
   zoom: ImageZoom;
   phone: boolean;
+  railOpen: boolean;
 }): React.JSX.Element {
   const image = attachmentView(file) === ATTACHMENT_VIEW.IMAGE;
 
@@ -401,7 +417,7 @@ function AttachmentBody({
   }
 
   if (attachmentView(file) === ATTACHMENT_VIEW.VIDEO) {
-    return <ViewerVideo file={file} phone={phone} />;
+    return <ViewerVideo file={file} phone={phone} railOpen={railOpen} />;
   }
 
   if (attachmentView(file) === ATTACHMENT_VIEW.AUDIO) {
@@ -545,6 +561,7 @@ export function AttachmentViewer({
   const zoom = useImageZoom(file?.name ?? "", picture ?? file?.url ?? "", opening);
   const words = picture === undefined ? text : undefined;
   const [opened] = useState({ at, url: file?.url });
+  const [railOpen, setRailOpen] = useState(true);
   const expand = usePictureExpand(at === opened.at && file?.url === opened.url);
   const close = () => expand.close(onClose);
   const walk = (step: number) => onAt((at + step + files.length) % files.length);
@@ -563,7 +580,7 @@ export function AttachmentViewer({
 
   const walking = !phone && files.length > 1;
   const hasMarks = file.marks !== undefined && file.marks.length > 0;
-  const hug = !phone && video && !hasMarks;
+  const hug = !phone && video;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (image && zoom.keyDown(event)) {
@@ -725,6 +742,13 @@ export function AttachmentViewer({
                       icon={<DownloadIcon aria-hidden="true" />}
                     />
                   ) : null}
+                  {video && hasMarks ? (
+                    <HeaderButton
+                      label={railOpen ? VIEWER_LABEL.HIDE_CHAPTERS : VIEWER_LABEL.SHOW_CHAPTERS}
+                      onClick={() => setRailOpen((was) => !was)}
+                      icon={<SidePanelIcon />}
+                    />
+                  ) : null}
                   <HeaderButton
                     label={VIEWER_LABEL.CLOSE}
                     chord={VIEWER_CHORD.CLOSE}
@@ -741,6 +765,7 @@ export function AttachmentViewer({
                 diagram={diagram}
                 zoom={zoom}
                 phone={phone}
+                railOpen={railOpen}
               />
             </DialogCard>
           </div>
