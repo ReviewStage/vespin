@@ -233,6 +233,7 @@ export function ImageAnnotator({
 
   const busy = sending || compositing;
   const canSend = !busy && (boxes.length > 0 || note.trim() !== "");
+  const activeSelectedId = boxes.some((box) => box.id === selectedId) ? selectedId : undefined;
 
   const removeBox = useCallback((id: string) => {
     setBoxes((was) => was.filter((box) => box.id !== id));
@@ -240,13 +241,7 @@ export function ImageAnnotator({
   }, []);
 
   const undoLast = useCallback(() => {
-    setBoxes((was) => {
-      if (was.length === 0) return was;
-      const removed = was[was.length - 1];
-      setSelectedId((current) => (current === removed?.id ? undefined : current));
-
-      return was.slice(0, -1);
-    });
+    setBoxes((was) => (was.length === 0 ? was : was.slice(0, -1)));
   }, []);
 
   const clearAll = useCallback(() => {
@@ -356,9 +351,9 @@ export function ImageAnnotator({
 
     if (inField) return;
 
-    if ((event.key === "Backspace" || event.key === "Delete") && selectedId !== undefined) {
+    if ((event.key === "Backspace" || event.key === "Delete") && activeSelectedId !== undefined) {
       event.preventDefault();
-      removeBox(selectedId);
+      removeBox(activeSelectedId);
 
       return;
     }
@@ -429,7 +424,7 @@ export function ImageAnnotator({
               box={box}
               index={index}
               numbered={boxes.length > 1}
-              selected={box.id === selectedId}
+              selected={box.id === activeSelectedId}
               onSelect={setSelectedId}
               onStartMove={startMove}
               onStartResize={startResize}

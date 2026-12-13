@@ -170,7 +170,7 @@ function drawBadge(
   context.restore();
 }
 
-export function drawAnnotationsOnCanvas(
+function drawAnnotationsOnCanvas(
   context: CanvasRenderingContext2D,
   width: number,
   height: number,
