@@ -1,7 +1,11 @@
 import { DEVICE_ARCH, SANDBOX_PROVIDER, SANDBOX_VCPUS, type SandboxProviderKey } from "@repo/wire";
 import type { Provider } from "computesdk";
-import { Clock, Effect, Layer } from "effect";
-import { type ComputeSandboxConfig, computeSandbox } from "../compute-sandbox.js";
+import { Clock, type Duration, Effect, Layer } from "effect";
+import {
+  type ComputeSandboxConfig,
+  computeSandbox,
+  type SandboxSnapshotExpiry,
+} from "../compute-sandbox.js";
 import type { NativeCommands } from "../native-commands.js";
 import { instaboxSnapshotProgressOf } from "../provider/snapshot-progress.js";
 import {
@@ -24,6 +28,7 @@ import {
   type MemorySandboxState,
   memoryCreatedAt,
   memoryFileBytes,
+  memoryInstanceName,
   memoryProvider,
   memorySessionOf,
   memorySessionOpened,
@@ -63,6 +68,7 @@ export function memorySandboxEntry(
     declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
     arch: () => DEVICE_ARCH.X64,
     cloudPlaceable,
+    snapshotExpiry: undefined,
   };
 }
 
@@ -81,6 +87,7 @@ function memoryRegistry(
         declared: { ports: [], portAuth: SANDBOX_PORT_AUTH.NONE, billed: false },
         arch: () => DEVICE_ARCH.ARM64,
         cloudPlaceable: false,
+        snapshotExpiry: undefined,
       },
     ],
   ]);
@@ -108,6 +115,33 @@ export function sandboxRegistryOver(
   host: SandboxService = service,
 ): SandboxRegistryService {
   return memoryRegistry(memorySandbox(), service, host);
+}
+
+export function memorySnapshotExpiry(
+  after: Duration.Duration,
+  expiresAt?: Date,
+): SandboxSnapshotExpiry {
+  return { after, take: async () => ({ id: "", expiresAt }) };
+}
+
+function takenInMemory(provider: Provider, expiry: SandboxSnapshotExpiry): SandboxSnapshotExpiry {
+  return {
+    after: expiry.after,
+    take: async (instance, after, name) => {
+      const snapshots = provider.snapshot;
+
+      if (snapshots === undefined) throw new Error("this memory provider keeps no snapshots");
+
+      const made = await snapshots.create(
+        memoryInstanceName(instance),
+        name === undefined ? {} : { name },
+      );
+
+      const asked = await expiry.take(instance, after, name);
+
+      return { id: made.id, metadata: made.metadata, expiresAt: asked.expiresAt };
+    },
+  };
 }
 
 export function memorySandbox(
@@ -143,6 +177,10 @@ export function memorySandbox(
     snapshotProgressOf: instaboxSnapshotProgressOf,
     commands,
     ...config,
+    snapshotExpiry:
+      config.snapshotExpiry === undefined
+        ? undefined
+        : takenInMemory(provider, config.snapshotExpiry),
   });
 
   const registry = memoryRegistry(memory, service, service);

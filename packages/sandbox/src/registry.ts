@@ -20,6 +20,7 @@ import {
   computeSandbox,
   type SandboxFileBytes,
   type SandboxSessionReader,
+  type SandboxSnapshotExpiry,
   type SandboxVcpusReader,
   type SnapshotCreatedReader,
   type SnapshotProgressReader,
@@ -71,6 +72,7 @@ interface SandboxEntryTerms {
   readonly arch: (placement: SandboxPlacement) => DeviceArch;
   readonly cloudPlaceable: boolean;
   readonly putAway?: PutAway;
+  readonly snapshotExpiry: SandboxSnapshotExpiry | undefined;
 }
 
 export interface SandboxProviderEntry extends SandboxEntryTerms {
@@ -156,6 +158,7 @@ function openedOver(
     snapshotProgressOf: entry.snapshotProgressOf,
     putAway: entry.putAway,
     portAuth: entry.declared.portAuth,
+    snapshotExpiry: entry.snapshotExpiry,
   });
 }
 

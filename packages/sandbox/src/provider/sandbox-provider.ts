@@ -12,6 +12,7 @@ import {
   vercelSnapshotProgressOf,
   vercelSnapshotSourceOf,
 } from "./snapshot-progress.js";
+import { SAIL_SNAPSHOT_EXPIRY, VERCEL_SNAPSHOT_EXPIRY } from "./snapshots.js";
 import { vercelSessionOf, vercelSnapshotCreated } from "./states.js";
 import { instaboxVcpusOf, sailVcpusOf, vercelVcpusOf } from "./vcpus.js";
 
@@ -37,6 +38,7 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  snapshotExpiry: VERCEL_SNAPSHOT_EXPIRY,
 };
 
 const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
@@ -54,6 +56,7 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  snapshotExpiry: SAIL_SNAPSHOT_EXPIRY,
 };
 
 const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
@@ -71,6 +74,7 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   },
   arch: () => DEVICE_ARCH.X64,
   cloudPlaceable: true,
+  snapshotExpiry: undefined,
 };
 
 export const cloudSandboxEntries: Effect.Effect<readonly SandboxProviderEntry[]> = Effect.succeed([

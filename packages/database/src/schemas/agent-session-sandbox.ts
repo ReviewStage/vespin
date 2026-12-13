@@ -19,6 +19,7 @@ export const agentSessionSandboxTable = pgTable(
     takingSource: text("taking_source"),
     takingSnapshotId: text("taking_snapshot_id"),
     sourceMissedAt: timestamptz("source_missed_at"),
+    snapshotExpiresAt: timestamptz("snapshot_expires_at"),
     recordedAt: timestamptz("recorded_at").notNull(),
   },
   (table) => [
