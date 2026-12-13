@@ -37,6 +37,7 @@ import { and, eq } from "drizzle-orm";
 import {
   Clock,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Layer,
@@ -578,7 +579,16 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           fallback,
         );
 
-        const reached = reaching(userId, sessions);
+        const retried = yield* Deferred.make<void>();
+
+        const reached = reaching(userId, {
+          ...sessions,
+          retry: (sessionId, message, replayed) =>
+            Effect.ensuring(
+              sessions.retry(sessionId, message, replayed),
+              Deferred.succeed(retried, undefined),
+            ),
+        });
 
         const timers = Layer.succeedContext(
           yield* Layer.build(dueCheckListener.pipe(Layer.provide(Layer.merge(reached, noNetwork)))),
@@ -611,10 +621,7 @@ it.layer(SUITE)("a turn its plan's limit cuts short", (it) => {
           assert.equal((yield* launches).length, 1);
           yield* beat;
           yield* TestClock.adjust(Duration.seconds(1));
-
-          for (let step = 0; step < 500 && (yield* launches).length < 2; step += 1) {
-            yield* Effect.yieldNow;
-          }
+          yield* Deferred.await(retried);
         }
 
         const all = yield* launches;
