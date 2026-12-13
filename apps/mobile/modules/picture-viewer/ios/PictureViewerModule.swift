@@ -99,7 +99,7 @@ private let scrubberBorderWidth: CGFloat = 1.5
 
 private let scrubberSnapSeconds: TimeInterval = 0.2
 
-private let decodedCacheLimit = 8
+private let decodedCacheBytes = 64 * 1024 * 1024
 
 struct PictureEntry {
   let source: URL
@@ -168,6 +168,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
     imageView.frame = scroll.bounds
     imageView.isAccessibilityElement = true
     imageView.accessibilityTraits = .image
+    imageView.accessibilityIdentifier = "picture-viewer-image"
     imageView.accessibilityLabel = entry.title
     scroll.addSubview(imageView)
 
@@ -338,7 +339,8 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   private let collection: UICollectionView
   private let feedback = UISelectionFeedbackGenerator()
   private var thumbnails: [Int: UIImage] = [:]
-  private var loading: Set<Int> = []
+  private var authoritative: Set<Int> = []
+  private var tasks: [Int: Task<Void, Never>] = [:]
   private var selectedIndex: Int
   private var suppressScrollSelection = false
   private var lastInsetWidth: CGFloat = 0
@@ -378,6 +380,10 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
       collection.leadingAnchor.constraint(equalTo: leadingAnchor),
       collection.trailingAnchor.constraint(equalTo: trailingAnchor),
     ])
+  }
+
+  deinit {
+    for task in tasks.values { task.cancel() }
   }
 
   @available(*, unavailable)
@@ -421,14 +427,19 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   }
 
   func cacheThumbnail(_ image: UIImage, at index: Int) {
-    guard entries.indices.contains(index), thumbnails[index] == nil else { return }
+    guard entries.indices.contains(index), !authoritative.contains(index) else { return }
+    tasks[index]?.cancel()
     let scale = max(traitCollection.displayScale, 2)
     let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
-    Task.detached(priority: .utility) { [weak self] in
+    tasks[index] = Task.detached(priority: .utility) { [weak self] in
+      guard !Task.isCancelled else { return }
       let thumb = await image.byPreparingThumbnail(ofSize: targetSize) ?? image
+      guard !Task.isCancelled else { return }
       await MainActor.run {
-        guard let self, self.thumbnails[index] == nil else { return }
+        guard let self else { return }
+        self.tasks.removeValue(forKey: index)
         self.thumbnails[index] = thumb
+        self.authoritative.insert(index)
         if let cell = self.collection.cellForItem(at: IndexPath(item: index, section: 0)) as? ScrubberCell {
           cell.updateImage(thumb)
         }
@@ -460,17 +471,23 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   }
 
   private func loadThumbnailIfNeeded(at index: Int) {
-    guard thumbnails[index] == nil, !loading.contains(index) else { return }
-    loading.insert(index)
+    guard !authoritative.contains(index), tasks[index] == nil else { return }
     let source = entries[index].source
     let scale = max(traitCollection.displayScale, 2)
     let targetSize = CGSize(width: scrubberActiveWidth * scale, height: scrubberThumbHeight * scale)
-    Task.detached(priority: .utility) { [weak self] in
-      guard let data = try? await bytes(at: source), let full = UIImage(data: data) else { return }
-      let thumb = await full.byPreparingThumbnail(ofSize: targetSize) ?? full
+    tasks[index] = Task.detached(priority: .utility) { [weak self] in
+      let thumb: UIImage?
+      if !Task.isCancelled, let data = try? await bytes(at: source), !Task.isCancelled, let full = UIImage(data: data) {
+        thumb = await full.byPreparingThumbnail(ofSize: targetSize) ?? full
+      } else {
+        thumb = nil
+      }
       await MainActor.run {
         guard let self else { return }
+        self.tasks.removeValue(forKey: index)
+        guard !Task.isCancelled, let thumb else { return }
         self.thumbnails[index] = thumb
+        self.authoritative.insert(index)
         if let cell = self.collection.cellForItem(at: IndexPath(item: index, section: 0)) as? ScrubberCell {
           cell.updateImage(thumb)
         }
@@ -543,12 +560,12 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private var scrubber: PictureScrubber?
-  private var decoded: [Int: UIImage] = [:]
-  private var decodedOrder: [Int] = []
+  private let decoded = NSCache<NSNumber, UIImage>()
   var zoom: PictureZoom?
 
   init(entries: [PictureEntry], index: Int) {
     self.entries = entries
+    decoded.totalCostLimit = decodedCacheBytes
     super.init(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: pageGap])
     dataSource = self
     delegate = self
@@ -668,21 +685,18 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     PicturePage(
       entry: entries[index],
       index: index,
-      initial: decoded[index],
+      initial: decoded.object(forKey: NSNumber(value: index)),
       onTap: { [weak self] in self?.toggleBars() },
       onDecoded: { [weak self] image in self?.rememberDecoded(image, at: index) }
     )
   }
 
   private func rememberDecoded(_ image: UIImage, at index: Int) {
-    if decoded[index] == nil {
-      decodedOrder.append(index)
-      if decodedOrder.count > decodedCacheLimit, let oldest = decodedOrder.first {
-        decodedOrder.removeFirst()
-        decoded.removeValue(forKey: oldest)
-      }
+    let cost = image.cgImage.map { $0.bytesPerRow * $0.height }
+      ?? Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+    if cost <= decodedCacheBytes {
+      decoded.setObject(image, forKey: NSNumber(value: index), cost: cost)
     }
-    decoded[index] = image
     scrubber?.cacheThumbnail(image, at: index)
   }
 
@@ -752,11 +766,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     })
   }
 
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard gesture === drag, let scrubber, !scrubber.isHidden else { return true }
+    return !(touch.view?.isDescendant(of: scrubber) ?? false)
+  }
+
   func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
     guard gesture === drag else { return true }
-    if let scrubber, !scrubber.isHidden, scrubber.bounds.contains(drag.location(in: scrubber)) {
-      return false
-    }
     let velocity = drag.velocity(in: view)
     return !(shown?.zoomedIn ?? false) && velocity.y > 0 && abs(velocity.y) > abs(velocity.x)
   }

@@ -50,12 +50,16 @@ env:
     id: "picture-viewer-close"
 - assertVisible:
     id: "picture-viewer-scrubber"
-- assertVisible: ".*1 of 2.*"
+- assertVisible:
+    id: "picture-viewer-image"
+    text: "The invite page"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture
 - tapOn:
     id: "picture-viewer-scrubber-item-1"
-- assertVisible: ".*2 of 2.*"
+- assertVisible:
+    id: "picture-viewer-image"
+    text: "The invite settings"
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture-scrubbed
 - tapOn:
