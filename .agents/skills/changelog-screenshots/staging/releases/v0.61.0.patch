@@ -39,7 +39,7 @@ index abb68bd068..c350deb3aa 100644
  
 diff --git a/apps/desktop/src/renderer/shot-steps.ts b/apps/desktop/src/renderer/shot-steps.ts
 new file mode 100644
-index 0000000000..0a6dd0619a
+index 0000000000..1bdda2be75
 --- /dev/null
 +++ b/apps/desktop/src/renderer/shot-steps.ts
 @@ -0,0 +1,94 @@
@@ -120,7 +120,7 @@ index 0000000000..0a6dd0619a
 +      return item !== undefined;
 +    },
 +    typed("Custom base URL", "https://llm.acme.dev/anthropic"),
-+    typed("Auth token", "acme-gw-7f3c9e1b5d2a8f4c6e0b"),
++    typed("Auth token", "fixture-value-not-a-secret-0"),
 +    () => {
 +      const focused = document.activeElement;
 +      if (focused instanceof HTMLElement) focused.blur();
@@ -137,6 +137,72 @@ index 0000000000..0a6dd0619a
 +}
 +
 +run(STEPS[SHOT] ?? [], 0);
+diff --git a/apps/web/shot-compose.mjs b/apps/web/shot-compose.mjs
+new file mode 100644
+index 0000000000..8ebc9235bb
+--- /dev/null
++++ b/apps/web/shot-compose.mjs
+@@ -0,0 +1,22 @@
++import { chromium } from "playwright";
++import { readFileSync } from "node:fs";
++const [, , input, out] = process.argv;
++const H = 1591, M = 180, P = 30;
++const b64 = readFileSync(input).toString("base64");
++const browser = await chromium.launch();
++const probe = await browser.newPage();
++const info = await probe.evaluate(async (src) => {
++  const img = new Image(); img.src = src; await img.decode();
++  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
++  const g = c.getContext("2d"); g.drawImage(img, 0, 0);
++  const [r, gg, b] = g.getImageData(2, 2, 1, 1).data;
++  return { w: img.width, h: img.height, bg: `rgb(${r},${gg},${b})` };
++}, `data:image/png;base64,${b64}`);
++const s = (H - 2 * M) / (info.h - 2 * P), W = Math.round((info.w - 2 * P) * s) + 2 * M;
++const cw = info.w * s, ch = info.h * s, off = M - P * s;
++const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
++await page.setContent(`<html><body style="margin:0;background:${info.bg}"><img style="position:absolute;left:${off}px;top:${off}px;width:${cw}px;height:${ch}px" src="data:image/png;base64,${b64}"></body></html>`);
++await page.waitForTimeout(500);
++await page.screenshot({ path: out });
++console.log(JSON.stringify({ ...info, W, H, M }));
++await browser.close();
+diff --git a/apps/web/shot-isolate.mjs b/apps/web/shot-isolate.mjs
+new file mode 100644
+index 0000000000..44bce14c5d
+--- /dev/null
++++ b/apps/web/shot-isolate.mjs
+@@ -0,0 +1,32 @@
++import { chromium } from "playwright";
++import { transformSync } from "esbuild";
++import { readFileSync } from "node:fs";
++const [, , profile, shot, out, vw, vh, kind] = process.argv;
++const src = readFileSync(new URL("../desktop/src/renderer/shot-steps.ts", import.meta.url), "utf8").replace(/^const SHOT = .*$/m, `const SHOT = ${JSON.stringify(shot)};`);
++const js = transformSync(src, { loader: "ts" }).code;
++const browser = await chromium.launch();
++const page = await browser.newPage({ viewport: { width: Number(vw), height: Number(vh) }, deviceScaleFactor: 5, colorScheme: "dark" });
++page.on("pageerror", (e) => console.error("pageerror", e.message.slice(0, 300)));
++await page.goto(`${process.env.SHOT_URL ?? "http://localhost:5199"}/app?fixture=${profile}`, { waitUntil: "commit", timeout: 180000 });
++await page.waitForTimeout(500);
++await page.addScriptTag({ content: js });
++await page.waitForTimeout(45000);
++if (kind === "machines" && !(await page.getByText("MacBook Pro").count())) { await page.getByText("Workspace machines", { exact: true }).first().click(); await page.waitForTimeout(5000); }
++const box = await page.evaluate((kind) => {
++  const leaf = (t) => [...document.querySelectorAll("span, div, p, a, button, label, h1, h2, h3")].find((e) => e.children.length === 0 && e.textContent?.trim() === t);
++  const card = (t) => { let e = leaf(t); while (e && !(getComputedStyle(e).borderTopLeftRadius !== "0px" && e.getBoundingClientRect().width > 300)) e = e.parentElement; return e; };
++  const union = (els) => { const r = els.map((e) => e.getBoundingClientRect()); return { x: Math.min(...r.map((b) => b.left)), y: Math.min(...r.map((b) => b.top)), r: Math.max(...r.map((b) => b.right)), b: Math.max(...r.map((b) => b.bottom)) }; };
++  let u;
++  if (kind === "machines") u = union([card("MacBook Pro"), card("fra-01")]);
++  if (kind === "gateway") u = union([card("Custom base URL")]);
++  if (kind === "setup") {
++    const dean = leaf("Dean Stratakos"); let m = dean; while (m && !m.querySelector("img")) m = m.parentElement;
++    const said = leaf("Put Thursday's release review on everyone's calendar, with the invitations demo first.");
++    u = union([m.querySelector("img"), dean, said, card("Connect Google Calendar"), leaf("Asked you")].filter(Boolean));
++  }
++  return { x: u.x, y: u.y, width: u.r - u.x, height: u.b - u.y };
++}, kind);
++console.log(JSON.stringify(box));
++const pad = 6;
++await page.screenshot({ path: out, clip: { x: box.x - pad, y: box.y - pad, width: box.width + 2 * pad, height: box.height + 2 * pad } });
++await browser.close();
 diff --git a/packages/host/src/fixture-agent-transcript.ts b/packages/host/src/fixture-agent-transcript.ts
 index 7798ec9f2d..f2d3c26ccb 100644
 --- a/packages/host/src/fixture-agent-transcript.ts
