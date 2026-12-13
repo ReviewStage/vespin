@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { RUNNER_UNIT } from "@repo/agent-runner/pins";
 import { Database } from "@repo/database/core/query";
 import {
@@ -59,8 +59,6 @@ const OPEN_POLLS = 3;
 const OPEN_SPACING = Duration.seconds(10);
 
 const TRIES_OF_ONE_PUBLICATION = 3;
-
-const PAST_STALE = Duration.minutes(16);
 
 const loggedAt = (level: LogLevel.LogLevel, lines: string[]) =>
   Logger.layer([
@@ -339,6 +337,53 @@ it.layer(getTestDB())("an agent's refused base snapshot", (it) => {
   );
 });
 
+it.layer(getTestDB())("an agent's failed base snapshot", (it) => {
+  it.effect(
+    "fails the open with its reason and publishes a new build at once, each time it fails",
+    (t) =>
+      Effect.gen(function* () {
+        const sandbox = memorySandbox();
+        const sent: object[] = [];
+
+        const image = yield* queuedImageOf(
+          yield* deployed(t, "failed"),
+          sandbox,
+          async (_topic, _message, options) => {
+            sent.push(options);
+
+            return { messageId: `message-${sent.length}` };
+          },
+        );
+
+        const key = yield* exactKeyOf(image);
+        const failedAt = yield* DateTime.nowAsDate;
+        yield* claimBaseSnapshotBuild(key, failedAt, failedAt);
+        yield* baseSnapshotBuildFailed(key, failedAt, failedAt, "the key was revoked");
+
+        const first = yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+
+        expect(first._tag).toBe("SandboxUnavailable");
+        expect("retryable" in first && first.retryable).toBe(false);
+        expect(first.message).toContain(
+          "the sandbox image could not be built: the key was revoked",
+        );
+        expect(sent).toHaveLength(1);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        const retriedAt = yield* DateTime.nowAsDate;
+
+        expect(yield* claimBaseSnapshotBuild(key, retriedAt, retriedAt)).toBe(true);
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* baseSnapshotBuildFailed(key, retriedAt, yield* DateTime.nowAsDate, "still revoked");
+        yield* Effect.flip(image.base(SANDBOX_SIZE.VCPUS));
+
+        expect(sent).toHaveLength(2);
+        expect(sent.some((options) => "idempotencyKey" in options)).toBe(false);
+      }),
+  );
+});
+
 const unprovisionedOpen = (t: TestContext, provisioning: string, stderr: string) => {
   const logged: string[] = [];
 
@@ -491,21 +536,21 @@ it.layer(getTestDB())("a base snapshot of an older provisioning", (it) => {
   );
 
   it.effect(
-    "gives every try of one publication the same idempotency key, a new build generation another, and says which went unconfirmed",
+    "publishes with no queue idempotency key, publishes again at once after a failed build, and says which went unconfirmed",
     (t) => {
       const errors: string[] = [];
 
       return Effect.gen(function* () {
         const sandbox = memorySandbox();
         const older = yield* olderBaseOf(t, sandbox);
-        const keys: (string | undefined)[] = [];
+        const sent: object[] = [];
         let hanging = false;
 
         const second = yield* queuedImageOf(
           yield* deployed(t, "keyed"),
           sandbox,
           (_topic, _message, options) => {
-            keys.push(options.idempotencyKey);
+            sent.push(options);
 
             return hanging
               ? new Promise(() => undefined)
@@ -514,24 +559,20 @@ it.layer(getTestDB())("a base snapshot of an older provisioning", (it) => {
         );
 
         assert.equal(yield* openedSettled(second), older);
-        const rejected = keys.splice(0);
+        const rejected = sent.splice(0);
 
-        assert.equal(rejected.length, TRIES_OF_ONE_PUBLICATION);
-        assert.notEqual(rejected[0], undefined);
-        assert.equal(new Set(rejected).size, 1);
+        expect(rejected).toHaveLength(TRIES_OF_ONE_PUBLICATION);
+        expect(rejected.some((options) => "idempotencyKey" in options)).toBe(false);
 
         const key = yield* exactKeyOf(second);
         const claimedAt = yield* DateTime.nowAsDate;
         yield* claimBaseSnapshotBuild(key, claimedAt, claimedAt);
         yield* baseSnapshotBuildFailed(key, claimedAt, claimedAt, "the build was refused");
-        yield* TestClock.adjust(PAST_STALE);
         hanging = true;
 
         assert.equal(yield* openedSettled(second), older);
 
-        assert.equal(keys.length, TRIES_OF_ONE_PUBLICATION);
-        assert.equal(new Set(keys).size, 1);
-        assert.notEqual(keys[0], rejected[0]);
+        expect(sent).toHaveLength(TRIES_OF_ONE_PUBLICATION);
         assert.equal(errors.length, 2);
         assert.ok(errors[0]?.includes("rejected"));
         assert.ok(errors[1]?.includes("unconfirmed"));

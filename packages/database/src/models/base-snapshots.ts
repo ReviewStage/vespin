@@ -64,10 +64,13 @@ const claimOne = SqlSchema.findAll({
             readyAt: null,
             updatedAt: now,
           },
-          setWhere: sql`${eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.EXPIRED)} or (${inArray(
-            baseSnapshotTable.state,
-            [BASE_SNAPSHOT_STATE.BUILDING, BASE_SNAPSHOT_STATE.FAILED],
-          )} and ${lte(baseSnapshotTable.updatedAt, staleBefore)})`,
+          setWhere: sql`${inArray(baseSnapshotTable.state, [
+            BASE_SNAPSHOT_STATE.EXPIRED,
+            BASE_SNAPSHOT_STATE.FAILED,
+          ])} or (${eq(baseSnapshotTable.state, BASE_SNAPSHOT_STATE.BUILDING)} and ${lte(
+            baseSnapshotTable.updatedAt,
+            staleBefore,
+          )})`,
         })
         .returning({ buildStartedAt: baseSnapshotTable.buildStartedAt }),
     ),
