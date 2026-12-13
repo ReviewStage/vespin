@@ -558,7 +558,7 @@ it.layer(getTestDB())("the coding-agent routes", (it) => {
 
       assert.deepEqual(
         onCloud.answer,
-        refusal(HOSTED_HTTP_STATUS.CONFLICT, HOSTED_API_ERROR.AGENT_NOT_READY),
+        refusal(HOSTED_HTTP_STATUS.FORBIDDEN, HOSTED_API_ERROR.NOT_PERMITTED),
       );
       assert.deepEqual(onMac, {
         answer: refusal(HOSTED_HTTP_STATUS.NOT_FOUND, HOSTED_API_ERROR.NOT_FOUND),
