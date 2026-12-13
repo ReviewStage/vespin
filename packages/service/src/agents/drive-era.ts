@@ -19,7 +19,7 @@ const DRIVE_NAME = {
   KEY_DIGITS: 32,
 } as const;
 
-export const DRIVE_TO_DISK_EXIT = {
+const DRIVE_TO_DISK_EXIT = {
   BUSY: 75,
   NO_SPACE: 80,
   COPY_OFF_DRIVE: 81,
