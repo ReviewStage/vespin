@@ -105,15 +105,12 @@ lets you filter by person or provider.
 [#14479](https://github.com/ReviewStage/vespin/pull/14479)
 [#14480](https://github.com/ReviewStage/vespin/pull/14480)
 
-### Docked cloud browser controls and chaptered recordings
+### Docked cloud browser controls
 
 A docked control bar lets you take over and steer a cloud agent's browser or
-desktop, while recordings now skip idle gaps and add a chapter scrubber for
-stepping through what happened.
+desktop, while recordings now skip idle gaps automatically.
 
 [#14382](https://github.com/ReviewStage/vespin/pull/14382)
-[#14488](https://github.com/ReviewStage/vespin/pull/14488)
-[#14491](https://github.com/ReviewStage/vespin/pull/14491)
 [#14496](https://github.com/ReviewStage/vespin/pull/14496)
 
 ### Inbox side panel
