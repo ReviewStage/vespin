@@ -12,10 +12,12 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { union } from "drizzle-orm/pg-core";
 import { Duration, Effect, Option, Schema, type Scope } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
+import { agentSandboxTable } from "../schemas/agent-sandbox.js";
 import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { conversations } from "../schemas/storage.js";
 import {
@@ -165,6 +167,31 @@ const findSourceMissed = SqlSchema.findOneOption({
           ),
         )
         .limit(1),
+    ),
+});
+
+const findKnownSandboxNames = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: Schema.Struct({ name: Schema.String }),
+  execute: () =>
+    Database.use((db) =>
+      union(
+        db.select({ name: agentSessionSandboxTable.instanceId }).from(agentSessionSandboxTable),
+        db.select({ name: agentSandboxTable.sandboxName }).from(agentSandboxTable),
+      ),
+    ),
+});
+
+const findAgentSessionIds = SqlSchema.findAll({
+  Request: Schema.Void,
+  Result: Schema.Struct({ sessionId: Schema.String }),
+  execute: () =>
+    Database.use((db) =>
+      db
+        .select({ sessionId: sql<string>`${conversations.runtimeSessionId}` })
+        .from(agentTable)
+        .innerJoin(conversations, eq(conversations.id, agentTable.conversationId))
+        .where(isNotNull(conversations.runtimeSessionId)),
     ),
 });
 
@@ -602,6 +629,14 @@ export function sessionSandboxesOf(
   sessionIds: readonly string[],
 ): SessionSandboxEffect<readonly (SessionSandbox & { readonly sessionId: string })[]> {
   return sessionIds.length === 0 ? Effect.succeed([]) : findSessionSandboxes(sessionIds);
+}
+
+export function knownSandboxNames(): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findKnownSandboxNames(undefined), (rows) => rows.map((row) => row.name));
+}
+
+export function agentSessionIds(): SessionSandboxEffect<readonly string[]> {
+  return Effect.map(findAgentSessionIds(undefined), (rows) => rows.map((row) => row.sessionId));
 }
 
 const isHome = (stored: SandboxHome, home: SandboxHome) =>

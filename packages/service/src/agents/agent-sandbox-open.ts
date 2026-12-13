@@ -77,8 +77,14 @@ import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { afterResponse } from "../http/after-response.js";
 import { MAINTENANCE_SWEEP } from "../maintenance/maintenance-bounds.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
+import {
+  DRIVE_MOVE,
+  DRIVE_TO_DISK_MODE,
+  driveMovedToDisk,
+  ownDriveReleased,
+  ownDriveStanding,
+} from "./drive-era.js";
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
-import { REPOSITORY_SANDBOX_CONTRACT } from "./repository-sandbox-contract.js";
 import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
 import { leftBehindAsCause } from "./sandbox-left-behind.js";
@@ -88,7 +94,6 @@ import {
   onAgentSandbox,
   onSessionSandbox,
 } from "./sandbox-placement.js";
-import { LINK_SANDBOX_STATE_FOLDER } from "./sandbox-state-folder.js";
 import {
   recordedSandboxOpen,
   recordedSandboxReplaced,
@@ -157,36 +162,12 @@ const SNAPSHOT_FAILED = "the put-away's snapshot failed";
 const SNAPSHOT_RECORDED_ELSEWHERE =
   "a put-away's snapshot was recorded by another of its finishers";
 
-const OWN_DRIVE_KEPT = "/var/tmp/vespin-workspace-kept";
-
-const OWN_DRIVE_MOVED_SCRIPT = [
-  'workspace="$1"',
-  'kept="$2"',
-  'mountpoint -q "$workspace" || exit 0',
-  "set -e",
-  "for proc in /proc/[0-9]*; do",
-  '  pid="${proc#/proc/}"',
-  '  [ "$pid" = "$$" ] && continue',
-  '  if readlink "$proc/cwd" 2>/dev/null | grep -q "^$workspace\\(/\\|$\\)" || ls -l "$proc/fd" 2>/dev/null | grep -q " $workspace\\(/\\|$\\)"; then',
-  '    kill -KILL "$pid" 2>/dev/null || true',
-  "  fi",
-  "done",
-  "sleep 1",
-  'rm -rf -- "$kept"',
-  'mkdir -p -- "$kept"',
-  'cp -a -- "$workspace"/. "$kept"/',
-  'umount -- "$workspace"',
-  'find "$kept" -mindepth 1 -maxdepth 1 -exec mv -t "$workspace" -- {} +',
-  'rmdir -- "$kept"',
-  `cd -- "$workspace" && ${LINK_SANDBOX_STATE_FOLDER}`,
-].join("\n");
-
 const IMAGE_RETRY = {
   SPACED: Duration.seconds(10),
   TIMES: 18,
 } as const;
 
-function nameBeforeRecorded(sessionId: string): string {
+export function nameBeforeRecorded(sessionId: string): string {
   const digest = createHash("sha256").update(sessionId).digest("hex");
 
   return `${SANDBOX_NAME}${digest.slice(0, 32)}`;
@@ -202,6 +183,10 @@ function isMintedName(namespace: string, name: string): boolean {
   const prefix = `${namespace}${SANDBOX_NAME}`;
 
   return name.startsWith(prefix) && MINTED_TAIL.test(name.slice(prefix.length));
+}
+
+function labelOf(api: SandboxLookup, id: string): string {
+  return id.startsWith(api.namespace) ? id.slice(api.namespace.length) : id;
 }
 
 function providerIdOf(api: SandboxLookup, name: string): string | undefined {
@@ -638,22 +623,42 @@ const opener = (
 
       if (recorded !== undefined && !retired) yield* recordedSandboxUse(recorded);
 
+      const drive =
+        id === undefined || saved !== undefined ? undefined : yield* ownDriveStanding(api, id);
+
       return yield* api
         .getOrCreate({
           ...(id === undefined ? undefined : { id }),
-          label,
+          label: id === undefined || drive === undefined ? label : labelOf(api, id),
           ...(of.provider === undefined ? undefined : { provider: of.provider }),
           from: snapshotId === undefined ? OWN_IMAGE : { snapshotId },
           ...(of.drive === undefined ? undefined : { drive: of.drive }),
           tags: of.tags,
           ...(of.vcpus === undefined ? undefined : { vcpus: of.vcpus }),
           env: SANDBOX_ENV,
+          ...(drive === undefined ? undefined : { volumes: [drive] }),
         })
         .pipe(
           leftBehindAsCause,
           launchStepTimed(LAUNCH_STEP.SANDBOX_OPENED),
           Effect.annotateLogs(stepAnnotations),
-          Effect.flatMap((got) => providerAnswered(api, got)),
+          Effect.flatMap((got) =>
+            Effect.gen(function* () {
+              const answered = yield* providerAnswered(api, got);
+
+              if (id !== undefined && saved !== undefined) yield* ownDriveReleased(api, id);
+
+              return {
+                ...answered,
+                drive:
+                  drive === undefined
+                    ? undefined
+                    : got.created
+                      ? DRIVE_TO_DISK_MODE.MOVE
+                      : DRIVE_TO_DISK_MODE.FINISH,
+              };
+            }),
+          ),
         );
     });
 
@@ -768,6 +773,13 @@ const createdFrom = (
       Effect.annotateLogs(stepAnnotations),
     );
 
+    if (opened.drive !== undefined) {
+      yield* driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
+        launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
+        Effect.annotateLogs(stepAnnotations),
+      );
+    }
+
     if (opened.created) {
       yield* createdRecorded(of.agentId, opened.instanceId);
 
@@ -788,28 +800,6 @@ const deletedSnapshotOrLogged = (api: SandboxService, snapshotId: string) =>
         Effect.logWarning(`an agent's earlier saved sandbox was not deleted: ${failure.message}`),
       ),
     );
-
-const ownDriveMoved = (api: SandboxService, place: SandboxRunning) =>
-  Effect.gen(function* () {
-    const ran = yield* api.run(place, {
-      command: "sudo",
-      args: [
-        "bash",
-        "-c",
-        OWN_DRIVE_MOVED_SCRIPT,
-        "move",
-        REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-        OWN_DRIVE_KEPT,
-      ],
-    });
-
-    if (ran.exitCode !== 0) {
-      return yield* new SandboxUnavailable({
-        retryable: true,
-        detail: "the agent's own drive was not moved onto its sandbox's disk",
-      });
-    }
-  });
 
 const releasedSnapshot = (api: SandboxService, snapshotId: string) =>
   snapshotStillNeeded(api.provider, snapshotId).pipe(
@@ -1202,7 +1192,7 @@ const savedAndDeleted = (
 ) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      yield* restore(ownDriveMoved(api, place));
+      const moved = yield* restore(driveMovedToDisk(api, place, DRIVE_TO_DISK_MODE.MOVE));
       const since = yield* DateTime.nowAsDate;
       const source = yield* restore(api.snapshotSource(place));
 
@@ -1242,7 +1232,11 @@ const savedAndDeleted = (
             : { id: taken, expiresAt: undefined },
         ).pipe(
           Effect.onError(() => credentialsUnsealed(api, place)),
-          Effect.flatMap((deleted) => (deleted ? Effect.void : credentialsUnsealed(api, place))),
+          Effect.flatMap((deleted) => {
+            if (!deleted) return credentialsUnsealed(api, place);
+
+            return moved === DRIVE_MOVE.MOVED ? ownDriveReleased(api, place.name) : Effect.void;
+          }),
         ),
       );
 

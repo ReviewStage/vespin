@@ -48,6 +48,7 @@ const UNREACHED = Layer.mergeAll(
       sizes: false,
       pause: false,
       stdin: false,
+      volumes: false,
     },
   }),
   Layer.mock(SandboxRegistry)({

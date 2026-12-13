@@ -55,12 +55,14 @@ import { afterResponse } from "../http/after-response.js";
 import { QUEUE_ACKNOWLEDGED, queueConsumer } from "../queues/queue-consumer.js";
 import { holdingRunnerIfFree } from "./coder-host/runner-lease.js";
 import { discardedOrLogged } from "./device-discard.js";
+import { drivesReleased } from "./drive-era.js";
 import { homeOf } from "./sandbox-home.js";
 import { agentPlacedSandbox } from "./sandbox-placement.js";
 import { SANDBOX_RELEASE } from "./sandbox-release-bounds.js";
 
 const ARCHIVE_DELETE = {
   TIMEOUT: Duration.seconds(15),
+  DRIVES_TIMEOUT: Duration.minutes(2),
   CONCURRENCY: 5,
 } as const;
 
@@ -177,10 +179,33 @@ const seedDeleted = (seed: WorkspaceSeedLeft) =>
     ),
   );
 
+export interface WorkspaceDrivesLeft {
+  readonly provider: string;
+  readonly names: readonly string[];
+}
+
+const workspaceDrivesDeleted = (drives: WorkspaceDrivesLeft) =>
+  Effect.flatMap(SandboxRegistry, (registry) =>
+    providerOpened(
+      registry,
+      drives.provider,
+      (api) => drivesReleased(api, drives.names),
+      undefined,
+    ),
+  ).pipe(
+    Effect.timeout(ARCHIVE_DELETE.DRIVES_TIMEOUT),
+    Effect.catch((failure) =>
+      Effect.logWarning(
+        `a deleted workspace's drives were not deleted: ${describeDeleteFailure(failure)}`,
+      ),
+    ),
+  );
+
 export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* (
   reach: SandboxDeleteReach,
   sessions: readonly SessionSandbox[],
   seeds: readonly WorkspaceSeedLeft[],
+  drives: WorkspaceDrivesLeft,
 ) {
   const deleteSession = (session: SessionSandbox) =>
     withSessionClaim(
@@ -203,10 +228,13 @@ export const deletedWithWorkspace = /* @__PURE__ */ Effect.fnUntraced(function* 
   yield* reach.keepAwake(
     Effect.all(
       [
-        Effect.forEach(sessions, deleteSession, {
-          concurrency: ARCHIVE_DELETE.CONCURRENCY,
-          discard: true,
-        }),
+        Effect.andThen(
+          Effect.forEach(sessions, deleteSession, {
+            concurrency: ARCHIVE_DELETE.CONCURRENCY,
+            discard: true,
+          }),
+          workspaceDrivesDeleted(drives),
+        ),
         deleteSeeds,
       ],
       { concurrency: 2, discard: true },
