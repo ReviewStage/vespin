@@ -212,8 +212,9 @@ export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-m
 export {
   FeedAskFoot,
   FeedCard,
+  type FeedCardEarlier,
+  type FeedCardMessage,
   type FeedCardStanding,
-  type FeedLatest,
   FeedList,
   type FeedListSection,
   FeedNotice,
@@ -223,7 +224,13 @@ export {
   type FeedSwipes,
 } from "./feed-card.js";
 
-export { FEED_FOOT, type FeedFoot, feedFootOf } from "./feed-card-model.js";
+export {
+  FEED_FOOT,
+  type FeedCardSlice,
+  type FeedFoot,
+  feedCardSlice,
+  feedFootOf,
+} from "./feed-card-model.js";
 
 export { releaseFields } from "./field-focus.js";
 
