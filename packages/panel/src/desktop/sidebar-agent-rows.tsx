@@ -45,6 +45,9 @@ export interface SidebarAgentGroups {
   readonly byManager: ReadonlyMap<string, readonly ListedAgent[]>;
   readonly folded: (managerId: string) => boolean;
   readonly onToggle: (managerId: string) => void;
+  readonly everyOpen: boolean;
+  readonly noneOpen: boolean;
+  readonly onOpenAll: (open: boolean) => void;
   readonly shown: string | undefined;
   readonly rows: SidebarAgentRows;
 }
@@ -59,6 +62,9 @@ const NO_GROUPS: SidebarAgentGroups = {
   byManager: new Map(),
   folded: () => true,
   onToggle: () => undefined,
+  everyOpen: false,
+  noneOpen: true,
+  onOpenAll: () => undefined,
   shown: undefined,
   rows: NO_ROWS,
 };
@@ -141,6 +147,7 @@ function SidebarManagerRow({
   const agents = useManagerAgents(useSidebarOpen((open) => open.tasks.agents, sameForManagers));
   const open = useSteadyDoor(onOpen);
   const toggle = useSteadyDoor(() => groups.onToggle(agent.id));
+  const openAll = useSteadyDoor((open: boolean) => groups.onOpenAll(open));
   const folded = groups.folded(agent.id);
   const current = useSidebarOpen((open) => open.tasks.agentView.agentId === agent.id);
   const holds = !groupFolded && (groups.byManager.get(agent.id)?.length ?? 0) > 0;
@@ -153,10 +160,11 @@ function SidebarManagerRow({
             onOpenChange: (asked) => {
               if (asked === folded) toggle();
             },
+            onOpenAll: openAll,
             label: `${AGENTS_OF} ${agent.title ?? agent.model}`,
           }
         : undefined,
-    [holds, folded, toggle, agent.title, agent.model],
+    [holds, folded, toggle, openAll, agent.title, agent.model],
   );
 
   return (
