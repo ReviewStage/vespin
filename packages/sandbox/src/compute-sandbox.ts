@@ -689,7 +689,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         status !== SANDBOX_STATUS.FAILED
           ? yield* resumedOf(instance).pipe(
               Effect.map(Option.some),
-              Effect.catchIf(isGone, () => Effect.succeed(Option.none())),
+              Effect.catchIf(
+                (refusal) => isGone(refusal) || isSnapshotGone(refusal),
+                () => Effect.succeed(Option.none()),
+              ),
             )
           : Option.none();
 

@@ -57,6 +57,7 @@ export type MemoryCall = (typeof MEMORY_CALL)[keyof typeof MEMORY_CALL];
 export interface MemoryRefusal {
   readonly status?: number;
   readonly message: string;
+  readonly code?: string;
   readonly limit?: string;
   readonly retryable?: boolean;
 }
@@ -225,15 +226,16 @@ const memorySnapshotOf = Schema.decodeUnknownOption(Schema.Struct({ status: Sche
 function refusal(
   status: number | undefined,
   message: string,
-  said: Pick<MemoryRefusal, "limit" | "retryable"> = {},
+  said: Pick<MemoryRefusal, "code" | "limit" | "retryable"> = {},
 ): Error {
   const answered = status ?? (said.limit === undefined ? undefined : ANSWER.PAYMENT_REQUIRED);
   const words = answered === undefined ? message : `Status code ${answered} is not ok: ${message}`;
+  const code = said.code ?? said.limit;
 
   return Object.assign(
     new Error(words),
     answered === undefined ? {} : { status: answered },
-    said.limit === undefined ? {} : { code: said.limit },
+    code === undefined ? {} : { code },
     said.retryable === undefined ? {} : { retryable: said.retryable },
   );
 }
@@ -341,6 +343,7 @@ export function memoryProvider({ state, hooks, now }: MemoryProviderOptions): Me
   const thrown = (refusing: MemoryRefusal | undefined) => {
     if (refusing !== undefined) {
       throw refusal(refusing.status, refusing.message, {
+        ...(refusing.code === undefined ? undefined : { code: refusing.code }),
         ...(refusing.limit === undefined ? undefined : { limit: refusing.limit }),
         ...(refusing.retryable === undefined ? undefined : { retryable: refusing.retryable }),
       });
