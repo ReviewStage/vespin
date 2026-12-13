@@ -58,15 +58,25 @@ export interface LongPasteIn {
 }
 
 export function longPasteIn(was: string, now: string): LongPasteIn | undefined {
+  if (now.length < LONG_PASTE.LINES - 1) return undefined;
+
+  if (now.length === was.length + 1 && now.startsWith(was)) return undefined;
+
+  if (now.length === was.length - 1 && was.startsWith(now)) return undefined;
+
   const most = Math.min(was.length, now.length);
   let start = 0;
 
-  while (start < most && was[start] === now[start]) start += 1;
+  while (start < most && was.charCodeAt(start) === now.charCodeAt(start)) start += 1;
 
   if (start > 0 && opensPair(now, start - 1)) start -= 1;
   let end = 0;
 
-  while (end < most - start && was[was.length - 1 - end] === now[now.length - 1 - end]) end += 1;
+  while (
+    end < most - start &&
+    was.charCodeAt(was.length - 1 - end) === now.charCodeAt(now.length - 1 - end)
+  )
+    end += 1;
 
   if (end > 0 && opensPair(now, now.length - 1 - end)) end -= 1;
   const words = now.slice(start, now.length - end);

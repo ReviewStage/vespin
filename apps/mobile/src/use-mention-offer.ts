@@ -61,7 +61,7 @@ import {
   useChipMarkOf,
 } from "@repo/ui-native";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostCount } from "./host/host-provider.js";
 import { useLiveFollow } from "./host/live-follow.js";
@@ -535,72 +535,95 @@ function useMentionState(
     [candidates],
   );
 
-  const markOfTarget = (target: string): ChipMark | undefined => {
-    const own = candidates?.marks.get(target) ?? shared?.marks.get(target);
+  const pillsRef = useRef(pills);
+  const countRef = useRef(count);
 
-    if (own !== undefined) return own;
-    const destination = shared?.named.get(target) ?? foundNamed.get(target);
+  useEffect(() => {
+    pillsRef.current = pills;
+    countRef.current = count;
+  });
 
-    return destination === undefined ? undefined : markOf(entityOfDestination(destination));
-  };
+  const markOfRow = useCallback(
+    (row: MentionCandidate): ChipMark | undefined => {
+      const own = candidates?.marks.get(row.target) ?? shared?.marks.get(row.target);
 
-  const markOfRow = (row: MentionCandidate): ChipMark | undefined =>
-    markOfTarget(row.target) ?? (row.mention === undefined ? undefined : markOf(row.mention));
+      if (own !== undefined) return own;
+      const destination = shared?.named.get(row.target) ?? foundNamed.get(row.target);
 
-  const offeredOf = (offered: MentionOffered, words: string): MentionsOffered | undefined => {
-    const { groups, narrowed } = offered;
+      if (destination !== undefined) return markOf(entityOfDestination(destination));
 
-    if (groups.length === 0 && words.includes(" ")) return undefined;
-    const narrowedBy = typedMentionKind(words);
+      return row.mention === undefined ? undefined : markOf(row.mention);
+    },
+    [candidates, shared, foundNamed, markOf],
+  );
 
-    const crumb =
-      narrowed === undefined || narrowedBy === undefined
-        ? undefined
-        : {
-            name: narrowed.name,
-            glyph: FROM_GLYPH[narrowed.from],
-            onBack: () =>
-              pills.rewrite(
-                `${MENTION_SIGIL}${narrowed.back ?? words.slice(narrowedBy.entry.length)}`,
-              ),
-          };
+  const offeredOf = useCallback(
+    (offered: MentionOffered, words: string): MentionsOffered | undefined => {
+      const { groups, narrowed } = offered;
 
-    return {
-      query: words,
-      groups: groups.map((group) => ({
-        title: group.title,
-        rows: group.rows.map((row) => suggestion(row, markOfRow)),
-      })),
-      empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
-      crumb,
-      pick: (title, id) => {
-        const picked = mentionPickOf(offered, title, id);
+      if (groups.length === 0 && words.includes(" ")) return undefined;
+      const narrowedBy = typedMentionKind(words);
 
-        if (picked === undefined) return;
-        buzz(BUZZ.SELECTION);
+      const crumb =
+        narrowed === undefined || narrowedBy === undefined
+          ? undefined
+          : {
+              name: narrowed.name,
+              glyph: FROM_GLYPH[narrowed.from],
+              onBack: () =>
+                pillsRef.current.rewrite(
+                  `${MENTION_SIGIL}${narrowed.back ?? words.slice(narrowedBy.entry.length)}`,
+                ),
+            };
 
-        if (picked.offerKind !== undefined) {
-          count(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
-            mention_kind: productMentionKind(picked.offerKind),
-            mention_source:
-              offered.narrowed !== undefined
-                ? PRODUCT_MENTION_SOURCE.NARROWED
-                : title === MENTION_SUGGESTED_GROUP
-                  ? PRODUCT_MENTION_SOURCE.SUGGESTED
-                  : PRODUCT_MENTION_SOURCE.SEARCH,
-            had_query: mentionTerm(words) !== "",
-          });
-        }
+      return {
+        query: words,
+        groups: groups.map((group) => ({
+          title: group.title,
+          rows: group.rows.map((row) => suggestion(row, markOfRow)),
+        })),
+        empty: groups.length === 0 ? MENTION_NO_MATCH : undefined,
+        crumb,
+        pick: (title, id) => {
+          const picked = mentionPickOf(offered, title, id);
 
-        if (picked.kind === MENTION_PICK.REWRITE) return pills.rewrite(picked.words);
-        pills.pick(picked.pill);
-      },
-    };
-  };
+          if (picked === undefined) return;
+          buzz(BUZZ.SELECTION);
+
+          if (picked.offerKind !== undefined) {
+            countRef.current(PRODUCT_SURFACE_EVENT.MENTION_PICKER_PICK, {
+              mention_kind: productMentionKind(picked.offerKind),
+              mention_source:
+                offered.narrowed !== undefined
+                  ? PRODUCT_MENTION_SOURCE.NARROWED
+                  : title === MENTION_SUGGESTED_GROUP
+                    ? PRODUCT_MENTION_SOURCE.SUGGESTED
+                    : PRODUCT_MENTION_SOURCE.SEARCH,
+              had_query: mentionTerm(words) !== "",
+            });
+          }
+
+          if (picked.kind === MENTION_PICK.REWRITE) return pillsRef.current.rewrite(picked.words);
+          pillsRef.current.pick(picked.pill);
+        },
+      };
+    },
+    [markOfRow],
+  );
+
+  const offered = useMemo(
+    () => (!asking || query === undefined ? undefined : offeredOf(offer, query)),
+    [asking, query, offer, offeredOf],
+  );
+
+  const bare = useMemo(
+    () => (candidates === undefined ? undefined : offeredOf(bareOffer, "")),
+    [candidates, bareOffer, offeredOf],
+  );
 
   return {
-    offered: !asking || query === undefined ? undefined : offeredOf(offer, query),
-    bare: candidates === undefined ? undefined : offeredOf(bareOffer, ""),
+    offered,
+    bare,
     typed: word?.query,
   };
 }

@@ -29,9 +29,13 @@ const NO_DRAFTED: ReadonlySet<string> = new Set();
 
 let draftedThreads = new Map<string, ReadonlySet<string>>();
 
+function hasWords(words: string | undefined): boolean {
+  return words !== undefined && /\S/u.test(words);
+}
+
 function threadsHeld(agentId: string): ReadonlySet<string> {
   const worded = [...(unsentReplies.get(agentId)?.entries() ?? [])].flatMap(([thread, draft]) =>
-    draft.words.trim() === "" ? [] : [thread],
+    hasWords(draft.words) ? [thread] : [],
   );
 
   const pictured = [...(unsentReplyPictures.get(agentId)?.keys() ?? [])];
@@ -154,6 +158,8 @@ export function keepDraft(
   }
 
   const replies = unsentReplies.get(agentId) ?? new Map<string, UnsentDraft>();
+  const wasWorded = hasWords(replies.get(thread)?.words);
+  const nowWorded = hasWords(draft?.words);
 
   if (draft === undefined) replies.delete(thread);
   else replies.set(thread, draft);
@@ -161,7 +167,7 @@ export function keepDraft(
   if (replies.size === 0) unsentReplies.delete(agentId);
   else unsentReplies.set(agentId, replies);
 
-  draftsChanged();
+  if (wasWorded !== nowWorded) draftsChanged();
 }
 
 export function keptPictures(agentId: string, thread: string | undefined): readonly HeldPicture[] {

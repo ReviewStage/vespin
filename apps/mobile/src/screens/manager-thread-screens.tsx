@@ -53,7 +53,15 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useMessageLink } from "../agents/message-link.js";
 import { THREAD_BOX, type ThreadBoxStands, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
@@ -72,7 +80,11 @@ import {
   useUnarchive,
   useWholeParts,
 } from "../agents/use-agent.js";
-import { useAgentComposer } from "../agents/use-agent-composer.js";
+import {
+  type AgentComposer,
+  type UndeliveredActs,
+  useAgentComposer,
+} from "../agents/use-agent-composer.js";
 import { useChatAskDrawing } from "../agents/use-chat-ask-drawing.js";
 import { useChatEditHistory } from "../agents/use-chat-edit-history.js";
 import { useChatReact } from "../agents/use-chat-react.js";
@@ -216,6 +228,77 @@ export function ChatThreadBox({
   );
 }
 
+function ManagerThreadComposerArea({
+  id,
+  agent,
+  transcript,
+  status,
+  root,
+  named,
+  editMessage,
+  undeliveredActs,
+  ask,
+  askKnown,
+  managerName,
+  askInThread,
+  onUnarchive,
+}: {
+  readonly id: string;
+  readonly agent: Parameters<typeof useAgentComposer>[1];
+  readonly transcript: Parameters<typeof useAgentComposer>[2];
+  readonly status: Parameters<typeof useAgentComposer>[3];
+  readonly root: string;
+  readonly named: string;
+  readonly editMessage: RefObject<AgentComposer["editMessage"] | undefined>;
+  readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
+  readonly ask: ReturnType<typeof useChatThreadAsk>["ask"];
+  readonly askKnown: boolean;
+  readonly managerName: string;
+  readonly askInThread: boolean;
+  readonly onUnarchive: (() => Promise<boolean>) | undefined;
+}) {
+  const composer = useAgentComposer(
+    id,
+    agent,
+    transcript,
+    status,
+    undefined,
+    undefined,
+    root,
+    named,
+  );
+
+  useEffect(() => {
+    editMessage.current = composer.editMessage;
+    undeliveredActs.current = composer.undelivered;
+  }, [editMessage, composer.editMessage, undeliveredActs, composer.undelivered]);
+
+  useThreadBoxCarry(
+    id,
+    root,
+    !askKnown
+      ? undefined
+      : ask === undefined
+        ? CHAT_STANDS
+        : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
+    composer.carry,
+    CHAT_STANDS,
+  );
+
+  if (ask === undefined || composer.answering !== undefined) {
+    return <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />;
+  }
+
+  return (
+    <InboxItemBox
+      listed={ask.listed}
+      readerId={ask.readerId}
+      agentName={managerName}
+      askInThread={askInThread}
+    />
+  );
+}
+
 export function ManagerThread({
   id,
   root: named,
@@ -329,16 +412,15 @@ export function ManagerThread({
   const messageLink = useMessageLink(id, shown?.workspaceId);
   const placeAddress = usePlaceAddress(shown?.workspaceId);
   const reacting = useChatReact(id);
+  const editMessage = useRef<AgentComposer["editMessage"] | undefined>(undefined);
+  const undeliveredActs = useRef<UndeliveredActs | undefined>(undefined);
 
-  const composer = useAgentComposer(
-    id,
-    agent,
-    transcript,
-    status,
-    undefined,
-    undefined,
-    root,
-    named,
+  const composer = useMemo(
+    () => ({
+      editMessage: (line: Parameters<AgentComposer["editMessage"]>[0]) =>
+        editMessage.current?.(line),
+    }),
+    [],
   );
 
   const [workAt] = useState(() => new Map<string, string>());
@@ -577,12 +659,12 @@ export function ManagerThread({
         : {
             why: messageRefusalWords(sent.refused, agent, readerId),
             newThread: false,
-            onRetry: () => composer.undelivered.retry(lineId),
-            onEdit: () => composer.undelivered.edit(lineId),
-            onDelete: () => composer.undelivered.drop(lineId),
+            onRetry: () => undeliveredActs.current?.retry(lineId),
+            onEdit: () => undeliveredActs.current?.edit(lineId),
+            onDelete: () => undeliveredActs.current?.drop(lineId),
           };
     },
-    [sending, composer.undelivered, agent, readerId],
+    [sending, agent, readerId],
   );
 
   const { threadMessages, drawnMessages } = useMemo(() => {
@@ -630,18 +712,6 @@ export function ManagerThread({
     [drawnChatAsk, composedAskId],
   );
 
-  useThreadBoxCarry(
-    id,
-    root,
-    !askKnown
-      ? undefined
-      : ask === undefined
-        ? CHAT_STANDS
-        : { box: THREAD_BOX.INBOX, itemId: ask.listed.item.id },
-    composer.carry,
-    CHAT_STANDS,
-  );
-
   const threadLive = threadHeld.standing === HELD_STANDING.LIVE;
 
   const failed = threadFailed && !ready;
@@ -666,16 +736,21 @@ export function ManagerThread({
   return (
     <GlassDock
       bar={
-        ask === undefined || composer.answering !== undefined ? (
-          <ChatThreadComposer composer={composer} note={undefined} onUnarchive={onUnarchive} />
-        ) : (
-          <InboxItemBox
-            listed={ask.listed}
-            readerId={ask.readerId}
-            agentName={managerName}
-            askInThread={transcriptAsking !== undefined}
-          />
-        )
+        <ManagerThreadComposerArea
+          id={id}
+          agent={agent}
+          transcript={transcript}
+          status={status}
+          root={root}
+          named={named}
+          editMessage={editMessage}
+          undeliveredActs={undeliveredActs}
+          ask={ask}
+          askKnown={askKnown}
+          managerName={managerName}
+          askInThread={transcriptAsking !== undefined}
+          onUnarchive={onUnarchive}
+        />
       }
     >
       <PicturesProvider owner={PICTURE_OWNER.AGENT} ownerId={id} kind={PRODUCT_PICTURE_KIND.AGENT}>
