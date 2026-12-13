@@ -1428,19 +1428,10 @@ export function ThreadPage(props: ThreadPageProps) {
   );
 }
 
-const PILL_PART = " · ";
-
-const PILL_INSET = { horizontal: SPACE.S4, top: SPACE.S4, bottom: SPACE.S3 } as const;
-
 const FOOT_INSET = { horizontal: SPACE.S3, bottom: SPACE.S3 } as const;
 
-export type CatchUpPill = {
-  readonly writer: ThreadWriter;
-  readonly names: readonly string[];
-};
-
 type CatchUpCardProps = ThreadDrawing & {
-  readonly pill: CatchUpPill;
+  readonly head: ReactNode;
   readonly messages: readonly ThreadMessage[];
   readonly newFrom?: string | undefined;
   readonly older?: ThreadOlderLine | undefined;
@@ -1449,40 +1440,6 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly onAt?: ((at: string | undefined) => void) | undefined;
   readonly foot?: ReactNode | undefined;
 };
-
-function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
-  const colors = useColors();
-  const words = pill.names.join(PILL_PART);
-
-  const modifiers = useMemo(
-    () => [
-      padding(PILL_INSET),
-      accessibilityElement("ignore"),
-      accessibilityLabel(words),
-      accessibilityAddTraits(["isHeader"]),
-    ],
-    [words],
-  );
-
-  return (
-    <VStack spacing={0}>
-      <HStack spacing={GLYPH_GAP.ROW} modifiers={modifiers}>
-        <WriterFace writer={pill.writer} />
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT),
-            lineLimit(1),
-          ]}
-        >
-          {words}
-        </Text>
-        <Spacer />
-      </HStack>
-      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
-    </VStack>
-  );
-}
 
 function openingHeld(
   opening: string | undefined,
@@ -1494,7 +1451,7 @@ function openingHeld(
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
-  const { pill, messages, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
+  const { head, messages, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
   const reduceMotion = useReduceMotion();
   const root = older === undefined ? undefined : messages[0]?.id;
   const olderFrom = older?.from;
@@ -1549,7 +1506,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
   return (
     <PictureSetProvider>
       <VStack spacing={0}>
-        <CatchUpPillView pill={pill} />
+        {head}
         <Scroll
           bar={SCROLL_BAR.APART}
           modifiers={[

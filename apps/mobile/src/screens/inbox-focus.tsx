@@ -22,8 +22,11 @@ import {
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
+  FEED_NEED_WORDS,
   type FeedManagerThread,
   type FeedTaskThread,
+  feedEntryMark,
+  feedEntryTitle,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -56,6 +59,7 @@ import {
   CatchUpSlot,
   chatCardPictures,
   EmptyState,
+  FeedCardHead,
   GLYPH,
   Screen,
   StackSubtitle,
@@ -73,6 +77,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
+import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { useInboxFeed } from "../inbox/use-inbox-feed.js";
 import { useThreadAnswer } from "../inbox/use-thread-answer.js";
@@ -86,7 +91,7 @@ import { StackColumnBar } from "../stack-column-bar.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { ThreadComposer } from "./inbox-ask.js";
-import { ManagerAskBox, rowAsk, UNNAMED_MANAGER, useMarkAgent } from "./inbox-feed.js";
+import { holderMark, ManagerAskBox, rowAsk, UNNAMED_MANAGER, useMarkAgent } from "./inbox-feed.js";
 import {
   InboxFeedBar,
   type InboxHeld,
@@ -165,6 +170,16 @@ function managerMessage(
   };
 }
 
+function focusHeadFacts(card: FocusCard, readerId: string | undefined) {
+  const mark = feedEntryMark(card, readerId, Date.now());
+
+  return {
+    unread: card.unread,
+    need: card.need === undefined ? undefined : FEED_NEED_WORDS[card.need],
+    standing: mark === undefined ? undefined : { status: mark.status, label: mark.label },
+  };
+}
+
 interface CardDoors {
   readonly keep: (key: string, card: SwipeCardHandle | undefined) => void;
   readonly committed: (card: FocusCard, side: SwipeSide) => void;
@@ -196,13 +211,7 @@ function FocusThreadCard({
     return () => keep(key, undefined);
   }, [key, keep]);
 
-  const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
-    ?.writer;
-
-  if (writer === undefined) return null;
-
   const { item, task, holder } = thread;
-  const names = task === undefined ? [holderName(holder)] : [task.name, thread.agentName];
 
   const foot = thread.composes ? (
     <ThreadComposer
@@ -238,7 +247,14 @@ function FocusThreadCard({
       >
         <CatchUpFace>
           <CatchUpCard
-            pill={{ writer, names }}
+            head={
+              <FeedCardHead
+                place={holderName(holder)}
+                mark={holderMark(holder)}
+                title={thread.title}
+                {...focusHeadFacts(card, readerId)}
+              />
+            }
             messages={thread.messages}
             newFrom={catchUpNewFrom(item, readerId)}
             older={olderLine(thread.older, thread.carried)}
@@ -299,6 +315,7 @@ function FocusManagerDeckCard({
   );
 
   const name = thread.managerTitle ?? UNNAMED_MANAGER;
+  const links = useTitleLinkNames(card.asks[0]?.item.title ?? "");
 
   const writer = useMemo(
     () => ({
@@ -349,7 +366,14 @@ function FocusManagerDeckCard({
     >
       <CatchUpFace>
         <CatchUpCard
-          pill={{ writer, names: [name] }}
+          head={
+            <FeedCardHead
+              place={name}
+              mark={{ face: thread.managerFace ?? undefined }}
+              title={feedEntryTitle(card, links)}
+              {...focusHeadFacts(card, readerId)}
+            />
+          }
           messages={messages}
           foot={foot}
           repository={manager?.repository ?? null}

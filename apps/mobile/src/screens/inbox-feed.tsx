@@ -588,7 +588,7 @@ function ManagerThreadCard({
   );
 }
 
-function holderMark(holder: InboxAnyHolder): FeedPlaceMark {
+export function holderMark(holder: InboxAnyHolder): FeedPlaceMark {
   if ("task" in holder) return { status: holder.task.status };
 
   return { face: holder.agent.face, harness: providerOf(holder.agent.model) };

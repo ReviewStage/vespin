@@ -212,6 +212,8 @@ export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-m
 export {
   FeedAskFoot,
   FeedCard,
+  FeedCardHead,
+  type FeedCardHeadStanding,
   type FeedCardStanding,
   type FeedLatest,
   FeedList,
@@ -716,7 +718,6 @@ export {
 
 export {
   CatchUpCard,
-  type CatchUpPill,
   HeldAsk,
   type MessageParts,
   THREAD_MEDIA,

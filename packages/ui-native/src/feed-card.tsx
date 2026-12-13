@@ -709,6 +709,97 @@ function summaryHeard(parts: readonly (string | undefined)[]): string {
   return parts.filter((part) => part !== undefined && part.length > 0).join(", ");
 }
 
+const HEAD_INSET = { horizontal: SPACE.S4, vertical: SPACE_OFF_GRID.S1_5 } as const;
+
+export type FeedCardHeadStanding = Pick<FeedCardStanding, "status" | "label">;
+
+export function FeedCardHead({
+  place,
+  mark,
+  title,
+  need,
+  standing,
+  unread = false,
+}: {
+  readonly place: string;
+  readonly mark?: FeedPlaceMark | undefined;
+  readonly title?: string | undefined;
+  readonly need?: string | undefined;
+  readonly standing?: FeedCardHeadStanding | undefined;
+  readonly unread?: boolean | undefined;
+}) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+  const lines = lineLimit(large ? CONTEXT_LINES.ACCESSIBILITY : 1);
+
+  const said = font({
+    textStyle: TYPE_ROLE.INBOX_CONTEXT,
+    weight: unread ? "semibold" : "regular",
+  });
+
+  const titled = title !== undefined && title.length > 0 && title !== place;
+
+  const placeMark =
+    mark === undefined || (standing !== undefined && mark.status !== undefined) ? undefined : mark;
+
+  const heard = summaryHeard([
+    unread ? UNREAD_WORDS : undefined,
+    need,
+    standing?.label,
+    place,
+    titled ? title : undefined,
+  ]);
+
+  return (
+    <VStack spacing={0}>
+      <HStack
+        spacing={GLYPH_GAP.MESSAGE}
+        modifiers={[
+          padding(HEAD_INSET),
+          frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
+          background(colors.CHIP_HOVER),
+          accessibilityElement("ignore"),
+          accessibilityLabel(heard),
+          accessibilityAddTraits(["isHeader"]),
+        ]}
+      >
+        {standing === undefined ? null : (
+          <HStack modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE })]}>
+            <TaskStatusMark status={standing.status} />
+          </HStack>
+        )}
+        <HStack spacing={GLYPH_GAP.REGULAR}>
+          {placeMark === undefined ? null : <PlaceMark mark={placeMark} />}
+          <Text modifiers={[said, foregroundStyle(colors.TEXT), lines]}>{place}</Text>
+          {titled ? (
+            <>
+              <Text modifiers={[said, foregroundStyle(colors.TEXT_MUTED)]}>{CONTEXT_PART}</Text>
+              <Text modifiers={[said, foregroundStyle(colors.TEXT), lines]}>{title}</Text>
+            </>
+          ) : null}
+          {need === undefined ? null : (
+            <>
+              <Text modifiers={[said, foregroundStyle(colors.TEXT_MUTED)]}>{CONTEXT_PART}</Text>
+              <Text
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.INBOX_CONTEXT, weight: "semibold" }),
+                  foregroundStyle(colors.ACCENT_TEXT),
+                  lineLimit(1),
+                  fixedSize(),
+                ]}
+              >
+                {need}
+              </Text>
+            </>
+          )}
+          <Spacer />
+        </HStack>
+      </HStack>
+      <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
+    </VStack>
+  );
+}
+
 export type FeedLatest = Pick<ThreadMessage, "writer" | "at" | "words"> & {
   readonly files: number;
 };
