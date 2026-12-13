@@ -1295,13 +1295,6 @@ function EditorForm({
                 />
               </>
             )}
-            {slackBot === true || automation?.slackDelivery === true ? (
-              <ToggleRow
-                label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
-                on={draft.slackDelivery}
-                onChange={(slackDelivery) => edit({ slackDelivery })}
-              />
-            ) : null}
           </ListSection>
           {draft.target === AUTOMATION_TARGET.SAME_AGENT ? null : (
             <ServerSections

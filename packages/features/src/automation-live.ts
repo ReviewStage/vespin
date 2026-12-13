@@ -97,7 +97,7 @@ const automationLiveRowSchema = EffectSchema.Struct({
   targetKind: literalsReadingUnknown(Object.values(AUTOMATION_TARGET), AUTOMATION_TARGET.NEW_AGENT),
   targetAgentId: EffectSchema.NullOr(EffectSchema.String),
   archiveSuccessful: EffectSchema.Boolean,
-  slackDelivery: EffectSchema.Boolean,
+  slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.NullOr(EffectSchema.String),
   runsOnMachine: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOnDeviceId: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
@@ -326,7 +326,6 @@ export function automationsOfLiveRows(
           ? { kind: AUTOMATION_TARGET.SAME_AGENT, agentId: row.targetAgentId }
           : { kind: AUTOMATION_TARGET.NEW_AGENT },
       archiveSuccessful: row.archiveSuccessful,
-      slackDelivery: row.slackDelivery,
       preset: row.preset,
       runsOn: runsOnOfRow(row),
       mine: row.mine,

@@ -2057,7 +2057,6 @@ function DeliveryAndAdvancedSection({
   mine,
   maker,
   workspace,
-  slackOffered,
   onDraft,
 }: {
   draft: AutomationDraft;
@@ -2067,13 +2066,12 @@ function DeliveryAndAdvancedSection({
   mine: boolean;
   maker: Actor;
   workspace: Workspace | undefined;
-  slackOffered: boolean;
   onDraft: (patch: Partial<AutomationDraft>) => void;
 }): React.JSX.Element | null {
   const startsNewAgent = draft.target === AUTOMATION_TARGET.NEW_AGENT;
   const hasAdvanced = offersOwner || startsNewAgent;
 
-  if (!slackOffered && !hasAdvanced) return null;
+  if (!hasAdvanced) return null;
 
   const headLabel = offersOwner
     ? AUTOMATION_EDITOR_WORDS.SHARING_AND_ADVANCED
@@ -2108,57 +2106,47 @@ function DeliveryAndAdvancedSection({
     <SettingsSection
       title={<ReplayUnmask>{AUTOMATION_EDITOR_SECTION.DELIVERY_AND_ADVANCED}</ReplayUnmask>}
     >
-      {slackOffered ? (
-        <SwitchRow
-          label={AUTOMATION_EDITOR_WORDS.SLACK_RESULT}
-          labelReplayUnmasked
-          checked={draft.slackDelivery}
-          onChange={(slackDelivery) => onDraft({ slackDelivery })}
-        />
-      ) : null}
-      {hasAdvanced ? (
-        <SettingsRowsFold
-          label={headLabel}
-          head={(chevron) => (
-            <SettingsRow
-              label={<ReplayUnmask>{headLabel}</ReplayUnmask>}
-              description={summaryDetail}
-              end={() => chevron}
-            />
-          )}
-          rows={
-            <>
-              {offersOwner ? (
-                <>
-                  <OwnerRow
-                    owner={draft.owner}
-                    owners={owners}
-                    mine={mine}
-                    workspace={workspace}
-                    onOwner={(owner) => onDraft({ owner })}
-                  />
-                  {automation === undefined ? null : (
-                    <MakerRow maker={maker} at={automation.createdAt} />
-                  )}
-                </>
-              ) : null}
-              {startsNewAgent ? (
-                <SwitchRow
-                  label={AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS}
-                  labelReplayUnmasked
-                  detail={
-                    <ReplayUnmask>
-                      {AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS_DETAIL}
-                    </ReplayUnmask>
-                  }
-                  checked={draft.archiveSuccessful}
-                  onChange={(archiveSuccessful) => onDraft({ archiveSuccessful })}
+      <SettingsRowsFold
+        label={headLabel}
+        head={(chevron) => (
+          <SettingsRow
+            label={<ReplayUnmask>{headLabel}</ReplayUnmask>}
+            description={summaryDetail}
+            end={() => chevron}
+          />
+        )}
+        rows={
+          <>
+            {offersOwner ? (
+              <>
+                <OwnerRow
+                  owner={draft.owner}
+                  owners={owners}
+                  mine={mine}
+                  workspace={workspace}
+                  onOwner={(owner) => onDraft({ owner })}
                 />
-              ) : null}
-            </>
-          }
-        />
-      ) : null}
+                {automation === undefined ? null : (
+                  <MakerRow maker={maker} at={automation.createdAt} />
+                )}
+              </>
+            ) : null}
+            {startsNewAgent ? (
+              <SwitchRow
+                label={AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS}
+                labelReplayUnmasked
+                detail={
+                  <ReplayUnmask>
+                    {AUTOMATION_EDITOR_WORDS.AUTO_ARCHIVE_QUIET_RUNS_DETAIL}
+                  </ReplayUnmask>
+                }
+                checked={draft.archiveSuccessful}
+                onChange={(archiveSuccessful) => onDraft({ archiveSuccessful })}
+              />
+            ) : null}
+          </>
+        }
+      />
     </SettingsSection>
   );
 }
@@ -2265,8 +2253,6 @@ function EditorForm({
     },
     { value: AUTOMATION_SCOPE.WORKSPACE, label: workspaceName },
   ] as const;
-
-  const slackOffered = slackBot === true || automation?.slackDelivery === true;
 
   return (
     <AutomationForm>
@@ -2383,7 +2369,6 @@ function EditorForm({
         mine={mine}
         maker={maker}
         workspace={workspace}
-        slackOffered={slackOffered}
         onDraft={onDraft}
       />
     </AutomationForm>

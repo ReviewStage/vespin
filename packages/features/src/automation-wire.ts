@@ -514,7 +514,6 @@ const automationSummarySchema = EffectSchema.Struct({
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   target: optionalReadingUnknown(automationTargetSchema),
   archiveSuccessful: EffectSchema.optionalKey(EffectSchema.Boolean),
-  slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOn: optionalReadingUnknown(EffectSchema.NullOr(agentRunsOnRequestSchema)),
   webhookUrl: EffectSchema.optionalKey(EffectSchema.String),

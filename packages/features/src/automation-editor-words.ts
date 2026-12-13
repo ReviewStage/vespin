@@ -188,7 +188,6 @@ export const AUTOMATION_EDITOR_WORDS = {
   AUTO_ARCHIVE_QUIET_RUNS_DETAIL: "Archives finished runs when no ask or pull request is open.",
   SHARING_AND_ADVANCED: "Sharing & advanced",
   ADVANCED: "Advanced",
-  SLACK_RESULT: "Send the result to me on Slack",
   SAVE: "Save",
   SAVING: "Saving",
   CREATE: "Create",
