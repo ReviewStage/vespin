@@ -228,6 +228,7 @@ import { AgentPicturesProvider, useAgentPictureDoor } from "./agent-pictures.js"
 import { type AgentSubject, lineSubject } from "./agent-ref.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerThreadTabSkeleton } from "./agent-tab-skeleton.js";
+import { AttachmentAnnotateProvider, type AttachmentAnnotateSend } from "./attachment-annotate.js";
 import { type ChatMarks, useMessageActions } from "./chat-message-actions.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import { EarlierFold } from "./earlier-fold.js";
@@ -1458,42 +1459,51 @@ function TaskThreadBody({
 
   if (item === undefined) return <>{frame(null, null, keys)}</>;
 
+  const annotateImage: AttachmentAnnotateSend | undefined =
+    !boxed || inbox === undefined || setup !== undefined
+      ? undefined
+      : (attachment, note) => {
+          inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, note, attachments: [attachment] });
+        };
+
   return (
-    <InboxPictures itemId={item.id} control={images}>
-      {frame(
-        <div ref={scope} className="contents">
-          <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
-          {root !== undefined && newFrom === 0 ? (
-            <NewRule unread={lineUnread} lands={allReplies} />
-          ) : null}
-          {root === undefined ? null : message(root, skipped > 0)}
-          {skipped === 0 ? <ThreadOlderLine older={older} /> : null}
-          <EarlierFold count={skipped} onOpen={openEarlier} />
-          {shown.map((each) => (
-            <div key={each.id} className="contents">
-              {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
-              {message(each)}
-            </div>
-          ))}
-          {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
-          {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
-        </div>,
-        !boxed || inbox === undefined || setup !== undefined ? null : (
-          <ItemReplyBox
-            inbox={inbox}
-            agents={agents}
-            readerId={readerId}
-            item={item}
-            ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
-            agent={agentRow}
-            skills={skills}
-            keywords={answerKeywords(holder, item)}
-            replyScope={scope}
-          />
-        ),
-        keys,
-      )}
-    </InboxPictures>
+    <AttachmentAnnotateProvider value={annotateImage}>
+      <InboxPictures itemId={item.id} control={images}>
+        {frame(
+          <div ref={scope} className="contents">
+            <ThreadFromMessage from={row.fromMessage} readerId={readerId} />
+            {root !== undefined && newFrom === 0 ? (
+              <NewRule unread={lineUnread} lands={allReplies} />
+            ) : null}
+            {root === undefined ? null : message(root, skipped > 0)}
+            {skipped === 0 ? <ThreadOlderLine older={older} /> : null}
+            <EarlierFold count={skipped} onOpen={openEarlier} />
+            {shown.map((each) => (
+              <div key={each.id} className="contents">
+                {each.id === newId ? <NewRule unread={lineUnread} lands={allReplies} /> : null}
+                {message(each)}
+              </div>
+            ))}
+            {undelivered.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.UNDELIVERED, reply }))}
+            {pending.map((reply) => lineOf(reply.key, { kind: ITEM_LINE.SENDING, reply }))}
+          </div>,
+          !boxed || inbox === undefined || setup !== undefined ? null : (
+            <ItemReplyBox
+              inbox={inbox}
+              agents={agents}
+              readerId={readerId}
+              item={item}
+              ask={ask?.kind === CHAT_ASK.READER ? ask.ask : undefined}
+              agent={agentRow}
+              skills={skills}
+              keywords={answerKeywords(holder, item)}
+              replyScope={scope}
+            />
+          ),
+          keys,
+        )}
+      </InboxPictures>
+    </AttachmentAnnotateProvider>
   );
 }
 

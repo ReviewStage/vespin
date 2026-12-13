@@ -78,6 +78,7 @@ import { HOVER_CARDS_EXAMPLE } from "./examples/hover-cards";
 import { ICON_PICKER_EXAMPLE } from "./examples/icon-picker";
 import { ICON_PICKER_GLYPHS_EXAMPLE } from "./examples/icon-picker-glyphs";
 import { ICONS_EXAMPLE } from "./examples/icons";
+import { IMAGE_ANNOTATOR_EXAMPLE } from "./examples/image-annotator";
 import { INLINE_EDITS_EXAMPLE } from "./examples/inline-edits";
 import { INLINE_REFS_EXAMPLE } from "./examples/inline-refs";
 import { INTRO_CARDS_EXAMPLE } from "./examples/intro-cards";
@@ -268,6 +269,7 @@ export const EXAMPLES: readonly Example[] = [
   FORM_FIELD_EXAMPLE,
   GROUP_HEADERS_EXAMPLE,
   HOVER_CARDS_EXAMPLE,
+  IMAGE_ANNOTATOR_EXAMPLE,
   INLINE_EDITS_EXAMPLE,
   INLINE_REFS_EXAMPLE,
   INTRO_CARDS_EXAMPLE,

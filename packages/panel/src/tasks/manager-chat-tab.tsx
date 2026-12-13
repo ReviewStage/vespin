@@ -159,6 +159,7 @@ import type { DelegationDoors } from "./agent-tab.js";
 import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
+import { AttachmentAnnotateProvider, type AttachmentAnnotateSend } from "./attachment-annotate.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { useChatRowActions } from "./chat-row-actions.js";
@@ -1816,30 +1817,40 @@ function ManagerChatTabBody({
     );
   })();
 
+  const annotateImage = useMemo<AttachmentAnnotateSend | undefined>(
+    () =>
+      chatBox.boxOpen
+        ? (attachment, note) => chatBox.composer.sendWords(note, [attachment])
+        : undefined,
+    [chatBox.boxOpen, chatBox.composer],
+  );
+
   return (
     <AgentTabFrame label={name}>
-      <AgentPicturesProvider value={pictures}>
-        <UndeliveredLines value={marks}>
-          {log}
-          <AgentTabFoot>
-            <ThreadsDock threads={threads} />
-            <CallPlaceProvider owner={macOwner} route={callRoute}>
-              <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
-            </CallPlaceProvider>
-            {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
-            <div className="manager-chat-box contents" ref={boxRef}>
-              {chatBox.dock({
-                box,
-                approvalsWaiting: approvals.waiting,
-                transcript,
-                queue: undefined,
-                sendable: !chief || chiefBox.sendable,
-                takesFocus: !(chief && phone),
-              })}
-            </div>
-          </AgentTabFoot>
-        </UndeliveredLines>
-      </AgentPicturesProvider>
+      <AttachmentAnnotateProvider value={annotateImage}>
+        <AgentPicturesProvider value={pictures}>
+          <UndeliveredLines value={marks}>
+            {log}
+            <AgentTabFoot>
+              <ThreadsDock threads={threads} />
+              <CallPlaceProvider owner={macOwner} route={callRoute}>
+                <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
+              </CallPlaceProvider>
+              {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+              <div className="manager-chat-box contents" ref={boxRef}>
+                {chatBox.dock({
+                  box,
+                  approvalsWaiting: approvals.waiting,
+                  transcript,
+                  queue: undefined,
+                  sendable: !chief || chiefBox.sendable,
+                  takesFocus: !(chief && phone),
+                })}
+              </div>
+            </AgentTabFoot>
+          </UndeliveredLines>
+        </AgentPicturesProvider>
+      </AttachmentAnnotateProvider>
     </AgentTabFrame>
   );
 }
@@ -2210,35 +2221,43 @@ function ManagerThreadTabBody({
       </Conversation>
     );
 
+  const annotateImage = useMemo<AttachmentAnnotateSend | undefined>(
+    () =>
+      chatBox.boxOpen ? (attachment, note) => composer.sendWords(note, [attachment]) : undefined,
+    [chatBox.boxOpen, composer],
+  );
+
   return (
     <ManagerAsksProvider value={asks}>
       <AgentTabFrame label={TAB_WORDS.THREAD}>
-        <AgentPicturesProvider value={pictures}>
-          <UndeliveredLines value={marks}>
-            {log}
-            <AgentTabFoot>
-              <ChatThreadBox
-                messages={threadIds}
-                shown={shown}
-                agent={agent}
-                replyScope={askScope}
-                inThread={composer.sendWords}
-                askAt={logDrawn ? askAt : undefined}
-                takesFocus={takesFocus}
-                chatBox={chatBox.dock({
-                  box: threadReplyBox(box),
-                  approvalsWaiting: chatBox.approvals.waiting,
-                  transcript: THREAD_USAGE,
-                  queue: undefined,
-                  wording: THREAD_BOX_WORDS,
-                  talks: false,
-                  replyScope: logDrawn ? list : undefined,
-                  takesFocus,
-                })}
-              />
-            </AgentTabFoot>
-          </UndeliveredLines>
-        </AgentPicturesProvider>
+        <AttachmentAnnotateProvider value={annotateImage}>
+          <AgentPicturesProvider value={pictures}>
+            <UndeliveredLines value={marks}>
+              {log}
+              <AgentTabFoot>
+                <ChatThreadBox
+                  messages={threadIds}
+                  shown={shown}
+                  agent={agent}
+                  replyScope={askScope}
+                  inThread={composer.sendWords}
+                  askAt={logDrawn ? askAt : undefined}
+                  takesFocus={takesFocus}
+                  chatBox={chatBox.dock({
+                    box: threadReplyBox(box),
+                    approvalsWaiting: chatBox.approvals.waiting,
+                    transcript: THREAD_USAGE,
+                    queue: undefined,
+                    wording: THREAD_BOX_WORDS,
+                    talks: false,
+                    replyScope: logDrawn ? list : undefined,
+                    takesFocus,
+                  })}
+                />
+              </AgentTabFoot>
+            </UndeliveredLines>
+          </AgentPicturesProvider>
+        </AttachmentAnnotateProvider>
       </AgentTabFrame>
     </ManagerAsksProvider>
   );

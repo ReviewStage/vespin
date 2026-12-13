@@ -41,6 +41,7 @@ import { type DraftPlace, type DraftWriter, useDraftWriter } from "../composer-d
 import type { MenuAction } from "../desktop/action-menu.js";
 import { managerThreadsQuery, useHeld } from "../live-reads.js";
 import { useTaskListCollections } from "../task-list-collections.js";
+import { AttachmentAnnotateProvider } from "./attachment-annotate.js";
 import { ComposerFocusApart, ComposerFocusCarry } from "./composer-field.js";
 import { HeldReplies } from "./held-reply.js";
 import { InboxAnswerBox } from "./inbox-answer-box.js";
@@ -395,21 +396,27 @@ function AskBox({
   );
 
   return (
-    <InboxPictures itemId={item.id} control={inbox.images}>
-      <HeldReplies inbox={inbox} item={item} readerId={readerId} />
-      <ItemReplyBox
-        inbox={inbox}
-        agents={agents}
-        readerId={readerId}
-        item={item}
-        ask={ask}
-        agent={agent}
-        skills={agents.readSkills}
-        keywords={agents.keywords}
-        replyScope={replyScope}
-        takesFocus={takesFocus}
-      />
-    </InboxPictures>
+    <AttachmentAnnotateProvider
+      value={(attachment, note) =>
+        inbox.onMessage(item, { ...EMPTY_INBOX_DRAFT, note, attachments: [attachment] })
+      }
+    >
+      <InboxPictures itemId={item.id} control={inbox.images}>
+        <HeldReplies inbox={inbox} item={item} readerId={readerId} />
+        <ItemReplyBox
+          inbox={inbox}
+          agents={agents}
+          readerId={readerId}
+          item={item}
+          ask={ask}
+          agent={agent}
+          skills={agents.readSkills}
+          keywords={agents.keywords}
+          replyScope={replyScope}
+          takesFocus={takesFocus}
+        />
+      </InboxPictures>
+    </AttachmentAnnotateProvider>
   );
 }
 

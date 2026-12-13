@@ -320,6 +320,7 @@ import { AgentRail, type RailLine } from "./agent-rail.js";
 import { SendingAgent } from "./agent-ref.js";
 import type { HeldTranscript } from "./agent-tab-card.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
+import { AttachmentAnnotateProvider, type AttachmentAnnotateSend } from "./attachment-annotate.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import { ComputerPermissionNote } from "./computer-permission-note.js";
 import { ConnectionNames, useServerName } from "./connection-names.js";
@@ -3246,113 +3247,120 @@ function AgentTabView({
 
   const stop = useSteadyDoor(onStop);
 
+  const annotateImage = useMemo<AttachmentAnnotateSend | undefined>(
+    () => (replies ? (attachment, note) => composer.sendWords(note, [attachment]) : undefined),
+    [replies, composer],
+  );
+
   return (
     <AgentTabFrame ref={tab} label={name}>
       <CallPlaceProvider owner={macOwner} route={callRoute}>
-        <AgentPicturesProvider value={pictures}>
-          <ComputerAppsProvider value={computerApps}>
-            <WholePartsProvider value={wholeParts}>
-              <MentionedServers value={mentioned}>
-                <UndeliveredLines value={marks}>
-                  <RewindProvider value={rewind}>
-                    <TurnFilesOn value={turnLines}>
-                      <ReplyDoorProvider value={replies ? replyThroughBox : undefined}>
-                        <AutomationsWanted wanted={automationLines}>
-                          <ApprovalsProvider asks={approvals.asks}>
-                            <GoalConditions value={conditions}>
-                              <MessageReactionsOn value={transcript.reactions}>
-                                <AgentTranscriptView
-                                  messages={lines}
-                                  standingCalls={transcript.calls}
-                                  brief={agent.brief}
-                                  briefSender={briefSender}
-                                  briefFor={forWhom}
-                                  origin={origin}
-                                  readerId={readerId}
-                                  agentId={agent.id}
-                                  payerSubscriptionId={transcript.payerSubscriptionId}
-                                  taskId={agent.taskId ?? undefined}
-                                  replay={replay}
-                                  delegation={{
-                                    models,
-                                    own: { model: agent.model, effort: agent.effort },
-                                    starts:
-                                      delegationStarts &&
-                                      workerStarts(delegationStarts, transcript.subagents),
-                                    onOpen: openSubagent,
-                                    onOpenTarget: openTarget,
-                                    cards,
-                                    standings: transcript.subagents,
-                                  }}
-                                  reading={transcript.reading && !firstBoot}
-                                  failed={transcript.failed}
-                                  failedWith={transcript.failedWith}
-                                  working={standing.drawsLine && !booting}
-                                  boot={bootFailed ? bootDrawn : undefined}
-                                  starting={bootFailed ? undefined : bootDrawn}
-                                  phase={standing.phase}
-                                  waitsUntil={standing.waitsUntil}
-                                  turnId={standing.turnId ?? agent.turnId}
-                                  startedAt={
-                                    !counts
-                                      ? undefined
-                                      : composer.rewinding
-                                        ? composer.rewoundAt
-                                        : (agentWorkingSince(lines) ?? startedAt)
-                                  }
-                                  ended={
-                                    transcript.pages === 0 || standing.working || booting
-                                      ? undefined
-                                      : endLineParts(
-                                          standing.status,
-                                          standing.failure,
-                                          starter,
-                                          continuable,
-                                          transcript.hostLost,
-                                          transcript.launchStopped === undefined
-                                            ? undefined
-                                            : {
-                                                step: transcript.launchStopped,
-                                                runtime: agent.runtime,
-                                                unstarted: transcript.launchUnstarted,
-                                              },
-                                          transcript.hostAsleep,
-                                        )
-                                  }
-                                  endReason={endLineReason(standing.failure, starter)}
-                                  keyProvider={keyProvider}
-                                  noticeHarness={noticeHarness}
-                                  onOpenApiKeys={
-                                    onOpenApiKeys === undefined
-                                      ? undefined
-                                      : () => onOpenApiKeys(keyProvider)
-                                  }
-                                  endPress={endPress}
-                                  endTrail={endTrail}
-                                  signIn={signIn}
-                                  onRetry={transcript.onRetry}
-                                  onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
-                                  loadingOlder={transcript.loadingOlder}
-                                  olderFailed={transcript.olderFailed}
-                                  gaps={transcript.gaps}
-                                  onGap={transcript.readGap}
-                                  fromStart={transcript.pages > 0 && !transcript.hasOlder}
-                                  overEnd={appsRoom}
-                                  bringIn={bringIn}
-                                  approvals={mode === undefined ? undefined : approvals}
-                                />
-                              </MessageReactionsOn>
-                            </GoalConditions>
-                          </ApprovalsProvider>
-                        </AutomationsWanted>
-                      </ReplyDoorProvider>
-                    </TurnFilesOn>
-                  </RewindProvider>
-                </UndeliveredLines>
-              </MentionedServers>
-            </WholePartsProvider>
-          </ComputerAppsProvider>
-        </AgentPicturesProvider>
+        <AttachmentAnnotateProvider value={annotateImage}>
+          <AgentPicturesProvider value={pictures}>
+            <ComputerAppsProvider value={computerApps}>
+              <WholePartsProvider value={wholeParts}>
+                <MentionedServers value={mentioned}>
+                  <UndeliveredLines value={marks}>
+                    <RewindProvider value={rewind}>
+                      <TurnFilesOn value={turnLines}>
+                        <ReplyDoorProvider value={replies ? replyThroughBox : undefined}>
+                          <AutomationsWanted wanted={automationLines}>
+                            <ApprovalsProvider asks={approvals.asks}>
+                              <GoalConditions value={conditions}>
+                                <MessageReactionsOn value={transcript.reactions}>
+                                  <AgentTranscriptView
+                                    messages={lines}
+                                    standingCalls={transcript.calls}
+                                    brief={agent.brief}
+                                    briefSender={briefSender}
+                                    briefFor={forWhom}
+                                    origin={origin}
+                                    readerId={readerId}
+                                    agentId={agent.id}
+                                    payerSubscriptionId={transcript.payerSubscriptionId}
+                                    taskId={agent.taskId ?? undefined}
+                                    replay={replay}
+                                    delegation={{
+                                      models,
+                                      own: { model: agent.model, effort: agent.effort },
+                                      starts:
+                                        delegationStarts &&
+                                        workerStarts(delegationStarts, transcript.subagents),
+                                      onOpen: openSubagent,
+                                      onOpenTarget: openTarget,
+                                      cards,
+                                      standings: transcript.subagents,
+                                    }}
+                                    reading={transcript.reading && !firstBoot}
+                                    failed={transcript.failed}
+                                    failedWith={transcript.failedWith}
+                                    working={standing.drawsLine && !booting}
+                                    boot={bootFailed ? bootDrawn : undefined}
+                                    starting={bootFailed ? undefined : bootDrawn}
+                                    phase={standing.phase}
+                                    waitsUntil={standing.waitsUntil}
+                                    turnId={standing.turnId ?? agent.turnId}
+                                    startedAt={
+                                      !counts
+                                        ? undefined
+                                        : composer.rewinding
+                                          ? composer.rewoundAt
+                                          : (agentWorkingSince(lines) ?? startedAt)
+                                    }
+                                    ended={
+                                      transcript.pages === 0 || standing.working || booting
+                                        ? undefined
+                                        : endLineParts(
+                                            standing.status,
+                                            standing.failure,
+                                            starter,
+                                            continuable,
+                                            transcript.hostLost,
+                                            transcript.launchStopped === undefined
+                                              ? undefined
+                                              : {
+                                                  step: transcript.launchStopped,
+                                                  runtime: agent.runtime,
+                                                  unstarted: transcript.launchUnstarted,
+                                                },
+                                            transcript.hostAsleep,
+                                          )
+                                    }
+                                    endReason={endLineReason(standing.failure, starter)}
+                                    keyProvider={keyProvider}
+                                    noticeHarness={noticeHarness}
+                                    onOpenApiKeys={
+                                      onOpenApiKeys === undefined
+                                        ? undefined
+                                        : () => onOpenApiKeys(keyProvider)
+                                    }
+                                    endPress={endPress}
+                                    endTrail={endTrail}
+                                    signIn={signIn}
+                                    onRetry={transcript.onRetry}
+                                    onOlder={transcript.hasOlder ? transcript.loadOlder : undefined}
+                                    loadingOlder={transcript.loadingOlder}
+                                    olderFailed={transcript.olderFailed}
+                                    gaps={transcript.gaps}
+                                    onGap={transcript.readGap}
+                                    fromStart={transcript.pages > 0 && !transcript.hasOlder}
+                                    overEnd={appsRoom}
+                                    bringIn={bringIn}
+                                    approvals={mode === undefined ? undefined : approvals}
+                                  />
+                                </MessageReactionsOn>
+                              </GoalConditions>
+                            </ApprovalsProvider>
+                          </AutomationsWanted>
+                        </ReplyDoorProvider>
+                      </TurnFilesOn>
+                    </RewindProvider>
+                  </UndeliveredLines>
+                </MentionedServers>
+              </WholePartsProvider>
+            </ComputerAppsProvider>
+          </AgentPicturesProvider>
+        </AttachmentAnnotateProvider>
       </CallPlaceProvider>
       <AgentTabFoot>
         <TodosDock docked={todosDocked} />

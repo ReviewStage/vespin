@@ -85,6 +85,7 @@
 @import "./components/resize-edge/resize-edge.css";
 @import "./components/resources-popover/resources-popover.css";
 @import "./components/zoom-image/zoom-image.css";
+@import "./components/image-annotator/image-annotator.css";
 @import "./components/remote-surface/remote-surface.css";
 @import "./components/agent-pointer/agent-pointer.css";
 @import "./components/working-mark/working-mark.css";

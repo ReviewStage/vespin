@@ -1,3 +1,4 @@
+import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import {
   ATTACHMENT_VIEW,
   attachmentText,
@@ -10,8 +11,10 @@ import { diagramAlt } from "@repo/features/mermaid-diagram";
 import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
 import {
+  type AnnotatedImageResult,
   AUDIO_PLAYER_PLACE,
   AudioPlayer,
+  BUTTON_VARIANT,
   Button,
   ButtonLink,
   CloseIcon,
@@ -23,10 +26,12 @@ import {
   ErrorState,
   IconButton,
   IMAGE_OPENING,
+  ImageAnnotator,
   type ImageOpening,
   type ImageZoom,
   OneLine,
   PdfPagesSkeleton,
+  STATUS_TONE,
   TEXT_ELEMENT,
   TEXT_VARIANT,
   Text,
@@ -40,7 +45,7 @@ import {
   ZoomImage,
 } from "@repo/ui";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, PencilIcon } from "@repo/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeftIcon,
@@ -64,7 +69,10 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
+import { encodeImage } from "../feedback-images.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { useToast } from "../toast.js";
+import { type AttachmentAnnotateSend, useAttachmentAnnotate } from "./attachment-annotate.js";
 import { FileTypeIcon } from "./file-type-icon.js";
 import { linkPressOf } from "./use-open-link.js";
 import { WholeFile, type WholeFileNote } from "./whole-file.js";
@@ -83,9 +91,24 @@ const VIEWER_LABEL = {
   NEXT: "Next file",
   ZOOM_OUT: "Zoom out",
   ZOOM_IN: "Zoom in",
+  ANNOTATE: "Annotate",
   DOWNLOAD: "Download file",
   CLOSE: "Close",
 } as const;
+
+const ANNOTATABLE_MEDIA_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+]);
+
+const ANNOTATE_FAILED_WORDS = "Could not prepare the annotated screenshot.";
+
+function annotatedFileName(name: string): string {
+  const stem = name.replace(/\.[^.]*$/u, "");
+
+  return `${stem === "" ? "screenshot" : stem}-annotated.png`;
+}
 
 const COPY_WHAT = {
   TEXT: "text",
@@ -205,10 +228,26 @@ function viewerGroups(input: {
   readonly media: boolean;
   readonly zoom: ImageZoom;
   readonly action: ViewerAction | undefined;
+  readonly annotatable: boolean;
+  readonly onToggleAnnotate: () => void;
   readonly copyText: (words: string, label: string) => void;
   readonly copyImage: (url: string, label: string) => void;
 }): MenuAction[][] {
-  const { file, at, count, walk, text, picture, held, media, zoom, action } = input;
+  const {
+    file,
+    at,
+    count,
+    walk,
+    text,
+    picture,
+    held,
+    media,
+    zoom,
+    action,
+    annotatable,
+    onToggleAnnotate,
+  } = input;
+
   const place = `${String(at + 1)} of ${String(count)}`;
 
   const walking: MenuAction[] =
@@ -250,6 +289,15 @@ function viewerGroups(input: {
       : []),
     ...(picture !== undefined
       ? [
+          ...(annotatable
+            ? [
+                {
+                  label: VIEWER_LABEL.ANNOTATE,
+                  icon: <PencilIcon aria-hidden="true" />,
+                  onSelect: onToggleAnnotate,
+                },
+              ]
+            : []),
           {
             label: VIEWER_LABEL.ZOOM_OUT,
             icon: <ZoomOutIcon aria-hidden="true" />,
@@ -306,14 +354,36 @@ function AttachmentBody({
   text,
   diagram,
   zoom,
+  annotating,
+  sendingAnnotation,
+  onAnnotateSend,
+  onAnnotateCancel,
 }: {
   file: FileChip;
   base64: string;
   text: string | undefined;
   diagram: DiagramShown;
   zoom: ImageZoom;
+  annotating: boolean;
+  sendingAnnotation: boolean;
+  onAnnotateSend: (result: AnnotatedImageResult) => Promise<void>;
+  onAnnotateCancel: () => void;
 }): React.JSX.Element {
   const image = attachmentView(file) === ATTACHMENT_VIEW.IMAGE;
+
+  if (image && annotating) {
+    return (
+      <div className="attachment-viewer-body min-h-0 flex-auto flex flex-col overflow-hidden bg-surface">
+        <ImageAnnotator
+          src={file.url}
+          alt={file.alt ?? file.name}
+          sending={sendingAnnotation}
+          onSend={onAnnotateSend}
+          onCancel={onAnnotateCancel}
+        />
+      </div>
+    );
+  }
 
   if (image || diagram.picture !== undefined) {
     return (
@@ -452,6 +522,7 @@ export function AttachmentViewer({
   action,
   note,
   opening = IMAGE_OPENING.FITTED,
+  onAnnotate,
 }: {
   files: readonly FileChip[];
   at: number;
@@ -460,13 +531,20 @@ export function AttachmentViewer({
   action?: ViewerAction | undefined;
   note?: React.ReactNode;
   opening?: ImageOpening;
+  onAnnotate?: AttachmentAnnotateSend | undefined;
 }): React.JSX.Element | null {
   const titleId = useId();
   const viewer = useRef<HTMLDivElement>(null);
   const phone = usePhoneRoom();
+  const toast = useToast();
   const copyText = useCopyToast();
   const copyImage = useImageCopyToast();
+  const contextAnnotate = useAttachmentAnnotate();
+  const sendAnnotation = onAnnotate ?? contextAnnotate;
+  const [annotatingKey, setAnnotatingKey] = useState<string | undefined>(undefined);
+  const [sendingAnnotation, setSendingAnnotation] = useState(false);
   const file = files[at];
+  const fileKey = `${String(at)}:${file?.url ?? ""}`;
   const base64 = file === undefined ? "" : chipBase64(file);
   const view = file === undefined ? ATTACHMENT_VIEW.OTHER : attachmentView(file);
 
@@ -490,7 +568,21 @@ export function AttachmentViewer({
   const expand = usePictureExpand(at === opened.at && file?.url === opened.url);
   const close = () => expand.close(onClose);
   const walk = (step: number) => onAt((at + step + files.length) % files.length);
-  usePageSwipe({ enabled: files.length > 1 && !zoom.zoomed, surface: viewer, onStep: walk });
+
+  const annotatable =
+    file !== undefined &&
+    sendAnnotation !== undefined &&
+    view === ATTACHMENT_VIEW.IMAGE &&
+    heldBytes(file) &&
+    ANNOTATABLE_MEDIA_TYPES.has(file.mediaType);
+
+  const annotating = annotatable && annotatingKey === fileKey;
+
+  usePageSwipe({
+    enabled: files.length > 1 && !zoom.zoomed && !annotating,
+    surface: viewer,
+    onStep: walk,
+  });
 
   if (file === undefined) return null;
   const image = picture !== undefined;
@@ -506,7 +598,52 @@ export function AttachmentViewer({
   const walking = !phone && files.length > 1;
   const hug = !phone && video;
 
+  const toggleAnnotate = () => setAnnotatingKey((was) => (was === fileKey ? undefined : fileKey));
+
+  const handleAnnotateSend = async (result: AnnotatedImageResult) => {
+    if (sendAnnotation === undefined) return;
+    setSendingAnnotation(true);
+
+    try {
+      const annotatedFile = new File([result.blob], annotatedFileName(file.name), {
+        type: "image/png",
+      });
+
+      const encoded = await encodeImage(annotatedFile, AGENT_BOUNDS.MAX_IMAGE_BYTES);
+
+      if ("unreadable" in encoded) {
+        toast({
+          replayUnmasked: true,
+          words: encoded.unreadable ?? ANNOTATE_FAILED_WORDS,
+          tone: STATUS_TONE.DANGER,
+          failure: {
+            surface: FAILURE_SURFACE.ATTACHMENT_READ,
+            cause: encoded.unreadable ?? FAILURE_CONDITION.REFUSED,
+            refused: true,
+          },
+        });
+
+        return;
+      }
+
+      sendAnnotation(
+        {
+          name: encoded.image.name,
+          mediaType: encoded.image.mediaType,
+          data: encoded.image.base64,
+        },
+        result.note,
+      );
+      setAnnotatingKey(undefined);
+      close();
+    } finally {
+      setSendingAnnotation(false);
+    }
+  };
+
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (annotating) return;
+
     if (image && zoom.keyDown(event)) {
       event.preventDefault();
 
@@ -602,6 +739,8 @@ export function AttachmentViewer({
                           media,
                           zoom,
                           action,
+                          annotatable,
+                          onToggleAnnotate: toggleAnnotate,
                           copyText,
                           copyImage,
                         })
@@ -632,19 +771,33 @@ export function AttachmentViewer({
                   {words === undefined ? null : <CopyTextButton text={words} />}
                   {picture === undefined ? null : (
                     <>
+                      {annotatable ? (
+                        <Button
+                          variant={annotating ? BUTTON_VARIANT.SUBTLE : BUTTON_VARIANT.QUIET}
+                          icon={<PencilIcon aria-hidden="true" />}
+                          aria-pressed={annotating}
+                          onClick={toggleAnnotate}
+                        >
+                          {VIEWER_LABEL.ANNOTATE}
+                        </Button>
+                      ) : null}
                       {held ? <CopyImageButton url={picture} /> : null}
-                      <HeaderButton
-                        label={VIEWER_LABEL.ZOOM_OUT}
-                        chord={ZOOM_CHORD.OUT}
-                        onClick={() => zoom.step(-1)}
-                        icon={<ZoomOutIcon aria-hidden="true" />}
-                      />
-                      <HeaderButton
-                        label={VIEWER_LABEL.ZOOM_IN}
-                        chord={ZOOM_CHORD.IN}
-                        onClick={() => zoom.step(1)}
-                        icon={<ZoomInIcon aria-hidden="true" />}
-                      />
+                      {annotating ? null : (
+                        <>
+                          <HeaderButton
+                            label={VIEWER_LABEL.ZOOM_OUT}
+                            chord={ZOOM_CHORD.OUT}
+                            onClick={() => zoom.step(-1)}
+                            icon={<ZoomOutIcon aria-hidden="true" />}
+                          />
+                          <HeaderButton
+                            label={VIEWER_LABEL.ZOOM_IN}
+                            chord={ZOOM_CHORD.IN}
+                            onClick={() => zoom.step(1)}
+                            icon={<ZoomInIcon aria-hidden="true" />}
+                          />
+                        </>
+                      )}
                     </>
                   )}
                   {action === undefined || !media ? null : action.address === undefined ? (
@@ -676,6 +829,10 @@ export function AttachmentViewer({
                 text={text}
                 diagram={diagram}
                 zoom={zoom}
+                annotating={annotating}
+                sendingAnnotation={sendingAnnotation}
+                onAnnotateSend={handleAnnotateSend}
+                onAnnotateCancel={() => setAnnotatingKey(undefined)}
               />
             </DialogCard>
           </div>

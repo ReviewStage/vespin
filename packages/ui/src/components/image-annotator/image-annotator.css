@@ -1,0 +1,174 @@
+@layer components {
+  .ui-image-annotator {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .ui-image-annotator-canvas {
+    flex: 1 1 auto;
+    min-height: 0;
+    container-type: size;
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    overflow: hidden;
+    padding: var(--ui-space-16);
+    background: var(--ui-color-surface);
+  }
+
+  .ui-image-annotator-stage {
+    position: relative;
+    display: block;
+    width: min(
+      100cqw,
+      100cqh *
+      var(--ui-annotator-natural-width, 16) /
+      var(--ui-annotator-natural-height, 10),
+      var(--ui-annotator-natural-width, 1600) *
+      1px
+    );
+    max-height: 100%;
+    border-color: var(--ui-color-accent);
+    color: var(--ui-color-on-accent);
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .ui-image-annotator-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .ui-image-annotator-box {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--ui-color-accent);
+    border-radius: var(--ui-radius-6);
+    background: color-mix(in srgb, var(--ui-color-accent) 10%, transparent);
+    box-shadow: 0 0 0 1px var(--ui-color-on-accent);
+    cursor: move;
+  }
+
+  .ui-image-annotator-box[data-selected="true"] {
+    background: color-mix(in srgb, var(--ui-color-accent) 16%, transparent);
+    box-shadow:
+      0 0 0 2px var(--ui-color-on-accent),
+      0 0 0 3px var(--ui-color-accent);
+  }
+
+  .ui-image-annotator-draft {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px dashed var(--ui-color-accent);
+    border-radius: var(--ui-radius-6);
+    background: color-mix(in srgb, var(--ui-color-accent) 12%, transparent);
+    box-shadow: 0 0 0 1px var(--ui-color-on-accent);
+    pointer-events: none;
+  }
+
+  .ui-image-annotator-badge {
+    position: absolute;
+    top: calc(var(--ui-space-8) * -1);
+    left: calc(var(--ui-space-8) * -1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--ui-space-20);
+    height: var(--ui-space-20);
+    padding: 0 var(--ui-space-4);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-accent);
+    color: var(--ui-color-on-accent);
+    box-shadow: 0 0 0 1px var(--ui-color-on-accent);
+    font-size: var(--ui-type-tag-size);
+    line-height: var(--ui-type-tag-leading);
+    font-weight: var(--ui-type-tag-weight);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  .ui-image-annotator-handle {
+    position: absolute;
+    width: var(--ui-space-12);
+    height: var(--ui-space-12);
+    padding: 0;
+    border: 2px solid var(--ui-color-on-accent);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-accent);
+    transform: translate(-50%, -50%);
+  }
+
+  .ui-image-annotator-handle[data-corner="nw"] {
+    top: 0;
+    left: 0;
+    cursor: nwse-resize;
+  }
+
+  .ui-image-annotator-handle[data-corner="ne"] {
+    top: 0;
+    left: 100%;
+    cursor: nesw-resize;
+  }
+
+  .ui-image-annotator-handle[data-corner="sw"] {
+    top: 100%;
+    left: 0;
+    cursor: nesw-resize;
+  }
+
+  .ui-image-annotator-handle[data-corner="se"] {
+    top: 100%;
+    left: 100%;
+    cursor: nwse-resize;
+  }
+
+  .ui-image-annotator-remove {
+    position: absolute;
+    top: calc(var(--ui-space-24) * -1);
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--ui-space-20);
+    height: var(--ui-space-20);
+    padding: 0;
+    border: 1px solid var(--ui-color-on-accent);
+    border-radius: var(--ui-radius-full);
+    background: var(--ui-color-danger);
+    color: var(--ui-color-on-danger);
+    cursor: var(--ui-cursor-press);
+  }
+
+  .ui-image-annotator-bar {
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--ui-control-gap);
+    border-top: 1px solid var(--ui-color-border);
+    background: var(--ui-color-overlay);
+    padding: var(--ui-space-8) var(--ui-list-inset);
+  }
+
+  .ui-image-annotator-field {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ui-image-annotator-meta {
+    display: flex;
+    align-items: center;
+    min-height: var(--ui-control-height);
+    gap: var(--ui-tight-gap);
+    flex: none;
+  }
+}
