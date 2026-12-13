@@ -173,6 +173,8 @@ can't run VMs, the agent runs in a folder as before, and Vespin says why.
 [#14206](https://github.com/ReviewStage/vespin/pull/14206),
 [#14212](https://github.com/ReviewStage/vespin/pull/14212)
 
+![Two machine cards on Settings › Workspace machines: a MacBook Pro running two acme agents in their own VMs, at 46% CPU and 58% memory, and fra-01, a Linux server running one](apps/web/public/changelog/0.61.0/agents-run-in-their-own-vm.png)
+
 ### Your own LLM gateway
 
 Anthropic and OpenAI API keys in Settings › Agents now take an optional custom
@@ -183,6 +185,8 @@ proxy, in the cloud and on your own machines.
 [#14219](https://github.com/ReviewStage/vespin/pull/14219),
 [#14220](https://github.com/ReviewStage/vespin/pull/14220),
 [#14230](https://github.com/ReviewStage/vespin/pull/14230)
+
+![Claude's API key card in Settings › Agents, its Custom base URL set to https://llm.acme.dev/anthropic and its Auth token masked](apps/web/public/changelog/0.61.0/your-own-llm-gateway.png)
 
 ### Setup cards in chat
 
@@ -199,6 +203,8 @@ it matters.
 [#14308](https://github.com/ReviewStage/vespin/pull/14308),
 [#14318](https://github.com/ReviewStage/vespin/pull/14318),
 [#14312](https://github.com/ReviewStage/vespin/pull/14312)
+
+![Dean Stratakos asks the Chief of Staff to put Thursday's release review on everyone's calendar, and its reply asks for Google Calendar with a Connect Google Calendar card right in the chat](apps/web/public/changelog/0.61.0/setup-cards-in-chat.png)
 
 ### Improvements
 
