@@ -45,6 +45,7 @@ import { sandboxNamespaceRecordTable } from "../schemas/sandbox-namespace-record
 import { conversations } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import {
+  recordSessionInstanceDeleted,
   recordSessionSnapshotTaken,
   type SandboxHome,
   type SessionSnapshotTake,
@@ -815,8 +816,19 @@ export function recordAgentSandboxPutAway(
   );
 }
 
-export function recordAgentSandboxDeleted(sandboxName: string): SandboxUseEffect<void> {
-  return clearDeletePending({ sandboxName });
+export function recordAgentSandboxDeleted(
+  home: SandboxHome,
+  sandboxName: string,
+  at: Date,
+): SandboxUseEffect<void> {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(
+      Effect.andThen(
+        clearDeletePending({ sandboxName }),
+        recordSessionInstanceDeleted(home, sandboxName, at),
+      ),
+    ),
+  );
 }
 
 export function deletePendingAgentSandboxes(

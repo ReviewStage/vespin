@@ -33,6 +33,7 @@ const SessionSandboxSchema = Schema.Struct({
   provider: Schema.String,
   namespace: Schema.String,
   instanceId: Schema.String,
+  instanceDeletedAt: Schema.NullOr(Schema.Date),
   snapshotId: Schema.NullOr(Schema.String),
   snapshotAt: Schema.NullOr(Schema.Date),
   snapshotExpiresAt: Schema.NullOr(Schema.Date),
@@ -86,12 +87,15 @@ const SESSION_SANDBOX_COLUMNS = {
   provider: agentSessionSandboxTable.provider,
   namespace: agentSessionSandboxTable.namespace,
   instanceId: agentSessionSandboxTable.instanceId,
+  instanceDeletedAt: agentSessionSandboxTable.instanceDeletedAt,
   snapshotId: agentSessionSandboxTable.snapshotId,
   snapshotAt: agentSessionSandboxTable.snapshotAt,
   snapshotExpiresAt: agentSessionSandboxTable.snapshotExpiresAt,
 };
 
 const NOT_TAKING = { takingSince: null, takingSource: null, takingSnapshotId: null } as const;
+
+const INSTANCE_STANDING = { instanceDeletedAt: null } as const;
 
 const RecordSchema = Schema.Struct({
   sessionId: Schema.String,
@@ -209,6 +213,7 @@ const upsertSessionSandbox = SqlSchema.void({
             provider: record.provider,
             namespace: record.namespace,
             instanceId: record.instanceId,
+            ...INSTANCE_STANDING,
             snapshotId: null,
             snapshotAt: null,
             ...NOT_TAKING,
@@ -229,7 +234,7 @@ const moveSessionSandbox = SqlSchema.void({
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ instanceId, recordedAt, ...NOT_TAKING })
+        .set({ instanceId, recordedAt, ...NOT_TAKING, ...INSTANCE_STANDING })
         .where(eq(agentSessionSandboxTable.sessionId, sessionId)),
     ),
 });
@@ -300,7 +305,7 @@ const updateSessionSnapshot = SqlSchema.findAll({
     Database.use((db) =>
       db
         .update(agentSessionSandboxTable)
-        .set({ snapshotId, snapshotAt: at, snapshotExpiresAt: expiresAt })
+        .set({ snapshotId, snapshotAt: at, snapshotExpiresAt: expiresAt, ...INSTANCE_STANDING })
         .where(
           and(
             eq(agentSessionSandboxTable.sessionId, sessionId),
@@ -308,6 +313,29 @@ const updateSessionSnapshot = SqlSchema.findAll({
           ),
         )
         .returning({ sessionId: agentSessionSandboxTable.sessionId }),
+    ),
+});
+
+const markInstanceDeleted = SqlSchema.void({
+  Request: Schema.Struct({
+    provider: Schema.String,
+    namespace: Schema.String,
+    instanceId: Schema.String,
+    at: Schema.Date,
+  }),
+  execute: ({ provider, namespace, instanceId, at }) =>
+    Database.use((db) =>
+      db
+        .update(agentSessionSandboxTable)
+        .set({ instanceDeletedAt: at })
+        .where(
+          and(
+            eq(agentSessionSandboxTable.provider, provider),
+            eq(agentSessionSandboxTable.namespace, namespace),
+            eq(agentSessionSandboxTable.instanceId, instanceId),
+            isNotNull(agentSessionSandboxTable.snapshotId),
+          ),
+        ),
     ),
 });
 
@@ -716,6 +744,7 @@ export function adoptedSessionSandbox(
       Option.getOrElse(stored, () => ({
         ...instance,
         agentId: ask.agentId,
+        ...INSTANCE_STANDING,
         snapshotId: null,
         snapshotAt: null,
         snapshotExpiresAt: null,
@@ -845,6 +874,14 @@ export function takingSessionSandboxes(
   limit: number,
 ): SessionSandboxEffect<readonly TakingSessionSandbox[]> {
   return findTaking({ ...home, since, limit });
+}
+
+export function recordSessionInstanceDeleted(
+  home: SandboxHome,
+  instanceId: string,
+  at: Date,
+): SessionSandboxEffect<void> {
+  return markInstanceDeleted({ ...home, instanceId, at });
 }
 
 export function forgetSessionSnapshot(

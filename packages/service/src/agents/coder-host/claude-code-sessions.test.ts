@@ -53,7 +53,13 @@ import { conversations, messages, turns } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, startTask } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_FAILURE, AGENT_MACHINE, AGENT_PAYER, DEVICE_LEASE } from "@repo/features/agent-wire";
+import {
+  AGENT_FAILURE,
+  AGENT_KIND,
+  AGENT_MACHINE,
+  AGENT_PAYER,
+  DEVICE_LEASE,
+} from "@repo/features/agent-wire";
 import {
   DEVICE_AGENT_LINE_KIND,
   DEVICE_CAPABILITY,
@@ -77,6 +83,7 @@ import {
   sandboxRegistry,
 } from "@repo/sandbox";
 import {
+  MEMORY_CALL,
   MEMORY_PROVIDER,
   MEMORY_SNAPSHOT_STATUS,
   memorySandbox,
@@ -116,6 +123,7 @@ import { endedAt } from "../../testing/agent-turns.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
+  type FakeGitHub,
   GITHUB_APP_WITH_TOKENS,
   GITHUB_FIXTURE_INSTALLATION_TOKEN,
   githubReaching,
@@ -187,6 +195,8 @@ import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 import { readNativeTurnHanded } from "./turn-message.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
+
+const INSTALLATION_READ = /^\/app\/installations\/\d+$/;
 
 const HOST_IMAGE = `ghcr.io/reviewstage/agent-image@sha256:${"ab".repeat(32)}`;
 
@@ -493,6 +503,7 @@ const repositoryAgent = (
   ) => Effect.Effect<unknown, unknown, DatabaseServices> = savePlan,
   builds: Layer.Layer<never> = Layer.empty,
   sandboxes: Layer.Layer<Sandbox | SandboxRegistry> = api.sandboxLayer,
+  github: FakeGitHub = githubReaching([installation]),
 ) =>
   Effect.gen(function* () {
     const userId = `user-${randomUUID()}`;
@@ -527,8 +538,6 @@ const repositoryAgent = (
     });
 
     const agent = Option.getOrThrow(started).agent;
-
-    const github = githubReaching([installation]);
 
     const created: SandboxCreate[] = [];
     const context = yield* Effect.context<DatabaseServices>();
@@ -2325,6 +2334,62 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
             relayInstallation(),
           ),
           { handed: [ON_LOOPBACK.url, ON_LOOPBACK.token] },
+        );
+      }),
+  );
+
+  it.effect(
+    "a Manager whose sandbox cannot be created leaves no workspace GitHub token being minted",
+    () =>
+      Effect.gen(function* () {
+        const asked = Promise.withResolvers<void>();
+        const released = Promise.withResolvers<void>();
+
+        const github = githubReaching([relayInstallation()], undefined, {}, async (sent) => {
+          if (!INSTALLATION_READ.test(new URL(sent.url).pathname)) return undefined;
+          asked.resolve();
+          await released.promise;
+
+          return undefined;
+        });
+
+        const refusing = memorySandbox({
+          creating: () => asked.promise,
+          refuse: (call) =>
+            call === MEMORY_CALL.CREATE
+              ? { status: 403, message: "the create was refused" }
+              : undefined,
+        });
+
+        const { agent, sessions } = yield* repositoryAgent(
+          runnerSandboxApi(),
+          relayInstallation(),
+          false,
+          savePlan,
+          Layer.empty,
+          refusing.layer,
+          github,
+        );
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({ kind: AGENT_KIND.MANAGER, repository: null })
+            .where(eq(agentTable.id, agent.id)),
+        );
+
+        yield* Effect.exit(deliveredOpen(sessions, yield* writtenLine(agent, "Triage the inbox.")));
+
+        const minting = github.sent.filter((sent) =>
+          INSTALLATION_READ.test(new URL(sent.url).pathname),
+        );
+
+        released.resolve();
+
+        assert.ok(minting.length > 0);
+        assert.deepEqual(
+          minting.map((sent) => sent.signal?.aborted),
+          minting.map(() => true),
         );
       }),
   );
