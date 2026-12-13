@@ -126,6 +126,7 @@ function openedOver(
     files: entry.files,
     commands: entry.commands,
     putAway: entry.putAway,
+    portAuth: entry.declared.portAuth,
   });
 }
 
