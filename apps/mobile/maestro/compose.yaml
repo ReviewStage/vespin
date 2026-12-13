@@ -57,7 +57,7 @@ env:
 - assertVisible: "Photo Library"
 - assertVisible: "Choose Files"
 - assertNotVisible: "MCP servers"
-- assertNotVisible: "Runs on"
+- assertNotVisible: "Machine"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: compose-add-menu
@@ -68,7 +68,7 @@ env:
 - tapOn:
     id: "agent-title-menu"
 - assertVisible: "MCP servers"
-- assertVisible: "Runs on"
+- assertVisible: "Machine"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: agent-title-menu

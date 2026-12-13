@@ -826,12 +826,26 @@ export function useAttachedPictures(
     },
     putBack: (carried) => {
       let number = 0;
+      const used = new Set<string>();
 
       const next = [...carried, ...held.current].map((picture) => {
-        if (!isPictureName(picture.file.name)) return picture;
-        number += 1;
+        if (isPictureName(picture.file.name)) {
+          number += 1;
+          const nextName = pictureName(number);
+          used.add(nextName);
 
-        return { ...picture, file: { ...picture.file, name: pictureName(number) } };
+          return { ...picture, file: { ...picture.file, name: nextName } };
+        }
+
+        const nextName = used.has(picture.file.name)
+          ? uniqueAttachmentName(picture.file.name, used)
+          : picture.file.name;
+
+        used.add(nextName);
+
+        return nextName === picture.file.name
+          ? picture
+          : { ...picture, file: { ...picture.file, name: nextName } };
       });
 
       held.current = next;

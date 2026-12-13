@@ -62,7 +62,7 @@ import { AgentTile, MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./mar
 import type { MenuLead } from "./row-menu-model.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE } from "./tokens/space.js";
+import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const BAR_ITEM_MENU = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
@@ -290,6 +290,11 @@ export type StackTitleFace = {
   readonly working: boolean;
 };
 
+const TITLE_MENU_HOST = {
+  minWidth: LAYOUT_SIZE.TITLE_MENU.WIDTH,
+  minHeight: LAYOUT_SIZE.TITLE_MENU.HEIGHT,
+} as const;
+
 export function StackTitleMenu({
   title,
   menu,
@@ -315,7 +320,7 @@ export function StackTitleMenu({
 
   if (menu === undefined) {
     return (
-      <Host matchContents>
+      <Host matchContents style={TITLE_MENU_HOST}>
         <HStack spacing={GLYPH_GAP.REGULAR} modifiers={[foregroundStyle(colors.TEXT)]}>
           {lead}
           {words}
@@ -325,7 +330,7 @@ export function StackTitleMenu({
   }
 
   return (
-    <Host matchContents>
+    <Host matchContents style={TITLE_MENU_HOST}>
       <Menu
         label={
           <HStack spacing={GLYPH_GAP.REGULAR}>
