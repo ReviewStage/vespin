@@ -826,7 +826,9 @@ function failedStatus(failure: { readonly _tag: string }): number {
       : FAILED_STATUS.REFUSED;
   }
 
-  if (failure instanceof AgentImageMissing) return FAILED_STATUS.REFUSED;
+  if (failure instanceof AgentImageMissing || isRefusedForGood(failure)) {
+    return FAILED_STATUS.REFUSED;
+  }
 
   return FAILED_STATUS.UNAVAILABLE;
 }
@@ -853,6 +855,8 @@ function failureWords(failure: { readonly _tag: string }): string {
 
 function namedOutcome(failure: { readonly _tag: string }): boolean {
   if (failure instanceof CheckoutRefused) return failure.reason === CODER_REFUSAL.NOT_REACHABLE;
+
+  if (isRefusedForGood(failure)) return true;
 
   return (
     failure instanceof LaunchRefused &&
