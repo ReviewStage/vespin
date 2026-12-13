@@ -3,7 +3,8 @@ import { readerZone } from "@repo/features/date-mention";
 import type { Pill } from "@repo/features/pill-words";
 import type { ChipMarkOf } from "./chip-mark-model.js";
 import type { NativePill, NativeWord } from "./pill-field-native.js";
-import { pillLook } from "./pill-look.js";
+import { nativePillLook } from "./pill-look.js";
+import type { StatusTone } from "./tokens/status-tone.js";
 
 export interface CaretAtWord extends AtWord {
   readonly start: number;
@@ -37,10 +38,17 @@ export function toldWord(word: CaretAtWord | undefined): NativeWord | undefined 
   return word === undefined ? undefined : { start: word.start, text: word.text };
 }
 
-export function drawnPill(pill: Pill, repository: string | null, markOf?: ChipMarkOf): NativePill {
+export function drawnPill(
+  pill: Pill,
+  repository: string | null,
+  tone: (tone: StatusTone) => string,
+  dark: boolean,
+  markOf?: ChipMarkOf,
+  thumbnail?: string | undefined,
+): NativePill {
   const reading = { repository, now: Date.now(), zone: readerZone() };
 
-  return { markdown: pill.markdown, ...pillLook(pill, reading, markOf) };
+  return nativePillLook(pill, reading, tone, dark, markOf, undefined, thumbnail);
 }
 
 export function sameAtWord(one: CaretAtWord | undefined, other: CaretAtWord | undefined): boolean {

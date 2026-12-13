@@ -173,6 +173,12 @@ struct PillRecord: Record {
   @Field var emojiFill: UIColor? = nil
   @Field var emojiFillDark: UIColor? = nil
   @Field var emojiEdge: UIColor? = nil
+  @Field var faceLetter: String? = nil
+  @Field var faceHue: UIColor? = nil
+  @Field var faceHueDark: UIColor? = nil
+  @Field var faceInk: UIColor? = nil
+  @Field var facePicture: String? = nil
+  @Field var faceRound: Bool? = nil
   @Field var tint: UIColor? = nil
 }
 
@@ -231,6 +237,7 @@ struct Pill: Equatable {
   let thumbnail: String?
   let tint: UIColor?
   let emoji: EmojiFace?
+  let face: LetterFace?
 
   struct EmojiFace: Equatable {
     let emoji: String
@@ -239,13 +246,32 @@ struct Pill: Equatable {
     let edge: UIColor?
   }
 
-  init(markdown: String, words: String, glyph: String, heard: String, thumbnail: String? = nil, emoji: EmojiFace? = nil, tint: UIColor? = nil) {
+  struct LetterFace: Equatable {
+    let letter: String
+    let hue: UIColor
+    let hueDark: UIColor
+    let ink: UIColor
+    let picture: String?
+    let round: Bool
+  }
+
+  init(
+    markdown: String,
+    words: String,
+    glyph: String,
+    heard: String,
+    thumbnail: String? = nil,
+    emoji: EmojiFace? = nil,
+    face: LetterFace? = nil,
+    tint: UIColor? = nil
+  ) {
     self.markdown = markdown
     self.words = words
     self.glyph = glyph
     self.heard = heard
     self.thumbnail = thumbnail
     self.emoji = emoji
+    self.face = face
     self.tint = tint
   }
 
@@ -259,6 +285,18 @@ struct Pill: Equatable {
       self.emoji = EmojiFace(emoji: emoji, fill: fill, fillDark: record.emojiFillDark ?? fill, edge: record.emojiEdge)
     } else {
       self.emoji = nil
+    }
+    if let letter = record.faceLetter, !letter.isEmpty, let hue = record.faceHue {
+      self.face = LetterFace(
+        letter: letter,
+        hue: hue,
+        hueDark: record.faceHueDark ?? hue,
+        ink: record.faceInk ?? .white,
+        picture: record.facePicture,
+        round: record.faceRound ?? true
+      )
+    } else {
+      self.face = nil
     }
     tint = record.tint
   }
@@ -427,7 +465,19 @@ private let thumbnailCorner: CGFloat = 4
 
 private let emojiFaceScale: CGFloat = 0.62
 
+private let faceLetterScale: CGFloat = 0.56
+
 private let emojiFaceEdgeWidth: CGFloat = 0.5
+
+func dataURIImage(_ address: String) -> UIImage? {
+  guard address.hasPrefix("data:image/"),
+    let comma = address.firstIndex(of: ","),
+    address[..<comma].contains(";base64")
+  else { return nil }
+  let encoded = String(address[address.index(after: comma)...])
+  guard let data = Data(base64Encoded: encoded) else { return nil }
+  return UIImage(data: data)
+}
 
 final class PillView: UIView {
   private let glyph = UIImageView()
@@ -461,6 +511,7 @@ final class PillView: UIView {
     addSubview(label)
     showThumbnail()
     showEmojiFace()
+    showLetterFace()
 
     if isUserInteractionEnabled {
       addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(pressed)))
@@ -473,10 +524,16 @@ final class PillView: UIView {
   }
 
   private func showThumbnail() {
-    guard let address = pill.thumbnail, let url = URL(string: address) else { return }
+    guard let address = pill.thumbnail else { return }
     glyph.layer.cornerRadius = thumbnailCorner
     glyph.layer.cornerCurve = .continuous
     glyph.clipsToBounds = true
+    if let decoded = dataURIImage(address) {
+      glyph.image = decoded
+      glyph.contentMode = .scaleAspectFit
+      return
+    }
+    guard let url = URL(string: address) else { return }
     let side = (ceil(pillFont().pointSize) + PillSpace.rise * 2) * UITraitCollection.current.displayScale
 
     glyph.sd_setImage(
@@ -505,6 +562,42 @@ final class PillView: UIView {
     edgeEmojiFace()
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PillView, _: UITraitCollection) in
       view.edgeEmojiFace()
+    }
+  }
+
+  private func showLetterFace() {
+    guard pill.emoji == nil, let letterFace = pill.face else { return }
+    face.text = letterFace.letter
+    face.textAlignment = .center
+    face.textColor = letterFace.ink
+    face.backgroundColor = UIColor { traits in
+      traits.userInterfaceStyle == .dark ? letterFace.hueDark : letterFace.hue
+    }
+    face.layer.cornerCurve = .continuous
+    face.clipsToBounds = true
+    insertSubview(face, belowSubview: glyph)
+    glyph.isHidden = true
+    guard let address = letterFace.picture else { return }
+    glyph.layer.cornerCurve = .continuous
+    glyph.clipsToBounds = true
+    glyph.contentMode = .scaleAspectFill
+    if let decoded = dataURIImage(address) {
+      glyph.image = decoded
+      glyph.isHidden = false
+      return
+    }
+    guard let url = URL(string: address) else { return }
+    let side = (ceil(pillFont().pointSize) + PillSpace.rise * 2) * UITraitCollection.current.displayScale
+    glyph.sd_setImage(
+      with: url,
+      placeholderImage: nil,
+      options: [],
+      context: [.imageThumbnailPixelSize: CGSize(width: side, height: side)],
+      progress: nil
+    ) { [weak self] image, _, _, _ in
+      guard let self, image != nil else { return }
+      self.glyph.isHidden = false
+      self.setNeedsLayout()
     }
   }
 
@@ -539,14 +632,21 @@ final class PillView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     let glyphSide = ceil(label.font.pointSize)
+    let square = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
     glyph.frame =
-      pill.thumbnail == nil
+      pill.thumbnail == nil && pill.face == nil
       ? CGRect(x: PillSpace.leading, y: 0, width: glyphSide, height: bounds.height)
-      : CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+      : square
     if pill.emoji != nil {
-      face.frame = CGRect(x: PillSpace.leading, y: (bounds.height - glyphSide) / 2, width: glyphSide, height: glyphSide)
+      face.frame = square
       face.layer.cornerRadius = glyphSide / 2
       face.font = UIFont.systemFont(ofSize: glyphSide * emojiFaceScale)
+    } else if let letterFace = pill.face {
+      let radius = letterFace.round ? glyphSide / 2 : thumbnailCorner
+      face.frame = square
+      face.layer.cornerRadius = radius
+      face.font = UIFont.systemFont(ofSize: glyphSide * faceLetterScale, weight: .semibold)
+      glyph.layer.cornerRadius = radius
     }
     let wordsStart = glyph.frame.maxX + PillSpace.gap
     label.frame = CGRect(
@@ -1066,7 +1166,7 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   }
 
   private static let atWord = try? NSRegularExpression(
-    pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,5})?)$"
+    pattern: "(^|\\s)@((?:[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){0,4} ?|[^\\s@\\[\\]()]+(?: [^\\s@\\[\\]()]+){5})?)$"
   )
 
   private static let slashWord = try? NSRegularExpression(pattern: "(^|\\s)/([A-Za-z0-9-]*)$")
@@ -1084,8 +1184,13 @@ final class PillFieldView: ExpoView, UITextViewDelegate {
   private func activeWord(_ before: String) -> OfferWord? {
     let slash = slashWord(before)
     if let query = wordQuery(Self.atWord, sigil: "@", in: before) {
-      if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
-      return OfferWord(sigil: OfferSigil.mention, query: query)
+      let string = textView.textStorage.string as NSString
+      let caret = min(textView.selectedRange.location, string.length)
+      let mark = max(caret - (query as NSString).length - 1, 0)
+      if !insideFence(string.substring(to: mark)) {
+        if let slash, query.contains(" "), offerNewest?.sigil == OfferSigil.skill { return slash }
+        return OfferWord(sigil: OfferSigil.mention, query: query)
+      }
     }
     return slash
   }
