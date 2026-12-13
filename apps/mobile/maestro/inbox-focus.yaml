@@ -20,32 +20,28 @@ env:
     timeout: 5000
 - assertVisible: "1 of [0-9]+"
 - assertVisible: ".*withdrawing one deletes it.*"
-- assertNotVisible:
-    text: "Undo"
-    above:
-      id: "focus-deck"
+- runFlow:
+    file: subflows/focus-undo.yaml
+    env:
+      STATE: gone
 - takeScreenshot: inbox-focus
 - tapOn: "Skip"
-- extendedWaitUntil:
-    visible:
-      text: "Undo"
-      above:
-        id: "focus-deck"
-    timeout: 10000
+- runFlow:
+    file: subflows/focus-undo.yaml
+    env:
+      STATE: shown
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "2 of [0-9]+"
 - takeScreenshot: inbox-focus-skipped
-- tapOn:
-    text: "Undo"
-    above:
-      id: "focus-deck"
-- extendedWaitUntil:
-    notVisible:
-      text: "Undo"
-      above:
-        id: "focus-deck"
-    timeout: 10000
+- runFlow:
+    file: subflows/focus-undo.yaml
+    env:
+      STATE: tap
+- runFlow:
+    file: subflows/focus-undo.yaml
+    env:
+      STATE: gone
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "1 of [0-9]+"
@@ -54,12 +50,10 @@ env:
 - swipe:
     start: 70%, 45%
     end: 5%, 45%
-- extendedWaitUntil:
-    visible:
-      text: "Undo"
-      above:
-        id: "focus-deck"
-    timeout: 10000
+- runFlow:
+    file: subflows/focus-undo.yaml
+    env:
+      STATE: shown
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "2 of [0-9]+"
@@ -74,12 +68,10 @@ env:
     timeout: 5000
 - assertVisible:
     id: "focus-card"
-- extendedWaitUntil:
-    notVisible:
-      text: "Undo"
-      above:
-        id: "focus-deck"
-    timeout: 10000
+- runFlow:
+    file: subflows/focus-undo.yaml
+    env:
+      STATE: gone
 - takeScreenshot: inbox-focus-done
 - repeat:
     times: 30

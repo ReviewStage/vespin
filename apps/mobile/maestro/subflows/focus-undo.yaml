@@ -1,0 +1,60 @@
+appId: dev.vespin.ios
+env:
+  SIDE_RAIL: ${SIDE_RAIL || 'false'}
+---
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true' && STATE == 'shown'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Undo"
+            above:
+              id: "focus-deck"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true' && STATE == 'shown'}
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Undo"
+            rightOf:
+              id: "focus-deck"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true' && STATE == 'gone'}
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            text: "Undo"
+            above:
+              id: "focus-deck"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true' && STATE == 'gone'}
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            text: "Undo"
+            rightOf:
+              id: "focus-deck"
+          timeout: 10000
+- runFlow:
+    when:
+      true: ${SIDE_RAIL != 'true' && STATE == 'tap'}
+    commands:
+      - tapOn:
+          text: "Undo"
+          above:
+            id: "focus-deck"
+- runFlow:
+    when:
+      true: ${SIDE_RAIL == 'true' && STATE == 'tap'}
+    commands:
+      - tapOn:
+          text: "Undo"
+          rightOf:
+            id: "focus-deck"
