@@ -21,11 +21,11 @@ env:
           id: "agents-tab"
           text: "Home.*"
       - assertVisible:
+          id: "home-tile-catch-up"
+      - assertVisible:
           id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
-      - assertVisible:
-          id: "home-tile-tasks"
       - assertNotVisible: "Pinned(, [0-9]+)?"
       - assertNotVisible: "Managers(, [0-9]+)?"
       - waitForAnimationToEnd

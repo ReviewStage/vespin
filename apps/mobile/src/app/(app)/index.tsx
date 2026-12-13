@@ -1,5 +1,6 @@
 import {
   IOS_AGENTS_ROUTE,
+  IOS_CATCH_UP_ROUTE,
   IOS_TAB,
   iosAgentRoute,
   iosPullRequestRoute,
@@ -24,8 +25,6 @@ const SHARE_PAGE_ROUTE = "/share-page";
 
 const SWIPE_CARD_ROUTE = "/swipe-card";
 
-const CATCH_UP_ROUTE = "/inbox/catch-up";
-
 const HOME_ROUTE = APP_SIDEBAR
   ? iosRouteOnTab(SPLIT_TAB.TASKS, IOS_TAB.TASKS)
   : iosRouteOnTab(IOS_AGENTS_ROUTE, IOS_TAB.AGENTS);
@@ -37,7 +36,7 @@ function launchedHref(): string | undefined {
 
   if (launchSwipeCard()) return SWIPE_CARD_ROUTE;
 
-  if (launchCatchUp()) return iosRouteOnTab(CATCH_UP_ROUTE, undefined);
+  if (launchCatchUp()) return iosRouteOnTab(IOS_CATCH_UP_ROUTE, undefined);
   const agent = launchAgent();
 
   if (agent === undefined) return undefined;

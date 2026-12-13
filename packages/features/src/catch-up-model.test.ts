@@ -6,6 +6,7 @@ import {
   catchUpDraft,
   catchUpLeave,
   catchUpNewFrom,
+  catchUpOnWords,
   catchUpRun,
   catchUpSend,
   catchUpUndo,
@@ -114,6 +115,16 @@ describe("catchUpDeck", () => {
       behind: "third",
       remaining: 2,
     });
+  });
+
+  it("places a requested ask at the front of the run", () => {
+    expect(catchUpRun(["first", "second", "third"], "third").order).toEqual([
+      "third",
+      "first",
+      "second",
+    ]);
+    expect(catchUpRun(["first", "second"], "missing").order).toEqual(["first", "second"]);
+    expect(catchUpOnWords(6)).toBe("Catch up on 6");
   });
 });
 

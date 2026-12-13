@@ -20,11 +20,11 @@ onFlowComplete:
           visible: "Chief of Staff"
           timeout: 30000
       - assertVisible:
+          id: "home-tile-catch-up"
+      - assertVisible:
           id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
-      - assertVisible:
-          id: "home-tile-tasks"
       - assertNotVisible:
           id: "BackButton"
       - assertVisible:
