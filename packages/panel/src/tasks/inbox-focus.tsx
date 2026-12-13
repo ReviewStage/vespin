@@ -310,6 +310,8 @@ function FocusDeck({
 
   if (view.deck !== deck) setDeck(view.deck);
 
+  if (view.place !== place) setPlace(view.place);
+
   const { remaining, at, current } = view;
   const latest = useRef(remaining);
   latest.current = remaining;

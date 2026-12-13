@@ -24,12 +24,14 @@ export interface InboxDeck {
   readonly order: readonly string[];
   readonly admitted: ReadonlyMap<string, DeckStanding>;
   readonly handled: ReadonlyMap<string, string | undefined>;
+  readonly shown: ReadonlySet<string>;
 }
 
 export const EMPTY_INBOX_DECK: InboxDeck = {
   order: [],
   admitted: new Map(),
   handled: new Map(),
+  shown: new Set(),
 };
 
 export interface DeckPlace {
@@ -57,6 +59,7 @@ export interface DeckView<Holder, Item extends InboxRow> {
   readonly remaining: readonly DeckCard<Holder, Item>[];
   readonly at: number;
   readonly current: DeckCard<Holder, Item> | undefined;
+  readonly place: DeckPlace;
   readonly settled: number;
   readonly whole: number;
 }
@@ -202,6 +205,43 @@ function deckPlaceAt<Holder, Item extends InboxRow>(
   return pinned === -1 ? Math.min(place.index, Math.max(0, remaining.length - 1)) : pinned;
 }
 
+interface DeckRequeued<Holder, Item extends InboxRow> {
+  readonly deck: InboxDeck;
+  readonly remaining: readonly DeckCard<Holder, Item>[];
+}
+
+function deckRequeued<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  grown: InboxDeck,
+  remaining: readonly DeckCard<Holder, Item>[],
+): DeckRequeued<Holder, Item> {
+  const known = new Set(deck.order);
+
+  const back = new Set(
+    remaining.flatMap(({ key }) => (known.has(key) && !deck.shown.has(key) ? [key] : [])),
+  );
+
+  if (back.size === 0) return { deck: grown, remaining };
+
+  return {
+    deck: { ...grown, order: [...grown.order.filter((key) => !back.has(key)), ...back] },
+    remaining: [
+      ...remaining.filter((card) => !back.has(card.key)),
+      ...remaining.filter((card) => back.has(card.key)),
+    ],
+  };
+}
+
+function deckShown<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  remaining: readonly DeckCard<Holder, Item>[],
+): InboxDeck {
+  const same =
+    remaining.length === deck.shown.size && remaining.every((card) => deck.shown.has(card.key));
+
+  return same ? deck : { ...deck, shown: new Set(remaining.map((card) => card.key)) };
+}
+
 export function deckView<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   ordered: readonly DeckCard<Holder, Item>[],
@@ -209,17 +249,25 @@ export function deckView<Holder, Item extends InboxRow>(
   now: number,
 ): DeckView<Holder, Item> {
   const grown = deckGrown(deck, ordered, now);
-  const remaining = deckRemaining(grown, ordered, now);
+  const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now));
+  const { remaining } = requeued;
+  const next = deckShown(requeued.deck, remaining);
   const at = deckPlaceAt(remaining, place);
+  const current = remaining[at];
 
   return {
-    deck: grown,
+    deck: next,
     remaining,
     at,
-    current: remaining[at],
-    settled: grown.order.length - remaining.length,
-    whole: grown.order.length,
+    current,
+    place: current === undefined ? place : pinnedPlace(place, current.key, at),
+    settled: next.order.length - remaining.length,
+    whole: next.order.length,
   };
+}
+
+function pinnedPlace(place: DeckPlace, key: string, index: number): DeckPlace {
+  return place.key === key && place.index === index ? place : { key, index };
 }
 
 export function deckStep<Holder, Item extends InboxRow>(
