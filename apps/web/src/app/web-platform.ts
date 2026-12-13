@@ -1,7 +1,7 @@
 import { ADMIN_PAGE_PATH } from "@repo/features/admin-wire";
 import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
 import { APP_HOME_LINK, PANEL_ASSET_BASE } from "@repo/features/link-home";
-import { LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
+import { iosAppLinkTarget, LINK_PLATFORM, type LinkPlatform } from "@repo/features/link-open";
 import { openTargetOf } from "@repo/features/open-address";
 import { isGitHubAddress, isMailAddress, isWebAddress } from "@repo/host/acts";
 import type { AppPlatform } from "@repo/panel/app-platform";
@@ -112,6 +112,10 @@ function macAppLink(): string {
   return openTargetOf(location.pathname, location.hash, location.search)?.appLink ?? APP_HOME_LINK;
 }
 
+function iosAppLink(address: string): string | undefined {
+  return iosAppLinkTarget(LINK_PLATFORM.IOS, address);
+}
+
 function lazySessionReplay(): AppPlatform["applySessionReplay"] {
   let recording: Promise<AppPlatform["applySessionReplay"]> | undefined;
 
@@ -161,6 +165,7 @@ export function webPlatform(
     openBrowserLive: openBrowserLiveOverWebSocket,
     stopImpersonating,
     ...(linkPlatform === LINK_PLATFORM.MAC ? { macAppLink } : undefined),
+    ...(linkPlatform === LINK_PLATFORM.IOS ? { iosAppLink } : undefined),
   };
 
   if (shell.unsavedWork !== undefined) platform.unsavedWork = shell.unsavedWork;
