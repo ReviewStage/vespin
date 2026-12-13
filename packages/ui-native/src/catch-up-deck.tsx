@@ -8,6 +8,7 @@ import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { EmptyState } from "./empty-state.js";
 import { BAR_GLASS } from "./glass-bar.js";
 import type { Glyph } from "./glyph.js";
+import { MessageWashProvider } from "./held-menu.js";
 import { HostedViews } from "./hosted-views.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
@@ -60,7 +61,7 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
       ignoreSafeArea="all"
       modifiers={[tint(colors.TEXT)]}
     >
-      {children}
+      <MessageWashProvider color={colors.CARD}>{children}</MessageWashProvider>
     </Host>
   );
 }
