@@ -925,7 +925,7 @@ function SearchStackScreen(words: SearchWords) {
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
   const focusFirstOpen = useEffectEvent(() => {
-    if (opened.current) return;
+    if (APP_SIDEBAR || opened.current) return;
     opened.current = true;
 
     if (focused) field.focusOnce();
