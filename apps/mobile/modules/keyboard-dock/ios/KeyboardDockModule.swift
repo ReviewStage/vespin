@@ -582,8 +582,15 @@ final class KeyboardDeckView: ExpoView {
         height: max(0, bottom - top)
       )
       if deck.frame != target {
-        deck.frame = target
-        fitCardTree(in: deck, size: target.size)
+        let place = {
+          deck.frame = target
+          self.fitCardTree(in: deck, size: target.size)
+        }
+        if deck.frame.width != target.width {
+          UIView.performWithoutAnimation(place)
+        } else {
+          place()
+        }
       }
     }
 
