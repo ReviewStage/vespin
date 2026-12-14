@@ -58,6 +58,7 @@ import { ReadFailed, replayMaskedError } from "./marks.js";
 import { SECTION as SECTION_HEAD, settingsSectionHead } from "./settings-sections.js";
 import { AddSlackChannel, SlackBotChannelRows } from "./slack-bot-channels.js";
 import { SlackConfigTokensSection } from "./slack-config-token.js";
+import { SlackMemberTokenRow } from "./slack-member-token-row.js";
 import {
   GitHubAccountRows,
   listedAccounts,
@@ -491,6 +492,9 @@ function SlackPage({
             refusedShown(addRefusal, FAILURE_SURFACE.WORKSPACE_SLACK_BOT_CHANNEL),
           )}
         />
+      </SettingsSection>
+      <SettingsSection>
+        <SlackMemberTokenRow workspaceId={workspace.id} />
       </SettingsSection>
       {manages ? (
         <>
