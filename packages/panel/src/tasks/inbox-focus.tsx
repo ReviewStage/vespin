@@ -61,7 +61,7 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useInboxResolver } from "./inbox-close.js";
 import {
@@ -252,7 +252,11 @@ interface FocusProps {
 }
 
 export function InboxFocus(props: FocusProps): React.JSX.Element {
-  return <FocusDeck key={props.order} {...props} />;
+  return (
+    <Fragment key={props.tasks.workspace?.id}>
+      <FocusDeck key={props.order} {...props} />
+    </Fragment>
+  );
 }
 
 function FocusDeck({
@@ -448,7 +452,11 @@ function FocusDeck({
           {
             label: HAND_OFF_WORDS.ACT,
             icon: <GLYPH.MANAGER />,
-            onAct: () => letChief(acting, handed),
+            onAct: () => {
+              letChief(acting, handed);
+
+              if (forwardTo !== undefined) setTrail(forwardTo);
+            },
           },
         ]),
     ...(finish === undefined
