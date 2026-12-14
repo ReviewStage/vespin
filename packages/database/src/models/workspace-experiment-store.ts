@@ -4,6 +4,7 @@ import {
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   HARNESS_SWITCH_GRADUATED_AT,
+  RETIRED_WORKSPACE_EXPERIMENT,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
 } from "@repo/settings";
@@ -47,10 +48,10 @@ export const SERVED_EXPERIMENT_ROWS = queryBuilder
   })
   .from(workspaceExperiment)
   .where(
-    notInArray(
-      workspaceExperiment.experiment,
-      SERVED_ON.map((served) => served.experiment),
-    ),
+    notInArray(workspaceExperiment.experiment, [
+      ...SERVED_ON.map((served) => served.experiment),
+      ...Object.values(RETIRED_WORKSPACE_EXPERIMENT),
+    ]),
   )
   .unionAll(servedOnEverywhere(SERVED_ON[0]))
   .unionAll(servedOnEverywhere(SERVED_ON[1]))

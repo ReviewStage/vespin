@@ -22,6 +22,13 @@ export const GRADUATED_WORKSPACE_EXPERIMENT = {
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
 
+export const RETIRED_WORKSPACE_EXPERIMENT = {
+  REPLY_BUTTONS: "reply-buttons",
+} as const;
+
+export type RetiredWorkspaceExperiment =
+  (typeof RETIRED_WORKSPACE_EXPERIMENT)[keyof typeof RETIRED_WORKSPACE_EXPERIMENT];
+
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
 

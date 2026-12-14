@@ -466,7 +466,7 @@ export function NewAgentScreen({
   const start = (typed: string): boolean => {
     if (ranTypedCommand(typed, commands)) return true;
 
-    if (!placed || starting || pictures.reading) return false;
+    if (starting || pictures.reading) return false;
     const asked = typed.trim();
 
     if (fork === undefined && !hasWordsOrFiles(asked, pictures.files)) return false;

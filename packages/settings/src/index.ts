@@ -54,6 +54,8 @@ export {
   LISTED_EXPERIMENTS,
   NO_EXPERIMENTS,
   NO_WORKSPACE_EXPERIMENTS,
+  RETIRED_WORKSPACE_EXPERIMENT,
+  type RetiredWorkspaceExperiment,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
   type WorkspaceExperimentChoices,

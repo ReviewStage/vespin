@@ -76,7 +76,6 @@
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/member-rows.tsx"
   ],
-  "packages/panel/src/tasks/fork-action.tsx": ["packages/panel/src/actor-ref.tsx"],
   "packages/panel/src/tasks/inbox-item-chip.tsx": ["packages/panel/src/tasks/inbox-item-parts.tsx"],
   "packages/panel/src/tasks/inbox-item-parts.tsx": [
     "packages/panel/src/actor-ref.tsx",

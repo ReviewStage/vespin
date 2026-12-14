@@ -6,6 +6,7 @@ import type { WorkspaceSeams } from "@repo/database/models/workspace-seams";
 import { ensurePersonalWorkspace } from "@repo/database/models/workspace-store";
 import { uncheckedAppRepositoryNames } from "@repo/database/models/workspace-unchecked-app-repository-store";
 import { account, invitation, member, organization, user } from "@repo/database/schemas/auth";
+import { workspaceExperiment } from "@repo/database/schemas/workspace-experiment";
 import { GITHUB_INSTALL_STATUS, HOSTED_SERVICE_PATH } from "@repo/features";
 import { SOCIAL_PROVIDER } from "@repo/features/sign-in-provider";
 import {
@@ -26,7 +27,7 @@ import {
   workspaceOfSlug,
   workspacesAnswerSchema,
 } from "@repo/features/workspace-wire";
-import { EXPERIMENT } from "@repo/settings";
+import { EXPERIMENT, RETIRED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
@@ -1359,7 +1360,7 @@ it.effect(
 );
 
 it.effect(
-  "an owner or admin turns a workspace experiment on or off for every member, naming who did, and a member, an outsider, or an account's own experiment is refused",
+  "an owner or admin turns a workspace experiment on or off for every member, naming who did, a retired experiment's stored choice is not served, and a member, an outsider, or an account's own experiment is refused",
   () =>
     Effect.gen(function* () {
       const plugin = yield* openWorkspacePlugin;
@@ -1373,6 +1374,16 @@ it.effect(
           { userId: grace, role: "admin" },
           { userId: alan, role: "member" },
         ]);
+
+        yield* Database.use((db) =>
+          db.insert(workspaceExperiment).values({
+            organizationId: acme,
+            experiment: RETIRED_WORKSPACE_EXPERIMENT.REPLY_BUTTONS,
+            on: true,
+            changedBy: ada,
+            changedAt: new Date(0),
+          }),
+        );
 
         const byOwner = yield* settingExperiment(
           plugin,

@@ -1,0 +1,40 @@
+import { it } from "@effect/vitest";
+import { RETIRED_TOOL } from "@repo/features/agent-tools";
+import { MESSAGE_AUTHOR } from "@repo/wire";
+import {
+  readStoredUIMessages,
+  TOOL_PART_STATE,
+  UNREGISTERED_TOOL_PART,
+} from "@repo/wire/ui-messages";
+import { Effect } from "effect";
+import { describe, expect } from "vitest";
+import { CODER_TOOL_SET } from "./tool-set.js";
+
+describe("the stored tool set", () => {
+  it.effect("keeps a retired add_suggestion call in a stored transcript", () =>
+    Effect.gen(function* () {
+      const part = {
+        type: `tool-${RETIRED_TOOL.ADD_SUGGESTION}`,
+        toolCallId: "call_1",
+        state: TOOL_PART_STATE.OUTPUT_AVAILABLE,
+        input: { label: "Fix the refresh" },
+        output: { added: true },
+      };
+
+      const stored = {
+        id: "message_1",
+        role: "assistant",
+        metadata: { author: MESSAGE_AUTHOR.MODEL },
+        parts: [part],
+      };
+
+      const read = yield* readStoredUIMessages(
+        [stored],
+        CODER_TOOL_SET,
+        UNREGISTERED_TOOL_PART.DROP,
+      );
+
+      expect(read).toEqual({ ok: true, value: [stored] });
+    }),
+  );
+});
