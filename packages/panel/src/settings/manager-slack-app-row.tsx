@@ -348,7 +348,7 @@ export function ManagerSlackAppRow({
   const nameWords =
     named === undefined ? undefined : (
       <>
-        {installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS}{" "}
+        {rename.editing ? null : `${installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS} `}
         <RenamableName
           value={rename.asked ?? named}
           label={WORDS.HANDLE}
