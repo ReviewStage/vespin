@@ -1577,6 +1577,11 @@ function ManagerChatTabBody({
 
   const start = useChiefStart(agent, control.models, written, chief);
   const starts = start.shown !== CHIEF_START_SHOWN.NONE;
+  const seeksStart = chief && shown && !written && !olderFailed && !olderOut;
+
+  useEffect(() => {
+    if (seeksStart) onNearTop?.();
+  }, [seeksStart, onNearTop]);
 
   const rows = useMemo(
     () =>

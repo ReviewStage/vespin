@@ -11,6 +11,7 @@ import {
   AGENT_STATUS,
   type AgentSummary,
   type AgentTurn,
+  MANAGER_ROLE,
 } from "@repo/features/agent-wire";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -1286,4 +1287,46 @@ test("under sync-messages, a pending thread reply shows 1 reply on both the pare
   await renderWith([refused, root]);
   expect(container.querySelector(".ui-thread-replies")).toBeNull();
   expect(container.querySelector(".ui-thread-rule")).toBeNull();
+});
+
+test("the member's own Chief of Staff they never wrote to reads its older pages by itself, so its welcome card never waits on a scroll to the top", async () => {
+  installScrollIntoView();
+  const reader = "f3a0c6d2-0b1e-4c2d-9a8b-7c6d5e4f3a21";
+
+  handState(
+    {},
+    {
+      [LIVE_READ.MANAGER_CHAT]: { [MANAGER]: { rows: { messages: [SAID], before: SAID.seq } } },
+      [LIVE_READ.MANAGER_THREADS]: { [reader]: { rows: { threads: [] } } },
+    },
+  );
+  pushedTranscripts(() => []);
+
+  const chief: AgentSummary = {
+    ...FAILED_BOOT,
+    status: AGENT_STATUS.RUNNING,
+    managerRole: MANAGER_ROLE.CHIEF_OF_STAFF,
+    startedBy: { userId: reader, name: "Ada" },
+  };
+
+  const older = vi.fn(() => new Promise<never>(() => undefined));
+  fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: older });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  roots.push(root);
+
+  await act(async () =>
+    root.render(
+      withQueryClient(
+        createElement(ManagerChatTab, {
+          agent: chief,
+          control: agentsControl({ agents: [chief], me: reader }),
+          shown: true,
+        }),
+      ),
+    ),
+  );
+  await settle();
+
+  expect(older.mock.calls.at(0)?.[0]).toEqual({ agentId: MANAGER, before: SAID.seq });
 });

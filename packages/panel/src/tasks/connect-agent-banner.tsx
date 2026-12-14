@@ -7,12 +7,15 @@ import {
   BUTTON_VARIANT,
   Button,
   type ButtonSize,
+  ChevronDownIcon,
   HarnessMark,
   LIST_VARIANT,
   List,
   ListRow,
+  Menu,
   NoticeCard,
   PlugIcon,
+  useMenu,
 } from "@repo/ui";
 import type { ConnectFailure } from "./agent-model.js";
 import { useRepositoryRemedy } from "./repository-remedy.js";
@@ -50,8 +53,15 @@ function unpaidTitle(provider: ModelProvider, look: NoticeLook): string {
 export interface ConnectAgent {
   readonly title: string;
   readonly line: string;
+  readonly offered: readonly ModelProvider[];
+  readonly connect: (provider: ModelProvider) => void;
   readonly actions: (size: ButtonSize) => React.JSX.Element[];
 }
+
+const CONNECT_MENU = {
+  LABEL: "Connect an agent",
+  detail: (provider: ModelProvider) => `${harnessNameOf(provider)} plan or API key`,
+} as const;
 
 export function useConnectAgent(
   models: readonly CatalogModel[],
@@ -85,8 +95,52 @@ export function useConnectAgent(
   return {
     title: anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE,
     line: anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL,
+    offered,
+    connect,
     actions,
   };
+}
+
+export function ConnectAgentMenu({
+  connect,
+  size,
+}: {
+  connect: ConnectAgent;
+  size: ButtonSize;
+}): React.JSX.Element {
+  const menu = useMenu(true);
+
+  if (connect.offered.length < 2) return <>{connect.actions(size)}</>;
+
+  return (
+    <>
+      <Button
+        size={size}
+        variant={BUTTON_VARIANT.OUTLINE}
+        icon={<PlugIcon />}
+        trailing={<ChevronDownIcon />}
+        {...menu.trigger()}
+      >
+        {CONNECT_MENU.LABEL}
+      </Button>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label={CONNECT_MENU.LABEL}
+          menu={menu.drawn}
+          replayUnmasked
+          groups={[
+            connect.offered.map((provider) => ({
+              label: harnessNameOf(provider),
+              icon: <HarnessMark provider={provider} />,
+              detail: CONNECT_MENU.detail(provider),
+              onSelect: () => connect.connect(provider),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+    </>
+  );
 }
 
 export function ConnectAgentBanner({

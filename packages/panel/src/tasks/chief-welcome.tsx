@@ -41,7 +41,7 @@ import { useTaskListCollections, useTaskListRowAs } from "../task-list-collectio
 import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
-import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
+import { ConnectAgentMenu, NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
 import {
   type RepositoryMend,
   RepositoryMendDetail,
@@ -175,7 +175,7 @@ function AgentStep({
       leading={<EntityGlyph kind={ENTITY_KIND.AGENT} />}
       title={<ReplayUnmask>{CHIEF_START.AGENT}</ReplayUnmask>}
       description={<ReplayUnmask>{connect.line}</ReplayUnmask>}
-      actions={connect.actions(BUTTON_SIZE.COMPACT)}
+      actions={<ConnectAgentMenu connect={connect} size={BUTTON_SIZE.COMPACT} />}
     />
   );
 }
@@ -264,21 +264,23 @@ export function ChiefStartCard({
     : CHIEF_START.ASKS_TITLE;
 
   return (
-    <NoticeCard
-      look={BANNER_LOOK.CARD}
-      tone={STATUS_TONE.WORKING}
-      glyph={<RunAgentsIcon />}
-      glyphLook={BANNER_GLYPH.MARK}
-      title={<ReplayUnmask>{title}</ReplayUnmask>}
-      line={<ReplayUnmask>{CHIEF_START.LINE}</ReplayUnmask>}
-    >
-      <div className="flex min-w-0 flex-col pt-control-gap">
-        {checklist ? (
-          <Checklist start={start} fill={fill} />
-        ) : (
-          <Asks repositories={start.repositories} fill={fill} />
-        )}
-      </div>
-    </NoticeCard>
+    <div className="-mx-ui-8">
+      <NoticeCard
+        look={BANNER_LOOK.CARD}
+        tone={STATUS_TONE.WORKING}
+        glyph={<RunAgentsIcon />}
+        glyphLook={BANNER_GLYPH.MARK}
+        title={<ReplayUnmask>{title}</ReplayUnmask>}
+        line={<ReplayUnmask>{CHIEF_START.LINE}</ReplayUnmask>}
+      >
+        <div className="flex min-w-0 flex-col pt-control-gap">
+          {checklist ? (
+            <Checklist start={start} fill={fill} />
+          ) : (
+            <Asks repositories={start.repositories} fill={fill} />
+          )}
+        </div>
+      </NoticeCard>
+    </div>
   );
 }
