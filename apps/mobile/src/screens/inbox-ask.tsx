@@ -78,6 +78,7 @@ import {
   cardChoice,
   cardFields,
   composerHead,
+  DICTATION_PHASE,
   DockChips,
   decideActs,
   doActs,
@@ -730,6 +731,7 @@ export function ThreadComposer({
   allowNewThread = true,
   focusAsk,
   onFocusChange,
+  onDictatingChange,
   testIds,
 }: {
   readonly item: InboxItem;
@@ -751,6 +753,7 @@ export function ThreadComposer({
   readonly allowNewThread?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
+  readonly onDictatingChange?: ((dictating: boolean) => void) | undefined;
   readonly testIds?:
     | {
         readonly field: string;
@@ -853,6 +856,12 @@ export function ThreadComposer({
   const pictures = useMemo(() => attachedFiles(draft.attachments), [draft.attachments]);
   const onNote = (note: string) => onDraft((now) => ({ ...now, note }));
   const dictated = useDictation(draft.note, onNote);
+  const dictating = dictated.dictation.phase !== DICTATION_PHASE.IDLE;
+
+  useEffect(() => {
+    onDictatingChange?.(dictating);
+  }, [dictating, onDictatingChange]);
+
   const said = useNewestNote([pictureNote, sendNote, dictated.note, ...box.notes]);
 
   const pills = useComposerPills(

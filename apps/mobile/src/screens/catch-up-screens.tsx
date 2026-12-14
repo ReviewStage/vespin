@@ -60,6 +60,7 @@ import {
   SwipeCard,
   type SwipeCardHandle,
   type SwipeSide,
+  swipeCardDragEnabled,
   useMinute,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -142,11 +143,13 @@ function DeckThreadCard({
   listed,
   readerId,
   front,
+  keyboardUp,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly front: boolean;
+  readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
   const router = useRouter();
@@ -158,6 +161,8 @@ function DeckThreadCard({
   const [told, setTold] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
   const [focusAsk, setFocusAsk] = useState(0);
+  const [composerFocused, setComposerFocused] = useState(false);
+  const [dictating, setDictating] = useState(false);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
   const seen = own ? undefined : catchUpDraft;
   const card = useRef<SwipeCardHandle>(null);
@@ -439,6 +444,7 @@ function DeckThreadCard({
         }}
         left={LEFT_FACE}
         rightBlocked={sending.kind === CATCH_UP_SEND.BLOCKED ? { title: sending.words } : undefined}
+        swipeEnabled={swipeCardDragEnabled({ dictating, composerFocused, keyboardUp })}
         onCommit={committed}
         onCancel={(side, blocked) => {
           if (side === SWIPE_SIDE.RIGHT && blocked) setTold(true);
@@ -476,7 +482,11 @@ function DeckThreadCard({
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
                 focusAsk={focusAsk}
-                onFocusChange={(focused) => doors.focusChange(id, focused)}
+                onFocusChange={(focused) => {
+                  setComposerFocused(focused);
+                  doors.focusChange(id, focused);
+                }}
+                onDictatingChange={setDictating}
                 testIds={front ? COMPOSER_TEST_IDS : undefined}
               />
             }
@@ -506,17 +516,27 @@ function DeckThreadCard({
 const DeckCard = memo(function DeckCard({
   id,
   front,
+  keyboardUp,
   doors,
 }: {
   readonly id: string;
   readonly front: boolean;
+  readonly keyboardUp: boolean;
   readonly doors: DeckDoors;
 }) {
   const { listed, readerId } = useInboxThread(id);
 
   if (listed === undefined) return null;
 
-  return <DeckThreadCard listed={listed} readerId={readerId} front={front} doors={doors} />;
+  return (
+    <DeckThreadCard
+      listed={listed}
+      readerId={readerId}
+      front={front}
+      keyboardUp={keyboardUp}
+      doors={doors}
+    />
+  );
 });
 
 function FocusedCatchUpDeck(props: Omit<ComponentProps<typeof CatchUpDeck>, "active">) {
@@ -839,7 +859,7 @@ export function CatchUpScreen() {
       >
         {slots.map((id) => (
           <CatchUpSlot key={id} front={id === deck.front}>
-            <DeckCard id={id} front={id === deck.front} doors={doors} />
+            <DeckCard id={id} front={id === deck.front} keyboardUp={keyboardUp} doors={doors} />
           </CatchUpSlot>
         ))}
       </FocusedCatchUpDeck>

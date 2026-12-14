@@ -144,9 +144,15 @@ final class FrameClock: NSObject {
 }
 
 final class AxisPan: UIGestureRecognizer {
-  static let decideDistance: CGFloat = 4
+  static let defaultHorizontalActivation: CGFloat = 16
+  static let defaultVerticalFail: CGFloat = 10
+  static let defaultHorizontalSlope: CGFloat = 1.75
   static let velocityWindow: TimeInterval = 0.05
   static let restBeforeLift: TimeInterval = 0.05
+
+  var horizontalActivation: CGFloat = AxisPan.defaultHorizontalActivation
+  var verticalFail: CGFloat = AxisPan.defaultVerticalFail
+  var horizontalSlope: CGFloat = AxisPan.defaultHorizontalSlope
 
   private(set) var translation: CGFloat = 0
   private var start: CGPoint = .zero
@@ -189,15 +195,24 @@ final class AxisPan: UIGestureRecognizer {
     let across = point.x - start.x
     let down = point.y - start.y
     note(touch.timestamp, point.x)
-    translation = across
     guard state == .possible else {
+      translation = across
       state = .changed
       return
     }
-    guard hypot(across, down) >= AxisPan.decideDistance else { return }
-    moved = abs(across) > abs(down)
-    if moved { claim(touch) }
-    state = moved ? .began : .failed
+    let absAcross = abs(across)
+    let absDown = abs(down)
+    if absAcross >= horizontalActivation && absAcross >= absDown * horizontalSlope {
+      moved = true
+      start = point
+      translation = 0
+      claim(touch)
+      state = .began
+      return
+    }
+    if absDown >= verticalFail && absAcross < absDown * horizontalSlope {
+      state = .failed
+    }
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -381,6 +396,31 @@ final class SwipeCardView: ExpoView {
 
   var corner: CGFloat = 0 {
     didSet { setNeedsLayout() }
+  }
+
+  var swipeEnabled: Bool = true {
+    didSet {
+      guard swipeEnabled != oldValue else { return }
+      pan.isEnabled = swipeEnabled
+      if !swipeEnabled, phase == .dragging || phase == .held {
+        settle(velocity: 0)
+      }
+    }
+  }
+
+  var horizontalActivation: CGFloat {
+    get { pan.horizontalActivation }
+    set { pan.horizontalActivation = newValue }
+  }
+
+  var verticalFail: CGFloat {
+    get { pan.verticalFail }
+    set { pan.verticalFail = newValue }
+  }
+
+  var horizontalSlope: CGFloat {
+    get { pan.horizontalSlope }
+    set { pan.horizontalSlope = newValue }
   }
 
   private var sides: [Direction: Side] = [:]
@@ -788,6 +828,34 @@ public final class SwipeCardModule: Module {
 
       Prop("label") { (view: SwipeCardView, label: String?) in
         view.label = label ?? ""
+      }
+
+      Prop("swipeEnabled") { (view: SwipeCardView, enabled: Bool?) in
+        view.swipeEnabled = enabled ?? true
+      }
+
+      Prop("horizontalActivation") { (view: SwipeCardView, distance: Double?) in
+        if let distance, distance.isFinite, distance > 0 {
+          view.horizontalActivation = CGFloat(distance)
+        } else {
+          view.horizontalActivation = AxisPan.defaultHorizontalActivation
+        }
+      }
+
+      Prop("verticalFail") { (view: SwipeCardView, distance: Double?) in
+        if let distance, distance.isFinite, distance > 0 {
+          view.verticalFail = CGFloat(distance)
+        } else {
+          view.verticalFail = AxisPan.defaultVerticalFail
+        }
+      }
+
+      Prop("horizontalSlope") { (view: SwipeCardView, slope: Double?) in
+        if let slope, slope.isFinite, slope > 0 {
+          view.horizontalSlope = CGFloat(slope)
+        } else {
+          view.horizontalSlope = AxisPan.defaultHorizontalSlope
+        }
       }
 
       AsyncFunction("commit") { (view: SwipeCardView, side: String) -> Bool in
