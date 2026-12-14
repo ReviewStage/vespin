@@ -36,7 +36,6 @@ import {
 } from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
-  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_SETTLED_REASON,
   INBOX_STATUS,
@@ -722,16 +721,14 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
   };
 }
 
-export function chatBoxCarriesFrom(left: InboxItem): boolean {
-  const row = inboxRowOf(left);
+export function chatWordsSent(left: InboxItem, words: string): boolean {
+  const said = words.trim();
 
-  if (row.digest.answeredAsk !== undefined) return false;
+  if (said === "") return false;
 
-  const asked = inboxRowThread(row.digest, left.thread).findLast(
-    (message) => message.ask !== undefined,
+  return inboxRowThread(inboxRowOf(left).digest, left.thread).some(
+    (message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.text.trim() === said,
   );
-
-  return asked?.ask?.status !== INBOX_ASK_STATUS.ANSWERED;
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {

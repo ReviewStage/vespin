@@ -9,7 +9,12 @@ import {
 } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
 import { missingWords } from "@repo/features/inbox-ask-words";
-import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
+import {
+  type InboxFields,
+  type InboxRow,
+  inboxItemOfRow,
+  inboxRowOf,
+} from "@repo/features/inbox-digest";
 import {
   type DraftEnd,
   EMPTY_INBOX_DRAFT,
@@ -72,9 +77,11 @@ import {
   inboxSendingFile,
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
+import { chatWordsSent } from "@repo/features/manager-chat-ask";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
+import type { PlacedInboxRow } from "@repo/host/inbox-rows";
 import {
   BUZZ,
   buzz,
@@ -291,6 +298,21 @@ export function threadDraftEnd(itemId: string): DraftEnd {
         draft: { ...was.draft, note: carried.words, attachments: carried.files },
       })),
   };
+}
+
+export function dropSentThreadDraft(left: PlacedInboxRow, workspaceId: string | undefined): void {
+  const { note } = heldNow(left.id).draft;
+
+  if (!chatWordsSent(inboxItemOfRow(left), note)) return;
+  hold(left.id, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
+
+  if (workspaceId === undefined) return;
+  composerDraftSync.clearInboxDraftOnSend(workspaceId, {
+    kind: COMPOSER_DRAFT_PLACE.INBOX,
+    taskId: left.taskId,
+    agentId: left.agentId,
+    itemId: left.id,
+  });
 }
 
 function letGoCarriedCloses(items: readonly Pick<InboxItem, "id" | "status">[]): void {

@@ -11,9 +11,9 @@ import {
   type ChatThreadReplies,
   chatAskOf,
   chatAsksByMessage,
-  chatBoxCarriesFrom,
   chatSetAsideAsk,
   chatThreadAsk,
+  chatWordsSent,
   managerAskMessage,
 } from "@repo/features/manager-chat-ask";
 import type { ManagerChatThreadSummary } from "@repo/features/manager-chat-live";
@@ -423,12 +423,17 @@ function chatBoxStanding(agent: AgentSummary, messages: readonly string[]): Stan
   return { itemId: undefined, place: agentDraftPlace(agent.taskId, agent.id, messages[0]) };
 }
 
-function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace | undefined): void {
+function carryWords(
+  writer: DraftWriter,
+  from: DraftPlace,
+  to: DraftPlace,
+  left: InboxItem | undefined,
+): void {
   const moved = writer.heldAt((place) => Equal.equals(place, from));
 
   if (moved === undefined || (moved.text === "" && moved.attachments.length === 0)) return;
 
-  if (to !== undefined) {
+  if (left === undefined || !chatWordsSent(left, moved.text)) {
     writer.update(to, (was) => ({
       ...was,
       text: was.text === "" ? moved.text : `${was.text}\n${moved.text}`,
@@ -489,10 +494,9 @@ export function ChatThreadBox({
   const [standing, setStanding] = useState<StandingBox>(() => chatBoxStanding(agent, messages));
   const moves = standing.itemId !== wanted.itemId;
   const left = leftAsk(asks, standing.itemId);
-  const carries = left === undefined || chatBoxCarriesFrom(left);
   useLayoutEffect(() => {
     if (!moves) return;
-    carryWords(writer, standing.place, carries ? wanted.place : undefined);
+    carryWords(writer, standing.place, wanted.place, left);
     setStanding(wanted);
   });
 
