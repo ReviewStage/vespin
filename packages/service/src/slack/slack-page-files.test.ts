@@ -15,16 +15,80 @@ import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "@repo/database/testing";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_OWNER, PAGE_SHOWER, type PageOwner } from "@repo/features/page-wire";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
+import { AGENT_CALLER } from "../agents/agent-tools.js";
+import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
+import { PageLinks, type PageSandbox } from "../pages/page-links.js";
+import { standalonePageDocument } from "../pages/standalone-page-document.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { postChatReplyToSlack } from "./slack-chat-mirror.js";
-import { standalonePageDocument } from "./slack-page-files.js";
+import { runSendSlackMessage } from "./slack-message-tool.js";
 
 const SLACK_THREAD = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
 
 const WORKSPACE_STEP = "stage";
+
+const SANDBOX: PageSandbox = {
+  origin: PAGE_SANDBOX_ORIGIN,
+  key: Redacted.make("synthetic-page-link-key-for-tests-only-0000"),
+  appOrigins: [],
+};
+
+function recordedSlack() {
+  const named: string[] = [];
+  const completed: unknown[] = [];
+  const sent: string[] = [];
+  const said: string[] = [];
+
+  const api: SlackWebApi = (method, args) => {
+    switch (method) {
+      case "files.getUploadURLExternal":
+        named.push(args.filename ?? "");
+
+        return Effect.succeed({
+          ok: true,
+          upload_url: `https://files.slack.test/${String(named.length)}`,
+          file_id: `F${String(named.length)}`,
+        });
+      case "files.completeUploadExternal":
+        completed.push(JSON.parse(args.files ?? "[]"));
+        said.push(JSON.stringify(args));
+
+        return Effect.succeed({ ok: true, files: [{ id: "F1" }] });
+      case "files.info":
+        return Effect.succeed({
+          ok: true,
+          file: {
+            shares: { public: { [SLACK_THREAD.channelId]: [{ ts: "1700000000.000300" }] } },
+          },
+        });
+      case "auth.test":
+        return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
+      case "conversations.list":
+        return Effect.succeed({
+          ok: true,
+          channels: [{ id: SLACK_THREAD.channelId, name: "release", is_member: true }],
+        });
+      case "chat.postMessage":
+        said.push(args.text ?? "");
+
+        return Effect.succeed({ ok: true, channel: args.channel, ts: "1700000000.000200" });
+      default:
+        return Effect.succeed({ ok: true });
+    }
+  };
+
+  const transfer = slackFileTransferFake({}, (_url, body) =>
+    Effect.promise(() => new Response(body.stream).text()).pipe(
+      Effect.flatMap((words) => Effect.sync(() => void sent.push(words))),
+    ),
+  );
+
+  return { api, transfer, named, completed, sent, said };
+}
 
 it("a standalone page wears the light and dark themes and puts its policy first, ahead of anything the page leads with", () => {
   const fragment = standalonePageDocument("Plan <draft>", "<h1>Plan</h1>");
@@ -118,45 +182,7 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           `The plan: [@Q3 plan](${taskLink}), again [@Q3 plan](${taskLink}), ` +
           `notes [@Q3 plan](${agentLink}), [@Gone](${missingLink}), [@Secret](${foreignLink}).`;
 
-        const named: string[] = [];
-        const completed: unknown[] = [];
-        const sent: string[] = [];
-
-        const api: SlackWebApi = (method, args) => {
-          switch (method) {
-            case "files.getUploadURLExternal":
-              named.push(args.filename ?? "");
-
-              return Effect.succeed({
-                ok: true,
-                upload_url: `https://files.slack.test/${String(named.length)}`,
-                file_id: `F${String(named.length)}`,
-              });
-            case "files.completeUploadExternal":
-              completed.push(JSON.parse(args.files ?? "[]"));
-
-              return Effect.succeed({ ok: true, files: [{ id: "F1" }] });
-            case "files.info":
-              return Effect.succeed({
-                ok: true,
-                file: {
-                  shares: { public: { [SLACK_THREAD.channelId]: [{ ts: "1700000000.000300" }] } },
-                },
-              });
-            case "auth.test":
-              return Effect.succeed({ ok: true, team_id: "T0001", team: "Team", user_id: "UBOT" });
-            case "chat.postMessage":
-              return Effect.succeed({ ok: true, channel: args.channel, ts: "1700000000.000200" });
-            default:
-              return Effect.succeed({ ok: true });
-          }
-        };
-
-        const transfer = slackFileTransferFake({}, (_url, body) =>
-          Effect.promise(() => new Response(body.stream).text()).pipe(
-            Effect.flatMap((words) => Effect.sync(() => void sent.push(words))),
-          ),
-        );
+        const { api, transfer, named, completed, sent } = recordedSlack();
 
         yield* linkSlackInstallation({
           organizationId: workspaceId,
@@ -226,6 +252,62 @@ it.layer(getTestDB())("a Manager's Slack reply linking Pages", (it) => {
           plan: true,
           notes: true,
           leaked: false,
+        });
+      }),
+  );
+
+  it.effect(
+    "a Slack message an agent sends naming a page of its workspace carries a signed view-only link and the page as a standalone .html file",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        const manager = yield* openManagerAgent(owner, workspaceId);
+        const task = yield* createTask(owner, { organizationId: workspaceId, name: "Q3" });
+
+        const plan = Option.getOrThrow(
+          yield* writePage(
+            owner,
+            { kind: PAGE_OWNER.TASK, taskId: task.id },
+            { title: "Q3 plan", html: "<h1>Plan</h1>" },
+            { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+          ),
+        );
+
+        const link = linkOf(
+          { kind: LINK_DESTINATION.PAGE, taskId: task.id, pageId: plan.id },
+          WORKSPACE_STEP,
+        );
+
+        const { api, transfer, named, sent, said } = recordedSlack();
+        yield* linkSlackInstallation({
+          organizationId: workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const answer = yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: randomUUID() },
+          unparsedWire({ text: `The plan: [@Q3 plan](${link})`, channel: SLACK_THREAD.channelId }),
+          () => Promise.reject(new Error("the sandbox was opened")),
+        ).pipe(
+          Effect.provide(Layer.succeed(SlackBot, slackBotOver(api, transfer))),
+          Effect.provideService(PageLinks, { sandbox: SANDBOX }),
+        );
+
+        expect({
+          status: answer.status,
+          linked: said.some((text) => text.includes(`${PAGE_SANDBOX_ORIGIN}/p/`)),
+          signIn: said.some((text) => text.includes(link)),
+          named,
+          plan: sent[0]?.endsWith("</style><h1>Plan</h1>"),
+        }).toEqual({
+          status: ACTION_RESULT_STATUS.ACCEPTED,
+          linked: true,
+          signIn: false,
+          named: ["q3-plan.html"],
+          plan: true,
         });
       }),
   );

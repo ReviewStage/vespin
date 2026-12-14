@@ -38,7 +38,7 @@ import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/featur
 import { MAX_MEDIA_FILE_BYTES, MP4_TYPE } from "@repo/features/video-signature";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
-import { Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Result, Schema } from "effect";
 import {
   type AgentCall,
   agentToolRejected,
@@ -52,6 +52,7 @@ import { slackMp4Filename } from "../agents/recording-burn.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { withSharedPageLinks } from "../pages/page-share-links.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import {
   type AttachmentUploads,
@@ -61,7 +62,13 @@ import {
 } from "../storage/attachment-uploads.js";
 import { BlobStore } from "../storage/blob-store.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
-import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
+import {
+  SLACK_MARKDOWN_CHARS,
+  slackClipped,
+  slackMarkdownBlock,
+  slackOpenInBlock,
+} from "./slack-markdown.js";
+import { slackPageFilesOf } from "./slack-page-files.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
 
 const SLACK_MESSAGE_CHARS = 4_000;
@@ -687,8 +694,14 @@ export function runSendSlackMessage(
       );
 
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
-      const text = yield* withSlackMentions(reach.bot, agent.organizationId, read.success.text);
-      const uploads = files.success.map((file) => file.upload);
+      const written = read.success.text;
+      const sharer = { manager: agent, organizationId: agent.organizationId };
+      const sharedAt = yield* Clock.currentTimeMillis;
+      const withLinks = yield* withSharedPageLinks({ ...sharer, sharedAt }, written);
+      const linked = withLinks.length > SLACK_MARKDOWN_CHARS ? written : withLinks;
+      const text = yield* withSlackMentions(reach.bot, agent.organizationId, linked);
+      const pages = yield* slackPageFilesOf(agent.userId, agent.organizationId, written);
+      const uploads = [...files.success.map((file) => file.upload), ...pages];
       const posted = yield* postedMessage(reach, call.clientKey, read.success, text, uploads);
 
       if (Result.isFailure(posted)) return agentToolRejected(posted.failure);
