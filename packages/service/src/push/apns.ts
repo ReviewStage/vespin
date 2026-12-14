@@ -104,7 +104,11 @@ type ApnsLiveActivityEvent =
   (typeof APNS_LIVE_ACTIVITY_EVENT)[keyof typeof APNS_LIVE_ACTIVITY_EVENT];
 
 interface ApnsAps {
-  readonly alert?: { readonly title: string; readonly body?: string };
+  readonly alert?: {
+    readonly title: string;
+    readonly subtitle?: string;
+    readonly body?: string;
+  };
   readonly badge?: number;
   readonly sound?: string;
   readonly "interruption-level"?: ApnsInterruptionLevel;

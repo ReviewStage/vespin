@@ -1,7 +1,12 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { LATER_SUBJECT, type LaterSubjectKind } from "@repo/database/later-vocabulary";
 import { readAccountPreferences } from "@repo/database/models/account-store";
-import { type Agent, readAgent, readVisibleAgent } from "@repo/database/models/agent-store";
+import {
+  type Agent,
+  type AgentLatestTurn,
+  readAgent,
+  readVisibleAgent,
+} from "@repo/database/models/agent-store";
 import {
   armDueCheck,
   DUE_CHECK_KIND,
@@ -21,13 +26,24 @@ import {
   readOverdueLaterReminders,
   takeDueLaterItems,
 } from "@repo/database/models/later-items";
-import { latestTurnsOf, readMessageByClientId } from "@repo/database/models/message-reads";
+import {
+  latestTurnsOf,
+  readMessageByClientId,
+  turnSendersOf,
+} from "@repo/database/models/message-reads";
 import { readLastActive } from "@repo/database/models/presence-store";
 import { listPushDevices, type PushDevice } from "@repo/database/models/push-device-store";
+import { readTaskHeader } from "@repo/database/models/task-store";
 import { turnAsker } from "@repo/database/models/turn-asker";
 import type { SettledAgentTurn } from "@repo/database/models/writer";
-import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
-import { AGENT_KIND } from "@repo/features/agent-wire";
+import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import {
+  agentFailureWords,
+  hostLostWords,
+  LIMIT_REACHED_WORDS,
+  launchStoppedWords,
+} from "@repo/features/agent-failure-words";
+import { AGENT_FAILURE, AGENT_KIND, type AgentFailure } from "@repo/features/agent-wire";
 import { inboxAgentsTurn, inboxRowOf } from "@repo/features/inbox-digest";
 import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
@@ -47,8 +63,15 @@ import { PRESENCE } from "@repo/features/presence-wire";
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { failureKind } from "@repo/runtime/effect";
 import { TURN_STATUS } from "@repo/wire";
-import { Clock, Effect, Option } from "effect";
+import { Clock, Duration, Effect, Option } from "effect";
+import { CARRY_ON_OUTCOME, decidedCarryOn } from "../agents/coder-host/carry-on.js";
 import { lastSaid } from "../agents/coder-host/starter-report.js";
+import {
+  agentFailureOf,
+  hostLostOf,
+  launchStoppedOf,
+  launchUnstartedOf,
+} from "../agents/coder-host/status.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { TURN_FAILURE } from "../core.js";
 import {
@@ -67,11 +90,74 @@ import { APNS_INTERRUPTION_LEVEL, APNS_PUSH_TYPE, type ApnsPayload, ApnsSender }
 import { LIVE_ACTIVITY_CAUSE, refreshLiveActivity } from "./live-activities.js";
 import { markdownLeads } from "./markdown-leads.js";
 
-const ALERT_BOUND = { TITLE_CHARS: 120, BODY_CHARS: 240 } as const;
+const ALERT_BOUND = { TITLE_CHARS: 120, SUBTITLE_CHARS: 120, BODY_CHARS: 240 } as const;
+
+const ALERT_TTL = Duration.hours(24);
 
 const PAYLOAD_BOUND = { BYTES: 4096, SPARE: 64 } as const;
 
-const RUN_FAILED_BODY = "Your agent failed.";
+const TURN_FAILED_SUBTITLE = "Turn failed";
+
+const FALLBACK_FAILED_BODY = "The turn failed unexpectedly. Open to inspect or try again.";
+
+const FAILURE_SUBTITLE = {
+  [AGENT_FAILURE.MODEL]: "Model call failed",
+  [AGENT_FAILURE.SANDBOX]: "Sandbox failed",
+  [AGENT_FAILURE.GITHUB]: "GitHub unavailable",
+  [AGENT_FAILURE.ABANDONED]: "Timed out",
+  [AGENT_FAILURE.PROVIDER_KEY]: "API key error",
+  [AGENT_FAILURE.MACHINE_SIGN_IN]: "Sign-in required",
+  [AGENT_FAILURE.NOT_STARTED]: "Agent never started",
+  [AGENT_FAILURE.FAST_ON_OWN_KEY]: "Fast mode unavailable",
+  [AGENT_FAILURE.FAST_NOT_ENABLED]: "Fast mode unavailable",
+  [AGENT_FAILURE.CONTEXT_OVERFLOW]: "Context limit reached",
+  [AGENT_FAILURE.SESSION_ENDED]: "Session ended",
+  [AGENT_FAILURE.RUNNER_LOST]: "Run interrupted",
+  [AGENT_FAILURE.NO_PROGRESS]: "Stopped responding",
+  [AGENT_FAILURE.LINE_UNTAKEN]: "No machine available",
+  [AGENT_FAILURE.PLAN_LIMIT]: LIMIT_REACHED_WORDS,
+  [AGENT_FAILURE.REFUSAL]: "Provider safeguard",
+  [AGENT_FAILURE.CONNECTION_LOST]: "Connection lost",
+  [AGENT_FAILURE.PLAN_MISSING]: "No plan connected",
+  [AGENT_FAILURE.PLAN_SIGNED_OUT]: "Plan signed out",
+  [AGENT_FAILURE.PLAN_UNREADABLE]: "Plan unreadable",
+  [AGENT_FAILURE.PLAN_UNREACHABLE]: "Plan unreachable",
+  [AGENT_FAILURE.PLAN_INELIGIBLE]: "Plan ineligible",
+  [AGENT_FAILURE.CREDENTIAL_MISSING]: "Credentials missing",
+  [AGENT_FAILURE.MACHINE_REMOVED]: "Machine removed",
+  [AGENT_FAILURE.MACHINE_AWAY]: "Machine offline",
+  [AGENT_FAILURE.NOT_REACHED_HERE]: "Machine unreachable",
+  [AGENT_FAILURE.MODES_UNSUPPORTED]: "Update machine",
+  [AGENT_FAILURE.MODE_REFUSED]: "Permission mode refused",
+  [AGENT_FAILURE.OTHER]: TURN_FAILED_SUBTITLE,
+} as const satisfies Record<AgentFailure, string>;
+
+const EXTRA_TURN_FAILURE_COPY = new Map<
+  string,
+  { readonly category: string; readonly body: string }
+>([
+  [
+    TURN_FAILURE.PERSISTENCE,
+    {
+      category: "Save failed",
+      body: "Could not save the agent's progress.",
+    },
+  ],
+  [
+    TURN_FAILURE.INCOMPLETE,
+    {
+      category: "Turn incomplete",
+      body: "The turn ended before the agent finished.",
+    },
+  ],
+  [
+    TURN_FAILURE.COMPACTION,
+    {
+      category: "Compaction failed",
+      body: "Could not compact the conversation.",
+    },
+  ],
+]);
 
 const TURN_FINISHED_BODY = "Your agent finished.";
 
@@ -133,10 +219,124 @@ function titleWords(title: string): string {
   return plain === "" ? title.trim() : plain;
 }
 
-function alertOf(title: string, body: string) {
+function alertOf(title: string, body: string, subtitle?: string) {
+  const cleanSubtitle =
+    subtitle === undefined ? "" : clippedWords(titleWords(subtitle), ALERT_BOUND.SUBTITLE_CHARS);
+
   return {
     title: clippedWords(titleWords(title), ALERT_BOUND.TITLE_CHARS),
+    ...(cleanSubtitle === "" ? undefined : { subtitle: cleanSubtitle }),
     ...(body === "" ? undefined : { body }),
+  };
+}
+
+function contextSubtitle(
+  agentLabel: string | undefined,
+  taskName: string | undefined,
+): string | undefined {
+  const parts = [agentLabel, taskName].flatMap((part) => {
+    const clean = part === undefined ? "" : titleWords(part);
+
+    return clean === "" ? [] : [clean];
+  });
+
+  if (parts.length === 2 && parts[0] === parts[1]) return parts[0];
+
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
+function readTaskName(
+  userId: string,
+  taskId: string | null,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+  if (taskId === null) return Effect.succeed(undefined);
+
+  return Effect.map(
+    readTaskHeader(userId, taskId),
+    Option.match({ onNone: () => undefined, onSome: (header) => header.name }),
+  );
+}
+
+function readContextSubtitle(
+  userId: string,
+  agentId: string | undefined,
+  taskId: string | null,
+): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    const agentLabel =
+      agentId === undefined
+        ? undefined
+        : Option.match(yield* readVisibleAgent(userId, agentId), {
+            onNone: () => undefined,
+            onSome: (agent) => agentName(agent),
+          });
+
+    const taskName = yield* readTaskName(userId, taskId);
+
+    return contextSubtitle(agentLabel, taskName);
+  });
+}
+
+function sentenceOf(words: string): string {
+  const trimmed = words.trim();
+
+  if (trimmed === "") return FALLBACK_FAILED_BODY;
+  const capitalized = `${trimmed[0]?.toUpperCase() ?? ""}${trimmed.slice(1)}`;
+
+  return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+}
+
+function failedTurnCopy(
+  turn: {
+    readonly status: string;
+    readonly failure: string | null;
+    readonly failureDetail: string | null;
+  },
+  agentLabel: string,
+  taskName: string | undefined,
+) {
+  const hostLost = hostLostOf(turn);
+  const launchStep = launchStoppedOf(turn);
+
+  let category: string;
+  let body: string;
+
+  if (hostLost !== undefined) {
+    category = "Machine offline";
+    body = hostLostWords(hostLost.host);
+  } else if (launchStep !== undefined) {
+    category = "Could not start";
+    body = launchStoppedWords(launchStep, undefined, launchUnstartedOf(turn));
+  } else {
+    const failure = agentFailureOf(turn);
+    const extra = turn.failure === null ? undefined : EXTRA_TURN_FAILURE_COPY.get(turn.failure);
+
+    if ((failure === undefined || failure === AGENT_FAILURE.OTHER) && extra !== undefined) {
+      category = extra.category;
+      body = extra.body;
+    } else if (failure !== undefined && failure !== AGENT_FAILURE.OTHER) {
+      category = FAILURE_SUBTITLE[failure];
+      const words = agentFailureWords(failure, undefined, true);
+      body = words === undefined ? FALLBACK_FAILED_BODY : sentenceOf(words);
+    } else {
+      category = TURN_FAILED_SUBTITLE;
+      body = FALLBACK_FAILED_BODY;
+    }
+  }
+
+  const cleanTask = taskName === undefined ? "" : titleWords(taskName);
+  const cleanAgent = titleWords(agentLabel);
+
+  const subtitle =
+    cleanTask !== "" && cleanTask !== cleanAgent
+      ? `${cleanTask} · ${category}`
+      : category === TURN_FAILED_SUBTITLE
+        ? TURN_FAILED_SUBTITLE
+        : `${TURN_FAILED_SUBTITLE} · ${category}`;
+
+  return {
+    subtitle,
+    body: clippedWords(body, ALERT_BOUND.BODY_CHARS),
   };
 }
 
@@ -187,13 +387,23 @@ function sendToDevices(
     const sender = yield* Effect.serviceOption(ApnsSender);
 
     if (Option.isNone(sender) || devices.length === 0) return;
-    const composed = compose(yield* inboxWaitingCount(userId, yield* Clock.currentTimeMillis));
+    const now = yield* Clock.currentTimeMillis;
+    const composed = compose(yield* inboxWaitingCount(userId, now));
     const { minApiVersion: _gate, ...notification } = composed;
+
+    const expiration =
+      notification.pushType === APNS_PUSH_TYPE.ALERT
+        ? Math.floor((now + Duration.toMillis(ALERT_TTL)) / 1000)
+        : undefined;
 
     yield* Effect.forEach(
       devices.filter((device) => readsNotification(device, composed)),
       ({ token, environment, bundleId }) =>
-        sender.value.send({ ...notification, device: { token, environment, bundleId } }),
+        sender.value.send({
+          ...notification,
+          ...(expiration === undefined ? undefined : { expiration }),
+          device: { token, environment, bundleId },
+        }),
       { discard: true },
     );
   });
@@ -277,6 +487,7 @@ function withMarkdown(payload: ApnsPayload, text: string, body: string | undefin
 
 function threadPostNotification(
   post: ThreadPushPost,
+  subtitle?: string,
 ): ((badge: number) => MemberNotification) | undefined {
   const { item, asked, taskId, workspaceId } = post;
   const message = postedMessage(item, asked);
@@ -295,7 +506,7 @@ function threadPostNotification(
   const { category, ...actions } = actionsOf(message);
   const kind = message.ask?.status === INBOX_ASK_STATUS.OPEN ? PUSH_KIND.ASK : PUSH_KIND.POST;
 
-  const alert = alertOf(item.title, bodyWords(message.text));
+  const alert = alertOf(item.title, bodyWords(message.text), subtitle);
 
   return (badge) => ({
     pushType: APNS_PUSH_TYPE.ALERT,
@@ -321,13 +532,13 @@ function threadPostNotification(
   });
 }
 
-function agentTurnNotification(agent: Agent, turnId: string, body: string) {
+function agentTurnNotification(agent: Agent, turnId: string, body: string, subtitle?: string) {
   return (badge: number): MemberNotification => ({
     pushType: APNS_PUSH_TYPE.ALERT,
     collapseId: agent.id,
     payload: {
       aps: {
-        alert: alertOf(agentName(agent), body),
+        alert: alertOf(agentName(agent), body, subtitle),
         "thread-id": agent.taskId ?? agent.id,
         category: PUSH_CATEGORY.RUN_FAILED,
         "mutable-content": 1,
@@ -365,41 +576,108 @@ function turnRecipient(agent: Agent) {
     : Effect.succeed(agent.userId);
 }
 
+function hasActiveManagerStarter(
+  agent: Agent,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  if (agent.startedByAgentId === null) return Effect.succeed(false);
+
+  return Effect.map(
+    readAgent(agent.userId, agent.startedByAgentId),
+    Option.exists(
+      (starter) =>
+        starter.kind === AGENT_KIND.MANAGER &&
+        starter.archivedAt === null &&
+        starter.organizationId === agent.organizationId,
+    ),
+  );
+}
+
+function suppressFailedTurn(
+  agent: Agent,
+  turnId: string,
+  standing?: AgentLatestTurn,
+): Effect.Effect<boolean, StoreFailure, DatabaseServices> {
+  return Effect.gen(function* () {
+    if (yield* hasActiveManagerStarter(agent)) return true;
+
+    if (agent.kind === AGENT_KIND.MANAGER) {
+      const senders = yield* turnSendersOf(agent.userId, agent.conversationId, turnId);
+
+      if (!senders.has(MESSAGE_SENDER.MEMBER)) return true;
+    }
+
+    const latest =
+      standing ??
+      (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(agent.conversationId);
+
+    if (latest !== undefined && latest.id !== turnId) return true;
+
+    if (latest === undefined) return false;
+    const carryOn = yield* decidedCarryOn(agent, latest);
+
+    return carryOn.outcome !== CARRY_ON_OUTCOME.NONE;
+  });
+}
+
 function turnNotification(
   agent: Agent,
   recipient: string,
-  turn: { readonly id: string; readonly status: string; readonly failure: string | null },
+  turn: {
+    readonly id: string;
+    readonly status: string;
+    readonly failure: string | null;
+    readonly failureDetail: string | null;
+  },
+  standing?: AgentLatestTurn,
 ) {
   return Effect.gen(function* () {
     if (turn.status === TURN_STATUS.FAILED) {
-      const body = turn.failure === TURN_FAILURE.PLAN_LIMIT ? LIMIT_REACHED_WORDS : RUN_FAILED_BODY;
+      if (yield* suppressFailedTurn(agent, turn.id, standing)) {
+        return Option.none<(badge: number) => MemberNotification>();
+      }
 
-      return Option.some(agentTurnNotification(agent, turn.id, body));
+      const taskName = yield* readTaskName(recipient, agent.taskId);
+      const { subtitle, body } = failedTurnCopy(turn, agentName(agent), taskName);
+
+      return Option.some(agentTurnNotification(agent, turn.id, body, subtitle));
     }
 
     if (turn.status !== TURN_STATUS.SETTLED || !(yield* inboxOff(recipient))) {
       return Option.none<(badge: number) => MemberNotification>();
     }
 
-    return Option.some(agentTurnNotification(agent, turn.id, yield* replyWords(agent, turn.id)));
+    const taskName = yield* readTaskName(recipient, agent.taskId);
+    const cleanTask = taskName === undefined ? "" : titleWords(taskName);
+
+    const subtitle =
+      cleanTask === "" || cleanTask === titleWords(agentName(agent)) ? undefined : cleanTask;
+
+    return Option.some(
+      agentTurnNotification(agent, turn.id, yield* replyWords(agent, turn.id), subtitle),
+    );
   });
 }
 
 export function pushThreadPost(
   post: ThreadPushPost,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
-  const compose = threadPostNotification(post);
   const recipient = post.item.waitsOn?.userId;
 
-  if (compose === undefined || recipient === undefined) return Effect.void;
+  if (recipient === undefined || postedMessage(post.item, post.asked) === undefined) {
+    return Effect.void;
+  }
 
-  return Effect.andThen(
-    pushToMember(recipient, compose, { itemId: post.item.id }),
-    refreshLiveActivity(
+  return Effect.gen(function* () {
+    const subtitle = yield* readContextSubtitle(recipient, post.item.agentId, post.taskId);
+    const compose = threadPostNotification(post, subtitle);
+
+    if (compose === undefined) return;
+    yield* pushToMember(recipient, compose, { itemId: post.item.id });
+    yield* refreshLiveActivity(
       recipient,
       post.asked ? LIVE_ACTIVITY_CAUSE.ASKED : LIVE_ACTIVITY_CAUSE.ROUTINE,
-    ),
-  );
+    );
+  });
 }
 
 export function pushThreadSettled(
@@ -437,6 +715,7 @@ export function pushSettledTurn(
       id: turn.turnId,
       status: turn.status,
       failure: turn.failure,
+      failureDetail: turn.failureDetail,
     });
 
     if (Option.isNone(compose)) return;
@@ -480,7 +759,7 @@ function stillStandingTurn(userId: string, agentId: string, turnId: string) {
     );
 
     return latest?.id === turnId
-      ? yield* turnNotification(agent.value, userId, latest)
+      ? yield* turnNotification(agent.value, userId, latest, latest)
       : Option.none<(badge: number) => MemberNotification>();
   });
 }
@@ -492,7 +771,15 @@ function heldNotification(hold: TakenHold) {
     if (inboxItemId !== null) {
       const post = yield* stillWaitingPost(userId, inboxItemId);
 
-      return Option.flatMap(post, (each) => Option.fromUndefinedOr(threadPostNotification(each)));
+      if (Option.isNone(post)) return Option.none();
+
+      const subtitle = yield* readContextSubtitle(
+        userId,
+        post.value.item.agentId,
+        post.value.taskId,
+      );
+
+      return Option.fromUndefinedOr(threadPostNotification(post.value, subtitle));
     }
 
     if (agentId === null || turnId === null) return Option.none();
@@ -585,12 +872,18 @@ function reminderNotification(
   body: string,
   thread: string,
   place: ReminderPlace,
+  subtitle?: string,
 ) {
   return (badge: number): MemberNotification => ({
     pushType: APNS_PUSH_TYPE.ALERT,
     collapseId: laterItemId,
     payload: {
-      aps: { alert: alertOf(REMINDER_TITLE, body), "thread-id": thread, sound: "default", badge },
+      aps: {
+        alert: alertOf(REMINDER_TITLE, body, subtitle),
+        "thread-id": thread,
+        sound: "default",
+        badge,
+      },
       kind: PUSH_KIND.REMINDER,
       laterItemId,
       ...place,
@@ -616,14 +909,26 @@ const messageReminder: ReminderOf = (userId, item) =>
 
     if (Option.isSome(agent) && agentId !== null && chatId !== null) {
       const thread = agent.value.taskId ?? agent.value.id;
+      const taskName = yield* readTaskName(userId, agent.value.taskId);
+      const subtitle = contextSubtitle(agentName(agent.value), taskName);
 
-      return Option.some(reminderNotification(id, body, thread, { agentId, chatId }));
+      return Option.some(reminderNotification(id, body, thread, { agentId, chatId }, subtitle));
     }
 
     if (itemId === null) return Option.none();
+    const home = yield* readInboxItemHome(userId, itemId);
 
-    return Option.map(yield* readInboxItemHome(userId, itemId), (home) =>
-      reminderNotification(id, body, home.taskId ?? home.agentId, { itemId, messageId }),
+    if (Option.isNone(home)) return Option.none();
+    const subtitle = yield* readContextSubtitle(userId, home.value.agentId, home.value.taskId);
+
+    return Option.some(
+      reminderNotification(
+        id,
+        body,
+        home.value.taskId ?? home.value.agentId,
+        { itemId, messageId },
+        subtitle,
+      ),
     );
   });
 
