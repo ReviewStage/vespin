@@ -54,6 +54,7 @@ export interface FakeAgyScript {
   readonly images?: boolean;
   readonly lists?: boolean;
   readonly listsAfter?: Duration.Input;
+  readonly listsOnSession?: boolean;
   readonly exitsOnInitialize?: boolean;
   readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
@@ -382,7 +383,13 @@ export function fakeAgy(
         );
       });
 
-      if (script.lists !== false && script.listsAfter === undefined) yield* list;
+      if (
+        script.lists !== false &&
+        script.listsAfter === undefined &&
+        script.listsOnSession !== true
+      ) {
+        yield* list;
+      }
 
       if (script.lists !== false && script.listsAfter !== undefined) {
         yield* Effect.sleep(script.listsAfter).pipe(Effect.andThen(list), Effect.forkScoped);
@@ -529,6 +536,8 @@ export function fakeAgy(
             case "session/new":
             case "session/load":
               record.opened.push({ method, listed: record.listed });
+
+              if (script.listsOnSession === true) yield* list;
 
               if (script.signedOut === true) {
                 return yield* write({

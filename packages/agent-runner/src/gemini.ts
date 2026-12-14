@@ -1387,6 +1387,8 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const images = capabilities?.promptCapabilities?.image === true;
       const loads = capabilities?.loadSession === true;
 
+      const session = yield* openSession(agent, config, loads);
+
       const unlisted = yield* agyServersUnlisted(
         listed,
         plan.servers.map(({ server }) => server.name),
@@ -1406,8 +1408,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           `agent-runner: agy had not listed ${server}'s tools as it started`,
         );
       }
-
-      const session = yield* openSession(agent, config, loads);
 
       return { agent, images, session, executable };
     }),
