@@ -81,7 +81,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly open: (placement: SandboxPlacement) => Provider;
   readonly ids: SandboxIds;
   readonly vcpus: SandboxVcpus;
-  readonly files: SandboxFileBytes;
+  readonly files?: SandboxFileBytes;
   readonly commands?: NativeCommands;
   readonly sessionOf?: SandboxSessionReader;
   readonly snapshotCreated?: SnapshotCreatedReader;
