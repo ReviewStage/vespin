@@ -227,6 +227,8 @@ export const ROW_TEST_ID = {
   TASK: "task-row",
   PLACE: "place-row",
   LATER: "later-row",
+  DRAFT: "draft-row",
+  SENT: "sent-row",
 } as const;
 
 type RowTestId = (typeof ROW_TEST_ID)[keyof typeof ROW_TEST_ID];

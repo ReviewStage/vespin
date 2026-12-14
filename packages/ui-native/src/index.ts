@@ -194,6 +194,14 @@ export {
   MentionFoot,
 } from "./document-page.js";
 
+export {
+  DraftRow,
+  type DraftRowProps,
+  type DraftsSentAgentLook,
+  SentMessageRow,
+  type SentMessageRowProps,
+} from "./drafts-sent-row.js";
+
 export { EditHistorySheet } from "./edit-history-sheet.js";
 
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";

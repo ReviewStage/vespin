@@ -15,6 +15,10 @@ export function runsInSandbox(agent: SandboxedAgent): boolean {
   return agent.machine !== AGENT_MACHINE.DEVICE || runsOnHostVm(agent);
 }
 
+export function runsInCloudSandbox(agent: SandboxedAgent): boolean {
+  return agent.machine !== AGENT_MACHINE.DEVICE;
+}
+
 function sandboxProviderOfAgent(agent: SandboxedAgent): SandboxProviderKey | undefined {
   if (!runsInSandbox(agent)) return undefined;
 

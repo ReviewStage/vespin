@@ -7,9 +7,19 @@ import {
   inboxDraftFromCloud,
   sameInboxCloudContent,
 } from "@repo/features/composer-draft-sync";
-import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
+import {
+  COMPOSER_DRAFT_PLACE,
+  type ComposerDraftRow,
+  composerDraftPlaceKey,
+} from "@repo/features/composer-draft-wire";
+import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { missingWords } from "@repo/features/inbox-ask-words";
-import { type InboxFields, type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
+import {
+  type InboxFields,
+  type InboxRow,
+  inboxItemOfRow,
+  inboxRowOf,
+} from "@repo/features/inbox-digest";
 import {
   type DraftEnd,
   EMPTY_INBOX_DRAFT,
@@ -72,9 +82,11 @@ import {
   inboxSendingFile,
   inboxSendingFiles,
 } from "@repo/features/inbox-writes";
+import { chatWordsSent } from "@repo/features/manager-chat-ask";
 import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
+import type { PlacedInboxRow } from "@repo/host/inbox-rows";
 import {
   BUZZ,
   buzz,
@@ -88,6 +100,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { LocalDraftsSnapshot } from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -207,6 +220,64 @@ const sends = heldValue<ReadonlyMap<string, ThreadSends>>(new Map());
 
 const NO_THREAD = heldValue(NOTHING_HELD);
 
+const EMPTY_LOCAL_INBOX_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new Map() };
+
+const inboxDraftMeta = new Map<
+  string,
+  { readonly place: InboxDraftPlace; readonly updatedAt: number }
+>();
+
+const clearedInboxAt = new Map<string, number>();
+
+const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
+
+function publishLocalInboxDrafts(): void {
+  const entries: ListedComposerDraft[] = [];
+
+  for (const [itemId, meta] of inboxDraftMeta) {
+    const held = threads.get(itemId)?.read().draft;
+
+    if (held === undefined) continue;
+    const placeKey = composerDraftPlaceKey(meta.place);
+
+    const draft: ListedComposerDraft = {
+      placeKey,
+      place: meta.place,
+      text: held.note,
+      attachmentCount: held.attachments.length,
+      choices: held.choices,
+      values: held.values,
+      ...(held.steps === undefined ? undefined : { steps: held.steps }),
+      ...(held.press === undefined ? undefined : { press: held.press }),
+      updatedAt: meta.updatedAt,
+    };
+
+    if (draftHasContent(draft)) entries.push(draft);
+  }
+
+  localInboxDrafts.set(
+    entries.length === 0 && clearedInboxAt.size === 0
+      ? EMPTY_LOCAL_INBOX_DRAFTS
+      : { drafts: entries, cleared: new Map(clearedInboxAt) },
+  );
+}
+
+export function useLocalInboxDrafts(): LocalDraftsSnapshot {
+  return useHeldValue(localInboxDrafts);
+}
+
+export function discardInboxDraft(place: InboxDraftPlace): void {
+  const placeKey = composerDraftPlaceKey(place);
+  inboxDraftMeta.delete(place.itemId);
+  clearedInboxAt.set(placeKey, Date.now());
+
+  if (threads.has(place.itemId)) {
+    hold(place.itemId, (was) => ({ ...was, draft: EMPTY_INBOX_DRAFT, note: undefined }));
+  }
+
+  publishLocalInboxDrafts();
+}
+
 function heldOf(itemId: string): HeldValue<ThreadHeld> {
   const kept = threads.get(itemId);
 
@@ -293,6 +364,21 @@ export function threadDraftEnd(itemId: string): DraftEnd {
   };
 }
 
+export function dropSentThreadDraft(left: PlacedInboxRow, workspaceId: string | undefined): void {
+  const { note } = heldNow(left.id).draft;
+
+  if (!chatWordsSent(inboxItemOfRow(left), note)) return;
+  hold(left.id, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
+
+  if (workspaceId === undefined) return;
+  composerDraftSync.clearInboxDraftOnSend(workspaceId, {
+    kind: COMPOSER_DRAFT_PLACE.INBOX,
+    taskId: left.taskId,
+    agentId: left.agentId,
+    itemId: left.id,
+  });
+}
+
 function letGoCarriedCloses(items: readonly Pick<InboxItem, "id" | "status">[]): void {
   const carried = items.filter(
     (item) =>
@@ -327,11 +413,17 @@ export function pressFromNotification(press: InboxPushPress): void {
 }
 
 export function applyRemoteInboxDraft(itemId: string, row: ComposerDraftRow): void {
+  if (row.place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
+    inboxDraftMeta.set(itemId, { place: row.place, updatedAt: row.updatedAt });
+    clearedInboxAt.delete(composerDraftPlaceKey(row.place));
+  }
+
   hold(itemId, (was) => {
     const next = inboxDraftFromCloud(row, was.draft.attachments);
 
     return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
   });
+  publishLocalInboxDrafts();
 }
 
 export function clearRemoteInboxDraft(itemId: string): void {
@@ -341,11 +433,15 @@ export function clearRemoteInboxDraft(itemId: string): void {
 
     return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
   });
+  publishLocalInboxDrafts();
 }
 
 export function clearInboxDraftsOnSignOut(): void {
   for (const thread of threads.values()) thread.set(NOTHING_HELD);
   threads.clear();
+  inboxDraftMeta.clear();
+  clearedInboxAt.clear();
+  localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
   sends.set(new Map());
 }
 
@@ -656,6 +752,12 @@ export function useThreadAnswer(
         };
       });
 
+      if (nextDraft !== undefined) {
+        inboxDraftMeta.set(itemId, { place: inboxPlace, updatedAt: Date.now() });
+        clearedInboxAt.delete(composerDraftPlaceKey(inboxPlace));
+        publishLocalInboxDrafts();
+      }
+
       if (
         workspaceId !== undefined &&
         prevDraft !== undefined &&
@@ -787,6 +889,9 @@ export function useThreadAnswer(
 
     if (fromBox) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
+      inboxDraftMeta.delete(itemId);
+      clearedInboxAt.set(composerDraftPlaceKey(inboxPlace), Date.now());
+      publishLocalInboxDrafts();
 
       if (workspaceId !== undefined)
         composerDraftSync.clearInboxDraftOnSend(workspaceId, inboxPlace);

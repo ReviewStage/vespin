@@ -13,6 +13,8 @@ import {
   BROWSER_LIVE_MOUSE_ACTION,
   BROWSER_LIVE_REFUSAL,
   BROWSER_LIVE_SERVER,
+  BROWSER_VIEWPORT_PRESET,
+  BROWSER_VIEWPORT_PRESET_SIZE,
   type BrowserLiveBox,
   type BrowserLiveClientMessage,
   type BrowserLiveCloseReason,
@@ -135,6 +137,8 @@ const CDP_METHOD = {
   RELOAD: "Page.reload",
   HISTORY: "Page.getNavigationHistory",
   HISTORY_ENTRY: "Page.navigateToHistoryEntry",
+  SET_DEVICE_METRICS: "Emulation.setDeviceMetricsOverride",
+  CLEAR_DEVICE_METRICS: "Emulation.clearDeviceMetricsOverride",
 } as const;
 
 const read = <S extends Schema.ConstraintDecoder<unknown>>(schema: S) =>
@@ -197,6 +201,7 @@ type InputMessage = Exclude<
       | typeof BROWSER_LIVE_CLIENT.TAKE_OVER
       | typeof BROWSER_LIVE_CLIENT.HAND_BACK
       | typeof BROWSER_LIVE_CLIENT.VIEWPORT
+      | typeof BROWSER_LIVE_CLIENT.VIEWPORT_PRESET
       | typeof BROWSER_LIVE_CLIENT.NAVIGATE
       | typeof BROWSER_LIVE_CLIENT.HISTORY
       | typeof BROWSER_LIVE_CLIENT.WATCHING
@@ -207,13 +212,34 @@ type InputMessage = Exclude<
 
 type SteerMessage = Extract<
   BrowserLiveClientMessage,
-  { readonly type: typeof BROWSER_LIVE_CLIENT.NAVIGATE | typeof BROWSER_LIVE_CLIENT.HISTORY }
+  {
+    readonly type:
+      | typeof BROWSER_LIVE_CLIENT.NAVIGATE
+      | typeof BROWSER_LIVE_CLIENT.HISTORY
+      | typeof BROWSER_LIVE_CLIENT.VIEWPORT_PRESET;
+  }
 >;
 
 function steeringOf(message: SteerMessage): QueuedInput {
   if (message.type === BROWSER_LIVE_CLIENT.NAVIGATE) {
     return {
       command: { method: CDP_METHOD.NAVIGATE, params: { url: message.address } },
+      move: false,
+    };
+  }
+
+  if (message.type === BROWSER_LIVE_CLIENT.VIEWPORT_PRESET) {
+    if (message.preset === BROWSER_VIEWPORT_PRESET.DESKTOP) {
+      return { command: { method: CDP_METHOD.CLEAR_DEVICE_METRICS }, move: false };
+    }
+
+    const { width, height, mobile } = BROWSER_VIEWPORT_PRESET_SIZE[message.preset];
+
+    return {
+      command: {
+        method: CDP_METHOD.SET_DEVICE_METRICS,
+        params: { width, height, deviceScaleFactor: 1, mobile },
+      },
       move: false,
     };
   }
@@ -328,6 +354,7 @@ interface LiveView {
   readonly reached: ReachedBrowserTab;
   readonly deps: BrowserLiveDependencies;
   readonly driving: Ref.Ref<number | undefined>;
+  readonly emulated: Ref.Ref<boolean>;
   readonly releasePending: Ref.Ref<boolean>;
   readonly lastDriver: Ref.Ref<
     { readonly userId: string; readonly heldUntil: number } | null | undefined
@@ -377,6 +404,7 @@ function openView(
       reached,
       deps,
       driving: yield* Ref.make<number | undefined>(undefined),
+      emulated: yield* Ref.make(false),
       releasePending: yield* Ref.make(false),
       lastDriver: yield* Ref.make<
         { readonly userId: string; readonly heldUntil: number } | null | undefined
@@ -678,6 +706,7 @@ function onMessage(view: LiveView, message: BrowserLiveClientMessage): Effect.Ef
         return yield* Ref.set(view.viewport, { width: message.width, height: message.height });
       case BROWSER_LIVE_CLIENT.NAVIGATE:
       case BROWSER_LIVE_CLIENT.HISTORY:
+      case BROWSER_LIVE_CLIENT.VIEWPORT_PRESET:
         return yield* steer(view, message, at);
       case BROWSER_LIVE_CLIENT.WATCHING:
         return;
@@ -709,6 +738,15 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
 
       for (const input of foldMoves(batch)) {
         if ("letGo" in input) {
+          if (yield* Ref.getAndSet(view.emulated, false)) {
+            yield* Effect.ignore(
+              target.cdp.send({
+                method: CDP_METHOD.CLEAR_DEVICE_METRICS,
+                sessionId: target.sessionId,
+              }),
+            );
+          }
+
           yield* view.deps.letGo(target.cdp, target.sessionId);
           continue;
         }
@@ -724,8 +762,15 @@ function dispatchInput(view: LiveView, target: LiveTarget): Effect.Effect<void, 
         }
 
         if ("step" in input) yield* stepHistory(target, input.step);
-        else
+        else {
+          if (input.command.method === CDP_METHOD.SET_DEVICE_METRICS) {
+            yield* Ref.set(view.emulated, true);
+          } else if (input.command.method === CDP_METHOD.CLEAR_DEVICE_METRICS) {
+            yield* Ref.set(view.emulated, false);
+          }
+
           yield* Effect.ignore(target.cdp.send({ ...input.command, sessionId: target.sessionId }));
+        }
       }
     }),
   );

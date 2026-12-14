@@ -53,6 +53,7 @@ export interface HomeGroups<Agent> {
 export const HOME_TILE = {
   CATCH_UP: "catch-up",
   LATER: "later",
+  DRAFTS: "drafts",
   AUTOMATIONS: "automations",
   TASKS: "tasks",
 } as const;
@@ -260,10 +261,11 @@ export function homePinnedGroup<Agent>(home: HomeGroups<Agent>): TaskTreeGroup |
 export function homeTiles(input: {
   readonly catchUp?: number;
   readonly later: readonly LaterStanding[] | undefined;
+  readonly drafts?: number | undefined;
   readonly automations: readonly Pick<AutomationSummary, "id">[] | undefined;
   readonly tasks?: number | undefined;
 }): readonly HomeTile[] {
-  const { catchUp = 0, later, automations, tasks } = input;
+  const { catchUp = 0, later, drafts, automations, tasks } = input;
 
   return [
     ...(catchUp > 0 ? [{ kind: HOME_TILE.CATCH_UP, count: catchUp }] : []),
@@ -271,6 +273,9 @@ export function homeTiles(input: {
       kind: HOME_TILE.LATER,
       count: later?.filter((item) => item.completedAt === null).length,
     },
+    ...(drafts === undefined
+      ? []
+      : [{ kind: HOME_TILE.DRAFTS, count: drafts > 0 ? drafts : undefined }]),
     { kind: HOME_TILE.AUTOMATIONS, count: automations?.length },
     { kind: HOME_TILE.TASKS, count: tasks },
   ];

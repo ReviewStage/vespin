@@ -4,6 +4,7 @@ import {
   VIEW_CHOICE_KEY,
   type ViewChoiceValue,
 } from "@repo/features/view-choice-wire";
+import { DOCKED_TRAY_HEIGHT } from "@repo/ui";
 import { Schema } from "effect";
 import { useCallback, useMemo } from "react";
 import { useSteadyDoor } from "../steady-door.js";
@@ -22,6 +23,7 @@ const STORAGE_KEY = {
   RUNS_PANEL: "app.automationRunsPanel",
   FILE_TREE_WIDTH: "app.fileTreeWidth",
   PAGE_COMMENTS_WIDTH: "app.pageCommentsWidth",
+  PAGE_ASK_HEIGHT: "app.pageAskHeight",
 } as const;
 
 export const FILE_TREE_WIDTH = {
@@ -65,6 +67,7 @@ const KEPT = {
   OPENED_MANAGERS: keptKey(STORAGE_KEY.OPENED_MANAGERS, storedTasks),
   FILE_TREE_WIDTH: keptKey(STORAGE_KEY.FILE_TREE_WIDTH, storedWidth),
   PAGE_COMMENTS_WIDTH: keptKey(STORAGE_KEY.PAGE_COMMENTS_WIDTH, storedWidth),
+  PAGE_ASK_HEIGHT: keptKey(STORAGE_KEY.PAGE_ASK_HEIGHT, storedWidth),
   RUNS_PANEL: keptKey(STORAGE_KEY.RUNS_PANEL, storedRunsPanel),
 } as const;
 
@@ -194,6 +197,22 @@ export function usePageCommentsWidth(): FileTreeWidth {
   const onResize = useCallback((asked: number) => keep(clampPageCommentsWidth(asked)), [keep]);
 
   return { width: clampPageCommentsWidth(kept), onResize };
+}
+
+export interface PageAskHeight {
+  height: number;
+  onResize: (height: number) => void;
+}
+
+export function usePageAskHeight(): PageAskHeight {
+  const [kept, keep] = useKept(KEPT.PAGE_ASK_HEIGHT, DOCKED_TRAY_HEIGHT.DEFAULT);
+
+  const onResize = useCallback(
+    (asked: number) => keep(Math.max(DOCKED_TRAY_HEIGHT.MIN, Math.round(asked))),
+    [keep],
+  );
+
+  return { height: Math.max(DOCKED_TRAY_HEIGHT.MIN, kept), onResize };
 }
 
 function clampRunsWidth(width: number): number {

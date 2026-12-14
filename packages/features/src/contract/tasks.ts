@@ -41,8 +41,6 @@ const DESCRIPTION = `${PLAN}/description` as const;
 const REVISIONS = `${DESCRIPTION}/revisions` as const;
 const REVISION = `${REVISIONS}/{seq}` as const;
 
-export const RETIRED_TASK_PATHS: readonly RegExp[] = [/^\/api\/plans(?:\/.*)?$/u];
-
 const taskParams = { id: EffectSchema.String };
 
 const revisionSeqText = EffectSchema.NumberFromString.pipe(

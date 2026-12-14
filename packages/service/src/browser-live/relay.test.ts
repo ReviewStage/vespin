@@ -11,7 +11,10 @@ import {
   BROWSER_LIVE_KEY_ACTION,
   BROWSER_LIVE_MOUSE_ACTION,
   BROWSER_LIVE_MOUSE_BUTTON,
+  BROWSER_LIVE_REFUSAL,
   BROWSER_LIVE_SERVER,
+  BROWSER_VIEWPORT_PRESET,
+  BROWSER_VIEWPORT_PRESET_SIZE,
   type BrowserLiveClientMessage,
 } from "@repo/features/browser-live-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
@@ -440,6 +443,131 @@ it.layer(Layer.mergeAll(getTestDB(), fakePortProxyKey))("a live browser tab rela
 
         yield* panel.leave;
         yield* Fiber.join(fiber);
+      }),
+  );
+
+  it.effect(
+    "viewport presets emulate tablet and phone device metrics, clear them for desktop, and refuse while another teammate drives",
+    () =>
+      Effect.gen(function* () {
+        const { peer, browser, commands } = yield* liveBrowser();
+        const own = yield* scriptedViewer;
+        const other = yield* scriptedViewer;
+        const store = world(browser);
+
+        const mine = yield* started(
+          peer,
+          commands,
+          Effect.scoped(relayBrowserTab(own.viewer, ASK, reachedTab(undefined), store.deps)),
+        );
+
+        const theirs = yield* Effect.forkChild(
+          Effect.scoped(
+            relayBrowserTab(
+              other.viewer,
+              { ...ASK, userId: "member-2" },
+              reachedTab(undefined),
+              store.deps,
+            ),
+          ),
+        );
+
+        yield* own.push({
+          type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+          preset: BROWSER_VIEWPORT_PRESET.PHONE,
+        });
+        yield* until(() =>
+          commands.some((command) => command.method === "Emulation.setDeviceMetricsOverride"),
+        );
+
+        yield* other.push({
+          type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+          preset: BROWSER_VIEWPORT_PRESET.TABLET,
+        });
+        yield* until(() => other.ofType(BROWSER_LIVE_SERVER.REFUSED).length === 1);
+        expect(other.ofType(BROWSER_LIVE_SERVER.REFUSED)[0]?.reason).toBe(
+          BROWSER_LIVE_REFUSAL.HELD,
+        );
+
+        yield* own.push({
+          type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+          preset: BROWSER_VIEWPORT_PRESET.TABLET,
+        });
+        yield* until(
+          () =>
+            commands.filter((command) => command.method === "Emulation.setDeviceMetricsOverride")
+              .length === 2,
+        );
+
+        yield* own.push({
+          type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+          preset: BROWSER_VIEWPORT_PRESET.DESKTOP,
+        });
+        yield* until(() =>
+          commands.some((command) => command.method === "Emulation.clearDeviceMetricsOverride"),
+        );
+
+        yield* own.push({
+          type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET,
+          preset: BROWSER_VIEWPORT_PRESET.PHONE,
+        });
+        yield* until(
+          () =>
+            commands.filter((command) => command.method === "Emulation.setDeviceMetricsOverride")
+              .length === 3,
+        );
+
+        yield* own.push({ type: BROWSER_LIVE_CLIENT.HAND_BACK });
+        yield* until(() => commands.some((command) => command.method === LET_GO));
+
+        const emulation = commands.filter((command) => command.method.startsWith("Emulation."));
+        const phone = BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.PHONE];
+        const tablet = BROWSER_VIEWPORT_PRESET_SIZE[BROWSER_VIEWPORT_PRESET.TABLET];
+
+        expect(
+          emulation.map((command) => ({ method: command.method, params: command.params })),
+        ).toEqual([
+          {
+            method: "Emulation.setDeviceMetricsOverride",
+            params: {
+              width: phone.width,
+              height: phone.height,
+              deviceScaleFactor: 1,
+              mobile: phone.mobile,
+            },
+          },
+          {
+            method: "Emulation.setDeviceMetricsOverride",
+            params: {
+              width: tablet.width,
+              height: tablet.height,
+              deviceScaleFactor: 1,
+              mobile: tablet.mobile,
+            },
+          },
+          {
+            method: "Emulation.clearDeviceMetricsOverride",
+            params: {},
+          },
+          {
+            method: "Emulation.setDeviceMetricsOverride",
+            params: {
+              width: phone.width,
+              height: phone.height,
+              deviceScaleFactor: 1,
+              mobile: phone.mobile,
+            },
+          },
+          {
+            method: "Emulation.clearDeviceMetricsOverride",
+            params: {},
+          },
+        ]);
+
+        yield* own.leave;
+        yield* other.leave;
+        yield* Fiber.join(mine.fiber);
+        yield* Fiber.join(theirs);
       }),
   );
 });

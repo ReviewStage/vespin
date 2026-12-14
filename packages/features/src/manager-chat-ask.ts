@@ -3,6 +3,7 @@ import {
   type InboxDigest,
   type InboxRow,
   inboxAskingThread,
+  inboxRowOf,
   inboxRowThread,
 } from "./inbox-digest.js";
 import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
@@ -774,6 +775,16 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };
+}
+
+export function chatWordsSent(left: InboxItem, words: string): boolean {
+  const said = words.trim();
+
+  if (said === "") return false;
+
+  return inboxRowThread(inboxRowOf(left).digest, left.thread).some(
+    (message) => message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.text.trim() === said,
+  );
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {

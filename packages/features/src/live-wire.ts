@@ -220,7 +220,6 @@ export const INBOX_RECENT = {
 export const INBOX_THREADS = {
   QUERY: "threads",
   PAGED: "paged",
-  API_VERSION: 13,
 } as const;
 
 export function liveDigestOn(

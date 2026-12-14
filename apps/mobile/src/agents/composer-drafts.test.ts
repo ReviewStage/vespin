@@ -3,11 +3,13 @@ import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   applyRemoteDraft,
   clearRemoteDraft,
+  discardAgentDraft,
   followDraftsAccount,
   keepDraft,
   keepPictures,
   keptDraft,
   keptPictures,
+  localAgentDrafts,
   subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
 
@@ -62,5 +64,24 @@ it("preserves local pictures and notifies subscribers when remote drafts apply o
   expect(heard).toEqual(["From desktop [Picture 1] ", "[Picture 1] "]);
 
   stop();
+  followDraftsAccount(false);
+});
+
+it("lists local agent and thread drafts and records discarded keys", () => {
+  followDraftsAccount(true);
+  keepDraft("agent-c", undefined, { words: "Check metrics", laidFor: undefined });
+  keepDraft("manager-c", "thread-1", { words: "Follow up on deploy", laidFor: undefined });
+
+  const listed = localAgentDrafts().drafts.map((d) => [d.placeKey, d.text]);
+  expect(listed).toEqual([
+    ["agent:agent-c", "Check metrics"],
+    ["agent:manager-c:thread-1", "Follow up on deploy"],
+  ]);
+
+  discardAgentDraft("agent-c", undefined);
+  expect(localAgentDrafts().drafts.map((d) => d.placeKey)).toEqual(["agent:manager-c:thread-1"]);
+  expect(localAgentDrafts().cleared.has("agent:agent-c")).toBe(true);
+  expect(keptDraft("agent-c", undefined)).toBeUndefined();
+
   followDraftsAccount(false);
 });

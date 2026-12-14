@@ -330,6 +330,16 @@
     },
     {
       "paths": [
+        "apps/mobile/src/drafts/",
+        "apps/mobile/src/screens/drafts-screens.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/drafts/",
+        "packages/features/src/drafts-sent-model.ts",
+        "packages/ui-native/src/drafts-sent-row.tsx"
+      ],
+      "flows": ["drafts-sent", "tasks"]
+    },
+    {
+      "paths": [
         "apps/mobile/src/later/",
         "apps/mobile/src/screens/later-screens.tsx",
         "packages/ui-native/src/later-row.tsx"

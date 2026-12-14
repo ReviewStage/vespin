@@ -4,6 +4,11 @@ import type {
   AgentMessageParams,
 } from "@repo/features/agent-view";
 import { type AgentSummary, inlineAttachmentsOf } from "@repo/features/agent-wire";
+import {
+  DRAFTS_SENT_WORDS,
+  draftPickSummary,
+  sentPlaceTitle,
+} from "@repo/features/drafts-sent-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { inboxAskingThread, inboxRowOf } from "@repo/features/inbox-digest";
 import { type InboxDraft, inboxThreadSend } from "@repo/features/inbox-draft";
@@ -15,7 +20,6 @@ import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features
 import { agentName } from "@repo/features/model-label";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { IRREVERSIBLE_WORDS } from "@repo/features/words";
 import { isManager } from "@repo/features/workspace-managers-model";
 import { ACT_KIND } from "@repo/host/acts";
 import {
@@ -65,21 +69,13 @@ import { PlaceMark } from "../tasks/place-mark.js";
 import { useListedAgent } from "../tasks/use-workspace-agents.js";
 import { showToast } from "../toast.js";
 
-const WORDS = {
-  DRAFT: "Draft",
-  DELETE: "Delete draft",
-  SEND: "Send message",
-  UNSENT: "The draft could not be sent. It is still here.",
-  THREAD: "Thread",
-  REPLY: "Reply",
-  AGENT: "Agent",
-} as const;
+const WORDS = DRAFTS_SENT_WORDS;
 
 const DELETE_QUESTION: DialogQuestion = {
-  title: "Delete draft?",
-  body: `It will not be sent, and any files it carries go with it. ${IRREVERSIBLE_WORDS}`,
+  title: WORDS.DELETE_TITLE,
+  body: WORDS.DELETE_BODY,
   verb: WORDS.DELETE,
-  running: "Deleting",
+  running: WORDS.DELETING,
   loss: CONFIRM_LOSS.IRREVERSIBLE,
   replayUnmasked: true,
 };
@@ -424,14 +420,7 @@ function DraftPicks({
     );
   }
 
-  const lines = [
-    ...kept.choices,
-    ...kept.values
-      .map(({ label, value }) => `${label}: ${String(value).trim()}`)
-      .filter((line) => !line.endsWith(": ")),
-    ...((kept.steps?.length ?? 0) > 0 ? [`${kept.steps?.length} checked`] : []),
-    ...(kept.press !== undefined && kept.choices.length === 0 ? [kept.press] : []),
-  ];
+  const lines = draftPickSummary(kept);
 
   if (lines.length === 0) return null;
 
@@ -556,7 +545,7 @@ export function SentCard({
   const who = useMeWho();
   const reply = sent.place === SENT_PLACE.ITEM;
   const threaded = reply || sent.threadRoot !== null;
-  const titled = reply ? (sent.itemTitle ?? WORDS.REPLY) : undefined;
+  const title = sentPlaceTitle(sent);
 
   const actions = useMessageActions({
     words: sentCopiedWords(sent),
@@ -567,7 +556,7 @@ export function SentCard({
   return (
     <FeedCard
       place={name}
-      title={titled ?? (threaded ? WORDS.THREAD : undefined)}
+      title={title}
       glyph={<PlaceGlyph agentId={sent.agentId} name={name} />}
       onOpenPlace={onOpenAgent}
       onPress={onOpen}

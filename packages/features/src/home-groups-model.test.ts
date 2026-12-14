@@ -172,7 +172,8 @@ it("counts Later's open items, the workspace's automations and tasks, leaves a c
   expect([
     homeTiles({ later, automations, tasks: 5 }),
     homeTiles({ catchUp: 0, later: undefined, automations: undefined, tasks: undefined }),
-    homeTiles({ catchUp: 6, later, automations, tasks: 5 }),
+    homeTiles({ catchUp: 6, later, drafts: 0, automations, tasks: 5 }),
+    homeTiles({ catchUp: 6, later, drafts: 3, automations, tasks: 5 }),
   ]).toEqual([
     [
       { kind: HOME_TILE.LATER, count: 2 },
@@ -187,6 +188,14 @@ it("counts Later's open items, the workspace's automations and tasks, leaves a c
     [
       { kind: HOME_TILE.CATCH_UP, count: 6 },
       { kind: HOME_TILE.LATER, count: 2 },
+      { kind: HOME_TILE.DRAFTS, count: undefined },
+      { kind: HOME_TILE.AUTOMATIONS, count: 2 },
+      { kind: HOME_TILE.TASKS, count: 5 },
+    ],
+    [
+      { kind: HOME_TILE.CATCH_UP, count: 6 },
+      { kind: HOME_TILE.LATER, count: 2 },
+      { kind: HOME_TILE.DRAFTS, count: 3 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
       { kind: HOME_TILE.TASKS, count: 5 },
     ],

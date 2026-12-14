@@ -1,5 +1,11 @@
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { InboxItem } from "@repo/features/inbox-wire";
+import {
+  DRAFTS_AND_SENT_WORDS,
+  DRAFTS_SENT_WORDS,
+  DRAFTS_TAB,
+  DRAFTS_TAB_WORDS,
+  type DraftsTab,
+  sentDestination,
+} from "@repo/features/drafts-sent-model";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
@@ -30,15 +36,9 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
-import {
-  DRAFT_PLACE,
-  type InboxPlace,
-  type KeptDraft,
-  type ListedDraftPlace,
-} from "../composer-drafts.js";
+import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
-import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
 import { useInboxOn } from "../inbox-on.js";
 import { MemberDirectory } from "../member-directory.js";
 import { QUERY_ROOT } from "../query-keys.js";
@@ -55,31 +55,11 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { useWorkspaceDrafts } from "./workspace-drafts.js";
+import { findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
 
-const DRAFTS_TAB = {
-  DRAFTS: "drafts",
-  SENT: "sent",
-} as const;
+const WORDS = DRAFTS_SENT_WORDS;
 
-type DraftsTab = (typeof DRAFTS_TAB)[keyof typeof DRAFTS_TAB];
-
-const TAB_WORDS = {
-  [DRAFTS_TAB.DRAFTS]: "Drafts",
-  [DRAFTS_TAB.SENT]: "Sent",
-} as const satisfies Record<DraftsTab, string>;
-
-const WORDS = {
-  TABS: "Drafts and sent messages",
-  DRAFTS_LIST: "Drafts",
-  SENT_LIST: "Sent messages",
-  READING_SENT: "Reading your sent messages",
-  NO_DRAFTS: "No drafts",
-  NO_DRAFTS_LINE: "A message you start and leave unsent waits here.",
-  NO_SENT: "Nothing sent yet",
-  NO_SENT_LINE: "Your messages to agents and Managers in this workspace show here.",
-  SENT_UNREAD: "Your sent messages could not be read.",
-} as const;
+const TAB_WORDS = DRAFTS_TAB_WORDS;
 
 function agentPlace(agentId: string, taskId: string | null): LinkDestination {
   return taskId === null
@@ -99,27 +79,6 @@ function itemPlace(agentId: string, taskId: string | null, itemId: string): Link
   return taskId === null
     ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
     : { kind: LINK_DESTINATION.INBOX_ITEM, taskId, itemId };
-}
-
-function sentDestination(sent: SentRow, inboxOn: boolean, manager = false): LinkDestination {
-  if (sent.place === SENT_PLACE.ITEM && sent.itemId !== null) {
-    if (sent.threadRoot !== null) {
-      return messagePlace(sent.agentId, sent.taskId, sent.threadRoot);
-    }
-
-    if (manager) return agentPlace(sent.agentId, sent.taskId);
-
-    return inboxOn
-      ? itemPlace(sent.agentId, sent.taskId, sent.itemId)
-      : agentPlace(sent.agentId, sent.taskId);
-  }
-
-  const messageId =
-    sent.place === SENT_PLACE.TRANSCRIPT ? sent.id : (sent.threadRoot ?? sent.chatId);
-
-  return messageId === null
-    ? agentPlace(sent.agentId, sent.taskId)
-    : messagePlace(sent.agentId, sent.taskId, messageId);
 }
 
 function sentState(read: ReturnType<typeof useSentRead>): CollectionState {
@@ -234,33 +193,6 @@ function FeedList({ label, children }: { label: string; children: ReactNode }): 
       {children}
     </section>
   );
-}
-
-function findInboxItem(items: AppInboxItems | undefined, place: InboxPlace): InboxItem | undefined {
-  if (items === undefined) return undefined;
-
-  const list =
-    place.taskId === null
-      ? items.agents?.[place.agentId]
-      : items[INBOX_SCOPE_KIND.TASK][place.taskId];
-
-  const direct = list?.find((item) => item.id === place.itemId);
-
-  if (direct !== undefined) return direct;
-
-  for (const group of Object.values(items[INBOX_SCOPE_KIND.TASK])) {
-    const found = group.find((item) => item.id === place.itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  for (const group of Object.values(items.agents ?? {})) {
-    const found = group.find((item) => item.id === place.itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
 }
 
 function useDraftEditor(

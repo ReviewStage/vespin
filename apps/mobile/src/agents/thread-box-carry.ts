@@ -1,8 +1,10 @@
 import { type CarriedDraft, carryDraft, type DraftEnd } from "@repo/features/inbox-draft";
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
-import { threadDraftEnd } from "../inbox/use-thread-answer.js";
+import { useInboxRowsSource } from "../host/host-provider.js";
+import { dropSentThreadDraft, threadDraftEnd } from "../inbox/use-thread-answer.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
 import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
+import { useFollowedAgent } from "./use-agent.js";
 
 export const THREAD_BOX = {
   CHAT: "chat",
@@ -54,6 +56,8 @@ export function useThreadBoxCarry(
   const box = stands?.box;
   const itemId = stands?.box === THREAD_BOX.INBOX ? stands.itemId : undefined;
   const unknown = useRef(false);
+  const rows = useInboxRowsSource();
+  const workspaceId = useFollowedAgent(agentId)?.workspaceId;
 
   const carry = useEffectEvent(() => {
     if (stands === undefined) {
@@ -74,6 +78,10 @@ export function useThreadBoxCarry(
     lastStood.set(agentId, threads.set(root, stands));
 
     if (last === undefined || sameStand(last, stands)) return;
+
+    const left = last.box === THREAD_BOX.INBOX ? rows.row(last.itemId) : undefined;
+
+    if (left !== undefined) dropSentThreadDraft(left, workspaceId);
 
     if (last.box === THREAD_BOX.INBOX && stands.box === THREAD_BOX.INBOX) return;
     const chatEnd = chat ?? keptReplyEnd(agentId, root);

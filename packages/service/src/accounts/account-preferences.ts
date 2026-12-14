@@ -19,7 +19,6 @@ import {
   GRADUATED_ACCOUNT_EXPERIMENTS_ON,
   introsSeenAnswered,
   introsSeenUnion,
-  isOlderOnboardingSurveyJson,
   NO_EXPERIMENTS,
   type OnboardingSurvey,
   onboardingSurveyFrom,
@@ -388,14 +387,6 @@ export const writeOwnPreferences = /* @__PURE__ */ Effect.fnUntraced(function* (
           .onboardingSurvey;
 
   const keptBefore = onboardingSurveyFrom(answeredBefore);
-
-  if (
-    keptBefore !== undefined &&
-    onboardingSurveyHasAnswer(keptBefore) &&
-    isOlderOnboardingSurveyJson(body.onboardingSurvey)
-  ) {
-    write.onboardingSurvey = onboardingSurveyStored(keptBefore);
-  }
 
   const row = yield* hostedStoreOrUnavailable(seams.writePreferences(userId, write));
   const answered = onboardingSurveyFrom(write.onboardingSurvey);

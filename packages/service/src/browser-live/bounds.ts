@@ -9,5 +9,5 @@ export const BROWSER_LIVE_BOUNDS = {
   FRAME_EVERY: Duration.millis(125),
   CAST_END_TIMEOUT: Duration.seconds(2),
   MAX_BUFFERED_BYTES: 1024 * 1024,
-  SCREENCAST: { format: "jpeg", quality: 60, maxWidth: 1280, maxHeight: 800 },
+  SCREENCAST: { format: "jpeg", quality: 60, maxWidth: 1280, maxHeight: 1024 },
 } as const;

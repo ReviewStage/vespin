@@ -1019,6 +1019,10 @@ body,
   user-select: none;
 }
 
+:root[data-edge-drag="row"] {
+  cursor: row-resize;
+}
+
 :root[data-edge-drag] * {
   cursor: inherit;
 }
@@ -1032,6 +1036,16 @@ body,
     width: calc(2 * var(--column-inset));
     transform: translateX(-50%);
     content: "";
+  }
+
+  .ui-resize-edge[data-side="top"]::before {
+    top: 50%;
+    right: 0;
+    bottom: auto;
+    left: 0;
+    width: auto;
+    height: calc(2 * var(--column-inset));
+    transform: translateY(-50%);
   }
 }
 
