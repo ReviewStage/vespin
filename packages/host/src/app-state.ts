@@ -181,6 +181,7 @@ export type RunProfile = (typeof RUN_PROFILE)[keyof typeof RUN_PROFILE];
 
 export interface AppRunFacts {
   profile: string;
+  fixtureStage?: string;
   packaged: boolean;
   platform: string;
   capabilities: readonly HostCapability[];

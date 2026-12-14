@@ -1,0 +1,62 @@
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { describe, expect, test } from "vitest";
+import { type AppStateSnapshot, RUN_PROFILE } from "./app-state.js";
+import { initialAppState } from "./client/app-state-store.js";
+import { inboxAppState } from "./fixture-inbox.js";
+import {
+  applyFixtureStage,
+  FIXTURE_IDS,
+  FIXTURE_STAGE,
+  fixtureStageNamed,
+} from "./fixture-stage.js";
+
+function inboxSnapshot(fixtureStage?: string): AppStateSnapshot {
+  const base = initialAppState(
+    {
+      launch: {
+        profile: RUN_PROFILE.INBOX,
+        ...(fixtureStage === undefined ? undefined : { fixtureStage }),
+        captureMode: false,
+        fixtureMode: true,
+      },
+      runMode: { requiresAccount: false, sendsNetwork: false },
+      appVersion: "0.0.0",
+      packaged: false,
+      platform: "web",
+    },
+    false,
+    [],
+  );
+
+  return inboxAppState({ ...base, version: 1 }, [FIXTURE_IDS.WORKSPACE]);
+}
+
+describe("fixtureStageNamed", () => {
+  test("returns the typed stage for known names and undefined otherwise", () => {
+    expect(fixtureStageNamed("thread-draft")).toBe(FIXTURE_STAGE.THREAD_DRAFT);
+    expect(fixtureStageNamed("nonexistent")).toBeUndefined();
+    expect(fixtureStageNamed(null)).toBeUndefined();
+    expect(fixtureStageNamed(undefined)).toBeUndefined();
+  });
+});
+
+describe("applyFixtureStage", () => {
+  test("leaves state unchanged when no fixtureStage is set", () => {
+    const state = inboxSnapshot();
+
+    expect(applyFixtureStage(state)).toBe(state);
+  });
+
+  test("stages an inbox reply draft on the top inbox item for thread-draft", () => {
+    const state = inboxSnapshot(FIXTURE_STAGE.THREAD_DRAFT);
+    const staged = applyFixtureStage(state);
+    const userId = state.account.status === "signed-in" ? state.account.id : "";
+    const drafts = staged[LIVE_READ.COMPOSER_DRAFTS][userId]?.rows ?? [];
+    const inboxDraft = drafts.find((row) => row.place.kind === COMPOSER_DRAFT_PLACE.INBOX);
+
+    expect(userId).not.toBe("");
+    expect(inboxDraft).toBeDefined();
+    expect(inboxDraft?.text).toContain("expired-invite copy");
+  });
+});

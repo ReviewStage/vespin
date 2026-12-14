@@ -138,6 +138,7 @@ export function bootstrapPatch(held: AppState, boot: HostBootstrap): AppStatePat
 interface ClientRunFacts {
   readonly launch: {
     readonly profile: string;
+    readonly fixtureStage?: string;
     readonly captureMode: boolean;
     readonly fixtureMode: boolean;
   };
@@ -159,6 +160,7 @@ export function initialAppState(
   return {
     run: {
       profile: launch.profile,
+      ...(launch.fixtureStage === undefined ? undefined : { fixtureStage: launch.fixtureStage }),
       packaged: config.packaged,
       platform: config.platform,
       capabilities,

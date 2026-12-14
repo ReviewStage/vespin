@@ -131,7 +131,7 @@
       "project": ["src/**"]
     },
     "tools/polish": {
-      "entry": ["polish-shots.ts"],
+      "entry": ["polish-shots.ts", "see.ts"],
       "ignoreDependencies": ["playwright", "vite"]
     },
     "packages/brand": {
