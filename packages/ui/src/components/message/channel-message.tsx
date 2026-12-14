@@ -69,6 +69,7 @@ export function ChannelMessage({
   under,
   messageId,
   edited = false,
+  editing = false,
   history,
   faded = false,
   later,
@@ -90,6 +91,7 @@ export function ChannelMessage({
   under?: ReactNode;
   messageId?: string | undefined;
   edited?: boolean | undefined;
+  editing?: boolean | undefined;
   history?: EditHistory | undefined;
   faded?: boolean | undefined;
   later?: LaterMark | undefined;
@@ -99,6 +101,7 @@ export function ChannelMessage({
   children: ReactNode;
 }): React.JSX.Element {
   const joined = continues && settled === undefined;
+  const marked = edited && !editing;
 
   return (
     <MessageFrame
@@ -151,11 +154,11 @@ export function ChannelMessage({
           </div>
         )}
         <div
-          className={`ui-channel-message-words ${REPLAY_PRIVATE} min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${edited ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
+          className={`ui-channel-message-words ${REPLAY_PRIVATE} min-w-0 empty:hidden text-body leading-reading text-foreground data-[faded]:opacity-unsent ${marked ? "[&>:nth-last-child(2)>p:last-child]:inline [&>:nth-last-child(2)]:inline [&>.contents:nth-last-child(2)>:last-child>p:last-child]:inline [&>.contents:nth-last-child(2)>:last-child]:inline" : ""}`}
           data-faded={faded ? "" : undefined}
         >
           {children}
-          {edited ? (
+          {marked ? (
             <span className="ui-channel-message-edited ms-ui-4 text-caption text-muted-foreground">
               <EditedMark history={history} />
             </span>

@@ -434,6 +434,7 @@ function ManagerMessage({
             contextMenu={actions.contextMenu}
             held={actions.held}
             edited={message.editedAt !== null}
+            editing={actions.editor !== undefined}
             history={history}
             actions={actions.bar}
             under={
@@ -570,6 +571,7 @@ function PersonMessageRow({
         contextMenu={actions.contextMenu}
         held={actions.held}
         edited={message.editedAt !== null}
+        editing={actions.editor !== undefined}
         history={history}
         actions={actions.bar}
         under={
