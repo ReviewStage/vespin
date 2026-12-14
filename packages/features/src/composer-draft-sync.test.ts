@@ -286,4 +286,130 @@ describe("createComposerDraftSync", () => {
 
     expect(appliedAgents).toEqual([]);
   });
+
+  it("serializes remove after an in-flight put on the same place so send never loses to an older put", async () => {
+    const clock = makeFakeClock(1_000);
+    const events: string[] = [];
+    let releasePut: (() => void) | undefined;
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: () => undefined,
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async (params) => {
+        events.push(`put:start:${params.updatedAt}`);
+        await new Promise<void>((resolve) => {
+          releasePut = resolve;
+        });
+        events.push(`put:end:${params.updatedAt}`);
+      },
+      remove: async (params) => {
+        events.push(`remove:${params.updatedAt}`);
+      },
+    });
+
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Draft before send");
+    sync.flushAgentDraft(AGENT_PLACE.agentId, undefined);
+    expect(events).toEqual(["put:start:1000"]);
+
+    clock.setTime(1_100);
+    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    expect(events).toEqual(["put:start:1000"]);
+
+    releasePut?.();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(events).toEqual(["put:start:1000", "put:end:1000", "remove:1100"]);
+  });
+
+  it("removes a stale cloud draft seen on reconcile after send, including pre-load sends and failed removes", async () => {
+    const clock = makeFakeClock(2_000);
+    const appliedAgents: string[] = [];
+    const appliedInboxes: string[] = [];
+    const removes: ComposerDraftRemoveParams[] = [];
+    let failNextRemove = false;
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: (_agentId, _thread, text) => appliedAgents.push(text),
+      onClearAgent: () => undefined,
+      onApplyInbox: (itemId) => appliedInboxes.push(itemId),
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async () => undefined,
+      remove: async (params) => {
+        removes.push(params);
+
+        if (failNextRemove) {
+          failNextRemove = false;
+          throw new Error("network");
+        }
+      },
+    });
+
+    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+    expect(removes).toEqual([]);
+
+    sync.reconcile([
+      rowOf({
+        place: AGENT_PLACE,
+        placeKey: "agent:agent-1",
+        text: "Old draft from desktop",
+        updatedAt: 1_500,
+      }),
+    ]);
+
+    expect(appliedAgents).toEqual([]);
+    expect(removes).toEqual([
+      {
+        workspaceId: WORKSPACE_ID,
+        placeKey: "agent:agent-1",
+        updatedAt: 2_000,
+      },
+    ]);
+
+    clock.setTime(3_000);
+    sync.noteInboxDraft(
+      WORKSPACE_ID,
+      INBOX_PLACE,
+      { ...EMPTY_INBOX_DRAFT, note: "Replying", choices: ["Ship"] },
+      7,
+    );
+    sync.flushInboxDraft(INBOX_PLACE.itemId);
+
+    failNextRemove = true;
+    clock.setTime(3_100);
+    sync.clearInboxDraftOnSend(WORKSPACE_ID, INBOX_PLACE);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(removes).toHaveLength(2);
+
+    sync.reconcile([
+      rowOf({
+        place: INBOX_PLACE,
+        placeKey: "inbox:item-1",
+        text: "Replying",
+        choices: ["Ship"],
+        revision: 7,
+        updatedAt: 3_000,
+      }),
+    ]);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(appliedInboxes).toEqual([]);
+    expect(removes).toHaveLength(3);
+    expect(removes[2]).toEqual({
+      workspaceId: WORKSPACE_ID,
+      placeKey: "inbox:item-1",
+      updatedAt: 3_100,
+    });
+  });
 });

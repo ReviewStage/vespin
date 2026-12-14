@@ -222,12 +222,82 @@ const EMPTY_LOCAL_INBOX_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new
 
 const inboxDraftMeta = new Map<
   string,
-  { readonly place: InboxDraftPlace; readonly updatedAt: number }
+  {
+    readonly place: InboxDraftPlace;
+    readonly revision?: number | undefined;
+    readonly updatedAt: number;
+  }
 >();
 
 const clearedInboxAt = new Map<string, number>();
 
 const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
+
+function inboxDraftIsEmpty(draft: InboxDraft): boolean {
+  return !draftHasContent({
+    text: draft.note,
+    attachmentCount: draft.attachments.length,
+    choices: draft.choices,
+    values: draft.values,
+    steps: draft.steps,
+    press: draft.press,
+  });
+}
+
+function withoutInboxPicks(draft: InboxDraft): InboxDraft {
+  return {
+    ...EMPTY_INBOX_DRAFT,
+    note: draft.note,
+    attachments: draft.attachments,
+  };
+}
+
+function clearInboxPlace(place: InboxDraftPlace, workspaceId: string | undefined): void {
+  inboxDraftMeta.delete(place.itemId);
+  clearedInboxAt.set(composerDraftPlaceKey(place), Date.now());
+  publishLocalInboxDrafts();
+
+  if (workspaceId !== undefined) composerDraftSync.clearInboxDraftOnSend(workspaceId, place);
+}
+
+function syncInboxDraftChange(
+  place: InboxDraftPlace,
+  draft: InboxDraft,
+  workspaceId: string | undefined,
+  revision: number | undefined,
+): void {
+  if (inboxDraftIsEmpty(draft)) {
+    clearInboxPlace(place, workspaceId);
+
+    return;
+  }
+
+  inboxDraftMeta.set(place.itemId, { place, revision, updatedAt: Date.now() });
+  clearedInboxAt.delete(composerDraftPlaceKey(place));
+  publishLocalInboxDrafts();
+
+  if (workspaceId !== undefined) {
+    composerDraftSync.noteInboxDraft(workspaceId, place, draft, revision);
+  }
+}
+
+function clearInboxPicks(
+  place: InboxDraftPlace,
+  workspaceId: string | undefined,
+  revision: number | undefined,
+): void {
+  const current = heldNow(place.itemId).draft;
+
+  if (inboxDraftIsEmpty(current)) {
+    clearInboxPlace(place, workspaceId);
+
+    return;
+  }
+
+  const remaining = withoutInboxPicks(current);
+  hold(place.itemId, (was) => ({ ...was, draft: remaining }));
+  syncInboxDraftChange(place, remaining, workspaceId, revision);
+}
 
 function publishLocalInboxDrafts(): void {
   const entries: ListedComposerDraft[] = [];
@@ -247,6 +317,7 @@ function publishLocalInboxDrafts(): void {
       values: held.values,
       ...(held.steps === undefined ? undefined : { steps: held.steps }),
       ...(held.press === undefined ? undefined : { press: held.press }),
+      ...(meta.revision === undefined ? undefined : { revision: meta.revision }),
       updatedAt: meta.updatedAt,
     };
 
@@ -340,7 +411,12 @@ function hold(itemId: string, change: (was: ThreadHeld) => ThreadHeld): void {
   sends.set(new Map(out).set(itemId, { sending: next.sending, taken: next.taken ?? NONE_TAKEN }));
 }
 
-export function threadDraftEnd(itemId: string): DraftEnd {
+export function threadDraftEnd(
+  itemId: string,
+  place?: InboxDraftPlace | undefined,
+  workspaceId?: string | undefined,
+  revision?: number | undefined,
+): DraftEnd {
   const draftOf = () => heldNow(itemId).draft;
 
   return {
@@ -349,16 +425,32 @@ export function threadDraftEnd(itemId: string): DraftEnd {
       const carried = inboxDraftCarried(draftOf());
 
       if (carried !== undefined) {
-        hold(itemId, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
+        let remaining: InboxDraft | undefined;
+        hold(itemId, (was) => {
+          remaining = { ...was.draft, note: "", attachments: [] };
+
+          return { ...was, draft: remaining };
+        });
+
+        if (place !== undefined && remaining !== undefined) {
+          syncInboxDraftChange(place, remaining, workspaceId, revision);
+        }
       }
 
       return carried;
     },
-    lay: (carried) =>
-      hold(itemId, (was) => ({
-        ...was,
-        draft: { ...was.draft, note: carried.words, attachments: carried.files },
-      })),
+    lay: (carried) => {
+      let laid: InboxDraft | undefined;
+      hold(itemId, (was) => {
+        laid = { ...was.draft, note: carried.words, attachments: carried.files };
+
+        return { ...was, draft: laid };
+      });
+
+      if (place !== undefined && laid !== undefined) {
+        syncInboxDraftChange(place, laid, workspaceId, revision);
+      }
+    },
   };
 }
 
@@ -366,15 +458,21 @@ export function dropSentThreadDraft(left: PlacedInboxRow, workspaceId: string | 
   const { note } = heldNow(left.id).draft;
 
   if (!chatWordsSent(inboxItemOfRow(left), note)) return;
-  hold(left.id, (was) => ({ ...was, draft: { ...was.draft, note: "", attachments: [] } }));
+  let remaining: InboxDraft | undefined;
+  hold(left.id, (was) => {
+    remaining = { ...was.draft, note: "", attachments: [] };
 
-  if (workspaceId === undefined) return;
-  composerDraftSync.clearInboxDraftOnSend(workspaceId, {
+    return { ...was, draft: remaining };
+  });
+
+  const place: InboxDraftPlace = {
     kind: COMPOSER_DRAFT_PLACE.INBOX,
     taskId: left.taskId,
     agentId: left.agentId,
     itemId: left.id,
-  });
+  };
+
+  if (remaining !== undefined) syncInboxDraftChange(place, remaining, workspaceId, left.revision);
 }
 
 function letGoCarriedCloses(items: readonly Pick<InboxItem, "id" | "status">[]): void {
@@ -412,7 +510,11 @@ export function pressFromNotification(press: InboxPushPress): void {
 
 export function applyRemoteInboxDraft(itemId: string, row: ComposerDraftRow): void {
   if (row.place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
-    inboxDraftMeta.set(itemId, { place: row.place, updatedAt: row.updatedAt });
+    inboxDraftMeta.set(itemId, {
+      place: row.place,
+      revision: row.revision ?? undefined,
+      updatedAt: row.updatedAt,
+    });
     clearedInboxAt.delete(composerDraftPlaceKey(row.place));
   }
 
@@ -742,7 +844,11 @@ export function useThreadAnswer(
       });
 
       if (nextDraft !== undefined) {
-        inboxDraftMeta.set(itemId, { place: inboxPlace, updatedAt: Date.now() });
+        inboxDraftMeta.set(itemId, {
+          place: inboxPlace,
+          revision: item.revision,
+          updatedAt: Date.now(),
+        });
         clearedInboxAt.delete(composerDraftPlaceKey(inboxPlace));
         publishLocalInboxDrafts();
       }
@@ -753,10 +859,10 @@ export function useThreadAnswer(
         nextDraft !== undefined &&
         !sameInboxCloudContent(prevDraft, nextDraft)
       ) {
-        composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, nextDraft);
+        composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, nextDraft, item.revision);
       }
     },
-    [itemId, workspaceId, inboxPlace],
+    [itemId, item.revision, workspaceId, inboxPlace],
   );
 
   const refuse = (key: string, sent: InboxDraft, words: string) => {
@@ -878,12 +984,9 @@ export function useThreadAnswer(
 
     if (fromBox) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
-      inboxDraftMeta.delete(itemId);
-      clearedInboxAt.set(composerDraftPlaceKey(inboxPlace), Date.now());
-      publishLocalInboxDrafts();
-
-      if (workspaceId !== undefined)
-        composerDraftSync.clearInboxDraftOnSend(workspaceId, inboxPlace);
+      clearInboxPlace(inboxPlace, workspaceId);
+    } else {
+      clearInboxPicks(inboxPlace, workspaceId, item.revision);
     }
 
     sendReply(sent, key, Date.now());
@@ -922,6 +1025,7 @@ export function useThreadAnswer(
           refuse(key, draft, words);
         },
         went: BUZZ.SUCCESS,
+        done: () => clearInboxPicks(inboxPlace, workspaceId, item.revision),
       },
     );
   };
@@ -960,6 +1064,8 @@ export function useThreadAnswer(
       },
     ).then((went) => {
       if (ours()) hold(itemId, (was) => ({ ...was, nodding: undefined }));
+
+      if (went && taken) clearInboxPicks(inboxPlace, workspaceId, item.revision);
 
       if (!went || !taken) withdraw();
     });
@@ -1082,8 +1188,8 @@ export function useThreadAnswer(
       };
     });
 
-    if (workspaceId !== undefined && clearedDraft !== undefined) {
-      composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, clearedDraft);
+    if (clearedDraft !== undefined) {
+      syncInboxDraftChange(inboxPlace, clearedDraft, workspaceId, item.revision);
     }
 
     startUnder(text, attachments, key);

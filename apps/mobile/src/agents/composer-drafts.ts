@@ -236,7 +236,7 @@ export function keptDraft(agentId: string, thread: string | undefined): UnsentDr
   return thread === undefined ? unsentWords.get(agentId) : unsentReplies.get(agentId)?.get(thread);
 }
 
-export function discardAgentDraft(agentId: string, thread: string | undefined): void {
+export function clearSentAgentDraft(agentId: string, thread: string | undefined): void {
   const key = agentDraftKey(agentId, thread);
 
   if (thread === undefined) {
@@ -256,8 +256,12 @@ export function discardAgentDraft(agentId: string, thread: string | undefined): 
 
   unsentUpdatedAt.delete(key);
   clearedLocalAt.set(key, Date.now());
-  notifyRemote(agentId, thread, "");
   draftsChanged();
+}
+
+export function discardAgentDraft(agentId: string, thread: string | undefined): void {
+  clearSentAgentDraft(agentId, thread);
+  notifyRemote(agentId, thread, "");
 }
 
 export function keepDraft(
@@ -275,28 +279,29 @@ function keepDraftInternal(
   localEdit: boolean,
 ): void {
   const key = agentDraftKey(agentId, thread);
+  const was = keptDraft(agentId, thread);
+  const wordsChanged = was?.words !== draft?.words;
   const nowWorded = hasWords(draft?.words);
 
-  if (nowWorded) {
-    if (localEdit) unsentUpdatedAt.set(key, Date.now());
-    clearedLocalAt.delete(key);
-  } else if (keptPictures(agentId, thread).length === 0) {
-    unsentUpdatedAt.delete(key);
+  if (wordsChanged) {
+    if (nowWorded) {
+      if (localEdit) unsentUpdatedAt.set(key, Date.now());
+      clearedLocalAt.delete(key);
+    } else if (keptPictures(agentId, thread).length === 0) {
+      unsentUpdatedAt.delete(key);
+    }
   }
 
   if (thread === undefined) {
-    const was = unsentWords.get(agentId);
-
     if (draft === undefined) unsentWords.delete(agentId);
     else unsentWords.set(agentId, draft);
 
-    if (was?.words !== draft?.words) draftsChanged();
+    if (wordsChanged) draftsChanged();
 
     return;
   }
 
   const replies = unsentReplies.get(agentId) ?? new Map<string, UnsentDraft>();
-  const was = replies.get(thread);
 
   if (draft === undefined) replies.delete(thread);
   else replies.set(thread, draft);
@@ -304,7 +309,7 @@ function keepDraftInternal(
   if (replies.size === 0) unsentReplies.delete(agentId);
   else unsentReplies.set(agentId, replies);
 
-  if (was?.words !== draft?.words) draftsChanged();
+  if (wordsChanged) draftsChanged();
 }
 
 export function keptPictures(agentId: string, thread: string | undefined): readonly HeldPicture[] {

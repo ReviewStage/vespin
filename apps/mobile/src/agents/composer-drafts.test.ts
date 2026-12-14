@@ -3,6 +3,7 @@ import type { HeldPicture } from "../use-attached-pictures.js";
 import {
   applyRemoteDraft,
   clearRemoteDraft,
+  clearSentAgentDraft,
   discardAgentDraft,
   followDraftsAccount,
   keepDraft,
@@ -82,6 +83,24 @@ it("lists local agent and thread drafts and records discarded keys", () => {
   expect(localAgentDrafts().drafts.map((d) => d.placeKey)).toEqual(["agent:manager-c:thread-1"]);
   expect(localAgentDrafts().cleared.has("agent:agent-c")).toBe(true);
   expect(keptDraft("agent-c", undefined)).toBeUndefined();
+
+  clearSentAgentDraft("manager-c", "thread-1");
+  expect(localAgentDrafts().drafts).toEqual([]);
+  expect(localAgentDrafts().cleared.has("agent:manager-c:thread-1")).toBe(true);
+
+  followDraftsAccount(false);
+});
+
+it("keeps remote draft timestamps untouched when re-keeping identical words on mount", () => {
+  followDraftsAccount(true);
+  applyRemoteDraft("agent-d", undefined, "From desktop");
+
+  const before = localAgentDrafts().drafts.find((d) => d.placeKey === "agent:agent-d")?.updatedAt;
+  keepDraft("agent-d", undefined, { words: "From desktop", laidFor: undefined });
+  const after = localAgentDrafts().drafts.find((d) => d.placeKey === "agent:agent-d")?.updatedAt;
+
+  expect(before).toBe(0);
+  expect(after).toBe(0);
 
   followDraftsAccount(false);
 });
