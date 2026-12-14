@@ -46,7 +46,6 @@
   "packages/panel/src/entities/entity-mark.tsx": [
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/tasks/agent-pictures.tsx",
-    "packages/panel/src/tasks/chip-cards.tsx",
     "packages/panel/src/tasks/mac-app-card.tsx",
     "packages/panel/src/tasks/mentioned-agent-card.tsx",
     "packages/panel/src/tasks/workspace-machines.tsx"

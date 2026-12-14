@@ -1,7 +1,8 @@
 import { ACCOUNT_STATUS, signedInAccountId } from "@repo/credentials/snapshot";
 import type { InboxCloser } from "@repo/features/inbox-list-model";
 import type { InboxSlackAuthor } from "@repo/features/inbox-wire";
-import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import type { MessagePreview } from "@repo/features/message-preview-wire";
 import type { TaskSummary } from "@repo/features/task-wire";
 import type { FormerMember, Workspace, WorkspaceMember } from "@repo/features/workspace-wire";
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
@@ -133,6 +134,25 @@ export function chatPersonSender(
         readerId,
         directory.former,
       );
+}
+
+export function previewPersonActor(
+  preview: Pick<MessagePreview, "authorKind" | "authorUserId" | "authorName" | "authorPicture">,
+  directory: Pick<Directory, "members" | "former">,
+  readerId: string | undefined,
+): Actor | undefined {
+  if (preview.authorKind !== MANAGER_CHAT_AUTHOR.PERSON) return undefined;
+
+  if (preview.authorUserId === undefined) {
+    return slackPersonActor({ name: preview.authorName, picture: preview.authorPicture });
+  }
+
+  return personActor(
+    { userId: preview.authorUserId, name: preview.authorName },
+    directory.members,
+    readerId,
+    directory.former,
+  );
 }
 
 export function usePerson(

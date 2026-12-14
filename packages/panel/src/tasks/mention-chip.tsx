@@ -16,7 +16,6 @@ import {
   entityWordHeard,
   type KnownNames,
 } from "@repo/features/entity-kind";
-import { markersAsNames } from "@repo/features/file-marker";
 import type { InboxItemPlace } from "@repo/features/inbox-attachment-link";
 import {
   issueAddressOf,
@@ -33,7 +32,6 @@ import {
   withTaskId,
 } from "@repo/features/link-grammar";
 import type { LinkStanding } from "@repo/features/link-standing-model";
-import { clippedWords } from "@repo/features/markdown-plain-text";
 import type { MentionHolder } from "@repo/features/mention-holder";
 import {
   type DescriptionMention,
@@ -53,9 +51,8 @@ import {
   pastedLinkChip,
   sectionAnchors,
 } from "@repo/features/mention-link";
-import { MESSAGE_PREVIEW_SOURCE, type MessagePreview } from "@repo/features/message-preview-wire";
+import type { MessagePreview } from "@repo/features/message-preview-wire";
 import { placeChipLook } from "@repo/features/place-chip-model";
-import { plainWords } from "@repo/features/plain-words";
 import { isWebAddress } from "@repo/host/acts";
 import {
   HoverCard,
@@ -93,7 +90,7 @@ import {
   dateMentionNode,
 } from "./date-picker.js";
 import { useInboxItemTitle } from "./inbox-item-chip.js";
-import { LINKED_PREVIEW, useChipPreviewWithheld, useMessagePreview } from "./message-link-card.js";
+import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
@@ -773,8 +770,6 @@ function PlaceCard({
   });
 }
 
-const MESSAGE_CHIP_LABEL_CHARS = 50;
-
 const GENERIC_MESSAGE_LABEL = /^Message(?:\s+from\s+.+)?$/i;
 
 function isGenericMessageLabel(label: string | undefined, defaultLabel: string): boolean {
@@ -789,14 +784,15 @@ function isGenericMessageLabel(label: string | undefined, defaultLabel: string):
   );
 }
 
+export const MESSAGE_CHIP_WORDS = {
+  FROM: (author: string) => `Message from ${author}`,
+  UNREAD: "Message",
+} as const;
+
 function messagePreviewLabel(preview: MessagePreview): string | undefined {
-  if (preview.sourceKind === MESSAGE_PREVIEW_SOURCE.THREAD && preview.sourceName.trim() !== "") {
-    return clippedWords(preview.sourceName.trim(), MESSAGE_CHIP_LABEL_CHARS);
-  }
+  const author = preview.authorName.trim();
 
-  const snippet = plainWords(markersAsNames(preview.text)).trim();
-
-  return snippet === "" ? undefined : clippedWords(snippet, MESSAGE_CHIP_LABEL_CHARS);
+  return author === "" ? undefined : MESSAGE_CHIP_WORDS.FROM(author);
 }
 
 function MessageChip({
@@ -815,15 +811,13 @@ function MessageChip({
   const held = useNamesOf(place);
   const defaultLabel = placeChipLook(place, undefined, held).name;
   const generic = drawnLabel === undefined && isGenericMessageLabel(label, defaultLabel);
-  const linked = { agentId: place.agentId, messageId: place.messageId };
-  const withheld = useChipPreviewWithheld(linked);
+  const preview = useChipPreview({ agentId: place.agentId, messageId: place.messageId }, generic);
 
-  const preview = useMessagePreview(linked, generic && !withheld);
-
-  const resolvedLabel =
-    generic && preview.state === LINKED_PREVIEW.SHOWN
-      ? (messagePreviewLabel(preview.preview) ?? label)
-      : label;
+  const resolvedLabel = !generic
+    ? label
+    : preview.state === LINKED_PREVIEW.SHOWN
+      ? (messagePreviewLabel(preview.preview) ?? MESSAGE_CHIP_WORDS.UNREAD)
+      : MESSAGE_CHIP_WORDS.UNREAD;
 
   return <PlaceChip place={place} label={resolvedLabel} drawnLabel={drawnLabel} {...chip} />;
 }

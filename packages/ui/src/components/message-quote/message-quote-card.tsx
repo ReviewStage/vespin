@@ -18,10 +18,12 @@ import {
 } from "../card-press/card-press.js";
 import { WordsFold } from "../show-more-row/words-fold.js";
 import { SKELETON_KIND, Skeleton, SkeletonRegion } from "../skeleton/skeleton.js";
+import { TextButton } from "../text-button/text-button.js";
 import { TIME_LOOK, Time } from "../time/time.js";
 
 export const MESSAGE_QUOTE_WORDS = {
   OPEN: "Open the message",
+  OPEN_AUTHOR: (name: string) => `Open ${name}`,
   LOADING: "Loading the linked message",
 } as const;
 
@@ -87,6 +89,53 @@ function QuoteNamed({ name, at }: { name: ReactNode; at: ReactNode }): React.JSX
   );
 }
 
+function QuoteOpen({ onOpen, children }: { onOpen: () => void; children: ReactNode }) {
+  return (
+    <CardPress
+      reach={CARD_PRESS_REACH.CARD}
+      reachCard={CARD_PRESS_CARD.MARKED}
+      corner={CARD_PRESS_CORNER.MENU}
+      label={MESSAGE_QUOTE_WORDS.OPEN}
+      onPress={onOpen}
+    >
+      {children}
+    </CardPress>
+  );
+}
+
+function QuoteAuthorNamed({
+  name,
+  at,
+  onAuthor,
+  onOpen,
+}: {
+  name: string;
+  at: number;
+  onAuthor: (() => void) | undefined;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const time = <Time at={at} look={TIME_LOOK.DAY} />;
+
+  if (onAuthor === undefined) {
+    return (
+      <QuoteOpen onOpen={onOpen}>
+        <QuoteNamed name={name} at={time} />
+      </QuoteOpen>
+    );
+  }
+
+  return (
+    <QuoteNamed
+      name={
+        <TextButton aria-label={MESSAGE_QUOTE_WORDS.OPEN_AUTHOR(name)} onClick={onAuthor}>
+          {name}
+        </TextButton>
+      }
+      at={<QuoteOpen onOpen={onOpen}>{time}</QuoteOpen>}
+    />
+  );
+}
+
 export function MessageQuoteCard({
   face,
   name,
@@ -94,6 +143,7 @@ export function MessageQuoteCard({
   source,
   words,
   onOpen,
+  onAuthor,
   children,
 }: {
   face: ReactNode;
@@ -102,6 +152,7 @@ export function MessageQuoteCard({
   source: ReactNode;
   words: string;
   onOpen: () => void;
+  onAuthor?: (() => void) | undefined;
   children: ReactNode;
 }): React.JSX.Element {
   const id = useId();
@@ -112,17 +163,7 @@ export function MessageQuoteCard({
     <QuoteFrame quote="read">
       <QuoteHead
         face={face}
-        named={
-          <CardPress
-            reach={CARD_PRESS_REACH.CARD}
-            reachCard={CARD_PRESS_CARD.MARKED}
-            corner={CARD_PRESS_CORNER.MENU}
-            label={MESSAGE_QUOTE_WORDS.OPEN}
-            onPress={onOpen}
-          >
-            <QuoteNamed name={name} at={<Time at={at} look={TIME_LOOK.DAY} />} />
-          </CardPress>
-        }
+        named={<QuoteAuthorNamed name={name} at={at} onAuthor={onAuthor} onOpen={onOpen} />}
         source={source}
       />
       <div

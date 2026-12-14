@@ -16,7 +16,6 @@ import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
 import { GITHUB_DEFAULT_BRANCH, GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
 import { machineName } from "@repo/features/machine-name";
-import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   chatReactionCard,
   chatReactionEmoji,
@@ -203,7 +202,6 @@ import { useDrawnDark } from "../drawn-dark.js";
 import { EntityGlyph } from "../entities/entity-glyph.js";
 import { FIND_DETAIL, FindDetailFolds } from "../find-in-tab.js";
 import { useThisMac } from "../machine-name.js";
-import { usePerson } from "../member-directory.js";
 import { OUTSIDE_GLYPH_CLASS } from "../picture-block.js";
 import { StateGlyph } from "../state-glyph.js";
 import { TextLink } from "../text-link.js";
@@ -221,7 +219,9 @@ import { agentOf, useListedAgent } from "./listed-agent.js";
 import { LoneLinkCard } from "./lone-link-card.js";
 import { MachineNotRunNote } from "./machine-not-run.js";
 import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
-import { isMessageLink, MessageLinkCard } from "./message-link-card.js";
+import { usePersonDoor, usePreviewPerson } from "./message-author.js";
+import { MessageLinkCard, type QuoteAuthor } from "./message-link-card.js";
+import { isMessageLink } from "./message-preview-read.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
 import { ReplyButtonLink } from "./reply-button-link.js";
@@ -747,12 +747,6 @@ function LoneLinkElement({
   return <LoneLinkCard target={target} words={words} fallback={<p>{children}</p>} />;
 }
 
-function PersonFace({ userId, name }: { userId: string; name: string }): React.JSX.Element {
-  const person = usePerson({ userId, name });
-
-  return <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />;
-}
-
 function AgentFace({ agentId, name }: { agentId: string; name: string }): React.JSX.Element {
   const face = useAgentFace(agentId);
 
@@ -772,24 +766,21 @@ function AgentFace({ agentId, name }: { agentId: string; name: string }): React.
   );
 }
 
-function MessageAuthorMark({
-  agentId,
-  preview,
-}: {
-  agentId: string;
-  preview: MessagePreview;
-}): React.JSX.Element {
-  const { authorKind, authorUserId, authorName } = preview;
-
-  return authorKind === MANAGER_CHAT_AUTHOR.PERSON && authorUserId !== undefined ? (
-    <PersonFace userId={authorUserId} name={authorName} />
-  ) : (
-    <AgentFace agentId={agentId} name={authorName} />
-  );
+function authorFace(agentId: string, preview: MessagePreview): ReactNode {
+  return <AgentFace agentId={agentId} name={preview.authorName} />;
 }
 
-function authorFace(agentId: string, preview: MessagePreview): ReactNode {
-  return <MessageAuthorMark agentId={agentId} preview={preview} />;
+function useQuoteAuthor(preview: MessagePreview | undefined): QuoteAuthor {
+  const person = usePreviewPerson(preview);
+  const open = usePersonDoor(person);
+
+  return {
+    face:
+      person === undefined ? undefined : (
+        <ActorRef actor={person} size={ACTOR_SIZE.CARD} faceOnly />
+      ),
+    open,
+  };
 }
 
 const InsideMessageCard = createContext(false);
@@ -814,6 +805,7 @@ function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
       target={target}
       drawing={{
         face: authorFace,
+        useAuthor: useQuoteAuthor,
         chip: (href, label) => linkChip(href, label, doors) ?? label,
         words: quotedWords,
       }}

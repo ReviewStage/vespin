@@ -135,6 +135,7 @@ const ENTITY_CARD: EntityCards = {
     <MessageChipCard
       agentId={message.agentId}
       messageId={message.messageId}
+      workspace={at.workspace}
       threadRoot={at.threadRoot}
       reading={reading(at)}
       fallback={<UnreadMessageCard glyph={at.glyph} name={at.name} />}

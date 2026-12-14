@@ -32,7 +32,7 @@ import { AttachedFileChips, attachmentChips } from "./attached-file-chips.js";
 import { markedPictureFiles, useWordFiles, WordFilesContext } from "./file-chips.js";
 import { inboxFileChips } from "./inbox-model.js";
 import { InboxPicture, InboxPictureFiles, InboxPictureTile } from "./inbox-pictures.js";
-import { QuoteHolderOf } from "./message-link-card.js";
+import { QuoteHolderOf } from "./message-preview-read.js";
 import { SentWords } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 import { usePlainLinkNames } from "./use-link-standing.js";

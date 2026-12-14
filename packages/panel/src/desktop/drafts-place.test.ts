@@ -806,7 +806,8 @@ test("SentCard renders mention and picture chips, ask answers, attachments, and 
     (node) => node.textContent ?? "",
   );
 
-  expect(bodies[0]).toContain("Message from Product");
+  expect(bodies[0]).toContain("Align with Message");
+  expect(bodies[0]).not.toContain("Message from Product");
   expect(bodies[0]).not.toContain("https://vespin.dev/stage/agent/");
   expect(bodies[1]).not.toContain("[Picture 1]");
   expect(bodies[1]).toContain("Picture 1");

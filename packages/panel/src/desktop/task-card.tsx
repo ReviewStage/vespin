@@ -54,7 +54,7 @@ import {
 } from "../task-list-collections.js";
 import { agentName, pullRequestNumberLabel } from "../tasks/agent-model.js";
 import { SendingAgent } from "../tasks/agent-ref.js";
-import { WorkspaceDirectory } from "../tasks/chip-cards.js";
+import { WorkspaceDirectory } from "../tasks/link-workspace.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { AgentGlyph, agentEndMark } from "../tasks/tab-look.js";
 import { TaskRelationIcon } from "../tasks/task-relation-menu.js";
