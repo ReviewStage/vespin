@@ -36,6 +36,13 @@ export interface PagerPlace {
   readonly at: number;
   readonly total: number;
   readonly noun?: string | undefined;
+  readonly within?: string | undefined;
+}
+
+function placeWords({ at, total, noun, within }: PagerPlace): string {
+  const count = noun === undefined ? `${at} of ${total}` : `${noun} ${at} of ${total}`;
+
+  return within === undefined ? count : `${count} in ${within}`;
 }
 
 export interface PagerStep {
@@ -85,9 +92,7 @@ export function Pager({
       <span
         className={`ui-pager-count ${COUNT_PLACE[count]} whitespace-nowrap text-caption-inline text-muted-foreground tabular-nums`}
       >
-        {place.noun === undefined
-          ? `${place.at} of ${place.total}`
-          : `${place.noun} ${place.at} of ${place.total}`}
+        {placeWords(place)}
       </span>
     );
 
