@@ -61,6 +61,7 @@ import {
 } from "@tiptap/pm/state";
 import type { EditorProps, EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
+import { CLIPBOARD_FLAVOR } from "../clipboard-flavor.js";
 import { enterKeyHint, enterSends, modEnterSends } from "../enter-sends.js";
 import { chipOverSelection, chipSpacing, spacedChip, typedAtChipSpace } from "./chip-spacing.js";
 import {
@@ -113,8 +114,6 @@ const QUOTE_NODE = "blockquote";
 const HARD_BREAK_NODE = "hardBreak";
 
 const NO_COMMANDS: ReadonlySet<string> = new Set();
-
-const MENTION_RULE_PRIORITY = 60;
 
 const NO_FILES: ReadonlySet<string> = new Set();
 
@@ -707,24 +706,6 @@ function fileNode(
 
 function composerMentionNode(drawMention: MentionDrawer | undefined) {
   return mentionNode(drawMention).extend({
-    parseHTML() {
-      return [
-        {
-          tag: `a[data-chip="${MENTION_NODE}"][href]`,
-          priority: MENTION_RULE_PRIORITY,
-          getAttrs: (element) => {
-            const link = mentionLink({
-              name: element.textContent.replace(/^@/u, ""),
-              target: element.getAttribute("href") ?? "",
-            });
-
-            const [token] = mentionTokens(link);
-
-            return token?.start === 0 && token.end === link.length ? { ...token.mention } : false;
-          },
-        },
-      ];
-    },
     renderHTML({ node }) {
       const { name, target } = node.attrs;
 
@@ -985,6 +966,15 @@ function adoptedSlice(slice: Slice, state: ComposerState, props: ComposerEditorP
   return new Slice(content, slice.openStart, slice.openEnd);
 }
 
+function loneMention(slice: Slice): MentionNode | undefined {
+  const inline = inlineNodes(slice.content);
+  const [only] = inline;
+
+  if (inline.length !== 1 || only?.type.name !== MENTION_NODE) return undefined;
+
+  return { name: String(only.attrs.name), target: String(only.attrs.target) };
+}
+
 function pasted(
   view: EditorView,
   event: ClipboardEvent,
@@ -998,7 +988,16 @@ function pasted(
 
   if (state.input === COMPOSER_INPUT.READ_ONLY) return true;
   const { doc, selection, schema } = view.state;
-  const words = fragmentText(slice.content);
+  const inCode = caretInCode(textOf(doc), offsetAt(doc, selection.from));
+  const carried = event.clipboardData?.getData(CLIPBOARD_FLAVOR.MARKDOWN) ?? "";
+
+  const written =
+    carried === "" || !inCode
+      ? carried
+      : (event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "");
+
+  const given = written === "" ? slice : sliceOf(schema, written, state);
+  const words = fragmentText(given.content);
 
   if (props.onPasteText?.(words) === true) return true;
 
@@ -1006,13 +1005,9 @@ function pasted(
     sentText(view.state.tr.replaceSelection(sliceOf(schema, pasting, state)).doc, state.escapes)
       .length - props.maxLength;
 
-  const mention = props.mentions?.pasted(words);
+  const mention = written === "" ? props.mentions?.pasted(words) : loneMention(given);
 
-  if (
-    mention !== undefined &&
-    over(`${mentionLink(mention)}${SPACE}`) <= 0 &&
-    !caretInCode(textOf(doc), offsetAt(doc, selection.from))
-  ) {
+  if (mention !== undefined && over(`${mentionLink(mention)}${SPACE}`) <= 0 && !inCode) {
     return pastedMention(view, event, () => mention);
   }
 
@@ -1020,6 +1015,12 @@ function pasted(
 
   for (let excess = over(kept); excess > 0 && kept !== ""; excess = over(kept)) {
     kept = kept.slice(0, Math.max(0, kept.length - excess));
+  }
+
+  if (kept === words && written !== "") {
+    view.dispatch(view.state.tr.replaceSelection(given).scrollIntoView().setMeta("paste", true));
+
+    return true;
   }
 
   if (kept === words) return false;

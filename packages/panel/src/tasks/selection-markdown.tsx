@@ -1,12 +1,23 @@
-import { linkTarget } from "@repo/features/link-grammar";
+import { linkTarget, markdownLink } from "@repo/features/link-grammar";
+import { mentionName } from "@repo/features/mention-link";
 import { keptBlankLines } from "@repo/features/reply-quote";
 import { withoutTrailingNewlines } from "@repo/features/trailing-newlines";
+import { INLINE_REF_LABEL_CLASS } from "@repo/ui";
 import { type ReactNode, useCallback } from "react";
+import { CLIPBOARD_FLAVOR, COPIED_CHIP } from "../clipboard-flavor.js";
 
 const NEWLINE = "\n";
 const BLOCK_GAP = "\n\n";
 
-const WRITTEN = new WeakMap<Element, string>();
+interface Written {
+  readonly markdown: string;
+  readonly label: string;
+  readonly href: string;
+}
+
+const WRITTEN = new WeakMap<Element, Written>();
+
+const COPIES_HELD = new WeakSet<Document>();
 
 const STRONG_DELIMITER = "**";
 
@@ -148,7 +159,7 @@ function linkWritten(element: Element, words: string): string {
 function elementWritten(element: Element, range: Range, inside: Inside): string {
   const source = WRITTEN.get(element);
 
-  if (source !== undefined) return source;
+  if (source !== undefined) return source.markdown;
 
   if (leftOut(element)) return "";
   const tag = element.tagName;
@@ -214,7 +225,7 @@ function insideAncestors(words: string, from: Element): string {
     const source = WRITTEN.get(at);
 
     if (source === undefined) continue;
-    kept = source;
+    kept = source.markdown;
     start = at.parentElement;
     break;
   }
@@ -251,18 +262,165 @@ export function selectedMarkdown(range: Range): string {
   ).trim();
 }
 
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+
+const UNDRAWN_TAGS: ReadonlySet<string> = new Set(["STYLE", "SCRIPT", "TEMPLATE"]);
+
+const KEPT_ATTRIBUTES = ["start", "colspan", "rowspan", "alt"] as const;
+
+const LINK_ATTRIBUTES = ["href", "src"] as const;
+
+const EDITABLE = "input, textarea, [contenteditable]:not([contenteditable='false'])";
+
+function elementOf(node: Node): Element | null {
+  return node instanceof Element ? node : node.parentElement;
+}
+
+function chipAround(node: Node): Element | undefined {
+  for (let at = elementOf(node); at !== null; at = at.parentElement) {
+    if (WRITTEN.has(at)) return at;
+  }
+
+  return undefined;
+}
+
+function holdsChip(range: Range): boolean {
+  const common = range.commonAncestorContainer;
+
+  if (chipAround(common) !== undefined) return true;
+
+  if (!(common instanceof Element)) return false;
+  const walker = common.ownerDocument.createTreeWalker(common, NodeFilter.SHOW_ELEMENT);
+
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node instanceof Element && WRITTEN.has(node) && range.intersectsNode(node)) return true;
+  }
+
+  return false;
+}
+
+function chipLabel(chip: Element, written: Written): string {
+  const drawn = chip.querySelector(`.${INLINE_REF_LABEL_CLASS}`)?.textContent.trim() ?? "";
+
+  return drawn === "" ? mentionName(written.label) : drawn;
+}
+
+function chipHtml(chip: Element, written: Written): Node {
+  const label = chipLabel(chip, written);
+  const document = chip.ownerDocument;
+
+  if (!SAFE_LINK.test(written.href)) return document.createTextNode(label);
+  const link = document.createElement("a");
+  link.setAttribute("href", written.href);
+
+  if (mentionName(written.label) !== written.label) {
+    link.setAttribute(COPIED_CHIP.ATTRIBUTE, COPIED_CHIP.MENTION);
+  }
+
+  link.textContent = label;
+
+  return link;
+}
+
+function drawnCopy(element: Element): Element {
+  const copy = element.ownerDocument.createElement(element.localName);
+
+  for (const name of KEPT_ATTRIBUTES) {
+    const value = element.getAttribute(name);
+
+    if (value !== null) copy.setAttribute(name, value);
+  }
+
+  for (const name of LINK_ATTRIBUTES) {
+    const value = element.getAttribute(name);
+
+    if (value !== null && SAFE_LINK.test(value)) copy.setAttribute(name, value);
+  }
+
+  return copy;
+}
+
+function htmlWritten(node: Node, range: Range, into: Node): void {
+  if (!range.intersectsNode(node)) return;
+
+  if (node instanceof Text) {
+    into.appendChild(node.ownerDocument.createTextNode(clipped(node, range)));
+
+    return;
+  }
+
+  if (!(node instanceof Element)) return;
+  const source = WRITTEN.get(node);
+
+  if (source !== undefined) {
+    into.appendChild(chipHtml(node, source));
+
+    return;
+  }
+
+  if (node.namespaceURI !== HTML_NAMESPACE || UNDRAWN_TAGS.has(node.tagName) || leftOut(node)) {
+    return;
+  }
+
+  const copy = drawnCopy(node);
+
+  for (const child of node.childNodes) htmlWritten(child, range, copy);
+  into.appendChild(copy);
+}
+
+export function selectedHtml(range: Range): string {
+  const common = range.commonAncestorContainer;
+  const holder = (common.ownerDocument ?? document).createElement("div");
+  const chip = chipAround(common);
+  const written = chip === undefined ? undefined : WRITTEN.get(chip);
+
+  if (chip !== undefined && written !== undefined) holder.appendChild(chipHtml(chip, written));
+  else if (common instanceof Element) {
+    for (const child of common.childNodes) htmlWritten(child, range, holder);
+  } else htmlWritten(common, range, holder);
+
+  return holder.innerHTML;
+}
+
+function copiedWithChips(event: ClipboardEvent, document: Document): void {
+  const clipboard = event.clipboardData;
+  const selection = document.getSelection();
+
+  if (event.defaultPrevented || clipboard === null || selection === null) return;
+
+  if (selection.isCollapsed || selection.rangeCount === 0) return;
+  const range = selection.getRangeAt(0);
+  const at = elementOf(range.commonAncestorContainer);
+
+  if (at === null || at.closest(EDITABLE) !== null || !holdsChip(range)) return;
+  clipboard.setData(CLIPBOARD_FLAVOR.PLAIN, selection.toString());
+  clipboard.setData(CLIPBOARD_FLAVOR.HTML, selectedHtml(range));
+  clipboard.setData(CLIPBOARD_FLAVOR.MARKDOWN, selectedMarkdown(range));
+  event.preventDefault();
+}
+
+function holdCopies(document: Document): void {
+  if (COPIES_HELD.has(document)) return;
+  COPIES_HELD.add(document);
+  document.addEventListener("copy", (event) => copiedWithChips(event, document));
+}
+
 export function WrittenAs({
-  markdown,
+  label,
+  href,
   children,
 }: {
-  markdown: string;
+  label: string;
+  href: string;
   children: ReactNode;
 }): React.JSX.Element {
   const hold = useCallback(
     (element: HTMLSpanElement | null) => {
-      if (element !== null) WRITTEN.set(element, markdown);
+      if (element === null) return;
+      WRITTEN.set(element, { markdown: markdownLink(label, href), label, href });
+      holdCopies(element.ownerDocument);
     },
-    [markdown],
+    [label, href],
   );
 
   return (

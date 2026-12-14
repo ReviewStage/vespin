@@ -24,7 +24,6 @@ import {
   type LinkDestination,
   linkOf,
   MENTION_SIGIL,
-  markdownLink,
   pullRequestAddressOf,
   type ReadLink,
   readGitHubPage,
@@ -914,7 +913,9 @@ export function linkChip(
   const chip = chipOfLink(href, label, doors, { at, after, drawnLabel: undefined });
 
   return chip === undefined ? undefined : (
-    <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
+    <WrittenAs label={label} href={href}>
+      {chip}
+    </WrittenAs>
   );
 }
 
@@ -933,7 +934,9 @@ export function drawnLinkChip(
   });
 
   return chip === undefined ? undefined : (
-    <WrittenAs markdown={markdownLink(label, href)}>{chip}</WrittenAs>
+    <WrittenAs label={label} href={href}>
+      {chip}
+    </WrittenAs>
   );
 }
 
