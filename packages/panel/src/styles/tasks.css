@@ -282,19 +282,19 @@
   display: none;
 }
 
-@container side-panel (width < 480px) {
-  .page-view-versions {
-    display: none;
-  }
-}
-
-@container side-panel (width < 360px) {
+@container side-panel (width < 520px) {
   .page-view-version-words {
     display: none;
   }
 
   .page-view-version-count {
     display: inline;
+  }
+}
+
+@container side-panel (width < 320px) {
+  .page-view-versions {
+    display: none;
   }
 }
 

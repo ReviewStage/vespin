@@ -582,22 +582,41 @@ function copySourceAction(
   };
 }
 
-function versionStepAction(
-  label: string,
-  to: number | undefined,
-  icon: React.JSX.Element,
+const VERSION_ROW = "Version";
+
+function versionActions(
+  version: number,
+  latest: number,
   onStep: (version: number) => void,
-  detail: string,
-): MenuAction {
-  return {
-    label,
-    icon,
-    detail,
-    disabled: to === undefined,
-    onSelect: () => {
-      if (to !== undefined) onStep(to);
+): MenuAction[] {
+  if (latest <= 1) return [];
+
+  return [
+    {
+      label: "Earlier version",
+      row: VERSION_ROW,
+      icon: <ChevronLeftIcon aria-hidden="true" />,
+      disabled: version <= 1,
+      stays: true,
+      onSelect: () => onStep(Math.max(version - 1, 1)),
     },
-  };
+    {
+      label: "Latest version",
+      row: VERSION_ROW,
+      detail: `${version}/${latest}`,
+      disabled: version >= latest,
+      stays: true,
+      onSelect: () => onStep(latest),
+    },
+    {
+      label: "Later version",
+      row: VERSION_ROW,
+      icon: <ChevronRightIcon aria-hidden="true" />,
+      disabled: version >= latest,
+      stays: true,
+      onSelect: () => onStep(Math.min(version + 1, latest)),
+    },
+  ];
 }
 
 const ZOOM_ROW = "Zoom";
@@ -912,28 +931,9 @@ function PagePaneBody({
 
   const linkActions = [...copyLink, ...inBrowser];
 
-  const versionWords = `Version ${version} of ${page.version}`;
   const zoom = showingSource ? [] : zoomActions(pageZoom.zoom, pageZoom.zoomBy);
 
-  const versionSteps: MenuAction[] =
-    page.version > 1
-      ? [
-          versionStepAction(
-            "Earlier version",
-            version > 1 ? version - 1 : undefined,
-            <ChevronLeftIcon aria-hidden="true" />,
-            step,
-            versionWords,
-          ),
-          versionStepAction(
-            "Later version",
-            version < page.version ? version + 1 : undefined,
-            <ChevronRightIcon aria-hidden="true" />,
-            step,
-            versionWords,
-          ),
-        ]
-      : [];
+  const versionSteps = versionActions(version, page.version, step);
 
   useTabActions(
     phone
@@ -954,6 +954,7 @@ function PagePaneBody({
   );
 
   const barMenuGroups = [
+    versionSteps,
     [viewSourceAction, reloadAction],
     showingSource ? [copySource] : [],
     zoom,
@@ -968,14 +969,14 @@ function PagePaneBody({
   const tools = (
     <>
       {page.version > 1 ? (
-        <div className="page-view-versions mr-page-versions-end flex items-center gap-list-gap">
+        <div className="page-view-versions mr-page-versions-end flex flex-none items-center">
           <VersionStep
             label="Earlier version"
             to={version > 1 ? version - 1 : undefined}
             icon={<ChevronLeftIcon aria-hidden="true" />}
             onStep={step}
           />
-          <span className="whitespace-nowrap text-muted-foreground tabular-nums">
+          <span className="px-ui-2 text-body whitespace-nowrap text-muted-foreground tabular-nums">
             <span className="page-view-version-words">
               Version {version} of {page.version}
             </span>

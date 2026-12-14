@@ -20,6 +20,7 @@ import {
   DROPDOWN_MENU_ITEM,
   DROPDOWN_MENU_ITEM_LIT,
   DROPDOWN_MENU_RULE,
+  DROPDOWN_MENU_TEXT,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
@@ -781,13 +782,19 @@ function ActionRow({
     <div
       role="group"
       aria-label={row}
-      className="ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-row-inset"
+      className={cn(
+        "ui-menu-row flex h-menu-row w-full flex-none items-center gap-ui-2 ps-row-inset",
+        DROPDOWN_MENU_TEXT,
+      )}
     >
       <span
-        className="ui-menu-row-name min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_left,transparent,#000_var(--ui-label-fade))]"
+        className="ui-menu-row-name flex min-w-0 flex-1 items-center gap-icon-gap pe-ui-8"
         aria-hidden="true"
       >
-        <ItemWords>{row}</ItemWords>
+        <MenuGlyph>{null}</MenuGlyph>
+        <OneLine className="ui-menu-item-label min-w-0 flex-1" words={row}>
+          <ItemWords>{row}</ItemWords>
+        </OneLine>
       </span>
       {actions.map(item)}
     </div>
