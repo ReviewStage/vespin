@@ -410,7 +410,6 @@ export function ManagerThread({
   const [toggles, setToggles] = useState<TranscriptToggles>(NO_TOGGLES);
   const whole = useWholeParts(id);
   const openLink = useOpenLink(shown?.workspaceId);
-  const messageLink = useMessageLink(id, shown?.workspaceId);
   const chatMade = useMessagesMade(id);
   const workspaceStepOf = useWorkspaceStepOf();
 
@@ -653,11 +652,14 @@ export function ManagerThread({
   const sending = chatPage?.sending;
   const [openedAt] = useState(Date.now);
 
+  const inFlight = useMemo(() => new Set((sending ?? []).map((line) => line.clientKey)), [sending]);
+
   const ownSending = useMemo(
-    () =>
-      new Set([...(sending ?? []).map((line) => line.clientKey), ...ownLinesSince(rows, openedAt)]),
-    [sending, rows, openedAt],
+    () => new Set([...inFlight, ...ownLinesSince(rows, openedAt)]),
+    [inFlight, rows, openedAt],
   );
+
+  const messageLink = useMessageLink(id, shown?.workspaceId, inFlight);
 
   const undelivered = useCallback(
     (lineId: string): UndeliveredLine | undefined => {
