@@ -21,7 +21,7 @@ export interface NoticeFloor {
 
 export const NoticeFloorContext = createContext<NoticeFloor | undefined>(undefined);
 
-export const NoticeScreenFocused = createContext(true);
+const NoticeScreenFocused = createContext(true);
 
 function replaceEntry(
   entries: readonly FloorEntry[],
