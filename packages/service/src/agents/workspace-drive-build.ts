@@ -404,7 +404,9 @@ const failuresRecorded = (
     yield* Effect.forEach(
       failures,
       ({ folder, reason }) =>
-        reportedBroken(workspaceId, DRIVE_BROKEN.REPOSITORY_FAILED, `${folder}: ${reason}`),
+        Effect.logWarning(`a workspace's seed missed a repository: ${folder} (${reason})`).pipe(
+          Effect.annotateLogs({ workspaceId, repository: folder }),
+        ),
       { discard: true },
     );
   });
