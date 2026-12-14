@@ -44,6 +44,7 @@ import {
 } from "@repo/features/automation-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { Array as Arr } from "effect";
 import type { ReactElement, ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
@@ -793,7 +794,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
         <SwiftUIButton
           key={option.id}
           onPress={() => {
-            if (Array.isArray(picked) || option.id !== picked) buzz(BUZZ.SELECTION);
+            if (Arr.isArray(picked) || option.id !== picked) buzz(BUZZ.SELECTION);
             onPick(option.id);
           }}
           modifiers={[
