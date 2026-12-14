@@ -160,6 +160,7 @@ import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
+import { useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
@@ -178,6 +179,7 @@ import {
   PooledAskAnswer,
   PooledAskResolved,
 } from "./feed-message.js";
+import { filesByName, markedPictureFiles } from "./file-chips.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
@@ -224,7 +226,12 @@ import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { NotSentLine, UndeliveredLines, useSentLineMarks } from "./undelivered-mark.js";
+import {
+  NotSentLine,
+  UndeliveredLines,
+  useLineRemedies,
+  useSentLineMarks,
+} from "./undelivered-mark.js";
 import {
   fileUrl,
   type MessageSender,
@@ -601,6 +608,14 @@ function SendingLine({
     (file): MessageFileChip => ({ name: file.name, mediaType: file.mediaType, url: fileUrl(file) }),
   );
 
+  const marked = markedPictureFiles(line.text, files);
+
+  const actions = useMessageActions({
+    words: marked.words,
+    files: filesByName(marked.files),
+    ...useLineRemedies(line.id),
+  });
+
   return (
     <SentMessage files={files} words={line.text} sending={!refused}>
       {(body) => (
@@ -611,11 +626,15 @@ function SendingLine({
             at={refused ? sentTime(line.sentAt) : undefined}
             continues={!place.opens}
             faded={refused}
+            contextMenu={actions.contextMenu}
+            held={actions.held}
+            actions={actions.bar}
             under={refused ? <NotSentLine messageId={line.id} /> : undefined}
           >
             {body.files}
             {body.words}
           </ChannelMessage>
+          {actions.menu}
         </div>
       )}
     </SentMessage>

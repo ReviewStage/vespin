@@ -4,6 +4,7 @@ import { VERB } from "@repo/features/words";
 import { MessageFailedMark, MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import type { MenuAction } from "../desktop/action-menu.js";
 import { failureShown } from "../failure-report.js";
 import { refusedAtLimit, SENT_LINE_STATE } from "./agent-model.js";
 import { sameNotes, sameSet, useKept, useSteady } from "./kept-draws.js";
@@ -130,6 +131,37 @@ export function useUnsentLines(): ReadonlySet<string> {
 
 export function useLineSending(messageId: string): boolean {
   return useContext(MarksContext).sending.has(messageId);
+}
+
+interface LineRemedies {
+  readonly send?: MenuAction | undefined;
+  readonly onEdit?: (() => void) | undefined;
+  readonly discard?: MenuAction | undefined;
+}
+
+export function useLineRemedies(messageId: string): LineRemedies {
+  const marks = useContext(MarksContext);
+
+  if (!marks.unsent.has(messageId)) return {};
+  const { retry, takeBack } = marks;
+
+  return {
+    send:
+      retry === undefined
+        ? undefined
+        : {
+            label: VERB.TRY_AGAIN,
+            icon: <GLYPH.RETRY aria-hidden="true" />,
+            onSelect: () => retry(messageId),
+          },
+    onEdit: takeBack === undefined ? undefined : () => takeBack(messageId),
+    discard: {
+      label: ACT_WORDS.DELETE,
+      icon: <GLYPH.DELETE aria-hidden="true" />,
+      danger: true,
+      onSelect: () => marks.drop(messageId),
+    },
+  };
 }
 
 export function useLineMarked(messageId: string): boolean {

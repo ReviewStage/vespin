@@ -225,14 +225,14 @@ export function useMessageActions({
     [
       [...leading],
       [...present(pinItem, copyItem), ...linkItems],
-      present(editItem),
+      present(send, editItem),
       present(readItem),
       present(resolveItem),
       later === undefined
         ? removeDueEntries(removeDue)
         : [{ ...laterEntry(later, pickFrom(placement)), chord: MESSAGE_MENU_CHORD.LATER }],
       [...worked],
-      present(deleteItem),
+      present(discard, deleteItem),
     ].filter((group) => group.length > 0);
 
   const contextLeading = [...addReaction, ...present(threadItem)];
