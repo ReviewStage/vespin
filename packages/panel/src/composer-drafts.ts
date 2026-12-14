@@ -1,4 +1,4 @@
-import { DIFF_SIDE, type MessageAttachment } from "@repo/features/agent-wire";
+import { DIFF_SIDE, inlineAttachmentsOf, type MessageAttachment } from "@repo/features/agent-wire";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import type {
   ComposerDraftPutParams,
@@ -30,6 +30,7 @@ import { createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/r
 import { Duration, Record as EffectRecord, Equal, Option, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { actMutation } from "./act-mutations.js";
+import { forgetDraftFiles, keepDraftFiles, moveDraftFiles, readDraftFiles } from "./draft-files.js";
 import { readKept, readKeptText, writeKept, writeKeptText } from "./kept-storage.js";
 import { composerDraftsQuery, useHeld } from "./live-reads.js";
 import type { BoxWords } from "./tasks/box-words.js";
@@ -946,6 +947,113 @@ function draftsOf(owner: Owner): Store<readonly KeptDraft[]> {
   return made;
 }
 
+const NO_FILES: readonly MessageAttachment[] = [];
+
+const placeText = Schema.fromJsonString(draftPlaceSchema);
+
+const encodePlace = Schema.encodeSync(placeText);
+
+const decodePlace = Schema.decodeUnknownOption(placeText);
+
+const filesReadByOwner = new Map<Owner, Set<string>>();
+
+function keptIn(drafts: readonly KeptDraft[], place: DraftPlace): KeptDraft | undefined {
+  return drafts.find((kept) => Equal.equals(kept.place, place));
+}
+
+function keepFilesOf(owner: Owner, was: readonly KeptDraft[], now: readonly KeptDraft[]): void {
+  if (owner === null) return;
+  const touched = filesReadByOwner.get(owner);
+  const before = new Set(was);
+  const after = new Set(now);
+
+  const changed = [
+    ...was.filter((kept) => !after.has(kept)),
+    ...now.filter((kept) => !before.has(kept)),
+  ];
+
+  const seen = new Set<string>();
+
+  for (const { place } of changed) {
+    const text = encodePlace(place);
+
+    if (seen.has(text)) continue;
+    seen.add(text);
+    const then = keptIn(was, place);
+    const standing = keptIn(now, place);
+    const thenFiles = then?.attachments ?? NO_FILES;
+    const files = standing?.attachments ?? NO_FILES;
+    const alone = standing !== undefined && !stored(standing);
+    const wasAlone = then !== undefined && !stored(then);
+    const filesMoved = thenFiles !== files && (thenFiles.length > 0 || files.length > 0);
+
+    if (standing !== undefined && !filesMoved && (files.length === 0 || wasAlone === alone))
+      continue;
+    touched?.add(text);
+    void keepDraftFiles(owner, text, inlineAttachmentsOf(files), alone);
+  }
+}
+
+function withKeptFiles(
+  drafts: readonly KeptDraft[],
+  place: DraftPlace,
+  files: readonly MessageAttachment[],
+): readonly KeptDraft[] {
+  const was = keptIn(drafts, place);
+
+  if (was !== undefined && was.attachments.length > 0) return drafts;
+
+  return withDraft(drafts, place, { ...(was ?? EMPTY_DRAFT), attachments: files });
+}
+
+function readFilesOf(owner: Owner): void {
+  if (owner === null || filesReadByOwner.has(owner)) return;
+  const touched = new Set<string>();
+  filesReadByOwner.set(owner, touched);
+
+  void readDraftFiles(owner).then((entries) => {
+    if (filesReadByOwner.get(owner) !== touched) return;
+    const drafts = draftsOf(owner);
+
+    const found = entries.flatMap((entry) => {
+      if (touched.has(entry.place)) return [];
+      const place = decodePlace(entry.place);
+      const standing = Option.isSome(place) && keptIn(drafts.state, place.value) !== undefined;
+
+      if (Option.isNone(place) || entry.files.length === 0 || (!standing && !entry.alone)) {
+        void keepDraftFiles(owner, entry.place, [], false);
+
+        return [];
+      }
+
+      return [{ place: place.value, files: entry.files }];
+    });
+
+    if (found.length === 0) return;
+
+    drafts.setState((held) =>
+      found.reduce((laid, { place, files }) => withKeptFiles(laid, place, files), held),
+    );
+  });
+}
+
+function forgetFilesOf(owner: string): void {
+  filesReadByOwner.set(owner, new Set());
+  void forgetDraftFiles(owner);
+  const drafts = draftsByOwner.get(owner);
+
+  if (drafts === undefined) return;
+  drafts.setState((held) =>
+    held.flatMap((kept) =>
+      kept.attachments.length === 0
+        ? [kept]
+        : holds({ ...kept, attachments: NO_FILES })
+          ? [{ ...kept, attachments: NO_FILES }]
+          : [],
+    ),
+  );
+}
+
 const syncedByOwner = new Map<Owner, string | null>();
 
 function storedOver(owner: Owner, held: readonly KeptDraft[], unstored: Unstored): boolean {
@@ -984,7 +1092,9 @@ function changeDrafts(owner: Owner, change: DraftChange): void {
   const hold = (next: readonly KeptDraft[]) => drafts.setState(() => next);
 
   if ("drop" in change || "place" in change) {
-    hold(edited(owner, held, change));
+    const next = edited(owner, held, change);
+    keepFilesOf(owner, held, next);
+    hold(next);
     unstoredByOwner.set(owner, unstoredAfter(unstored, held, change));
     storeLater(owner);
 
@@ -992,7 +1102,10 @@ function changeDrafts(owner: Owner, change: DraftChange): void {
   }
 
   if ("adopt" in change) {
-    hold(withFilesOf(owner, held, draftsOf(change.adopt).state));
+    const next = withFilesOf(owner, held, draftsOf(change.adopt).state);
+    keepFilesOf(owner, held, next);
+    hold(next);
+    filesReadByOwner.set(change.adopt, new Set());
     changeDrafts(change.adopt, FORGET);
 
     return;
@@ -1022,6 +1135,8 @@ function changeDrafts(owner: Owner, change: DraftChange): void {
 }
 
 const ownerStore = new Store<Owner>(null);
+
+let signedInAs: string | undefined;
 
 const draftsStore = createStore(() => draftsOf(ownerStore.state).state);
 
@@ -1185,6 +1300,8 @@ function forgetWindow(): void {
   cloudSinkByOwner.clear();
 
   for (const owner of draftsByOwner.keys()) changeDrafts(owner, FORGET);
+  filesReadByOwner.clear();
+  signedInAs = undefined;
 
   for (const held of HELD_BESIDE) held.forget();
   ownerStore.setState(() => null);
@@ -1222,10 +1339,16 @@ export function useDraftsOwner(
     if (id !== undefined && email !== undefined) {
       adoptDrafts(email, id);
       adoptHeld(email, id);
+      void moveDraftFiles(email, id);
     }
 
-    ownerStore.setState(() => id ?? email ?? null);
+    const owner = id ?? email;
+
+    if (signedInAs !== undefined && owner === undefined) forgetFilesOf(signedInAs);
+    signedInAs = owner;
+    ownerStore.setState(() => owner ?? null);
     changeOwned(REREAD);
+    readFilesOf(ownerStore.state);
   }, [id, email]);
   useEffect(() => {
     const heard = (event: StorageEvent) => {
