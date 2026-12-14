@@ -32,7 +32,9 @@ import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandb
 import { eq } from "drizzle-orm";
 import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import { expect } from "vitest";
+import { BLOB_STORE_OPERATION } from "../../storage/blob-store.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
@@ -581,4 +583,61 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
     ),
   ),
+);
+
+it.effect(
+  "writeFile, renderRecordingGif, and renderComparisonGif stage through presigned GET instead of writeFiles and clean up staged blobs",
+  () => {
+    const blobs = memoryBlobStore();
+
+    return Effect.gen(function* () {
+      const { sandboxes, session, context } = yield* forkStanding(undefined);
+      const lifecycle = sandboxLifecycle(context);
+      const pdf = new TextEncoder().encode("%PDF-1.7 attachment");
+      const clip = new TextEncoder().encode("webm-bytes");
+
+      const writtenPath = yield* lifecycle.writeFile(session, {
+        name: "description/att-1.pdf",
+        contents: pdf,
+      });
+
+      expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-1.pdf");
+
+      yield* lifecycle.renderRecordingGif(session, {
+        bytes: clip,
+        extension: "webm",
+        marks: [],
+      });
+
+      yield* lifecycle.renderComparisonGif(session, {
+        beforeBytes: clip,
+        beforeExtension: "webm",
+        beforeMarks: [],
+        afterBytes: clip,
+        afterExtension: "webm",
+        afterMarks: [],
+      });
+
+      const fetches = sandboxes.state.commands.filter(
+        (each) => each.ask.env?.["VESPIN_FETCH_URL"] !== undefined,
+      );
+
+      expect(fetches).toHaveLength(4);
+      expect(sandboxes.state.files).toEqual([]);
+      expect(blobs.objects.size).toBe(0);
+
+      for (const command of fetches) {
+        const url = new URL(command.ask.env?.["VESPIN_FETCH_URL"] ?? "");
+        expect(url.pathname.startsWith("/sandbox-fetches/")).toBe(true);
+        expect(url.searchParams.get("operation")).toBe(BLOB_STORE_OPERATION.PRESIGN_GET);
+        expect(
+          sandboxes.state.commands.every((each) =>
+            (each.ask.args ?? []).every(
+              (arg) => !arg.includes(url.host) && !arg.includes(url.href),
+            ),
+          ),
+        ).toBe(true);
+      }
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), blobs.layer)));
+  },
 );

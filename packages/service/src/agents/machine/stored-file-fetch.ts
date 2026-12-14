@@ -1,8 +1,14 @@
+import { randomUUID } from "node:crypto";
 import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import { DEVICE_AGENT_BOUNDS } from "@repo/features/device-agent-wire";
-import type { CommandAsk, CommandRun } from "@repo/sandbox";
+import type { CommandAsk, CommandRun, SandboxFile } from "@repo/sandbox";
 import { Effect } from "effect";
-import { BlobStore, type BlobStoreFailure } from "../../storage/blob-store.js";
+import {
+  BLOB_STORE_FAILURE,
+  BlobStore,
+  type BlobStoreFailure,
+  logBlobStoreFailure,
+} from "../../storage/blob-store.js";
 import { assertConfigSafe } from "./sandbox-upload.js";
 
 const FILE_FETCH_SECONDS = DEVICE_AGENT_BOUNDS.FETCH_WAIT_MS / 1_000;
@@ -12,6 +18,10 @@ const FETCH_URL_SECONDS = 15 * 60;
 const FETCH_URL_VARIABLE = "VESPIN_FETCH_URL";
 
 const FETCH_SCRIPT_NAME = "fetch-file";
+
+const STAGED_FETCH_PREFIX = "sandbox-fetches";
+
+const STAGED_CONTENT_TYPE = "application/octet-stream";
 
 const FETCH_SCRIPT = [
   "set -o pipefail",
@@ -74,6 +84,50 @@ function fetchMissed(fetch: FileFetch): Effect.Effect<readonly string[]> {
   return Effect.as(
     Effect.logWarning(`an attached file was not fetched onto its machine: ${fetch.path}`),
     [fetch.path],
+  );
+}
+
+export function isBlobStoreUnconfigured(failure: BlobStoreFailure): boolean {
+  return failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
+}
+
+export function withStagedFiles<A, E, R>(
+  files: readonly SandboxFile[],
+  use: (staged: readonly StoredRunnerLineFile[]) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | BlobStoreFailure, R> {
+  if (files.length === 0) return use([]);
+
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const store = yield* BlobStore;
+      const keys: string[] = [];
+
+      yield* Effect.addFinalizer(() =>
+        keys.length === 0
+          ? Effect.void
+          : store.delete(keys).pipe(Effect.tapError(logBlobStoreFailure), Effect.ignore),
+      );
+
+      const staged = yield* Effect.forEach(
+        files,
+        (file) =>
+          Effect.gen(function* () {
+            const blobKey = `${STAGED_FETCH_PREFIX}/${randomUUID()}`;
+            yield* store.put(blobKey, file.contents, STAGED_CONTENT_TYPE);
+            keys.push(blobKey);
+
+            return {
+              path: file.path,
+              mode: file.mode,
+              blobKey,
+              byteCount: file.contents.byteLength,
+            } satisfies StoredRunnerLineFile;
+          }),
+        { concurrency: "unbounded" },
+      );
+
+      return yield* use(staged);
+    }),
   );
 }
 

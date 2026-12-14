@@ -38,6 +38,7 @@ import {
   SANDBOX_GIT_CREDENTIAL,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxFile,
   type SandboxPlanLimit,
   SandboxRegistry,
   type SandboxRunning,
@@ -62,6 +63,7 @@ import {
   Result,
 } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
+import { logBlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
   type AgentSandbox,
@@ -193,7 +195,14 @@ import {
   WORKSPACE_OPENED_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
-import { fetchesMissed, fetchFileAsk, fileFetched, fileFetches } from "./stored-file-fetch.js";
+import {
+  fetchesMissed,
+  fetchFileAsk,
+  fileFetched,
+  fileFetches,
+  isBlobStoreUnconfigured,
+  withStagedFiles,
+} from "./stored-file-fetch.js";
 
 const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
@@ -396,6 +405,8 @@ const seedBuildAwaited = (api: SandboxService, agent: Agent, refused: SandboxPla
   });
 
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
+
+const NO_MISSED: readonly string[] = [];
 
 const AGENT_FILES_NOT_WRITTEN = "the agent's files could not be written";
 
@@ -789,6 +800,42 @@ function lifecycleOver(
       return { name: up.name, running: up.running } satisfies SandboxRunning;
     });
 
+  const fetchedStagedFiles = (
+    place: SandboxRunning,
+    files: readonly SandboxFile[],
+    root: string,
+    asAgentUser: boolean,
+  ) =>
+    withStagedFiles(files, (staged) =>
+      Effect.flatMap(fileFetches(staged), (fetches) =>
+        fetchesMissed(fetches, (fetch) => {
+          const ask = fetchFileAsk(fetch, root);
+
+          return ask === undefined
+            ? Effect.succeed(false)
+            : Effect.map(api.run(place, asAgentUser ? agentUserCommand(ask) : ask), fileFetched);
+        }),
+      ),
+    );
+
+  const stagedToTemp = (place: SandboxRunning, files: readonly SandboxFile[]) =>
+    Effect.gen(function* () {
+      const missed = yield* fetchedStagedFiles(place, files, HOME_STAGING_FOLDER, false).pipe(
+        Effect.catchTag("BlobStoreFailure", (failure) =>
+          isBlobStoreUnconfigured(failure)
+            ? Effect.as(api.writeFiles(place, files), NO_MISSED)
+            : Effect.andThen(
+                logBlobStoreFailure(failure),
+                Effect.fail(new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN })),
+              ),
+        ),
+      );
+
+      if (missed.length > 0) {
+        return yield* new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN });
+      }
+    });
+
   return {
     findPlace: (userId, session) =>
       Effect.map(
@@ -863,11 +910,34 @@ function lifecycleOver(
     writeFile: (session, file) =>
       Effect.gen(function* () {
         const running = yield* runningSession(session);
-        yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
-          { path: file.name, contents: file.contents },
-        ]);
+        const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
 
-        return `${ATTACHMENT_DIRECTORY}/${file.name}`;
+        const missed = yield* fetchedStagedFiles(
+          running,
+          [{ path, contents: file.contents, mode: ATTACHMENT_FILE_MODE }],
+          ATTACHMENT_DIRECTORY,
+          true,
+        ).pipe(
+          Effect.catchTag("BlobStoreFailure", (failure) =>
+            isBlobStoreUnconfigured(failure)
+              ? Effect.as(
+                  agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
+                    { path: file.name, contents: file.contents },
+                  ]),
+                  NO_MISSED,
+                )
+              : Effect.andThen(
+                  logBlobStoreFailure(failure),
+                  Effect.fail(new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN })),
+                ),
+          ),
+        );
+
+        if (missed.length > 0) {
+          return yield* new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN });
+        }
+
+        return path;
       }),
 
     restoreCheckout: (session, snapshot) =>
@@ -902,7 +972,7 @@ function lifecycleOver(
           const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
 
           return yield* Effect.gen(function* () {
-            yield* api.writeFiles(running, [
+            yield* stagedToTemp(running, [
               { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
             ]);
             const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
@@ -943,7 +1013,7 @@ function lifecycleOver(
           const outPath = `/tmp/vespin-cmp-out-${id}.gif`;
 
           return yield* Effect.gen(function* () {
-            yield* api.writeFiles(running, [
+            yield* stagedToTemp(running, [
               { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
               { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
             ]);

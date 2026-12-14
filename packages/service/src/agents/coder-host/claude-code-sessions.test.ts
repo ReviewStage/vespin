@@ -2072,6 +2072,163 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
   );
 
   it.effect(
+    "inline chat attachments on a cloud sandbox arrive via presigned GET, never hit writeFiles, leak no URL into args, and clean up their staged blobs",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const blobs = memoryBlobStore();
+        const { userId, agent } = yield* openAgent;
+        const svg = "<svg xmlns='http://www.w3.org/2000/svg'></svg>";
+        const report = "%PDF-1.7 inline report";
+        const broken = "<svg>broken</svg>";
+
+        api.hooks.runExit = (args) => (args.some((arg) => arg.endsWith("broken.svg")) ? 1 : 0);
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(Layer.merge(services(api), blobs.layer)),
+        );
+
+        const written = yield* writtenLine(agent, "Inspect the inline attachments.");
+
+        const opened = yield* sessions.open({
+          ...written,
+          message: [
+            { type: "text", text: "Inspect the inline attachments." },
+            {
+              type: "image",
+              mediaType: "image/svg+xml",
+              image: Buffer.from(svg).toString("base64"),
+            },
+            {
+              type: "file",
+              mediaType: "application/pdf",
+              filename: "report.pdf",
+              data: Buffer.from(report).toString("base64"),
+            },
+            {
+              type: "file",
+              mediaType: "image/svg+xml",
+              filename: "broken.svg",
+              data: Buffer.from(broken).toString("base64"),
+            },
+          ],
+        });
+
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        expect(handed).not.toBe(TURN_HANDOVER.FAILED);
+
+        const fetches = api.runs.filter((run) => run.env["VESPIN_FETCH_URL"] !== undefined);
+        expect(fetches).toHaveLength(3);
+
+        for (const run of fetches) {
+          const url = new URL(run.env["VESPIN_FETCH_URL"] ?? "");
+          expect(url.pathname.startsWith("/sandbox-fetches/")).toBe(true);
+          expect(url.searchParams.get("operation")).toBe(BLOB_STORE_OPERATION.PRESIGN_GET);
+          expect(api.runs.every((each) => each.args.every((arg) => !arg.includes(url.host)))).toBe(
+            true,
+          );
+          expect(api.runs.every((each) => each.args.every((arg) => !arg.includes(url.href)))).toBe(
+            true,
+          );
+        }
+
+        expect(
+          api.uploads.every((files) =>
+            [...files.keys()].every(
+              (path) =>
+                !path.endsWith("report.pdf") &&
+                !path.endsWith("an-image") &&
+                !path.endsWith("broken.svg"),
+            ),
+          ),
+        ).toBe(true);
+        expect(blobs.objects.size).toBe(0);
+
+        const read = (yield* Effect.flatMap(Database, (db) =>
+          db.select({ text: runnerLine.text }).from(runnerLine),
+        ))
+          .map((row) => row.text)
+          .join("\n");
+
+        expect(read).toContain(
+          `[an image (image/svg+xml, ${svg.length} bytes) was attached: it is at `,
+        );
+        expect(read).toContain(
+          `[report.pdf (application/pdf, ${report.length} bytes) was attached: it is at `,
+        );
+        expect(read).toContain(
+          `[broken.svg (image/svg+xml, ${broken.length} bytes) was attached, but it could not be passed to this machine]`,
+        );
+      }),
+  );
+
+  it.effect(
+    "a local Mac host without fetch-file still receives inline chat attachments over writeFiles without touching BlobStore",
+    () =>
+      Effect.gen(function* () {
+        const { userId } = yield* openAgent;
+        const blobs = memoryBlobStore();
+        const task = yield* startTask(userId, { name: "Mac inline attachment" });
+        const deviceId = randomUUID();
+        yield* registerDevice(userId, { id: deviceId, name: "Studio", ...DEVICE_LAYOUT });
+
+        const started = yield* createAgent(userId, {
+          taskId: task.id,
+          idempotencyKey: "mac-inline-key",
+          model: "anthropic/claude-opus-5.5",
+          effort: "high",
+          descriptionSnapshot: "# Mac inline attachment\n",
+          prompt: null,
+          repository: null,
+          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          payer: AGENT_PAYER.MAC_SIGN_IN,
+          machine: AGENT_MACHINE.DEVICE,
+          deviceId,
+        });
+
+        expect(Option.isSome(started)).toBe(true);
+
+        if (Option.isNone(started)) return;
+        const agent = started.value.agent;
+        const onMac = runnerSandboxApi();
+
+        const machines = agentMachinesLayer({
+          run: () => assert.fail("a Mac's launch runs no sandbox checkout"),
+        }).pipe(Layer.provide(onMac.layer));
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(machines),
+          Effect.provide(Layer.merge(services(onMac), blobs.layer)),
+        );
+
+        const svg = "<svg xmlns='http://www.w3.org/2000/svg'></svg>";
+        const written = yield* writtenLine(agent, "Inspect the diagram.");
+
+        const opened = yield* deliveredOpen(sessions, {
+          ...written,
+          message: [
+            { type: "text", text: "Inspect the diagram." },
+            {
+              type: "image",
+              mediaType: "image/svg+xml",
+              image: Buffer.from(svg).toString("base64"),
+            },
+          ],
+        });
+
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
+        expect(waiting.some((line) => line.kind === DEVICE_AGENT_LINE_KIND.FILES)).toBe(true);
+        expect(blobs.objects.size).toBe(0);
+      }),
+  );
+
+  it.effect(
     "a repository agent's sandbox opens with the write token in its clone's command and in the agent's home for its git and gh, and in no other command",
     () =>
       Effect.gen(function* () {

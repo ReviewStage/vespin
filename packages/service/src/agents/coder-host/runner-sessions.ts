@@ -176,6 +176,7 @@ import {
 import { deploymentLifecycle } from "../machine/agent-machines.js";
 import { runsInSandbox, runsOnHostVm, takesWorkspaceSetup } from "../machine/in-sandbox.js";
 import { LAUNCH_STEP, launchStepTimed } from "../machine/launch-steps.js";
+import { isBlobStoreUnconfigured, withStagedFiles } from "../machine/stored-file-fetch.js";
 import { REPOSITORY_REFUSAL } from "../repository-shell.js";
 import {
   agentPlacedSandbox,
@@ -1605,21 +1606,40 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
     ) =>
       Effect.gen(function* () {
         const stored = files.filter(isStoredRunnerFile);
-        const fetched = fetches ? stored : [];
-        const read = fetches ? [] : stored;
-        const readBacks = yield* Effect.forEach(read, readBack, { concurrency: "unbounded" });
-        const unread = read.filter((_, index) => Option.isNone(readBacks[index] ?? Option.none()));
+        const inline = files.filter((file): file is SandboxFile => !isStoredRunnerFile(file));
 
-        const written = [
-          ...files.filter((file): file is SandboxFile => !isStoredRunnerFile(file)),
-          ...Arr.getSomes(readBacks),
-        ];
+        if (!fetches) {
+          const readBacks = yield* Effect.forEach(stored, readBack, { concurrency: "unbounded" });
 
-        if (written.length > 0) yield* machine.writeFiles(place, written);
+          const unread = stored.filter((_, index) =>
+            Option.isNone(readBacks[index] ?? Option.none()),
+          );
 
-        const missed = fetched.length > 0 ? yield* machine.fetchFiles(place, fetched) : [];
+          const written = [...inline, ...Arr.getSomes(readBacks)];
 
-        return [...unread.map((file) => file.path), ...missed];
+          if (written.length > 0) yield* machine.writeFiles(place, written);
+
+          return unread.map((file) => file.path);
+        }
+
+        if (inline.length === 0) {
+          return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
+        }
+
+        return yield* withStagedFiles(inline, (staged) =>
+          machine.fetchFiles(place, [...stored, ...staged]),
+        ).pipe(
+          Effect.catchIf(
+            (failure): failure is BlobStoreFailure =>
+              Predicate.isTagged(failure, "BlobStoreFailure") && isBlobStoreUnconfigured(failure),
+            () =>
+              Effect.gen(function* () {
+                yield* machine.writeFiles(place, inline);
+
+                return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
+              }),
+          ),
+        );
       });
 
     const filesWritten = (
