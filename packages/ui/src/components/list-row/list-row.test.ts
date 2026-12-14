@@ -434,6 +434,28 @@ test("↑↓ step between rows, Home and End go to the first and the last", () =
   expect(visited).toEqual(["Tasks", "Board", "Tasks", "Automations", "Inbox"]);
 });
 
+test("an arrow steps to a row and says its key, and a row focused and pressed is no step", () => {
+  const stepped: string[] = [];
+
+  const container = draw(
+    createElement(List, {
+      label: "Threads",
+      onStepTo: (placeKey: string) => stepped.push(placeKey),
+      children: ["Inbox", "Tasks", "Board"].map((name) =>
+        createElement(ListRow, { key: name, title: name, placeKey: name, onPress: ignore }),
+      ),
+    }),
+  );
+
+  act(() => button(container, "Inbox").focus());
+  key("ArrowDown");
+
+  act(() => button(container, "Board").focus());
+  press(button(container, "Board"));
+
+  expect(stepped).toEqual(["Tasks"]);
+});
+
 test("the arrows wrap from the last row to the first and back", () => {
   const container = draw(walked(["Inbox", "Tasks", "Board"]));
   act(() => button(container, "Board").focus());

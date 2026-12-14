@@ -38,6 +38,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "r
 import { useAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { FIND_PAGE, PageFind } from "../find-in-tab.js";
+import { useInboxMailThread } from "../inbox-route.js";
 import { MemberDirectory } from "../member-directory.js";
 import { HERE } from "../places/pressed-address.js";
 import { SHELL_ROOM, type ShellRoom } from "../shell-room.js";
@@ -341,15 +342,24 @@ const DrawnInbox = memo(function DrawnInbox({
 
   const shownViews = useAppStateSlice(selectShownInboxViews) ?? EVERYONE_VIEWS;
   const chosenId = chosen?.item.id;
-  const opensOn = chosenId === undefined ? undefined : INBOX_HEAD_VIEW.FEED;
+  const mailThread = useInboxMailThread().thread;
+  const mailOn = mailThread === undefined ? undefined : INBOX_HEAD_VIEW.MAIL;
+  const opensOn = chosenId === undefined ? mailOn : INBOX_HEAD_VIEW.FEED;
   const [picked, setView] = useState<InboxHeadView | undefined>(opensOn);
   const [viewChose, setViewChose] = useState(chosenId);
+  const [mailChose, setMailChose] = useState(mailThread);
   const openPlace = useOpenPlace();
 
   if (chosenId !== viewChose) {
     setViewChose(chosenId);
 
     if (chosenId !== undefined) setView(INBOX_HEAD_VIEW.FEED);
+  }
+
+  if (mailThread !== mailChose) {
+    setMailChose(mailThread);
+
+    if (mailOn !== undefined) setView(mailOn);
   }
 
   const view =

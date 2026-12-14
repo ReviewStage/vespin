@@ -285,7 +285,15 @@ const inboxRoute = createRoute({
   loader: markdownFirst,
 });
 
-const inboxIndexRoute = createRoute({ getParentRoute: () => inboxRoute, path: "/" });
+const inboxListSearchSchema = Schema.toStandardSchemaV1(
+  Schema.Struct({ thread: Schema.optionalKey(Schema.String) }),
+);
+
+const inboxIndexRoute = createRoute({
+  getParentRoute: () => inboxRoute,
+  path: "/",
+  validateSearch: inboxListSearchSchema,
+});
 
 const inboxTaskRoute = createRoute({ getParentRoute: () => inboxRoute, path: "task/$taskId" });
 
