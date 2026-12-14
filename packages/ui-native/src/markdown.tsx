@@ -43,6 +43,7 @@ import { useChipPullRequest } from "./chip-pull-requests.js";
 import { chipStanding, type StandingLook } from "./chip-standing-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
+import { type ExcerptRow, excerptGutter } from "./diff-excerpt-model.js";
 import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
@@ -173,6 +174,8 @@ type OnFirstLine = ((line: FirstLine) => void) | undefined;
 
 const ROW_TINT_ALPHA = "24";
 
+const GUTTER_TINT_ALPHA = "3d";
+
 const QUOTE_RULE = MARK_SIZE.QUOTE_RULE;
 
 export const QUOTE_INSET = RULED_WORDS_INSET;
@@ -189,7 +192,10 @@ const styles = StyleSheet.create({
   wellTitle: { paddingHorizontal: SPACE_OFF_GRID.S2_5, paddingBottom: SPACE.S1 },
   rows: { alignSelf: "flex-start", minWidth: "100%" },
   codeRow: { paddingHorizontal: SPACE_OFF_GRID.S2_5 },
-  excerptRow: { borderLeftWidth: 3 },
+  excerptRow: { flexDirection: "row", borderLeftWidth: MARK_SIZE.CHANGE_BAR },
+  excerptGutter: { paddingHorizontal: SPACE.S2, fontVariant: ["tabular-nums"] },
+  excerptCode: { paddingHorizontal: SPACE.S2 },
+  excerptFill: { flex: 1 },
   table: {
     alignSelf: "stretch",
     borderWidth: StyleSheet.hairlineWidth,
@@ -1303,6 +1309,12 @@ function rowTint(kind: CodeRow, colors: BrandColors): string | undefined {
   return kind === CODE_ROW.REMOVED ? `${colors.DANGER}${ROW_TINT_ALPHA}` : undefined;
 }
 
+function gutterTint(kind: CodeRow, colors: BrandColors): string | undefined {
+  if (kind === CODE_ROW.ADDED) return `${colors.COMPLETE}${GUTTER_TINT_ALPHA}`;
+
+  return kind === CODE_ROW.REMOVED ? `${colors.DANGER}${GUTTER_TINT_ALPHA}` : undefined;
+}
+
 function CodeView({
   text,
   title,
@@ -1355,36 +1367,57 @@ const ROW_MARK = {
   [CODE_ROW.CONTEXT]: " ",
 } as const satisfies Record<CodeRow, string>;
 
-export interface ExcerptRow {
-  readonly kind: CodeRow;
-  readonly text: string;
-  readonly lit: boolean;
-}
+export type { ExcerptRow };
 
 export function DiffExcerpt({ rows }: { readonly rows: readonly ExcerptRow[] }) {
   const colors = useColors();
   const face = { fontFamily: MONOSPACE_FONT, fontSize: ROLE_SIZE.TIME, color: colors.TEXT };
+
+  const gutterFace = {
+    fontFamily: MONOSPACE_FONT,
+    fontSize: ROLE_SIZE.TIME,
+    color: colors.TEXT_MUTED,
+  };
+
+  const gutter = excerptGutter(rows);
 
   return (
     <View style={[styles.well, { backgroundColor: colors.WELL }]}>
       <SidewaysScroll ground={colors.WELL}>
         <View style={styles.rows}>
           {rows.map((row, at) => (
-            <Text
+            <View
               key={`${at}`}
-              selectable
               style={[
-                face,
-                styles.codeRow,
                 styles.excerptRow,
                 {
-                  backgroundColor: rowTint(row.kind, colors),
                   borderLeftColor: row.lit ? colors.ACCENT : "transparent",
                 },
               ]}
             >
-              {`${ROW_MARK[row.kind]}${row.text}`}
-            </Text>
+              {gutter === undefined ? null : (
+                <Text
+                  style={[
+                    gutterFace,
+                    styles.excerptGutter,
+                    { backgroundColor: gutterTint(row.kind, colors) },
+                  ]}
+                >
+                  {gutter.rows[at]}
+                </Text>
+              )}
+              <Text
+                selectable
+                style={[
+                  face,
+                  styles.excerptFill,
+                  gutter === undefined ? styles.codeRow : styles.excerptCode,
+                  { backgroundColor: rowTint(row.kind, colors) },
+                ]}
+              >
+                {`${ROW_MARK[row.kind]}${row.text}`}
+              </Text>
+            </View>
           ))}
         </View>
       </SidewaysScroll>
