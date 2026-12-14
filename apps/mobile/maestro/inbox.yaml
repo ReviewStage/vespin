@@ -49,6 +49,8 @@ env:
 - assertVisible:
     id: "picture-viewer-close"
 - assertVisible:
+    id: "picture-viewer-share"
+- assertVisible:
     id: "picture-viewer-scrubber"
 - assertVisible:
     id: "picture-viewer-scrubber-item-0"
@@ -70,6 +72,8 @@ env:
 - assertNotVisible:
     id: "picture-viewer-close"
 - assertNotVisible:
+    id: "picture-viewer-share"
+- assertNotVisible:
     id: "picture-viewer-scrubber"
 - takeScreenshot: inbox-picture-chrome-hidden
 - tapOn:
@@ -77,6 +81,8 @@ env:
 - waitForAnimationToEnd
 - assertVisible:
     id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-share"
 - assertVisible:
     id: "picture-viewer-scrubber"
 - tapOn:

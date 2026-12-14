@@ -103,6 +103,16 @@ private let scrubberBorderWidth: CGFloat = 1.5
 
 private let scrubberSnapSeconds: TimeInterval = 0.2
 
+private let titlePillHorizontalPadding: CGFloat = 16
+
+private let titlePillVerticalPadding: CGFloat = 5
+
+private let titlePillCompactVerticalPadding: CGFloat = 3
+
+private let titlePillMinHeight: CGFloat = 36
+
+private let titlePillCompactMinHeight: CGFloat = 32
+
 private let decodedCacheBytes = 64 * 1024 * 1024
 
 private let decodedCacheCount = 8
@@ -582,10 +592,100 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   }
 }
 
+private final class PictureTitlePill: UIVisualEffectView {
+  private let titleLabel = UILabel()
+  private let subtitleLabel = UILabel()
+  private let stack = UIStackView()
+  private var topConstraint: NSLayoutConstraint?
+  private var bottomConstraint: NSLayoutConstraint?
+  private var minHeightConstraint: NSLayoutConstraint?
+
+  init() {
+    super.init(effect: UIGlassEffect(style: .regular))
+    translatesAutoresizingMaskIntoConstraints = false
+    cornerConfiguration = .capsule()
+    isUserInteractionEnabled = false
+    accessibilityIdentifier = "picture-viewer-title-pill"
+    setContentHuggingPriority(.required, for: .horizontal)
+    setContentHuggingPriority(.required, for: .vertical)
+
+    titleLabel.font = .preferredFont(forTextStyle: .headline)
+    titleLabel.adjustsFontForContentSizeCategory = true
+    titleLabel.textColor = .label
+    titleLabel.textAlignment = .center
+    titleLabel.lineBreakMode = .byTruncatingTail
+    titleLabel.numberOfLines = 1
+    titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    subtitleLabel.font = .preferredFont(forTextStyle: .caption1)
+    subtitleLabel.adjustsFontForContentSizeCategory = true
+    subtitleLabel.textColor = .secondaryLabel
+    subtitleLabel.textAlignment = .center
+    subtitleLabel.lineBreakMode = .byTruncatingTail
+    subtitleLabel.numberOfLines = 1
+    subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    stack.axis = .vertical
+    stack.alignment = .center
+    stack.spacing = 1
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    stack.setContentHuggingPriority(.required, for: .horizontal)
+    stack.setContentHuggingPriority(.required, for: .vertical)
+    stack.addArrangedSubview(titleLabel)
+    stack.addArrangedSubview(subtitleLabel)
+    contentView.addSubview(stack)
+
+    let top = stack.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: titlePillVerticalPadding)
+    let bottom = stack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -titlePillVerticalPadding)
+    let minHeight = heightAnchor.constraint(greaterThanOrEqualToConstant: titlePillMinHeight)
+    topConstraint = top
+    bottomConstraint = bottom
+    minHeightConstraint = minHeight
+
+    NSLayoutConstraint.activate([
+      top,
+      bottom,
+      stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+      stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: titlePillHorizontalPadding),
+      stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -titlePillHorizontalPadding),
+      minHeight,
+    ])
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+  func configure(title: String?, attributedTitle: AttributedString?, subtitle: String?) {
+    if let attributedTitle {
+      titleLabel.attributedText = NSAttributedString(attributedTitle)
+      titleLabel.isHidden = attributedTitle.characters.isEmpty
+    } else {
+      titleLabel.attributedText = nil
+      titleLabel.text = title
+      titleLabel.isHidden = title?.isEmpty ?? true
+    }
+    subtitleLabel.text = subtitle
+    subtitleLabel.isHidden = subtitle?.isEmpty ?? true
+    invalidateIntrinsicContentSize()
+    superview?.setNeedsLayout()
+  }
+
+  func setCompact(_ compact: Bool) {
+    let vertical = compact ? titlePillCompactVerticalPadding : titlePillVerticalPadding
+    topConstraint?.constant = vertical
+    bottomConstraint?.constant = -vertical
+    minHeightConstraint?.constant = compact ? titlePillCompactMinHeight : titlePillMinHeight
+    stack.spacing = compact ? 0 : 1
+    invalidateIntrinsicContentSize()
+    superview?.setNeedsLayout()
+  }
+}
+
 final class PictureViewerController: UIPageViewController, UIPageViewControllerDataSource, UIPageViewControllerDelegate, UIGestureRecognizerDelegate {
   private let entries: [PictureEntry]
   private let drag = UIPanGestureRecognizer()
   private var barsHidden = false
+  private let titlePill = PictureTitlePill()
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private var scrubber: PictureScrubber?
@@ -631,9 +731,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     view.backgroundColor = ground.withAlphaComponent(left)
     if !barsHidden {
       navigationController?.navigationBar.alpha = left
-      if !isCompactVertical {
-        navigationController?.toolbar.alpha = left
-      }
       captionBox.alpha = left
       scrubber?.alpha = left
     }
@@ -643,6 +740,14 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     super.viewDidLoad()
     extendedLayoutIncludesOpaqueBars = true
     view.backgroundColor = .systemBackground
+
+    let appearance = UINavigationBarAppearance()
+    appearance.configureWithTransparentBackground()
+    navigationItem.standardAppearance = appearance
+    navigationItem.scrollEdgeAppearance = appearance
+    navigationItem.compactAppearance = appearance
+    navigationItem.compactScrollEdgeAppearance = appearance
+    navigationItem.titleView = titlePill
 
     drag.addTarget(self, action: #selector(dragged(_:)))
     drag.delegate = self
@@ -660,6 +765,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     )
     share.accessibilityIdentifier = "picture-viewer-share"
     shareItem = share
+    navigationItem.rightBarButtonItem = share
 
     placeScrubber()
     placeCaption()
@@ -676,15 +782,10 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   private func updateChromeLayout() {
     let compact = isCompactVertical
-    if let shareItem {
-      navigationItem.rightBarButtonItem = compact ? shareItem : nil
-      toolbarItems = compact ? nil : [shareItem, UIBarButtonItem(systemItem: .flexibleSpace)]
-    }
+    titlePill.setCompact(compact)
     scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
     if let stack = navigationController {
-      let hideToolbar = barsHidden || compact
-      stack.setToolbarHidden(hideToolbar, animated: false)
-      stack.toolbar.alpha = hideToolbar ? 0 : 1
+      stack.setToolbarHidden(true, animated: false)
       stack.setNavigationBarHidden(barsHidden, animated: false)
       stack.navigationBar.alpha = barsHidden ? 0 : 1
     }
@@ -782,8 +883,18 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let place = entries.count > 1 ? "\(index + 1) of \(entries.count)" : nil
     let under = [entry.subtitle, place].compactMap { $0 }
     navigationItem.subtitle = under.isEmpty ? nil : under.joined(separator: " · ")
+    syncTitlePill()
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
+  }
+
+  private func syncTitlePill() {
+    titlePill.configure(
+      title: navigationItem.title,
+      attributedTitle: navigationItem.attributedTitle,
+      subtitle: navigationItem.subtitle
+    )
+    titlePill.isHidden = (navigationItem.title?.isEmpty ?? true) && (navigationItem.subtitle?.isEmpty ?? true)
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
@@ -814,7 +925,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     barsHidden.toggle()
     guard let stack = navigationController else { return }
     let hiding = barsHidden
-    let compact = isCompactVertical
     let captioned = shown?.entry.caption != nil
     for case let page as PicturePage in children {
       page.setChromeHidden(hiding)
@@ -823,12 +933,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     if !hiding {
       stack.navigationBar.alpha = 0
       stack.setNavigationBarHidden(false, animated: false)
-      if !compact {
-        stack.toolbar.alpha = 0
-        stack.setToolbarHidden(false, animated: false)
-      } else {
-        stack.setToolbarHidden(true, animated: false)
-      }
+      stack.setToolbarHidden(true, animated: false)
       captionBox.alpha = 0
       captionBox.isHidden = !captioned
       scrubber?.alpha = 0
@@ -837,9 +942,6 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
       stack.navigationBar.alpha = hiding ? 0 : 1
-      if !compact {
-        stack.toolbar.alpha = hiding ? 0 : 1
-      }
       self.captionBox.alpha = hiding ? 0 : 1
       self.scrubber?.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
@@ -1003,7 +1105,7 @@ public final class PictureViewerModule: Module {
 
       let viewer = PictureViewerController(entries: entries, index: index)
       let stack = PictureViewerNavigationController(rootViewController: viewer)
-      stack.setToolbarHidden(window.traitCollection.verticalSizeClass == .compact, animated: false)
+      stack.setToolbarHidden(true, animated: false)
       stack.modalPresentationStyle = .overFullScreen
       stack.modalPresentationCapturesStatusBarAppearance = true
       stack.view.backgroundColor = .clear
