@@ -1,8 +1,4 @@
-import {
-  type LinkedMessageKey,
-  privateLinksIn,
-  type QuotePlace,
-} from "@repo/features/message-preview-wire";
+import { privateLinksIn, type QuotePlace } from "@repo/features/message-preview-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import {
   CHOICE_LOOK,
@@ -52,19 +48,14 @@ interface LinkedSendAsking {
   readonly dialog: ReactNode;
 }
 
-interface Asked {
-  readonly text: string;
-  readonly withheld: readonly LinkedMessageKey[];
-}
-
-const NOTHING_ASKED: Asked = { text: "", withheld: [] };
-
 function SentAs({
-  asked,
+  text,
+  place,
   quoted,
   reach,
 }: {
-  asked: Asked;
+  text: string;
+  place: QuotePlace;
   quoted: boolean;
   reach: string;
 }): React.JSX.Element {
@@ -74,8 +65,8 @@ function SentAs({
         {reach}
       </Text>
       <ReplayPrivate>
-        <AsReadWithoutAccess withheld={asked.withheld} quoted={quoted}>
-          <TranscriptWords text={asked.text} />
+        <AsReadWithoutAccess text={text} place={place} quoted={quoted}>
+          <TranscriptWords text={text} />
         </AsReadWithoutAccess>
       </ReplayPrivate>
     </>
@@ -85,7 +76,7 @@ function SentAs({
 export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
   const pending = useRef<((shown: LinkedShown) => void) | undefined>(undefined);
   const [standing, setStanding] = useState(false);
-  const [asked, setAsked] = useState<Asked>(NOTHING_ASKED);
+  const [asked, setAsked] = useState("");
   const [choice, setChoice] = useState<LinkedSendChoice>(LINKED_SEND_CHOICE.SHOWN);
 
   const settle = useCallback((shown: LinkedShown) => {
@@ -118,7 +109,7 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
       new Promise<LinkedShown>((resolve) => {
         pending.current?.(undefined);
         pending.current = resolve;
-        setAsked({ text, withheld: privateLinksIn(text, place) });
+        setAsked(text);
         setChoice(LINKED_SEND_CHOICE.SHOWN);
         setStanding(true);
         confirm.ask();
@@ -151,13 +142,20 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
             {
               value: LINKED_SEND_CHOICE.SHOWN,
               label: LINKED_SEND_WORDS.SHOWN_LABEL,
-              below: <SentAs asked={asked} quoted reach={LINKED_SEND_WORDS.SHOWN_REACH} />,
+              below: (
+                <SentAs text={asked} place={place} quoted reach={LINKED_SEND_WORDS.SHOWN_REACH} />
+              ),
             },
             {
               value: LINKED_SEND_CHOICE.LINK_ONLY,
               label: LINKED_SEND_WORDS.LINK_ONLY_LABEL,
               below: (
-                <SentAs asked={asked} quoted={false} reach={LINKED_SEND_WORDS.LINK_ONLY_REACH} />
+                <SentAs
+                  text={asked}
+                  place={place}
+                  quoted={false}
+                  reach={LINKED_SEND_WORDS.LINK_ONLY_REACH}
+                />
               ),
             },
           ]}

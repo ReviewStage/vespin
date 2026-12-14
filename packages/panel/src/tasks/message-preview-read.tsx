@@ -2,10 +2,13 @@ import {
   type LinkedMessageKey,
   linkedMessageOf,
   type MessagePreview,
+  messageLinksIn,
+  privateLinksIn,
+  type QuotePlace,
 } from "@repo/features/message-preview-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { queryOptions, useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { askAct } from "../act.js";
 import { QUERY_ROOT } from "../query-keys.js";
 
@@ -46,6 +49,7 @@ export function QuoteHolderOf({
 }
 
 interface WithheldView {
+  readonly quotable: readonly LinkedMessageKey[];
   readonly withheld: readonly LinkedMessageKey[];
   readonly quoted: boolean;
 }
@@ -53,29 +57,49 @@ interface WithheldView {
 const WithheldLinks = createContext<WithheldView | undefined>(undefined);
 
 export function AsReadWithoutAccess({
-  withheld,
+  text,
+  place,
   quoted,
   children,
 }: {
-  withheld: readonly LinkedMessageKey[];
+  text: string;
+  place: QuotePlace;
   quoted: boolean;
   children: ReactNode;
 }): ReactNode {
-  return <WithheldLinks value={{ withheld, quoted }}>{children}</WithheldLinks>;
+  const view = useMemo(
+    () => ({
+      quotable: messageLinksIn(text),
+      withheld: privateLinksIn(text, place, Number.POSITIVE_INFINITY),
+      quoted,
+    }),
+    [text, place, quoted],
+  );
+
+  return <WithheldLinks value={view}>{children}</WithheldLinks>;
 }
 
-function isWithheld(view: WithheldView | undefined, linked: LinkedMessageKey | undefined): boolean {
+function listed(keys: readonly LinkedMessageKey[], linked: LinkedMessageKey | undefined): boolean {
   return (
-    view !== undefined &&
     linked !== undefined &&
-    view.withheld.some(
-      (each) => each.agentId === linked.agentId && each.messageId === linked.messageId,
-    )
+    keys.some((each) => each.agentId === linked.agentId && each.messageId === linked.messageId)
   );
 }
 
+function keptQuote(view: WithheldView, linked: LinkedMessageKey | undefined): boolean {
+  return view.quoted && listed(view.quotable, linked);
+}
+
 function withheldFromChip(view: WithheldView | undefined, linked: LinkedMessageKey): boolean {
-  return view?.quoted !== true && isWithheld(view, linked);
+  return view !== undefined && listed(view.withheld, linked) && !keptQuote(view, linked);
+}
+
+function cardDrawn(view: WithheldView | undefined, linked: LinkedMessageKey | undefined): boolean {
+  if (view === undefined) return true;
+
+  return (
+    keptQuote(view, linked) || (listed(view.quotable, linked) && !listed(view.withheld, linked))
+  );
 }
 
 export function useChipPreview(linked: LinkedMessageKey, enabled = true): LinkedPreview {
@@ -150,8 +174,7 @@ function useMessagePreview(
 
 export function useLinkedPreview(target: string): LinkedPreview {
   const linked = linkedMessageOf(target);
-  const view = useContext(WithheldLinks);
-  const shown = view?.quoted === true || !isWithheld(view, linked);
+  const shown = cardDrawn(useContext(WithheldLinks), linked);
 
   return useMessagePreview(linked, shown, useContext(QuoteHolder));
 }

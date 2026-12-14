@@ -40,12 +40,15 @@ export function linkedMessageOf(target: string): LinkedMessageKey | undefined {
     : undefined;
 }
 
-export function messageLinksIn(text: string): readonly LinkedMessageKey[] {
+export function messageLinksIn(
+  text: string,
+  most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
+): readonly LinkedMessageKey[] {
   const found = new Map<string, Map<string, LinkedMessageKey>>();
   const ordered: LinkedMessageKey[] = [];
 
   for (const [candidate] of text.replaceAll(CODE, " ").matchAll(LINK_CANDIDATE)) {
-    if (ordered.length === MESSAGE_PREVIEW_BOUNDS.MAX_CARDS) break;
+    if (ordered.length === most) break;
     const linked = linkedMessageOf(candidate.replace(TRAILING_PUNCTUATION, ""));
 
     if (linked === undefined) continue;
@@ -69,8 +72,12 @@ function readByEveryReaderOf(place: QuotePlace, linked: LinkedMessageKey): boole
     : linked.agentId === place.agentId && place.messageIds.has(linked.messageId);
 }
 
-export function privateLinksIn(text: string, place: QuotePlace): readonly LinkedMessageKey[] {
-  return messageLinksIn(text).filter((linked) => !readByEveryReaderOf(place, linked));
+export function privateLinksIn(
+  text: string,
+  place: QuotePlace,
+  most: number = MESSAGE_PREVIEW_BOUNDS.MAX_CARDS,
+): readonly LinkedMessageKey[] {
+  return messageLinksIn(text, most).filter((linked) => !readByEveryReaderOf(place, linked));
 }
 
 export const MESSAGE_PREVIEW_SOURCE = {
