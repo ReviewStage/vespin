@@ -678,7 +678,8 @@ function OwnAgentPage({
     agents.agents?.find((each) => each.id === agent.id) ??
     agents.archived?.find((each) => each.id === agent.id);
 
-  const [threadExpanded, setThreadExpanded] = useState(false);
+  const [expandedThread, setExpandedThread] = useState<string | undefined>(undefined);
+  const threadExpanded = besideThread !== undefined && expandedThread === besideThread;
 
   const split = useSideSplit({
     open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
@@ -695,10 +696,7 @@ function OwnAgentPage({
     subject: { page, at: agent.id },
   });
 
-  const closeThread = () => {
-    setBesideThread(undefined);
-    setThreadExpanded(false);
-  };
+  const closeThread = () => setBesideThread(undefined);
 
   const closeGone = (root: string) =>
     held.besideThread.setState((open) => (open === root ? undefined : open));
@@ -784,7 +782,10 @@ function OwnAgentPage({
         expand={
           split.crowded
             ? undefined
-            : { expanded: threadExpanded, onToggle: () => setThreadExpanded((was) => !was) }
+            : {
+                expanded: threadExpanded,
+                onToggle: () => setExpandedThread(threadExpanded ? undefined : besideThread),
+              }
         }
         onClose={closeThread}
       >

@@ -86,6 +86,10 @@ const NO_OPEN_AGENTS: readonly string[] = [];
 
 type InboxPaneTab = ThreadStripTab | InboxThreadStripTab;
 
+function paneKey(tab: InboxPaneTab): string {
+  return tab.kind === STRIP_TAB_KIND.THREAD ? tab.thread : tab.inboxThread;
+}
+
 const INBOX_HEAD_VIEW = {
   ...INBOX_VIEW,
   LATER: "later",
@@ -216,7 +220,9 @@ const DrawnInbox = memo(function DrawnInbox({
   const { sidePanel } = tasks;
   const [paneTab, setPaneTab] = useState<InboxPaneTab | undefined>(undefined);
   const [threadWidth, setThreadWidth] = useState<number | undefined>(undefined);
-  const [threadExpanded, setThreadExpanded] = useState(false);
+  const [expandedPane, setExpandedPane] = useState<string | undefined>(undefined);
+  const shownPane = paneTab === undefined ? undefined : paneKey(paneTab);
+  const threadExpanded = shownPane !== undefined && expandedPane === shownPane;
 
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
 
@@ -372,7 +378,6 @@ const DrawnInbox = memo(function DrawnInbox({
 
   const closeThread = useCallback(() => {
     setPaneTab(undefined);
-    setThreadExpanded(false);
     setFocus(COLUMN.MAIN);
   }, [setFocus]);
 
@@ -452,7 +457,10 @@ const DrawnInbox = memo(function DrawnInbox({
         expand={
           split.crowded
             ? undefined
-            : { expanded: threadExpanded, onToggle: () => setThreadExpanded((was) => !was) }
+            : {
+                expanded: threadExpanded,
+                onToggle: () => setExpandedPane(threadExpanded ? undefined : shownPane),
+              }
         }
         onClose={closeThread}
       >
