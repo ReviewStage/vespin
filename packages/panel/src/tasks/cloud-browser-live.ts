@@ -11,6 +11,7 @@ import {
   type BrowserLiveHistory,
   type BrowserLivePickedElement,
   type BrowserLiveServerMessage,
+  type BrowserViewportPreset,
   browserLiveServerMessageSchema,
 } from "@repo/features/browser-live-wire";
 import { EXCESS_KEYS, unparsedWire } from "@repo/wire";
@@ -93,6 +94,7 @@ export interface CloudBrowserViewport {
 export interface CloudBrowserLive {
   readonly views: Stream.Stream<CloudBrowserView>;
   resized(): void;
+  setViewportPreset(preset: BrowserViewportPreset): void;
   takeOver(): void;
   handBack(): void;
   navigate(address: string): void;
@@ -348,6 +350,7 @@ export function cloudBrowserLive(input: {
   return {
     views,
     resized: sendViewport,
+    setViewportPreset: (preset) => send({ type: BROWSER_LIVE_CLIENT.VIEWPORT_PRESET, preset }),
     takeOver: () => send({ type: BROWSER_LIVE_CLIENT.TAKE_OVER }),
     handBack: () => send({ type: BROWSER_LIVE_CLIENT.HAND_BACK }),
     navigate: (address) => send({ type: BROWSER_LIVE_CLIENT.NAVIGATE, address }),

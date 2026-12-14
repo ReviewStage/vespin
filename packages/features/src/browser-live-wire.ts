@@ -46,6 +46,7 @@ export const BROWSER_LIVE_CLIENT = {
   TAKE_OVER: "take-over",
   HAND_BACK: "hand-back",
   VIEWPORT: "viewport",
+  VIEWPORT_PRESET: "viewport-preset",
   MOUSE: "mouse",
   WHEEL: "wheel",
   KEY: "key",
@@ -56,6 +57,24 @@ export const BROWSER_LIVE_CLIENT = {
   INSPECT: "inspect",
   PICK: "pick",
 } as const;
+
+export const BROWSER_VIEWPORT_PRESET = {
+  DESKTOP: "desktop",
+  TABLET: "tablet",
+  PHONE: "phone",
+} as const;
+
+export type BrowserViewportPreset =
+  (typeof BROWSER_VIEWPORT_PRESET)[keyof typeof BROWSER_VIEWPORT_PRESET];
+
+export const BROWSER_VIEWPORT_PRESET_SIZE = {
+  [BROWSER_VIEWPORT_PRESET.DESKTOP]: { width: 1280, height: 800, mobile: false },
+  [BROWSER_VIEWPORT_PRESET.TABLET]: { width: 768, height: 1024, mobile: true },
+  [BROWSER_VIEWPORT_PRESET.PHONE]: { width: 390, height: 844, mobile: true },
+} as const satisfies Record<
+  BrowserViewportPreset,
+  { readonly width: number; readonly height: number; readonly mobile: boolean }
+>;
 
 export const BROWSER_LIVE_HISTORY = {
   BACK: "back",
@@ -221,6 +240,11 @@ const browserLiveViewportSchema = EffectSchema.Struct({
   height: pixelsSchema,
 });
 
+const browserLiveViewportPresetSchema = EffectSchema.Struct({
+  type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.VIEWPORT_PRESET),
+  preset: EffectSchema.Literals(Object.values(BROWSER_VIEWPORT_PRESET)),
+});
+
 const browserLiveMouseSchema = EffectSchema.Struct({
   type: EffectSchema.Literal(BROWSER_LIVE_CLIENT.MOUSE),
   action: EffectSchema.Literals(Object.values(BROWSER_LIVE_MOUSE_ACTION)),
@@ -290,6 +314,7 @@ export const browserLiveClientMessageSchema = EffectSchema.Union([
   browserLiveTakeOverSchema,
   browserLiveHandBackSchema,
   browserLiveViewportSchema,
+  browserLiveViewportPresetSchema,
   browserLiveMouseSchema,
   browserLiveWheelSchema,
   browserLiveKeySchema,

@@ -179,6 +179,7 @@ export function remoteInputOf(live: Pick<CloudBrowserLive, "input">): RemoteInpu
 interface CloudLiveSurface {
   readonly body: RefObject<HTMLDivElement | null>;
   readonly size: CloudBrowserViewport;
+  readonly pageSize: CloudBrowserViewport | undefined;
   readonly live: CloudBrowserLive;
   readonly view: CloudBrowserView;
   readonly watchAgain: () => void;
@@ -204,8 +205,14 @@ export function useCloudLiveSurface(input: {
   const { agentId, tabId } = target;
   const body = useRef<HTMLDivElement>(null);
   const [bodySize, setBodySize] = useState<CloudBrowserViewport>({ width: 0, height: 0 });
-  const [aspect, setAspect] = useState<number | undefined>(undefined);
+  const [pageSize, setPageSize] = useState<CloudBrowserViewport | undefined>(undefined);
   const [generation, setGeneration] = useState(0);
+
+  const aspect =
+    pageSize !== undefined && pageSize.width > 0 && pageSize.height > 0
+      ? pageSize.width / pageSize.height
+      : undefined;
+
   const size = fitted(bodySize, aspect);
   const viewport = useRef<CloudBrowserViewport | undefined>(undefined);
   viewport.current = size.width > 0 && size.height > 0 ? size : undefined;
@@ -214,7 +221,11 @@ export function useCloudLiveSurface(input: {
   const onFrame = useCallback(
     (frame: CloudBrowserFrame) => {
       if (frame.pageWidth > 0 && frame.pageHeight > 0) {
-        setAspect(frame.pageWidth / frame.pageHeight);
+        setPageSize((current) =>
+          current?.width === frame.pageWidth && current.height === frame.pageHeight
+            ? current
+            : { width: frame.pageWidth, height: frame.pageHeight },
+        );
       }
 
       const image = new Image();
@@ -276,5 +287,5 @@ export function useCloudLiveSurface(input: {
 
   const watchAgain = useCallback(() => setGeneration((count) => count + 1), []);
 
-  return { body, size, live, view, watchAgain };
+  return { body, size, pageSize, live, view, watchAgain };
 }
