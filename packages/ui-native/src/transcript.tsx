@@ -53,7 +53,6 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
-import { CALL_GROUP_EDGE, CallGroup } from "./call-group.js";
 import { CallMarkRule } from "./call-mark.js";
 import { useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
@@ -142,10 +141,8 @@ import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
-  CALL_GROUP_PLACE,
   CALL_STANDING,
   CARD_LEAD,
-  type CallGroupPlace,
   type CallStanding,
   type CardLead,
   type ChatInboxReply,
@@ -330,7 +327,6 @@ const styles = StyleSheet.create({
   },
   headLine: { flexDirection: "row", alignItems: "center", gap: SPACE_OFF_GRID.S1_5 },
   older: { alignItems: "center", gap: SPACE.S2, paddingVertical: SPACE_OFF_GRID.S2_5 },
-  heldCard: { paddingHorizontal: SPACE.S4, paddingVertical: SPACE.S1 },
 });
 
 function fromEnd({
@@ -392,36 +388,17 @@ function chatWorkShift(item: TranscriptItem, drawing: RowDrawing): number {
     : 0;
 }
 
-function stepsInCard(item: TranscriptItem): number {
-  return item.group === undefined ? 0 : item.depth - item.group.depth;
-}
-
 function cardInset(item: TranscriptItem, drawing: RowDrawing): number {
-  const depth = item.group?.depth ?? item.depth;
+  if (drawing.channel !== undefined && item.depth === 0) return SPACE.S4 + MESSAGE_SEAT;
 
-  if (drawing.channel !== undefined && depth === 0) return SPACE.S4 + MESSAGE_SEAT;
-
-  return inset(depth).paddingLeft + chatWorkShift(item, drawing);
-}
-
-function cardWidth(item: TranscriptItem, drawing: RowDrawing): number {
-  return drawing.column - cardInset(item, drawing) - SPACE.S4 - CALL_GROUP_EDGE * 2;
+  return inset(item.depth).paddingLeft + chatWorkShift(item, drawing);
 }
 
 function rowInset(item: TranscriptItem, drawing: RowDrawing): InsetResult {
-  if (item.group !== undefined)
-    return {
-      paddingLeft: SPACE.S4 + stepsInCard(item) * DEPTH_INSET,
-      paddingRight: SPACE.S4,
-    };
-
   return { paddingLeft: inset(item.depth).paddingLeft + chatWorkShift(item, drawing) };
 }
 
 function rowWidthOf(item: TranscriptItem, drawing: RowDrawing): number {
-  if (item.group !== undefined)
-    return cardWidth(item, drawing) - SPACE.S8 - stepsInCard(item) * DEPTH_INSET;
-
   return rowWidth(drawing.column, item.depth) - chatWorkShift(item, drawing);
 }
 
@@ -1094,7 +1071,7 @@ function CallRow({
         )}
         <StandingMark standing={held?.waiting === true ? undefined : endStanding(item)} />
       </Press>
-      {held === undefined || heldApart(item, held) ? null : (
+      {held === undefined ? null : (
         <View style={styles.body}>
           <InlineHost matchContents={{ vertical: true }}>
             <HeldCallBody held={held} />
@@ -2466,7 +2443,7 @@ function RowBody({
       return <FoldRow item={item} onToggle={drawing.onToggle} inset={rowInset(item, drawing)} />;
     case TRANSCRIPT_ITEM.MEDIA: {
       const mediaInset =
-        drawing.channel === undefined || item.depth > 0 || item.group !== undefined
+        drawing.channel === undefined || item.depth > 0
           ? rowInset(item, drawing)
           : { paddingLeft: SPACE.S4 + MESSAGE_SEAT };
 
@@ -2624,15 +2601,6 @@ function RowBody({
   }
 }
 
-const CLOSES_CARD: ReadonlySet<CallGroupPlace> = new Set([
-  CALL_GROUP_PLACE.LAST,
-  CALL_GROUP_PLACE.ALONE,
-]);
-
-function heldApart(item: TranscriptItem, held: HeldCall): boolean {
-  return held.waiting && item.group !== undefined && CLOSES_CARD.has(item.group.place);
-}
-
 const TranscriptRow = memo(function TranscriptRow({
   item,
   drawing,
@@ -2642,24 +2610,7 @@ const TranscriptRow = memo(function TranscriptRow({
 }) {
   const held = item.kind === TRANSCRIPT_ITEM.CALL ? drawing.heldCall?.(item.callId) : undefined;
 
-  if (item.group === undefined) return <RowBody item={item} held={held} drawing={drawing} />;
-
-  return (
-    <View style={{ paddingLeft: cardInset(item, drawing), paddingRight: SPACE.S4 }}>
-      <CallGroup place={item.group.place}>
-        <RowBody item={item} held={held} drawing={drawing} />
-      </CallGroup>
-      {held === undefined || !heldApart(item, held) ? null : (
-        <CallGroup place={CALL_GROUP_PLACE.ALONE}>
-          <View style={styles.heldCard}>
-            <InlineHost matchContents={{ vertical: true }}>
-              <HeldCallBody held={held} />
-            </InlineHost>
-          </View>
-        </CallGroup>
-      )}
-    </View>
-  );
+  return <RowBody item={item} held={held} drawing={drawing} />;
 });
 
 export type OlderPages = {
