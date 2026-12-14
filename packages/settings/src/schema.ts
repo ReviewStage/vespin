@@ -229,7 +229,6 @@ export const APP_SETTING_SCHEMA = {
     field: "installUpdates",
     id: APP_SETTING_ID.INSTALL_UPDATES,
     label: "Install updates automatically",
-    detail: `Restarts ${PRODUCT_NAME} to update while you're away from your Mac, never with unsaved work.`,
     default: true,
     page: SETTINGS_PAGE.ABOUT,
     order: 1,
