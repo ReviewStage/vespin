@@ -203,20 +203,6 @@ appId: dev.vespin.ios
     timeout: 5000
 - assertVisible:
     id: "catch-up-header-send"
-- tapOn:
-    id: "catch-up-pill"
-- extendedWaitUntil:
-    visible: "Open thread"
-    timeout: 10000
-- tapOn:
-    text: "Couldn't do it"
-    above:
-      text: "Mark done"
-- extendedWaitUntil:
-    notVisible: ".*The digest sends from.*"
-    timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 5000
 - swipe:
     start: 50%, 25%
     end: 50%, 80%
@@ -224,6 +210,17 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     notVisible:
       id: "catch-up-header-send"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    id: "catch-up-pill"
+- extendedWaitUntil:
+    visible: "Open thread"
+    timeout: 10000
+- tapOn: "Couldn't do it"
+- extendedWaitUntil:
+    notVisible: ".*The digest sends from.*"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
