@@ -176,6 +176,15 @@ export function ChannelMessage({
   );
 }
 
+function ThreadUnread(): React.JSX.Element {
+  return (
+    <span className="ui-thread-replies-unread flex flex-none items-center gap-icon-gap-compact text-accent-ink">
+      <span className="size-status-dot flex-none rounded-disc bg-accent-ink" aria-hidden="true" />
+      {CHAT_THREAD_WORDS.UNREAD}
+    </span>
+  );
+}
+
 export function ThreadReplies({
   count,
   faces,
@@ -183,17 +192,20 @@ export function ThreadReplies({
   mark,
   lastAt,
   drafted = false,
+  unread = false,
   onOpen,
 }: {
   count: number;
   mark?: MetaReasonValue | undefined;
   drafted?: boolean | undefined;
+  unread?: boolean | undefined;
   lastAt?: number | undefined;
   faces: readonly ReactNode[];
   open?: boolean | undefined;
   onOpen: () => void;
 }): React.JSX.Element {
   const showDraft = drafted && !open;
+  const showUnread = unread && !open;
 
   return (
     <ButtonPrimitive
@@ -229,6 +241,7 @@ export function ThreadReplies({
                 ) : null}
                 {threadButtonWords(count, drafted, open)}
               </span>
+              {showUnread ? <ThreadUnread /> : null}
               {mark === undefined ? null : (
                 <span className="min-w-0 overflow-hidden whitespace-nowrap">
                   <MetaReason reason={mark} />

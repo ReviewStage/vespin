@@ -32,6 +32,7 @@ export const CHAT_THREAD_WORDS = {
   GONE: "This thread is no longer in the chat.",
   SLACK: "Slack",
   DRAFT: "1 draft",
+  UNREAD: "Unread",
 } as const;
 
 export const CHAT_NEW_WORDS = "New";
