@@ -46,16 +46,20 @@ export function findInboxItem(
   return undefined;
 }
 
+function holdsWords(draft: KeptDraft<ListedDraftPlace>): boolean {
+  return draft.text.trim() !== "" || draft.attachments.length > 0;
+}
+
 function hasDraftContent(
   draft: KeptDraft<ListedDraftPlace>,
   items: AppInboxItems | undefined,
 ): boolean {
+  if (holdsWords(draft)) return true;
+
   const item =
     draft.place.kind === DRAFT_PLACE.INBOX ? findInboxItem(items, draft.place) : undefined;
 
-  const kept = item === undefined ? draft : draftOfItem(draft, item);
-
-  return kept.text.trim() !== "" || kept.attachments.length > 0 || holdsPicks(kept);
+  return holdsPicks(item === undefined ? draft : draftOfItem(draft, item));
 }
 
 export function useWorkspaceDrafts(
@@ -64,16 +68,24 @@ export function useWorkspaceDrafts(
   const drafts = useListedDrafts();
   const agents = useUnarchivedAgents(workspaceId);
   const inboxOn = useInboxOn();
-  const inboxItems = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE));
 
-  return useMemo(() => {
+  const eligible = useMemo(() => {
     const here = new Set((agents ?? []).map((agent) => agent.id));
 
     return drafts.filter(
       (draft) =>
-        hasDraftContent(draft, inboxItems) &&
-        here.has(draft.place.agentId) &&
-        (inboxOn || draft.place.kind !== DRAFT_PLACE.INBOX),
+        here.has(draft.place.agentId) && (inboxOn || draft.place.kind !== DRAFT_PLACE.INBOX),
     );
-  }, [drafts, agents, inboxOn, inboxItems]);
+  }, [drafts, agents, inboxOn]);
+
+  const picksAlone = eligible.some(
+    (draft) => draft.place.kind === DRAFT_PLACE.INBOX && !holdsWords(draft),
+  );
+
+  const inboxItems = heldValue(useInboxItems(INBOX_ITEMS_REACH.WHOLE, picksAlone));
+
+  return useMemo(
+    () => eligible.filter((draft) => hasDraftContent(draft, inboxItems)),
+    [eligible, inboxItems],
+  );
 }
