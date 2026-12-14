@@ -19,6 +19,7 @@ import {
   listRowInsets,
   listRowSeparator,
   listStyle,
+  menuIndicator,
   onAppear,
   onDisappear,
   onGeometryChange,
@@ -884,7 +885,14 @@ export function FeedCardHead({
         {menu === undefined ? null : (
           <BarMenuButton
             menu={menu}
-            modifiers={[buttonStyle("plain"), accessibilityIdentifier(HEAD_MENU_ID)]}
+            modifiers={[
+              buttonStyle("plain"),
+              menuIndicator("hidden"),
+              labelStyle("iconOnly"),
+              fixedSize(),
+              accessibilityLabel(menu.label),
+              accessibilityIdentifier(HEAD_MENU_ID),
+            ]}
           />
         )}
       </HStack>
