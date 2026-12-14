@@ -256,6 +256,7 @@ import {
   usePullRequestsRead,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { useAfterPushTransition } from "../push-stood.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
@@ -867,6 +868,7 @@ const AgentConversation = memo(function AgentConversation({
   const barRoom = useBarRoom();
   const rail = useSideRail();
   const agent = useFollowedAgent(id);
+  const settled = useAfterPushTransition();
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
 
   const surface =
@@ -985,7 +987,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const chat = shown?.kind === AGENT_KIND.MANAGER;
-  const chatMade = useMessagesMade(chat ? id : undefined);
+  const chatMade = useMessagesMade(settled && chat ? id : undefined);
   const workspaceStepOf = useWorkspaceStepOf();
   const agentOrigin = useAgentOriginTrail(chat ? undefined : id);
 
@@ -1403,8 +1405,8 @@ const AgentConversation = memo(function AgentConversation({
     transcriptCopy.copy(way);
   };
 
-  const runActions = useAgentRun(id);
-  useWarmAgent(id);
+  const runActions = useAgentRun(settled ? id : undefined);
+  useWarmAgent(settled ? id : undefined);
 
   const askRename = () =>
     askForName({
@@ -1682,9 +1684,9 @@ const AgentConversation = memo(function AgentConversation({
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
   const linkStanding = useTranscriptLinkStandings(
-    endRows,
+    settled ? endRows : NONE_SHOWN,
     agent?.repository ?? null,
-    shown?.workspaceId,
+    settled ? shown?.workspaceId : undefined,
   );
 
   const composerBar = !composerStands ? (
@@ -1806,36 +1808,42 @@ const AgentConversation = memo(function AgentConversation({
         />
       )}
       {resetCredit.ask}
-      <ConfirmAsk destructive {...talk.switching} />
-      <ConfirmAsk destructive {...messageActs.reverting} />
+      {talk.switching.presented ? <ConfirmAsk destructive {...talk.switching} /> : null}
+      {messageActs.reverting.presented ? (
+        <ConfirmAsk destructive {...messageActs.reverting} />
+      ) : null}
       {reminders.sheet}
       {editHistory.sheet}
-      <ConfirmAsk
-        title={actions.archiveAsk.question.title}
-        message={actions.archiveAsk.question.message}
-        act={actions.archiveAsk.question.act}
-        presented={archiving}
-        onAct={() => {
-          setArchiving(false);
-          actions.archiveAsk.answered(
-            () => actions.archive(leave),
-            () => setArchiving(true),
-          );
-        }}
-        onDismiss={() => setArchiving(false)}
-      />
-      <ConfirmAsk
-        title={deleteQuestion.title}
-        message={deleteQuestion.body}
-        act={deleteQuestion.verb}
-        destructive
-        presented={deleting}
-        onAct={() => {
-          setDeleting(false);
-          actions.remove(leave);
-        }}
-        onDismiss={() => setDeleting(false)}
-      />
+      {archiving ? (
+        <ConfirmAsk
+          title={actions.archiveAsk.question.title}
+          message={actions.archiveAsk.question.message}
+          act={actions.archiveAsk.question.act}
+          presented
+          onAct={() => {
+            setArchiving(false);
+            actions.archiveAsk.answered(
+              () => actions.archive(leave),
+              () => setArchiving(true),
+            );
+          }}
+          onDismiss={() => setArchiving(false)}
+        />
+      ) : null}
+      {deleting ? (
+        <ConfirmAsk
+          title={deleteQuestion.title}
+          message={deleteQuestion.body}
+          act={deleteQuestion.verb}
+          destructive
+          presented
+          onAct={() => {
+            setDeleting(false);
+            actions.remove(leave);
+          }}
+          onDismiss={() => setDeleting(false)}
+        />
+      ) : null}
       <FaceSheet
         face={agent?.face}
         presented={facePicking}

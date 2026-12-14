@@ -25,12 +25,11 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
+import { initialDockRoom } from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
-
-const DOCK_ROOM_UNMEASURED = 72;
 
 const KEPT_ROOMS = new Map<unknown, number>();
 
@@ -308,8 +307,9 @@ function DockColumn({
 export function GlassDock({ children, bar }: DockProps) {
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
+  const hasBar = bar !== null && bar !== undefined && bar !== false && bar !== true;
   const kind = isValidElement(bar) ? bar.type : undefined;
-  const [room, setRoom] = useState(() => KEPT_ROOMS.get(kind));
+  const [room, setRoom] = useState(() => initialDockRoom(KEPT_ROOMS, kind, hasBar));
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);
@@ -326,8 +326,8 @@ export function GlassDock({ children, bar }: DockProps) {
         }}
       >
         <DockKeyboard value={overlap}>
-          <DockRoom value={room ?? DOCK_ROOM_UNMEASURED}>
-            <DockRoomKnown value={room !== undefined}>{children}</DockRoomKnown>
+          <DockRoom value={room}>
+            <DockRoomKnown value>{children}</DockRoomKnown>
           </DockRoom>
         </DockKeyboard>
         <View style={styles.docked} collapsable={false}>

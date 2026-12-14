@@ -115,7 +115,7 @@ function agentOfAnswer(answer: AgentPageAnswerView): ListedAgent | undefined {
   return "failure" in answer ? undefined : listedAgentOfPage(answer.agent);
 }
 
-export function useFollowedAgent(agentId: string): FollowedAgent | undefined {
+export function useFollowedAgent(agentId: string | undefined): FollowedAgent | undefined {
   return useAgentRow(agentId);
 }
 
