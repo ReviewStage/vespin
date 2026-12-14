@@ -36,8 +36,9 @@ import {
   openWorkspace,
   startTask,
 } from "@repo/database/testing";
+import { HOSTED_API_VERSION } from "@repo/features/client-identity";
 import { DEVICE_LAUNCH_STEP } from "@repo/features/device-agent-wire";
-import { PUSH_KIND } from "@repo/features/inbox-push-wire";
+import { PUSH_CATEGORY, PUSH_KIND } from "@repo/features/inbox-push-wire";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -364,6 +365,82 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
+
+  it.effect(
+    "uses the post category for devices on the current API version and reply for older ones",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = `user-${randomUUID()}`;
+        yield* (yield* Database)
+          .insert(user)
+          .values({ id: userId, name: "Test User", email: `${userId}@app.test` });
+
+        const currentPhone = {
+          token: randomUUID().replaceAll("-", "").repeat(2),
+          environment: PUSH_ENVIRONMENT.SANDBOX,
+        };
+
+        const olderPhone = {
+          token: randomUUID().replaceAll("-", "").repeat(2),
+          environment: PUSH_ENVIRONMENT.SANDBOX,
+        };
+
+        yield* registerPushDevice(userId, {
+          ...currentPhone,
+          bundleId: "dev.vespin.ios",
+          apiVersion: HOSTED_API_VERSION,
+        });
+        yield* registerPushDevice(userId, {
+          ...olderPhone,
+          bundleId: "dev.vespin.ios",
+          apiVersion: HOSTED_API_VERSION - 1,
+        });
+        yield* setPushDeviceNotify(userId, currentPhone, PUSH_NOTIFY.AWAY);
+        yield* setPushDeviceNotify(userId, olderPhone, PUSH_NOTIFY.AWAY);
+
+        yield* pushThreadPost({
+          item: {
+            id: randomUUID(),
+            agentId: randomUUID(),
+            key: "nightly",
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "Nightly iOS checks are green",
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: "All 14 flows passed.",
+                createdAt: 1,
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: false,
+          taskId: randomUUID(),
+          workspaceId: randomUUID(),
+        });
+
+        expect(
+          new Map(sender.sent.map((sent) => [sent.device.token, sent.payload.aps.category])),
+        ).toEqual(
+          new Map([
+            [currentPhone.token, PUSH_CATEGORY.POST],
+            [olderPhone.token, PUSH_CATEGORY.REPLY],
+          ]),
+        );
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
 });
 
 it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
@@ -396,6 +473,8 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
         const alerts = () =>
           sender.sent.map(({ payload: { aps, kind, ...place } }) => ({
             alert: aps.alert,
+            category: aps.category,
+            mutableContent: aps["mutable-content"],
             kind,
             place,
           }));
@@ -426,7 +505,15 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
             [
               { laterItemId: sentFirst.id, ...first },
               { laterItemId: sentSecond.id, ...second },
-            ].map((place) => JSON.stringify({ alert: ask, kind: PUSH_KIND.REMINDER, place })),
+            ].map((place) =>
+              JSON.stringify({
+                alert: ask,
+                category: PUSH_CATEGORY.REMINDER,
+                mutableContent: 1,
+                kind: PUSH_KIND.REMINDER,
+                place,
+              }),
+            ),
           ),
         );
 
@@ -444,8 +531,15 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
               subtitle: managerSubtitle,
               body: "Cut the release at noon.",
             },
+            category: PUSH_CATEGORY.REMINDER,
+            mutableContent: 1,
             kind: PUSH_KIND.REMINDER,
-            place: { laterItemId: later.id, agentId: manager.id, chatId: chat.chatId },
+            place: {
+              laterItemId: later.id,
+              agentId: manager.id,
+              chatId: chat.chatId,
+              markdown: "Cut the **release** at noon.",
+            },
           },
         ]);
       }).pipe(
@@ -570,6 +664,7 @@ it.layer(getTestDB())("a Later reminder's phone alert", (it) => {
               laterItemId: saved.id,
               agentId: manager.id,
               chatId: chat.chatId,
+              markdown: "Cut the **release** at noon.",
             },
           ],
         );

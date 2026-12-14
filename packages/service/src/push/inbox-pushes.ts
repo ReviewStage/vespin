@@ -168,6 +168,8 @@ const HELD_PUSH_SWEEP = { BATCH: 100, CONCURRENCY: 8 } as const;
 
 const TASKLESS_THREAD_PUSH_API_VERSION = 9;
 
+const POST_CATEGORY_API_VERSION = 26;
+
 const REMINDER_TITLE = "Reminder";
 
 const LATER_REMINDER_SENDS = { CONCURRENCY: 8 } as const;
@@ -196,14 +198,12 @@ type ReminderPlace =
   | { readonly itemId: string; readonly messageId: string }
   | { readonly agentId: string; readonly chatId: string };
 
+type NotificationCompose = (badge: number, device: PushDevice) => MemberNotification;
+
 type ReminderOf = (
   userId: string,
   item: LaterItem,
-) => Effect.Effect<
-  Option.Option<(badge: number) => MemberNotification>,
-  StoreFailure,
-  DatabaseServices
->;
+) => Effect.Effect<Option.Option<NotificationCompose>, StoreFailure, DatabaseServices>;
 
 export interface ThreadPushPost {
   readonly item: InboxItem;
@@ -393,29 +393,38 @@ function readsNotification(device: PushDevice, notification: MemberNotification)
 function sendToDevices(
   userId: string,
   devices: readonly PushDevice[],
-  compose: (badge: number) => MemberNotification,
+  compose: NotificationCompose,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
     const sender = yield* Effect.serviceOption(ApnsSender);
 
     if (Option.isNone(sender) || devices.length === 0) return;
     const now = yield* Clock.currentTimeMillis;
-    const composed = compose(yield* inboxWaitingCount(userId, now));
-    const { minApiVersion: _gate, ...notification } = composed;
-
-    const expiration =
-      notification.pushType === APNS_PUSH_TYPE.ALERT
-        ? Math.floor((now + Duration.toMillis(ALERT_TTL)) / 1000)
-        : undefined;
+    const badge = yield* inboxWaitingCount(userId, now);
 
     yield* Effect.forEach(
-      devices.filter((device) => readsNotification(device, composed)),
-      ({ token, environment, bundleId }) =>
-        sender.value.send({
+      devices,
+      (device) => {
+        const composed = compose(badge, device);
+
+        if (!readsNotification(device, composed)) return Effect.void;
+        const { minApiVersion: _gate, ...notification } = composed;
+
+        const expiration =
+          notification.pushType === APNS_PUSH_TYPE.ALERT
+            ? Math.floor((now + Duration.toMillis(ALERT_TTL)) / 1000)
+            : undefined;
+
+        return sender.value.send({
           ...notification,
           ...(expiration === undefined ? undefined : { expiration }),
-          device: { token, environment, bundleId },
-        }),
+          device: {
+            token: device.token,
+            environment: device.environment,
+            bundleId: device.bundleId,
+          },
+        });
+      },
       { discard: true },
     );
   });
@@ -446,7 +455,7 @@ function holdFor(userId: string, subject: HoldSubject, presentUntil: number) {
 
 function pushToMember(
   userId: string,
-  compose: (badge: number) => MemberNotification,
+  compose: NotificationCompose,
   hold?: HoldSubject,
 ): Effect.Effect<void, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
@@ -500,7 +509,7 @@ function withMarkdown(payload: ApnsPayload, text: string, body: string | undefin
 function threadPostNotification(
   post: ThreadPushPost,
   subtitle?: string,
-): ((badge: number) => MemberNotification) | undefined {
+): NotificationCompose | undefined {
   const { item, asked, taskId, workspaceId } = post;
   const message = postedMessage(item, asked);
 
@@ -515,12 +524,19 @@ function threadPostNotification(
     revision: item.revision,
   };
 
-  const { category, ...actions } = actionsOf(message);
+  const { category: askCategory, ...actions } = actionsOf(message);
   const kind = message.ask?.status === INBOX_ASK_STATUS.OPEN ? PUSH_KIND.ASK : PUSH_KIND.POST;
 
   const alert = alertOf(item.title, bodyWords(message.text), subtitle);
 
-  return (badge) => {
+  return (badge, device) => {
+    const category =
+      kind === PUSH_KIND.POST &&
+      device.apiVersion !== null &&
+      device.apiVersion >= POST_CATEGORY_API_VERSION
+        ? PUSH_CATEGORY.POST
+        : askCategory;
+
     const basePayload: ApnsPayload = {
       aps: {
         alert,
@@ -814,9 +830,9 @@ function heldNotification(hold: TakenHold) {
   });
 }
 
-function quietly(compose: (badge: number) => MemberNotification) {
-  return (badge: number): MemberNotification => {
-    const notification = compose(badge);
+function quietly(compose: NotificationCompose): NotificationCompose {
+  return (badge, device) => {
+    const notification = compose(badge, device);
     const { sound: _sound, ...aps } = notification.payload.aps;
 
     return {
@@ -895,25 +911,33 @@ export const heldPushDueCheck: DueCheckHandler = {
 
 function reminderNotification(
   laterItemId: string,
-  body: string,
+  text: string,
   thread: string,
   place: ReminderPlace,
   subtitle?: string,
-) {
-  return (badge: number): MemberNotification => ({
+): NotificationCompose {
+  const alert = alertOf(REMINDER_TITLE, bodyWords(text), subtitle);
+
+  return (badge) => ({
     pushType: APNS_PUSH_TYPE.ALERT,
     collapseId: laterItemId,
-    payload: {
-      aps: {
-        alert: alertOf(REMINDER_TITLE, body, subtitle),
-        "thread-id": thread,
-        sound: "default",
-        badge,
+    payload: withMarkdown(
+      {
+        aps: {
+          alert,
+          "thread-id": thread,
+          category: PUSH_CATEGORY.REMINDER,
+          "mutable-content": 1,
+          sound: "default",
+          badge,
+        },
+        kind: PUSH_KIND.REMINDER,
+        laterItemId,
+        ...place,
       },
-      kind: PUSH_KIND.REMINDER,
-      laterItemId,
-      ...place,
-    },
+      text,
+      alert.body,
+    ),
   });
 }
 
@@ -926,7 +950,6 @@ const messageReminder: ReminderOf = (userId, item) =>
 
     if (Option.isNone(found)) return Option.none();
     const { text, itemId, agentId, chatId } = found.value;
-    const body = bodyWords(text);
 
     const agent =
       agentId === null || chatId === null
@@ -938,7 +961,7 @@ const messageReminder: ReminderOf = (userId, item) =>
       const taskName = yield* readTaskName(userId, agent.value.taskId);
       const subtitle = contextSubtitle(agentName(agent.value), taskName);
 
-      return Option.some(reminderNotification(id, body, thread, { agentId, chatId }, subtitle));
+      return Option.some(reminderNotification(id, text, thread, { agentId, chatId }, subtitle));
     }
 
     if (itemId === null) return Option.none();
@@ -950,7 +973,7 @@ const messageReminder: ReminderOf = (userId, item) =>
     return Option.some(
       reminderNotification(
         id,
-        body,
+        text,
         home.value.taskId ?? home.value.agentId,
         { itemId, messageId },
         subtitle,
