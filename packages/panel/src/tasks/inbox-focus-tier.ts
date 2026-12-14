@@ -33,12 +33,13 @@ export interface FocusTierPlace {
 export function focusTierPlace(
   tiers: readonly (FocusTier | undefined)[],
   at: number,
-): FocusTierPlace {
+): FocusTierPlace | undefined {
+  if (at < 0 || at >= tiers.length) return undefined;
   const tier = tiers[at];
   const within = tier === undefined ? undefined : FOCUS_TIER_WORDS[tier];
 
   if (tier === undefined || within === undefined) {
-    return { at: Math.min(at + 1, tiers.length), total: tiers.length, within: undefined };
+    return { at: at + 1, total: tiers.length, within: undefined };
   }
 
   const before = tiers.slice(0, at).filter((each) => each === tier).length;
@@ -50,23 +51,47 @@ export function focusTierPlace(
 export interface FocusCheckpoint {
   readonly tier: FocusTier | undefined;
   readonly holding: boolean;
+  readonly heldNow: readonly string[];
 }
 
-export const FOCUS_CHECKPOINT_START: FocusCheckpoint = { tier: undefined, holding: false };
+export interface FocusQueued {
+  readonly key: string;
+  readonly tier: FocusTier | undefined;
+}
+
+export const FOCUS_CHECKPOINT_START: FocusCheckpoint = {
+  tier: undefined,
+  holding: false,
+  heldNow: [],
+};
+
+function nowKeys(queue: readonly FocusQueued[]): readonly string[] {
+  return queue.flatMap(({ key, tier }) => (tier === PRIORITY_GROUP.NOW ? [key] : []));
+}
 
 export function focusCheckpointed(
   held: FocusCheckpoint,
-  live: FocusTier | undefined,
+  queue: readonly FocusQueued[],
+  at: number | undefined,
 ): FocusCheckpoint {
-  if (live === held.tier) return held;
+  const live = at === undefined ? undefined : queue[at]?.tier;
 
-  if (live === PRIORITY_GROUP.NOW || live === undefined) return { tier: live, holding: false };
+  if (live === PRIORITY_GROUP.NOW || live === undefined) {
+    return live === held.tier && !held.holding ? held : { ...FOCUS_CHECKPOINT_START, tier: live };
+  }
 
-  return { tier: live, holding: held.holding || held.tier === PRIORITY_GROUP.NOW };
+  if (held.tier === PRIORITY_GROUP.NOW)
+    return { tier: live, holding: true, heldNow: nowKeys(queue) };
+
+  if (held.holding && nowKeys(queue).some((key) => !held.heldNow.includes(key))) {
+    return { ...FOCUS_CHECKPOINT_START, tier: live };
+  }
+
+  return live === held.tier ? held : { ...held, tier: live };
 }
 
 export function focusCheckpointPassed(held: FocusCheckpoint): FocusCheckpoint {
-  return held.holding ? { ...held, holding: false } : held;
+  return held.holding ? { ...held, holding: false, heldNow: [] } : held;
 }
 
 export function focusContinueWords(next: FocusTier | undefined): string {

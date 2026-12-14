@@ -22,6 +22,7 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
 import {
+  PRIORITY_GROUP,
   PRIORITY_GROUP_WORDS,
   PRIORITY_ORDER,
   PRIORITY_ORDER_WORDS,
@@ -215,7 +216,7 @@ function OrderBar({
           value: PRIORITY_ORDER.PRIORITY,
           label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.PRIORITY],
           icon: <GLYPH.GOAL />,
-          hint: rankedHint(rankedAt, now),
+          hint: order === PRIORITY_ORDER.PRIORITY ? rankedHint(rankedAt, now) : undefined,
         },
         {
           value: PRIORITY_ORDER.RECENT,
@@ -329,7 +330,22 @@ function FocusDeck({
   const latest = useRef(remaining);
   latest.current = remaining;
   const [trail, setTrail] = useState<DeckTrail<InboxAnyHolder, InboxRow>>(deckTrailStart);
-  const trailed = deckTrailed(trail, current);
+
+  const queue = remaining.map((card) => ({
+    key: card.key,
+    tier:
+      ranking && ranks !== undefined
+        ? (rankOf(card, ranks)?.group ?? PRIORITY_GROUP.UNRANKED)
+        : undefined,
+  }));
+
+  const tiers = queue.map(({ tier }) => tier);
+  const [checkpoint, setCheckpoint] = useState(FOCUS_CHECKPOINT_START);
+  const checked = focusCheckpointed(checkpoint, queue, current === undefined ? undefined : at);
+
+  if (checked !== checkpoint) setCheckpoint(checked);
+
+  const trailed = checked.holding ? trail : deckTrailed(trail, current);
 
   if (trailed !== trail) setTrail(trailed);
 
@@ -337,15 +353,6 @@ function FocusDeck({
   const earlier = deckTrailCard(trailed, ordered, liveKey);
   const backTo = deckTrailBack(trailed, liveKey);
   const forwardTo = deckTrailForward(trailed, liveKey);
-
-  const tiers = remaining.map((card) =>
-    ranking && ranks !== undefined ? rankOf(card, ranks)?.group : undefined,
-  );
-
-  const [checkpoint, setCheckpoint] = useState(FOCUS_CHECKPOINT_START);
-  const checked = focusCheckpointed(checkpoint, current === undefined ? undefined : tiers[at]);
-
-  if (checked !== checkpoint) setCheckpoint(checked);
 
   const clearing = checked.holding && earlier === undefined && current !== undefined;
   const proceed = () => setCheckpoint(focusCheckpointPassed);
@@ -499,6 +506,8 @@ function FocusDeck({
     );
   }
 
+  const shownAt = remaining.findIndex((card) => card.key === acting.key);
+
   const handed = ranking && unhandled ? handsOff(acting, readerId) : undefined;
   const rank = ranks === undefined ? undefined : rankOf(acting, ranks);
 
@@ -540,7 +549,7 @@ function FocusDeck({
         <CardStack
           label={FOCUS_WORDS.STACK}
           cardKey={acting.key}
-          place={focusTierPlace(tiers, at)}
+          place={focusTierPlace(tiers, shownAt)}
           previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
           next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
           acts={stackActs}
