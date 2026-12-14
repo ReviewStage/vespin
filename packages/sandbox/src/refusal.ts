@@ -53,6 +53,8 @@ const ENDING_SAID = /stopping|snapshotting/iu;
 
 const QUOTA_SAID = /quota|credit|spend|subscription|payment|billing/iu;
 
+const PATH_DENIED_SAID = /\b(?:permission denied|operation not permitted|EACCES)\b[^/]*\/\S/iu;
+
 const EnvelopeSchema = Schema.Struct({
   error: Schema.Struct({
     code: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -172,7 +174,9 @@ export function fileRefusal(cause: unknown): ProviderRefusal {
 
   if (refusal.code !== REFUSAL.CREDENTIAL) return refusal;
 
-  return statusOf(cause, errorWords(cause)) === ANSWERED.FORBIDDEN
+  const words = errorWords(cause);
+
+  return statusOf(cause, words) === ANSWERED.FORBIDDEN && PATH_DENIED_SAID.test(words)
     ? refused(REFUSAL.UNAVAILABLE)
     : refusal;
 }

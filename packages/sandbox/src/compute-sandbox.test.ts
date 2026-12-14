@@ -128,22 +128,27 @@ it.effect.each([
 
 it.effect.each([
   {
-    said: "a 403 writing a file is the sandbox's own folder refusing, never the deployment's credential",
+    said: "a 403 that names a path it could not write is the sandbox's own folder refusing, never the deployment's credential",
     status: 403,
+    message: "permission denied writing /tmp/fixture/manifest",
     answered: "SandboxUnavailable",
+  },
+  {
+    said: "a 403 that names no path is the provider refusing the credential the operation",
+    status: 403,
+    message: "the credential is not permitted to perform this operation",
+    answered: "SandboxCredentialRefused",
   },
   {
     said: "a 401 writing a file is still the provider refusing the deployment's credential",
     status: 401,
+    message: "permission denied writing /tmp/fixture/manifest",
     answered: "SandboxCredentialRefused",
   },
-])("$said", ({ status, answered }) =>
+])("$said", ({ status, message, answered }) =>
   Effect.gen(function* () {
     const memory = memorySandbox({
-      refuse: (call) =>
-        call === MEMORY_CALL.WRITE
-          ? { status, message: "permission denied writing /tmp/fixture/manifest" }
-          : undefined,
+      refuse: (call) => (call === MEMORY_CALL.WRITE ? { status, message } : undefined),
     });
 
     const box = memory.stand({ name: NAME });

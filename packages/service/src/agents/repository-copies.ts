@@ -178,10 +178,13 @@ const PLACED_SCRIPT = [
 const CREDENTIALS_CLEARED_SCRIPT = [
   "set -eu",
   'runs="$1"',
-  'run="$2"',
+  'staged="$2"',
+  'run="$3"',
   `install -d -o ${AGENT_USER} -m 0755 "$runs" "$run"`,
-  `rm -f -- "$run/${COPY_FILE.CREDENTIALS}"`,
+  `rm -f -- "$run/${COPY_FILE.CREDENTIALS}" "$staged/${COPY_FILE.CREDENTIALS}"`,
 ].join("\n");
+
+const STAGED_CLEARED_SCRIPT = 'rm -f -- "$@" 2>/dev/null || sudo -n rm -f -- "$@"';
 
 const PROGRESS_SCRIPT = [
   'run="$1"',
@@ -210,6 +213,7 @@ const CLEARED_SCRIPT = [
   "done",
   "pkill -KILL -f '[c]opy-one' || true",
   "pkill -KILL -f '[g]it clone' || true",
+  `rm -rf -- ${REPOSITORY_COPY.STAGED} 2>/dev/null || sudo -n rm -rf -- ${REPOSITORY_COPY.STAGED} || true`,
   `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
 ].join("\n");
 
@@ -283,18 +287,20 @@ export function copyStalled(pace: CopyPace, now: number): boolean {
   return now - pace.movedAt >= Duration.toMillis(COPY_STALL.AFTER);
 }
 
-const filesPlaced = Effect.fn("web/copyFilesPlaced")(function* (
+function stagedPathsOf(run: string, files: readonly PlacedFile[]): readonly string[] {
+  return files.map((file) => `${stagedFolder(run)}/${file.name}`);
+}
+
+const placedFrom = Effect.fn("web/copyFilesPlacedFrom")(function* (
   api: SandboxService,
   target: SandboxTarget,
   run: string,
   files: readonly PlacedFile[],
 ) {
-  const staged = stagedFolder(run);
-
   yield* api.writeFiles(
     target,
     files.map((file) => ({
-      path: `${staged}/${file.name}`,
+      path: `${stagedFolder(run)}/${file.name}`,
       contents: file.contents,
       mode: file.mode,
     })),
@@ -309,7 +315,7 @@ const filesPlaced = Effect.fn("web/copyFilesPlaced")(function* (
       PLACED_SCRIPT,
       "placed",
       REPOSITORY_COPY.RUNS,
-      staged,
+      stagedFolder(run),
       runFolder(run),
       ...files.flatMap((file) => [file.name, file.mode.toString(8).padStart(4, "0")]),
     ],
@@ -321,6 +327,23 @@ const filesPlaced = Effect.fn("web/copyFilesPlaced")(function* (
     });
   }
 });
+
+const filesPlaced = (
+  api: SandboxService,
+  target: SandboxTarget,
+  run: string,
+  files: readonly PlacedFile[],
+) =>
+  placedFrom(api, target, run, files).pipe(
+    Effect.onError(() =>
+      Effect.ignore(
+        api.run(target, {
+          command: "bash",
+          args: ["-c", STAGED_CLEARED_SCRIPT, "staged", ...stagedPathsOf(run, files)],
+        }),
+      ),
+    ),
+  );
 
 function credentialsFile(credentials: readonly RepositoryCredential[]): PlacedFile {
   return {
@@ -349,6 +372,7 @@ export const copyCredentialsWritten = Effect.fn("web/copyCredentialsWritten")(fu
       CREDENTIALS_CLEARED_SCRIPT,
       "credentials",
       REPOSITORY_COPY.RUNS,
+      stagedFolder(run),
       runFolder(run),
     ],
   });

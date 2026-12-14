@@ -88,7 +88,7 @@ function ownerSplitFiles(root: string): SandboxFileBytes {
   };
 }
 
-function localSandbox(root: string) {
+function localSandbox(root: string, placement: { readonly refused: boolean } = { refused: false }) {
   const ends: Promise<void>[] = [];
   const bin = join(root, "bin");
 
@@ -96,6 +96,10 @@ function localSandbox(root: string) {
     {
       run: async (command) => {
         if (command.ask.command === "sudo") {
+          if (placement.refused && command.ask.args.includes("placed")) {
+            return { exitCode: 1, stdout: "", stderr: "sudo: a password is required" };
+          }
+
           await mkdir(bin, { recursive: true });
           await writeFile(join(bin, "install"), OWNER_DROPPED, { mode: 0o755 });
           await writeFile(join(bin, "chown"), "#!/bin/sh\n", { mode: 0o755 });
@@ -331,6 +335,46 @@ it.effect(
       expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
       expect((yield* Effect.promise(() => stat(placed))).mode & 0o777).toBe(0o600);
       expect(yield* Effect.promise(() => readFile(placed, "utf8"))).toContain("acme/relay");
+    }),
+);
+
+it.effect(
+  "a copy whose files were uploaded but never placed leaves no staged credentials behind",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const sandbox = localSandbox(root, { refused: true });
+
+      const credentials: readonly RepositoryCredential[] = [
+        {
+          token: Redacted.make("fixture-token"),
+          fullName: "acme/relay",
+          access: { kind: GITHUB_ACCESS.APP },
+        },
+      ];
+
+      const failed = yield* Effect.flip(
+        copiesStarted(
+          sandbox.api,
+          sandbox.target,
+          "run-1",
+          [{ folder: "acme/relay", url: "file:///unused", branch: "main" }],
+          credentials,
+          COPY_HELD.REFRESH,
+        ),
+      );
+
+      const staged = join(root, "tmp", "vespin-copies-staged", "run-1", "credentials.gitconfig");
+
+      expect(failed._tag).toBe("SandboxUnavailable");
+      expect(
+        yield* Effect.promise(() =>
+          stat(staged).then(
+            () => true,
+            () => false,
+          ),
+        ),
+      ).toBe(false);
     }),
 );
 
