@@ -90,7 +90,7 @@ import { useMessageAsked } from "../tasks/message-links.js";
 import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
 import { ManagerGlyph } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
-import { PULL_REQUEST_VIEW, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
+import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents } from "../tasks/use-agents.js";
@@ -672,7 +672,7 @@ function OwnAgentPage({
   const split = useSideSplit({
     open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
     width: threadWidth,
-    bounds: SIDE_PANEL_WIDTH,
+    bounds: THREAD_PANE_WIDTH,
     mainMin: THREAD_PANE_CHAT_MIN,
     label: THREAD_PANE_WORDS.RESIZE,
     onResize: setThreadWidth,

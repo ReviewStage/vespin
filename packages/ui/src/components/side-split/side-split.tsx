@@ -10,11 +10,13 @@ export interface SideSplitBounds {
   readonly MIN: number;
   readonly MAX?: number;
   readonly DEFAULT: number;
+  readonly DEFAULT_SHARE?: number;
+  readonly DEFAULT_MAX?: number;
 }
 
 export interface SideSplitOptions {
   open: boolean;
-  width: number;
+  width: number | undefined;
   bounds: SideSplitBounds;
   mainMin: number;
   label: string;
@@ -30,6 +32,28 @@ export interface SideSplitHandle {
   readonly sideHeld: boolean;
   readonly drawn: number;
   readonly edge: ResizeEdgeHandle;
+}
+
+export function sideSplitDefault(room: number, bounds: SideSplitBounds): number {
+  const { DEFAULT, DEFAULT_SHARE, DEFAULT_MAX } = bounds;
+
+  if (DEFAULT_SHARE === undefined || room <= 0) return DEFAULT;
+
+  return Math.max(DEFAULT, Math.min(DEFAULT_MAX ?? DEFAULT, Math.round(room * DEFAULT_SHARE)));
+}
+
+export function sideSplitDrawn(options: {
+  room: number;
+  width: number | undefined;
+  bounds: SideSplitBounds;
+  mainMin: number;
+}): number {
+  const { room, width, bounds, mainMin } = options;
+  const wanted = width ?? sideSplitDefault(room, bounds);
+
+  if (room <= 0) return wanted;
+
+  return Math.max(bounds.MIN, Math.min(wanted, room - mainMin));
 }
 
 export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
@@ -57,17 +81,18 @@ export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
     };
   }, []);
 
+  const drawn = sideSplitDrawn({ room, width, bounds, mainMin });
+
   const edge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,
-    width,
-    bounds,
+    width: width ?? drawn,
+    bounds: { ...bounds, DEFAULT: sideSplitDefault(room, bounds) },
     reserve: () => mainMin,
     label,
     onResize,
   });
 
   const alone = open && room > 0 && room < mainMin + bounds.MIN;
-  const drawn = room > 0 ? Math.max(bounds.MIN, Math.min(width, room - mainMin)) : width;
 
   return { ref, open, alone, sideHeld: alone || (open && held), drawn, edge };
 }

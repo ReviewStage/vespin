@@ -59,7 +59,7 @@ import {
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
-import { PULL_REQUEST_VIEW, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
+import { PULL_REQUEST_VIEW, THREAD_PANE_WIDTH } from "../tasks/task-tab-model.js";
 import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
@@ -215,14 +215,14 @@ const DrawnInbox = memo(function DrawnInbox({
   const phone = room === SHELL_ROOM.NARROW;
   const { sidePanel } = tasks;
   const [paneTab, setPaneTab] = useState<InboxPaneTab | undefined>(undefined);
-  const [threadWidth, setThreadWidth] = useState<number>(SIDE_PANEL_WIDTH.DEFAULT);
+  const [threadWidth, setThreadWidth] = useState<number | undefined>(undefined);
 
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
 
   const measured = useSideSplit({
     open: paneTab !== undefined,
     width: threadWidth,
-    bounds: SIDE_PANEL_WIDTH,
+    bounds: THREAD_PANE_WIDTH,
     mainMin: THREAD_PANE_FEED_MIN,
     label: THREAD_PANE_WORDS.RESIZE,
     onResize: setThreadWidth,

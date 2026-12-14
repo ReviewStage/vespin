@@ -3,7 +3,6 @@ import { ConversationPlace } from "@repo/ui/conversation";
 import { Store, useSelector } from "@tanstack/react-store";
 import { useMemo } from "react";
 import type { ManagerStep } from "../places/task-step.js";
-import { SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
 
 export function showsThreadBeside(view: ManagerView): boolean {
   return view !== MANAGER_VIEW.OVERVIEW;
@@ -13,7 +12,7 @@ export class ManagerPageHeld {
   readonly view = new Store<ManagerView>(MANAGER_VIEW.MESSAGES);
   readonly inboxThread = new Store<string | undefined>(undefined);
   readonly besideThread = new Store<string | undefined>(undefined);
-  readonly threadWidth = new Store<number>(SIDE_PANEL_WIDTH.DEFAULT);
+  readonly threadWidth = new Store<number | undefined>(undefined);
   readonly chat = new ConversationPlace();
   readonly #threads = new Map<string, ConversationPlace>();
 
