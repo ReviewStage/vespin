@@ -233,9 +233,7 @@ function draftWithoutLapsedPicks(
     return draft;
   }
 
-  const standing =
-    item.status === INBOX_STATUS.OPEN &&
-    (draft.revision === undefined || draft.revision === item.revision);
+  const standing = item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
 
   if (standing) return draft;
 

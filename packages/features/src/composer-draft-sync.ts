@@ -24,6 +24,7 @@ interface DraftSyncStamp {
   readonly updatedAt: number;
   readonly dirty: boolean;
   readonly hadRemote: boolean;
+  readonly cleared?: boolean | undefined;
 }
 
 type CloudDraftDecision =
@@ -153,17 +154,22 @@ function agentDraftToPutParams(
 function nextLocalStamp(stamp: DraftSyncStamp | undefined, now: number): DraftSyncStamp {
   const updatedAt = stamp === undefined ? now : Math.max(now, stamp.updatedAt + 1);
 
-  return { updatedAt, dirty: true, hadRemote: stamp?.hadRemote ?? false };
+  return { updatedAt, dirty: true, hadRemote: stamp?.hadRemote ?? false, cleared: false };
 }
 
 function sentLocalStamp(stamp: DraftSyncStamp | undefined, now: number): DraftSyncStamp {
   const updatedAt = stamp === undefined ? now : Math.max(now, stamp.updatedAt + 1);
 
-  return { updatedAt, dirty: false, hadRemote: false };
+  return { updatedAt, dirty: false, hadRemote: false, cleared: true };
 }
 
 function flushedLocalStamp(stamp: DraftSyncStamp, hasContent: boolean): DraftSyncStamp {
-  return { updatedAt: stamp.updatedAt, dirty: false, hadRemote: hasContent };
+  return {
+    updatedAt: stamp.updatedAt,
+    dirty: false,
+    hadRemote: hasContent,
+    cleared: !hasContent,
+  };
 }
 
 function reconcileCloudDraft(
@@ -172,7 +178,7 @@ function reconcileCloudDraft(
 ): CloudDraftDecision {
   if (remote !== undefined) {
     if (local !== undefined && remote.updatedAt <= local.updatedAt) {
-      if (!local.dirty && !local.hadRemote) {
+      if (local.cleared === true && !local.dirty && !local.hadRemote) {
         return {
           kind: CLOUD_DRAFT_DECISION.STALE_REMOVE,
           row: remote,
@@ -186,14 +192,14 @@ function reconcileCloudDraft(
     return {
       kind: CLOUD_DRAFT_DECISION.APPLY,
       row: remote,
-      stamp: { updatedAt: remote.updatedAt, dirty: false, hadRemote: true },
+      stamp: { updatedAt: remote.updatedAt, dirty: false, hadRemote: true, cleared: false },
     };
   }
 
   if (local !== undefined && !local.dirty && local.hadRemote) {
     return {
       kind: CLOUD_DRAFT_DECISION.CLEAR,
-      stamp: { updatedAt: local.updatedAt, dirty: false, hadRemote: false },
+      stamp: { updatedAt: local.updatedAt, dirty: false, hadRemote: false, cleared: false },
     };
   }
 
@@ -260,6 +266,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   const schedule = callbacks.schedule ?? defaultSchedule;
 
   let transport: ComposerDraftTransport | undefined;
+  let generation = 0;
 
   const agentStamps = new Map<string, DraftSyncStamp>();
   const threadStamps = new Map<string, Map<string, DraftSyncStamp>>();
@@ -271,6 +278,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   const inFlight = new Map<string, Promise<void>>();
 
   const enqueueWrite = (placeKey: string, run: () => Promise<void> | undefined): void => {
+    const gen = generation;
     const prev = inFlight.get(placeKey);
 
     if (prev === undefined) {
@@ -281,7 +289,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
       const settled = current
         .catch(() => undefined)
         .finally(() => {
-          if (inFlight.get(placeKey) === settled) inFlight.delete(placeKey);
+          if (gen === generation && inFlight.get(placeKey) === settled) inFlight.delete(placeKey);
         });
 
       inFlight.set(placeKey, settled);
@@ -290,10 +298,10 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     }
 
     const chained = prev
-      .then(() => run())
+      .then(() => (gen === generation ? run() : undefined))
       .catch(() => undefined)
       .finally(() => {
-        if (inFlight.get(placeKey) === chained) inFlight.delete(placeKey);
+        if (gen === generation && inFlight.get(placeKey) === chained) inFlight.delete(placeKey);
       });
 
     inFlight.set(placeKey, chained);
@@ -607,6 +615,8 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   };
 
   const reset = (): void => {
+    generation += 1;
+
     for (const entry of agentPending.values()) entry.cancel();
     agentPending.clear();
 

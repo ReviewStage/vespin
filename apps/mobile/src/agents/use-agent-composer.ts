@@ -730,9 +730,6 @@ export function useAgentComposer(
     const sent: Sent = { id: randomUUID(), words: text, pictures: held };
     setNote(undefined);
 
-    clearSentAgentDraft(agentId, draftAs);
-
-    if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, agentPlace);
     giveBackRewritten(stash);
 
     heldSends.set(sentLineId(sent.id), sent);

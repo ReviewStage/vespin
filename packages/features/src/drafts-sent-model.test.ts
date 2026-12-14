@@ -385,16 +385,55 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
       updatedAt: 2300,
     });
 
+    const revisionlessPickOnly = cloudRow({
+      id: "draft-legacy-pick",
+      placeKey: "inbox:item-legacy-pick",
+      place: {
+        kind: COMPOSER_DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: AGENT_1,
+        itemId: "item-legacy-pick",
+      },
+      text: "",
+      choices: ["Old iOS pick"],
+      revision: null,
+      updatedAt: 2400,
+    });
+
+    const revisionlessWorded = cloudRow({
+      id: "draft-legacy-worded",
+      placeKey: "inbox:item-legacy-worded",
+      place: {
+        kind: COMPOSER_DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: AGENT_1,
+        itemId: "item-legacy-worded",
+      },
+      text: "Legacy note",
+      choices: ["Old iOS pick"],
+      revision: null,
+      updatedAt: 2500,
+    });
+
     const items = new Map([
       ["item-lapsed", { revision: 2, status: INBOX_STATUS.OPEN }],
       ["item-resolved", { revision: 2, status: INBOX_STATUS.CLOSED }],
       ["item-open", { revision: 3, status: INBOX_STATUS.OPEN }],
       ["item-worded", { revision: 4, status: INBOX_STATUS.OPEN }],
+      ["item-legacy-pick", { revision: 2, status: INBOX_STATUS.OPEN }],
+      ["item-legacy-worded", { revision: 2, status: INBOX_STATUS.OPEN }],
     ]);
 
     const merged = mergeWorkspaceDrafts({
       workspaceId: WORKSPACE_1,
-      cloud: [lapsedRevision, resolvedItem, activePick, wordedWithLapsedPick],
+      cloud: [
+        lapsedRevision,
+        resolvedItem,
+        activePick,
+        wordedWithLapsedPick,
+        revisionlessPickOnly,
+        revisionlessWorded,
+      ],
       local: [],
       agentIds: new Set([AGENT_1]),
       inboxOn: true,
@@ -402,6 +441,7 @@ describe("draft helpers and mergeWorkspaceDrafts", () => {
     });
 
     expect(merged.map((d) => [d.placeKey, d.text, d.choices])).toEqual([
+      ["inbox:item-legacy-worded", "Legacy note", []],
       ["inbox:item-worded", "Still typing a note", []],
       ["inbox:item-open", "", ["Continue"]],
     ]);

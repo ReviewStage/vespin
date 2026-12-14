@@ -281,6 +281,30 @@ function syncInboxDraftChange(
   }
 }
 
+function inboxDraftHasPicks(draft: InboxDraft): boolean {
+  return (
+    draft.choices.length > 0 ||
+    draft.values.some(({ value }) => String(value).trim() !== "") ||
+    (draft.steps?.length ?? 0) > 0 ||
+    draft.press !== undefined
+  );
+}
+
+function sameInboxPicks(one: InboxDraft, other: InboxDraft): boolean {
+  return (
+    one.choices.length === other.choices.length &&
+    one.choices.every((choice, index) => choice === other.choices[index]) &&
+    one.values.length === other.values.length &&
+    one.values.every(
+      (entry, index) =>
+        entry.label === other.values[index]?.label && entry.value === other.values[index]?.value,
+    ) &&
+    (one.steps ?? []).length === (other.steps ?? []).length &&
+    (one.steps ?? []).every((step, index) => step === other.steps?.[index]) &&
+    one.press === other.press
+  );
+}
+
 function clearInboxPicks(
   place: InboxDraftPlace,
   workspaceId: string | undefined,
@@ -288,11 +312,7 @@ function clearInboxPicks(
 ): void {
   const current = heldNow(place.itemId).draft;
 
-  if (inboxDraftIsEmpty(current)) {
-    clearInboxPlace(place, workspaceId);
-
-    return;
-  }
+  if (!inboxDraftHasPicks(current)) return;
 
   const remaining = withoutInboxPicks(current);
   hold(place.itemId, (was) => ({ ...was, draft: remaining }));
@@ -831,10 +851,15 @@ export function useThreadAnswer(
     (next: InboxDraft | ((now: InboxDraft) => InboxDraft)) => {
       let prevDraft: InboxDraft | undefined;
       let nextDraft: InboxDraft | undefined;
+      const prevMeta = inboxDraftMeta.get(itemId);
+      const picksLapsed = prevMeta?.revision !== undefined && prevMeta.revision !== item.revision;
 
       hold(itemId, (was) => {
         prevDraft = was.draft;
-        nextDraft = Predicate.isFunction(next) ? next(was.draft) : next;
+        const rawNext = Predicate.isFunction(next) ? next(was.draft) : next;
+
+        nextDraft =
+          picksLapsed && sameInboxPicks(was.draft, rawNext) ? withoutInboxPicks(rawNext) : rawNext;
 
         return {
           ...was,
@@ -843,23 +868,24 @@ export function useThreadAnswer(
         };
       });
 
-      if (nextDraft !== undefined) {
+      if (nextDraft !== undefined && prevDraft !== undefined) {
+        const nextRevision = !inboxDraftHasPicks(nextDraft)
+          ? undefined
+          : sameInboxPicks(prevDraft, nextDraft)
+            ? prevMeta?.revision
+            : item.revision;
+
         inboxDraftMeta.set(itemId, {
           place: inboxPlace,
-          revision: item.revision,
+          revision: nextRevision,
           updatedAt: Date.now(),
         });
         clearedInboxAt.delete(composerDraftPlaceKey(inboxPlace));
         publishLocalInboxDrafts();
-      }
 
-      if (
-        workspaceId !== undefined &&
-        prevDraft !== undefined &&
-        nextDraft !== undefined &&
-        !sameInboxCloudContent(prevDraft, nextDraft)
-      ) {
-        composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, nextDraft, item.revision);
+        if (workspaceId !== undefined && !sameInboxCloudContent(prevDraft, nextDraft)) {
+          composerDraftSync.noteInboxDraft(workspaceId, inboxPlace, nextDraft, nextRevision);
+        }
       }
     },
     [itemId, item.revision, workspaceId, inboxPlace],
@@ -889,7 +915,7 @@ export function useThreadAnswer(
       keepUndelivered(readerId, { ...line, why: heard ? words : UNHEARD_UNDELIVERED });
   };
 
-  const sendReply = (sent: ReplySent, key: string, at: number) => {
+  const sendReply = (sent: ReplySent, key: string, at: number, onAccepted?: () => void) => {
     replyPressed(key, sent.attachments.length > 0);
     hold(itemId, (was) => ({
       ...was,
@@ -946,6 +972,7 @@ export function useThreadAnswer(
         done: () => {
           dropUndelivered(key);
           hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
+          onAccepted?.();
         },
       },
     );
@@ -985,11 +1012,14 @@ export function useThreadAnswer(
     if (fromBox) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
       clearInboxPlace(inboxPlace, workspaceId);
-    } else {
-      clearInboxPicks(inboxPlace, workspaceId, item.revision);
     }
 
-    sendReply(sent, key, Date.now());
+    sendReply(
+      sent,
+      key,
+      Date.now(),
+      fromBox ? undefined : () => clearInboxPicks(inboxPlace, workspaceId, item.revision),
+    );
 
     return true;
   };

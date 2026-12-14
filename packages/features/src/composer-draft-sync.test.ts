@@ -286,7 +286,13 @@ describe("createComposerDraftSync", () => {
 
     expect(appliedAgents).toEqual([]);
   });
+});
 
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
+}
+
+describe("composer-draft-sync race and healing guards", () => {
   it("serializes remove after an in-flight put on the same place so send never loses to an older put", async () => {
     const clock = makeFakeClock(1_000);
     const events: string[] = [];
@@ -323,7 +329,7 @@ describe("createComposerDraftSync", () => {
     expect(events).toEqual(["put:start:1000"]);
 
     releasePut?.();
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await flushMicrotasks();
 
     expect(events).toEqual(["put:start:1000", "put:end:1000", "remove:1100"]);
   });
@@ -389,7 +395,7 @@ describe("createComposerDraftSync", () => {
     failNextRemove = true;
     clock.setTime(3_100);
     sync.clearInboxDraftOnSend(WORKSPACE_ID, INBOX_PLACE);
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await flushMicrotasks();
     expect(removes).toHaveLength(2);
 
     sync.reconcile([
@@ -402,7 +408,7 @@ describe("createComposerDraftSync", () => {
         updatedAt: 3_000,
       }),
     ]);
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await flushMicrotasks();
 
     expect(appliedInboxes).toEqual([]);
     expect(removes).toHaveLength(3);
@@ -411,5 +417,94 @@ describe("createComposerDraftSync", () => {
       placeKey: "inbox:item-1",
       updatedAt: 3_100,
     });
+  });
+
+  it("drops queued writes across reset so a prior account's draft never runs on the next account's transport", async () => {
+    const clock = makeFakeClock(1_000);
+    let releaseFirst: (() => void) | undefined;
+    const nextAccountCalls: string[] = [];
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: () => undefined,
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async () => {
+        await new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+      },
+      remove: async () => undefined,
+    });
+
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Account A draft");
+    sync.flushAgentDraft(AGENT_PLACE.agentId, undefined);
+    clock.setTime(1_100);
+    sync.clearAgentDraftOnSend(WORKSPACE_ID, AGENT_PLACE);
+
+    sync.reset();
+    sync.setTransport({
+      put: async (params) => {
+        nextAccountCalls.push(`put:${params.placeKey}`);
+      },
+      remove: async (params) => {
+        nextAccountCalls.push(`remove:${params.placeKey}`);
+      },
+    });
+
+    releaseFirst?.();
+    await flushMicrotasks();
+
+    expect(nextAccountCalls).toEqual([]);
+  });
+
+  it("does not delete a fresh draft's equal-timestamp echo after observing an empty snapshot", async () => {
+    const clock = makeFakeClock(1_000);
+    const removes: ComposerDraftRemoveParams[] = [];
+    let releasePut: (() => void) | undefined;
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: () => undefined,
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async () => {
+        await new Promise<void>((resolve) => {
+          releasePut = resolve;
+        });
+      },
+      remove: async (params) => {
+        removes.push(params);
+      },
+    });
+
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Replacement draft");
+    sync.flushAgentDraft(AGENT_PLACE.agentId, undefined);
+
+    sync.reconcile([]);
+
+    releasePut?.();
+    await flushMicrotasks();
+
+    sync.reconcile([
+      rowOf({
+        place: AGENT_PLACE,
+        placeKey: "agent:agent-1",
+        text: "Replacement draft",
+        updatedAt: 1_000,
+      }),
+    ]);
+
+    expect(removes).toEqual([]);
   });
 });
