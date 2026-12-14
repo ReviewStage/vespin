@@ -124,7 +124,7 @@ export function undeliveredHoldsWords(
   return reply.text.trim() !== "" || reply.files > 0 || reply.attachments.length > 0;
 }
 
-export function undeliveredAnswerSettled(
+function undeliveredAnswerSettled(
   thread: readonly InboxMessage[] | undefined,
   reply: Pick<UndeliveredReply, "key" | "answers" | "text" | "attachments" | "files">,
 ): boolean {
