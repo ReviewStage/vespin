@@ -64,6 +64,8 @@ const ANSWERED_NOTIFICATION = "Answered";
 
 const SLACK_NAME_CHARS = 80;
 
+const MEMBER_FACE_WAIT = "2 seconds";
+
 const ATTACHMENT_EXTENSION: ReadonlyMap<string, string> = new Map([
   [AGENT_ATTACHMENT_TYPE.PNG, "png"],
   [AGENT_ATTACHMENT_TYPE.JPEG, "jpg"],
@@ -211,13 +213,12 @@ function memberFaceOf(
 ): Effect.Effect<string | undefined, never, DatabaseServices> {
   if (userId === undefined) return Effect.succeed(undefined);
 
+  const slackCard = Effect.flatMap(bot.memberSlackId(userId), (slackUserId) =>
+    Option.isSome(slackUserId) ? bot.userCard(slackUserId.value) : Effect.succeedNone,
+  );
+
   return Effect.gen(function* () {
-    const slackUserId = yield* bot.memberSlackId(userId);
-
-    const card = Option.isSome(slackUserId)
-      ? yield* bot.userCard(slackUserId.value)
-      : Option.none();
-
+    const card = Option.flatten(yield* Effect.timeoutOption(slackCard, MEMBER_FACE_WAIT));
     const slackFace = slackAvatarUrl(Option.getOrUndefined(card)?.avatar);
 
     if (slackFace !== undefined) return slackFace;
