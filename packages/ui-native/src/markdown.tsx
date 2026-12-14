@@ -43,7 +43,7 @@ import { useChipPullRequest } from "./chip-pull-requests.js";
 import { chipStanding, type StandingLook } from "./chip-standing-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { DiagramBlock, DiagramRenderer } from "./diagram.js";
-import { type ExcerptRow, excerptGutter } from "./diff-excerpt-model.js";
+import { type ExcerptRow, excerptGutter, excerptRowHeard } from "./diff-excerpt-model.js";
 import { DraftCard } from "./draft-card.js";
 import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { FileChip } from "./file-chip.js";
@@ -1397,6 +1397,7 @@ export function DiffExcerpt({ rows }: { readonly rows: readonly ExcerptRow[] }) 
             >
               {gutter === undefined ? null : (
                 <Text
+                  accessibilityElementsHidden
                   style={[
                     gutterFace,
                     styles.excerptGutter,
@@ -1408,6 +1409,7 @@ export function DiffExcerpt({ rows }: { readonly rows: readonly ExcerptRow[] }) 
               )}
               <Text
                 selectable
+                accessibilityLabel={excerptRowHeard(row)}
                 style={[
                   face,
                   styles.excerptFill,

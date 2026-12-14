@@ -1,4 +1,4 @@
-import type { CodeRow } from "@repo/features/code-fence";
+import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
 
 export interface ExcerptRow {
   readonly kind: CodeRow;
@@ -13,8 +13,31 @@ export interface ExcerptGutter {
   readonly rows: readonly string[];
 }
 
+const ROW_HEARD = {
+  [CODE_ROW.ADDED]: "Added",
+  [CODE_ROW.REMOVED]: "Removed",
+} as const;
+
 function padLine(line: number | undefined, digits: number): string {
   return line === undefined ? " ".repeat(digits) : String(line).padStart(digits, " ");
+}
+
+export function excerptRowHeard(row: ExcerptRow): string {
+  if (row.kind === CODE_ROW.ADDED) {
+    return row.newLine === undefined
+      ? `${ROW_HEARD[CODE_ROW.ADDED]}, ${row.text}`
+      : `${ROW_HEARD[CODE_ROW.ADDED]}, ${row.newLine} ${row.text}`;
+  }
+
+  if (row.kind === CODE_ROW.REMOVED) {
+    return row.oldLine === undefined
+      ? `${ROW_HEARD[CODE_ROW.REMOVED]}, ${row.text}`
+      : `${ROW_HEARD[CODE_ROW.REMOVED]}, ${row.oldLine} ${row.text}`;
+  }
+
+  const numbers = [row.oldLine, row.newLine].filter((line) => line !== undefined);
+
+  return numbers.length === 0 ? row.text : `${numbers.join(" ")} ${row.text}`;
 }
 
 export function excerptGutter(
