@@ -3,7 +3,7 @@ import { PAGE_OUTLINE_SCRIPT } from "./page-outline.js";
 import { PAGE_PICK_SCRIPT, PAGE_PICK_TYPE } from "./page-pick.js";
 import { PAGE_THEME_SCRIPT, type PageTheme, pageThemeMessage } from "./page-theme.js";
 
-const SEALED_PAGE_CONTENT_SECURITY_POLICY = [
+export const SEALED_PAGE_CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
   "script-src 'unsafe-inline' 'unsafe-eval'",
   "style-src 'unsafe-inline'",
