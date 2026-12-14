@@ -337,15 +337,19 @@ export function changedFilesAgainstBase(repositoryRoot: string, baseRef: string)
       return { ok: false, reason: `git merge-base against ${baseRef} unavailable` };
     }
 
-    const diffOutput = runGit(repositoryRoot, ["diff", "--name-only", mergeBase]);
-    const untrackedOutput = runGit(repositoryRoot, ["ls-files", "--others", "--exclude-standard"]);
+    const diffOutput = runGit(repositoryRoot, ["diff", "--name-only", "-z", mergeBase]);
+
+    const untrackedOutput = runGit(repositoryRoot, [
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "-z",
+    ]);
 
     const files = new Set<string>();
 
-    for (const line of `${diffOutput}\n${untrackedOutput}`.split(/\r?\n/u)) {
-      const trimmed = line.trim();
-
-      if (trimmed !== "") files.add(trimmed);
+    for (const entry of `${diffOutput}\0${untrackedOutput}`.split("\0")) {
+      if (entry !== "") files.add(entry);
     }
 
     if (headCommit === baseCommit && files.size === 0) {

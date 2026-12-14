@@ -329,8 +329,13 @@ describe("simulator-bundle.sh", () => {
     ).toBe("old-asset");
 
     const calls = (await readFile(logFile, "utf8")).trim().split("\n");
-    expect(calls.filter((line) => line.startsWith("pnpm "))).toHaveLength(1);
-    expect(calls.filter((line) => line.startsWith("codesign "))).toHaveLength(1);
+
+    const signedTargets = calls
+      .filter((line) => line.startsWith("codesign "))
+      .map((line) => line.split(" ").at(-1));
+
+    expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(false);
+    expect(signedTargets).toEqual([outputApp]);
   });
 
   it("re-bundles ShareExtension when --with-share is passed", async (context) => {
@@ -348,9 +353,13 @@ describe("simulator-bundle.sh", () => {
     ).toBe("rebuilt");
 
     const calls = (await readFile(logFile, "utf8")).trim().split("\n");
-    expect(calls.filter((line) => line.startsWith("pnpm "))).toHaveLength(2);
+
+    const signedTargets = calls
+      .filter((line) => line.startsWith("codesign "))
+      .map((line) => line.split(" ").at(-1));
+
     expect(calls.some((line) => line.includes("VESPIN_BUNDLE=share"))).toBe(true);
-    expect(calls.filter((line) => line.startsWith("codesign "))).toHaveLength(2);
+    expect(signedTargets).toEqual([join(outputApp, "PlugIns/ShareExtension.appex"), outputApp]);
   });
 
   it("rejects conflicting or unknown flags with exit 64", () => {
