@@ -17,6 +17,7 @@ import {
   type DescriptionCommentEntry,
   type DescriptionCommentThread,
   type DescriptionCommentThreadAnswer,
+  descriptionCommentMediaIdSchema,
   descriptionCommentWordsSchema,
 } from "@repo/features/description-comment-wire";
 import { describeWire, readEither } from "@repo/wire/effect";
@@ -66,6 +67,12 @@ const READ_INPUT = Schema.Struct({
       `One of the task's pages, by the id ${AGENT_TOOL.SHOW_PAGE} answered or a mention of it names, to read its threads instead of the description's.`,
     ),
   ),
+  media: Schema.optionalKey(
+    describeWire(
+      descriptionCommentMediaIdSchema,
+      "One of the task's media attachments or pictures, by its id, to read its threads instead of the description's.",
+    ),
+  ),
   status: describeWire(
     Schema.Literals(Object.values(DESCRIPTION_COMMENT_STATUS)),
     "Which threads to read: open or resolved.",
@@ -97,8 +104,8 @@ const UPDATE_INPUT = Schema.Struct({
 export const READ_COMMENTS_TOOL = {
   name: AGENT_TOOL.READ_COMMENTS,
   description:
-    "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages where you name the page: each thread's id, the words of the description it is on and their section, " +
-    "whether those words were since deleted, and every comment with who wrote it, when, and the names of the files it carries. A page's thread names the version it was left on and the element it is on, by its words and its path, or none for the whole page. The open threads or " +
+    "Read the comment threads on the description of the task taskId names, your own task or any other of your workspace, or on one of its pages or media attachments where you name page or media: each thread's id, the words of the description it is on and their section, " +
+    "whether those words were since deleted, and every comment with who wrote it, when, and the names of the files it carries. A page's thread names the version it was left on and the element it is on, by its words and its path, or none for the whole page. A media thread names mediaId, normalized mediaRegion when pinned to a box or point, and mediaTimestampMs when left on a video timestamp. The open threads or " +
     "the resolved ones, as status names. Reading asks nothing of you: reply only to a thread someone sent you.",
   inputSchema: READ_INPUT,
 } as const;
@@ -167,9 +174,19 @@ function threadRead(thread: DescriptionCommentThread): WireRecord {
   const where =
     thread.page !== undefined
       ? { page: thread.page }
-      : thread.anchor === undefined
-        ? { onWordsDeleted: true }
-        : undefined;
+      : thread.media !== undefined
+        ? {
+            mediaId: thread.media.id,
+            ...(thread.media.region === undefined
+              ? undefined
+              : { mediaRegion: thread.media.region }),
+            ...(thread.media.timestampMs === undefined
+              ? undefined
+              : { mediaTimestampMs: thread.media.timestampMs }),
+          }
+        : thread.anchor === undefined
+          ? { onWordsDeleted: true }
+          : undefined;
 
   return {
     thread: thread.id,
@@ -225,9 +242,20 @@ export function runCommentTool(
         const read = readEither(READ_INPUT)(input);
 
         if (Result.isFailure(read)) return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
-        const { page, status } = read.success;
+        const { page, media, status } = read.success;
 
-        const threads = yield* readDescriptionCommentThreads(writer.userId, taskId, page);
+        if (page !== undefined && media !== undefined) {
+          return commentToolRejected(COMMENT_TOOL_REFUSAL.UNREADABLE);
+        }
+
+        const subject =
+          page !== undefined
+            ? { pageId: page }
+            : media !== undefined
+              ? { mediaId: media }
+              : undefined;
+
+        const threads = yield* readDescriptionCommentThreads(writer.userId, taskId, subject);
 
         if (Option.isNone(threads)) return commentToolRejected(COMMENT_TOOL_REFUSAL.NO_TASK);
 

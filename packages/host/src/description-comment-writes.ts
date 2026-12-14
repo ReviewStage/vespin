@@ -60,6 +60,15 @@ function drawnComment(
 }
 
 function placed(start: DescriptionCommentStart) {
+  if ("media" in start) {
+    return {
+      scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+      quote: start.quote ?? "",
+      media: start.media,
+      section: "",
+    };
+  }
+
   if (!("page" in start)) {
     return {
       scope: start.scope,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { describe, it } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { AGENT_ATTACHMENT_TYPE, AGENT_KIND } from "@repo/features/agent-wire";
 import type { DescriptionFile } from "@repo/features/description-attachment-wire";
 import {
@@ -21,6 +21,7 @@ import { Clock, Effect, Option } from "effect";
 import { Database } from "../../core/query.js";
 import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
+import { descriptionCommentThread } from "../../schemas/description-comment.js";
 import { task } from "../../schemas/task.js";
 import { CONVERSATION_RUNTIME } from "../../storage-vocabulary.js";
 import {
@@ -48,8 +49,10 @@ import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
   type DescriptionCommentWriterRef,
+  moveDescriptionCommentAnchors,
   readDescriptionCommentFile,
   readDescriptionCommentThreads,
+  readTaskMediaCommentCounts,
   startDescriptionCommentThread,
 } from "../description-comments.js";
 import {
@@ -535,6 +538,196 @@ it.layer(getTestDB())(
               { status: DESCRIPTION_COMMENT_OUTCOME.DONE, answer: { deleted: reply.id } },
             );
             assert.ok(Option.isNone(yield* readDescriptionCommentFile(owner, taskId, fileId)));
+          }),
+      );
+
+      it.effect(
+        "media threads isolate from description threads, track per-media counts, enforce DB check constraints, and refuse outsiders",
+        () =>
+          Effect.gen(function* () {
+            const { owner, teammate, outsider, taskId } = yield* openSharedTask;
+            const imageId = `picture-${randomUUID()}`;
+            const videoId = `recording-${randomUUID()}`;
+
+            const descriptionThread = threadOf(
+              yield* startDescriptionCommentThread(
+                member(owner),
+                taskId,
+                startOn(DESCRIPTION_TEXT, "seven days", "Description note."),
+              ),
+            );
+
+            const boxThread = threadOf(
+              yield* startDescriptionCommentThread(member(teammate), taskId, {
+                clientKey: randomUUID(),
+                media: {
+                  id: imageId,
+                  region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+                },
+                quote: "mock.png",
+                words: "Align this button.",
+              }),
+            );
+
+            const pointThread = threadOf(
+              yield* startDescriptionCommentThread(member(owner), taskId, {
+                clientKey: randomUUID(),
+                media: {
+                  id: imageId,
+                  region: { x: 0.5, y: 0.5, width: 0, height: 0 },
+                },
+                words: "Pin here.",
+              }),
+            );
+
+            const videoThread = threadOf(
+              yield* startDescriptionCommentThread(member(owner), taskId, {
+                clientKey: randomUUID(),
+                media: {
+                  id: videoId,
+                  timestampMs: 12_345,
+                },
+                words: "Glitch at 0:12.",
+              }),
+            );
+
+            expect(boxThread.scope).toBe(DESCRIPTION_COMMENT_SCOPE.MEDIA);
+            expect(boxThread.media).toEqual({
+              id: imageId,
+              region: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+            });
+            expect(boxThread.anchor).toBeUndefined();
+            expect(boxThread.page).toBeUndefined();
+
+            expect(pointThread.media).toEqual({
+              id: imageId,
+              region: { x: 0.5, y: 0.5, width: 0, height: 0 },
+            });
+            expect(videoThread.media).toEqual({ id: videoId, timestampMs: 12_345 });
+
+            const onDescription = Option.getOrThrow(
+              yield* readDescriptionCommentThreads(owner, taskId),
+            );
+
+            expect(onDescription.map((thread) => thread.id)).toEqual([descriptionThread.id]);
+
+            const onImage = Option.getOrThrow(
+              yield* readDescriptionCommentThreads(owner, taskId, { mediaId: imageId }),
+            );
+
+            expect(onImage.map((thread) => thread.id).toSorted()).toEqual(
+              [boxThread.id, pointThread.id].toSorted(),
+            );
+
+            const onVideo = Option.getOrThrow(
+              yield* readDescriptionCommentThreads(teammate, taskId, { mediaId: videoId }),
+            );
+
+            expect(onVideo.map((thread) => thread.id)).toEqual([videoThread.id]);
+
+            expect(
+              Option.isNone(
+                yield* readDescriptionCommentThreads(outsider, taskId, { mediaId: imageId }),
+              ),
+            ).toBe(true);
+            expect(Option.isNone(yield* readTaskMediaCommentCounts(outsider, taskId))).toBe(true);
+            expect(
+              (yield* startDescriptionCommentThread(member(outsider), taskId, {
+                clientKey: randomUUID(),
+                media: { id: imageId },
+                words: "Should not land.",
+              })).status,
+            ).toBe(DESCRIPTION_COMMENT_OUTCOME.NO_TASK);
+
+            expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
+              [imageId]: { open: 2, total: 2 },
+              [videoId]: { open: 1, total: 1 },
+            });
+
+            const resolvedBox = threadOf(
+              yield* actOnDescriptionCommentThread(member(owner), taskId, boxThread.id, {
+                action: DESCRIPTION_COMMENT_ACTION.RESOLVE,
+              }),
+            );
+
+            expect(Option.getOrThrow(yield* readTaskMediaCommentCounts(owner, taskId))).toEqual({
+              [imageId]: { open: 1, total: 2 },
+              [videoId]: { open: 1, total: 1 },
+            });
+
+            yield* moveDescriptionCommentAnchors(
+              taskId,
+              DESCRIPTION_TEXT,
+              `${DESCRIPTION_TEXT}\nExtra line.`,
+            );
+
+            const afterMove = Option.getOrThrow(
+              yield* readDescriptionCommentThreads(owner, taskId, { mediaId: imageId }),
+            );
+
+            expect(
+              Object.fromEntries(afterMove.map((thread) => [thread.id, thread.revision])),
+            ).toEqual({
+              [boxThread.id]: resolvedBox.revision,
+              [pointThread.id]: pointThread.revision,
+            });
+
+            const now = new Date();
+
+            const mixedAnchor = yield* Effect.exit(
+              Database.use((db) =>
+                db.insert(descriptionCommentThread).values({
+                  taskId,
+                  scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+                  quote: "",
+                  anchorFrom: 0,
+                  anchorTo: 5,
+                  section: "",
+                  mediaId: imageId,
+                  status: DESCRIPTION_COMMENT_STATUS.OPEN,
+                  revision: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              ),
+            );
+
+            const negativeTimestamp = yield* Effect.exit(
+              Database.use((db) =>
+                db.insert(descriptionCommentThread).values({
+                  taskId,
+                  scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+                  quote: "",
+                  section: "",
+                  mediaId: videoId,
+                  mediaTimestampMs: -1,
+                  status: DESCRIPTION_COMMENT_STATUS.OPEN,
+                  revision: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              ),
+            );
+
+            const regionWithoutMedia = yield* Effect.exit(
+              Database.use((db) =>
+                db.insert(descriptionCommentThread).values({
+                  taskId,
+                  scope: DESCRIPTION_COMMENT_SCOPE.BLOCK,
+                  quote: "",
+                  section: "",
+                  mediaRegion: { x: 0, y: 0, width: 1, height: 1 },
+                  status: DESCRIPTION_COMMENT_STATUS.OPEN,
+                  revision: 0,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              ),
+            );
+
+            expect(mixedAnchor._tag).toBe("Failure");
+            expect(negativeTimestamp._tag).toBe("Failure");
+            expect(regionWithoutMedia._tag).toBe("Failure");
           }),
       );
     });

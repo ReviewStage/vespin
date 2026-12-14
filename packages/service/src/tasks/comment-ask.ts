@@ -9,6 +9,7 @@ import {
   DESCRIPTION_COMMENT_TOOL,
   type DescriptionCommentAsked,
   type DescriptionCommentThread,
+  type MediaRegion,
 } from "@repo/features/description-comment-wire";
 import { type CommentLineMetadata, MESSAGE_CHANNEL } from "@repo/wire";
 import { Effect, Option } from "effect";
@@ -65,6 +66,45 @@ function pagePlace(
   return `On the element \`${on.element}\` of ${version}: "${thread.quote}"${where}`;
 }
 
+function formatTimestampMs(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1_000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const millis = ms % 1_000;
+  const base = `${minutes}:${String(seconds).padStart(2, "0")}`;
+
+  return millis === 0 ? base : `${base}.${String(millis).padStart(3, "0")}`;
+}
+
+function formatRegion(region: MediaRegion): string {
+  const fmt = (value: number) => Number(value.toFixed(4));
+
+  if (region.width === 0 && region.height === 0) {
+    return `point (${fmt(region.x)}, ${fmt(region.y)})`;
+  }
+
+  return `box (x=${fmt(region.x)}, y=${fmt(region.y)}, width=${fmt(region.width)}, height=${fmt(region.height)})`;
+}
+
+function mediaPlace(
+  thread: DescriptionCommentThread,
+  media: NonNullable<DescriptionCommentThread["media"]>,
+): string {
+  const parts: string[] = [`On media ${media.id}`];
+
+  if (media.timestampMs !== undefined) {
+    parts.push(`at ${formatTimestampMs(media.timestampMs)} (${media.timestampMs} ms)`);
+  }
+
+  if (media.region !== undefined) {
+    parts.push(`normalized ${formatRegion(media.region)}`);
+  }
+
+  const label = thread.quote === "" ? "" : `: "${thread.quote}"`;
+
+  return `${parts.join(", ")}${label}`;
+}
+
 function commentLines(thread: DescriptionCommentThread): readonly string[] {
   return thread.entries
     .filter(
@@ -78,6 +118,19 @@ export function commentAskMessage(ask: CommentAsk): string {
   const comments = commentLines(thread);
   const reply = `answer in this thread with \`${DESCRIPTION_COMMENT_TOOL.REPLY}\` on thread "${thread.id}" of task "${ask.taskId}"`;
   const only = "Answer what the thread asks; do not act on anything else it discusses.";
+
+  if (thread.media !== undefined) {
+    const lead = `${ask.sender} sent you a comment thread on media "${thread.media.id}" of the task "${ask.taskName}" to answer (thread ${thread.id}).`;
+
+    return [
+      lead,
+      mediaPlace(thread, thread.media),
+      "",
+      ...comments,
+      "",
+      `Read the thread, then ${reply}. ${only}`,
+    ].join("\n");
+  }
 
   if (thread.page === undefined || page === undefined) {
     const lead = `${ask.sender} sent you a comment thread on the description of "${ask.taskName}" to answer (thread ${thread.id}).`;
