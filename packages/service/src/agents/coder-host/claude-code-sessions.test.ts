@@ -68,7 +68,6 @@ import {
 } from "@repo/features/device-agent-wire";
 import { PROVIDER_KEY_KIND, PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
 import { SANDBOX_REQUEST_KIND } from "@repo/features/sandbox-request-wire";
-import { RUN_STATUS } from "@repo/features/turn-run";
 import {
   SANDBOX_LEASE_TTL,
   Sandbox,
@@ -88,7 +87,13 @@ import {
   memorySandboxEntry,
   sandboxRegistryOver,
 } from "@repo/sandbox/testing";
-import { MESSAGE_CHANNEL, SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
+import {
+  MESSAGE_CHANNEL,
+  SANDBOX_PROVIDER,
+  type SandboxProviderKey,
+  TURN_ORIGIN,
+  type TurnOpenStatus,
+} from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { asc, eq, sql } from "drizzle-orm";
 import {
@@ -117,7 +122,6 @@ import { HostedEnvironment, type HostedEnvironmentValues } from "../../environme
 import { keptAfterResponse } from "../../http/after-response.js";
 import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
-import { endedAt } from "../../testing/agent-turns.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -687,6 +691,12 @@ const snapshotsSlowly = (reached: Deferred.Deferred<void>) =>
       ),
   }));
 
+const openTurnsEnded = (agent: Agent) =>
+  Effect.gen(function* () {
+    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
+    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+  });
+
 const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
   Effect.gen(function* () {
     const api = runnerSandboxApi(plan);
@@ -700,13 +710,46 @@ const openedIdleOn = (plan?: Parameters<typeof runnerSandboxApi>[0]) =>
 
     assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
     yield* runnerTook(agent.id);
-    const writer = yield* storeWriter({ tools: CODER_TOOL_SET });
-    yield* settleRunnerLostTurns(writer, agent.conversationId, yield* Clock.currentTimeMillis);
+    yield* openTurnsEnded(agent);
 
     return { api, agent, sessionId: opened.sessionId };
   });
 
 const openedIdle = openedIdleOn();
+
+const turnOpenBehindEnded = (agent: Agent, status: TurnOpenStatus) =>
+  Effect.gen(function* () {
+    const at = yield* Clock.currentTimeMillis;
+
+    const turn = {
+      userId: agent.userId,
+      conversationId: agent.conversationId,
+      origin: TURN_ORIGIN.TYPED,
+    };
+
+    yield* Database.use((db) =>
+      db.insert(turns).values([
+        {
+          ...turn,
+          status,
+          queuedAt: new Date(at),
+          leaseUntil: new Date(at + Duration.toMillis(Duration.hours(1))),
+        },
+        {
+          ...turn,
+          status: TURN_STATUS.FAILED,
+          queuedAt: new Date(at + 1),
+          settledAt: new Date(at + 1),
+        },
+      ]),
+    );
+  });
+
+const PUT_AWAY_BY = {
+  SWEEP: "the sweep",
+  SWEEP_CLAIMED_FIRST: "a sweep that claimed it before the turn opened",
+  LET_GO: "a let-go",
+} as const;
 
 const REFUSED_LEASE = "refused_runner_lease";
 
@@ -2215,7 +2258,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
       assert.ok(opened.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
       yield* runnerTook(host.agent.id);
-      yield* endedAt(host.agent, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
+      yield* openTurnsEnded(host.agent);
       const target = { userId: host.userId, conversationId: host.agent.conversationId };
 
       const idled = yield* host.onHost(
@@ -2246,7 +2289,7 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
 
         assert.ok(first.outcome === SESSION_SEND_OUTCOME.ACCEPTED);
         yield* runnerTook(host.agent.id);
-        yield* endedAt(host.agent, RUN_STATUS.SUCCEEDED, yield* Clock.currentTimeMillis);
+        yield* openTurnsEnded(host.agent);
         const db = yield* Database;
 
         const [recorded] = yield* db
@@ -3212,6 +3255,45 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
       assert.equal(api.memory.state.snapshots.length, 0);
       assert.ok(api.sandboxes.some((each) => !each.deleted));
     }),
+  );
+
+  it.effect.each(
+    [TURN_STATUS.QUEUED, TURN_STATUS.RUNNING].flatMap((status) =>
+      Object.values(PUT_AWAY_BY).map((by) => ({ status, by })),
+    ),
+  )(
+    "$by leaves a sandbox up while its agent has a $status turn behind a newer ended one",
+    ({ status, by }) =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdle;
+        yield* TestClock.adjust(Duration.sum(SANDBOX_LEASE_TTL, Duration.minutes(1)));
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+        const now = yield* Clock.currentTimeMillis;
+
+        if (by !== PUT_AWAY_BY.SWEEP_CLAIMED_FIRST) yield* turnOpenBehindEnded(agent, status);
+
+        if (by === PUT_AWAY_BY.LET_GO) {
+          yield* sandboxStoppedIfUnheld({
+            userId: agent.userId,
+            agentId: agent.id,
+            sessionId,
+          }).pipe(Effect.provide(provided));
+        } else {
+          yield* putAwayIdleSandboxes(now).pipe(Effect.provide(provided));
+        }
+
+        if (by === PUT_AWAY_BY.SWEEP_CLAIMED_FIRST) yield* turnOpenBehindEnded(agent, status);
+        yield* after.run;
+
+        assert.deepEqual(
+          {
+            snapshots: api.memory.state.snapshots.length,
+            up: api.sandboxes.some((each) => !each.deleted),
+          },
+          { snapshots: 0, up: true },
+        );
+      }),
   );
 
   it.effect(

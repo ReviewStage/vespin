@@ -67,7 +67,7 @@ import {
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
-import { turnAwaitedByLine } from "@repo/database/models/turn-state";
+import { hasOpenTurn, turnAwaitedByLine } from "@repo/database/models/turn-state";
 import { listWorkspaceVariables } from "@repo/database/models/workspace-environment-store";
 import {
   readInstallScript,
@@ -2936,10 +2936,15 @@ export interface RunnerEnding {
 }
 
 const runnerMayBeAtWork = (agentId: string) =>
-  Effect.map(
-    readNativeRunStanding(agentId),
-    (standing) => Option.isSome(standing) && standing.value.endedAt === null,
-  );
+  Effect.gen(function* () {
+    const standing = yield* readNativeRunStanding(agentId);
+
+    if (Option.isNone(standing)) return false;
+
+    if (standing.value.endedAt === null) return true;
+
+    return yield* hasOpenTurn(standing.value.conversationId);
+  });
 
 interface WarmRunner {
   readonly sessionId: string;
@@ -3016,9 +3021,17 @@ const runnerRetiredIfIdle = (
       }
 
       const routing = yield* readAgentRouting(userId, agentId);
+      const bearer = Option.isSome(routing) ? routing.value.runnerTokenHash : null;
       yield* recordAgentRunnerToken(userId, agentId, null);
 
-      return Option.some(Option.isSome(routing) ? routing.value.runnerTokenHash : null);
+      if (yield* runnerMayBeAtWork(agentId)) {
+        if (bearer !== null) yield* restoreAgentRunnerToken(userId, agentId, bearer);
+        yield* declined([STOP_HELD_BY.TURN_AT_WORK]);
+
+        return Option.none();
+      }
+
+      return Option.some(bearer);
     }),
   );
 
@@ -3037,7 +3050,7 @@ const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
         .join(", ");
 
       return Effect.logInfo(
-        `a put-away ${held ? "left its sandbox up" : "goes ahead"}: newest beats ${ages || "none"}`,
+        `a put-away's beats ${held ? "hold its sandbox up" : "hold nothing"}: newest beats ${ages || "none"}`,
       ).pipe(Effect.annotateLogs({ sandboxName, held, beatAgesMs }));
     }),
     Effect.catch((failure) =>
@@ -3090,14 +3103,13 @@ const stoppedHolding = (
       }
     }
 
-    const declined = (heldBy: readonly StopHeldBy[]) =>
-      onHostVm ? stopDeclined(sandboxName, heldBy) : Effect.void;
-
     const place = recordOf(found.value, userId, agentId);
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
-        const retired = yield* runnerRetiredIfIdle(userId, agentId, declined);
+        const retired = yield* runnerRetiredIfIdle(userId, agentId, (heldBy) =>
+          stopDeclined(sandboxName, heldBy),
+        );
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;
