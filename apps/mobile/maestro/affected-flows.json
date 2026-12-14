@@ -375,10 +375,11 @@
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/index.tsx",
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
+        "packages/features/src/home-groups-model.ts",
         "packages/ui-native/src/task-row",
         "packages/ui-native/src/home-tiles.tsx"
       ],
-      "flows": ["tasks", "tasks-headers", "task-agent-row"]
+      "flows": ["tasks", "tasks-headers", "task-agent-row", "drafts-sent"]
     },
     {
       "paths": ["packages/ui-native/src/quick-add.tsx", "apps/mobile/src/tasks/use-quick-add.ts"],

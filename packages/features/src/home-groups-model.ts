@@ -266,9 +266,7 @@ export function homeTiles(input: {
 
   return [
     ...(catchUp > 0 ? [{ kind: HOME_TILE.CATCH_UP, count: catchUp }] : []),
-    ...(drafts === undefined
-      ? []
-      : [{ kind: HOME_TILE.DRAFTS, count: drafts > 0 ? drafts : undefined }]),
+    ...(drafts === undefined ? [] : [{ kind: HOME_TILE.DRAFTS, count: drafts }]),
     { kind: HOME_TILE.AUTOMATIONS, count: automations?.length },
     { kind: HOME_TILE.TASKS, count: tasks },
   ];

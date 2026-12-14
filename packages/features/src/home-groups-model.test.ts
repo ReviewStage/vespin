@@ -160,7 +160,7 @@ it("stands Pinned, counting its Managers, where only Managers are pinned", () =>
   expect([homePinnedGroup(home)?.title, homeRunsCount(home.pinned)]).toEqual(["Pinned", 2]);
 });
 
-it("counts the workspace's automations and tasks, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
+it("counts drafts including 0 and the workspace's automations and tasks, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
   const automations = [{ id: "one" }, { id: "two" }];
 
   expect([
@@ -179,7 +179,7 @@ it("counts the workspace's automations and tasks, leaves a count out until its l
     ],
     [
       { kind: HOME_TILE.CATCH_UP, count: 6 },
-      { kind: HOME_TILE.DRAFTS, count: undefined },
+      { kind: HOME_TILE.DRAFTS, count: 0 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
       { kind: HOME_TILE.TASKS, count: 5 },
     ],
