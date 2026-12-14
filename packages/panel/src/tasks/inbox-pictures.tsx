@@ -22,6 +22,7 @@ import { pictureUnread } from "../failure-report.js";
 import {
   knownPictureSize,
   PICTURE_BLOCK_CLASS,
+  PICTURE_FIT,
   PictureBlock,
   type PictureSize,
 } from "../picture-block.js";
@@ -165,6 +166,7 @@ export function InboxPicture({
         marks={marks}
         comparison={comparison}
         onOpen={() => door.open(key)}
+        fit={PICTURE_FIT.CHAT}
       />
     );
   }
@@ -176,6 +178,7 @@ export function InboxPicture({
       alt={alt}
       caption={caption}
       size={size}
+      fit={PICTURE_FIT.CHAT}
     />
   );
 }
