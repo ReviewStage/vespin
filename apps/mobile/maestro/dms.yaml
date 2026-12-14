@@ -35,11 +35,9 @@ env:
       - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
       - tapOn: "View options"
-      - extendedWaitUntil:
-          visible: "Sort by"
-          timeout: 10000
-      - assertVisible: "Expand all"
       - waitForAnimationToEnd
+      - assertVisible: "Sort by"
+      - assertVisible: "Expand all"
       - takeScreenshot: dms-view-options
       - runFlow:
           file: subflows/dismiss.yaml

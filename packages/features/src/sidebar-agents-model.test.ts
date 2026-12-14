@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { AGENT_KIND, AGENT_STATUS, type ListedAgent, MANAGER_ROLE } from "./agent-wire.js";
 import {
   agentRowUnread,
+  managerDrawnOpen,
   sidebarAgentList,
   sidebarAgentListUnread,
   sidebarExpandState,
@@ -198,4 +199,18 @@ it("narrows a sidebar list to unread agents while keeping Chief of Staff and Man
     underRelease: ["invites"],
     other: ["digest"],
   });
+});
+
+it("opens a Manager to reveal the agent shown under it until Collapse all holds that agent's reveal back", () => {
+  const nested = [{ id: "agent-invites" }];
+
+  expect(
+    [
+      { stored: false, shown: "agent-invites", revealHeld: undefined },
+      { stored: false, shown: "agent-invites", revealHeld: "agent-invites" },
+      { stored: false, shown: "agent-other", revealHeld: "agent-invites" },
+      { stored: true, shown: "agent-invites", revealHeld: "agent-invites" },
+      { stored: false, shown: undefined, revealHeld: undefined },
+    ].map((each) => managerDrawnOpen({ ...each, nested })),
+  ).toEqual([true, false, false, true, false]);
 });

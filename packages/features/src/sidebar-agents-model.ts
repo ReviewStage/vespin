@@ -258,6 +258,21 @@ export function sidebarExpandState(
   };
 }
 
+export function managerDrawnOpen(input: {
+  readonly stored: boolean;
+  readonly nested: readonly Pick<AgentSummary, "id">[];
+  readonly shown: string | undefined;
+  readonly revealHeld: string | undefined;
+}): boolean {
+  const { shown } = input;
+
+  if (input.stored) return true;
+
+  if (shown === undefined || shown === input.revealHeld) return false;
+
+  return input.nested.some((agent) => agent.id === shown);
+}
+
 export function sidebarAgentListUnread(
   list: SidebarAgentList,
   unread: (agent: ListedAgent) => boolean,

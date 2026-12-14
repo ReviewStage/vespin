@@ -5,6 +5,7 @@ import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
 import {
+  managerDrawnOpen,
   OTHER_AGENTS_FOLD,
   SIDEBAR_AGENT_HEAD,
   type SidebarAgentList,
@@ -239,9 +240,26 @@ function sectionMenu(
   ];
 }
 
-function managerViewOptions(dms: DmsShown, list: SidebarAgentList): BarMenu {
+type RevealHold = {
+  readonly held: string | undefined;
+  readonly onHold: (shown: string | undefined) => void;
+};
+
+function drawnOpen(managerId: string, list: SidebarAgentList, dms: DmsShown, reveal: RevealHold) {
+  return managerDrawnOpen({
+    stored: dms.folds.managerOpen(managerId),
+    nested: list.byManager.get(managerId) ?? NO_AGENTS,
+    shown: dms.shown,
+    revealHeld: reveal.held,
+  });
+}
+
+function managerViewOptions(dms: DmsShown, list: SidebarAgentList, reveal: RevealHold): BarMenu {
   const { folds, sorting } = dms;
-  const { holding, everyOpen, noneOpen } = sidebarExpandState(list.byManager, folds.managerOpen);
+
+  const { holding, everyOpen, noneOpen } = sidebarExpandState(list.byManager, (managerId) =>
+    drawnOpen(managerId, list, dms, reveal),
+  );
 
   return {
     label: AGENTS_WORDS.VIEW_OPTIONS,
@@ -273,7 +291,10 @@ function managerViewOptions(dms: DmsShown, list: SidebarAgentList): BarMenu {
             label: AGENTS_WORDS.COLLAPSE_ALL,
             symbol: GLYPH.COLLAPSE,
             disabled: noneOpen,
-            onPress: () => folds.onOpenManagers(holding, false),
+            onPress: () => {
+              folds.onOpenManagers(holding, false);
+              reveal.onHold(dms.shown);
+            },
           },
         ],
       },
@@ -285,14 +306,15 @@ function topOf(
   agent: ListedAgent,
   list: SidebarAgentList,
   dms: DmsShown,
+  reveal: RevealHold,
 ): AgentTreeTop<ListedAgent> {
-  const { folds, shown } = dms;
+  const { folds } = dms;
   const nested = list.byManager.get(agent.id) ?? NO_AGENTS;
 
   return {
     agent,
     nested,
-    open: folds.managerOpen(agent.id) || nested.some((each) => each.id === shown),
+    open: drawnOpen(agent.id, list, dms, reveal),
     onOpenChange: (open) => folds.onManagerOpen(agent.id, open),
   };
 }
@@ -304,9 +326,13 @@ function agentGroups(
   placing: TaskPlacing,
   askIcon: SectionIconAsk | undefined,
   acts: HeadActs,
+  reveal: RevealHold,
 ): readonly AgentTreeGroup<ListedAgent>[] {
   const { folds } = dms;
-  const tops = (agents: readonly ListedAgent[]) => agents.map((agent) => topOf(agent, list, dms));
+
+  const tops = (agents: readonly ListedAgent[]) =>
+    agents.map((agent) => topOf(agent, list, dms, reveal));
+
   const headActs = [acts.newManager, ...(acts.newSection === undefined ? [] : [acts.newSection])];
 
   const chief: readonly AgentTreeGroup<ListedAgent>[] =
@@ -359,7 +385,7 @@ function agentGroups(
             glyph: GLYPH.MANAGER,
             folded: folds.managers,
             onFold: folds.onManagers,
-            options: managerViewOptions(dms, list),
+            options: managerViewOptions(dms, list, reveal),
             add: {
               label: AGENTS_WORDS.ADD,
               acts: headActs.map(({ label, symbol, onPress }) => ({
@@ -407,10 +433,17 @@ export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
   const list = unreadOnly ? sidebarAgentListUnread(dms.list, dms.unread) : dms.list;
+  const [held, setHeld] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (held !== undefined && held !== dms.shown) setHeld(undefined);
+  }, [held, dms.shown]);
+
+  const reveal: RevealHold = { held: held === dms.shown ? held : undefined, onHold: setHeld };
 
   return (
     <AgentTree
-      groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts)}
+      groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts, reveal)}
       keyOf={(agent) => agent.id}
       row={(agent) => (
         <AgentListRow
