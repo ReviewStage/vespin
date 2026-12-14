@@ -1,6 +1,11 @@
 import { playheadText } from "@repo/features/time-format";
 import { useMemo } from "react";
-import { GROUP_HEADING, GROUP_LOOK, GroupHeader } from "../group-header/group-header.js";
+import {
+  GROUP_CHEVRON,
+  GROUP_HEADING,
+  GROUP_LOOK,
+  GroupHeader,
+} from "../group-header/group-header.js";
 import { GAP, INSET, Stack } from "../layout/layout.js";
 import {
   LIST_DENSITY,
@@ -122,6 +127,7 @@ export function RecordingStepRail({
                 label={group.chapter.title}
                 look={GROUP_LOOK.HEADING}
                 heading={GROUP_HEADING.H3}
+                chevron={GROUP_CHEVRON.END}
                 fold={{ defaultOpen: true }}
               >
                 {group.steps.length === 0 ? null : (

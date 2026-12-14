@@ -1994,6 +1994,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
         mediaType: attachment.contentType,
         width: attachment.width,
         height: attachment.height,
+        marks: attachment.marks,
         position: attachment.position,
       },
     },
