@@ -1051,6 +1051,14 @@ export const inboxPrioritySchema = EffectSchema.Struct({
 
 export type InboxPriority = typeof inboxPrioritySchema.Type;
 
+export const inboxReplacementSchema = EffectSchema.Struct({
+  id: wireUuidSchema,
+  key: EffectSchema.String,
+  title: EffectSchema.String,
+});
+
+export type InboxReplacement = typeof inboxReplacementSchema.Type;
+
 export const inboxItemSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   agentId: wireUuidSchema,
@@ -1066,6 +1074,7 @@ export const inboxItemSchema = EffectSchema.Struct({
   answeredBy: EffectSchema.optionalKey(memberRefSchema),
   closedReason: EffectSchema.optionalKey(EffectSchema.String),
   closedBy: EffectSchema.optionalKey(memberRefSchema),
+  replacedBy: optionalReadingUnknown(inboxReplacementSchema),
   fromMessage: optionalReadingUnknown(fromMessageSchema),
   thread: EffectSchema.optionalKey(EffectSchema.Array(inboxMessageSchema)),
   postedAt: countedNumber,

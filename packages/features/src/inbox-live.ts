@@ -29,6 +29,7 @@ import {
   inboxPictureSideSchema,
   inboxPrioritySchema,
   inboxReadAskSchema,
+  inboxReplacementSchema,
   inboxSlackAuthorSchema,
   inboxThreadOrder,
   standingAsk,
@@ -271,6 +272,7 @@ const {
   thread: _thread,
   fromMessage: _fromMessage,
   priority: _priority,
+  replacedBy: _replacedBy,
   ...liveItemFields
 } = inboxItemSchema.fields;
 
@@ -286,6 +288,7 @@ const inboxLiveRowSchema = EffectSchema.Struct({
   closedReason: EffectSchema.NullOr(EffectSchema.String),
   closedBy: EffectSchema.NullOr(EffectSchema.String),
   closedByName: EffectSchema.NullOr(EffectSchema.String),
+  replacedBy: optionalReadingUnknown(EffectSchema.NullOr(inboxReplacementSchema)),
   openAskMessageId: EffectSchema.NullOr(EffectSchema.String),
   settledAt: EffectSchema.NullOr(countedNumber),
   unread: EffectSchema.Boolean,
@@ -431,6 +434,7 @@ function inboxItemOfLiveRow(
     closedReason,
     closedBy,
     closedByName,
+    replacedBy,
     openAskMessageId,
     settledAt,
     markedUnread,
@@ -468,6 +472,7 @@ function inboxItemOfLiveRow(
     ...(closedBy === null || closedByName === null
       ? undefined
       : { closedBy: { userId: closedBy, name: closedByName } }),
+    ...(replacedBy == null ? undefined : { replacedBy }),
     ...(fromMessage == null ? undefined : { fromMessage }),
     ...(thread.length === 0 ? undefined : { thread: thread.map(message) }),
     ...(settledAt === null ? undefined : { settledAt }),

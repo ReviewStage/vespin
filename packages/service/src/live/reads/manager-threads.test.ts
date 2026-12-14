@@ -561,6 +561,41 @@ it.layer(getTestDB())("the Manager chat threads a member is in", (it) => {
   );
 
   it.effect(
+    "a reply that asks reads as read once its agent withdraws the ask, and a reply after it reads as new",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount("Dean Stratakos");
+        const reader = yield* openAccount("Charles Pan");
+        const workspace = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspace, reader);
+        const manager = yield* openManager(owner, workspace);
+        const root = yield* say(reader, manager, "Ship the fix?", 0);
+        const asked = yield* say(owner, manager, "Approve the merge?", 1, root);
+        const itemId = yield* askKeyedBy(owner, workspace, manager, asked, reader);
+
+        const unreadOf = Effect.map(threadsOf(reader), (threads) =>
+          threads.map((thread) => thread.unread),
+        );
+
+        assert.deepEqual(yield* unreadOf, [true]);
+
+        const db = yield* Database;
+        yield* db
+          .update(inboxItem)
+          .set({
+            status: INBOX_STATUS.CLOSED,
+            closedReason: "Overtaken on main.",
+            settledAt: at(2),
+          })
+          .where(eq(inboxItem.id, itemId));
+        assert.deepEqual(yield* unreadOf, [false]);
+
+        yield* say(owner, manager, "It came back on the release branch.", 3, root);
+        assert.deepEqual(yield* unreadOf, [true]);
+      }),
+  );
+
+  it.effect(
     "a deleted Manager's thread that mentions a member, with no ask or read mark of theirs, wakes their read and leaves it",
     () =>
       Effect.gen(function* () {

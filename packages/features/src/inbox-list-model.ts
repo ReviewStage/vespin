@@ -40,6 +40,7 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxReadAsk,
+  type InboxReplacement,
   type InboxSlackAuthor,
   inboxWaitsOn,
   optionFileIds,
@@ -1239,8 +1240,19 @@ export function inboxShownItems<Holder extends InboxAnyHolder>(
   return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
+function inboxItemQuietlySettled(item: InboxFields): boolean {
+  return (
+    item.status === INBOX_STATUS.CLOSED &&
+    item.closedBy === undefined &&
+    item.closedReason !== undefined &&
+    item.markedUnread !== true &&
+    item.settledAt !== undefined &&
+    item.updatedAt <= item.settledAt
+  );
+}
+
 export function isUnread(item: InboxFields): boolean {
-  return item.unread === true;
+  return item.unread === true && !inboxItemQuietlySettled(item);
 }
 
 export function hasReminder(item: InboxFields): boolean {
@@ -1641,6 +1653,7 @@ export type InboxThreadEventLine = { readonly key: string } & (
   | {
       readonly kind: typeof INBOX_THREAD_EVENT.REPLACED;
       readonly by: InboxMessage | undefined;
+      readonly replacement: InboxReplacement | undefined;
       readonly at: number | undefined;
     }
 );
@@ -1743,7 +1756,11 @@ function askEvent(
   if (ask.status === INBOX_ASK_STATUS.REPLACED) {
     const next = replacingPost(thread, index);
     const by = next === -1 ? undefined : thread[next];
-    const line = { key, kind: INBOX_THREAD_EVENT.REPLACED, by, at: by?.createdAt } as const;
+    const replacement = by === undefined ? item.replacedBy : undefined;
+    const at = by?.createdAt ?? (replacement === undefined ? undefined : item.settledAt);
+    const line = { key, kind: INBOX_THREAD_EVENT.REPLACED, by, replacement, at } as const;
+
+    if (replacement !== undefined) return { after: standsAfter(thread, index, at), line };
 
     return { after: next === -1 ? index : next - 1, line };
   }
@@ -1854,7 +1871,12 @@ export const SETTLED_DID = {
   [SETTLED_SAID.REPLACED]: INBOX_EVENT_WORDS.REPLACED,
 } as const satisfies Record<SettledSaid, string>;
 
-export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
+export function inboxReplacedSaid(
+  by: InboxMessage | undefined,
+  replacement?: InboxReplacement,
+): SettledSaid {
+  if (replacement !== undefined) return SETTLED_SAID.REPLACED_BY_QUESTION;
+
   if (by === undefined) return SETTLED_SAID.REPLACED;
 
   return by.ask === undefined
@@ -1862,8 +1884,11 @@ export function inboxReplacedSaid(by: InboxMessage | undefined): SettledSaid {
     : SETTLED_SAID.REPLACED_BY_QUESTION;
 }
 
-function inboxReplacedDid(by: InboxMessage | undefined): string {
-  return SETTLED_DID[inboxReplacedSaid(by)];
+function inboxReplacedDid(
+  by: InboxMessage | undefined,
+  replacement: InboxReplacement | undefined,
+): string {
+  return SETTLED_DID[inboxReplacedSaid(by, replacement)];
 }
 
 function inboxEventStands(line: InboxThreadEventLine): boolean {
@@ -1880,6 +1905,7 @@ export interface InboxThreadEventShown {
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
+  readonly replacement?: InboxReplacement | undefined;
 }
 
 const SOMEONE = "Someone";
@@ -1933,8 +1959,9 @@ export function inboxEventShown(
       return {
         key: line.key,
         who: agent,
-        did: inboxReplacedDid(line.by),
+        did: inboxReplacedDid(line.by, line.replacement),
         at,
+        ...(line.replacement === undefined ? undefined : { replacement: line.replacement }),
       };
   }
 }
