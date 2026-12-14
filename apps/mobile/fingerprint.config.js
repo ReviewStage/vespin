@@ -1,6 +1,7 @@
 const { readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { join } = require("node:path");
+const { SourceSkips } = require("expo/fingerprint");
 
 const NATIVE_INPUTS = [
   {
@@ -28,5 +29,6 @@ const NATIVE_INPUTS = [
 
 /** @type {import('@expo/fingerprint').Config} */
 module.exports = {
+  sourceSkips: SourceSkips.ExpoConfigAll,
   extraSources: NATIVE_INPUTS.map((source) => ({ ...source, reasons: ["vespinNativeInput"] })),
 };

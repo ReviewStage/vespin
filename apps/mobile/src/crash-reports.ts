@@ -40,6 +40,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { type Layer, Option, Schema } from "effect";
 import Constants from "expo-constants";
+import * as Updates from "expo-updates";
 import { type ComponentType, useEffect } from "react";
 import { AppState } from "react-native";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -58,6 +59,8 @@ type SentryBuild = typeof SentryBuildSchema.Type;
 const NO_SENTRY_BUILD: SentryBuild = { dsn: "", released: false };
 
 const BUILD_NUMBER_TAG = "build_number";
+
+const OTA_UPDATE_TAG = "ota_update_id";
 
 const MECHANISM = {
   SCREEN: { type: "auto.expo_router.error_boundary", handled: false },
@@ -122,19 +125,33 @@ let standing = reportable && crashReportsModule.sharesUsageData();
 
 let namedAccountId: string | undefined;
 
-function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof init>[0] {
-  const build = sentryBuild();
+function otaUpdateId(): string | undefined {
+  return Updates.isEnabled && !Updates.isEmbeddedLaunch
+    ? (Updates.updateId ?? undefined)
+    : undefined;
+}
+
+function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "release" | "dist"> {
+  const updateId = otaUpdateId();
+
+  if (updateId !== undefined) return { dist: updateId };
   const version = Constants.expoConfig?.version;
   const buildNumber = Constants.expoConfig?.ios?.buildNumber;
   const bundleId = Constants.expoConfig?.ios?.bundleIdentifier;
+
+  return version && buildNumber && bundleId
+    ? { release: `${bundleId}@${version}+${buildNumber}`, dist: buildNumber }
+    : {};
+}
+
+function sentryOptions(enabled: boolean, launch: boolean): Parameters<typeof init>[0] {
+  const build = sentryBuild();
 
   return {
     dsn: build.dsn,
     enabled,
     environment: environmentOf(build),
-    ...(version && buildNumber && bundleId
-      ? { release: `${bundleId}@${version}+${buildNumber}`, dist: buildNumber }
-      : undefined),
+    ...releaseOptions(),
     enableNetworkBreadcrumbs: false,
     beforeBreadcrumb: (breadcrumb) => {
       const kept = withoutAccessTokens(breadcrumb);
@@ -212,10 +229,12 @@ function traceScreensAfterLaunch(): void {
 
 function startCrashReports(): void {
   const buildNumber = Constants.expoConfig?.ios?.buildNumber;
+  const updateId = otaUpdateId();
 
   init(sentryOptions(standing, true));
 
-  if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
+  if (updateId !== undefined) setTag(OTA_UPDATE_TAG, updateId);
+  else if (buildNumber !== undefined) setTag(BUILD_NUMBER_TAG, buildNumber);
 
   if (standing && AppState.currentState !== "background") extendAppStart();
 
