@@ -289,7 +289,7 @@ function ChaptersSkeleton({ label }: { label: string }): React.JSX.Element {
                   ))}
                 </div>
               </ChapterBriefFrame>
-              <ChangesSkeleton bar={false} />
+              <ChangesSkeleton />
             </ChapterReading>
           </ChaptersBody>
         </Fill>

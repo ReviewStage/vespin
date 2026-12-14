@@ -167,6 +167,7 @@ import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
 import {
   type HandTabActions,
   HandTabActionsContext,
+  handedBarMenu,
   type TabActionGroups,
   useHandedTabActions,
 } from "../desktop/strip-tabs.js";
@@ -777,6 +778,8 @@ function ThreadMenu({
     </span>
   );
 }
+
+const FILES_MENU_THING = "Files changed";
 
 const ENTRY_THING = { COMMENT: "Comment", REVIEW: "Review" } as const;
 
@@ -3116,6 +3119,11 @@ function PullRequestTabBody({
                       fold={tabsFold}
                       panels={ids}
                     />
+                  }
+                  menu={
+                    phone || view !== PULL_REQUEST_VIEW.FILES || viewActions.held?.view !== view
+                      ? undefined
+                      : handedBarMenu(FILES_MENU_THING, viewActions.held.actions)
                   }
                   actions={
                     reviewable ? (

@@ -167,6 +167,24 @@ export function TreeToggle({
   );
 }
 
+export function TreeRoomProbe({ toggles }: { toggles: PaneToggles }): React.JSX.Element {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="file-tree-toggle flex data-[place=over]:hidden"
+        data-place={PANE_PLACE.BESIDE}
+      />
+      <span
+        ref={toggles.overBox}
+        aria-hidden="true"
+        className="file-tree-toggle flex data-[place=over]:hidden"
+        data-place={PANE_PLACE.OVER}
+      />
+    </>
+  );
+}
+
 export interface PaneRoom {
   readonly beside: { readonly drawn: boolean; readonly pane: RefObject<HTMLElement | null> };
   readonly docked: boolean;

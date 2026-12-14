@@ -6,6 +6,7 @@ import {
   PANE_BAR_FRAME,
   PANE_BAR_SIZE,
   PaneBar,
+  type PaneBarMenu,
   PlusIcon,
   POPOVER_ALIGN,
   POPOVER_BOUNDS,
@@ -28,7 +29,13 @@ import {
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import type { HeldTranscript } from "../tasks/agent-tab-card.js";
-import { actingCommand, type MenuAction, type MenuEnds, type MenuEntry } from "./action-menu.js";
+import {
+  actingCommand,
+  barMenu,
+  type MenuAction,
+  type MenuEnds,
+  type MenuEntry,
+} from "./action-menu.js";
 import { type AgentMenuDoors, agentMenuGroups } from "./agent-actions.js";
 import { PlaceMore } from "./phone-head.js";
 import { MenuTab } from "./tab-strip.js";
@@ -123,6 +130,13 @@ function tabActionItems(
 
       return { ...item, onSelect: () => onAsk(opener) };
     }),
+  );
+}
+
+export function handedBarMenu(thing: string, groups: TabActionGroups): PaneBarMenu {
+  return barMenu(
+    thing,
+    groups.map((group) => group.flatMap((action) => ("onAsk" in action ? [] : [action]))),
   );
 }
 
