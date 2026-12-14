@@ -505,14 +505,28 @@ function agentLineWaiting(userId: string, agentId: string): SQL {
   );
 }
 
+const lockRetiringConversation = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ id: Schema.String }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .innerJoin(agentTable, eq(agentTable.conversationId, conversations.id))
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
+        .for("update", { of: conversations }),
+    ),
+});
+
 const lockRetiringAgent = SqlSchema.void({
-  Request: Schema.Struct({ agentId: Schema.String }),
-  execute: ({ agentId }) =>
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  execute: ({ userId, agentId }) =>
     Database.use((db) =>
       db
         .select({ id: agentTable.id })
         .from(agentTable)
-        .where(eq(agentTable.id, agentId))
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
         .for("update"),
     ),
 });
@@ -520,7 +534,6 @@ const lockRetiringAgent = SqlSchema.void({
 const findRetireHolds = SqlSchema.findOneOption({
   Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
   Result: Schema.Struct({
-    reachable: Schema.Boolean,
     turnAtWork: Schema.Boolean,
     lineWaiting: Schema.Boolean,
   }),
@@ -528,7 +541,6 @@ const findRetireHolds = SqlSchema.findOneOption({
     Database.use((db) =>
       db
         .select({
-          reachable: sql<boolean>`${agentReachableBy(userId)}`,
           turnAtWork: sql<boolean>`${agentTurnAtWork()}`,
           lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
         })
@@ -570,20 +582,27 @@ export function retireIdleRunner(
   return holdingAgentLines(
     agentId,
     Effect.gen(function* () {
-      yield* lockRetiringAgent({ agentId });
-      const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+      const reached = yield* lockRetiringConversation({ userId, agentId });
 
-      if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      if (Option.isSome(reached)) {
+        yield* lockRetiringAgent({ userId, agentId });
+        const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+
+        if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      }
+
       const holds = yield* findRetireHolds({ userId, agentId });
 
       if (Option.isNone(holds)) return { retired: true, bearer: null } as const;
-      const { reachable, turnAtWork, lineWaiting } = holds.value;
+      const { turnAtWork, lineWaiting } = holds.value;
 
       if (turnAtWork) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
 
       if (lineWaiting) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;
 
-      if (reachable) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
+      if (Option.isSome(reached)) {
+        return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
+      }
 
       return { retired: true, bearer: null } as const;
     }),
