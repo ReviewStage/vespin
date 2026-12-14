@@ -54,7 +54,7 @@ import { useAccessibilitySize, useReduceMotion, useScaledSize } from "./accessib
 import { AudioClip } from "./audio-clip.js";
 import { BUTTON_LOOK, Button } from "./button.js";
 import { CallMarkRule } from "./call-mark.js";
-import { useCardStyle } from "./card.js";
+import { Card, useCardStyle } from "./card.js";
 import { DayRule, NewRule, SlackThreadMark, ThreadReplies, ThreadRule } from "./channel-row.js";
 import { BUBBLE_PADDING, BUBBLE_SHARE, BubbleHead, ChatBubble, chatRunOf } from "./chat-bubble.js";
 import { ChatReactionPickSheet, chatReactionGroups } from "./chat-reaction-offers.js";
@@ -1074,7 +1074,13 @@ function CallRow({
       {held === undefined ? null : (
         <View style={styles.body}>
           <InlineHost matchContents={{ vertical: true }}>
-            <HeldCallBody held={held} />
+            {held.waiting ? (
+              <Card>
+                <HeldCallBody held={held} />
+              </Card>
+            ) : (
+              <HeldCallBody held={held} />
+            )}
           </InlineHost>
         </View>
       )}
