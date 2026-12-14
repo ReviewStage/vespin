@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type AppLinkComponent,
   IOS_APP_LINK_COMPONENTS,
+  iosRouteHidesTabs,
   iosRouteRenamed,
 } from "./ios-app-links.js";
 
@@ -101,5 +102,12 @@ describe("iosRouteRenamed", () => {
     { name: "one integration", was: "/settings/integration", now: "/settings/integration" },
   ])("$name", ({ was, now }) => {
     expect(iosRouteRenamed(was)).toBe(now);
+  });
+});
+
+describe("iosRouteHidesTabs", () => {
+  it("hides the tab bar on agent turn changes and turn file diff screens", () => {
+    expect(iosRouteHidesTabs("/agents/[id]/turn/[line]")).toBe(true);
+    expect(iosRouteHidesTabs("/agents/[id]/turn/[line]/file")).toBe(true);
   });
 });
