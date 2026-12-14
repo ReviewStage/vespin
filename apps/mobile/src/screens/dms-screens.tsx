@@ -60,12 +60,7 @@ import { type TaskPlacing, useTaskPlacing, useTasksWorkspace } from "../tasks/us
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { AgentConversationPage } from "./agent-screens.js";
 import { useDetailColumnBar, useSplitBuild } from "./app-sidebar.js";
-import {
-  type AgentAsking,
-  AgentListRow,
-  MANAGER_ROW_AMONG,
-  useAgentRowAsk,
-} from "./task-screens.js";
+import { type AgentAsking, AgentListRow, useAgentRowAsk } from "./task-screens.js";
 
 const AGENTS_WORDS = {
   TITLE: IOS_PLACE_WORDS.HOME,
@@ -375,7 +370,6 @@ function DmsConversations({
   readonly shown: string | undefined;
 }) {
   const asking: AgentAsking = useAgentRowAsk();
-  const nestedIds = new Set(rows.flatMap((row) => row.nested.map((nested) => nested.agent.id)));
 
   return (
     <AgentTree
@@ -399,7 +393,6 @@ function DmsConversations({
         <AgentListRow
           line={{ agent: row.agent, unread: row.unread, needsYou: row.needsYou }}
           asking={asking}
-          among={nestedIds.has(row.agent.id) ? MANAGER_ROW_AMONG.MANAGERS : MANAGER_ROW_AMONG.DMS}
         />
       )}
     />
