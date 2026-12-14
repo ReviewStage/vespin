@@ -26,7 +26,6 @@ import {
 } from "@repo/settings";
 import {
   ActionRow,
-  FOOTER_TONE,
   footerToneOf,
   GLYPH,
   ListSection,
@@ -248,8 +247,8 @@ export default function AgentsScreen() {
           {current === undefined && newAgentRows.length === 0 ? null : (
             <ListSection
               title={DEFAULT_WORDS.SECTION}
-              footer={refusalOf(newAgentRows, write.said)}
-              footerTone={FOOTER_TONE.FAILURE}
+              footer={refusalOf(newAgentRows, write.said) ?? newAgentRows[0]?.entry.detail}
+              footerTone={footerToneOf(refusalOf(newAgentRows, write.said))}
             >
               {current === undefined || standard === undefined ? null : (
                 <Fragment key={defaultRound}>

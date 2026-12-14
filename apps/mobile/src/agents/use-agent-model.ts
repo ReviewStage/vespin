@@ -13,6 +13,7 @@ import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
+import { agentSwitchPermissionMode } from "./agent-mode.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
@@ -80,7 +81,7 @@ export function useAgentModelPick(
   );
 
   const reach = transcript?.word?.switchReach;
-  const permissionMode = agent?.permissionMode;
+  const permissionMode = agentSwitchPermissionMode(agent);
 
   const offered = useMemo(() => {
     if (goalRunning !== false || reach === undefined) {
