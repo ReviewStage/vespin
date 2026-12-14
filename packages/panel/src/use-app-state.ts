@@ -44,7 +44,6 @@ export {
   selectInbox,
   selectInboxOn,
   selectInboxTasks,
-  selectInboxView,
   selectInboxWaiting,
   selectMachineCommandDevice,
   selectMachineCommands,

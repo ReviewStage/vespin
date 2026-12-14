@@ -121,9 +121,9 @@ export const EXPERIMENTS = [
     key: EXPERIMENT.INBOX_VIEWS,
     scope: EXPERIMENT_SCOPE.ACCOUNT,
     listed: true,
-    name: "Inbox view",
+    name: "Inbox views",
     detail:
-      "Try a prototype Inbox view. Your Inbox opens on the one you choose, and its head switches between them.",
+      "Add the prototype Mail and Priority views beside Focus and Feed in the Inbox's view menu.",
     owner: "Dean",
     since: "2026-12-11",
   },

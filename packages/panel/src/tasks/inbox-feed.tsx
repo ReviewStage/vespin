@@ -2580,14 +2580,12 @@ export function InboxFocusCard({
   card,
   whole,
   doors,
-  ranked,
 }: {
   card: DeckCard<InboxAnyHolder, InboxRow>;
   whole: ReadonlyMap<string, InboxItem>;
   doors: CardDoors;
-  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
-  return <FeedEntryCard entry={card} whole={whole} doors={doors} near ranked={ranked} />;
+  return <FeedEntryCard entry={card} whole={whole} doors={doors} near />;
 }
 
 const REPLY_EDITOR = 'textarea, [contenteditable="true"]';

@@ -1,7 +1,6 @@
 import type { DeckPass } from "@repo/features/inbox-deck-model";
 import { CARD_FLING, Card, CardStack, type CardStackAct, EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
-import type { ReactNode } from "react";
 
 const FOCUS_CAUGHT_UP_WORDS = {
   KEY: "caught-up",
@@ -33,14 +32,12 @@ export function FocusCaughtUp({
   onReview,
   onDone,
   holdsKeys,
-  lead,
 }: {
   pass: Pick<DeckPass, "done" | "skipped">;
   back: (() => void) | undefined;
   onReview: () => void;
   onDone: () => void;
   holdsKeys: () => boolean;
-  lead?: ReactNode;
 }): React.JSX.Element {
   const review = pass.skipped > 0 ? focusReviewWords(pass.skipped) : undefined;
   const tally = focusTallyWords(pass);
@@ -71,7 +68,6 @@ export function FocusCaughtUp({
         [CARD_FLING.ON]: { label: FOCUS_CAUGHT_UP_WORDS.DONE, onFling: onDone },
       }}
       holdsKeys={holdsKeys}
-      lead={lead}
     >
       <Card>
         <EmptyState icon={<GLYPH.DONE />} title={FOCUS_CAUGHT_UP_WORDS.TITLE} replayUnmasked>
