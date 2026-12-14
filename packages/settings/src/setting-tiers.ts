@@ -1,4 +1,5 @@
 import type { SetupDestination } from "@repo/features/inbox-wire";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
 import {
   INTEGRATION_NAME,
   INTEGRATION_PROVIDER_LIST,
@@ -7,6 +8,7 @@ import {
 import { effortLabel } from "@repo/features/model-effort";
 import { modelLabel } from "@repo/features/model-label";
 import { sandboxSizeWords } from "@repo/features/sandbox-size";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { Schema } from "effect";
 import { HOST_CAPABILITY } from "./capabilities.js";
@@ -41,6 +43,7 @@ import {
 import {
   SETTINGS_SECTION,
   type SettingsLink,
+  type SettingsView,
   settingsPageInWorkspace,
   settingsSubNamed,
   settingsViewNamed,
@@ -200,15 +203,46 @@ function destinationPlace(destination: SetupDestination): SetupPlace | undefined
   };
 }
 
+const SETUP_KEY_PAGE: ReadonlyMap<string, SettingsView> = new Map([
+  [SKILL_SETUP_KEY.INSTALL_PERSONAL, SETTINGS_PAGE.SKILLS],
+  [SKILL_SETUP_KEY.INSTALL_WORKSPACE, SETTINGS_PAGE.SKILLS],
+  [SKILL_SETUP_KEY.REMOVE, SETTINGS_PAGE.SKILLS],
+  [WORKSPACE_SETUP_KEY.MEMBER_REMOVE, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.MEMBER_ROLE, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INVITE, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INVITATION_CANCEL, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.INTEGRATION_DISCONNECT, SETTINGS_PAGE.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.SENTRY_DISCONNECT, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.VARIABLE_DELETE, SETTINGS_PAGE.ENVIRONMENT],
+  [WORKSPACE_SETUP_KEY.MCP_SERVER_DELETE, SETTINGS_PAGE.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE, SETTINGS_PAGE.MCP],
+  [WORKSPACE_SETUP_KEY.REPOSITORY_PIN, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.APP_REPOSITORY, SETTINGS_PAGE.CONNECTED_ACCOUNTS],
+  [WORKSPACE_SETUP_KEY.TOKEN_REPOSITORY, SETTINGS_PAGE.WORKSPACE],
+  [WORKSPACE_SETUP_KEY.SLACK_CHANNEL, SETTINGS_PAGE.WORKSPACE],
+]);
+
+function fallbackPlace(key: string): SetupPlace | undefined {
+  const page = settingsViewNamed(key) ?? SETUP_KEY_PAGE.get(key);
+
+  return page === undefined ? undefined : { link: { page } };
+}
+
 export function setupPlaceOf({ key, destination }: SetupAskPlace): SetupPlace | undefined {
   const place =
-    (destination === undefined ? undefined : destinationPlace(destination)) ?? settingPlaceOf(key);
+    (destination === undefined ? undefined : destinationPlace(destination)) ??
+    settingPlaceOf(key) ??
+    fallbackPlace(key);
 
   if (place === undefined || destination?.workspaceId === undefined) return place;
 
   if (!settingsPageInWorkspace(place.link.page)) return place;
 
   return { ...place, link: { ...place.link, workspaceId: destination.workspaceId } };
+}
+
+export function setupPageOf(asked: SetupAskPlace): SettingsView | undefined {
+  return setupPlaceOf(asked)?.link.page;
 }
 
 export function isPreferenceSettingKey(key: string): key is AccountPreferenceField {
