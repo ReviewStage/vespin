@@ -1600,25 +1600,15 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
       ]}
     >
       <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
-      <HStack spacing={GLYPH_GAP.COMPACT}>
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-            foregroundStyle(colors.TEXT),
-            lineLimit(1),
-          ]}
-        >
-          {words}
-        </Text>
-        {pill.menu === undefined ? null : (
-          <Image
-            {...glyphImage(GLYPH.UNFOLDED)}
-            size={MARK_SIZE.SMALL_GLYPH}
-            color={colors.TEXT_MUTED}
-            modifiers={[accessibilityHidden(true)]}
-          />
-        )}
-      </HStack>
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+          foregroundStyle(colors.TEXT),
+          lineLimit(1),
+        ]}
+      >
+        {words}
+      </Text>
     </HStack>
   );
 
