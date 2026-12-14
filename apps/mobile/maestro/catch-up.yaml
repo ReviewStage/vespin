@@ -253,15 +253,20 @@ appId: dev.vespin.ios
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
-- tapOn:
-    id: "catch-up-pill"
-- extendedWaitUntil:
-    visible: "Open thread"
+- scrollUntilVisible:
+    element: "Select all"
+    direction: DOWN
     timeout: 10000
+- assertVisible: ".*your registrar\\., ticked"
+- tapOn: "Select all"
+- assertNotVisible: ".*your registrar\\., ticked"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: catch-up-do-none
 - tapOn:
-    text: "Couldn't do it"
-    below: "Open thread"
-    index: 0
+    text: "Send"
+    below:
+      id: "catch-up-deck"
 - extendedWaitUntil:
     notVisible: ".*The digest sends from.*"
     timeout: 10000

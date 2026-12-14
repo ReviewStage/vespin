@@ -201,7 +201,7 @@ env:
     file: subflows/open-item.yaml
     env:
       ITEM: "81e2a425-6d9f-4ab7-92df-00000000000b"
-- assertVisible: "Mark done"
+- assertVisible: "Select all"
 - tapOn: ".*Add the three DNS records.*"
 - assertVisible: ".*your registrar\\., ticked"
 - waitForAnimationToEnd
@@ -210,15 +210,11 @@ env:
     when:
       true: ${FLOATING_TABS != 'true'}
     commands:
-      - swipe:
-          start: "50%, 78%"
-          end: "50%, 62%"
-          duration: 1000
       - repeat:
           times: 6
           while:
             notVisible:
-              text: "Mark done"
+              text: "Select all"
               above:
                 id: "composer-field"
           commands:
@@ -226,26 +222,18 @@ env:
                 start: "50%, 78%"
                 end: "50%, 62%"
                 duration: 1000
-- tapOn: "Mark done"
-- assertVisible:
-    text: "Mark done"
-    selected: true
+- tapOn: "Select all"
+- assertVisible: ".*the provider's login.*, ticked"
+- assertVisible: ".*your registrar\\., ticked"
+- assertVisible: "Press .*Verify.* once they've spread.*, ticked"
 - assertVisible:
     text: "Send"
     enabled: true
-- takeScreenshot: answer-do-pressed
+- takeScreenshot: answer-do-all
 - tapOn: "Send"
 - extendedWaitUntil:
-    visible:
-      text: "Mark done"
-      enabled: false
+    visible: "Done"
     timeout: 5000
-- assertVisible:
-    text: "Mark done"
-    selected: true
-- assertVisible:
-    text: "Couldn't do it"
-    enabled: false
 - assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
 - assertVisible: "Press .*Verify.* once they've spread.*, ticked"

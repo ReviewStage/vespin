@@ -143,7 +143,7 @@ env:
           times: 6
           while:
             notVisible:
-              text: "Mark done"
+              text: "Select all"
               above:
                 id: "composer-field"
           commands:
@@ -151,19 +151,14 @@ env:
                 start: "50%, 78%"
                 end: "50%, 62%"
                 duration: 1000
-- tapOn: "Mark done"
+- tapOn: "Select all"
+- assertVisible: ".*the provider's login.*, ticked"
 - assertVisible: ".*your registrar\\., ticked"
-- assertVisible:
-    text: "Mark done"
-    selected: true
-- assertNotVisible: "Done 3/3"
 - waitForAnimationToEnd
-- takeScreenshot: unpick-do-pressed
-- tapOn: "Mark done"
-- assertVisible:
-    text: "Mark done"
-    selected: false
+- takeScreenshot: unpick-do-all
+- tapOn: "Select all"
+- assertNotVisible: ".*the provider's login.*, ticked"
 - assertNotVisible: ".*your registrar\\., ticked"
-- assertNotVisible:
+- assertVisible:
     text: "Send"
     enabled: true

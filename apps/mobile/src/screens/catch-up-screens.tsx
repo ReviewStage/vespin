@@ -20,7 +20,6 @@ import {
   catchUpTally,
   catchUpUndo,
 } from "@repo/features/catch-up-model";
-import { ASK_PRESS } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { inboxLineMessage } from "@repo/features/inbox-feed-model";
@@ -31,7 +30,7 @@ import {
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, INBOX_REPLY, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
+import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { type ChatAskPlace, inboxThreadHref } from "@repo/features/ios-chat-ask-route";
 import type { LaterSubject } from "@repo/features/later-wire";
@@ -224,17 +223,6 @@ function DeckThreadCard({
     void card.current?.commit(SWIPE_SIDE.LEFT);
   }, []);
 
-  const sendNotDone = () => {
-    leavingAs.current = {
-      left: CATCH_UP_LEFT.SENT,
-      draft: { ...draft, press: INBOX_REPLY.NOT_DONE },
-    };
-    void card.current?.commit(SWIPE_SIDE.RIGHT);
-  };
-
-  const openAsk = openAskOf(listed.item.thread ?? [])?.ask;
-  const doing = openAsk !== undefined && knownAsk(openAsk) && openAsk.type === INBOX_ASK.DO;
-
   const messageMenu: readonly LongPressGroup[] = [
     [
       {
@@ -243,16 +231,6 @@ function DeckThreadCard({
         tone: ROW_ACTION_TONE.NEUTRAL,
         onPress: openThread,
       },
-      ...(doing
-        ? [
-            {
-              label: ASK_PRESS.NOT_DONE,
-              symbol: GLYPH.UNDO,
-              tone: ROW_ACTION_TONE.NEUTRAL,
-              onPress: sendNotDone,
-            },
-          ]
-        : []),
     ],
   ];
 
@@ -466,9 +444,6 @@ function DeckThreadCard({
             onPress: () => inboxActs.mark(inboxRowOf(item), !unread),
           },
           laterMenu,
-          ...(doing
-            ? [{ label: ASK_PRESS.NOT_DONE, symbol: GLYPH.UNDO, onPress: sendNotDone }]
-            : []),
         ],
       },
     ],

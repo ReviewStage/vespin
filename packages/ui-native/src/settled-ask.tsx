@@ -7,25 +7,31 @@ import {
   foregroundStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
-import { ASK_PRESS, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
-import { fieldValueOf, type InboxDraft, picksNone } from "@repo/features/inbox-draft";
+import { unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
+import {
+  allStepsTicked,
+  fieldValueOf,
+  type InboxDraft,
+  picksNone,
+} from "@repo/features/inbox-draft";
 import {
   decideButtons,
   type InboxDecideAsk,
+  type InboxDoAsk,
   type InboxKnownAsk,
 } from "@repo/features/inbox-list-model";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
+  answeredAsk,
+  answerWords,
   INBOX_ASK,
   INBOX_BOUNDS,
   INBOX_FIELD,
   INBOX_OPTION_MEDIA,
-  INBOX_REPLY,
   type InboxField,
   type InboxOption,
   type InboxOptionMedia,
   type InboxOptionPage,
-  type InboxReplyKind,
   knownOptionMedia,
   NONE_OF_THESE,
   optionsCarryMedia,
@@ -149,31 +155,18 @@ export function cardFields(
   });
 }
 
-type DoReply = typeof INBOX_REPLY.DONE | typeof INBOX_REPLY.NOT_DONE;
-
-function settledPress({ press }: Pick<InboxDraft, "press">): DoReply | undefined {
-  return press === INBOX_REPLY.DONE || press === INBOX_REPLY.NOT_DONE ? press : undefined;
-}
-
-export function doActs(
-  decision: InboxReplyKind | undefined,
-  press?: ((reply: DoReply) => void) | undefined,
-): readonly AskAct[] {
-  return [
-    {
-      label: ASK_PRESS.DONE,
-      symbol: GLYPH.CHECK,
-      pressed: decision === INBOX_REPLY.DONE,
-      onPress: press === undefined ? undefined : () => press(INBOX_REPLY.DONE),
-    },
-    {
-      label: ASK_PRESS.NOT_DONE,
-      symbol: GLYPH.UNDO,
-      quiet: true,
-      pressed: decision === INBOX_REPLY.NOT_DONE,
-      onPress: press === undefined ? undefined : () => press(INBOX_REPLY.NOT_DONE),
-    },
-  ];
+function doOutcome(
+  ask: InboxDoAsk,
+  draft: Pick<InboxDraft, "steps" | "press">,
+): string | undefined {
+  return draft.press === undefined
+    ? undefined
+    : answerWords(
+        answeredAsk(ask, {
+          reply: draft.press,
+          steps: ask.steps.length === 0 ? [] : draft.steps,
+        }),
+      );
 }
 
 export function decideActs(
@@ -287,7 +280,8 @@ function SettledAskBody({
       <StepList
         steps={ask.steps.length === 0 ? [{ words: title, code: [] }] : ask.steps.map(stepOf)}
         ticked={draft.steps ?? []}
-        acts={doActs(settledPress(draft))}
+        all={allStepsTicked(ask, draft)}
+        outcome={doOutcome(ask, draft)}
         {...linked}
       />
     );

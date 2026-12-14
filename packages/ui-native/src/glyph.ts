@@ -312,6 +312,7 @@ export const GLYPH = {
   BOX_TICKED: system("checkmark.square.fill"),
   ROUND_BOX: system("circle"),
   ROUND_BOX_TICKED: system("checkmark.circle.fill"),
+  ROUND_BOX_MIXED: system("minus.circle.fill"),
   COLOR_SWATCH: system("circle.fill"),
   CHECK_RUNNING: system("circle.dotted"),
   FACE: system("person.crop.circle"),

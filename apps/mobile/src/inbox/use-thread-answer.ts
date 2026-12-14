@@ -905,6 +905,7 @@ export function useThreadAnswer(
   const notified = useHeldValue(holding, (held) => held.pressed);
   const sendingNow = useHeldValue(holding, (held) => held.sending);
   const thread = item.thread ?? [];
+  const readers = readersItem(item, readerId);
   const reading = listed.reading === true;
   const glance = listed.glance === true;
   const workspaceId = holderWorkspaceId(listed.holder);
@@ -1053,7 +1054,7 @@ export function useThreadAnswer(
     );
   };
 
-  const sendDraft = (sending: InboxDraft, fromBox: boolean) => {
+  const sendDraft = (sending: InboxDraft, fromBox: boolean, ticks = true) => {
     const unreadable = unreadableNumber(thread, sending);
 
     if (unreadable !== undefined) {
@@ -1063,10 +1064,10 @@ export function useThreadAnswer(
       return false;
     }
 
-    const message = inboxThreadSend(thread, sending, readersItem(item, readerId));
+    const message = inboxThreadSend(thread, sending, readers, ticks);
 
     if (message === undefined) {
-      const missing = inboxMissing(thread, sending);
+      const missing = inboxMissing(thread, sending, readers, ticks);
       hold(itemId, (was) => ({
         ...was,
         note: missing === undefined ? undefined : missingWords(missing),
@@ -1329,7 +1330,7 @@ export function useThreadAnswer(
 
     const ready =
       unreadableNumber(thread, sending) !== undefined ||
-      inboxThreadSend(thread, sending) !== undefined;
+      inboxThreadSend(thread, sending, readers, true) !== undefined;
 
     if (typed.trim() === "" && !ready) return false;
 
@@ -1374,14 +1375,15 @@ export function useThreadAnswer(
     if (sending === undefined && reading) return;
     hold(itemId, ({ pressed: _taken, ...was }) => was);
 
-    if (sending !== undefined) send(sending);
+    if (sending !== undefined) sendDraft(sending, true, false);
   }, [notified, glance, reading, item.thread]);
 
   return {
     itemId,
     shownWith: (held) => ({
       answerReady:
-        unreadableNumber(thread, held) !== undefined || inboxThreadSend(thread, held) !== undefined,
+        unreadableNumber(thread, held) !== undefined ||
+        inboxThreadSend(thread, held, readers, true) !== undefined,
       nods: nodsOn(held),
     }),
     onDraft,
