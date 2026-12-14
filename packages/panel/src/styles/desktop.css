@@ -1960,6 +1960,15 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-panel-strip="true"]
   > .desktop-main
+  .task-topbar[data-panel-beside="true"]
+  > .ui-toolbar {
+  height: var(--frame-row-height);
+  padding-block: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
   > .desktop-task[data-panel-beside="true"]
   > .side-panel,
 :where(:root):not([data-ui-room="narrow"])
