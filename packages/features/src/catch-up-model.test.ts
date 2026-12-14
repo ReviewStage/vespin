@@ -10,6 +10,7 @@ import {
   catchUpLeave,
   catchUpNewFrom,
   catchUpOnWords,
+  catchUpPressGate,
   catchUpRun,
   catchUpSend,
   catchUpSlots,
@@ -459,5 +460,187 @@ describe("catchUpSlots", () => {
     expect(catchUpSlots(order, undefined, undefined, "fifth")).toEqual(["fifth"]);
     expect(catchUpSlots(order, undefined, undefined, undefined)).toEqual([]);
     expect(catchUpSlots(order, "first", "first", "missing")).toEqual(["first"]);
+  });
+});
+
+describe("catchUpPressGate", () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+
+    return { promise, resolve };
+  };
+
+  it("ignores a double-tap while the first commit is pending or flying, then accepts the next card once gone", async () => {
+    const gate = catchUpPressGate();
+    const firstCommit = deferred<boolean>();
+    const committed: string[] = [];
+    let refused = 0;
+
+    const first = gate.press(
+      "first",
+      () => {
+        committed.push("first");
+
+        return firstCommit.promise;
+      },
+      () => {
+        refused += 1;
+      },
+    );
+
+    const duringAwait = await gate.press(
+      "first",
+      () => {
+        committed.push("first-again");
+
+        return Promise.resolve(true);
+      },
+      () => {
+        refused += 1;
+      },
+    );
+
+    expect(duringAwait).toBe(false);
+    expect(committed).toEqual(["first"]);
+    expect(refused).toBe(0);
+
+    gate.left("first");
+    firstCommit.resolve(true);
+    expect(await first).toBe(true);
+    expect(gate.busy()).toBe(true);
+
+    const duringFlight = await gate.press(
+      "second",
+      () => {
+        committed.push("second-early");
+
+        return Promise.resolve(true);
+      },
+      () => {
+        refused += 1;
+      },
+    );
+
+    expect(duringFlight).toBe(false);
+    expect(committed).toEqual(["first"]);
+    expect(refused).toBe(0);
+
+    gate.gone("first");
+    expect(gate.busy()).toBe(false);
+
+    const second = await gate.press(
+      "second",
+      () => {
+        committed.push("second");
+
+        return Promise.resolve(true);
+      },
+      () => {
+        refused += 1;
+      },
+    );
+
+    expect(second).toBe(true);
+    expect(committed).toEqual(["first", "second"]);
+    expect(refused).toBe(0);
+  });
+
+  it("releases immediately when a blocked card refuses the commit", async () => {
+    const gate = catchUpPressGate();
+    let refused = 0;
+
+    const blocked = await gate.press(
+      "first",
+      () => Promise.resolve(false),
+      () => {
+        refused += 1;
+      },
+    );
+
+    expect(blocked).toBe(false);
+    expect(refused).toBe(1);
+    expect(gate.busy()).toBe(false);
+
+    const retry = await gate.press(
+      "first",
+      () => Promise.resolve(true),
+      () => {
+        refused += 1;
+      },
+    );
+
+    expect(retry).toBe(true);
+    expect(refused).toBe(1);
+  });
+
+  it("blocks button presses while a manual swipe is flying or an undo card is returning", async () => {
+    const gate = catchUpPressGate();
+    let commits = 0;
+    let refused = 0;
+
+    gate.left("first");
+
+    expect(
+      await gate.press(
+        "second",
+        () => {
+          commits += 1;
+
+          return Promise.resolve(true);
+        },
+        () => {
+          refused += 1;
+        },
+      ),
+    ).toBe(false);
+
+    gate.gone("first");
+
+    const back = deferred<boolean>();
+    gate.returning("first", back.promise);
+
+    expect(
+      await gate.press(
+        "first",
+        () => {
+          commits += 1;
+
+          return Promise.resolve(true);
+        },
+        () => {
+          refused += 1;
+        },
+      ),
+    ).toBe(false);
+
+    back.resolve(true);
+    await back.promise;
+    await Promise.resolve();
+
+    expect(gate.busy()).toBe(false);
+    expect(commits).toBe(0);
+    expect(refused).toBe(0);
+  });
+
+  it("does not stay busy if gone fires before the commit promise resolves", async () => {
+    const gate = catchUpPressGate();
+    const commit = deferred<boolean>();
+
+    const pending = gate.press(
+      "first",
+      () => commit.promise,
+      () => {},
+    );
+
+    gate.left("first");
+    gate.gone("first");
+    commit.resolve(true);
+
+    expect(await pending).toBe(true);
+    expect(gate.busy()).toBe(false);
   });
 });

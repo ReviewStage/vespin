@@ -13,6 +13,7 @@ import {
   catchUpLeftWords,
   catchUpNewFrom,
   catchUpOpenAsks,
+  catchUpPressGate,
   catchUpRun,
   catchUpSend,
   catchUpSlots,
@@ -101,6 +102,7 @@ interface DeckDoors {
   readonly keep: (id: string, door: CardDoor | undefined) => void;
   readonly left: (id: string, left: CatchUpLeft, later?: LaterSubject) => void;
   readonly gone: (id: string) => void;
+  readonly returning: (id: string, back: Promise<boolean | undefined> | undefined) => void;
   readonly focusChange: (id: string, focused: boolean) => void;
 }
 
@@ -357,7 +359,8 @@ function DeckThreadCard({
     }
 
     refused.current = false;
-    void card.current?.bringBack();
+    doors.returning(id, card.current?.bringBack());
+    doors.gone(id);
   };
 
   const sendFromComposer = async (typed: string): Promise<boolean> => {
@@ -616,18 +619,23 @@ export function CatchUpScreen() {
   const frontRef = useRef<string | undefined>(undefined);
   const typingRef = useRef(typing);
   const steppedRef = useRef<string | undefined>(undefined);
+  const pressGate = useRef(catchUpPressGate());
 
   const press = useCallback(async (side: SwipeSide) => {
     const front = frontRef.current;
 
     if (front === undefined) return;
     const door = cards.current.get(front);
-    const went = await door?.card.current?.commit(side);
 
-    if (went === true) return;
-    buzz(BUZZ.WARNING);
+    await pressGate.current.press(
+      front,
+      () => door?.card.current?.commit(side),
+      () => {
+        buzz(BUZZ.WARNING);
 
-    if (side === SWIPE_SIDE.RIGHT) door?.refuse();
+        if (side === SWIPE_SIDE.RIGHT) door?.refuse();
+      },
+    );
   }, []);
 
   useEffect(() => {
@@ -643,6 +651,7 @@ export function CatchUpScreen() {
         else cards.current.set(id, door);
       },
       left: (id, left, subject) => {
+        pressGate.current.left(id);
         setRun((was) => catchUpLeave(was, id, left));
         setLeaving(id);
         setFlying(id);
@@ -666,7 +675,11 @@ export function CatchUpScreen() {
         });
       },
       gone: (id) => {
+        pressGate.current.gone(id);
         setFlying((was) => (was === id ? undefined : was));
+      },
+      returning: (id, back) => {
+        pressGate.current.returning(id, back);
       },
       focusChange: (id, focused) => {
         setFocusedId((was) => (focused ? id : was === id ? undefined : was));
@@ -775,7 +788,10 @@ export function CatchUpScreen() {
         : was,
     );
     setLeaving(undefined);
-    void cards.current.get(nextBack.id)?.card.current?.bringBack();
+    pressGate.current.returning(
+      nextBack.id,
+      cards.current.get(nextBack.id)?.card.current?.bringBack(),
+    );
   };
 
   const done = () => {

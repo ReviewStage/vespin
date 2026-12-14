@@ -410,3 +410,69 @@ export function catchUpDraft(ask: InboxKnownAsk, draft: InboxDraft): InboxDraft 
       return draft;
   }
 }
+
+export interface CatchUpPressGate {
+  readonly busy: () => boolean;
+  readonly press: (
+    front: string | undefined,
+    commit: () => Promise<boolean | undefined> | undefined,
+    onRefused: () => void,
+  ) => Promise<boolean>;
+  readonly left: (id: string) => void;
+  readonly gone: (id: string) => void;
+  readonly returning: (id: string, back: Promise<boolean | undefined> | undefined) => void;
+}
+
+export function catchUpPressGate(): CatchUpPressGate {
+  let pressing: string | undefined;
+  let flying: string | undefined;
+  let returningId: string | undefined;
+  let goneDuringPress = false;
+
+  const busy = () => pressing !== undefined || flying !== undefined || returningId !== undefined;
+
+  return {
+    busy,
+    press: async (front, commit, onRefused) => {
+      if (front === undefined || busy()) return false;
+      pressing = front;
+      goneDuringPress = false;
+
+      let went: boolean | undefined;
+
+      try {
+        went = await commit();
+      } finally {
+        if (pressing === front) pressing = undefined;
+      }
+
+      if (went === true) {
+        if (!goneDuringPress && flying === undefined) flying = front;
+
+        return true;
+      }
+
+      onRefused();
+
+      return false;
+    },
+    left: (id) => {
+      flying = id;
+    },
+    gone: (id) => {
+      if (flying === id) flying = undefined;
+
+      if (pressing === id) goneDuringPress = true;
+    },
+    returning: (id, back) => {
+      if (back === undefined) return;
+      returningId = id;
+
+      const clear = () => {
+        if (returningId === id) returningId = undefined;
+      };
+
+      void back.then(clear, clear);
+    },
+  };
+}

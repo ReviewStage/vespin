@@ -61,7 +61,6 @@ private enum Feel {
   static let tiltCurve: CGFloat = 2.45
   static let pivotBelowCenter: CGFloat = 0.8
   static let flyReach: CGFloat = 1.2
-  static let pressReach: CGFloat = 0.5
   static let returnFrom: CGFloat = 1.1
   static let restDistance: CGFloat = 0.5
   static let restSpeed: CGFloat = 10
@@ -656,8 +655,7 @@ final class SwipeCardView: ExpoView {
     let width = max(bounds.width, 1)
     let calm = UIAccessibility.isReduceMotionEnabled
     let from = offset
-    let reach = way == .drag ? Feel.flyReach : Feel.pressReach
-    let target = calm ? from : direction.sign * width * reach
+    let target = calm ? from : direction.sign * width * Feel.flyReach
     let span = target - from
     let headway = calm || abs(span) < 1 ? 0 : Double(velocity / span)
     let spring = Spring(from: 0, to: 1, velocity: max(headway, 0))
