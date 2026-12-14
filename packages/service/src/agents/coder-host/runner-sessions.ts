@@ -3021,9 +3021,17 @@ const runnerRetiredIfIdle = (
       }
 
       const routing = yield* readAgentRouting(userId, agentId);
+      const bearer = Option.isSome(routing) ? routing.value.runnerTokenHash : null;
       yield* recordAgentRunnerToken(userId, agentId, null);
 
-      return Option.some(Option.isSome(routing) ? routing.value.runnerTokenHash : null);
+      if (yield* runnerMayBeAtWork(agentId)) {
+        if (bearer !== null) yield* restoreAgentRunnerToken(userId, agentId, bearer);
+        yield* declined([STOP_HELD_BY.TURN_AT_WORK]);
+
+        return Option.none();
+      }
+
+      return Option.some(bearer);
     }),
   );
 
@@ -3042,7 +3050,7 @@ const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
         .join(", ");
 
       return Effect.logInfo(
-        `a put-away ${held ? "left its sandbox up" : "goes ahead"}: newest beats ${ages || "none"}`,
+        `a put-away's beats ${held ? "hold its sandbox up" : "hold nothing"}: newest beats ${ages || "none"}`,
       ).pipe(Effect.annotateLogs({ sandboxName, held, beatAgesMs }));
     }),
     Effect.catch((failure) =>
