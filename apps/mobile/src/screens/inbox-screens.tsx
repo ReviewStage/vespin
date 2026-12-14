@@ -12,7 +12,7 @@ import {
   inboxRowOf,
   type InboxRow as ListedRow,
 } from "@repo/features/inbox-digest";
-import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
+import { answerWithBox, EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import {
   FEED_ENTRY,
   FEED_SECTION,
@@ -213,6 +213,7 @@ import {
   pendingThreadFile,
   type ThreadAnswer,
   useThreadAnswer,
+  useThreadDraft,
   useUndeliveredShown,
 } from "../inbox/use-thread-answer.js";
 import { type ThreadOlder, useThreadOlder } from "../inbox/use-thread-older.js";
@@ -510,12 +511,14 @@ function DecideRow({
   }, [item, holder]);
 
   const answer = useThreadAnswer(listed, readerId);
+  const { draft } = useThreadDraft(answer);
   const recommended = recommendedLabels(decide);
 
   const options = decide.options.map((option) => ({
     label: option.label,
     recommended: recommended.includes(option.label),
-    onPress: () => answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
+    onPress: () =>
+      answer.sendAnswer(answerWithBox({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }, draft)),
   }));
 
   return <ActivityRow {...shown} options={options} note={answer.note} />;

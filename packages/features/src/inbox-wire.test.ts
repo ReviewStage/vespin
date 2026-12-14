@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
+import { AGENT_ATTACHMENT_TYPE } from "./agent-wire.js";
 import {
   ALL_STEPS,
   allStepsTicked,
+  answerWithBox,
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
   inboxMissing,
   inboxThreadSend,
   withAllSteps,
+  withPicks,
   withStep,
   withTick,
 } from "./inbox-draft.js";
@@ -137,6 +140,19 @@ test.each([
     assert.equal(inboxThreadSend(thread, draft, false)?.answers, undefined);
   },
 );
+
+test("an option pressed on an open decide sends the words and pictures typed in its box with the pick", () => {
+  const thread = [{ ...said(1), id: ASK_ID, ask: DECIDE }];
+  const picture = { name: "card.png", mediaType: AGENT_ATTACHMENT_TYPE.PNG, data: "iVBORw0KGgo=" };
+  const box = { ...EMPTY_INBOX_DRAFT, note: "Maybe a dropdown.", attachments: [picture] };
+  const pressed = withPicks(EMPTY_INBOX_DRAFT, ["Payroll"]);
+
+  expect(inboxThreadSend(thread, answerWithBox(pressed, box))).toEqual({
+    text: "Maybe a dropdown.",
+    attachments: [picture],
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.CHOSE, choices: ["Payroll"] },
+  });
+});
 
 test("a to-do sent from the box with nothing ticked says not done, words or not, and only from the member it waits on", () => {
   const thread = [{ ...said(1), id: ASK_ID, ask: { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN } }];
