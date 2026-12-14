@@ -2229,9 +2229,8 @@ gated as the member's read of the agent is (`agentVisibleTo`), its task's
 reach among it, so an agent they cannot see is neither pinned nor unpinned:
 a pin is the account's own row of `agent_pin`, as a task's is of
 `plan_pin`, kept from the first pin's instant and gone with the agent or the
-account; the task list's `planlessAgents` answer it as `pinnedAt` only where
-the reader holds one, and its live follow carries the reader's pins of
-agents on a task as `taskAgentPins`.
+account, and the task list's live follow carries the reader's pins of agents
+on a task as `taskAgentPins`.
 `POST /api/agents/{id}/stop` is the harness's cancel of the turn under way, a
 stop line the runner hands on as an interrupt, then the row's stamp; a turn
 still running `CODER.STOP_CONFIRM` later has its runner ended and is settled

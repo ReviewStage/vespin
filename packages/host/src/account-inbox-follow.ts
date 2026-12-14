@@ -47,13 +47,8 @@ const KEEP_EVERY_MILLIS = 10_000;
 
 type AnsweredPart = Exclude<
   keyof AccountInboxLiveAnswer["queries"],
-  "agents" | "outsideTasks" | "outsideAgents"
+  "outsideTasks" | "outsideAgents"
 >;
-
-function heldOnOf(queries: AccountInboxLiveAnswer["queries"]): readonly AnsweredPart[] {
-  // SAFETY: each is a part of the read the answer carries, `agents` among them, which the follow takes where the first answer carries it, as it takes its parts.
-  return ACCOUNT_INBOX_HELD_ON.filter((part) => part in queries) as readonly AnsweredPart[];
-}
 
 const ACCOUNT_INBOX_ROWS_A_SLICE = 250;
 
@@ -344,7 +339,7 @@ function standingInboxes(
         const follow = followTakingRows<AnsweredPart, AccountInboxLiveRows>(
           {
             poll: (after) => dependencies.seal(userId, true, after),
-            heldOn: heldOnOf(first.peek().queries),
+            heldOn: ACCOUNT_INBOX_HELD_ON,
             onTxWait: (handed) => {
               wait = handed;
             },

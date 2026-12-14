@@ -266,7 +266,6 @@ const liveAnswerOf = (userId: string, readAt: number) =>
         taskless: yield* runLive(parts.taskless, declared.taskless.row),
         tasks: yield* runLive(parts.tasks, declared.tasks.row),
         automations: yield* runLive(parts.automations, declared.automations.row),
-        agents: yield* runLive(parts.agents, declared.agents.row),
         failedRuns: yield* runLive(parts.failedRuns, declared.failedRuns.row),
       },
       readAt,

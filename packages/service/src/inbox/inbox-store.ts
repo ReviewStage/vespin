@@ -1811,34 +1811,7 @@ export function accountInboxLiveStatements(userId: string) {
         .groupBy(automation.id),
   );
 
-  const agents = liveRowsStatement(
-    parts.agents,
-    {
-      ordered: false,
-      columns: {
-        agentId: agentTable.id,
-        agentTitle: agentTable.title,
-        agentModel: agentTable.model,
-        repository: agentTable.repository,
-        automationId: outerJoined(automation.id),
-        automationName: outerJoined(automation.name),
-        workspaceId: sql<string | null>`${agentTable.organizationId}`,
-        items: LIVE_COUNT,
-        toDo: toDoCount(userId),
-      },
-      instants: { updatedAt: sql<Date>`max(${inboxItem.updatedAt})` },
-    },
-    (selection) =>
-      queryBuilder
-        .select(selection)
-        .from(inboxItem)
-        .innerJoin(agentTable, eq(agentTable.id, inboxItem.agentId))
-        .leftJoin(automation, eq(automation.id, agentTable.automationId))
-        .where(sql`false`)
-        .groupBy(agentTable.id, automation.id),
-  );
-
-  return { items, taskless, tasks, automations, agents };
+  return { items, taskless, tasks, automations };
 }
 
 type LiveMessageRow = (typeof SCOPE_INBOX_PARTS.messages.row)["Encoded"];
