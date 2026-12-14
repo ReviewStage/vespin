@@ -211,7 +211,6 @@ const styles = StyleSheet.create({
   captioned: { gap: SPACE.S1 },
   pending: { alignItems: "center", justifyContent: "center" },
   pictureChip: { paddingLeft: SPACE_OFF_GRID.S0_5, borderWidth: StyleSheet.hairlineWidth },
-  measured: { alignSelf: "stretch" },
   alertTitle: { flexDirection: "row", alignItems: "center", gap: SPACE.S1, marginBottom: SPACE.S1 },
   summary: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
   summaryWords: { flexShrink: 1 },
@@ -1426,7 +1425,6 @@ export function Picture({
   const colors = useColors();
   const source = usePictureRef(ref);
   const [natural, setNatural] = useState<MediaSize | undefined>(undefined);
-  const [boxWidth, setBoxWidth] = useState<number | undefined>(undefined);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
@@ -1474,36 +1472,27 @@ export function Picture({
 
   return (
     <MediaBox frame={frame}>
-      <View
-        style={styles.measured}
-        onLayout={(event) => setBoxWidth(event.nativeEvent.layout.width)}
-      >
-        {boxWidth === undefined ? (
-          <View style={well} accessible accessibilityLabel={heard} />
-        ) : (
-          <HeldMenu acts={acts} width={boxWidth}>
-            <Press
-              {...HOLD_UNDER_MENU}
-              onPress={show}
-              disabled={source == null}
-              accessibilityRole="imagebutton"
-              accessibilityLabel={heard}
-              accessibilityHint="Opens full screen"
-              testID="markdown-picture"
-            >
-              <LoaderImage
-                drawn={drawn}
-                source={source}
-                fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
-                onSize={(width, height) => {
-                  if (width > 0 && height > 0) setNatural({ width, height });
-                }}
-                style={well}
-              />
-            </Press>
-          </HeldMenu>
-        )}
-      </View>
+      <HeldMenu acts={acts}>
+        <Press
+          {...HOLD_UNDER_MENU}
+          onPress={show}
+          disabled={source == null}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={heard}
+          accessibilityHint="Opens full screen"
+          testID="markdown-picture"
+        >
+          <LoaderImage
+            drawn={drawn}
+            source={source}
+            fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
+            onSize={(width, height) => {
+              if (width > 0 && height > 0) setNatural({ width, height });
+            }}
+            style={well}
+          />
+        </Press>
+      </HeldMenu>
     </MediaBox>
   );
 }
