@@ -2021,6 +2021,7 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: PERSONAL_WORKSPACE_NAME,
+  keyName: ADA.name,
   slug: FIXTURE_WORKSPACE_SLUG,
   role: WORKSPACE_ROLE.OWNER,
   github: { login: "ada", active: true },

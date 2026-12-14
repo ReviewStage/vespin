@@ -128,6 +128,7 @@ export type WorkspaceExperimentChoice = typeof workspaceExperimentSchema.Type;
 export const workspaceSchema = EffectSchema.Struct({
   id: workspaceIdSchema,
   name: EffectSchema.String,
+  keyName: EffectSchema.optionalKey(EffectSchema.String),
   slug: EffectSchema.optionalKey(EffectSchema.String),
   formerSlugs: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   role: literalsReadingUnknown(Object.values(WORKSPACE_ROLE), WORKSPACE_ROLE.MEMBER),
@@ -145,6 +146,10 @@ export const workspaceSchema = EffectSchema.Struct({
 });
 
 export type Workspace = typeof workspaceSchema.Type;
+
+export function workspaceKeyName(workspace: Pick<Workspace, "name" | "keyName">): string {
+  return workspace.keyName ?? workspace.name;
+}
 
 export function workspaceOfSlug<Listed extends Pick<Workspace, "id" | "slug" | "formerSlugs">>(
   workspaces: readonly Listed[],

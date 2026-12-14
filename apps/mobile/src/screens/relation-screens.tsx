@@ -18,6 +18,7 @@ import {
 } from "@repo/features/task-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import { selectWorkspaces } from "@repo/host/app-state-reads";
 import {
   BAR_TITLE,
@@ -202,7 +203,8 @@ export function TaskRelationScreen({
     );
   }
 
-  const workspaceName = workspaces.find((each) => each.id === subject.workspaceId)?.name;
+  const listed = workspaces.find((each) => each.id === subject.workspaceId);
+  const workspaceName = listed === undefined ? undefined : workspaceKeyName(listed);
 
   const candidates =
     overview === undefined ? [] : candidatesFor(subject, drawn.tasks, kind, workspaceName, search);

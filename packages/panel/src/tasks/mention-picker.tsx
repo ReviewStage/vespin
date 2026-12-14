@@ -76,6 +76,7 @@ import {
   type Workspace,
   type WorkspaceMachine,
   type WorkspaceMember,
+  workspaceKeyName,
   workspaceOfSlug,
 } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
@@ -284,7 +285,9 @@ function workspaceTaskRows(
 
   return offeredTasks(tasks, taskId).flatMap((task): PanelCandidate[] => {
     if (task.workspaceId !== workspace.id) return [];
-    const key = task.number === undefined ? undefined : taskKey(workspace.name, task.number);
+
+    const key =
+      task.number === undefined ? undefined : taskKey(workspaceKeyName(workspace), task.number);
 
     return [
       {
@@ -293,7 +296,7 @@ function workspaceTaskRows(
         taskKey:
           task.number === undefined
             ? undefined
-            : { workspaceName: workspace.name, number: task.number },
+            : { workspaceName: workspaceKeyName(workspace), number: task.number },
       },
     ];
   });
@@ -1112,7 +1115,7 @@ export function useMentionPicker({
   const planKey =
     tasksWorkspace === undefined || planNumber === undefined
       ? undefined
-      : taskKey(tasksWorkspace.name, planNumber);
+      : taskKey(workspaceKeyName(tasksWorkspace), planNumber);
 
   const appsReadable = useMacAppsReadable();
   const appsAsked = open && macApps && appsReadable;

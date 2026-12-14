@@ -24,6 +24,7 @@ import {
 import { agentName } from "@repo/features/model-label";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectInboxHoldings, selectWorkspaces } from "@repo/host/app-state-reads";
 import { INBOX_WHOLE, inboxHoldingsOfRows } from "@repo/host/inbox-rows";
@@ -232,7 +233,8 @@ function mentionsOf(reads: SourceReads): WorkspaceMentionsRead {
 function useSourceReads(workspaceId: string | undefined): SourceReads | undefined {
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data;
   const step = workspaces === undefined ? undefined : linkWorkspaceStep(workspaceId, workspaces);
-  const workspaceName = workspaces?.find(({ id }) => id === workspaceId)?.name;
+  const listed = workspaces?.find(({ id }) => id === workspaceId);
+  const workspaceName = listed === undefined ? undefined : workspaceKeyName(listed);
   const members = useListedMembers(workspaceId);
   const automations = useWorkspaceAutomations(workspaceId).rows;
   const machines = useMemberMachines(workspaceId);

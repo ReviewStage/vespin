@@ -1,6 +1,7 @@
 import { repositoryLabel } from "@repo/features/task-list-model";
 import type { TaskSummary } from "@repo/features/task-wire";
 import { type ListColumn, TASK_PROPERTY } from "@repo/features/tasks-page-model";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import {
   type GroupFold,
   SKELETON_KIND,
@@ -110,7 +111,7 @@ const GlanceTaskRow = memo(function GlanceTaskRow({
       task={task}
       placeKey={task.id}
       opened={openedTaskOf(tasks)}
-      workspaceName={tasks.workspace?.name ?? ""}
+      workspaceName={tasks.workspace === undefined ? "" : workspaceKeyName(tasks.workspace)}
       cells={cells}
       repositoryName={repositoryName}
       assigneeHeld={face && assigneeFace(task, directory) === undefined}

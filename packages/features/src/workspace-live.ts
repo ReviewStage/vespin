@@ -21,6 +21,7 @@ import {
 } from "./workspace-invitation-wire.js";
 import {
   formerSlugsOf,
+  PERSONAL_WORKSPACE_NAME,
   ROLE_ORDER,
   roleOf,
   type Workspace,
@@ -121,7 +122,8 @@ function workspaceOfLiveRow(
 
   return {
     id: row.id,
-    name: row.name,
+    name: row.own ? PERSONAL_WORKSPACE_NAME : row.name,
+    ...(row.own ? { keyName: row.name } : undefined),
     slug: row.slug,
     role: roleOf(row.role),
     github: first === undefined ? null : { login: first.login, active: first.active },

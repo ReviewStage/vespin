@@ -35,6 +35,7 @@ import {
 } from "@repo/features/tasks-page-model";
 import { loadingWords, REFRESH_FAILED_WORDS, readFailedWords, TERM } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import {
   ANNOUNCE,
   AVATAR_SIZE,
@@ -927,7 +928,7 @@ export function TasksBoard({
       </div>
     ) : null;
 
-  const workspaceName = tasks.workspace?.name ?? "";
+  const workspaceName = tasks.workspace === undefined ? "" : workspaceKeyName(tasks.workspace);
 
   const filters =
     frame.chips === null && tabs === null ? null : (

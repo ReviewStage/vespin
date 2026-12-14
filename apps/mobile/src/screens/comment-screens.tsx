@@ -17,6 +17,7 @@ import { LINK_DESTINATION, linkOf, taskLinkStep } from "@repo/features/link-gram
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { loadingWords, readFailedWords } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import { selectAccount } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
@@ -326,7 +327,7 @@ export function commentPath(overview: TaskOverview | undefined): readonly string
   const key =
     task?.number === undefined || overview?.workspace === undefined
       ? undefined
-      : taskKey(overview.workspace.name, task.number);
+      : taskKey(workspaceKeyName(overview.workspace), task.number);
 
   return [task?.name, key].filter((step): step is string => step !== undefined);
 }

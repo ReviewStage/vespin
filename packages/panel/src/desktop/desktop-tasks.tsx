@@ -14,6 +14,7 @@ import type { TaskBlockRequest, TaskStanding, TaskSummary } from "@repo/features
 import { RENAME_FAILED_NOTE, TASK_REGION, TASKS_PAGE } from "@repo/features/tasks-model";
 import { placeOfTaskTarget, TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import { INTRO } from "@repo/settings";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -857,7 +858,7 @@ function DescriptionDocument({
     [openedId, repositories, chooseRepository, openRequest, repositoryNote],
   );
 
-  const workspaceName = home?.name ?? "";
+  const workspaceName = home === undefined ? "" : workspaceKeyName(home);
   const openedWorkspace = opened?.workspaceId;
   const { onSelect: selectTask, relationMenu } = tasks;
   const { onSetTaskBlock, onSetTaskParent } = relationWrites;

@@ -25,7 +25,7 @@ import {
   WORKSPACE_ROLE,
 } from "@repo/database/testing";
 import { WORKSPACES_READ, workspacesOfLiveRows } from "@repo/features/workspace-live";
-import { WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
+import { PERSONAL_WORKSPACE_NAME, WORKSPACE_PHOTO_TYPE } from "@repo/features/workspace-wire";
 import { workspacesRead } from "@repo/service/live/reads/workspaces";
 import { openWorkspacePlugin } from "@repo/service/testing/workspace-plugin";
 import { EXPERIMENT } from "@repo/settings";
@@ -96,6 +96,17 @@ const liveWorkspacesOf = (userId: string) =>
     });
 
     return workspacesOfLiveRows(yield* Schema.decodeUnknownEffect(WORKSPACES_READ.rows)(rows));
+  });
+
+const listedAsLive = (userId: string) =>
+  Effect.gen(function* () {
+    const own = Option.getOrUndefined(yield* personalWorkspaceOf(userId));
+
+    return (yield* listWorkspaces(userId)).map((listed) =>
+      listed.id === own
+        ? { ...listed, name: PERSONAL_WORKSPACE_NAME, keyName: listed.name }
+        : listed,
+    );
   });
 
 const connectInstallation = (
@@ -173,7 +184,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
         });
 
         for (const reader of [owner, teammate, outsider]) {
-          assert.deepEqual(yield* liveWorkspacesOf(reader), yield* listWorkspaces(reader));
+          assert.deepEqual(yield* liveWorkspacesOf(reader), yield* listedAsLive(reader));
         }
 
         const ownersFirstListed = (yield* liveWorkspacesOf(teammate)).find(
@@ -219,7 +230,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
           photoUrl(WORKSPACE_PHOTO_TYPE.JPEG, JPEG_BYTES),
         ]) {
           yield* keepLogo(own, logo);
-          assert.deepEqual(yield* liveWorkspacesOf(owner), yield* listWorkspaces(owner), logo);
+          assert.deepEqual(yield* liveWorkspacesOf(owner), yield* listedAsLive(owner), logo);
         }
       }),
   );
@@ -251,7 +262,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
       assert.deepEqual(yield* listWorkspaces(userId), [
         {
           id: raced[0],
-          name: "Personal",
+          name: "Grace Hopper",
           slug: "grace-hopper",
           role: WORKSPACE_ROLE.OWNER,
           github: null,
@@ -331,7 +342,7 @@ it.effect(
         assert.deepEqual(yield* listWorkspaces(grace), [
           {
             id: graces.value,
-            name: "Personal",
+            name: "Grace Hopper",
             slug: gracesSlug?.slug,
             role: WORKSPACE_ROLE.OWNER,
             github: null,

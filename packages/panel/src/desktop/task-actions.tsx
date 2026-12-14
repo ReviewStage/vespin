@@ -16,6 +16,7 @@ import {
   settleOffered,
   TASK_REGION,
 } from "@repo/features/tasks-model";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import { APP_COMMAND, type KeyedCommand } from "@repo/settings/shortcuts";
 import {
   CONFIRM_LOSS,
@@ -321,8 +322,10 @@ function relationDoor(
   writes: TaskRelationWrites,
   task: TaskSummary,
 ): TaskRelationDoor {
+  const workspace = tasks.workspaces.find((each) => each.id === task.workspaceId);
+
   return {
-    workspaceName: tasks.workspaces.find((each) => each.id === task.workspaceId)?.name ?? "",
+    workspaceName: workspace === undefined ? "" : workspaceKeyName(workspace),
     workspaceId: task.workspaceId,
     typedNames: tasks.typedNamesNow(),
     onChange: (change) => writes.onSetTaskBlock(task.id, change),

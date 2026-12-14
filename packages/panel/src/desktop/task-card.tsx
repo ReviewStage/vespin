@@ -15,7 +15,7 @@ import {
 } from "@repo/features/task-wire";
 import { renamedTasks, type TaskNames } from "@repo/features/tasks-model";
 import { priorityOf, statusOf } from "@repo/features/tasks-page-model";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceKeyName } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   AttentionMark,
@@ -588,6 +588,8 @@ export function taskCardOf(
   now: number | undefined,
   focus?: React.ComponentProps<typeof TaskCard>["focus"],
 ): React.JSX.Element {
+  const workspace = tasks.workspaces.find((each) => each.id === task.workspaceId);
+
   return (
     <TaskCard
       task={task}
@@ -595,7 +597,7 @@ export function taskCardOf(
       stranded={strandedHome(tasks, task)}
       shared={sharedWorkspace(tasks, task)}
       readerId={tasks.me}
-      workspaceName={tasks.workspaces.find((each) => each.id === task.workspaceId)?.name}
+      workspaceName={workspace === undefined ? undefined : workspaceKeyName(workspace)}
       models={tasks.agents.models ?? []}
       now={now}
       onShowAgent={(agentId) => tasks.onShowAgent(task.id, agentId)}

@@ -80,7 +80,7 @@ import {
   TASK_SEARCH_PAUSE_MILLIS,
   TASKS_READ,
 } from "@repo/features/tasks-view";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceKeyName } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import {
@@ -838,7 +838,7 @@ export function useTasksListing(
     const input = {
       tasks: withHeld(searched, held, writes),
       workspaceId: workspace?.id,
-      workspaceName: workspace?.name,
+      workspaceName: workspace === undefined ? undefined : workspaceKeyName(workspace),
     };
 
     if (ranksFound) return searchFoundTasks({ ...input, query: search });

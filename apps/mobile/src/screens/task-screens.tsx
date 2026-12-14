@@ -143,7 +143,7 @@ import {
 } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
 import { isChiefOfStaff, managerChatUnread } from "@repo/features/workspace-managers-model";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceKeyName } from "@repo/features/workspace-wire";
 import { selectInboxReader, selectWorkspaces } from "@repo/host/app-state-reads";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import { AGENT_WINDOW } from "@repo/host/task-list-windows";
@@ -854,7 +854,7 @@ export function StatusQuestionAsk({ question }: { readonly question: StatusQuest
 function keyOf(task: TaskSummary, workspace: Workspace | undefined): string | undefined {
   if (workspace === undefined || task.number === undefined) return undefined;
 
-  return taskKey(workspace.name, task.number);
+  return taskKey(workspaceKeyName(workspace), task.number);
 }
 
 function rowFace(face: TaskRowFace | undefined, pictureOf: (userId: string) => string | undefined) {

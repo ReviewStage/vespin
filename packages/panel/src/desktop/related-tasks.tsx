@@ -3,6 +3,7 @@ import { childTaskCounts } from "@repo/features/task-list-model";
 import type { TaskPullRequests, TaskSummary } from "@repo/features/task-wire";
 import { LIST_COLUMN, type ListColumn, TASK_PROPERTY } from "@repo/features/tasks-page-model";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import {
   type ListRowFold,
   RELATED_TASK_CELLS,
@@ -91,7 +92,7 @@ export function RelatedTasks({
   const standing = useStandingDoor(tasks);
   const setStanding = standing.set;
   const selection = useTasksSelection(tasks, new Set(rows.map((row) => row.task.id)));
-  const workspaceName = tasks.workspace?.name ?? "";
+  const workspaceName = tasks.workspace === undefined ? "" : workspaceKeyName(tasks.workspace);
   const rowTab = taskRowTab(tasks);
   const opened = openedTaskOf(tasks);
 

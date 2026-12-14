@@ -1,6 +1,6 @@
 import type { tasksFindAnswerSchema } from "@repo/features/tasks-view";
 import { keyWordsIn, taskKey, writtenTaskKeyOf } from "@repo/features/workspace-key";
-import type { Workspace } from "@repo/features/workspace-wire";
+import { type Workspace, workspaceKeyName } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -25,7 +25,7 @@ function keyedWorkspace(workspaces: readonly Workspace[], key: string): string |
   if (number === undefined) return undefined;
 
   const named = workspaces.filter(
-    (each) => each.slug !== undefined && taskKey(each.name, number) === key,
+    (each) => each.slug !== undefined && taskKey(workspaceKeyName(each), number) === key,
   );
 
   return named.length === 1 ? named[0]?.slug : undefined;

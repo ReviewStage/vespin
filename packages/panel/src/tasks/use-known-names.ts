@@ -10,6 +10,7 @@ import { storedTitle } from "@repo/features/plain-words";
 import type { TaskStatus, TaskSummary } from "@repo/features/task-wire";
 import type { TasksView } from "@repo/features/tasks-view";
 import { taskKey } from "@repo/features/workspace-key";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import type { AppPages, AppStateSnapshot } from "@repo/host/app-state";
 import {
   and,
@@ -20,7 +21,6 @@ import {
   not,
   useLiveQuery,
 } from "@tanstack/react-db";
-
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useAutomation } from "../automation-directory.js";
 import { useMemberDirectory } from "../member-directory.js";
@@ -363,7 +363,7 @@ function keyTargetsOf(
     const workspace = workspaces.get(workspaceId);
 
     if (workspace === undefined) continue;
-    const key = taskKey(workspace.name, number);
+    const key = taskKey(workspaceKeyName(workspace), number);
 
     if (targets.has(key)) shared.add(key);
     const place = { workspace: workspace.slug ?? "", repository: null };

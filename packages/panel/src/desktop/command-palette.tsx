@@ -51,10 +51,11 @@ import {
 } from "@repo/features/tasks-model";
 import { loadingWords, noMatchWords, readFailedWords, TERM, VERB } from "@repo/features/words";
 import { taskKey } from "@repo/features/workspace-key";
-import type {
-  Workspace,
-  WorkspaceMember,
-  WorkspaceMembersAnswer,
+import {
+  type Workspace,
+  type WorkspaceMember,
+  type WorkspaceMembersAnswer,
+  workspaceKeyName,
 } from "@repo/features/workspace-wire";
 import type { AppInboxTask } from "@repo/host/app-state";
 import { HELD_STANDING, type HeldRead } from "@repo/host/held-read";
@@ -803,7 +804,7 @@ function taskRows(
 
     return home === undefined || task.number === undefined
       ? undefined
-      : { workspaceName: home.name, number: task.number };
+      : { workspaceName: workspaceKeyName(home), number: task.number };
   };
 
   const taskOf = (task: TaskSummary): UndrawnRow => {

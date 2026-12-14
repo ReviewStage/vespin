@@ -95,6 +95,7 @@ function chosen(
 const FIXTURE_FIRST: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: PERSONAL_WORKSPACE_NAME,
+  keyName: "Ada Lovelace",
   slug: "personal",
   role: WORKSPACE_ROLE.OWNER,
   github: { login: "ada", active: true },

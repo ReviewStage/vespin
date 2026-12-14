@@ -8,6 +8,7 @@ import {
 } from "@repo/database/models/agent-store";
 import { InstantColumnSchema } from "@repo/database/models/columns";
 import { utcDayKey } from "@repo/database/models/quota";
+import { WORKSPACE_NAME } from "@repo/database/models/workspace-store";
 import { agentPullRequest } from "@repo/database/schemas";
 import { accountProviderKey } from "@repo/database/schemas/account-provider-key";
 import { agentTable } from "@repo/database/schemas/agent";
@@ -199,7 +200,7 @@ const findMemberships = SqlSchema.findAll({
       db
         .select({
           id: member.organizationId,
-          name: organization.name,
+          name: WORKSPACE_NAME,
           role: member.role,
           memberCount: count(fellow.id),
           personal,
@@ -215,7 +216,7 @@ const findMemberships = SqlSchema.findAll({
           ),
         )
         .where(eq(member.userId, userId))
-        .groupBy(member.id, member.organizationId, organization.name, member.role, member.createdAt)
+        .groupBy(member.id, member.organizationId, organization.id, member.role, member.createdAt)
         .orderBy(asc(member.createdAt), asc(member.organizationId)),
     );
   },

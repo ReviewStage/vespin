@@ -241,6 +241,7 @@ import {
   WORKSPACE_INTEGRATIONS_READ,
   workspaceIntegrationsOfLive,
 } from "@repo/features/workspace-integrations-live";
+import { taskKey } from "@repo/features/workspace-key";
 import {
   WORKSPACE_INVITATIONS_READ,
   WORKSPACE_MEMBERS_READ,
@@ -249,7 +250,7 @@ import {
 } from "@repo/features/workspace-live";
 import { WORKSPACE_SANDBOX_MOVED_READ } from "@repo/features/workspace-sandbox-moved-live";
 import { REPOSITORY_SCRIPT_KIND } from "@repo/features/workspace-sandbox-setup-wire";
-import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE, workspaceKeyName } from "@repo/features/workspace-wire";
 import {
   MESSAGE_CHANNEL,
   MESSAGE_ROLE,
@@ -1842,7 +1843,7 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
       }),
   );
   it.effect(
-    "a personal workspace is named Personal to its owner, keeps a slug spelled from the owner's name, and is named for its owner to a teammate in it",
+    "a personal workspace is named Personal to its owner, keeps a slug and task keys spelled from the owner's name, and is named for its owner to a teammate in it",
     () =>
       Effect.gen(function* () {
         const db = yield* Database;
@@ -1870,9 +1871,17 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
           });
 
         const own = yield* shown(ada);
+        const theirs = yield* shown(grace);
         assert.equal(own?.name, "Personal");
         assert.match(own?.slug ?? "", /^ada-lovelace/u);
-        assert.equal((yield* shown(grace))?.name, "Ada Lovelace");
+        assert.equal(theirs?.name, "Ada Lovelace");
+
+        assert.deepEqual(
+          [own, theirs].map((seen) =>
+            seen === undefined ? undefined : taskKey(workspaceKeyName(seen), 42),
+          ),
+          ["AL-42", "AL-42"],
+        );
       }),
   );
 });
