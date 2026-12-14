@@ -118,7 +118,6 @@ export function ConnectAgentMenu({
       <Button
         size={size}
         variant={BUTTON_VARIANT.OUTLINE}
-        icon={<PlugIcon />}
         trailing={<ChevronDownIcon />}
         {...menu.trigger()}
       >

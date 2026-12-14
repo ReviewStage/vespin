@@ -8,7 +8,6 @@ export const CHIEF_START = {
   GITHUB: "Connect GitHub",
   FIRST_TASK: "Ask for your first task",
   FIRST_TASK_DONE: "Sent. Your Chief of Staff takes it from here.",
-  ASK: "Ask",
 } as const;
 
 export const CHIEF_START_SHOWN = {

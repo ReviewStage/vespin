@@ -21,6 +21,8 @@ import {
   BUTTON_VARIANT,
   Button,
   CircleCheckIcon,
+  GLYPH_INK,
+  GlyphSlot,
   LIST_VARIANT,
   List,
   ListRow,
@@ -182,7 +184,15 @@ function AgentStep({
 
 function DoneStep({ title }: { title: string }): React.JSX.Element {
   return (
-    <ListRow leading={<CircleCheckIcon />} title={<ReplayUnmask>{title}</ReplayUnmask>} muted />
+    <ListRow
+      leading={
+        <GlyphSlot ink={GLYPH_INK.COMPLETE}>
+          <CircleCheckIcon />
+        </GlyphSlot>
+      }
+      title={<ReplayUnmask>{title}</ReplayUnmask>}
+      muted
+    />
   );
 }
 
@@ -194,7 +204,6 @@ function Checklist({
   fill: (words: string) => void;
 }): React.JSX.Element {
   const { unpaid, models, mend, written } = start;
-  const ready = unpaid === undefined && mend === undefined;
   const first = firstTaskAsk(start.repositories);
 
   return (
@@ -230,15 +239,8 @@ function Checklist({
           leading={<EntityGlyph kind={ENTITY_KIND.PLAN} />}
           title={<ReplayUnmask>{CHIEF_START.FIRST_TASK}</ReplayUnmask>}
           description={<AskTitle ask={first} />}
-          actions={
-            <Button
-              size={BUTTON_SIZE.COMPACT}
-              variant={ready ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
-              onClick={() => fill(first.words)}
-            >
-              {CHIEF_START.ASK}
-            </Button>
-          }
+          chevron
+          onPress={() => fill(first.words)}
         />
       )}
     </List>
