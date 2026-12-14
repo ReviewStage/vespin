@@ -29,7 +29,7 @@ export const MANAGER_SORT_WORDS = {
   [MANAGER_SORT.CREATED]: "Date created",
 } as const satisfies Record<ManagerSort, string>;
 
-export const DEFAULT_MANAGER_SORT: ManagerSort = MANAGER_SORT.CREATED;
+export const DEFAULT_MANAGER_SORT: ManagerSort = MANAGER_SORT.RECENT_ACTIVITY;
 
 type SortedManager = ListedManager &
   Pick<ListedAgent, "title" | "status" | "runStartedAt" | "settledAt">;
