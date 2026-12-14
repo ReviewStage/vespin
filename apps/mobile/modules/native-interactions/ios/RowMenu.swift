@@ -560,11 +560,12 @@ private struct HeardActions: ViewModifier {
 }
 
 private enum PreviewNodeKind: String, Decodable {
-  case column, row, wrap, pill, text, glyph, working, tile, face, rule
+  case column, row, wrap, pill, spacer, text, glyph, working, tile, face, rule
 }
 
 private struct PreviewNodeData: Decodable {
   let kind: PreviewNodeKind
+  let align: String?
   let spacing: Double?
   let runSpacing: Double?
   let nodes: [PreviewNodeData]?
@@ -638,6 +639,14 @@ private func previewWeight(_ name: String?) -> Font.Weight {
   }
 }
 
+private func previewRowAlignment(_ name: String?) -> VerticalAlignment {
+  switch name {
+  case "top": .top
+  case "firstTextBaseline": .firstTextBaseline
+  default: .center
+  }
+}
+
 private struct PreviewCard: View {
   let tree: PreviewTreeData
 
@@ -657,7 +666,9 @@ private struct PreviewNode: View {
     case .column:
       VStack(alignment: .leading, spacing: node.spacing.map { CGFloat($0) }) { children }
     case .row:
-      HStack(alignment: .center, spacing: node.spacing.map { CGFloat($0) }) { children }
+      HStack(alignment: previewRowAlignment(node.align), spacing: node.spacing.map { CGFloat($0) }) {
+        children
+      }
     case .wrap:
       let gap = CGFloat(node.spacing ?? 0)
       PreviewWrapLayout(spacing: gap, runSpacing: CGFloat(node.runSpacing ?? Double(gap))) {
@@ -665,6 +676,8 @@ private struct PreviewNode: View {
       }
     case .pill:
       pill
+    case .spacer:
+      Spacer(minLength: CGFloat(node.spacing ?? 4))
     case .text:
       words
     case .glyph:

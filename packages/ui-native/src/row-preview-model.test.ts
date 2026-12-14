@@ -243,6 +243,21 @@ describe("suggestionMark and nativePillLook", () => {
   });
 });
 
+function wordsOf(node: PreviewNode): readonly string[] {
+  if (node.kind === "text") {
+    if (Predicate.isString(node.words)) return [node.words];
+
+    const joined = node.words.flatMap((piece) => ("words" in piece ? [piece.words] : [])).join("");
+
+    return joined === "" ? [] : [joined];
+  }
+
+  if (node.kind === "column" || node.kind === "row" || node.kind === "wrap" || node.kind === "pill")
+    return node.nodes.flatMap(wordsOf);
+
+  return [];
+}
+
 function pillsIn(node: PreviewNode): readonly Extract<PreviewNode, { readonly kind: "pill" }>[] {
   if (node.kind === "pill") return [node];
 
@@ -252,20 +267,17 @@ function pillsIn(node: PreviewNode): readonly Extract<PreviewNode, { readonly ki
   return [];
 }
 
-function pillText(pill: Extract<PreviewNode, { readonly kind: "pill" }>): string {
-  return pill.nodes
-    .flatMap((child) => {
-      if (child.kind !== "text") return [];
+function hasSpacer(node: PreviewNode): boolean {
+  if (node.kind === "spacer") return true;
 
-      if (Predicate.isString(child.words)) return [child.words];
+  if (node.kind === "column" || node.kind === "row" || node.kind === "wrap" || node.kind === "pill")
+    return node.nodes.some(hasSpacer);
 
-      return child.words.flatMap((piece) => ("words" in piece ? [piece.words] : []));
-    })
-    .join(" ");
+  return false;
 }
 
-describe("previewTree unified chips", () => {
-  it("renders task, agent, manager, thread, and pull request previews using shared pill tokens", () => {
+describe("previewTree hover card layout", () => {
+  it("matches desktop hover cards across task, agent, manager, thread, and pull request previews", () => {
     const task = previewTree(
       taskPreview({
         name: "Teammate invitations",
@@ -285,32 +297,14 @@ describe("previewTree unified chips", () => {
       PREVIEW_LOOK,
     );
 
-    const taskPills = pillsIn(task.root);
-
-    expect(taskPills.map(pillText)).toEqual([
-      "In progress",
-      "STAG-42",
-      "vespin",
+    expect(pillsIn(task.root)).toEqual([]);
+    expect(hasSpacer(task.root)).toBe(true);
+    expect(wordsOf(task.root)).toEqual([
+      "Teammate invitations",
+      "In progress · STAG-42 · vespin",
       "2 need you",
-      "Working",
+      "Build invites",
     ]);
-
-    expect(taskPills[0]).toMatchObject({
-      corner: RADIUS.PILL,
-      fill: LIGHT_COLORS.SURFACE,
-      edge: LIGHT_COLORS.CHIP_EDGE,
-    });
-
-    expect(taskPills[1]).toMatchObject({
-      corner: RADIUS.S,
-      fill: LIGHT_COLORS.FILL_STRONG,
-    });
-
-    expect(taskPills[3]).toMatchObject({
-      corner: RADIUS.PILL,
-      fill: LIGHT_COLORS.ACCENT_WASH,
-      edge: LIGHT_COLORS.ACCENT,
-    });
 
     const agent = previewTree(
       agentPreview({
@@ -322,6 +316,7 @@ describe("previewTree unified chips", () => {
         runsOn: "Cloud",
         runsOnGlyph: GLYPH.CLOUD,
         waiting: 1,
+        step: "Running unit tests",
         pullRequest: {
           number: 131,
           state: PULL_REQUEST_STATE.OPEN,
@@ -331,18 +326,18 @@ describe("previewTree unified chips", () => {
       PREVIEW_LOOK,
     );
 
-    const agentPills = pillsIn(agent.root);
-
-    expect(agentPills.map(pillText)).toEqual([
-      "Teammate invitations",
-      "Working",
+    expect(pillsIn(agent.root)).toEqual([]);
+    expect(hasSpacer(agent.root)).toBe(true);
+    expect(wordsOf(agent.root)).toEqual([
+      "Build invites",
       "Claude Opus",
+      "Working",
       "Cloud",
       "#131",
+      "Teammate invitations",
       "1 needs you",
+      "Running unit tests",
     ]);
-
-    expect(agentPills[4]?.nodes.filter((child) => child.kind === "glyph")).toHaveLength(2);
 
     const manager = previewTree(
       managerPreview({
@@ -364,29 +359,32 @@ describe("previewTree unified chips", () => {
       PREVIEW_LOOK,
     );
 
-    const managerPills = pillsIn(manager.root);
-
-    expect(managerPills.map(pillText)).toEqual([
-      "Idle  · ",
+    expect(pillsIn(manager.root)).toEqual([]);
+    expect(hasSpacer(manager.root)).toBe(true);
+    expect(wordsOf(manager.root)).toEqual([
+      "iOS engineer",
       "Gemini 4",
-      "2 Waiting on you",
-      "3 Agents at work",
+      "Idle · ",
+      "Waiting on you",
+      "2",
+      "Agents at work",
+      "3",
     ]);
-    expect(managerPills[2]).toMatchObject({
-      fill: LIGHT_COLORS.ACCENT_WASH,
-      edge: LIGHT_COLORS.ACCENT,
-    });
 
     const thread = previewTree(
       threadPreview({
-        title: "Need sign-off on preview chips",
+        title: "Need sign-off on preview cards",
         task: { name: "Teammate invitations", status: TASK_STATUS.IN_PROGRESS },
         messages: [],
       }),
       PREVIEW_LOOK,
     );
 
-    expect(pillsIn(thread.root).map(pillText)).toEqual(["Teammate invitations"]);
+    expect(pillsIn(thread.root)).toEqual([]);
+    expect(wordsOf(thread.root)).toEqual([
+      "Need sign-off on preview cards",
+      "Teammate invitations",
+    ]);
 
     const pr = pullRequestChipPreview({ page: PAGE, standing: STANDING, synced: SYNCED });
 
@@ -394,12 +392,26 @@ describe("previewTree unified chips", () => {
 
     if (pr !== undefined) {
       const prTree = previewTree(pr, PREVIEW_LOOK);
+      const branchPills = pillsIn(prTree.root);
 
-      expect(pillsIn(prTree.root).map(pillText)).toEqual([
-        "relay#131 · Open",
+      expect(branchPills.map((pill) => wordsOf(pill).join(" "))).toEqual(["main", "agent/resend"]);
+      expect(branchPills[0]).toMatchObject({
+        corner: RADIUS.S,
+        fill: LIGHT_COLORS.FILL_STRONG,
+      });
+      expect(hasSpacer(prTree.root)).toBe(true);
+      expect(wordsOf(prTree.root)).toEqual([
+        "Let an owner resend an expired invite",
+        "relay#131 · ",
+        "Open",
         "Checks failing",
-        "+21 −4 across 3 files",
-        "main ← agent/resend",
+        "main",
+        "←",
+        "agent/resend",
+        "+21",
+        "−4",
+        "across 3 files",
+        "Opened by octo-dev",
       ]);
     }
   });
