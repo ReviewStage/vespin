@@ -1,4 +1,3 @@
-import { PRIORITY_ORDER, type PriorityOrder } from "@repo/features/inbox-priority-model";
 import { LATER_LIST_WORDS } from "@repo/features/later-list-words";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import type { MentionLines } from "@repo/features/mention-link";
@@ -8,16 +7,21 @@ import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
 import { INBOX_VIEW, type InboxView } from "@repo/settings/inbox-view";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
   CHOICE_BAR_LOOK,
   CHOICE_BAR_SIZE,
+  ChevronDownIcon,
   ChoiceBar,
-  type ChoiceItem,
   FILL_ELEMENT,
   Fill,
   MailIcon,
+  Menu,
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
+  useMenu,
   useSideSplit,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -66,7 +70,7 @@ import { useInboxListing } from "../tasks/use-inbox-listing.js";
 import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/use-open-link.js";
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
-import { selectInboxView, selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
+import { selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
 import { PhoneHead } from "./phone-head.js";
 import {
   SIDE_PANEL_HOLDER,
@@ -80,7 +84,9 @@ import { THREAD_PANE_WORDS, ThreadPane } from "./thread-pane.js";
 
 const THREAD_PANE_FEED_MIN = 400;
 
-const FEED_ALONE: readonly InboxView[] = [INBOX_VIEW.FEED];
+const EVERYONE_VIEWS: readonly InboxView[] = [INBOX_VIEW.FOCUS, INBOX_VIEW.FEED];
+
+const SEGMENTS_MOST = EVERYONE_VIEWS.length;
 
 const NO_UNREAD: readonly StripTab[] = [];
 
@@ -101,12 +107,16 @@ type InboxHeadView = (typeof INBOX_HEAD_VIEW)[keyof typeof INBOX_HEAD_VIEW];
 
 const INBOX_VIEW_WORDS = {
   LABEL: "Inbox views",
-  [INBOX_HEAD_VIEW.FEED]: "Inbox",
+  INBOX: "Inbox",
+  [INBOX_HEAD_VIEW.FEED]: "Feed",
   [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
   [INBOX_HEAD_VIEW.FOCUS]: "Focus",
   [INBOX_HEAD_VIEW.MAIL]: "Mail",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
-} as const satisfies Record<InboxHeadView, string> & { readonly LABEL: string };
+} as const satisfies Record<InboxHeadView, string> & {
+  readonly LABEL: string;
+  readonly INBOX: string;
+};
 
 const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
@@ -115,45 +125,103 @@ const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
 } as const satisfies Record<InboxView, React.ReactNode>;
 
-function inboxViews(
-  shown: readonly InboxView[],
-  overdue: number,
-): readonly ChoiceItem<InboxHeadView>[] {
-  return [
-    ...shown.map((view) => ({
-      value: view,
-      label: INBOX_VIEW_WORDS[view],
-      icon: INBOX_VIEW_GLYPH[view],
-    })),
-    {
-      value: INBOX_HEAD_VIEW.LATER,
-      label: INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER],
-      icon: <GLYPH.TIME />,
-      ...(overdue === 0 ? undefined : { count: String(overdue) }),
-    },
-  ];
+function ViewMenu({
+  shown,
+  view,
+  open,
+  onView,
+}: {
+  shown: readonly InboxView[];
+  view: InboxView;
+  open: boolean;
+  onView: (view: InboxView) => void;
+}): React.JSX.Element {
+  const menu = useMenu(open);
+
+  return (
+    <>
+      <Button
+        variant={BUTTON_VARIANT.OUTLINE}
+        size={BUTTON_SIZE.COMPACT}
+        icon={INBOX_VIEW_GLYPH[view]}
+        trailing={<ChevronDownIcon />}
+        {...menu.trigger()}
+      >
+        {INBOX_VIEW_WORDS[view]}
+      </Button>
+      {menu.drawn === undefined ? null : (
+        <Menu
+          label={INBOX_VIEW_WORDS.LABEL}
+          menu={menu.drawn}
+          replayUnmasked
+          groups={[
+            shown.map((each) => ({
+              label: INBOX_VIEW_WORDS[each],
+              icon: INBOX_VIEW_GLYPH[each],
+              checked: each === view,
+              onSelect: () => onView(each),
+            })),
+          ]}
+          onClose={menu.close}
+        />
+      )}
+    </>
+  );
+}
+
+function LaterButton({ on, onPress }: { on: boolean; onPress: () => void }): React.JSX.Element {
+  const overdue = useLaterOverdue();
+
+  return (
+    <Button
+      variant={on ? BUTTON_VARIANT.SUBTLE : BUTTON_VARIANT.QUIET}
+      size={BUTTON_SIZE.COMPACT}
+      pressed={on}
+      icon={<GLYPH.TIME />}
+      trailing={overdue === 0 ? undefined : String(overdue)}
+      onClick={onPress}
+    >
+      {INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]}
+    </Button>
+  );
 }
 
 function InboxViews({
   shown,
   view,
+  last,
+  open,
   onView,
 }: {
   shown: readonly InboxView[];
   view: InboxHeadView;
+  last: InboxView;
+  open: boolean;
   onView: (view: InboxHeadView) => void;
 }): React.JSX.Element {
-  const overdue = useLaterOverdue();
+  const later = view === INBOX_HEAD_VIEW.LATER;
+  const current = later ? last : view;
 
   return (
-    <ChoiceBar
-      label={INBOX_VIEW_WORDS.LABEL}
-      items={inboxViews(shown, overdue)}
-      value={view}
-      look={CHOICE_BAR_LOOK.SEGMENTED}
-      size={CHOICE_BAR_SIZE.COMPACT}
-      onChange={onView}
-    />
+    <>
+      {shown.length > SEGMENTS_MOST ? (
+        <ViewMenu shown={shown} view={current} open={open} onView={onView} />
+      ) : (
+        <ChoiceBar<InboxHeadView>
+          label={INBOX_VIEW_WORDS.LABEL}
+          items={shown.map((each) => ({
+            value: each,
+            label: INBOX_VIEW_WORDS[each],
+            icon: INBOX_VIEW_GLYPH[each],
+          }))}
+          value={later ? undefined : view}
+          look={CHOICE_BAR_LOOK.SEGMENTED}
+          size={CHOICE_BAR_SIZE.COMPACT}
+          onChange={onView}
+        />
+      )}
+      <LaterButton on={later} onPress={() => onView(later ? last : INBOX_HEAD_VIEW.LATER)} />
+    </>
   );
 }
 
@@ -271,13 +339,11 @@ const DrawnInbox = memo(function DrawnInbox({
   const openedUnread = useRef(new Map<string, boolean>());
   const openedMarks = useRef(new Map<string, Map<string, NewLineMark>>());
 
-  const chosenView = useAppStateSlice(selectInboxView) ?? INBOX_VIEW.FEED;
-  const shownViews = useAppStateSlice(selectShownInboxViews) ?? FEED_ALONE;
+  const shownViews = useAppStateSlice(selectShownInboxViews) ?? EVERYONE_VIEWS;
   const chosenId = chosen?.item.id;
   const opensOn = chosenId === undefined ? undefined : INBOX_HEAD_VIEW.FEED;
   const [picked, setView] = useState<InboxHeadView | undefined>(opensOn);
   const [viewChose, setViewChose] = useState(chosenId);
-  const [focusOrder, setFocusOrder] = useState<PriorityOrder>(PRIORITY_ORDER.PRIORITY);
   const openPlace = useOpenPlace();
 
   if (chosenId !== viewChose) {
@@ -289,7 +355,11 @@ const DrawnInbox = memo(function DrawnInbox({
   const view =
     picked === INBOX_HEAD_VIEW.LATER || (picked !== undefined && shownViews.includes(picked))
       ? picked
-      : chosenView;
+      : INBOX_VIEW.FOCUS;
+
+  const [lastView, setLastView] = useState<InboxView>(INBOX_VIEW.FOCUS);
+
+  if (view !== INBOX_HEAD_VIEW.LATER && view !== lastView) setLastView(view);
 
   const onPressTab = (pressed: TabPressed) =>
     pressTab({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus }, pressed);
@@ -413,8 +483,20 @@ const DrawnInbox = memo(function DrawnInbox({
     return mark === undefined ? undefined : { mark, taken: () => byRoot?.delete(tab.thread) };
   };
 
-  const viewChoice = <InboxViews shown={shownViews} view={view} onView={setView} />;
-  const title = INBOX_VIEW_WORDS[view];
+  const viewChoice = (
+    <InboxViews
+      shown={shownViews}
+      view={view}
+      last={lastView}
+      open={tasks.shown}
+      onView={setView}
+    />
+  );
+
+  const title =
+    view === INBOX_HEAD_VIEW.LATER
+      ? INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.LATER]
+      : INBOX_VIEW_WORDS.INBOX;
 
   const head = phone ? (
     <PhoneHead
@@ -590,8 +672,6 @@ const DrawnInbox = memo(function DrawnInbox({
                                 !split.sideHeld
                               }
                               head={head}
-                              order={focusOrder}
-                              onOrder={setFocusOrder}
                               onViewThread={viewThread}
                               onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
                             />
@@ -680,6 +760,6 @@ const DrawnInbox = memo(function DrawnInbox({
   );
 });
 
-const INBOX_TITLE = "Inbox";
+const INBOX_TITLE = INBOX_VIEW_WORDS.INBOX;
 
 const THREAD_PANE_BACK = { label: INBOX_TITLE, place: INBOX_TITLE } as const;

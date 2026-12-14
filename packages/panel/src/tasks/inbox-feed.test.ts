@@ -213,6 +213,16 @@ function itemsRead(items: readonly InboxItem[]) {
   return { rows: { [INBOX_SCOPE_KIND.TASK]: { [TASK_ID]: items } } };
 }
 
+async function openFeed(): Promise<void> {
+  const feed = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+    (choice) => choice.textContent === "Feed",
+  );
+
+  expect(feed, "the Inbox head offers Feed").toBeDefined();
+  act(() => feed?.click());
+  await settleWindow();
+}
+
 function cardTitled(title: string): HTMLElement {
   const card = [...document.querySelectorAll<HTMLElement>("[data-place-key]")].find((each) =>
     each.textContent?.includes(title),
@@ -337,6 +347,7 @@ test("Reply over an ask's selected words quotes them into the box that answers i
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const card = cardTitled(SENDER.title);
   selectWords(card, ASKED_WORDS);
@@ -358,6 +369,7 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const title = cardTitled("about the sender").querySelector<HTMLElement>(".ui-feed-card-title");
 
@@ -383,6 +395,7 @@ test("a Manager's thread card says Slack, linking the Slack thread, only where t
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const slackLinks = (title: string) =>
     [...cardTitled(title).querySelectorAll<HTMLAnchorElement>("a")].filter(
@@ -418,6 +431,7 @@ test("the reader's own reply on a Manager's thread card offers Edit, which opens
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const said = [...cardTitled(thread.root.text).querySelectorAll<HTMLElement>("p")].find(
     (each) => each.textContent === words,
@@ -505,6 +519,7 @@ test("Edit on the reader's answer on a Manager's thread card opens the ask's pic
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
   await layAppState(() => ({
     [LIVE_READ.MANAGER_CHAT_THREAD]: {
       [MANAGER.id]: { [root.id]: { rows: { messages: [reply], root, asks: [item] } } },
@@ -553,6 +568,7 @@ test("opening Handled reads the inbox's older page and draws its items there", a
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
   assert.deepEqual(asked, [], "a folded Handled reads nothing older");
 
   const handled = [...document.querySelectorAll<HTMLElement>("button")].find(
@@ -595,6 +611,7 @@ test("an inbox landing after the window draws, with Handled folded, reads nothin
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
   await layAppState(() => ({ [LIVE_READ.INBOX_ITEMS]: itemsRead([SUBJECT, SHIPPED]) }));
   await settleWindow();
 
@@ -617,6 +634,7 @@ test("an inbox drawn from a kept task list reads nothing older until the live li
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
   cardTitled(SUBJECT.title);
   assert.deepEqual(asked, [], "nothing older is asked before the live list is read");
 
@@ -644,6 +662,7 @@ test("an inbox with nothing handled yet pages its workspace's older items until 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   assert.deepEqual(asked, [{ workspaceId: ACME.id }, { before: "older", workspaceId: ACME.id }]);
 });
@@ -674,6 +693,7 @@ test("a card answering the reader's own line draws that line's picture and menti
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const pill = cardTitled("Logo fixed").querySelector<HTMLElement>("[data-thread-from-message]");
 
@@ -758,6 +778,7 @@ test("inbox feed composers offer /skill suggestions and draw skill chips for tas
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const taskCard = cardTitled(taskAsk.title);
   typeInComposer(taskCard, "/grill");
@@ -932,6 +953,7 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
   const visit = await drawAppWindow();
   await visit(`/${ACME.slug}/inbox`);
   await settleWindow();
+  await openFeed();
 
   const pickedPill = cardTitled("Autonomy picker drafted").querySelector<HTMLElement>(
     "[data-thread-from-message]",
