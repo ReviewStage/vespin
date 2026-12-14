@@ -1,13 +1,12 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
+import { markAwayDevices } from "@repo/database/models/device-store";
 import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Clock, Duration, Effect, Layer } from "effect";
+import { Clock, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
 import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox-put-away.js";
 import { stopIdleHostSandboxes } from "../agents/machine/host-sandbox.js";
-import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { pruneSandboxNamespaceRecords } from "../agents/sandbox-namespace-prune.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
@@ -62,10 +61,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     markAwayHosts: (now, late) =>
       markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
         Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
-      ),
-    markCommandsAway: (now, late) =>
-      markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
-        Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
       ),
     stopIdleHostSandboxes,
     pruneSandboxRecords: pruneSandboxNamespaceRecords,

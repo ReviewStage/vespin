@@ -1,20 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { DEVICE_ARCH, DEVICE_PLATFORM } from "@repo/features/device-agent-wire";
-import { MACHINE_COMMAND_MODE } from "@repo/features/machine-command-wire";
 import { Clock, Effect } from "effect";
-import { TestClock } from "effect/testing";
 import { DEVICE_LAYOUT, getTestDB, openAccounts } from "../../testing/index.js";
-import {
-  hostsOverdueAway,
-  joinCommandDevice,
-  markAwayDevices,
-  markCommandsAwayDevices,
-  registerDevice,
-} from "../device-store.js";
+import { hostsOverdueAway, markAwayDevices, registerDevice } from "../device-store.js";
 import { takeAbsentHolds } from "../held-push-store.js";
-import { markMachineListening } from "../machine-command-store.js";
 
 it.layer(getTestDB())("the sweep's away stamps", (it) => {
   it.effect("answer the last beat of each device they mark, once", () =>
@@ -42,36 +32,6 @@ it.layer(getTestDB())("the sweep's away stamps", (it) => {
       assert.ok(overdue.some((host) => host.id === id));
       yield* markAwayDevices(later, 60_000);
       assert.ok((yield* hostsOverdueAway(later - 60_000, 100)).every((host) => host.id !== id));
-    }),
-  );
-
-  it.effect("answer each command listener's own last listen", () =>
-    Effect.gen(function* () {
-      const { owner } = yield* openAccounts;
-
-      const listening = (name: string) =>
-        Effect.gen(function* () {
-          const deviceId = randomUUID();
-
-          yield* joinCommandDevice(owner, {
-            deviceId,
-            name,
-            platform: DEVICE_PLATFORM.DARWIN,
-            arch: DEVICE_ARCH.ARM64,
-            settings: { commandMode: MACHINE_COMMAND_MODE.ASK, alwaysAllowedApps: [] },
-          });
-          yield* markMachineListening(owner, deviceId);
-        });
-
-      yield* listening("Studio");
-      yield* TestClock.adjust("1 minute");
-      yield* listening("Air");
-
-      const marked = yield* markCommandsAwayDevices(10 * 60_000, 45_000);
-      assert.deepEqual(
-        marked.map((seen) => seen.getTime()).sort((a, b) => a - b),
-        [0, 60_000],
-      );
     }),
   );
 });

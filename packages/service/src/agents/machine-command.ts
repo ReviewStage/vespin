@@ -52,7 +52,7 @@ import {
 } from "./machine-routing.js";
 import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
-export const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
+const MACHINE_LISTENER_FRESH = Duration.millis(MACHINE_LISTENER_FRESH_MS);
 
 const MACHINE_COMMAND_SERVICE = {
   HOLD: Duration.seconds(20),
