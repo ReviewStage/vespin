@@ -518,7 +518,7 @@ function RecentSections({
   );
 }
 
-export function useChiefOfStaffChip(
+function useChiefOfStaffChip(
   tasks: Pick<TasksControl, "workspace" | "me" | "signedIn" | "agentsCarried" | "agentView">,
   models: readonly CatalogModel[] | undefined,
 ): ReactNode {

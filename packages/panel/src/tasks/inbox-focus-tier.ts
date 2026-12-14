@@ -2,7 +2,7 @@ import { PRIORITY_GROUP } from "@repo/features/inbox-priority-model";
 
 export type FocusTier = (typeof PRIORITY_GROUP)[keyof typeof PRIORITY_GROUP];
 
-export const FOCUS_TIER_WORDS = {
+const FOCUS_TIER_WORDS = {
   [PRIORITY_GROUP.NOW]: "Now",
   [PRIORITY_GROUP.UNRANKED]: undefined,
   [PRIORITY_GROUP.NEXT]: "Next",
