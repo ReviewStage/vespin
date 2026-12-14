@@ -526,6 +526,13 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
 
         assert.ok(made);
         assert.equal(yield* storedText(owner, made.id, "SKILL.md"), motion);
+
+        assert.deepEqual(
+          sourcePreview(
+            yield* ask(`${SKILLS}/preview`, owner, preview(workspace, "acme/reel/skills/motion")),
+          ).skills.map(({ name }) => name),
+          ["motion"],
+        );
         assert.deepEqual(
           (yield* ask(
             `${SKILLS}/preview`,

@@ -21,7 +21,10 @@ import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../ht
 
 const DEFAULT_REF = "HEAD";
 
-const RepositoryVisibilitySchema = Schema.Struct({ private: Schema.Boolean });
+const RepositoryVisibilitySchema = Schema.Struct({
+  private: Schema.Boolean,
+  default_branch: Schema.String,
+});
 
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", ".git", "dist", "build"]);
 
@@ -116,28 +119,39 @@ function readSkillArchive(
   );
 }
 
-const publicReader = /* @__PURE__ */ Effect.fnUntraced(function* (
-  repository: SkillRepository,
-  member: string,
-) {
-  const app = yield* GitHubApp;
-  const bearer = yield* app.userToken(member);
-
-  const seen = yield* githubRead(
+function visibilityOf(bearer: GitHubBearer, repository: SkillRepository) {
+  return githubRead(
     bearer.client.request("GET /repos/{owner}/{repo}", repositoryParts(repository.fullName)),
     RepositoryVisibilitySchema,
   );
+}
 
-  return seen.private ? undefined : bearer;
-});
-
-const folderReader = /* @__PURE__ */ Effect.fnUntraced(function* (
+const memberRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   repository: SkillRepository,
+  ref: string,
+  folder: string,
   member: string,
 ) {
-  if (repository.bearer !== null) return repository.bearer;
+  const app = yield* GitHubApp;
 
-  return yield* Effect.catch(publicReader(repository, member), () => Effect.succeed(undefined));
+  const bearer = yield* Effect.catch(app.userToken(member), () => Effect.succeed(undefined));
+
+  if (bearer === undefined) return Option.none<RepositoryArchive>();
+  const before = yield* visibilityOf(bearer, repository);
+
+  if (before.private) return Option.none<RepositoryArchive>();
+
+  const read = yield* readRepositorySubtree(
+    bearer,
+    repository,
+    ref === DEFAULT_REF ? before.default_branch : ref,
+    folder,
+    skillPick(folder),
+  );
+
+  const after = yield* visibilityOf(bearer, repository);
+
+  return after.private ? Option.none<RepositoryArchive>() : read;
 });
 
 const folderRead = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -146,17 +160,16 @@ const folderRead = /* @__PURE__ */ Effect.fnUntraced(function* (
   folder: string,
   member: string,
 ) {
-  const bearer = yield* folderReader(repository, member);
+  const read =
+    repository.bearer === null
+      ? memberRead(repository, ref, folder, member)
+      : readRepositorySubtree(repository.bearer, repository, ref, folder, skillPick(folder));
 
-  if (bearer === undefined) return Option.none<RepositoryArchive>();
-
-  return yield* Effect.catch(
-    readRepositorySubtree(bearer, repository, ref, folder, skillPick(folder)),
-    (failure) =>
-      Effect.as(
-        Effect.logWarning(`A skill folder was read from its archive instead: ${failure._tag}`),
-        Option.none<RepositoryArchive>(),
-      ),
+  return yield* Effect.catch(read, (failure) =>
+    Effect.as(
+      Effect.logWarning(`A skill folder was read from its archive instead: ${failure._tag}`),
+      Option.none<RepositoryArchive>(),
+    ),
   );
 });
 
