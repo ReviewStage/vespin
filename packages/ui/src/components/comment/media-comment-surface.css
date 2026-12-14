@@ -71,8 +71,9 @@
 
 .ui-media-comment-pin-slot {
   position: absolute;
+  width: 0;
+  height: 0;
   pointer-events: auto;
-  transform: translate(-50%, -50%);
   z-index: 3;
 }
 
@@ -82,15 +83,6 @@
 
 .ui-media-comment-pin-slot[data-dimmed="true"]:hover {
   opacity: 1;
-}
-
-.ui-media-comment-box-pin {
-  position: absolute;
-  top: 0;
-  right: 0;
-  transform: translate(45%, -45%);
-  pointer-events: auto;
-  z-index: 3;
 }
 
 .ui-media-comment-pending-dot {
