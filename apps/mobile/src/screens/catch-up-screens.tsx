@@ -14,7 +14,7 @@ import {
   catchUpSend,
   catchUpTally,
   catchUpUndo,
-  catchUpUndoable,
+  catchUpUndoNext,
 } from "@repo/features/catch-up-model";
 import { ASK_PRESS, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
@@ -473,12 +473,9 @@ export function CatchUpScreen() {
   const { item: startId } = useLocalSearchParams<{ item?: string }>();
   const { run, stillAsks, missingStart, setRun, read } = useCatchUpRun(startId);
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
-  const [gone, setGone] = useState<string | undefined>(undefined);
-  const [restoring, setRestoring] = useState<string | undefined>(undefined);
-
-  const [undoLater, setUndoLater] = useState<
-    { readonly id: string; readonly subject: LaterSubject } | undefined
-  >(undefined);
+  const [flying, setFlying] = useState<string | undefined>(undefined);
+  const [restoring, setRestoring] = useState<ReadonlySet<string>>(() => new Set());
+  const [undoLater, setUndoLater] = useState<ReadonlyMap<string, LaterSubject>>(() => new Map());
 
   const [keyboardUp, setKeyboardUp] = useState(false);
   const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
@@ -517,13 +514,27 @@ export function CatchUpScreen() {
       left: (id, left, subject) => {
         setRun((was) => catchUpLeave(was, id, left));
         setLeaving(id);
-        setGone(undefined);
-        setRestoring(undefined);
-        setUndoLater(
-          left === CATCH_UP_LEFT.LATER && subject !== undefined ? { id, subject } : undefined,
-        );
+        setFlying(id);
+        setRestoring((was) => {
+          if (!was.has(id)) return was;
+          const next = new Set(was);
+          next.delete(id);
+
+          return next;
+        });
+        setUndoLater((was) => {
+          if (left === CATCH_UP_LEFT.LATER && subject !== undefined) {
+            return new Map(was).set(id, subject);
+          }
+
+          if (left === CATCH_UP_LEFT.SENT) return was.size === 0 ? was : new Map();
+
+          return was;
+        });
       },
-      gone: setGone,
+      gone: (id) => {
+        setFlying((was) => (was === id ? undefined : was));
+      },
       focusChange: (id, focused) => {
         setFocusedId((was) => (focused ? id : was === id ? undefined : was));
       },
@@ -532,10 +543,12 @@ export function CatchUpScreen() {
     [setRun, press],
   );
 
-  const kept =
-    restoring !== undefined && stillAsks !== undefined && !stillAsks.has(restoring)
-      ? restoring
-      : undefined;
+  const kept = useMemo(() => {
+    if (restoring.size === 0 || stillAsks === undefined) return undefined;
+    const missing = new Set([...restoring].filter((id) => !stillAsks.has(id)));
+
+    return missing.size === 0 ? undefined : missing;
+  }, [restoring, stillAsks]);
 
   const deck = run === undefined ? undefined : catchUpDeck(run, stillAsks, kept);
   const front = deck?.front;
@@ -559,27 +572,33 @@ export function CatchUpScreen() {
 
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
-  const undoable = catchUpUndoable(run, stillAsks);
+  const nextUndo = catchUpUndoNext(run, stillAsks);
 
-  const undoShown = undoable && gone === run.undo;
+  const undoShown = nextUndo !== undefined && flying === undefined;
   const closes = run.left.size > 0;
   const mounted = new Set([deck.front, deck.behind, leaving]);
 
   const undo = () => {
-    const back = run.undo;
-
-    if (back === undefined || !undoable) return;
+    if (nextUndo === undefined || flying !== undefined) return;
     buzz(BUZZ.LIGHT);
 
-    if (run.left.get(back) === CATCH_UP_LEFT.LATER) {
-      if (undoLater?.id === back) later.remove(undoLater.subject);
-      setRestoring(back);
+    if (run.left.get(nextUndo) === CATCH_UP_LEFT.LATER) {
+      const subject = undoLater.get(nextUndo);
+
+      if (subject !== undefined) later.remove(subject);
+      setRestoring((was) => new Set(was).add(nextUndo));
     }
 
-    setUndoLater(undefined);
-    setRun(catchUpUndo);
-    setGone(undefined);
-    void cards.current.get(back)?.card.current?.bringBack();
+    setUndoLater((was) => {
+      if (!was.has(nextUndo)) return was;
+      const next = new Map(was);
+      next.delete(nextUndo);
+
+      return next;
+    });
+    setRun((was) => catchUpUndo(was, stillAsks));
+    setLeaving(undefined);
+    void cards.current.get(nextUndo)?.card.current?.bringBack();
   };
 
   const done = () => {

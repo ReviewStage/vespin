@@ -54,7 +54,7 @@ export type CatchUpLeft = (typeof CATCH_UP_LEFT)[keyof typeof CATCH_UP_LEFT];
 export interface CatchUpRun {
   readonly order: readonly string[];
   readonly left: ReadonlyMap<string, CatchUpLeft>;
-  readonly undo: string | undefined;
+  readonly undo: readonly string[];
 }
 
 export interface CatchUpDeck {
@@ -197,43 +197,79 @@ export function catchUpRun(order: readonly string[], startId?: string): CatchUpR
       ? [startId, ...order.filter((id) => id !== startId)]
       : order;
 
-  return { order: placed, left: new Map(), undo: undefined };
+  return { order: placed, left: new Map(), undo: [] };
 }
 
 export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): CatchUpRun {
+  const undo =
+    left === CATCH_UP_LEFT.SKIPPED || left === CATCH_UP_LEFT.LATER
+      ? [...run.undo.filter((item) => item !== id), id]
+      : [];
+
   return {
     ...run,
     left: new Map(run.left).set(id, left),
-    undo: left === CATCH_UP_LEFT.SKIPPED || left === CATCH_UP_LEFT.LATER ? id : undefined,
+    undo,
   };
+}
+
+function undoableAt(run: CatchUpRun, stillAsks: ReadonlySet<string> | undefined): number {
+  for (let index = run.undo.length - 1; index >= 0; index -= 1) {
+    const id = run.undo[index];
+
+    if (id === undefined) continue;
+    const left = run.left.get(id);
+
+    if (left === CATCH_UP_LEFT.LATER) return index;
+
+    if (left === CATCH_UP_LEFT.SKIPPED && (stillAsks === undefined || stillAsks.has(id))) {
+      return index;
+    }
+  }
+
+  return -1;
+}
+
+export function catchUpUndoNext(
+  run: CatchUpRun,
+  stillAsks: ReadonlySet<string> | undefined,
+): string | undefined {
+  const index = undoableAt(run, stillAsks);
+
+  return index === -1 ? undefined : run.undo[index];
 }
 
 export function catchUpUndoable(
   run: CatchUpRun,
   stillAsks: ReadonlySet<string> | undefined,
 ): boolean {
-  if (run.undo === undefined) return false;
-
-  if (run.left.get(run.undo) === CATCH_UP_LEFT.LATER) return true;
-
-  return stillAsks === undefined || stillAsks.has(run.undo);
+  return catchUpUndoNext(run, stillAsks) !== undefined;
 }
 
-export function catchUpUndo(run: CatchUpRun): CatchUpRun {
-  if (run.undo === undefined) return run;
-  const left = new Map(run.left);
-  left.delete(run.undo);
+export function catchUpUndo(
+  run: CatchUpRun,
+  stillAsks?: ReadonlySet<string> | undefined,
+): CatchUpRun {
+  const index = undoableAt(run, stillAsks);
 
-  return { ...run, left, undo: undefined };
+  if (index === -1) return run;
+  const id = run.undo[index];
+
+  if (id === undefined) return run;
+  const left = new Map(run.left);
+  left.delete(id);
+
+  return { ...run, left, undo: run.undo.slice(0, index) };
 }
 
 export function catchUpDeck(
   run: CatchUpRun,
   stillAsks: ReadonlySet<string> | undefined,
-  kept?: string | undefined,
+  kept?: ReadonlySet<string> | undefined,
 ): CatchUpDeck {
   const waiting = run.order.filter(
-    (id) => !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id) || id === kept),
+    (id) =>
+      !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id) || kept?.has(id) === true),
   );
 
   const kinds = [...run.left.values()];

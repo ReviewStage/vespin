@@ -12,6 +12,7 @@ import {
   catchUpTally,
   catchUpUndo,
   catchUpUndoable,
+  catchUpUndoNext,
 } from "./catch-up-model.js";
 import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import type { InboxKnownAsk } from "./inbox-list-model.js";
@@ -139,12 +140,106 @@ describe("catchUpDeck", () => {
 
     const undone = catchUpUndo(putOff);
 
-    expect(catchUpDeck(undone, remaining, "first")).toMatchObject({
+    expect(catchUpDeck(undone, remaining, new Set(["first"]))).toMatchObject({
       front: "first",
       behind: "second",
       remaining: 3,
       later: 0,
     });
+  });
+
+  it("undoes multiple consecutive skips in reverse order until the stack is empty", () => {
+    const skippedAll = ["first", "second", "third"].reduce(
+      (held, id) => catchUpLeave(held, id, CATCH_UP_LEFT.SKIPPED),
+      run,
+    );
+
+    expect(catchUpDeck(skippedAll, undefined)).toMatchObject({
+      front: undefined,
+      remaining: 0,
+      skipped: 3,
+    });
+    expect(catchUpUndoNext(skippedAll, undefined)).toBe("third");
+
+    const backThird = catchUpUndo(skippedAll);
+    expect(catchUpDeck(backThird, undefined)).toMatchObject({
+      front: "third",
+      behind: undefined,
+      remaining: 1,
+      skipped: 2,
+    });
+    expect(catchUpUndoable(backThird, undefined)).toBe(true);
+    expect(catchUpUndoNext(backThird, undefined)).toBe("second");
+
+    const backSecond = catchUpUndo(backThird);
+    expect(catchUpDeck(backSecond, undefined)).toMatchObject({
+      front: "second",
+      behind: "third",
+      remaining: 2,
+      skipped: 1,
+    });
+    expect(catchUpUndoNext(backSecond, undefined)).toBe("first");
+
+    const backFirst = catchUpUndo(backSecond);
+    expect(catchUpDeck(backFirst, undefined)).toMatchObject({
+      front: "first",
+      behind: "second",
+      remaining: 3,
+      skipped: 0,
+    });
+    expect(catchUpUndoable(backFirst, undefined)).toBe(false);
+    expect(catchUpUndoNext(backFirst, undefined)).toBeUndefined();
+    expect(catchUpUndo(backFirst)).toBe(backFirst);
+  });
+
+  it("re-pushes an ask skipped again after undoing, and clears the stack on Send", () => {
+    const skippedTwo = catchUpLeave(
+      catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED),
+      "second",
+      CATCH_UP_LEFT.SKIPPED,
+    );
+
+    const undoneSecond = catchUpUndo(skippedTwo);
+    const skippedSecondAgain = catchUpLeave(undoneSecond, "second", CATCH_UP_LEFT.SKIPPED);
+
+    expect(skippedSecondAgain.undo).toEqual(["first", "second"]);
+    expect(catchUpDeck(catchUpUndo(catchUpUndo(skippedSecondAgain)), undefined)).toMatchObject({
+      front: "first",
+      remaining: 3,
+      skipped: 0,
+    });
+
+    const sentThird = catchUpLeave(skippedSecondAgain, "third", CATCH_UP_LEFT.SENT);
+    expect(catchUpUndoable(sentThird, undefined)).toBe(false);
+    expect(catchUpUndo(sentThird)).toBe(sentThird);
+  });
+
+  it("skips over a stacked ask answered elsewhere and restores an earlier Later ask", () => {
+    const putOffFirst = catchUpLeave(run, "first", CATCH_UP_LEFT.LATER);
+    const skippedSecond = catchUpLeave(putOffFirst, "second", CATCH_UP_LEFT.SKIPPED);
+    const skippedThird = catchUpLeave(skippedSecond, "third", CATCH_UP_LEFT.SKIPPED);
+
+    const stillAsks = new Set(["second"]);
+
+    expect(catchUpUndoNext(skippedThird, stillAsks)).toBe("second");
+
+    const backSecond = catchUpUndo(skippedThird, stillAsks);
+    expect(catchUpDeck(backSecond, stillAsks)).toMatchObject({
+      front: "second",
+      remaining: 1,
+      later: 1,
+      skipped: 1,
+    });
+    expect(catchUpUndoNext(backSecond, stillAsks)).toBe("first");
+
+    const backFirst = catchUpUndo(backSecond, stillAsks);
+    expect(catchUpDeck(backFirst, stillAsks, new Set(["first"]))).toMatchObject({
+      front: "first",
+      behind: "second",
+      remaining: 2,
+      later: 0,
+    });
+    expect(catchUpUndoable(backFirst, stillAsks)).toBe(false);
   });
 });
 
