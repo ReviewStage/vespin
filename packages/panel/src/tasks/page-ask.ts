@@ -9,6 +9,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, readLink } from "@repo/features/link-grammar";
 import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import type { AppInboxItems } from "@repo/host/app-state";
 
 const WEB_TARGET = /https?:\/\/[^\s<>()[\]"'`]+/gu;
@@ -124,4 +125,15 @@ export function threadAskOf({
     .toReversed()
     .map((id) => byMessage.get(id))
     .find((item) => item !== undefined)?.id;
+}
+
+export function chatMessageIn(
+  threads: readonly ManagerThreadView[],
+  managerId: string,
+  messageId: string,
+): ManagerThreadMessage | undefined {
+  return threads
+    .filter((thread) => thread.agentId === managerId)
+    .flatMap((thread) => [thread.root, ...thread.askedEarlier, ...thread.replies])
+    .find((message) => message.id === messageId);
 }

@@ -9,8 +9,10 @@ import {
   type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { describe, expect, test } from "vitest";
-import { pageAskOf, threadAskOf } from "./page-ask.js";
+import { chatMessageIn, pageAskOf, threadAskOf } from "./page-ask.js";
 
 const READER = "reader-1";
 const TASK_ID = "33333333-3333-4333-8333-333333333333";
@@ -183,5 +185,63 @@ describe("threadAskOf", () => {
     expect(
       threadAskOf({ items: [earlier, later], managerId: AGENT_ID, messageIds: [ROOT, REPLY] }),
     ).toBe(ITEM_B);
+  });
+});
+
+describe("chatMessageIn", () => {
+  const OTHER_MANAGER = "77777777-7777-4777-8777-777777777777";
+
+  const said = (id: string, agentId = AGENT_ID): ManagerThreadMessage => ({
+    id,
+    seq: 1,
+    clientKey: id,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: "Chief of Staff",
+    text: id,
+    attachments: [],
+    threadRoot: null,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: 1,
+    editedAt: null,
+    agentId,
+  });
+
+  const thread = (
+    agentId: string,
+    root: ManagerThreadMessage,
+    askedEarlier: readonly ManagerThreadMessage[],
+    replies: readonly ManagerThreadMessage[],
+  ): ManagerThreadView => ({
+    agentId,
+    rootId: root.id,
+    rootSeq: root.seq,
+    latestSeq: root.seq,
+    replyCount: replies.length,
+    managerTitle: null,
+    managerFace: null,
+    lastActivityAt: root.createdAt,
+    unread: false,
+    readThrough: null,
+    markedUnread: false,
+    remindAt: null,
+    remindThrough: null,
+    root,
+    replies,
+    askedEarlier,
+  });
+
+  test("finds the Manager's asking message among a thread's root, earlier asks, and replies", () => {
+    const threads = [
+      thread(OTHER_MANAGER, said(MESSAGE_A, OTHER_MANAGER), [], []),
+      thread(AGENT_ID, said("root"), [said(MESSAGE_A)], [said(MESSAGE_B)]),
+    ];
+
+    expect(chatMessageIn(threads, AGENT_ID, MESSAGE_A)?.agentId).toBe(AGENT_ID);
+    expect(chatMessageIn(threads, AGENT_ID, MESSAGE_B)?.text).toBe(MESSAGE_B);
+    expect(chatMessageIn(threads, AGENT_ID, "root")?.text).toBe("root");
+    expect(chatMessageIn(threads, AGENT_ID, "elsewhere")).toBeUndefined();
   });
 });
