@@ -21,6 +21,7 @@ import {
   inboxRowOf,
 } from "@repo/features/inbox-digest";
 import {
+  answerWithBox,
   type DraftEnd,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
@@ -797,6 +798,7 @@ export interface ThreadAnswer {
   readonly note: string | undefined;
   readonly send: (pressed?: InboxDraft) => boolean;
   readonly sendAnswer: (answer: InboxDraft) => boolean;
+  readonly sendPick: (answer: InboxDraft) => boolean;
   readonly resolve: () => void;
   readonly acknowledge: () => void;
   readonly asNew: boolean;
@@ -1026,6 +1028,12 @@ export function useThreadAnswer(
 
   const send = (pressed?: InboxDraft) => sendDraft(pressed ?? heldNow(itemId).draft, true);
   const sendAnswer = (answer: InboxDraft) => sendDraft(answer, false);
+
+  const sendPick = (answer: InboxDraft) => {
+    const held = heldNow(itemId);
+
+    return sendAnswer(answerWithBox(answer, held.draft, held.asNew === true));
+  };
 
   const resolve = () => {
     const key = randomUUID();
@@ -1307,6 +1315,7 @@ export function useThreadAnswer(
     note,
     send,
     sendAnswer,
+    sendPick,
     resolve,
     acknowledge,
     asNew,
