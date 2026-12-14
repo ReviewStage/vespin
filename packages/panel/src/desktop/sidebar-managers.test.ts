@@ -97,13 +97,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function drawSidebar(): Promise<HTMLElement> {
+async function drawSidebar(
+  tasks: ListedTasksView = LISTED,
+  at = `/${ACME.slug}/agent/${RELEASE.id}`,
+): Promise<HTMLElement> {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
-  handState({}, { tasks: LISTED });
+  handState({}, { tasks });
   const visit = await drawAppWindow();
-  await visit(`/${ACME.slug}/agent/${RELEASE.id}`);
+  await visit(at);
   const managers = document.querySelector<HTMLElement>('nav[aria-label="Managers"]');
 
   if (managers === null) throw new Error("No Managers group is drawn.");
@@ -193,4 +196,35 @@ test("expanding and collapsing every Manager here leaves a Manager opened in ano
   expect(opened(managers)).toEqual({ [FOLD_OF.RELEASE]: "false", [FOLD_OF.SUPPORT]: "false" });
 
   expect(JSON.parse(localStorage.getItem(OPENED_MANAGERS) ?? "[]")).toEqual([ELSEWHERE]);
+});
+
+function buttonsOf(within: HTMLElement): readonly string[] {
+  return [...within.querySelectorAll<HTMLElement>("button")].map(
+    (each) => each.getAttribute("aria-label") ?? each.textContent?.trim() ?? "",
+  );
+}
+
+test("with no Manager yet, the Managers group is one New Manager row that opens the new-Manager dialog", async () => {
+  const managers = await drawSidebar({ ...LISTED, taskAgents: [] }, `/${ACME.slug}`);
+
+  expect(buttonsOf(managers)).toEqual(["New Manager"]);
+
+  const [row] = managers.querySelectorAll<HTMLElement>("button");
+
+  if (row === undefined) throw new Error("No New Manager row.");
+  await click(row);
+
+  expect(
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].map(
+      (dialog) => dialog.getAttribute("aria-label") ?? dialog.querySelector("h2")?.textContent,
+    ),
+  ).toContain("New Manager");
+});
+
+test("once a Manager exists, the Managers group keeps its head with New Manager and View options", async () => {
+  const managers = await drawSidebar();
+
+  expect(buttonsOf(managers)).toEqual(
+    expect.arrayContaining(["Managers", "New Manager", "View options"]),
+  );
 });

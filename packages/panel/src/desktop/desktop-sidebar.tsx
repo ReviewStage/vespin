@@ -1001,6 +1001,7 @@ function SidebarColumn({
                   inSight={overlay.inSight}
                   runs={runsPlace}
                   newSection={newSection}
+                  foldered={lists.sections.length > 0}
                   onOpen={onOpenManager}
                 />
                 <HeldOtherAgents
