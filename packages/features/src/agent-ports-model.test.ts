@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostedPorts } from "./agent-ports-model.js";
+import { hostedPorts, portsChipShown } from "./agent-ports-model.js";
 import { HOSTED_CALL_FAILURE } from "./hosted-failure.js";
 import type { AgentSharedPortAnswerView } from "./port-forward-acts.js";
 
@@ -14,5 +14,19 @@ describe("hostedPorts", () => {
     ["an older service that does not say", { shared: null }, true],
   ])("offers Share only once a read says it can: %s", (_case, linked, shareable) => {
     expect(hostedPorts(LISTED, linked).shareable).toBe(shareable);
+  });
+});
+
+describe("portsChipShown", () => {
+  const NONE = { ports: [], shared: undefined };
+  const LISTENING = { ports: [{ port: 3000, label: undefined }], shared: undefined };
+
+  it.each([
+    ["a Manager with no ports", true, false, NONE, false],
+    ["a Manager whose server listens", true, false, LISTENING, true],
+    ["a Manager whose popover is open", true, true, NONE, true],
+    ["a coding agent with no ports", false, false, NONE, true],
+  ])("%s", (_case, manager, open, view, shown) => {
+    expect(portsChipShown({ manager, open, view })).toBe(shown);
   });
 });

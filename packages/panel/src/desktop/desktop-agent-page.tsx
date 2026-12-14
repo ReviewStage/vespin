@@ -11,7 +11,11 @@ import type { InboxItem } from "@repo/features/inbox-wire";
 import type { NumberedAddress } from "@repo/features/link-grammar";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { chatAsksByMessage, managerAskMessage } from "@repo/features/manager-chat-ask";
-import { MANAGER_VIEW, type ManagerView } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_VIEW,
+  type ManagerView,
+  managerViewsShown,
+} from "@repo/features/manager-overview-model";
 import type { PagePlace } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TOOL_TARGET, type ToolTarget } from "@repo/features/tool-call-model";
@@ -104,6 +108,7 @@ import type { AgentThreads } from "../tasks/threads-dock.js";
 import { useListedPullRequest } from "../tasks/use-agent-pull-request.js";
 import { type AgentsControl, placeAgents } from "../tasks/use-agents.js";
 import { OpenAddressesHere, openPullRequestsHere } from "../tasks/use-open-link.js";
+import { usePinnedThreads } from "../tasks/use-pinned-threads.js";
 import type { SidePanelTab } from "../tasks/use-side-panel.js";
 import { type TaskInboxControl, useTaskInbox } from "../tasks/use-task-inbox.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
@@ -120,7 +125,7 @@ import {
 } from "./agent-page-frame.js";
 import { AgentPane } from "./main-tabs.js";
 import { RecentManagerFaceWell } from "./manager-face-recent.js";
-import { ManagerOverview } from "./manager-overview.js";
+import { ManagerOverview, useManagerOverviewHolds } from "./manager-overview.js";
 import {
   type ManagerPageHeld,
   type ManagerPagesHeld,
@@ -832,11 +837,11 @@ function OwnAgentPage({
   const viewTabs = tabbed ? (
     <PaneBar
       middle={
-        <ChoiceBar
-          label={MANAGER_VIEWS_LABEL}
-          items={managerViews(needsYou)}
-          value={view}
-          look={CHOICE_BAR_LOOK.UNDERLINE}
+        <ManagerViewBar
+          tasks={tasks}
+          managerId={agent.id}
+          needsYou={needsYou}
+          view={view}
           panels={panels}
           onChange={setView}
         />
@@ -1071,3 +1076,39 @@ export const AgentRoutePage = memo(function AgentRoutePage({
     </div>
   );
 });
+
+function ManagerViewBar({
+  tasks,
+  managerId,
+  needsYou,
+  view,
+  panels,
+  onChange,
+}: {
+  tasks: TasksControl;
+  managerId: string;
+  needsYou: number;
+  view: ManagerView;
+  panels: (value: ManagerView) => { tab: string; panel: string };
+  onChange: (next: ManagerView) => void;
+}): React.JSX.Element {
+  const pins = usePinnedThreads(managerId).threads;
+  const overview = useManagerOverviewHolds(tasks, managerId);
+
+  const shown = managerViewsShown({
+    view,
+    pinned: pins !== undefined && pins.length > 0,
+    overview,
+  });
+
+  return (
+    <ChoiceBar
+      label={MANAGER_VIEWS_LABEL}
+      items={managerViews(needsYou, shown)}
+      value={view}
+      look={CHOICE_BAR_LOOK.UNDERLINE}
+      panels={panels}
+      onChange={onChange}
+    />
+  );
+}

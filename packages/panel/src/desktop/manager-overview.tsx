@@ -9,6 +9,7 @@ import {
   MANAGER_OVERVIEW_WORDS,
   type ManagerPullRequest,
   managerOverview,
+  managerOverviewHolds,
 } from "@repo/features/manager-overview-model";
 import type { PersonAgent } from "@repo/features/person-page-model";
 import type { TaskSummary } from "@repo/features/task-wire";
@@ -361,6 +362,18 @@ function ManagerTasks({
       </ReplayMask>
     </OverviewSection>
   );
+}
+
+export function useManagerOverviewHolds(tasks: TasksControl, managerId: string): boolean {
+  const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: managerId });
+  const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
+
+  const listed = useTasksAbout(tasks.typedNames, tasks.workspace?.id, {
+    agentId: managerId,
+    taskIds: workedOn,
+  });
+
+  return managerOverviewHolds({ agents: liveAgents, tasks: listed });
 }
 
 export function ManagerOverview({

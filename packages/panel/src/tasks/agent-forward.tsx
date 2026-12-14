@@ -3,10 +3,11 @@ import {
   AGENT_PORTS_WORDS,
   hostedPorts,
   PORTS_LOOK_EVERY_MS,
+  portsChipShown,
   type SharedPort,
 } from "@repo/features/agent-ports-model";
 import { turnUnderWay } from "@repo/features/agent-status";
-import { AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
+import { AGENT_KIND, AGENT_MACHINE, type AgentSummary } from "@repo/features/agent-wire";
 import {
   type AgentSharedPortAnswerView,
   PORT_FORWARD_STATE,
@@ -78,7 +79,7 @@ const WORDS = {
   WAITING: "Nothing is running yet. Ports show here once the agent starts a server.",
   READING: loadingWords("the ports"),
   NOT_READ: readFailedWords("the ports"),
-  STOPPED: "The sandbox is asleep. Ports show here once it runs again.",
+  STOPPED: "Nothing running right now. Ports appear when an agent starts a server.",
   FORWARDING: "Forwarding to this Mac",
   CREATING: "Creating the link",
   STOPPING: "Stopping",
@@ -118,7 +119,7 @@ interface PlugPorts {
   readonly unshare: () => Promise<void>;
 }
 
-type PlugAgent = Pick<AgentSummary, "id" | "machine" | "status" | "stoppable">;
+type PlugAgent = Pick<AgentSummary, "id" | "machine" | "status" | "stoppable" | "kind">;
 
 type ForwardAgent = PlugAgent & Pick<AgentSummary, "portsUnavailable" | "mac">;
 
@@ -363,7 +364,8 @@ type UsePlugPortsResult = {
 function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
-  const reading = open || (offered && turnUnderWay(agent));
+  const manager = agent.kind === AGENT_KIND.MANAGER;
+  const reading = open || ((offered || manager) && turnUnderWay(agent));
   const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading);
 
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
@@ -449,6 +451,8 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
   const trigger = useRef<HTMLButtonElement>(null);
 
   if (!cloud) return null;
+
+  if (!portsChipShown({ manager: agent.kind === AGENT_KIND.MANAGER, open, view })) return null;
 
   const isPending = (port: number, place: Place) =>
     pending.some((each) => each.port === port && each.place === place);
@@ -692,6 +696,8 @@ export function ForwardChip({
   own: boolean;
 }): React.JSX.Element | null {
   if (agent.portsUnavailable === true) {
+    if (agent.kind === AGENT_KIND.MANAGER) return null;
+
     return <PortsUnavailableChip words={notOnHostYetWords(own ? agent.mac?.name : undefined)} />;
   }
 
