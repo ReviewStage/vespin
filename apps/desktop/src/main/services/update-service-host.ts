@@ -53,11 +53,14 @@ interface UpdateServiceHostDependencies {
   engine: UpdaterEngine | undefined;
   beforeRestart: () => Promise<void>;
   askBeforeRestart: () => Promise<boolean>;
+  relaunch: () => void;
   idleRestart: () => Omit<IdleRestartReading, "windowFocused" | "screenLocked" | "idleMs">;
   state: Pick<AppStateStore, "update">;
   showSettings: () => void;
   moveToApplications: () => void;
 }
+
+const IDLE_INSTALL_RELAUNCH_MS = 60 * 1000;
 
 export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/createUpdateServiceHost")(
   function* (
@@ -122,9 +125,25 @@ export const createUpdateServiceHost = /* @__PURE__ */ Effect.fn("desktop/create
         });
       }
 
+      const update = service.snapshot();
+
       void dependencies.beforeRestart().finally(() => {
-        if (mode === INSTALL_MODE.IDLE) markQuietRelaunch(config.stateRoot, config.report);
+        if (mode !== INSTALL_MODE.IDLE) {
+          engine.quitAndInstall(mode);
+
+          return;
+        }
+
+        if (update.status === UPDATE_STATUS.READY) {
+          markQuietRelaunch(config.stateRoot, update.latestVersion, config.report);
+        }
+
         engine.quitAndInstall(mode);
+        setTimeout(() => {
+          config.report("Idle update install did not restart the app; relaunching it");
+          markQuietRelaunch(config.stateRoot, config.appVersion, config.report);
+          dependencies.relaunch();
+        }, IDLE_INSTALL_RELAUNCH_MS);
       });
     };
 

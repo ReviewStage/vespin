@@ -209,7 +209,7 @@ export function composeDesktop(
         run,
         launchStanding: quit.launchStanding,
         notificationsAnswered,
-        quietLaunch: takeQuietRelaunch(config.stateRoot, config.report),
+        quietLaunch: takeQuietRelaunch(config.stateRoot, config.appVersion, config.report),
       });
 
       const colorCode = yield* colorCodeInUtilityProcess(config.resourceDirectory);
@@ -306,6 +306,10 @@ export function composeDesktop(
         engine: updateEngine,
         beforeRestart: quit.teardown,
         askBeforeRestart: () => askFirst(LEAVE.RESTART),
+        relaunch: () => {
+          app.relaunch();
+          app.quit();
+        },
         idleRestart: () => ({
           enabled:
             state.snapshot().settings?.stored.installUpdates ??
