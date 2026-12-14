@@ -1,5 +1,6 @@
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
+import { optionMediaInfo } from "@repo/features/inbox-option-media";
 import {
   INBOX_OPTION_MEDIA,
   type InboxOption,
@@ -9,13 +10,7 @@ import {
   knownOptionMedia,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
-import {
-  OPTION_MEDIA_KIND,
-  OptionMedia,
-  type OptionMediaPiece,
-  PAGE_THUMB_FIT,
-  PageThumb,
-} from "@repo/ui";
+import { OptionMedia, type OptionMediaPiece, PAGE_THUMB_FIT, PageThumb } from "@repo/ui";
 import { GLYPH, ImageOffIcon } from "@repo/ui/icons";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { useRef } from "react";
@@ -30,16 +25,8 @@ function isRecording(file: InboxOptionFile): boolean {
   return isVideoType(file.mediaType);
 }
 
-function fileWords(label: string, file: InboxOptionFile, at: number): string {
-  return `${label} · ${file.caption ?? `${at + 1}`}`;
-}
-
-function addressWords(url: string): string {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
+function fileWords(label: string, caption: string | undefined, at: number): string {
+  return `${label} · ${caption ?? `${at + 1}`}`;
 }
 
 type FileOpeners = Map<string, () => void>;
@@ -110,13 +97,15 @@ function pieceOf(
   at: number,
   doors: PieceDoors,
 ): OptionMediaPiece {
+  const { kind, caption, givenCaption } = optionMediaInfo(piece);
+
   switch (piece.type) {
     case INBOX_OPTION_MEDIA.FILE: {
-      const words = fileWords(option.label, piece, at);
+      const words = fileWords(option.label, givenCaption, at);
 
       return {
-        kind: isRecording(piece) ? OPTION_MEDIA_KIND.RECORDING : OPTION_MEDIA_KIND.PICTURE,
-        caption: piece.caption,
+        kind,
+        caption,
         thumb: <FileThumb file={piece} words={words} openers={doors.openers} />,
         onOpen: () => doors.openers.get(piece.attachmentId)?.(),
       };
@@ -124,16 +113,16 @@ function pieceOf(
 
     case INBOX_OPTION_MEDIA.PAGE:
       return {
-        kind: OPTION_MEDIA_KIND.PAGE,
-        caption: piece.title,
+        kind,
+        caption,
         thumb: <PageFrameThumb page={piece} />,
         mark: <EntityGlyph kind={ENTITY_KIND.PAGE} />,
         onOpen: () => doors.openPage(piece),
       };
     case INBOX_OPTION_MEDIA.LINK:
       return {
-        kind: OPTION_MEDIA_KIND.LINK,
-        caption: piece.label ?? addressWords(piece.url),
+        kind,
+        caption,
         thumb: <PageThumb glyph={<GLYPH.OPEN_EXTERNALLY />} />,
         onOpen: () => doors.openLink(piece.url),
       };

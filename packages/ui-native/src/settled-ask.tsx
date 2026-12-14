@@ -6,7 +6,7 @@ import {
   buttonStyle,
   foregroundStyle,
 } from "@expo/ui/swift-ui/modifiers";
-import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
+import { isAudioType } from "@repo/features/conversation-picture-wire";
 import { ASK_PRESS, unnamedStep, unpickedAskWords } from "@repo/features/inbox-ask-words";
 import { fieldValueOf, type InboxDraft, picksNone } from "@repo/features/inbox-draft";
 import {
@@ -14,6 +14,7 @@ import {
   type InboxDecideAsk,
   type InboxKnownAsk,
 } from "@repo/features/inbox-list-model";
+import { OPTION_MEDIA_KIND, optionMediaInfo } from "@repo/features/inbox-option-media";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
   INBOX_ASK,
@@ -73,20 +74,18 @@ export interface OptionMediaDoors {
   readonly repository: string | null | undefined;
 }
 
-const PICTURE_WORD = "Picture";
-const RECORDING_WORD = "Recording";
-const SOUND_CLIP_WORD = "Sound clip";
-
 function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedia {
+  const { kind, caption, givenCaption } = optionMediaInfo(piece);
+
   switch (piece.type) {
     case INBOX_OPTION_MEDIA.FILE: {
-      const recording = isVideoType(piece.mediaType);
+      const recording = kind === OPTION_MEDIA_KIND.RECORDING;
       const source = doors.source(piece.attachmentId);
 
       if (isAudioType(piece.mediaType)) {
         return {
           kind: CHOICE_MEDIA.AUDIO,
-          title: piece.caption ?? SOUND_CLIP_WORD,
+          title: caption,
           source,
           onRetry: () => doors.retry(piece.attachmentId),
         };
@@ -94,8 +93,8 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
 
       return {
         kind: recording ? CHOICE_MEDIA.VIDEO : CHOICE_MEDIA.PICTURE,
-        title: piece.caption ?? (recording ? RECORDING_WORD : PICTURE_WORD),
-        caption: piece.caption,
+        title: caption,
+        caption: givenCaption,
         source,
         ...(recording && piece.marks !== undefined ? { marks: piece.marks } : undefined),
         onRetry: () => doors.retry(piece.attachmentId),
@@ -106,13 +105,13 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
     case INBOX_OPTION_MEDIA.PAGE:
       return {
         kind: CHOICE_MEDIA.PAGE,
-        title: piece.title,
+        title: caption,
         onOpen: () => doors.openPage(piece),
       };
     case INBOX_OPTION_MEDIA.LINK:
       return {
         kind: CHOICE_MEDIA.LINK,
-        title: piece.label ?? piece.url,
+        title: caption,
         onOpen: () => doors.openLink(piece.url),
       };
   }
