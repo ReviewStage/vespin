@@ -24,6 +24,7 @@ import type { SandboxProviderKey } from "@repo/wire";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
+import { agentUserCommand } from "./agent-user-command.js";
 import { builderDeleted } from "./base-snapshots.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import type { RepositoryCredential } from "./github-credential.js";
@@ -271,11 +272,14 @@ const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly st
   Effect.gen(function* () {
     if (folders.length === 0) return;
 
-    const ran = yield* api.run(place, {
-      command: "bash",
-      args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
-      cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-    });
+    const ran = yield* api.run(
+      place,
+      agentUserCommand({
+        command: "bash",
+        args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
+        cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+      }),
+    );
 
     if (ran.exitCode !== 0) {
       return yield* new SandboxUnavailable({

@@ -47,6 +47,7 @@ import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
+import { agentUserAsk } from "../testing/agent-user-command.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -138,11 +139,21 @@ function copyingSandbox(
   },
   clearRefused?: ClearRefused,
 ) {
+  const pruned: string[] = [];
+
   const sandbox = memorySandbox({
     restoreKeepsSize: sized.restoreKeepsSize,
     run: (command) => {
       if (command.ask.args[2] === "progress") {
         return { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" };
+      }
+
+      const asAgent = agentUserAsk(command.ask);
+
+      if ((asAgent ?? command.ask).args[2] === "prune") {
+        if (asAgent === undefined)
+          return { exitCode: 1, stdout: "", stderr: "rm: Permission denied" };
+        pruned.push(...asAgent.args.slice(3));
       }
 
       const refused =
@@ -157,6 +168,7 @@ function copyingSandbox(
 
   return {
     sandbox,
+    pruned,
     services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, sized.image),
   };
 }
@@ -560,6 +572,38 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           earlier,
         );
         assert.ok(sandbox.state.goneSnapshots.has(earlier));
+      }),
+  );
+
+  it.effect(
+    "a repository dropped from the workspace is pruned from the seed as the agent user, whose copies the builder's own user cannot remove",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { sandbox, pruned, services } = copyingSandbox(installation, [
+          printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done"),
+        ]);
+
+        const first = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(first, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        const polled = yield* driveRoundPolled(first, round).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+          builder: first,
+          landed: polled.landed,
+        }).pipe(Effect.provide(services));
+
+        const relayOnly = { ...installation, repositories: [{ owner: "Acme", name: "Relay" }] };
+
+        const next = yield* Effect.exit(
+          driveBuildOpened(workspaceId, MEMORY_PROVIDER, DRIVE_BASE_MISSING.WAIT).pipe(
+            Effect.provide(Layer.mergeAll(sandbox.layer, githubReaching([relayOnly]).layer, IMAGE)),
+          ),
+        );
+
+        expect({ opened: next._tag, pruned }).toEqual({ opened: "Success", pruned: [MONOLITH] });
       }),
   );
 

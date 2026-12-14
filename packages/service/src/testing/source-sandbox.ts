@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { type MemorySandbox, type MemorySandboxHooks, memorySandbox } from "@repo/sandbox/testing";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../agents/repository-sandbox-contract.js";
+import { agentUserAsk } from "./agent-user-command.js";
 
 export const SOURCE_SANDBOX = {
   SESSION: "wrun_source",
@@ -15,10 +16,20 @@ function gitEnvironment(home: string): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
 }
 
-function ranInCheckout(source: SourceCheckout, ask: CommandAsk): CommandRun {
+const NOT_THE_CHECKOUT_OWNER: CommandRun = {
+  exitCode: 128,
+  stdout: "",
+  stderr: "fatal: Unable to create '/workspace/repository/.git/index.lock': Permission denied",
+};
+
+function ranInCheckout(source: SourceCheckout, asked: CommandAsk): CommandRun {
+  const ask = agentUserAsk(asked);
+
+  if (ask === undefined) return NOT_THE_CHECKOUT_OWNER;
+
   const done = spawnSync(ask.command, ask.args, {
     cwd: source.checkout,
-    env: gitEnvironment(source.root),
+    env: { ...gitEnvironment(source.root), ...ask.env },
     encoding: "utf8",
   });
 
