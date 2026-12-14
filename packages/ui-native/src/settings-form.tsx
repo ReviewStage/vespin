@@ -1004,7 +1004,7 @@ export function MemberRow({
   const grouped = useContext(RowGroupedContext);
   const faceSize = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : ROW_FACE_SIZE);
   const selection = useKeptInsetSelection(id);
-  const showChevron = look === MEMBER_ROW_LOOK.FORM && !grouped;
+  const showChevron = look !== MEMBER_ROW_LOOK.BESIDE && !grouped;
 
   const content = (
     <HStack
@@ -1575,7 +1575,7 @@ export function AutomationRow({
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
-  const showChevron = onPress !== undefined && look === AUTOMATION_ROW_LOOK.FORM && !grouped;
+  const showChevron = onPress !== undefined && !grouped;
 
   const lastLine =
     manager === undefined

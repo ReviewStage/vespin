@@ -1256,9 +1256,8 @@ export function ListRow(props: ListRowProps) {
     lineLimit(lines.title),
   ];
 
-  const groupedSubtitle = [task?.name, props.summary?.trim()]
-    .filter((part): part is string => Predicate.isString(part) && part.length > 0)
-    .join(" · ");
+  const groupedTaskName = task?.name.trim() === "" ? undefined : task?.name;
+  const groupedSummary = props.summary?.trim() === "" ? undefined : props.summary?.trim();
 
   const row: ReactElement = grouped ? (
     <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
@@ -1276,7 +1275,25 @@ export function ListRow(props: ListRowProps) {
         ink={titleInk(colors, unread, done)}
         end={end}
       />
-      {groupedSubtitle.length === 0 ? null : (
+      {groupedTaskName === undefined ? null : (
+        <HStack
+          spacing={GLYPH_GAP.COMPACT}
+          alignment="center"
+          modifiers={[padding({ leading: railWidth + SPACE_OFF_GRID.S2_5 })]}
+        >
+          <Text
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.ROW_LINE }),
+              foregroundStyle(colors.TEXT_MUTED),
+              lineLimit(lines.line),
+            ]}
+          >
+            {groupedTaskName}
+          </Text>
+          <Spacer />
+        </HStack>
+      )}
+      {groupedSummary === undefined ? null : (
         <HStack
           spacing={GLYPH_GAP.COMPACT}
           alignment="center"
@@ -1290,7 +1307,7 @@ export function ListRow(props: ListRowProps) {
               lineLimit(lines.line),
             ]}
           >
-            {groupedSubtitle}
+            {groupedSummary}
           </Text>
           <Spacer />
         </HStack>
