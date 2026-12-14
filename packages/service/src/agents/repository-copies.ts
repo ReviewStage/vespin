@@ -188,6 +188,8 @@ const STAGED_CLEARED_SCRIPT = 'rm -f -- "$@" 2>/dev/null || sudo -n rm -f -- "$@
 const PROGRESS_SCRIPT = [
   'run="$1"',
   `finished=""; [ -e "$run/${COPY_FILE.DONE}" ] && finished=1`,
+  `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
+  'gone=""; [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && gone=1',
   "kib=0",
   `while IFS="${TAB}" read -r folder rest; do`,
   `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
@@ -203,8 +205,7 @@ const PROGRESS_SCRIPT = [
   "  printf '\\0'",
   "done",
   `if [ -n "$finished" ]; then printf '${COPY_STATE.DONE}'; exit 0; fi`,
-  `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
-  `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
+  `if [ -n "$gone" ] && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
 const CLEARED_SCRIPT = [
