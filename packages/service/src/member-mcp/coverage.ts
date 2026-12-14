@@ -367,7 +367,6 @@ export const MEMBER_MCP_EXCLUSIONS = {
     agentTranscript: SCREEN_ONLY,
     macCommands: SCREEN_ONLY,
     taskInbox: SCREEN_ONLY,
-    agentInbox: SCREEN_ONLY,
     sidebar: SCREEN_ONLY,
     workspaces: SCREEN_ONLY,
     workspaceMembers: SCREEN_ONLY,

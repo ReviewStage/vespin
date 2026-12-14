@@ -106,7 +106,7 @@ import {
   repositoryPullRequestChaptersRead,
 } from "./reads/pull-request-chapters.js";
 import { repositoryPullRequestMovedRead } from "./reads/pull-request-moved.js";
-import { agentInboxRead, taskInboxRead } from "./reads/scope-inbox.js";
+import { taskInboxRead } from "./reads/scope-inbox.js";
 import { sidebarRead } from "./reads/sidebar.js";
 import { taskCommentsRead } from "./reads/task-comments.js";
 import { taskHistoryRead } from "./reads/task-history.js";
@@ -1027,7 +1027,6 @@ export function liveProcedures(
     macCommands: signedIn.macCommands.effect(answerBoundRead(machineCommandsRead)),
     agentTranscript: signedIn.agentTranscript.effect(answerBoundRead(agentTranscriptRead)),
     taskInbox: signedIn.taskInbox.effect(answerBoundRead(taskInboxRead)),
-    agentInbox: signedIn.agentInbox.effect(answerBoundRead(agentInboxRead)),
     sidebar: signedIn.sidebar.effect(answerBoundRead(sidebarRead)),
 
     workspaces: signedIn.workspaces.effect(function* (asked) {

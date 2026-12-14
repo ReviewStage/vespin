@@ -2631,14 +2631,6 @@ export function inboxThreadOlderPage(
   }));
 }
 
-export function memberAgentInboxLiveStatements(reader: InboxReader, agentId: string) {
-  return scopeLiveStatements({
-    userId: reader.userId,
-    scope: INBOX_SCOPE.AGENT_OF_WORKSPACE,
-    id: agentId,
-  });
-}
-
 export function chatAskLiveStatements(
   reader: InboxReader,
   agentId: string,

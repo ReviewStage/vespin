@@ -13,7 +13,6 @@ import { TASK_COMMENTS_READ } from "../description-comment-live.js";
 import { HOSTS_READ } from "../host-live.js";
 import {
   ACCOUNT_INBOX_READ,
-  AGENT_INBOX_READ,
   INBOX_ITEMS_READ,
   INBOX_OLDER_READ,
   INBOX_SEARCH_READ,
@@ -96,7 +95,6 @@ export const liveContract = {
   [AGENT_TRANSCRIPT_READ.name]: liveProcedure(AGENT_TRANSCRIPT_READ),
   [MACHINE_COMMANDS_READ.name]: liveProcedure(MACHINE_COMMANDS_READ),
   [TASK_INBOX_READ.name]: liveProcedure(TASK_INBOX_READ),
-  [AGENT_INBOX_READ.name]: liveProcedure(AGENT_INBOX_READ),
   [SIDEBAR_READ.name]: liveProcedure(SIDEBAR_READ),
   [WORKSPACES_READ.name]: liveProcedure(WORKSPACES_READ),
   [WORKSPACE_MEMBERS_READ.name]: liveProcedure(WORKSPACE_MEMBERS_READ),

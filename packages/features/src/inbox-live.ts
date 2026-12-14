@@ -336,15 +336,6 @@ export const TASK_INBOX_READ = liveRead({
   refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
 });
 
-export const AGENT_INBOX_READ = liveRead({
-  name: "agentInbox",
-  path: HOSTED_SERVICE_PATH.LIVE_AGENT_INBOX,
-  params: { [LIVE_USER_QUERY]: LIVE_PARAM.USER, id: LIVE_PARAM.ID },
-  mode: LIVE_MODE.SNAPSHOT,
-  parts: SCOPE_INBOX_PARTS,
-  refuses: refuses(HOSTED_API_ERROR.NOT_FOUND),
-});
-
 export type ScopeInboxLiveAnswer = LiveReadAnswer<typeof TASK_INBOX_READ>;
 
 export type ScopeInboxLiveRows = typeof TASK_INBOX_READ.rows.Type;

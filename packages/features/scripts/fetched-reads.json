@@ -4,10 +4,6 @@
       "family": "workspace",
       "state": "snapshot"
     },
-    "agentInbox": {
-      "family": "messages",
-      "state": "snapshot"
-    },
     "agentOrigins": {
       "family": "transcripts",
       "state": "fetched"
