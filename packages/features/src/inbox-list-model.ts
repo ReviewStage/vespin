@@ -1239,8 +1239,19 @@ export function inboxShownItems<Holder extends InboxAnyHolder>(
   return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
+function inboxItemQuietlySettled(item: InboxFields): boolean {
+  return (
+    item.status === INBOX_STATUS.CLOSED &&
+    item.closedBy === undefined &&
+    item.closedReason !== undefined &&
+    item.markedUnread !== true &&
+    item.settledAt !== undefined &&
+    item.updatedAt <= item.settledAt
+  );
+}
+
 export function isUnread(item: InboxFields): boolean {
-  return item.unread === true;
+  return item.unread === true && !inboxItemQuietlySettled(item);
 }
 
 export function hasReminder(item: InboxFields): boolean {

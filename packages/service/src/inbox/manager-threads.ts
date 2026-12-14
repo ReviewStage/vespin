@@ -9,7 +9,18 @@ import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { threadRead } from "@repo/database/schemas/thread-read";
 import { THREAD_KIND } from "@repo/database/thread-read-vocabulary";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { and, eq, exists, isNull, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import {
+  and,
+  eq,
+  exists,
+  isNotNull,
+  isNull,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import { alias, type SelectedFields } from "drizzle-orm/pg-core";
 import { Effect, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -76,6 +87,12 @@ function askOf(userId: string, messageId: SQLWrapper): SQL {
   return askKeyedBy(messageId, askedOrAnsweredBy(userId));
 }
 
+const CLOSED_BY_AGENT = and(
+  eq(inboxItem.status, INBOX_STATUS.CLOSED),
+  isNull(inboxItem.closedBy),
+  isNotNull(inboxItem.closedReason),
+);
+
 const IS_THREAD = sql`(coalesce(${repliesField(REPLIES_FIELD.COUNT)}, 0) > 0 or ${askKeyedBy(THREAD_ROOT.id)})`;
 
 function mentionOf(userId: string): string {
@@ -85,7 +102,7 @@ function mentionOf(userId: string): string {
 function repliesOf(userId: string) {
   const mention = mentionOf(userId);
   const past = sql`coalesce(${READ_THROUGH}, '-infinity'::timestamptz)`;
-  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId}`;
+  const fromOthers = sql`${THREAD_REPLY.createdAt} > ${past} and ${THREAD_REPLY.authorUserId} is distinct from ${userId} and not ${askKeyedBy(THREAD_REPLY.id, CLOSED_BY_AGENT)}`;
   const mentioned = sql`strpos(${THREAD_REPLY.text}, ${mention}) > 0`;
 
   return queryBuilder

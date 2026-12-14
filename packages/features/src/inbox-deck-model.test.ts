@@ -213,6 +213,39 @@ test("the place stays on its card as a card ahead of it leaves, and a step wraps
   expect(deckStep(after.remaining, after.at, 1)).toEqual({ key: "two", index: 0 });
 });
 
+describe("an ask its agent withdrew", () => {
+  function withdrawn(id: string, thread: readonly InboxMessage[], settledAt: number): InboxRow {
+    const row = item(id, thread, { status: INBOX_STATUS.CLOSED, unread: true });
+
+    return inboxRowOf({
+      ...row,
+      thread,
+      closedReason: "Overtaken on main.",
+      settledAt,
+    });
+  }
+
+  const ask: InboxMessage = {
+    ...said("a1", 10),
+    ask: { type: INBOX_ASK.DO, steps: ["Approve."], status: INBOX_ASK_STATUS.WITHDRAWN },
+  };
+
+  const note = said("n1", 30);
+
+  test("stays out of the deck and the unread count once withdrawn, though stored unread", () => {
+    const cards = cardsOf([withdrawn("stuck", [ask, note], 30)]);
+
+    expect(cards.map((card) => card.unread)).toEqual([false]);
+    expect(shown(EMPTY_INBOX_DECK, cards).keys).toEqual([]);
+  });
+
+  test("comes back when something is written after the withdrawal", () => {
+    const cards = cardsOf([withdrawn("replied", [ask, note, said("r1", 40)], 30)]);
+
+    expect(shown(EMPTY_INBOX_DECK, cards).keys).toEqual(["replied"]);
+  });
+});
+
 describe("the card on show stays on show", () => {
   const LATER = NOW + 60_000;
   const DUE = NOW + 120_000;
