@@ -1,12 +1,10 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markCommandsAwayDevices } from "@repo/database/models/device-store";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Clock, Duration, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
 import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox-put-away.js";
 import { stopIdleHostSandboxes } from "../agents/machine/host-sandbox.js";
-import { MACHINE_LISTENER_FRESH } from "../agents/machine-command.js";
 import { pruneSandboxNamespaceRecords } from "../agents/sandbox-namespace-prune.js";
 import { HostedEnvironment } from "../environment.js";
 import type { GitHubApp } from "../github/github-app.js";
@@ -14,7 +12,6 @@ import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { nudgeQuietTasks } from "../tasks/quiet-task-nudges.js";
-import { type LateCatches, lateAmong } from "./late-catch.js";
 import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
 
@@ -25,18 +22,6 @@ const SWEEP_MONITOR: CronMonitor = {
   checkInMarginMinutes: 1,
   failuresBeforeIssue: 3,
 };
-
-const lateAway = (seen: readonly Date[], freshMs: number, late: LateCatches) =>
-  Effect.map(Clock.currentTimeMillis, (read) => {
-    late.add(
-      lateAmong(
-        seen.map((at) => at.getTime() + freshMs),
-        read,
-      ),
-    );
-
-    return seen.length;
-  });
 
 const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEffect")(function* (
   request: Request,
@@ -55,10 +40,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     keepSandboxesUp: keepRunningSandboxesUp,
     putAwaySandboxes: (now) =>
       Effect.provideService(putAwayIdleSandboxesOfEachProvider(now), HttpClient.HttpClient, http),
-    markCommandsAway: (now, late) =>
-      markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
-        Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
-      ),
     stopIdleHostSandboxes,
     pruneSandboxRecords: pruneSandboxNamespaceRecords,
     nudgeQuietTasks: (now, late) =>

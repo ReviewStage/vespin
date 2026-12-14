@@ -632,43 +632,6 @@ const stampMachineRemoved = SqlSchema.findAll({
     ),
 });
 
-const markCommandsAway = SqlSchema.findAll({
-  Request: Schema.Struct({ now: Schema.Date, staleBefore: Schema.Date }),
-  Result: Schema.Struct({ id: Schema.String, listenerSeenAt: Schema.Date }),
-  execute: ({ now, staleBefore }) =>
-    Database.use((db) =>
-      db
-        .update(device)
-        .set({ commandsAwayAt: now })
-        .where(
-          and(
-            isNull(device.commandsAwayAt),
-            isNull(device.removedAt),
-            exists(
-              db
-                .select({ one: sql`1` })
-                .from(machineCommandDeviceListener)
-                .where(
-                  and(
-                    eq(machineCommandDeviceListener.deviceId, device.id),
-                    lt(machineCommandDeviceListener.seenAt, staleBefore),
-                  ),
-                ),
-            ),
-          ),
-        )
-        .returning({
-          id: device.id,
-          listenerSeenAt: sql<Date>`(${queryBuilder
-            .select({ seenAt: machineCommandDeviceListener.seenAt })
-            .from(machineCommandDeviceListener)
-            .where(eq(machineCommandDeviceListener.deviceId, device.id))})`.mapWith(
-            machineCommandDeviceListener.seenAt,
-          ),
-        }),
-    ),
-});
-
 const listenerStandsOnline: SQL | undefined = and(
   isNull(device.commandsAwayAt),
   isNull(device.removedAt),
@@ -1157,16 +1120,6 @@ export function removeMachine(userId: string, id: string): DeviceEffect<string |
   });
 
   return Effect.flatMap(SqlClient.SqlClient, (client) => client.withTransaction(write));
-}
-
-export function markCommandsAwayDevices(
-  now: number,
-  freshMs: number,
-): DeviceEffect<readonly Date[]> {
-  return Effect.map(
-    markCommandsAway({ now: new Date(now), staleBefore: new Date(now - freshMs) }),
-    (rows) => rows.map((row) => row.listenerSeenAt),
-  );
 }
 
 export function commandsAwayDue(id: string): DeviceEffect<Option.Option<Date>> {
