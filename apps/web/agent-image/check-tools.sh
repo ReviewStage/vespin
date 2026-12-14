@@ -201,11 +201,14 @@ import { join } from "node:path";
 
 const QUIET_MS = 5000;
 const LIST_MS = 30000;
+const ANSWER_MS = 30000;
+const SIGNED_OUT = "Authentication required";
 const [, script, mode, ...rest] = process.argv;
 const linesOf = (stream, take) => createInterface({ input: stream }).on("line", (line) => line.trim() && take(JSON.parse(line)));
 
 if (mode === "mcp") {
   const [log] = rest;
+  appendFileSync(log, "started\n");
   const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   linesOf(process.stdin, ({ id, method, params }) => {
     appendFileSync(log, `${method ?? "answer"}\n`);
@@ -231,9 +234,11 @@ if (mode === "mcp") {
   const answers = new Map();
   let next = 0;
   linesOf(agy.stdout, (message) => answers.get(message.id)?.(message));
-  const ask = (method, params) => new Promise((done) => {
-    answers.set(++next, done);
-    agy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: next, method, params })}\n`);
+  const ask = (method, params) => new Promise((done, failed) => {
+    const id = ++next;
+    const late = setTimeout(() => failed(new Error(`${opening}: agy did not answer ${method} within ${ANSWER_MS} ms; the MCP fixture saw [${seen().join(", ")}]`)), ANSWER_MS);
+    answers.set(id, (message) => { clearTimeout(late); done(message); });
+    agy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
   });
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const fail = (words) => { throw new Error(`${opening}: ${words}; the MCP fixture saw [${seen().join(", ")}]`); };
@@ -248,13 +253,15 @@ if (mode === "mcp") {
     for (const deadline = Date.now() + LIST_MS; !seen().includes("tools/list"); await sleep(50)) {
       if (Date.now() > deadline) fail(`agy did not list MCP tools within ${LIST_MS} ms of ${opening}`);
     }
-    await answered;
+    const answer = await answered;
+    const opened = typeof answer.result?.sessionId === "string" || answer.error?.message === SIGNED_OUT;
+    if (!opened) fail(`agy answered ${opening} with ${JSON.stringify(answer)}`);
   } finally {
-    process.kill(-agy.pid, "SIGKILL");
+    try { process.kill(-agy.pid, "SIGKILL"); } catch {}
   }
 }
 EOF
-  timeout 120 unshare --map-root-user --net sh -c 'node agy-handshake.mjs session/new && node agy-handshake.mjs session/load' \
+  timeout 120 unshare --map-root-user --net --pid --fork --kill-child sh -c 'node agy-handshake.mjs session/new && node agy-handshake.mjs session/load' \
     && echo "agy $(agy --version) lists MCP tools only once a session opens, offline and signed out"
 }
 
