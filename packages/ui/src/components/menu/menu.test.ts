@@ -690,6 +690,25 @@ test("a key an item prints as its shortcut chooses that item, and one a submenu 
   }
 });
 
+test("a key a panel's item prints opens that panel with its field taking the keyboard", () => {
+  const chosen: Chosen = [];
+  const [group] = plusGroups(chosen);
+  const attachment = group?.[0];
+  const servers = group?.[1];
+  assert.ok(attachment !== undefined && servers !== undefined && "panel" in servers);
+  mount(
+    createElement(Harness, {
+      groups: [[attachment, { ...servers, pressedBy: (event) => event.key === "s" }]],
+    }),
+  );
+  press(button("More"));
+  key("s");
+
+  expect(serversPanel()).not.toBeNull();
+  expect(searching()).toBe(true);
+  expect(chosen).toEqual([]);
+});
+
 test("a finger's arrival on a submenu's item opens nothing, so iOS spends no tap on it, and the tap opens it with the keyboard in it", () => {
   mount(createElement(Harness, { groups: viewGroups([]) }));
   press(button("More"));

@@ -172,6 +172,7 @@ export interface MenuPanel {
   replayMasked?: boolean | undefined;
   icon?: React.JSX.Element;
   hint?: React.ReactNode;
+  pressedBy?: MenuKeyMatch | undefined;
   width?: number | PopoverWidth | undefined;
   panel: (doors: MenuPanelDoors) => React.ReactNode;
 }
@@ -485,7 +486,7 @@ function keyedEntryOf(
   groups: readonly (readonly MenuEntry[])[],
   event: React.KeyboardEvent,
   menu: HTMLElement | null,
-): MenuAction | MenuSubmenu | undefined {
+): FloatingEntry | undefined {
   const target = event.target instanceof Element ? event.target : null;
 
   if (menu === null || target?.closest('[role="menu"]') !== menu) return undefined;
@@ -493,8 +494,7 @@ function keyedEntryOf(
   return groups
     .flat()
     .find(
-      (entry): entry is MenuAction | MenuSubmenu =>
-        !isPanel(entry) &&
+      (entry): entry is FloatingEntry =>
         !isPage(entry) &&
         !("disabled" in entry && entry.disabled === true) &&
         entry.pressedBy?.(event) === true,
@@ -1529,7 +1529,8 @@ function FloatingMenu({
       event.stopPropagation();
       event.preventBaseUIHandler();
 
-      if ("items" in keyed)
+      if (isPanel(keyed)) namedItemOf(element.current, PANEL_ATTRIBUTE, keyed.label)?.click();
+      else if ("items" in keyed)
         namedItemOf(element.current, SUBMENU_ITEM_ATTRIBUTE, keyed.label)?.click();
       else choose(keyed);
 

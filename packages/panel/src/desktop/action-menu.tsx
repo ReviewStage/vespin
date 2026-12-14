@@ -9,10 +9,10 @@ import {
   type ListRowMenu,
   Menu,
   type MenuKeyMatch,
-  type MenuPanel,
   type MenuSubject,
   type MenuAction as SharedMenuAction,
   type MenuEntry as SharedMenuEntry,
+  type MenuPanel as SharedMenuPanel,
   Shortcut,
 } from "@repo/ui";
 import { type ShortcutSubject, shortcutActsOn, useShortcutTargets } from "../shortcut-target.js";
@@ -29,6 +29,11 @@ export interface MenuSubmenu {
   items: readonly MenuAction[];
   command?: KeyedCommand;
   subject?: ShortcutSubject | undefined;
+  chord?: ShortcutChord | undefined;
+}
+
+interface MenuPanel extends Omit<SharedMenuPanel, "pressedBy"> {
+  chord?: ShortcutChord | undefined;
 }
 
 export interface MenuPage {
@@ -71,19 +76,22 @@ function sharedAction({ command, subject, chord, ...action }: MenuAction): Share
 }
 
 function sharedEntry(entry: MenuEntry): SharedMenuEntry {
-  if ("panel" in entry) return entry;
+  if ("panel" in entry) {
+    const { chord, ...panel } = entry;
+
+    return chord === undefined ? panel : { ...panel, ...keyedBy(chord) };
+  }
 
   if ("groups" in entry)
     return { ...entry, groups: entry.groups.map((group) => group.map(sharedEntry)) };
 
   if (!("items" in entry)) return sharedAction(entry);
-  const { command, subject, ...submenu } = entry;
+  const { command, subject, chord, ...submenu } = entry;
   const items = submenu.items.map(sharedAction);
   const acting = actingCommand({ command, subject });
+  const printed = acting === undefined ? chord : APP_SHORTCUTS[acting].chord;
 
-  return acting === undefined
-    ? { ...submenu, items }
-    : { ...submenu, items, ...keyedBy(APP_SHORTCUTS[acting].chord) };
+  return printed === undefined ? { ...submenu, items } : { ...submenu, items, ...keyedBy(printed) };
 }
 
 export function rowMenu(

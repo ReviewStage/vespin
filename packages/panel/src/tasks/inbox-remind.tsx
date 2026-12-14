@@ -11,7 +11,7 @@ import { dropBelowStart, STATUS_TONE, useMenu } from "@repo/ui";
 import { GLYPH, InboxIcon } from "@repo/ui/icons";
 import { type RefObject, useCallback } from "react";
 import { useAppCommand } from "../app-commands.js";
-import { ActionMenu, type MenuAction, type MenuEntry } from "../desktop/action-menu.js";
+import { ActionMenu, type MenuAction, type MenuSubmenu } from "../desktop/action-menu.js";
 import type { ShortcutSubject } from "../shortcut-target.js";
 import { useToast } from "../toast.js";
 import {
@@ -77,7 +77,7 @@ export function laterEntry(
   later: MessageLater,
   onPick: (() => void) | undefined,
   subject?: ShortcutSubject,
-): MenuEntry {
+): MenuSubmenu {
   const items = [
     ...timeActions(later.onLater),
     ...pickAction(onPick),

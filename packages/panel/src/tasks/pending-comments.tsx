@@ -19,6 +19,7 @@ import { ActorRef, commentAuthor } from "../actor-ref.js";
 import type { MenuAction } from "../desktop/action-menu.js";
 import { confirmFailure } from "../failure-report.js";
 import { CommentMenu, CommentTools } from "./comment-menu.js";
+import { MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import { useNamer } from "./pull-request-people.js";
 import { noop, useThreadWriting } from "./pull-request-thread-actions.js";
 import { PullRequestWriteNote, usePullRequestWrites } from "./pull-request-writes.js";
@@ -112,6 +113,7 @@ export function usePendingActs(
                 onAct?.();
                 setEditing(true);
               },
+              chord: MESSAGE_MENU_CHORD.EDIT,
             },
           ],
           [
@@ -123,6 +125,7 @@ export function usePendingActs(
                 onAct?.();
                 deleting.ask();
               },
+              chord: MESSAGE_MENU_CHORD.DELETE,
             },
           ],
         ];

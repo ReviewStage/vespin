@@ -185,6 +185,7 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
+import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import {
   type HeldComment,
   PAGE_REVIEW_WORDS,
@@ -583,11 +584,13 @@ function CommentEntry({
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DELETE),
   );
 
-  const copies = useLinkItems()({
-    kind: LINK_DESTINATION.COMMENT,
-    taskId: doors.control.taskId,
-    threadId: thread.id,
-  });
+  const copies = keyedLinks(
+    useLinkItems()({
+      kind: LINK_DESTINATION.COMMENT,
+      taskId: doors.control.taskId,
+      threadId: thread.id,
+    }),
+  );
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");
@@ -598,6 +601,7 @@ function CommentEntry({
           label: COMMENT_WORDS.EDIT,
           icon: <GLYPH.RENAME />,
           onSelect: () => setEditing(edited.draft.text === "" ? shown : edited.draft.text),
+          chord: MESSAGE_MENU_CHORD.EDIT,
         },
       ]
     : [];
@@ -610,6 +614,7 @@ function CommentEntry({
             icon: <TrashIcon />,
             danger: true,
             onSelect: deleting.ask,
+            chord: MESSAGE_MENU_CHORD.DELETE,
           },
         ]
       : []),
@@ -620,6 +625,7 @@ function CommentEntry({
             icon: <TrashIcon />,
             danger: true,
             onSelect: deleting.ask,
+            chord: MESSAGE_MENU_CHORD.DELETE,
           },
         ]
       : []),
@@ -3373,6 +3379,7 @@ export function PendingPageComment({
               label: COMMENT_WORDS.EDIT,
               icon: <GLYPH.RENAME />,
               onSelect: () => setEditing(words),
+              chord: MESSAGE_MENU_CHORD.EDIT,
             },
           ],
           [
@@ -3380,6 +3387,7 @@ export function PendingPageComment({
               label: COMMENT_WORDS.DELETE,
               icon: <TrashIcon />,
               onSelect: () => review.remove(clientKey),
+              chord: MESSAGE_MENU_CHORD.DELETE,
             },
           ],
         ];
