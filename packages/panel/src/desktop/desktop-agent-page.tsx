@@ -656,12 +656,20 @@ function OwnAgentPage({
   const threadWidth = useSelector(held.threadWidth);
   const setThreadWidth = (width: number) => held.threadWidth.setState(() => width);
 
+  const openAskMessage = useSteadyDoor((messageId: string) =>
+    tasks.onRevealMessage({ kind: LINK_DESTINATION.MESSAGE, agentId: agent.id, messageId }, true),
+  );
+
   const threadDoors = useMemo(
     () =>
       tabbed
-        ? { open: besideThread, onOpen: ({ root }: OpenedThread) => setBesideThread(root) }
-        : { open: shownThread, onOpen: openThread },
-    [tabbed, besideThread, setBesideThread, shownThread, openThread],
+        ? {
+            open: besideThread,
+            onOpen: ({ root }: OpenedThread) => setBesideThread(root),
+            onOpenMessage: openAskMessage,
+          }
+        : { open: shownThread, onOpen: openThread, onOpenMessage: openAskMessage },
+    [tabbed, besideThread, setBesideThread, shownThread, openThread, openAskMessage],
   );
 
   const summary =

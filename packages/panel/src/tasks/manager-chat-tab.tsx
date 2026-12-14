@@ -1578,8 +1578,9 @@ function ManagerChatTabBody({
   const rootOf = useCallback(
     (messageId: string) =>
       threadRootOf(readerThreads, agent.id, messageId) ??
+      chat?.messages.find((message) => message.id === messageId)?.threadRoot ??
       (messageId === sought && soughtRoot !== sought ? soughtRoot : undefined),
-    [readerThreads, agent.id, sought, soughtRoot],
+    [readerThreads, agent.id, chat?.messages, sought, soughtRoot],
   );
 
   const soughtOut = unplaced && soughtRead.standing === HELD_STANDING.NEVER;

@@ -80,11 +80,13 @@ function renderDock({
   byMessage,
   open,
   onOpen = vi.fn(),
+  onOpenMessage,
   rootOf,
 }: {
   byMessage: ReadonlyMap<string, InboxItem>;
   open?: string | undefined;
   onOpen?: (opened: OpenedThread) => void;
+  onOpenMessage?: ((messageId: string) => void) | undefined;
   rootOf?: ((messageId: string) => string | undefined) | undefined;
 }) {
   container = document.createElement("div");
@@ -92,6 +94,7 @@ function renderDock({
   root = createRoot(container);
 
   const opened = vi.fn(onOpen);
+  const openedMessage = onOpenMessage === undefined ? undefined : vi.fn(onOpenMessage);
   const control = agentsControl({});
 
   function WithAsks({ children }: { children: ReactNode }): ReactNode {
@@ -126,7 +129,7 @@ function renderDock({
           null,
           createElement(
             ThreadDoorsProvider,
-            { value: { open, onOpen: opened } },
+            { value: { open, onOpen: opened, onOpenMessage: openedMessage } },
             createElement(ManagerAskDock, { agentId: MANAGER_ID, rootOf }),
           ),
         ),
@@ -134,7 +137,7 @@ function renderDock({
     );
   });
 
-  return { opened, element: container };
+  return { opened, openedMessage, element: container };
 }
 
 function buttonByLabel(scope: HTMLElement, label: string): HTMLButtonElement | null {
@@ -353,5 +356,26 @@ describe("ManagerAskDock", () => {
     });
 
     expect(opened).toHaveBeenCalledWith({ agentId: MANAGER_ID, root: "55555555" });
+  });
+
+  it("opens through onOpenMessage when provided so thread-mode reveal resolves older replies", () => {
+    const olderReply = askItem({
+      id: "ask-older-reply",
+      key: "66666666",
+      title: "Older reply ask",
+      updatedAt: 100,
+    });
+
+    const { opened, openedMessage, element } = renderDock({
+      byMessage: new Map([["66666666", olderReply]]),
+      onOpenMessage: vi.fn(),
+    });
+
+    act(() => {
+      buttonByLabel(element, "Open thread")?.click();
+    });
+
+    expect(openedMessage).toHaveBeenCalledWith("66666666");
+    expect(opened).not.toHaveBeenCalled();
   });
 });

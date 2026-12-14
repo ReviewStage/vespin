@@ -288,6 +288,7 @@ export interface OpenedThread {
 export interface ThreadDoors {
   readonly open: string | undefined;
   readonly onOpen: (opened: OpenedThread) => void;
+  readonly onOpenMessage?: ((messageId: string) => void) | undefined;
 }
 
 const ThreadDoorsContext = createContext<ThreadDoors | undefined>(undefined);

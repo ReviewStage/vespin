@@ -23,7 +23,10 @@ export function threadRootOf(
   messageId: string,
 ): string | undefined {
   return threads?.find(
-    (each) => each.agentId === agentId && each.replies.some((reply) => reply.id === messageId),
+    (each) =>
+      each.agentId === agentId &&
+      (each.replies.some((reply) => reply.id === messageId) ||
+        each.askedEarlier.some((reply) => reply.id === messageId)),
   )?.rootId;
 }
 

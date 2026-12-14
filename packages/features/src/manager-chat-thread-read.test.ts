@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "./manager-chat-live.js";
-import { cardThreadOf } from "./manager-chat-thread-read.js";
+import { cardThreadOf, threadRootOf } from "./manager-chat-thread-read.js";
 import type { ManagerThreadView } from "./manager-threads-live.js";
 
 const MANAGER = "manager-1";
@@ -61,5 +61,20 @@ describe("cardThreadOf", () => {
     const drawn = cardThreadOf(CARD, [ROOT], { messages: [REPLY] }, DANA);
 
     expect(drawn.replies.map((reply) => reply.text)).toEqual([REPLY.text]);
+  });
+});
+
+describe("threadRootOf", () => {
+  it("resolves a reply's canonical root from askedEarlier as well as recent replies", () => {
+    const earlier = said(3, { text: "Earlier ask in thread", threadRoot: ROOT.id });
+
+    const card: ManagerThreadView = {
+      ...CARD,
+      replies: [{ ...REPLY, agentId: MANAGER }],
+      askedEarlier: [{ ...earlier, agentId: MANAGER }],
+    };
+
+    expect(threadRootOf([card], MANAGER, REPLY.id)).toBe(ROOT.id);
+    expect(threadRootOf([card], MANAGER, earlier.id)).toBe(ROOT.id);
   });
 });

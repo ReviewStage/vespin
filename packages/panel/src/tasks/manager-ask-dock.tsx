@@ -78,7 +78,10 @@ export const ManagerAskDock = memo(function ManagerAskDock({
 
   if (current === undefined) return null;
 
-  const openCurrent = () => opener.onOpen({ agentId, root: current.root });
+  const openCurrent = () => {
+    if (opener.onOpenMessage !== undefined) opener.onOpenMessage(current.messageId);
+    else opener.onOpen({ agentId, root: current.root });
+  };
 
   const step = (delta: number) => {
     const next = openAsks[(pickedIndex + delta + openAsks.length) % openAsks.length];
