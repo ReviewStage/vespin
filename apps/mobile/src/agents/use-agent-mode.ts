@@ -1,8 +1,5 @@
-import {
-  AGENT_PERMISSION_MODE,
-  type AgentPermissionMode,
-} from "@repo/features/agent-approval-wire";
-import { modesOf } from "@repo/features/agent-runtime-modes";
+import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { agentModeSelection } from "@repo/features/agent-runtime-modes";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
 import { PERMISSION_MODE_HINT, PERMISSION_MODE_LABEL, PERMISSION_MODE_WORDS } from "@repo/settings";
@@ -44,11 +41,11 @@ export function useAgentMode(
   const [note, setNote] = useState<string | undefined>(undefined);
   const writes = useRef(0);
 
-  const modes = modesOf(agent?.runtime);
+  const selection = agentModeSelection(agent);
 
-  if (agent === undefined || modes.length < 2) return undefined;
+  if (selection === undefined) return undefined;
 
-  const mode = agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS;
+  const { mode, modes } = selection;
 
   return {
     mode,
