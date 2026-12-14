@@ -334,6 +334,37 @@ test("signing out forgets the pictures its drafts held", async () => {
   expect(back.draft().attachments).toEqual([]);
 });
 
+test("a draft sent before its pictures are read does not get them back", async () => {
+  keepsFiles();
+  draftHolder(DEAN, CHAT_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  draftHolder(DEAN, REPLY_PLACE).update((was) => ({
+    ...was,
+    text: "Like this [Picture 1] ",
+    attachments: [PICTURE],
+  }));
+  await settle();
+  closeWindow();
+  draftHolder(DEAN, REPLY_PLACE).update(() => EMPTY_DRAFT);
+
+  const sent = await reopenedWithFiles(DEAN);
+  expect(sent.draft().attachments).toEqual([]);
+});
+
+test("a draft's pictures follow it from the account's email to its id", async () => {
+  keepsFiles();
+  const byEmail = { email: DEAN.email };
+  draftHolder(byEmail, CHAT_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  draftHolder(byEmail, REPLY_PLACE).update((was) => ({
+    ...was,
+    text: "Like this [Picture 1] ",
+    attachments: [PICTURE],
+  }));
+  await settle();
+
+  const after = await reopenedWithFiles(DEAN);
+  expect(after.draft().attachments).toEqual([PICTURE]);
+});
+
 function signedIn(account: { readonly id: string; readonly email: string }): void {
   closeWindow();
 

@@ -11,14 +11,27 @@ const KEY_PATH = ["owner", "place"];
 
 const LATEST_KEY: readonly never[] = [];
 
-const keptEntrySchema = Schema.Struct({
+const storedEntrySchema = Schema.Struct({
   place: Schema.String,
-  files: agentAttachmentsSchema,
+  alone: Schema.Boolean,
+  files: Schema.Array(Schema.Unknown),
 });
 
-const decodeEntry = Schema.decodeUnknownOption(keptEntrySchema);
+const decodeEntry = Schema.decodeUnknownOption(storedEntrySchema);
 
-export type KeptDraftFiles = typeof keptEntrySchema.Type;
+const decodeFiles = Schema.decodeUnknownOption(agentAttachmentsSchema);
+
+export interface KeptDraftFiles {
+  readonly place: string;
+  readonly alone: boolean;
+  readonly files: readonly AgentAttachment[];
+}
+
+function keptOf(entry: typeof storedEntrySchema.Type): KeptDraftFiles {
+  const files = entry.files.flatMap((file) => Option.getOrElse(decodeFiles([file]), () => []));
+
+  return { place: entry.place, alone: entry.alone, files };
+}
 
 interface Browser {
   readonly databases: IDBFactory;
@@ -112,13 +125,14 @@ export function keepDraftFiles(
   owner: string,
   place: string,
   files: readonly AgentAttachment[],
+  alone: boolean,
 ): Promise<void> {
   return inTurn(() =>
     inFiles(
       "readwrite",
       (store) => {
         if (files.length === 0) store.delete([owner, place]);
-        else store.put({ owner, place, files });
+        else store.put({ owner, place, alone, files });
 
         return wrote;
       },
@@ -134,7 +148,8 @@ export function readDraftFiles(owner: string): Promise<readonly KeptDraftFiles[]
       (store, on) => {
         const request = store.getAll(ownerRange(on.keyRange, owner));
 
-        return () => request.result.flatMap((entry) => Option.toArray(decodeEntry(entry)));
+        return () =>
+          request.result.flatMap((entry) => Option.toArray(Option.map(decodeEntry(entry), keptOf)));
       },
       [],
     ),
@@ -147,6 +162,35 @@ export function forgetDraftFiles(owner: string): Promise<void> {
       "readwrite",
       (store, on) => {
         store.delete(ownerRange(on.keyRange, owner));
+
+        return wrote;
+      },
+      undefined,
+    ),
+  );
+}
+
+export function moveDraftFiles(from: string, to: string): Promise<void> {
+  return inTurn(() =>
+    inFiles(
+      "readwrite",
+      (store, on) => {
+        const theirs = store.getAll(ownerRange(on.keyRange, from));
+        const ours = store.getAll(ownerRange(on.keyRange, to));
+
+        ours.onsuccess = () => {
+          const standing = new Set(
+            ours.result
+              .flatMap((entry) => Option.toArray(decodeEntry(entry)))
+              .map((entry) => entry.place),
+          );
+
+          for (const entry of theirs.result.flatMap((each) => Option.toArray(decodeEntry(each)))) {
+            if (!standing.has(entry.place)) store.put({ ...entry, owner: to });
+          }
+
+          store.delete(ownerRange(on.keyRange, from));
+        };
 
         return wrote;
       },
