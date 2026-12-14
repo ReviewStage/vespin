@@ -10,7 +10,7 @@ import {
 } from "@repo/database/models/agent-session-sandboxes";
 import { dueSandboxReleaseTombstones } from "@repo/database/models/sandbox-release-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
-import { sessionClaimTable } from "@repo/database/schemas";
+import { sandboxReleaseTombstoneTable, sessionClaimTable } from "@repo/database/schemas";
 import { agentTable } from "@repo/database/schemas/agent";
 import { AGENT_SANDBOX_STATE } from "@repo/database/schemas/agent-sandbox";
 import { task } from "@repo/database/schemas/task";
@@ -590,6 +590,34 @@ it.layer(getTestDB())("a deleted agent's sandbox release", (it) => {
       );
 
       expect(pending.some((each) => each.instanceId === box)).toBe(true);
+    }),
+  );
+
+  it.effect("deletes every due sandbox one session left in a single sweep", () =>
+    Effect.gen(function* () {
+      const sandboxes = memorySandbox({
+        destroying: () => new Promise((resolve) => setImmediate(resolve)),
+      });
+
+      const sessionId = `wrun_${randomUUID()}`;
+      const boxes = Array.from({ length: 6 }, () => `box_${randomUUID()}`);
+
+      for (const name of boxes) sandboxes.stand({ name });
+
+      yield* Database.use((db) =>
+        db.insert(sandboxReleaseTombstoneTable).values(
+          boxes.map((instanceId) => ({
+            provider: MEMORY_PROVIDER,
+            instanceId,
+            sessionId,
+            dueAt: new Date(DELETED_AT - 1),
+          })),
+        ),
+      );
+
+      yield* released(sandboxes, DELETED_AT);
+
+      expect(boxes.filter((name) => sandboxes.state.sandboxes.has(name))).toEqual([]);
     }),
   );
 
