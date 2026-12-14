@@ -25,6 +25,7 @@ import {
   chatThreadLines,
   chatThreadLinesWithQuiet,
   chatThreadSummaryReplies,
+  chatWordsSent,
 } from "./manager-chat-ask.js";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -565,5 +566,34 @@ describe("pending thread replies in chatRowThreadReplies", () => {
       lastAt: 5_000,
       repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: ADA.userId, name: ADA.name }],
     });
+  });
+});
+
+describe("the words a thread box leaves at an ask", () => {
+  const answered: InboxItem = {
+    ...WITHDRAWN_ITEM,
+    status: INBOX_STATUS.OPEN,
+    thread: [
+      { ...ASK, ask: { type: INBOX_ASK.DECIDE, options: [], status: INBOX_ASK_STATUS.ANSWERED } },
+      { ...SAID, answers: ANSWERS },
+    ],
+  };
+
+  it("count as sent once the member sent those very words there", () => {
+    expect(chatWordsSent(answered, `${SAID.text}\n`)).toBe(true);
+    expect(chatWordsSent(inboxItemOfRow(inboxRowOf(answered)), SAID.text)).toBe(true);
+  });
+
+  it.each([
+    { said: "other words, though the ask was answered", words: "Also check the dark theme." },
+    { said: "nothing", words: "  " },
+  ])("stay unsent when they are $said", ({ words }) => {
+    expect(chatWordsSent(answered, words)).toBe(false);
+  });
+
+  it("stay unsent when only the agent said them", () => {
+    const item: InboxItem = { ...WITHDRAWN_ITEM, thread: [ASK] };
+
+    expect(chatWordsSent(item, ASK.text)).toBe(false);
   });
 });
