@@ -482,7 +482,7 @@ function historyActions(history: FileHistory): MenuAction[] {
   ];
 }
 
-export function FileViewBar({
+function FileViewBar({
   history,
   lead,
   menu,
