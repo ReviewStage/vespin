@@ -199,12 +199,14 @@ function InboxViews({
   last,
   open,
   onView,
+  onLater,
 }: {
   shown: readonly InboxView[];
   view: InboxHeadView;
   last: InboxView;
   open: boolean;
-  onView: (view: InboxHeadView) => void;
+  onView: (view: InboxView) => void;
+  onLater: (view: InboxHeadView) => void;
 }): React.JSX.Element {
   const later = view === INBOX_HEAD_VIEW.LATER;
   const current = later ? last : view;
@@ -214,20 +216,20 @@ function InboxViews({
       {shown.length > SEGMENTS_MOST ? (
         <ViewMenu shown={shown} view={current} open={open} onView={onView} />
       ) : (
-        <ChoiceBar<InboxHeadView>
+        <ChoiceBar<InboxView>
           label={INBOX_VIEW_WORDS.LABEL}
           items={shown.map((each) => ({
             value: each,
             label: INBOX_VIEW_WORDS[each],
             icon: INBOX_VIEW_GLYPH[each],
           }))}
-          value={later ? undefined : view}
+          value={later ? undefined : current}
           look={CHOICE_BAR_LOOK.SEGMENTED}
           size={CHOICE_BAR_SIZE.COMPACT}
           onChange={onView}
         />
       )}
-      <LaterButton on={later} onPress={() => onView(later ? last : INBOX_HEAD_VIEW.LATER)} />
+      <LaterButton on={later} onPress={() => onLater(later ? last : INBOX_HEAD_VIEW.LATER)} />
     </>
   );
 }
@@ -381,10 +383,9 @@ const DrawnInbox = memo(function DrawnInbox({
   if (view !== INBOX_HEAD_VIEW.LATER && view !== lastView) setLastView(view);
 
   const chooseView = useCallback(
-    (next: InboxHeadView) => {
+    (next: InboxView) => {
       setView(next);
-
-      if (next !== INBOX_HEAD_VIEW.LATER) keepView(next);
+      keepView(next);
     },
     [keepView],
   );
@@ -518,6 +519,7 @@ const DrawnInbox = memo(function DrawnInbox({
       last={lastView}
       open={tasks.shown}
       onView={chooseView}
+      onLater={setView}
     />
   );
 
