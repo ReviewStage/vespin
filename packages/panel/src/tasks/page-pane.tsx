@@ -481,31 +481,6 @@ function PageFrame({
   );
 }
 
-function VersionStep({
-  label,
-  to,
-  icon,
-  onStep,
-}: {
-  label: string;
-  to: number | undefined;
-  icon: React.JSX.Element;
-  onStep: (version: number) => void;
-}): React.JSX.Element {
-  return (
-    <Tooltip label={label}>
-      <IconButton
-        icon={icon}
-        label={label}
-        disabled={to === undefined}
-        onClick={() => {
-          if (to !== undefined) onStep(to);
-        }}
-      />
-    </Tooltip>
-  );
-}
-
 function sourceRead(source: UseQueryResult<TasksPageSourceAnswer>): SourceRead {
   if (source.isPending || (source.isFetching && !source.isSuccess)) return SOURCE_READING;
 
@@ -968,30 +943,6 @@ function PagePaneBody({
 
   const tools = (
     <>
-      {page.version > 1 ? (
-        <div className="page-view-versions mr-page-versions-end flex flex-none items-center">
-          <VersionStep
-            label="Earlier version"
-            to={version > 1 ? version - 1 : undefined}
-            icon={<ChevronLeftIcon aria-hidden="true" />}
-            onStep={step}
-          />
-          <span className="px-ui-2 text-body whitespace-nowrap text-muted-foreground tabular-nums">
-            <span className="page-view-version-words">
-              Version {version} of {page.version}
-            </span>
-            <span className="page-view-version-count">
-              {version}/{page.version}
-            </span>
-          </span>
-          <VersionStep
-            label="Later version"
-            to={version < page.version ? version + 1 : undefined}
-            icon={<ChevronRightIcon aria-hidden="true" />}
-            onStep={step}
-          />
-        </div>
-      ) : null}
       {showingSource || pageZoom.zoom === PAGE_ZOOM_ACTUAL ? null : (
         <Tooltip label="Actual size">
           <Button

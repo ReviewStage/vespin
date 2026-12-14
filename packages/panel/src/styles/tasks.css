@@ -278,26 +278,6 @@
   }
 }
 
-.page-view-version-count {
-  display: none;
-}
-
-@container side-panel (width < 520px) {
-  .page-view-version-words {
-    display: none;
-  }
-
-  .page-view-version-count {
-    display: inline;
-  }
-}
-
-@container side-panel (width < 320px) {
-  .page-view-versions {
-    display: none;
-  }
-}
-
 .page-comments-column {
   position: relative;
   display: flex;
