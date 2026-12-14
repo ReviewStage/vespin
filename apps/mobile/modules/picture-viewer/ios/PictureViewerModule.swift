@@ -83,7 +83,11 @@ private let captionMostWidth: CGFloat = 560
 
 private let scrubberHeight: CGFloat = 48
 
+private let scrubberCompactHeight: CGFloat = 40
+
 private let scrubberThumbHeight: CGFloat = 36
+
+private let scrubberVerticalPadding: CGFloat = 4
 
 private let scrubberInactiveWidth: CGFloat = 26
 
@@ -121,13 +125,15 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   private let tap = UITapGestureRecognizer()
   private let doubleTap = UITapGestureRecognizer()
   private var selectedAtTouch = false
+  private var chromeHidden: Bool
   private let onTap: () -> Void
   private let onDecoded: ((UIImage) -> Void)?
   private let hasFullImage: Bool
 
-  init(entry: PictureEntry, index: Int, initial: UIImage? = nil, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
+  init(entry: PictureEntry, index: Int, initial: UIImage? = nil, chromeHidden: Bool = false, onTap: @escaping () -> Void, onDecoded: ((UIImage) -> Void)? = nil) {
     self.entry = entry
     self.index = index
+    self.chromeHidden = chromeHidden
     self.onTap = onTap
     self.onDecoded = onDecoded
     self.hasFullImage = initial != nil
@@ -148,6 +154,11 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   }
 
   func hidePicture(_ hidden: Bool) { imageView.isHidden = hidden }
+
+  func setChromeHidden(_ hidden: Bool) {
+    chromeHidden = hidden
+    liveText.isSupplementaryInterfaceHidden = hidden
+  }
 
   func carry(_ transform: CGAffineTransform) { scroll.transform = transform }
 
@@ -246,6 +257,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
       guard analysis.hasResults(for: .text) else { return }
       liveText.analysis = analysis
       liveText.preferredInteractionTypes = .automatic
+      liveText.isSupplementaryInterfaceHidden = chromeHidden
       imageView.isUserInteractionEnabled = true
       imageView.addInteraction(liveText)
     } catch {
@@ -266,6 +278,7 @@ final class PicturePage: UIViewController, UIScrollViewDelegate, UIGestureRecogn
   }
 
   func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    if touch.view is UIControl { return false }
     if gesture === tap { selectedAtTouch = liveText.hasActiveTextSelection }
     return true
   }
@@ -309,7 +322,8 @@ private final class ScrubberCell: UICollectionViewCell {
   override func layoutSubviews() {
     super.layoutSubviews()
     let horizontal = active ? scrubberActiveInset : scrubberInactiveInset
-    let vertical = max(0, (contentView.bounds.height - scrubberThumbHeight) / 2)
+    let thumbHeight = min(scrubberThumbHeight, max(0, contentView.bounds.height - scrubberVerticalPadding * 2))
+    let vertical = max(0, (contentView.bounds.height - thumbHeight) / 2)
     thumbView.frame = contentView.bounds.insetBy(dx: horizontal, dy: vertical)
   }
 
@@ -346,7 +360,7 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
   private var generations: [Int: Int] = [:]
   private var selectedIndex: Int
   private var suppressScrollSelection = false
-  private var lastInsetWidth: CGFloat = 0
+  private var lastLayoutSize: CGSize = .zero
 
   init(entries: [PictureEntry], index: Int, onSelect: @escaping (Int) -> Void) {
     self.entries = entries
@@ -394,14 +408,21 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    let width = bounds.width
-    guard width > 0, width != lastInsetWidth else { return }
-    lastInsetWidth = width
-    let inset = max(0, (width - scrubberActiveWidth) / 2)
-    suppressScrollSelection = true
-    collection.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
-    collection.contentOffset = CGPoint(x: targetOffsetX(for: selectedIndex), y: 0)
-    suppressScrollSelection = false
+    let size = bounds.size
+    guard size.width > 0, size.height > 0, size != lastLayoutSize else { return }
+    let widthChanged = size.width != lastLayoutSize.width
+    let heightChanged = size.height != lastLayoutSize.height
+    lastLayoutSize = size
+    if heightChanged {
+      layout.invalidateLayout()
+    }
+    if widthChanged {
+      let inset = max(0, (size.width - scrubberActiveWidth) / 2)
+      suppressScrollSelection = true
+      collection.contentInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+      collection.contentOffset = CGPoint(x: targetOffsetX(for: selectedIndex), y: 0)
+      suppressScrollSelection = false
+    }
   }
 
   func select(_ index: Int, animated: Bool, notify: Bool) {
@@ -524,7 +545,8 @@ private final class PictureScrubber: UIView, UICollectionViewDataSource, UIColle
 
   func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
     let width = indexPath.item == selectedIndex ? scrubberActiveWidth : scrubberInactiveWidth
-    return CGSize(width: width, height: scrubberHeight)
+    let height = collectionView.bounds.height > 0 ? collectionView.bounds.height : scrubberHeight
+    return CGSize(width: width, height: height)
   }
 
   func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -567,6 +589,8 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private let captionBox = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
   private let captionLabel = UILabel()
   private var scrubber: PictureScrubber?
+  private var scrubberHeightConstraint: NSLayoutConstraint?
+  private var shareItem: UIBarButtonItem?
   private let decoded = NSCache<NSNumber, UIImage>()
   var zoom: PictureZoom?
 
@@ -588,6 +612,12 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   override var prefersStatusBarHidden: Bool { barsHidden }
 
+  override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+
+  override var prefersHomeIndicatorAutoHidden: Bool { barsHidden }
+
+  private var isCompactVertical: Bool { traitCollection.verticalSizeClass == .compact }
+
   var image: UIImage? { shown?.image }
 
   func pictureFrame(in space: UIView) -> CGRect? { shown?.pictureFrame(in: space) }
@@ -599,9 +629,11 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private func showDrag(_ progress: CGFloat) {
     let left = max(0, 1 - progress * 2)
     view.backgroundColor = ground.withAlphaComponent(left)
-    navigationController?.navigationBar.alpha = left
-    navigationController?.toolbar.alpha = left
     if !barsHidden {
+      navigationController?.navigationBar.alpha = left
+      if !isCompactVertical {
+        navigationController?.toolbar.alpha = left
+      }
       captionBox.alpha = left
       scrubber?.alpha = left
     }
@@ -609,6 +641,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    extendedLayoutIncludesOpaqueBars = true
     view.backgroundColor = .systemBackground
 
     drag.addTarget(self, action: #selector(dragged(_:)))
@@ -626,10 +659,35 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       primaryAction: UIAction { [weak self] _ in self?.share() }
     )
     share.accessibilityIdentifier = "picture-viewer-share"
-    toolbarItems = [share, UIBarButtonItem(systemItem: .flexibleSpace)]
+    shareItem = share
 
     placeScrubber()
     placeCaption()
+    registerForTraitChanges([UITraitVerticalSizeClass.self]) { (self: Self, _: UITraitCollection) in
+      self.updateChromeLayout()
+    }
+    updateChromeLayout()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    updateChromeLayout()
+  }
+
+  private func updateChromeLayout() {
+    let compact = isCompactVertical
+    if let shareItem {
+      navigationItem.rightBarButtonItem = compact ? shareItem : nil
+      toolbarItems = compact ? nil : [shareItem, UIBarButtonItem(systemItem: .flexibleSpace)]
+    }
+    scrubberHeightConstraint?.constant = compact ? scrubberCompactHeight : scrubberHeight
+    if let stack = navigationController {
+      let hideToolbar = barsHidden || compact
+      stack.setToolbarHidden(hideToolbar, animated: false)
+      stack.toolbar.alpha = hideToolbar ? 0 : 1
+      stack.setNavigationBarHidden(barsHidden, animated: false)
+      stack.navigationBar.alpha = barsHidden ? 0 : 1
+    }
   }
 
   private func placeScrubber() {
@@ -639,11 +697,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     }
     bar.translatesAutoresizingMaskIntoConstraints = false
     view.addSubview(bar)
+    let height = bar.heightAnchor.constraint(equalToConstant: isCompactVertical ? scrubberCompactHeight : scrubberHeight)
+    scrubberHeightConstraint = height
     NSLayoutConstraint.activate([
       bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
       bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
-      bar.heightAnchor.constraint(equalToConstant: scrubberHeight),
+      height,
     ])
     scrubber = bar
   }
@@ -694,6 +754,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
       entry: entries[index],
       index: index,
       initial: decoded.object(forKey: NSNumber(value: index)),
+      chromeHidden: barsHidden,
       onTap: { [weak self] in self?.toggleBars() },
       onDecoded: { [weak self] image in self?.rememberDecoded(image, at: index) }
     )
@@ -746,12 +807,18 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     barsHidden.toggle()
     guard let stack = navigationController else { return }
     let hiding = barsHidden
+    let compact = isCompactVertical
     let captioned = shown?.entry.caption != nil
+    shown?.setChromeHidden(hiding)
     if !hiding {
       stack.navigationBar.alpha = 0
-      stack.toolbar.alpha = 0
       stack.setNavigationBarHidden(false, animated: false)
-      stack.setToolbarHidden(false, animated: false)
+      if !compact {
+        stack.toolbar.alpha = 0
+        stack.setToolbarHidden(false, animated: false)
+      } else {
+        stack.setToolbarHidden(true, animated: false)
+      }
       captionBox.alpha = 0
       captionBox.isHidden = !captioned
       scrubber?.alpha = 0
@@ -760,11 +827,16 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     }
     UIView.animate(withDuration: barFadeSeconds, animations: {
       stack.navigationBar.alpha = hiding ? 0 : 1
-      stack.toolbar.alpha = hiding ? 0 : 1
+      if !compact {
+        stack.toolbar.alpha = hiding ? 0 : 1
+      }
       self.captionBox.alpha = hiding ? 0 : 1
       self.scrubber?.alpha = hiding ? 0 : 1
       self.view.backgroundColor = self.ground
       self.setNeedsStatusBarAppearanceUpdate()
+      stack.setNeedsStatusBarAppearanceUpdate()
+      self.setNeedsUpdateOfHomeIndicatorAutoHidden()
+      stack.setNeedsUpdateOfHomeIndicatorAutoHidden()
     }, completion: { _ in
       guard hiding, self.barsHidden else { return }
       stack.setNavigationBarHidden(true, animated: false)
@@ -811,7 +883,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     guard let page = shown else { return }
     let item: Any = page.entry.source.isFileURL ? page.entry.source : (page.image as Any)
     let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
-    sheet.popoverPresentationController?.barButtonItem = toolbarItems?.first
+    sheet.popoverPresentationController?.barButtonItem = shareItem
     present(sheet, animated: true)
   }
 }
@@ -917,7 +989,7 @@ public final class PictureViewerModule: Module {
 
       let viewer = PictureViewerController(entries: entries, index: index)
       let stack = UINavigationController(rootViewController: viewer)
-      stack.setToolbarHidden(false, animated: false)
+      stack.setToolbarHidden(window.traitCollection.verticalSizeClass == .compact, animated: false)
       stack.modalPresentationStyle = .overFullScreen
       stack.modalPresentationCapturesStatusBarAppearance = true
       stack.view.backgroundColor = .clear

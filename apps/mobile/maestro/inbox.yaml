@@ -65,6 +65,21 @@ env:
 - waitForAnimationToEnd
 - takeScreenshot: inbox-picture-scrubbed
 - tapOn:
+    id: "picture-viewer-image"
+- waitForAnimationToEnd
+- assertNotVisible:
+    id: "picture-viewer-close"
+- assertNotVisible:
+    id: "picture-viewer-scrubber"
+- takeScreenshot: inbox-picture-chrome-hidden
+- tapOn:
+    id: "picture-viewer-image"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "picture-viewer-close"
+- assertVisible:
+    id: "picture-viewer-scrubber"
+- tapOn:
     id: "picture-viewer-close"
 - scrollUntilVisible:
     element: "invite-flow.webm.*"
