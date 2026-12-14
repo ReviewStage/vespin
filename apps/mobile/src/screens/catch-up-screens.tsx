@@ -55,6 +55,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
+  type ComponentProps,
+  memo,
   type RefObject,
   useCallback,
   useEffect,
@@ -381,7 +383,7 @@ function DeckThreadCard({
   );
 }
 
-function DeckCard({
+const DeckCard = memo(function DeckCard({
   id,
   front,
   typing,
@@ -405,19 +407,28 @@ function DeckCard({
       doors={doors}
     />
   );
+});
+
+function FocusedCatchUpDeck(props: Omit<ComponentProps<typeof CatchUpDeck>, "active">) {
+  return <CatchUpDeck {...props} active={useIsFocused()} />;
 }
 
 function useCatchUpRun(startId: string | undefined) {
   const { entries, landed, read } = useInboxNeedsYou();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
-  const [run, setHeld] = useState<CatchUpRun | undefined>(undefined);
 
   const whole = landed && read.retryThreads === undefined;
 
   const stillAsks = useMemo(
     () => (whole ? new Set(catchUpAsks(entries, readerId, now)) : undefined),
     [whole, entries, readerId, now],
+  );
+
+  const [run, setHeld] = useState<CatchUpRun | undefined>(() =>
+    stillAsks !== undefined && (startId === undefined || stillAsks.has(startId))
+      ? catchUpRun([...stillAsks], startId)
+      : undefined,
   );
 
   const missingStart =
@@ -457,7 +468,6 @@ function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
 
 export function CatchUpScreen() {
   const router = useRouter();
-  const active = useIsFocused();
   const onOwnTab = useOnOwnTab();
   const later = useLater();
   const { item: startId } = useLocalSearchParams<{ item?: string }>();
@@ -617,8 +627,7 @@ export function CatchUpScreen() {
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      <CatchUpDeck
-        active={active}
+      <FocusedCatchUpDeck
         barRoom={barRoom}
         onKeyboardChange={setKeyboardUp}
         end={
@@ -635,11 +644,16 @@ export function CatchUpScreen() {
         {[...run.order].reverse().map((id) => (
           <CatchUpSlot key={id} front={id === deck.front}>
             {mounted.has(id) ? (
-              <DeckCard id={id} front={id === deck.front} typing={typing} doors={doors} />
+              <DeckCard
+                id={id}
+                front={id === deck.front}
+                typing={id === deck.front && typing}
+                doors={doors}
+              />
             ) : null}
           </CatchUpSlot>
         ))}
-      </CatchUpDeck>
+      </FocusedCatchUpDeck>
     </>
   );
 }
