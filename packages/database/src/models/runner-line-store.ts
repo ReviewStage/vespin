@@ -457,7 +457,7 @@ export const RUNNER_RETIRE_HOLD = {
   LINE_WAITING: "line waiting",
 } as const;
 
-export type RunnerRetireHold = (typeof RUNNER_RETIRE_HOLD)[keyof typeof RUNNER_RETIRE_HOLD];
+type RunnerRetireHold = (typeof RUNNER_RETIRE_HOLD)[keyof typeof RUNNER_RETIRE_HOLD];
 
 export type RunnerRetirement =
   | { readonly retired: true; readonly bearer: string | null }
