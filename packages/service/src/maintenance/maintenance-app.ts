@@ -14,8 +14,6 @@ import type { GitHubApp } from "../github/github-app.js";
 import { effectPassthrough, hostedNotFoundRoute } from "../http/http-effect.js";
 import { type CronMonitor, sentryCronCheckIns } from "../observability/sentry.js";
 import { ANY_METHOD, type WebRoutes } from "../route.js";
-import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
-import { BlobStore } from "../storage/blob-store.js";
 import { nudgeQuietTasks } from "../tasks/quiet-task-nudges.js";
 import { type LateCatches, lateAmong } from "./late-catch.js";
 import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
@@ -50,7 +48,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
 > {
   const environment = yield* HostedEnvironment;
   const http = yield* HttpClient.HttpClient;
-  const blobs = yield* BlobStore;
 
   return yield* handleMaintenanceSweep({
     request,
@@ -69,8 +66,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
       ),
     stopIdleHostSandboxes,
     pruneSandboxRecords: pruneSandboxNamespaceRecords,
-    purgeAttachmentBlobs: (_now, late) =>
-      Effect.provideService(purgeAttachmentBlobs(late), BlobStore, blobs),
     nudgeQuietTasks: (now, late) =>
       Effect.provideService(nudgeQuietTasks(now, late), HttpClient.HttpClient, http),
   });
