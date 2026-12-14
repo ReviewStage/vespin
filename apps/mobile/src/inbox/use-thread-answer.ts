@@ -265,6 +265,10 @@ function keepInboxFiles(): void {
   }
 }
 
+export function inboxDraftFiles(itemId: string): readonly AgentAttachment[] {
+  return threads.get(itemId)?.read().draft.attachments ?? [];
+}
+
 export function restoreKeptInboxFiles(
   place: InboxDraftPlace,
   files: readonly AgentAttachment[],

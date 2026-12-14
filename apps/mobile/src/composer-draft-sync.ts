@@ -7,7 +7,7 @@ import type { ComposerDraftRow } from "@repo/features/composer-draft-wire";
 
 type RemoteHandlers = Pick<
   ComposerDraftSyncCallbacks,
-  "onApplyAgent" | "onClearAgent" | "onApplyInbox" | "onClearInbox"
+  "onApplyAgent" | "onClearAgent" | "onApplyInbox" | "onClearInbox" | "localFiles"
 >;
 
 let handlers: RemoteHandlers = {
@@ -33,4 +33,5 @@ export const composerDraftSync = createComposerDraftSync({
   onApplyInbox: (itemId: string, row: ComposerDraftRow, files: readonly AgentAttachment[]) =>
     handlers.onApplyInbox(itemId, row, files),
   onClearInbox: (itemId: string) => handlers.onClearInbox(itemId),
+  localFiles: (place: ComposerDraftRow["place"]) => handlers.localFiles?.(place) ?? [],
 });

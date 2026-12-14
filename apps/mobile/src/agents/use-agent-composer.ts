@@ -331,7 +331,17 @@ export function useAgentComposer(
           setWords(remoteWords);
 
           if (remotePictures !== undefined) replacePictures(remotePictures);
+
+          return;
         }
+
+        const laid = <Stash extends EditStash | Rewriting>(stash: Stash | undefined) =>
+          stash === undefined
+            ? stash
+            : { ...stash, words: remoteWords, pictures: remotePictures ?? stash.pictures };
+
+        setEditing(laid);
+        setRewriting(laid);
       }),
     [agentId, draftAs],
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentAttachment } from "./agent-wire.js";
+import { type AgentAttachment, base64Bytes } from "./agent-wire.js";
 import {
   COMPOSER_DRAFT_DEBOUNCE_MS,
   COMPOSER_DRAFT_PUT_REFUSAL,
@@ -223,6 +223,178 @@ describe("createComposerDraftSync", () => {
     await settle();
 
     expect(applied).toEqual([[PICTURE], [PICTURE, fromPhone]]);
+  });
+
+  it("after a relaunch, keeps the phone's own pictures, uploads unsynced ones, and retries a failed read", async () => {
+    const clock = makeFakeClock(1_000);
+    const applied: Array<readonly AgentAttachment[]> = [];
+    const puts: ComposerDraftPutParams[] = [];
+    const reads: string[] = [];
+    const saved: AgentAttachment = { ...PICTURE };
+    const unsynced: AgentAttachment = { ...PICTURE, name: "Picture 3", data: "bmV3" };
+    const fromOther: AgentAttachment = { ...PICTURE, name: "Picture 2", data: "b3RoZXI=" };
+    let readable = false;
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: (_agentId, _thread, _text, files) => applied.push(files),
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+      localFiles: () => [saved, unsynced],
+    });
+
+    sync.setTransport({
+      put: async (params) => {
+        puts.push(params);
+
+        return {
+          updatedAt: params.updatedAt,
+          files: (params.files ?? []).map((file) => ({
+            id: "id" in file ? file.id : "file-3",
+            name: "Picture",
+            mediaType: "image/png",
+            byteCount: 3,
+          })),
+        };
+      },
+      remove: async () => undefined,
+      file: async ({ fileId }) => {
+        reads.push(fileId);
+
+        return readable ? fromOther : undefined;
+      },
+    });
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const savedFile = {
+      id: "file-1",
+      name: "Picture 1",
+      mediaType: "image/png",
+      byteCount: base64Bytes(PICTURE.data),
+    };
+
+    const otherFile = { id: "file-2", name: "Picture 2", mediaType: "image/png", byteCount: 5 };
+
+    sync.reconcile([
+      rowOf({
+        place: AGENT_PLACE,
+        placeKey: composerDraftPlaceKey(AGENT_PLACE),
+        text: "Like [Picture 1] [Picture 2]",
+        files: [savedFile, otherFile],
+        updatedAt: 900,
+      }),
+    ]);
+    await settle();
+
+    expect(applied).toEqual([[saved, unsynced]]);
+    expect(reads).toEqual(["file-2"]);
+
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+
+    expect(puts.map((put) => put.files)).toEqual([[{ id: "file-1" }, unsynced, { id: "file-2" }]]);
+
+    readable = true;
+
+    sync.reconcile([
+      rowOf({
+        place: AGENT_PLACE,
+        placeKey: composerDraftPlaceKey(AGENT_PLACE),
+        text: puts[0]?.text ?? "",
+        files: [
+          savedFile,
+          { id: "file-3", name: "Picture 3", mediaType: "image/png", byteCount: 2 },
+          otherFile,
+        ],
+        updatedAt: puts[0]?.updatedAt ?? 0,
+      }),
+    ]);
+    await settle();
+
+    expect(reads).toEqual(["file-2", "file-2"]);
+    expect(applied.at(-1)).toEqual([saved, unsynced, fromOther]);
+  });
+
+  it("keeps another device's unread pictures through a refused put and an erased text", async () => {
+    const clock = makeFakeClock(1_000);
+    const puts: ComposerDraftPutParams[] = [];
+    const removes: ComposerDraftRemoveParams[] = [];
+    const stored = new Set(["kept-a"]);
+    const mine: AgentAttachment = { ...PICTURE };
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: () => undefined,
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async (params) => {
+        puts.push(params);
+
+        if (params.files?.some((file) => "id" in file && !stored.has(file.id)) === true) {
+          return COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE;
+        }
+
+        return {
+          updatedAt: params.updatedAt,
+          files: (params.files ?? []).map((file) => {
+            const id = "id" in file ? file.id : "file-1";
+            stored.add(id);
+
+            return { id, name: "Picture", mediaType: "image/png", byteCount: 8 };
+          }),
+        };
+      },
+      remove: async (params) => {
+        removes.push(params);
+      },
+      file: () => new Promise(() => undefined),
+    });
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Mine [Picture 1]", [mine]);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+
+    sync.reconcile([
+      rowOf({
+        place: AGENT_PLACE,
+        placeKey: composerDraftPlaceKey(AGENT_PLACE),
+        text: "Mine [Picture 1] [Picture 2]",
+        files: [
+          { id: "file-1", name: "Picture 1", mediaType: "image/png", byteCount: 8 },
+          { id: "kept-a", name: "Picture 2", mediaType: "image/png", byteCount: 5 },
+        ],
+        updatedAt: clock.now() + 10_000,
+      }),
+    ]);
+
+    stored.delete("file-1");
+    clock.advance(20_000);
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Edited [Picture 1] [Picture 2]", [mine]);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+    await settle();
+
+    expect(puts.slice(1).map((put) => put.files)).toEqual([
+      [{ id: "file-1" }, { id: "kept-a" }],
+      [mine, { id: "kept-a" }],
+    ]);
+
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "", []);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+
+    expect(removes).toEqual([]);
+    expect(puts.at(-1)?.files).toEqual([{ id: "kept-a" }]);
   });
 
   it("applies newer remote drafts and ignores stale remote rows", () => {
