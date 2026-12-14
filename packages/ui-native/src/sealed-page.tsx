@@ -330,6 +330,7 @@ function SealedPageAt({
         allowFileAccess={false}
         allowsInlineMediaPlayback
         setSupportMultipleWindows={false}
+        decelerationRate="normal"
         contentInsetAdjustmentBehavior="automatic"
         style={[styles.page, { backgroundColor: colors.GROUND }]}
         accessibilityLabel={title}
