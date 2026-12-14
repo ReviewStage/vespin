@@ -89,6 +89,7 @@ test("steps back from the end of the pass to the last card", () => {
 
 function drag(target: Element, dx: number): void {
   const pointer = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0 };
+
   const at = (type: string, x: number) =>
     new PointerEvent(type, { ...pointer, pointerType: "touch", clientX: x, clientY: 100 });
 
@@ -103,6 +104,7 @@ function drag(target: Element, dx: number): void {
 test("dragging the card either way does nothing; only its buttons act", () => {
   vi.useFakeTimers();
   const { ran, frame } = mounted({ done: 2, skipped: 3 });
+
   const card = [...frame.querySelectorAll("*")].findLast(
     (each) => each.textContent === "All caught up",
   );
