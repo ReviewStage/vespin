@@ -14,8 +14,14 @@ const HOLDER_ID = /^[A-Za-z0-9_-]{1,200}$/u;
 
 const MAX_ADDRESS_CHARS = 1_024;
 
-export const INBOX_PICTURE_IN_WORDS =
-  /(?<!\\)!\[((?:\\.|[^[\]\\\n]){0,1000})\]\([ \t]*(<[^<>\n]{1,1024}>|[^\s()<>]{1,1024})/gu;
+const ALT_CHAR = String.raw`\\.|[^[\]\\\n]`;
+
+const ALT_BRACKETS = String.raw`\[(?:${ALT_CHAR}|\[(?:${ALT_CHAR}){0,1000}\]){0,1000}\]`;
+
+export const INBOX_PICTURE_IN_WORDS = new RegExp(
+  String.raw`(?<!\\)!\[((?:${ALT_CHAR}|${ALT_BRACKETS}){0,1000})\]\([ \t]*(<[^<>\n]{1,1024}>|[^\s()<>]{1,1024})`,
+  "gu",
+);
 
 const SCHEMED = /^[A-Za-z][A-Za-z0-9+.-]*:/u;
 
