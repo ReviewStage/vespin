@@ -52,6 +52,7 @@ import {
   slackOpenInBlock,
 } from "./slack-markdown.js";
 import { withSlackMentions } from "./slack-message-tool.js";
+import { slackPageFilesOf } from "./slack-page-files.js";
 import type { SlackSender } from "./slack-sender.js";
 
 const NOTIFICATION_CHARS = 2_500;
@@ -408,7 +409,12 @@ export function postChatReplyToSlack(
 
     const shown = postedOf(
       author,
-      "manager" in author && author.pictures !== undefined ? yield* author.pictures : [],
+      "manager" in author
+        ? [
+            ...(author.pictures === undefined ? [] : yield* author.pictures),
+            ...(yield* slackPageFilesOf(manager.userId, organizationId, text)),
+          ]
+        : [],
     );
 
     if (text.trim() === "" && !answers && uploadsOf(mirroredAttachments(shown)).length === 0) {
