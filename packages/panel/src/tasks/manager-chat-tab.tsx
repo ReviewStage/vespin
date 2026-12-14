@@ -1546,7 +1546,13 @@ function ManagerChatTabBody({
   const phone = usePhoneRoom();
 
   const headed = useRef(new Set<string>());
-  const fresh = chiefChatFresh(view.messages, chatBox.sending.length);
+  const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
+
+  const fresh = chiefChatFresh(
+    view.messages,
+    chatBox.sending.filter((message) => message.refused === undefined).length,
+    readerThreads?.filter((thread) => thread.agentId === agent.id).length,
+  );
 
   const rows = useMemo(
     () =>
@@ -1572,8 +1578,6 @@ function ManagerChatTabBody({
   const asks = useTurnAsks(approvals.asks, standing.working);
 
   const asked = useMessageAsked(agent.id);
-
-  const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
 
   const sought = asked?.messageId;
 

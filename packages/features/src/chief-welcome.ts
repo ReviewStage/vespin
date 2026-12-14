@@ -29,20 +29,25 @@ export const CHIEF_STARTERS: readonly ChiefStarter[] = [
 
 export function chiefChatFresh(
   messages: readonly { readonly message: { readonly authorKind: ManagerChatAuthor } }[],
-  sending: number,
+  pending: number,
+  threads: number | undefined,
 ): boolean {
   return (
-    sending === 0 &&
+    pending === 0 &&
+    threads === 0 &&
     messages.every((line) => line.message.authorKind !== MANAGER_CHAT_AUTHOR.PERSON)
   );
 }
 
+function withoutStarter(written: string): string {
+  const end = written.trimEnd();
+  const ending = CHIEF_STARTERS.find((each) => end.endsWith(each.words.trim()));
+
+  return ending === undefined ? end : withoutStarter(end.slice(0, -ending.words.trim().length));
+}
+
 export function starterDraft(written: string, starter: ChiefStarter): string {
-  const kept = written.trim();
+  const kept = withoutStarter(written);
 
-  if (kept === "" || CHIEF_STARTERS.some((each) => each.words.trim() === kept)) {
-    return starter.words;
-  }
-
-  return `${kept}\n\n${starter.words}`;
+  return kept.trim() === "" ? starter.words : `${kept}\n\n${starter.words}`;
 }
