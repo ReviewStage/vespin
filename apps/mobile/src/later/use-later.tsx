@@ -130,12 +130,6 @@ function useAccountLater() {
   return useHeld(useCallback(accountLater(accountId ?? ""), [accountId]));
 }
 
-export function useLaterRows(): readonly LaterShownRow[] | undefined {
-  const all = heldValue(useAccountLater());
-
-  return useMemo(() => all?.filter(knownRow), [all]);
-}
-
 export function useLater(): Later {
   const acts = useHostActs();
   const write = useWrite();

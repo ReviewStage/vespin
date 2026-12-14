@@ -266,7 +266,3 @@ function useAgentListStore(): HeldValue<DmsShown> {
 export function useDms(): DmsShown {
   return useHeldValue(useAgentListStore());
 }
-
-export function useDmsBadge(): number {
-  return useHeldValue(useAgentListStore(), (dms) => dms.unreadCount);
-}

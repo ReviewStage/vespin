@@ -1,6 +1,5 @@
 import type { ListedAgent } from "./agent-wire.js";
 import type { AutomationSummary } from "./automation-wire.js";
-import type { LaterStanding } from "./later-model.js";
 import { inPinOrder, type PinPlace } from "./pin-order.js";
 import { agentLastMovedAt } from "./task-agents-model.js";
 import { type DrawnTaskRow, TASK_ORDER, taskTime } from "./task-list-model.js";
@@ -52,7 +51,6 @@ export interface HomeGroups<Agent> {
 
 export const HOME_TILE = {
   CATCH_UP: "catch-up",
-  LATER: "later",
   DRAFTS: "drafts",
   AUTOMATIONS: "automations",
   TASKS: "tasks",
@@ -260,19 +258,14 @@ export function homePinnedGroup<Agent>(home: HomeGroups<Agent>): TaskTreeGroup |
 
 export function homeTiles(input: {
   readonly catchUp?: number;
-  readonly later: readonly LaterStanding[] | undefined;
   readonly drafts?: number | undefined;
   readonly automations: readonly Pick<AutomationSummary, "id">[] | undefined;
   readonly tasks?: number | undefined;
 }): readonly HomeTile[] {
-  const { catchUp = 0, later, drafts, automations, tasks } = input;
+  const { catchUp = 0, drafts, automations, tasks } = input;
 
   return [
     ...(catchUp > 0 ? [{ kind: HOME_TILE.CATCH_UP, count: catchUp }] : []),
-    {
-      kind: HOME_TILE.LATER,
-      count: later?.filter((item) => item.completedAt === null).length,
-    },
     ...(drafts === undefined
       ? []
       : [{ kind: HOME_TILE.DRAFTS, count: drafts > 0 ? drafts : undefined }]),

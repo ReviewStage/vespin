@@ -14,7 +14,6 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
-import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
 import { useInboxTabBadge } from "../../../inbox/use-inbox-feed.js";
@@ -91,7 +90,6 @@ function AppTabs() {
   const inboxShown = useInboxShown();
   const [inboxBadge] = useState(() => heldValue(0));
   const waiting = useHeldValue(inboxBadge);
-  const unreadAgents = useDmsBadge();
   const pathname = usePathname();
   const shownAgent = iosRouteAgent(pathname);
   const calling = useStandingCallCard(shownAgent) !== undefined;
@@ -117,9 +115,6 @@ function AppTabs() {
         >
           <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
           <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
-          {unreadAgents === 0 ? null : (
-            <NativeTabs.Trigger.Badge>{String(unreadAgents)}</NativeTabs.Trigger.Badge>
-          )}
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(inbox)"

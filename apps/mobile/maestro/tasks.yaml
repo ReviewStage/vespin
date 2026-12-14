@@ -149,7 +149,7 @@ env:
                 times: 20
                 while:
                   notVisible:
-                    id: "home-tile-later"
+                    id: "home-tile-automations"
                 commands:
                   - swipe:
                       start: "50%, 40%"
