@@ -54,7 +54,8 @@ export interface FakeAgyScript {
   readonly images?: boolean;
   readonly lists?: boolean;
   readonly listsAfter?: Duration.Input;
-  readonly exitsOnInitialize?: boolean;
+  readonly listsOnSession?: boolean;
+  readonly exitsOnSession?: boolean;
   readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
 }
@@ -256,7 +257,6 @@ export interface SpawnedAgy {
   readonly cwd: string | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly received: FakeMessage[];
-  readonly opened: { readonly method: string; readonly listed: readonly string[] }[];
   listed: readonly string[];
   ended: boolean;
 }
@@ -368,7 +368,6 @@ export function fakeAgy(
         cwd: command.options.cwd,
         env: command.options.env ?? {},
         received: [],
-        opened: [],
         listed: [],
         ended: false,
       };
@@ -382,11 +381,15 @@ export function fakeAgy(
         );
       });
 
-      if (script.lists !== false && script.listsAfter === undefined) yield* list;
+      const listWhenReady = Effect.gen(function* () {
+        if (script.lists === false) return;
 
-      if (script.lists !== false && script.listsAfter !== undefined) {
+        if (script.listsAfter === undefined) return yield* list;
+
         yield* Effect.sleep(script.listsAfter).pipe(Effect.andThen(list), Effect.forkScoped);
-      }
+      });
+
+      if (script.listsOnSession !== true) yield* listWhenReady;
 
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
       const answers = new Map<string, Deferred.Deferred<Schema.Json>>();
@@ -523,13 +526,9 @@ export function fakeAgy(
                 result: initializeResult(script.images ?? true),
               });
 
-              if (script.exitsOnInitialize === true) yield* Queue.end(stdout);
-
               return;
             case "session/new":
             case "session/load":
-              record.opened.push({ method, listed: record.listed });
-
               if (script.signedOut === true) {
                 return yield* write({
                   jsonrpc: "2.0",
@@ -538,13 +537,19 @@ export function fakeAgy(
                 });
               }
 
+              if (script.listsOnSession === true) yield* listWhenReady;
+
               if (method === "session/load") return yield* loaded(id, sessionId);
 
-              return yield* write({
+              yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
                 result: { sessionId: FAKE_SESSION, configOptions: configOptionsOf(chosen) },
               });
+
+              if (script.exitsOnSession === true) yield* Queue.end(stdout);
+
+              return;
 
             case "session/set_config_option": {
               const { configId, value } = params;
@@ -584,6 +589,14 @@ export function fakeAgy(
                   jsonrpc: "2.0",
                   id: id ?? 0,
                   error: { code: -32603, message: "the script holds no such prompt" },
+                });
+              }
+
+              if (script.listsOnSession === true && !record.listed.includes("team")) {
+                return yield* write({
+                  jsonrpc: "2.0",
+                  id: id ?? 0,
+                  error: { code: -32603, message: "the session has no workspace tools" },
                 });
               }
 
