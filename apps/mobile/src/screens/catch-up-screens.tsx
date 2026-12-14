@@ -531,6 +531,7 @@ export function CatchUpScreen() {
   const typing = keyboardUp || focusedId !== undefined;
   const frontRef = useRef<string | undefined>(undefined);
   const typingRef = useRef(typing);
+  const steppedRef = useRef<string | undefined>(undefined);
 
   const press = useCallback(async (side: SwipeSide) => {
     const front = frontRef.current;
@@ -627,19 +628,32 @@ export function CatchUpScreen() {
     cards.current.get(front)?.focus();
   }, [front]);
 
-  if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
+  const nextBack = run === undefined ? undefined : catchUpBack(run, stillAsks, stillOpen);
+  const nextBackId = nextBack?.id;
 
-  const nextBack = catchUpBack(run, stillAsks, stillOpen);
+  useEffect(() => {
+    steppedRef.current = undefined;
+  }, [nextBackId]);
+
+  if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
   const backShown = nextBack !== undefined && flying === undefined;
   const closes = run.left.size > 0;
   const mounted = new Set([deck.front, deck.behind, leaving]);
 
   const stepBack = () => {
-    if (nextBack === undefined || flying !== undefined) return;
+    if (nextBack === undefined || flying !== undefined || steppedRef.current === nextBack.id) {
+      return;
+    }
+
+    steppedRef.current = nextBack.id;
 
     if (nextBack.kind === CATCH_UP_BACK.PREVIOUS) {
-      setRun((was) => catchUpUndo(was, stillAsks, stillOpen));
+      setRun((was) =>
+        catchUpBack(was, stillAsks, stillOpen)?.id === nextBack.id
+          ? catchUpUndo(was, stillAsks, stillOpen)
+          : was,
+      );
       setLeaving(undefined);
       router.push({
         pathname: onOwnTab(`/inbox/${encodeURIComponent(nextBack.id)}`),
@@ -665,7 +679,11 @@ export function CatchUpScreen() {
 
       return next;
     });
-    setRun((was) => catchUpUndo(was, stillAsks, stillOpen));
+    setRun((was) =>
+      catchUpBack(was, stillAsks, stillOpen)?.id === nextBack.id
+        ? catchUpUndo(was, stillAsks, stillOpen)
+        : was,
+    );
     setLeaving(undefined);
     void cards.current.get(nextBack.id)?.card.current?.bringBack();
   };
