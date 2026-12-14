@@ -91,11 +91,11 @@ export function isBlobStoreUnconfigured(failure: BlobStoreFailure): boolean {
   return failure.reason === BLOB_STORE_FAILURE.UNCONFIGURED;
 }
 
-export function withStagedFiles<A, E, R>(
+export function withStagedFiles<A, E, R, R2 = never>(
   files: readonly SandboxFile[],
   use: (staged: readonly StoredRunnerLineFile[]) => Effect.Effect<A, E, R>,
-  onStaged?: (keys: readonly string[], ttlSeconds: number) => Effect.Effect<void>,
-): Effect.Effect<A, E | BlobStoreFailure, R> {
+  onStaged?: (keys: readonly string[], ttlSeconds: number) => Effect.Effect<void, never, R2>,
+): Effect.Effect<A, E | BlobStoreFailure, R | R2> {
   if (files.length === 0) return use([]);
 
   return Effect.scoped(
