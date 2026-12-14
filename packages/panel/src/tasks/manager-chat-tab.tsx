@@ -1754,8 +1754,7 @@ function ManagerChatTabBody({
     if (row.kind === CHAT_ROW.SETUP)
       return <ChiefSetupCards agent={agent} models={control.models} />;
 
-    if (row.kind === CHAT_ROW.WELCOME)
-      return <ChiefWelcome agentId={agent.id} taskId={agent.taskId ?? null} />;
+    if (row.kind === CHAT_ROW.WELCOME) return <ChiefWelcome />;
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
