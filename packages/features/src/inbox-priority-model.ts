@@ -10,7 +10,15 @@ import { countWords } from "./words.js";
 
 export type PriorityRow = Pick<
   InboxRow,
-  "id" | "status" | "postedAt" | "remindAt" | "setAside" | "priority" | "digest"
+  | "id"
+  | "status"
+  | "postedAt"
+  | "settledAt"
+  | "updatedAt"
+  | "remindAt"
+  | "setAside"
+  | "priority"
+  | "digest"
 >;
 
 export const PRIORITY_GROUP = {
@@ -41,6 +49,18 @@ export const PRIORITY_ORDER_WORDS = {
   [PRIORITY_ORDER.RECENT]: "Recent",
 } as const satisfies Record<PriorityOrder, string>;
 
+export const PRIORITY_LIST = {
+  ...PRIORITY_ORDER,
+  HANDLED: "handled",
+} as const;
+
+export type PriorityList = (typeof PRIORITY_LIST)[keyof typeof PRIORITY_LIST];
+
+export const PRIORITY_LIST_WORDS = {
+  ...PRIORITY_ORDER_WORDS,
+  [PRIORITY_LIST.HANDLED]: "Handled",
+} as const satisfies Record<PriorityList, string>;
+
 export const PRIORITY_WORDS = {
   ORDER: "Order",
   RANKED_BY: "Ranked by",
@@ -51,7 +71,7 @@ export const PRIORITY_WORDS = {
   RANKING: "Ranking…",
   NOT_QUEUED: "Chief of Staff has nothing new to rank here",
   NEEDS_YOU: "Needs you",
-  HANDLED: "Handled",
+  NONE_HANDLED: "Nothing handled yet",
   DO_ALL: "Do all",
 } as const;
 
@@ -75,6 +95,7 @@ interface PriorityPlaced {
   readonly askId: string | undefined;
   readonly group: PriorityGroup;
   readonly priority: InboxPriority | undefined;
+  readonly at: number;
 }
 
 interface PrioritySnapshot {
@@ -95,6 +116,7 @@ export interface PriorityState {
 
 interface PriorityCard<Row extends PriorityRow> {
   readonly key: string;
+  readonly handled: boolean;
   readonly rows: readonly Row[];
   readonly priority: InboxPriority | undefined;
   readonly rank: number | undefined;
@@ -114,14 +136,13 @@ export interface PriorityBanner {
 
 export interface PriorityLaid<Row extends PriorityRow> {
   readonly sections: readonly PrioritySection<Row>[];
-  readonly handled: readonly Row[];
   readonly banner: PriorityBanner | undefined;
   readonly ranking: boolean;
 }
 
-export interface PriorityRecent<Row extends PriorityRow> {
-  readonly rows: readonly Row[];
-  readonly handled: readonly Row[];
+export interface PriorityRecentRow<Row extends PriorityRow> {
+  readonly row: Row;
+  readonly handled: boolean;
 }
 
 interface Ranking {
@@ -161,7 +182,7 @@ function newestRanking(rows: readonly PriorityRow[], now: number): Ranking | und
   return newest;
 }
 
-function placedOrder(a: PriorityPlaced & { at: number }, b: PriorityPlaced & { at: number }) {
+function placedOrder(a: PriorityPlaced, b: PriorityPlaced) {
   const byGroup = GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group);
 
   if (byGroup !== 0) return byGroup;
@@ -191,8 +212,7 @@ function prioritySnapshot(rows: readonly PriorityRow[], now: number): PrioritySn
         },
       ];
     })
-    .toSorted(placedOrder)
-    .map(({ at: _at, ...each }) => each);
+    .toSorted(placedOrder);
 
   return { rankingId: newest?.rankingId, rankedAt: newest?.rankedAt, placed };
 }
@@ -254,6 +274,7 @@ function sharedOptions(rows: readonly PriorityRow[]): readonly string[] | undefi
 
 interface CardBuilding<Row extends PriorityRow> {
   readonly key: string;
+  readonly handled: boolean;
   readonly group: PriorityGroup;
   readonly priority: InboxPriority | undefined;
   readonly rows: Row[];
@@ -307,7 +328,6 @@ export function priorityLaid<Row extends PriorityRow>(
   const byId = new Map(rows.map((row) => [row.id, row]));
   const cards: CardBuilding<Row>[] = [];
   const bundles = new Map<string, CardBuilding<Row>>();
-  const handled: Row[] = [];
 
   for (const placed of snapshot.placed) {
     const row = byId.get(placed.itemId);
@@ -315,7 +335,13 @@ export function priorityLaid<Row extends PriorityRow>(
     if (row === undefined || !shownNow(row, now)) continue;
 
     if (row.status !== INBOX_STATUS.OPEN) {
-      handled.push(row);
+      cards.push({
+        key: row.id,
+        handled: true,
+        group: placed.group,
+        priority: placed.priority,
+        rows: [row],
+      });
       continue;
     }
 
@@ -329,6 +355,7 @@ export function priorityLaid<Row extends PriorityRow>(
 
     const card: CardBuilding<Row> = {
       key: bundle ?? row.id,
+      handled: false,
       group: placed.group,
       priority: placed.priority,
       rows: [row],
@@ -345,14 +372,17 @@ export function priorityLaid<Row extends PriorityRow>(
     const inGroup = cards.flatMap((card): PriorityCard<Row>[] => {
       if (card.group !== group) return [];
 
-      if (group !== PRIORITY_GROUP.UNRANKED) rank += 1;
+      const ranked = group !== PRIORITY_GROUP.UNRANKED && !card.handled;
+
+      if (ranked) rank += 1;
 
       return [
         {
           key: card.key,
+          handled: card.handled,
           rows: card.rows,
           priority: card.priority,
-          rank: group === PRIORITY_GROUP.UNRANKED ? undefined : rank,
+          rank: ranked ? rank : undefined,
           doAll: card.rows.length > 1 ? sharedOptions(card.rows) : undefined,
         },
       ];
@@ -363,7 +393,6 @@ export function priorityLaid<Row extends PriorityRow>(
 
   return {
     sections,
-    handled,
     banner: bannerOf(snapshot, rows, now),
     ranking: state.asking !== undefined,
   };
@@ -373,14 +402,28 @@ export function priorityRecent<Row extends PriorityRow>(
   state: PriorityState,
   rows: readonly Row[],
   now: number,
-): PriorityRecent<Row> {
-  const placed = new Set(state.snapshot.placed.map((each) => each.itemId));
+): readonly PriorityRecentRow<Row>[] {
+  const placed = new Map(state.snapshot.placed.map((each) => [each.itemId, each.at]));
 
-  const open = rows.filter((row) => asking(row, now)).toSorted((a, b) => askedAt(b) - askedAt(a));
+  return rows
+    .flatMap((row) => {
+      if (asking(row, now)) return [{ row, handled: false, at: askedAt(row) }];
+      const at = placed.get(row.id);
 
-  const handled = rows.filter(
-    (row) => placed.has(row.id) && row.status !== INBOX_STATUS.OPEN && shownNow(row, now),
-  );
+      if (at === undefined || row.status === INBOX_STATUS.OPEN) return [];
 
-  return { rows: open, handled };
+      return [{ row, handled: true, at }];
+    })
+    .toSorted((a, b) => b.at - a.at)
+    .map(({ row, handled }) => ({ row, handled }));
+}
+
+function handledAt(row: PriorityRow): number {
+  return row.settledAt ?? row.updatedAt;
+}
+
+export function priorityHandled<Row extends PriorityRow>(rows: readonly Row[]): readonly Row[] {
+  return rows
+    .filter((row) => row.status !== INBOX_STATUS.OPEN)
+    .toSorted((a, b) => handledAt(b) - handledAt(a));
 }

@@ -838,6 +838,24 @@ function cardFolds(): CardFolds {
   };
 }
 
+export type HandledFoldPlace = CardFoldPlace;
+
+export function useHandledFolds(): HandledFoldPlace {
+  const [place] = useState(() => ({ folds: cardFolds(), openAtFirst: false }));
+
+  return place;
+}
+
+export function HandledFolds({
+  place,
+  children,
+}: {
+  place: HandledFoldPlace;
+  children: ReactNode;
+}): React.JSX.Element {
+  return <CardFoldsContext.Provider value={place}>{children}</CardFoldsContext.Provider>;
+}
+
 function settleEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   settle: FeedSettle<InboxRow> | undefined,
