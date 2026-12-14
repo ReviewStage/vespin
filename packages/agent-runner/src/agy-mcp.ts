@@ -373,15 +373,24 @@ export function writeAgyMcpConfig(
   replaceConfig(path, { ...Object.fromEntries(kept), ...ours });
 }
 
-export function clearAgyRelayAccess(home: string): void {
-  const path = join(home, AGY_MCP_CONFIG);
-  const standing = standingServers(path);
+function listedFolderOf(entry: Schema.Json): Schema.Json | undefined {
+  const fields = Option.getOrUndefined(decodeFields(entry));
 
-  if (standing === undefined) return;
+  return Option.getOrUndefined(decodeFields(fields?.env))?.[AGY_RELAY_LISTED_DIR];
+}
+
+export function clearAgyRelayAccess(home: string, access: Pick<RelayAccess, "listed">): void {
+  const path = join(home, AGY_MCP_CONFIG);
+  const standing = Object.entries(standingServers(path) ?? {});
+
+  if (!standing.some(([, entry]) => listedFolderOf(entry) === access.listed)) return;
   replaceConfig(
     path,
     Object.fromEntries(
-      Object.entries(standing).map(([name, entry]) => [name, withoutRelayAccess(entry)]),
+      standing.map(([name, entry]) => [
+        name,
+        listedFolderOf(entry) === access.listed ? withoutRelayAccess(entry) : entry,
+      ]),
     ),
   );
 }

@@ -655,6 +655,33 @@ it.effect.each([
   }),
 );
 
+it.effect.each([
+  { name: "loads a resumed session", session: FAKE_SESSION, method: "session/load" },
+  { name: "makes a new session", session: undefined, method: "session/new" },
+])("$name only once agy has listed our tools, so the session holds them", ({ session, method }) =>
+  Effect.gen(function* () {
+    const service = fakeService();
+
+    const { agy, write, run } = yield* launch(
+      [{ sessions: [FAKE_SESSION], listsAfter: "3 seconds", prompts: [{}] }],
+      service,
+    );
+
+    yield* write(session === undefined ? CONFIG : { ...CONFIG, session });
+    yield* write(message("Still there?", LINE.FIRST));
+
+    for (let second = 0; second < 30 && run.pollUnsafe() === undefined; second += 1) {
+      yield* Effect.promise(() => new Promise((done) => setTimeout(done, 5)));
+      yield* TestClock.adjust("1 second");
+    }
+
+    assert.deepEqual(
+      [yield* Fiber.join(run), agy.spawned[0]?.opened],
+      [RUNNER_END.TURN_ENDED, [{ method, listed: ["team"] }]],
+    );
+  }),
+);
+
 const BACKGROUNDED = { ...RUN_COMMAND, title: "sleep 1500", status: "in_progress" };
 
 const WAITING = {

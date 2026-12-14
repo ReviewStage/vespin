@@ -1329,7 +1329,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       });
 
       yield* Effect.addFinalizer(() =>
-        Effect.try(() => clearAgyRelayAccess(home)).pipe(Effect.ignore),
+        Effect.try(() => clearAgyRelayAccess(home, { listed })).pipe(Effect.ignore),
       );
 
       yield* Effect.try({
@@ -1385,7 +1385,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const capabilities = answered?.agentCapabilities;
       const images = capabilities?.promptCapabilities?.image === true;
       const loads = capabilities?.loadSession === true;
-      const session = yield* openSession(agent, config, loads);
 
       const unlisted = yield* agyServersUnlisted(
         listed,
@@ -1402,6 +1401,8 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           `agent-runner: agy had not listed ${server}'s tools as it started`,
         );
       }
+
+      const session = yield* openSession(agent, config, loads);
 
       return { agent, images, session, executable };
     }),
