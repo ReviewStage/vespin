@@ -179,6 +179,7 @@ import {
   PooledAskAnswer,
   PooledAskResolved,
 } from "./feed-message.js";
+import { filesByName, markedPictureFiles } from "./file-chips.js";
 import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
@@ -602,11 +603,17 @@ function SendingLine({
   const { members } = useMemberDirectory();
   const name = members?.find((member) => member.userId === readerId)?.name ?? "";
   const reader = usePerson(readerId === undefined ? undefined : { userId: readerId, name });
-  const actions = useMessageActions({ words: line.text, ...useLineRemedies(line.id) });
 
   const files = line.attachments.map(
     (file): MessageFileChip => ({ name: file.name, mediaType: file.mediaType, url: fileUrl(file) }),
   );
+  const marked = markedPictureFiles(line.text, files);
+
+  const actions = useMessageActions({
+    words: marked.words,
+    files: filesByName(marked.files),
+    ...useLineRemedies(line.id),
+  });
 
   return (
     <SentMessage files={files} words={line.text} sending={!refused}>
