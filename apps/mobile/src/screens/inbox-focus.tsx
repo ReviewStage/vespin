@@ -59,7 +59,9 @@ import {
   BAR_PRESS_LOOK,
   type BarFootItem,
   type BarMenu,
+  BUZZ,
   barPress,
+  buzz,
   CatchUpCard,
   CatchUpDeck,
   CatchUpEnd,
@@ -638,6 +640,7 @@ export function InboxFocus({
     setLeaving(card.key);
 
     if (side === SWIPE_SIDE.LEFT) {
+      buzz(BUZZ.MEDIUM);
       setPlace(deckStep(remaining, at, 1) ?? DECK_START);
       setUndo({ key: card.key, later: undefined });
       setTally((was) => ({ ...was, skipped: was.skipped + 1 }));
@@ -669,13 +672,18 @@ export function InboxFocus({
     });
   };
 
-  const laterOf = useCallback((key: string, later: LaterSubject) => setUndo({ key, later }), []);
+  const laterOf = useCallback((key: string, later: LaterSubject) => {
+    buzz(BUZZ.MEDIUM);
+    setUndo({ key, later });
+  }, []);
+
   const doors: CardDoors = { keep, committed, gone, later: laterOf };
 
-  const press = (side: SwipeSide) => {
+  const press = async (side: SwipeSide) => {
     if (current === undefined) return;
+    const went = await handles.current.get(current.key)?.commit(side);
 
-    void handles.current.get(current.key)?.commit(side);
+    if (went !== true) buzz(BUZZ.WARNING);
   };
 
   if (!landed) {
@@ -693,8 +701,8 @@ export function InboxFocus({
 
   const slots = slotKeys([next, current?.key, leaving]);
   const front = current === undefined ? undefined : byKey.get(current.key);
-  const onSkip = () => press(SWIPE_SIDE.LEFT);
-  const onDone = () => press(SWIPE_SIDE.RIGHT);
+  const onSkip = () => void press(SWIPE_SIDE.LEFT);
+  const onDone = () => void press(SWIPE_SIDE.RIGHT);
   const undoAt = remaining.findIndex((card) => card.key === undo?.key);
 
   const undoable =
@@ -703,6 +711,7 @@ export function InboxFocus({
 
   const onUndo = () => {
     if (!undoable) return;
+    buzz(BUZZ.LIGHT);
     setPlace({ key: undo.key, index: undo.later === undefined ? undoAt : at });
     setUndo(undefined);
 

@@ -783,6 +783,7 @@ export function useInboxActs(): {
           refused: (answer) => ("failure" in answer ? markedNote(unread, 0, 1) : undefined),
           retry: true,
           subject: { kind: WRITE_SUBJECT.THREAD_READ, id: itemId },
+          went: BUZZ.LIGHT,
         });
       },
       remind: (itemId, until, messageId) => {
@@ -802,7 +803,7 @@ export function useInboxActs(): {
                 : undefined,
             retry: true,
             subject: { kind: WRITE_SUBJECT.THREAD_REMINDER, id: itemId },
-            went: BUZZ.SUCCESS,
+            went: BUZZ.LIGHT,
           },
         );
       },
@@ -871,7 +872,7 @@ export function useInboxActs(): {
               left === 0 ? undefined : until === null ? REMIND_REFUSED.CLEAR : REMIND_REFUSED.SET,
             retry: true,
             subject: itemIds.map((id) => ({ kind: WRITE_SUBJECT.THREAD_REMINDER, id })),
-            went: BUZZ.SUCCESS,
+            went: BUZZ.LIGHT,
           },
         );
       },

@@ -140,6 +140,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     }
 
     releaseMicrophone();
+    buzz(BUZZ.LIGHT);
     const uri = recorder.uri;
 
     try {
@@ -208,6 +209,8 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       return;
     }
 
+    buzz(BUZZ.MEDIUM);
+
     try {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
@@ -233,7 +236,6 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     const began = Date.now();
     setStartedAt(began);
     setPhase(DICTATION_PHASE.RECORDING);
-    buzz(BUZZ.SELECTION);
     setTimeout(() => void finish(which, began), AUTO_STOP_MS);
   };
 
@@ -246,7 +248,10 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       .stop()
       .then(() => dropClip(recorder.uri))
       .catch(logged("Failed to stop the recording"))
-      .finally(releaseMicrophone);
+      .finally(() => {
+        releaseMicrophone();
+        buzz(BUZZ.LIGHT);
+      });
   };
 
   useEffect(() => {

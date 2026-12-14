@@ -296,7 +296,7 @@ export function useAgentRowActs(): {
           refused: (answer) => ("failure" in answer ? STOP_FAILED : undefined),
           unanswered: STOP_FAILED,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.MEDIUM,
         });
       },
       rename: (agentId, title) => {
@@ -321,7 +321,7 @@ export function useAgentRowActs(): {
           refused: (answer) => ("failure" in answer ? ARCHIVE_FAILED : undefined),
           unanswered: ARCHIVE_FAILED,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.WARNING,
         });
       },
       unarchive: (agentId) =>
@@ -341,7 +341,7 @@ export function useAgentRowActs(): {
               : undefined,
           unanswered: DELETE_FAILED,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.WARNING,
         });
       },
       pin: (agentId, pinned, taskId) => {
@@ -351,7 +351,7 @@ export function useAgentRowActs(): {
           unanswered: failed,
           subject: { kind: WRITE_SUBJECT.AGENT_PIN, id: agentId },
           retry: true,
-          went: BUZZ.SELECTION,
+          went: BUZZ.LIGHT,
         });
       },
     }),

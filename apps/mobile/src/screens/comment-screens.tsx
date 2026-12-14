@@ -190,7 +190,7 @@ function noAtWord(): void {}
 
 function copyThreadLink(link: string): void {
   setStringAsync(link)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The comment's link could not be copied.", cause);
       buzz(BUZZ.ERROR);

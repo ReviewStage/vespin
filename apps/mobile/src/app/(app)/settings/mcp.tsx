@@ -56,7 +56,7 @@ function cliFooter(signedIn: boolean): string {
 
 function copyCommand(command: string) {
   setStringAsync(command).then(
-    () => buzz(BUZZ.SUCCESS),
+    () => buzz(BUZZ.LIGHT),
     (cause: unknown) => console.error("The command was not copied.", cause),
   );
 }

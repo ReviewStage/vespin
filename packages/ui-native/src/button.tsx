@@ -52,6 +52,7 @@ import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { useHeldSelection } from "./held-selection.js";
 import { choiceContent, LongPressMenu, type MenuChoice } from "./list-row.js";
 import {
@@ -537,7 +538,10 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
         {scopes.map((scope) => (
           <SwiftUIButton
             key={scope.label}
-            onPress={scope.onPress}
+            onPress={() => {
+              if (!scope.selected) buzz(BUZZ.SELECTION);
+              scope.onPress();
+            }}
             modifiers={[
               id(scope.label),
               accessibilityIdentifier(scope.label),

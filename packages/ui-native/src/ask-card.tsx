@@ -57,6 +57,7 @@ import { BUTTON_LOOK, Button } from "./button.js";
 import { Card, cardLook } from "./card.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { heldValue, useHeldValue } from "./held-value.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
 import { MARKDOWN_LOOK, Markdown } from "./markdown.js";
@@ -521,7 +522,14 @@ export function StepList({
               <StepRow
                 step={step.words}
                 ticked={ticked.includes(index)}
-                onPress={onToggle === undefined ? undefined : () => onToggle(index)}
+                onPress={
+                  onToggle === undefined
+                    ? undefined
+                    : () => {
+                        buzz(BUZZ.SELECTION);
+                        onToggle(index);
+                      }
+                }
                 repository={repository}
                 onOpenLink={onOpenLink}
               />

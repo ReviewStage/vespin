@@ -22,6 +22,7 @@ import { FadingScroll } from "./fading-scroll.js";
 import { font } from "./font.js";
 import { BAR_MARGIN, DockedRow } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage, type MarkLook } from "./glyph.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { NEW_ITEMS_TOWARD, NewItemsPill } from "./new-above.js";
 import { Text } from "./text.js";
 import { type StatusTone, toneColor, useColors } from "./tokens/colors.js";
@@ -166,7 +167,10 @@ function JumpToLatest({ onPress }: { readonly onPress: () => void }) {
 
   return (
     <Button
-      onPress={onPress}
+      onPress={() => {
+        buzz(BUZZ.LIGHT);
+        onPress();
+      }}
       modifiers={[buttonStyle("glass"), tint(colors.TEXT), accessibilityLabel(JUMP_TO_LATEST)]}
     >
       <ZStack>
