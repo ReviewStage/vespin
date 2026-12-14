@@ -15,7 +15,7 @@ import {
 } from "../composer-draft-wire.js";
 import { INBOX_BOUNDS } from "../inbox-wire.js";
 import { HOSTED_SERVICE_PATH } from "../service-paths.js";
-import { HOSTED_API_ERROR } from "../service-wire.js";
+import { HOSTED_API_ERROR, wireUuidSchema } from "../service-wire.js";
 import { workspaceIdSchema } from "../task-wire.js";
 import { bodyCap, declaredProcedure, exactInput, refuses } from "./base.js";
 
@@ -39,6 +39,7 @@ export const composerDraftsContract = {
     )
     .output(EffectSchema.flip(composerDraftListedSchema)),
   put: composerDraftProcedure
+    .errors(refuses(HOSTED_API_ERROR.UPLOAD_NOT_KEPT))
     .meta(bodyCap(COMPOSER_DRAFT_BODY_BYTES))
     .meta(openapi({ method: HTTP_METHOD.PUT, path: HOSTED_SERVICE_PATH.COMPOSER_DRAFTS }))
     .input(exactInput(composerDraftPutRequestSchema))
@@ -75,7 +76,7 @@ export const composerDraftsContract = {
       EffectSchema.Struct({
         query: EffectSchema.Struct({
           [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceIdSchema,
-          [COMPOSER_DRAFT_QUERY.FILE_ID]: EffectSchema.NonEmptyString,
+          [COMPOSER_DRAFT_QUERY.FILE_ID]: wireUuidSchema,
         }),
       }),
     )

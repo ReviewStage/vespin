@@ -8,7 +8,7 @@ import {
   base64Bytes,
 } from "./agent-wire.js";
 import { INBOX_BOUNDS, INBOX_REPLY, inboxFormValueSchema, LATEST_INSTANT } from "./inbox-wire.js";
-import { countedNumber } from "./service-wire.js";
+import { countedNumber, wireUuidSchema } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
 
 export const COMPOSER_DRAFT_PLACE = {
@@ -51,7 +51,7 @@ export const composerDraftFileReadSchema = EffectSchema.Struct({
   data: EffectSchema.String,
 });
 
-export const composerDraftKeptFileSchema = EffectSchema.Struct({ id: EffectSchema.String });
+const composerDraftKeptFileSchema = EffectSchema.Struct({ id: wireUuidSchema });
 
 export type ComposerDraftKeptFile = typeof composerDraftKeptFileSchema.Type;
 
@@ -68,10 +68,17 @@ function newBytesOf(files: readonly ComposerDraftFilePut[]): number {
   );
 }
 
-export const composerDraftFilesPutSchema = EffectSchema.Array(
+function keptOnce(files: readonly ComposerDraftFilePut[]): boolean {
+  const kept = files.flatMap((file) => (isKeptDraftFile(file) ? [file.id] : []));
+
+  return new Set(kept).size === kept.length;
+}
+
+const composerDraftFilesPutSchema = EffectSchema.Array(
   EffectSchema.Union([agentAttachmentSchema, composerDraftKeptFileSchema]),
 ).check(
   EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS),
+  EffectSchema.makeFilter(keptOnce),
   EffectSchema.makeFilter(
     (files: readonly ComposerDraftFilePut[]) =>
       newBytesOf(files) <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,

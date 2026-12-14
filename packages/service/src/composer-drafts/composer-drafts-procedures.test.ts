@@ -7,7 +7,7 @@ import {
   openAccount,
   openWorkspace,
 } from "@repo/database/testing";
-import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import {
   COMPOSER_DRAFT_PLACE,
@@ -297,6 +297,7 @@ it.layer(getTestDB())("composer drafts procedures and live read", (it) => {
       expect(put.status).toBe(HOSTED_HTTP_STATUS.OK);
       const written = Schema.decodeUnknownSync(composerDraftWrittenSchema)(put.answer);
       const [file] = written.draft.files ?? [];
+      const fileId = file?.id ?? "";
       expect(file).toMatchObject({ name: "Picture 1", mediaType: "image/png" });
 
       const filePath = (fileId: string) =>
@@ -305,14 +306,56 @@ it.layer(getTestDB())("composer drafts procedures and live read", (it) => {
           [COMPOSER_DRAFT_QUERY.FILE_ID]: fileId,
         }).toString()}`;
 
-      const read = yield* asked(owner, HTTP_METHOD.GET, filePath(file?.id ?? ""));
+      const read = yield* asked(owner, HTTP_METHOD.GET, filePath(fileId));
       expect(read).toEqual({ status: HOSTED_HTTP_STATUS.OK, answer: picture });
 
-      const theirs = yield* asked(teammate, HTTP_METHOD.GET, filePath(file?.id ?? ""));
+      const theirs = yield* asked(teammate, HTTP_METHOD.GET, filePath(fileId));
       expect(theirs.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+      const malformed = yield* asked(owner, HTTP_METHOD.GET, filePath("not-a-file-id"));
+      expect(malformed.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
 
       const [live] = yield* liveDraftsOf(owner);
       expect(live?.files).toEqual(written.draft.files);
+
+      const keeping = (files: WireRecord[]) =>
+        asked(owner, HTTP_METHOD.PUT, HOSTED_SERVICE_PATH.COMPOSER_DRAFTS, {
+          workspaceId,
+          placeKey: "agent:agent-1:thread-1",
+          place: AGENT_PLACE,
+          text: "Like this [Picture 1]",
+          files,
+          updatedAt: T2,
+        });
+
+      const twice = yield* keeping([{ id: fileId }, { id: fileId }]);
+      expect(twice.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      const stale = yield* keeping([{ id: crypto.randomUUID() }, { id: fileId }]);
+      expect(stale).toEqual({
+        status: HOSTED_HTTP_STATUS.CONFLICT,
+        answer: expect.objectContaining({ error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT }),
+      });
+
+      const outsider = yield* openAccount;
+      const storedBefore = blobs.objects.size;
+
+      const intruding = yield* asked(
+        outsider,
+        HTTP_METHOD.PUT,
+        HOSTED_SERVICE_PATH.COMPOSER_DRAFTS,
+        {
+          workspaceId,
+          placeKey: "agent:agent-1:thread-1",
+          place: AGENT_PLACE,
+          text: "",
+          files: [picture],
+          updatedAt: T2,
+        },
+      );
+
+      expect(intruding.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+      expect(blobs.objects.size).toBe(storedBefore);
 
       yield* asked(
         owner,
@@ -323,7 +366,7 @@ it.layer(getTestDB())("composer drafts procedures and live read", (it) => {
         }),
       );
 
-      const gone = yield* asked(owner, HTTP_METHOD.GET, filePath(file?.id ?? ""));
+      const gone = yield* asked(owner, HTTP_METHOD.GET, filePath(fileId));
       expect(gone.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
     }),
   );

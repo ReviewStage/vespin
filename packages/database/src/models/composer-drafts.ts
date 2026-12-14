@@ -1,4 +1,8 @@
-import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/features/agent-wire";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  type AgentAttachmentType,
+} from "@repo/features/agent-wire";
 import {
   type ComposerDraftFile,
   type ComposerDraftPlace,
@@ -14,7 +18,7 @@ import {
 } from "@repo/features/inbox-wire";
 import { literalsReadingUnknown } from "@repo/wire";
 import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
-import { Effect, Option, Schema } from "effect";
+import { Data, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
@@ -33,6 +37,12 @@ import { InstantColumnSchema } from "./columns.js";
 import { isWorkspaceMember, workspaceReachableBy } from "./workspace-store.js";
 
 type ComposerDraftEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
+
+class ComposerDraftFileGone extends Data.TaggedError("ComposerDraftFileGone") {}
+
+class ComposerDraftFilesTooLarge extends Data.TaggedError("ComposerDraftFilesTooLarge") {}
+
+type ComposerDraftFilesRefused = ComposerDraftFileGone | ComposerDraftFilesTooLarge;
 
 const ComposerDraftRowSchema = Schema.Struct({
   id: Schema.String,
@@ -326,12 +336,26 @@ function replaceDraftFiles(
   createdAt: Date,
 ) {
   return Effect.gen(function* () {
-    const standing = yield* findDraftFiles({ draftId: draft.id });
-    const standingIds = new Set(standing.map((file) => file.id));
-    const kept = files.filter((file) => !("id" in file) || standingIds.has(file.id));
-    yield* dropDraftFiles({ draftId: draft.id, kept: keptFileIds(kept) });
+    const standing = new Map(
+      (yield* findDraftFiles({ draftId: draft.id })).map((file) => [file.id, file.byteCount]),
+    );
 
-    for (const [position, file] of kept.entries()) {
+    let byteCount = 0;
+
+    for (const file of files) {
+      const bytes = "id" in file ? standing.get(file.id) : file.stored.byteCount;
+
+      if (bytes === undefined) return yield* Effect.fail(new ComposerDraftFileGone());
+      byteCount += bytes;
+    }
+
+    if (byteCount > AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES) {
+      return yield* Effect.fail(new ComposerDraftFilesTooLarge());
+    }
+
+    yield* dropDraftFiles({ draftId: draft.id, kept: keptFileIds(files) });
+
+    for (const [position, file] of files.entries()) {
       if ("id" in file) {
         yield* placeDraftFile({ draftId: draft.id, id: file.id, position });
 
@@ -354,7 +378,7 @@ function replaceDraftFiles(
       (yield* findDraftFiles({ draftId: draft.id })).map((file) => [file.id, file]),
     );
 
-    const summary: readonly ComposerDraftFile[] = kept.flatMap((file) => {
+    const summary: readonly ComposerDraftFile[] = files.flatMap((file) => {
       const id = "id" in file ? file.id : file.stored.id;
       const row = listed.get(id);
 
@@ -435,7 +459,11 @@ export function listComposerDrafts(
 export function upsertComposerDraft(
   userId: string,
   draft: ComposerDraftToKeep,
-): ComposerDraftEffect<Option.Option<ComposerDraftUpserted>> {
+): Effect.Effect<
+  Option.Option<ComposerDraftUpserted>,
+  StoreFailure | ComposerDraftFilesRefused,
+  DatabaseServices
+> {
   return deletingAttachments(
     Effect.gen(function* () {
       if (!(yield* isWorkspaceMember(userId, draft.organizationId))) {

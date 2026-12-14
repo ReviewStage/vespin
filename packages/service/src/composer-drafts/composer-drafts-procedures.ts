@@ -24,6 +24,11 @@ import { accountMiddleware, hosted } from "../orpc/base.js";
 import { attachmentBytes } from "../storage/attachment-bytes.js";
 import { putAttachment, withAttachmentUploads } from "../storage/attachment-uploads.js";
 
+const FILES_REFUSAL = {
+  GONE: "gone",
+  TOO_LARGE: "too-large",
+} as const;
+
 export interface ComposerDraftsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
@@ -73,6 +78,12 @@ export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
       return { drafts: drafts.map(wireRowOf) };
     }),
     put: signedIn.put.effect(function* ({ context, input }) {
+      if (
+        !(yield* hostedStoreOrUnavailable(isWorkspaceMember(context.userId, input.workspaceId)))
+      ) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
       const written = yield* hostedStoreOrUnavailable(
         withAttachmentUploads(
           Effect.flatMap(
@@ -94,8 +105,19 @@ export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
                 updatedAt: new Date(input.updatedAt),
               }),
           ),
+        ).pipe(
+          Effect.catchTags({
+            ComposerDraftFileGone: () => Effect.succeed(FILES_REFUSAL.GONE),
+            ComposerDraftFilesTooLarge: () => Effect.succeed(FILES_REFUSAL.TOO_LARGE),
+          }),
         ),
       );
+
+      if (written === FILES_REFUSAL.GONE) return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
+
+      if (written === FILES_REFUSAL.TOO_LARGE) {
+        return yield* Effect.fail(HOSTED_REFUSAL.REQUEST_TOO_LARGE);
+      }
 
       if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 

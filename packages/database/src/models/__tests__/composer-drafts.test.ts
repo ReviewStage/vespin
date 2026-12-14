@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
+import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
@@ -21,6 +21,7 @@ import {
 const T1 = new Date("2026-12-11T10:00:00.000Z");
 const T2 = new Date("2026-12-11T10:05:00.000Z");
 const T3 = new Date("2026-12-11T10:10:00.000Z");
+const T4 = new Date("2026-12-11T10:15:00.000Z");
 
 const AGENT_PLACE = {
   kind: COMPOSER_DRAFT_PLACE.AGENT,
@@ -97,6 +98,33 @@ it.layer(getTestDB())("composer drafts", (it) => {
         expect(
           Option.isNone(yield* readComposerDraftFile(owner, workspaceId, first.stored.id)),
         ).toBe(true);
+
+        const gone = yield* Effect.flip(
+          put([{ id: first.stored.id }, { id: second.stored.id }], T4),
+        );
+
+        expect(gone._tag).toBe("ComposerDraftFileGone");
+
+        const huge = storedPicture("Huge");
+
+        const oversized = yield* Effect.flip(
+          put(
+            [
+              {
+                ...huge,
+                stored: { ...huge.stored, byteCount: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES },
+              },
+              { id: second.stored.id },
+            ],
+            T4,
+          ),
+        );
+
+        expect(oversized._tag).toBe("ComposerDraftFilesTooLarge");
+
+        const [kept] = yield* listComposerDrafts(owner, workspaceId);
+        expect(kept?.updatedAt).toEqual(T3);
+        expect(kept?.files?.map((file) => file.id)).toEqual([second.stored.id]);
 
         const read = yield* readComposerDraftFile(owner, workspaceId, second.stored.id);
         expect(Option.getOrThrow(read)).toMatchObject({
