@@ -145,7 +145,6 @@ function ViewMenu({
         size={BUTTON_SIZE.COMPACT}
         icon={INBOX_VIEW_GLYPH[view]}
         trailing={<ChevronDownIcon />}
-        label={INBOX_VIEW_WORDS.LABEL}
         {...menu.trigger()}
       >
         {INBOX_VIEW_WORDS[view]}
