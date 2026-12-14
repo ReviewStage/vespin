@@ -351,7 +351,7 @@ test("a window return leaves the feed in the order the reader left it, though ac
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
-test("Mail reads each thread it opens, taking its row's unread dot", async () => {
+test("Mail opens no thread on its own and reads each thread the reader opens, taking its row's unread dot", async () => {
   handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
   const read: string[] = [];
 
@@ -386,13 +386,25 @@ test("Mail reads each thread it opens, taking its row's unread dot", async () =>
         : [row.textContent?.includes(BUTTON.title) ? BUTTON.id : SUBJECT.id],
     );
 
-  expect(read, "Mail reads the thread it picks on entry").toEqual([BUTTON.id]);
+  const open = async (title: string) => {
+    act(() =>
+      rows()
+        .find((row) => row.textContent?.includes(title))
+        ?.querySelector("button")
+        ?.click(),
+    );
+    await settleWindow();
+  };
+
+  expect(read, "Mail opens no thread on its own").toEqual([]);
+  expect(dotted()).toEqual([BUTTON.id, SUBJECT.id]);
+  expect(document.body.textContent).toContain("Choose a thread");
+
+  await open(BUTTON.title);
+  expect(read).toEqual([BUTTON.id]);
   expect(dotted()).toEqual([SUBJECT.id]);
 
-  const subject = rows().find((row) => row.textContent?.includes(SUBJECT.title));
-  act(() => subject?.querySelector("button")?.click());
-  await settleWindow();
-
+  await open(SUBJECT.title);
   expect(read).toEqual([BUTTON.id, SUBJECT.id]);
   expect(dotted()).toEqual([]);
 });
