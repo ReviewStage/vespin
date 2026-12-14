@@ -30,6 +30,7 @@ import {
   LIST_ROW_CURRENT,
   LIST_ROW_CURRENT_LOOK,
   LIST_ROW_INK,
+  LIST_ROW_LEADING_AT,
   LIST_ROW_META,
   List,
   ListRow,
@@ -197,7 +198,9 @@ function ThreadRow({
       leading={
         <span className="inline-flex items-center gap-tight-gap">
           <UnreadMark unread={card.unread} />
-          <SenderFace card={card} name={name} />
+          <span className="inline-flex size-manager-face-message items-center justify-center">
+            <SenderFace card={card} name={name} />
+          </span>
         </span>
       }
       title={
@@ -215,6 +218,7 @@ function ThreadRow({
       foot={<Preview card={card} readerId={readerId} />}
       meta={<Time at={card.activityAt} />}
       metaAt={LIST_ROW_META.TITLE}
+      leadingAt={LIST_ROW_LEADING_AT.SIDE}
       current={current ? LIST_ROW_CURRENT.PAGE : undefined}
       unread={card.unread}
       placeKey={card.key}

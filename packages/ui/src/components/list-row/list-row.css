@@ -431,6 +431,18 @@
     margin-block-start: var(--ui-space-2);
   }
 
+  .ui-list-row[data-meta="title"][data-leading-at="side"] .ui-list-row-leading {
+    grid-row: 1 / span 3;
+    height: auto;
+    align-items: center;
+    align-self: start;
+  }
+
+  .ui-list-row[data-meta="title"][data-leading-at="side"]
+    :is(.ui-list-row-title, .ui-list-row-end, .ui-list-row-end > .ui-list-row-meta) {
+    align-self: baseline;
+  }
+
   .ui-list-row[data-meta="last"] .ui-list-row-text {
     display: contents;
   }

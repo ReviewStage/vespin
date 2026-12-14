@@ -86,6 +86,13 @@ export const LIST_ROW_META = {
 
 export type ListRowMeta = (typeof LIST_ROW_META)[keyof typeof LIST_ROW_META];
 
+export const LIST_ROW_LEADING_AT = {
+  HEAD: "head",
+  SIDE: "side",
+} as const;
+
+export type ListRowLeadingAt = (typeof LIST_ROW_LEADING_AT)[keyof typeof LIST_ROW_LEADING_AT];
+
 export const LIST_ROW_TITLE_LINES = {
   ONE: "one",
   TWO: "two",
@@ -504,6 +511,7 @@ export function ListRow({
   attachmentsOpen = false,
   meta,
   metaAt = LIST_ROW_META.MIDDLE,
+  leadingAt = LIST_ROW_LEADING_AT.HEAD,
   metaPresses = false,
   titleLines = LIST_ROW_TITLE_LINES.ONE,
   actions,
@@ -557,6 +565,7 @@ export function ListRow({
   attachmentsOpen?: boolean | undefined;
   meta?: ReactNode;
   metaAt?: ListRowMeta;
+  leadingAt?: ListRowLeadingAt | undefined;
   metaPresses?: boolean | undefined;
   titleLines?: ListRowTitleLines;
   actions?: ReactNode;
@@ -971,6 +980,7 @@ export function ListRow({
         className={ROW_CLASS}
         data-meta={metaPlace === LIST_ROW_META.MIDDLE ? undefined : metaPlace}
         data-lead={above ? LIST_ROW_LEAD.ABOVE : undefined}
+        data-leading-at={leadingAt === LIST_ROW_LEADING_AT.SIDE ? leadingAt : undefined}
         data-actions={actsOnHover ? LIST_ROW_ACTIONS.HOVER : undefined}
         data-current={current === undefined ? undefined : "true"}
         data-current-look={currentLook}
