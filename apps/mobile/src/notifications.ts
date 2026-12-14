@@ -143,6 +143,7 @@ export function useInboxNotifications(signedIn: boolean): void {
 
           return;
         }
+
         case INBOX_PUSH_PRESS.REMINDER_SNOOZE_1H:
           void write(
             () =>
