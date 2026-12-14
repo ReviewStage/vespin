@@ -21,7 +21,6 @@ import { andList } from "@repo/features/words";
 import {
   GITHUB_WAKE,
   type GitHubWake,
-  WORKING_STYLE,
   WORKING_STYLE_DEFAULT,
   type WorkingStyle,
 } from "@repo/settings";
@@ -37,6 +36,11 @@ import { CODER } from "./bounds.js";
 import { COMMIT_BY, type CommitAuthorship } from "./checkout.js";
 import { EDIT_DESCRIPTION_TOOL } from "./description-edit.js";
 import { INBOX_TOOLS } from "./inbox.js";
+import {
+  CODER_WORKING_STYLE_LINE,
+  MANAGER_WORKING_STYLE_LINE,
+  WORKING_STYLE_SAFETY_LINE,
+} from "./working-style-lines.js";
 
 const BRIEF_JOB = {
   [AGENT_BRIEF.DESCRIPTION]:
@@ -204,53 +208,6 @@ function githubLine(wakesOff: readonly GitHubWake[]): string {
   return untold.length === 0 ? `${head}${caveat}.` : `${head}${caveat}. Note that ${missed}.`;
 }
 
-const CODER_WORKING_STYLE_LINE = {
-  [WORKING_STYLE.CHECK_WITH_ME]:
-    "Leave the merge to the developer or your Manager: never merge or arm auto-merge unless they or the repository's instructions (`AGENTS.md`) say to.",
-  [WORKING_STYLE.BALANCED]:
-    "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change; for a visible change, share before and after pictures and leave the merge to the developer or your Manager. Where the developer, your Manager, or the repository's instructions (`AGENTS.md`) say otherwise, they win.",
-  [WORKING_STYLE.AUTONOMOUS]:
-    "Arm auto-merge with `gh pr merge --auto` once a pull request is ready, unless it is a risky change; share before and after pictures of any visible change. Where the developer, your Manager, or the repository's instructions (`AGENTS.md`) say otherwise, they win.",
-} as const satisfies Record<WorkingStyle, string>;
-
-const MANAGER_WORKING_STYLE_LINE = {
-  [WORKING_STYLE.CHECK_WITH_ME]:
-    "Your working style is Check with me. Start work a member asks for right away; before taking on work nobody asked for, offer it first as an ask. Never merge a pull request or arm auto-merge yourself: bring every pull request to the member as an ask with Approve to merge, with before and after pictures for any change they can see.",
-  [WORKING_STYLE.BALANCED]:
-    "Your working style is Balanced. Start work a member asks for without checking first; ask before starting only when the request is ambiguous or splits into many tasks, and offer first before taking on work nobody asked for. A pull request with no change a member can see (storage, the service, a refactor, tests, tooling) merges on green with `gh pr merge --auto`, without asking. Bring every change a member can see as an ask with before and after pictures and Approve to merge.",
-  [WORKING_STYLE.AUTONOMOUS]:
-    "Your working style is Autonomous. Start and finish work without checking in. Every pull request merges on green with `gh pr merge --auto` once its review passes, small visible fixes included; after a visible change merges, post a notice with its before and after pictures and no ask.",
-} as const satisfies Record<WorkingStyle, string>;
-
-const WORKING_STYLE_CHANGED_LEAD =
-  "The developer changed their working style in Settings since your instructions were written. This replaces what your instructions say about it:";
-
-function publishesIn(repository: string | null, standing: AgentStanding): boolean {
-  return (
-    !offers(standing, AGENT_TOOL.SEND_TO_USER) &&
-    repository !== null &&
-    offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST)
-  );
-}
-
-export function workingStyleChangedWords(
-  agent: Agent,
-  standing: AgentStanding,
-  workingStyle: WorkingStyle,
-): string | undefined {
-  const lines = [
-    ...(publishesIn(agent.repository, standing) ? [CODER_WORKING_STYLE_LINE[workingStyle]] : []),
-    ...(agent.kind === AGENT_KIND.MANAGER && asksInChat(standing)
-      ? [MANAGER_WORKING_STYLE_LINE[workingStyle]]
-      : []),
-  ];
-
-  return lines.length === 0 ? undefined : [WORKING_STYLE_CHANGED_LEAD, ...lines].join(" ");
-}
-
-const WORKING_STYLE_SAFETY_LINE =
-  "Whatever your working style, a product decision, a new design direction, or a risky change (a migration that drops data, a breaking wire change, security, billing or spend, a release) is always an ask. Where the member's instructions, memory, or the repository's instructions (`AGENTS.md`) say otherwise, they win.";
-
 function publishLines(
   authorship: CommitAuthorship | undefined,
   startBranch: string | null,
@@ -353,7 +310,7 @@ export function coderInstructions(
 ): string {
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
-  const publishes = publishesIn(repository, standing);
+  const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);

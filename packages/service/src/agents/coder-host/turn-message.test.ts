@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
@@ -391,6 +391,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
     () =>
       Effect.gen(function* () {
         const { userId, agent, admitted } = yield* openAgent;
+
         const balanced =
           "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change";
 
@@ -404,19 +405,19 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
           );
 
         const opening = yield* typed({}, true);
-        assert.ok(!(opening.text ?? "").includes("changed their working style"), opening.text);
+        expect(opening.text ?? "").not.toContain("changed their working style");
 
         yield* writeAccountPreferences(userId, { workingStyle: WORKING_STYLE.BALANCED });
 
         const changed = yield* typed(opening.handed);
-        assert.ok((changed.text ?? "").includes("changed their working style"), changed.text);
-        assert.ok((changed.text ?? "").includes(balanced), changed.text);
+        expect(changed.text ?? "").toContain("changed their working style");
+        expect(changed.text ?? "").toContain(balanced);
 
         const after = yield* typed(changed.handed);
-        assert.ok(!(after.text ?? "").includes("changed their working style"), after.text);
+        expect(after.text ?? "").not.toContain("changed their working style");
 
         const unrecorded = yield* typed({});
-        assert.ok((unrecorded.text ?? "").includes(balanced), unrecorded.text);
+        expect(unrecorded.text ?? "").toContain(balanced);
       }),
   );
 });

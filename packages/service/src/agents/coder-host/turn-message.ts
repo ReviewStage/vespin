@@ -26,7 +26,6 @@ import type { AdmittedConversation } from "../sessions/admitted-conversation.js"
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
-import { workingStyleChangedWords } from "./instructions.js";
 import {
   handedAfterCompaction,
   memoriesWithLead,
@@ -44,6 +43,7 @@ import {
   timeWithLead,
   turnKindWords,
 } from "./turn-context.js";
+import { workingStyleChangedWords } from "./working-style-lines.js";
 
 export interface CoderTurn {
   readonly kind: SessionTurn | undefined;
@@ -178,7 +178,9 @@ const workingStyleOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
     if (turn.fresh === true || handed.workingStyle === style) return { style, text: undefined };
     const standing = yield* standingOfAgent(Option.some(agent));
 
-    return { style, text: workingStyleChangedWords(agent, standing, style) };
+    const text = workingStyleChangedWords(agent, standing, style);
+
+    return { style: text === undefined ? handed.workingStyle : style, text };
   }).pipe(
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => ({ style: handed.workingStyle, text: undefined })),
