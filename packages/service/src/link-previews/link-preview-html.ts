@@ -5,7 +5,7 @@ export interface PageHead {
   readonly title?: string;
   readonly description?: string;
   readonly siteName?: string;
-  readonly iconUrl?: string;
+  readonly iconUrls: readonly string[];
   readonly imageUrl?: string;
 }
 
@@ -28,9 +28,23 @@ const SAYS = {
   IMAGE: ["og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src"],
 } as const;
 
-const ICON_RELS = ["icon", "shortcut icon", "apple-touch-icon"] as const;
+const ICON_REL_RANKS: ReadonlyMap<string, number> = new Map([
+  ["icon", 0],
+  ["apple-touch-icon", 1],
+]);
 
 const DEFAULT_ICON_PATH = "/favicon.ico";
+
+const MAX_ICON_CANDIDATES = 3;
+
+const VECTOR_ICON_TYPE = "image/svg+xml";
+
+const VECTOR_ICON_PATH = /\.svgz?$/iu;
+
+interface IconLink {
+  readonly rank: number;
+  readonly href: string;
+}
 
 const NAMED_ENTITIES: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],
@@ -125,10 +139,36 @@ function absolute(address: string | undefined, page: URL): string | undefined {
   return webPageAddressOf(new URL(spelled, page).href)?.href;
 }
 
+function iconRankOf(attributes: ReadonlyMap<string, string>): number | undefined {
+  if (attributes.get("type")?.trim().toLowerCase() === VECTOR_ICON_TYPE) return undefined;
+  const rels = attributes.get("rel")?.toLowerCase().split(/\s+/u) ?? [];
+
+  const ranks = rels.flatMap((rel) => {
+    const rank = ICON_REL_RANKS.get(rel);
+
+    return rank === undefined ? [] : [rank];
+  });
+
+  return ranks.length === 0 ? undefined : Math.min(...ranks);
+}
+
+function iconUrlsOf(icons: readonly IconLink[], page: URL): readonly string[] {
+  const ranked = icons.toSorted((one, other) => one.rank - other.rank).map((icon) => icon.href);
+  const urls = new Set<string>();
+
+  for (const href of [...ranked, DEFAULT_ICON_PATH]) {
+    const url = absolute(href, page);
+
+    if (url !== undefined && !VECTOR_ICON_PATH.test(new URL(url).pathname)) urls.add(url);
+  }
+
+  return [...urls].slice(0, MAX_ICON_CANDIDATES);
+}
+
 export function pageHeadOf(html: string, page: URL): PageHead {
   const head = headOf(html);
   const meta = new Map<string, string>();
-  const icons = new Map<string, string>();
+  const icons: IconLink[] = [];
 
   for (const match of head.matchAll(HEAD_TAG)) {
     const tag = match[1]?.toLowerCase();
@@ -140,10 +180,10 @@ export function pageHeadOf(html: string, page: URL): PageHead {
 
       if (key !== undefined && content !== undefined && !meta.has(key)) meta.set(key, content);
     } else if (tag === "link") {
-      const rel = attributes.get("rel")?.toLowerCase().replace(/\s+/gu, " ").trim();
+      const rank = iconRankOf(attributes);
       const href = attributes.get("href");
 
-      if (rel !== undefined && href !== undefined && !icons.has(rel)) icons.set(rel, href);
+      if (rank !== undefined && href !== undefined) icons.push({ rank, href });
     }
   }
 
@@ -161,14 +201,14 @@ export function pageHeadOf(html: string, page: URL): PageHead {
   );
 
   const siteName = spoken(first(SAYS.SITE_NAME, meta), LINK_PREVIEW_BOUNDS.MAX_SITE_NAME_CHARS);
-  const iconUrl = absolute(first(ICON_RELS, icons) ?? DEFAULT_ICON_PATH, page);
+  const iconUrls = iconUrlsOf(icons, page);
   const imageUrl = absolute(first(SAYS.IMAGE, meta), page);
 
   return {
     ...(title === undefined ? undefined : { title }),
     ...(description === undefined ? undefined : { description }),
     ...(siteName === undefined ? undefined : { siteName }),
-    ...(iconUrl === undefined ? undefined : { iconUrl }),
+    iconUrls,
     ...(imageUrl === undefined ? undefined : { imageUrl }),
   };
 }
