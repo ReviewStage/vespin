@@ -4,6 +4,7 @@ import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import { INBOX_ASK, type InboxMessage, openAskOf } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf, managerAskMessage } from "@repo/features/manager-chat-ask";
 import type { ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
+import { PAGE_ASK_WORDS } from "@repo/features/page-ask";
 import { heldValue } from "@repo/host/held-read";
 import { DockedTray } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
@@ -30,13 +31,6 @@ import { useFeedThreads } from "./use-feed-threads.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 import { useKnownNames } from "./use-known-names.js";
 import { type InboxImageReads, useTaskInbox } from "./use-task-inbox.js";
-
-const PAGE_ASK_WORDS = {
-  LABEL: "Ask on this page",
-  OPEN: "Decide",
-  CLOSE: "Hide",
-  RESIZE: "Resize ask",
-} as const;
 
 const TRAY_WORDS = {
   reason: FEED_NEED_WORDS[FEED_NEED.ASK],

@@ -38,8 +38,15 @@
   },
   "areas": [
     {
-      "paths": ["apps/mobile/src/screens/page-screens.tsx", "packages/host/src/fixture-stage.ts"],
-      "flows": ["agent", "page-comment", "manager-page"]
+      "paths": [
+        "apps/mobile/src/screens/page-screens.tsx",
+        "apps/mobile/src/screens/page-ask-dock.tsx",
+        "packages/ui-native/src/docked-tray.tsx",
+        "packages/ui-native/src/docked-tray-model.ts",
+        "packages/features/src/page-ask.ts",
+        "packages/host/src/fixture-stage.ts"
+      ],
+      "flows": ["agent", "page-comment", "manager-page", "page-ask-tray"]
     },
     {
       "paths": ["apps/mobile/src/split-columns.tsx", "apps/mobile/src/thread-panel.tsx"],

@@ -181,24 +181,25 @@ export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js"
 export { diffLineText } from "./diff-view-model.js";
 
 export { type DockChip, DockChips, LatestFoot } from "./dock-chips.js";
-
+export {
+  DockedPane,
+  DockedTray,
+  type DockedTrayPlace,
+  type DockedTrayWords,
+} from "./docked-tray.js";
 export {
   type DocumentCommented,
   DocumentField,
   type DocumentFieldHandle,
 } from "./document-field.js";
-
 export type { DocumentComments } from "./document-field-comments.js";
-
 export { editedBlocks, type FieldLine, fieldLines } from "./document-field-model.js";
-
 export {
   DocumentPage,
   type DocumentPageMentions,
   MentionDock,
   MentionFoot,
 } from "./document-page.js";
-
 export {
   DraftRow,
   type DraftRowProps,
@@ -206,17 +207,13 @@ export {
   SentMessageRow,
   type SentMessageRowProps,
 } from "./drafts-sent-row.js";
-
 export { EditHistorySheet } from "./edit-history-sheet.js";
-
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
-
 export {
   createOfflineAlertGate,
   failureAlertWords,
   type OfflineAlertGate,
 } from "./failure-alert-model.js";
-
 export {
   FEED_NOTICE_TONE,
   FeedAskFoot,
@@ -233,7 +230,6 @@ export {
   FeedReplyPress,
   type FeedSwipes,
 } from "./feed-card.js";
-
 export {
   FEED_FOOT,
   type FeedCardSlice,
@@ -241,11 +237,8 @@ export {
   feedCardSlice,
   feedFootOf,
 } from "./feed-card-model.js";
-
 export { releaseFields } from "./field-focus.js";
-
 export { type FiringLook, firingLook } from "./firing-look.js";
-
 export {
   AttachRow,
   DATE_PICK_PART,
@@ -254,7 +247,6 @@ export {
   WORDS_LOOK,
   WordsField,
 } from "./form-rows.js";
-
 export { FrozenWhenHidden, useHeldWhileHidden } from "./frozen-when-hidden.js";
 
 export { GlassBar, GlassDock, useDockRoom } from "./glass-bar.js";
