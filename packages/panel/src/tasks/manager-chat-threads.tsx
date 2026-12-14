@@ -85,6 +85,11 @@ function poolThreadRowsOf(
   return held.rows as readonly PooledMessage[];
 }
 
+interface FresherSummary {
+  readonly summary: ManagerChatThreadSummary | undefined;
+  readonly unread: boolean;
+}
+
 function useFresherSummary(
   agentId: string,
   root: string,
@@ -92,7 +97,7 @@ function useFresherSummary(
   live: boolean,
   open: boolean,
   poolOpenSummary: ManagerChatThreadSummary | undefined,
-): ManagerChatThreadSummary | undefined {
+): FresherSummary {
   const select = useMemo(() => selectManagerChatThread(agentId, root), [agentId, root]);
   const held = useAppStateSlice(select);
   const readerId = useChatAsks()?.readerId;
@@ -106,7 +111,7 @@ function useFresherSummary(
     [threadsRead, agentId, root],
   );
 
-  return useMemo(() => {
+  const fresh = useMemo(() => {
     if (summary === undefined) return summary;
     const following = open && held?.kept !== true ? held?.rows : undefined;
 
@@ -116,6 +121,8 @@ function useFresherSummary(
       open: following?.root?.thread ?? poolOpenSummary,
     });
   }, [summary, live, held, thread, open, poolOpenSummary]);
+
+  return { summary: fresh, unread: thread?.unread === true };
 }
 
 export function ThreadSummary({
@@ -206,7 +213,14 @@ export function ThreadSummary({
     return [...sending, ...poolPending];
   }, [sending, poolPending]);
 
-  const fresh = useFresherSummary(agentId, root, summary, live, open, poolOpenSummary);
+  const { summary: fresh, unread } = useFresherSummary(
+    agentId,
+    root,
+    summary,
+    live,
+    open,
+    poolOpenSummary,
+  );
 
   const ids = [...new Set([...answered.map(({ message }) => message.id), ...(fresh?.asked ?? [])])];
 
@@ -225,6 +239,7 @@ export function ThreadSummary({
       open={open}
       mark={mark}
       drafted={drafted}
+      unread={unread}
       onOpen={onOpen}
     />
   );

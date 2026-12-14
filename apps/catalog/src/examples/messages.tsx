@@ -521,6 +521,50 @@ function Messages(): React.JSX.Element {
         </div>
       </CatalogSection>
       <CatalogSection
+        id="message-thread-unread"
+        title="A thread with a reply the reader hasn't read says Unread beside its count, before any ask's reason, and drops it while the thread is open"
+      >
+        <div className="catalog-frame">
+          <ThreadReplies
+            count={1}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={2}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={2}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            mark={{ words: "Asked you", tone: STATUS_TONE.ATTENTION }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={3}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            mark={{ words: "Answered", tone: STATUS_TONE.NEUTRAL }}
+            onOpen={() => {}}
+          />
+          <ThreadReplies
+            count={1}
+            faces={[<Avatar key="ada" name="Ada Lovelace" size={AVATAR_SIZE.INLINE} decorative />]}
+            lastAt={SENT_AT}
+            unread
+            open
+            onOpen={() => {}}
+          />
+        </div>
+      </CatalogSection>
+      <CatalogSection
         id="message-slack-thread"
         title="A thread a Slack thread mirrors: Slack's mark in its root's header, the same Slack chip beside the time of a reply written in Slack, and none on one written here"
       >
