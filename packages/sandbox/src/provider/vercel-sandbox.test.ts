@@ -2,9 +2,15 @@ import { Readable } from "node:stream";
 import { vercel } from "@computesdk/vercel";
 import { assert, it } from "@effect/vitest";
 import { SANDBOX_PROVIDER } from "@repo/wire";
-import { APIError, Sandbox as VercelSandbox, Snapshot as VercelSnapshot } from "@vercel/sandbox";
+import {
+  APIError,
+  Session,
+  Sandbox as VercelSandbox,
+  Snapshot as VercelSnapshot,
+} from "@vercel/sandbox";
 import { Duration, Effect, Predicate } from "effect";
-import { afterEach, vi } from "vitest";
+import { TestClock } from "effect/testing";
+import { afterEach, expect, vi } from "vitest";
 import { sandboxRegistry } from "../registry.js";
 import { SANDBOX_STATUS, type SandboxError } from "../vocabulary.js";
 import { cloudSandboxEntries } from "./sandbox-provider.js";
@@ -53,10 +59,10 @@ const SESSION = {
 
 type VercelStatus = VercelSandbox["status"];
 
-function boxOf(status: VercelStatus, sessionId = SESSION_ID) {
+function boxOf(status: VercelStatus, sessionId = SESSION_ID, startedAt = AT) {
   return new VercelSandbox({
     routes: [],
-    session: { ...SESSION, id: sessionId, status },
+    session: { ...SESSION, id: sessionId, status, startedAt },
     sandbox: {
       name: NAME,
       persistent: false,
@@ -259,6 +265,29 @@ it.effect("a target from the session before a resume finds the sandbox gone", ()
     );
 
     assert.deepEqual(failed(failure), { tag: "SandboxGone", retryable: undefined });
+  }),
+);
+
+it.effect("a resumed session can renew its lease on a sandbox older than the session limit", () =>
+  Effect.gen(function* () {
+    const sessionStart = AT + Duration.toMillis(Duration.hours(36));
+    let expiresAt = sessionStart + SESSION.timeout;
+    yield* TestClock.setTime(sessionStart);
+    vi.spyOn(Date, "now").mockReturnValue(sessionStart);
+    vi.spyOn(VercelSandbox, "get").mockResolvedValue(
+      boxOf("running", "sbx_session_resumed", sessionStart),
+    );
+    vi.spyOn(Session.prototype, "extendTimeout").mockImplementation((duration) => {
+      expiresAt += duration;
+
+      return Promise.resolve();
+    });
+
+    const sandbox = yield* vercelSandbox;
+
+    expect(yield* sandbox.touch(NAME, {})).toBe(true);
+    expect(expiresAt).toBe(sessionStart + Duration.toMillis(Duration.minutes(10)));
+    expect((yield* sandbox.get(NAME))?.createdAt).toBe(AT);
   }),
 );
 

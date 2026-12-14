@@ -16,6 +16,7 @@ import {
   SchemaTransformation,
 } from "effect";
 import {
+  type ComputeSandboxConfig,
   capabilitiesOf,
   computeSandbox,
   type SandboxFileBytes,
@@ -84,6 +85,7 @@ export interface SandboxProviderEntry extends SandboxEntryTerms {
   readonly files: SandboxFileBytes;
   readonly commands?: NativeCommands;
   readonly sessionOf?: SandboxSessionReader;
+  readonly sessionStartedAt?: ComputeSandboxConfig["sessionStartedAt"];
   readonly snapshotCreated?: SnapshotCreatedReader;
   readonly snapshotSourceOf?: SnapshotSourceReader;
   readonly snapshotProgressOf?: SnapshotProgressReader;
@@ -175,6 +177,7 @@ function openedOver(
     ids: entry.ids,
     vcpus: entry.vcpus,
     sessionOf: entry.sessionOf,
+    sessionStartedAt: entry.sessionStartedAt,
     snapshotCreated: entry.snapshotCreated,
     vcpusOf: entry.vcpusOf,
     files: entry.files,

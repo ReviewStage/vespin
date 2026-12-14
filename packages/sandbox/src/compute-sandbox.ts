@@ -393,6 +393,7 @@ export interface SandboxSnapshotExpiry {
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly sessionOf?: SandboxSessionReader | undefined;
+  readonly sessionStartedAt?: ((instance: ProviderInstance) => number | undefined) | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly files: SandboxFileBytes;
@@ -877,14 +878,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       }
 
       const now = yield* Clock.currentTimeMillis;
-      const startedAt = info.createdAt.getTime();
-      const endsAt = startedAt + info.timeout;
+      const createdAt = info.createdAt.getTime();
+      const endsAt = createdAt + info.timeout;
 
       if (bound.endingWithin !== undefined && endsAt - now > bound.endingWithin) return false;
 
       const wanted =
         Math.max(now + Duration.toMillis(SANDBOX_LEASE_TTL), bound.until ?? now) +
         Duration.toMillis(SANDBOX_PUT_AWAY_GRACE);
+
+      const startedAt = config.sessionStartedAt?.(instance) ?? createdAt;
 
       const allowed =
         lifetime.maxMs === undefined ? wanted : Math.min(wanted, startedAt + lifetime.maxMs);
