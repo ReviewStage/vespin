@@ -3883,6 +3883,7 @@ const ReadCommentsInputSchema = Schema.Struct({
         "threads instead of the description's.",
     ),
   ),
+  media: READ_COMMENTS_TOOL.inputSchema.fields.media,
   status: READ_COMMENTS_TOOL.inputSchema.fields.status,
 });
 
@@ -3891,11 +3892,12 @@ const MEMBER_READ_COMMENTS_TOOL = memberMcpTool({
   description:
     "Read the comment threads on the description of a task the member can open, by its taskId, a " +
     "teammate's included, in whichever of the member's workspaces it stands, or on one of its " +
-    "pages where you name the page: each thread's id, the words of the description it is on and their " +
+    "pages or media attachments where you name page or media: each thread's id, the words of the description it is on and their " +
     "section, whether those words were since deleted, every comment with who wrote it, when, " +
     "and the names of the files it carries, and the agents it was sent to. A page's thread " +
     "names the version it was left on and the element it is on, by its words and its path, or " +
-    "none for the whole page. The open threads or the resolved ones, as status names. It only reads: " +
+    "none for the whole page. A media thread names mediaId, normalized mediaRegion when pinned to a box or point, " +
+    "and mediaTimestampMs when left on a video timestamp. The open threads or the resolved ones, as status names. It only reads: " +
     "nobody is told.",
   input: ReadCommentsInputSchema,
   annotations: READ_ONLY,

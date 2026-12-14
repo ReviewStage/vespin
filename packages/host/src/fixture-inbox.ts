@@ -6259,6 +6259,23 @@ const ANSWERS: StagedAnswers = {
       at,
     };
 
+    if ("media" in start) {
+      return {
+        thread: keepRunThread({
+          id: start.id ?? fixtureId(312),
+          scope: DESCRIPTION_COMMENT_SCOPE.MEDIA,
+          quote: start.quote ?? "",
+          media: start.media,
+          section: "",
+          status: DESCRIPTION_COMMENT_STATUS.OPEN,
+          entries: [first],
+          createdAt: at,
+          updatedAt: at,
+          revision: 1,
+        }),
+      };
+    }
+
     if ("page" in start) {
       if (start.page.id !== FIXTURE_PAGE.id) {
         return { failure: DESCRIPTION_COMMENT_CALL_FAILURE.NOT_FOUND };

@@ -2,9 +2,11 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import {
   DESCRIPTION_COMMENT_OUTCOME,
   type DescriptionCommentOutcome,
+  type DescriptionCommentSubject,
   descriptionCommentStamps,
   readDescriptionCommentThread,
   readDescriptionCommentThreads,
+  readTaskMediaCommentCounts,
   withdrawDescriptionCommentAsk,
 } from "@repo/database/models/description-comments";
 import { readPageById } from "@repo/database/models/task-pages";
@@ -59,10 +61,10 @@ function descriptionCommentsPast(
   userId: string,
   taskId: string,
   after: string,
-  pageId: string | undefined,
+  subject: DescriptionCommentSubject | undefined,
 ): Effect.Effect<Option.Option<DescriptionCommentsAnswer>, StoreFailure, DatabaseServices> {
   return heldUntilMoved(
-    descriptionCommentStamps(userId, taskId, pageId),
+    descriptionCommentStamps(userId, taskId, subject),
     after,
     [
       [TOPIC.TASK, taskId],
@@ -71,7 +73,7 @@ function descriptionCommentsPast(
     CODER.MESSAGES_POLL,
     CODER.MESSAGES_HOLD,
   ).pipe(
-    Effect.andThen(readDescriptionCommentThreads(userId, taskId, pageId)),
+    Effect.andThen(readDescriptionCommentThreads(userId, taskId, subject)),
     Effect.map(Option.map((threads) => ({ threads, cursor: cursorOf(threads) }))),
   );
 }
@@ -342,7 +344,10 @@ const askHandedOver = /* @__PURE__ */ Effect.fnUntraced(function* (input: {
   const line = {
     taskId,
     quote:
-      thread.page !== undefined && thread.page.element === undefined ? undefined : thread.quote,
+      (thread.page !== undefined && thread.page.element === undefined) ||
+      (thread.media !== undefined && thread.quote === "")
+        ? undefined
+        : thread.quote,
     page:
       thread.page === undefined || shown === undefined
         ? undefined
@@ -588,18 +593,40 @@ export function descriptionCommentsProcedures(seams: DescriptionCommentsProcedur
     read: member.read.effect(function* ({ input, context }) {
       const taskId = yield* pathUuid(input.id);
 
+      if (input.page !== undefined && input.media !== undefined) {
+        return yield* Effect.fail(HOSTED_REFUSAL.INVALID_REQUEST);
+      }
+
+      const subject: DescriptionCommentSubject | undefined =
+        input.page !== undefined
+          ? { pageId: yield* pathUuid(input.page) }
+          : input.media !== undefined
+            ? { mediaId: input.media }
+            : undefined;
+
       const read = yield* hostedStoreOrUnavailable(
         descriptionCommentsPast(
           context.userId,
           taskId,
           input.after ?? DESCRIPTION_COMMENTS_CURSOR_START,
-          input.page === undefined ? undefined : yield* pathUuid(input.page),
+          subject,
         ),
       );
 
       if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
       return read.value;
+    }),
+    mediaCounts: member.mediaCounts.effect(function* ({ input, context }) {
+      const taskId = yield* pathUuid(input.id);
+
+      const read = yield* hostedStoreOrUnavailable(
+        readTaskMediaCommentCounts(context.userId, taskId),
+      );
+
+      if (Option.isNone(read)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return { counts: read.value };
     }),
     start: member.start.effect(function* ({ input, context }) {
       const start = input.body;

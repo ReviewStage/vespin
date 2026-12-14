@@ -698,6 +698,8 @@ export function fakeService(tasks: Task[]): FakeService {
     startComment: (taskId, start) =>
       Effect.sync(() => {
         if ("page" in start) throw new Error("the fake holds no page's threads");
+
+        if ("media" in start) throw new Error("the fake holds no media's threads");
         service.commentCalls.push(`start:${taskId}:${start.quote}`);
 
         const thread: DescriptionCommentThread = {
