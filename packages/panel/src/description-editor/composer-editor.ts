@@ -378,6 +378,10 @@ function schemaMark(schema: Schema, mark: InlineMark): Mark {
   return schema.mark(mark.name, mark.href === undefined ? null : { href: mark.href });
 }
 
+function literalParagraph(schema: Schema, line: string): PmNode {
+  return schema.node(PARAGRAPH_NODE, null, line === "" ? [] : [schema.text(line)]);
+}
+
 function paragraphsOf(schema: Schema, text: string, chipping: Chipping): PmNode[] {
   const tokens = chipTokens(text, chipping);
   const paragraphs: PmNode[] = [];
@@ -390,7 +394,7 @@ function paragraphsOf(schema: Schema, text: string, chipping: Chipping): PmNode[
     fence = fenceAfter(fence, line);
 
     if (fenceBefore !== undefined || fence !== undefined) {
-      paragraphs.push(schema.node("paragraph", null, line === "" ? [] : [schema.text(line)]));
+      paragraphs.push(literalParagraph(schema, line));
       lineStart = lineEnd + NEWLINE.length;
       continue;
     }
@@ -977,9 +981,7 @@ function loneMention(slice: Slice): MentionNode | undefined {
 }
 
 function literalSlice(schema: Schema, text: string): Slice {
-  const lines = text
-    .split(NEWLINE)
-    .map((line) => schema.node(PARAGRAPH_NODE, null, line === "" ? [] : [schema.text(line)]));
+  const lines = text.split(NEWLINE).map((line) => literalParagraph(schema, line));
 
   return Slice.maxOpen(Fragment.fromArray(lines));
 }
