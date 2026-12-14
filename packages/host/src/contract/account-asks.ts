@@ -48,6 +48,8 @@ import {
   slackManagerAppInstallUrlAnswerViewSchema,
   slackManagerAppListAnswerViewSchema,
   slackManagerAppListParamsSchema,
+  slackManagerAppRenameAnswerViewSchema,
+  slackManagerAppRenameParamsSchema,
   soundAddAnswerViewSchema,
   soundAddParamsSchema,
   soundChoiceAnswerViewSchema,
@@ -271,6 +273,14 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: UNANSWERED,
     byHand: true,
+  }),
+  SLACK_MANAGER_APP_RENAME: hostAct({
+    input: slackManagerAppRenameParamsSchema,
+    output: slackManagerAppRenameAnswerViewSchema,
+    refusal: "Could not rename this Manager's Slack app on this system.",
+    panelOnly: true,
+    door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
   }),
   ALLOWED_COMMANDS_WRITE: hostAct({
     input: allowedCommandWriteParamsSchema,

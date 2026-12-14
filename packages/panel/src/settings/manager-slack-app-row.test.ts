@@ -255,3 +255,61 @@ test("returning focus to the window refetches and flips Install to Installed", a
   expect(buttonNamed(container, "Install")).toBeUndefined();
   expect(moreButton(container)).toBeDefined();
 });
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+test("an installed app shows its Slack handle, renames it in place, and says which channel a clashing handle would block", async () => {
+  const asked: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve({
+        managers: [
+          {
+            agentId: AGENT_ID,
+            title: "Release manager",
+            state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+            handle: "Release bot",
+            slackUrl: "https://slack.com/app_redirect?app=A0001&team=T0ACME",
+          },
+        ],
+      }),
+    [ACT_KIND.SLACK_MANAGER_APP_RENAME]: ({ handle }) => {
+      asked.push(handle);
+
+      return Promise.resolve({ handle: null, clashingChannel: "releases" });
+    },
+  });
+
+  const container = mountRow();
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Installed as Release bot"));
+  expect([...container.querySelectorAll("a")].map((link) => [link.textContent, link.href])).toEqual(
+    [["Open in Slack", "https://slack.com/app_redirect?app=A0001&team=T0ACME"]],
+  );
+
+  await act(async () => buttonNamed(container, "Release bot")?.click());
+
+  const input = container.querySelector("input");
+  expect(input).not.toBeNull();
+
+  if (input === null) return;
+
+  typeInto(input, "  Releases ");
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+
+  await vi.waitFor(() => expect(asked).toEqual(["Releases"]));
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("#releases already has this name"),
+  );
+});

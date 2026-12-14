@@ -201,6 +201,8 @@ const STAGED_SLACK_MANAGERS = [
     agentId: FIXTURE_MANAGER_ID.RELEASE,
     title: "Release manager",
     state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+    handle: "Release manager",
+    slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE1&team=T0FIXTURE1",
   },
   {
     agentId: FIXTURE_MANAGER_ID.REVIEW,
@@ -1501,6 +1503,7 @@ const ANSWERS: StagedAnswers = {
     managers: STAGED_SLACK_MANAGERS,
     channelNames: ["general", "releases", "review-manager"],
   }),
+  [ACT_KIND.SLACK_MANAGER_APP_RENAME]: ({ handle }) => ({ handle }),
   [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => ({
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,

@@ -117,6 +117,7 @@ import {
 import {
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
+  slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   soundAddRequestSchema,
@@ -570,6 +571,14 @@ export type SlackManagerAppInstallUrlAnswerView =
 export const slackManagerAppCreateParamsSchema = slackManagerAppCreateRequestSchema;
 
 export type SlackManagerAppCreateParams = typeof slackManagerAppCreateParamsSchema.Type;
+
+export const slackManagerAppRenameAnswerViewSchema = answerView(slackManagerAppContract.rename);
+
+export type SlackManagerAppRenameAnswerView = typeof slackManagerAppRenameAnswerViewSchema.Type;
+
+export const slackManagerAppRenameParamsSchema = slackManagerAppRenameRequestSchema;
+
+export type SlackManagerAppRenameParams = typeof slackManagerAppRenameParamsSchema.Type;
 
 export const soundIdParamsSchema = EffectSchema.Struct({ id: soundIdSchema });
 

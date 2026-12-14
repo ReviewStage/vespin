@@ -3,6 +3,7 @@ import type { KeyRing } from "@repo/database/models/provider-key-seal";
 import { workspaceSlackInstallation } from "@repo/database/models/slack-installation-store";
 import {
   createSlackManagerApp,
+  renameSlackManagerApp,
   type SlackManagerApp,
   slackManagerAppOfAgent,
   slackManagerAppStandings,
@@ -15,6 +16,9 @@ import {
   type SlackManagerAppFailure,
   type SlackManagerAppInstallUrlAnswer,
   type SlackManagerAppListAnswer,
+  type SlackManagerAppRenameAnswer,
+  slackHandleClashingChannel,
+  slackManagerAppUrl,
 } from "@repo/features/slack-manager-app-wire";
 import { Data, Duration, Effect, Option, Redacted, Result, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
@@ -35,6 +39,7 @@ import {
   slackManagerAppManifest,
   slackManagerDefaultHandle,
   slackManagerFallbackHandle,
+  slackManagerShownHandle,
   slackManagerTitle,
 } from "./slack-manager-app-manifest.js";
 import {
@@ -366,14 +371,28 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
       );
 
       const unmade = standings.some(({ state }) => state === null);
-      const members = unmade ? yield* hostedStoreOrUnavailable(listMembers(organizationId)) : [];
+      const unnamed = standings.some(({ state, handle }) => state !== null && handle === null);
+      const named = unmade || unnamed;
+      const members = named ? yield* hostedStoreOrUnavailable(listMembers(organizationId)) : [];
       const memberNames = members.map((member) => member.name);
       const channelNames = unmade ? yield* workspaceChannelNames(organizationId) : undefined;
 
       const managers = standings.map((standing) => {
-        const { agentId, title, state } = standing;
+        const { agentId, title, state, appId, teamId } = standing;
 
-        if (state !== null) return { agentId, title, state };
+        if (state !== null) {
+          const handle = slackManagerShownHandle(
+            standing.handle,
+            slackManagerTitle(standing, members),
+            memberNames,
+          );
+
+          const installed = state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
+
+          return installed && appId !== null && teamId !== null
+            ? { agentId, title, state, handle, slackUrl: slackManagerAppUrl(appId, teamId) }
+            : { agentId, title, state, handle };
+        }
 
         return {
           agentId,
@@ -406,6 +425,41 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
         Effect.map(answerOf),
         Effect.catchTag("SlackManagerAppRefused", ({ failure, detail }) =>
           Effect.succeed({ app: null, ...failedFields(failure, detail) }),
+        ),
+      );
+    }),
+    rename: held.rename.effect(function* ({ context, input }) {
+      const { ring, userId } = context;
+      const { origin } = new URL(context.request.url);
+      const installer = { userId, organizationId: input.workspaceId, agentId: input.agentId };
+      const reached = yield* readManagerApp(ring, installer);
+
+      if (Option.isNone(reached)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      const { agent, app } = reached.value;
+      const handle = input.handle;
+
+      if (handle === app.handle) return { handle } satisfies SlackManagerAppRenameAnswer;
+      const channelNames = yield* workspaceChannelNames(agent.organizationId);
+      const clashingChannel = slackHandleClashingChannel(handle, channelNames ?? []);
+
+      if (clashingChannel !== undefined) {
+        return { handle: null, clashingChannel } satisfies SlackManagerAppRenameAnswer;
+      }
+
+      const renamed = { agent, app: { ...app, handle } };
+
+      return yield* syncManagerSlackApp(ring, userId, renamed, origin).pipe(
+        Effect.andThen(() =>
+          hostedStoreOrUnavailable(
+            renameSlackManagerApp(
+              { organizationId: agent.organizationId, agentId: agent.id, appId: app.appId },
+              handle,
+            ),
+          ),
+        ),
+        Effect.as({ handle } satisfies SlackManagerAppRenameAnswer),
+        Effect.catchTag("SlackManagerAppRefused", ({ failure, detail }) =>
+          Effect.succeed({ handle: null, ...failedFields(failure, detail) }),
         ),
       );
     }),

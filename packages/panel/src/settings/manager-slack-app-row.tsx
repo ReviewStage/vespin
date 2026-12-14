@@ -5,19 +5,31 @@ import {
   SLACK_MANAGER_HANDLE_MAX_CHARS,
   type SlackManagerAppFailure,
   type SlackManagerAppListAnswer,
+  type SlackManagerAppRenameAnswer,
   type SlackManagerAppRow,
   slackHandleClashingChannel,
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUTTON_VARIANT, Button, Inline, SettingsRow, TextField } from "@repo/ui";
-import { RefreshCwIcon } from "@repo/ui/icons";
+import {
+  BUTTON_VARIANT,
+  Button,
+  ButtonLink,
+  Inline,
+  RenamableName,
+  SettingsRow,
+  TextField,
+} from "@repo/ui";
+import { ArrowUpRightIcon, PencilIcon, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { askAct } from "../act.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
+import { renameWrite } from "../rename-write.js";
+import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
@@ -42,6 +54,11 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
 const WORDS = {
   LABEL: "Slack app",
   INSTALLED: "Installed",
+  INSTALLED_AS: "Installed as",
+  CREATED_AS: "Created as",
+  OPEN_IN_SLACK: "Open in Slack",
+  RENAME: "Rename",
+  RENAME_FAILED: "This Manager's Slack app couldn't be renamed. Try again.",
   CREATE: "Add to Slack",
   INSTALL: "Install",
   REINSTALL: "Reinstall",
@@ -99,6 +116,43 @@ function refusalWords(refused: {
   const words = FAILURE_WORDS[refused.failure];
 
   return refused.detail === undefined ? words : `${words} Slack said: ${refused.detail}`;
+}
+
+type RenameAnswer = SlackManagerAppRenameAnswer | { readonly failure: string };
+
+function renamed(answer: RenameAnswer): answer is SlackManagerAppRenameAnswer {
+  return "handle" in answer;
+}
+
+function renameRefusalWords(answer: RenameAnswer | undefined): string {
+  if (answer === undefined || !renamed(answer)) return WORDS.RENAME_FAILED;
+
+  if (answer.clashingChannel !== undefined) return clashWords(answer.clashingChannel);
+
+  return refusalWords(answer) ?? WORDS.RENAME_FAILED;
+}
+
+function useHandleRename(
+  workspaceId: string,
+  onRefused: (words: string, tokens: TokenFailure | undefined) => void,
+  onSettled: () => void,
+): RenameWrite {
+  const renaming = useMutation({
+    mutationKey: [ACT_KIND.SLACK_MANAGER_APP_RENAME, workspaceId],
+    mutationFn: (asked: {
+      readonly agentId: string;
+      readonly handle: string;
+    }): Promise<RenameAnswer> =>
+      askAct(ACT_KIND.SLACK_MANAGER_APP_RENAME, { workspaceId, ...asked }),
+    onSettled,
+  });
+
+  return renameWrite(renaming, {
+    ask: (agentId, handle) => ({ agentId, handle: handle.trim() }),
+    asked: ({ agentId, handle }) => ({ subjectId: agentId, name: handle }),
+    refused: (answer) => !renamed(answer) || answer.handle === null,
+    onRefused: (answer) => onRefused(renameRefusalWords(answer), tokenFailureOf(answer)),
+  });
 }
 
 function tokenFailureOf(
@@ -225,6 +279,15 @@ export function ManagerSlackAppRow({
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
 
+  const renames = useHandleRename(
+    workspaceId,
+    (words, tokens) => settle(tokens, tokens === undefined ? words : undefined),
+    () => client.invalidateQueries({ queryKey: key }),
+  );
+
+  const rename = useInlineRename(agentId, renames);
+  const openLink = useOpenLink();
+
   const readFailed = read.isError || (read.data !== undefined && "failure" in read.data);
   const standing = standingOf(read.data, agentId);
   const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
@@ -274,10 +337,60 @@ export function ManagerSlackAppRow({
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
 
   const handleWords = clash === undefined ? WORDS.HANDLE_HINT : clashWords(clash);
-  const standingWords = installed ? WORDS.INSTALLED : undefined;
-  const description = unmade ? <ReplayMask>{handleWords}</ReplayMask> : standingWords;
+  const named = standing?.handle;
+  const slackUrl = installed ? standing?.slackUrl : undefined;
 
-  const actions = installed
+  const beginRename = () => {
+    setProblem(undefined);
+    rename.begin();
+  };
+
+  const nameWords =
+    named === undefined ? undefined : (
+      <>
+        {installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS}{" "}
+        <RenamableName
+          value={rename.asked ?? named}
+          label={WORDS.HANDLE}
+          editing={rename.editing}
+          onBegin={renames.pending ? undefined : beginRename}
+          maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
+          onEnd={({ value }) => {
+            const picked = value?.trim() ?? "";
+
+            rename.end(picked === "" || picked === named ? undefined : picked);
+          }}
+        />
+      </>
+    );
+
+  const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
+  const description = <ReplayMask>{unmade ? handleWords : standingWords}</ReplayMask>;
+
+  const renameAction =
+    named === undefined
+      ? []
+      : [
+          {
+            label: WORDS.RENAME,
+            icon: <PencilIcon />,
+            disabled: renames.pending,
+            onSelect: beginRename,
+          },
+        ];
+
+  const openAction =
+    slackUrl === undefined
+      ? []
+      : [
+          {
+            label: WORDS.OPEN_IN_SLACK,
+            icon: <ArrowUpRightIcon />,
+            onSelect: () => openLink(slackUrl),
+          },
+        ];
+
+  const reinstallAction = installed
     ? [
         {
           label: WORDS.REINSTALL,
@@ -287,6 +400,8 @@ export function ManagerSlackAppRow({
         },
       ]
     : [];
+
+  const actions = [[...openAction, ...renameAction], reinstallAction];
 
   const control = unmade ? (
     <Inline wrap={false}>
@@ -320,7 +435,16 @@ export function ManagerSlackAppRow({
     >
       {WORDS.INSTALL}
     </Button>
-  ) : undefined;
+  ) : slackUrl === undefined ? undefined : (
+    <ButtonLink
+      variant={BUTTON_VARIANT.OUTLINE}
+      href={slackUrl}
+      external
+      onClick={linkPressOf(openLink, slackUrl)}
+    >
+      {WORDS.OPEN_IN_SLACK}
+    </ButtonLink>
+  );
 
   return (
     <MenuRow

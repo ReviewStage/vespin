@@ -161,6 +161,7 @@ export type AccountAsksClient = Pick<
   | "listSent"
   | "createSlackManagerApp"
   | "slackManagerAppInstallUrl"
+  | "renameSlackManagerApp"
   | "forgetMemory"
   | "saveMemory"
   | "readSound"
@@ -808,6 +809,7 @@ function actsOf(
     SLACK_MANAGER_APP_LIST: (read) => asked(client.listSlackManagerApps(read)),
     SLACK_MANAGER_APP_CREATE: (creation) => asked(client.createSlackManagerApp(creation)),
     SLACK_MANAGER_APP_INSTALL_URL: (install) => asked(client.slackManagerAppInstallUrl(install)),
+    SLACK_MANAGER_APP_RENAME: (rename) => asked(client.renameSlackManagerApp(rename)),
     SOUND_READ: (read) => asked(client.readSound(read)),
     SOUND_ADD: soundAdd,
     SOUND_RENAME: declaredWrite(
