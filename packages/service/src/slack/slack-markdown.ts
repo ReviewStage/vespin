@@ -2,7 +2,7 @@ import { mentionLinksIn, mentionName } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import type { SlackBlock } from "./slack-bot.js";
 
-const SLACK_MARKDOWN_CHARS = 12_000;
+export const SLACK_MARKDOWN_CHARS = 12_000;
 
 const CUT_MARK = "…";
 

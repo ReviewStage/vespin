@@ -30,6 +30,8 @@ const MINIMUM_SECRET_CHARACTERS = 32;
 
 const PAGE_LINK_PURPOSE = "app-page-link-v1";
 
+const PAGE_SHARE_PURPOSE = "app-page-share-v1";
+
 const OTHER_SECRETS = [
   AUTH_SECRET_ENVIRONMENT.SESSION_SECRET,
   AUTH_DEPLOYMENT_ENVIRONMENT.PROXY_SECRET,
@@ -57,19 +59,22 @@ export interface LinkedPage {
   readonly version: number;
 }
 
+const PAGE_CLAIMS = {
+  site: Schema.String,
+  userId: Schema.String,
+  owner: Schema.Union([
+    Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
+    Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.AGENT), agentId: Schema.String }),
+  ]),
+  pageId: Schema.String,
+  version: pageVersionNumberSchema,
+} as const;
+
 const PageLinkClaimsJson = Schema.fromJsonString(
-  Schema.Struct({
-    site: Schema.String,
-    userId: Schema.String,
-    owner: Schema.Union([
-      Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.TASK), taskId: Schema.String }),
-      Schema.Struct({ kind: Schema.Literal(PAGE_OWNER.AGENT), agentId: Schema.String }),
-    ]),
-    pageId: Schema.String,
-    version: pageVersionNumberSchema,
-    until: Schema.Number,
-  }),
+  Schema.Struct({ ...PAGE_CLAIMS, until: Schema.Number }),
 );
+
+const PageShareClaimsJson = Schema.fromJsonString(Schema.Struct(PAGE_CLAIMS));
 
 export function loadsAFrame(request: Request): boolean {
   return request.headers.get(FRAME_DESTINATION.HEADER) === FRAME_DESTINATION.FRAME;
@@ -79,16 +84,15 @@ function originOf(address: string): string | undefined {
   return URL.canParse(address) ? new URL(address).origin : undefined;
 }
 
+function tokenLink(sandbox: PageSandbox, token: string): string {
+  return new URL(`/${PAGE_LINK_ROUTE.STEP}/${token}`, sandbox.origin).href;
+}
+
 export function mintPageLink(sandbox: PageSandbox, page: LinkedPage, now: number): string {
   const until = now + Duration.toMillis(PAGE_LINK_LIFETIME);
+  const claims = Schema.encodeSync(PageLinkClaimsJson)({ site: sandbox.origin, ...page, until });
 
-  const token = signToken(
-    sandbox.key,
-    PAGE_LINK_PURPOSE,
-    Schema.encodeSync(PageLinkClaimsJson)({ site: sandbox.origin, ...page, until }),
-  );
-
-  return new URL(`/${PAGE_LINK_ROUTE.STEP}/${token}`, sandbox.origin).href;
+  return tokenLink(sandbox, signToken(sandbox.key, PAGE_LINK_PURPOSE, claims));
 }
 
 export function readPageLink(
@@ -106,6 +110,25 @@ export function readPageLink(
   const { site, until, ...page } = read.value;
 
   return site === sandbox.origin && now < until ? page : undefined;
+}
+
+export function mintPageShareLink(sandbox: PageSandbox, page: LinkedPage): string {
+  const claims = Schema.encodeSync(PageShareClaimsJson)({ site: sandbox.origin, ...page });
+
+  return tokenLink(sandbox, signToken(sandbox.key, PAGE_SHARE_PURPOSE, claims));
+}
+
+export function readPageShareLink(sandbox: PageSandbox, token: string): LinkedPage | undefined {
+  const claims = verifyToken(sandbox.key, PAGE_SHARE_PURPOSE, token);
+
+  if (claims === undefined) return undefined;
+
+  const read = Schema.decodeUnknownOption(PageShareClaimsJson)(claims);
+
+  if (Option.isNone(read)) return undefined;
+  const { site, ...page } = read.value;
+
+  return site === sandbox.origin ? page : undefined;
 }
 
 type PageSandboxInResult = {

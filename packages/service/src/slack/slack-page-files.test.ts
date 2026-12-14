@@ -17,10 +17,10 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { PAGE_OWNER, PAGE_SHOWER, type PageOwner } from "@repo/features/page-wire";
 import { Effect, Layer, Option } from "effect";
+import { standalonePageDocument } from "../pages/standalone-page-document.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { postChatReplyToSlack } from "./slack-chat-mirror.js";
-import { standalonePageDocument } from "./slack-page-files.js";
 
 const SLACK_THREAD = { channelId: "C0001", threadTs: "1700000000.000100" } as const;
 

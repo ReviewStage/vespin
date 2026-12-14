@@ -635,7 +635,9 @@ const SlackPostSchema = Schema.Struct({
   direct: Schema.Boolean,
 });
 
-export type SlackPost = typeof SlackPostSchema.Type;
+const PostedSlackPostSchema = Schema.Struct({ ...SlackPostSchema.fields, postedAt: Schema.Date });
+
+export type SlackPost = typeof PostedSlackPostSchema.Type;
 
 const insertChatMessage = SqlSchema.void({
   Request: Schema.Struct({
@@ -654,7 +656,7 @@ const insertChatMessage = SqlSchema.void({
 
 const findChatMessage = SqlSchema.findOneOption({
   Request: ChatMessageKeySchema,
-  Result: SlackPostSchema,
+  Result: PostedSlackPostSchema,
   execute: ({ agentId, chatId }) =>
     Database.use((db) =>
       db
@@ -664,6 +666,7 @@ const findChatMessage = SqlSchema.findOneOption({
           ts: slackChatMessage.ts,
           managerApp: slackChatMessage.managerApp,
           direct: slackChatMessage.direct,
+          postedAt: slackChatMessage.createdAt,
         })
         .from(slackChatMessage)
         .where(and(eq(slackChatMessage.agentId, agentId), eq(slackChatMessage.chatId, chatId))),
@@ -1143,7 +1146,7 @@ export function slackThreadOfChatRoot(
 }
 
 export function recordSlackChatMessage(
-  message: typeof ChatMessageKeySchema.Type & SlackPost,
+  message: typeof ChatMessageKeySchema.Type & typeof SlackPostSchema.Type,
 ): TaskStoreEffect<void> {
   return Effect.flatMap(DateTime.nowAsDate, (now) => insertChatMessage({ ...message, now }));
 }

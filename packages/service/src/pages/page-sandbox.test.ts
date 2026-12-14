@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
 import { writePage } from "@repo/database/models/task-pages";
+import { deleteTask } from "@repo/database/models/task-store";
 import { user } from "@repo/database/schemas/auth";
 import {
   getTestDB,
@@ -10,9 +11,11 @@ import {
   leaveWorkspace,
   openManagerAgent,
   openTaskAgent,
+  openWorkspace,
   startTask,
 } from "@repo/database/testing";
 import { hostedPageFramePath } from "@repo/features/hosted-page-frame";
+import { linkOf as appLinkOf, LINK_DESTINATION } from "@repo/features/link-grammar";
 import { PAGE_SANDBOX_ORIGIN } from "@repo/features/page-frame";
 import { PAGE_FRAME_STATUS } from "@repo/features/page-frame-answer";
 import { agentPageOwner, PAGE_SHOWER, taskPageOwner } from "@repo/features/page-wire";
@@ -27,6 +30,7 @@ import type { WebServices } from "../runtime.js";
 import { taskFilesProcedures } from "../tasks/task-files-procedures.js";
 import { PAGE_LINK_ROUTE, PageLinks, type PageSandbox } from "./page-links.js";
 import { pageSandboxApp } from "./page-sandbox-app.js";
+import { withSharedPageLinks } from "./page-share-links.js";
 
 const APP_ORIGIN = "https://tryluke.dev";
 
@@ -127,6 +131,25 @@ const framePath = (taskId: string, pageId: string, version: number) =>
 const agentFramePath = (agentId: string, pageId: string, version: number) =>
   hostedPageFramePath({ agentId, pageId, version });
 
+const sharedBy = (
+  userId: string,
+  workspaceId: string,
+  text: string,
+  sandbox: PageSandbox | null = SANDBOX,
+) =>
+  Effect.gen(function* () {
+    const manager = yield* openManagerAgent(userId, workspaceId);
+    const sharedAt = yield* Clock.currentTimeMillis;
+
+    return yield* withSharedPageLinks(
+      { manager, organizationId: workspaceId, sharedAt },
+      text,
+    ).pipe(Effect.provideService(PageLinks, { sandbox: sandbox ?? undefined }));
+  });
+
+const namedPage = (taskId: string, pageId: string) =>
+  appLinkOf({ kind: LINK_DESTINATION.PAGE, taskId, pageId }, "stage");
+
 function linkOf(answer: Response): string {
   assert.equal(answer.status, PAGE_FRAME_STATUS);
 
@@ -142,6 +165,8 @@ function directivesOf(policy: string): ReadonlyMap<string, string> {
     }),
   );
 }
+
+const UNSET = null;
 
 const NOT_FOUND = { status: HOSTED_HTTP_STATUS.NOT_FOUND, error: HOSTED_API_ERROR.NOT_FOUND };
 
@@ -232,5 +257,138 @@ it.layer(getTestDB())("a page framed on the web", (it) => {
       assert.equal(within.status, HOSTED_HTTP_STATUS.OK);
       assert.deepEqual(yield* refusalOf(yield* follow(link)), NOT_FOUND);
     }),
+  );
+
+  it.effect(
+    "a Manager's Slack reply naming a page carries a link that opens its version in a browser tab, sealed off, unframeable, and themed for light and dark",
+    () =>
+      Effect.gen(function* () {
+        const { follow } = yield* standing(SANDBOX);
+        const { starter, task, page } = yield* pageOnTask;
+        const named = namedPage(task.id, page.id);
+        const elsewhere = "https://example.com/report.";
+
+        const said = yield* sharedBy(
+          starter,
+          task.workspaceId,
+          `See [@Invite funnel](${named}) and ${named}, or ${elsewhere}`,
+        );
+
+        const [shared = ""] = said.match(/https:\/\/vespin\.page\/p\/[^\s)]+/u) ?? [];
+        const served = yield* follow(shared, undefined, LOAD.TAB);
+        const html = yield* Effect.promise(() => served.text());
+        const policy = directivesOf(served.headers.get("content-security-policy") ?? "");
+
+        assert.equal(said, `See [@Invite funnel](${shared}) and ${shared}, or ${elsewhere}`);
+        assert.ok(shared.startsWith(`${PAGE_SANDBOX_ORIGIN}/${PAGE_LINK_ROUTE.STEP}/`));
+        assert.equal(served.status, HOSTED_HTTP_STATUS.OK);
+        assert.ok(html.endsWith("<p>Invites by week</p>"));
+        assert.ok(html.includes("@media (prefers-color-scheme:dark)"));
+        assert.equal(policy.get("sandbox"), "allow-scripts");
+        assert.equal(policy.get("connect-src"), "'none'");
+        assert.equal(policy.get("frame-ancestors"), "'none'");
+        assert.equal(served.headers.get("referrer-policy"), "no-referrer");
+        assert.equal(served.headers.get("set-cookie"), null);
+        assert.equal(
+          (yield* follow(shared, undefined, LOAD.UNNAMED)).status,
+          HOSTED_HTTP_STATUS.OK,
+        );
+        assert.deepEqual(yield* refusalOf(yield* follow(shared)), NOT_FOUND);
+      }),
+  );
+
+  it.effect("a reply's page link is left as written where the sandbox is unset", () =>
+    Effect.gen(function* () {
+      const { starter, task, page } = yield* pageOnTask;
+      const named = namedPage(task.id, page.id);
+
+      const said = yield* sharedBy(starter, task.workspaceId, `See ${named}`, UNSET);
+
+      assert.equal(said, `See ${named}`);
+    }),
+  );
+
+  it.effect(
+    "a shared link keeps opening its page however long after it was posted, and a frame's link never opens in a tab",
+    () =>
+      Effect.gen(function* () {
+        const { frame, follow } = yield* standing(SANDBOX);
+        const { starter, teammate, task, page } = yield* pageOnTask;
+        const named = namedPage(task.id, page.id);
+
+        const shared = yield* sharedBy(starter, task.workspaceId, named);
+
+        const framed = linkOf(yield* frame(teammate, framePath(task.id, page.id, 1)));
+        const tab = (link: string) => follow(link, undefined, LOAD.TAB);
+
+        assert.deepEqual(yield* refusalOf(yield* tab(framed)), NOT_FOUND);
+        yield* TestClock.adjust(Duration.days(400));
+        assert.equal((yield* tab(shared)).status, HOSTED_HTTP_STATUS.OK);
+      }),
+  );
+
+  it.effect("a shared link opens nothing once its page's task is deleted", () =>
+    Effect.gen(function* () {
+      const { follow } = yield* standing(SANDBOX);
+      const { starter, task, page } = yield* pageOnTask;
+      const named = namedPage(task.id, page.id);
+
+      const shared = yield* sharedBy(starter, task.workspaceId, named);
+
+      yield* deleteTask(starter, task.id);
+
+      assert.deepEqual(yield* refusalOf(yield* follow(shared, undefined, LOAD.TAB)), NOT_FOUND);
+    }),
+  );
+
+  it.effect(
+    "a reply's page link is left as written where it names the page under another owner, in code, or from another workspace's thread",
+    () =>
+      Effect.gen(function* () {
+        const { starter, task, page } = yield* pageOnTask;
+        const other = yield* startTask(starter, { name: "Billing" });
+        const misnamed = namedPage(other.id, page.id);
+        const quoted = `\`${namedPage(task.id, page.id)}\``;
+        const elsewhere = yield* openWorkspace(starter);
+
+        assert.equal(yield* sharedBy(starter, task.workspaceId, misnamed), misnamed);
+        assert.equal(yield* sharedBy(starter, task.workspaceId, quoted), quoted);
+        assert.equal(
+          yield* sharedBy(starter, elsewhere, namedPage(task.id, page.id)),
+          namedPage(task.id, page.id),
+        );
+      }),
+  );
+
+  it.effect(
+    "a reply drawn again shares the version it was first posted with, not a newer one",
+    () =>
+      Effect.gen(function* () {
+        const { follow } = yield* standing(SANDBOX);
+        const { starter, task, page } = yield* pageOnTask;
+        const manager = yield* openManagerAgent(starter, task.workspaceId);
+        const postedAt = yield* Clock.currentTimeMillis;
+        const named = namedPage(task.id, page.id);
+        yield* TestClock.adjust(Duration.minutes(5));
+
+        yield* writePage(
+          starter,
+          taskPageOwner(task.id),
+          { ...CHART, pageId: page.id, html: "<!doctype html><p>Revised</p>" },
+          { kind: PAGE_SHOWER.AGENT, agentId: manager.id },
+        );
+
+        const drawn = () =>
+          withSharedPageLinks(
+            { manager, organizationId: task.workspaceId, sharedAt: postedAt },
+            named,
+          ).pipe(Effect.provideService(PageLinks, { sandbox: SANDBOX }));
+
+        const first = yield* drawn();
+        const served = yield* follow(first, undefined, LOAD.TAB);
+
+        assert.equal(yield* drawn(), first);
+        assert.ok((yield* Effect.promise(() => served.text())).endsWith("<p>Invites by week</p>"));
+      }),
   );
 });

@@ -23,11 +23,12 @@ import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { Effect, Option, Schema } from "effect";
+import { Clock, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
+import { withSharedPageLinks } from "../pages/page-share-links.js";
 import {
   type SlackAgentBot,
   type SlackBlock,
@@ -45,6 +46,7 @@ import {
   chatAskSettled,
 } from "./slack-chat-asks.js";
 import {
+  SLACK_MARKDOWN_CHARS,
   slackClipped,
   slackControlsPlain,
   slackEditedBlock,
@@ -300,6 +302,7 @@ function chatMessagePlace(manager: Agent, messageId: string) {
 
 interface ChatReplyDrawing {
   readonly edited: boolean;
+  readonly sharedAt?: number | undefined;
   readonly foreseen?: ((chatAsk: ChatAsk) => ChatAsk) | undefined;
 }
 
@@ -317,7 +320,15 @@ function chatReplyContent(
   return Effect.gen(function* () {
     const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : slackControlsPlain(text);
-    const mentioned = yield* withSlackMentions(bot, organizationId, plain);
+    const sharedAt = drawn.sharedAt ?? (yield* Clock.currentTimeMillis);
+
+    const shared =
+      "manager" in author && !direct
+        ? yield* withSharedPageLinks({ manager, organizationId, sharedAt }, plain)
+        : plain;
+
+    const linked = shared.length > SLACK_MARKDOWN_CHARS ? plain : shared;
+    const mentioned = yield* withSlackMentions(bot, organizationId, linked);
 
     const place =
       "manager" in author && !direct
@@ -509,7 +520,7 @@ function updateChatReplyInSlack(
     const post = yield* slackPostOfChatMessage(manager.id, messageId);
 
     if (Option.isNone(post)) return false;
-    const { organizationId, channelId, ts, managerApp, direct } = post.value;
+    const { organizationId, channelId, ts, managerApp, direct, postedAt } = post.value;
     const bot = yield* posterOf(manager, organizationId, managerApp);
 
     if (Option.isNone(bot) || !bot.value.connected) return false;
@@ -523,7 +534,7 @@ function updateChatReplyInSlack(
       text,
       author,
       direct,
-      drawn,
+      { ...drawn, sharedAt: postedAt.getTime() },
     );
 
     return yield* bot.value.update(channelId, ts, content);
