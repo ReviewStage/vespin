@@ -681,6 +681,7 @@ export type AppDescriptionComments = {
 export const NO_DESCRIPTION_COMMENTS: AppDescriptionComments = {
   [COMMENT_SUBJECT.DESCRIPTION]: {},
   [COMMENT_SUBJECT.PAGE]: {},
+  [COMMENT_SUBJECT.MEDIA]: {},
 };
 
 export interface AppHostReads {

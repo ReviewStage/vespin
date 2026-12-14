@@ -78,16 +78,23 @@ const OLDEST_FIRST: Order.Order<CommentThreadRow> = Order.combine(
 export class CommentSubjectKey extends Data.Class<{
   readonly taskId: string;
   readonly pageId: string | undefined;
+  readonly mediaId?: string | undefined;
 }> {}
 
 export function commentSubjectOf(follow: TasksCommentsFollow): CommentSubjectKey {
-  return new CommentSubjectKey({ taskId: follow.taskId, pageId: follow.pageId });
+  return new CommentSubjectKey({
+    taskId: follow.taskId,
+    pageId: follow.pageId,
+    mediaId: follow.mediaId,
+  });
 }
 
 function followOf(subject: CommentSubjectKey): TasksCommentsFollow {
-  return subject.pageId === undefined
-    ? { taskId: subject.taskId }
-    : { taskId: subject.taskId, pageId: subject.pageId };
+  return {
+    taskId: subject.taskId,
+    ...(subject.pageId === undefined ? undefined : { pageId: subject.pageId }),
+    ...(subject.mediaId === undefined ? undefined : { mediaId: subject.mediaId }),
+  };
 }
 
 function drawnThread({ taskId: _taskId, ...thread }: CommentThreadRow): DescriptionCommentThread {
@@ -176,7 +183,7 @@ function rowsOfHeld(held: HeldCommentRows): CommentLiveRows {
   };
 }
 
-const KEPT_THREADS = { DESCRIPTION: 40, PAGE: 20 } as const;
+const KEPT_THREADS = { DESCRIPTION: 40, PAGE: 20, MEDIA: 20 } as const;
 
 const keptThreadsSchema = Schema.Array(descriptionCommentThreadSchema);
 
@@ -215,8 +222,15 @@ function keptThreads(
     (subject) => subject.pageId ?? subject.taskId,
   );
 
+  const media = keptThreadsOf(
+    store,
+    "mediaComments",
+    KEPT_THREADS.MEDIA,
+    (subject) => subject.mediaId ?? subject.taskId,
+  );
+
   const kindOf = (subject: CommentSubjectKey) =>
-    subject.pageId === undefined ? description : page;
+    subject.pageId !== undefined ? page : subject.mediaId !== undefined ? media : description;
 
   return {
     loaded: (subject) => kindOf(subject).loaded(subject),
@@ -252,7 +266,7 @@ function threadsOnDisk(
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
   return Effect.map(taskThreadsOnDisk(collection, subject), (found) =>
-    found.filter((row) => row.page?.id === subject.pageId),
+    found.filter((row) => row.page?.id === subject.pageId && row.media?.id === subject.mediaId),
   );
 }
 
@@ -260,7 +274,7 @@ function threadsOwned(
   collection: RowCollection<CommentThreadRow, string>,
   subject: CommentSubjectKey,
 ): Effect.Effect<readonly CommentThreadRow[]> {
-  return subject.pageId === undefined
+  return subject.pageId === undefined && subject.mediaId === undefined
     ? taskThreadsOnDisk(collection, subject)
     : threadsOnDisk(collection, subject);
 }
@@ -327,7 +341,10 @@ export const descriptionCommentReads = Effect.fnUntraced(function* (
           kept: ephemeral(NOT_KEPT.HOLDER),
           redraw: () => Effect.sync(() => drawn()),
           confirmation: () => (wait === undefined ? undefined : (txid) => confirmWrite(wait, txid)),
-          adopts: (row) => row.taskId === subject.taskId && row.page?.id === subject.pageId,
+          adopts: (row) =>
+            row.taskId === subject.taskId &&
+            row.page?.id === subject.pageId &&
+            row.media?.id === subject.mediaId,
         });
 
         const drawn = () => {
@@ -417,9 +434,11 @@ export const descriptionCommentReads = Effect.fnUntraced(function* (
   return yield* heldSlice<typeof LIVE_READ.DESCRIPTION_COMMENTS, CommentSubjectKey>({
     empty: NO_DESCRIPTION_COMMENTS,
     path: (subject) =>
-      subject.pageId === undefined
-        ? [COMMENT_SUBJECT.DESCRIPTION, subject.taskId]
-        : [COMMENT_SUBJECT.PAGE, subject.pageId],
+      subject.pageId !== undefined
+        ? [COMMENT_SUBJECT.PAGE, subject.pageId]
+        : subject.mediaId !== undefined
+          ? [COMMENT_SUBJECT.MEDIA, subject.mediaId]
+          : [COMMENT_SUBJECT.DESCRIPTION, subject.taskId],
     gate: dependencies.gate,
     follow,
     tell: dependencies.tell,

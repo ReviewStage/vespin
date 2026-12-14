@@ -947,11 +947,13 @@ export const DESCRIPTION_COMMENT_CALL_FAILURE = failureSetOf(descriptionComments
 export const COMMENT_SUBJECT = {
   DESCRIPTION: "description",
   PAGE: "page",
+  MEDIA: "media",
 } as const;
 
 export const tasksCommentsFollowSchema = EffectSchema.Struct({
   taskId: EffectSchema.NonEmptyString,
   pageId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
+  mediaId: EffectSchema.optionalKey(EffectSchema.NonEmptyString),
 });
 
 export type TasksCommentsFollow = typeof tasksCommentsFollowSchema.Type;

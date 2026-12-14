@@ -17,6 +17,7 @@ export interface FileChip {
   readonly name: string;
   readonly mediaType: string;
   readonly url: string;
+  readonly mediaId?: string | undefined;
   readonly alt?: string | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
   readonly comparison?: RecordingComparison | undefined;

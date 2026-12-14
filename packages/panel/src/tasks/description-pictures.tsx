@@ -50,8 +50,8 @@ interface Viewing {
   readonly at: number;
 }
 
-function chipOf(url: string, name: string): FileChip {
-  return { name, mediaType: DATA_URL_TYPE.exec(url)?.[1] ?? "", url };
+function chipOf(url: string, name: string, mediaId: string): FileChip {
+  return { name, mediaType: DATA_URL_TYPE.exec(url)?.[1] ?? "", url, mediaId };
 }
 
 function sectionOfPicture(text: string, taskId: string, id: string): string | undefined {
@@ -102,7 +102,7 @@ export function DescriptionPictures({
           if (state.kind !== PICTURE_STATE.READY) return [];
 
           return [
-            { id: each, chip: chipOf(state.url, names.current.get(each) || UNNAMED_PICTURE) },
+            { id: each, chip: chipOf(state.url, names.current.get(each) || UNNAMED_PICTURE, each) },
           ];
         });
 
