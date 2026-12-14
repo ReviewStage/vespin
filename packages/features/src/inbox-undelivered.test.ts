@@ -95,6 +95,14 @@ describe("an answer that was not delivered", () => {
     expect([...undeliveredSettled([REFUSED], [answeredAgain])]).toEqual([REFUSED.key]);
   });
 
+  it("stays after its ask is answered when it holds a note, so its words can still be taken back", () => {
+    const answered = itemOf([asked(INBOX_ASK_STATUS.ANSWERED)]);
+    const noted = { ...REFUSED, text: "Squash the commits first." };
+
+    expect([...undeliveredSettled([noted], [answered])]).toEqual([]);
+    expect([...undeliveredSettled([REFUSED], [answered])]).toEqual([REFUSED.key]);
+  });
+
   it("stays when its ask was withdrawn, so its words can still be taken back", () => {
     const withdrawn = itemOf([asked(INBOX_ASK_STATUS.WITHDRAWN)]);
 

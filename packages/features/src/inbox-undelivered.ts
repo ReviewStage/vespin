@@ -118,13 +118,19 @@ function threadHoldsKey(thread: readonly InboxMessage[] | undefined, key: string
   return (thread ?? []).some((message) => message.clientKey === key);
 }
 
+export function undeliveredHoldsWords(
+  reply: Pick<UndeliveredReply, "text" | "attachments" | "files">,
+): boolean {
+  return reply.text.trim() !== "" || reply.files > 0 || reply.attachments.length > 0;
+}
+
 export function undeliveredAnswerSettled(
   thread: readonly InboxMessage[] | undefined,
-  reply: Pick<UndeliveredReply, "key" | "answers">,
+  reply: Pick<UndeliveredReply, "key" | "answers" | "text" | "attachments" | "files">,
 ): boolean {
   const askId = reply.answers?.ask;
 
-  if (askId === undefined) return false;
+  if (askId === undefined || undeliveredHoldsWords(reply)) return false;
 
   return (thread ?? []).some(
     (message) =>

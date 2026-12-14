@@ -830,7 +830,11 @@ export function useThreadDrawn(
       ...message,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
-      ...answeredParts(message, shownAnswer, { title: askTitle, links: askLinks, doors: askDoors }),
+      ...answeredParts(
+        undeliveredLines.has(message.id) ? { ...message, values: undefined } : message,
+        shownAnswer,
+        { title: askTitle, links: askLinks, doors: askDoors },
+      ),
       held:
         otherAsk !== undefined ? (
           <HeldAsk

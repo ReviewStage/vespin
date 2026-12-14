@@ -48,8 +48,8 @@ import {
   filesLost,
   UNHEARD_UNDELIVERED,
   type UndeliveredReply,
-  undeliveredAnswerSettled,
   undeliveredDraft,
+  undeliveredHoldsWords,
   undeliveredOn,
   undeliveredTakenBack,
   withUndelivered,
@@ -465,7 +465,7 @@ function dropAnswersTo(itemId: string, askId: string | undefined): void {
   if (askId === undefined) return;
 
   for (const line of undeliveredOnItem(itemId)) {
-    if (line.answers?.ask === askId) dropUndelivered(line.key);
+    if (line.answers?.ask === askId && !undeliveredHoldsWords(line)) dropUndelivered(line.key);
   }
 }
 
@@ -858,9 +858,7 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
       queuedSends.some((each) => each.key === key) ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
-    const lines = undeliveredOn(all, item.id, out).filter(
-      (line) => !undeliveredAnswerSettled(item.thread, line),
-    );
+    const lines = undeliveredOn(all, item.id, out);
 
     return { item: withUndelivered(item, lines, reader), lines };
   }, [item, all, sending, startOut, started, queuedSends, reader]);
