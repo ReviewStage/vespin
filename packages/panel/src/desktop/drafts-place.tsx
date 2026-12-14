@@ -1,5 +1,3 @@
-import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import type { InboxItem } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-grammar";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
@@ -30,12 +28,7 @@ import { ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { askAct } from "../act.js";
-import {
-  DRAFT_PLACE,
-  type InboxPlace,
-  type KeptDraft,
-  type ListedDraftPlace,
-} from "../composer-drafts.js";
+import { DRAFT_PLACE, type KeptDraft, type ListedDraftPlace } from "../composer-drafts.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
 import { unreadShown } from "../failure-report.js";
 import { DRAFTS_AND_SENT_WORDS } from "../history-titles.js";
@@ -55,7 +48,7 @@ import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { useShellPlaces } from "./desktop-shell.js";
 import { DraftCard, SentCard } from "./draft-cards.js";
 import { PhoneHead } from "./phone-head.js";
-import { useWorkspaceDrafts } from "./workspace-drafts.js";
+import { findInboxItem, useWorkspaceDrafts } from "./workspace-drafts.js";
 
 const DRAFTS_TAB = {
   DRAFTS: "drafts",
@@ -234,33 +227,6 @@ function FeedList({ label, children }: { label: string; children: ReactNode }): 
       {children}
     </section>
   );
-}
-
-function findInboxItem(items: AppInboxItems | undefined, place: InboxPlace): InboxItem | undefined {
-  if (items === undefined) return undefined;
-
-  const list =
-    place.taskId === null
-      ? items.agents?.[place.agentId]
-      : items[INBOX_SCOPE_KIND.TASK][place.taskId];
-
-  const direct = list?.find((item) => item.id === place.itemId);
-
-  if (direct !== undefined) return direct;
-
-  for (const group of Object.values(items[INBOX_SCOPE_KIND.TASK])) {
-    const found = group.find((item) => item.id === place.itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  for (const group of Object.values(items.agents ?? {})) {
-    const found = group.find((item) => item.id === place.itemId);
-
-    if (found !== undefined) return found;
-  }
-
-  return undefined;
 }
 
 function useDraftEditor(
