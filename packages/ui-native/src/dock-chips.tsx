@@ -232,10 +232,7 @@ export function DockChips({
           <NewItemsPill
             toward={NEW_ITEMS_TOWARD.DOWN}
             count={landed.count}
-            onShow={() => {
-              buzz(BUZZ.LIGHT);
-              landed.onPress();
-            }}
+            onShow={landed.onPress}
           />
           <Spacer />
         </HStack>

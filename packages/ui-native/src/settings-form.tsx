@@ -793,7 +793,7 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
         <SwiftUIButton
           key={option.id}
           onPress={() => {
-            buzz(BUZZ.SELECTION);
+            if (Array.isArray(picked) || option.id !== picked) buzz(BUZZ.SELECTION);
             onPick(option.id);
           }}
           modifiers={[
@@ -856,7 +856,7 @@ export function WorkspacePickRows({ options, picked, onPick }: WorkspacePickRows
         <SwiftUIButton
           key={workspace.id}
           onPress={() => {
-            buzz(BUZZ.SELECTION);
+            if (workspace.id !== picked) buzz(BUZZ.SELECTION);
             onPick(workspace.id);
           }}
           modifiers={[
