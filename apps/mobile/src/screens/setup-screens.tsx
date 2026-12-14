@@ -87,6 +87,7 @@ const WORDS = {
 const AUDIENCES = SETUP_AUDIENCE_CHOICES.map((choice) => ({
   id: choice.value,
   label: choice.label,
+  hint: choice.detail,
 }));
 
 interface StepPress {

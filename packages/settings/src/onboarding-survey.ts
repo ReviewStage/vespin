@@ -184,9 +184,12 @@ export function surveyInOfferedOrder<Value extends string>(
   options: readonly SurveyOption<Value>[],
   picked: readonly Value[],
 ): readonly [Value, ...Value[]] | undefined {
-  const [first, ...rest] = options.flatMap((option) =>
-    picked.includes(option.value) ? [option.value] : [],
-  );
+  const offered = options.map((option) => option.value);
+
+  const [first, ...rest] = [
+    ...offered.filter((value) => picked.includes(value)),
+    ...picked.filter((value) => !offered.includes(value)),
+  ];
 
   return first === undefined ? undefined : [first, ...rest];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { onboardingSurveyFrom, SURVEY_OPTIONS } from "./index.js";
+import { onboardingSurveyFrom, SURVEY_OPTIONS, surveyInOfferedOrder } from "./index.js";
 
 describe("onboardingSurveyFrom", () => {
   it("still reads answers kept before their options were retired from the survey", () => {
@@ -28,5 +28,13 @@ describe("SURVEY_OPTIONS", () => {
     ]);
     expect(SURVEY_OPTIONS.REFERRAL.length).toBeLessThanOrEqual(5);
     expect(SURVEY_OPTIONS.ROLE.length).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("surveyInOfferedOrder", () => {
+  it("keeps a kept answer no longer offered when a shown answer is picked beside it", () => {
+    expect(
+      surveyInOfferedOrder(SURVEY_OPTIONS.INTENT, ["agent_inbox", "exploring", "parallel_agents"]),
+    ).toEqual(["parallel_agents", "exploring", "agent_inbox"]);
   });
 });
