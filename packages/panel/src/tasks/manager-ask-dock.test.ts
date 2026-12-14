@@ -321,7 +321,7 @@ describe("ManagerAskDock", () => {
     expect(opened).toHaveBeenCalledWith({ agentId: MANAGER_ID, root: "11111111" });
   });
 
-  it("hides asks whose thread is already open and resolves reply message roots", () => {
+  it("stays visible and marks the current ask when its thread is open", () => {
     const replyAsk = askItem({
       id: "ask-reply",
       key: "44444444",
@@ -347,9 +347,21 @@ describe("ManagerAskDock", () => {
       rootOf,
     });
 
-    expect(element.textContent).not.toContain("Follow-up in thread");
+    expect(element.textContent).toContain("Follow-up in thread");
+    expect(element.textContent).toContain("1 of 2");
+
+    const currentRow = Array.from(element.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Follow-up in thread"),
+    );
+
+    expect(currentRow?.getAttribute("aria-current")).toBe("true");
+
+    act(() => {
+      buttonByLabel(element, "Next question")?.click();
+    });
+
     expect(element.textContent).toContain("Cut the release?");
-    expect(buttonByLabel(element, "Next question")).toBeNull();
+    expect(element.textContent).toContain("2 of 2");
 
     act(() => {
       buttonByLabel(element, "Open thread")?.click();

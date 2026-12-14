@@ -1,4 +1,3 @@
-import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
 import { CHAT_ASK, chatAskOf } from "@repo/features/manager-chat-ask";
@@ -6,6 +5,8 @@ import { storedTitle } from "@repo/features/plain-words";
 import {
   IconButton,
   LIST_ROW_ACTIONS,
+  LIST_ROW_CURRENT,
+  LIST_ROW_CURRENT_LOOK,
   LIST_VARIANT,
   List,
   ListRow,
@@ -13,8 +14,8 @@ import {
   Pager,
   Tooltip,
 } from "@repo/ui";
+import { MessageSquareTextIcon } from "@repo/ui/icons";
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { EntityGlyph } from "../entities/entity-glyph.js";
 import { COMPOSER_DOCK_CLASS } from "./agent-composer.js";
 import { inboxItemGlyph } from "./inbox-item-parts.js";
 import { useChatAsks } from "./manager-chat-ask.js";
@@ -54,7 +55,6 @@ export const ManagerAskDock = memo(function ManagerAskDock({
       if (ask?.kind !== CHAT_ASK.READER || ask.ask.type === INBOX_ASK.SETUP) continue;
       const root = rootOf?.(messageId) ?? messageId;
 
-      if (opener.open === root) continue;
       found.push({ messageId, root, item });
     }
 
@@ -89,6 +89,8 @@ export const ManagerAskDock = memo(function ManagerAskDock({
     if (next !== undefined) setPickedId(next.messageId);
   };
 
+  const isOpen = opener.open === current.root;
+
   return (
     <div className={`manager-ask-dock ${COMPOSER_DOCK_CLASS}`}>
       <List label={ASK_DOCK_WORDS.LABEL} variant={LIST_VARIANT.CARD} fingerTall>
@@ -96,6 +98,8 @@ export const ManagerAskDock = memo(function ManagerAskDock({
           leading={inboxItemGlyph(inboxRowOf(current.item))}
           title={storedTitle(current.item.title)}
           titleReplayMasked
+          current={isOpen ? LIST_ROW_CURRENT.ITEM : undefined}
+          currentLook={isOpen ? LIST_ROW_CURRENT_LOOK.TINT : undefined}
           onPress={openCurrent}
           actionsAt={LIST_ROW_ACTIONS.ALWAYS}
           actions={
@@ -116,7 +120,7 @@ export const ManagerAskDock = memo(function ManagerAskDock({
               ) : null}
               <Tooltip label={ASK_DOCK_WORDS.OPEN}>
                 <IconButton
-                  icon={<EntityGlyph kind={ENTITY_KIND.INBOX_ITEM} />}
+                  icon={<MessageSquareTextIcon aria-hidden="true" />}
                   label={ASK_DOCK_WORDS.OPEN}
                   onClick={openCurrent}
                 />
