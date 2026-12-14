@@ -100,17 +100,17 @@ env:
       true: ${SIDE_RAIL != 'true'}
     commands:
       - scrollUntilVisible:
-          element: "Invite a teammate by email #128"
+          element: "Invite a teammate by email"
           direction: UP
 - runFlow:
     when:
       true: ${SIDE_RAIL == 'true'}
     file: subflows/scroll-to.yaml
     env:
-      ELEMENT: "Invite a teammate by email #128"
+      ELEMENT: "Invite a teammate by email"
       DIRECTION: UP
       BELOW: "ada/relay › #128"
-- tapOn: "Invite a teammate by email #128"
+- tapOn: "Invite a teammate by email"
 - assertVisible: "Edit title"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-title-edit
@@ -118,7 +118,7 @@ env:
 - inputText: "Invite teammates by email"
 - tapOn: "Save"
 - extendedWaitUntil:
-    visible: "Invite teammates by email #128"
+    visible: "Invite teammates by email"
     timeout: 30000
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-title-edited

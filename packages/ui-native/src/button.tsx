@@ -270,6 +270,8 @@ export type ChipSize = (typeof CHIP_SIZE)[keyof typeof CHIP_SIZE];
 
 const SMALL_CHIP_PADDING = { horizontal: SPACE.S3, vertical: SPACE.S1 } as const;
 
+const LABEL_PADDING = { horizontal: SPACE.S2, vertical: SPACE.S1 } as const;
+
 const OPTION_LOOKS: ReadonlySet<ChipLook> = new Set([
   CHIP_LOOK.OPTION,
   CHIP_LOOK.RECOMMENDED,
@@ -724,7 +726,8 @@ export function FieldChip(props: FieldChipProps) {
     return (
       <HStack
         modifiers={[
-          ...capsuleModifiers(colors, false),
+          padding(SMALL_CHIP_PADDING),
+          background(colors.FILL_STRONG, SwiftModifiers.shapes.capsule()),
           accessibilityElement("ignore"),
           accessibilityLabel(props.heard ?? props.label),
         ]}
@@ -811,17 +814,18 @@ export function PriorityChip({
 export function LabelChip({ name, color }: { readonly name: string; readonly color: string }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const large = useAccessibilitySize();
   const inks = labelFill(color);
   const shown = inks === undefined ? undefined : dark ? inks.dark : inks.light;
 
   return (
     <HStack
       modifiers={[
+        padding(LABEL_PADDING),
+        background(shown?.fill ?? colors.FILL_STRONG, SwiftModifiers.shapes.capsule()),
         ...(shown === undefined
-          ? capsuleModifiers(colors, false)
+          ? []
           : [
-              padding(CAPSULE_PADDING),
-              background(shown.fill, SwiftModifiers.shapes.capsule()),
               strokeBorder({
                 content: shown.edge,
                 // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
@@ -833,11 +837,15 @@ export function LabelChip({ name, color }: { readonly name: string; readonly col
         accessibilityLabel(name),
       ]}
     >
-      <CapsuleWords
-        label={name}
-        ink={shown?.words ?? colors.TEXT_BODY}
-        countInk={colors.TEXT_MUTED}
-      />
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.TIME, weight: "medium" }),
+          foregroundStyle(shown?.words ?? colors.TEXT_BODY),
+          ...(large ? [] : [lineLimit(1)]),
+        ]}
+      >
+        {name}
+      </Text>
     </HStack>
   );
 }

@@ -1,3 +1,5 @@
+import { VStack } from "@expo/ui/swift-ui";
+import { listRowBackground, listRowInsets, listRowSeparator } from "@expo/ui/swift-ui/modifiers";
 import type { FromMessage } from "@repo/features/agent-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -17,6 +19,7 @@ import { ChipSymbol } from "./chip-mark.js";
 import { PlaceLinkChip, SlackGuestChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
 import { HostedViews } from "./hosted-views.js";
+import { useRowInset } from "./layout-margin.js";
 import { useMinute } from "./minute.js";
 import { NativeText as Text } from "./native-text.js";
 import { Press } from "./press.js";
@@ -29,6 +32,9 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: SPACE.S4,
     paddingVertical: SPACE.S2,
+    gap: SPACE.S2,
+  },
+  unpaddedContainer: {
     gap: SPACE.S2,
   },
   collapsedRow: {
@@ -232,6 +238,7 @@ export function OriginTrailStrip({
   endedWords,
   message,
   onOpenLink,
+  padded = true,
 }: {
   readonly trail: OriginTrail;
   readonly workspace: string | undefined;
@@ -239,6 +246,7 @@ export function OriginTrailStrip({
   readonly endedWords?: string | undefined;
   readonly message?: OriginMessageRead | undefined;
   readonly onOpenLink: (href: string) => void;
+  readonly padded?: boolean | undefined;
 }) {
   const colors = useColors();
   const now = useMinute();
@@ -249,7 +257,7 @@ export function OriginTrailStrip({
   const { root } = trail;
 
   return (
-    <View style={styles.container}>
+    <View style={padded ? styles.container : styles.unpaddedContainer}>
       {!open ? (
         <View style={styles.collapsedRow}>
           <View style={styles.inlineWrap}>
@@ -444,20 +452,37 @@ export function OriginSection({
   readonly message?: OriginMessageRead | undefined;
   readonly onOpenLink: (href: string) => void;
 }) {
+  const inset = useRowInset();
+
   if (workspace === undefined) return null;
 
   return (
     <ListSection title={ORIGIN_WORDS.TITLE}>
-      <HostedViews matchContents={{ vertical: true }}>
-        <OriginTrailStrip
-          trail={trail}
-          workspace={workspace}
-          endedAt={endedAt}
-          endedWords={endedWords}
-          message={message}
-          onOpenLink={onOpenLink}
-        />
-      </HostedViews>
+      <VStack
+        alignment="leading"
+        modifiers={[
+          listRowBackground("clear"),
+          listRowSeparator("hidden"),
+          listRowInsets({
+            leading: inset.lead,
+            trailing: inset.margin,
+            top: SPACE.S1,
+            bottom: SPACE.S2,
+          }),
+        ]}
+      >
+        <HostedViews matchContents={{ vertical: true }}>
+          <OriginTrailStrip
+            trail={trail}
+            workspace={workspace}
+            endedAt={endedAt}
+            endedWords={endedWords}
+            message={message}
+            onOpenLink={onOpenLink}
+            padded={false}
+          />
+        </HostedViews>
+      </VStack>
     </ListSection>
   );
 }
