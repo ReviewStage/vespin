@@ -37,17 +37,46 @@ export const PICTURE_BLOCK_CLASS = "picture-block my-block-gap block w-fit max-w
 
 export const PICTURE_FRAME_CLASS = "picture-frame w-fit max-w-full";
 
+export const PICTURE_FIT = {
+  DOCUMENT: "document",
+  CHAT: "chat",
+} as const;
+
+export type PictureFit = (typeof PICTURE_FIT)[keyof typeof PICTURE_FIT];
+
 export const PICTURE_IMAGE_CLASS =
   "picture-image block h-auto max-h-picture-most max-w-full object-contain";
+
+const PICTURE_CHAT_IMAGE_CLASS =
+  "picture-image block h-auto max-h-picture-chat-tall max-w-full object-contain";
+
+const PICTURE_FRAME_FIT_CLASS = {
+  [PICTURE_FIT.DOCUMENT]: PICTURE_FRAME_CLASS,
+  [PICTURE_FIT.CHAT]: "picture-frame w-fit max-w-picture-chat-wide",
+} as const satisfies Record<PictureFit, string>;
 
 export const PICTURE_PENDING_CLASS =
   "picture-pending grid aspect-screenshot w-picture-stand-in max-w-full cursor-default place-items-center";
 
-const PICTURE_SIZED_CLASS = "w-picture-box max-w-full aspect-picture-box";
+const PICTURE_SIZED_CLASS = {
+  [PICTURE_FIT.DOCUMENT]: "w-picture-box max-w-full aspect-picture-box",
+  [PICTURE_FIT.CHAT]: "w-picture-chat-box max-w-full aspect-picture-box",
+} as const satisfies Record<PictureFit, string>;
 
-const PICTURE_SIZED_IMAGE_CLASS = `picture-image block h-auto ${PICTURE_SIZED_CLASS} object-contain`;
+const PICTURE_UNSIZED_IMAGE_CLASS = {
+  [PICTURE_FIT.DOCUMENT]: PICTURE_IMAGE_CLASS,
+  [PICTURE_FIT.CHAT]: PICTURE_CHAT_IMAGE_CLASS,
+} as const satisfies Record<PictureFit, string>;
 
-const PICTURE_SIZED_PENDING_CLASS = `picture-pending grid ${PICTURE_SIZED_CLASS} cursor-default place-items-center`;
+function pictureImageClass(fit: PictureFit, sized: boolean): string {
+  return sized
+    ? `picture-image block h-auto ${PICTURE_SIZED_CLASS[fit]} object-contain`
+    : PICTURE_UNSIZED_IMAGE_CLASS[fit];
+}
+
+function pictureSizedPendingClass(fit: PictureFit): string {
+  return `picture-pending grid ${PICTURE_SIZED_CLASS[fit]} cursor-default place-items-center`;
+}
 
 export const OUTSIDE_GLYPH_CLASS = "mr-[0.25em] size-picture-glyph align-[-0.12em]";
 
@@ -86,14 +115,16 @@ function PictureImage({
   url,
   alt,
   size,
+  fit,
 }: {
   url: string;
   alt: string;
   size: PictureSize | undefined;
+  fit: PictureFit;
 }): React.JSX.Element {
   return (
     <img
-      className={size === undefined ? PICTURE_IMAGE_CLASS : PICTURE_SIZED_IMAGE_CLASS}
+      className={pictureImageClass(fit, size !== undefined)}
       style={size === undefined ? undefined : sizedStyle(size)}
       src={url}
       alt={alt}
@@ -226,6 +257,7 @@ export function PictureBlock({
   size,
   marks,
   comparison,
+  fit = PICTURE_FIT.DOCUMENT,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
@@ -237,6 +269,7 @@ export function PictureBlock({
   pointerOpens?: boolean | undefined;
   marks?: readonly WireRecordingMark[] | undefined;
   comparison?: RecordingComparison | undefined;
+  fit?: PictureFit | undefined;
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
@@ -297,9 +330,9 @@ export function PictureBlock({
           as={CARD_ELEMENT.SPAN}
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.FLUSH}
-          className={PICTURE_FRAME_CLASS}
+          className={PICTURE_FRAME_FIT_CLASS[fit]}
         >
-          <PictureImage url={state.url} alt={alt} size={size} />
+          <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
         </Card>
         {said}
       </span>
@@ -323,9 +356,9 @@ export function PictureBlock({
             as={CARD_ELEMENT.SPAN}
             corner={CARD_CORNER.CONTROL}
             padding={CARD_PADDING.FLUSH}
-            className={PICTURE_FRAME_CLASS}
+            className={PICTURE_FRAME_FIT_CLASS[fit]}
           >
-            <PictureImage url={state.url} alt={alt} size={size} />
+            <PictureImage url={state.url} alt={alt} size={size} fit={fit} />
           </Card>
         </PictureTile>
         {said}
@@ -340,7 +373,7 @@ export function PictureBlock({
           as={CARD_ELEMENT.SPAN}
           corner={CARD_CORNER.CONTROL}
           padding={CARD_PADDING.FLUSH}
-          className={`picture-frame ${size === undefined ? PICTURE_PENDING_CLASS : PICTURE_SIZED_PENDING_CLASS}`}
+          className={`picture-frame ${size === undefined ? PICTURE_PENDING_CLASS : pictureSizedPendingClass(fit)}`}
           style={size === undefined ? undefined : sizedStyle(size)}
         >
           <PictureStandIn state={PICTURE_STATE.READING} words={alt} />

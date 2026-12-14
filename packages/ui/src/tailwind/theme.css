@@ -884,6 +884,11 @@
     var(--picture-box-width),
     calc(var(--spacing-picture-most) * var(--picture-box-ratio))
   );
+  --spacing-picture-chat-box: min(
+    var(--picture-box-width),
+    var(--spacing-picture-chat-wide),
+    calc(var(--spacing-picture-chat-tall) * var(--picture-box-ratio))
+  );
   --aspect-picture-box: var(--picture-box-ratio);
   --color-status-letter: color-mix(in srgb, currentcolor 14%, transparent);
   --color-voice-app: var(--voice-app);
@@ -943,6 +948,10 @@
   --color-chart-2: var(--ui-color-chart-2);
   --color-chart-3: var(--ui-color-chart-3);
   --spacing-picture-most: 520px;
+  --spacing-picture-chat-tall: 360px;
+  --spacing-picture-chat-wide: 480px;
+  --spacing-picture-pair: min(720px, 100%);
+  --spacing-picture-pair-tall: 300px;
   --spacing-picture-stand-in: 480px;
   --spacing-picture-failed-w: 240px;
   --spacing-picture-failed-h: 136px;

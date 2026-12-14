@@ -1768,13 +1768,13 @@ svg.lucide {
 .transcript-pictures
   > .picture-block:not(:only-child)
   .picture-frame:is(:has(> .picture-image), .picture-pending) {
-  max-height: calc(100cqw * 4 / 3);
+  max-height: min(calc(100cqw * 4 / 3), var(--spacing-picture-pair-tall));
   overflow: clip;
 }
 
 .transcript-pictures > .picture-block:not(:only-child) :is(.picture-image, .picture-pending) {
   width: 100%;
-  min-height: calc(100cqw / 2);
+  min-height: min(calc(100cqw / 2), var(--spacing-picture-pair-tall));
   object-fit: cover;
   object-position: top;
 }

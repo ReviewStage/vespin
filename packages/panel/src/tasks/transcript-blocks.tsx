@@ -824,7 +824,7 @@ function MessageCardElement({ node }: MarkdownNodeProps): ReactNode {
 function PictureRowElement({ children }: MarkdownNodeProps & { children?: ReactNode }): ReactNode {
   return (
     <div
-      className={`${PICTURE_ROW_ELEMENT.CLASS} my-block-gap grid grid-cols-picture-row items-start gap-block-gap`}
+      className={`${PICTURE_ROW_ELEMENT.CLASS} my-block-gap grid max-w-picture-pair grid-cols-picture-row items-start gap-block-gap`}
     >
       {children}
     </div>

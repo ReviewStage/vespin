@@ -36,7 +36,7 @@ import { useQueries } from "@tanstack/react-query";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import { askAct } from "../act.js";
 import { pictureUnread } from "../failure-report.js";
-import { knownPictureSize, PictureBlock } from "../picture-block.js";
+import { knownPictureSize, PICTURE_FIT, PictureBlock } from "../picture-block.js";
 import { type PictureReader, pictureQuery } from "../picture-query.js";
 import { useAddToDescription } from "./add-to-description.js";
 import { AttachedFileChips } from "./attached-file-chips.js";
@@ -272,6 +272,7 @@ function ShownOne({
       marks={shown.picture.marks}
       comparison={comparison}
       onOpen={onOpen}
+      fit={PICTURE_FIT.CHAT}
     />
   );
 }
@@ -531,7 +532,12 @@ function ShownStills({
     const caption = only.caption === "" ? undefined : only.caption;
 
     return (
-      <PictureBlock state={{ kind: PICTURE_STATE.READING }} alt={only.name} caption={caption} />
+      <PictureBlock
+        state={{ kind: PICTURE_STATE.READING }}
+        alt={only.name}
+        caption={caption}
+        fit={PICTURE_FIT.CHAT}
+      />
     );
   }
 
