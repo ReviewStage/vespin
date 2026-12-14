@@ -1,6 +1,6 @@
 import { Host, HStack, VStack } from "@expo/ui/swift-ui";
 import { frame, padding, tint } from "@expo/ui/swift-ui/modifiers";
-import { type ReactNode, type Ref, useEffect, useState } from "react";
+import { memo, type ReactNode, type Ref, useEffect, useState } from "react";
 import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
@@ -106,7 +106,11 @@ export function CatchUpEnd({
   );
 }
 
-function CatchUpFoot({ acts }: { readonly acts: readonly CatchUpFootAct[] }) {
+const CatchUpFoot = memo(function CatchUpFoot({
+  acts,
+}: {
+  readonly acts: readonly CatchUpFootAct[];
+}) {
   return (
     <Host matchContents={{ vertical: true }} style={styles.foot}>
       <HStack spacing={SPACE.S3}>
@@ -123,7 +127,7 @@ function CatchUpFoot({ acts }: { readonly acts: readonly CatchUpFootAct[] }) {
       </HStack>
     </Host>
   );
-}
+});
 
 export function CatchUpComposer({
   ref,

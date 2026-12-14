@@ -1332,7 +1332,10 @@ const AgentConversation = memo(function AgentConversation({
 
   const read = chat ? chatPage !== undefined : messages !== undefined;
 
-  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(undefined);
+  const [composerFor, setComposerFor] = useState<ComposerConversation | undefined>(() =>
+    shownSettled ? { agentId: id, chat } : undefined,
+  );
+
   const heldHere = composerFor?.agentId === id && composerFor.chat === chat;
   const composerStands = heldHere || shownSettled;
 
