@@ -9,6 +9,7 @@ import {
   ToolbarItem,
   useNativeState,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -25,7 +26,6 @@ import {
   defaultScrollAnchorForRole,
   foregroundStyle,
   frame,
-  glassEffect,
   id,
   lineLimit,
   monospacedDigit,
@@ -1452,14 +1452,6 @@ export function ThreadPage(props: ThreadPageProps) {
 
 const PILL_PART = " · ";
 
-const PILL_INSET = SPACE.S2;
-
-const PILL_GLASS = glassEffect({
-  glass: { variant: "regular" },
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-  shape: "capsule",
-});
-
 export type CatchUpPill = {
   readonly writer: ThreadWriter;
   readonly names: readonly string[];
@@ -1484,9 +1476,6 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
 
   const modifiers = useMemo(
     () => [
-      padding({ leading: SPACE.S2, trailing: SPACE_OFF_GRID.S3_5, vertical: SPACE.S2 }),
-      frame({ minHeight: PRESS_SIZE }),
-      PILL_GLASS,
       accessibilityElement("ignore"),
       accessibilityLabel(words),
       accessibilityAddTraits(["isHeader"]),
@@ -1499,7 +1488,7 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
       <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
       <Text
         modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
           foregroundStyle(colors.TEXT),
           lineLimit(1),
         ]}
@@ -1521,42 +1510,49 @@ function CatchUpCardHead({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const sideInset = onSend === undefined ? SPACE.S4 : PRESS_SIZE;
 
   return (
-    <HStack
-      spacing={SPACE.S2}
-      modifiers={[
-        padding({ horizontal: SPACE.S4, top: SPACE.S3, bottom: PILL_INSET }),
-        ...(insets.left > 0 || insets.right > 0
-          ? [padding({ leading: insets.left, trailing: insets.right })]
-          : []),
-      ]}
-    >
-      <CatchUpPillView pill={pill} />
-      <Spacer />
-      {onSend === undefined ? null : (
-        <Button
-          onPress={onSend}
-          modifiers={[
-            buttonStyle("glassProminent"),
-            SwiftModifiers.buttonBorderShape("circle"),
-            SwiftModifiers.controlSize("large"),
-            SwiftModifiers.tint(colors.ACCENT),
-            foregroundStyle(colors.ON_ACCENT),
-            accessibilityLabel(sendLabel ?? "Send"),
-            accessibilityIdentifier("catch-up-header-send"),
-          ]}
-        >
-          <Image
-            {...glyphImage(GLYPH.CHECK)}
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-              frame({ width: MARK_SIZE.ROW_MARK, height: MARK_SIZE.ROW_MARK }),
-            ]}
-          />
-        </Button>
-      )}
-    </HStack>
+    <VStack spacing={0}>
+      <ZStack
+        modifiers={[
+          frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
+          padding({ horizontal: SPACE.S3, vertical: SPACE.S2 }),
+          ...(insets.left > 0 || insets.right > 0
+            ? [padding({ leading: insets.left, trailing: insets.right })]
+            : []),
+        ]}
+      >
+        <HStack modifiers={[padding({ horizontal: sideInset })]}>
+          <Spacer />
+          <CatchUpPillView pill={pill} />
+          <Spacer />
+        </HStack>
+        {onSend === undefined ? null : (
+          <HStack>
+            <Spacer />
+            <Button
+              onPress={onSend}
+              modifiers={[
+                buttonStyle("glassProminent"),
+                SwiftModifiers.buttonBorderShape("circle"),
+                SwiftModifiers.controlSize("regular"),
+                SwiftModifiers.tint(colors.ACCENT),
+                foregroundStyle(colors.ON_ACCENT),
+                accessibilityLabel(sendLabel ?? "Send"),
+                accessibilityIdentifier("catch-up-header-send"),
+              ]}
+            >
+              <Image
+                {...glyphImage(GLYPH.CHECK)}
+                modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" })]}
+              />
+            </Button>
+          </HStack>
+        )}
+      </ZStack>
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+    </VStack>
   );
 }
 
