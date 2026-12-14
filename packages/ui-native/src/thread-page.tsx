@@ -128,6 +128,14 @@ import {
 } from "./split-view.js";
 import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
+import {
+  openedPin,
+  pinnedToEnd,
+  pinOnPhase,
+  readerScrolls,
+  sizeChangeAnchor,
+  type ThreadPin,
+} from "./thread-scroll-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -1291,14 +1299,18 @@ function ThreadPageBody(props: ThreadPageProps) {
   const landed = useLandedBelow(keys, away);
 
   const [followsSent, setFollowsSent] = useState(false);
+  const [pin, setPin] = useState<ThreadPin>(() => openedPin(focusMessage === undefined));
 
   const settled = useMemo(
     () =>
       onScrollPhaseChange((phase, at) => {
-        if (phase === "interacting") setFollowsSent(false);
+        const fromEnd = at.contentHeight - at.contentOffsetY - at.containerHeight;
+
+        if (readerScrolls(phase)) setFollowsSent(false);
+        setPin((was) => pinOnPhase(was, phase, fromEnd));
 
         if (phase !== "idle") return;
-        setAway(at.contentHeight - at.contentOffsetY - at.containerHeight > LATEST_REACH);
+        setAway(fromEnd > LATEST_REACH);
       }),
     [],
   );
@@ -1325,6 +1337,7 @@ function ThreadPageBody(props: ThreadPageProps) {
 
   const jumpToLatest = useCallback(() => {
     setAway(false);
+    setPin(pinnedToEnd());
 
     if (!aimedAway) {
       position.value = THREAD_END;
@@ -1374,6 +1387,7 @@ function ThreadPageBody(props: ThreadPageProps) {
           windowHeight - footRoom - ASK_SEEN_REACH;
 
         setFollowsSent(false);
+        setPin(openedPin(false));
         setAim((was) =>
           fits
             ? { anchor: SCROLL_ANCHOR.TOP, to: askingId, serial: was.serial + 1 }
@@ -1432,6 +1446,7 @@ function ThreadPageBody(props: ThreadPageProps) {
     if (!shown.some((run) => run[0]?.id === focusMessage)) return;
     focusedRef.current = focusMessage;
     setFollowsSent(false);
+    setPin(openedPin(false));
     setAim((was) => ({
       anchor: SCROLL_ANCHOR.CENTER,
       to: focusMessage,
@@ -1458,7 +1473,7 @@ function ThreadPageBody(props: ThreadPageProps) {
             modifiers={[
               scrollDismissesKeyboard("interactively"),
               defaultScrollAnchorForRole("bottom", "initialOffset"),
-              defaultScrollAnchorForRole(away && !olderShown ? "top" : "bottom", "sizeChanges"),
+              defaultScrollAnchorForRole(sizeChangeAnchor(pin, olderShown), "sizeChanges"),
               defaultScrollAnchorForRole("top", "alignment"),
               scrollPosition(position, { anchor: aim.anchor }),
               settled,

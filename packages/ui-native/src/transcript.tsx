@@ -46,6 +46,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   View,
 } from "react-native";
@@ -3026,6 +3027,14 @@ export function AgentTranscript({
     setFollowing(atEnd);
   }, []);
 
+  const holdEnd = useCallback(() => {
+    if (!anchored.current) return;
+    // SAFETY: FlashList's native scroll ref is the mounted React Native ScrollView's instance (`CompatScroller` names its component type).
+    const scroller = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
+
+    scroller?.scrollToEnd({ animated: false });
+  }, []);
+
   const [away, setAway] = useState(false);
   const [reached, setReached] = useState(false);
   const [width, setWidth] = useState(0);
@@ -3248,12 +3257,12 @@ export function AgentTranscript({
   }, [rowTop, revealedAt, releaseGone]);
 
   const onContentSize = useCallback(() => {
-    if (anchored.current) list.current?.scrollToEnd({ animated: false });
+    if (anchored.current) holdEnd();
     else holdOpened();
 
     setPlaced(hasRows);
     lookForAsk();
-  }, [holdOpened, hasRows, lookForAsk]);
+  }, [holdEnd, holdOpened, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
@@ -3380,8 +3389,8 @@ export function AgentTranscript({
     if (dock === dockWas.current) return;
     dockWas.current = dock;
 
-    if (anchored.current) list.current?.scrollToEnd({ animated: false });
-  }, [dock]);
+    holdEnd();
+  }, [dock, holdEnd]);
 
   return (
     <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
@@ -3390,7 +3399,7 @@ export function AgentTranscript({
         onLayout={(event) => {
           setWidth(event.nativeEvent.layout.width);
 
-          if (anchored.current) list.current?.scrollToEnd({ animated: false });
+          holdEnd();
         }}
       >
         {measured ? (
