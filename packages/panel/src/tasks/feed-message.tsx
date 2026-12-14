@@ -159,6 +159,7 @@ export function FeedMessage({
   at,
   continues = false,
   edited = false,
+  editing = false,
   history,
   later,
   pinned,
@@ -174,6 +175,7 @@ export function FeedMessage({
   settled?: SettledSaid | undefined;
   continues?: boolean | undefined;
   edited?: boolean | undefined;
+  editing?: boolean | undefined;
   history?: EditHistory | undefined;
   later?: LaterMark | undefined;
   pinned?: string | undefined;
@@ -199,6 +201,7 @@ export function FeedMessage({
         held={actions.held}
         under={under}
         edited={edited}
+        editing={editing}
         history={history}
         later={later}
         pinned={pinned}
@@ -639,6 +642,7 @@ export function ChatThreadMessage({
           continues={continues}
           settled={chatLineSettled(answer)}
           edited={message.editedAt !== null}
+          editing={actions.editor !== undefined}
           history={history}
           later={later}
           pinned={chatPinnedWords(message)}

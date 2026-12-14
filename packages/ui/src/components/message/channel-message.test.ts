@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
+import { CHAT_EDIT_WORDS } from "@repo/features/manager-chat-view";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { STATUS_TONE } from "../../status-tone.js";
-import { ThreadReplies } from "./channel-message.js";
+import { ChannelMessage, ThreadReplies } from "./channel-message.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -54,4 +55,33 @@ test("an unread thread with an ask says Unread once, before the ask's reason", (
   });
 
   expect(text).toBe("2 repliesUnread·Asked you");
+});
+
+function messageText(props: { edited: boolean; editing: boolean }): string {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  act(() =>
+    root.render(
+      createElement(ChannelMessage, {
+        avatar: null,
+        name: "Ada",
+        children: "Which one?",
+        ...props,
+      }),
+    ),
+  );
+
+  return container.textContent ?? "";
+}
+
+test("an edited message says it was edited after its words", () => {
+  expect(messageText({ edited: true, editing: false })).toBe(
+    `AdaWhich one?${CHAT_EDIT_WORDS.EDITED}`,
+  );
+});
+
+test("an edited message being edited again draws only its edit box, with no edited mark", () => {
+  expect(messageText({ edited: true, editing: true })).toBe("AdaWhich one?");
 });
