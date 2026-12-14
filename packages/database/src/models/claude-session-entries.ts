@@ -1,5 +1,19 @@
 import { RUNNER_TRANSCRIPTS } from "@repo/agent-runner/protocol";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, max, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  max,
+  min,
+  sql,
+} from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
@@ -11,6 +25,7 @@ import {
   type ResumeRole,
 } from "../schemas/claude-session-entry.js";
 import { conversations } from "../schemas/storage.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
 
 type EntryEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -675,7 +690,7 @@ export function deleteSessionEntries(
   conversationId: string,
   key: SessionEntryKey,
 ): EntryEffect<void> {
-  return deleteEntries(keyFields(userId, conversationId, key));
+  return deletingAttachments(deleteEntries(keyFields(userId, conversationId, key)));
 }
 
 export function listSessionEntrySubkeys(
@@ -725,7 +740,7 @@ function clearedCopy(conversationId: string, rows: number): EntryEffect<void> {
     let deleted = rows;
 
     while (deleted >= rows) {
-      deleted = (yield* deleteCopiedBatch({ conversationId, rows })).length;
+      deleted = (yield* deletingAttachments(deleteCopiedBatch({ conversationId, rows }))).length;
     }
 
     yield* deleteBreaks({ conversationId });
@@ -816,4 +831,16 @@ const releaseUnnamedBlobs = SqlSchema.findAll({
 
 export function releaseUnnamedSessionBlobs(before: Date): EntryEffect<number> {
   return Effect.map(releaseUnnamedBlobs({ before }), (rows) => rows.length);
+}
+
+export function oldestUnnamedSessionBlobAt(before: Date): EntryEffect<Option.Option<Date>> {
+  return Effect.map(
+    Database.use((db) =>
+      db
+        .select({ oldest: min(claudeSessionBlob.createdAt) })
+        .from(claudeSessionBlob)
+        .where(and(eq(claudeSessionBlob.refs, 0), lt(claudeSessionBlob.createdAt, before))),
+    ),
+    (rows) => Option.fromNullishOr(rows[0]?.oldest),
+  );
 }

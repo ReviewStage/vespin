@@ -23,7 +23,6 @@ interface Recorded {
   putAway: number[];
   commandsAway: number[];
   sandboxRecords: number[];
-  attachmentBlobs: number[];
   quietTasks: number[];
 }
 
@@ -33,7 +32,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     putAway: [],
     commandsAway: [],
     sandboxRecords: [],
-    attachmentBlobs: [],
     quietTasks: [],
   };
 
@@ -62,12 +60,6 @@ function sweepOptions(overrides: Partial<MaintenanceSweepOptions> = {}) {
     pruneSandboxRecords: (now) =>
       Effect.sync(() => {
         recorded.sandboxRecords.push(now);
-
-        return 0;
-      }),
-    purgeAttachmentBlobs: (now) =>
-      Effect.sync(() => {
-        recorded.attachmentBlobs.push(now);
 
         return 0;
       }),
@@ -104,7 +96,6 @@ it.effect("a deployment without CRON_SECRET answers unavailable and sweeps nothi
       putAway: [],
       commandsAway: [],
       sandboxRecords: [],
-      attachmentBlobs: [],
       quietTasks: [],
     });
   }),
@@ -125,7 +116,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       putAway: [],
       commandsAway: [],
       sandboxRecords: [],
-      attachmentBlobs: [],
       quietTasks: [],
     });
     assert.deepEqual(missing.recorded, {
@@ -133,7 +123,6 @@ it.effect("a wrong or missing bearer is refused and sweeps nothing", () =>
       putAway: [],
       commandsAway: [],
       sandboxRecords: [],
-      attachmentBlobs: [],
       quietTasks: [],
     });
   }),

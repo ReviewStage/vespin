@@ -4,7 +4,10 @@ import {
   oldestPurgeableTombstoneAt,
   readAttachmentBlobTombstones,
 } from "@repo/database/models/attachment-blob-tombstones";
-import { releaseUnnamedSessionBlobs } from "@repo/database/models/claude-session-entries";
+import {
+  oldestUnnamedSessionBlobAt,
+  releaseUnnamedSessionBlobs,
+} from "@repo/database/models/claude-session-entries";
 import { Array as Arr, Clock, Effect, Option } from "effect";
 import {
   DUE_CHECK_ACTED,
@@ -68,10 +71,23 @@ const purgedOnNudge = (dueAt: number) =>
 export const attachmentBlobPurgeDueCheck: DueCheckHandler = {
   handle: (_id, dueAt) => purgedOnNudge(dueAt),
   overdue: (now, graceMs) =>
-    Effect.map(oldestPurgeableTombstoneAt(new Date(now - graceMs)), (oldest) =>
-      Option.match(oldest, {
-        onNone: () => [],
-        onSome: (at) => [{ id: ATTACHMENT_BLOB_PURGE_NUDGE.ID, dueAt: at.getTime() }],
-      }),
+    Effect.zipWith(
+      oldestPurgeableTombstoneAt(new Date(now - graceMs)),
+      Effect.map(
+        oldestUnnamedSessionBlobAt(
+          new Date(now - graceMs - ATTACHMENT_BLOB_PURGE.UNNAMED_SESSION_BLOB_MS),
+        ),
+        Option.map(
+          (heldAt) => new Date(heldAt.getTime() + ATTACHMENT_BLOB_PURGE.UNNAMED_SESSION_BLOB_MS),
+        ),
+      ),
+      (tombstoned, held) =>
+        Option.match(
+          Option.orElse(tombstoned, () => held),
+          {
+            onNone: () => [],
+            onSome: (at) => [{ id: ATTACHMENT_BLOB_PURGE_NUDGE.ID, dueAt: at.getTime() }],
+          },
+        ),
     ),
 };
