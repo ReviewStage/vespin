@@ -8,6 +8,12 @@ export function outlineEdge(scrollbar: number): string {
   return `max(${Math.max(0, scrollbar)}px, var(${OUTLINE_CLEARANCE}))`;
 }
 
+export function outlineRoomAt(room: string, zoom: number): string {
+  if (room === "" || !(zoom > 0) || zoom === 1) return room;
+
+  return `calc(${room} / ${zoom})`;
+}
+
 export function insetBeside(inset: string, room: string): string {
   const sides = inset
     .trim()

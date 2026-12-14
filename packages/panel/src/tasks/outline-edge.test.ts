@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insetBeside, outlineEdge } from "./outline-edge.js";
+import { insetBeside, outlineEdge, outlineRoomAt } from "./outline-edge.js";
 
 describe("outlineEdge", () => {
   it("clears a classic scrollbar wider than the overlay clearance", () => {
@@ -31,5 +31,24 @@ describe("insetBeside", () => {
   it("leaves an empty inset or an empty room as it was", () => {
     expect(insetBeside("", "32px")).toBe("");
     expect(insetBeside("48px", "")).toBe("48px");
+  });
+});
+
+describe("outlineRoomAt", () => {
+  it("keeps the room as drawn at actual size", () => {
+    expect(outlineRoomAt("32px", 1)).toBe("32px");
+  });
+
+  it("widens the room a zoomed-out page reserves so it still clears the unzoomed outline", () => {
+    expect(outlineRoomAt("32px", 0.5)).toBe("calc(32px / 0.5)");
+  });
+
+  it("narrows the room a zoomed-in page reserves", () => {
+    expect(outlineRoomAt("32px", 2)).toBe("calc(32px / 2)");
+  });
+
+  it("leaves an empty room or an unusable zoom as it was", () => {
+    expect(outlineRoomAt("", 0.5)).toBe("");
+    expect(outlineRoomAt("32px", 0)).toBe("32px");
   });
 });

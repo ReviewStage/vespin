@@ -9,7 +9,7 @@ import {
 import { drawnDark, onDrawnThemeChange } from "@repo/ui/appearance";
 import { Schema } from "effect";
 import { type RefObject, useEffect } from "react";
-import { insetBeside, OUTLINE_ROOM } from "./outline-edge.js";
+import { insetBeside, OUTLINE_ROOM, outlineRoomAt } from "./outline-edge.js";
 
 export const PAGE_ROOM = {
   WORDS: "words",
@@ -47,13 +47,23 @@ const ROLE_OF: Readonly<Record<PageThemeVariable, string>> = {
 
 const isAsk = Schema.is(pageThemeAskSchema);
 
+interface PageOutlineRoom {
+  readonly outlined: boolean;
+  readonly zoom: number;
+}
+
+const NO_OUTLINE_ROOM: PageOutlineRoom = { outlined: false, zoom: 1 };
+
 function insetIn(
   room: PageRoom,
   drawn: CSSStyleDeclaration,
-  outlined: boolean,
+  outline: PageOutlineRoom,
 ): Pick<PageTheme, "inset" | "narrowInset"> {
   if (room === PAGE_ROOM.WORDS) return { inset: "", narrowInset: "" };
-  const beside = outlined ? drawn.getPropertyValue(OUTLINE_ROOM).trim() : "";
+
+  const beside = outline.outlined
+    ? outlineRoomAt(drawn.getPropertyValue(OUTLINE_ROOM).trim(), outline.zoom)
+    : "";
 
   return {
     inset: insetBeside(drawn.getPropertyValue("--ui-page-inset").trim(), beside),
@@ -61,7 +71,7 @@ function insetIn(
   };
 }
 
-function themeNow(room: PageRoom, outlined: boolean): PageTheme {
+function themeNow(room: PageRoom, outline: PageOutlineRoom): PageTheme {
   const drawn = getComputedStyle(document.documentElement);
 
   // SAFETY: ROLE_OF is a literal keyed by every PageThemeVariable, and by nothing else.
@@ -75,18 +85,21 @@ function themeNow(room: PageRoom, outlined: boolean): PageTheme {
   return {
     scheme: drawnDark() ? PAGE_THEME_SCHEME.DARK : PAGE_THEME_SCHEME.LIGHT,
     variables,
-    ...insetIn(room, drawn, outlined),
+    ...insetIn(room, drawn, outline),
   };
 }
 
 export function usePageTheme(
   frame: RefObject<HTMLIFrameElement | null>,
   room: PageRoom,
-  outlined = false,
+  { outlined, zoom }: PageOutlineRoom = NO_OUTLINE_ROOM,
 ): void {
   useEffect(() => {
     const send = () =>
-      frame.current?.contentWindow?.postMessage(pageThemeMessage(themeNow(room, outlined)), "*");
+      frame.current?.contentWindow?.postMessage(
+        pageThemeMessage(themeNow(room, { outlined, zoom })),
+        "*",
+      );
 
     const hear = (event: MessageEvent) => {
       const framed = frame.current?.contentWindow;
@@ -104,5 +117,5 @@ export function usePageTheme(
       window.removeEventListener("message", hear);
       stop();
     };
-  }, [frame, room, outlined]);
+  }, [frame, room, outlined, zoom]);
 }

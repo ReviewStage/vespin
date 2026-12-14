@@ -438,6 +438,7 @@ function PageFrame({
   frame,
   room,
   outlined,
+  zoom,
   onLoaded,
   children,
 }: {
@@ -446,6 +447,7 @@ function PageFrame({
   frame: RefObject<HTMLIFrameElement | null>;
   room: RefObject<HTMLDivElement | null>;
   outlined: boolean;
+  zoom: number;
   onLoaded?: (() => void) | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
@@ -453,7 +455,7 @@ function PageFrame({
   const found = useFrameFind(frame);
   useFrameKeys(frame);
   useFrameLinks(frame);
-  usePageTheme(frame, PAGE_ROOM.OWN, outlined);
+  usePageTheme(frame, PAGE_ROOM.OWN, { outlined, zoom });
   useFrameFocus(frame);
   const loaded = framedSrc === src;
 
@@ -1080,6 +1082,7 @@ function PagePaneBody({
               frame={frame}
               room={room}
               outlined={outline.hasOutline}
+              zoom={pageZoom.zoom}
               onLoaded={() => {
                 framed.loaded();
                 outline.loaded();
