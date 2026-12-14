@@ -1,9 +1,9 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { expect } from "vitest";
 import { Database } from "../../core/query.js";
 import { inboxMessage } from "../../schemas/inbox-message.js";
 import { getTestDB, openAccount, openManagerAgent, openWorkspace } from "../../testing/index.js";
@@ -36,26 +36,23 @@ it.layer(getTestDB())("a linked message", (it) => {
       });
       const read = { agentId: manager.id, messageId: "a1b2c3d4", rowId: null };
 
-      assert.deepEqual(
-        {
-          owner: yield* readLinkedMessage(owner, read),
-          stranger: yield* readLinkedMessage(stranger, read),
-        },
-        {
-          owner: Option.some({
-            author: "member",
-            userId: owner,
-            authorName: "Dana",
-            authorPicture: null,
-            text: "Can you make me an admin?",
-            createdAt: SENT,
-            threadTitle: null,
-            itemId: null,
-            chatId: "a1b2c3d4",
-          }),
-          stranger: Option.none(),
-        },
-      );
+      expect({
+        owner: yield* readLinkedMessage(owner, read),
+        stranger: yield* readLinkedMessage(stranger, read),
+      }).toEqual({
+        owner: Option.some({
+          author: "member",
+          userId: owner,
+          authorName: "Dana",
+          authorPicture: null,
+          text: "Can you make me an admin?",
+          createdAt: SENT,
+          threadTitle: null,
+          itemId: null,
+          chatId: "a1b2c3d4",
+        }),
+        stranger: Option.none(),
+      });
     }),
   );
 
@@ -93,12 +90,13 @@ it.layer(getTestDB())("a linked message", (it) => {
         rowId: null,
       });
 
-      assert.deepEqual(
+      expect(
         Option.map(read, ({ userId, authorName, authorPicture }) => ({
           userId,
           authorName,
           authorPicture,
         })),
+      ).toEqual(
         Option.some({
           userId: null,
           authorName: "Hunter",

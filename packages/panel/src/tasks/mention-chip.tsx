@@ -784,7 +784,7 @@ function isGenericMessageLabel(label: string | undefined, defaultLabel: string):
   );
 }
 
-export const MESSAGE_CHIP_WORDS = {
+const MESSAGE_CHIP_WORDS = {
   FROM: (author: string) => `Message from ${author}`,
   UNREAD: "Message",
 } as const;

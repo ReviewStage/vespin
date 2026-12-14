@@ -82,10 +82,15 @@ export function useChipPreview(linked: LinkedMessageKey, enabled = true): Linked
   const view = useContext(WithheldLinks);
   const holder = useContext(QuoteHolder);
   const shown = enabled && !withheldFromChip(view, linked);
-  const held = useMessagePreview(linked, shown && holder !== undefined, holder);
-  const live = useMessagePreview(linked, shown && held.state === LINKED_PREVIEW.REFUSED);
+  const live = useMessagePreview(linked, shown);
 
-  return held.state === LINKED_PREVIEW.REFUSED ? live : held;
+  const held = useMessagePreview(
+    linked,
+    shown && holder !== undefined && live.state === LINKED_PREVIEW.REFUSED,
+    holder,
+  );
+
+  return live.state === LINKED_PREVIEW.REFUSED ? held : live;
 }
 
 export function isMessageLink(target: string): boolean {
@@ -122,7 +127,7 @@ const messagePreviewQuery = (linked: LinkedMessageKey, holder: LinkedMessageKey 
         : false,
   });
 
-export function useMessagePreview(
+function useMessagePreview(
   linked: LinkedMessageKey | undefined,
   enabled = true,
   holder: LinkedMessageKey | undefined = undefined,
