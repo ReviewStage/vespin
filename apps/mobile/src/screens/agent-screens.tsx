@@ -1879,7 +1879,11 @@ const AgentConversation = memo(function AgentConversation({
                 ? []
                 : [
                     chat
-                      ? { label: MENU_WORDS.SETTINGS, symbol: GLYPH.OPTIONS, onPress: openSettings }
+                      ? {
+                          label: MENU_WORDS.SETTINGS,
+                          symbol: GLYPH.SETTINGS,
+                          onPress: openSettings,
+                        }
                       : { label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename },
                     ...(chat && !archived && agent.face !== undefined
                       ? [
