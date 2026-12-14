@@ -326,6 +326,26 @@ it.effect(
     }),
 );
 
+it.effect(
+  "a copy whose owner lives on as a user the progress reader cannot signal reads as running, never dead",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const run = join(root, "tmp", "vespin-copies", "run-1");
+      yield* Effect.promise(async () => {
+        await mkdir(join(run, "lock"), { recursive: true });
+        await mkdir(join(run, "outcomes"), { recursive: true });
+        await writeFile(join(run, "manifest"), "acme/relay\tfile:///unused\tmain\n");
+        await writeFile(join(run, "lock", "pid"), "1\n");
+      });
+      const sandbox = localSandbox(root);
+
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      expect(progress.state).toBe(COPY_STATE.RUNNING);
+    }),
+);
+
 it.effect("a copy that could not read its repositories reads as dead, never done", (t) =>
   Effect.gen(function* () {
     const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));

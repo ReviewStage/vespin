@@ -189,7 +189,7 @@ const PROGRESS_SCRIPT = [
   'run="$1"',
   `finished=""; [ -e "$run/${COPY_FILE.DONE}" ] && finished=1`,
   `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
-  'gone=""; [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && gone=1',
+  'gone=""; [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [ ! -d "/proc/$owner" ] && gone=1',
   "kib=0",
   `while IFS="${TAB}" read -r folder rest; do`,
   `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
@@ -214,8 +214,7 @@ const CLEARED_SCRIPT = [
   "done",
   "pkill -KILL -f '[c]opy-one' || true",
   "pkill -KILL -f '[g]it clone' || true",
-  `rm -rf -- ${REPOSITORY_COPY.STAGED} 2>/dev/null || sudo -n rm -rf -- ${REPOSITORY_COPY.STAGED} || true`,
-  `rm -rf -- ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
+  `rm -rf -- ${REPOSITORY_COPY.STAGED} ${REPOSITORY_COPY.RUNS} ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*.copying`,
 ].join("\n");
 
 function runFolder(run: string): string {
@@ -429,7 +428,10 @@ export const copiesCleared = Effect.fn("web/copiesCleared")(function* (
   api: SandboxService,
   target: SandboxTarget,
 ) {
-  const ran = yield* api.run(target, { command: "bash", args: ["-c", CLEARED_SCRIPT] });
+  const ran = yield* api.run(target, {
+    command: "sudo",
+    args: ["-n", "bash", "-c", CLEARED_SCRIPT, "cleared"],
+  });
 
   if (ran.exitCode !== 0) {
     return yield* new SandboxUnavailable({ detail: "the copies' credentials were not cleared" });

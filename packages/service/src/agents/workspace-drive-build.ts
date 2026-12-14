@@ -666,7 +666,7 @@ const driveBuildClosedOn = Effect.fn("web/driveBuildClosed")(function* (
           reportedBroken(
             workspaceId,
             DRIVE_BROKEN.BUILD_FAILED,
-            `${SEED_UNSEALED}: ${failure._tag}`,
+            `${SEED_UNSEALED}: ${failure._tag}: ${failure.message}`,
           ),
           false,
         ),

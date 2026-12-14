@@ -121,6 +121,14 @@ const SIZED_IMAGE = Layer.succeed(AgentImage, {
   fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
 });
 
+const CLEAR_REFUSED = { UNELEVATED: "unelevated", ALWAYS: "always" } as const;
+
+type ClearRefused = (typeof CLEAR_REFUSED)[keyof typeof CLEAR_REFUSED];
+
+function clearsCopies(args: readonly string[]): boolean {
+  return args.some((arg) => arg.includes("pkill -KILL"));
+}
+
 function copyingSandbox(
   installation: InstallationFixture,
   reads: string[],
@@ -128,13 +136,23 @@ function copyingSandbox(
     restoreKeepsSize: false,
     image: IMAGE,
   },
+  clearRefused?: ClearRefused,
 ) {
   const sandbox = memorySandbox({
     restoreKeepsSize: sized.restoreKeepsSize,
-    run: (command) =>
-      command.ask.args[2] === "progress"
-        ? { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" }
-        : undefined,
+    run: (command) => {
+      if (command.ask.args[2] === "progress") {
+        return { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" };
+      }
+
+      const refused =
+        clearRefused === CLEAR_REFUSED.ALWAYS ||
+        (clearRefused === CLEAR_REFUSED.UNELEVATED && command.ask.command !== "sudo");
+
+      return refused && clearsCopies(command.ask.args)
+        ? { exitCode: 1, stdout: "", stderr: "rm: Permission denied" }
+        : undefined;
+    },
   });
 
   return {
@@ -414,6 +432,78 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         assert.ok(sandbox.state.deleted.includes(builder.name));
         assert.ok(!sandbox.state.goneSnapshots.has(snapshot.id));
       }),
+  );
+
+  it.effect(
+    "a build seals what landed on a builder whose own user cannot remove the agent user's copies",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { sandbox, services } = copyingSandbox(
+          installation,
+          [printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done")],
+          undefined,
+          CLEAR_REFUSED.UNELEVATED,
+        );
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+          builder,
+          landed: polled.landed,
+        }).pipe(Effect.provide(services));
+
+        expect({
+          sealed: Option.map(
+            yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME),
+            (seed) => seed.snapshotId,
+          ),
+          held: [...(yield* workspaceDriveRepositories(workspaceId, PRODUCTION_HOME))].sort(),
+        }).toEqual({
+          sealed: Option.some(sandbox.state.snapshots[0]?.id),
+          held: [MONOLITH, RELAY],
+        });
+      }),
+  );
+
+  it.effect("a build whose seed could not be sealed reports why, in the failure's words", () =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const workspaceId = yield* openConnectedWorkspace(installation);
+      const { reported, recorder } = brokenReports();
+
+      const { services } = copyingSandbox(
+        installation,
+        [printed([`${RELAY}\nlanded\n`], "done")],
+        undefined,
+        CLEAR_REFUSED.ALWAYS,
+      );
+
+      const builder = yield* builderOpened(workspaceId, services);
+      const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+      assert.ok(round !== null);
+      const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+      yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+        builder,
+        landed: polled.landed,
+      }).pipe(
+        Effect.provide(services),
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+      );
+
+      const refused = new SandboxUnavailable({
+        detail: "the copies' credentials were not cleared",
+      });
+
+      expect(reported).toContainEqual({
+        broken: "fill_failed",
+        detail: `the build's seed was not snapshotted: SandboxUnavailable: ${refused.message}`,
+      });
+    }),
   );
 
   it.effect(
