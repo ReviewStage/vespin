@@ -58,6 +58,7 @@ import {
   managerWorkingLine,
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import { managerFirstAsk } from "@repo/features/manager-greeting";
 import type { MessageFileChip } from "@repo/features/message-files";
 import type { MadeThing } from "@repo/features/message-made-model";
 import { messageLinksIn, QUOTE_PLACE } from "@repo/features/message-preview-wire";
@@ -1347,6 +1348,7 @@ function useManagerChatBox({
     readonly box: AgentBox;
     readonly transcript: Parameters<typeof AgentComposerDock>[0]["transcript"];
     readonly wording?: ComposerWords | undefined;
+    readonly firstAsk?: string | undefined;
     readonly talks?: boolean | undefined;
     readonly replyScope?: RefObject<HTMLElement | null> | undefined;
     readonly takesFocus?: boolean | undefined;
@@ -1368,6 +1370,7 @@ function useManagerChatBox({
         queue={wiring.queue}
         place={{ owner: undefined, route: callRoute, pictures, computerApps }}
         wording={wiring.wording}
+        firstAsk={wiring.firstAsk}
         talks={wiring.talks}
         takesFocus={wiring.takesFocus}
         sendable={wiring.sendable}
@@ -1872,6 +1875,10 @@ function ManagerChatTabBody({
                 approvalsWaiting: approvals.waiting,
                 transcript,
                 queue: undefined,
+                firstAsk:
+                  composer.sent.length > 0
+                    ? undefined
+                    : managerFirstAsk(chat, name, agent.managerRole),
                 sendable: !chief || chiefBox.sendable,
                 takesFocus: !(chief && phone),
               })}
