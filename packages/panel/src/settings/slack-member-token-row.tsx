@@ -10,12 +10,12 @@ import { actMutation } from "../act-mutations.js";
 import { refusedShown } from "../failure-report.js";
 import { replayMaskedError } from "./marks.js";
 import { SLACK_MARK, useSignedInAccountId } from "./slack-config-token.js";
-import { ConnectButton } from "./workspace-integrations.js";
 
 const WORDS = {
   LABEL: "Reply as yourself",
   CONNECTED: `Your replies and reactions from ${PRODUCT_NAME} show in Slack as you.`,
   UNCONNECTED: `Your replies and reactions show in Slack from the ${PRODUCT_NAME} bot. Connect your Slack account to send them as you.`,
+  CONNECT: "Connect",
   OPENING: "Opening Slack",
   DISCONNECT: "Disconnect",
   DISCONNECTING: "Disconnecting",
@@ -80,11 +80,14 @@ export function SlackMemberTokenRow({ workspaceId }: { workspaceId: string }): R
 
         if (!connected) {
           return (
-            <ConnectButton
-              running={opening.running}
+            <Button
+              variant={BUTTON_VARIANT.OUTLINE}
+              busy={opening.running}
               busyLabel={WORDS.OPENING}
-              onConnect={connect}
-            />
+              onClick={connect}
+            >
+              {WORDS.CONNECT}
+            </Button>
           );
         }
 
