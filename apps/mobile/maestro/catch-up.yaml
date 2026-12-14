@@ -20,6 +20,65 @@ appId: dev.vespin.ios
     above:
       id: "catch-up-deck"
 - takeScreenshot: catch-up-resting
+- tapOn:
+    id: "catch-up-pill"
+- extendedWaitUntil:
+    visible: "Open thread"
+    timeout: 10000
+- assertNotVisible: "Open task"
+- assertVisible: "Copy link"
+- assertVisible: "Mark as read"
+- assertVisible: "Later"
+- takeScreenshot: catch-up-pill-menu
+- tapOn: "Later"
+- extendedWaitUntil:
+    visible: "Just set aside"
+    timeout: 10000
+- tapOn: "Just set aside"
+- extendedWaitUntil:
+    visible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
+    timeout: 10000
+- assertVisible: "9 left"
+- assertVisible: ".*audit log line needs a schema change.*"
+- tapOn:
+    text: "Undo"
+    above:
+      id: "catch-up-deck"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      text: "Undo"
+      above:
+        id: "catch-up-deck"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*withdrawing one deletes it.*"
+- longPressOn: ".*withdrawing one deletes it.*"
+- extendedWaitUntil:
+    visible: "Reply in thread"
+    timeout: 10000
+- assertVisible: "Later"
+- takeScreenshot: catch-up-long-press
+- tapOn: "Reply in thread"
+- extendedWaitUntil:
+    visible:
+      id: "composer-field"
+    timeout: 15000
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: ".*withdrawing one deletes it.*"
+- takeScreenshot: catch-up-returned-from-thread
 - tapOn: "Skip"
 - extendedWaitUntil:
     visible:
@@ -145,20 +204,23 @@ appId: dev.vespin.ios
 - assertVisible:
     id: "catch-up-header-send"
 - swipe:
-    start: 15%, 30%
-    end: 95%, 30%
-- extendedWaitUntil:
-    notVisible: ".*The digest sends from.*"
-    timeout: 10000
-- waitForAnimationToEnd:
-    timeout: 5000
-- swipe:
     start: 50%, 25%
     end: 50%, 80%
     duration: 400
 - extendedWaitUntil:
     notVisible:
       id: "catch-up-header-send"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn:
+    id: "catch-up-pill"
+- extendedWaitUntil:
+    visible: "Open thread"
+    timeout: 10000
+- tapOn: "Couldn't do it"
+- extendedWaitUntil:
+    notVisible: ".*The digest sends from.*"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

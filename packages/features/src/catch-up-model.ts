@@ -40,11 +40,13 @@ export const CATCH_UP_WORDS = {
   ANSWER_IN_WORDS: "Answer in words",
   CAUGHT_UP: "All caught up",
   READING: "Reading what needs you",
+  OPEN_THREAD: "Open thread",
 } as const;
 
 export const CATCH_UP_LEFT = {
   SENT: "sent",
   SKIPPED: "skipped",
+  LATER: "later",
 } as const;
 
 export type CatchUpLeft = (typeof CATCH_UP_LEFT)[keyof typeof CATCH_UP_LEFT];
@@ -61,6 +63,7 @@ export interface CatchUpDeck {
   readonly remaining: number;
   readonly sent: number;
   readonly skipped: number;
+  readonly later: number;
 }
 
 export const CATCH_UP_SEND = {
@@ -201,8 +204,19 @@ export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): Ca
   return {
     ...run,
     left: new Map(run.left).set(id, left),
-    undo: left === CATCH_UP_LEFT.SKIPPED ? id : undefined,
+    undo: left === CATCH_UP_LEFT.SKIPPED || left === CATCH_UP_LEFT.LATER ? id : undefined,
   };
+}
+
+export function catchUpUndoable(
+  run: CatchUpRun,
+  stillAsks: ReadonlySet<string> | undefined,
+): boolean {
+  if (run.undo === undefined) return false;
+
+  if (run.left.get(run.undo) === CATCH_UP_LEFT.LATER) return true;
+
+  return stillAsks === undefined || stillAsks.has(run.undo);
 }
 
 export function catchUpUndo(run: CatchUpRun): CatchUpRun {
@@ -216,9 +230,10 @@ export function catchUpUndo(run: CatchUpRun): CatchUpRun {
 export function catchUpDeck(
   run: CatchUpRun,
   stillAsks: ReadonlySet<string> | undefined,
+  kept?: string | undefined,
 ): CatchUpDeck {
   const waiting = run.order.filter(
-    (id) => !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id)),
+    (id) => !run.left.has(id) && (stillAsks === undefined || stillAsks.has(id) || id === kept),
   );
 
   const kinds = [...run.left.values()];
@@ -229,6 +244,7 @@ export function catchUpDeck(
     remaining: waiting.length,
     sent: kinds.filter((kind) => kind === CATCH_UP_LEFT.SENT).length,
     skipped: kinds.filter((kind) => kind === CATCH_UP_LEFT.SKIPPED).length,
+    later: kinds.filter((kind) => kind === CATCH_UP_LEFT.LATER).length,
   };
 }
 
@@ -240,9 +256,14 @@ export function catchUpOnWords(count: number): string {
   return `Catch up on ${count}`;
 }
 
-export function catchUpTally({ sent, skipped }: Pick<CatchUpDeck, "sent" | "skipped">): string {
+export function catchUpTally({
+  sent,
+  skipped,
+  later,
+}: Pick<CatchUpDeck, "sent" | "skipped" | "later">): string {
   const parts = [
     ...(sent > 0 ? [`${countWords(sent, { one: "answer", many: "answers" })} sent`] : []),
+    ...(later > 0 ? [`${later} in Later`] : []),
     ...(skipped > 0 ? [`${skipped} skipped`] : []),
   ];
 

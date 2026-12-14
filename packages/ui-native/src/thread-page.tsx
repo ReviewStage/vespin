@@ -4,6 +4,7 @@ import {
   Group,
   HStack,
   Image,
+  Menu,
   Spacer,
   Toolbar,
   ToolbarItem,
@@ -28,6 +29,8 @@ import {
   frame,
   id,
   lineLimit,
+  menuIndicator,
+  menuStyle,
   monospacedDigit,
   onDisappear,
   onGeometryChange,
@@ -114,6 +117,7 @@ import { SCROLL_BAR, Scroll } from "./scroll.js";
 import {
   type BarFootItem,
   type BarMenu,
+  BarMenuContent,
   BarMenuItem,
   barActItems,
   PathTitle,
@@ -161,6 +165,8 @@ const THREAD_MORE = "thread-more";
 const THREAD_OLDER = "thread-older";
 
 const THREAD_NEW = "thread-new";
+
+const CATCH_UP_PILL_ID = "catch-up-pill";
 
 const styles = StyleSheet.create({
   body: { gap: SPACE_OFF_GRID.S2_5 },
@@ -263,6 +269,12 @@ export type ThreadEvent = {
   readonly ask?: ReactNode | undefined;
 };
 
+type ThreadReplies = {
+  readonly root: string;
+  readonly count: number;
+  readonly onPress?: (() => void) | undefined;
+};
+
 type ThreadPageProps = {
   readonly path: readonly string[];
   readonly status?: TaskStatus | undefined;
@@ -272,7 +284,7 @@ type ThreadPageProps = {
   readonly title: string;
   readonly quoted?: boolean | undefined;
   readonly messages: readonly ThreadMessage[];
-  readonly replies?: { readonly root: string; readonly count: number } | undefined;
+  readonly replies?: ThreadReplies | undefined;
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly repository?: string | null | undefined;
   readonly githubWords?: boolean | undefined;
@@ -673,7 +685,13 @@ function EventLine({
   );
 }
 
-function RepliesRule({ count }: { readonly count: number }) {
+function RepliesRule({
+  count,
+  onPress,
+}: {
+  readonly count: number;
+  readonly onPress?: (() => void) | undefined;
+}) {
   const colors = useColors();
   const words = repliesWords(count);
 
@@ -682,6 +700,45 @@ function RepliesRule({ count }: { readonly count: number }) {
       <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
     </VStack>
   );
+
+  const label = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+        foregroundStyle(onPress === undefined ? colors.TEXT_MUTED : colors.TEXT),
+      ]}
+    >
+      {words}
+    </Text>
+  );
+
+  if (onPress !== undefined) {
+    return (
+      <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[padding({ horizontal: SPACE.S4 })]}>
+        {hairline}
+        <Button
+          onPress={onPress}
+          modifiers={[
+            buttonStyle("plain"),
+            accessibilityAddTraits(["isLink"]),
+            accessibilityLabel(words),
+            id(THREAD_REPLIES),
+          ]}
+        >
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {label}
+            <Image
+              {...glyphImage(GLYPH.DISCLOSURE)}
+              size={MARK_SIZE.SMALL_GLYPH}
+              color={colors.TEXT_MUTED}
+              modifiers={[accessibilityHidden(true)]}
+            />
+          </HStack>
+        </Button>
+        {hairline}
+      </HStack>
+    );
+  }
 
   return (
     <HStack
@@ -694,14 +751,7 @@ function RepliesRule({ count }: { readonly count: number }) {
       ]}
     >
       {hairline}
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT_MUTED),
-        ]}
-      >
-        {words}
-      </Text>
+      {label}
       {hairline}
     </HStack>
   );
@@ -1133,7 +1183,7 @@ function ThreadRunViews({
         </ThreadRun>
         {asks ? <AskInThread card={asking.card} onFrame={onAskFrame} /> : null}
         {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
-          <RepliesRule count={replies.count} />
+          <RepliesRule count={replies.count} onPress={replies.onPress} />
         ) : null}
         {older?.words !== undefined && first.id === root ? (
           <OlderLine
@@ -1455,11 +1505,13 @@ const PILL_PART = " · ";
 export type CatchUpPill = {
   readonly writer: ThreadWriter;
   readonly names: readonly string[];
+  readonly menu?: BarMenu | undefined;
 };
 
 type CatchUpCardProps = ThreadDrawing & {
   readonly pill: CatchUpPill;
   readonly messages: readonly ThreadMessage[];
+  readonly replies?: ThreadReplies | undefined;
   readonly newFrom?: string | undefined;
   readonly older?: ThreadOlderLine | undefined;
   readonly asking?: ThreadAsking | undefined;
@@ -1470,32 +1522,62 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly foot?: ReactNode | undefined;
 };
 
+const PILL_MENU_MODIFIERS = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
+
 function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   const colors = useColors();
   const words = pill.names.join(PILL_PART);
 
-  const modifiers = useMemo(
-    () => [
-      accessibilityElement("ignore"),
-      accessibilityLabel(words),
-      accessibilityAddTraits(["isHeader"]),
-    ],
-    [words],
+  const label = (
+    <HStack spacing={GLYPH_GAP.ROW}>
+      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
+      <HStack spacing={GLYPH_GAP.COMPACT}>
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
+            foregroundStyle(colors.TEXT),
+            lineLimit(1),
+          ]}
+        >
+          {words}
+        </Text>
+        {pill.menu === undefined ? null : (
+          <Image
+            {...glyphImage(GLYPH.UNFOLDED)}
+            size={MARK_SIZE.SMALL_GLYPH}
+            color={colors.TEXT_MUTED}
+            modifiers={[accessibilityHidden(true)]}
+          />
+        )}
+      </HStack>
+    </HStack>
   );
 
-  return (
-    <HStack spacing={GLYPH_GAP.ROW} modifiers={modifiers}>
-      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
-      <Text
+  if (pill.menu === undefined) {
+    return (
+      <HStack
         modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT),
-          lineLimit(1),
+          accessibilityElement("ignore"),
+          accessibilityLabel(words),
+          accessibilityAddTraits(["isHeader"]),
         ]}
       >
-        {words}
-      </Text>
-    </HStack>
+        {label}
+      </HStack>
+    );
+  }
+
+  return (
+    <Menu
+      label={label}
+      modifiers={[
+        ...PILL_MENU_MODIFIERS,
+        accessibilityLabel(words),
+        accessibilityIdentifier(CATCH_UP_PILL_ID),
+      ]}
+    >
+      <BarMenuContent menu={pill.menu} />
+    </Menu>
   );
 }
 
@@ -1566,11 +1648,23 @@ function openingHeld(
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
-  const { pill, messages, newFrom, older, asking, at, onAt, onSend, sendLabel, foot, ...drawing } =
-    props;
+  const {
+    pill,
+    messages,
+    replies,
+    newFrom,
+    older,
+    asking,
+    at,
+    onAt,
+    onSend,
+    sendLabel,
+    foot,
+    ...drawing
+  } = props;
 
   const reduceMotion = useReduceMotion();
-  const root = older === undefined ? undefined : messages[0]?.id;
+  const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
 
@@ -1647,7 +1741,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
               runs={shown}
               drawing={drawing}
               asking={undefined}
-              replies={undefined}
+              replies={replies}
               older={older}
               root={root}
               newFrom={newFrom}
