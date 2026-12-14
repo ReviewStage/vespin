@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
+  agentSandboxBeatsOf,
   agentSandboxHeld,
   recordAgentSandboxBeat,
 } from "@repo/database/models/agent-sandbox-holds";
@@ -63,37 +64,43 @@ const UNREACHED = Layer.mergeAll(
   ),
 );
 
+const openedCloudAgent = Effect.gen(function* () {
+  const db = yield* Database;
+  const owner = `user-${randomUUID()}`;
+  yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
+  const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
+  const sessionId = randomUUID();
+  const sandboxName = `agent-sandbox-${sessionId}`;
+  yield* adoptedSessionSandbox(
+    { sessionId, agentId, recordedAt: BEAT_AT },
+    { provider: MEMORY_PROVIDER, namespace: "", instanceId: sandboxName },
+  );
+
+  const [row] = yield* db
+    .select({ conversationId: agentTable.conversationId })
+    .from(agentTable)
+    .where(eq(agentTable.id, agentId));
+
+  assert.ok(row);
+
+  yield* db
+    .update(conversations)
+    .set({ runtimeSessionId: sessionId })
+    .where(eq(conversations.id, row.conversationId));
+  yield* recordAgentSandboxOpen(agentId, {
+    sandboxName,
+    at: BEAT_AT,
+    writtenBefore: BEAT_AT,
+  });
+
+  return { owner, agentId, sandboxName };
+});
+
 it.layer(getTestDB())("warming an agent", (it) => {
   it.effect("hiding an archived agent's panel releases its chat hold", () =>
     Effect.gen(function* () {
       const db = yield* Database;
-      const owner = `user-${randomUUID()}`;
-      yield* db.insert(user).values({ id: owner, name: "Test User", email: `${owner}@app.test` });
-      const agentId = yield* openAgentOnOwnTask(owner, yield* openWorkspace(owner));
-      const sessionId = randomUUID();
-      const sandboxName = `agent-sandbox-${sessionId}`;
-      yield* adoptedSessionSandbox(
-        { sessionId, agentId, recordedAt: BEAT_AT },
-        { provider: MEMORY_PROVIDER, namespace: "", instanceId: sandboxName },
-      );
-
-      const [row] = yield* db
-        .select({ conversationId: agentTable.conversationId })
-        .from(agentTable)
-        .where(eq(agentTable.id, agentId));
-
-      assert.ok(row);
-      const { conversationId } = row;
-
-      yield* db
-        .update(conversations)
-        .set({ runtimeSessionId: sessionId })
-        .where(eq(conversations.id, conversationId));
-      yield* recordAgentSandboxOpen(agentId, {
-        sandboxName,
-        at: BEAT_AT,
-        writtenBefore: BEAT_AT,
-      });
+      const { owner, agentId, sandboxName } = yield* openedCloudAgent;
       const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: "panel" };
       yield* recordAgentSandboxBeat(sandboxName, beat, BEAT_AT);
       yield* db.update(agentTable).set({ archivedAt: BEAT_AT }).where(eq(agentTable.id, agentId));
@@ -104,6 +111,18 @@ it.layer(getTestDB())("warming an agent", (it) => {
       );
 
       assert.equal(yield* agentSandboxHeld(sandboxName, BEAT_AT), false);
+    }),
+  );
+
+  it.effect("showing a cloud agent's chat writes no beat to hold its sandbox up", () =>
+    Effect.gen(function* () {
+      const { owner, agentId, sandboxName } = yield* openedCloudAgent;
+
+      yield* warmedAgent(owner, agentId, { chat: AGENT_CHAT.SHOWN, holder: "panel" }).pipe(
+        Effect.provide(UNREACHED),
+      );
+
+      assert.deepEqual(yield* agentSandboxBeatsOf(sandboxName), []);
     }),
   );
 });

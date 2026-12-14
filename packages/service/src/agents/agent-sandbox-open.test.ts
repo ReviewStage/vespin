@@ -746,15 +746,13 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
     {
       name: "one whose snapshot stops it, though its provider still reads it running,",
       hooks: { snapshotLeaves: SANDBOX_STATUS.RUNNING },
-      standing: false,
     },
     {
       name: "one whose snapshot keeps it running",
       hooks: { snapshotKeepsSource: true },
-      standing: true,
     },
   ])(
-    "$name keeps the snapshot it took when a chat beat lands during it, and releases the one before",
+    "$name is put away though a chat beat lands during its snapshot, and releases the one before",
     (row) =>
       Effect.gen(function* () {
         const { sessionId, name } = yield* openRecordedSandbox;
@@ -797,7 +795,7 @@ it.layer(getTestDB())("an agent's sandbox put away at the end of its turn", (it)
             deleted: recorded?.deleted,
             gone: [...sandboxes.state.goneSnapshots],
           },
-          { standing: row.standing, savedAs: taken, deleted: !row.standing, gone: [first] },
+          { standing: false, savedAs: taken, deleted: true, gone: [first] },
         );
       }),
   );

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
-import { agentSandboxHeld } from "@repo/database/models/agent-sandbox-holds";
+import { agentSandboxHeld, WORK_BEATS } from "@repo/database/models/agent-sandbox-holds";
 import {
   agentSandboxStillDeletePending,
   recordAgentSandboxDeleted,
@@ -37,7 +37,6 @@ import {
   type SessionClaimLost,
   withSessionClaim,
 } from "@repo/database/models/session-claims";
-import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import {
   ENDED_STATUSES,
   isSandboxError,
@@ -1115,40 +1114,13 @@ const snapshotsKept = (api: SandboxService, name: string) =>
       sandboxProviderCan(standing.provider, SANDBOX_CAPABILITY.SNAPSHOT),
   );
 
-const keptUpForChat = (api: SandboxService, sandboxName: string) =>
-  Effect.gen(function* () {
-    const now = new Date(yield* Clock.currentTimeMillis);
-
-    if (!(yield* agentSandboxHeld(sandboxName, now, [AGENT_SANDBOX_BEAT_KIND.CHAT]))) return false;
-    const standing = yield* api.get(sandboxName);
-
-    return standing !== undefined && UP_STATUSES.has(standing.status);
-  }).pipe(
-    Effect.catch((failure) =>
-      Effect.as(
-        Effect.logWarning(`a put-away's second look at its holds failed: ${failure._tag}`),
-        false,
-      ),
-    ),
-  );
-
 const pausedForLater = (
   api: SandboxService,
   place: SandboxRunning & { readonly session: string },
 ) =>
-  withSessionClaim(
-    place.session,
-    Effect.gen(function* () {
-      if (yield* keptUpForChat(api, place.name)) {
-        return yield* Effect.logInfo(
-          "a put-away kept its sandbox up: a chat beat landed before it",
-        );
-      }
-
-      yield* api.pause(place);
-    }),
-    Duration.zero,
-  ).pipe(Effect.mapError(sandboxErrorOfClaimed));
+  withSessionClaim(place.session, api.pause(place), Duration.zero).pipe(
+    Effect.mapError(sandboxErrorOfClaimed),
+  );
 
 const replacedReleased = (api: SandboxService, saved: SessionSnapshotRecord, savedAs: string) =>
   saved.kept && saved.replaced !== undefined && saved.replaced !== savedAs
@@ -1283,21 +1255,6 @@ const takenRecordedAndDeleted = (
       return true;
     }),
   );
-
-const takenSettled = (api: SandboxService, taking: PutAwayTaking, taken: SandboxSnapshot) =>
-  Effect.gen(function* () {
-    if (api.capabilities.snapshotKeepsSource && (yield* keptUpForChat(api, taking.sandboxName))) {
-      yield* Effect.logInfo(
-        "a put-away kept its sandbox up: a chat beat landed during its snapshot",
-      );
-
-      yield* takenRecordedBeside(api, taking, taken);
-
-      return false;
-    }
-
-    return yield* takenRecordedAndDeleted(api, taking, taken);
-  });
 
 const takingForgotten = (api: SandboxService, taking: PutAwayTaking, snapshotId?: string) =>
   Effect.gen(function* () {
@@ -1445,7 +1402,7 @@ const savedAndDeleted = (
   agentId: string,
 ) =>
   snapshotTakenFor(api, place, agentId, (taking, taken, moved) =>
-    takenSettled(api, taking, taken).pipe(
+    takenRecordedAndDeleted(api, taking, taken).pipe(
       Effect.onError(() => credentialsUnsealed(api, place)),
       Effect.flatMap((deleted) => {
         if (!deleted) return credentialsUnsealed(api, place);
@@ -1519,7 +1476,7 @@ export const putAwayDeleteRetried = (
     if (!(yield* agentSandboxStillDeletePending(sandboxName))) return false;
     const now = new Date(yield* Clock.currentTimeMillis);
 
-    if (yield* agentSandboxHeld(sandboxName, now)) return false;
+    if (yield* agentSandboxHeld(sandboxName, now, WORK_BEATS)) return false;
     yield* api.delete(sandboxName);
     yield* instanceDeletedRecorded(api, sandboxName);
 
@@ -1568,7 +1525,7 @@ export const putAwayResumed = (
 
     if (!taking.keepsSource) {
       return yield* progressSettled(api, taking, progress, (taken) =>
-        takenSettled(api, taking, { id: taken, expiresAt: undefined }),
+        takenRecordedAndDeleted(api, taking, { id: taken, expiresAt: undefined }),
       );
     }
 

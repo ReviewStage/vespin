@@ -1,5 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readRunActions } from "@repo/database/models/workspace-sandbox-script-store";
+import { AGENT_SANDBOX_BEAT_KIND } from "@repo/database/schemas/agent-sandbox";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import {
   RUN_ACTION_AVAILABILITY,
@@ -13,8 +14,13 @@ import {
   type HostedRefusal,
   hostedStoreOrUnavailable,
 } from "../http/http-effect.js";
-import { withRecordedSandbox } from "./agent-sandbox-open.js";
-import { recordedTerminalEnded, recordedTerminalOpened } from "./sandbox-use.js";
+import { withPlacedRecordedSandbox, withRecordedSandbox } from "./agent-sandbox-open.js";
+import {
+  recordedSandboxBeat,
+  recordedSandboxBeatReleased,
+  recordedTerminalEnded,
+  recordedTerminalOpened,
+} from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
 import {
   listedShells,
@@ -143,6 +149,17 @@ export const runActionOutput = Effect.fn("web/runActionOutput")(function* (
   const read = yield* sandboxOrUpstream(sandbox.output(sessionId, actionId, at));
 
   if (Result.isFailure(read)) return yield* Effect.fail(shellRefusal(read.failure));
+  const beat = { kind: AGENT_SANDBOX_BEAT_KIND.TERMINAL, holder: actionId };
+
+  if (read.success.running) {
+    yield* withPlacedRecordedSandbox(sessionId, (sandboxName) =>
+      recordedSandboxBeat(sandboxName, beat),
+    );
+  } else {
+    yield* withRecordedSandbox(sessionId, (sandboxName) =>
+      recordedSandboxBeatReleased(sandboxName, beat),
+    );
+  }
 
   return read.success;
 });

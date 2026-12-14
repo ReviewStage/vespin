@@ -3067,14 +3067,15 @@ const stoppedHolding = (
     const now = new Date(yield* Clock.currentTimeMillis);
 
     const onHostVm = found.value.sandboxProvider === SANDBOX_PROVIDER.HOST;
+    const holding = beats ?? (onHostVm ? undefined : WORK_BEATS);
 
     for (const held of new Set([sandboxName, recorded ?? sandboxName])) {
-      const holds = yield* agentSandboxHeld(held, now, beats);
+      const holds = yield* agentSandboxHeld(held, now, holding);
       yield* putAwayHoldLogged(held, now, holds);
 
       if (holds) {
         if (onHostVm) {
-          yield* stopDeclined(sandboxName, yield* agentSandboxHolds(held, now, beats));
+          yield* stopDeclined(sandboxName, yield* agentSandboxHolds(held, now, holding));
         }
 
         return false;
@@ -3119,7 +3120,7 @@ const stoppedHolding = (
           ),
         ).pipe(Effect.onError(() => runnerRestored));
 
-        if (!(yield* keptForChat(machine, unheld, sandboxName))) return true;
+        if (!onHostVm || !(yield* keptForChat(machine, unheld, sandboxName))) return true;
         yield* runnerRestored;
 
         return false;
