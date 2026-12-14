@@ -75,6 +75,7 @@ import {
 import { useFocusSteps } from "./inbox-focus-steps.js";
 import { useInboxHandOff } from "./inbox-hand-off.js";
 import { useChiefOfStaffChip } from "./inbox-priority.js";
+import { useManagerChatReads } from "./manager-chat-reads.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -410,7 +411,17 @@ function FocusDeck({
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
   const thread = acting?.kind === FEED_ENTRY.MANAGER_THREAD ? acting.thread : undefined;
-  const askDrafted = useInboxItemsDrafted(acting === undefined ? NO_ITEMS : cardItems(acting));
+
+  const { threadPage } = useManagerChatReads(
+    thread?.agentId ?? "",
+    thread !== undefined,
+    thread?.rootId,
+  );
+
+  const draftable =
+    acting === undefined ? NO_ITEMS : [...cardItems(acting), ...(threadPage?.asks ?? NO_ITEMS)];
+
+  const askDrafted = useInboxItemsDrafted(draftable);
   const threadDrafted = useThreadDrafted(thread?.agentId ?? "", thread?.rootId ?? "");
   const drafted = askDrafted || threadDrafted;
 
