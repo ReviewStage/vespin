@@ -729,6 +729,7 @@ export function VirtualRows({
 
         if (index === -1) return false;
 
+        opened.current = true;
         const placing = marginRead.current === undefined && !fromEnd;
 
         if (placing) placeBlock(setMargin);
