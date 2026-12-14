@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { describe, it } from "@effect/vitest";
 import { QUEUE_PAUSE } from "@repo/features/agent-queue-wire";
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
+import { RUN_EVENT, RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { wireValidatedTool } from "@repo/features/turn-run/tool-set";
+import { sessionKey } from "@repo/runtime/vocabulary";
 import {
   CARRY_ON_REASON,
   GITHUB_LINE_EVENT,
@@ -1119,6 +1121,67 @@ it.layer(getTestDB())(
             assert.ok(Result.isSuccess(owners));
             assert.equal(owners.success.taken.length, 1);
             assert.deepEqual(handed, [sentLineId("plan")]);
+          }),
+      );
+
+      it.effect(
+        "a settled turn that took every line, identical words included, queues no turn after it",
+        () =>
+          Effect.gen(function* () {
+            const target = yield* openConversation(CONVERSATION_KIND.AGENT);
+            const writer = yield* storeWriter({ tools: TOOLS });
+            const keys = ["first", "second", "third"];
+
+            for (const clientKey of keys) {
+              yield* writer.writeAwaitingLine(
+                target,
+                { text: "Carry on.", clientKey, sender: { kind: MESSAGE_SENDER.APP } },
+                Effect.succeed(true),
+              );
+            }
+
+            const db = yield* Database;
+
+            const [queued] = yield* db
+              .select({ id: turns.id })
+              .from(turns)
+              .where(eq(turns.conversationId, target.conversationId));
+
+            assert.ok(queued !== undefined);
+            const turn = { conversationId: sessionKey(target.conversationId), turnId: queued.id };
+            const at = 1_000;
+
+            yield* writer.consume(target, {
+              ...turn,
+              kind: RUN_EVENT.TURN_STARTED,
+              sequence: 1,
+              origin: RUN_TURN_ORIGIN.TYPED,
+              trigger: TURN_TRIGGER.ASK,
+              at,
+            });
+
+            for (const clientKey of [...keys].reverse()) {
+              yield* writer.takeAwaitingLine(target, {
+                clientId: sentLineId(clientKey),
+                turnId: queued.id,
+              });
+            }
+
+            yield* writer.consume(target, {
+              ...turn,
+              kind: RUN_EVENT.TURN_ENDED,
+              sequence: 2,
+              status: RUN_STATUS.SUCCEEDED,
+              responseIds: [],
+              at,
+            });
+
+            const standing = yield* db
+              .select({ id: turns.id, status: turns.status })
+              .from(turns)
+              .where(eq(turns.conversationId, target.conversationId));
+
+            assert.deepEqual(standing, [{ id: queued.id, status: TURN_STATUS.SETTLED }]);
           }),
       );
 
