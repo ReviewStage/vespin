@@ -258,7 +258,12 @@
     white-space: nowrap;
   }
 
-  .ui-list-row-description:is([data-wrap="true"], :has([role="alert"])) {
+  .ui-list-row-description:has([role="alert"]) {
+    white-space: normal;
+  }
+
+  .ui-list-row-description[data-wrap="true"] {
+    overflow-wrap: anywhere;
     white-space: normal;
   }
 

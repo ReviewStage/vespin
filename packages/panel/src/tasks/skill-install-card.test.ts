@@ -27,18 +27,27 @@ describe("skillInstallCard", () => {
     });
   });
 
-  it("names a lone skill in the title and links its folder at the pinned commit", () => {
+  it("lists a lone skill under the title and links its folder at the pinned commit", () => {
     expect(
       skillInstallCard({
         key: SKILL_SETUP_KEY.INSTALL_WORKSPACE,
         change: { to: command(["release-notes"], "/skills/release-notes") },
       }),
     ).toEqual({
-      lead: "Install release-notes from",
+      lead: "Install 1 skill from",
       repository: "acme/skills/skills/release-notes",
       href: `https://github.com/acme/skills/tree/${SHA}/skills/release-notes`,
-      detail: "For everyone in the workspace",
+      detail: "For everyone in the workspace: release-notes",
     });
+  });
+
+  it("shows why a pressed install failed in place of the skill list", () => {
+    expect(
+      skillInstallCard(
+        { key: SKILL_SETUP_KEY.INSTALL_PERSONAL, change: { to: command(NAMES) } },
+        "Couldn't install: acme/skills is private",
+      )?.detail,
+    ).toBe("Couldn't install: acme/skills is private");
   });
 
   it("leaves a removal to the plain card", () => {

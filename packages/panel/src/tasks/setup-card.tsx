@@ -450,7 +450,14 @@ export function SetupAskCard({
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
-      install={found === undefined ? undefined : skillInstallCard(found.ask)}
+      install={
+        found === undefined
+          ? undefined
+          : skillInstallCard(
+              found.ask,
+              press?.kind === SETUP_PRESS.FAILED ? card.detail : undefined,
+            )
+      }
       doors={{
         onAct: actOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,
