@@ -457,7 +457,11 @@ export function slackManagerAppProcedures(seams: SlackManagerAppProcedureSeams) 
             ),
           ),
         ),
-        Effect.as({ handle } satisfies SlackManagerAppRenameAnswer),
+        Effect.flatMap((stored) =>
+          stored
+            ? Effect.succeed({ handle } satisfies SlackManagerAppRenameAnswer)
+            : Effect.fail(HOSTED_REFUSAL.NOT_FOUND),
+        ),
         Effect.catchTag("SlackManagerAppRefused", ({ failure, detail }) =>
           Effect.succeed({ handle: null, ...failedFields(failure, detail) }),
         ),
