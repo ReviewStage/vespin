@@ -1086,7 +1086,10 @@ export function useAgentComposer(
     attachFiles: takesFiles ? pictures.attachFiles : undefined,
     dropPictures: takesFiles ? pictures.drop : undefined,
     pasteText: takesFiles ? pictures.pasteText : undefined,
-    stop: standing !== undefined && offersStop(standing) && thread === undefined ? stop : undefined,
+    stop:
+      !manager && standing !== undefined && offersStop(standing) && thread === undefined
+        ? stop
+        : undefined,
     stopping,
     queued,
     paused: paused === undefined ? undefined : pausedWords(paused),
