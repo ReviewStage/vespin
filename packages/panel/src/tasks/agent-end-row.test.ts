@@ -100,6 +100,24 @@ test("a turn the sweep failed and reported opens no second issue, but keeps its 
   assert.deepEqual(told.issues, [AGENT_FAILURE.MODEL]);
 });
 
+test("a turn the model provider's safeguards refused is logged, never an issue", () => {
+  const told: Told = { issues: [], lines: [] };
+
+  const uninstall = installShownFailureReporter(
+    (report) => sendShownFailure(recordingSentry(told), report),
+    testQueryClientNow(),
+  );
+
+  try {
+    mountFailedTurn(AGENT_FAILURE.REFUSAL);
+  } finally {
+    uninstall();
+  }
+
+  assert.deepEqual(told.lines, [AGENT_FAILURE.REFUSAL]);
+  assert.deepEqual(told.issues, []);
+});
+
 function mountSandboxFailure(hostAsleep: HostAsleep | undefined): HTMLElement {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
