@@ -490,6 +490,44 @@ describe("a pass through the deck", () => {
     expect(again.pass).toEqual({ done: 0, skipped: 0, ended: false });
   });
 
+  test("a card put off for later is not counted done", () => {
+    const only = item("one", [asked("one-ask", 10)]);
+    const first = deckView(EMPTY_INBOX_DECK, cardsOf([only]), DECK_START, NOW);
+    const putOff = item("one", [asked("one-ask", 10)], { remindAt: NOW + 60_000 });
+    const after = deckView(first.deck, cardsOf([putOff]), first.place, NOW);
+
+    expect(after.remaining).toEqual([]);
+    expect(after.pass.done).toBe(0);
+  });
+
+  test("a skipped card whose answer is taken back comes back into the pass", () => {
+    const ended = skippedThrough(cardsOf(rows), 3);
+    const answeredTwo = item("two", [said("two-ask", 11)], { status: INBOX_STATUS.ANSWERED });
+    const withTwo = rows.map((row) => (row.id === "two" ? answeredTwo : row));
+    const settled = deckView(ended.deck, cardsOf(withTwo), ended.place, NOW);
+    const reopened = deckView(settled.deck, cardsOf(rows), settled.place, NOW);
+
+    expect(reopened.current?.key).toBe("two");
+    expect(reopened.pass.skipped).toBe(2);
+  });
+
+  test("a review pass counts a card cleared in it while an earlier one reopens", () => {
+    const answeredOne = rows.map((row) => (row.id === "one" ? settledOne : row));
+    let view = deckView(EMPTY_INBOX_DECK, cardsOf(answeredOne), DECK_START, NOW);
+
+    while (view.current !== undefined) {
+      view = deckView(deckSkipped(view.deck, view.current), cardsOf(answeredOne), view.place, NOW);
+    }
+
+    const again = deckView(deckPassAgain(view), cardsOf(answeredOne), DECK_START, NOW);
+    const answeredTwo = item("two", [said("two-ask", 11)], { status: INBOX_STATUS.ANSWERED });
+    const swapped = rows.map((row) => (row.id === "two" ? answeredTwo : row));
+    const after = deckView(again.deck, cardsOf(swapped), again.place, NOW);
+
+    expect(after.settled).toBe(1);
+    expect(after.pass.done).toBe(1);
+  });
+
   test("a card that arrives after the pass ended is shown", () => {
     const ended = skippedThrough(cardsOf(rows), 3);
     const arrived = cardsOf([...rows, item("new", [asked("new-ask", 20)])]);

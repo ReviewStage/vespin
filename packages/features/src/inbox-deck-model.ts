@@ -26,7 +26,7 @@ export interface InboxDeck {
   readonly handled: ReadonlyMap<string, string | undefined>;
   readonly shown: ReadonlySet<string>;
   readonly skipped: ReadonlyMap<string, string | undefined>;
-  readonly passFrom: number;
+  readonly passSettled: ReadonlySet<string>;
 }
 
 export const EMPTY_INBOX_DECK: InboxDeck = {
@@ -35,7 +35,7 @@ export const EMPTY_INBOX_DECK: InboxDeck = {
   handled: new Map(),
   shown: new Set(),
   skipped: new Map(),
-  passFrom: 0,
+  passSettled: new Set(),
 };
 
 export interface DeckPass {
@@ -71,6 +71,7 @@ export interface DeckView<Holder, Item extends InboxRow> {
   readonly current: DeckCard<Holder, Item> | undefined;
   readonly place: DeckPlace;
   readonly settled: number;
+  readonly settledKeys: ReadonlySet<string>;
   readonly whole: number;
   readonly pass: DeckPass;
 }
@@ -283,7 +284,8 @@ export function deckView<Holder, Item extends InboxRow>(
   const grown = deckGrown(deck, ordered, now);
   const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now));
   const { remaining } = requeued;
-  const next = deckShown(requeued.deck, remaining);
+  const settledKeys = deckSettledKeys(grown, ordered);
+  const next = deckPassTidied(deckShown(requeued.deck, remaining), settledKeys);
   const placed = deckPlaceAt(remaining, place);
   const unskipped = unskippedFrom(next, remaining, placed);
   const at = unskipped ?? placed;
@@ -298,9 +300,10 @@ export function deckView<Holder, Item extends InboxRow>(
     current,
     place: current === undefined ? place : pinnedPlace(place, current.key, at),
     settled,
+    settledKeys,
     whole: next.order.length,
     pass: {
-      done: Math.max(0, settled - next.passFrom),
+      done: [...settledKeys].filter((key) => !next.passSettled.has(key)).length,
       skipped,
       ended: current === undefined && remaining.length > 0,
     },
@@ -317,7 +320,35 @@ export function deckSkipped<Holder, Item extends InboxRow>(
 export function deckPassAgain<Holder, Item extends InboxRow>(
   view: DeckView<Holder, Item>,
 ): InboxDeck {
-  return { ...view.deck, skipped: new Map(), passFrom: view.settled };
+  return { ...view.deck, skipped: new Map(), passSettled: view.settledKeys };
+}
+
+function deckSettledKeys<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  cards: readonly DeckCard<Holder, Item>[],
+): ReadonlySet<string> {
+  const byKey = new Map(cards.map((card) => [card.key, card] as const));
+
+  return new Set(
+    deck.order.filter((key) => {
+      const card = byKey.get(key);
+
+      return card !== undefined && (handledNow(deck, card) || settledSinceAdmitted(deck, card));
+    }),
+  );
+}
+
+function deckPassTidied(deck: InboxDeck, settledKeys: ReadonlySet<string>): InboxDeck {
+  const staleSkip = [...deck.skipped.keys()].some((key) => settledKeys.has(key));
+  const reopened = [...deck.passSettled].some((key) => !settledKeys.has(key));
+
+  if (!staleSkip && !reopened) return deck;
+
+  return {
+    ...deck,
+    skipped: new Map([...deck.skipped].filter(([key]) => !settledKeys.has(key))),
+    passSettled: new Set([...deck.passSettled].filter((key) => settledKeys.has(key))),
+  };
 }
 
 function pinnedPlace(place: DeckPlace, key: string, index: number): DeckPlace {
