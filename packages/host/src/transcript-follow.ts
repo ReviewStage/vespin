@@ -109,6 +109,7 @@ function servedFault(facts: FailureFacts | undefined): boolean {
 
 function sealErrorOf(failed: Failed): LiveSealError {
   if (gateShut(failed.cause)) return LIVE_SEAL_ERROR.CLOSED;
+
   if (noAnswer(failed.cause)) return LIVE_SEAL_ERROR.NETWORK;
 
   return servedFault(failed.cause) ? LIVE_SEAL_ERROR.SERVER : LIVE_SEAL_ERROR.REFUSED;
