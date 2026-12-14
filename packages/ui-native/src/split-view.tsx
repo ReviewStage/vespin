@@ -336,10 +336,6 @@ export function StackTitleMenu({
           <HStack spacing={GLYPH_GAP.REGULAR}>
             {lead}
             {words}
-            <Image
-              {...glyphImage(GLYPH.NEXT_ITEM)}
-              modifiers={[font({ textStyle: TYPE_ROLE.BADGE }), foregroundStyle(colors.TEXT_MUTED)]}
-            />
           </HStack>
         }
         modifiers={[
