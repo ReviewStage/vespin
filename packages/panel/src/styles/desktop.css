@@ -1894,6 +1894,25 @@ body,
   .places-shell[data-room]
   > .desktop-main
   > .desktop-task[data-panel-beside="true"]
+  > .side-panel[data-head-docked]::before,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel[data-head-docked]::before,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .desktop-task
+  > .side-panel[data-head-docked]::before {
+  box-shadow: none;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-room]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
   > .side-panel::after,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]

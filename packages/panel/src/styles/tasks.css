@@ -818,6 +818,32 @@
   margin-block: calc((var(--ui-control-height) - var(--ui-type-dialog-leading)) / 2);
 }
 
+.pull-request-title-row > .pull-request-title-line {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 100%;
+  align-items: flex-start;
+  gap: var(--ui-control-gap);
+}
+
+.pull-request-title-line > .ui-editable-block,
+.pull-request-title-line > .pull-request-title-wait {
+  min-width: 0;
+  flex: 1 1 auto;
+  margin-block: calc((var(--ui-control-height) - var(--ui-type-dialog-leading)) / 2);
+}
+
+.pull-request-head-room {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-control-gap);
+}
+
+.pull-request-title-row[data-docked] > .pull-request-state {
+  order: 0;
+}
+
 .pull-request-title-actions {
   display: flex;
   flex: none;
