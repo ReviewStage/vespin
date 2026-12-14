@@ -256,6 +256,12 @@ env:
     timeout: 5000
 - tapOn:
     id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Settings…"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: managers-title-menu
 - tapOn: "Settings…"
 - extendedWaitUntil:
     visible: "Fixed once the Manager is made."
