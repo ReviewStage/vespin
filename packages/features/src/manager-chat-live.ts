@@ -306,8 +306,6 @@ const MESSAGES = liveRows({
   order: [["seq", ORDER.DESC]],
 });
 
-export const MANAGER_CHAT_SETTLED_ROWS = { API_VERSION: 16, SERVED: "1", WORDLESS: "2" } as const;
-
 export const MANAGER_CHAT_READ = liveRead({
   name: "managerChat",
   path: HOSTED_SERVICE_PATH.LIVE_MANAGER_CHAT,
@@ -315,7 +313,6 @@ export const MANAGER_CHAT_READ = liveRead({
     id: LIVE_PARAM.ID,
     before: LIVE_PARAM.OPTIONAL_TEXT,
     [MANAGER_CHAT_PAGING.QUERY]: LIVE_PARAM.OPTIONAL_TEXT,
-    settledRows: LIVE_PARAM.SERVED,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   query: {
@@ -341,7 +338,6 @@ export const MANAGER_CHAT_THREAD_READ = liveRead({
     id: LIVE_PARAM.ID,
     root: LIVE_PARAM.TEXT,
     before: LIVE_PARAM.OPTIONAL_TEXT,
-    settledRows: LIVE_PARAM.SERVED,
     [LIVE_USER_QUERY]: LIVE_PARAM.USER,
   },
   mode: LIVE_MODE.SNAPSHOT,

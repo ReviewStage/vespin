@@ -1,4 +1,3 @@
-import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import {
   accountFastOffer,
   macOffers,
@@ -8,7 +7,6 @@ import {
 import { hostedStoreOrUnavailable, type UserIdResolver } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
 import { CursorModelCatalog, withCursorModels } from "../providers/cursor-models.js";
-import { readsGemini } from "../providers/gemini-models.js";
 import { ModelCatalog, offeredToAccount } from "../providers/model-catalog.js";
 
 export interface ModelsProcedureSeams {
@@ -21,16 +19,11 @@ export function modelsProcedures(seams: ModelsProcedureSeams) {
       context,
     }) {
       const read = yield* (yield* ModelCatalog).read;
-      const gemini = readsGemini(context.request);
-
-      const models = gemini
-        ? read
-        : read.filter((model) => model.provider !== MODEL_PROVIDER.GOOGLE);
 
       const fastOffer = yield* hostedStoreOrUnavailable(accountFastOffer(context.userId));
 
       const cursorModels = yield* (yield* CursorModelCatalog).forAccount(context.userId);
-      const offered = withCursorModels(offeredToAccount(models, fastOffer), cursorModels);
+      const offered = withCursorModels(offeredToAccount(read, fastOffer), cursorModels);
 
       const macs = yield* hostedStoreOrUnavailable(macOffers(context.userId));
 

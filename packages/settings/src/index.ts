@@ -89,7 +89,6 @@ export {
 } from "./new-agent-servers.js";
 
 export {
-  isOlderOnboardingSurveyJson,
   type OnboardingSurvey,
   onboardingSurveyFrom,
   onboardingSurveyHasAnswer,

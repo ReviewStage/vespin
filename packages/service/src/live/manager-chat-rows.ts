@@ -7,8 +7,6 @@ import { managerChatPin } from "@repo/database/schemas/manager-chat-pin";
 import { managerChatReaction } from "@repo/database/schemas/manager-chat-reaction";
 import { slackAgentThread, slackChatMessage } from "@repo/database/schemas/slack-installation";
 import { messages } from "@repo/database/schemas/storage";
-import { presentedClient } from "@repo/features/client-identity";
-import { WORDLESS_NOTES } from "@repo/features/inbox-live";
 import { INBOX_MESSAGE_AUTHOR, type InboxAnswers } from "@repo/features/inbox-wire";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -145,16 +143,8 @@ export function settlesAsk(row: SaidRow): SQL<boolean> {
   return sql<boolean>`(${row.itemId} is not null and (${row.answers} is not null or ${keyedAnswer(row)} or ${wordlessNote(row)} or ${withdrawNote(row)}))`;
 }
 
-export function noteHidden(row: SaidRow, shown: boolean): SQL<boolean> {
-  return shown
-    ? sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`
-    : sql<boolean>`(${wordlessNote(row)} or ${withdrawNote(row)})`;
-}
-
-export function wordlessShownTo(request: Request): boolean {
-  const client = presentedClient(request.headers);
-
-  return client !== undefined && client.apiVersion >= WORDLESS_NOTES.API_VERSION;
+export function noteHidden(row: SaidRow): SQL<boolean> {
+  return sql<boolean>`(${wordlessNote(row)} and not ${keyedAnswer(row)})`;
 }
 
 const SLACK_MIRRORED = sql<boolean>`exists (

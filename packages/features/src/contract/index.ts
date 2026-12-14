@@ -64,7 +64,7 @@ export { integrationStatusesReadSchema } from "./integrations.js";
 
 export { TASK_FILE_QUERY_FLAG } from "./task-files.js";
 
-export { RETIRED_TASK_PATHS, TASK_START_STATUS } from "./tasks.js";
+export { TASK_START_STATUS } from "./tasks.js";
 
 export type HostedContract = {
   account: typeof accountContract;

@@ -1873,7 +1873,6 @@ function scopeCarried(scope: InboxScope): SQL | undefined {
 
 export interface InboxReader {
   readonly userId: string;
-  readonly wordless: boolean;
   readonly ranked?: boolean;
 }
 
@@ -1884,12 +1883,12 @@ const SAID_ROW = {
   chatId: qualified(inboxMessage, inboxMessage.chatId),
 };
 
-function drawnBy({ wordless }: InboxReader): SQL {
-  return sql`not ${noteHidden(SAID_ROW, wordless)}`;
+function drawn(): SQL {
+  return sql`not ${noteHidden(SAID_ROW)}`;
 }
 
-function scopeLiveStatements(scope: InboxScope, wordless: boolean) {
-  return itemsLiveStatements({ userId: scope.userId, wordless }, scopeCarried(scope));
+function scopeLiveStatements(scope: InboxScope) {
+  return itemsLiveStatements({ userId: scope.userId }, scopeCarried(scope));
 }
 
 function openAskOf(read: SQL | undefined): SQL {
@@ -1906,7 +1905,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
   const latestMessage = and(
     inArray(inboxMessage.itemId, itemIds),
     chosen ?? windowMessages(qualified(inboxMessage, inboxMessage.itemId)),
-    drawnBy(reader),
+    drawn(),
   );
 
   const columns = {
@@ -2205,7 +2204,7 @@ function stampsAndItemsOf(
         unread: unreadFor(userId),
         waitsOn: WAITS_ON,
         channelId: inboxItem.organizationId,
-        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, drawnBy(reader))})`,
+        messages: sql<number>`(select count(*)::int from ${inboxMessage} where ${and(sql`${qualified(inboxMessage, inboxMessage.itemId)} = ${ITEM_ID}`, drawn())})`,
         remindMessageId: remindMessageIdFor(userId),
         setAside: setAsideFor(userId),
       },
@@ -2473,10 +2472,7 @@ export function inboxSearchStatements(reader: InboxReader, found: readonly strin
 }
 
 export function taskInboxLiveStatements(reader: InboxReader, taskId: string) {
-  return scopeLiveStatements(
-    { userId: reader.userId, scope: INBOX_SCOPE.TASK, id: taskId },
-    reader.wordless,
-  );
+  return scopeLiveStatements({ userId: reader.userId, scope: INBOX_SCOPE.TASK, id: taskId });
 }
 
 function goneAmong(table: typeof inboxMessage | typeof attachment, keys: readonly string[]) {
@@ -2630,10 +2626,11 @@ export function inboxThreadOlderPage(
 }
 
 export function memberAgentInboxLiveStatements(reader: InboxReader, agentId: string) {
-  return scopeLiveStatements(
-    { userId: reader.userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId },
-    reader.wordless,
-  );
+  return scopeLiveStatements({
+    userId: reader.userId,
+    scope: INBOX_SCOPE.AGENT_OF_WORKSPACE,
+    id: agentId,
+  });
 }
 
 export function chatAskLiveStatements(
