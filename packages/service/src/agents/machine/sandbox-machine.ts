@@ -803,8 +803,9 @@ function lifecycleOver(
   const tombstoneStaged = (keys: readonly string[], ttlSeconds: number) =>
     tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
       Effect.provide(context),
+      Effect.as(true),
       Effect.tapError(logStoreFailure),
-      Effect.ignore,
+      Effect.orElseSucceed(() => false),
     );
 
   const fetchedStagedFiles = (

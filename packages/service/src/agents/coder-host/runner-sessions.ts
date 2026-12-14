@@ -1638,8 +1638,9 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
             machine.fetchFiles(place, [...stored, ...stagedFiles]).pipe(Effect.map(Option.some)),
           (keys, ttlSeconds) =>
             tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
+              Effect.as(true),
               Effect.tapError(logStoreFailure),
-              Effect.ignore,
+              Effect.orElseSucceed(() => false),
             ),
         ).pipe(
           Effect.catchIf(

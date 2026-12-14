@@ -94,7 +94,7 @@ export function isBlobStoreUnconfigured(failure: BlobStoreFailure): boolean {
 export function withStagedFiles<A, E, R, R2 = never>(
   files: readonly SandboxFile[],
   use: (staged: readonly StoredRunnerLineFile[]) => Effect.Effect<A, E, R>,
-  onStaged?: (keys: readonly string[], ttlSeconds: number) => Effect.Effect<void, never, R2>,
+  onStaged?: (keys: readonly string[], ttlSeconds: number) => Effect.Effect<boolean, never, R2>,
 ): Effect.Effect<A, E | BlobStoreFailure, R | R2> {
   if (files.length === 0) return use([]);
 
@@ -107,12 +107,9 @@ export function withStagedFiles<A, E, R, R2 = never>(
       const ensureTombstoned = () =>
         tombstoned || keys.length === 0 || onStaged === undefined
           ? Effect.void
-          : Effect.andThen(
-              Effect.sync(() => {
-                tombstoned = true;
-              }),
-              onStaged(keys, FETCH_URL_SECONDS),
-            );
+          : Effect.map(onStaged(keys, FETCH_URL_SECONDS), (recorded) => {
+              if (recorded) tombstoned = true;
+            });
 
       yield* Effect.addFinalizer(() =>
         keys.length === 0
