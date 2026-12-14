@@ -32,7 +32,7 @@ env:
       - assertVisible: "Add"
       - waitForAnimationToEnd
       - assertVisible: "Release manager"
-      - assertNotVisible: "Send the weekly digest"
+      - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
       - tapOn: "View options"
       - extendedWaitUntil:
@@ -46,10 +46,10 @@ env:
       - tapOn:
           id: "collapsed"
       - extendedWaitUntil:
-          visible: "Send the weekly digest"
+          visible: "Cache workspace logos at the edge"
           timeout: 10000
       - assertVisible:
-          text: "Send the weekly digest"
+          text: "Cache workspace logos at the edge"
           below:
             text: "Release manager"
       - waitForAnimationToEnd
@@ -57,7 +57,7 @@ env:
       - tapOn:
           id: "expanded"
       - extendedWaitUntil:
-          notVisible: "Send the weekly digest"
+          notVisible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded
