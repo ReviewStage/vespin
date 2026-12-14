@@ -29,7 +29,7 @@ export function insetBeside(inset: string, room: string): string {
 export function scrollbarWidth(document: Document): number {
   const probe = document.createElement("div");
   probe.style.cssText =
-    "position:absolute;top:0;left:0;width:100px;height:100px;overflow:scroll;scrollbar-width:auto;visibility:hidden;pointer-events:none";
+    "position:absolute;top:0;left:0;width:100px;height:100px;overflow:scroll;scrollbar-width:thin;visibility:hidden;pointer-events:none";
   document.body.append(probe);
   const width = probe.offsetWidth - probe.clientWidth;
   probe.remove();

@@ -43,6 +43,7 @@ const ROLE_OF: Readonly<Record<PageThemeVariable, string>> = {
   [PAGE_THEME_VARIABLE.TEXT_LEADING]: "--ui-type-body-leading",
   [PAGE_THEME_VARIABLE.RADIUS]: "--ui-card-radius",
   [PAGE_THEME_VARIABLE.READING_WIDTH]: "--ui-page-measure",
+  [PAGE_THEME_VARIABLE.SCROLLBAR]: "--ui-color-scrollbar",
 };
 
 const isAsk = Schema.is(pageThemeAskSchema);
