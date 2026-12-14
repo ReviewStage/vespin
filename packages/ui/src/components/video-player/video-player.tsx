@@ -599,6 +599,7 @@ export function VideoPlayer({
       shown.currentTime = at;
     } else {
       pendingSeek.current = { dataUrl, at };
+
       if (shown !== null) shown.currentTime = at;
     }
 
