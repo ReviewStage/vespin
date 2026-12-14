@@ -17,6 +17,8 @@ import {
 import { SKILL_SETUP_KEY } from "./installed-skill-wire.js";
 import {
   INTEGRATION_NAME,
+  INTEGRATION_STATUS,
+  type IntegrationAccount,
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "./integration-wire.js";
@@ -324,6 +326,18 @@ function closedCard(facts: SetupCardFacts): SetupCardView {
 
 function setupAskOf(ask: InboxReadAsk | undefined): InboxSetupReadAsk | undefined {
   return ask !== undefined && knownAsk(ask) && ask.type === INBOX_ASK.SETUP ? ask : undefined;
+}
+
+export function setupConnectedAccount(
+  accounts: readonly IntegrationAccount[],
+): IntegrationAccount | undefined {
+  return accounts.find((account) => account.status === INTEGRATION_STATUS.CONNECTED);
+}
+
+export function setupConnectedAccountName(
+  accounts: readonly IntegrationAccount[],
+): string | undefined {
+  return setupConnectedAccount(accounts)?.label;
 }
 
 export function setupAskCard(

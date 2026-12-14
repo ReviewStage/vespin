@@ -7,11 +7,18 @@ import {
   SETUP_CARD,
 } from "./inbox-wire.js";
 import {
+  INTEGRATION_PROVIDER,
+  INTEGRATION_STATUS,
+  type IntegrationAccount,
+} from "./integration-wire.js";
+import {
   type InboxSetupReadAsk,
   SETUP_ACT,
   SETUP_NAMED,
   type SetupAct,
   setupAskCard,
+  setupConnectedAccount,
+  setupConnectedAccountName,
   setupResultCard,
 } from "./setup-card-model.js";
 import { SETUP_RESULT } from "./tool-call-model.js";
@@ -181,5 +188,51 @@ describe("a card that names someone or something", () => {
       "acme/storefront pinned",
       { kind: SETUP_NAMED.REPOSITORY, id: "acme/storefront", name: "acme/storefront" },
     ]);
+  });
+});
+
+describe("setupConnectedAccountName", () => {
+  it("picks the first connected account and returns its raw label without an Account N fallback", () => {
+    const accounts: readonly IntegrationAccount[] = [
+      {
+        provider: INTEGRATION_PROVIDER.GMAIL,
+        connection: "gmail",
+        label: "offline@example.com",
+        status: INTEGRATION_STATUS.DISCONNECTED,
+      },
+      {
+        provider: INTEGRATION_PROVIDER.GMAIL,
+        connection: "gmail-2",
+        label: "first@example.com",
+        status: INTEGRATION_STATUS.CONNECTED,
+      },
+      {
+        provider: INTEGRATION_PROVIDER.GMAIL,
+        connection: "gmail-3",
+        label: "second@example.com",
+        status: INTEGRATION_STATUS.CONNECTED,
+      },
+    ];
+
+    expect(setupConnectedAccount(accounts)?.connection).toBe("gmail-2");
+    expect(setupConnectedAccountName(accounts)).toBe("first@example.com");
+
+    const unlabeled: readonly IntegrationAccount[] = [
+      {
+        provider: INTEGRATION_PROVIDER.GMAIL,
+        connection: "gmail",
+        status: INTEGRATION_STATUS.CONNECTED,
+      },
+      {
+        provider: INTEGRATION_PROVIDER.GMAIL,
+        connection: "gmail-2",
+        label: "second@example.com",
+        status: INTEGRATION_STATUS.CONNECTED,
+      },
+    ];
+
+    expect(setupConnectedAccount(unlabeled)?.connection).toBe("gmail");
+    expect(setupConnectedAccountName(unlabeled)).toBeUndefined();
+    expect(setupConnectedAccountName([])).toBeUndefined();
   });
 });

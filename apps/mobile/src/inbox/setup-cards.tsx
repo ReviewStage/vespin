@@ -2,19 +2,15 @@ import { DESKTOP_DOWNLOAD_URL } from "@repo/features/desktop-download";
 import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { INBOX_REPLY, SETUP_CARD } from "@repo/features/inbox-wire";
-import {
-  INTEGRATION_NAME,
-  INTEGRATION_STATUS,
-  type IntegrationAccount,
-  type IntegrationProvider,
-  integrationAccountLabel,
-} from "@repo/features/integration-wire";
+import { INTEGRATION_NAME, type IntegrationProvider } from "@repo/features/integration-wire";
 import {
   SETUP_ACT,
   SETUP_ACT_WORDS,
   SETUP_STANDING,
   type SetupCardView,
   setupAskCard,
+  setupConnectedAccount,
+  setupConnectedAccountName,
   setupItemAsked,
   setupResultCard,
 } from "@repo/features/setup-card-model";
@@ -33,10 +29,7 @@ import { actionRefused } from "@repo/wire";
 import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { useHostActs } from "../host/host-provider.js";
-import {
-  type IntegrationStatuses,
-  useIntegrationStatuses,
-} from "../integrations/use-integration-statuses.js";
+import { useIntegrationStatuses } from "../integrations/use-integration-statuses.js";
 import { connectWrite } from "../integrations/use-integrations-page.js";
 import { openInSafari } from "../open-link.js";
 import { SETTINGS_ROUTE } from "../settings-button.js";
@@ -55,17 +48,6 @@ const MUTED: ReadonlySet<SetupCardView["standing"]> = new Set([
 
 const ACCOUNT_PART = " · ";
 
-function newestConnected(
-  statuses: IntegrationStatuses,
-  provider: IntegrationProvider | undefined,
-): IntegrationAccount | undefined {
-  return provider === undefined
-    ? undefined
-    : statuses
-        .accountsOf(provider)
-        .findLast((account) => account.status === INTEGRATION_STATUS.CONNECTED);
-}
-
 function markOf(view: SetupCardView, mac: boolean): SetupCardMark {
   if (view.provider !== undefined) return { asset: INTEGRATION_MARK_ASSET[view.provider] };
 
@@ -81,10 +63,11 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   const statuses = useIntegrationStatuses(provider !== undefined);
 
   const settingsOf = useSetupSettings(
-    (connected) => newestConnected(statuses, connected)?.connection,
+    (connected) => setupConnectedAccount(statuses.accountsOf(connected))?.connection,
   );
 
-  const account = newestConnected(statuses, provider);
+  const account =
+    provider === undefined ? undefined : setupConnectedAccountName(statuses.accountsOf(provider));
 
   const connect = (connecting: IntegrationProvider) =>
     void connectWrite(
@@ -109,7 +92,7 @@ function useSetupDoors(provider: IntegrationProvider | undefined) {
   };
 
   return {
-    account: account === undefined ? undefined : integrationAccountLabel(account),
+    account,
     settingsOf,
     connect,
     undo,

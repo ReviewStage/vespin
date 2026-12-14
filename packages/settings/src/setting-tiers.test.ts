@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { SKILL_SETUP_KEY } from "@repo/features/installed-skill-wire";
+import { WORKSPACE_SETUP_KEY } from "@repo/features/workspace-setup-wire";
 import { expect, test } from "vitest";
-import { setupPlaceOf, TIERED_SETTINGS } from "./setting-tiers.js";
+import { setupPageOf, setupPlaceOf, TIERED_SETTINGS } from "./setting-tiers.js";
+import { SETTINGS_VIEW } from "./settings-views.js";
 import {
   isWorkingStyleLoosening,
   WORKING_STYLE,
@@ -42,6 +45,36 @@ test("a setup card for an account page leaves the workspace where the member has
     }),
     { link: { page: "agents" }, anchor: "always-allowed" },
   );
+});
+
+test("setupPlaceOf and setupPageOf fall back to settingsViewNamed and setup-key pages", () => {
+  expect(setupPlaceOf({ key: SKILL_SETUP_KEY.INSTALL_PERSONAL })).toEqual({
+    link: { page: SETTINGS_VIEW.SKILLS },
+  });
+  expect(setupPageOf({ key: SKILL_SETUP_KEY.REMOVE })).toBe(SETTINGS_VIEW.SKILLS);
+  expect(setupPlaceOf({ key: WORKSPACE_SETUP_KEY.MEMBER_REMOVE })).toEqual({
+    link: { page: SETTINGS_VIEW.WORKSPACE },
+  });
+  expect(setupPlaceOf({ key: WORKSPACE_SETUP_KEY.INVITE })).toEqual({
+    link: { page: SETTINGS_VIEW.WORKSPACE },
+  });
+  expect(setupPageOf({ key: WORKSPACE_SETUP_KEY.VARIABLE_DELETE })).toBe(SETTINGS_VIEW.ENVIRONMENT);
+  expect(setupPageOf({ key: WORKSPACE_SETUP_KEY.MCP_CLIENT_REVOKE })).toBe(SETTINGS_VIEW.MCP);
+  expect(setupPageOf({ key: WORKSPACE_SETUP_KEY.INTEGRATION_DISCONNECT })).toBe(
+    SETTINGS_VIEW.CONNECTED_ACCOUNTS,
+  );
+  expect(setupPlaceOf({ key: "integrations" })).toEqual({
+    link: { page: SETTINGS_VIEW.CONNECTED_ACCOUNTS },
+  });
+  expect(
+    setupPlaceOf({
+      key: WORKSPACE_SETUP_KEY.INVITE,
+      destination: { page: "future-page", workspaceId: "workspace-b" },
+    }),
+  ).toEqual({
+    link: { page: SETTINGS_VIEW.WORKSPACE, workspaceId: "workspace-b" },
+  });
+  expect(setupPlaceOf({ key: "unknown-setup-key" })).toBeUndefined();
 });
 
 test("workingStyleFrom falls back to Check with me on unknown values", () => {
