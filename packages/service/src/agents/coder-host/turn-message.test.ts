@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { tallyMemoryRecalls } from "@repo/database/models/memory-recall-store";
@@ -14,7 +15,7 @@ import { AGENT_KIND, AGENT_PAYER } from "@repo/features/agent-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
-import { GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
+import { GRADUATED_WORKSPACE_EXPERIMENT, WORKING_STYLE } from "@repo/settings";
 import { isWireArray } from "@repo/wire";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import {
@@ -40,6 +41,7 @@ import {
 } from "./manager-chat-tools.js";
 import { runSendToUser } from "./send-to-user-tool.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import type { TurnHanded } from "./turn-context.js";
 import { coderTurnMessage } from "./turn-message.js";
 
 const DESCRIPTION_TEXT = "# Teammate invitations\n\n## Goal\n\nInvite a teammate by email.\n";
@@ -381,6 +383,40 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         yield* ranTurn(admitted, firstTurn, TURN_STARTS_AT);
         const later = yield* typedAt(randomUUID());
         assert.ok(!later.includes("What the workspace remembers"), later);
+      }),
+  );
+
+  it.effect(
+    "a working style changed after a session's instructions were written is handed once on the next turn, and a fresh session's instructions already carry it",
+    () =>
+      Effect.gen(function* () {
+        const { userId, agent, admitted } = yield* openAgent;
+        const balanced =
+          "Arm auto-merge with `gh pr merge --auto` on a pull request with no visible change";
+
+        const typed = (handed: TurnHanded, fresh = false) =>
+          coderTurnMessage(
+            admitted,
+            agent,
+            { kind: SESSION_TURN.TYPED, turnId: randomUUID(), words: "Go on.", fresh },
+            handed,
+            TURN_STARTS_AT,
+          );
+
+        const opening = yield* typed({}, true);
+        assert.ok(!(opening.text ?? "").includes("changed their working style"), opening.text);
+
+        yield* writeAccountPreferences(userId, { workingStyle: WORKING_STYLE.BALANCED });
+
+        const changed = yield* typed(opening.handed);
+        assert.ok((changed.text ?? "").includes("changed their working style"), changed.text);
+        assert.ok((changed.text ?? "").includes(balanced), changed.text);
+
+        const after = yield* typed(changed.handed);
+        assert.ok(!(after.text ?? "").includes("changed their working style"), after.text);
+
+        const unrecorded = yield* typed({});
+        assert.ok((unrecorded.text ?? "").includes(balanced), unrecorded.text);
       }),
   );
 });

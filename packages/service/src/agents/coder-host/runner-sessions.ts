@@ -1483,6 +1483,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           turnId: Option.getOrUndefined(awaited),
           spoken: sent.spoken,
           words: textOf(content),
+          fresh: fresh && Option.isNone(pending),
         };
 
         const [opened, experiments] = yield* Effect.all(

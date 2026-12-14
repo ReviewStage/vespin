@@ -222,6 +222,32 @@ const MANAGER_WORKING_STYLE_LINE = {
     "Your working style is Autonomous. Start and finish work without checking in. Every pull request merges on green with `gh pr merge --auto` once its review passes, small visible fixes included; after a visible change merges, post a notice with its before and after pictures and no ask.",
 } as const satisfies Record<WorkingStyle, string>;
 
+const WORKING_STYLE_CHANGED_LEAD =
+  "The developer changed their working style in Settings since your instructions were written. This replaces what your instructions say about it:";
+
+function publishesIn(repository: string | null, standing: AgentStanding): boolean {
+  return (
+    !offers(standing, AGENT_TOOL.SEND_TO_USER) &&
+    repository !== null &&
+    offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST)
+  );
+}
+
+export function workingStyleChangedWords(
+  agent: Agent,
+  standing: AgentStanding,
+  workingStyle: WorkingStyle,
+): string | undefined {
+  const lines = [
+    ...(publishesIn(agent.repository, standing) ? [CODER_WORKING_STYLE_LINE[workingStyle]] : []),
+    ...(agent.kind === AGENT_KIND.MANAGER && asksInChat(standing)
+      ? [MANAGER_WORKING_STYLE_LINE[workingStyle]]
+      : []),
+  ];
+
+  return lines.length === 0 ? undefined : [WORKING_STYLE_CHANGED_LEAD, ...lines].join(" ");
+}
+
 const WORKING_STYLE_SAFETY_LINE =
   "Whatever your working style, a product decision, a new design direction, or a risky change (a migration that drops data, a breaking wire change, security, billing or spend, a release) is always an ask. Where the member's instructions, memory, or the repository's instructions (`AGENTS.md`) say otherwise, they win.";
 
@@ -327,7 +353,7 @@ export function coderInstructions(
 ): string {
   const describes = ownTask !== undefined && offers(standing, EDIT_DESCRIPTION_TOOL.name);
   const chats = offers(standing, AGENT_TOOL.SEND_TO_USER);
-  const publishes = !chats && repository !== null && offers(standing, AGENT_TOOL.OPEN_PULL_REQUEST);
+  const publishes = publishesIn(repository, standing);
   const posts = offers(standing, INBOX_TOOLS.POST.name);
   const asks = chats && asksInChat(standing);
   const showsPages = offers(standing, AGENT_TOOL.SHOW_PAGE);

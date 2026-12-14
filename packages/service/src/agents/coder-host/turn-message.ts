@@ -1,4 +1,5 @@
 import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
+import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readAccountTimeZone } from "@repo/database/models/account-time-zone";
 import {
   type Agent,
@@ -13,6 +14,7 @@ import { pendingRunnerHanded } from "@repo/database/models/runner-line-store";
 import { readTask } from "@repo/database/models/task-store";
 import type { ConversationTarget } from "@repo/database/models/writer";
 import { AGENT_KIND } from "@repo/features/agent-wire";
+import { workingStyleFrom } from "@repo/settings";
 import type { WireValue } from "@repo/wire";
 import { Effect, Option, Result, Schema } from "effect";
 import { managerMemories, matchWorkspaceMemories } from "../../accounts/workspace-memories.js";
@@ -24,6 +26,7 @@ import type { AdmittedConversation } from "../sessions/admitted-conversation.js"
 import type { SessionTurn } from "../sessions/agent-sessions.js";
 import { postsThreads, standingOfAgent, TOOL_GATE } from "../tool-catalog/gates.js";
 import { descriptionsDatedFrom } from "../workspace-experiment-on.js";
+import { workingStyleChangedWords } from "./instructions.js";
 import {
   handedAfterCompaction,
   memoriesWithLead,
@@ -47,6 +50,7 @@ export interface CoderTurn {
   readonly turnId: string | undefined;
   readonly spoken?: boolean;
   readonly words?: string;
+  readonly fresh?: boolean;
 }
 
 export interface CoderTurnMessage {
@@ -166,6 +170,20 @@ const memoriesOf = (agent: Agent, words: string) =>
     Effect.catch(() => Effect.succeed(undefined)),
   );
 
+const workingStyleOf = (agent: Agent, turn: CoderTurn, handed: TurnHanded) =>
+  Effect.gen(function* () {
+    const preferences = yield* readAccountPreferences(agent.userId);
+    const style = workingStyleFrom(preferences?.preferences.workingStyle);
+
+    if (turn.fresh === true || handed.workingStyle === style) return { style, text: undefined };
+    const standing = yield* standingOfAgent(Option.some(agent));
+
+    return { style, text: workingStyleChangedWords(agent, standing, style) };
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => ({ style: handed.workingStyle, text: undefined })),
+  );
+
 function turnReplyOf(agent: Agent): TurnReply {
   return agent.kind === AGENT_KIND.MANAGER ? TURN_REPLY.SEND_TO_USER : TURN_REPLY.LAST_MESSAGE;
 }
@@ -207,13 +225,17 @@ export function coderTurnMessage(
     const resized = handed.resized === undefined ? undefined : resizedWords(handed.resized);
     const moved = handed.moved === undefined ? undefined : movedWords(handed.moved);
     const taskHanded = task === undefined ? handed.task : task.key;
+    const workingStyle = yield* workingStyleOf(agent, turn, handed);
 
     const next: TurnHanded = {
       ...(taskHanded === undefined ? undefined : { task: taskHanded }),
       ...(turn.spoken === true ? { spoken: true } : undefined),
+      ...(workingStyle.style === undefined ? undefined : { workingStyle: workingStyle.style }),
     };
 
-    const parts = [kind, moved, resized, standing, memories].filter((part) => part !== undefined);
+    const parts = [kind, moved, resized, workingStyle.text, standing, memories].filter(
+      (part) => part !== undefined,
+    );
 
     return { text: parts.join("\n\n"), handed: next };
   });
