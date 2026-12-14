@@ -179,9 +179,11 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* sandboxLetGo(session.sessionId);
   }
 
-  if (agent.archivedAt !== null || runsInCloudSandbox(agent)) return;
+  if (agent.archivedAt !== null) return;
 
   if (hold === undefined) return yield* runnerWarmed(agent);
+
+  if (runsInCloudSandbox(agent)) return;
   const { sessionId } = yield* reachedAgentSession(account, id);
   const beat = { kind: AGENT_SANDBOX_BEAT_KIND.CHAT, holder: hold.holder };
 

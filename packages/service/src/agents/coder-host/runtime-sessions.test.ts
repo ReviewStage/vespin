@@ -24,8 +24,10 @@ import { messages } from "@repo/database/schemas/storage";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
 import {
+  AGENT_CHAT,
   AGENT_MACHINE,
   AGENT_PAYER,
+  type AgentChatHold,
   type AgentPayer,
   type AgentRunsOnRequest,
   LOCAL_AGENT_REFUSAL,
@@ -45,6 +47,7 @@ import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
 import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
+import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
@@ -67,6 +70,7 @@ import {
   openGithubUser,
 } from "../../testing/github-app-fake.js";
 import { agentChoiceWritten } from "../agent-change.js";
+import { warmedAgent } from "../agent-lifecycle.js";
 import {
   type KeyRefusal,
   MACHINE_UP,
@@ -386,6 +390,39 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           yield* warmedOn({ machine: AGENT_MACHINE.DEVICE, deviceId });
 
           assert.deepEqual(claudeCode.calls, [inVm]);
+        }),
+    );
+
+    it.effect(
+      "a bare wake starts a cloud agent's runner, while its open chat's beat starts none",
+      () =>
+        Effect.gen(function* () {
+          const { owner, taskId } = yield* openTeam;
+          const { claudeCode, native } = runtimes();
+          const agent = yield* agentOn(owner, taskId, "claude_code");
+          const sessionId = `${NATIVE_SESSION_PREFIX.claude_code}000000000001-${randomUUID()}`;
+          yield* claimRuntimeSession(
+            { userId: owner, conversationId: agent.conversationId },
+            sessionId,
+            new Date(0),
+          );
+
+          const unreached = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make(() => Effect.die("unreached")),
+          );
+
+          const warmed = (hold?: AgentChatHold) =>
+            warmedAgent(owner, agent.id, hold).pipe(Effect.provide(Layer.merge(native, unreached)));
+
+          yield* warmed({ chat: AGENT_CHAT.SHOWN, holder: "panel" });
+          const onBeat = claudeCode.calls.length;
+          yield* warmed();
+
+          assert.deepEqual(
+            { onBeat, onWake: claudeCode.calls },
+            { onBeat: 0, onWake: [`warm:${sessionId}:${agent.conversationId}`] },
+          );
         }),
     );
 
