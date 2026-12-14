@@ -67,6 +67,7 @@ import { useChatAsks } from "./manager-chat-ask.js";
 import { chatPinnedBy } from "./manager-chat-pins.js";
 import { type ChatReactingAgent, ChatReactions } from "./manager-chat-reactions.js";
 import { itemLaterSubject, type MessageLater, useMessageLaters } from "./message-later.js";
+import { ReplacementAsk } from "./replacement-ask.js";
 import { REPLY_SCOPE } from "./reply-to-selection.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { useItemMarks } from "./use-item-thread.js";
@@ -471,6 +472,7 @@ export function AskQuietMessage({
         held={actions.held}
       >
         {quiet.why === undefined ? null : <span className="wrap-anywhere">{quiet.why}</span>}
+        <ReplacementAsk replacement={quiet.replacement} />
       </ChannelMessage>
       {actions.menu}
     </>

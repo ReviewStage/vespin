@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { inboxRowOf } from "./inbox-digest.js";
-import { nodOnOpen } from "./inbox-list-model.js";
-import { INBOX_STATUS, type InboxItem } from "./inbox-wire.js";
+import { INBOX_EVENT_WORDS, inboxThreadEventsShown, nodOnOpen } from "./inbox-list-model.js";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_STATUS,
+  type InboxItem,
+} from "./inbox-wire.js";
 
 const READER = "user-dana";
 
@@ -39,4 +45,53 @@ test("opening a notice acknowledges it once a revision, and never over words in 
 
   assert.equal(drafted.nods, false);
   assert.equal(nodOnOpen(drafted.opened, inboxRowOf(notice(4)), READER, EMPTY).nods, false);
+});
+
+test("an ask replaced from another item names that ask, at the moment it was replaced, after the replies before it", () => {
+  const replacedBy = {
+    id: "5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    key: "c41d7a30",
+    title: "Which queue, and which region?",
+  };
+
+  const item: InboxItem = {
+    ...notice(2),
+    status: INBOX_STATUS.CLOSED,
+    settledAt: 5,
+    closedReason: "Asked again later in this thread.",
+    replacedBy,
+    thread: [
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000001",
+        author: INBOX_MESSAGE_AUTHOR.AGENT,
+        text: "Which queue sends the invitation emails?",
+        createdAt: 1,
+        ask: { type: INBOX_ASK.ANSWER, status: INBOX_ASK_STATUS.REPLACED },
+      },
+      {
+        id: "0b0e0f0a-0000-4000-8000-000000000002",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana" },
+        text: "Still checking with the team.",
+        createdAt: 3,
+      },
+    ],
+  };
+
+  const names = { agentName: "Competition", readerId: READER, memberName: () => undefined };
+
+  expect([...inboxThreadEventsShown(item, names)]).toEqual([
+    [
+      1,
+      [
+        {
+          key: "0b0e0f0a-0000-4000-8000-000000000001",
+          who: { name: "Competition", agent: true },
+          did: INBOX_EVENT_WORDS.REPLACED_BY_QUESTION,
+          at: 5,
+          replacement: replacedBy,
+        },
+      ],
+    ],
+  ]);
 });

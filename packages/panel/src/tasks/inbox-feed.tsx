@@ -1245,7 +1245,7 @@ function TaskThreadBody({
       if (event.note !== undefined && withdrawNotes.has(event.note.id)) continue;
 
       const asked =
-        event.kind === CHAT_ASK_QUIET.REPLACED
+        event.kind === CHAT_ASK_QUIET.REPLACED && event.replacement === undefined
           ? drawnThread.find((each) => each.id === event.key)
           : undefined;
 
