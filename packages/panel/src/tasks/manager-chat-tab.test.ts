@@ -37,7 +37,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { SIDE_BUNDLES } from "../bundle-loader.js";
 import { DRAFT_PLACE, useDraftsOwner, useDraftWriter } from "../composer-drafts.js";
-import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
+import { type FakeActPort, fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
 import { handState, writeExperiments } from "../testing/app-state.js";
 import { settleWindow } from "../testing/app-window.js";
 import { settleQueries, testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
@@ -1309,7 +1309,10 @@ test("the member's own Chief of Staff they never wrote to reads its older pages 
     startedBy: { userId: reader, name: "Ada" },
   };
 
-  const older = vi.fn(() => new Promise<never>(() => undefined));
+  const older = vi.fn<FakeActPort[typeof ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]>(
+    () => new Promise(() => undefined),
+  );
+
   fakeActPort({ ...fakeActPortCalls(), [ACT_KIND.AGENTS_MANAGER_CHAT_OLDER]: older });
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
