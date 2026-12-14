@@ -6,7 +6,7 @@ import {
 } from "@repo/features/analytics";
 import type { UnparsedWireValue } from "@repo/wire";
 import { wireResult as result, type WireGuard } from "@repo/wire/wire-guard";
-import { Predicate, Schema } from "effect";
+import { Array as Arr, Predicate, Schema } from "effect";
 import {
   type AppStateRead,
   isAppStateSnapshot,
@@ -48,9 +48,9 @@ function args<Arguments extends BridgeArguments>(
   guard: (values: readonly UnparsedWireValue[]) => boolean,
 ): WireGuard<Arguments> {
   return (value) => {
-    if (!Array.isArray(value)) return false;
+    if (!Arr.isArray(value)) return false;
 
-    // SAFETY: Array.isArray established the structured-clone argument envelope; the field guards parse every member.
+    // SAFETY: Arr.isArray established the structured-clone argument envelope; the field guards parse every member.
     return guard(value as UnparsedWireValue[]);
   };
 }

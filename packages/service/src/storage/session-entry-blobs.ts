@@ -5,7 +5,7 @@ import {
   type SessionEntryWrite,
   type StoredSessionEntry,
 } from "@repo/database/models/claude-session-entries";
-import { Clock, Duration, Effect, Option, Predicate, Schema } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Option, Predicate, Schema } from "effect";
 import {
   BLOB_STORE_FAILURE,
   BLOB_STORE_OPERATION,
@@ -48,11 +48,11 @@ function namedKey(value: string, named: ReadonlySet<string>): string | undefined
 }
 
 function isJsonArray(value: Schema.Json): value is Schema.JsonArray {
-  return Array.isArray(value);
+  return Arr.isArray(value);
 }
 
 function isJsonObject(value: Schema.Json): value is Schema.JsonObject {
-  return Predicate.isObject(value) && !Array.isArray(value);
+  return Predicate.isObject(value) && !Arr.isArray(value);
 }
 
 function markedKeys(value: Schema.Json, named: ReadonlySet<string>, into: Set<string>): void {

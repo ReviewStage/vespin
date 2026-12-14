@@ -53,6 +53,10 @@ public final class CrashReportsModule: Module {
       UserDefaults.standard.set(shares, forKey: sharesUsageDataKey)
     }
 
+    Function("installedBuildNumber") { () -> String? in
+      Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    }
+
     Function("processStartedAt") { () -> Double? in
       processStartedAt()
     }

@@ -4,7 +4,7 @@ import {
   catchUpNewFrom,
   catchUpTally,
 } from "@repo/features/catch-up-model";
-import { RESOLVE } from "@repo/features/inbox-ask-words";
+import { ASK_PRESS, RESOLVE } from "@repo/features/inbox-ask-words";
 import {
   DECK_DONE,
   DECK_START,
@@ -20,7 +20,7 @@ import {
   EMPTY_INBOX_DECK,
   type InboxDeck,
 } from "@repo/features/inbox-deck-model";
-import type { InboxRow } from "@repo/features/inbox-digest";
+import { type InboxRow, inboxRowOf } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
   FEED_NEED_WORDS,
@@ -35,13 +35,17 @@ import {
   INBOX_FEED_EMPTY,
   INBOX_READ_MARK,
   type InboxAnyHolder,
+  isUnread,
+  knownAsk,
 } from "@repo/features/inbox-list-model";
+import { INBOX_ASK, INBOX_REPLY, openAskOf } from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
-import { LATER_SUBJECT } from "@repo/features/later-wire";
-import { LINK_DESTINATION } from "@repo/features/link-grammar";
+import { LATER_SUBJECT, type LaterSubject } from "@repo/features/later-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
+import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
 import { READ_MARK } from "@repo/features/read-mark";
 import {
@@ -50,6 +54,7 @@ import {
   selectManagerChatThread,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING } from "@repo/host/held-read";
+import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   BAR_PRESS_LOOK,
   type BarFootItem,
@@ -64,6 +69,8 @@ import {
   EmptyState,
   FeedCardHead,
   GLYPH,
+  type LongPressGroup,
+  ROW_ACTION_TONE,
   Screen,
   StackSubtitle,
   SWIPE_SIDE,
@@ -83,14 +90,15 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { type InboxThreadHeld, useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
 import { useInboxFeed } from "../inbox/use-inbox-feed.js";
-import { useThreadAnswer } from "../inbox/use-thread-answer.js";
+import { useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
+import { useKeeping } from "../keeping.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberPictures } from "../member-pictures.js";
 import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { useShowSidebarAct } from "../split-columns.js";
-import { SPLIT_TAB } from "../split-route.js";
+import { SPLIT_TAB, STAYS_PAGE } from "../split-route.js";
 import { StackColumnBar } from "../stack-column-bar.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow } from "../tasks/task-windows.js";
@@ -143,11 +151,16 @@ function focusPlace(at: number, whole: number): string {
   return `${at + 1} of ${whole}`;
 }
 
-function focusLater(card: FocusCard, later: Later, readerId: string | undefined): BarMenu {
-  if (card.kind === FEED_ENTRY.TASK_THREAD) return later.threadMenu(card.item);
+function focusLater(
+  card: FocusCard,
+  later: Later,
+  readerId: string | undefined,
+  onLater: (subject: LaterSubject) => void,
+): BarMenu {
+  if (card.kind === FEED_ENTRY.TASK_THREAD) return later.threadMenu(card.item, onLater);
   const asked = card.asks.findLast(({ item }) => rowAsk(item, readerId) !== undefined);
 
-  if (asked !== undefined) return later.threadMenu(asked.item);
+  if (asked !== undefined) return later.threadMenu(asked.item, onLater);
 
   return later.subjectMenu({
     kind: LATER_SUBJECT.MESSAGE,
@@ -191,6 +204,7 @@ interface CardDoors {
   readonly keep: (key: string, card: SwipeCardHandle | undefined) => void;
   readonly committed: (card: FocusCard, side: SwipeSide) => void;
   readonly gone: (key: string) => void;
+  readonly later: (key: string, subject: LaterSubject) => void;
 }
 
 function FocusThreadCard({
@@ -204,11 +218,51 @@ function FocusThreadCard({
   readonly readerId: string | undefined;
   readonly doors: CardDoors;
 }) {
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const acts = useInboxActs();
+  const keeping = useKeeping();
   const answer = useThreadAnswer({ ...listed, glance: true }, readerId);
-  const thread = useThreadDrawn(listed, readerId, answer);
+  const { draft } = useThreadDraft(answer);
   const handle = useRef<SwipeCardHandle>(null);
   const { keep } = doors;
   const { key } = card;
+
+  const openThread = () =>
+    router.push({
+      pathname: onOwnTab(`/inbox/${encodeURIComponent(listed.item.id)}`),
+      params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE },
+    });
+
+  const openAsk = openAskOf(listed.item.thread ?? [])?.ask;
+  const doing = openAsk !== undefined && knownAsk(openAsk) && openAsk.type === INBOX_ASK.DO;
+  const notDone = () => answer.send({ ...draft, press: INBOX_REPLY.NOT_DONE });
+
+  const messageMenu: readonly LongPressGroup[] = [
+    [
+      {
+        label: CHAT_THREAD_WORDS.REPLY,
+        symbol: GLYPH.REPLY_IN_THREAD,
+        tone: ROW_ACTION_TONE.NEUTRAL,
+        onPress: openThread,
+      },
+      ...(doing
+        ? [
+            {
+              label: ASK_PRESS.NOT_DONE,
+              symbol: GLYPH.UNDO,
+              tone: ROW_ACTION_TONE.NEUTRAL,
+              onPress: notDone,
+            },
+          ]
+        : []),
+    ],
+  ];
+
+  const thread = useThreadDrawn(listed, readerId, answer, undefined, {
+    messageMenu,
+    onLater: (subject) => doors.later(key, subject),
+  });
 
   useReplyDrawnCount(listed.item.thread);
 
@@ -219,6 +273,43 @@ function FocusThreadCard({
   }, [key, keep]);
 
   const { item, task, holder } = thread;
+  const unread = isUnread(item);
+
+  const headMenu: BarMenu = {
+    label: holderName(holder),
+    symbol: GLYPH.MORE,
+    choices: [],
+    actions: [],
+    groups: [
+      {
+        items: [
+          { label: CATCH_UP_WORDS.OPEN_THREAD, symbol: GLYPH.THREAD, onPress: openThread },
+          {
+            label: APP_SHORTCUTS[APP_COMMAND.COPY_LINK].label,
+            symbol: GLYPH.LINK,
+            onPress: () =>
+              keeping.copyWords(
+                linkOf(
+                  { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+                  thread.workspaceStep,
+                ),
+              ),
+          },
+        ],
+      },
+      {
+        items: [
+          {
+            label: unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
+            symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
+            onPress: () => acts.mark(inboxRowOf(item), !unread),
+          },
+          thread.laterMenu,
+          ...(doing ? [{ label: ASK_PRESS.NOT_DONE, symbol: GLYPH.UNDO, onPress: notDone }] : []),
+        ],
+      },
+    ],
+  };
 
   const foot = thread.composes ? (
     <ThreadComposer
@@ -259,10 +350,14 @@ function FocusThreadCard({
                 place={holderName(holder)}
                 mark={holderMark(holder)}
                 title={thread.title}
+                menu={headMenu}
                 {...focusHeadFacts(card, readerId)}
               />
             }
             messages={thread.messages}
+            replies={
+              thread.replies === undefined ? undefined : { ...thread.replies, onPress: openThread }
+            }
             newFrom={catchUpNewFrom(item, readerId)}
             older={olderLine(thread.older, thread.carried)}
             asking={thread.asking}
@@ -466,6 +561,11 @@ function slotKeys(keys: readonly (string | undefined)[]): readonly string[] {
   return shown.filter((key, at) => shown.lastIndexOf(key) === at);
 }
 
+interface FocusUndo {
+  readonly key: string;
+  readonly later: LaterSubject | undefined;
+}
+
 interface FocusOpened {
   readonly start: string | undefined;
   readonly leave: () => void;
@@ -491,7 +591,7 @@ export function InboxFocus({
   const [place, setPlace] = useState<DeckPlace>(DECK_START);
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(new Map());
-  const [undo, setUndo] = useState<string | undefined>(undefined);
+  const [undo, setUndo] = useState<FocusUndo | undefined>(undefined);
   const [tally, setTally] = useState<CatchUpTally>(NO_TALLY);
   const [starting, setStarting] = useState(opened?.start);
   const [settled, setSettled] = useState<string | undefined>(undefined);
@@ -539,7 +639,7 @@ export function InboxFocus({
 
     if (side === SWIPE_SIDE.LEFT) {
       setPlace(deckStep(remaining, at, 1) ?? DECK_START);
-      setUndo(card.key);
+      setUndo({ key: card.key, later: undefined });
       setTally((was) => ({ ...was, skipped: was.skipped + 1 }));
 
       return;
@@ -569,7 +669,8 @@ export function InboxFocus({
     });
   };
 
-  const doors: CardDoors = { keep, committed, gone };
+  const laterOf = useCallback((key: string, later: LaterSubject) => setUndo({ key, later }), []);
+  const doors: CardDoors = { keep, committed, gone, later: laterOf };
 
   const press = (side: SwipeSide) => {
     if (current === undefined) return;
@@ -594,19 +695,31 @@ export function InboxFocus({
   const front = current === undefined ? undefined : byKey.get(current.key);
   const onSkip = () => press(SWIPE_SIDE.LEFT);
   const onDone = () => press(SWIPE_SIDE.RIGHT);
-  const undoAt = remaining.findIndex((card) => card.key === undo);
-  const undoable = undo !== undefined && undoAt !== -1 && current?.key !== undo;
+  const undoAt = remaining.findIndex((card) => card.key === undo?.key);
+
+  const undoable =
+    undo !== undefined &&
+    (undo.later === undefined ? undoAt !== -1 && current?.key !== undo.key : undoAt === -1);
 
   const onUndo = () => {
     if (!undoable) return;
-    setPlace({ key: undo, index: undoAt });
+    setPlace({ key: undo.key, index: undo.later === undefined ? undoAt : at });
     setUndo(undefined);
-    setTally((was) => ({ ...was, skipped: Math.max(0, was.skipped - 1) }));
+
+    if (undo.later === undefined) {
+      setTally((was) => ({ ...was, skipped: Math.max(0, was.skipped - 1) }));
+
+      return;
+    }
+
+    held.later.remove(undo.later);
   };
 
   const subject: readonly BarFootItem[] = [
     ...(undoable ? [{ label: FOCUS_WORDS.UNDO, symbol: GLYPH.UNDO, onPress: onUndo }] : []),
-    ...(front === undefined ? [] : [focusLater(front, held.later, readerId)]),
+    ...(front === undefined
+      ? []
+      : [focusLater(front, held.later, readerId, (later) => laterOf(front.key, later))]),
   ];
 
   const leaveActs =

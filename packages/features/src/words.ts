@@ -150,8 +150,6 @@ export function showMoreWords(count: number): string {
   return `Show ${formatCount(count)} more`;
 }
 
-export const SHELL_EXITED_WORDS = "exited";
-
 export function noSelectionWords(noun: Noun): string {
   return `No ${noun.one} selected`;
 }

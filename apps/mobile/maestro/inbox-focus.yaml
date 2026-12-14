@@ -25,6 +25,14 @@ env:
     env:
       STATE: gone
 - takeScreenshot: inbox-focus
+- tapOn:
+    id: "feed-card-head-menu"
+- extendedWaitUntil:
+    visible: "Open thread"
+    timeout: 5000
+- assertVisible: "Copy link"
+- runFlow:
+    file: subflows/dismiss.yaml
 - tapOn: "Skip"
 - runFlow:
     file: subflows/focus-undo.yaml

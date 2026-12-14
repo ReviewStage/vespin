@@ -260,6 +260,12 @@ export type ThreadEvent = {
   readonly ask?: ReactNode | undefined;
 };
 
+type ThreadReplies = {
+  readonly root: string;
+  readonly count: number;
+  readonly onPress?: (() => void) | undefined;
+};
+
 type ThreadPageProps = {
   readonly path: readonly string[];
   readonly status?: TaskStatus | undefined;
@@ -269,7 +275,7 @@ type ThreadPageProps = {
   readonly title: string;
   readonly quoted?: boolean | undefined;
   readonly messages: readonly ThreadMessage[];
-  readonly replies?: { readonly root: string; readonly count: number } | undefined;
+  readonly replies?: ThreadReplies | undefined;
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly repository?: string | null | undefined;
   readonly githubWords?: boolean | undefined;
@@ -669,7 +675,13 @@ function EventLine({
   );
 }
 
-function RepliesRule({ count }: { readonly count: number }) {
+function RepliesRule({
+  count,
+  onPress,
+}: {
+  readonly count: number;
+  readonly onPress?: (() => void) | undefined;
+}) {
   const colors = useColors();
   const words = repliesWords(count);
 
@@ -678,6 +690,45 @@ function RepliesRule({ count }: { readonly count: number }) {
       <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
     </VStack>
   );
+
+  const label = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+        foregroundStyle(onPress === undefined ? colors.TEXT_MUTED : colors.TEXT),
+      ]}
+    >
+      {words}
+    </Text>
+  );
+
+  if (onPress !== undefined) {
+    return (
+      <HStack spacing={SPACE_OFF_GRID.S2_5} modifiers={[padding({ horizontal: SPACE.S4 })]}>
+        {hairline}
+        <Button
+          onPress={onPress}
+          modifiers={[
+            buttonStyle("plain"),
+            accessibilityAddTraits(["isLink"]),
+            accessibilityLabel(words),
+            id(THREAD_REPLIES),
+          ]}
+        >
+          <HStack spacing={GLYPH_GAP.COMPACT}>
+            {label}
+            <Image
+              {...glyphImage(GLYPH.DISCLOSURE)}
+              size={MARK_SIZE.SMALL_GLYPH}
+              color={colors.TEXT_MUTED}
+              modifiers={[accessibilityHidden(true)]}
+            />
+          </HStack>
+        </Button>
+        {hairline}
+      </HStack>
+    );
+  }
 
   return (
     <HStack
@@ -690,14 +741,7 @@ function RepliesRule({ count }: { readonly count: number }) {
       ]}
     >
       {hairline}
-      <Text
-        modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-          foregroundStyle(colors.TEXT_MUTED),
-        ]}
-      >
-        {words}
-      </Text>
+      {label}
       {hairline}
     </HStack>
   );
@@ -1129,7 +1173,7 @@ function ThreadRunViews({
         </ThreadRun>
         {asks ? <AskInThread card={asking.card} onFrame={onAskFrame} /> : null}
         {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
-          <RepliesRule count={replies.count} />
+          <RepliesRule count={replies.count} onPress={replies.onPress} />
         ) : null}
         {older?.words !== undefined && first.id === root ? (
           <OlderLine
@@ -1451,6 +1495,7 @@ const FOOT_INSET = { horizontal: SPACE.S3, bottom: SPACE.S3 } as const;
 type CatchUpCardProps = ThreadDrawing & {
   readonly head: ReactNode;
   readonly messages: readonly ThreadMessage[];
+  readonly replies?: ThreadReplies | undefined;
   readonly newFrom?: string | undefined;
   readonly older?: ThreadOlderLine | undefined;
   readonly asking?: ThreadAsking | undefined;
@@ -1469,9 +1514,10 @@ function openingHeld(
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
-  const { head, messages, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
+  const { head, messages, replies, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
+
   const reduceMotion = useReduceMotion();
-  const root = older === undefined ? undefined : messages[0]?.id;
+  const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
 
@@ -1548,7 +1594,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
               runs={shown}
               drawing={drawing}
               asking={undefined}
-              replies={undefined}
+              replies={replies}
               older={older}
               root={root}
               newFrom={newFrom}

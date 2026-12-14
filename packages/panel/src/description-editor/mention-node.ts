@@ -4,6 +4,7 @@ import { keySpansIn } from "@repo/features/workspace-key";
 import { type Editor, type JSONContent, Node } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { Array as Arr, Predicate } from "effect";
 import { chipOverSelection } from "./chip-spacing.js";
 import type { ChipsRead, MentionDrawer, MentionNode, MentionNodeDoors } from "./contract.js";
 
@@ -65,10 +66,14 @@ interface MentionAttrs {
   readonly unlinked?: unknown;
 }
 
+function isJsonContent(value: unknown): value is JSONContent {
+  return Predicate.isObject(value);
+}
+
 function wordsOf(attrs: MentionAttrs | undefined): readonly JSONContent[] | undefined {
   const words = attrs?.words;
 
-  return Array.isArray(words) ? words : undefined;
+  return Arr.isArray(words) && words.every(isJsonContent) ? words : undefined;
 }
 
 function mentionOf(attrs: MentionAttrs): MentionNode {

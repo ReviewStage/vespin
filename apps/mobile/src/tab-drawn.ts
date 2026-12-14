@@ -3,14 +3,14 @@ import {
   type ProductSurface,
   productOpenMilliseconds,
 } from "@repo/features/analytics";
-import Constants from "expo-constants";
 import { useIsFocused } from "expo-router";
 import { useLayoutEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "./host/host-provider.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { lastTapAt } from "./taps.js";
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const TAP_WITHIN_MS = 3000;
 

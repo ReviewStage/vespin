@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect";
 import type { Element as HastElement, Nodes, Properties, RootContent } from "hast";
 import { toHtml as writeHast } from "hast-util-to-html";
 import { styleElementSheets, touchesStyle } from "../style-element-sheets.js";
@@ -27,7 +28,7 @@ function restyledContent(node: RootContent): RootContent {
 
 /** @public */
 export function toHtml(tree: Tree, options?: Parameters<typeof writeHast>[1]): string {
-  if (Array.isArray(tree)) return writeHast(tree.map(restyledContent), options);
+  if (Arr.isArray(tree)) return writeHast(tree.map(restyledContent), options);
 
   if (tree.type === "root") {
     return writeHast({ ...tree, children: tree.children.map(restyledContent) }, options);

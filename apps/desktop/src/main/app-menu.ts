@@ -22,6 +22,7 @@ import {
   shortcutWorkspaceExperiment,
 } from "@repo/settings/shortcuts";
 import { UPDATE_STATUS, type UpdateSnapshot } from "@repo/settings/update";
+import { Array as Arr } from "effect";
 import { type BaseWindow, BrowserWindow, type MenuItemConstructorOptions } from "electron";
 import { windowPushes } from "./window/window-pushes";
 
@@ -322,7 +323,7 @@ function gated(
   const kept = items.flatMap((item) => {
     if (gatedOut(item, shown)) return [];
 
-    return Array.isArray(item.submenu)
+    return Arr.isArray(item.submenu)
       ? [{ ...item, submenu: gated(item.submenu, shown, named, offered) }]
       : [dimmedItem(renamedItem(item, named), offered)];
   });

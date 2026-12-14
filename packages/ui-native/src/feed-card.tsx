@@ -89,6 +89,7 @@ import { type MessageReminded, REMINDER_MARK_TONE, ReminderMark } from "./remind
 import { RunEnd, ScopeRow, type SectionFold, SectionHeadRow } from "./row-list.js";
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
+import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { MessageAnswer, type ThreadMessage, WriterFace } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
@@ -789,6 +790,8 @@ const HEAD_INSET = { horizontal: SPACE.S4, vertical: SPACE_OFF_GRID.S1_5 } as co
 
 export type FeedCardHeadStanding = Pick<FeedCardStanding, "status" | "label">;
 
+const HEAD_MENU_ID = "feed-card-head-menu";
+
 export function FeedCardHead({
   place,
   mark,
@@ -796,6 +799,7 @@ export function FeedCardHead({
   need,
   standing,
   unread = false,
+  menu,
 }: {
   readonly place: string;
   readonly mark?: FeedPlaceMark | undefined;
@@ -803,6 +807,7 @@ export function FeedCardHead({
   readonly need?: string | undefined;
   readonly standing?: FeedCardHeadStanding | undefined;
   readonly unread?: boolean | undefined;
+  readonly menu?: BarMenu | undefined;
 }) {
   const colors = useColors();
   const large = useAccessibilitySize();
@@ -829,47 +834,59 @@ export function FeedCardHead({
   return (
     <VStack spacing={0}>
       <HStack
-        spacing={GLYPH_GAP.MESSAGE}
+        spacing={GLYPH_GAP.REGULAR}
         modifiers={[
           padding(HEAD_INSET),
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
           background(colors.CHIP_HOVER),
-          accessibilityElement("ignore"),
-          accessibilityLabel(heard),
-          accessibilityAddTraits(["isHeader"]),
         ]}
       >
-        {standing === undefined ? null : (
-          <HStack modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE })]}>
-            <TaskStatusMark status={standing.status} />
-          </HStack>
-        )}
-        <HStack spacing={GLYPH_GAP.REGULAR}>
-          {placeMark === undefined ? null : <PlaceMark mark={placeMark} />}
-          <Text modifiers={[said, foregroundStyle(colors.TEXT), lines]}>{place}</Text>
-          {titled ? (
-            <>
-              <Text modifiers={[said, foregroundStyle(colors.TEXT_MUTED)]}>{CONTEXT_PART}</Text>
-              <Text modifiers={[said, foregroundStyle(colors.TEXT), lines]}>{title}</Text>
-            </>
-          ) : null}
-          {need === undefined ? null : (
-            <>
-              <Text modifiers={[said, foregroundStyle(colors.TEXT_MUTED)]}>{CONTEXT_PART}</Text>
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.INBOX_CONTEXT, weight: "semibold" }),
-                  foregroundStyle(colors.ACCENT_TEXT),
-                  lineLimit(1),
-                  fixedSize(),
-                ]}
-              >
-                {need}
-              </Text>
-            </>
+        <HStack
+          spacing={GLYPH_GAP.MESSAGE}
+          modifiers={[
+            accessibilityElement("ignore"),
+            accessibilityLabel(heard),
+            accessibilityAddTraits(["isHeader"]),
+          ]}
+        >
+          {standing === undefined ? null : (
+            <HStack modifiers={[frame({ width: MARK_SIZE.MESSAGE_FACE })]}>
+              <TaskStatusMark status={standing.status} />
+            </HStack>
           )}
-          <Spacer />
+          <HStack spacing={GLYPH_GAP.REGULAR}>
+            {placeMark === undefined ? null : <PlaceMark mark={placeMark} />}
+            <Text modifiers={[said, foregroundStyle(colors.TEXT), lines]}>{place}</Text>
+            {titled ? (
+              <>
+                <Text modifiers={[said, foregroundStyle(colors.TEXT_MUTED)]}>{CONTEXT_PART}</Text>
+                <Text modifiers={[said, foregroundStyle(colors.TEXT), lines]}>{title}</Text>
+              </>
+            ) : null}
+            {need === undefined ? null : (
+              <>
+                <Text modifiers={[said, foregroundStyle(colors.TEXT_MUTED)]}>{CONTEXT_PART}</Text>
+                <Text
+                  modifiers={[
+                    font({ textStyle: TYPE_ROLE.INBOX_CONTEXT, weight: "semibold" }),
+                    foregroundStyle(colors.ACCENT_TEXT),
+                    lineLimit(1),
+                    fixedSize(),
+                  ]}
+                >
+                  {need}
+                </Text>
+              </>
+            )}
+          </HStack>
         </HStack>
+        <Spacer />
+        {menu === undefined ? null : (
+          <BarMenuButton
+            menu={menu}
+            modifiers={[buttonStyle("plain"), accessibilityIdentifier(HEAD_MENU_ID)]}
+          />
+        )}
       </HStack>
       <Divider modifiers={[foregroundStyle(colors.CHIP_EDGE)]} />
     </VStack>

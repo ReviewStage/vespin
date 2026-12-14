@@ -1,3 +1,4 @@
+import { Array as Arr } from "effect";
 import type { ElementContent, Properties, Root, RootContent } from "hast";
 import type { StreamdownProps } from "streamdown";
 
@@ -20,7 +21,7 @@ function copiedProperties(properties: Properties): Properties {
   const copy: Properties = {};
 
   for (const [name, value] of Object.entries(properties)) {
-    copy[name] = Array.isArray(value) ? [...value] : value;
+    copy[name] = Arr.isArray(value) ? [...value] : value;
   }
 
   return copy;

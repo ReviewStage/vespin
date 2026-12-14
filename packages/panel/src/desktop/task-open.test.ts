@@ -19,7 +19,7 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
 import { runAppCommand } from "../app-commands.js";
 import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
@@ -187,6 +187,33 @@ test("a task whose description was never read and could not be read draws from i
     ),
     "Try again, in the description's place",
   );
+});
+
+function shownNames(container: HTMLElement, name: string): number {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  let count = 0;
+
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.textContent?.trim() === name && node.parentElement?.closest("[hidden]") === null)
+      count += 1;
+  }
+
+  return count;
+}
+
+test("a task's details in a wide room name the task once, in the document, and an agent's tab keeps the bar naming it", async () => {
+  handState({}, { tasks: { ...IDLE_TASKS_VIEW, tasks: [ROW] } });
+  const read = opened({ read: true, listed: true });
+  const page = mount({ ...read, mainTabs: { ...read.mainTabs, tab: MAIN_TAB.OVERVIEW } });
+  await settle();
+
+  expect(shownNames(page.container, TASK.name)).toBe(1);
+
+  page.draw(read);
+  await settle();
+
+  expect(shownNames(page.container, TASK.name)).toBeGreaterThan(0);
+  expect(page.container.querySelector(".desktop-document")?.closest("[hidden]")).not.toBeNull();
 });
 
 const PERSONAL = {

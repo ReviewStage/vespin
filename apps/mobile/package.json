@@ -7,6 +7,7 @@
   "scripts": {
     "export:ios": "EXPO_NO_TELEMETRY=1 expo export --platform ios --output-dir dist",
     "ios": "expo run:ios",
+    "ota:publish": "tsx scripts/ota-publish.ts",
     "prebuild": "expo prebuild --platform ios",
     "start": "expo start",
     "test:vitest": "tu-select-js vitest",
@@ -60,6 +61,7 @@
     "expo-sqlite": "catalog:mobile",
     "expo-symbols": "catalog:",
     "expo-task-manager": "58.0.13",
+    "expo-updates": "58.0.21",
     "expo-video": "catalog:",
     "expo-web-browser": "58.0.7",
     "react": "catalog:mobile",
@@ -73,9 +75,11 @@
     "@babel/plugin-transform-parameters": "7.29.7",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@expo/code-signing-certificates": "0.0.7",
     "@repo/wire": "workspace:*",
     "@types/react": "catalog:mobile",
     "babel-preset-expo": "58.0.24",
+    "tsx": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

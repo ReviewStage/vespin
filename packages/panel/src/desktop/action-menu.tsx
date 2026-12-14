@@ -10,6 +10,7 @@ import {
   Menu,
   type MenuKeyMatch,
   type MenuSubject,
+  type PaneBarMenu,
   type MenuAction as SharedMenuAction,
   type MenuEntry as SharedMenuEntry,
   type MenuPanel as SharedMenuPanel,
@@ -101,6 +102,10 @@ export function rowMenu(
   replayUnmasked?: boolean,
 ): ListRowMenu {
   return { thing, groups: groups.map((group) => group.map(sharedEntry)), shown, replayUnmasked };
+}
+
+export function barMenu(thing: string, groups: readonly (readonly MenuEntry[])[]): PaneBarMenu {
+  return { thing, groups: groups.map((group) => group.map(sharedEntry)) };
 }
 
 export interface RowMenuParts {

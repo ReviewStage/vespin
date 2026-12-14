@@ -300,8 +300,9 @@
   .desktop-task
   > .side-panel
   > .ui-resize-edge {
-  top: var(--desktop-bar-height);
-  left: calc(-1 * var(--sheet-gap) / 2);
+  z-index: calc(var(--ui-z-menu) - 1);
+  top: 0;
+  left: 0;
   transform: translateX(-50%);
 }
 

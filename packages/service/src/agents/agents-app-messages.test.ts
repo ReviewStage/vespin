@@ -79,7 +79,7 @@ import { SANDBOX_PROVIDER, type WireBoundaryInput } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes, pngBytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
+import { Array as Arr, Clock, Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
@@ -366,7 +366,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
 
         const sent = yield* ask(messageAs(owner, agent.id, body));
         const handed = agentSessions.sent.at(-1)?.message.message;
-        const files = Array.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+        const files = Arr.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
 
         assert.equal(sent.status, HOSTED_HTTP_STATUS.ACCEPTED, JSON.stringify(sent.body));
         assert.ok(JSON.stringify(body).length < 2_000);
@@ -499,7 +499,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         const kept = yield* uploaded;
         const started = yield* startWith(kept.upload);
         const handed = agentSessions.opened.at(-1)?.message.message;
-        const files = Array.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
+        const files = Arr.isArray(handed) ? handed.filter((part) => part.type === "file") : [];
 
         assert.equal(started.status, HOSTED_HTTP_STATUS.CREATED, JSON.stringify(started.body));
         assert.deepEqual(
@@ -996,7 +996,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         yield* sent(words);
 
         const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Array.isArray(message));
+        assert.ok(Arr.isArray(message));
         const part = message[1];
         assert.ok(part?.type === "text");
         assert.match(
@@ -1030,7 +1030,7 @@ it.layer(SUITE)("messaging a coding agent", (it) => {
         yield* sent(words);
 
         const message = agentSessions.sent.at(-1)?.message.message;
-        assert.ok(Array.isArray(message));
+        assert.ok(Arr.isArray(message));
         const part = message[1];
         assert.ok(part?.type === "text");
         assert.match(

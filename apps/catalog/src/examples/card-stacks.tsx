@@ -25,7 +25,7 @@ function Stack(): React.JSX.Element {
     <CardStack
       label="Inbox cards"
       cardKey={String(left[shown])}
-      place={{ at: shown + 1, total: left.length, settled: 3 - left.length, whole: 3 }}
+      place={{ at: shown + 1, total: left.length }}
       previous={{ label: "Previous card", onStep: shown > 0 ? () => setAt(shown - 1) : undefined }}
       next={{ label: "Next card", onStep: left.length > 1 ? skip : undefined }}
       acts={[

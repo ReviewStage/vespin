@@ -573,16 +573,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
-  .desktop-task:has(> .desktop-task-main)
-  > .side-panel
-  > .ui-resize-edge {
-  top: 0;
-  left: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > .desktop-main
   .desktop-task[data-barless="true"]
   > .desktop-task-main::before {
   top: 0;
@@ -740,7 +730,6 @@ body,
 
 .desktop-document {
   --comment-gutter: var(--ui-page-inset);
-  --description-outline-room: calc(var(--ui-space-16) + 2 * var(--ui-space-8));
 
   position: relative;
 }
@@ -760,16 +749,16 @@ body,
 }
 
 .desktop-document .description-document-body[data-outlined] {
-  padding-right: calc(var(--comment-gutter) + var(--description-outline-room));
+  padding-right: calc(var(--comment-gutter) + var(--document-outline-room));
 }
 
 .description-outline {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: var(--description-outline-edge, 0);
+  right: var(--description-outline-edge, var(--document-outline-clearance));
   bottom: 0;
-  width: var(--description-outline-room);
+  width: var(--document-outline-room);
   pointer-events: none;
 }
 
@@ -1505,15 +1494,6 @@ body,
 }
 
 :where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .desktop-task
-  > .side-panel
-  > .ui-resize-edge {
-  left: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .title-bar-controls[data-edge="end"] {
   --title-bar-ground: var(--ui-color-ground);
@@ -1740,7 +1720,24 @@ body,
   > .desktop-main
   .agent-page
   > .ui-toolbar
-  + .ui-pane-bar {
+  + .ui-pane-bar,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  + .ui-side-split
+  > :not(.ui-side-split-pane)
+  > .ui-pane-bar:first-child,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  + .ui-side-split
+  > .ui-side-split-pane
+  > .manager-thread-pane
+  > .ui-pane-bar:first-child {
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 
@@ -1762,25 +1759,6 @@ body,
   > .agent-page
   ~ .side-panel {
   --ui-pane-bar-height: calc(var(--frame-head-tabs-height) + 1px);
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > .desktop-task
-  > .agent-page
-  ~ .side-panel
-  > .ui-resize-edge,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
-  > .agent-page
-  ~ .side-panel
-  > .ui-resize-edge {
-  z-index: calc(var(--ui-z-menu) - 1);
-  top: 0;
 }
 
 :where(:root):not([data-ui-room="narrow"])
@@ -1811,11 +1789,14 @@ body,
   box-shadow: none;
 }
 
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .agent-page > .ui-pane-bar,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
   .agent-page
-  > .ui-pane-bar {
+  > .ui-side-split
+  > :not(.ui-side-split-pane)
+  > .ui-pane-bar:first-child {
   padding-inline-start: var(--content-inset);
   padding-top: var(--ui-tight-gap);
   padding-bottom: 0;
@@ -1826,6 +1807,14 @@ body,
   > .desktop-main
   .agent-page
   > .ui-pane-bar
+  :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar),
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-side-split
+  > :not(.ui-side-split-pane)
+  > .ui-pane-bar:first-child
   :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar) {
   align-self: stretch;
 }
@@ -1926,7 +1915,6 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .ui-resize-edge {
-  z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
 }
 
@@ -1949,6 +1937,81 @@ body,
   align-items: flex-start;
   padding: var(--ui-tight-gap) var(--column-inset) 0;
   border-bottom: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .title-bar-controls[data-edge="end"] {
+  top: calc(var(--frame-bar-height) + var(--ui-tight-gap));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  .task-topbar[data-panel-beside="true"]
+  > .ui-toolbar {
+  height: var(--frame-row-height);
+  padding-block: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel {
+  margin-top: calc(-1 * var(--frame-row-height));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after {
+  top: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .ui-resize-edge,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .ui-resize-edge {
+  top: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar {
+  padding-right: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
 }
 
 :where(:root):not([data-ui-room="narrow"])

@@ -12,6 +12,7 @@ export const CATCH_UP_WORDS = {
   UNDO: "Undo",
   DONE: "Done",
   CAUGHT_UP: "All caught up",
+  OPEN_THREAD: "Open thread",
 } as const;
 
 export interface CatchUpTally {

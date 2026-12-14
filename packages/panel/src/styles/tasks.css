@@ -468,6 +468,16 @@
   --ui-color-code-ground: var(--ui-color-ground);
 }
 
+.page-outline {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: var(--page-outline-edge, var(--document-outline-clearance));
+  bottom: 0;
+  width: var(--document-outline-room);
+  pointer-events: none;
+}
+
 .page-skeleton {
   position: absolute;
   inset: 0;
@@ -1601,18 +1611,6 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
 
 .is-user > .attached-files {
   justify-content: flex-end;
-}
-
-.terminal-tab-title [data-agent-ref] {
-  flex: 0 1 auto;
-  color: var(--ui-color-text);
-  font-weight: var(--ui-weight-semibold);
-}
-
-@container side-panel (width < 360px) {
-  .terminal-tab-sandbox {
-    display: none;
-  }
 }
 
 .terminal-shells-foot [data-agent-ref] .ui-harness-mark {

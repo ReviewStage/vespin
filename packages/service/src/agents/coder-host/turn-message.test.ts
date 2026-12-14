@@ -15,6 +15,7 @@ import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { RUN_STATUS, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
+import { isWireArray } from "@repo/wire";
 import { Clock, DateTime, Effect, Option, Predicate } from "effect";
 import {
   ACTION_RESULT_STATUS,
@@ -208,7 +209,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.match(String(unknown.reason), /No message in your chat has the id nope/u);
 
         const idsOf = (answer: WireRecord) =>
-          Array.isArray(answer.messages)
+          isWireArray(answer.messages)
             ? answer.messages.map((message) =>
                 isRecord(message) ? [message.message_id, message.thread_ts ?? null] : [],
               )
@@ -217,7 +218,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         const top = yield* runReadChatMessages(callOf(agent), unparsedWire({}));
         assert.deepEqual(idsOf(top), [["p1", null]]);
 
-        const counted = Array.isArray(top.messages) ? top.messages[0] : undefined;
+        const counted = isWireArray(top.messages) ? top.messages[0] : undefined;
         assert.equal(isRecord(counted) ? counted.reply_count : undefined, 2);
 
         const thread = yield* runReadChatThread(
@@ -269,7 +270,7 @@ it.layer(getTestDB())("a coding agent's turn message", (it) => {
         assert.equal(secondPage.next_cursor, undefined);
 
         const reactionsOn = (answer: WireRecord) =>
-          Array.isArray(answer.messages)
+          isWireArray(answer.messages)
             ? answer.messages.flatMap((message) =>
                 isRecord(message) && message.message_id === "p1" ? [message.reactions ?? null] : [],
               )

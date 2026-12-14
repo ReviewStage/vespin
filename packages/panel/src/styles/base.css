@@ -10,6 +10,8 @@
   background: transparent;
 
   --voice-app: var(--ui-color-accent-text);
+  --document-outline-room: calc(var(--ui-space-16) + 2 * var(--ui-space-8));
+  --document-outline-clearance: var(--ui-space-12);
   --code-text: light-dark(#1f2328, #e6edf3);
   --code-pointed-edge: light-dark(#0969da, #388bfd);
   --diff-added-mark: var(--ui-color-complete);
