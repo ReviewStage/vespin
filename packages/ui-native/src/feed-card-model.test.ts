@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { cardNewLineOf, type NewLineMessage } from "@repo/features/new-line-model";
 import { shownHolds } from "@repo/features/shown-replies-model";
 import { expect, test } from "vitest";
-import { feedCardMessageWords, feedCardSlice, rowsHoldingField } from "./feed-card-model.js";
+import {
+  feedCardMessageHasMedia,
+  feedCardMessageWords,
+  feedCardSlice,
+  rowsHoldingField,
+} from "./feed-card-model.js";
 
 const row = (key: string) => ({ key });
 
@@ -183,4 +188,31 @@ test("feedCardMessageWords strips standalone image lines and markdown syntax whi
   expect(feedCardMessageWords(raw)).toBe(
     "Grace Hopper checked both paths.\n\nNext step: run pnpm test.",
   );
+});
+
+test("feedCardMessageHasMedia detects media, inline word pictures, drawn media, and markdown images", () => {
+  expect(feedCardMessageHasMedia({ words: "Plain reply with no attachments." })).toBe(false);
+  expect(
+    feedCardMessageHasMedia({
+      words: "[Picture 1] Check this layout.",
+      wordPictures: new Set(["Picture 1"]),
+    }),
+  ).toBe(true);
+  expect(
+    feedCardMessageHasMedia({
+      words: "Merge #128 now?",
+      media: [{ key: "pic-1" }],
+    }),
+  ).toBe(true);
+  expect(
+    feedCardMessageHasMedia({
+      words: "See below.",
+      drawnMedia: true,
+    }),
+  ).toBe(true);
+  expect(
+    feedCardMessageHasMedia({
+      words: "Look:\n![Preview](https://vespin.dev/personal/inbox/item-1/attachments/pic-1)",
+    }),
+  ).toBe(true);
 });

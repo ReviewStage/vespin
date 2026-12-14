@@ -1,6 +1,9 @@
 import type { ManagerChatSending } from "@repo/features/agent-view";
+import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { type HeldReminders, heldReminders } from "@repo/features/held-reminder-model";
+import type { ImageDimensions } from "@repo/features/image-signature";
 import { ANSWER_IN_THREAD, askSummaryWords } from "@repo/features/inbox-ask-words";
+import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import { type InboxRow, inboxDigestThread, inboxThreadOfRow } from "@repo/features/inbox-digest";
 import {
   FEED_ENTRY,
@@ -21,7 +24,9 @@ import {
   ANSWER_TONE,
   holderName,
   holderRepository,
+  holderTask,
   holderWorkspaceId,
+  INBOX_MEDIA,
   INBOX_READ_MARK,
   type InboxAnyHolder,
   type InboxKnownAsk,
@@ -68,6 +73,7 @@ import {
   newLineHolds,
   splittingReadThrough,
 } from "@repo/features/new-line-model";
+import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { READ_MARK } from "@repo/features/read-mark";
 import { type ShownHolds, shownHolds } from "@repo/features/shown-replies-model";
@@ -80,6 +86,7 @@ import {
 import { HELD_STANDING, heldValue } from "@repo/host/held-read";
 import {
   ASK_GLYPH,
+  type ChatCardPicture,
   chatCardPictures,
   FEED_FOOT,
   FeedAskFoot,
@@ -100,9 +107,15 @@ import {
   GLYPH,
   type LaterKnownSubject,
   type ListScopes,
+  type MarkdownVideo,
+  type MarkdownWordPicture,
   type MessageReminded,
+  type PictureRef,
   ROW_ACTION_TONE,
   type RowAction,
+  THREAD_MEDIA,
+  type ThreadMedia,
+  type ThreadMessage,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -118,13 +131,24 @@ import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useChosenInboxItemThread } from "../inbox/inbox-groups.js";
 import { useThreadMessages } from "../inbox/inbox-rows.js";
+import {
+  carriedSize,
+  messageFiles,
+  messagesMedia,
+  useOpenThreadOnWeb,
+} from "../inbox/message-files.js";
 import { useRowLinkNames, useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { SetupAskCard } from "../inbox/setup-cards.js";
 import { useFeedViewReads } from "../inbox/use-feed-view-reads.js";
-import { useInboxActs, useInboxThread } from "../inbox/use-inbox.js";
+import {
+  type ThreadFiles,
+  useInboxActs,
+  useInboxThread,
+  useThreadMedia,
+} from "../inbox/use-inbox.js";
 import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import type { PriorityMark } from "../inbox/use-inbox-priority.js";
-import { useThreadAnswer } from "../inbox/use-thread-answer.js";
+import { pendingThreadFile, useThreadAnswer } from "../inbox/use-thread-answer.js";
 import { useThreadOlder } from "../inbox/use-thread-older.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
@@ -133,6 +157,7 @@ import { NotificationAskCard, useNotificationAsked } from "../notification-ask.j
 import { useOpenLink } from "../open-link.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow, useTaskRow } from "../tasks/task-windows.js";
+import { PicturesProvider, usePictures } from "../use-pictures.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import { REPLY_WORDS } from "./inbox-ask.js";
 import { InboxItemBox } from "./inbox-item-box.js";
@@ -150,6 +175,11 @@ const MARK_REFUSED = "The thread wasn't marked.";
 const DONE_REFUSED = "The thread wasn't marked done.";
 
 const INBOX_FEED_ID = "inbox-feed";
+
+const PLAYED_LABEL = {
+  [INBOX_MEDIA.VIDEO]: "Video",
+  [INBOX_MEDIA.AUDIO]: "Sound clip",
+} as const;
 
 type FeedAsking = FeedManagerThread<InboxAnyHolder, InboxRow>["asks"][number];
 
@@ -371,6 +401,8 @@ function itemCardMessage(
   agent: FeedAgentWriter,
   pictureOf: PictureOf,
   continues: boolean,
+  files: ThreadFiles,
+  openElsewhere: () => void,
 ): FeedCardMessage {
   const { writer } = shown;
 
@@ -395,11 +427,12 @@ function itemCardMessage(
     at: shown.at,
     words: shown.words,
     typed: shown.typed,
+    ...messageFiles(shown, files, openElsewhere),
+    drawnMedia: shown.drawn.length > 0,
     stamp:
       shown.stamp === undefined
         ? undefined
         : { words: shown.stamp.words, ahead: shown.stamp.tone === ANSWER_TONE.AHEAD },
-    files: shown.media.length + shown.drawn.length,
     continues,
   };
 }
@@ -475,8 +508,123 @@ function TaskThreadCard({
     holds: doors.shownReplies,
   });
 
+  const formatted = useMemo(
+    () => inboxThreadMessages({ ...item, thread }, agentName, readerId),
+    [item, thread, agentName, readerId],
+  );
+
+  const shownMessages = useMemo(() => {
+    const byId = new Map(formatted.map((each) => [each.id, each] as const));
+    const rootShown = rootMessage === undefined ? undefined : byId.get(rootMessage.id);
+
+    return [
+      ...(rootShown === undefined ? [] : [rootShown]),
+      ...slice.shown.flatMap((each) => {
+        const found = byId.get(each.id);
+
+        return found === undefined ? [] : [found];
+      }),
+    ];
+  }, [formatted, rootMessage, slice.shown]);
+
+  const media = useMemo(() => messagesMedia(shownMessages), [shownMessages]);
+
+  const pending = useCallback(
+    (itemId: string, attachmentId: string) => pendingThreadFile(itemId, attachmentId, thread),
+    [thread],
+  );
+
+  const threadFiles = useThreadMedia(media.length === 0 ? undefined : item.id, media, pending);
+  const { pictureSizes, sourceOf, retry } = threadFiles;
+
+  const drawnPlayed = useMemo(
+    () =>
+      new Map(
+        shownMessages.flatMap((message) =>
+          message.drawn.flatMap(({ kind, attachmentId, marks }) =>
+            kind === INBOX_MEDIA.VIDEO || kind === INBOX_MEDIA.AUDIO
+              ? [[attachmentId, { kind, marks }] as const]
+              : [],
+          ),
+        ),
+      ),
+    [shownMessages],
+  );
+
+  const drawnSizes = useMemo(
+    () =>
+      new Map(
+        shownMessages.flatMap((message) =>
+          message.drawn.flatMap((each) => {
+            const size = carriedSize(each);
+
+            return each.kind === INBOX_MEDIA.PICTURE && size !== undefined
+              ? [[each.attachmentId, size] as const]
+              : [];
+          }),
+        ),
+      ),
+    [shownMessages],
+  );
+
+  const openThreadOnWeb = useOpenThreadOnWeb(holderWorkspaceId(holder));
+
+  const openOnWeb = useCallback(
+    () => openThreadOnWeb({ taskId: holderTask(holder)?.id, itemId: item.id }),
+    [openThreadOnWeb, holder, item.id],
+  );
+
+  const pictureSource = useCallback(
+    (written: string): PictureRef | null | undefined => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+      return named === undefined || named.itemId !== item.id
+        ? written
+        : sourceOf(named.attachmentId);
+    },
+    [item.id, sourceOf],
+  );
+
+  const pictureSize = useCallback(
+    (written: string): ImageDimensions | undefined => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+      return named === undefined || named.itemId !== item.id
+        ? undefined
+        : (pictureSizes.get(named.attachmentId) ?? drawnSizes.get(named.attachmentId));
+    },
+    [item.id, pictureSizes, drawnSizes],
+  );
+
+  const retryPicture = useCallback(
+    (written: string) => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+      if (named !== undefined && named.itemId === item.id) retry(named.attachmentId);
+    },
+    [item.id, retry],
+  );
+
+  const videoAt = useCallback(
+    (written: string): MarkdownVideo | undefined => {
+      const named = inboxAttachmentOf(inboxPictureDestination(written));
+      const played = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
+
+      if (named === undefined || played === undefined) return undefined;
+
+      return {
+        source: sourceOf(named.attachmentId),
+        label: PLAYED_LABEL[played.kind],
+        audio: played.kind === INBOX_MEDIA.AUDIO,
+        ...(played.marks === undefined ? undefined : { marks: played.marks }),
+        onOpenElsewhere: openOnWeb,
+        onRetry: () => retry(named.attachmentId),
+      };
+    },
+    [item.id, drawnPlayed, sourceOf, openOnWeb, retry],
+  );
+
   const drawn = useMemo(() => {
-    const formatted = inboxThreadMessages({ ...item, thread }, agentName, readerId);
     const byId = new Map(formatted.map((each) => [each.id, each] as const));
     const writer: FeedAgentWriter = { name: agentName, harness, face: managerFace };
 
@@ -505,22 +653,31 @@ function TaskThreadCard({
 
     return {
       root:
-        rootShown === undefined ? undefined : itemCardMessage(rootShown, writer, pictureOf, false),
+        rootShown === undefined
+          ? undefined
+          : itemCardMessage(rootShown, writer, pictureOf, false, threadFiles, openOnWeb),
       replies: slice.shown.flatMap((each) => {
         const shown = byId.get(each.id);
 
         return shown === undefined
           ? []
-          : [itemCardMessage(shown, writer, pictureOf, continuing.has(each.id))];
+          : [
+              itemCardMessage(
+                shown,
+                writer,
+                pictureOf,
+                continuing.has(each.id),
+                threadFiles,
+                openOnWeb,
+              ),
+            ];
       }),
     };
   }, [
-    item,
-    thread,
+    formatted,
     agentName,
     harness,
     managerFace,
-    readerId,
     pictureOf,
     rootMessage,
     slice,
@@ -528,6 +685,8 @@ function TaskThreadCard({
     older.load,
     older.loading,
     older.failed,
+    threadFiles,
+    openOnWeb,
   ]);
 
   const earlier: FeedCardEarlier | undefined =
@@ -565,43 +724,53 @@ function TaskThreadCard({
   const ranked = doors.marks?.get(entry.key);
 
   return (
-    <FeedCard
-      title={storedTitle(item.title, links)}
-      place={holderName(holder)}
-      mark={holderMark(holder)}
-      standing={feedStanding(entry, doors)}
-      unread={entry.unread}
-      need={ranked?.reason ?? needWords(entry, reminder)}
-      reminder={reminder}
-      at={entry.activityAt}
-      root={drawn.root}
-      replies={drawn.replies}
-      newAboveRoot={slice.newAboveRoot}
-      newAt={slice.newAt}
-      earlier={earlier}
-      repository={holderRepository(holder)}
-      onOpenLink={onOpenLink}
-      onInView={doors.inView(entry.key)}
-      onOpenThread={open}
-      foot={(seen) => (
-        <FeedFootSlot
-          seen={seen}
-          asking={entry}
-          readerId={readerId}
-          elsewhere={elsewhere}
-          onOpenThread={open}
-          box={(press, asked) => (
-            <ItemCardBox
-              key={item.id}
-              itemId={item.id}
-              agentName={agentName}
-              asked={asked !== undefined}
-              press={press}
-            />
-          )}
-        />
-      )}
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.INBOX}
+      ownerId={item.id}
+      kind={PRODUCT_PICTURE_KIND.INBOX}
+    >
+      <FeedCard
+        title={storedTitle(item.title, links)}
+        place={holderName(holder)}
+        mark={holderMark(holder)}
+        standing={feedStanding(entry, doors)}
+        unread={entry.unread}
+        need={ranked?.reason ?? needWords(entry, reminder)}
+        reminder={reminder}
+        at={entry.activityAt}
+        root={drawn.root}
+        replies={drawn.replies}
+        newAboveRoot={slice.newAboveRoot}
+        newAt={slice.newAt}
+        earlier={earlier}
+        repository={holderRepository(holder)}
+        onOpenLink={onOpenLink}
+        pictureSource={pictureSource}
+        pictureSize={pictureSize}
+        onRetryPicture={retryPicture}
+        videoAt={videoAt}
+        onInView={doors.inView(entry.key)}
+        onOpenThread={open}
+        foot={(seen) => (
+          <FeedFootSlot
+            seen={seen}
+            asking={entry}
+            readerId={readerId}
+            elsewhere={elsewhere}
+            onOpenThread={open}
+            box={(press, asked) => (
+              <ItemCardBox
+                key={item.id}
+                itemId={item.id}
+                agentName={agentName}
+                asked={asked !== undefined}
+                press={press}
+              />
+            )}
+          />
+        )}
+      />
+    </PicturesProvider>
   );
 }
 
@@ -634,14 +803,62 @@ function sendingMessage(
   };
 }
 
+function chatPictureMedia(
+  picture: ChatCardPicture,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Extract<ThreadMedia, { readonly kind: typeof THREAD_MEDIA.PICTURE }> {
+  const { key, source, alt, size } = picture;
+  const { pictureId } = source;
+
+  return pictureId === undefined
+    ? { kind: THREAD_MEDIA.PICTURE, key, source: source.url, alt, size }
+    : {
+        kind: THREAD_MEDIA.PICTURE,
+        key,
+        source: refOf(pictureId),
+        onRetry: () => retry(pictureId),
+        alt,
+        size,
+      };
+}
+
+function chatPictures(
+  placed: ReturnType<typeof chatCardPictures>,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
+): Pick<ThreadMessage, "media" | "wordPictures" | "wordPicture"> {
+  const { wordPictures } = placed;
+
+  const wordPicture = (name: string): MarkdownWordPicture | undefined => {
+    const picture = wordPictures?.get(name);
+
+    if (picture === undefined) return undefined;
+    const { source, onRetry } = chatPictureMedia(picture, refOf, retry);
+
+    return { source, onRetry };
+  };
+
+  return {
+    media: placed.pictures.map((picture) => chatPictureMedia(picture, refOf, retry)),
+    wordPictures,
+    wordPicture,
+  };
+}
+
 function chatCardMessage(
   message: ManagerThreadMessage,
   manager: { readonly name: string; readonly face: ManagerThreadView["managerFace"] },
   pictureOf: PictureOf,
   continues: boolean,
+  placed: ReturnType<typeof chatCardPictures>,
+  refOf: ReturnType<typeof usePictures>["refOf"],
+  retry: ReturnType<typeof usePictures>["retry"],
 ): FeedCardMessage {
   const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const userId = message.authorUserId ?? undefined;
+  const renderedPictures = placed.pictures.length + (placed.wordPictures?.size ?? 0);
+  const remainingFiles = Math.max(0, message.attachments.length - renderedPictures);
 
   return {
     id: message.id,
@@ -653,9 +870,10 @@ function chatCardMessage(
         }
       : { name: message.authorName, agent: false, id: userId, picture: pictureOf(userId) },
     at: message.createdAt,
-    words: chatCardPictures(message).words,
+    words: placed.words,
     typed: !agent,
-    files: message.attachments.length,
+    ...chatPictures(placed, refOf, retry),
+    files: remainingFiles === 0 ? undefined : remainingFiles,
     continues,
   };
 }
@@ -886,8 +1104,27 @@ function ManagerThreadCard({
         }
       : undefined;
 
+  const allReplies = useMemo(() => [...shown, ...pending], [shown, pending]);
+
+  const pictured = useMemo(
+    () =>
+      new Map([read.root, ...allReplies].map((message) => [message.id, chatCardPictures(message)])),
+    [read.root, allReplies],
+  );
+
+  const pictureIds = useMemo(
+    () =>
+      [...pictured.values()].flatMap(({ pictures, wordPictures }) =>
+        [...pictures, ...(wordPictures?.values() ?? [])].flatMap(({ source }) =>
+          source.pictureId === undefined ? [] : [source.pictureId],
+        ),
+      ),
+    [pictured],
+  );
+
+  const { refOf, retry } = usePictures(PICTURE_OWNER.AGENT, agentId, pictureIds);
+
   const drawn = useMemo(() => {
-    const allReplies = [...shown, ...pending];
     const writer = { name, face: read.managerFace };
 
     const run = [
@@ -906,12 +1143,39 @@ function ManagerThreadCard({
     );
 
     return {
-      root: chatCardMessage(read.root, writer, pictureOf, false),
+      root: chatCardMessage(
+        read.root,
+        writer,
+        pictureOf,
+        false,
+        pictured.get(read.root.id) ?? chatCardPictures(read.root),
+        refOf,
+        retry,
+      ),
       replies: allReplies.map((each) =>
-        chatCardMessage(each, writer, pictureOf, continuing.has(each.id)),
+        chatCardMessage(
+          each,
+          writer,
+          pictureOf,
+          continuing.has(each.id),
+          pictured.get(each.id) ?? chatCardPictures(each),
+          refOf,
+          retry,
+        ),
       ),
     };
-  }, [shown, pending, name, read.managerFace, read.root, earlier, newAt, pictureOf]);
+  }, [
+    allReplies,
+    name,
+    read.managerFace,
+    read.root,
+    earlier,
+    newAt,
+    pictureOf,
+    pictured,
+    refOf,
+    retry,
+  ]);
 
   const open = () => {
     doors.opened(entry.key);
@@ -943,48 +1207,54 @@ function ManagerThreadCard({
   const ranked = doors.marks?.get(entry.key);
 
   return (
-    <FeedCard
-      title={feedEntryTitle(entry, links) ?? name}
-      place={name}
-      mark={{ face: read.managerFace ?? undefined }}
-      standing={feedStanding(entry, doors)}
-      unread={entry.unread}
-      need={ranked?.reason ?? needWords(entry, reminder)}
-      reminder={reminder}
-      at={entry.activityAt}
-      root={drawn.root}
-      replies={drawn.replies}
-      newAboveRoot={newAboveRoot}
-      newAt={newAt}
-      earlier={earlier}
-      repository={manager?.repository}
-      onOpenLink={onOpenLink}
-      onInView={doors.inView(entry.key)}
-      onOpenThread={open}
-      foot={(seen) => (
-        <FeedFootSlot
-          seen={seen}
-          asking={asking}
-          readerId={readerId}
-          elsewhere={elsewhere}
-          onOpenThread={open}
-          box={(press, asked) =>
-            asked === undefined ? (
-              <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
-            ) : (
-              <ManagerAskBox
-                key={asked.item.id}
-                agentId={agentId}
-                root={rootId}
-                itemId={asked.item.id}
-                agentName={name}
-                press={press}
-              />
-            )
-          }
-        />
-      )}
-    />
+    <PicturesProvider
+      owner={PICTURE_OWNER.AGENT}
+      ownerId={agentId}
+      kind={PRODUCT_PICTURE_KIND.AGENT}
+    >
+      <FeedCard
+        title={feedEntryTitle(entry, links) ?? name}
+        place={name}
+        mark={{ face: read.managerFace ?? undefined }}
+        standing={feedStanding(entry, doors)}
+        unread={entry.unread}
+        need={ranked?.reason ?? needWords(entry, reminder)}
+        reminder={reminder}
+        at={entry.activityAt}
+        root={drawn.root}
+        replies={drawn.replies}
+        newAboveRoot={newAboveRoot}
+        newAt={newAt}
+        earlier={earlier}
+        repository={manager?.repository}
+        onOpenLink={onOpenLink}
+        onInView={doors.inView(entry.key)}
+        onOpenThread={open}
+        foot={(seen) => (
+          <FeedFootSlot
+            seen={seen}
+            asking={asking}
+            readerId={readerId}
+            elsewhere={elsewhere}
+            onOpenThread={open}
+            box={(press, asked) =>
+              asked === undefined ? (
+                <ChatThreadBox key={rootId} agentId={agentId} root={rootId} />
+              ) : (
+                <ManagerAskBox
+                  key={asked.item.id}
+                  agentId={agentId}
+                  root={rootId}
+                  itemId={asked.item.id}
+                  agentName={name}
+                  press={press}
+                />
+              )
+            }
+          />
+        )}
+      />
+    </PicturesProvider>
   );
 }
 
