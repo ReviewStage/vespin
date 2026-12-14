@@ -4,9 +4,6 @@ import { BUTTON_VARIANT, Button } from "../button/button.js";
 import { PAGER_AXIS, Pager, type PagerStep } from "../pager/pager.js";
 import { PROGRESS_SIZE, PROGRESS_WIDTH, Progress } from "../progress/progress.js";
 import { Tooltip } from "../tooltip/hint.js";
-import { type CardFling, flingCardOut } from "./card-fling.js";
-
-export { CARD_FLING, type CardFling } from "./card-fling.js";
 
 const MOST_BEHIND = 2;
 
@@ -30,7 +27,6 @@ export interface CardStackAct {
   readonly icon?: ReactNode;
   readonly command?: KeyedCommand | undefined;
   readonly primary?: boolean | undefined;
-  readonly fling?: CardFling | undefined;
   readonly onAct: () => void;
 }
 
@@ -77,26 +73,13 @@ function useStackKeys(
   }, []);
 }
 
-function StackAct({
-  act,
-  card,
-}: {
-  act: CardStackAct;
-  card: React.RefObject<HTMLDivElement | null>;
-}): React.JSX.Element {
-  const press = () => {
-    const { fling } = act;
-
-    if (fling === undefined) act.onAct();
-    else flingCardOut(card.current, fling, act.onAct);
-  };
-
+function StackAct({ act }: { act: CardStackAct }): React.JSX.Element {
   return (
     <Tooltip label={act.label} command={act.command}>
       <Button
         variant={act.primary === true ? BUTTON_VARIANT.PRIMARY : BUTTON_VARIANT.OUTLINE}
         icon={act.icon}
-        onClick={press}
+        onClick={act.onAct}
       >
         {act.label}
       </Button>
@@ -125,7 +108,6 @@ export function CardStack({
   lead?: ReactNode;
   children: ReactNode;
 }): React.JSX.Element {
-  const card = useRef<HTMLDivElement | null>(null);
   const behind = Math.min(MOST_BEHIND, Math.max(0, place.total - place.at));
   const stack = useRef<HTMLElement | null>(null);
 
@@ -170,13 +152,13 @@ export function CardStack({
             aria-hidden="true"
           />
         ))}
-        <div key={cardKey} ref={card} className="ui-card-stack-card">
+        <div key={cardKey} className="ui-card-stack-card">
           {children}
         </div>
       </div>
       <div className="ui-card-stack-acts">
         {acts.map((act) => (
-          <StackAct key={act.label} act={act} card={card} />
+          <StackAct key={act.label} act={act} />
         ))}
       </div>
     </section>

@@ -16,7 +16,15 @@ import { FAILURE_CONDITION, FAILURE_SURFACE } from "@repo/features/shown-failure
 import { type ComposerNote, STATUS_TONE } from "@repo/ui";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { Equal } from "effect";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useDraftWords } from "../composer-drafts.js";
 import { useConnected } from "../connection.js";
 import { failureShown } from "../failure-report.js";
@@ -35,6 +43,8 @@ import type { SkillSource } from "./skill-picker.js";
 import type { AgentComposerControl } from "./use-agent-composer.js";
 import type { AgentsControl } from "./use-agents.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
+
+export const SendFinishesCard = createContext<(() => void) | undefined>(undefined);
 
 function emptyBox(draft: InboxDraft): boolean {
   return draft.note.trim() === "" && draft.attachments.length === 0;
@@ -132,6 +142,7 @@ function AnswerCard({
   };
 
   const placeholder = asks ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER : CHAT_THREAD_WORDS.BOX;
+  const finishes = useContext(SendFinishesCard);
 
   const kept = control.notes.get(item.id);
   const noted = kept === undefined ? undefined : inboxNoteWords(kept, agent, connected);
@@ -189,7 +200,7 @@ function AnswerCard({
 
   const sendMessage = (draft: InboxDraft, showLinked?: true) => {
     setRefusal(undefined);
-    control.onMessage(item, draft, undefined, showLinked);
+    control.onMessage(item, draft, finishes, showLinked);
   };
 
   const message = () => {
@@ -265,7 +276,10 @@ function AnswerCard({
             ? INBOX_BOX_WORDS.GOT_IT
             : archived
               ? ARCHIVED_AGENT_WORDS.SEND
-              : INBOX_BOX_WORDS.SEND,
+              : finishes !== undefined
+                ? INBOX_BOX_WORDS.SEND_AND_DONE
+                : INBOX_BOX_WORDS.SEND,
+          inWords: finishes !== undefined,
         }}
         maxLength={INBOX_BOUNDS.MAX_MESSAGE_CHARS}
         takesFocus={takesFocus}

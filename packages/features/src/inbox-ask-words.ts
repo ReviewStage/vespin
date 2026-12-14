@@ -108,6 +108,7 @@ export const INBOX_BOX_WORDS = {
   NOTE_PLACEHOLDER: "Add a note",
   REPLY_PLACEHOLDER: "Reply",
   SEND: "Send",
+  SEND_AND_DONE: "Send and done",
   GOT_IT: "Got it",
   START_THREAD: "Start thread",
   NEW_THREAD_PLACEHOLDER: "Start a new thread",

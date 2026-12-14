@@ -1,4 +1,4 @@
-import { CARD_FLING, CardStack, FeedCard, QuietWords, Text } from "@repo/ui";
+import { CardStack, FeedCard, QuietWords, Text } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { useState } from "react";
 import type { Example } from "../example";
@@ -29,8 +29,8 @@ function Stack(): React.JSX.Element {
       previous={{ label: "Previous card", onStep: shown > 0 ? () => setAt(shown - 1) : undefined }}
       next={{ label: "Next card", onStep: left.length > 1 ? skip : undefined }}
       acts={[
-        { label: "Skip", icon: <GLYPH.CARRY_ON />, fling: CARD_FLING.BACK, onAct: skip },
-        { label: "Done", icon: <GLYPH.DONE />, primary: true, fling: CARD_FLING.ON, onAct: done },
+        { label: "Skip", icon: <GLYPH.CARRY_ON />, onAct: skip },
+        { label: "Done", icon: <GLYPH.DONE />, primary: true, onAct: done },
       ]}
       holdsKeys={() => false}
       lead={<QuietWords>Ranked by Chief of Staff</QuietWords>}

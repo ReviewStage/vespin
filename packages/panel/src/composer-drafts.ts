@@ -1493,12 +1493,20 @@ export function draftOfItem<D extends Draft>(
   return draftAt(draft, item.status === INBOX_STATUS.OPEN ? item.revision : null);
 }
 
-export function useInboxItemDrafted(item: Pick<InboxItem, "id" | "revision" | "status">): boolean {
-  return useSelector(draftsStore, (drafts) =>
-    drafts.some(
-      (kept) => isInbox(kept) && kept.place.itemId === item.id && holds(draftOfItem(kept, item)),
-    ),
+type DraftedItem = Pick<InboxItem, "id" | "revision" | "status">;
+
+function itemDrafted(drafts: readonly KeptDraft[], item: DraftedItem): boolean {
+  return drafts.some(
+    (kept) => isInbox(kept) && kept.place.itemId === item.id && holds(draftOfItem(kept, item)),
   );
+}
+
+export function useInboxItemDrafted(item: DraftedItem): boolean {
+  return useSelector(draftsStore, (drafts) => itemDrafted(drafts, item));
+}
+
+export function useInboxItemsDrafted(items: readonly DraftedItem[]): boolean {
+  return useSelector(draftsStore, (drafts) => items.some((item) => itemDrafted(drafts, item)));
 }
 
 export interface InboxRowDraft extends Pick<Draft, "choices" | "values" | "steps" | "press"> {

@@ -31,6 +31,7 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -235,30 +236,28 @@ function handInbox(
   landed = true,
   tasks: ListedTasksView = TASKS,
   chat: readonly ManagerChatLiveMessage[] = [],
+  experiments: ExperimentChoices = {},
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
-  handState(
-    {},
-    {
-      account,
-      tasks,
-      inbox: {
-        waiting: [],
-        tasks: [
-          {
-            taskId: TASK_ID,
-            items: items.length,
-            updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
-          },
-        ],
-        failedRuns: [],
-      },
-      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+  handState(experiments, {
+    account,
+    tasks,
+    inbox: {
+      waiting: [],
+      tasks: [
+        {
+          taskId: TASK_ID,
+          items: items.length,
+          updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
+        },
+      ],
+      failedRuns: [],
     },
-  );
+    ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
+    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
+    [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+  });
 }
 
 function selectWords(within: HTMLElement, words: string): void {
@@ -970,4 +969,60 @@ test("a card answering a reader's ask pick in a thread labels the pill with the 
     delete document.documentElement.dataset.keyboard;
     vi.useRealTimers();
   }
+});
+
+function focusActs(): readonly string[] {
+  return [...document.querySelectorAll<HTMLElement>(".ui-card-stack-acts button")].map(
+    (press) => press.textContent ?? "",
+  );
+}
+
+function focusCard(): HTMLElement {
+  const card = document.querySelector<HTMLElement>(".ui-card-stack-card");
+
+  assert.ok(card, "Focus draws a card");
+
+  return card;
+}
+
+test("in Focus, Send says it finishes the card and moves on, and Done says it sends nothing once a reply is typed", async () => {
+  const sent: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_MESSAGE]: ({ itemId }) => {
+      sent.push(itemId);
+
+      return Promise.resolve({ item: SENDER });
+    },
+  });
+
+  handInbox([SENDER, SUBJECT], [], true, TASKS, [], {
+    [EXPERIMENT.INBOX_VIEWS]: true,
+    [EXPERIMENT.INBOX_FOCUS_VIEW]: true,
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const asking = focusCard();
+  assert.ok(asking.textContent?.includes(SENDER.title), "Focus opens on the ask");
+  expect(focusActs()).toContain("Done");
+
+  typeInComposer(asking, "Send it from news@acme.dev");
+  await settleWindow();
+
+  expect(focusActs()).toContain("Done without sending");
+
+  const send = [...asking.querySelectorAll<HTMLButtonElement>("button")].find(
+    (press) => press.textContent === "Send and done",
+  );
+
+  assert.ok(send, "the card's box sends with Send and done");
+  act(() => send.click());
+  await settleWindow();
+
+  expect(sent).toEqual([SENDER.id]);
+  expect(focusCard().textContent).toContain(SUBJECT.title);
+  expect(focusActs()).toContain("Done");
 });

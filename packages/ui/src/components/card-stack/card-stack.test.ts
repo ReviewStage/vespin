@@ -2,8 +2,8 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
-import { CARD_FLING, CardStack } from "./card-stack.js";
+import { afterEach, expect, test } from "vitest";
+import { CardStack } from "./card-stack.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -14,8 +14,6 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 
 afterEach(() => {
-  vi.useRealTimers();
-
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
 });
@@ -35,8 +33,8 @@ function drawStack(steps: string[]): HTMLElement {
         previous: { label: "Previous card", onStep: () => steps.push("previous") },
         next: { label: "Next card", onStep: () => steps.push("next") },
         acts: [
-          { label: "Skip", fling: CARD_FLING.BACK, onAct: () => steps.push("skip") },
-          { label: "Done", primary: true, fling: CARD_FLING.ON, onAct: () => steps.push("done") },
+          { label: "Skip", onAct: () => steps.push("skip") },
+          { label: "Done", primary: true, onAct: () => steps.push("done") },
         ],
         holdsKeys: () => true,
         children: createElement("textarea", { "aria-label": "Reply" }),
@@ -98,8 +96,7 @@ test("arrows and Escape step through the stack, but not while typing in the card
   expect(steps).toEqual(["next", "previous", "next"]);
 });
 
-test("swiping the card either way neither skips nor finishes it, while its acts still do", () => {
-  vi.useFakeTimers();
+test("swiping the card neither skips nor finishes it, and its acts take the card at once", () => {
   const steps: string[] = [];
   const host = drawStack(steps);
   const card = replyIn(host).parentElement;
@@ -108,14 +105,14 @@ test("swiping the card either way neither skips nor finishes it, while its acts 
 
   swipe(card, 600);
   swipe(card, -600);
-  act(() => vi.runAllTimers());
 
   expect(steps).toEqual([]);
 
   act(() => actIn(host, "Skip").click());
-  act(() => vi.runAllTimers());
+
+  expect(steps).toEqual(["skip"]);
+
   act(() => actIn(host, "Done").click());
-  act(() => vi.runAllTimers());
 
   expect(steps).toEqual(["skip", "done"]);
 });

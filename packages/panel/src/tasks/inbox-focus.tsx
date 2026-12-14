@@ -43,7 +43,6 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Badge,
-  CARD_FLING,
   CardStack,
   type CardStackAct,
   CHOICE_BAR_LOOK,
@@ -63,6 +62,8 @@ import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { useInboxItemsDrafted, useThreadDrafted } from "../composer-drafts.js";
+import { SendFinishesCard } from "./inbox-answer-box.js";
 import { useInboxResolver } from "./inbox-close.js";
 import {
   type CardDoors,
@@ -84,6 +85,7 @@ const FOCUS_WORDS = {
   PREVIOUS: "Previous card",
   NEXT: "Skip to the next card",
   DONE: "Done",
+  DONE_UNSENT: "Done without sending",
   SKIP: "Skip",
   ZERO_TITLE: "Inbox zero",
   ZERO_BODY: "You went through every card. New asks land here as agents send them.",
@@ -94,6 +96,8 @@ const FOCUS_WORDS = {
 } as const;
 
 const NO_FAILED_AGENTS: readonly never[] = [];
+
+const NO_ITEMS: readonly never[] = [];
 
 type FocusCard = DeckCard<InboxAnyHolder, InboxRow>;
 
@@ -370,6 +374,8 @@ function FocusDeck({
     }
   };
 
+  const sent = (card: FocusCard) => setDeck((held) => deckHandled(held, card));
+
   const letChief = (card: FocusCard, item: FocusRow) => {
     setDeck((held) => deckHandled(held, card));
     handOff(item, () => setDeck((held) => deckUnhandled(held, card)));
@@ -403,6 +409,10 @@ function FocusDeck({
         : undefined;
 
   const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
+  const thread = acting?.kind === FEED_ENTRY.MANAGER_THREAD ? acting.thread : undefined;
+  const askDrafted = useInboxItemsDrafted(acting === undefined ? NO_ITEMS : cardItems(acting));
+  const threadDrafted = useThreadDrafted(thread?.agentId ?? "", thread?.rootId ?? "");
+  const drafted = askDrafted || threadDrafted;
 
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
@@ -447,7 +457,6 @@ function FocusDeck({
       label: FOCUS_WORDS.SKIP,
       icon: <GLYPH.CARRY_ON />,
       command: APP_COMMAND.NEXT_INBOX_ITEM,
-      fling: CARD_FLING.BACK,
       onAct: () => forward?.(),
     },
     ...(handed === undefined
@@ -463,11 +472,10 @@ function FocusDeck({
       ? []
       : [
           {
-            label: FOCUS_WORDS.DONE,
+            label: drafted ? FOCUS_WORDS.DONE_UNSENT : FOCUS_WORDS.DONE,
             icon: <GLYPH.DONE />,
             command: APP_COMMAND.RESOLVE,
             primary: true,
-            fling: CARD_FLING.ON,
             onAct: finish,
           },
         ]),
@@ -500,12 +508,14 @@ function FocusDeck({
           }
         >
           <ReplayMask>
-            <InboxFocusCard
-              card={acting}
-              whole={whole}
-              doors={doors}
-              ranked={ranking ? rankedCard(acting, rank) : undefined}
-            />
+            <SendFinishesCard value={finish === undefined ? undefined : () => sent(acting)}>
+              <InboxFocusCard
+                card={acting}
+                whole={whole}
+                doors={doors}
+                ranked={ranking ? rankedCard(acting, rank) : undefined}
+              />
+            </SendFinishesCard>
           </ReplayMask>
         </CardStack>
       </ReplayUnmask>
