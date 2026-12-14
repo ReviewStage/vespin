@@ -1341,6 +1341,46 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("a thread's addressee", (it) => 
   );
 
   it.effect(
+    "an ask its agent withdraws or replaces reads as read for every member, and a reply written after it reads as new again",
+    () =>
+      Effect.gen(function* () {
+        const { agent, workspaceId } = yield* openAgentIn;
+        const teammate = yield* openUser;
+        yield* joinWorkspace(workspaceId, teammate);
+        const [root, reply] = ["9c8d7e6f", "0a1b2c3d"];
+        yield* openChatThread(agent.agentId, root, reply);
+        const withdrawn = yield* post(agent, { ...SETTINGS, key: "withdrawn" });
+        const replaced = yield* post(agent, { ...SETTINGS, key: root });
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.ok(Option.isSome(yield* closeInboxItem(agent, "withdrawn", "Overtaken on main.")));
+        assert.ok(Result.isSuccess(yield* postInboxThread(agent, { ...SETTINGS, key: reply })));
+
+        const unreadOf = (reader: string, itemId: string) =>
+          Effect.map(
+            taskInboxItems(reader, agent.taskId),
+            (items) => items.find((item) => item.id === itemId)?.unread,
+          );
+
+        for (const reader of [agent.userId, teammate]) {
+          assert.equal(yield* unreadOf(reader, withdrawn.id), false);
+          assert.equal(yield* unreadOf(reader, replaced.id), false);
+        }
+
+        yield* TestClock.adjust(Duration.seconds(1));
+        assert.ok(
+          Option.isSome(
+            yield* postInboxMessage(teammate, withdrawn.id, {
+              text: "It came back on the release branch.",
+              clientKey: randomUUID(),
+            }),
+          ),
+        );
+
+        assert.equal(yield* unreadOf(agent.userId, withdrawn.id), true);
+      }),
+  );
+
+  it.effect(
     "a chat ask is kept on the chat message that asks it, with no second row, and answering that message settles its thread",
     () =>
       Effect.gen(function* () {

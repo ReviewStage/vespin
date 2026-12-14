@@ -1149,6 +1149,7 @@ const closeItem = SqlSchema.findOneOption({
           closedBy: null,
           revision: sql`${inboxItem.revision} + 1`,
           settledAt: now,
+          readThrough: sql`greatest(${inboxItem.readThrough}, ${now.toISOString()}::timestamptz)`,
           openAskMessageId: null,
           touched: TOUCHED,
         })
@@ -1232,6 +1233,7 @@ const closeThreadAsks = SqlSchema.findAll({
           closedBy: null,
           revision: sql`${inboxItem.revision} + 1`,
           settledAt: now,
+          readThrough: sql`greatest(${inboxItem.readThrough}, ${now.toISOString()}::timestamptz)`,
           openAskMessageId: null,
           touched: TOUCHED,
         })

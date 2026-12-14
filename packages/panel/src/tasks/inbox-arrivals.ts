@@ -1,3 +1,4 @@
+import { isUnread } from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { inboxArrivalWords } from "@repo/features/words";
 import { ANNOUNCE, announce } from "@repo/ui";
@@ -29,7 +30,7 @@ export function useInboxArrivals(held: ArrivalsHeld, onScreen: boolean): void {
     if (was === undefined || was.taskId !== held.taskId || !onScreen) return;
 
     const landed = held.items.filter(
-      (item) => !was.ids.has(item.id) && item.unread === true && !saidBefore(item),
+      (item) => !was.ids.has(item.id) && isUnread(item) && !saidBefore(item),
     );
 
     if (landed.length === 0) return;
