@@ -28,6 +28,7 @@ export interface SliderSegment {
   readonly start: number;
   readonly end: number;
   readonly valueText?: string | undefined;
+  readonly note?: string | undefined;
 }
 
 const LOOK = {
@@ -45,9 +46,9 @@ function segmentFill(value: number, start: number, end: number): number {
 }
 
 function segmentTooltip(segment: SliderSegment): string {
-  return segment.valueText === undefined
-    ? segment.label
-    : `${segment.label} · ${segment.valueText}`;
+  return [segment.label, segment.valueText, segment.note]
+    .filter((part) => part !== undefined)
+    .join(" · ");
 }
 
 function SegmentedSlider({

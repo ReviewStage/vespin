@@ -1,5 +1,7 @@
 import { playheadText } from "@repo/features/time-format";
+import { countWords } from "@repo/features/words";
 import { useMemo } from "react";
+import { GLYPH } from "../../icons/glyph-registry.js";
 import {
   GROUP_CHEVRON,
   GROUP_HEADING,
@@ -20,11 +22,16 @@ import { MARK_STRIP_LOOK, MarkStrip } from "../mark-strip/mark-strip.js";
 import { SCROLL_SIZE, ScrollArea } from "../scroll-area/scroll-area.js";
 import {
   activeStepIndex,
+  chapterCommentCounts,
   groupRecordingMarks,
   type IndexedRecordingStep,
+  RECORDING_COMMENT_NOUN,
   type RecordingMark,
+  recordingChapters,
   recordingSteps,
 } from "./recording-marks.js";
+
+const NO_COMMENTS: readonly number[] = [];
 
 const RAIL_LABEL = "Recording steps";
 
@@ -77,6 +84,7 @@ export function RecordingStepRail({
   view = RECORDING_STEP_RAIL_VIEW.EXPANDED,
   onExpand,
   label = RAIL_LABEL,
+  commentTimesMs = NO_COMMENTS,
 }: {
   marks: readonly RecordingMark[];
   currentTimeMs: number;
@@ -84,9 +92,16 @@ export function RecordingStepRail({
   view?: RecordingStepRailView | undefined;
   onExpand?: (() => void) | undefined;
   label?: string | undefined;
+  commentTimesMs?: readonly number[] | undefined;
 }): React.JSX.Element {
   const steps = useMemo(() => recordingSteps(marks), [marks]);
   const groups = useMemo(() => groupRecordingMarks(marks), [marks]);
+
+  const comments = useMemo(
+    () => chapterCommentCounts(recordingChapters(marks), commentTimesMs),
+    [marks, commentTimesMs],
+  );
+
   const active = activeStepIndex(steps, currentTimeMs);
 
   if (view === RECORDING_STEP_RAIL_VIEW.COLLAPSED) {
@@ -121,10 +136,25 @@ export function RecordingStepRail({
               );
             }
 
+            const commented = comments.get(group.chapter) ?? 0;
+
             return (
               <GroupHeader
                 key={group.key}
                 label={group.chapter.title}
+                mark={commented > 0 ? <GLYPH.COMMENT /> : undefined}
+                count={
+                  commented > 0
+                    ? {
+                        value: commented,
+                        noun:
+                          commented === 1
+                            ? RECORDING_COMMENT_NOUN.one
+                            : RECORDING_COMMENT_NOUN.many,
+                      }
+                    : undefined
+                }
+                tooltip={commented > 0 ? countWords(commented, RECORDING_COMMENT_NOUN) : undefined}
                 look={GROUP_LOOK.HEADING}
                 heading={GROUP_HEADING.H3}
                 chevron={GROUP_CHEVRON.END}

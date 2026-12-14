@@ -166,16 +166,20 @@ const TWELVE_STEP_MARKS: readonly RecordingMark[] = [
   { kind: RECORDING_MARK_KIND.STEP, text: "Confirm merge banner appears", timeMs: 58_000 },
 ];
 
+const TWELVE_STEP_COMMENT_TIMES_MS: readonly number[] = [4_000, 9_500, 31_000, 33_000, 36_000];
+
 function ChapteredPreview({
   url,
   label,
   marks,
   initialTimeMs,
+  commentTimesMs,
 }: {
   url: string;
   label: string;
   marks: readonly RecordingMark[];
   initialTimeMs: number;
+  commentTimesMs?: readonly number[] | undefined;
 }): React.JSX.Element {
   const player = useRef<VideoPlayerHandle>(null);
   const [timeMs, setTimeMs] = useState(initialTimeMs);
@@ -204,6 +208,7 @@ function ChapteredPreview({
           dataUrl={url}
           label={label}
           chapters={chapters.length > 0 ? chapters : undefined}
+          commentTimesMs={commentTimesMs}
           onTimeChange={(nextMs) => {
             if (nextMs > 0) setTimeMs(nextMs);
           }}
@@ -213,6 +218,7 @@ function ChapteredPreview({
             marks={marks}
             currentTimeMs={timeMs}
             onSeek={seek}
+            commentTimesMs={commentTimesMs}
             view={
               collapsed ? RECORDING_STEP_RAIL_VIEW.COLLAPSED : RECORDING_STEP_RAIL_VIEW.EXPANDED
             }
@@ -308,6 +314,7 @@ function VideoPlayers(): React.JSX.Element {
           label="Twelve-step workspace walkthrough"
           marks={TWELVE_STEP_MARKS}
           initialTimeMs={23_000}
+          commentTimesMs={TWELVE_STEP_COMMENT_TIMES_MS}
         />
       </CatalogSection>
       <CatalogSection id="video-player-before-after" title="Before and after comparison">
