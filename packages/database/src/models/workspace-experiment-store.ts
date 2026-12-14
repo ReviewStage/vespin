@@ -4,8 +4,6 @@ import {
   GRADUATED_WORKSPACE_EXPERIMENT,
   type GraduatedWorkspaceExperiment,
   HARNESS_SWITCH_GRADUATED_AT,
-  isExperiment,
-  isWorkspaceExperiment,
   WORKSPACE_EXPERIMENT_LIST,
   type WorkspaceExperiment,
 } from "@repo/settings";
@@ -58,13 +56,6 @@ export const SERVED_EXPERIMENT_ROWS = queryBuilder
   .unionAll(servedOnEverywhere(SERVED_ON[1]))
   .unionAll(servedOnEverywhere(SERVED_ON[2]))
   .as("served_experiment");
-
-export interface WorkspaceExperimentStanding {
-  readonly experiment: WorkspaceExperiment;
-  readonly on: boolean;
-  readonly changedBy: string | undefined;
-  readonly changedAt: Date;
-}
 
 export interface WorkspaceExperimentChange {
   readonly organizationId: string;
@@ -165,18 +156,6 @@ const upsertStanding = SqlSchema.findAll({
         .returning(TXID_RETURNING),
     ),
 });
-
-export function workspaceExperimentsOf(
-  organizationId: string,
-): Effect.Effect<readonly WorkspaceExperimentStanding[], StoreFailure, DatabaseServices> {
-  return Effect.map(findStandings(organizationId), (rows) =>
-    rows.flatMap(({ experiment, on, changedBy, changedAt }) =>
-      isExperiment(experiment) && isWorkspaceExperiment(experiment)
-        ? [{ experiment, on, changedBy: changedBy ?? undefined, changedAt }]
-        : [],
-    ),
-  );
-}
 
 export function graduatedOnSince(
   organizationId: string,

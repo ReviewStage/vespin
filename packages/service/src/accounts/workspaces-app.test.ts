@@ -1378,12 +1378,12 @@ it.effect(
           plugin,
           ada,
           acme,
-          EXPERIMENT.REPLY_BUTTONS,
+          EXPERIMENT.QUIET_TASK_NUDGES,
           false,
         );
 
         const byAdmin = readAs(
-          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.REPLY_BUTTONS, true),
+          yield* settingExperiment(plugin, grace, acme, EXPERIMENT.QUIET_TASK_NUDGES, true),
           workspaceAnswerSchema,
           HOSTED_HTTP_STATUS.OK,
         ).workspace;
@@ -1392,7 +1392,7 @@ it.effect(
           plugin,
           alan,
           acme,
-          EXPERIMENT.REPLY_BUTTONS,
+          EXPERIMENT.QUIET_TASK_NUDGES,
           false,
         );
 
@@ -1400,7 +1400,7 @@ it.effect(
           plugin,
           mallory,
           acme,
-          EXPERIMENT.REPLY_BUTTONS,
+          EXPERIMENT.QUIET_TASK_NUDGES,
           false,
         );
 
@@ -1431,7 +1431,7 @@ it.effect(
             on: true,
             changedBy: undefined,
           },
-          { experiment: EXPERIMENT.REPLY_BUTTONS, on: true, changedBy: "Grace Hopper" },
+          { experiment: EXPERIMENT.QUIET_TASK_NUDGES, on: true, changedBy: "Grace Hopper" },
         ];
 
         assert.deepEqual(chosen(byAdmin), expected);

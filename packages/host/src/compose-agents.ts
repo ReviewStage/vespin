@@ -1,8 +1,7 @@
-import {
-  HOSTED_API_ERROR,
-  type HostedAgentClient,
-  type HostedAgentPortsClient,
-  type HostedPullRequestClient,
+import type {
+  HostedAgentClient,
+  HostedAgentPortsClient,
+  HostedPullRequestClient,
 } from "@repo/features";
 import { ACCOUNT_INBOX_OUTSIDE, type AccountInboxAnswer } from "@repo/features/account-inbox-wire";
 import { ACCOUNT_PREFERENCES_READ } from "@repo/features/account-preferences-live";
@@ -60,7 +59,6 @@ import {
   type ManagerChatReactAnswerView,
   type ManagerChatReactParams,
   type ManagerChatThreadDeleteParams,
-  type ReplyButtonPressParams,
 } from "@repo/features/agent-view";
 import {
   AGENT_ARCHIVER,
@@ -74,7 +72,7 @@ import {
   type ProductRowKind,
   type RecordProductEvent,
 } from "@repo/features/analytics";
-import { FAILURE_FACT, type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
+import { type FailureFacts, GATE_CLOSED_BY } from "@repo/features/failure-facts";
 import { GITHUB_IMAGE_SOURCE, githubImageOf } from "@repo/features/github-image";
 import {
   ACCOUNT_INBOX_READ,
@@ -132,7 +130,6 @@ import {
   PULL_REQUEST_WRITE_OUTCOME,
 } from "@repo/features/pull-request-write-wire";
 import { markedAs, READ_MARK, unreadThroughOf } from "@repo/features/read-mark";
-import { type ReplyButtonView, replyButtonViewSchema } from "@repo/features/reply-button-wire";
 import { agentGoneFacts, isAgentGone } from "@repo/features/shown-agent-read";
 
 import type { TaskListLiveRows } from "@repo/features/task-list-live";
@@ -426,8 +423,6 @@ export type AgentClient = Pick<
   | "runAction"
   | "stopRunAction"
   | "boot"
-  | "replyButton"
-  | "pressReplyButton"
   | "delete"
   | "agent"
   | "pullRequest"
@@ -1158,7 +1153,6 @@ interface FetchedReads {
   readonly models: HeldFetch<string, ModelsAnswer>;
   readonly modelsHold: AccountHeld;
   readonly shownAgents: HeldFetch<string, AgentPage>;
-  readonly replyButtons: HeldFetch<ReplyButtonKey, ReplyButtonView>;
   readonly turnChanges: HeldFetch<TurnChangesKey, AgentTurnChangesAnswerView>;
 }
 
@@ -1220,34 +1214,6 @@ function keptShownAgents(store: HeldKeptStore): HeldKept<string, AgentPage> {
     schema: agentPageAnswerSchema.fields.agent,
     keptOf: keptAgentOf,
     rowsOf: (agent: AgentPage) => agent,
-  });
-}
-
-class ReplyButtonKey extends Data.Class<{
-  readonly agentId: string;
-  readonly buttonId: string;
-}> {}
-
-function buttonRefused(cause: FailureFacts | undefined): FailureFacts {
-  return {
-    ...(cause ?? { _tag: FAILURE_FACT.HOSTED_REFUSED }),
-    refusal: HOSTED_API_ERROR.NOT_FOUND,
-  };
-}
-
-const KEPT_REPLY_BUTTON_AGENTS = 200;
-
-const KEPT_REPLY_BUTTONS_EACH = 20;
-
-function keptReplyButtons(store: HeldKeptStore): HeldKept<ReplyButtonKey, ReplyButtonView> {
-  return keptNested(store, {
-    read: "replyButtons",
-    version: 1,
-    entries: KEPT_REPLY_BUTTON_AGENTS,
-    each: KEPT_REPLY_BUTTONS_EACH,
-    outerOf: ({ agentId }: ReplyButtonKey) => agentId,
-    innerOf: ({ buttonId }: ReplyButtonKey) => buttonId,
-    schema: replyButtonViewSchema,
   });
 }
 
@@ -1366,24 +1332,6 @@ function fetchedReads(
       tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_SHOWN_FOLLOW),
     });
 
-    const replyButtons = yield* heldFetch<typeof LIVE_READ.REPLY_BUTTONS, ReplyButtonKey>({
-      empty: NO_KEYS_HELD,
-      path: ({ agentId, buttonId }) => [agentId, buttonId],
-      gate,
-      focus,
-      fetch: (key) =>
-        Effect.flatMap(asked(client.replyButton(key)), (answer) => {
-          if (!("failure" in answer)) return Effect.succeed(Option.some(answer));
-
-          return answer.failure === AGENT_CALL_FAILURE.NOT_FOUND
-            ? Effect.fail(buttonRefused(answer.cause))
-            : unfetched(answer.cause);
-        }),
-      kept: dependencies.held === undefined ? NOT_STORED : keptReplyButtons(dependencies.held),
-      refuses: (cause) => cause.refusal === HOSTED_API_ERROR.NOT_FOUND,
-      tell: liveTold(kernel.emit, AGENT_FOLLOWS.AGENTS_REPLY_BUTTON_FOLLOW),
-    });
-
     const turnChanges = yield* heldFetch<typeof LIVE_READ.AGENT_TURN_CHANGES, TurnChangesKey>({
       empty: NO_KEYS_HELD,
       path: ({ agentId, messageId }) => [agentId, messageId],
@@ -1419,7 +1367,6 @@ function fetchedReads(
       models,
       modelsHold: yield* accountHeld(models, accountId),
       shownAgents,
-      replyButtons,
       turnChanges,
     };
   });
@@ -1456,7 +1403,7 @@ function composed(
     managerThreads,
     managerThreadsHold,
   }: LiveFollows,
-  { tools, models, modelsHold, shownAgents, replyButtons, turnChanges }: FetchedReads,
+  { tools, models, modelsHold, shownAgents, turnChanges }: FetchedReads,
   { parts, repositoryParts }: PartsHeld,
 ): AgentsComposer {
   const { client, kernel, kept, pullRequests } = dependencies;
@@ -1911,10 +1858,6 @@ function composed(
   const chatThreadDeleted = queues.inTurn(
     ({ agentId, messageId, clientKey }: ManagerChatThreadDeleteParams) =>
       asked(client.chatThreadDelete(agentId, messageId, { clientKey })),
-  );
-
-  const pressed = queues.inTurn((params: ReplyButtonPressParams) =>
-    asked(client.pressReplyButton(params)),
   );
 
   const deleted: WriteDeclaration<
@@ -2531,16 +2474,6 @@ function composed(
         ),
       ),
     AGENTS_UNSEND: (params) => queues.unsend(params),
-    AGENTS_REPLY_BUTTON: (params) => asked(client.replyButton(params)),
-    AGENTS_REPLY_BUTTON_PRESS: (params) =>
-      Effect.tap(declaredWrite(dependencies.pool, pressed)(params), (answer) =>
-        "failure" in answer
-          ? Effect.void
-          : replyButtons.answered(
-              new ReplyButtonKey({ agentId: params.agentId, buttonId: params.buttonId }),
-              answer,
-            ),
-      ),
     AGENTS_PORTS: ({ agentId }) => asked(dependencies.ports.list(agentId)),
     AGENTS_PORT_SHARED: ({ agentId }) => asked(dependencies.ports.shared(agentId)),
     AGENTS_PORT_SHARE: ({ agentId, port }) => asked(dependencies.ports.share(agentId, port)),
@@ -2639,9 +2572,6 @@ function composed(
 
           return userId === undefined ? Effect.void : managerThreads.retry(userId);
         }),
-    },
-    AGENTS_REPLY_BUTTON_FOLLOW: {
-      hold: ({ agentId, buttonId }) => replyButtons.hold(new ReplyButtonKey({ agentId, buttonId })),
     },
     AGENTS_TURN_CHANGES_FOLLOW: {
       hold: (key) => turnChanges.hold(new TurnChangesKey(key)),
@@ -2822,7 +2752,6 @@ function composed(
     yield* tools.end;
     yield* shownAgents.end;
     yield* models.end;
-    yield* replyButtons.end;
     yield* turnChanges.end;
     yield* parts.end;
     yield* repositoryParts.end;
@@ -2844,7 +2773,6 @@ function composed(
     yield* modelsHold.open;
     yield* tools.open;
     yield* shownAgents.open;
-    yield* replyButtons.open;
     yield* turnChanges.open;
     yield* parts.open;
     yield* repositoryParts.open;

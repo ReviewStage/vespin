@@ -18,7 +18,6 @@ import {
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
-import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_EVENT, RUN_TURN_ORIGIN, TURN_TRIGGER } from "@repo/features/turn-run";
 import { sessionKey } from "@repo/runtime/vocabulary";
 import { asc, eq, sql } from "drizzle-orm";
@@ -42,7 +41,6 @@ import {
   joinWorkspace,
   leaveWorkspace,
   openAccount,
-  openAgentOnOwnTask,
   openChiefOfStaff,
   openTaskAgent,
   openWorkspace,
@@ -104,7 +102,6 @@ import {
 } from "../agent-store.js";
 import { createAutomation, recordAutomationRun } from "../automation-store.js";
 import { registerDevice } from "../device-store.js";
-import { claimReplyButtonPress, makeReplyButton, readReplyButton } from "../reply-buttons.js";
 import { readRunAgents } from "../run-agents.js";
 import { createTask } from "../task-store.js";
 import {
@@ -1597,34 +1594,6 @@ it.layer(getTestDB())(
             );
             assert.deepEqual(yield* readRunAgents(outsider, run), []);
           }),
-      );
-    });
-
-    describe("a reply button", () => {
-      const NOW = new Date("2026-11-10T12:00:00Z");
-
-      const START = {
-        kind: REPLY_BUTTON_ACTION.START,
-        prompt: "Send the invite email through the mail provider.",
-      } as const;
-
-      it.effect("is read and pressed by a member of its workspace, and by no one outside it", () =>
-        Effect.gen(function* () {
-          const owner = yield* openAccount;
-          const stranger = yield* openAccount;
-          const workspace = yield* openWorkspace(owner);
-          yield* openWorkspace(stranger);
-          const agentId = yield* openAgentOnOwnTask(owner, workspace);
-          const buttonId = yield* makeReplyButton(agentId, "Wire up the invite email", START, NOW);
-
-          const read = Option.getOrThrow(yield* readReplyButton(owner, buttonId));
-          assert.deepEqual(
-            { agentId: read.agentId, label: read.label, action: read.action },
-            { agentId, label: "Wire up the invite email", action: START },
-          );
-          assert.equal(Option.isNone(yield* readReplyButton(stranger, buttonId)), true);
-          assert.equal(yield* claimReplyButtonPress(buttonId, stranger, NOW), undefined);
-        }),
       );
     });
   },

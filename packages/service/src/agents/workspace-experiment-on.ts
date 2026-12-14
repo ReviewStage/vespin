@@ -1,30 +1,11 @@
 import type { DatabaseServices } from "@repo/database/core/query";
 import { readAccountPreferences } from "@repo/database/models/account-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
-import {
-  graduatedOnSince,
-  workspaceExperimentOn,
-  workspaceExperimentsOf,
-} from "@repo/database/models/workspace-experiment-store";
+import { graduatedOnSince } from "@repo/database/models/workspace-experiment-store";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
-import {
-  DESCRIPTIONS_GRADUATED_AT,
-  EXPERIMENT,
-  GRADUATED_WORKSPACE_EXPERIMENT,
-  type WorkspaceExperiment,
-} from "@repo/settings";
+import { DESCRIPTIONS_GRADUATED_AT, GRADUATED_WORKSPACE_EXPERIMENT } from "@repo/settings";
 import { Effect, Option } from "effect";
 import { logStoreFailure } from "../http/store-failure.js";
-
-export function experimentOnIn(
-  workspaceId: string,
-  experiment: WorkspaceExperiment,
-): Effect.Effect<boolean, never, DatabaseServices> {
-  return workspaceExperimentOn(workspaceId, experiment).pipe(
-    Effect.tapError(logStoreFailure),
-    Effect.orElseSucceed(() => false),
-  );
-}
 
 export function descriptionsDatedFrom(
   workspaceId: string,
@@ -42,12 +23,10 @@ export function descriptionsDatedFrom(
 }
 
 export interface ExperimentsOn {
-  readonly replyButtonsOn: boolean;
   readonly inboxOn: boolean;
 }
 
 export const NO_EXPERIMENT_ON: ExperimentsOn = {
-  replyButtonsOn: false,
   inboxOn: false,
 };
 
@@ -75,7 +54,6 @@ export function experimentsReadIn(
 ): Effect.Effect<Option.Option<ExperimentsOn>, never, DatabaseServices> {
   return Effect.all(
     [
-      workspaceExperimentsOf(agent.organizationId),
       readAccountPreferences(agent.userId),
       Effect.flatMap(inboxKeeperOf(agent), (keeper) =>
         keeper === agent.userId
@@ -85,15 +63,11 @@ export function experimentsReadIn(
     ],
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.map(([standings, starter, assignee]) => {
-      const on = (experiment: WorkspaceExperiment) =>
-        standings.some((standing) => standing.experiment === experiment && standing.on);
-
-      return Option.some({
-        replyButtonsOn: on(EXPERIMENT.REPLY_BUTTONS),
+    Effect.map(([starter, assignee]) =>
+      Option.some({
         inboxOn: Option.getOrElse(assignee, () => starter)?.preferences.inbox ?? true,
-      });
-    }),
+      }),
+    ),
     Effect.tapError(logStoreFailure),
     Effect.orElseSucceed(() => Option.none<ExperimentsOn>()),
   );

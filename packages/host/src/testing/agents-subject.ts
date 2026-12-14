@@ -19,8 +19,6 @@ import {
   type ManagerChatReactAnswerView,
   type MemoriesAnswerView,
   type MemorySaveAnswerView,
-  type ReplyButtonAnswerView,
-  type ReplyButtonPressAnswerView,
   type SoundStateView,
   TRANSCRIPT_KIND,
 } from "@repo/features/agent-view";
@@ -365,8 +363,6 @@ function fakeService() {
   let saveAnswer: MemorySaveAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let saveGate: Effect.Effect<void> = Effect.void;
   let messageGate: Effect.Effect<void> = Effect.void;
-  let buttonAnswer: ReplyButtonAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
-  let pressAnswer: ReplyButtonPressAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeAnswer: HostDoneAnswerView = { failure: AGENT_CALL_FAILURE.UNANSWERED };
   let removeGate: Effect.Effect<void> = Effect.void;
   let commandAddGate: Effect.Effect<void> = Effect.void;
@@ -905,8 +901,6 @@ function fakeService() {
 
         return { agent: { ...AGENT, status: AGENT_STATUS.STARTING } };
       }),
-    replyButton: () => Effect.sync(() => buttonAnswer),
-    pressReplyButton: () => Effect.sync(() => pressAnswer),
     delete: (agentId) =>
       Effect.map(changeGate, () => {
         asked.push(`delete:${agentId}`);
@@ -1358,11 +1352,6 @@ function fakeService() {
     answerChat: (answer: AgentChatSendAnswerView, gate: Effect.Effect<void> = Effect.void) => {
       chatAnswer = answer;
       chatSendGate = gate;
-    },
-    answerButton: (read: ReplyButtonAnswerView, press?: ReplyButtonPressAnswerView) => {
-      buttonAnswer = read;
-
-      if (press !== undefined) pressAnswer = press;
     },
     answerReact: (answer: ManagerChatReactAnswerView) => {
       reactAnswer = answer;
@@ -1884,7 +1873,6 @@ export function subject(
       answerChat: service.answerChat,
       answerAgentPage: service.answerAgentPage,
       holdAgentPage: service.holdAgentPage,
-      answerButton: service.answerButton,
       answerReact: service.answerReact,
       sealScope: service.sealScope,
       answerScopeBySync: service.answerScopeBySync,
@@ -1934,7 +1922,6 @@ export function subject(
       composerDrafts: () => toldLive(LIVE_READ.COMPOSER_DRAFTS),
       beats: () => toldLive(LIVE_READ.DEVICE_PRESENCE),
       told: () => toldLive(LIVE_READ.HOLDER_INBOX),
-      replyButtons: () => toldLive(LIVE_READ.REPLY_BUTTONS),
       origins: () => toldLive(LIVE_READ.AGENT_ORIGINS),
       turnChanges: (): readonly AppAgentTurnChanges[] =>
         // SAFETY: the held turn changes are the host's own, told as built.

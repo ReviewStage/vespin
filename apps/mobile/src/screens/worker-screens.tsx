@@ -38,7 +38,7 @@ import {
   useTranscriptRetry,
   useWholeParts,
 } from "../agents/use-agent.js";
-import { usePlaceAddress } from "../agents/use-suggestions.js";
+import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { openInSafari, useOpenLink } from "../open-link.js";

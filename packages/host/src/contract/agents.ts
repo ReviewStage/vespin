@@ -86,10 +86,6 @@ import {
   managerThreadsOlderParamsSchema,
   messagePreviewAnswerViewSchema,
   messagePreviewParamsSchema,
-  replyButtonAnswerViewSchema,
-  replyButtonParamsSchema,
-  replyButtonPressAnswerViewSchema,
-  replyButtonPressParamsSchema,
   thisMacHostSetAnswerViewSchema,
   thisMacHostSetParamsSchema,
 } from "@repo/features/agent-view";
@@ -579,22 +575,6 @@ export const AGENT_ACTS = declaredActs({
     door: ACT.REMOTE_WORK,
     unanswered: AGENT_UNANSWERED,
   }),
-  AGENTS_REPLY_BUTTON: hostAct({
-    input: replyButtonParamsSchema,
-    output: replyButtonAnswerViewSchema,
-    refusal: "Could not read the suggestion on this system.",
-    panelOnly: true,
-    door: ACT.READ,
-    unanswered: AGENT_UNANSWERED,
-  }),
-  AGENTS_REPLY_BUTTON_PRESS: hostAct({
-    input: replyButtonPressParamsSchema,
-    output: replyButtonPressAnswerViewSchema,
-    refusal: "Could not send the suggestion on this system.",
-    panelOnly: true,
-    door: ACT.REMOTE_WORK,
-    unanswered: AGENT_UNANSWERED,
-  }),
   AGENTS_PORTS: hostAct({
     input: agentPortsParamsSchema,
     output: agentPortsAnswerViewSchema,
@@ -791,13 +771,6 @@ export const AGENT_FOLLOWS = liveFollows({
       name: "AGENTS_FOLLOWERS_RETRY",
       refusal: "Could not read the Manager's followers again on this system.",
     },
-  }),
-  AGENTS_REPLY_BUTTON_FOLLOW: liveFollow({
-    slice: LIVE_READ.REPLY_BUTTONS,
-    hold: HOLD.WINDOW,
-    key: replyButtonParamsSchema,
-    refusal: "Could not follow the suggestion on this system.",
-    panelOnly: true,
   }),
   AGENTS_MODELS_FOLLOW: liveFollow({
     slice: LIVE_READ.MODELS,

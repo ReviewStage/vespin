@@ -16,7 +16,6 @@ export const AGENT_TOOL = {
   READ_AGENT_CHANGES: "read_agent_changes",
   MESSAGE_AGENT: AGENT_MESSAGE_TOOL,
   START_AGENT: "start_agent",
-  ADD_SUGGESTION: "add_suggestion",
   STOP_AGENT: "stop_agent",
   UPDATE_AGENT: "update_agent",
   ARCHIVE_AGENT: "archive_agent",
@@ -152,6 +151,7 @@ export const RETIRED_TOOL = {
   READ_CHAT_MESSAGES: "read_chat_messages",
   READ_CHAT_THREAD: "read_chat_thread",
   SEARCH_CHAT: "search_chat",
+  ADD_SUGGESTION: "add_suggestion",
 } as const;
 
 export const RENAMED_TOOL: ReadonlyMap<string, AgentTool> = new Map([

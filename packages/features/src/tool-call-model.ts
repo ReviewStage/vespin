@@ -1335,8 +1335,6 @@ const AGENT_TOOL_VIEWS = {
       output,
       stringAt(input, "prompt") === undefined ? "task" : "prompt",
     ),
-  [AGENT_TOOL.ADD_SUGGESTION]: ({ input, output }) =>
-    namedCall(CALL_KIND.ADD_SUGGESTION, input, output, "label"),
   [AGENT_TOOL.STOP_AGENT]: ({ input, output }) =>
     answeredAgentCall(CALL_KIND.STOP_AGENT, input, output),
   [AGENT_TOOL.UPDATE_AGENT]: ({ input, output }) =>
@@ -1683,6 +1681,8 @@ const RETIRED_TOOL_VIEWS = {
   [RETIRED_TOOL.READ_CHAT_MESSAGES]: AGENT_TOOL_VIEWS[AGENT_TOOL.READ_CHAT_MESSAGES],
   [RETIRED_TOOL.READ_CHAT_THREAD]: AGENT_TOOL_VIEWS[AGENT_TOOL.READ_CHAT_THREAD],
   [RETIRED_TOOL.SEARCH_CHAT]: AGENT_TOOL_VIEWS[AGENT_TOOL.SEARCH_CHAT],
+  [RETIRED_TOOL.ADD_SUGGESTION]: ({ input, output }) =>
+    namedCall(CALL_KIND.ADD_SUGGESTION, input, output, "label"),
 } as const satisfies Record<RetiredTool, ToolReader>;
 
 const OTHER_TOOL_VIEWS = {

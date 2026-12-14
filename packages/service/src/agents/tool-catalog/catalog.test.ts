@@ -13,12 +13,7 @@ const NOT_RE2 = /\(\?(?:[=!]|<[=!]|>)|\\[1-9]|\\k</u;
 
 const GATES: readonly ToolGate[] = Object.values(TOOL_GATE);
 
-const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].flatMap((replyButtonsOn) =>
-  [false, true].map((inboxOn) => ({
-    replyButtonsOn,
-    inboxOn,
-  })),
-);
+const EXPERIMENTS: readonly ExperimentsOn[] = [false, true].map((inboxOn) => ({ inboxOn }));
 
 const OPEN: readonly ReadonlySet<ToolGate>[] = [
   new Set(GATES),
@@ -111,7 +106,6 @@ function standingWith(open: readonly ToolGate[]): AgentStanding {
     agent: Option.none(),
     open: new Set(open),
     experiments: {
-      replyButtonsOn: open.includes(TOOL_GATE.REPLY_BUTTONS),
       inboxOn: open.includes(TOOL_GATE.INBOX),
     },
   };
@@ -133,7 +127,6 @@ describe("loadsFirst", () => {
       TOOL_GATE.INBOX,
       TOOL_GATE.UNMANAGED,
       TOOL_GATE.SLACK,
-      TOOL_GATE.REPLY_BUTTONS,
     ]);
 
     const offered = new Set<string>(offeredTools(manager).map((tool) => tool.name));
@@ -185,12 +178,10 @@ describe("loadsFirst", () => {
       TOOL_GATE.INBOX,
       TOOL_GATE.UNMANAGED,
       TOOL_GATE.SLACK,
-      TOOL_GATE.REPLY_BUTTONS,
     ]);
 
     expect(eagerToolsOf(coder)).toEqual(
       [
-        "add_suggestion",
         "edit_description",
         "inbox_list_threads",
         "inbox_post",

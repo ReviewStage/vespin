@@ -6,7 +6,6 @@
   "packages/panel/src/tasks/machine-refusal-card.tsx": 1,
   "packages/panel/src/tasks/pull-request-source.ts": 2,
   "packages/panel/src/tasks/run-actions-button.tsx": 5,
-  "packages/panel/src/tasks/suggestion-send.ts": 1,
   "packages/panel/src/tasks/task-delete.ts": 1,
   "packages/panel/src/tasks/use-agent-transcript.ts": 1,
   "packages/panel/src/tasks/use-tasks-tab.ts": 1,

@@ -25,11 +25,7 @@ import {
   TASKS_READ,
   type TasksView,
 } from "@repo/features/tasks-view";
-import {
-  WORKSPACE_ROLE,
-  type Workspace,
-  type WorkspaceExperimentChoice,
-} from "@repo/features/workspace-wire";
+import { WORKSPACE_ROLE, type Workspace } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   type AppDescriptionComments,
@@ -43,7 +39,6 @@ import {
 } from "@repo/host/app-state";
 import type { PortActKind, PortActPayload, PortActResult } from "@repo/host/contract";
 import { FIXTURE_IDS, FIXTURE_TASK_NAME } from "@repo/host/fixture-stage";
-import { EXPERIMENT, type WorkspaceExperiment } from "@repo/settings";
 import type { SettingsLink } from "@repo/settings/settings-views";
 import {
   agentActAnswer,
@@ -77,20 +72,6 @@ import { SIDE_PANEL_TABS, SIDE_PANEL_WIDTH } from "./task-tab-model.js";
 import type { MainTab } from "./use-main-tabs.js";
 import type { SidePanelState, StagedSidePanel } from "./use-side-panel.js";
 
-function chosen(
-  experiment: WorkspaceExperiment,
-  on: boolean,
-  by: { readonly userId: string; readonly name: string },
-  day: string,
-): WorkspaceExperimentChoice {
-  return {
-    experiment,
-    on,
-    changedBy: { id: by.userId, name: by.name },
-    changedAt: Date.parse(day),
-  };
-}
-
 const FIXTURE_FIRST: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
   name: "Ada Lovelace",
@@ -98,7 +79,6 @@ const FIXTURE_FIRST: Workspace = {
   role: WORKSPACE_ROLE.OWNER,
   github: { login: "ada", active: true },
   personal: true,
-  experiments: [chosen(EXPERIMENT.REPLY_BUTTONS, true, FIXTURE_PERSON.ADA, "2026-11-10T09:00:00Z")],
 };
 
 const FIXTURE_TEAM: Workspace = {

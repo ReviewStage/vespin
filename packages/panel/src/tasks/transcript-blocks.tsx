@@ -14,7 +14,13 @@ import { descriptionAttachmentOf } from "@repo/features/description-attachment-l
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { GLYPH_STATE } from "@repo/features/glyph-state";
 import { type IntegrationProvider, integrationConnectionOf } from "@repo/features/integration-wire";
-import { GITHUB_DEFAULT_BRANCH, GITHUB_PAGE, gitHubPageLink } from "@repo/features/link-grammar";
+import {
+  GITHUB_DEFAULT_BRANCH,
+  GITHUB_PAGE,
+  gitHubPageLink,
+  LINK_DESTINATION,
+  linkOf,
+} from "@repo/features/link-grammar";
 import { machineName } from "@repo/features/machine-name";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
@@ -224,7 +230,6 @@ import { fileChip, linkChip, type MentionDoors } from "./mention-chip.js";
 import { isMessageLink, MessageLinkCard } from "./message-link-card.js";
 import type { MessageReactionShown, MessageReactor } from "./message-reactions.js";
 import { ModelLabel } from "./model-label.js";
-import { ReplyButtonLink } from "./reply-button-link.js";
 import { ServerCard } from "./server-card.js";
 import { SubagentMark } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
@@ -703,15 +708,12 @@ function MentionElement({
 
   if (button !== undefined) {
     return (
-      <ReplyButtonLink
-        link={button}
+      <TranscriptLink
+        href={linkOf({ kind: LINK_DESTINATION.AGENT, agentId: button.agentId }, button.workspace)}
         words={words}
-        plain={(href) => (
-          <TranscriptLink href={href} words={words}>
-            {children}
-          </TranscriptLink>
-        )}
-      />
+      >
+        {children}
+      </TranscriptLink>
     );
   }
 
