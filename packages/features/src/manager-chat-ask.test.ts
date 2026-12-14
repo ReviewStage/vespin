@@ -305,6 +305,37 @@ describe("an agent's replace of its ask", () => {
       },
     ]);
   });
+  it("names the ask that replaced it from another thread item, at the moment it was replaced", () => {
+    const replaced: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.REPLACED,
+      },
+    };
+
+    const replacedBy = {
+      id: "5d6e7f80-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+      key: "c41d7a30",
+      title: "Merge #129 instead?",
+    };
+
+    const item = { ...WITHDRAWN_ITEM, settledAt: 5_000, replacedBy };
+    const { quiet } = chatThreadAsk(item, [replaced]);
+
+    expect(quiet).toEqual([
+      {
+        key: ASK.id,
+        kind: "replaced",
+        said: SETTLED_SAID.REPLACED_BY_QUESTION,
+        why: undefined,
+        note: undefined,
+        at: 5_000,
+        replacement: { ...replacedBy, agentId: WITHDRAWN_ITEM.agentId },
+      },
+    ]);
+  });
 });
 
 describe("a Manager's settled ask on its own chat message", () => {

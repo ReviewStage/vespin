@@ -117,6 +117,7 @@ import {
   inboxAnswersSchema,
   inboxFileOfRow,
   inboxReadAskSchema,
+  inboxReplacementSchema,
   inboxSlackAuthorSchema,
   knownAsk,
   standingAsk,
@@ -184,6 +185,7 @@ import {
 } from "../storage/attachment-uploads.js";
 import type { BlobStoreFailure } from "../storage/blob-store.js";
 import type { SyncMoved } from "../sync/live-query.js";
+import { REPLACED_BY, REPLACED_IN_THREAD } from "./replaced-by.js";
 
 export type InboxStoreEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -468,6 +470,7 @@ const INBOX_ITEM_COLUMNS = {
   closedByName: sql<
     string | null
   >`(select "name" from ${user} where ${user.id} = ${inboxItem.closedBy})`,
+  replacedBy: REPLACED_BY,
   openAskMessageId: inboxItem.openAskMessageId,
   postedAt: inboxItem.postedAt,
   settledAt: SETTLED_AT,
@@ -547,6 +550,7 @@ const InboxRowSchema = Schema.Struct({
   closedReason: Schema.NullOr(Schema.String),
   closedBy: Schema.NullOr(Schema.String),
   closedByName: Schema.NullOr(Schema.String),
+  replacedBy: Schema.NullOr(inboxReplacementSchema),
   fromMessage: Schema.NullOr(fromMessageSchema),
   thread: Schema.Array(MessageRowSchema),
   openAskMessageId: Schema.NullOr(Schema.String),
@@ -591,6 +595,7 @@ function storedItem(row: InboxRow, keysFor?: string): StoredInboxItem {
       ...(row.closedBy === null || row.closedByName === null
         ? undefined
         : { closedBy: { userId: row.closedBy, name: row.closedByName } }),
+      ...(row.replacedBy === null ? undefined : { replacedBy: row.replacedBy }),
       ...(row.fromMessage === null ? undefined : { fromMessage: row.fromMessage }),
       ...(row.thread.length === 0 ? undefined : { thread: row.thread.map(message) }),
       postedAt: row.postedAt.getTime(),
@@ -1164,8 +1169,6 @@ const closeItem = SqlSchema.findOneOption({
         .returning({ id: inboxItem.id }),
     ),
 });
-
-const REPLACED_IN_THREAD = "Asked again later in this thread.";
 
 const CHAT_NAMED_TABLE = alias(inboxMessage, "chat_named_message");
 
@@ -1927,6 +1930,7 @@ function itemsLiveStatements(reader: InboxReader, read: SQL | undefined, chosen?
     closedReason: inboxItem.closedReason,
     closedBy: inboxItem.closedBy,
     closedByName: INBOX_ITEM_COLUMNS.closedByName,
+    replacedBy: REPLACED_BY,
     openAskMessageId: inboxItem.openAskMessageId,
     fromMessage: fromMessageReachedBy(readerId, threadFromMessage(readerId, ITEM_ID)),
     touched: inboxItem.touched,

@@ -35,15 +35,18 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
+import { AGENT_INBOX_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
+import { SqlClient } from "effect/sql";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
 import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
+import { agentInboxRead } from "../../live/reads/scope-inbox.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import {
   BLOB_STORE_FAILURE,
@@ -422,8 +425,31 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         });
 
         assert.equal(folded.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(folded));
-        const replaced = yield* agentInboxItemOfKey(poster, queueKey);
-        assert.equal(Option.getOrThrow(replaced).status, INBOX_STATUS.CLOSED);
+        const replaced = Option.getOrThrow(yield* agentInboxItemOfKey(poster, queueKey));
+        assert.equal(replaced.status, INBOX_STATUS.CLOSED);
+        const foldedKey = String(folded.message_id);
+        const replacing = Option.getOrThrow(yield* agentInboxItemOfKey(poster, foldedKey));
+        const replacedBy = { id: replacing.id, key: foldedKey, title: replacing.title };
+        expect(replaced.replacedBy).toEqual(replacedBy);
+        expect(replacing.replacedBy).toBeUndefined();
+
+        const statements = Option.getOrThrow(
+          agentInboxRead.statements({ userId: manager.userId, id: manager.id }),
+        );
+
+        const sql = yield* SqlClient.SqlClient;
+
+        const rows = yield* Effect.all({
+          items: sql.unsafe(statements.items.sql, [...statements.items.params]),
+          messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
+          files: sql.unsafe(statements.files.sql, [...statements.files.params]),
+        });
+
+        const live = inboxOfLiveRows(
+          yield* Schema.decodeUnknownEffect(AGENT_INBOX_READ.rows)(rows),
+        );
+
+        expect(live.find((item) => item.id === replaced.id)?.replacedBy).toEqual(replacedBy);
       }),
   );
 

@@ -45,6 +45,7 @@ import {
   type InboxItem,
   type InboxMessage,
   type InboxPerson,
+  type InboxReplacement,
   type InboxSettledReason,
   inboxThreadOrder,
   inboxWaitsOn,
@@ -86,6 +87,11 @@ export interface ChatAskQuiet {
   readonly why: string | undefined;
   readonly note: InboxMessage | undefined;
   readonly at: number;
+  readonly replacement?: ChatAskReplacement | undefined;
+}
+
+export interface ChatAskReplacement extends InboxReplacement {
+  readonly agentId: string;
 }
 
 const CLOSED_WORDS = {
@@ -186,10 +192,13 @@ export function chatThreadAsk<Item extends Omit<InboxItem, "thread">>(
           {
             key: line.key,
             kind: CHAT_ASK_QUIET.REPLACED,
-            said: inboxReplacedSaid(line.by),
+            said: inboxReplacedSaid(line.by, line.replacement),
             why: undefined,
             note: undefined,
             at,
+            ...(line.replacement === undefined
+              ? undefined
+              : { replacement: { ...line.replacement, agentId: item.agentId } }),
           },
         ];
       default:
