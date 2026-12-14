@@ -433,9 +433,9 @@ function glyphIcon(glyph: Glyph, color?: string, under?: MarkLayer): MenuIcon {
 }
 
 export function saysUnder(choice: MenuLead): boolean {
-  const kind = choiceLook(choice)?.kind;
+  const look = choiceLook(choice);
 
-  return kind !== MENU_ICON.MARK && kind !== MENU_ICON.EMOJI;
+  return look?.kind !== MENU_ICON.EMOJI && (look?.kind !== MENU_ICON.MARK || look.sized);
 }
 
 function lookInk(
