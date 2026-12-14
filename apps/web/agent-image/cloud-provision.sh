@@ -76,12 +76,9 @@ hold_service_starts() {
   trap 'rm -f "$SERVICE_START_POLICY"' EXIT
 }
 
-provision_hostname() {
-  local name
-  name="$(uname -n)"
-  if ! grep -Eq "[[:space:]]${name}([[:space:]]|\$)" /etc/hosts; then
-    printf '127.0.1.1 %s\n' "$name" >> /etc/hosts
-  fi
+provision_host_name_resolution() {
+  grep -Eq '^hosts:[^#]*[[:space:]]myhostname([[:space:]]|$)' /etc/nsswitch.conf
+  getent -s hosts:myhostname hosts "$(uname -n)" > /dev/null
 }
 
 apt_locatable() {
@@ -177,7 +174,8 @@ provision_default_user() {
 }
 
 provision_base() {
-  apt_install ca-certificates curl git sudo xz-utils
+  apt_install ca-certificates curl git sudo xz-utils libnss-myhostname
+  provision_host_name_resolution
   provision_node
   if ! command -v pnpm > /dev/null; then
     npm install --global --prefix /usr/local --no-audit --no-fund "pnpm@${PNPM_VERSION}"
@@ -419,7 +417,6 @@ provision_workspace() {
 }
 
 hold_service_starts
-step provision_hostname
 step provision_base
 step provision_packages
 step provision_playwright
