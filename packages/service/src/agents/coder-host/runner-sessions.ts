@@ -44,6 +44,7 @@ import {
   restoreAgentRunnerToken,
   runnerLaunchOf,
 } from "@repo/database/models/agent-store";
+import { tombstoneUnwrittenUploads } from "@repo/database/models/attachment-blob-tombstones";
 import { holdsSession, markSessionBroken } from "@repo/database/models/claude-session-entries";
 import {
   clearNativeRewindHanded,
@@ -144,7 +145,12 @@ import {
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
 import { logStoreFailure, logStoreFailureAmong } from "../../http/store-failure.js";
 import { agentSpanAttributes, sentryRunnerTrace } from "../../observability/sentry.js";
-import { BLOB_STORE_FAILURE, BlobStore, BlobStoreFailure } from "../../storage/blob-store.js";
+import {
+  BLOB_STORE_FAILURE,
+  BlobStore,
+  BlobStoreFailure,
+  logBlobStoreFailure,
+} from "../../storage/blob-store.js";
 import { agentSandboxOf, recordedSandboxName } from "../agent-sandbox-open.js";
 import {
   type FileWordsSwap,
@@ -1626,20 +1632,31 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
         }
 
-        return yield* withStagedFiles(inline, (staged) =>
-          machine.fetchFiles(place, [...stored, ...staged]),
+        const staged = yield* withStagedFiles(
+          inline,
+          (stagedFiles) =>
+            machine.fetchFiles(place, [...stored, ...stagedFiles]).pipe(Effect.map(Option.some)),
+          (keys, ttlSeconds) =>
+            tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
+              Effect.tapError(logStoreFailure),
+              Effect.ignore,
+            ),
         ).pipe(
           Effect.catchIf(
             (failure): failure is BlobStoreFailure =>
-              Predicate.isTagged(failure, "BlobStoreFailure") && isBlobStoreUnconfigured(failure),
-            () =>
-              Effect.gen(function* () {
-                yield* machine.writeFiles(place, inline);
-
-                return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
-              }),
+              Predicate.isTagged(failure, "BlobStoreFailure"),
+            (failure) =>
+              Effect.andThen(
+                isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+                Effect.succeedNone,
+              ),
           ),
         );
+
+        if (Option.isSome(staged)) return staged.value;
+        yield* machine.writeFiles(place, inline);
+
+        return stored.length > 0 ? yield* machine.fetchFiles(place, stored) : [];
       });
 
     const filesWritten = (

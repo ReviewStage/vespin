@@ -120,7 +120,12 @@ import { expect } from "vitest";
 import { MESSAGE_AUTHOR, TURN_FAILURE, TURN_STATUS } from "../../core.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { keptAfterResponse } from "../../http/after-response.js";
-import { BLOB_STORE_OPERATION, BlobStore } from "../../storage/blob-store.js";
+import {
+  BLOB_STORE_FAILURE,
+  BLOB_STORE_OPERATION,
+  BlobStore,
+  BlobStoreFailure,
+} from "../../storage/blob-store.js";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import {
@@ -2225,6 +2230,65 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         const waiting = yield* deviceAgentLinesWaiting(userId, deviceId);
         expect(waiting.some((line) => line.kind === DEVICE_AGENT_LINE_KIND.FILES)).toBe(true);
         expect(blobs.objects.size).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "when a configured BlobStore rejects staging an inline attachment, the message still reaches the cloud runner via writeFiles",
+    () =>
+      Effect.gen(function* () {
+        const api = runnerSandboxApi();
+        const blobs = memoryBlobStore();
+
+        const failingStore = Layer.effect(
+          BlobStore,
+          Effect.map(BlobStore, (inner) => ({
+            ...inner,
+            put: (pathname: string) =>
+              Effect.fail(
+                new BlobStoreFailure({
+                  operation: BLOB_STORE_OPERATION.PUT,
+                  reason: BLOB_STORE_FAILURE.REQUEST,
+                  pathnames: [pathname],
+                }),
+              ),
+          })),
+        ).pipe(Layer.provide(blobs.layer));
+
+        const { userId, agent } = yield* openAgent;
+        const report = "%PDF-1.7 fallback report";
+
+        const sessions = yield* sessionsFor(userId, { next: 0 }).pipe(
+          Effect.provide(Layer.merge(services(api), failingStore)),
+        );
+
+        const written = yield* writtenLine(agent, "Read the fallback report.");
+
+        const opened = yield* sessions.open({
+          ...written,
+          message: [
+            { type: "text", text: "Read the fallback report." },
+            {
+              type: "file",
+              mediaType: "application/pdf",
+              filename: "fallback.pdf",
+              data: Buffer.from(report).toString("base64"),
+            },
+          ],
+        });
+
+        expect(opened.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+
+        if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) return;
+
+        const handed = yield* sessions.deliverTurn(opened.sessionId, agent.conversationId);
+        expect(handed).not.toBe(TURN_HANDOVER.FAILED);
+
+        const uploaded = api.uploads
+          .flatMap((files) => [...files.entries()])
+          .find(([path]) => path.endsWith("fallback.pdf"));
+
+        expect(uploaded?.[1]).toBe(report);
       }),
   );
 

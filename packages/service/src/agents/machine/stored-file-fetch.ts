@@ -94,6 +94,7 @@ export function isBlobStoreUnconfigured(failure: BlobStoreFailure): boolean {
 export function withStagedFiles<A, E, R>(
   files: readonly SandboxFile[],
   use: (staged: readonly StoredRunnerLineFile[]) => Effect.Effect<A, E, R>,
+  onStaged?: (keys: readonly string[], ttlSeconds: number) => Effect.Effect<void>,
 ): Effect.Effect<A, E | BlobStoreFailure, R> {
   if (files.length === 0) return use([]);
 
@@ -101,11 +102,27 @@ export function withStagedFiles<A, E, R>(
     Effect.gen(function* () {
       const store = yield* BlobStore;
       const keys: string[] = [];
+      let tombstoned = false;
+
+      const ensureTombstoned = () =>
+        tombstoned || keys.length === 0 || onStaged === undefined
+          ? Effect.void
+          : Effect.andThen(
+              Effect.sync(() => {
+                tombstoned = true;
+              }),
+              onStaged(keys, FETCH_URL_SECONDS),
+            );
 
       yield* Effect.addFinalizer(() =>
         keys.length === 0
           ? Effect.void
-          : store.delete(keys).pipe(Effect.tapError(logBlobStoreFailure), Effect.ignore),
+          : store.delete(keys).pipe(
+              Effect.tapError((failure) =>
+                Effect.andThen(logBlobStoreFailure(failure), ensureTombstoned()),
+              ),
+              Effect.ignore,
+            ),
       );
 
       const staged = yield* Effect.forEach(
@@ -125,6 +142,8 @@ export function withStagedFiles<A, E, R>(
           }),
         { concurrency: "unbounded" },
       );
+
+      yield* ensureTombstoned();
 
       return yield* use(staged);
     }),

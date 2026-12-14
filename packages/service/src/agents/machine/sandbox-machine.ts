@@ -21,6 +21,7 @@ import {
 } from "@repo/database/models/agent-runner-record";
 import { recordSessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
+import { tombstoneUnwrittenUploads } from "@repo/database/models/attachment-blob-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
@@ -63,6 +64,7 @@ import {
   Result,
 } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
+import { logStoreFailure } from "../../http/store-failure.js";
 import { logBlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
@@ -405,8 +407,6 @@ const seedBuildAwaited = (api: SandboxService, agent: Agent, refused: SandboxPla
   });
 
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
-
-const NO_MISSED: readonly string[] = [];
 
 const AGENT_FILES_NOT_WRITTEN = "the agent's files could not be written";
 
@@ -800,40 +800,50 @@ function lifecycleOver(
       return { name: up.name, running: up.running } satisfies SandboxRunning;
     });
 
+  const tombstoneStaged = (keys: readonly string[], ttlSeconds: number) =>
+    tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
+      Effect.provide(context),
+      Effect.tapError(logStoreFailure),
+      Effect.ignore,
+    );
+
   const fetchedStagedFiles = (
     place: SandboxRunning,
     files: readonly SandboxFile[],
     root: string,
     asAgentUser: boolean,
   ) =>
-    withStagedFiles(files, (staged) =>
-      Effect.flatMap(fileFetches(staged), (fetches) =>
-        fetchesMissed(fetches, (fetch) => {
-          const ask = fetchFileAsk(fetch, root);
+    withStagedFiles(
+      files,
+      (staged) =>
+        Effect.flatMap(fileFetches(staged), (fetches) =>
+          fetchesMissed(fetches, (fetch) => {
+            const ask = fetchFileAsk(fetch, root);
 
-          return ask === undefined
-            ? Effect.succeed(false)
-            : Effect.map(api.run(place, asAgentUser ? agentUserCommand(ask) : ask), fileFetched);
-        }),
-      ),
+            return ask === undefined
+              ? Effect.succeed(false)
+              : Effect.map(api.run(place, asAgentUser ? agentUserCommand(ask) : ask), fileFetched);
+          }),
+        ),
+      tombstoneStaged,
     );
 
   const stagedToTemp = (place: SandboxRunning, files: readonly SandboxFile[]) =>
     Effect.gen(function* () {
       const missed = yield* fetchedStagedFiles(place, files, HOME_STAGING_FOLDER, false).pipe(
         Effect.catchTag("BlobStoreFailure", (failure) =>
-          isBlobStoreUnconfigured(failure)
-            ? Effect.as(api.writeFiles(place, files), NO_MISSED)
-            : Effect.andThen(
-                logBlobStoreFailure(failure),
-                Effect.fail(new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN })),
-              ),
+          Effect.andThen(
+            isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+            Effect.succeed(files.map((file) => file.path)),
+          ),
         ),
       );
 
-      if (missed.length > 0) {
-        return yield* new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN });
-      }
+      if (missed.length === 0) return;
+      const missedSet = new Set(missed);
+      const fallback = files.filter((file) => missedSet.has(file.path));
+
+      if (fallback.length > 0) yield* api.writeFiles(place, fallback);
     });
 
   return {
@@ -919,22 +929,17 @@ function lifecycleOver(
           true,
         ).pipe(
           Effect.catchTag("BlobStoreFailure", (failure) =>
-            isBlobStoreUnconfigured(failure)
-              ? Effect.as(
-                  agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
-                    { path: file.name, contents: file.contents },
-                  ]),
-                  NO_MISSED,
-                )
-              : Effect.andThen(
-                  logBlobStoreFailure(failure),
-                  Effect.fail(new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN })),
-                ),
+            Effect.andThen(
+              isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+              Effect.succeed([path]),
+            ),
           ),
         );
 
         if (missed.length > 0) {
-          return yield* new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN });
+          yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
+            { path: file.name, contents: file.contents },
+          ]);
         }
 
         return path;
