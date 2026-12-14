@@ -327,6 +327,27 @@ export function catchUpDeck(
   };
 }
 
+export function catchUpSlots(
+  order: readonly string[],
+  front: string | undefined,
+  behind: string | undefined,
+  leaving: string | undefined,
+): readonly string[] {
+  const mounted = new Set([front, behind, leaving].filter((id) => id !== undefined));
+
+  if (mounted.size === 0) return [];
+
+  const slots: string[] = [];
+
+  for (let index = order.length - 1; index >= 0; index -= 1) {
+    const id = order[index];
+
+    if (id !== undefined && mounted.has(id)) slots.push(id);
+  }
+
+  return slots;
+}
+
 export function catchUpLeftWords(remaining: number): string {
   return `${remaining} left`;
 }

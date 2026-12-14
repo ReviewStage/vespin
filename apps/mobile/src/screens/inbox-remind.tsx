@@ -74,7 +74,10 @@ function heardLater(label: string): string {
 
 export function useLaterPick(): LaterPick {
   const [held, setHeld] = useState<Held>();
+  const [opened, setOpened] = useState(false);
   const today = useToday();
+
+  if (held !== undefined && !opened) setOpened(true);
 
   const details = useMemo(
     () =>
@@ -135,7 +138,7 @@ export function useLaterPick(): LaterPick {
   const openedAt = held?.at ?? Date.now();
   const standingAt = held?.opensAt;
 
-  const sheet = (
+  const sheet = opened ? (
     <RemindPickSheet
       presented={held !== undefined}
       pick={{
@@ -151,7 +154,7 @@ export function useLaterPick(): LaterPick {
       }}
       onDismiss={() => setHeld(undefined)}
     />
-  );
+  ) : null;
 
   return { menuOf, sheet };
 }

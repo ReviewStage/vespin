@@ -15,6 +15,7 @@ import {
   catchUpOpenAsks,
   catchUpRun,
   catchUpSend,
+  catchUpSlots,
   catchUpTally,
   catchUpUndo,
 } from "@repo/features/catch-up-model";
@@ -77,6 +78,7 @@ import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useKeeping } from "../keeping.js";
 import { useLater } from "../later/use-later.js";
+import { usePushStood } from "../push-stood.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SPLIT_TAB, STAYS_PAGE } from "../split-route.js";
@@ -107,6 +109,8 @@ type PlannedLeave =
     };
 
 const CARD_STYLE = { flex: 1 } as const;
+
+const BEHIND_FALLBACK_MS = 450;
 
 const COMPOSER_TEST_IDS = {
   field: "catch-up-composer-field",
@@ -499,6 +503,20 @@ function useCatchUpRun(startId: string | undefined) {
   return { run: shown, stillAsks, stillOpen, missingStart, setRun, read };
 }
 
+function useBehindReady(): boolean {
+  const stood = usePushStood();
+  const [fallback, setFallback] = useState(false);
+
+  useEffect(() => {
+    if (stood) return;
+    const timer = setTimeout(() => setFallback(true), BEHIND_FALLBACK_MS);
+
+    return () => clearTimeout(timer);
+  }, [stood]);
+
+  return stood || fallback;
+}
+
 function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
   return (
     <>
@@ -518,6 +536,7 @@ export function CatchUpScreen() {
   const later = useLater();
   const { item: startId } = useLocalSearchParams<{ item?: string }>();
   const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId);
+  const behindReady = useBehindReady();
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
   const [restoring, setRestoring] = useState<ReadonlySet<string>>(() => new Set());
@@ -639,7 +658,13 @@ export function CatchUpScreen() {
 
   const backShown = nextBack !== undefined && flying === undefined;
   const closes = run.left.size > 0;
-  const mounted = new Set([deck.front, deck.behind, leaving]);
+
+  const slots = catchUpSlots(
+    run.order,
+    deck.front,
+    behindReady || leaving !== undefined ? deck.behind : undefined,
+    leaving,
+  );
 
   const stepBack = () => {
     if (nextBack === undefined || flying !== undefined || steppedRef.current === nextBack.id) {
@@ -747,9 +772,9 @@ export function CatchUpScreen() {
         acts={acts}
         testID="catch-up-deck"
       >
-        {[...run.order].reverse().map((id) => (
+        {slots.map((id) => (
           <CatchUpSlot key={id} front={id === deck.front}>
-            {mounted.has(id) ? <DeckCard id={id} front={id === deck.front} doors={doors} /> : null}
+            <DeckCard id={id} front={id === deck.front} doors={doors} />
           </CatchUpSlot>
         ))}
       </FocusedCatchUpDeck>

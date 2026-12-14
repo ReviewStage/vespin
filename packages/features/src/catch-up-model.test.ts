@@ -12,6 +12,7 @@ import {
   catchUpOnWords,
   catchUpRun,
   catchUpSend,
+  catchUpSlots,
   catchUpTally,
   catchUpUndo,
 } from "./catch-up-model.js";
@@ -439,5 +440,24 @@ describe("catchUpSend", () => {
       kind: CATCH_UP_SEND.SENDS,
       draft: { press: sent },
     });
+  });
+});
+
+describe("catchUpSlots", () => {
+  const order = ["first", "second", "third", "fourth", "fifth"];
+
+  it("renders only the front slot while behind is deferred", () => {
+    expect(catchUpSlots(order, "first", undefined, undefined)).toEqual(["first"]);
+  });
+
+  it("orders behind under front and leaving on top in reverse run order", () => {
+    expect(catchUpSlots(order, "first", "second", undefined)).toEqual(["second", "first"]);
+    expect(catchUpSlots(order, "second", "third", "first")).toEqual(["third", "second", "first"]);
+  });
+
+  it("keeps the last leaving card mounted on all caught up and drops unmounted ids", () => {
+    expect(catchUpSlots(order, undefined, undefined, "fifth")).toEqual(["fifth"]);
+    expect(catchUpSlots(order, undefined, undefined, undefined)).toEqual([]);
+    expect(catchUpSlots(order, "first", "first", "missing")).toEqual(["first"]);
   });
 });
