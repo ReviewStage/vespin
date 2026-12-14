@@ -7,9 +7,10 @@ import {
   type PageOutlineHeading,
   pageOutlineAnswerSchema,
 } from "@repo/features/page-outline";
-import { DocumentOutline, motionHeld } from "@repo/ui";
+import { cssCustomProperties, DocumentOutline, motionHeld } from "@repo/ui";
 import { Option, Schema } from "effect";
 import { type RefObject, useCallback, useEffect, useState } from "react";
+import { outlineEdge, scrollbarWidth } from "./outline-edge.js";
 
 const OUTLINE_LABEL = "Outline";
 
@@ -102,10 +103,15 @@ export function PageOutline({
 }: {
   outline: PageOutlineControl;
 }): React.JSX.Element | null {
+  const [scrollbar] = useState(() => scrollbarWidth(document));
+
   if (!outline.hasOutline) return null;
 
   return (
-    <div className="page-outline-gutter relative w-ui-32 flex-none">
+    <div
+      className="page-outline"
+      style={cssCustomProperties({ "--page-outline-edge": outlineEdge(scrollbar) })}
+    >
       <DocumentOutline
         headings={outline.headings}
         current={outline.current}

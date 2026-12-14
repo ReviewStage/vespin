@@ -3,6 +3,7 @@ import { land } from "@repo/ui/landed";
 import { MARKDOWN_CLASS } from "@repo/ui/markdown-class";
 import { NO_OUTLINE_HEADING, outlineCurrentAt } from "@repo/ui/outline-current";
 import { type RefObject, useEffect, useState, useSyncExternalStore } from "react";
+import { outlineEdge } from "./outline-edge.js";
 
 interface OutlineState {
   readonly headings: readonly OutlineHeading[];
@@ -280,7 +281,7 @@ export function DescriptionOutline({
   return (
     <div
       className="description-outline"
-      style={cssCustomProperties({ "--description-outline-edge": `${state.edge}px` })}
+      style={cssCustomProperties({ "--description-outline-edge": outlineEdge(state.edge) })}
     >
       <DocumentOutline
         headings={headings}

@@ -9,6 +9,7 @@ import {
 import { drawnDark, onDrawnThemeChange } from "@repo/ui/appearance";
 import { Schema } from "effect";
 import { type RefObject, useEffect } from "react";
+import { insetBeside, OUTLINE_ROOM } from "./outline-edge.js";
 
 export const PAGE_ROOM = {
   WORDS: "words",
@@ -49,16 +50,18 @@ const isAsk = Schema.is(pageThemeAskSchema);
 function insetIn(
   room: PageRoom,
   drawn: CSSStyleDeclaration,
+  outlined: boolean,
 ): Pick<PageTheme, "inset" | "narrowInset"> {
   if (room === PAGE_ROOM.WORDS) return { inset: "", narrowInset: "" };
+  const beside = outlined ? drawn.getPropertyValue(OUTLINE_ROOM).trim() : "";
 
   return {
-    inset: drawn.getPropertyValue("--ui-page-inset").trim(),
-    narrowInset: drawn.getPropertyValue("--ui-page-inset-narrow").trim(),
+    inset: insetBeside(drawn.getPropertyValue("--ui-page-inset").trim(), beside),
+    narrowInset: insetBeside(drawn.getPropertyValue("--ui-page-inset-narrow").trim(), beside),
   };
 }
 
-function themeNow(room: PageRoom): PageTheme {
+function themeNow(room: PageRoom, outlined: boolean): PageTheme {
   const drawn = getComputedStyle(document.documentElement);
 
   // SAFETY: ROLE_OF is a literal keyed by every PageThemeVariable, and by nothing else.
@@ -72,14 +75,18 @@ function themeNow(room: PageRoom): PageTheme {
   return {
     scheme: drawnDark() ? PAGE_THEME_SCHEME.DARK : PAGE_THEME_SCHEME.LIGHT,
     variables,
-    ...insetIn(room, drawn),
+    ...insetIn(room, drawn, outlined),
   };
 }
 
-export function usePageTheme(frame: RefObject<HTMLIFrameElement | null>, room: PageRoom): void {
+export function usePageTheme(
+  frame: RefObject<HTMLIFrameElement | null>,
+  room: PageRoom,
+  outlined = false,
+): void {
   useEffect(() => {
     const send = () =>
-      frame.current?.contentWindow?.postMessage(pageThemeMessage(themeNow(room)), "*");
+      frame.current?.contentWindow?.postMessage(pageThemeMessage(themeNow(room, outlined)), "*");
 
     const hear = (event: MessageEvent) => {
       const framed = frame.current?.contentWindow;
@@ -97,5 +104,5 @@ export function usePageTheme(frame: RefObject<HTMLIFrameElement | null>, room: P
       window.removeEventListener("message", hear);
       stop();
     };
-  }, [frame, room]);
+  }, [frame, room, outlined]);
 }
