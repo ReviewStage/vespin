@@ -79,7 +79,6 @@ import {
   type MailPick,
   type MailStep,
   mailListed,
-  mailPickAfter,
   mailPicked,
   mailPickOf,
   mailStep,
@@ -379,7 +378,7 @@ function MailPanes({
     current === undefined
       ? undefined
       : () => {
-          setPick(mailPickAfter(remaining, current.key));
+          setPick(MAIL_START);
           finishDeckCard(current, { resolve, marks, acts, onDeck: setDeck });
         };
 

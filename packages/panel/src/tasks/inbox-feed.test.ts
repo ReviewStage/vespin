@@ -473,7 +473,7 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
 
   await open(SENDER.title);
   expect(listed(), "a read thread holding an open ask stays").toEqual([SENDER.title]);
-  expect(read).toEqual([SENDER.id, BUTTON.id, SUBJECT.id]);
+  expect(read).toEqual([BUTTON.id, SUBJECT.id, SENDER.id]);
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
