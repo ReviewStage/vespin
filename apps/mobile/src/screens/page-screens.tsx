@@ -18,7 +18,6 @@ import {
   Screen,
   SealedPage,
   TRY_AGAIN_WORDS,
-  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
@@ -192,7 +191,6 @@ export function PageScreen({
 
   if ("html" in read && read.version !== drawn) setDrawn(read.version);
   const comments = usePageCommenting({ place, pageId, version: drawn, title: named });
-  const rail = useSideRail();
 
   const actions = [
     ...(comments.onCommentPage === undefined
@@ -241,7 +239,7 @@ export function PageScreen({
               )}
             </Stack.Toolbar.Button>
           )}
-          {stackBarMenu({ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions }, rail)}
+          {stackBarMenu({ label: PAGE_WORDS.MORE, symbol: GLYPH.MORE, choices: [], actions })}
         </Stack.Toolbar>
       )}
       {"failed" in read ? (

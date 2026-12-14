@@ -7,7 +7,6 @@ import {
   StackSubtitle,
   useBarScheme,
   useColors,
-  useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
@@ -98,7 +97,6 @@ export function TabStack() {
   const colors = useColors();
   const scheme = useBarScheme();
   const agentBarReads = useAgentRouteBarReads();
-  const rail = useSideRail();
   const sizeClass = useWindowSizeClass();
   const compact = sizeClass === WINDOW_SIZE_CLASS.COMPACT;
   const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
@@ -139,7 +137,7 @@ export function TabStack() {
       })}
     >
       {agentRouteBar(agentBarReads)}
-      {threadRouteBar(rail)}
+      {threadRouteBar()}
     </Stack>
   );
 

@@ -57,7 +57,6 @@ import {
   TRY_AGAIN_WORDS,
   useColors,
   useMinute,
-  useSideRail,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -258,7 +257,6 @@ function PersonPage({
   const onOwnTab = useOnOwnTab();
   const now = useMinute();
   const workspaceId = workspace.id;
-  const rail = useSideRail();
   useLiveFollow(workspaceId, (each) =>
     acts[ACT_KIND.WORKSPACE_MEMBERS_FOLLOW]({ workspaceId: each }),
   );
@@ -442,7 +440,7 @@ function PersonPage({
         }}
       />
       {menu === undefined || (name === undefined && membersRead) ? null : (
-        <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>
+        <Stack.Toolbar placement="right">{stackBarMenu(menu)}</Stack.Toolbar>
       )}
     </>
   );

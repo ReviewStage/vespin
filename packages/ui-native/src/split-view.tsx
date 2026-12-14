@@ -26,7 +26,6 @@ import {
   foregroundStyle,
   frame,
   ignoreSafeArea,
-  labelStyle,
   lineLimit,
   type ModifierConfig,
   menuIndicator,
@@ -277,30 +276,6 @@ export const BarMenuButton = memo(function BarMenuButton({
 
 export function BarMenuItem({ menu }: { readonly menu: BarMenu }) {
   return <BarMenuButton menu={menu} modifiers={BAR_ITEM_MENU} />;
-}
-
-export function StackBarMenu({
-  menu,
-  testId,
-}: {
-  readonly menu: BarMenu;
-  readonly testId?: string | undefined;
-}) {
-  return (
-    <Host matchContents>
-      <BarMenuButton
-        menu={menu}
-        modifiers={[
-          ...BAR_ITEM_MENU,
-          labelStyle("iconOnly"),
-          frame({ width: MARK_SIZE.BAR_FACE, height: MARK_SIZE.BAR_FACE }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-          accessibilityLabel(menu.label),
-          ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
-        ]}
-      />
-    </Host>
-  );
 }
 
 export type StackTitleFace = {

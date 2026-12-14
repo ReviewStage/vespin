@@ -43,7 +43,6 @@ import {
   sectionGlyph,
   sectionGlyphColor,
   TRY_AGAIN_WORDS,
-  useSideRail,
   WORDS_KIND,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -553,7 +552,6 @@ function DmsStackScreen() {
   const [show, setShow] = useState<DmsShow>(DMS_SHOW.ALL);
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
-  const rail = useSideRail();
   const standingCall = useStandingCallCard();
   const title = homeTitle(switcher?.chosen.name);
   const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
@@ -571,7 +569,7 @@ function DmsStackScreen() {
           <Stack.Toolbar.Label>{IOS_PLACE_WORDS.SEARCH}</Stack.Toolbar.Label>
           <Stack.Toolbar.Icon {...glyphIcon(GLYPH.SEARCH)} />
         </Stack.Toolbar.Button>
-        {stackBarMenu(dmsBarMenu(newManager, show, setShow), rail)}
+        {stackBarMenu(dmsBarMenu(newManager, show, setShow))}
       </Stack.Toolbar>
       {standingCall === undefined ? null : (
         <Stack.Toolbar placement="bottom">
