@@ -20,8 +20,10 @@ import {
   lt,
   not,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
@@ -30,6 +32,8 @@ import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
 import { type RunnerLineFile, runnerLine } from "../schemas/runner-line.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
+import { NATIVE_RUNTIMES } from "../storage-vocabulary.js";
+import { agentReachableBy } from "./workspace-store.js";
 
 type RunnerLineEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 
@@ -445,6 +449,144 @@ export function holdingAgentLines<A, E, R>(
     client.withTransaction(
       Effect.andThen(client`select pg_advisory_xact_lock(hashtextextended(${agentId}, 0))`, effect),
     ),
+  );
+}
+
+export const RUNNER_RETIRE_HOLD = {
+  TURN_AT_WORK: "turn at work",
+  LINE_WAITING: "line waiting",
+} as const;
+
+type RunnerRetireHold = (typeof RUNNER_RETIRE_HOLD)[keyof typeof RUNNER_RETIRE_HOLD];
+
+export type RunnerRetirement =
+  | { readonly retired: true; readonly bearer: string | null }
+  | { readonly retired: false; readonly heldBy: RunnerRetireHold };
+
+function agentTurnAtWork(): SQL {
+  const turnOf = eq(turns.conversationId, conversations.id);
+
+  return exists(
+    queryBuilder
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.id, agentTable.conversationId),
+          inArray(conversations.runtime, [...NATIVE_RUNTIMES]),
+          or(
+            not(exists(queryBuilder.select({ id: turns.id }).from(turns).where(turnOf))),
+            exists(
+              queryBuilder
+                .select({ id: turns.id })
+                .from(turns)
+                .where(and(turnOf, inArray(turns.status, [...TURN_OPEN]))),
+            ),
+          ),
+        ),
+      ),
+  );
+}
+
+function agentLineWaiting(userId: string, agentId: string): SQL {
+  return exists(
+    queryBuilder
+      .select({ seq: runnerLine.seq })
+      .from(runnerLine)
+      .where(
+        and(
+          eq(runnerLine.userId, userId),
+          eq(runnerLine.agentId, agentId),
+          isNotNull(runnerLine.lineId),
+          isNull(runnerLine.acceptedAt),
+          awaitsOpenTurn(),
+        ),
+      ),
+  );
+}
+
+const lockRetiringAgent = SqlSchema.void({
+  Request: Schema.Struct({ agentId: Schema.String }),
+  execute: ({ agentId }) =>
+    Database.use((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId))
+        .for("update"),
+    ),
+});
+
+const findRetireHolds = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({
+    reachable: Schema.Boolean,
+    turnAtWork: Schema.Boolean,
+    lineWaiting: Schema.Boolean,
+  }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          reachable: sql<boolean>`${agentReachableBy(userId)}`,
+          turnAtWork: sql<boolean>`${agentTurnAtWork()}`,
+          lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
+        })
+        .from(agentTable)
+        .where(eq(agentTable.id, agentId)),
+    ),
+});
+
+const agentBefore = alias(agentTable, "agent_before");
+
+const clearIdleRunnerToken = SqlSchema.findOneOption({
+  Request: Schema.Struct({ userId: Schema.String, agentId: Schema.String }),
+  Result: Schema.Struct({ bearer: Schema.NullOr(Schema.String) }),
+  execute: ({ userId, agentId }) =>
+    Database.use((db) =>
+      db
+        .update(agentTable)
+        .set({ runnerTokenHash: null })
+        .from(agentBefore)
+        .where(
+          and(
+            eq(agentBefore.id, agentTable.id),
+            eq(agentTable.id, agentId),
+            agentReachableBy(userId),
+            not(agentTurnAtWork()),
+            not(agentLineWaiting(userId, agentId)),
+          ),
+        )
+        .returning({ bearer: agentBefore.runnerTokenHash }),
+    ),
+});
+
+export function retireIdleRunner(
+  userId: string,
+  agentId: string,
+): RunnerLineEffect<RunnerRetirement> {
+  if (!isUuid(agentId)) return Effect.succeed({ retired: true, bearer: null });
+
+  return holdingAgentLines(
+    agentId,
+    Effect.gen(function* () {
+      yield* lockRetiringAgent({ agentId });
+      const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+
+      if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      const holds = yield* findRetireHolds({ userId, agentId });
+
+      if (Option.isNone(holds)) return { retired: true, bearer: null } as const;
+      const { reachable, turnAtWork, lineWaiting } = holds.value;
+
+      if (turnAtWork) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
+
+      if (lineWaiting) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;
+
+      if (reachable) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
+
+      return { retired: true, bearer: null } as const;
+    }),
   );
 }
 
