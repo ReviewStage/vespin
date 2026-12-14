@@ -1,6 +1,7 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { CHAT_PIECE, chatPieces } from "@repo/features/chat-picture-places";
 import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
+import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import {
@@ -23,13 +24,19 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_ATTENTION } from "@repo/host/inbox-rows";
-import { DockedTray, Markdown, PictureSet, type SetPicture } from "@repo/ui-native";
+import {
+  DockedTray,
+  Markdown,
+  type PictureRef,
+  PictureSet,
+  type SetPicture,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
-import { useChosenInbox } from "../inbox/inbox-groups.js";
+import { useInboxGroupsRead } from "../inbox/inbox-groups.js";
 import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
 import { type InboxThreadHeld, useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
@@ -176,6 +183,28 @@ function InboxAskContext({
       : [],
   );
 
+  const pictureSource = (written: string): PictureRef | null | undefined => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    return named === undefined || named.itemId !== item.id
+      ? written
+      : files.sourceOf(named.attachmentId);
+  };
+
+  const pictureSize = (written: string) => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    return named === undefined || named.itemId !== item.id
+      ? undefined
+      : files.pictureSizes.get(named.attachmentId);
+  };
+
+  const retryPicture = (written: string) => {
+    const named = inboxAttachmentOf(inboxPictureDestination(written));
+
+    if (named !== undefined && named.itemId === item.id) files.retry(named.attachmentId);
+  };
+
   return (
     <PicturesProvider
       owner={PICTURE_OWNER.INBOX}
@@ -190,6 +219,9 @@ function InboxAskContext({
             repository={repository}
             onOpenLink={onOpenLink}
             wordPicture={parts.wordPicture}
+            pictureSource={pictureSource}
+            pictureSize={pictureSize}
+            onRetryPicture={retryPicture}
           />
         )}
       </View>
@@ -284,13 +316,15 @@ function PageAskTray({ itemId, pageId }: { readonly itemId: string; readonly pag
 }
 
 export function PageAskDock({
+  workspaceId,
   pageId,
   chosen,
 }: {
+  readonly workspaceId: string | undefined;
   readonly pageId: string;
   readonly chosen?: string | undefined;
 }) {
-  const { groups } = useChosenInbox(INBOX_ATTENTION);
+  const { groups } = useInboxGroupsRead(workspaceId, INBOX_ATTENTION);
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
   const matched = useMemo(() => {

@@ -49,6 +49,19 @@ describe("trayBodyMaxHeight", () => {
     expect(typing).toBeLessThan(resting);
     expect(typing).toBeGreaterThan(0);
   });
+
+  test("keeps a usable body height on short landscape windows when the keyboard is open", () => {
+    const landscapeTyping = trayBodyMaxHeight({
+      windowHeight: 402,
+      keyboardOverlap: 220,
+      safeTop: 0,
+      safeBottom: 21,
+      headHeight: 44,
+    });
+
+    expect(landscapeTyping).toBeGreaterThan(0);
+    expect(landscapeTyping).toBeLessThanOrEqual(402 - 220 - 44);
+  });
 });
 
 describe("trayColumnWidth", () => {

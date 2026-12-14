@@ -245,7 +245,9 @@ export function PageScreen({
       {"failed" in read ? (
         <Screen>{failed}</Screen>
       ) : (
-        <DockedPane dock={<PageAskDock pageId={pageId} chosen={chosenAsk} />}>
+        <DockedPane
+          dock={<PageAskDock workspaceId={workspaceId} pageId={pageId} chosen={chosenAsk} />}
+        >
           <SealedPage
             html={"html" in read ? read.html : undefined}
             title={named}

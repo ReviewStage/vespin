@@ -24,12 +24,12 @@ export function trayBodyMaxHeight({
   const { BODY_MIN, BODY_MAX } = LAYOUT_SIZE.DOCKED_TRAY;
 
   if (keyboardOverlap > 0) {
-    const aboveKeyboard = Math.max(
-      0,
-      windowHeight - keyboardOverlap - safeTop - TOP_CHROME_RESERVE - headHeight,
-    );
+    const clearSpace = Math.max(0, windowHeight - keyboardOverlap - safeTop - headHeight);
+    const aboveKeyboard = Math.max(0, clearSpace - TOP_CHROME_RESERVE);
+    const preferred = Math.round(aboveKeyboard * KEYBOARD_ROOM_SHARE);
+    const floor = Math.min(BODY_MIN, clearSpace);
 
-    return Math.min(BODY_MAX, Math.round(aboveKeyboard * KEYBOARD_ROOM_SHARE));
+    return Math.min(BODY_MAX, Math.max(floor, preferred));
   }
 
   const usable = Math.max(0, windowHeight - safeTop - safeBottom - headHeight);

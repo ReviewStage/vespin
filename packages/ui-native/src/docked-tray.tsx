@@ -309,7 +309,7 @@ export function DockedTray({
                     font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
                     foregroundStyle(colors.TEXT_MUTED),
                     lineLimit(1),
-                    fixedSize(),
+                    frame({ maxWidth: LAYOUT_SIZE.NAME_MAX_WIDTH, alignment: "leading" }),
                   ]}
                 >
                   {place.label}
