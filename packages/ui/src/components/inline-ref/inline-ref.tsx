@@ -8,6 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
   useCallback,
+  useMemo,
   useRef,
 } from "react";
 import { middlePressOf } from "../../middle-press.js";
@@ -295,14 +296,53 @@ function Heard({ words, inWords }: { words: string; inWords: boolean }): React.J
   );
 }
 
-function selectedAcross(event: MouseEvent<HTMLElement>): boolean {
-  if (event.detail === 0) return false;
-  const selection = event.currentTarget.ownerDocument.getSelection();
+const PRIMARY_BUTTON = 0;
 
+function selectedRange(selection: Selection | null): Range | null {
+  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
+
+  return selection.getRangeAt(0).cloneRange();
+}
+
+function sameRange(held: Range | null, range: Range): boolean {
   return (
-    selection !== null &&
-    !selection.isCollapsed &&
-    selection.containsNode(event.currentTarget, true)
+    held !== null &&
+    held.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+    held.compareBoundaryPoints(Range.END_TO_END, range) === 0
+  );
+}
+
+type DragGuard = {
+  onMouseDown: (event: MouseEvent<HTMLElement>) => void;
+  draggedAcross: (event: MouseEvent<HTMLElement>) => boolean;
+};
+
+function useDragGuard(): DragGuard {
+  const held = useRef<Range | null>(null);
+
+  return useMemo(
+    () => ({
+      onMouseDown: (event) => {
+        held.current = selectedRange(event.currentTarget.ownerDocument.getSelection());
+      },
+      draggedAcross: (event) => {
+        const before = held.current;
+        held.current = null;
+
+        if (event.detail === 0 || event.button !== PRIMARY_BUTTON) return false;
+        const selection = event.currentTarget.ownerDocument.getSelection();
+
+        if (selection === null) return false;
+        const range = selectedRange(selection);
+
+        return (
+          range !== null &&
+          selection.containsNode(event.currentTarget, true) &&
+          !sameRange(before, range)
+        );
+      },
+    }),
+    [],
   );
 }
 
@@ -312,6 +352,8 @@ function asideWidth(root: HTMLElement): number {
   for (const child of root.children) {
     if (!(child instanceof HTMLElement) || child.classList.contains(LABEL_CLASS)) continue;
     const style = getComputedStyle(child);
+
+    if (style.display === "none") continue;
     width +=
       child.getBoundingClientRect().width +
       Number.parseFloat(style.marginInlineStart) +
@@ -329,14 +371,33 @@ function useLineAside(
     (root: HTMLElement | null) => {
       own(root);
 
-      if (root === null || !measured || typeof ResizeObserver === "undefined") return undefined;
+      if (root === null) return undefined;
+
+      if (!measured || typeof ResizeObserver === "undefined") {
+        root.style.removeProperty(ASIDE);
+
+        return undefined;
+      }
+
       const measure = () => root.style.setProperty(ASIDE, `${asideWidth(root)}px`);
       const resized = new ResizeObserver(measure);
 
-      for (const child of root.children) resized.observe(child);
-      measure();
+      const observe = () => {
+        resized.disconnect();
 
-      return () => resized.disconnect();
+        for (const child of root.children) resized.observe(child);
+        measure();
+      };
+
+      const changed = new MutationObserver(observe);
+
+      changed.observe(root, { childList: true });
+      observe();
+
+      return () => {
+        changed.disconnect();
+        resized.disconnect();
+      };
     },
     [measured, own],
   );
@@ -413,6 +474,7 @@ function InlineRefRoot({
   const asided = fit === INLINE_REF_FIT.LINE && inWords && (stated || glyphed);
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
   const rootRef = useLineAside(asided, ownRef);
+  const drag = useDragGuard();
   const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
 
@@ -500,7 +562,7 @@ function InlineRefRoot({
     const press = (event: MouseEvent<HTMLAnchorElement>) => {
       event.preventDefault();
 
-      if (!selectedAcross(event)) onPress(event);
+      if (!drag.draggedAcross(event)) onPress(event);
     };
 
     return (
@@ -512,6 +574,7 @@ function InlineRefRoot({
         target="_blank"
         rel="noreferrer"
         aria-label={pressLabel}
+        onMouseDown={drag.onMouseDown}
         onClick={press}
         onAuxClick={middlePressOf(press)}
       >
@@ -530,10 +593,11 @@ function InlineRefRoot({
         {...own}
         {...goneProps}
         aria-label={pressLabel}
+        onMouseDown={drag.onMouseDown}
         onClick={(event) => {
           event.preventDefault();
 
-          if (!selectedAcross(event)) onPress(event);
+          if (!drag.draggedAcross(event)) onPress(event);
         }}
         onKeyDown={keys.onKeyDown}
         onKeyUp={keys.onKeyUp}
@@ -551,8 +615,9 @@ function InlineRefRoot({
       {...own}
       {...goneProps}
       aria-label={pressLabel}
+      onMouseDown={drag.onMouseDown}
       onClick={(event) => {
-        if (!selectedAcross(event)) onPress(event);
+        if (!drag.draggedAcross(event)) onPress(event);
       }}
     >
       {face}

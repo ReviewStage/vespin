@@ -69,6 +69,12 @@ function selectAcross(paragraph: HTMLElement): void {
   document.getSelection()?.addRange(range);
 }
 
+function pressDown(chip: HTMLElement): void {
+  act(() => {
+    chip.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+}
+
 function clickWithPointer(chip: HTMLElement): void {
   act(() => {
     chip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
@@ -82,12 +88,29 @@ test.each([INLINE_REF_NAME.NAME, INLINE_REF_NAME.WHOLE])(
     const paragraph = drawWords(name, onPress);
     const chip = chipOf(paragraph);
 
+    pressDown(chip);
     selectAcross(paragraph);
     clickWithPointer(chip);
 
     expect(onPress).not.toHaveBeenCalled();
 
     document.getSelection()?.removeAllRanges();
+    pressDown(chip);
+    clickWithPointer(chip);
+
+    expect(onPress).toHaveBeenCalled();
+  },
+);
+
+test.each([INLINE_REF_NAME.NAME, INLINE_REF_NAME.WHOLE])(
+  "a %s chip opens on a click inside words selected before it",
+  (name) => {
+    const onPress = vi.fn();
+    const paragraph = drawWords(name, onPress);
+    const chip = chipOf(paragraph);
+
+    selectAcross(paragraph);
+    pressDown(chip);
     clickWithPointer(chip);
 
     expect(onPress).toHaveBeenCalled();
