@@ -44,7 +44,6 @@ import {
   IconButton,
   INSET,
   LAYOUT_ELEMENT,
-  PaneBar,
   type PaneBarMenu,
   type ScrollOverscroll,
   SkeletonRegion,
@@ -154,8 +153,8 @@ import { useSaveText } from "./file-menu.js";
 import { FileTreePane } from "./file-tree-pane.js";
 import {
   barMenuItems,
-  FileViewBar,
   paneToggleAction,
+  TreeRoomProbe,
   type TreeShown,
   TreeToggle,
   usePaneRoom,
@@ -254,6 +253,7 @@ function foldAllAction(list: ChangesList): MenuAction {
     ) : (
       <ChevronsDownUpIcon aria-hidden="true" />
     ),
+    chord: FOLD_CHORD.ALL,
     disabled: list.kept.length === 0,
     onSelect: list.toggleAll,
   };
@@ -1582,18 +1582,11 @@ function changesSkeletonCount(known: number | undefined): number {
   return Math.min(Math.max(known ?? CHANGES_SKELETON.UNKNOWN, 1), CHANGES_SKELETON.MOST);
 }
 
-export function ChangesSkeleton({
-  label,
-  bar,
-}: {
-  label?: string | undefined;
-  bar: boolean;
-}): React.JSX.Element {
+export function ChangesSkeleton({ label }: { label?: string | undefined }): React.JSX.Element {
   const files = <ChangedFilesSkeleton count={CHANGES_SKELETON.UNKNOWN} />;
 
   return (
     <Fill className="file-view">
-      {bar ? <PaneBar /> : null}
       {label === undefined ? (
         files
       ) : (
@@ -1762,8 +1755,9 @@ export function AgentChangesTab({
   const changesMenu = useChangesMenu({ pullRequest, reading });
   const settings = useViewSettingsSheet({ kind: VIEW_SETTINGS_SCOPE.DIFF, roomy });
   const phone = usePhoneRoom();
+  const folded = phone || host === undefined;
   useTabActions(
-    phone &&
+    folded &&
       shown &&
       (reading ||
         (pullRequest?.url !== undefined && shownFileOf(changed.files, list.current) !== undefined))
@@ -1811,9 +1805,12 @@ export function AgentChangesTab({
         list.onKeyDown(event);
       }}
     >
-      {phone ? (
-        settings.sheet
-      ) : host !== undefined ? (
+      {folded ? (
+        <>
+          {settings.sheet}
+          {phone ? null : <TreeRoomProbe toggles={room.toggles} />}
+        </>
+      ) : (
         <>
           {host.tools === null
             ? null
@@ -1826,17 +1823,6 @@ export function AgentChangesTab({
               )}
           {host.end === null ? null : createPortal(<TreeToggle toggles={room.toggles} />, host.end)}
         </>
-      ) : (
-        <FileViewBar
-          menu={
-            <>
-              <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.DIFF, roomy }} />
-              <FoldAllButton list={list} />
-            </>
-          }
-          more={changesMenu}
-          tree={room.toggles}
-        />
       )}
       {notices}
       <Fill flow={FILL_FLOW.ROW} clip className="file-view-body relative" {...room.body}>
@@ -2064,13 +2050,12 @@ export function TurnChangesTab({
   const phone = usePhoneRoom();
   const shownFile = shownFileOf(files, list.current);
   useTabActions(
-    phone && shown && shownFile !== undefined
+    shown && shownFile !== undefined
       ? [[paneToggleAction(room), settings.action, foldAllAction(list)]]
       : undefined,
   );
 
-  if (answer === undefined)
-    return <ChangesSkeleton label={TURN_CHANGES_WORDS.READING} bar={!phone} />;
+  if (answer === undefined) return <ChangesSkeleton label={TURN_CHANGES_WORDS.READING} />;
 
   if ("failure" in answer) {
     if (answer.failure === AGENT_CALL_FAILURE.CHECKOUT_SNAPSHOT_MISSING) {
@@ -2109,19 +2094,8 @@ export function TurnChangesTab({
         list.onKeyDown(event);
       }}
     >
-      {phone ? (
-        settings.sheet
-      ) : (
-        <FileViewBar
-          menu={
-            <>
-              <ViewSettingsButton scope={{ kind: VIEW_SETTINGS_SCOPE.DIFF, roomy }} />
-              <FoldAllButton list={list} />
-            </>
-          }
-          tree={room.toggles}
-        />
-      )}
+      {settings.sheet}
+      {phone ? null : <TreeRoomProbe toggles={room.toggles} />}
       {answer.truncated ? (
         <TabNotice>
           <p>{TURN_CHANGES_WORDS.TRUNCATED}</p>
