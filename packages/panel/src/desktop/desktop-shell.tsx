@@ -1306,6 +1306,7 @@ export function ShellPlaces(): React.JSX.Element {
   const boardOpen = bar.place === ROUTED_PLACE.BOARD;
 
   const panelToggle = descriptionToggle && room !== SHELL_ROOM.NARROW;
+  const panelStrip = panelToggle && tasks.sidePanel.open && !tasks.sidePanel.fullScreen;
 
   const drawerOver = room === SHELL_ROOM.NARROW && sidebar.overlay !== PANE_FLOAT.CLOSED;
   const barShown = mobileBarShown(room, tasks, bar);
@@ -1351,6 +1352,7 @@ export function ShellPlaces(): React.JSX.Element {
       data-sidebar-collapsed={String(placed.collapsed)}
       data-sidebar-overlay={placed.overlay}
       data-panel-toggle={String(panelToggle)}
+      data-panel-strip={panelStrip ? "true" : undefined}
       data-mobile-bar={String(barShown)}
     >
       <ComposerPoolProvider>
@@ -1445,6 +1447,7 @@ export function ShellPlaces(): React.JSX.Element {
                 fullScreenOnly={tasks.sidePanel.fullScreenOnly}
                 toggleAsked={tasks.sidePanel.toggleAsked}
                 onToggle={tasks.sidePanel.onToggle}
+                inStrip={panelStrip}
                 disabled={descriptionToggle && !taskDrawn}
               />
             </div>

@@ -77,7 +77,12 @@
   }
 
   .ui-tab-button {
+    max-width: min(var(--ui-tab-max-width), 60cqi);
     padding: 0 var(--ui-tab-end) 0 var(--ui-tab-start);
+  }
+
+  .ui-tab:only-child > .ui-tab-button {
+    max-width: var(--ui-tab-max-width);
   }
 
   .ui-tab[data-closable="true"][data-selected="false"]:hover .ui-tab-button {

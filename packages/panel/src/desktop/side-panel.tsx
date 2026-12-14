@@ -2271,8 +2271,10 @@ export const SidePanelToggle = memo(function SidePanelToggle({
   fullScreenOnly,
   toggleAsked,
   onToggle,
+  inStrip = false,
   disabled,
 }: Pick<SidePanelControl, "open" | "fullScreenOnly" | "toggleAsked" | "onToggle"> & {
+  inStrip?: boolean;
   disabled: boolean;
 }): React.JSX.Element {
   const closes = open && fullScreenOnly;
@@ -2284,7 +2286,7 @@ export const SidePanelToggle = memo(function SidePanelToggle({
       <div ref={setFullScreenRoom} className="contents" />
       <Tooltip label={label} command={APP_COMMAND.TOGGLE_SIDE_PANEL}>
         <IconButton
-          icon={closes ? <CloseIcon /> : <SidePanelIcon />}
+          icon={closes || (open && inStrip) ? <CloseIcon /> : <SidePanelIcon />}
           label={label}
           aria-expanded={open || toggleAsked}
           disabled={disabled}
