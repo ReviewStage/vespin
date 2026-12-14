@@ -152,6 +152,9 @@ function applyThreadDraft(state: AppStateSnapshot): AppStateSnapshot {
   };
 
   const userId = state.account.id;
+
+  if (userId === undefined) return state;
+
   const current = state[LIVE_READ.COMPOSER_DRAFTS][userId]?.rows ?? [];
   const next = [...current.filter((row) => row.placeKey !== key), draft];
 
