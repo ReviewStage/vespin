@@ -46,6 +46,7 @@ import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
+import type { MadeThing } from "@repo/features/message-made-model";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
 import type { RecordingMark } from "@repo/features/recording-wire";
@@ -90,7 +91,8 @@ import { font } from "./font.js";
 import { useDockRoom } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import {
-  CopyWordsSwiftMenu,
+  type HeldAct,
+  MessageSwiftMenu,
   MessageWords,
   PictureOriginProvider,
   PictureSetProvider,
@@ -106,6 +108,7 @@ import {
 } from "./markdown.js";
 import { AgentTile, Avatar, type Face } from "./marks.js";
 import type { MediaSize } from "./media-frame.js";
+import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import { MESSAGE_SEAT } from "./message-row.js";
 import { PictureSet, type SetPicture } from "./picture-set.js";
 import type { PictureRef } from "./picture-source.js";
@@ -248,8 +251,11 @@ export type ThreadMessage = {
   readonly pending?: boolean | undefined;
   readonly reactions?: readonly ReactionPill[] | undefined;
   readonly edited?: boolean | undefined;
+  readonly link?: string | undefined;
+  readonly more?: readonly HeldAct[] | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly reminded?: MessageReminded | undefined;
+  readonly made?: readonly MadeThing[] | undefined;
 };
 
 type ThreadOlderLine = {
@@ -294,6 +300,7 @@ type ThreadPageProps = {
   readonly onRetryPicture?: ((written: string) => void) | undefined;
   readonly videoAt?: ((written: string) => MarkdownVideo | undefined) | undefined;
   readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
+  readonly workspaceStepOf?: WorkspaceStepOf | undefined;
   readonly now?: number | undefined;
   readonly standing?: string | undefined;
   readonly excerpt?: ReactNode | undefined;
@@ -869,6 +876,7 @@ export function MessageBody({
             look={MARKDOWN_LOOK.CONVERSATION}
             words={message.words}
             quoteLines
+            linkCards
             repository={drawing.repository}
             githubWords={drawing.githubWords}
             onOpenLink={drawing.onOpenLink}
@@ -917,6 +925,7 @@ export type ThreadDrawing = Pick<
   | "onRetryPicture"
   | "videoAt"
   | "linkStanding"
+  | "workspaceStepOf"
   | "now"
 >;
 
@@ -931,6 +940,7 @@ function MessageView({
   onRetryPicture,
   videoAt,
   linkStanding,
+  workspaceStepOf,
   now,
 }: ThreadDrawing & {
   readonly message: ThreadMessage;
@@ -1036,7 +1046,13 @@ function MessageView({
   );
 
   return (
-    <CopyWordsSwiftMenu words={message.words} groups={message.menu}>
+    <MessageSwiftMenu
+      words={message.words}
+      at={message.at}
+      link={message.link}
+      more={message.more}
+      groups={message.menu}
+    >
       <VStack
         alignment="leading"
         spacing={SPACE.S1}
@@ -1117,11 +1133,22 @@ function MessageView({
                   {EDITED_WORDS}
                 </Text>
               ) : null}
+              {message.made === undefined ||
+              message.made.length === 0 ||
+              workspaceStepOf === undefined ? null : (
+                <HostedViews matchContents={{ vertical: true }}>
+                  <MessageMadeChips
+                    made={message.made}
+                    stepOf={workspaceStepOf}
+                    onOpenLink={onOpenLink}
+                  />
+                </HostedViews>
+              )}
             </VStack>
           </HostedRoom>
         </HStack>
       </VStack>
-    </CopyWordsSwiftMenu>
+    </MessageSwiftMenu>
   );
 }
 
@@ -1510,6 +1537,8 @@ export type CatchUpPill = {
 
 type CatchUpCardProps = ThreadDrawing & {
   readonly pill: CatchUpPill;
+  readonly title?: string | undefined;
+  readonly opening?: readonly ThreadEvent[] | undefined;
   readonly messages: readonly ThreadMessage[];
   readonly replies?: ThreadReplies | undefined;
   readonly newFrom?: string | undefined;
@@ -1615,7 +1644,20 @@ function openingHeld(
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
-  const { pill, messages, replies, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
+  const {
+    pill,
+    title,
+    opening: openingEvents,
+    messages,
+    replies,
+    newFrom,
+    older,
+    asking,
+    at,
+    onAt,
+    foot,
+    ...drawing
+  } = props;
 
   const reduceMotion = useReduceMotion();
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
@@ -1686,11 +1728,16 @@ export function CatchUpCard(props: CatchUpCardProps) {
             alignment="leading"
             spacing={PAGE_GAP}
             modifiers={[
+              padding({ top: SPACE.S2 }),
               scrollTargetLayout(),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
               ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
             ]}
           >
+            {title === undefined ? null : <ThreadHead title={title} />}
+            {(openingEvents ?? []).map((event) => (
+              <EventLine key={event.key} event={event} now={drawing.now} />
+            ))}
             <ThreadRunViews
               runs={shown}
               drawing={drawing}

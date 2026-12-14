@@ -177,6 +177,7 @@ import {
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
+import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
 import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
@@ -732,6 +733,8 @@ export function useThreadDrawn(
 
   const workspaces = useQuery({ ...appStateQuery, select: selectWorkspaces }).data ?? [];
   const workspaceStep = linkWorkspaceStep(workspaceId, workspaces);
+  const workspaceStepOf = useWorkspaceStepOf();
+  const chatMade = useMessagesMade("agent" in holder ? holder.agent.id : undefined);
 
   const openThreadOnWeb = useOpenThreadOnWeb(workspaceId);
   const openOnWeb = () => openThreadOnWeb({ taskId: task?.id, itemId: item.id });
@@ -798,12 +801,27 @@ export function useThreadDrawn(
 
   const persisted = new Set(itemThread.map((message) => message.id));
 
-  const marksOf = (id: string): Pick<ThreadMessage, "menu" | "reminded" | "reactions"> => {
+  const threadLink = linkOf(
+    { kind: LINK_DESTINATION.INBOX_ITEM, taskId: task?.id, itemId: item.id },
+    workspaceStep,
+  );
+
+  const openAskMessageId =
+    item.status === INBOX_STATUS.OPEN ? openAskOf(itemThread)?.message.id : undefined;
+
+  const marksOf = (
+    id: string,
+  ): Pick<ThreadMessage, "link" | "more" | "menu" | "reminded" | "reactions"> => {
     if (!persisted.has(id)) return {};
     const subject = { kind: LATER_SUBJECT.MESSAGE, itemId: item.id, messageId: id };
     const offered = reacting.offersOf(id);
 
     return {
+      link: threadLink,
+      more:
+        id === openAskMessageId
+          ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
+          : undefined,
       menu: [
         ...offered.groups,
         ...(extra?.messageMenu ?? []),
@@ -873,6 +891,7 @@ export function useThreadDrawn(
       },
       ...messageFiles(message, threadFiles, openOnWeb),
       ...marksOf(message.id),
+      made: chatMade.own.get(message.id) ?? (index === 0 ? chatMade.own.get(item.id) : undefined),
     };
   });
 
@@ -967,6 +986,7 @@ export function useThreadDrawn(
       onRetryPicture: retryPicture,
       videoAt,
       linkStanding,
+      workspaceStepOf,
     },
     asking,
     otherAsk,

@@ -614,20 +614,39 @@ export function CopyWordsMenu({
   );
 }
 
-export function CopyWordsSwiftMenu({
+export function MessageSwiftMenu({
   words,
-  groups,
+  at,
+  link,
+  more = [],
+  groups = [],
   children,
 }: {
   readonly words: string;
+  readonly at?: number | undefined;
+  readonly link?: string | undefined;
+  readonly more?: readonly HeldAct[] | undefined;
   readonly groups?: readonly LongPressGroup[] | undefined;
   readonly children: ReactElement;
 }) {
+  const [selecting, setSelecting] = useState(false);
+  const acts = useMessageActs(words, link, more, () => setSelecting(true));
+  const ground = useMessageGround();
+
+  if (selecting) {
+    return (
+      <Selecting words={words} onDone={() => setSelecting(false)}>
+        {children}
+      </Selecting>
+    );
+  }
+
   return (
     <HeldSwiftMenu
-      acts={useMessageActs(words, undefined, [], undefined)}
+      acts={acts}
       groups={groups}
-      ground={useMessageGround()}
+      title={at === undefined ? undefined : dayAndTimeText(at)}
+      ground={ground}
     >
       {children}
     </HeldSwiftMenu>

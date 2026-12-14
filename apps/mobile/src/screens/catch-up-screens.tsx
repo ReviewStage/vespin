@@ -381,6 +381,8 @@ function DeckThreadCard({
         <CatchUpFace>
           <CatchUpCard
             pill={{ writer, names, menu: pillMenu }}
+            title={thread.title}
+            opening={thread.opening}
             messages={thread.messages}
             replies={
               thread.replies === undefined ? undefined : { ...thread.replies, onPress: openThread }
