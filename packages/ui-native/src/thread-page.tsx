@@ -1592,7 +1592,7 @@ function CatchUpCardHead({
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const sideInset = onSend === undefined ? SPACE.S4 : PRESS_SIZE;
+  const sideInset = onSend === undefined ? SPACE.S4 : SPACE.S12;
 
   return (
     <VStack spacing={0}>
@@ -1618,7 +1618,7 @@ function CatchUpCardHead({
               modifiers={[
                 buttonStyle("glassProminent"),
                 SwiftModifiers.buttonBorderShape("circle"),
-                SwiftModifiers.controlSize("regular"),
+                SwiftModifiers.controlSize("large"),
                 SwiftModifiers.tint(colors.ACCENT),
                 foregroundStyle(colors.ON_ACCENT),
                 accessibilityLabel(sendLabel ?? "Send"),
@@ -1626,8 +1626,11 @@ function CatchUpCardHead({
               ]}
             >
               <Image
-                {...glyphImage(GLYPH.CHECK)}
-                modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" })]}
+                {...glyphImage(GLYPH.CONFIRM)}
+                modifiers={[
+                  font({ textStyle: TYPE_ROLE.SCREEN_TITLE, weight: "semibold" }),
+                  SwiftModifiers.imageScale("large"),
+                ]}
               />
             </Button>
           </HStack>
