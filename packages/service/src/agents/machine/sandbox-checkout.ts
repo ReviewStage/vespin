@@ -1,6 +1,6 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
-import { Effect, Option, type Tracer } from "effect";
+import { Duration, Effect, Option, type Tracer } from "effect";
 import { agentUserCommand } from "../agent-user-command.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
@@ -38,10 +38,12 @@ const TO_AGENT = [
 
 export const WORKSPACE_TO_AGENT: CommandAsk = asRoot(TO_AGENT);
 
-export const HOST_NAMED_WORKSPACE_TO_AGENT: CommandAsk = asRoot([
-  HOST_NAME_RESOLVED_FIRST,
-  ...TO_AGENT,
-]);
+const HOST_NAMED_HANDOVER_BOUND = Duration.seconds(65);
+
+export const HOST_NAMED_WORKSPACE_TO_AGENT: CommandAsk = {
+  ...asRoot([HOST_NAME_RESOLVED_FIRST, ...TO_AGENT]),
+  within: HOST_NAMED_HANDOVER_BOUND,
+};
 
 export const WORKSPACE_OPENED_TO_AGENT: CommandAsk = asRoot([
   "set -e",
