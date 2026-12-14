@@ -45,7 +45,6 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
-import { expect } from "vitest";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { agentUserAsk } from "../testing/agent-user-command.js";
 import {
