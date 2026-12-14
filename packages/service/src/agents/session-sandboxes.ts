@@ -465,15 +465,6 @@ const tombstoneEmptied = (api: SandboxService, tombstone: SandboxReleaseTombston
     yield* dropSandboxReleaseTombstone(tombstone.id);
   });
 
-const tombstoneEmptiedUnheld = (api: SandboxService, tombstone: SandboxReleaseTombstone) =>
-  tombstone.sessionId === null
-    ? Effect.as(tombstoneEmptied(api, tombstone), true)
-    : withSessionClaim(
-        tombstone.sessionId,
-        Effect.as(tombstoneEmptied(api, tombstone), true),
-        Duration.zero,
-      ).pipe(Effect.catchTag("SessionClaimBusy", () => Effect.succeed(false)));
-
 const tombstoneDeferred = (tombstone: SandboxReleaseTombstone, now: number, kind: string) =>
   Effect.andThen(
     Effect.logWarning(`a deleted agent's sandbox was not released and will come again: ${kind}`),
@@ -492,13 +483,74 @@ const tombstoneReleased = (
     registry,
     tombstone.provider,
     (api) =>
-      tombstoneEmptiedUnheld(api, tombstone).pipe(Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT)),
+      Effect.as(tombstoneEmptied(api, tombstone), true).pipe(
+        Effect.timeout(SANDBOX_RELEASE.DELETE_TIMEOUT),
+      ),
     false,
   ).pipe(
     Effect.catch((failure) =>
       Effect.as(tombstoneDeferred(tombstone, now, failureKind(failure)), false),
     ),
   );
+
+interface TombstoneBatch {
+  readonly sessionId: string | null;
+  readonly tombstones: readonly SandboxReleaseTombstone[];
+}
+
+const tombstoneBatches = (due: readonly SandboxReleaseTombstone[]): readonly TombstoneBatch[] => {
+  const bySession = new Map<string, SandboxReleaseTombstone[]>();
+  const batches: TombstoneBatch[] = [];
+
+  for (const tombstone of due) {
+    if (tombstone.sessionId === null) {
+      batches.push({ sessionId: null, tombstones: [tombstone] });
+      continue;
+    }
+
+    const held = bySession.get(tombstone.sessionId);
+
+    if (held !== undefined) {
+      held.push(tombstone);
+      continue;
+    }
+
+    const tombstones = [tombstone];
+    bySession.set(tombstone.sessionId, tombstones);
+    batches.push({ sessionId: tombstone.sessionId, tombstones });
+  }
+
+  return batches;
+};
+
+const batchReleased = (
+  registry: SandboxRegistryService,
+  batch: TombstoneBatch,
+  now: number,
+  released: Ref.Ref<number>,
+) => {
+  const drained = Effect.forEach(
+    batch.tombstones,
+    (tombstone) =>
+      Effect.flatMap(tombstoneReleased(registry, tombstone, now), (done) =>
+        done ? Ref.update(released, (count) => count + 1) : Effect.void,
+      ),
+    { discard: true },
+  );
+
+  return batch.sessionId === null
+    ? drained
+    : withSessionClaim(batch.sessionId, drained, Duration.zero).pipe(
+        Effect.catchTag("SessionClaimBusy", () => Effect.void),
+        Effect.catch((failure) =>
+          Effect.forEach(
+            batch.tombstones,
+            (tombstone) => tombstoneDeferred(tombstone, now, failureKind(failure)),
+            { discard: true },
+          ).pipe(Effect.ignore),
+        ),
+      );
+};
 
 export const releaseDeletedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseDeletedSandboxes")(
   function* (now: number): Effect.fn.Return<number, unknown, DatabaseServices | SandboxRegistry> {
@@ -513,11 +565,8 @@ export const releaseDeletedSandboxes = /* @__PURE__ */ Effect.fn("web/releaseDel
     const released = yield* Ref.make(0);
 
     const all = Effect.forEach(
-      due,
-      (tombstone) =>
-        Effect.flatMap(tombstoneReleased(registry, tombstone, now), (done) =>
-          done ? Ref.update(released, (count) => count + 1) : Effect.void,
-        ),
+      tombstoneBatches(due),
+      (batch) => batchReleased(registry, batch, now, released),
       { concurrency: SANDBOX_RELEASE.DELETED_CONCURRENCY, discard: true },
     );
 
