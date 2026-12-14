@@ -14,7 +14,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   CircleAlert,
   CircleArrowUp,
   CircleCheck,
@@ -290,8 +289,6 @@ export const PlusIcon = lucideGlyph(Plus, "icon-button-glyph");
 export const MemoryIcon = lucideGlyph(Lightbulb, "icon-button-glyph");
 
 export const ChevronDownIcon = lucideGlyph(ChevronDown, "settings-chevron");
-
-export const DockChevronIcon = lucideGlyph(ChevronUp, "settings-chevron ui-docked-tray-chevron");
 
 export const FoldChevronIcon = lucideGlyph(ChevronRight, "ui-disclosure-chevron");
 

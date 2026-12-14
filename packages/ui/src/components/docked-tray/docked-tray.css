@@ -3,8 +3,4 @@
     max-height: min(60%, calc(var(--ui-space-96) * 5));
     background: var(--ui-color-ground);
   }
-
-  .ui-docked-tray[data-open] .ui-docked-tray-chevron {
-    transform: rotate(180deg);
-  }
 }

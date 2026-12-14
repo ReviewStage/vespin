@@ -403,6 +403,17 @@
   border-radius: 0 0 var(--sheet-radius, 0) var(--sheet-radius, 0);
 }
 
+:where(:root):not([data-ui-room="narrow"]) .page-view > .ui-docked-tray {
+  overflow: clip;
+  border-end-start-radius: var(--sheet-radius, 0);
+  border-end-end-radius: var(--frame-radius, var(--sheet-radius, 0));
+}
+
+.page-view > .page-view-row:not(:last-child) > .page-view-room {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
 .cloud-browser-view > .ui-reveal {
   padding: var(--ui-block-gap) var(--column-inset);
 }

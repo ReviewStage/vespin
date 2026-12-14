@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { useId } from "react";
-import { DockChevronIcon } from "../../icons/lucide-glyphs.js";
 import { STATUS_TONE } from "../../status-tone.js";
-import { BUTTON_SIZE, BUTTON_VARIANT, Button } from "../button/button.js";
+import { BUTTON_SIZE, IconButton } from "../button/button.js";
+import { DisclosureChevron } from "../disclosure/disclosure.js";
 import { INLINE_REF_LOOK, InlineRef } from "../inline-ref/inline-ref.js";
 import { INLINE_REF_FIT } from "../inline-ref/inline-ref-fit.js";
 import { MetaReason } from "../meta-reason/meta-reason.js";
 import { OneLine } from "../one-line/one-line.js";
+import { Tooltip } from "../tooltip/hint.js";
 
 export interface DockedTrayWords {
   readonly reason: string;
@@ -65,16 +66,16 @@ export function DockedTray({
           </OneLine>
           <MetaReason reason={{ words: words.reason, tone: STATUS_TONE.ATTENTION }} />
         </span>
-        <Button
-          variant={BUTTON_VARIANT.QUIET}
-          size={BUTTON_SIZE.COMPACT}
-          trailing={<DockChevronIcon aria-hidden="true" />}
-          aria-expanded={open}
-          aria-controls={body}
-          onClick={() => onOpenChange(!open)}
-        >
-          {open ? words.close : words.open}
-        </Button>
+        <Tooltip label={open ? words.close : words.open}>
+          <IconButton
+            icon={<DisclosureChevron open={open} />}
+            label={open ? words.close : words.open}
+            size={BUTTON_SIZE.COMPACT}
+            aria-expanded={open}
+            aria-controls={body}
+            onClick={() => onOpenChange(!open)}
+          />
+        </Tooltip>
       </div>
       <div
         id={body}

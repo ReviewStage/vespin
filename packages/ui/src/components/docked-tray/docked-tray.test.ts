@@ -45,23 +45,23 @@ test("starts as one quiet line, opens into the tray on Decide, and folds back on
   roots.push(root);
   act(() => root.render(createElement(Held)));
 
-  const press = () => container.querySelector("button");
+  const press = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
 
   expect(container.textContent).toContain("Asked you");
   expect(container.textContent).toContain(QUESTION);
   expect(container.textContent).toContain("Release manager");
   expect(container.textContent).not.toContain(TRAY_WORDS);
-  expect(press()?.textContent).toContain("Decide");
+  expect(press()?.getAttribute("aria-label")).toBe("Decide");
   expect(press()?.getAttribute("aria-expanded")).toBe("false");
 
   act(() => press()?.click());
 
   expect(container.textContent).toContain(TRAY_WORDS);
-  expect(press()?.textContent).toContain("Hide");
+  expect(press()?.getAttribute("aria-label")).toBe("Hide");
   expect(press()?.getAttribute("aria-expanded")).toBe("true");
 
   act(() => press()?.click());
 
   expect(container.textContent).not.toContain(TRAY_WORDS);
-  expect(press()?.textContent).toContain("Decide");
+  expect(press()?.getAttribute("aria-label")).toBe("Decide");
 });
