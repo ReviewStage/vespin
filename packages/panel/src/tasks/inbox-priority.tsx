@@ -186,7 +186,6 @@ interface ShownSection {
 
 interface Placing {
   readonly take: (rows: readonly InboxRow[], handled: boolean) => readonly PriorityEntry[];
-  readonly hold: (rows: readonly InboxRow[]) => void;
 }
 
 function entriesPlacing(
@@ -209,15 +208,7 @@ function entriesPlacing(
       return [entry];
     });
 
-  const hold = (rows: readonly InboxRow[]) => {
-    for (const row of rows) {
-      const key = entryOf.get(row.id)?.key;
-
-      if (key !== undefined) placed.add(key);
-    }
-  };
-
-  return { take, hold };
+  return { take };
 }
 
 function entryCard(
@@ -247,8 +238,6 @@ function shownSections(
         .take(card.rows, card.handled)
         .map((entry) => entryCard(entry, card.handled, reason));
     }
-
-    placing.hold(card.rows);
 
     return [
       {

@@ -365,10 +365,8 @@ test("an answered Priority card folds where it stood and the Handled tab lists i
   expect(page.querySelector('[aria-label="Show thread"]')).not.toBeNull();
 });
 
-function cardsHolding(page: HTMLElement, words: string): readonly HTMLElement[] {
-  return [...page.querySelectorAll<HTMLElement>("[data-row-key]")].filter((card) =>
-    card.textContent?.includes(words),
-  );
+function timesDrawn(page: HTMLElement, words: string): number {
+  return (page.textContent ?? "").split(words).length - 1;
 }
 
 test("a Manager's ask in Priority draws its whole thread once, root and replies, under the ranked reason", async () => {
@@ -387,13 +385,10 @@ test("a Manager's ask in Priority draws its whole thread once, root and replies,
 
   await rerender(asks);
 
-  const cards = cardsHolding(page, MANAGER_THREAD.root.text);
-  expect(cards).toHaveLength(1);
-
-  const [card] = cards;
-  expect(card?.textContent).toContain("Should I cut 0.25.0 now?");
-  expect(card?.textContent).toContain("And should the changelog lead with invites?");
-  expect(card?.textContent).toContain("Unblocks today's release");
+  expect(timesDrawn(page, MANAGER_THREAD.root.text)).toBe(1);
+  expect(timesDrawn(page, "Should I cut 0.25.0 now?")).toBe(1);
+  expect(timesDrawn(page, "And should the changelog lead with invites?")).toBe(1);
+  expect(timesDrawn(page, "Unblocks today's release")).toBe(1);
   expect(page.textContent).not.toContain("Shapes the changelog");
 });
 
@@ -422,12 +417,13 @@ test("the Recent and Handled tabs draw a Manager's thread once though two of its
   };
 
   await pick("Recent");
-  expect(cardsHolding(page, MANAGER_THREAD.root.text)).toHaveLength(1);
+  expect(timesDrawn(page, MANAGER_THREAD.root.text)).toBe(1);
 
   await rerender(
     asks.map((each) => ({ ...each, status: INBOX_STATUS.ANSWERED, settledAt: rankedAt + 1 })),
   );
 
   await pick("Handled");
-  expect(cardsHolding(page, MANAGER_TITLE)).toHaveLength(1);
+  expect(timesDrawn(page, "Cut the release?")).toBe(1);
+  expect(page.textContent).not.toContain("Lead with invites?");
 });
