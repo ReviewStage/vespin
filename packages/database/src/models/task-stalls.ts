@@ -1,8 +1,9 @@
 import { AGENT_KIND, MANAGER_ROLE } from "@repo/features/agent-wire";
-import { INBOX_STATUS } from "@repo/features/inbox-wire";
+import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { EXPERIMENT } from "@repo/settings";
 import { MESSAGE_ROLE, TURN_OPEN } from "@repo/wire";
+import { sentLineId } from "@repo/wire/host-ids";
 import {
   and,
   eq,
@@ -24,6 +25,7 @@ import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from
 import { agentTable } from "../schemas/agent.js";
 import { agentWakeupTable } from "../schemas/agent-wakeup.js";
 import { inboxItem } from "../schemas/inbox.js";
+import { inboxMessage } from "../schemas/inbox-message.js";
 import { conversations, messages, turns } from "../schemas/storage.js";
 import { task } from "../schemas/task.js";
 import { taskStall } from "../schemas/task-stall.js";
@@ -37,7 +39,21 @@ type TaskStallEffect<A> = Effect.Effect<A, StoreFailure, DatabaseServices>;
 export const QUIET_TASK_WINDOW = {
   QUIET_FOR: Duration.minutes(30),
   UNANSWERED_FOR: Duration.hours(4),
+  BACKOFF: 4,
+  QUIET_AT_MOST: Duration.hours(24),
 } as const;
+
+const QUIET_FOR_MS = Duration.toMillis(QUIET_TASK_WINDOW.QUIET_FOR);
+
+const QUIET_AT_MOST_MS = Duration.toMillis(QUIET_TASK_WINDOW.QUIET_AT_MOST);
+
+export function quietTaskWindow(nudges: number): number {
+  return Math.min(QUIET_FOR_MS * QUIET_TASK_WINDOW.BACKOFF ** nudges, QUIET_AT_MOST_MS);
+}
+
+export function quietTaskNudgeKey(taskId: string, at: Date): string {
+  return `quiet-task-nudge:${taskId}:${at.getTime()}`;
+}
 
 export const QUIET_TASK_SUBJECT = {
   TASK: "task",
@@ -54,6 +70,7 @@ export interface QuietTask {
   readonly ownerUserId: string;
   readonly ownerIsManager: boolean;
   readonly nudgedBefore: Date | null;
+  readonly nudges: number;
   readonly quietSince: Date;
 }
 
@@ -71,6 +88,14 @@ const taskAgent = alias(agentTable, "task_agent");
 const owner = alias(agentTable, "stall_owner");
 const manager = alias(agentTable, "stall_manager");
 const chief = alias(agentTable, "stall_chief");
+const managerAsk = alias(inboxItem, "manager_ask");
+const managerAskLine = alias(inboxMessage, "manager_ask_line");
+const managerAskTurnLine = alias(messages, "manager_ask_turn_line");
+const managerAskTurnSender = alias(agentTable, "manager_ask_turn_sender");
+const nudgedOwner = alias(agentTable, "nudged_owner");
+const nudgeLine = alias(messages, "nudge_line");
+const nudgeReply = alias(inboxMessage, "nudge_reply");
+const nudgeTurn = alias(turns, "nudge_turn");
 
 const OF_TASK_AGENTS = sql`${turns.conversationId} in (select ${taskAgent.conversationId} from ${agentTable} ${sql.identifier("task_agent")} where ${taskAgent.taskId} = ${task.id})`;
 
@@ -94,6 +119,59 @@ const OPEN_ASK = queryBuilder
     ),
   );
 
+const MANAGER_ASK_ON_TASK = queryBuilder
+  .select({ id: managerAsk.id })
+  .from(managerAsk)
+  .innerJoin(managerAskLine, eq(managerAskLine.id, managerAsk.openAskMessageId))
+  .innerJoin(managerAskTurnLine, eq(managerAskTurnLine.turnId, managerAskLine.turnId))
+  .leftJoin(managerAskTurnSender, eq(managerAskTurnSender.id, managerAskTurnLine.senderAgentId))
+  .where(
+    and(
+      eq(managerAsk.organizationId, task.organizationId),
+      isNull(managerAsk.taskId),
+      eq(managerAsk.status, INBOX_STATUS.OPEN),
+      lte(managerAskTurnLine.placedAt, managerAskLine.createdAt),
+      or(
+        eq(managerAskTurnSender.taskId, task.id),
+        eq(managerAskTurnLine.clientId, taskStall.nudgeLineId),
+      ),
+    ),
+  );
+
+const managerAnsweredNudge = (settled: boolean) =>
+  queryBuilder
+    .select({ id: nudgeReply.id })
+    .from(nudgedOwner)
+    .innerJoin(
+      nudgeLine,
+      and(
+        eq(nudgeLine.conversationId, nudgedOwner.conversationId),
+        eq(nudgeLine.clientId, taskStall.nudgeLineId),
+      ),
+    )
+    .innerJoin(
+      nudgeReply,
+      and(
+        eq(nudgeReply.turnId, nudgeLine.turnId),
+        eq(nudgeReply.agentId, nudgedOwner.id),
+        eq(nudgeReply.author, INBOX_MESSAGE_AUTHOR.AGENT),
+        gt(nudgeReply.createdAt, nudgeLine.placedAt),
+      ),
+    )
+    .innerJoin(nudgeTurn, eq(nudgeTurn.id, nudgeLine.turnId))
+    .where(
+      and(
+        eq(nudgedOwner.id, taskStall.nudgedAgentId),
+        eq(nudgedOwner.kind, AGENT_KIND.MANAGER),
+        eq(nudgedOwner.organizationId, task.organizationId),
+        settled ? not(inArray(nudgeTurn.status, [...TURN_OPEN])) : undefined,
+      ),
+    );
+
+const MANAGER_ANSWERED_NUDGE = managerAnsweredNudge(false);
+
+const MANAGER_ANSWERED_NUDGE_SETTLED = managerAnsweredNudge(true);
+
 const BOOKED_WAKEUP = queryBuilder
   .select({ id: agentWakeupTable.id })
   .from(agentWakeupTable)
@@ -110,6 +188,7 @@ const NOTHING_WAITED_ON = and(
   eq(task.status, TASK_STATUS.IN_PROGRESS),
   not(exists(TURN_RUNNING)),
   not(exists(OPEN_ASK)),
+  not(exists(MANAGER_ASK_ON_TASK)),
   not(exists(BOOKED_WAKEUP)),
 );
 
@@ -126,8 +205,12 @@ const QuietRowSchema = Schema.Struct({
   ownerUserId: Schema.String,
   ownerKind: Schema.String,
   nudgedBefore: Schema.NullOr(InstantColumnSchema),
+  nudges: Schema.Number,
   quietSince: InstantColumnSchema,
 });
+
+const QUIET_WINDOW_OF = (nudges: SQL) =>
+  sql`(least(${sql.raw(String(QUIET_FOR_MS))} * power(${sql.raw(String(QUIET_TASK_WINDOW.BACKOFF))}, ${nudges}), ${sql.raw(String(QUIET_AT_MOST_MS))}) * interval '1 millisecond')`;
 
 const ofTask = (taskId: string | null): SQL | undefined =>
   taskId === null ? undefined : eq(task.id, taskId);
@@ -138,11 +221,11 @@ const before = (at: SQL, bound: Date | null): SQL | undefined =>
 const findQuiet = SqlSchema.findAll({
   Request: Schema.Struct({
     taskId: Schema.NullOr(Schema.String),
-    quietBefore: Schema.NullOr(Schema.Date),
+    dueBy: Schema.NullOr(Schema.Date),
     limit: Schema.Number,
   }),
   Result: QuietRowSchema,
-  execute: ({ taskId, quietBefore, limit }) =>
+  execute: ({ taskId, dueBy, limit }) =>
     Database.use((db) => {
       const quiet = db
         .select({
@@ -152,6 +235,7 @@ const findQuiet = SqlSchema.findAll({
           lastEnded: LAST_TURN_ENDED.as("quiet_last_ended"),
           switchedOnAt: sql<Date>`${workspaceExperiment.changedAt}`.as("quiet_switched_on_at"),
           nudgedBefore: sql<Date | null>`${taskStall.nudgedAt}`.as("quiet_nudged_before"),
+          nudges: sql<number>`coalesce(${taskStall.nudges}, 0)`.as("quiet_nudges"),
         })
         .from(task)
         .innerJoin(workspaceExperiment, NUDGE_SWITCHED_ON)
@@ -160,10 +244,16 @@ const findQuiet = SqlSchema.findAll({
           and(
             ofTask(taskId),
             NOTHING_WAITED_ON,
-            or(isNull(taskStall.taskId), not(NO_LINE_SINCE_NUDGE)),
+            or(
+              isNull(taskStall.taskId),
+              not(NO_LINE_SINCE_NUDGE),
+              exists(MANAGER_ANSWERED_NUDGE_SETTLED),
+            ),
           ),
         )
         .as("quiet");
+
+      const since = sql`greatest(${quiet.lastEnded}, ${quiet.nudgedBefore})`;
 
       return db
         .select({
@@ -175,17 +265,18 @@ const findQuiet = SqlSchema.findAll({
           nudgedBefore: sql<Date | null>`${quiet.nudgedBefore}`
             .mapWith(taskStall.nudgedAt)
             .as("nudged_before"),
-          quietSince: sql<Date>`${quiet.lastEnded}`.mapWith(taskStall.nudgedAt).as("quiet_since"),
+          nudges: sql<number>`${quiet.nudges}`.mapWith(Number).as("nudges"),
+          quietSince: sql<Date>`${since}`.mapWith(taskStall.nudgedAt).as("quiet_since"),
         })
         .from(quiet)
         .innerJoin(owner, eq(owner.id, quiet.ownerId))
         .where(
           and(
-            before(sql`${quiet.lastEnded}`, quietBefore),
+            before(sql`${since} + ${QUIET_WINDOW_OF(sql`${quiet.nudges}`)}`, dueBy),
             gt(quiet.lastEnded, quiet.switchedOnAt),
           ),
         )
-        .orderBy(quiet.lastEnded)
+        .orderBy(sql`${since} + ${QUIET_WINDOW_OF(sql`${quiet.nudges}`)}`)
         .limit(limit);
     }),
 });
@@ -232,6 +323,7 @@ const findUnanswered = SqlSchema.findAll({
             ofTask(taskId),
             NOTHING_WAITED_ON,
             NO_LINE_SINCE_NUDGE,
+            not(exists(MANAGER_ANSWERED_NUDGE)),
             nudgedBefore === null ? undefined : lte(taskStall.nudgedAt, nudgedBefore),
             gt(taskStall.nudgedAt, workspaceExperiment.changedAt),
             isNull(taskStall.escalatedAt),
@@ -312,18 +404,26 @@ const claimNudge = SqlSchema.findAll({
     nudgedBefore: Schema.NullOr(Schema.Date),
   }),
   Result: ClaimedSchema,
-  execute: ({ taskId, agentId, at, nudgedBefore }) =>
-    Database.use((db) =>
+  execute: ({ taskId, agentId, at, nudgedBefore }) => {
+    const nudged = {
+      nudgedAt: at,
+      nudgedAgentId: agentId,
+      nudgeLineId: sentLineId(quietTaskNudgeKey(taskId, at)),
+      escalatedAt: null,
+    };
+
+    return Database.use((db) =>
       db
         .insert(taskStall)
-        .values({ taskId, nudgedAt: at, nudgedAgentId: agentId, escalatedAt: null })
+        .values({ taskId, ...nudged, nudges: 1 })
         .onConflictDoUpdate({
           target: taskStall.taskId,
-          set: { nudgedAt: at, nudgedAgentId: agentId, escalatedAt: null },
+          set: { ...nudged, nudges: sql`${taskStall.nudges} + 1` },
           setWhere: nudgedBefore === null ? sql`false` : eq(taskStall.nudgedAt, nudgedBefore),
         })
         .returning({ taskId: taskStall.taskId }),
-    ),
+    );
+  },
 });
 
 const claimEscalation = SqlSchema.findAll({
@@ -352,15 +452,12 @@ function quietOf(rows: readonly (typeof QuietRowSchema.Type)[]): readonly QuietT
   }));
 }
 
-export function quietTasks(
-  quietBefore: Date,
-  limit: number,
-): TaskStallEffect<readonly QuietTask[]> {
-  return Effect.map(findQuiet({ taskId: null, quietBefore, limit }), quietOf);
+export function quietTasks(dueBy: Date, limit: number): TaskStallEffect<readonly QuietTask[]> {
+  return Effect.map(findQuiet({ taskId: null, dueBy, limit }), quietOf);
 }
 
 export function quietTaskOf(taskId: string): TaskStallEffect<Option.Option<QuietTask>> {
-  return Effect.map(findQuiet({ taskId, quietBefore: null, limit: 1 }), (rows) =>
+  return Effect.map(findQuiet({ taskId, dueBy: null, limit: 1 }), (rows) =>
     Option.fromNullishOr(quietOf(rows)[0]),
   );
 }
@@ -380,8 +477,8 @@ export function unansweredStallOf(taskId: string): TaskStallEffect<Option.Option
   );
 }
 
-export function quietTaskNudgeDue(quiet: Pick<QuietTask, "quietSince">): number {
-  return quiet.quietSince.getTime() + Duration.toMillis(QUIET_TASK_WINDOW.QUIET_FOR);
+export function quietTaskNudgeDue(quiet: Pick<QuietTask, "quietSince" | "nudges">): number {
+  return quiet.quietSince.getTime() + quietTaskWindow(quiet.nudges);
 }
 
 export function quietTaskEscalationDue(
@@ -389,7 +486,7 @@ export function quietTaskEscalationDue(
 ): number {
   return Math.max(
     stall.nudgedAt.getTime() + Duration.toMillis(QUIET_TASK_WINDOW.UNANSWERED_FOR),
-    quietTaskNudgeDue(stall),
+    stall.quietSince.getTime() + QUIET_FOR_MS,
   );
 }
 
@@ -406,7 +503,7 @@ export function quietTaskChecksArmed(subject: QuietTaskSubject, id: string): Tas
           : armDueCheck({
               kind: DUE_CHECK_KIND.QUIET_TASK,
               id: taskId,
-              dueAt: Math.max(now, quietTaskNudgeDue({ quietSince: lastEnded })),
+              dueAt: Math.max(now, lastEnded.getTime() + QUIET_FOR_MS),
             }),
       { discard: true },
     );
