@@ -409,6 +409,73 @@ test("Mail opens no thread on its own and reads each thread the reader opens, ta
   expect(dotted()).toEqual([]);
 });
 
+test("Mail lists a read thread with no open ask only until the reader moves off it", async () => {
+  handInbox([SUBJECT, BUTTON, SENDER], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  const read: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      read.push(itemId);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead(
+          [SUBJECT, BUTTON, SENDER].map((item) =>
+            read.includes(item.id) ? { ...item, unread } : item,
+          ),
+        ),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
+
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+  ];
+
+  const listed = () =>
+    rows().flatMap((row) =>
+      [SENDER, BUTTON, SUBJECT].flatMap((item) =>
+        row.textContent?.includes(item.title) ? [item.title] : [],
+      ),
+    );
+
+  const open = async (title: string) => {
+    act(() =>
+      rows()
+        .find((row) => row.textContent?.includes(title))
+        ?.querySelector("button")
+        ?.click(),
+    );
+    await settleWindow();
+  };
+
+  expect(listed()).toEqual([SENDER.title, BUTTON.title, SUBJECT.title]);
+
+  await open(BUTTON.title);
+  expect(listed(), "the thread being read stays").toEqual([
+    SENDER.title,
+    BUTTON.title,
+    SUBJECT.title,
+  ]);
+
+  await open(SUBJECT.title);
+  expect(listed(), "a read thread leaves once the reader moves off it").toEqual([
+    SENDER.title,
+    SUBJECT.title,
+  ]);
+
+  await open(SENDER.title);
+  expect(listed(), "a read thread holding an open ask stays").toEqual([SENDER.title]);
+  expect(read).toEqual([SENDER.id, BUTTON.id, SUBJECT.id]);
+});
+
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
   handInbox([SENDER]);
 

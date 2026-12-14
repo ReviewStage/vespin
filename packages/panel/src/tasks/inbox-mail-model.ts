@@ -1,3 +1,6 @@
+import { type DeckCard, deckCardAsk } from "@repo/features/inbox-deck-model";
+import type { InboxRow } from "@repo/features/inbox-digest";
+
 export interface MailPick {
   readonly key: string | undefined;
   readonly index: number;
@@ -89,4 +92,13 @@ export function mailPickAfter<Item extends Keyed>(items: readonly Item[], key: s
   if (at === -1) return MAIL_START;
 
   return pickAt(items, at + 1) ?? pickAt(items, at - 1) ?? MAIL_START;
+}
+
+export function mailListed<Holder, Item extends InboxRow>(
+  cards: readonly DeckCard<Holder, Item>[],
+  reading: string | undefined,
+): readonly DeckCard<Holder, Item>[] {
+  return cards.filter(
+    (card) => card.key === reading || card.unread || deckCardAsk(card) !== undefined,
+  );
 }

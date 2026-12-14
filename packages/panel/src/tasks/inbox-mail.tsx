@@ -78,6 +78,7 @@ import {
   MAIL_STEP,
   type MailPick,
   type MailStep,
+  mailListed,
   mailPickAfter,
   mailPicked,
   mailPickOf,
@@ -315,8 +316,8 @@ function MailPanes({
 
   if (view.deck !== deck) setDeck(view.deck);
 
-  const remaining = recentFirst(view.remaining);
   const [pick, setPick] = useState<MailPick>(MAIL_START);
+  const remaining = mailListed(recentFirst(view.remaining), pick.key);
   const picked = mailPicked(remaining, pick);
 
   if (picked.pick !== pick) setPick(picked.pick);
