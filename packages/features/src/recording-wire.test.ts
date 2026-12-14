@@ -134,4 +134,49 @@ describe("pairRecordingMarks", () => {
     expect(paired.groups[0]?.chapter?.text).toBe("Setup");
     expect(paired.groups[0]?.steps).toHaveLength(1);
   });
+
+  it("preserves text alignment when an inserted step shifts a matching step", () => {
+    const before: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_000, text: "Save" },
+    ];
+
+    const after: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 600, text: "Inspect" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_400, text: "Save" },
+    ];
+
+    const paired = pairRecordingMarks(before, after);
+
+    expect(paired.steps).toEqual([
+      {
+        index: 0,
+        text: "Open",
+        timeMs: 0,
+        beforeTimeMs: 0,
+        afterTimeMs: 0,
+        beforeNote: undefined,
+        afterNote: undefined,
+      },
+      {
+        index: 1,
+        text: "Inspect",
+        timeMs: 600,
+        beforeTimeMs: undefined,
+        afterTimeMs: 600,
+        beforeNote: undefined,
+        afterNote: undefined,
+      },
+      {
+        index: 2,
+        text: "Save",
+        timeMs: 1_400,
+        beforeTimeMs: 1_000,
+        afterTimeMs: 1_400,
+        beforeNote: undefined,
+        afterNote: undefined,
+      },
+    ]);
+  });
 });

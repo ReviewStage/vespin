@@ -1004,9 +1004,13 @@ export function computeComparisonBurnLayout(options: {
 
   const activeStepAtMs = (ms: number): number => {
     let active = -1;
+    let bestTimeMs = -1;
 
     for (const step of paired.steps) {
-      if (step.timeMs <= ms) active = step.index;
+      if (step.timeMs <= ms && step.timeMs >= bestTimeMs) {
+        active = step.index;
+        bestTimeMs = step.timeMs;
+      }
     }
 
     return active;

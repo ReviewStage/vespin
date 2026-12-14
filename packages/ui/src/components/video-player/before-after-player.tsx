@@ -272,18 +272,20 @@ export function BeforeAfterPlayer({
       role="group"
       aria-label={`${BEFORE_AFTER_LABEL.GROUP}: ${label}`}
     >
-      <div className="grid flex-none grid-cols-2 divide-x divide-border border-b border-border bg-surface">
-        <div className="flex min-w-0 items-center px-list-inset py-ui-6">
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-            {beforeHeading}
-          </Text>
+      <ReplayPrivate>
+        <div className="grid flex-none grid-cols-2 divide-x divide-border border-b border-border bg-surface">
+          <div className="flex min-w-0 items-center px-list-inset py-ui-6">
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
+              {beforeHeading}
+            </Text>
+          </div>
+          <div className="flex min-w-0 items-center px-list-inset py-ui-6">
+            <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
+              {afterHeading}
+            </Text>
+          </div>
         </div>
-        <div className="flex min-w-0 items-center px-list-inset py-ui-6">
-          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.GROUP}>
-            {afterHeading}
-          </Text>
-        </div>
-      </div>
+      </ReplayPrivate>
 
       <div className="grid min-h-0 flex-auto grid-cols-2 divide-x divide-border bg-surface">
         <div className="grid grid-cols-1 place-items-center overflow-hidden bg-surface">

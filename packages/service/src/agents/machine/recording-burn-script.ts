@@ -619,7 +619,7 @@ const canvasHeight = even(tableY + tableHeight);
 
 const bounds = [...new Set([0, ...paired.chapters.map((c) => Math.max(0, Math.min(durationMs, Math.round(c.timeMs)))), ...paired.steps.map((s) => Math.max(0, Math.min(durationMs, Math.round(s.timeMs)))), durationMs])].sort((a, b) => a - b);
 const activeCh = (ms) => { let a = -1; for (const c of paired.chapters) if (c.timeMs <= ms) a = c.index; return a; };
-const activeSt = (ms) => { let a = -1; for (const s of paired.steps) if (s.timeMs <= ms) a = s.index; return a; };
+const activeSt = (ms) => { let a = -1, best = -1; for (const s of paired.steps) if (s.timeMs <= ms && s.timeMs >= best) { a = s.index; best = s.timeMs; } return a; };
 const intervals = [];
 for (let i = 0; i < bounds.length - 1; i += 1) {
   if (bounds[i + 1] <= bounds[i]) continue;

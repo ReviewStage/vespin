@@ -235,8 +235,13 @@ export function pairRecordingMarks(
   beforeMarks: readonly RecordingMark[],
   afterMarks: readonly RecordingMark[],
 ): PairedRecordingMarks {
-  const orderedBefore = [...beforeMarks].toSorted((left, right) => left.timeMs - right.timeMs);
-  const orderedAfter = [...afterMarks].toSorted((left, right) => left.timeMs - right.timeMs);
+  const orderedBefore = beforeMarks
+    .slice(0, RECORDING_LIMITS.MAX_MARKS)
+    .toSorted((left, right) => left.timeMs - right.timeMs);
+
+  const orderedAfter = afterMarks
+    .slice(0, RECORDING_LIMITS.MAX_MARKS)
+    .toSorted((left, right) => left.timeMs - right.timeMs);
 
   const beforeChapters = orderedBefore.filter(
     (mark): mark is ChapterMark => mark.kind === RECORDING_MARK_KIND.CHAPTER,

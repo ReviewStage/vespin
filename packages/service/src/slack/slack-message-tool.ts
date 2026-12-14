@@ -85,6 +85,7 @@ const SLACK_FILE_REFUSAL = {
   NO_FILE: "Not sent: no such file in your sandbox:",
   NOT_IMAGE:
     "Not sent: that file is not a PNG, JPEG, or WebP image, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
+  NOT_VIDEO_PAIR: "Not sent: comparisons pair only WebM or MP4 recordings:",
   TOO_LARGE: `Not sent: a picture is shared up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB; make it smaller and send it again:`,
   UNREADABLE: "Not sent: that file could not be read from your sandbox:",
 } as const;
@@ -515,11 +516,11 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     const { stored: afterSaved, picture: afterPicture } = afterStored.success;
 
     if (beforePicture === undefined || !isVideoType(beforePicture.contentType)) {
-      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_IMAGE} ${pair.before}`);
+      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.before}`);
     }
 
     if (afterPicture === undefined || !isVideoType(afterPicture.contentType)) {
-      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_IMAGE} ${pair.after}`);
+      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.after}`);
     }
 
     const beforeMarks =
