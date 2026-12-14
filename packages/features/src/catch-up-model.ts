@@ -145,16 +145,13 @@ function waitsOnReader(row: InboxRow, readerId: string | undefined, now: number)
 
 function entryAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
   entry: FeedEntry<Holder, Item, Agent>,
-  readerId: string | undefined,
-  now: number,
+  keeps: (row: InboxRow) => boolean,
 ): readonly string[] {
   switch (entry.kind) {
     case FEED_ENTRY.TASK_THREAD:
-      return waitsOnReader(entry.item, readerId, now) ? [entry.item.id] : [];
+      return keeps(entry.item) ? [entry.item.id] : [];
     case FEED_ENTRY.MANAGER_THREAD:
-      return entry.asks.flatMap(({ item }) =>
-        waitsOnReader(item, readerId, now) ? [item.id] : [],
-      );
+      return entry.asks.flatMap(({ item }) => (keeps(item) ? [item.id] : []));
     case FEED_ENTRY.AGENT_FAILED:
       return [];
   }
@@ -186,7 +183,22 @@ export function catchUpAsks<Holder, Item extends InboxRow, Agent extends FeedAge
 ): readonly string[] {
   return [
     ...new Set(
-      feedOrder(undefined, entries).entries.flatMap((entry) => entryAsks(entry, readerId, now)),
+      feedOrder(undefined, entries).entries.flatMap((entry) =>
+        entryAsks(entry, (row) => waitsOnReader(row, readerId, now)),
+      ),
+    ),
+  ];
+}
+
+export function catchUpOpenAsks<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+  readerId: string | undefined,
+): readonly string[] {
+  return [
+    ...new Set(
+      feedOrder(undefined, entries).entries.flatMap((entry) =>
+        entryAsks(entry, (row) => threadNeedsReader(row, readerId)),
+      ),
     ),
   ];
 }
@@ -213,14 +225,20 @@ export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): Ca
   };
 }
 
-function undoableAt(run: CatchUpRun, stillAsks: ReadonlySet<string> | undefined): number {
+function undoableAt(
+  run: CatchUpRun,
+  stillAsks: ReadonlySet<string> | undefined,
+  stillOpen: ReadonlySet<string> | undefined,
+): number {
   for (let index = run.undo.length - 1; index >= 0; index -= 1) {
     const id = run.undo[index];
 
     if (id === undefined) continue;
     const left = run.left.get(id);
 
-    if (left === CATCH_UP_LEFT.LATER) return index;
+    if (left === CATCH_UP_LEFT.LATER && (stillOpen === undefined || stillOpen.has(id))) {
+      return index;
+    }
 
     if (left === CATCH_UP_LEFT.SKIPPED && (stillAsks === undefined || stillAsks.has(id))) {
       return index;
@@ -233,8 +251,9 @@ function undoableAt(run: CatchUpRun, stillAsks: ReadonlySet<string> | undefined)
 export function catchUpUndoNext(
   run: CatchUpRun,
   stillAsks: ReadonlySet<string> | undefined,
+  stillOpen?: ReadonlySet<string> | undefined,
 ): string | undefined {
-  const index = undoableAt(run, stillAsks);
+  const index = undoableAt(run, stillAsks, stillOpen);
 
   return index === -1 ? undefined : run.undo[index];
 }
@@ -242,15 +261,17 @@ export function catchUpUndoNext(
 export function catchUpUndoable(
   run: CatchUpRun,
   stillAsks: ReadonlySet<string> | undefined,
+  stillOpen?: ReadonlySet<string> | undefined,
 ): boolean {
-  return catchUpUndoNext(run, stillAsks) !== undefined;
+  return catchUpUndoNext(run, stillAsks, stillOpen) !== undefined;
 }
 
 export function catchUpUndo(
   run: CatchUpRun,
   stillAsks?: ReadonlySet<string> | undefined,
+  stillOpen?: ReadonlySet<string> | undefined,
 ): CatchUpRun {
-  const index = undoableAt(run, stillAsks);
+  const index = undoableAt(run, stillAsks, stillOpen);
 
   if (index === -1) return run;
   const id = run.undo[index];

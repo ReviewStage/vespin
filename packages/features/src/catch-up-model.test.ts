@@ -202,7 +202,7 @@ describe("catchUpDeck", () => {
     const undoneSecond = catchUpUndo(skippedTwo);
     const skippedSecondAgain = catchUpLeave(undoneSecond, "second", CATCH_UP_LEFT.SKIPPED);
 
-    expect(skippedSecondAgain.undo).toEqual(["first", "second"]);
+    expect(catchUpUndoNext(skippedSecondAgain, undefined)).toBe("second");
     expect(catchUpDeck(catchUpUndo(catchUpUndo(skippedSecondAgain)), undefined)).toMatchObject({
       front: "first",
       remaining: 3,
@@ -220,26 +220,46 @@ describe("catchUpDeck", () => {
     const skippedThird = catchUpLeave(skippedSecond, "third", CATCH_UP_LEFT.SKIPPED);
 
     const stillAsks = new Set(["second"]);
+    const stillOpen = new Set(["first", "second"]);
 
-    expect(catchUpUndoNext(skippedThird, stillAsks)).toBe("second");
+    expect(catchUpUndoNext(skippedThird, stillAsks, stillOpen)).toBe("second");
 
-    const backSecond = catchUpUndo(skippedThird, stillAsks);
+    const backSecond = catchUpUndo(skippedThird, stillAsks, stillOpen);
     expect(catchUpDeck(backSecond, stillAsks)).toMatchObject({
       front: "second",
       remaining: 1,
       later: 1,
       skipped: 1,
     });
-    expect(catchUpUndoNext(backSecond, stillAsks)).toBe("first");
+    expect(catchUpUndoNext(backSecond, stillAsks, stillOpen)).toBe("first");
 
-    const backFirst = catchUpUndo(backSecond, stillAsks);
+    const backFirst = catchUpUndo(backSecond, stillAsks, stillOpen);
     expect(catchUpDeck(backFirst, stillAsks, new Set(["first"]))).toMatchObject({
       front: "first",
       behind: "second",
       remaining: 2,
       later: 0,
     });
-    expect(catchUpUndoable(backFirst, stillAsks)).toBe(false);
+    expect(catchUpUndoable(backFirst, stillAsks, stillOpen)).toBe(false);
+
+    const answeredLater = catchUpLeave(
+      catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED),
+      "second",
+      CATCH_UP_LEFT.LATER,
+    );
+
+    expect(catchUpUndoNext(answeredLater, new Set(["first"]), new Set(["first"]))).toBe("first");
+    expect(
+      catchUpDeck(
+        catchUpUndo(answeredLater, new Set(["first"]), new Set(["first"])),
+        new Set(["first"]),
+      ),
+    ).toMatchObject({
+      front: "first",
+      remaining: 1,
+      skipped: 0,
+      later: 1,
+    });
   });
 });
 

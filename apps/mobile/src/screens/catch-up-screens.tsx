@@ -10,6 +10,7 @@ import {
   catchUpLeave,
   catchUpLeftWords,
   catchUpNewFrom,
+  catchUpOpenAsks,
   catchUpRun,
   catchUpSend,
   catchUpTally,
@@ -425,6 +426,11 @@ function useCatchUpRun(startId: string | undefined) {
     [whole, entries, readerId, now],
   );
 
+  const stillOpen = useMemo(
+    () => (whole ? new Set(catchUpOpenAsks(entries, readerId)) : undefined),
+    [whole, entries, readerId],
+  );
+
   const [run, setHeld] = useState<CatchUpRun | undefined>(() =>
     stillAsks !== undefined && (startId === undefined || stillAsks.has(startId))
       ? catchUpRun([...stillAsks], startId)
@@ -450,7 +456,7 @@ function useCatchUpRun(startId: string | undefined) {
     [],
   );
 
-  return { run: shown, stillAsks, missingStart, setRun, read };
+  return { run: shown, stillAsks, stillOpen, missingStart, setRun, read };
 }
 
 function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
@@ -471,7 +477,7 @@ export function CatchUpScreen() {
   const onOwnTab = useOnOwnTab();
   const later = useLater();
   const { item: startId } = useLocalSearchParams<{ item?: string }>();
-  const { run, stillAsks, missingStart, setRun, read } = useCatchUpRun(startId);
+  const { run, stillAsks, stillOpen, missingStart, setRun, read } = useCatchUpRun(startId);
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [flying, setFlying] = useState<string | undefined>(undefined);
   const [restoring, setRestoring] = useState<ReadonlySet<string>>(() => new Set());
@@ -543,6 +549,16 @@ export function CatchUpScreen() {
     [setRun, press],
   );
 
+  useEffect(() => {
+    if (stillAsks === undefined) return;
+    setRestoring((was) => {
+      if (was.size === 0) return was;
+      const pending = [...was].filter((id) => !stillAsks.has(id));
+
+      return pending.length === was.size ? was : new Set(pending);
+    });
+  }, [stillAsks]);
+
   const kept = useMemo(() => {
     if (restoring.size === 0 || stillAsks === undefined) return undefined;
     const missing = new Set([...restoring].filter((id) => !stillAsks.has(id)));
@@ -572,7 +588,7 @@ export function CatchUpScreen() {
 
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
-  const nextUndo = catchUpUndoNext(run, stillAsks);
+  const nextUndo = catchUpUndoNext(run, stillAsks, stillOpen);
 
   const undoShown = nextUndo !== undefined && flying === undefined;
   const closes = run.left.size > 0;
@@ -596,7 +612,7 @@ export function CatchUpScreen() {
 
       return next;
     });
-    setRun((was) => catchUpUndo(was, stillAsks));
+    setRun((was) => catchUpUndo(was, stillAsks, stillOpen));
     setLeaving(undefined);
     void cards.current.get(nextUndo)?.card.current?.bringBack();
   };
