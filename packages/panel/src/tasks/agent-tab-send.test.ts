@@ -14,13 +14,14 @@ import {
   type AgentTranscriptMessage,
 } from "@repo/features/agent-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { loadMarkdown } from "@repo/ui/markdown-load";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { mp4Bytes } from "@repo/wire/testing";
 import { Effect } from "effect";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { fakeActPort, fakeActPortCalls, fakeAppBridge } from "../testing/app-bridge.js";
 import {
   composerEditor,
@@ -182,12 +183,16 @@ async function drawnTab(
       pressInComposer(container, "Enter");
       await settle();
     },
-    paste: async (files: readonly File[], words = "") => {
+    paste: async (
+      files: readonly File[],
+      words = "",
+      flavors: ReadonlyMap<string, string> = new Map(),
+    ) => {
       const pasting = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
         clipboardData: {
           files,
-          types: files.length === 0 ? ["text/plain"] : ["Files"],
-          getData: (type: string) => (type === "text/plain" ? words : ""),
+          types: files.length === 0 ? ["text/plain", ...flavors.keys()] : ["Files"],
+          getData: (type: string) => flavors.get(type) ?? (type === "text/plain" ? words : ""),
         },
       });
 
@@ -415,4 +420,51 @@ test("a file pasted over the whole message stands as a chip in its words, and wo
   await settle();
 
   assert.deepEqual(tab.sent, [{ text: "Fresh words", clientKey: tab.sent[0]?.clientKey }]);
+});
+
+test("words copied from a line with a chip paste back into the box as that chip, and read as plain words elsewhere", async () => {
+  await loadMarkdown();
+  const digest = `https://vespin.dev/stage/agent/${AGENT}`;
+  const task = `https://vespin.dev/stage/task/${TASK}`;
+  const written = `Ask [@Digest](${digest}) about [the tile](${task})`;
+
+  const tab = await drawnTab([
+    {
+      id: "turn-2",
+      role: MESSAGE_ROLE.ASSISTANT,
+      parts: [{ type: "step-start" }, { type: "text", text: written }],
+      startedAt: 81_000,
+      finishedAt: 82_000,
+    },
+  ]);
+
+  await tab.landRow();
+
+  const words =
+    tab.container.querySelector(".ui-inline-ref")?.closest("p") ?? assert.fail("the chip is drawn");
+
+  const range = document.createRange();
+  range.selectNodeContents(words);
+  document.getSelection()?.removeAllRanges();
+  document.getSelection()?.addRange(range);
+  const copied = new Map<string, string>();
+
+  const copying = Object.assign(new Event("copy", { bubbles: true, cancelable: true }), {
+    clipboardData: {
+      setData: (type: string, data: string) => void copied.set(type, data),
+      getData: (type: string) => copied.get(type) ?? "",
+    },
+  });
+
+  act(() => void words.dispatchEvent(copying));
+
+  expect(copied.get("text/plain")).toBe("Ask Digest about the tile");
+
+  await tab.paste([], copied.get("text/plain"), copied);
+  pressInComposer(tab.container, "Enter");
+  await settle();
+
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    `Ask [@Digest](${digest}) about [@the tile](${task})`,
+  ]);
 });

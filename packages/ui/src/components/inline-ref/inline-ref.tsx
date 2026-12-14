@@ -123,7 +123,7 @@ const LOOK_GAP = {
 
 const ASIDE = "--ui-inline-ref-aside";
 
-const LABEL_CLASS = "ui-inline-ref-label";
+export const INLINE_REF_LABEL_CLASS = "ui-inline-ref-label";
 
 const LINE_LABEL =
   "inline data-[cut=true]:inline-block data-[cut=true]:align-top max-w-[calc(100%-var(--ui-inline-ref-aside,0px))]";
@@ -238,7 +238,7 @@ function labelClass({
   gone: boolean;
   pressable: boolean;
 }): string {
-  const parts = [LABEL_CLASS];
+  const parts = [INLINE_REF_LABEL_CLASS];
 
   if (fit === INLINE_REF_FIT.LINE) parts.push(inWords ? LINE_LABEL : "self-baseline");
   else if (name !== INLINE_REF_NAME.WHOLE) parts.push(FLOW_NAME_WRAP[name]);
@@ -361,7 +361,8 @@ function asideWidth(root: HTMLElement): number {
   let width = inlineEdges(root);
 
   for (const child of root.children) {
-    if (!(child instanceof HTMLElement) || child.classList.contains(LABEL_CLASS)) continue;
+    if (!(child instanceof HTMLElement) || child.classList.contains(INLINE_REF_LABEL_CLASS))
+      continue;
     const style = getComputedStyle(child);
 
     if (style.display === "none") continue;
@@ -401,7 +402,8 @@ function lineRoom(block: HTMLElement): number {
 
 function labelOf(root: HTMLElement): HTMLElement | null {
   for (const child of root.children) {
-    if (child instanceof HTMLElement && child.classList.contains(LABEL_CLASS)) return child;
+    if (child instanceof HTMLElement && child.classList.contains(INLINE_REF_LABEL_CLASS))
+      return child;
   }
 
   return null;
