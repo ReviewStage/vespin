@@ -28,19 +28,18 @@ function chatThreadOf(table: string): SQL {
 export const REPLACED_BY = sql<InboxReplacement | null>`case when ${at(REPLACED, inboxItem.closedReason)} = ${REPLACED_IN_THREAD} then (
   select jsonb_build_object('id', ${at(REPLACING, inboxItem.id)}, 'key', ${at(REPLACING, inboxItem.key)}, 'title', ${at(REPLACING, inboxItem.title)})
   from ${sql.identifier(ITEMS)} as ${sql.identifier(REPLACING)}
+  inner join ${sql.identifier(MESSAGES)} as ${sql.identifier(SIBLING)}
+    on ${at(SIBLING, inboxMessage.agentId)} = ${at(REPLACING, inboxItem.agentId)}
+    and ${at(SIBLING, inboxMessage.chatId)} = ${at(REPLACING, inboxItem.key)}
+  inner join ${sql.identifier(MESSAGES)} as ${sql.identifier(NAMED)}
+    on ${at(NAMED, inboxMessage.agentId)} = ${at(REPLACED, inboxItem.agentId)}
+    and ${at(NAMED, inboxMessage.chatId)} = ${at(REPLACED, inboxItem.key)}
+    and ${chatThreadOf(NAMED)} = ${chatThreadOf(SIBLING)}
   where ${at(REPLACING, inboxItem.userId)} = ${at(REPLACED, inboxItem.userId)}
     and ${at(REPLACING, inboxItem.agentId)} = ${at(REPLACED, inboxItem.agentId)}
     and ${at(REPLACING, inboxItem.id)} <> ${at(REPLACED, inboxItem.id)}
     and ${at(REPLACING, inboxItem.postedAt)} >= ${at(REPLACED, inboxItem.settledAt)}
-    and ${at(REPLACING, inboxItem.key)} in (
-      select ${at(SIBLING, inboxMessage.chatId)}
-      from ${sql.identifier(MESSAGES)} as ${sql.identifier(SIBLING)}
-      inner join ${sql.identifier(MESSAGES)} as ${sql.identifier(NAMED)}
-        on ${at(NAMED, inboxMessage.agentId)} = ${at(SIBLING, inboxMessage.agentId)}
-        and ${chatThreadOf(NAMED)} = ${chatThreadOf(SIBLING)}
-      where ${at(NAMED, inboxMessage.agentId)} = ${at(REPLACED, inboxItem.agentId)}
-        and ${at(NAMED, inboxMessage.chatId)} = ${at(REPLACED, inboxItem.key)}
-    )
-  order by ${at(REPLACING, inboxItem.postedAt)} asc, ${at(REPLACING, inboxItem.id)} asc
+    and ${at(SIBLING, inboxMessage.seq)} > ${at(NAMED, inboxMessage.seq)}
+  order by ${at(REPLACING, inboxItem.postedAt)} asc, ${at(SIBLING, inboxMessage.seq)} asc
   limit 1
 ) end`;

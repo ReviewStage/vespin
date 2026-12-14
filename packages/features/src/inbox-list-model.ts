@@ -1749,6 +1749,8 @@ function askEvent(
     const at = by?.createdAt ?? (replacement === undefined ? undefined : item.settledAt);
     const line = { key, kind: INBOX_THREAD_EVENT.REPLACED, by, replacement, at } as const;
 
+    if (replacement !== undefined) return { after: standsAfter(thread, index, at), line };
+
     return { after: next === -1 ? index : next - 1, line };
   }
 

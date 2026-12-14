@@ -428,28 +428,54 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         const replaced = Option.getOrThrow(yield* agentInboxItemOfKey(poster, queueKey));
         assert.equal(replaced.status, INBOX_STATUS.CLOSED);
         const foldedKey = String(folded.message_id);
-        const replacing = Option.getOrThrow(yield* agentInboxItemOfKey(poster, foldedKey));
-        const replacedBy = { id: replacing.id, key: foldedKey, title: replacing.title };
-        expect(replaced.replacedBy).toEqual(replacedBy);
-        expect(replacing.replacedBy).toBeUndefined();
 
-        const statements = Option.getOrThrow(
-          agentInboxRead.statements({ userId: manager.userId, id: manager.id }),
-        );
-
-        const sql = yield* SqlClient.SqlClient;
-
-        const rows = yield* Effect.all({
-          items: sql.unsafe(statements.items.sql, [...statements.items.params]),
-          messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
-          files: sql.unsafe(statements.files.sql, [...statements.files.params]),
+        const again = yield* asked(manager, {
+          text: "Which queue, which region, and who owns the sender domain?",
+          thread_ts: queueKey,
+          ask: { type: INBOX_ASK.ANSWER },
+          replaces: foldedKey,
         });
 
-        const live = inboxOfLiveRows(
-          yield* Schema.decodeUnknownEffect(AGENT_INBOX_READ.rows)(rows),
-        );
+        assert.equal(again.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(again));
+        const againKey = String(again.message_id);
 
-        expect(live.find((item) => item.id === replaced.id)?.replacedBy).toEqual(replacedBy);
+        const itemOf = (key: string) =>
+          Effect.map(agentInboxItemOfKey(poster, key), Option.getOrThrow);
+
+        const replacing = yield* itemOf(foldedKey);
+        const last = yield* itemOf(againKey);
+        const byFolded = { id: replacing.id, key: foldedKey, title: replacing.title };
+        const byAgain = { id: last.id, key: againKey, title: last.title };
+        expect(replaced.replacedBy).toEqual(byFolded);
+        expect(replacing.replacedBy).toEqual(byAgain);
+        expect(last.replacedBy).toBeUndefined();
+
+        const liveFor = (readerId: string) =>
+          Effect.gen(function* () {
+            const statements = Option.getOrThrow(
+              agentInboxRead.statements({ userId: readerId, id: manager.id }),
+            );
+
+            const sql = yield* SqlClient.SqlClient;
+
+            const rows = yield* Effect.all({
+              items: sql.unsafe(statements.items.sql, [...statements.items.params]),
+              messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
+              files: sql.unsafe(statements.files.sql, [...statements.files.params]),
+            });
+
+            return inboxOfLiveRows(yield* Schema.decodeUnknownEffect(AGENT_INBOX_READ.rows)(rows));
+          });
+
+        const live = yield* liveFor(manager.userId);
+        expect(live.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
+        expect(live.find((item) => item.id === replacing.id)?.replacedBy).toEqual(byAgain);
+
+        const outsider = yield* openManager;
+        const theirs = yield* liveFor(outsider.userId);
+        expect(
+          theirs.flatMap((item) => (item.replacedBy === undefined ? [] : [item.replacedBy])),
+        ).toEqual([]);
       }),
   );
 
