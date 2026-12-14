@@ -20,7 +20,7 @@ describe("onboardingSurveyFrom", () => {
 describe("SURVEY_OPTIONS", () => {
   it("offers at most five plain answers per question", () => {
     expect(SURVEY_OPTIONS.INTENT.map((option) => option.label)).toEqual([
-      "Run agents in parallel",
+      "Automate coding work",
       "Work from anywhere",
       "Collaborate with my team",
       "Just exploring",

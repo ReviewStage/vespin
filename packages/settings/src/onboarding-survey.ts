@@ -56,7 +56,7 @@ export const SURVEY_ROLE_LABEL = {
 } as const satisfies Record<SurveyRole, string>;
 
 export const SURVEY_INTENT_LABEL = {
-  [SURVEY_INTENT.PARALLEL_AGENTS]: "Run agents in parallel",
+  [SURVEY_INTENT.PARALLEL_AGENTS]: "Automate coding work",
   [SURVEY_INTENT.AGENT_INBOX]: "Inbox for agents",
   [SURVEY_INTENT.CLOUD_AGENTS]: "Work from anywhere",
   [SURVEY_INTENT.TEAM_AGENTS]: "Collaborate with my team",
