@@ -57,8 +57,6 @@ export const CATCH_UP_BACK = {
   PREVIOUS: "previous",
 } as const;
 
-export type CatchUpBackKind = (typeof CATCH_UP_BACK)[keyof typeof CATCH_UP_BACK];
-
 export type CatchUpBack =
   | {
       readonly kind: typeof CATCH_UP_BACK.UNDO;
