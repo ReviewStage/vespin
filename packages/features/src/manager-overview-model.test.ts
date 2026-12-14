@@ -28,10 +28,10 @@ describe("managerViewsShown", () => {
 });
 
 describe("managerOverviewHolds", () => {
-  it.each([
+  it.each<[string, readonly { archivedAt?: number }[] | undefined, readonly unknown[], boolean]>([
     ["nothing started", undefined, [], false],
     ["only archived agents", [{ archivedAt: 1 }], [], false],
-    ["an agent at work", [{ archivedAt: undefined }], [], true],
+    ["an agent at work", [{}], [], true],
     ["a task it manages", [], [{}], true],
   ])("%s", (_case, agents, tasks, holds) => {
     expect(managerOverviewHolds({ agents, tasks })).toBe(holds);
