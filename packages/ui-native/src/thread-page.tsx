@@ -1523,6 +1523,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
             spacing={PAGE_GAP}
             modifiers={[
               scrollTargetLayout(),
+              padding({ top: SPACE.S3 }),
               frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
               ...(reduceMotion ? [] : [animation(Animation.default, messages.length)]),
             ]}
