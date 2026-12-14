@@ -35,7 +35,7 @@ import { expect } from "vitest";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
-import type { MachineName, MachineRunning } from "./agent-machine.js";
+import { type MachineName, type MachineRunning, RUNNER_RECORD } from "./agent-machine.js";
 import { sandboxLifecycle, sandboxMachine } from "./sandbox-machine.js";
 
 const run = promisify(execFile);
@@ -484,6 +484,40 @@ it.effect(
         Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
       ),
     ),
+);
+
+it.effect("a relaunch after its runner ended takes the readied box as it stands", () =>
+  Effect.gen(function* () {
+    const { sandboxes, userId, agentId, session, standing, context } =
+      yield* forkStanding(undefined);
+
+    const machine = sandboxMachine((effect) => Effect.runPromise(effect), context);
+    yield* machine.recordRunner(
+      {
+        machine: AGENT_MACHINE.VERCEL,
+        session,
+        name: nameOf(standing.name),
+        userId,
+        agentId,
+      },
+      { kind: RUNNER_RECORD.LAUNCHED, mark: { firstSequence: 0, linesRead: true } },
+    );
+    const found = Option.getOrThrow(yield* machine.findPlace(userId, session));
+    const agent = Option.getOrThrow(yield* readAgent(userId, agentId));
+    const before = sandboxes.state.commands.length;
+
+    const resumed = yield* machine.resume(found, agent);
+
+    expect(found.runner).toBeUndefined();
+    expect(resumed).toEqual({ place: found.running, created: false });
+    expect(sandboxes.state.commands.slice(before).map((each) => each.ask)).toEqual([
+      { command: "test", args: READIED_PROBE },
+    ]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
+    ),
+  ),
 );
 
 it.effect("starts no runner for a launch whose readying failed", () =>

@@ -1124,6 +1124,12 @@ function machineOver(
       yield* setUp(context, later, agent, opened, yield* setup, github);
     });
 
+  const readiedIn = (place: SandboxRunning) =>
+    Effect.map(
+      api.run(place, { command: "test", args: ["-e", READIED_MARK] }),
+      (ran) => ran.exitCode === 0,
+    );
+
   const workspaceHanded = (opened: SandboxRunning, handover: CommandAsk = WORKSPACE_TO_AGENT) =>
     Effect.flatMap(api.run(opened, handover), (ran) =>
       ran.exitCode === 0
@@ -1485,14 +1491,22 @@ function machineOver(
       Effect.gen(function* () {
         const legacy = !(yield* isRecordedSandbox(found.session, found));
 
-        if (legacy && found.running !== undefined) return { place: found.running, created: false };
+        const standing = found.running;
+
+        if (
+          standing !== undefined &&
+          (legacy || (yield* readiedIn(standing).pipe(Effect.orElseSucceed(() => false))))
+        ) {
+          return { place: standing, created: false };
+        }
+
         yield* recordedSandboxBooting(agent.id, yield* settledSandboxName(found.session, agent.id));
 
-        const standing = legacy
+        const kept = legacy
           ? ((yield* api.get(found.name)) ?? keptOf(found).sandbox)
           : keptOf(found).sandbox;
 
-        const { snapshot, savedAs } = yield* reopenedOf(found.session, standing);
+        const { snapshot, savedAs } = yield* reopenedOf(found.session, kept);
 
         const attempts: readonly CreateAttempt[] =
           snapshot === undefined
@@ -1506,10 +1520,7 @@ function machineOver(
         if (Result.isFailure(opened)) return yield* opened.failure;
         const { name, running, created, from } = opened.success;
 
-        const remade =
-          !created &&
-          (yield* api.run({ name, running }, { command: "test", args: ["-e", READIED_MARK] }))
-            .exitCode !== 0;
+        const remade = !created && !(yield* readiedIn({ name, running }));
 
         if (remade) yield* workspaceHanded({ name, running }, WORKSPACE_OPENED_TO_AGENT);
 
