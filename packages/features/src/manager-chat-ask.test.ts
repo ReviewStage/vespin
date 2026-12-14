@@ -18,6 +18,7 @@ import {
   type ChatThreadAsk,
   chatAnswerShown,
   chatAskOf,
+  chatBoxCarriesFrom,
   chatHeldAsk,
   chatLineOpens,
   chatLineSettled,
@@ -469,5 +470,38 @@ describe("pending thread replies in chatRowThreadReplies", () => {
       lastAt: 5_000,
       repliers: [{ kind: MANAGER_CHAT_AUTHOR.PERSON, userId: ADA.userId, name: ADA.name }],
     });
+  });
+});
+
+describe("the words a thread box leaves at an ask", () => {
+  const asked = (status: (typeof INBOX_ASK_STATUS)[keyof typeof INBOX_ASK_STATUS]) => ({
+    ...ASK,
+    ask: {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Merge now" }, { label: "Wait" }],
+      status,
+    },
+  });
+
+  it("stay behind once the member answered it, since they went with the answer", () => {
+    const answered: InboxItem = {
+      ...WITHDRAWN_ITEM,
+      status: INBOX_STATUS.OPEN,
+      thread: [asked(INBOX_ASK_STATUS.ANSWERED), { ...SAID, answers: ANSWERS }],
+    };
+
+    expect(chatBoxCarriesFrom(answered)).toBe(false);
+    expect(chatBoxCarriesFrom(inboxItemOfRow(inboxRowOf(answered)))).toBe(false);
+  });
+
+  it.each([
+    { said: "still open", status: INBOX_ASK_STATUS.OPEN },
+    { said: "replaced", status: INBOX_ASK_STATUS.REPLACED },
+    { said: "withdrawn", status: INBOX_ASK_STATUS.WITHDRAWN },
+  ])("move on with the box from an ask $said, since the member never sent them", ({ status }) => {
+    const item: InboxItem = { ...WITHDRAWN_ITEM, thread: [asked(status)] };
+
+    expect(chatBoxCarriesFrom(item)).toBe(true);
+    expect(chatBoxCarriesFrom(inboxItemOfRow(inboxRowOf(item)))).toBe(true);
   });
 });

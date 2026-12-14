@@ -3,6 +3,7 @@ import {
   type InboxDigest,
   type InboxRow,
   inboxAskingThread,
+  inboxRowOf,
   inboxRowThread,
 } from "./inbox-digest.js";
 import {
@@ -35,6 +36,7 @@ import {
 } from "./inbox-settled-asks.js";
 import {
   fieldValueWords,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   INBOX_SETTLED_REASON,
   INBOX_STATUS,
@@ -718,6 +720,18 @@ export function chatThreadSummaryReplies<Item extends Pick<InboxItem, "key">>(
     lastAt: latest.length === 0 ? undefined : Math.max(...latest),
     repliers,
   };
+}
+
+export function chatBoxCarriesFrom(left: InboxItem): boolean {
+  const row = inboxRowOf(left);
+
+  if (row.digest.answeredAsk !== undefined) return false;
+
+  const asked = inboxRowThread(row.digest, left.thread).findLast(
+    (message) => message.ask !== undefined,
+  );
+
+  return asked?.ask?.status !== INBOX_ASK_STATUS.ANSWERED;
 }
 
 export function chatAskOf(item: InboxItem, readerId: string | undefined): ChatAsk | undefined {

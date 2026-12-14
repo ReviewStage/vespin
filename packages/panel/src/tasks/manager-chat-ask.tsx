@@ -11,6 +11,7 @@ import {
   type ChatThreadReplies,
   chatAskOf,
   chatAsksByMessage,
+  chatBoxCarriesFrom,
   chatSetAsideAsk,
   chatThreadAsk,
   managerAskMessage,
@@ -422,17 +423,26 @@ function chatBoxStanding(agent: AgentSummary, messages: readonly string[]): Stan
   return { itemId: undefined, place: agentDraftPlace(agent.taskId, agent.id, messages[0]) };
 }
 
-function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace): void {
+function carryWords(writer: DraftWriter, from: DraftPlace, to: DraftPlace | undefined): void {
   const moved = writer.heldAt((place) => Equal.equals(place, from));
 
   if (moved === undefined || (moved.text === "" && moved.attachments.length === 0)) return;
 
-  writer.update(to, (was) => ({
-    ...was,
-    text: was.text === "" ? moved.text : `${was.text}\n${moved.text}`,
-    attachments: [...was.attachments, ...moved.attachments],
-  }));
+  if (to !== undefined) {
+    writer.update(to, (was) => ({
+      ...was,
+      text: was.text === "" ? moved.text : `${was.text}\n${moved.text}`,
+      attachments: [...was.attachments, ...moved.attachments],
+    }));
+  }
+
   writer.update(from, (was) => ({ ...was, text: "", attachments: [] }));
+}
+
+function leftAsk(asks: ManagerAsks | undefined, itemId: string | undefined): InboxItem | undefined {
+  if (asks === undefined || itemId === undefined) return undefined;
+
+  return [...asks.byMessage.values()].find((item) => item.id === itemId);
 }
 
 export function ChatThreadBox({
@@ -478,9 +488,11 @@ export function ChatThreadBox({
   const writer = useDraftWriter();
   const [standing, setStanding] = useState<StandingBox>(() => chatBoxStanding(agent, messages));
   const moves = standing.itemId !== wanted.itemId;
+  const left = leftAsk(asks, standing.itemId);
+  const carries = left === undefined || chatBoxCarriesFrom(left);
   useLayoutEffect(() => {
     if (!moves) return;
-    carryWords(writer, standing.place, wanted.place);
+    carryWords(writer, standing.place, carries ? wanted.place : undefined);
     setStanding(wanted);
   });
 

@@ -1,8 +1,11 @@
+import { type InboxRow, inboxItemOfRow } from "@repo/features/inbox-digest";
 import { type CarriedDraft, carryDraft, type DraftEnd } from "@repo/features/inbox-draft";
+import { chatBoxCarriesFrom } from "@repo/features/manager-chat-ask";
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { threadDraftEnd } from "../inbox/use-thread-answer.js";
 import { heldPictureOf } from "../use-attached-pictures.js";
 import { keepDraft, keepPictures, keptDraft, keptPictures } from "./composer-drafts.js";
+import { useManagerAskRows } from "./use-chat-thread-ask.js";
 
 export const THREAD_BOX = {
   CHAT: "chat",
@@ -44,6 +47,12 @@ function sameStand(one: ThreadBoxStands | undefined, other: ThreadBoxStands): bo
   );
 }
 
+function carriesFrom(asks: ReadonlyMap<string, InboxRow>, itemId: string): boolean {
+  const left = [...asks.values()].find((row) => row.id === itemId);
+
+  return left === undefined || chatBoxCarriesFrom(inboxItemOfRow(left));
+}
+
 export function useThreadBoxCarry(
   agentId: string,
   root: string,
@@ -54,6 +63,7 @@ export function useThreadBoxCarry(
   const box = stands?.box;
   const itemId = stands?.box === THREAD_BOX.INBOX ? stands.itemId : undefined;
   const unknown = useRef(false);
+  const asks = useManagerAskRows(agentId);
 
   const carry = useEffectEvent(() => {
     if (stands === undefined) {
@@ -74,6 +84,12 @@ export function useThreadBoxCarry(
     lastStood.set(agentId, threads.set(root, stands));
 
     if (last === undefined || sameStand(last, stands)) return;
+
+    if (last.box === THREAD_BOX.INBOX && !carriesFrom(asks, last.itemId)) {
+      threadDraftEnd(last.itemId).take();
+
+      return;
+    }
 
     if (last.box === THREAD_BOX.INBOX && stands.box === THREAD_BOX.INBOX) return;
     const chatEnd = chat ?? keptReplyEnd(agentId, root);
