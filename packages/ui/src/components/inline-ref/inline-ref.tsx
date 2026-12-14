@@ -27,6 +27,7 @@ import {
   useInlineRefInWords,
   useInlineRefStill,
 } from "./inline-ref-fit.js";
+import { LINE_MARK_CLASS, watchSelected } from "./inline-ref-selected.js";
 
 export const INLINE_REF_LOOK = {
   LINK: "link",
@@ -107,6 +108,9 @@ const FIT_ROOT = {
 
 const WORDS_LINE_ROOT = "inline max-w-full whitespace-nowrap box-decoration-clone";
 
+const SELECTED_IN_WORDS =
+  "data-selected:rounded-none data-selected:bg-linear-to-b data-selected:from-selection data-selected:to-selection data-selected:pt-[var(--ui-inline-ref-rise)] data-selected:pb-[var(--ui-inline-ref-drop)] data-selected:selection:bg-transparent";
+
 const LOOK_GAP = {
   [INLINE_REF_LOOK.LINK]: { row: "gap-icon-gap", glyph: "me-icon-gap", state: "ms-icon-gap" },
   [INLINE_REF_LOOK.WASH]: {
@@ -166,6 +170,8 @@ function rootClass({
   if (fit === INLINE_REF_FIT.LINE && !inWords) parts.push(LOOK_GAP[look].row);
 
   if (pill && fit === INLINE_REF_FIT.LINE && !inWords) parts.push(PILL_ROW);
+
+  if (inWords) parts.push(SELECTED_IN_WORDS);
 
   if (!pill) parts.push(gone ? "text-muted-foreground" : "text-inherit");
 
@@ -473,6 +479,28 @@ function useLineAside(
   );
 }
 
+function useSelectedInWords(
+  inWords: boolean,
+  own: (element: HTMLElement | null) => (() => void) | undefined,
+): (element: HTMLElement | null) => (() => void) | undefined {
+  return useCallback(
+    (root: HTMLElement | null) => {
+      const stopOwn = own(root);
+
+      if (root === null || !inWords) return stopOwn;
+      const stopWatching = watchSelected(root);
+
+      return () => {
+        stopWatching();
+
+        if (stopOwn === undefined) own(null);
+        else stopOwn();
+      };
+    },
+    [inWords, own],
+  );
+}
+
 type UseButtonKeysResult = {
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onKeyUp: (event: KeyboardEvent<HTMLElement>) => void;
@@ -542,7 +570,7 @@ function InlineRefRoot({
   const stated = !(state === undefined || state === null || labelHidden);
   const asided = fit === INLINE_REF_FIT.LINE && inWords;
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
-  const rootRef = useLineAside(asided, ownRef);
+  const rootRef = useSelectedInWords(inWords, useLineAside(asided, ownRef));
   const drag = useDragGuard();
   const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
@@ -561,6 +589,7 @@ function InlineRefRoot({
 
   const face = (
     <>
+      {inWords ? <span className={`${LINE_MARK_CLASS} inline-block h-lh w-0 align-top`} /> : null}
       {kind === undefined ? null : <Heard words={`${kind} `} inWords={inWords} />}
       {glyph === undefined ? null : (
         <span className={glyphClass(look, inWords)} aria-hidden="true">

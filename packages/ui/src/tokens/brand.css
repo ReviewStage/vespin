@@ -129,3 +129,7 @@
   --ui-color-accent-on-light: #a64f00;
   --ui-color-accent-on-dark: #ff9900;
 }
+
+[data-ui-profile] {
+  --ui-color-selection: Highlight;
+}
