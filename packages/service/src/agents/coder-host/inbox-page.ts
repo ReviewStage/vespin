@@ -121,7 +121,6 @@ export function accountInboxPast(
       tasks: tasks,
       taskless: [],
       automations: [],
-      agents: [],
       failedRuns,
       cursor,
       readAt,

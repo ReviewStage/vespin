@@ -6,7 +6,6 @@ import {
   type AccountFailedRun,
   type AccountInboxAnswer,
   accountFailedRunSchema,
-  accountInboxAgentSchema,
   accountInboxAutomationSchema,
   accountInboxEntrySchema,
   accountInboxTaskSchema,
@@ -59,11 +58,6 @@ const tasklessLiveRowSchema = EffectSchema.Struct({
   workspaceId: EffectSchema.NullOr(EffectSchema.String),
 });
 
-const agentHoldingLiveRowSchema = EffectSchema.Struct({
-  ...accountInboxAgentSchema.fields,
-  workspaceId: EffectSchema.NullOr(EffectSchema.String),
-});
-
 function latestOrder<Key extends string>(key: Key) {
   return [
     ["updatedAt", ORDER.DESC],
@@ -76,7 +70,6 @@ export const ACCOUNT_INBOX_HELD_ON = [
   "taskless",
   "tasks",
   "automations",
-  "agents",
   "failedRuns",
 ] as const;
 
@@ -108,12 +101,6 @@ export const ACCOUNT_INBOX_READ = liveRead({
       key: "automationId",
       order: latestOrder("automationId"),
     }),
-    agents: liveRows({
-      row: agentHoldingLiveRowSchema,
-      key: "agentId",
-      order: latestOrder("agentId"),
-      optional: true,
-    }),
     failedRuns: liveRows({
       row: accountFailedRunSchema,
       key: "id",
@@ -123,7 +110,6 @@ export const ACCOUNT_INBOX_READ = liveRead({
     outsideAgents: liveRows({ ...TASK_LIST_READ.parts.agents, optional: true }),
   },
   heldOn: ACCOUNT_INBOX_HELD_ON,
-  olderParts: ["items", "taskless", "tasks", "automations", "failedRuns"],
 });
 
 export type AccountInboxLiveAnswer = LiveReadAnswer<typeof ACCOUNT_INBOX_READ>;
@@ -201,15 +187,6 @@ export function accountInboxOfLiveRows(
     automations: rows.automations.toSorted(
       latestFirst((automation) => automation.automationId ?? ""),
     ),
-    ...(rows.agents === undefined
-      ? undefined
-      : {
-          agents: rows.agents
-            .map(({ workspaceId, ...agent }) =>
-              workspaceId === null ? agent : { ...agent, workspaceId },
-            )
-            .toSorted(latestFirst((agent) => agent.agentId)),
-        }),
     failedRuns: rows.failedRuns
       .filter((run) => run.failedAt >= now - FAILED_RUN_WINDOW_MILLIS)
       .toSorted((a, b) => b.failedAt - a.failedAt),
