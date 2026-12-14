@@ -532,7 +532,7 @@ export function useAgentComposer(
 
     if (pictures.refusal !== undefined) {
       setNote(pictures.refusal);
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return false;
     }
@@ -553,7 +553,7 @@ export function useAgentComposer(
 
     const saying = {
       inPlace: (words: string) => handBack(sent, words),
-      went: BUZZ.SUCCESS,
+      went: BUZZ.LIGHT,
     } as const;
 
     if (suggested !== undefined) {
@@ -646,7 +646,7 @@ export function useAgentComposer(
           ...(thread === undefined ? undefined : { threadRoot: thread }),
         }),
       {
-        went: BUZZ.SUCCESS,
+        went: BUZZ.LIGHT,
         inPlace: (refusal: string) => {
           if (mounted.current) setNote(refusal);
         },
@@ -743,7 +743,7 @@ export function useAgentComposer(
           ...(taskId === undefined ? undefined : { taskId }),
         }),
       {
-        went: BUZZ.SUCCESS,
+        went: BUZZ.LIGHT,
         inPlace: (refusal: string) => {
           if (mounted.current) setNote(refusal);
         },
@@ -784,7 +784,7 @@ export function useAgentComposer(
           retry: true,
         }),
       {
-        went: BUZZ.SUCCESS,
+        went: BUZZ.LIGHT,
         inPlace: (refusal: string) => {
           if (mounted.current) setNote(refusal);
         },
@@ -840,7 +840,7 @@ export function useAgentComposer(
           ...(taskId === undefined ? undefined : { taskId }),
         }),
       {
-        went: BUZZ.SUCCESS,
+        went: BUZZ.LIGHT,
         inPlace: (refusal: string) => {
           if (mounted.current) setNote(refusal);
         },

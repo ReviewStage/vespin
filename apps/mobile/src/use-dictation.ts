@@ -126,6 +126,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const finish = async (which: number, began: number) => {
     if (recording.current !== which) return;
     recording.current += 1;
+    buzz(BUZZ.LIGHT);
     setPhase(DICTATION_PHASE.TRANSCRIBING);
 
     try {
@@ -233,13 +234,14 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     const began = Date.now();
     setStartedAt(began);
     setPhase(DICTATION_PHASE.RECORDING);
-    buzz(BUZZ.SELECTION);
+    buzz(BUZZ.MEDIUM);
     setTimeout(() => void finish(which, began), AUTO_STOP_MS);
   };
 
   const cancel = () => {
     busy.current = false;
     recording.current += 1;
+    buzz(BUZZ.LIGHT);
     setPhase(DICTATION_PHASE.IDLE);
     setStartedAt(undefined);
     recorder

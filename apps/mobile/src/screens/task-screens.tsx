@@ -434,7 +434,7 @@ function copyTaskLink(task: TaskSummary, workspace: Workspace | undefined): void
       workspace.slug ?? workspace.id,
     ),
   )
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The task's link could not be copied.", cause);
       buzz(BUZZ.ERROR);

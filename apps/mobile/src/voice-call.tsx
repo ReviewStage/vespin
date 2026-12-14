@@ -264,12 +264,15 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
     offered: callable,
     call: standing,
     start: (into) => {
-      if (callable) session.start(into);
+      if (!callable) return;
+      buzz(BUZZ.MEDIUM);
+      session.start(into);
     },
     startWhenStarted: () => {
       let land: (into: VoiceCallInto | undefined) => void = () => undefined;
 
       if (!callable) return land;
+      buzz(BUZZ.MEDIUM);
       session.startLanding(
         new Promise((resolve) => {
           land = resolve;
@@ -278,9 +281,18 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
 
       return land;
     },
-    end: session.end,
-    setMicrophoneMuted: session.setMicrophoneMuted,
-    setSpeakerMuted: session.setSpeakerMuted,
+    end: () => {
+      buzz(BUZZ.LIGHT);
+      session.end();
+    },
+    setMicrophoneMuted: (muted) => {
+      buzz(BUZZ.SELECTION);
+      session.setMicrophoneMuted(muted);
+    },
+    setSpeakerMuted: (muted) => {
+      buzz(BUZZ.SELECTION);
+      session.setSpeakerMuted(muted);
+    },
   };
 
   return <VoiceCallContext.Provider value={value}>{children}</VoiceCallContext.Provider>;

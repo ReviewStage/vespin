@@ -177,14 +177,14 @@ export default function FeedbackScreen() {
 
     if (message.trim().length > FEEDBACK_LIMITS.MESSAGE_MAX_LENGTH) {
       setNote(FEEDBACK_WORDS.TOO_LONG);
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return;
     }
 
     if (pictures.refusal !== undefined) {
       setNote(pictures.refusal);
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return;
     }

@@ -23,7 +23,14 @@ import { AGENT_STATUS } from "@repo/features/agent-wire";
 import { allowedCommandWords } from "@repo/features/allowed-command-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
-import { BUZZ, HELD_OFFER, type HeldAnswer, type HeldCall, type HeldOffer } from "@repo/ui-native";
+import {
+  BUZZ,
+  HELD_ANSWER,
+  HELD_OFFER,
+  type HeldAnswer,
+  type HeldCall,
+  type HeldOffer,
+} from "@repo/ui-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { useWrite } from "../use-write.js";
@@ -168,7 +175,7 @@ export function useAgentApprovals(
                 ? { ...ask, answering: undefined, settled: undefined, error: words }
                 : ask,
             ),
-          went: BUZZ.SUCCESS,
+          went: press === HELD_ANSWER.DENY ? BUZZ.WARNING : BUZZ.SUCCESS,
         },
       );
     },

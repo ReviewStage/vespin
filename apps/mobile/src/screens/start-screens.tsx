@@ -366,7 +366,7 @@ function useClosingStart(
 
     if (refusal !== undefined) {
       setNote(refusal);
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return false;
     }

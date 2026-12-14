@@ -142,7 +142,7 @@ function EditorBar({
 
 export function copyMine(words: string): void {
   setStringAsync(words)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The description's words could not be copied.", cause);
       buzz(BUZZ.ERROR);

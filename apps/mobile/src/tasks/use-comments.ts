@@ -460,7 +460,7 @@ export function useCommentReply(taskId: string, threadId: string): CommentReply 
 
       if (pictures.refusal !== undefined) {
         setNote(pictures.refusal);
-        buzz(BUZZ.WARNING);
+        buzz(BUZZ.ERROR);
 
         return false;
       }
@@ -497,7 +497,7 @@ export function useCommentReply(taskId: string, threadId: string): CommentReply 
             pictures.putBack(carried);
             setNote(said);
           },
-          went: BUZZ.SUCCESS,
+          went: BUZZ.LIGHT,
         },
       )
         .then((went) => {
@@ -655,7 +655,7 @@ export function useCommentActs(
       void write(() => acts[ACT_KIND.TASKS_COMMENT_ACT]({ taskId, threadId, action }), {
         refused: changeRefusal,
         unanswered: COMMENT_NOTE.NOT_CHANGED,
-        went: BUZZ.SUCCESS,
+        went: BUZZ.WARNING,
       });
     };
 
@@ -853,7 +853,7 @@ export function useCommentStart(
 
       if (pictures.refusal !== undefined) {
         setNote(pictures.refusal);
-        buzz(BUZZ.WARNING);
+        buzz(BUZZ.ERROR);
 
         return undefined;
       }
@@ -919,7 +919,7 @@ export function useCommentStart(
 
             refused({ ...start, note: why }, noticed);
           },
-          went: BUZZ.SUCCESS,
+          went: BUZZ.LIGHT,
         },
       ).finally(() => {
         inFlight.current = false;

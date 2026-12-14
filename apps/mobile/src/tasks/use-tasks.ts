@@ -291,7 +291,7 @@ export function useTaskWrites(): TaskWrites {
           refused: (landed) => (landed ? undefined : DELETE_FAILED_NOTE),
           unanswered: DELETE_FAILED_NOTE,
           retry: true,
-          went: BUZZ.SUCCESS,
+          went: BUZZ.WARNING,
         });
       },
       setPriority: (taskId, priority) => {
@@ -375,7 +375,11 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   }, [state]);
 
   return useMemo(() => {
-    const sendSections = (writes: readonly TaskSectionWrite[], id: string) => {
+    const sendSections = (
+      writes: readonly TaskSectionWrite[],
+      id: string,
+      went: Buzz = BUZZ.SUCCESS,
+    ) => {
       const [first, ...rest] = writes;
 
       if (first === undefined) return Promise.resolve(false);
@@ -383,7 +387,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       return write(() => sendSectionWrites(acts, [first, ...rest]), {
         refused: (landed) => (landed ? undefined : SECTION_WRITE_FAILED_NOTE),
         subject: { kind: WRITE_SUBJECT.TASK_SECTION, id },
-        went: BUZZ.SUCCESS,
+        went,
       });
     };
 
@@ -430,7 +434,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
               : REPOSITORY_PIN_FAILED_NOTES.UNPIN,
         retry: true,
         subject: { kind: WRITE_SUBJECT.REPOSITORY_PIN, id: repository },
-        went: BUZZ.SUCCESS,
+        went: BUZZ.LIGHT,
       });
     };
 
@@ -448,11 +452,13 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
         },
       });
 
-      void sendSections([{ kind: TASK_SECTION_WRITE.DELETE, id: section.id }], section.id).then(
-        (landed) => {
-          if (!landed) withdraw();
-        },
-      );
+      void sendSections(
+        [{ kind: TASK_SECTION_WRITE.DELETE, id: section.id }],
+        section.id,
+        BUZZ.WARNING,
+      ).then((landed) => {
+        if (!landed) withdraw();
+      });
     };
 
     const move = (taskId: string, sectionId: string | null, went: Buzz | undefined) => {
@@ -772,7 +778,7 @@ export function useTaskRowWrites(): TaskRowWrites {
           landed ? undefined : MARK_FAILED_NOTES[pinned ? TASK_MARK.PIN : TASK_MARK.UNPIN],
         retry: true,
         subject: { kind: WRITE_SUBJECT.TASK_PIN, id: taskId },
-        went: BUZZ.SELECTION,
+        went: BUZZ.LIGHT,
       });
     };
 

@@ -174,7 +174,7 @@ export function useAgentPorts(agentId: string): AgentPorts {
   const copy = (url: string) => {
     setNote(undefined);
     setStringAsync(url)
-      .then(() => buzz(BUZZ.SUCCESS))
+      .then(() => buzz(BUZZ.LIGHT))
       .catch((cause: unknown) => {
         console.error(NOT_COPIED, cause);
         setNote(NOT_COPIED);

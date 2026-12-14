@@ -257,7 +257,7 @@ function gitHubPullRequestUrl(key: PullRequestKey): string {
 
 function copyLink(url: string): void {
   setStringAsync(url)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("The pull request's link could not be copied.", cause);
       buzz(BUZZ.ERROR);

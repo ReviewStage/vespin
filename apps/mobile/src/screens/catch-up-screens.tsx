@@ -224,6 +224,7 @@ function DeckThreadCard({
 
     if (planned !== undefined) {
       if (planned.left === CATCH_UP_LEFT.LATER) {
+        buzz(BUZZ.MEDIUM);
         doors.left(id, CATCH_UP_LEFT.LATER, planned.subject);
 
         return;
@@ -241,6 +242,7 @@ function DeckThreadCard({
     }
 
     if (side === SWIPE_SIDE.LEFT) {
+      buzz(BUZZ.MEDIUM);
       doors.left(id, CATCH_UP_LEFT.SKIPPED);
 
       return;
@@ -557,6 +559,7 @@ export function CatchUpScreen() {
     const back = run.undo;
 
     if (back === undefined || !undoable) return;
+    buzz(BUZZ.LIGHT);
 
     if (run.left.get(back) === CATCH_UP_LEFT.LATER) {
       if (undoLater?.id === back) later.remove(undoLater.subject);
