@@ -1,19 +1,16 @@
-import { Host, HStack, VStack } from "@expo/ui/swift-ui";
-import { frame, padding, tint } from "@expo/ui/swift-ui/modifiers";
-import { memo, type ReactNode, type Ref, useEffect, useState } from "react";
+import { Host, HStack } from "@expo/ui/swift-ui";
+import { tint } from "@expo/ui/swift-ui/modifiers";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
+import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { EmptyState } from "./empty-state.js";
-import { BAR_GLASS } from "./glass-bar.js";
 import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
-import { HostedViews } from "./hosted-views.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
-import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { useColors } from "./tokens/colors.js";
-import { PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
+import { PRESS_SIZE, SPACE } from "./tokens/space.js";
 
 export interface CatchUpFootAct {
   readonly label: string;
@@ -22,8 +19,6 @@ export interface CatchUpFootAct {
 }
 
 const END_FADE_MS = 300;
-
-const COMPOSER_LINES = { RESTING: 1, EXPANDED: 5, LARGE: 3 } as const;
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
@@ -128,56 +123,6 @@ const CatchUpFoot = memo(function CatchUpFoot({
     </Host>
   );
 });
-
-export function CatchUpComposer({
-  ref,
-  words,
-  onWords,
-  placeholder,
-  focused,
-  onFocusChange,
-  testID = "catch-up-composer-field",
-}: {
-  readonly ref?: Ref<PillFieldHandle> | undefined;
-  readonly words: string;
-  readonly onWords: (words: string) => void;
-  readonly placeholder: string;
-  readonly focused: boolean;
-  readonly onFocusChange?: ((focused: boolean) => void) | undefined;
-  readonly testID?: string | undefined;
-}) {
-  const large = useAccessibilitySize();
-
-  const maxLines = focused
-    ? large
-      ? COMPOSER_LINES.LARGE
-      : COMPOSER_LINES.EXPANDED
-    : COMPOSER_LINES.RESTING;
-
-  return (
-    <VStack
-      alignment="leading"
-      modifiers={[
-        padding({ horizontal: SPACE.S3, vertical: ROW_INSET.VERTICAL }),
-        frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        ...BAR_GLASS,
-        padding({ horizontal: SPACE.S3, bottom: SPACE.S3, top: SPACE.S1 }),
-      ]}
-    >
-      <HostedViews matchContents={{ vertical: true }}>
-        <PillField
-          ref={ref}
-          value={words}
-          onChange={onWords}
-          placeholder={placeholder}
-          maxLines={maxLines}
-          onFocusChange={onFocusChange}
-          testID={testID}
-        />
-      </HostedViews>
-    </VStack>
-  );
-}
 
 export function CatchUpDeck({
   active = true,

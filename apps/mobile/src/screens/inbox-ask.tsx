@@ -727,6 +727,12 @@ export function ThreadComposer({
   place,
   doors,
   replies,
+  sendable,
+  onSend,
+  allowNewThread = true,
+  focusAsk,
+  onFocusChange,
+  testIds,
 }: {
   readonly item: InboxItem;
   readonly doors: OptionMediaDoors;
@@ -742,6 +748,18 @@ export function ThreadComposer({
   readonly forOther?: boolean | undefined;
   readonly inCard?: boolean | undefined;
   readonly replies?: ReactNode | undefined;
+  readonly sendable?: boolean | undefined;
+  readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
+  readonly allowNewThread?: boolean | undefined;
+  readonly focusAsk?: number | undefined;
+  readonly onFocusChange?: ((focused: boolean) => void) | undefined;
+  readonly testIds?:
+    | {
+        readonly field: string;
+        readonly add: string;
+        readonly send?: string | undefined;
+      }
+    | undefined;
 }) {
   const { onDraft, note: sendNote, sendTyped, asNew, setAsNew } = answer;
   const { draft, answerReady, nods } = useThreadDraft(answer);
@@ -856,7 +874,8 @@ export function ThreadComposer({
     () => composerDraftSync.flushInboxDraft(item.id),
   );
 
-  const asks = askInThread !== true && !forOther && controlsStand(item) && !asNew;
+  const startsNew = allowNewThread && asNew;
+  const asks = askInThread !== true && !forOther && controlsStand(item) && !startsNew;
 
   const head = composerHead({
     lead: replies,
@@ -866,23 +885,36 @@ export function ThreadComposer({
     note: said,
   });
 
-  const placeholder = asNew
+  const placeholder = startsNew
     ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
     : !forOther && controlsStand(item)
       ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
       : INBOX_BOX_WORDS.REPLY_PLACEHOLDER;
 
+  const composerPills =
+    onFocusChange === undefined
+      ? pills
+      : {
+          ...pills,
+          onFocusChange: (focused: boolean) => {
+            pills.onFocusChange?.(focused);
+            onFocusChange(focused);
+          },
+        };
+
+  const sendWith = startsNew || onSend === undefined ? sendTyped : onSend;
+
   const props = {
     placeholder,
     words: draft.note,
     onWords: onNote,
-    pills,
-    sendable: !asNew && (answerReady || nods) && reads === 0,
+    pills: composerPills,
+    sendable: !startsNew && (sendable ?? (answerReady || nods)) && reads === 0,
     onSend: (typed: string) =>
       reads === 0 &&
       (onUnarchive === undefined || nods
-        ? sendTyped(typed)
-        : onUnarchive().then((took) => took && sendTyped(typed))),
+        ? sendWith(typed)
+        : onUnarchive().then((took) => took && sendWith(typed))),
     sendAs: nods ? GOT_IT_SEND : undefined,
     sendLabel: onUnarchive === undefined ? undefined : ARCHIVED_SEND_LABEL,
     head,
@@ -891,24 +923,27 @@ export function ThreadComposer({
     dictation: dictated.dictation,
     onDropPictures: drop,
     onLongPaste: pasteText,
+    focusAsk,
     addMenu: {
       actions: [{ ...ATTACH_PHOTOS, onPress: attach }],
       submenus: place.taskId === undefined ? [] : box.submenus,
-      switches: [
-        {
-          label: `${INBOX_BOX_WORDS.SEND_AS_NEW} ${agentName}`,
-          on: asNew,
-          onPress: () => setAsNew(!asNew),
-        },
-      ],
+      switches: allowNewThread
+        ? [
+            {
+              label: `${INBOX_BOX_WORDS.SEND_AS_NEW} ${agentName}`,
+              on: asNew,
+              onPress: () => setAsNew(!asNew),
+            },
+          ]
+        : [],
     },
   };
 
-  if (inCard) return <ComposerInCard {...props} testIds={CARD_TEST_IDS} />;
+  if (inCard) return <ComposerInCard {...props} testIds={testIds ?? CARD_TEST_IDS} />;
 
-  if (inColumn) return <ComposerFoot {...props} />;
+  if (inColumn) return <ComposerFoot {...props} testIds={testIds} />;
 
-  return <Composer {...props} />;
+  return <Composer {...props} testIds={testIds} />;
 }
 
 export interface ThreadMenuDoors {
