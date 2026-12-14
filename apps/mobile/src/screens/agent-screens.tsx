@@ -69,7 +69,7 @@ import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-mo
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
-import { PATH_OPENS, VERB } from "@repo/features/words";
+import { PATH_OPENS } from "@repo/features/words";
 import {
   selectExperiment,
   selectInboxReader,
@@ -325,7 +325,6 @@ const COPY_TRANSCRIPT_WORDS = {
   COPY: "Copy transcript",
   CONCISE: "Concise",
   FULL: "Full",
-  SHARE: "Share…",
 } as const;
 
 const ADD_WORDS = {
@@ -1402,11 +1401,6 @@ const AgentConversation = memo(function AgentConversation({
     transcriptCopy.copy(way);
   };
 
-  const shareTranscript = (way: TranscriptCopy) => {
-    actions.clearNote();
-    transcriptCopy.share(way);
-  };
-
   const runActions = useAgentRun(id);
   useWarmAgent(id);
 
@@ -1464,7 +1458,6 @@ const AgentConversation = memo(function AgentConversation({
     : undefined;
 
   const copyable = address !== undefined || copiable;
-  const openable = address !== undefined || agent !== undefined;
   const talk = useAgentTalk(id, shown?.taskId);
   const blank = shown?.brief === AGENT_BRIEF.BLANK && origin === undefined;
   const callStands = (calls?.length ?? 0) > 0;
@@ -1902,7 +1895,7 @@ const AgentConversation = memo(function AgentConversation({
 
   const titleMenu =
     copyable ||
-    openable ||
+    agent !== undefined ||
     box.openModels !== undefined ||
     box.submenus.length > 0 ||
     managerStoppable
@@ -1986,29 +1979,15 @@ const AgentConversation = memo(function AgentConversation({
                           label: COPY_TRANSCRIPT_WORDS.FULL,
                           onPress: () => copyTranscript(TRANSCRIPT_COPY.FULL),
                         },
-                        {
-                          label: COPY_TRANSCRIPT_WORDS.SHARE,
-                          symbol: GLYPH.SHARE,
-                          onPress: () => shareTranscript(TRANSCRIPT_COPY.FULL),
-                        },
                       ],
                     },
                   ]
                 : []),
-              ...(address === undefined
-                ? []
-                : [
-                    {
-                      label: VERB.OPEN_IN_BROWSER,
-                      symbol: GLYPH.OPEN_EXTERNALLY,
-                      onPress: () => openInSafari(address),
-                    },
-                  ]),
             ],
           },
           {
             items: [
-              ...(openable && agent !== undefined && runActions.length > 0
+              ...(agent !== undefined && runActions.length > 0
                 ? [
                     {
                       label: RUN_ACTION_WORDS.SUBMENU,
