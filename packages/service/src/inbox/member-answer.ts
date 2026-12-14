@@ -4,6 +4,7 @@ import {
   readAgent,
   readVisibleAgentWorkspace,
 } from "@repo/database/models/agent-store";
+import { readAccountNames } from "@repo/database/models/workspace-store";
 import { writeReceiptUndone } from "@repo/database/models/write-receipts";
 import type { LineSender, StoreWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
@@ -13,12 +14,16 @@ import {
   INBOX_ASK,
   type InboxAnswers,
   type InboxItem,
+  type InboxReply,
+  type InboxSetupAsk,
   type InboxSlackAuthor,
   inboxAnswerHeard,
   inboxAnswerMessage,
   inboxAnswersReply,
+  inboxHeardMessage,
   inboxTodoTicks,
 } from "@repo/features/inbox-wire";
+import { setupAnsweredWords } from "@repo/features/setup-card-model";
 import { MESSAGE_CHANNEL, THREAD_LINE_EVENT, type ThreadLineMetadata } from "@repo/wire";
 import { Effect, Option } from "effect";
 import { inboxReplyChat } from "../agents/coder-host/manager-chat-line.js";
@@ -117,6 +122,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
     readonly text: string;
     readonly clientKey: string;
     readonly attachments: readonly AgentAttachment[];
+    readonly sender?: LineSender | undefined;
   },
   counted: Effect.Effect<void, never, DatabaseServices>,
   asChat?: ChatSaid,
@@ -144,7 +150,7 @@ export const handedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
       ...(heardFrom === undefined ? undefined : { text: `${heardFrom.lead}\n\n${heard.text}` }),
       attachments,
       clientKey,
-      sender: heardFrom?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId },
+      sender: message.sender ?? heardFrom?.sender ?? { kind: MESSAGE_SENDER.MEMBER, userId },
       metadata: threadLine(THREAD_LINE_EVENT.ANSWER, itemId),
     });
   });
@@ -260,9 +266,30 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     return { item, outcome, ...writtenIn };
   }
 
+  if (asked?.type === INBOX_ASK.SETUP) {
+    yield* handedAnswer(
+      writer,
+      userId,
+      item,
+      {
+        text: yield* setupHeard(userId, item, asked, reply),
+        clientKey,
+        attachments,
+        sender: { kind: MESSAGE_SENDER.APP },
+      },
+      counted,
+      undefined,
+      undefined,
+      ANSWER_SETTLED.KEPT,
+    );
+    yield* mirrored;
+
+    return { item, outcome, ...writtenIn };
+  }
+
   const todo = inboxTodoTicks(item, answers, asked);
-  const message = inboxAnswerMessage(item, reply, todo, asked);
-  const asChat = { item, note: text, said: chatAnswerMessage(item, reply, todo, asked) };
+  const message = inboxAnswerMessage(item, reply, todo);
+  const asChat = { item, note: text, said: chatAnswerMessage(item, reply, todo) };
 
   yield* handedAnswer(
     writer,
@@ -272,12 +299,31 @@ export const recordedAnswerHanded = /* @__PURE__ */ Effect.fnUntraced(function* 
     counted,
     asChat,
     heardFrom,
-    setup ? ANSWER_SETTLED.KEPT : ANSWER_SETTLED.UNDONE_ON_REFUSAL,
   );
   yield* mirrored;
 
   return { item, outcome, ...writtenIn };
 });
+
+const FORMER_MEMBER = "A former member";
+
+const setupHeard = (
+  userId: string,
+  item: Pick<InboxItem, "key" | "title">,
+  ask: InboxSetupAsk,
+  reply: InboxReply,
+) =>
+  Effect.map(
+    readAccountNames([userId]).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => new Map<string, string>()),
+    ),
+    (names) =>
+      inboxHeardMessage(
+        item,
+        setupAnsweredWords(ask, reply.reply, names.get(userId) ?? FORMER_MEMBER),
+      ),
+  );
 
 export const answeredAsMember = /* @__PURE__ */ Effect.fnUntraced(function* (
   writer: Effect.Effect<StoreWriter>,

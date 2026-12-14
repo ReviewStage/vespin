@@ -20,6 +20,7 @@ import {
   type IntegrationProvider,
   integrationProviderFromWire,
 } from "./integration-wire.js";
+import { skillInstallOf } from "./skill-install.js";
 import { SETUP_RESULT, type SetupResult } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
@@ -97,13 +98,26 @@ type VerbAct =
   | typeof SETUP_ACT.CANCEL;
 
 const VERB_DONE = {
-  [SETUP_ACT.INSTALL]: "installed",
-  [SETUP_ACT.REMOVE]: "removed",
-  [SETUP_ACT.REVOKE]: "revoked",
-  [SETUP_ACT.DISCONNECT]: "disconnected",
-  [SETUP_ACT.INVITE]: "invited",
-  [SETUP_ACT.CANCEL]: "canceled",
+  [SETUP_ACT.INSTALL]: "Installed",
+  [SETUP_ACT.REMOVE]: "Removed",
+  [SETUP_ACT.REVOKE]: "Revoked",
+  [SETUP_ACT.DISCONNECT]: "Disconnected",
+  [SETUP_ACT.INVITE]: "Invited",
+  [SETUP_ACT.CANCEL]: "Canceled",
 } as const satisfies Record<VerbAct, string>;
+
+const SKILLS_WORD = "skills";
+
+export const SETUP_PRESS_WORDS = {
+  COULD_NOT: "Couldn't",
+  NOT_NOW: "chose Not now, so nothing changed",
+  SET: "set",
+  WAS: "was",
+  CONNECTED: "connected",
+  IN_SETTINGS: "in Settings",
+  CHANGED: "changed",
+  DID: "did",
+} as const;
 
 const CONFIRM_KEY_VERB: ReadonlyMap<string, VerbAct> = new Map([
   [SKILL_SETUP_KEY.INSTALL_PERSONAL, SETUP_ACT.INSTALL],
@@ -161,7 +175,7 @@ export interface SetupCardWords {
   readonly valueLabel?: ((key: string, value: InboxFieldValue) => string) | undefined;
 }
 
-interface SetupCardFacts {
+export interface SetupCardFacts {
   readonly key: string;
   readonly card: SetupCard;
   readonly title: string;
@@ -218,8 +232,34 @@ function cardOf(
   };
 }
 
-function verbOf(facts: SetupCardFacts): VerbAct | undefined {
+function verbOf(facts: Pick<SetupCardFacts, "card" | "key">): VerbAct | undefined {
   return facts.card === SETUP_CARD.CONFIRM ? CONFIRM_KEY_VERB.get(facts.key) : undefined;
+}
+
+interface VerbDone {
+  readonly what: string;
+  readonly detail: string | undefined;
+  readonly listed: string;
+}
+
+function verbDone(facts: SetupCardFacts, verb: VerbAct): VerbDone {
+  const install = verb === SETUP_ACT.INSTALL ? skillInstallOf(facts) : undefined;
+  const skills = install?.skills ?? [];
+  const [only] = skills;
+
+  if (install === undefined || only === undefined) {
+    return { what: facts.title, detail: facts.detail, listed: facts.title };
+  }
+
+  const names = skills.join(", ");
+
+  return skills.length === 1
+    ? { what: only, detail: facts.detail, listed: only }
+    : {
+        what: `${skills.length} ${SKILLS_WORD}`,
+        detail: names,
+        listed: `${skills.length} ${SKILLS_WORD}: ${names}`,
+      };
 }
 
 function openCard(facts: SetupCardFacts, words: SetupCardWords): SetupCardView {
@@ -285,9 +325,11 @@ function settledCard(
   const verb = verbOf(facts);
 
   if (applied && verb !== undefined) {
+    const done = verbDone(facts, verb);
+
     return cardOf(facts, SETUP_STANDING.APPLIED, {
-      title: `${facts.title} ${VERB_DONE[verb]}`,
-      detail: facts.detail,
+      title: `${VERB_DONE[verb]} ${done.what}`,
+      detail: done.detail,
       act: undefined,
       quiet: false,
       dismissable: false,
@@ -339,6 +381,7 @@ export function setupAskCard(
 export interface SetupAsked {
   readonly ask: InboxSetupReadAsk;
   readonly reply: InboxReplyKind | undefined;
+  readonly messageId?: string | undefined;
 }
 
 export interface SetupThreadCard extends SetupAsked {
@@ -389,4 +432,62 @@ export function setupResultCard(result: SetupResult, words: SetupCardWords = {})
     quiet: false,
     dismissable: false,
   });
+}
+
+export function setupFailedWords(
+  ask: Pick<InboxSetupReadAsk, "card" | "key">,
+  why: string,
+): string {
+  const verb = verbOf(ask);
+  const act = verb ?? OPEN_ACT[ask.card];
+
+  return `${SETUP_PRESS_WORDS.COULD_NOT} ${SETUP_ACT_WORDS[act].toLowerCase()}: ${why}`;
+}
+
+export function setupAnsweredWords(
+  ask: SetupCardFacts,
+  reply: InboxReplyKind,
+  member: string,
+): string {
+  if (reply === INBOX_REPLY.DECLINED) return `${member} ${SETUP_PRESS_WORDS.NOT_NOW}`;
+  const verb = verbOf(ask);
+
+  if (reply === INBOX_REPLY.APPROVED && verb !== undefined) {
+    return `${member} ${VERB_DONE[verb].toLowerCase()} ${verbDone(ask, verb).listed}`;
+  }
+
+  if (reply === INBOX_REPLY.APPROVED && ask.change !== undefined) {
+    const { from, to } = ask.change;
+
+    return `${member} ${SETUP_PRESS_WORDS.SET} ${ask.title} to ${fieldValueWords(to)} (${SETUP_PRESS_WORDS.WAS} ${fieldValueWords(from)})`;
+  }
+
+  switch (ask.card) {
+    case SETUP_CARD.CONNECT:
+    case SETUP_CARD.MAC:
+      return `${member} ${SETUP_PRESS_WORDS.CONNECTED} ${subjectOf(ask, integrationProviderFromWire(ask.key))}`;
+    case SETUP_CARD.HAND_OFF:
+      return `${member} ${SETUP_PRESS_WORDS.DID} "${ask.title}" ${SETUP_PRESS_WORDS.IN_SETTINGS}`;
+    case SETUP_CARD.CONFIRM:
+      return `${member} ${SETUP_PRESS_WORDS.CHANGED} ${ask.title} ${SETUP_PRESS_WORDS.IN_SETTINGS}`;
+  }
+}
+
+export const SETUP_PRESS = { PENDING: "pending", FAILED: "failed" } as const;
+
+export type SetupPress =
+  | { readonly kind: typeof SETUP_PRESS.PENDING }
+  | { readonly kind: typeof SETUP_PRESS.FAILED; readonly why: string };
+
+export function setupPressedCard(
+  asked: SetupAsked,
+  press: SetupPress | undefined,
+  words: SetupCardWords = {},
+): SetupCardView {
+  if (press === undefined) return setupAskCard(asked.ask, asked.reply, words);
+  const open = openCard(asked.ask, words);
+
+  return press.kind === SETUP_PRESS.PENDING
+    ? open
+    : { ...open, detail: setupFailedWords(asked.ask, press.why) };
 }

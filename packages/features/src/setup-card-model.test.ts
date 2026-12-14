@@ -17,13 +17,20 @@ import {
 import { SETUP_RESULT } from "./tool-call-model.js";
 import { WORKSPACE_SETUP_KEY } from "./workspace-setup-wire.js";
 
+const PINNED_INSTALL =
+  "npx skills add https://github.com/acme/skills/tree/134446d363ee4c24878f6b605f47174508aef036 --skill release-notes --skill changelog";
+
+function changeOf(key: string) {
+  return key === "skill-install-personal" ? { from: "", to: PINNED_INSTALL } : { from: 2, to: 8 };
+}
+
 function ask(card: InboxSetupReadAsk["card"], key: string, title: string, answered: boolean) {
   return {
     type: INBOX_ASK.SETUP,
     card,
     key,
     title,
-    ...(card === SETUP_CARD.CONFIRM ? { change: { from: 2, to: 8 } } : undefined),
+    ...(card === SETUP_CARD.CONFIRM ? { change: changeOf(key) } : undefined),
     status: answered ? INBOX_ASK_STATUS.ANSWERED : INBOX_ASK_STATUS.OPEN,
   } as const;
 }
@@ -100,7 +107,15 @@ describe("setupAskCard", () => {
       key: "skill-remove",
       title: "release-notes",
       reply: INBOX_REPLY.APPROVED,
-      shows: { title: "release-notes removed", quiet: false, dismissable: false },
+      shows: { title: "Removed release-notes", quiet: false, dismissable: false },
+    },
+    {
+      name: "an applied skill install counts the skills its pinned command named",
+      card: SETUP_CARD.CONFIRM,
+      key: "skill-install-personal",
+      title: "release-notes, changelog",
+      reply: INBOX_REPLY.APPROVED,
+      shows: { title: "Installed 2 skills", quiet: false, dismissable: false },
     },
     {
       name: "a waiting hand-off opens Settings from its act alone, with no gear beside it",

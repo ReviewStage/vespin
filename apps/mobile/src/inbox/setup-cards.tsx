@@ -12,10 +12,13 @@ import {
 import {
   SETUP_ACT,
   SETUP_ACT_WORDS,
+  SETUP_PRESS,
   SETUP_STANDING,
+  type SetupAsked,
   type SetupCardView,
   setupAskCard,
   setupItemAsked,
+  setupPressedCard,
   setupResultCard,
 } from "@repo/features/setup-card-model";
 import { SETUP_RESULT, type SetupResult } from "@repo/features/tool-call-model";
@@ -125,6 +128,7 @@ function DrawnSetupCard({
   onSettings,
   onDismiss,
   note,
+  pending,
 }: {
   readonly view: SetupCardView;
   readonly mac: boolean;
@@ -132,11 +136,17 @@ function DrawnSetupCard({
   readonly onSettings: (() => void) | undefined;
   readonly onDismiss: (() => void) | undefined;
   readonly note?: string | undefined;
+  readonly pending?: boolean | undefined;
 }) {
   const act: SetupCardAct | undefined =
     view.act === undefined || onAct === undefined
       ? undefined
-      : { label: SETUP_ACT_WORDS[view.act], quiet: view.quiet, onPress: onAct };
+      : {
+          label: SETUP_ACT_WORDS[view.act],
+          quiet: view.quiet,
+          disabled: pending === true,
+          onPress: onAct,
+        };
 
   return (
     <SetupCard
@@ -154,6 +164,10 @@ function DrawnSetupCard({
   );
 }
 
+function answeringOf(asked: SetupAsked, answer: ThreadAnswer): boolean {
+  return asked.messageId !== undefined && answer.answering(asked.messageId);
+}
+
 export function SetupAskCard({
   item,
   answer,
@@ -167,7 +181,13 @@ export function SetupAskCard({
 
   if (asked === undefined) return null;
 
-  const view = setupAskCard(asked.ask, asked.reply, { ...SETUP_WORDS, account: doors.account });
+  const pending = answer !== undefined && answeringOf(asked, answer);
+
+  const view = setupPressedCard(asked, pending ? { kind: SETUP_PRESS.PENDING } : undefined, {
+    ...SETUP_WORDS,
+    account: doors.account,
+  });
+
   const mac = asked.ask.card === SETUP_CARD.MAC;
   const settings = mac ? doors.openMachines : doors.settingsOf(asked.ask);
   const connecting = view.provider;
@@ -205,8 +225,9 @@ export function SetupAskCard({
       mac={mac}
       onAct={onAct}
       onSettings={settings}
-      onDismiss={reply(INBOX_REPLY.DECLINED)}
+      onDismiss={pending ? undefined : reply(INBOX_REPLY.DECLINED)}
       note={answer?.note}
+      pending={pending}
     />
   );
 }
