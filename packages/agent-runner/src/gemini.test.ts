@@ -902,7 +902,7 @@ it.effect.each([
     }),
 );
 
-it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
+it.effect("leaves a Gemini launch untraced where its caller's trace was not sampled", () =>
   Effect.gen(function* () {
     const sentry = yield* fakeSentry;
     const service = fakeService();
@@ -920,7 +920,7 @@ it.effect("traces a Gemini launch whose caller's trace was not sampled", () =>
       [RUNNER_SPAN.STARTUP, RUNNER_SPAN.FIRST_CHUNK].map(
         (name) => sentSpan(sentry.spans, name)?.status,
       ),
-      ["ok", "ok"],
+      [undefined, undefined],
     );
   }),
 );
