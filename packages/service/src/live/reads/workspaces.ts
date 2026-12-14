@@ -6,7 +6,7 @@ import {
   FORMER_SLUGS,
   INVITED_BY_NAME,
   LIVE_PHOTO_VERSION,
-  WORKSPACE_NAME,
+  READER_WORKSPACE_NAME,
   WORKSPACE_OWNER_IMAGE,
 } from "@repo/database/models/workspace-store";
 import { member, organization, user } from "@repo/database/schemas/auth";
@@ -48,7 +48,7 @@ export const workspacesRead = bindLiveRead(WORKSPACES_READ, {
         ordered: false,
         columns: {
           id: organization.id,
-          name: WORKSPACE_NAME,
+          name: READER_WORKSPACE_NAME,
           slug: organization.slug,
           own: sql<boolean>`${personalWorkspace.userId} is not null`,
           personal: sql<boolean>`exists(select 1 from ${personalWorkspace} as "first" where "first"."organization_id" = ${organization.id})`,

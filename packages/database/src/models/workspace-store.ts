@@ -6,6 +6,7 @@ import { GITHUB_TOKEN_STATUS } from "@repo/features/github-token-wire";
 import { MANAGING_ROLES } from "@repo/features/workspace-role";
 import {
   formerSlugsOf,
+  PERSONAL_WORKSPACE_NAME,
   PERSONAL_WORKSPACE_SLUG_PREFIX,
   RESERVED_WORKSPACE_SLUGS,
   roleOf,
@@ -71,6 +72,8 @@ export type Workspace = WireWorkspace;
 export type WorkspaceMark = Pick<Workspace, "photoVersion" | "pictureUrl">;
 
 export const WORKSPACE_NAME = sql<string>`coalesce((select "owner"."name" from ${personalWorkspace} as "personal" inner join ${user} as "owner" on "owner"."id" = "personal"."user_id" where "personal"."organization_id" = ${organization.id}), ${organization.name})`;
+
+export const READER_WORKSPACE_NAME = sql<string>`case when ${personalWorkspace.userId} is not null then ${PERSONAL_WORKSPACE_NAME} else ${WORKSPACE_NAME} end`;
 
 export const WORKSPACE_OWNER_IMAGE = sql<
   string | null
@@ -412,7 +415,7 @@ function workspaceRows(db: DatabaseClient, userId: string, organizationId?: stri
   return db
     .select({
       id: organization.id,
-      name: WORKSPACE_NAME,
+      name: READER_WORKSPACE_NAME,
       slug: organization.slug,
       personalOf: personalWorkspace.userId,
       personal: sql<boolean>`exists(select 1 from ${personalWorkspace} as "first" where "first"."organization_id" = ${organization.id})`,
@@ -857,7 +860,7 @@ export function ensurePersonalWorkspace(
     const { name, githubLogin } = account.value;
 
     const organizationId = yield* createLinkedOrganization(
-      { name, userId, metadata: PERSONAL_WORKSPACE_METADATA },
+      { name: PERSONAL_WORKSPACE_NAME, userId, metadata: PERSONAL_WORKSPACE_METADATA },
       personalSlugsOf(userId, name, githubLogin),
       (candidate) => isOwnPersonalOrganization(userId, candidate),
       seams,

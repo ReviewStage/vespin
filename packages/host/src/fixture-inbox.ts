@@ -206,6 +206,7 @@ import {
   type WorkspaceInvitation,
 } from "@repo/features/workspace-invitation-wire";
 import {
+  PERSONAL_WORKSPACE_NAME,
   WORKSPACE_ROLE,
   type Workspace,
   type WorkspaceMachine,
@@ -2019,7 +2020,7 @@ const INVITES_LINK_STANDING: GitHubRepositoryPullRequestAnswer = {
 
 const FIXTURE_WORKSPACE: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
-  name: ADA.name,
+  name: PERSONAL_WORKSPACE_NAME,
   slug: FIXTURE_WORKSPACE_SLUG,
   role: WORKSPACE_ROLE.OWNER,
   github: { login: "ada", active: true },

@@ -251,7 +251,7 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
       assert.deepEqual(yield* listWorkspaces(userId), [
         {
           id: raced[0],
-          name: "Grace Hopper",
+          name: "Personal",
           slug: "grace-hopper",
           role: WORKSPACE_ROLE.OWNER,
           github: null,
@@ -266,7 +266,11 @@ it.layer(getTestDB())("an account's workspaces over effect/unstable/sql", (it) =
   );
 });
 
-const PERSONAL_COLUMNS = { slug: organization.slug, metadata: organization.metadata };
+const PERSONAL_COLUMNS = {
+  name: organization.name,
+  slug: organization.slug,
+  metadata: organization.metadata,
+};
 
 it.effect(
   "the plugin makes the first workspace the account owns, and one squatting its slug is never adopted, the account's own workspace included",
@@ -304,6 +308,7 @@ it.effect(
         );
 
         assert.ok(adasSlug?.slug.startsWith("ada-lovelace-"));
+        assert.equal(adasSlug?.name, "Personal");
         assert.equal(adasSlug?.metadata, '{"personal":true}');
         assert.deepEqual(
           yield* Database.use((db) =>
@@ -326,7 +331,7 @@ it.effect(
         assert.deepEqual(yield* listWorkspaces(grace), [
           {
             id: graces.value,
-            name: "Grace Hopper",
+            name: "Personal",
             slug: gracesSlug?.slug,
             role: WORKSPACE_ROLE.OWNER,
             github: null,

@@ -26,6 +26,7 @@ import {
   type TasksView,
 } from "@repo/features/tasks-view";
 import {
+  PERSONAL_WORKSPACE_NAME,
   WORKSPACE_ROLE,
   type Workspace,
   type WorkspaceExperimentChoice,
@@ -93,7 +94,7 @@ function chosen(
 
 const FIXTURE_FIRST: Workspace = {
   id: FIXTURE_IDS.WORKSPACE,
-  name: "Ada Lovelace",
+  name: PERSONAL_WORKSPACE_NAME,
   slug: "personal",
   role: WORKSPACE_ROLE.OWNER,
   github: { login: "ada", active: true },

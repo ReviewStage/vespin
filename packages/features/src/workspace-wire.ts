@@ -51,6 +51,8 @@ export const WORKSPACE_BOUNDS = {
 
 export const PERSONAL_WORKSPACE_SLUG_PREFIX = "personal-";
 
+export const PERSONAL_WORKSPACE_NAME = "Personal";
+
 const WORKSPACE_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 export const WORKSPACE_SLUG_PROBLEM = {

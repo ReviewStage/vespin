@@ -1841,6 +1841,40 @@ it.layer(getTestDB())("the account's workspaces' live read", (it) => {
         assert.deepEqual(yield* invited(ada), []);
       }),
   );
+  it.effect(
+    "a personal workspace is named Personal to its owner, keeps a slug spelled from the owner's name, and is named for its owner to a teammate in it",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const [ada, grace] = [yield* openUser, yield* openUser];
+        yield* db.update(user).set({ name: "Ada Lovelace" }).where(eq(user.id, ada));
+
+        const personal = Option.getOrThrow(
+          yield* ensurePersonalWorkspace(ada, yield* fakeWorkspaceSeams),
+        );
+
+        yield* joinWorkspace(personal, grace);
+
+        const shown = (bearer: string) =>
+          Effect.gen(function* () {
+            const polled = yield* ask({ bearer, path: "/api/live/workspaces" });
+            const { queries } = Schema.decodeUnknownSync(WORKSPACES_READ.answer)(polled.body);
+
+            const rows = Schema.decodeUnknownSync(WORKSPACES_READ.rows)({
+              workspaces: queries.workspaces.rows,
+              installations: queries.installations.rows,
+              experiments: queries.experiments.rows,
+            });
+
+            return workspacesOfLiveRows(rows).find(({ id }) => id === personal);
+          });
+
+        const own = yield* shown(ada);
+        assert.equal(own?.name, "Personal");
+        assert.match(own?.slug ?? "", /^ada-lovelace/u);
+        assert.equal((yield* shown(grace))?.name, "Ada Lovelace");
+      }),
+  );
 });
 
 it.layer(getTestDB())("a workspace's people's live read", (it) => {
