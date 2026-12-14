@@ -22,8 +22,8 @@ function routedLifecycle(cloud: MachineLifecycle, mac: DeviceMachineService): Ma
     findPlace: (userId, session) =>
       bySession(session, (machine) => machine.findPlace(userId, session)),
     recordRunner: (place, record) => of(place.machine).recordRunner(place, record),
-    writeGitHubCredential: (place, credential) =>
-      of(place.machine).writeGitHubCredential(place, credential),
+    writeGitHubCredential: (place, credential, homeFiles) =>
+      of(place.machine).writeGitHubCredential(place, credential, homeFiles),
     stop: (place) => of(place.machine).stop(place),
     discard: (found) => of(found.machine).discard(found),
     writeFiles: (place, files) => of(place.machine).writeFiles(place, files),

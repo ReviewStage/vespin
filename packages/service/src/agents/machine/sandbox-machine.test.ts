@@ -60,6 +60,7 @@ const SUDO_SHIM = [
   '  case "$1" in -n) shift ;; -u) shift 2 ;; *) break ;; esac',
   "done",
   '[ "$1" = chown ] && exit 0',
+  'for arg in "$@"; do [ "$arg" = github-setup ] && exit "$(cat "$SYNC/setup-exit" 2>/dev/null || echo 0)"; done',
   'exec "$@"',
 ].join("\n");
 
@@ -336,6 +337,25 @@ it.effect("a home file write clears the staging an earlier killed write left beh
   }).pipe(Effect.provide(getTestDB())),
 );
 
+it.effect.each([
+  { setupExit: "0", written: true },
+  { setupExit: "3", written: true },
+  { setupExit: "1", written: false },
+])(
+  "a GitHub credential whose gh setup exits $setupExit lands its files and is written: $written",
+  ({ setupExit, written }, t) =>
+    Effect.gen(function* () {
+      const { root, folder, write } = yield* homeWriting(t);
+      yield* Effect.promise(() => writeFile(join(root, "sync", "setup-exit"), setupExit));
+
+      const [token = ""] = TOKENS;
+      const result = yield* write(token);
+      const landed = yield* Effect.promise(() => readFile(join(folder, TOKEN_NAME), "utf8"));
+
+      expect({ written: Result.isSuccess(result), landed }).toEqual({ written, landed: token });
+    }).pipe(Effect.provide(getTestDB())),
+);
+
 it.effect(
   "an attachment lands in the agent's state folder, linked under its old name, as the agent user writes it",
   (t) =>
@@ -398,7 +418,7 @@ it.effect("a discard keeps the saved snapshot a waiting fork still starts from",
   }).pipe(Effect.provide(Layer.merge(getTestDB(), NO_GITHUB))),
 );
 
-const READIED_PROBE = ["-e", "/var/lib/vespin/readied"];
+const READIED_MARK = "/var/lib/vespin/readied";
 
 const WORKSPACE = "/workspace";
 
@@ -417,7 +437,7 @@ function imageWorkspaceBox() {
     run: (command) => {
       const { ask } = command;
 
-      if (ask.command === "test" && ask.args.join(" ") === READIED_PROBE.join(" ")) {
+      if (ask.args.some((arg) => arg.includes(READIED_MARK))) {
         return { exitCode: 1, stdout: "", stderr: "" };
       }
 

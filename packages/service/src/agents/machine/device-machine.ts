@@ -452,7 +452,10 @@ function deviceMachineOver(
         yield* queued(pin, { kind: DEVICE_AGENT_LINE_KIND.STOP, payload: {} });
       }),
 
-    writeGitHubCredential: () => Effect.void,
+    writeGitHubCredential: (_place, _credential, homeFiles = []) =>
+      homeFiles.length === 0
+        ? Effect.void
+        : Effect.fail(new LaunchRefused({ reason: "no home files on a device" })),
 
     resume: (found) =>
       found.running === undefined

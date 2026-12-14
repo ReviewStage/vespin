@@ -90,6 +90,7 @@ import {
 import { LAUNCH_STEP, launchStepTimed } from "./machine/launch-steps.js";
 import { credentialsCleared, credentialsUnsealed } from "./sandbox-credentials.js";
 import { homeOf } from "./sandbox-home.js";
+import { hostNameResolved } from "./sandbox-host-name.js";
 import { leftBehindRecorded } from "./sandbox-left-behind.js";
 import {
   agentPlacedSandbox,
@@ -139,8 +140,6 @@ const SAVED_SANDBOX_MOVED = "the agent's put-away sandbox was opened elsewhere";
 
 const PROVIDER_ID_LIKE_LABEL =
   "the sandbox provider answered an id shaped like one of our own sandbox labels";
-
-const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
 
 const SAVED_SANDBOX_FORK_MARGIN = Duration.days(1);
 
@@ -703,20 +702,6 @@ const providerAnswered = (api: SandboxService, got: SandboxGotOrCreated) => {
   );
 };
 
-const hostNameResolved = (api: SandboxService, place: SandboxRunning) =>
-  api.run(place, { command: "sudo", args: ["-n", "sh", "-c", RESOLVE_HOST_NAME] }).pipe(
-    Effect.flatMap((ran) =>
-      ran.exitCode === 0
-        ? Effect.void
-        : Effect.logWarning(
-            `A sandbox's host name was not added to its hosts: exit ${ran.exitCode}`,
-          ),
-    ),
-    Effect.catch((failure) =>
-      Effect.logWarning(`A sandbox's host name was not added to its hosts: ${failure._tag}`),
-    ),
-  );
-
 const opener = (
   api: SandboxService,
   of: AgentSandboxOf,
@@ -822,11 +807,6 @@ const resumedBeforeImage = (of: AgentSandboxOf) =>
 
     if (sandbox === undefined) return undefined;
 
-    yield* hostNameResolved(api, sandbox).pipe(
-      launchStepTimed(LAUNCH_STEP.HOST_NAME),
-      Effect.annotateLogs(stepAnnotations),
-    );
-
     return { sandbox, created: false, replaced: undefined } satisfies OpenedAgentSandbox;
   });
 
@@ -890,13 +870,15 @@ const createdFrom = (
       ),
     );
 
-    const onBox = Effect.andThen(
-      hostNameResolved(api, opened.sandbox).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME)),
+    const onBox = (
       opened.drive === undefined
         ? Effect.void
-        : driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
-            launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
-          ),
+        : Effect.andThen(
+            hostNameResolved(api, opened.sandbox).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME)),
+            driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
+              launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
+            ),
+          )
     ).pipe(Effect.annotateLogs(stepAnnotations));
 
     const recorded = opened.created
