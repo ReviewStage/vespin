@@ -398,6 +398,7 @@ export const PRODUCT_EXPERIMENT = {
   INBOX_VIEWS: "inbox-views",
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
   INBOX_FOCUS_VIEW: "inbox-focus-view",
+  SANDBOX_INSTABOX: "sandbox-instabox",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",

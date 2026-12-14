@@ -10,6 +10,7 @@ export const EXPERIMENT = {
   INBOX_VIEWS: "inbox-views",
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
   INBOX_FOCUS_VIEW: "inbox-focus-view",
+  SANDBOX_INSTABOX: "sandbox-instabox",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -105,6 +106,15 @@ export const EXPERIMENTS = [
       "When an In progress task goes quiet for 30 minutes with nothing waiting on anyone, its Manager or agent is asked to move it on.",
     owner: "Dean",
     since: "2026-12-10",
+  },
+  {
+    key: EXPERIMENT.SANDBOX_INSTABOX,
+    scope: EXPERIMENT_SCOPE.WORKSPACE,
+    listed: false,
+    name: "Instabox sandboxes",
+    detail: "Start new cloud agents on Instabox sandboxes instead of the deployment's default.",
+    owner: "Charles",
+    since: "2026-12-13",
   },
   {
     key: EXPERIMENT.INBOX_VIEWS,

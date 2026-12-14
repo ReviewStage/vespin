@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
+import { setWorkspaceExperiment } from "@repo/database/models/workspace-experiment-store";
 import { setWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
@@ -11,6 +12,7 @@ import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { SANDBOX_PLACEMENT, SandboxRegistry, sandboxRegistry } from "@repo/sandbox";
 import { memorySandbox, memorySandboxEntry } from "@repo/sandbox/testing";
+import { EXPERIMENT } from "@repo/settings";
 import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Duration, Effect } from "effect";
@@ -35,6 +37,14 @@ const registryOf = (deploymentDefault: SandboxProviderKey, hostInCloud: boolean)
 
 const DEFAULT_VERCEL = registryOf(SANDBOX_PROVIDER.VERCEL, false);
 
+const WITH_INSTABOX = sandboxRegistry(
+  [
+    memorySandboxEntry(SANDBOX_PROVIDER.VERCEL, PROVIDER, true),
+    memorySandboxEntry(SANDBOX_PROVIDER.INSTABOX, PROVIDER, true),
+  ],
+  { deploymentDefault: SANDBOX_PROVIDER.VERCEL, unextendedCap: Duration.hours(5) },
+);
+
 const DEFAULT_ELSEWHERE = registryOf(SANDBOX_PROVIDER.HOST, true);
 
 const placedUnder = (registry: typeof DEFAULT_VERCEL, agentId: string) =>
@@ -55,10 +65,62 @@ const openPlacedWorkspace = Effect.gen(function* () {
   const userId = yield* openAccount;
   const workspace = yield* openWorkspace(userId);
 
-  return { workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
+  return { userId, workspace, agent: () => openAgentOnOwnTask(userId, workspace) };
 });
 
+const instaboxTurned = (userId: string, workspace: string, on: boolean) =>
+  setWorkspaceExperiment({
+    organizationId: workspace,
+    experiment: EXPERIMENT.SANDBOX_INSTABOX,
+    on,
+    by: userId,
+  });
+
 it.layer(getTestDB())("an agent's sandbox placement", (it) => {
+  it.effect(
+    "places a workspace's new cloud agents on Instabox while its experiment is on, keeps placed agents where they are, and leaves other workspaces on the deployment's default",
+    () =>
+      Effect.gen(function* () {
+        const trying = yield* openPlacedWorkspace;
+        const other = yield* openPlacedWorkspace;
+        const before = yield* trying.agent();
+        const placedBefore = yield* placedUnder(WITH_INSTABOX, before);
+
+        yield* instaboxTurned(other.userId, other.workspace, false);
+        yield* instaboxTurned(trying.userId, trying.workspace, true);
+
+        const fresh = yield* placedUnder(WITH_INSTABOX, yield* trying.agent());
+        const elsewhere = yield* placedUnder(WITH_INSTABOX, yield* other.agent());
+        const placedAfter = yield* placedUnder(WITH_INSTABOX, before);
+
+        yield* instaboxTurned(trying.userId, trying.workspace, false);
+        const afterOff = yield* placedUnder(WITH_INSTABOX, yield* trying.agent());
+
+        expect(
+          [placedBefore, fresh, elsewhere, placedAfter, afterOff].map((each) => each.provider),
+        ).toEqual([
+          SANDBOX_PROVIDER.VERCEL,
+          SANDBOX_PROVIDER.INSTABOX,
+          SANDBOX_PROVIDER.VERCEL,
+          SANDBOX_PROVIDER.VERCEL,
+          SANDBOX_PROVIDER.VERCEL,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "places a workspace trying Instabox on the deployment's default where the deployment runs no Instabox",
+    () =>
+      Effect.gen(function* () {
+        const { userId, workspace, agent } = yield* openPlacedWorkspace;
+        yield* instaboxTurned(userId, workspace, true);
+
+        const placed = yield* placedUnder(DEFAULT_VERCEL, yield* agent());
+
+        expect(placed.provider).toBe(SANDBOX_PROVIDER.VERCEL);
+      }),
+  );
+
   it.effect("keeps the provider it was placed on when its workspace's default changes", () =>
     Effect.gen(function* () {
       const { workspace, agent } = yield* openPlacedWorkspace;

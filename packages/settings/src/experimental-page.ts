@@ -35,6 +35,12 @@ const FLIP_WORDS = {
       `Asks the Manager or agent of an In progress task in ${workspace} to move it on once it has been quiet for 30 minutes, and tells the Chief of Staff if it is still quiet 4 hours later.`,
     off: (workspace: string) => `Stops nudging quiet tasks in ${workspace}.`,
   },
+  [EXPERIMENT.SANDBOX_INSTABOX]: {
+    on: (workspace: string) =>
+      `Starts new cloud agents in ${workspace} on Instabox sandboxes. Agents already placed stay where they are.`,
+    off: (workspace: string) =>
+      `Starts new cloud agents in ${workspace} on the default sandboxes again. Agents already on Instabox stay there.`,
+  },
 } as const satisfies Record<
   WorkspaceExperiment,
   { readonly on: (workspace: string) => string; readonly off: (workspace: string) => string }
