@@ -402,7 +402,8 @@ function lineRoom(block: HTMLElement): number {
 
 function labelOf(root: HTMLElement): HTMLElement | null {
   for (const child of root.children) {
-    if (child instanceof HTMLElement && child.classList.contains(LABEL_CLASS)) return child;
+    if (child instanceof HTMLElement && child.classList.contains(INLINE_REF_LABEL_CLASS))
+      return child;
   }
 
   return null;
