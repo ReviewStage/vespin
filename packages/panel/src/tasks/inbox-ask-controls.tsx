@@ -19,7 +19,7 @@ import {
   withAllSteps,
   withNoneOfThese,
   withPicks,
-  withStep,
+  withTick,
   withValue,
 } from "@repo/features/inbox-draft";
 import {
@@ -32,6 +32,7 @@ import {
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
 import { stepParts } from "@repo/features/inbox-step-parts";
 import {
+  answeredAsk,
   answerOfBoolean,
   answerWords,
   BOOLEAN_ANSWER,
@@ -793,7 +794,7 @@ function OpenControls({
           all={allStepsTicked(ask, draft)}
           disabled={disabled}
           onAll={() => onDraft(withAllSteps(ask, draft))}
-          onStep={(at) => onDraft(withStep(ask, draft, at))}
+          onStep={(at) => onDraft(withTick(ask, draft, at))}
         />
       );
     }
@@ -877,12 +878,24 @@ function LeftControls({
       const ticked = new Set(draft.steps ?? []);
 
       return (
-        <StepList
-          steps={steps}
-          ticked={ticked}
-          all={allStepsTicked({ steps }, { steps: draft.steps })}
-          readOnly
-        />
+        <>
+          <StepList
+            steps={steps}
+            ticked={ticked}
+            all={allStepsTicked({ steps }, { steps: draft.steps })}
+            readOnly
+          />
+          {draft.press === undefined ? null : (
+            <Text>
+              {answerWords(
+                answeredAsk(ask, {
+                  reply: draft.press,
+                  steps: ask.steps.length === 0 ? [] : draft.steps,
+                }),
+              )}
+            </Text>
+          )}
+        </>
       );
     }
 

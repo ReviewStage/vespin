@@ -368,7 +368,12 @@ function AskBox({
     () => ({
       ...asked,
       onMessage: (on, draft, taken, showLinked) => {
-        const message = inboxThreadSend(inboxAskingThread(on), draft, readersItem(on, readerId));
+        const message = inboxThreadSend(
+          inboxAskingThread(on),
+          draft,
+          readersItem(on, readerId),
+          true,
+        );
 
         if (message === undefined || message.answers !== undefined) {
           asked.onMessage(on, draft, taken, showLinked);

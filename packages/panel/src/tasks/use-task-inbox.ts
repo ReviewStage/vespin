@@ -966,7 +966,12 @@ export function useHeldTaskInbox(input: {
 
   const onMessage = useCallback(
     (item: InboxItem, draft: InboxDraft, taken?: () => void, showLinked?: true) => {
-      const message = inboxThreadSend(inboxAskingThread(item), draft, readersItem(item, readerId));
+      const message = inboxThreadSend(
+        inboxAskingThread(item),
+        draft,
+        readersItem(item, readerId),
+        true,
+      );
 
       if (message === undefined || out.current.has(item.id)) return;
 

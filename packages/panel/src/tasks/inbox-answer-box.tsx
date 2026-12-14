@@ -54,9 +54,9 @@ function sendFacts(
   readers: boolean,
 ): SendFacts {
   const nod = nodAwaited && emptyBox(draft);
-  const sendable = nod || inboxThreadSend(thread, draft, readers) !== undefined;
+  const sendable = nod || inboxThreadSend(thread, draft, readers, true) !== undefined;
 
-  return { nod, sendable, missing: nod ? undefined : inboxMissing(thread, draft, readers) };
+  return { nod, sendable, missing: nod ? undefined : inboxMissing(thread, draft, readers, true) };
 }
 
 function sameSendFacts(one: SendFacts, other: SendFacts): boolean {

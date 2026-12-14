@@ -66,8 +66,9 @@ export function inboxMissing(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
   wordsAnswer = false,
+  ticksAnswer = false,
 ): InboxMissing | undefined {
-  if (inboxThreadSend(thread, draft, wordsAnswer) !== undefined) return undefined;
+  if (inboxThreadSend(thread, draft, wordsAnswer, ticksAnswer) !== undefined) return undefined;
 
   if (draft.note.trim() !== "" || draft.attachments.length > 0) return undefined;
   const asking = openAskOf(thread);
@@ -200,6 +201,14 @@ export function withAllSteps(ask: Pick<InboxDoAsk, "steps">, draft: InboxDraft):
   return { ...draft, steps, press: undefined };
 }
 
+export function withTick(
+  ask: Pick<InboxDoAsk, "steps">,
+  draft: InboxDraft,
+  at: number,
+): InboxDraft {
+  return { ...withStep(ask, draft, at), press: undefined };
+}
+
 export function withDoPress(
   ask: Pick<InboxDoAsk, "steps">,
   draft: InboxDraft,
@@ -262,6 +271,7 @@ function attachedAnswers(
   asking: InboxAsking,
   draft: InboxDraft,
   wordsAnswer: boolean,
+  ticksAnswer: boolean,
 ): InboxAnswers | undefined {
   const picked = pickedAnswers(asking, draft);
 
@@ -274,13 +284,13 @@ function attachedAnswers(
     return picked;
   }
 
-  if (draft.note.trim() !== "" || draft.attachments.length > 0) {
-    return { ask: asking.message.id, reply: INBOX_REPLY.ANSWERED };
+  if (ticksAnswer && asking.ask.type === INBOX_ASK.DO) {
+    return { ask: asking.message.id, reply: INBOX_REPLY.NOT_DONE, steps: [] };
   }
 
-  return asking.ask.type === INBOX_ASK.DO
-    ? { ask: asking.message.id, reply: INBOX_REPLY.NOT_DONE, steps: [] }
-    : undefined;
+  return draft.note.trim() === "" && draft.attachments.length === 0
+    ? undefined
+    : { ask: asking.message.id, reply: INBOX_REPLY.ANSWERED };
 }
 
 export function answeredDraft(ask: InboxAsk, answers: InboxAnswers): InboxDraft {
@@ -297,7 +307,7 @@ export function answeredDraft(ask: InboxAsk, answers: InboxAnswers): InboxDraft 
 }
 
 export function editedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {
-  const answers = attachedAnswers(asking, draft, true);
+  const answers = attachedAnswers(asking, draft, true, true);
 
   if (answers === undefined || !knownAsk(asking.ask)) return undefined;
 
@@ -327,13 +337,16 @@ export function inboxThreadSend(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
   wordsAnswer = false,
+  ticksAnswer = false,
 ): InboxThreadSend | undefined {
   const text = draft.note.trim();
 
   if (text.length > INBOX_BOUNDS.MAX_MESSAGE_CHARS) return undefined;
   const { attachments } = draft;
   const asking = openAskOf(thread);
-  const answers = asking === undefined ? undefined : attachedAnswers(asking, draft, wordsAnswer);
+
+  const answers =
+    asking === undefined ? undefined : attachedAnswers(asking, draft, wordsAnswer, ticksAnswer);
 
   if (asking === undefined || answers === undefined || !knownAsk(asking.ask)) {
     return text === "" && attachments.length === 0 ? undefined : { text, attachments };

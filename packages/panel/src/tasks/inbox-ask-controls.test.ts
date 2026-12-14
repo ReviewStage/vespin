@@ -205,3 +205,43 @@ test("a to-do's Select all ticks every step, reads mixed when some are ticked, a
   act(() => root.unmount());
   page.remove();
 });
+
+test("an answered to-do says what was sent under its steps, such as Not done for one with no steps", async () => {
+  const page = document.createElement("div");
+  const root = createRoot(page);
+
+  const thread: readonly InboxMessage[] = [
+    {
+      id: ASK_ID,
+      author: INBOX_MESSAGE_AUTHOR.AGENT,
+      text: "Rotate the webhook secret.",
+      ask: { type: INBOX_ASK.DO, steps: [], status: INBOX_ASK_STATUS.ANSWERED },
+      createdAt: 1,
+    },
+  ];
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(
+            OpenLinkProvider,
+            { value: () => {} },
+            createElement(ThreadAnswer, {
+              thread,
+              answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [] },
+              title: "Rotate the webhook secret",
+            }),
+          ),
+        }),
+      ),
+    ),
+  );
+
+  expect(page.textContent).toContain("Rotate the webhook secret");
+  expect(page.textContent).toContain("Not done");
+  act(() => root.unmount());
+});

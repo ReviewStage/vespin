@@ -126,6 +126,7 @@ function draftSendPlan(input: {
         inboxAskingThread(item),
         inboxDraft,
         readersItem(item, readerId),
+        true,
       );
 
       if (message === undefined) return undefined;

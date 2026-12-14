@@ -4,10 +4,12 @@ import {
   ALL_STEPS,
   allStepsTicked,
   EMPTY_INBOX_DRAFT,
+  type InboxDraft,
   inboxMissing,
   inboxThreadSend,
   withAllSteps,
   withStep,
+  withTick,
 } from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
 import {
@@ -136,16 +138,38 @@ test.each([
   },
 );
 
-test("a checklist sent with nothing ticked and no words says not done only from the member it waits on", () => {
+test("a to-do sent from the box with nothing ticked says not done, words or not, and only from the member it waits on", () => {
+  const thread = [{ ...said(1), id: ASK_ID, ask: { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN } }];
+  const noted = { ...EMPTY_INBOX_DRAFT, note: "The registrar is down." };
+  const notDone = { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [] };
+
+  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, true, true)?.answers).toEqual(notDone);
+  expect(inboxThreadSend(thread, noted, true, true)?.answers).toEqual(notDone);
+  expect(inboxMissing(thread, EMPTY_INBOX_DRAFT, true, true)).toBeUndefined();
+  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, false, true)).toBeUndefined();
+});
+
+test("a reply that only reads words, as Slack's does, never closes a to-do as not done", () => {
   const thread = [{ ...said(1), id: ASK_ID, ask: { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN } }];
 
-  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, true)?.answers).toEqual({
+  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, true)).toBeUndefined();
+  expect(inboxThreadSend(thread, { ...EMPTY_INBOX_DRAFT, note: "On it." }, true)?.answers).toEqual({
     ask: ASK_ID,
-    reply: INBOX_REPLY.NOT_DONE,
-    steps: [],
+    reply: INBOX_REPLY.ANSWERED,
   });
-  expect(inboxMissing(thread, EMPTY_INBOX_DRAFT, true)).toBeUndefined();
-  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, false)).toBeUndefined();
+});
+
+test("ticking every step of an answer that said not done edits it to done", () => {
+  const ask = { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN };
+  const wasNotDone: InboxDraft = { ...EMPTY_INBOX_DRAFT, steps: [], press: INBOX_REPLY.NOT_DONE };
+  const ticked = [0, 1, 2].reduce((draft, at) => withTick(ask, draft, at), wasNotDone);
+  const thread = [{ ...said(1), id: ASK_ID, ask }];
+
+  expect(inboxThreadSend(thread, ticked, true, true)?.answers).toEqual({
+    ask: ASK_ID,
+    reply: INBOX_REPLY.DONE,
+    steps: [0, 1, 2],
+  });
 });
 
 test("Select all ticks every step, then clears them, and a checklist sends what is ticked", () => {
