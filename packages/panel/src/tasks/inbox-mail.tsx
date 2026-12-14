@@ -54,9 +54,16 @@ import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } 
 import { useAppCommand } from "../app-commands.js";
 import { revealWithin } from "../scroll-within.js";
 import { AgentFace } from "./feed-message.js";
+import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
-import { type CardDoors, InboxFocusCard, useFeedActs, type ViewedThread } from "./inbox-feed.js";
+import {
+  type CardDoors,
+  InboxFocusCard,
+  readViewed,
+  useFeedActs,
+  type ViewedThread,
+} from "./inbox-feed.js";
 import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_START,
@@ -227,6 +234,24 @@ function ThreadRow({
   );
 }
 
+function ReadCard({
+  card,
+  whole,
+  doors,
+}: {
+  card: MailCard;
+  whole: ReadonlyMap<string, InboxItem>;
+  doors: CardDoors;
+}): React.JSX.Element {
+  const viewed = useViewedCard(card.key);
+
+  return (
+    <div ref={viewed}>
+      <InboxFocusCard card={card} whole={whole} doors={doors} />
+    </div>
+  );
+}
+
 interface MailProps {
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
   readonly whole: ReadonlyMap<string, InboxItem>;
@@ -306,6 +331,19 @@ function MailPanes({
   if (picked.pick !== pick) setPick(picked.pick);
 
   const { current, at } = picked;
+  const byKey = new Map(remaining.map((card) => [card.key, card] as const));
+
+  const viewReads = useFeedViewReads({
+    root: frame,
+    shown,
+    activityOf: (key) => byKey.get(key)?.activityAt,
+    onView: (key) => {
+      const card = byKey.get(key);
+
+      if (card?.unread === true) readViewed(card, acts);
+    },
+  });
+
   const currentKey = current?.key;
   const listShown = !(split.alone && opened);
 
@@ -455,7 +493,9 @@ function MailPanes({
       <ScrollArea key={current.key}>
         <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
           <ReplayMask>
-            <InboxFocusCard card={current} whole={whole} doors={doors} />
+            <FeedViewReadsProvider value={viewReads}>
+              <ReadCard card={current} whole={whole} doors={doors} />
+            </FeedViewReadsProvider>
           </ReplayMask>
         </div>
       </ScrollArea>

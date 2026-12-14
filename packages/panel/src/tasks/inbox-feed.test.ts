@@ -31,6 +31,7 @@ import {
 } from "@repo/features/tasks-view";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
+import { EXPERIMENT, type ExperimentChoices } from "@repo/settings";
 import { Effect } from "effect";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -223,6 +224,60 @@ async function openFeed(): Promise<void> {
   await settleWindow();
 }
 
+function pressNamed(role: string, name: string): void {
+  const press = [...document.querySelectorAll<HTMLElement>(`[role="${role}"], button`)].find(
+    (each) =>
+      (role === "button" || each.getAttribute("role") === role) &&
+      each.textContent?.trim() === name,
+  );
+
+  assert.ok(press, `the window offers ${name}`);
+  act(() => press.click());
+}
+
+class DrawnInViewObserver implements IntersectionObserver {
+  readonly root: Element | Document | null;
+  readonly rootMargin = "";
+  readonly scrollMargin = "";
+  readonly thresholds: readonly number[] = [];
+  readonly #heard: IntersectionObserverCallback;
+
+  constructor(heard: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    this.#heard = heard;
+    this.root = options?.root ?? null;
+  }
+
+  observe(target: Element): void {
+    const box = target.getBoundingClientRect();
+    const drawn = target.closest("[hidden]") === null;
+
+    queueMicrotask(() =>
+      this.#heard(
+        [
+          {
+            target,
+            time: 0,
+            isIntersecting: drawn,
+            intersectionRatio: drawn ? 1 : 0,
+            boundingClientRect: box,
+            intersectionRect: box,
+            rootBounds: box,
+          },
+        ],
+        this,
+      ),
+    );
+  }
+
+  unobserve(): void {}
+
+  disconnect(): void {}
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+
 function cardTitled(title: string): HTMLElement {
   const card = [...document.querySelectorAll<HTMLElement>("[data-place-key]")].find((each) =>
     each.textContent?.includes(title),
@@ -245,30 +300,28 @@ function handInbox(
   landed = true,
   tasks: ListedTasksView = TASKS,
   chat: readonly ManagerChatLiveMessage[] = [],
+  experiments: ExperimentChoices = {},
 ): void {
   const { account } = signedInAs({ id: READER, email: "dana@example.com", name: "Dana Reyes" });
 
-  handState(
-    {},
-    {
-      account,
-      tasks,
-      inbox: {
-        waiting: [],
-        tasks: [
-          {
-            taskId: TASK_ID,
-            items: items.length,
-            updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
-          },
-        ],
-        failedRuns: [],
-      },
-      ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
-      [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
-      [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+  handState(experiments, {
+    account,
+    tasks,
+    inbox: {
+      waiting: [],
+      tasks: [
+        {
+          taskId: TASK_ID,
+          items: items.length,
+          updatedAt: Math.max(...items.map(({ updatedAt }) => updatedAt)),
+        },
+      ],
+      failedRuns: [],
     },
-  );
+    ...(landed ? { [LIVE_READ.INBOX_ITEMS]: itemsRead(items) } : undefined),
+    [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } },
+    [LIVE_READ.MANAGER_CHAT]: { [MANAGER.id]: { rows: { messages: chat }, kept: true } },
+  });
 }
 
 function selectWords(within: HTMLElement, words: string): void {
@@ -339,6 +392,56 @@ test("a window return leaves the feed in the order the reader left it, though ac
   await settleWindow();
 
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
+});
+
+test("Mail reads the thread it shows once it has stood in view, taking its row's unread dot", async () => {
+  handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
+  const read: string[] = [];
+
+  fakeActPort({
+    [ACT_KIND.AGENTS_INBOX_READ_STATE]: async ({ itemId, unread }) => {
+      read.push(itemId);
+      await layAppState(() => ({
+        [LIVE_READ.INBOX_ITEMS]: itemsRead(
+          [SUBJECT, BUTTON].map((item) => (item.id === itemId ? { ...item, unread } : item)),
+        ),
+      }));
+
+      return { id: itemId, unread };
+    },
+  });
+
+  vi.stubGlobal("IntersectionObserver", DrawnInViewObserver);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+
+  try {
+    const visit = await drawAppWindow();
+    await visit(`/${ACME.slug}/inbox`);
+    await settleWindow();
+    pressNamed("button", "Focus");
+    pressNamed("menuitemcheckbox", "Mail");
+    await settleWindow();
+
+    const dotted = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+      ].flatMap((row) =>
+        row.querySelector(".ui-unread-dot") === null
+          ? []
+          : [row.textContent?.includes(BUTTON.title) ? BUTTON.id : SUBJECT.id],
+      );
+
+    expect(dotted()).toEqual([BUTTON.id, SUBJECT.id]);
+
+    act(() => vi.advanceTimersByTime(1_200));
+    await settleWindow();
+
+    expect(read).toEqual([BUTTON.id]);
+    expect(dotted()).toEqual([SUBJECT.id]);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
