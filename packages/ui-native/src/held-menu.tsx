@@ -14,6 +14,7 @@ import {
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useBoldText, useScaledSize } from "./accessibility.js";
+import type { TitleMark } from "./bar-title-model.js";
 import { ContextMenu } from "./context-menu.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
@@ -67,12 +68,14 @@ export interface ViewedPicture {
   readonly title: string;
   readonly subtitle: string | undefined;
   readonly caption: string | undefined;
+  readonly mark?: TitleMark | undefined;
   readonly place: PicturePlace;
 }
 
 export interface PictureOrigin {
-  readonly by: string;
-  readonly at: number | undefined;
+  readonly by?: string | undefined;
+  readonly at?: number | undefined;
+  readonly mark?: TitleMark | undefined;
 }
 
 export interface Keeping {
@@ -201,16 +204,17 @@ export function usePictureView(
   const set = useContext(SetDoor);
   const title = origin?.by ?? name;
   const subtitle = origin?.at === undefined ? undefined : dayAndTimeText(origin.at);
+  const mark = origin?.mark;
 
   useEffect(() => {
     if (set === undefined || source == null) return;
-    const standing: SetMember = { picture: { source, title, subtitle, caption }, drawn };
+    const standing: SetMember = { picture: { source, title, subtitle, caption, mark }, drawn };
     set.add(standing);
 
     return () => {
       set.delete(standing);
     };
-  }, [set, source, title, subtitle, caption, drawn]);
+  }, [set, source, title, subtitle, caption, mark, drawn]);
 
   if (keeping === undefined || source == null) return undefined;
 
@@ -218,7 +222,7 @@ export function usePictureView(
     const members = set === undefined ? [] : [...set];
 
     const pressed = members.find((each) => each.drawn === drawn) ?? {
-      picture: { source, title, subtitle, caption },
+      picture: { source, title, subtitle, caption, mark },
       drawn,
     };
 
@@ -232,12 +236,17 @@ export function usePicturesView():
   | ((pictures: readonly Omit<ViewedPicture, "place">[], index: number) => void)
   | undefined {
   const keeping = useContext(KeepingDoor);
+  const origin = useContext(OriginDoor);
 
   if (keeping === undefined) return undefined;
 
   return (pictures, index) =>
     keeping.view(
-      pictures.map((picture) => ({ ...picture, place: NO_PLACE })),
+      pictures.map((picture) => ({
+        ...picture,
+        mark: picture.mark ?? origin?.mark,
+        place: NO_PLACE,
+      })),
       index,
     );
 }

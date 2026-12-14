@@ -81,6 +81,7 @@ import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   AgentTranscript,
   ARCHIVED_SEND_LABEL,
+  agentTitleMark,
   askForName,
   BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
@@ -116,6 +117,7 @@ import {
   NO_TOGGLES,
   OriginTrailStrip,
   openCuts,
+  PictureOriginProvider,
   PlaceholderScope,
   PULL_REQUEST_LOOK,
   rowsNear,
@@ -2121,6 +2123,18 @@ const AgentConversation = memo(function AgentConversation({
     unstable_headerRightItems: () => agentBarItems(barLook),
   };
 
+  const pictureOrigin = useMemo(
+    () => ({
+      mark: agentTitleMark({
+        face: titleFace.face,
+        harness: titleFace.harness,
+        working: false,
+        fallbackAgent: true,
+      }),
+    }),
+    [titleFace.face, titleFace.harness],
+  );
+
   return (
     <>
       <AppReadyCount
@@ -2130,7 +2144,9 @@ const AgentConversation = memo(function AgentConversation({
         failed={readyFailed}
       />
       <Stack.Screen options={barOptions} />
-      <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
+      <PictureOriginProvider origin={pictureOrigin}>
+        <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
+      </PictureOriginProvider>
       {asks}
     </>
   );

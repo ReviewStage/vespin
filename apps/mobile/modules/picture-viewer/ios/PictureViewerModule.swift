@@ -129,12 +129,85 @@ private let decodedCacheBytes = 64 * 1024 * 1024
 
 private let decodedCacheCount = 8
 
+private let titleMarkGap: CGFloat = 8
+
+private let emojiMarkEdgeWidth: CGFloat = 0.5
+
+private let emojiMarkScale: CGFloat = 0.62
+
+private func hexColor(_ hex: String) -> UIColor {
+  let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+  guard digits.count == 6 || digits.count == 8, let value = UInt64(digits, radix: 16) else {
+    return UIColor(white: 0, alpha: 0)
+  }
+  let rgba = digits.count == 8 ? value : (value << 8) | 0xff
+  return UIColor(
+    red: CGFloat((rgba >> 24) & 0xff) / 255,
+    green: CGFloat((rgba >> 16) & 0xff) / 255,
+    blue: CGFloat((rgba >> 8) & 0xff) / 255,
+    alpha: CGFloat(rgba & 0xff) / 255
+  )
+}
+
+struct TitleMarkInk {
+  let light: String
+  let dark: String
+
+  func color(for traits: UITraitCollection) -> UIColor {
+    hexColor(traits.userInterfaceStyle == .dark ? dark : light)
+  }
+}
+
+struct TitleMarkEmoji {
+  let emoji: String
+  let fill: String
+  let fillDark: String
+  let edge: String
+}
+
+struct TitleMark {
+  let asset: String
+  let ink: TitleMarkInk?
+  let emoji: TitleMarkEmoji?
+}
+
+private func emojiMarkImage(_ face: TitleMarkEmoji, side: CGFloat, traits: UITraitCollection) -> UIImage {
+  let dark = traits.userInterfaceStyle == .dark
+  let fill = hexColor(dark ? face.fillDark : face.fill)
+  let words = NSAttributedString(string: face.emoji, attributes: [.font: UIFont.systemFont(ofSize: side * emojiMarkScale)])
+  let drawn = words.size()
+  let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+    fill.setFill()
+    UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).fill()
+    if !dark, !face.edge.isEmpty {
+      hexColor(face.edge).setStroke()
+      let ring = UIBezierPath(
+        ovalIn: CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: emojiMarkEdgeWidth / 2, dy: emojiMarkEdgeWidth / 2)
+      )
+      ring.lineWidth = emojiMarkEdgeWidth
+      ring.stroke()
+    }
+    words.draw(at: CGPoint(x: (side - drawn.width) / 2, y: (side - drawn.height) / 2))
+  }
+  return image.withRenderingMode(.alwaysOriginal)
+}
+
+private func titleMarkImage(_ mark: TitleMark, side: CGFloat, traits: UITraitCollection) -> UIImage? {
+  if let emoji = mark.emoji {
+    return emojiMarkImage(emoji, side: side, traits: traits)
+  }
+  guard let found = UIImage(named: mark.asset, in: nil, compatibleWith: traits) else { return nil }
+  guard let ink = mark.ink else { return found }
+  return found.withTintColor(ink.color(for: traits), renderingMode: .alwaysOriginal)
+}
+
 struct PictureEntry {
   let source: URL
   let place: CGRect
   let title: String
   let subtitle: String?
   let caption: String?
+  let mark: TitleMark?
   let first: UIImage?
 }
 
@@ -671,10 +744,10 @@ private final class PictureTitlePill: UIVisualEffectView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  func configure(title: String?, attributedTitle: AttributedString?, subtitle: String?) {
+  func configure(title: String?, attributedTitle: NSAttributedString?, subtitle: String?) {
     if let attributedTitle {
-      titleLabel.attributedText = NSAttributedString(attributedTitle)
-      titleLabel.isHidden = attributedTitle.characters.isEmpty
+      titleLabel.attributedText = attributedTitle
+      titleLabel.isHidden = attributedTitle.length == 0
     } else {
       titleLabel.attributedText = nil
       titleLabel.text = title
@@ -773,8 +846,13 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     placeTopBar()
     placeScrubber()
     placeCaption()
-    registerForTraitChanges([UITraitVerticalSizeClass.self]) { (self: Self, _: UITraitCollection) in
+    registerForTraitChanges([
+      UITraitVerticalSizeClass.self,
+      UITraitUserInterfaceStyle.self,
+      UITraitPreferredContentSizeCategory.self,
+    ]) { (self: Self, _: UITraitCollection) in
       self.updateChromeLayout()
+      if let at = self.shown?.index { self.name(at) }
     }
     updateChromeLayout()
   }
@@ -782,6 +860,7 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     updateChromeLayout()
+    if let at = shown?.index { name(at) }
   }
 
   private func placeTopBar() {
@@ -961,10 +1040,37 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
   private func name(_ index: Int) {
     let entry = entries[index]
     let subtitle = entry.subtitle.flatMap { $0.isEmpty ? nil : $0 }
-    titlePill.configure(title: entry.title, attributedTitle: nil, subtitle: subtitle)
+    titlePill.configure(title: entry.title, attributedTitle: markedTitle(entry), subtitle: subtitle)
     titlePill.isHidden = entry.title.isEmpty && subtitle == nil
     captionLabel.text = entry.caption
     captionBox.isHidden = entry.caption == nil || barsHidden
+  }
+
+  private func markedTitle(_ entry: PictureEntry) -> NSAttributedString? {
+    guard let mark = entry.mark, !entry.title.isEmpty else { return nil }
+    let font = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traitCollection)
+    let side = font.lineHeight
+    guard let picture = titleMarkImage(mark, side: side, traits: traitCollection) else { return nil }
+    let target = fitted(picture.size, in: CGRect(x: 0, y: 0, width: side, height: side))
+    let spaced = UIGraphicsImageRenderer(size: CGSize(width: side + titleMarkGap, height: side)).image { _ in
+      picture.draw(in: target)
+    }
+    let mode: UIImage.RenderingMode =
+      picture.renderingMode == .alwaysOriginal
+        ? .alwaysOriginal
+        : (picture.renderingMode == .alwaysTemplate || picture.isSymbolImage ? .alwaysTemplate : picture.renderingMode)
+    let attachment = NSTextAttachment(image: spaced.withRenderingMode(mode))
+    attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side + titleMarkGap, height: side)
+    let title = NSMutableAttributedString(attachment: attachment)
+    title.append(NSAttributedString(string: entry.title))
+    title.addAttributes(
+      [
+        .font: font,
+        .foregroundColor: UIColor.label,
+      ],
+      range: NSRange(location: 0, length: title.length)
+    )
+    return title
   }
 
   func pageViewController(_ pageViewController: UIPageViewController, viewControllerBefore viewController: UIViewController) -> UIViewController? {
@@ -1080,6 +1186,13 @@ struct ShownPicture: Record {
   @Field var title: String = ""
   @Field var subtitle: String?
   @Field var caption: String?
+  @Field var markAsset: String?
+  @Field var markInkLight: String?
+  @Field var markInkDark: String?
+  @Field var markEmoji: String?
+  @Field var markEmojiFill: String?
+  @Field var markEmojiFillDark: String?
+  @Field var markEmojiEdge: String?
 }
 
 final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIViewControllerAnimatedTransitioning {
@@ -1166,7 +1279,22 @@ public final class PictureViewerModule: Module {
         guard let source = URL(string: shown.uri) else { return nil }
         let place = CGRect(x: shown.x, y: shown.y, width: shown.width, height: shown.height)
         let caption = shown.caption.flatMap { $0.isEmpty ? nil : $0 }
-        return PictureEntry(source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, first: thumbnail(at: place, in: window)?.image)
+        let mark = shown.markAsset.flatMap { asset -> TitleMark? in
+          guard !asset.isEmpty else { return nil }
+          let ink: TitleMarkInk? = {
+            guard let light = shown.markInkLight, !light.isEmpty,
+                  let dark = shown.markInkDark, !dark.isEmpty else { return nil }
+            return TitleMarkInk(light: light, dark: dark)
+          }()
+          let emoji: TitleMarkEmoji? = {
+            guard let text = shown.markEmoji, !text.isEmpty,
+                  let fill = shown.markEmojiFill, !fill.isEmpty,
+                  let fillDark = shown.markEmojiFillDark, !fillDark.isEmpty else { return nil }
+            return TitleMarkEmoji(emoji: text, fill: fill, fillDark: fillDark, edge: shown.markEmojiEdge ?? "")
+          }()
+          return TitleMark(asset: asset, ink: ink, emoji: emoji)
+        }
+        return PictureEntry(source: source, place: place, title: shown.title, subtitle: shown.subtitle, caption: caption, mark: mark, first: thumbnail(at: place, in: window)?.image)
       }
       guard entries.count == pictures.count else { return false }
 

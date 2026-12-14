@@ -227,6 +227,13 @@ async function viewed(pictures: readonly ViewedPicture[], index: number): Promis
       title: picture.title,
       subtitle: picture.subtitle ?? null,
       caption: picture.caption ?? null,
+      markAsset: picture.mark?.asset ?? null,
+      markInkLight: picture.mark?.ink?.light ?? null,
+      markInkDark: picture.mark?.ink?.dark ?? null,
+      markEmoji: picture.mark?.emoji?.emoji ?? null,
+      markEmojiFill: picture.mark?.emoji?.fill ?? null,
+      markEmojiFillDark: picture.mark?.emoji?.fillDark ?? null,
+      markEmojiEdge: picture.mark?.emoji?.edge ?? null,
     })),
     index,
   );

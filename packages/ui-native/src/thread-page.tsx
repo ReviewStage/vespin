@@ -74,6 +74,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
+import { agentTitleMark } from "./bar-title-model.js";
 import { type ReactionPill, ReactionPills } from "./button.js";
 import { Card } from "./card.js";
 import { NewRule } from "./channel-row.js";
@@ -1173,7 +1174,20 @@ function MessageView({
               {head ? writerHead : null}
               <MessageAnswer message={message} />
               <HostedViews matchContents={{ vertical: true }}>
-                <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+                <PictureOriginProvider
+                  origin={{
+                    by: writer.name,
+                    at: message.at,
+                    mark: writer.agent
+                      ? agentTitleMark({
+                          face: writer.manager?.face,
+                          harness: writer.harness,
+                          working: writer.manager?.working ?? false,
+                          fallbackAgent: true,
+                        })
+                      : undefined,
+                  }}
+                >
                   <MessageBody
                     message={message}
                     drawing={{

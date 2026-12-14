@@ -52,6 +52,7 @@ import {
 import { useWindowDimensions } from "react-native";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { AskNote } from "./ask-note.js";
+import { agentTitleMark } from "./bar-title-model.js";
 import {
   Button as ActButton,
   BUTTON_LOOK,
@@ -894,7 +895,20 @@ function FeedMessageRow({
       {richBody ? (
         <HostedRoom width={room}>
           <HostedViews matchContents={{ vertical: true }}>
-            <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+            <PictureOriginProvider
+              origin={{
+                by: writer.name,
+                at: message.at,
+                mark: writer.agent
+                  ? agentTitleMark({
+                      face: writer.manager?.face,
+                      harness: writer.harness,
+                      working: writer.manager?.working ?? false,
+                      fallbackAgent: true,
+                    })
+                  : undefined,
+              }}
+            >
               <MessageBody
                 message={{
                   words: message.words,
