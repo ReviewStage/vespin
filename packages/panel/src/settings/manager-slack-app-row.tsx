@@ -17,7 +17,7 @@ import {
   DIALOG_TONE,
   Dialog,
   DialogActions,
-  FormField,
+  ErrorLine,
   Inline,
   SettingsRow,
   TEXT_FIELD_AUTO_COMPLETE,
@@ -28,7 +28,7 @@ import { ArrowUpRightIcon, PencilIcon, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { askAct } from "../act.js";
 import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
 import { useFormDialog } from "../desktop/use-form-dialog.js";
@@ -64,7 +64,6 @@ const WORDS = {
   OPEN_IN_SLACK: "Open in Slack",
   RENAME: "Rename…",
   RENAME_TITLE: "Rename Slack app",
-  RENAME_HINT: "The name this Manager goes by in Slack.",
   SAVE: "Save",
   SAVING: "Saving…",
   RENAME_FAILED: "This Manager's Slack app couldn't be renamed. Try again.",
@@ -160,6 +159,7 @@ function useRenameDialog({
 }) {
   const [typed, setTyped] = useState("");
   const field = useRef<HTMLInputElement | null>(null);
+  const refusalId = useId();
   const picked = typed.trim();
 
   const renaming = useMutation({
@@ -211,22 +211,21 @@ function useRenameDialog({
           />
         }
       >
-        <FormField label={WORDS.HANDLE} description={WORDS.RENAME_HINT} error={form.refusal}>
-          {(control) => (
-            <TextField
-              ref={field}
-              field={control}
-              autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
-              autoCorrect={false}
-              spellCheck={false}
-              maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
-              value={typed}
-              disabled={form.settling}
-              onEnter={form.submit}
-              onChange={change}
-            />
-          )}
-        </FormField>
+        <TextField
+          ref={field}
+          label={WORDS.HANDLE}
+          describedBy={form.refusal === undefined ? undefined : refusalId}
+          invalid={form.refusal !== undefined}
+          autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+          autoCorrect={false}
+          spellCheck={false}
+          maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
+          value={typed}
+          disabled={form.settling}
+          onEnter={form.submit}
+          onChange={change}
+        />
+        <ErrorLine id={refusalId} error={form.refusal} />
       </Dialog>
     );
 

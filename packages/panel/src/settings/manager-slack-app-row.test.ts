@@ -319,6 +319,9 @@ test("an installed app shows its Slack handle and renames it in a dialog that ke
 
   if (input === null || input === undefined) return;
 
+  expect(input.getAttribute("aria-label")).toBe("Slack handle");
+  expect(dialogOf()?.textContent).not.toContain("Slack handle");
+
   typeInto(input, "  Releases ");
   await act(async () => buttonNamed(dialogOf() ?? document.body, "Save")?.click());
 
