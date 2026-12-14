@@ -241,10 +241,60 @@ index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..70023993cf5b3c03e8b8d0ad53d2a591
  
  - (void)presentationControllerDidDismiss:(UIPresentationController *)presentationController
 diff --git a/ios/RNSScreenStackHeaderSubview.mm b/ios/RNSScreenStackHeaderSubview.mm
-index ea332b05cd4714d6b2838e8148b09b204d300e7e..df02c776378abc44a3a8251301daad419a01986f 100644
+index ea332b05cd4714d6b2838e8148b09b204d300e7e..7be84e979f33934fb178da0bc0c1a10bb619a43d 100644
 --- a/ios/RNSScreenStackHeaderSubview.mm
 +++ b/ios/RNSScreenStackHeaderSubview.mm
-@@ -119,6 +119,32 @@ namespace react = facebook::react;
+@@ -22,6 +22,7 @@ namespace react = facebook::react;
+   UIBarButtonItem *_barButtonItem;
+   BOOL _hidesSharedBackground;
+   react::RNSScreenStackHeaderSubviewVisibilityPriority _visibilityPriority;
++  CGFloat _lastNavBarWidth;
+ }
+ 
+ #pragma mark - Common
+@@ -100,10 +101,34 @@ namespace react = facebook::react;
+   }
+ }
+ 
++- (void)didMoveToWindow
++{
++  [super didMoveToWindow];
++  if (self.window != nil && [self isTitleSubview]) {
++    UINavigationBar *navBar = [self findNavigationBar];
++    CGFloat navWidth = navBar != nil ? navBar.bounds.size.width : 0;
++    if (navWidth > 0 && navWidth != _lastNavBarWidth && self.bounds.size.height > 0) {
++      _lastNavBarWidth = navWidth;
++      self.bounds = CGRect{CGPointZero, CGSizeMake(navWidth, self.bounds.size.height)};
++      [self layoutNavigationBar];
++    }
++  }
++}
++
+ - (void)layoutSubviews
+ {
+   [super layoutSubviews];
+-  [self updateShadowStateInContextOfAncestorView:[self findNavigationBar]];
++  UINavigationBar *navBar = [self findNavigationBar];
++  if ([self isTitleSubview] && navBar != nil) {
++    CGFloat navWidth = navBar.bounds.size.width;
++    if (navWidth > 0 && navWidth != _lastNavBarWidth && self.bounds.size.height > 0) {
++      _lastNavBarWidth = navWidth;
++      self.bounds = CGRect{CGPointZero, CGSizeMake(navWidth, self.bounds.size.height)};
++      [navBar setNeedsLayout];
++      return;
++    }
++  }
++  [self updateShadowStateInContextOfAncestorView:navBar];
+ }
+ 
+ - (instancetype)initWithFrame:(CGRect)frame
+@@ -114,11 +139,17 @@ namespace react = facebook::react;
+     _lastScheduledFrame = CGRectZero;
+     _synchronousShadowStateUpdatesEnabled = YES;
+     _visibilityPriority = react::RNSScreenStackHeaderSubviewVisibilityPriority::Standard;
++    _lastNavBarWidth = 0;
+   }
+ 
    return self;
  }
  
@@ -253,81 +303,40 @@ index ea332b05cd4714d6b2838e8148b09b204d300e7e..df02c776378abc44a3a8251301daad41
 +  return _type == RNSScreenStackHeaderSubviewTypeCenter || _type == RNSScreenStackHeaderSubviewTypeTitle;
 +}
 +
-+- (void)setType:(RNSScreenStackHeaderSubviewType)type
-+{
-+  _type = type;
-+#if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
-+  if (@available(iOS 26.0, *)) {
-+    // Vespin: Center/Title subviews use Auto Layout with low horizontal compression resistance
-+    // and hugging so UINavigationBar sizes navitem.titleView to the exact available width
-+    // between leading and trailing bar button items without colliding with either side.
-+    if ([self isTitleSubview]) {
-+      self.translatesAutoresizingMaskIntoConstraints = NO;
-+      [self setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-+      [self setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
-+                                            forAxis:UILayoutConstraintAxisHorizontal];
-+      [self setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
-+      [self setContentCompressionResistancePriority:UILayoutPriorityRequired
-+                                            forAxis:UILayoutConstraintAxisVertical];
-+    }
-+  }
-+#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
-+}
-+
  #pragma mark - RCTComponentViewProtocol
  
  - (void)updateProps:(react::Props::Shared const &)props oldProps:(react::Props::Shared const &)oldProps
-@@ -156,17 +182,22 @@ RNS_IGNORE_SUPER_CALL_BEGIN
-   } else {
- #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
-     if (self.needsAutoLayout) {
--      BOOL sizeHasChanged = _layoutMetrics.frame.size != layoutMetrics.frame.size;
-+      BOOL isTitle = [self isTitleSubview];
-+      BOOL sizeHasChanged = isTitle ? _layoutMetrics.frame.size.height != layoutMetrics.frame.size.height
-+                                    : _layoutMetrics.frame.size != layoutMetrics.frame.size;
-       _layoutMetrics = layoutMetrics;
+@@ -161,12 +192,28 @@ RNS_IGNORE_SUPER_CALL_BEGIN
        if (sizeHasChanged) {
          [self invalidateIntrinsicContentSize];
        }
-+      if (!isTitle || sizeHasChanged) {
-+        [self layoutNavigationBar];
-+      }
++      [self layoutNavigationBar];
      } else
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
      {
-       self.bounds = CGRect{CGPointZero, frame.size};
-+      [self layoutNavigationBar];
+-      self.bounds = CGRect{CGPointZero, frame.size};
++      if ([self isTitleSubview]) {
++        UINavigationBar *navBar = [self findNavigationBar];
++        CGFloat navWidth = navBar != nil ? navBar.bounds.size.width : 0;
++        BOOL heightChanged = self.bounds.size.height != frame.size.height;
++        BOOL navWidthChanged = navWidth > 0 && navWidth != _lastNavBarWidth;
++        if (self.bounds.size.width == 0 || heightChanged || navWidthChanged) {
++          CGFloat desiredWidth = navWidth > 0 ? navWidth : frame.size.width;
++          if (navWidth > 0) {
++            _lastNavBarWidth = navWidth;
++          }
++          self.bounds = CGRect{CGPointZero, CGSizeMake(desiredWidth, frame.size.height)};
++          [self layoutNavigationBar];
++        }
++      } else {
++        self.bounds = CGRect{CGPointZero, frame.size};
++        [self layoutNavigationBar];
++      }
      }
 -    [self layoutNavigationBar];
    }
  }
  RNS_IGNORE_SUPER_CALL_END
-@@ -196,7 +227,8 @@ RNS_IGNORE_SUPER_CALL_END
- {
-   BOOL needsAutoLayout = NO;
-   if (@available(iOS 26.0, *)) {
--    needsAutoLayout = _type == RNSScreenStackHeaderSubviewTypeLeft || _type == RNSScreenStackHeaderSubviewTypeRight;
-+    needsAutoLayout = _type == RNSScreenStackHeaderSubviewTypeLeft ||
-+        _type == RNSScreenStackHeaderSubviewTypeRight || [self isTitleSubview];
-   }
-   return needsAutoLayout;
- }
-@@ -270,7 +302,14 @@ RNS_IGNORE_SUPER_CALL_END
- #if RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
- - (CGSize)intrinsicContentSize
- {
--  return RCTCGSizeFromSize(_layoutMetrics.frame.size);
-+  CGSize size = RCTCGSizeFromSize(_layoutMetrics.frame.size);
-+  if ([self isTitleSubview]) {
-+    // Vespin: request a wide finite width at low horizontal compression resistance so
-+    // UINavigationBar expands titleView to fill (and compress to) the exact space between
-+    // leading and trailing bar items across iPhone, iPhone Duo, and iPad split columns.
-+    return CGSizeMake(10000.0, size.height);
-+  }
-+  return size;
- }
- #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
- 
 diff --git a/ios/RNSSearchBar.h b/ios/RNSSearchBar.h
 index 32efddb55b0522aee21df09351c53957680d2abf..b014b60e0aa09f3e68928f6c2560b94e26c9e0ba 100644
 --- a/ios/RNSSearchBar.h
