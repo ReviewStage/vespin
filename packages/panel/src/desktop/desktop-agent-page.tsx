@@ -699,7 +699,10 @@ function OwnAgentPage({
     subject: { page, at: agent.id },
   });
 
-  const closeThread = () => setBesideThread(undefined);
+  const closeThread = () => {
+    if (messageAsked?.thread === true) tasks.onMessageRevealed(messageAsked.ask);
+    setBesideThread(undefined);
+  };
 
   const closeGone = (root: string) =>
     held.besideThread.setState((open) => (open === root ? undefined : open));
