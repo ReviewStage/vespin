@@ -1055,6 +1055,20 @@ function ThreadDetail({
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
   const thread = useThreadDrawn(listed, readerId, answer);
+
+  useEffect(() => {
+    if (
+      focusMessage === undefined ||
+      thread.older.load === undefined ||
+      thread.older.loading ||
+      thread.older.failed
+    ) {
+      return;
+    }
+
+    if (thread.messages.some((message) => message.id === focusMessage)) return;
+    thread.older.load();
+  }, [focusMessage, thread.messages, thread.older]);
   const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
   const { reacting, asking, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();

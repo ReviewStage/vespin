@@ -119,13 +119,14 @@ export function useInboxNotifications(signedIn: boolean): void {
           pressFromNotification(press);
 
           return;
-        case INBOX_PUSH_PRESS.MARK_DONE:
+        case INBOX_PUSH_PRESS.MARK_DONE: {
+          const clientKey = randomUUID();
           void write(
             () =>
               acts[ACT_KIND.AGENTS_INBOX_CLOSE]({
                 itemId: press.itemId,
                 revision: press.revision,
-                clientKey: randomUUID(),
+                clientKey,
               }),
             {
               refused: (answer) =>
@@ -141,13 +142,13 @@ export function useInboxNotifications(signedIn: boolean): void {
           );
 
           return;
+        }
         case INBOX_PUSH_PRESS.REMINDER_SNOOZE_1H:
           void write(
             () =>
               acts[ACT_KIND.LATER_CHANGE]({
                 id: press.laterItemId,
                 remindAt: Date.now() + ONE_HOUR_MS,
-                completed: false,
               }),
             {
               refused: (answer) => ("failure" in answer ? LATER_CHANGE_REFUSED : undefined),
