@@ -2,6 +2,7 @@ import { CLOUD_ENVIRONMENT_HEAD } from "@repo/features/cloud-environment-words";
 import { MACHINES_WORDS } from "@repo/features/machines-settings-words";
 import { SKILLS_LINE, workspaceGroupTitle } from "@repo/features/skills-settings-words";
 import { managesWorkspace } from "@repo/features/workspace-role";
+import { PULL_REQUEST_FOOTER_WORDS } from "@repo/features/workspace-settings-words";
 import type { Workspace } from "@repo/features/workspace-wire";
 import { SETTING_SECTION } from "@repo/settings";
 import { EXPERIMENTAL_WORDS } from "@repo/settings/experimental-page";
@@ -198,7 +199,7 @@ const SETTINGS_SECTIONS = {
   [SECTION.WORKSPACE_PULL_REQUESTS]: {
     found: SECTION_FOUND.HEAD,
     page: SETTINGS_VIEW.WORKSPACE,
-    head: "Pull requests",
+    head: PULL_REQUEST_FOOTER_WORDS.HEADING,
     words: "footer started from agent requested by description GitHub",
     drawn: workspaceShown,
   },

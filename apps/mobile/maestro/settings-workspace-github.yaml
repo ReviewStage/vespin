@@ -43,3 +43,12 @@ env:
 - assertVisible: "ada/ledger"
 - assertVisible: "Add repositories…"
 - takeScreenshot: settings-workspace-github-page
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- runFlow:
+    file: subflows/scroll-to.yaml
+    env:
+      ELEMENT: "Say where an agent.s work started.*"
+- assertVisible: "Pull requests"
+- takeScreenshot: settings-workspace-pull-requests
