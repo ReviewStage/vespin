@@ -93,6 +93,8 @@ your preference during weekday check-ins.
 [#14405](https://github.com/ReviewStage/vespin/pull/14405)
 [#14450](https://github.com/ReviewStage/vespin/pull/14450)
 
+![Working style setting in Settings › Agents under Managers, its menu open to show Check with me, Balanced, and Autonomous with their descriptions](apps/web/public/changelog/0.62.0/working-style-for-managers.png)
+
 ### Usage spend, compute hours, and filters
 
 Settings › Usage now estimates API list-price spend, tracks cloud sandbox
@@ -105,6 +107,8 @@ lets you filter by person or provider.
 [#14479](https://github.com/ReviewStage/vespin/pull/14479)
 [#14480](https://github.com/ReviewStage/vespin/pull/14480)
 
+![Settings › Usage showing Person, Provider, and date range filters over Overview stats including Est. API value and Cloud sandbox hours, with the Source breakdown splitting usage across Interactive, Managers, and Automations](apps/web/public/changelog/0.62.0/usage-spend-compute-hours-and-filters.png)
+
 ### Docked cloud browser controls
 
 A docked control bar lets you take over and steer a cloud agent's browser or
@@ -112,6 +116,8 @@ desktop, while recordings now skip idle gaps automatically.
 
 [#14382](https://github.com/ReviewStage/vespin/pull/14382)
 [#14496](https://github.com/ReviewStage/vespin/pull/14496)
+
+![A cloud agent's browser pane open to Relay's Members page with the docked control bar along the bottom showing Watching Add teammate invitations and Take control](apps/web/public/changelog/0.62.0/docked-cloud-browser-controls.png)
 
 ### Inbox side panel
 
