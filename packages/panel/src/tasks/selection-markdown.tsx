@@ -368,7 +368,7 @@ function htmlWritten(node: Node, range: Range, into: Node): void {
   into.appendChild(copy);
 }
 
-export function selectedHtml(range: Range): string {
+function selectedHtml(range: Range): string {
   const common = range.commonAncestorContainer;
   const holder = (common.ownerDocument ?? document).createElement("div");
   const chip = chipAround(common);
