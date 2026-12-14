@@ -108,7 +108,7 @@ const VERB_DONE = {
 
 const SKILLS_WORD = "skills";
 
-export const SETUP_PRESS_WORDS = {
+const SETUP_PRESS_WORDS = {
   COULD_NOT: "Couldn't",
   NOT_NOW: "chose Not now, so nothing changed",
   SET: "set",
@@ -434,10 +434,7 @@ export function setupResultCard(result: SetupResult, words: SetupCardWords = {})
   });
 }
 
-export function setupFailedWords(
-  ask: Pick<InboxSetupReadAsk, "card" | "key">,
-  why: string,
-): string {
+function setupFailedWords(ask: Pick<InboxSetupReadAsk, "card" | "key">, why: string): string {
   const verb = verbOf(ask);
   const act = verb ?? OPEN_ACT[ask.card];
 
