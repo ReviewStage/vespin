@@ -18,7 +18,7 @@ interface ElementsSnapshot {
   readonly atMs: number;
 }
 
-export interface ElementsSnapshotInput {
+interface ElementsSnapshotInput {
   readonly scope: string;
   readonly machineId: string;
   readonly app: string;
@@ -28,12 +28,12 @@ export interface ElementsSnapshotInput {
   readonly nowMs: number;
 }
 
-export interface ElementsDiffResult {
+interface ElementsDiffResult {
   readonly elements: string;
   readonly diff: boolean;
 }
 
-export interface ElementsSnapshotCache {
+interface ElementsSnapshotCache {
   readonly record: (input: ElementsSnapshotInput) => ElementsDiffResult;
 }
 
