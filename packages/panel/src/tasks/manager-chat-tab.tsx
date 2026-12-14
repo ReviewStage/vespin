@@ -607,6 +607,7 @@ function SendingLine({
   const files = line.attachments.map(
     (file): MessageFileChip => ({ name: file.name, mediaType: file.mediaType, url: fileUrl(file) }),
   );
+
   const marked = markedPictureFiles(line.text, files);
 
   const actions = useMessageActions({
