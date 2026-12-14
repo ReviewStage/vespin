@@ -31,6 +31,11 @@ onFlowComplete:
           env:
             TAB: Search
 - assertVisible: "Search Vespin"
+- runFlow:
+    when:
+      true: ${FLOATING_TABS != 'true'}
+    commands:
+      - assertVisible: "space"
 - takeScreenshot: search-empty
 - tapOn: "Search Vespin"
 - inputText: "zzqx"
