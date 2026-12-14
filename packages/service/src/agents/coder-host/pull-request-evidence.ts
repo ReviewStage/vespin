@@ -132,6 +132,7 @@ export const EVIDENCE_WORDS = {
     "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
   NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
   SOUND: "Not written: a pull request plays no sound clip:",
+  NOT_VIDEO_PAIR: "Not written: before_id pairs only WebM or MP4 recordings:",
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
   NO_ASSETS_BRANCH: `Written in words alone: this repository has no \`${ASSETS_BRANCH}\` branch, so no picture went up. Tell the developer that making one turns pictures on.`,
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
@@ -388,6 +389,10 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     const extension = MEDIA_EXTENSION[type];
     const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
 
+    if (each.before_id !== undefined && !isVideo) {
+      return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.id}`);
+    }
+
     if (isVideo && each.before_id !== undefined) {
       const shownBefore = yield* readShownConversationPicture(
         target.conversationId,
@@ -406,6 +411,13 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
         : shownBefore.value.contentType;
 
       if (isAudioType(beforeType)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.before_id}`);
+
+      if (
+        beforeType !== CONVERSATION_MEDIA_TYPE.MP4 &&
+        beforeType !== CONVERSATION_MEDIA_TYPE.WEBM
+      ) {
+        return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.before_id}`);
+      }
 
       const beforeBytes = yield* attachmentBytes(
         beforeRec ? shownBefore.value.phone : shownBefore.value.body,

@@ -8,6 +8,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   CONVERSATION_PICTURE_BOUNDS,
   isPlayedType,
+  isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
@@ -38,6 +39,7 @@ const SHOW_MEDIA_REFUSAL = {
     "Not shown: that file is not a PNG, JPEG, or WebP image whose header states its size, a WebM or H.264 MP4 video whose video track states its size, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
   TOO_LARGE: `Not shown: a picture is kept up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. Take a picture smaller, such as the viewport only, or as a JPEG; record a video or a sound clip shorter or smaller, such as a clip as an M4A or an MP3; and show it again:`,
   UNREADABLE_FILE: "Not shown: that file could not be read from your sandbox:",
+  NOT_VIDEO_PAIR: "Not shown: before_path pairs only WebM or MP4 recordings:",
   UNAVAILABLE: "Not shown: the files could not be kept just now. The call may be made again.",
 } as const;
 
@@ -206,9 +208,18 @@ export function runShowMedia(
       primaryPictures.push(picture.success);
 
       if (image.before_path !== undefined) {
+        if (!isVideoType(picture.success.contentType)) {
+          return showMediaRejected(`${SHOW_MEDIA_REFUSAL.NOT_VIDEO_PAIR} ${image.path}`);
+        }
+
         const beforePicture = yield* storeSandboxPicture(binding.sandbox, image.before_path);
 
         if (Result.isFailure(beforePicture)) return showMediaRejected(beforePicture.failure);
+
+        if (!isVideoType(beforePicture.success.contentType)) {
+          return showMediaRejected(`${SHOW_MEDIA_REFUSAL.NOT_VIDEO_PAIR} ${image.before_path}`);
+        }
+
         beforePictures.push({
           primaryIndex: index,
           picture: beforePicture.success,

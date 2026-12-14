@@ -19,6 +19,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   CONVERSATION_MEDIA_TYPE,
+  isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
@@ -513,6 +514,14 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     const { picture: beforePicture } = beforeStored.success;
     const { stored: afterSaved, picture: afterPicture } = afterStored.success;
 
+    if (beforePicture === undefined || !isVideoType(beforePicture.contentType)) {
+      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_IMAGE} ${pair.before}`);
+    }
+
+    if (afterPicture === undefined || !isVideoType(afterPicture.contentType)) {
+      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_IMAGE} ${pair.after}`);
+    }
+
     const beforeMarks =
       beforePicture === undefined
         ? []
@@ -650,7 +659,9 @@ export function runSendSlackMessage(
 
   if (
     Result.isFailure(read) ||
-    (read.success.channel !== undefined && read.success.member !== undefined)
+    (read.success.channel !== undefined && read.success.member !== undefined) ||
+    (read.success.files?.length ?? 0) + (read.success.comparisons?.length ?? 0) >
+      SLACK_MESSAGE_FILES
   ) {
     return Effect.succeed(agentToolRejected(SLACK_MESSAGE_REFUSAL.UNREADABLE));
   }

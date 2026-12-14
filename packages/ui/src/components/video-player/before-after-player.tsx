@@ -108,6 +108,7 @@ export function BeforeAfterPlayer({
   const afterUrl = useBlobUrl(afterDataUrl);
   const beforeRef = useRef<HTMLVideoElement>(null);
   const afterRef = useRef<HTMLVideoElement>(null);
+  const stepOffsetRef = useRef(0);
 
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
@@ -154,9 +155,10 @@ export function BeforeAfterPlayer({
     const beforeDur = finiteDuration(beforeVideo);
     const afterDur = finiteDuration(afterVideo);
     const maxDur = Math.max(beforeDur, afterDur);
-    const lead = afterDur >= beforeDur ? afterVideo : beforeVideo;
-    const follow = lead === afterVideo ? beforeVideo : afterVideo;
-    const followDur = lead === afterVideo ? beforeDur : afterDur;
+    const afterLeads = afterDur >= beforeDur;
+    const lead = afterLeads ? afterVideo : beforeVideo;
+    const follow = afterLeads ? beforeVideo : afterVideo;
+    const followDur = afterLeads ? beforeDur : afterDur;
 
     if (maxDur > 0) setDuration(maxDur);
 
@@ -164,14 +166,19 @@ export function BeforeAfterPlayer({
     const leadAt = Math.min(lead.currentTime, maxDur > 0 ? maxDur : lead.currentTime);
     setAt(leadAt);
 
+    const expectedFollowAt = afterLeads
+      ? leadAt + stepOffsetRef.current
+      : leadAt - stepOffsetRef.current;
+
     if (
       follow !== null &&
       !lead.paused &&
       followDur > 0 &&
-      leadAt < followDur &&
-      Math.abs(follow.currentTime - leadAt) > SYNC_DRIFT_SECONDS
+      expectedFollowAt >= 0 &&
+      expectedFollowAt < followDur &&
+      Math.abs(follow.currentTime - expectedFollowAt) > SYNC_DRIFT_SECONDS
     ) {
-      follow.currentTime = leadAt;
+      follow.currentTime = expectedFollowAt;
     }
 
     const bothEnded =
@@ -192,18 +199,28 @@ export function BeforeAfterPlayer({
   const playBoth = () => {
     const beforeVideo = beforeRef.current;
     const afterVideo = afterRef.current;
-    const maxDur = Math.max(finiteDuration(beforeVideo), finiteDuration(afterVideo));
+    const beforeDur = finiteDuration(beforeVideo);
+    const afterDur = finiteDuration(afterVideo);
+    const maxDur = Math.max(beforeDur, afterDur);
 
     if (maxDur > 0 && at >= maxDur - 0.05) {
+      stepOffsetRef.current = 0;
       setVideoTime(beforeVideo, 0);
       setVideoTime(afterVideo, 0);
       setAt(0);
     }
 
-    startVideo(beforeVideo, speed);
-    startVideo(afterVideo, speed);
+    const canPlayBefore =
+      beforeVideo !== null && (beforeDur === 0 || beforeVideo.currentTime < beforeDur - 0.05);
 
-    setPlaying(true);
+    const canPlayAfter =
+      afterVideo !== null && (afterDur === 0 || afterVideo.currentTime < afterDur - 0.05);
+
+    if (canPlayBefore) startVideo(beforeVideo, speed);
+
+    if (canPlayAfter) startVideo(afterVideo, speed);
+
+    setPlaying(canPlayBefore || canPlayAfter);
   };
 
   const togglePlay = () => {
@@ -212,6 +229,7 @@ export function BeforeAfterPlayer({
   };
 
   const seekBoth = (seconds: number) => {
+    stepOffsetRef.current = 0;
     const clamped = Math.max(0, duration > 0 ? Math.min(seconds, duration) : seconds);
     setVideoTime(beforeRef.current, clamped);
     setVideoTime(afterRef.current, clamped);
@@ -221,6 +239,7 @@ export function BeforeAfterPlayer({
   const seekStep = (step: PairedRecordingStep) => {
     const beforeTarget = (step.beforeTimeMs ?? step.timeMs) / MS_PER_SECOND;
     const afterTarget = (step.afterTimeMs ?? step.timeMs) / MS_PER_SECOND;
+    stepOffsetRef.current = beforeTarget - afterTarget;
     setVideoTime(beforeRef.current, beforeTarget);
     setVideoTime(afterRef.current, afterTarget);
     setAt(step.timeMs / MS_PER_SECOND);
