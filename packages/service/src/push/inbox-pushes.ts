@@ -39,7 +39,6 @@ import type { SettledAgentTurn } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import {
   agentFailureWords,
-  hostLostWords,
   LIMIT_REACHED_WORDS,
   launchStoppedWords,
 } from "@repo/features/agent-failure-words";
@@ -69,6 +68,7 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import {
   agentFailureOf,
   hostLostOf,
+  hostVmLapsedOf,
   launchStoppedOf,
   launchUnstartedOf,
 } from "../agents/coder-host/status.js";
@@ -80,6 +80,7 @@ import {
   type DueCheckHandler,
   dueCheckMoved,
 } from "../due-checks/due-check-handler.js";
+import { logStoreFailure } from "../http/store-failure.js";
 import {
   inboxItemWaitsOn,
   inboxWaitingCount,
@@ -99,6 +100,8 @@ const PAYLOAD_BOUND = { BYTES: 4096, SPARE: 64 } as const;
 const TURN_FAILED_SUBTITLE = "Turn failed";
 
 const FALLBACK_FAILED_BODY = "The turn failed unexpectedly. Open to inspect or try again.";
+
+const HOST_OFFLINE_BODY = "The agent's machine went offline. Unpushed changes stay on it.";
 
 const FAILURE_SUBTITLE = {
   [AGENT_FAILURE.MODEL]: "Model call failed",
@@ -248,12 +251,13 @@ function contextSubtitle(
 function readTaskName(
   userId: string,
   taskId: string | null,
-): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+): Effect.Effect<string | undefined, never, DatabaseServices> {
   if (taskId === null) return Effect.succeed(undefined);
 
-  return Effect.map(
-    readTaskHeader(userId, taskId),
-    Option.match({ onNone: () => undefined, onSome: (header) => header.name }),
+  return readTaskHeader(userId, taskId).pipe(
+    Effect.map(Option.match({ onNone: () => undefined, onSome: (header) => header.name })),
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => undefined),
   );
 }
 
@@ -261,15 +265,21 @@ function readContextSubtitle(
   userId: string,
   agentId: string | undefined,
   taskId: string | null,
-): Effect.Effect<string | undefined, StoreFailure, DatabaseServices> {
+): Effect.Effect<string | undefined, never, DatabaseServices> {
   return Effect.gen(function* () {
     const agentLabel =
       agentId === undefined
         ? undefined
-        : Option.match(yield* readVisibleAgent(userId, agentId), {
-            onNone: () => undefined,
-            onSome: (agent) => agentName(agent),
-          });
+        : yield* readVisibleAgent(userId, agentId).pipe(
+            Effect.map(
+              Option.match({
+                onNone: () => undefined,
+                onSome: (agent) => agentName(agent),
+              }),
+            ),
+            Effect.tapError(logStoreFailure),
+            Effect.orElseSucceed(() => undefined),
+          );
 
     const taskName = yield* readTaskName(userId, taskId);
 
@@ -296,14 +306,15 @@ function failedTurnCopy(
   taskName: string | undefined,
 ) {
   const hostLost = hostLostOf(turn);
+  const hostVmLapsed = hostVmLapsedOf(turn);
   const launchStep = launchStoppedOf(turn);
 
   let category: string;
   let body: string;
 
-  if (hostLost !== undefined) {
+  if (hostLost !== undefined || hostVmLapsed) {
     category = "Machine offline";
-    body = hostLostWords(hostLost.host);
+    body = HOST_OFFLINE_BODY;
   } else if (launchStep !== undefined) {
     category = "Could not start";
     body = launchStoppedWords(launchStep, undefined, launchUnstartedOf(turn));
@@ -326,10 +337,11 @@ function failedTurnCopy(
 
   const cleanTask = taskName === undefined ? "" : titleWords(taskName);
   const cleanAgent = titleWords(agentLabel);
+  const taskBudget = ALERT_BOUND.SUBTITLE_CHARS - category.length - 3;
 
   const subtitle =
-    cleanTask !== "" && cleanTask !== cleanAgent
-      ? `${cleanTask} · ${category}`
+    cleanTask !== "" && cleanTask !== cleanAgent && taskBudget > 0
+      ? `${clippedWords(cleanTask, taskBudget)} · ${category}`
       : category === TURN_FAILED_SUBTITLE
         ? TURN_FAILED_SUBTITLE
         : `${TURN_FAILED_SUBTITLE} · ${category}`;
@@ -508,28 +520,40 @@ function threadPostNotification(
 
   const alert = alertOf(item.title, bodyWords(message.text), subtitle);
 
-  return (badge) => ({
-    pushType: APNS_PUSH_TYPE.ALERT,
-    collapseId: item.id,
-    ...(taskId === null ? { minApiVersion: TASKLESS_THREAD_PUSH_API_VERSION } : undefined),
-    payload: withMarkdown(
-      {
-        aps: {
-          alert,
-          "thread-id": taskId ?? item.agentId,
-          category,
-          "mutable-content": 1,
-          sound: "default",
-          badge,
-        },
-        kind,
-        ...ids,
-        ...actions,
+  return (badge) => {
+    const basePayload: ApnsPayload = {
+      aps: {
+        alert,
+        "thread-id": taskId ?? item.agentId,
+        category,
+        "mutable-content": 1,
+        sound: "default",
+        badge,
       },
-      message.text,
-      alert.body,
-    ),
-  });
+      kind,
+      ...ids,
+      ...actions,
+    };
+
+    const fitted =
+      alert.subtitle !== undefined &&
+      payloadBytes(basePayload) > PAYLOAD_BOUND.BYTES - PAYLOAD_BOUND.SPARE
+        ? {
+            ...basePayload,
+            aps: {
+              ...basePayload.aps,
+              alert: alertOf(item.title, bodyWords(message.text)),
+            },
+          }
+        : basePayload;
+
+    return {
+      pushType: APNS_PUSH_TYPE.ALERT,
+      collapseId: item.id,
+      ...(taskId === null ? { minApiVersion: TASKLESS_THREAD_PUSH_API_VERSION } : undefined),
+      payload: withMarkdown(fitted, message.text, alert.body),
+    };
+  };
 }
 
 function agentTurnNotification(agent: Agent, turnId: string, body: string, subtitle?: string) {
@@ -610,12 +634,12 @@ function suppressFailedTurn(
       standing ??
       (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(agent.conversationId);
 
-    if (latest !== undefined && latest.id !== turnId) return true;
-
-    if (latest === undefined) return false;
+    if (latest === undefined || latest.id !== turnId) return false;
     const carryOn = yield* decidedCarryOn(agent, latest);
 
-    return carryOn.outcome !== CARRY_ON_OUTCOME.NONE;
+    return (
+      carryOn.outcome === CARRY_ON_OUTCOME.RESUME || carryOn.outcome === CARRY_ON_OUTCOME.QUEUE_NEXT
+    );
   });
 }
 
