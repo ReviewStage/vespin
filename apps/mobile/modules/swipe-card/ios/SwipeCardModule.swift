@@ -655,14 +655,15 @@ final class SwipeCardView: ExpoView {
     let reach = offset / width
     let flung = abs(velocity) >= Feel.flickSpeed
     let pastThreshold = abs(reach) >= Feel.threshold
-    let flungBack = flung && Direction(sign: velocity) != Direction(sign: offset)
+    let side = (abs(offset) >= 1 ? Direction(sign: offset) : nil) ?? leaned
+    let flungBack = flung && side != nil && Direction(sign: velocity) != side
     let direction: Direction? = {
       if pastThreshold && !flungBack { return Direction(sign: offset) }
-      if flung && (abs(offset) < 1 || !flungBack) { return Direction(sign: velocity) }
+      if flung && !flungBack { return Direction(sign: velocity) }
       return nil
     }()
     guard let direction, canCommit(direction) else {
-      if let side = direction ?? Direction(sign: offset) ?? leaned {
+      if let side = direction ?? side {
         onCancel(["side": side.rawValue, "blocked": direction != nil])
       }
       settle(velocity: velocity)

@@ -14,9 +14,17 @@ describe("decideSwipeAxis", () => {
     expect(decideSwipeAxis(15, 9)).toBe(SWIPE_AXIS_DECISION.UNDECIDED);
   });
 
+  it("uses 16pt horizontal activation, 10pt vertical fail, and 1.75 slope defaults", () => {
+    expect(SWIPE_AXIS_LOCK).toEqual({
+      horizontalActivation: 16,
+      verticalFail: 10,
+      horizontalSlope: 1.75,
+    });
+  });
+
   it("fails on pure vertical scroll once vertical fail distance is reached", () => {
-    expect(decideSwipeAxis(0, SWIPE_AXIS_LOCK.verticalFail)).toBe(SWIPE_AXIS_DECISION.VERTICAL);
-    expect(decideSwipeAxis(0, -SWIPE_AXIS_LOCK.verticalFail)).toBe(SWIPE_AXIS_DECISION.VERTICAL);
+    expect(decideSwipeAxis(0, 10)).toBe(SWIPE_AXIS_DECISION.VERTICAL);
+    expect(decideSwipeAxis(0, -10)).toBe(SWIPE_AXIS_DECISION.VERTICAL);
   });
 
   it("fails on diagonal vertical thumb scrolls so the inner scroll view wins", () => {
@@ -27,12 +35,8 @@ describe("decideSwipeAxis", () => {
   });
 
   it("locks horizontally on intentional left and right swipes", () => {
-    expect(decideSwipeAxis(SWIPE_AXIS_LOCK.horizontalActivation, 0)).toBe(
-      SWIPE_AXIS_DECISION.HORIZONTAL,
-    );
-    expect(decideSwipeAxis(-SWIPE_AXIS_LOCK.horizontalActivation, 0)).toBe(
-      SWIPE_AXIS_DECISION.HORIZONTAL,
-    );
+    expect(decideSwipeAxis(16, 0)).toBe(SWIPE_AXIS_DECISION.HORIZONTAL);
+    expect(decideSwipeAxis(-16, 0)).toBe(SWIPE_AXIS_DECISION.HORIZONTAL);
   });
 
   it("allows mild vertical drift within the horizontal slope cone", () => {
