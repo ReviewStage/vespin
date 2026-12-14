@@ -2979,7 +2979,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             teamId: "T0001",
             slackUserId,
             token: Redacted.make("xoxp-member"),
-            scopes: ["chat:write", "files:write", "reactions:write"],
+            scopes: ["chat:write", "reactions:write"],
           }),
         );
 
@@ -3097,6 +3097,9 @@ it.layer(SUITE)("our Slack route", (it) => {
               : [],
           );
 
+        memberRefusals.push("internal_error");
+        assert.equal(yield* memberReply("m-unsure", "Maybe posted"), false);
+
         memberRefusals.push("not_in_channel");
         assert.equal(yield* memberReply("m-outside", "Looks good"), true);
         assert.equal(yield* slackMemberTokenSaved(organizationId, owner), true);
@@ -3111,7 +3114,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             ["Ada Lovelace", "Looks good"],
             ["Ada Lovelace", "Shipping now"],
           ],
-          "a channel the member is not in, or a revoked token, falls back to the bot, which forgets only the revoked token",
+          "an error that leaves the post in doubt is never posted again, while a channel the member is not in, or a revoked token, falls back to the bot, which forgets only the revoked token",
         );
       });
     },

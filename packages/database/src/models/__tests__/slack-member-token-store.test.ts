@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { eq } from "drizzle-orm";
 import { Effect, Option, Redacted, Result } from "effect";
 import { Database } from "../../core/query.js";
@@ -18,7 +17,7 @@ import {
 
 const MEMBER_TOKEN = "member-user-token-fixture";
 
-const SCOPES = ["chat:write", "files:write", "reactions:write"];
+const SCOPES = ["chat:write", "reactions:write"];
 
 const ring = Result.getOrThrow(
   parseKeyRing(Redacted.make(`1:${randomBytes(32).toString("base64")}`)),
@@ -45,33 +44,48 @@ const tokenOf = (
   scopes: SCOPES,
 });
 
+const grantOf = (organizationId: string, userId: string) =>
+  Effect.map(
+    heldSlackMemberToken(ring, organizationId, userId),
+    (held) => Option.getOrThrow(held).grant,
+  );
+
 it.layer(getTestDB())("a member's own Slack token", (it) => {
   it.effect("is sealed at rest, opened for its member, keeps their Slack id, and is removed", () =>
     Effect.gen(function* () {
       const ours = yield* openSlackWorkspace("T0001");
       const { organizationId, userId } = ours;
 
-      assert.equal(yield* saveSlackMemberToken(ring, tokenOf(ours, userId)), true);
+      expect(yield* saveSlackMemberToken(ring, tokenOf(ours, userId))).toBe(true);
       yield* recordSlackMemberLookup(organizationId, userId, "UOTHER");
 
       const held = yield* heldSlackMemberToken(ring, organizationId, userId);
 
-      assert.deepEqual(
-        Option.map(held, ({ token, ...rest }) => ({ ...rest, token: Redacted.value(token) })),
-        Option.some({ slackUserId: "UMEMBER", scopes: SCOPES, token: MEMBER_TOKEN }),
-        "a later lookup does not move the Slack id the member granted",
-      );
+      expect(
+        Option.map(held, ({ token, slackUserId, scopes }) => ({
+          slackUserId,
+          scopes,
+          token: Redacted.value(token),
+        })),
+      ).toEqual(Option.some({ slackUserId: "UMEMBER", scopes: SCOPES, token: MEMBER_TOKEN }));
 
       const stored = yield* (yield* Database)
         .select()
         .from(slackMember)
         .where(eq(slackMember.userId, userId));
 
-      assert.equal(JSON.stringify(stored).includes(MEMBER_TOKEN), false);
+      expect(JSON.stringify(stored)).not.toContain(MEMBER_TOKEN);
 
-      assert.equal(yield* removeSlackMemberToken(organizationId, userId), true);
-      assert.equal(yield* slackMemberTokenSaved(organizationId, userId), false);
-      assert.equal(Option.isNone(yield* heldSlackMemberToken(ring, organizationId, userId)), true);
+      const replaced = yield* grantOf(organizationId, userId);
+      expect(yield* saveSlackMemberToken(ring, tokenOf(ours, userId))).toBe(true);
+
+      expect(yield* removeSlackMemberToken(organizationId, userId, replaced)).toBe(false);
+      expect(yield* slackMemberTokenSaved(organizationId, userId)).toBe(true);
+
+      const current = yield* grantOf(organizationId, userId);
+      expect(yield* removeSlackMemberToken(organizationId, userId, current)).toBe(true);
+      expect(yield* slackMemberTokenSaved(organizationId, userId)).toBe(false);
+      expect(Option.isNone(yield* heldSlackMemberToken(ring, organizationId, userId))).toBe(true);
     }),
   );
 
@@ -82,19 +96,34 @@ it.layer(getTestDB())("a member's own Slack token", (it) => {
       const colleague = yield* openAccount;
       yield* joinWorkspace(ours.organizationId, colleague);
 
-      assert.equal(yield* saveSlackMemberToken(ring, tokenOf(theirs, ours.userId)), false);
-      assert.equal(
-        yield* saveSlackMemberToken(ring, tokenOf({ ...ours, teamId: "T0003" }, ours.userId)),
-        false,
-      );
-      assert.equal(yield* saveSlackMemberToken(ring, tokenOf(ours, ours.userId)), true);
+      expect(yield* saveSlackMemberToken(ring, tokenOf(theirs, ours.userId))).toBe(false);
 
-      assert.equal(yield* slackMemberTokenSaved(ours.organizationId, colleague), false);
-      assert.equal(
-        Option.isNone(yield* heldSlackMemberToken(ring, ours.organizationId, colleague)),
+      expect(
+        yield* saveSlackMemberToken(ring, tokenOf({ ...ours, teamId: "T0003" }, ours.userId)),
+      ).toBe(false);
+
+      expect(yield* saveSlackMemberToken(ring, tokenOf(ours, ours.userId))).toBe(true);
+
+      expect(yield* slackMemberTokenSaved(ours.organizationId, colleague)).toBe(false);
+      expect(Option.isNone(yield* heldSlackMemberToken(ring, ours.organizationId, colleague))).toBe(
         true,
       );
-      assert.equal(yield* slackMemberTokenSaved(theirs.organizationId, ours.userId), false);
+      expect(yield* slackMemberTokenSaved(theirs.organizationId, ours.userId)).toBe(false);
+    }),
+  );
+
+  it.effect("is refused for a Slack account another member of the workspace already holds", () =>
+    Effect.gen(function* () {
+      const ours = yield* openSlackWorkspace("T0004");
+      const colleague = yield* openAccount;
+      yield* joinWorkspace(ours.organizationId, colleague);
+      yield* recordSlackMemberLookup(ours.organizationId, colleague, "UCOLLEAGUE");
+
+      expect(yield* saveSlackMemberToken(ring, tokenOf(ours, ours.userId, "UCOLLEAGUE"))).toBe(
+        false,
+      );
+      expect(yield* slackMemberTokenSaved(ours.organizationId, ours.userId)).toBe(false);
+      expect(yield* saveSlackMemberToken(ring, tokenOf(ours, colleague, "UCOLLEAGUE"))).toBe(true);
     }),
   );
 });

@@ -1,5 +1,5 @@
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
-import { and, asc, desc, eq, isNotNull, isNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { DateTime, Effect, Option, type Redacted, Result, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
@@ -941,6 +941,8 @@ const upsertMember = SqlSchema.void({
 
 const MemberKeySchema = Schema.Struct({ organizationId: Schema.String, userId: Schema.String });
 
+const slackIdHolder = alias(slackMember, "slack_id_holder");
+
 const upsertMemberToken = SqlSchema.findAll({
   Request: Schema.Struct({
     organizationId: Schema.String,
@@ -980,6 +982,18 @@ const upsertMemberToken = SqlSchema.findAll({
               and(
                 eq(slackInstallation.organizationId, row.organizationId),
                 eq(slackInstallation.teamId, row.teamId),
+                notExists(
+                  db
+                    .select({ userId: slackIdHolder.userId })
+                    .from(slackIdHolder)
+                    .where(
+                      and(
+                        eq(slackIdHolder.organizationId, row.organizationId),
+                        eq(slackIdHolder.slackUserId, row.slackUserId),
+                        ne(slackIdHolder.userId, row.userId),
+                      ),
+                    ),
+                ),
               ),
             ),
         )
@@ -1050,9 +1064,13 @@ const findMemberTokenSaved = SqlSchema.findAll({
 });
 
 const clearMemberToken = SqlSchema.findAll({
-  Request: MemberKeySchema,
+  Request: Schema.Struct({
+    organizationId: Schema.String,
+    userId: Schema.String,
+    grant: Schema.String,
+  }),
   Result: Schema.Struct({ userId: Schema.String }),
-  execute: ({ organizationId, userId }) =>
+  execute: ({ organizationId, userId, grant }) =>
     Database.use((db) =>
       db
         .update(slackMember)
@@ -1061,7 +1079,7 @@ const clearMemberToken = SqlSchema.findAll({
           and(
             eq(slackMember.organizationId, organizationId),
             eq(slackMember.userId, userId),
-            isNotNull(slackMember.sealedUserToken),
+            eq(slackMember.sealedUserToken, grant),
           ),
         )
         .returning({ userId: slackMember.userId }),
@@ -1097,6 +1115,7 @@ export interface SlackMemberTokenToSave {
 }
 
 export interface SlackMemberToken {
+  readonly grant: string;
   readonly slackUserId: string;
   readonly scopes: readonly string[];
   readonly token: Redacted.Redacted<string>;
@@ -1144,6 +1163,7 @@ export function heldSlackMemberToken(
     }
 
     return Option.some({
+      grant: row.sealedUserToken,
       slackUserId: row.slackUserId,
       scopes: row.userScopes,
       token: token.success,
@@ -1161,8 +1181,9 @@ export function slackMemberTokenSaved(
 export function removeSlackMemberToken(
   organizationId: string,
   userId: string,
+  grant: string,
 ): TaskStoreEffect<boolean> {
-  return Effect.map(clearMemberToken({ organizationId, userId }), (rows) => rows.length > 0);
+  return Effect.map(clearMemberToken({ organizationId, userId, grant }), (rows) => rows.length > 0);
 }
 
 export function slackMessagePostedAs(

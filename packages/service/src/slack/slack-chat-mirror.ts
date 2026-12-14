@@ -462,6 +462,7 @@ const MEMBER_VOICE_UNUSED = Option.none<boolean>();
 function memberVoiceRefused(
   organizationId: string,
   userId: string,
+  grant: string,
   refusal: SlackMemberRefusal,
 ): Effect.Effect<Option.Option<boolean>, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
@@ -470,7 +471,7 @@ function memberVoiceRefused(
     if (refusal.reason === SLACK_MEMBER_REFUSAL.UNANSWERED) return Option.some(false);
 
     if (refusal.reason === SLACK_MEMBER_REFUSAL.REVOKED) {
-      yield* removeSlackMemberToken(organizationId, userId);
+      yield* removeSlackMemberToken(organizationId, userId, grant);
     }
 
     return MEMBER_VOICE_UNUSED;
@@ -506,7 +507,7 @@ function postedAsMember(
       );
 
       if (Result.isFailure(sent)) {
-        return yield* memberVoiceRefused(organizationId, userId, sent.failure);
+        return yield* memberVoiceRefused(organizationId, userId, voice.value.grant, sent.failure);
       }
 
       const message: SlackMessage = sent.success;
@@ -579,7 +580,12 @@ export function postChatReplyToSlack(
       AS_POSTED,
     );
 
-    if ("member" in author && author.userId !== undefined && author.messageId !== undefined) {
+    if (
+      "member" in author &&
+      author.userId !== undefined &&
+      author.messageId !== undefined &&
+      (content.files ?? []).length === 0
+    ) {
       const own = yield* postedAsMember({
         slack,
         manager,
@@ -676,8 +682,9 @@ function reactedAsMember(
       voice.value.react(place.channelId, place.ts, reaction.emoji, reaction.reacted),
     );
 
-    if (Result.isFailure(done))
-      return yield* memberVoiceRefused(organizationId, userId, done.failure);
+    if (Result.isFailure(done)) {
+      return yield* memberVoiceRefused(organizationId, userId, voice.value.grant, done.failure);
+    }
 
     return Option.some(true);
   });
@@ -850,7 +857,7 @@ export function editChatAnswerInSlack(
       const updated = yield* Effect.result(voice.value.update(channelId, ts, content));
 
       if (Result.isFailure(updated)) {
-        yield* memberVoiceRefused(organizationId, authorUserId, updated.failure);
+        yield* memberVoiceRefused(organizationId, authorUserId, voice.value.grant, updated.failure);
       }
     });
 

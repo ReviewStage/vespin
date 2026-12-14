@@ -35,7 +35,7 @@ export const SLACK_BOT_SCOPES = [
   "users:read.email",
 ] as const;
 
-export const SLACK_MEMBER_SCOPES = ["chat:write", "files:write", "reactions:write"] as const;
+export const SLACK_MEMBER_SCOPES = ["chat:write", "reactions:write"] as const;
 
 export interface SlackAppSettings {
   readonly clientId: string;

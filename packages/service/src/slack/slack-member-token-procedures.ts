@@ -8,6 +8,7 @@ import {
 } from "@repo/database/models/slack-installation-store";
 import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
 import { Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
 import { answeredWorkspace } from "../accounts/workspace-access.js";
 import {
   HOSTED_REFUSAL,
@@ -77,11 +78,19 @@ export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams
     disconnect: held.disconnect.use(keyRingMiddleware).effect(function* ({ context, input }) {
       const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
 
-      const token = yield* hostedStoreOrUnavailable(
-        heldSlackMemberToken(context.ring, organizationId, context.userId),
-      );
+      const sql = yield* SqlClient.SqlClient;
 
-      yield* hostedStoreOrUnavailable(removeSlackMemberToken(organizationId, context.userId));
+      const detached = Effect.gen(function* () {
+        const held = yield* heldSlackMemberToken(context.ring, organizationId, context.userId);
+
+        if (Option.isSome(held)) {
+          yield* removeSlackMemberToken(organizationId, context.userId, held.value.grant);
+        }
+
+        return held;
+      });
+
+      const token = yield* hostedStoreOrUnavailable(sql.withTransaction(detached));
 
       if (Option.isSome(token)) yield* revokeSlackToken(token.value.token);
 
