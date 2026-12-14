@@ -311,15 +311,17 @@ export function Avatar({
             cornerRadius={corner}
             modifiers={[foregroundStyle(placeholder ? colors.CHIP_EDGE : tileHue(id, dark))]}
           />
-          <Text
-            modifiers={[
-              font({ size: size * LETTER_SCALE, weight: "semibold", design: "rounded" }),
-              foregroundStyle(ON_IDENTITY),
-              accessibilityHidden(),
-            ]}
-          >
-            {identityLetter(name)}
-          </Text>
+          {placeholder ? null : (
+            <Text
+              modifiers={[
+                font({ size: size * LETTER_SCALE, weight: "semibold", design: "rounded" }),
+                foregroundStyle(ON_IDENTITY),
+                accessibilityHidden(),
+              ]}
+            >
+              {identityLetter(name)}
+            </Text>
+          )}
         </>
       )}
       {photographed ? (
