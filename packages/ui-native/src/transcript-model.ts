@@ -132,7 +132,6 @@ import {
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
-  CHAT_THREAD_WORDS,
   type ChatRunPlace,
   type ManagerChatLine,
   type ManagerChatView,
@@ -152,7 +151,6 @@ import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wi
 import {
   callHeading,
   dayRuleText,
-  repliedText,
   sameDay,
   timeOfDayText,
   WORKING_LINE,
@@ -463,7 +461,6 @@ export interface ChatThreadMark {
   readonly repliers: readonly ChatSender[];
   readonly words: string;
   readonly reason?: ThreadReason | undefined;
-  readonly last?: string | undefined;
 }
 
 interface SaidAgent {
@@ -2809,12 +2806,6 @@ function replierSender(replier: ChatThreadReplier, reading: TranscriptReading): 
   };
 }
 
-function lastReplyWords(lastAt: number | undefined, now: number): string | undefined {
-  return lastAt === undefined
-    ? undefined
-    : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(lastAt, now)}`;
-}
-
 function freshSummaries(
   view: ManagerChatView,
   readerThreads: ReaderThreadsReading | undefined,
@@ -2894,7 +2885,6 @@ function threadMarkOf(
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     reason,
-    last: lastReplyWords(replies.lastAt, reading.now),
   };
 }
 
