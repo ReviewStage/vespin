@@ -12,6 +12,7 @@ import {
 import { inboxItem } from "@repo/database/schemas/inbox";
 import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import { slackChatMessage } from "@repo/database/schemas/slack-installation";
+import { slackAvatarUrl } from "@repo/features/account-picture";
 import { AGENT_ATTACHMENT_TYPE } from "@repo/features/agent-wire";
 import { fileMarker, fileMarkers } from "@repo/features/file-marker";
 import {
@@ -20,11 +21,11 @@ import {
   inboxReadAskSchema,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
-import { PRODUCT_NAME } from "@repo/features/product-name";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Clock, Effect, Option, Schema } from "effect";
 import { SqlSchema } from "effect/sql";
+import { readAccountPicture } from "../accounts/account-person.js";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { logStoreFailure } from "../http/store-failure.js";
@@ -79,6 +80,7 @@ const NO_PLACE: ChatAskPlace = { link: undefined, workspace: undefined };
 export type ChatReplyAuthor =
   | {
       readonly member: string;
+      readonly userId?: string | undefined;
       readonly messageId?: string | undefined;
       readonly attachments?: readonly HandedFile[];
       readonly answer?: readonly SlackBlock[];
@@ -139,6 +141,7 @@ const ChatAnswerSchema = Schema.Struct({
   agentId: Schema.String,
   chatId: Schema.String,
   authorName: Schema.String,
+  authorUserId: Schema.NullOr(Schema.String),
   text: Schema.String,
   answers: inboxAnswersSchema,
   ask: Schema.NullOr(inboxReadAskSchema),
@@ -152,6 +155,7 @@ function chatAnswerColumns() {
     agentId: sql<string>`${inboxMessage.agentId}`,
     chatId: sql<string>`${inboxMessage.chatId}`,
     authorName: sql<string>`${inboxMessage.authorName}`,
+    authorUserId: inboxMessage.userId,
     text: inboxMessage.text,
     answers: inboxMessage.answers,
     ask: ASK_MESSAGE.ask,
@@ -201,10 +205,39 @@ interface MirroredAttachment {
   readonly upload: SlackUpload | undefined;
 }
 
-function memberSender(name: string): SlackSender {
-  const suffix = ` (${PRODUCT_NAME})`;
+function memberFaceOf(
+  bot: SlackWorkspaceBot,
+  userId: string | undefined,
+): Effect.Effect<string | undefined, never, DatabaseServices> {
+  if (userId === undefined) return Effect.succeed(undefined);
 
-  return { name: `${name.slice(0, SLACK_NAME_CHARS - suffix.length).trimEnd()}${suffix}` };
+  return Effect.gen(function* () {
+    const slackUserId = yield* bot.memberSlackId(userId);
+
+    const card = Option.isSome(slackUserId)
+      ? yield* bot.userCard(slackUserId.value)
+      : Option.none();
+
+    const slackFace = slackAvatarUrl(Option.getOrUndefined(card)?.avatar);
+
+    if (slackFace !== undefined) return slackFace;
+
+    return yield* readAccountPicture(userId).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => undefined),
+    );
+  });
+}
+
+function memberSender(
+  bot: SlackWorkspaceBot,
+  author: Extract<ChatReplyAuthor, { readonly member: string }>,
+): Effect.Effect<SlackSender, never, DatabaseServices> {
+  const name = author.member.slice(0, SLACK_NAME_CHARS).trimEnd();
+
+  return Effect.map(memberFaceOf(bot, author.userId), (iconUrl) =>
+    iconUrl === undefined ? { name } : { name, iconUrl },
+  );
 }
 
 function slackUploadOf(attachment: HandedFile): SlackUpload | undefined {
@@ -318,7 +351,6 @@ function chatReplyContent(
   drawn: ChatReplyDrawing,
 ): Effect.Effect<SlackMessageContent, StoreFailure, DatabaseServices> {
   return Effect.gen(function* () {
-    const sender = "member" in author ? memberSender(author.member) : undefined;
     const plain = direct ? text : slackControlsPlain(text);
     const sharedAt = drawn.sharedAt ?? (yield* Clock.currentTimeMillis);
 
@@ -369,7 +401,6 @@ function chatReplyContent(
 
     return {
       ...said([]),
-      ...(sender === undefined ? undefined : { sender }),
       ...(uploads.length === 0 ? undefined : { files: uploads, withUnsent: said }),
     };
   });
@@ -442,7 +473,13 @@ export function postChatReplyToSlack(
       AS_POSTED,
     );
 
-    const posted = yield* bot.reply(channelId, threadTs, content);
+    const sender = "member" in author ? yield* memberSender(bot, author) : undefined;
+
+    const posted = yield* bot.reply(
+      channelId,
+      threadTs,
+      sender === undefined ? content : { ...content, sender },
+    );
 
     if (Option.isSome(posted) && author.messageId !== undefined) {
       yield* recordSlackChatMessage({
@@ -560,7 +597,7 @@ export function postChatAnswerToSlack(
 
     if (Option.isNone(asked) || Option.isNone(answer) || asked.value.threadRoot === null) return;
     const { userId, agentId, threadRoot } = asked.value;
-    const { chatId, authorName, text } = answer.value;
+    const { chatId, authorName, authorUserId, text } = answer.value;
 
     if (Option.isSome(yield* slackPostOfChatMessage(agentId, chatId))) return;
     const manager = yield* readAgent(userId, agentId);
@@ -570,6 +607,7 @@ export function postChatAnswerToSlack(
 
     yield* postChatReplyToSlack(manager.value, threadRoot, text, {
       member: authorName,
+      userId: authorUserId ?? undefined,
       messageId: chatId,
       answer: blocks,
     }).pipe(Effect.provideService(SlackBot, slack.value));
