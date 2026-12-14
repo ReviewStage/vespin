@@ -118,6 +118,11 @@ const HAIRLINE = 0.5;
 
 const CAPSULE_PADDING = { horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 } as const;
 
+type ButtonAccent = {
+  readonly fill: string;
+  readonly ink: string;
+};
+
 type ButtonProps = {
   readonly label: string;
   readonly symbol?: Glyph | undefined;
@@ -127,6 +132,7 @@ type ButtonProps = {
   readonly destructive?: boolean | undefined;
   readonly disabled?: boolean | undefined;
   readonly selected?: boolean | undefined;
+  readonly accent?: ButtonAccent | undefined;
   readonly onPress?: (() => void) | undefined;
 };
 
@@ -151,13 +157,19 @@ function outlinedModifiers(colors: BrandColors, accent: boolean) {
   ];
 }
 
-function lookModifiers(look: ButtonLook, colors: BrandColors, accent: boolean, filled: boolean) {
+function lookModifiers(
+  look: ButtonLook,
+  colors: BrandColors,
+  accent: boolean,
+  filled: boolean,
+  custom?: ButtonAccent,
+) {
   if (look === BUTTON_LOOK.OUTLINED) return outlinedModifiers(colors, accent);
 
   return [
     buttonStyle(look),
-    ...(accent ? [tint(filled ? colors.ACCENT : colors.TEXT)] : []),
-    ...(filled ? [foregroundStyle(colors.ON_ACCENT)] : []),
+    ...(accent ? [tint(filled ? (custom?.fill ?? colors.ACCENT) : colors.TEXT)] : []),
+    ...(filled ? [foregroundStyle(custom?.ink ?? colors.ON_ACCENT)] : []),
   ];
 }
 
@@ -179,7 +191,7 @@ export function Button(props: ButtonProps) {
       role={props.destructive === true ? "destructive" : "default"}
       {...(props.onPress === undefined ? {} : { onPress: props.onPress })}
       modifiers={[
-        ...lookModifiers(look, colors, accent, filled),
+        ...lookModifiers(look, colors, accent, filled, props.accent),
         ...(symbol === undefined ? [] : [labelStyle("titleAndIcon")]),
         controlSize(size),
         ...(size === BUTTON_SIZE.SMALL ? [SwiftModifiers.buttonBorderShape("capsule")] : []),

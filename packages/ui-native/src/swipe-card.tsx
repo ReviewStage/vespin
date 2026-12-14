@@ -104,8 +104,8 @@ export function SwipeCard({
   return (
     <NativeSwipeCard
       ref={native}
-      right={{ ...right, tint: colors.ACCENT, ink: colors.ON_ACCENT }}
-      left={{ ...left, tint: colors.TEXT, ink: colors.GROUND }}
+      right={{ ...right, tint: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT }}
+      left={{ ...left, tint: colors.TEXT, ink: colors.DECK_CARD }}
       blocked={
         rightBlocked === undefined
           ? undefined
