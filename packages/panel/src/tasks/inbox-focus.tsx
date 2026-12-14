@@ -378,6 +378,17 @@ function FocusDeck({
   const holds = () => stackHolds(frame.current);
   const acting = earlier ?? current;
   const unhandled = acting !== undefined && remaining.some((card) => card.key === acting.key);
+  const [openEarlier, setOpenEarlier] = useState<string | undefined>(undefined);
+  const earlierKey = earlier?.key;
+
+  if (earlierKey !== undefined && unhandled && openEarlier !== earlierKey)
+    setOpenEarlier(earlierKey);
+
+  if (openEarlier !== undefined && openEarlier === earlierKey && !unhandled) {
+    setOpenEarlier(undefined);
+
+    if (forwardTo !== undefined) setTrail(forwardTo);
+  }
 
   const keyed = (run: (() => void) | undefined) =>
     shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined;
@@ -391,14 +402,7 @@ function FocusDeck({
         ? () => skipPast(current)
         : undefined;
 
-  const finish =
-    acting === undefined || !unhandled
-      ? undefined
-      : () => {
-          done(acting);
-
-          if (forwardTo !== undefined) setTrail(forwardTo);
-        };
+  const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
 
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
@@ -452,11 +456,7 @@ function FocusDeck({
           {
             label: HAND_OFF_WORDS.ACT,
             icon: <GLYPH.MANAGER />,
-            onAct: () => {
-              letChief(acting, handed);
-
-              if (forwardTo !== undefined) setTrail(forwardTo);
-            },
+            onAct: () => letChief(acting, handed),
           },
         ]),
     ...(finish === undefined
