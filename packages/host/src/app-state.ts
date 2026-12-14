@@ -320,6 +320,7 @@ export const LIVE_SEAL_ERROR = {
   NETWORK: "network",
   SERVER: "server",
   REFUSED: "refused",
+  CLOSED: "closed",
 } as const;
 
 export type LiveSealError = (typeof LIVE_SEAL_ERROR)[keyof typeof LIVE_SEAL_ERROR];

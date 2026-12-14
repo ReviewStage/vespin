@@ -60,7 +60,7 @@ export const PANEL_SPAN_ATTRIBUTE = {
   PRESS_PAGE_WAIT: "press.page_wait_ms",
 } as const;
 
-export type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
+type PanelSpanAttribute = (typeof PANEL_SPAN_ATTRIBUTE)[keyof typeof PANEL_SPAN_ATTRIBUTE];
 
 export const TRANSCRIPT_PATH_ATTRIBUTE = "transcript.path";
 

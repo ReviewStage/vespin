@@ -95,6 +95,12 @@ function noAnswer(facts: FailureFacts | undefined): boolean {
   return facts.fault === CALL_FAULT.NETWORK || noAnswer(facts.cause);
 }
 
+function gateShut(facts: FailureFacts | undefined): boolean {
+  if (facts === undefined) return false;
+
+  return facts._tag === FAILURE_FACT.GATE_CLOSED || gateShut(facts.cause);
+}
+
 function servedFault(facts: FailureFacts | undefined): boolean {
   if (facts === undefined) return false;
 
@@ -102,6 +108,7 @@ function servedFault(facts: FailureFacts | undefined): boolean {
 }
 
 function sealErrorOf(failed: Failed): LiveSealError {
+  if (gateShut(failed.cause)) return LIVE_SEAL_ERROR.CLOSED;
   if (noAnswer(failed.cause)) return LIVE_SEAL_ERROR.NETWORK;
 
   return servedFault(failed.cause) ? LIVE_SEAL_ERROR.SERVER : LIVE_SEAL_ERROR.REFUSED;
@@ -291,11 +298,14 @@ function sealedOf(
   let error: LiveSealError | undefined;
   const tally = (): SealTally => (error === undefined ? { attempts } : { attempts, error });
 
-  return Effect.suspend(() => {
-    attempts += 1;
+  const first = seal(false, undefined, AGENT_CURSOR_START);
 
-    return seal(false, undefined, AGENT_CURSOR_START);
-  }).pipe(
+  return Effect.andThen(
+    Effect.sync(() => {
+      attempts += 1;
+    }),
+    first,
+  ).pipe(
     Effect.flatMap((answer) => {
       if (!("failure" in answer)) {
         return Effect.succeed({ answer: Option.some(answer), tally: tally() });
@@ -434,6 +444,8 @@ function pageBehind(answer: TranscriptNowAnswer | AgentMessagesAnswerView): bool
 function unansweredPage(cause: FailureFacts): AgentTranscriptPage {
   return { failure: AGENT_CALL_FAILURE.UNANSWERED, cause };
 }
+
+const toldTallies = new WeakSet<SealTally>();
 
 function sealTold(
   tally: SealTally | undefined,
@@ -882,7 +894,10 @@ export function followTranscript<Key>(
           liveTimes.sealedAt = yield* Clock.currentTimeMillis;
           const tally = Result.isSuccess(sealed) ? sealed.success.tally : sealed.failure.tally;
 
-          if (tally !== undefined) liveTimes.tally = tally;
+          if (tally !== undefined && !toldTallies.has(tally)) {
+            toldTallies.add(tally);
+            liveTimes.tally = tally;
+          }
 
           if (Result.isSuccess(sealed) && sealed.success.kind === LIVE_STATE.LIVE) {
             yield* Effect.forkScoped(Effect.andThen(firstMoved(sealed.success.state), rowsLanded));
