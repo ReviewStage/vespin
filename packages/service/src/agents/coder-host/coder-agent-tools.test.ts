@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Database } from "@repo/database/core/query";
+import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { readAgentMessageReactions } from "@repo/database/models/agent-message-reactions";
 import {
   agentTaskId,
@@ -1077,6 +1078,28 @@ test("a Manager on a turn a teammate opened acts as its own starter: the agent i
   );
 
   expect(slackGuestFollowers).toEqual([]);
+});
+
+test("a worker a Manager starts naming no permission mode takes its member's Default permissions, never the Manager's own Full access", async () => {
+  const { workspaceId, plans: tasks, agents } = await openWorkspaces();
+  const owner = agents.caller.userId;
+  const manager = await managerOn(owner, workspaceId);
+  const agentSessions = await fakeCoderSessions(workspaceId);
+  const call = await peerCaller(hostOf(), manager, agentSessions.services);
+  await database.run(
+    writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK }),
+  );
+
+  const started = await call(AGENT_TOOL.START_AGENT, {
+    model: OPUS,
+    effort: "low",
+    runsOn: IN_THE_CLOUD,
+    taskId: tasks.invitations,
+    branch: DEFAULT_BRANCH,
+    prompt: "Write the migration that adds the invitation's expiry.",
+  });
+
+  expect((await storedStart(owner, started)).permissionMode).toBe(AGENT_PERMISSION_MODE.ASK);
 });
 
 test("a Manager's create_task, start_agent, and create_manager each record the member's chat message it names, refuse unnamed calls on a multi-message turn, accept none, and a coding agent's record none", async () => {
