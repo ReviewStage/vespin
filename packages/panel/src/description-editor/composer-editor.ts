@@ -112,6 +112,7 @@ const SKILL_NODE = "skill";
 const FILE_NODE = "fileChip";
 const QUOTE_NODE = "blockquote";
 const HARD_BREAK_NODE = "hardBreak";
+const PARAGRAPH_NODE = "paragraph";
 
 const NO_COMMANDS: ReadonlySet<string> = new Set();
 
@@ -967,12 +968,20 @@ function adoptedSlice(slice: Slice, state: ComposerState, props: ComposerEditorP
 }
 
 function loneMention(slice: Slice): MentionNode | undefined {
-  const inline = inlineNodes(slice.content);
-  const [only] = inline;
+  const line = slice.content.childCount === 1 ? slice.content.firstChild : null;
+  const only = line?.type.name === PARAGRAPH_NODE && line.childCount === 1 ? line.firstChild : null;
 
-  if (inline.length !== 1 || only?.type.name !== MENTION_NODE) return undefined;
+  if (only?.type.name !== MENTION_NODE) return undefined;
 
   return { name: String(only.attrs.name), target: String(only.attrs.target) };
+}
+
+function literalSlice(schema: Schema, text: string): Slice {
+  const lines = text
+    .split(NEWLINE)
+    .map((line) => schema.node(PARAGRAPH_NODE, null, line === "" ? [] : [schema.text(line)]));
+
+  return Slice.maxOpen(Fragment.fromArray(lines));
 }
 
 function pasted(
@@ -990,13 +999,16 @@ function pasted(
   const { doc, selection, schema } = view.state;
   const inCode = caretInCode(textOf(doc), offsetAt(doc, selection.from));
   const carried = event.clipboardData?.getData(CLIPBOARD_FLAVOR.MARKDOWN) ?? "";
+  const rich = carried !== "";
+  const plain = event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "";
+  const literal = rich && inCode;
 
-  const written =
-    carried === "" || !inCode
-      ? carried
-      : (event.clipboardData?.getData(CLIPBOARD_FLAVOR.PLAIN) ?? "");
+  const given = !rich
+    ? slice
+    : literal
+      ? literalSlice(schema, plain)
+      : sliceOf(schema, carried, state);
 
-  const given = written === "" ? slice : sliceOf(schema, written, state);
   const words = fragmentText(given.content);
 
   if (props.onPasteText?.(words) === true) return true;
@@ -1005,31 +1017,33 @@ function pasted(
     sentText(view.state.tr.replaceSelection(sliceOf(schema, pasting, state)).doc, state.escapes)
       .length - props.maxLength;
 
-  const mention = written === "" ? props.mentions?.pasted(words) : loneMention(given);
+  const mention = !rich ? props.mentions?.pasted(words) : literal ? undefined : loneMention(given);
 
   if (mention !== undefined && over(`${mentionLink(mention)}${SPACE}`) <= 0 && !inCode) {
     return pastedMention(view, event, () => mention);
   }
 
-  let kept = words;
-
-  for (let excess = over(kept); excess > 0 && kept !== ""; excess = over(kept)) {
-    kept = kept.slice(0, Math.max(0, kept.length - excess));
-  }
-
-  if (kept === words && written !== "") {
+  if (rich && over(words) <= 0) {
     view.dispatch(view.state.tr.replaceSelection(given).scrollIntoView().setMeta("paste", true));
 
     return true;
   }
 
-  if (kept === words) return false;
+  const whole = rich ? plain : words;
+  let kept = whole;
 
-  if (kept !== "") {
-    view.dispatch(view.state.tr.replaceSelection(sliceOf(schema, kept, state)).scrollIntoView());
+  for (let excess = over(kept); excess > 0 && kept !== ""; excess = over(kept)) {
+    kept = kept.slice(0, Math.max(0, kept.length - excess));
   }
 
-  props.onPasteCut?.();
+  if (!rich && kept === words) return false;
+
+  if (kept !== "") {
+    const laid = literal ? literalSlice(schema, kept) : sliceOf(schema, kept, state);
+    view.dispatch(view.state.tr.replaceSelection(laid).scrollIntoView());
+  }
+
+  if (kept !== whole) props.onPasteCut?.();
 
   return true;
 }

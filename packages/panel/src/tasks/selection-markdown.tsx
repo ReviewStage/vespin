@@ -1,5 +1,5 @@
-import { linkTarget, markdownLink } from "@repo/features/link-grammar";
-import { mentionName } from "@repo/features/mention-link";
+import { linkTarget, markdownLink, mentionMarkdownLink } from "@repo/features/link-grammar";
+import { isBareLink, mayNameChip, mentionName } from "@repo/features/mention-link";
 import { keptBlankLines } from "@repo/features/reply-quote";
 import { withoutTrailingNewlines } from "@repo/features/trailing-newlines";
 import { INLINE_REF_LABEL_CLASS } from "@repo/ui";
@@ -13,6 +13,8 @@ interface Written {
   readonly markdown: string;
   readonly label: string;
   readonly href: string;
+  readonly mention: boolean;
+  readonly bare: boolean;
 }
 
 const WRITTEN = new WeakMap<Element, Written>();
@@ -264,11 +266,70 @@ export function selectedMarkdown(range: Range): string {
 
 const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 
-const UNDRAWN_TAGS: ReadonlySet<string> = new Set(["STYLE", "SCRIPT", "TEMPLATE"]);
+const COPIED_TAGS: ReadonlySet<string> = new Set([
+  "P",
+  "BR",
+  "STRONG",
+  "B",
+  "EM",
+  "I",
+  "DEL",
+  "S",
+  "CODE",
+  "PRE",
+  "UL",
+  "OL",
+  "LI",
+  "BLOCKQUOTE",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "A",
+  "TABLE",
+  "THEAD",
+  "TBODY",
+  "TR",
+  "TH",
+  "TD",
+]);
 
-const KEPT_ATTRIBUTES = ["start", "colspan", "rowspan", "alt"] as const;
+const EMBEDDED_TAGS: ReadonlySet<string> = new Set([
+  "IFRAME",
+  "OBJECT",
+  "EMBED",
+  "VIDEO",
+  "AUDIO",
+  "CANVAS",
+  "IMG",
+  "PICTURE",
+  "SVG",
+  "STYLE",
+  "SCRIPT",
+  "TEMPLATE",
+  "BUTTON",
+  "INPUT",
+  "TEXTAREA",
+  "SELECT",
+]);
 
-const LINK_ATTRIBUTES = ["href", "src"] as const;
+const WRAPPING_TAGS: ReadonlySet<string> = new Set([
+  "STRONG",
+  "B",
+  "EM",
+  "I",
+  "DEL",
+  "S",
+  "CODE",
+  "A",
+  "UL",
+  "OL",
+  "BLOCKQUOTE",
+]);
+
+const KEPT_ATTRIBUTES = ["start", "colspan", "rowspan"] as const;
 
 const EDITABLE = "input, textarea, [contenteditable]:not([contenteditable='false'])";
 
@@ -300,9 +361,10 @@ function holdsChip(range: Range): boolean {
 }
 
 function chipLabel(chip: Element, written: Written): string {
+  if (!written.bare) return mentionName(written.label.trim());
   const drawn = chip.querySelector(`.${INLINE_REF_LABEL_CLASS}`)?.textContent.trim() ?? "";
 
-  return drawn === "" ? mentionName(written.label) : drawn;
+  return drawn === "" ? written.href : drawn;
 }
 
 function chipHtml(chip: Element, written: Written): Node {
@@ -313,9 +375,7 @@ function chipHtml(chip: Element, written: Written): Node {
   const link = document.createElement("a");
   link.setAttribute("href", written.href);
 
-  if (mentionName(written.label) !== written.label) {
-    link.setAttribute(COPIED_CHIP.ATTRIBUTE, COPIED_CHIP.MENTION);
-  }
+  if (written.mention) link.setAttribute(COPIED_CHIP.ATTRIBUTE, COPIED_CHIP.MENTION);
 
   link.textContent = label;
 
@@ -331,11 +391,9 @@ function drawnCopy(element: Element): Element {
     if (value !== null) copy.setAttribute(name, value);
   }
 
-  for (const name of LINK_ATTRIBUTES) {
-    const value = element.getAttribute(name);
+  const href = element.tagName === "A" ? element.getAttribute("href") : null;
 
-    if (value !== null && SAFE_LINK.test(value)) copy.setAttribute(name, value);
-  }
+  if (href !== null && SAFE_LINK.test(href)) copy.setAttribute("href", href);
 
   return copy;
 }
@@ -358,28 +416,62 @@ function htmlWritten(node: Node, range: Range, into: Node): void {
     return;
   }
 
-  if (node.namespaceURI !== HTML_NAMESPACE || UNDRAWN_TAGS.has(node.tagName) || leftOut(node)) {
-    return;
-  }
+  const tag = node.tagName.toUpperCase();
 
-  const copy = drawnCopy(node);
+  if (node.namespaceURI !== HTML_NAMESPACE || EMBEDDED_TAGS.has(tag) || leftOut(node)) return;
+  const copy = COPIED_TAGS.has(tag) ? drawnCopy(node) : into;
 
   for (const child of node.childNodes) htmlWritten(child, range, copy);
-  into.appendChild(copy);
+
+  if (copy !== into) into.appendChild(copy);
+}
+
+function wrappedIn(content: Node, from: Element | null): Node {
+  let wrapped = content;
+
+  for (let at = from; at !== null && WRAPPING_TAGS.has(at.tagName); at = at.parentElement) {
+    const wrapper = drawnCopy(at);
+    wrapper.appendChild(wrapped);
+    wrapped = wrapper;
+  }
+
+  return wrapped;
 }
 
 function selectedHtml(range: Range): string {
   const common = range.commonAncestorContainer;
-  const holder = (common.ownerDocument ?? document).createElement("div");
+  const document = common.ownerDocument ?? globalThis.document;
+  const holder = document.createElement("div");
   const chip = chipAround(common);
   const written = chip === undefined ? undefined : WRITTEN.get(chip);
 
-  if (chip !== undefined && written !== undefined) holder.appendChild(chipHtml(chip, written));
-  else if (common instanceof Element) {
-    for (const child of common.childNodes) htmlWritten(child, range, holder);
-  } else htmlWritten(common, range, holder);
+  if (chip !== undefined && written !== undefined) {
+    holder.appendChild(wrappedIn(chipHtml(chip, written), chip.parentElement));
+
+    return holder.innerHTML;
+  }
+
+  const selected = document.createDocumentFragment();
+
+  if (common instanceof Element) {
+    for (const child of common.childNodes) htmlWritten(child, range, selected);
+  } else htmlWritten(common, range, selected);
+
+  holder.appendChild(wrappedIn(selected, elementOf(common)));
 
   return holder.innerHTML;
+}
+
+function chipWritten(label: string, href: string): Written {
+  const named = label.trim();
+  const bare = isBareLink(label, href);
+  const mention = !bare && (mentionName(named) !== named || mayNameChip(href));
+
+  const markdown = mention
+    ? mentionMarkdownLink(mentionName(named), href)
+    : markdownLink(label, href);
+
+  return { markdown, label, href, mention, bare };
 }
 
 function copiedWithChips(event: ClipboardEvent, document: Document): void {
@@ -392,7 +484,17 @@ function copiedWithChips(event: ClipboardEvent, document: Document): void {
   const range = selection.getRangeAt(0);
   const at = elementOf(range.commonAncestorContainer);
 
-  if (at === null || at.closest(EDITABLE) !== null || !holdsChip(range)) return;
+  const target = event.target instanceof Node ? elementOf(event.target) : null;
+
+  if (
+    at === null ||
+    at.closest(EDITABLE) !== null ||
+    (target?.closest(EDITABLE) ?? null) !== null
+  ) {
+    return;
+  }
+
+  if (!holdsChip(range)) return;
   clipboard.setData(CLIPBOARD_FLAVOR.PLAIN, selection.toString());
   clipboard.setData(CLIPBOARD_FLAVOR.HTML, selectedHtml(range));
   clipboard.setData(CLIPBOARD_FLAVOR.MARKDOWN, selectedMarkdown(range));
@@ -417,7 +519,7 @@ export function WrittenAs({
   const hold = useCallback(
     (element: HTMLSpanElement | null) => {
       if (element === null) return;
-      WRITTEN.set(element, { markdown: markdownLink(label, href), label, href });
+      WRITTEN.set(element, chipWritten(label, href));
       holdCopies(element.ownerDocument);
     },
     [label, href],

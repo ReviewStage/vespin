@@ -424,7 +424,9 @@ test("a file pasted over the whole message stands as a chip in its words, and wo
 
 test("words copied from a line with a chip paste back into the box as that chip, and read as plain words elsewhere", async () => {
   await loadMarkdown();
-  const written = `Ask [@Digest](https://vespin.dev/stage/agent/${AGENT}) about it`;
+  const digest = `https://vespin.dev/stage/agent/${AGENT}`;
+  const task = `https://vespin.dev/stage/task/${TASK}`;
+  const written = `Ask [@Digest](${digest}) about [the tile](${task})`;
 
   const tab = await drawnTab([
     {
@@ -456,11 +458,13 @@ test("words copied from a line with a chip paste back into the box as that chip,
 
   act(() => void words.dispatchEvent(copying));
 
-  expect(copied.get("text/plain")).toBe("Ask Digest about it");
+  expect(copied.get("text/plain")).toBe("Ask Digest about the tile");
 
   await tab.paste([], copied.get("text/plain"), copied);
   pressInComposer(tab.container, "Enter");
   await settle();
 
-  expect(tab.sent.map((each) => each.text)).toEqual([written]);
+  expect(tab.sent.map((each) => each.text)).toEqual([
+    `Ask [@Digest](${digest}) about [@the tile](${task})`,
+  ]);
 });

@@ -1,5 +1,5 @@
 import { MENTION_SIGIL, mentionMarkdownLink } from "@repo/features/link-grammar";
-import { mentionLinksIn, mentionName } from "@repo/features/mention-link";
+import { mayNameChip, mentionLinksIn, mentionName } from "@repo/features/mention-link";
 import { keySpansIn } from "@repo/features/workspace-key";
 import { type Editor, type JSONContent, Node } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
@@ -121,8 +121,9 @@ export function mentionNode(drawMention: MentionDrawer | undefined) {
             });
 
             const [token] = mentionTokens(link);
+            const whole = token?.start === 0 && token.end === link.length;
 
-            return token?.start === 0 && token.end === link.length ? { ...token.mention } : false;
+            return whole && mayNameChip(token.mention.target) ? { ...token.mention } : false;
           },
         },
       ];
