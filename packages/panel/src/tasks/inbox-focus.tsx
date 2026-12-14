@@ -22,6 +22,7 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
 import {
+  PRIORITY_GROUP,
   PRIORITY_GROUP_WORDS,
   PRIORITY_ORDER,
   PRIORITY_ORDER_WORDS,
@@ -40,10 +41,12 @@ import {
 } from "@repo/features/inbox-wire";
 import { HAND_OFF_WORDS } from "@repo/features/inbox-write-words";
 import { READ_MARK } from "@repo/features/read-mark";
+import { agoText } from "@repo/features/time-format";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   Badge,
   CARD_FLING,
+  Card,
   CardStack,
   type CardStackAct,
   CHOICE_BAR_LOOK,
@@ -51,12 +54,9 @@ import {
   ChoiceBar,
   EMPTY_STATE_ACTION_LOOK,
   EmptyState,
-  QuietWords,
   TEXT_TONE,
   TEXT_VARIANT,
   Text,
-  TIME_LOOK,
-  Time,
   useMinute,
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
@@ -72,8 +72,17 @@ import {
   type ViewedThread,
 } from "./inbox-feed.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
+import {
+  FOCUS_CHECKPOINT_START,
+  FOCUS_CHECKPOINT_WORDS,
+  type FocusTier,
+  focusCheckpointed,
+  focusCheckpointPassed,
+  focusContinueWords,
+  focusTierPlace,
+  focusUpNextWords,
+} from "./inbox-focus-tier.js";
 import { useInboxHandOff } from "./inbox-hand-off.js";
-import { useChiefOfStaffChip } from "./inbox-priority.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -93,6 +102,8 @@ const FOCUS_WORDS = {
   WHY_NOW: "Why now",
 } as const;
 
+const CHECKPOINT_KEY = "now-clear";
+
 const NO_FAILED_AGENTS: readonly never[] = [];
 
 type FocusCard = DeckCard<InboxAnyHolder, InboxRow>;
@@ -101,7 +112,7 @@ type FocusRow = InboxRow;
 
 interface FocusRank {
   readonly at: number;
-  readonly group: keyof typeof PRIORITY_GROUP_WORDS;
+  readonly group: FocusTier;
   readonly priority: InboxPriority | undefined;
 }
 
@@ -180,50 +191,44 @@ function handsOff(card: FocusCard, readerId: string | undefined): FocusRow | und
     : undefined;
 }
 
+function rankedHint(rankedAt: number | undefined, now: number): string {
+  return rankedAt === undefined
+    ? PRIORITY_WORDS.NOT_RANKED
+    : `${PRIORITY_WORDS.RANKED_BY} ${PRIORITY_WORDS.CHIEF_OF_STAFF} · ${agoText(rankedAt, now)}`;
+}
+
 function OrderBar({
   order,
   onOrder,
   rankedAt,
-  chief,
+  now,
 }: {
   order: PriorityOrder;
   onOrder: (order: PriorityOrder) => void;
   rankedAt: number | undefined;
-  chief: ReactNode;
+  now: number;
 }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-icon-gap">
-      <ChoiceBar
-        label={PRIORITY_WORDS.ORDER}
-        items={[
-          {
-            value: PRIORITY_ORDER.PRIORITY,
-            label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.PRIORITY],
-            icon: <GLYPH.GOAL />,
-          },
-          {
-            value: PRIORITY_ORDER.RECENT,
-            label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.RECENT],
-            icon: <GLYPH.TIME />,
-          },
-        ]}
-        value={order}
-        look={CHOICE_BAR_LOOK.SEGMENTED}
-        size={CHOICE_BAR_SIZE.COMPACT}
-        onChange={onOrder}
-      />
-      {order === PRIORITY_ORDER.PRIORITY ? (
-        <QuietWords>
-          {rankedAt === undefined ? (
-            PRIORITY_WORDS.NOT_RANKED
-          ) : (
-            <>
-              {PRIORITY_WORDS.RANKED_BY} {chief} <Time at={rankedAt} look={TIME_LOOK.AGO} />
-            </>
-          )}
-        </QuietWords>
-      ) : null}
-    </div>
+    <ChoiceBar
+      label={PRIORITY_WORDS.ORDER}
+      items={[
+        {
+          value: PRIORITY_ORDER.PRIORITY,
+          label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.PRIORITY],
+          icon: <GLYPH.GOAL />,
+          hint: order === PRIORITY_ORDER.PRIORITY ? rankedHint(rankedAt, now) : undefined,
+        },
+        {
+          value: PRIORITY_ORDER.RECENT,
+          label: PRIORITY_ORDER_WORDS[PRIORITY_ORDER.RECENT],
+          icon: <GLYPH.TIME />,
+        },
+      ]}
+      value={order}
+      look={CHOICE_BAR_LOOK.SEGMENTED}
+      size={CHOICE_BAR_SIZE.COMPACT}
+      onChange={onOrder}
+    />
   );
 }
 
@@ -282,7 +287,6 @@ function FocusDeck({
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
   const handOff = useInboxHandOff();
-  const chief = useChiefOfStaffChip(tasks, agents.models);
   const ranking = order === PRIORITY_ORDER.PRIORITY;
 
   const doors: CardDoors = useMemo(
@@ -326,7 +330,22 @@ function FocusDeck({
   const latest = useRef(remaining);
   latest.current = remaining;
   const [trail, setTrail] = useState<DeckTrail<InboxAnyHolder, InboxRow>>(deckTrailStart);
-  const trailed = deckTrailed(trail, current);
+
+  const queue = remaining.map((card) => ({
+    key: card.key,
+    tier:
+      ranking && ranks !== undefined
+        ? (rankOf(card, ranks)?.group ?? PRIORITY_GROUP.UNRANKED)
+        : undefined,
+  }));
+
+  const tiers = queue.map(({ tier }) => tier);
+  const [checkpoint, setCheckpoint] = useState(FOCUS_CHECKPOINT_START);
+  const checked = focusCheckpointed(checkpoint, queue, current === undefined ? undefined : at);
+
+  if (checked !== checkpoint) setCheckpoint(checked);
+
+  const trailed = checked.holding ? trail : deckTrailed(trail, current);
 
   if (trailed !== trail) setTrail(trailed);
 
@@ -334,6 +353,9 @@ function FocusDeck({
   const earlier = deckTrailCard(trailed, ordered, liveKey);
   const backTo = deckTrailBack(trailed, liveKey);
   const forwardTo = deckTrailForward(trailed, liveKey);
+
+  const clearing = checked.holding && earlier === undefined && current !== undefined;
+  const proceed = () => setCheckpoint(focusCheckpointPassed);
 
   const goTo = (next: DeckPlace | undefined) => {
     if (next !== undefined) setPlace(next);
@@ -395,14 +417,15 @@ function FocusDeck({
 
   const back = backTo === undefined ? undefined : () => setTrail(backTo);
 
-  const forward =
-    forwardTo !== undefined
+  const forward = clearing
+    ? proceed
+    : forwardTo !== undefined
       ? () => setTrail(forwardTo)
       : current !== undefined && remaining.length > 1
         ? () => skipPast(current)
         : undefined;
 
-  const finish = acting === undefined || !unhandled ? undefined : () => done(acting);
+  const finish = clearing || acting === undefined || !unhandled ? undefined : () => done(acting);
 
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
@@ -438,6 +461,52 @@ function FocusDeck({
       </div>
     );
   }
+
+  const lead = (
+    <OrderBar order={order} onOrder={onOrder} rankedAt={opened?.snapshot.rankedAt} now={now} />
+  );
+
+  if (clearing) {
+    const onward = focusContinueWords(tiers[at]);
+
+    return (
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+        {head}
+        <ReplayUnmask>
+          <CardStack
+            label={FOCUS_WORDS.STACK}
+            cardKey={CHECKPOINT_KEY}
+            place={undefined}
+            previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
+            next={{ label: onward, onStep: proceed }}
+            acts={[
+              {
+                label: onward,
+                icon: <GLYPH.CARRY_ON />,
+                primary: true,
+                fling: CARD_FLING.ON,
+                onAct: proceed,
+              },
+            ]}
+            flings={{
+              [CARD_FLING.BACK]: { label: onward, onFling: proceed },
+              [CARD_FLING.ON]: { label: onward, onFling: proceed },
+            }}
+            holdsKeys={() => shown && holds()}
+            lead={lead}
+          >
+            <Card>
+              <EmptyState icon={<GLYPH.DONE />} title={FOCUS_CHECKPOINT_WORDS.TITLE} replayUnmasked>
+                {focusUpNextWords(tiers)}
+              </EmptyState>
+            </Card>
+          </CardStack>
+        </ReplayUnmask>
+      </div>
+    );
+  }
+
+  const shownAt = remaining.findIndex((card) => card.key === acting.key);
 
   const handed = ranking && unhandled ? handsOff(acting, readerId) : undefined;
   const rank = ranks === undefined ? undefined : rankOf(acting, ranks);
@@ -480,12 +549,7 @@ function FocusDeck({
         <CardStack
           label={FOCUS_WORDS.STACK}
           cardKey={acting.key}
-          place={{
-            at: current === undefined ? remaining.length : at + 1,
-            total: remaining.length,
-            settled: view.settled,
-            whole: view.whole,
-          }}
+          place={focusTierPlace(tiers, shownAt)}
           previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
           next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
           acts={stackActs}
@@ -494,14 +558,7 @@ function FocusDeck({
             [CARD_FLING.ON]: { label: FOCUS_WORDS.DONE, onFling: finish ?? (() => forward?.()) },
           }}
           holdsKeys={() => shown && holds()}
-          lead={
-            <OrderBar
-              order={order}
-              onOrder={onOrder}
-              rankedAt={opened?.snapshot.rankedAt}
-              chief={chief}
-            />
-          }
+          lead={lead}
         >
           <ReplayMask>
             <InboxFocusCard

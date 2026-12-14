@@ -30,7 +30,7 @@ function drawStack(steps: string[]): HTMLTextAreaElement {
       createElement(CardStack, {
         label: "Inbox cards",
         cardKey: "first",
-        place: { at: 2, total: 3, settled: 0, whole: 3 },
+        place: { at: 2, total: 3 },
         previous: { label: "Previous card", onStep: () => steps.push("previous") },
         next: { label: "Next card", onStep: () => steps.push("next") },
         acts: [],

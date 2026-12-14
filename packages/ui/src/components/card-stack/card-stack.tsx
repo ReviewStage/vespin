@@ -1,8 +1,7 @@
 import type { KeyedCommand } from "@repo/settings/shortcuts";
 import { type ReactNode, useEffect, useRef } from "react";
 import { BUTTON_VARIANT, Button } from "../button/button.js";
-import { PAGER_AXIS, Pager, type PagerStep } from "../pager/pager.js";
-import { PROGRESS_SIZE, PROGRESS_WIDTH, Progress } from "../progress/progress.js";
+import { PAGER_AXIS, PAGER_COUNT, Pager, type PagerStep } from "../pager/pager.js";
 import { Tooltip } from "../tooltip/hint.js";
 import { CARD_FLING, type CardFling, flingCardOut, useCardFling } from "./use-card-fling.js";
 
@@ -37,8 +36,7 @@ export interface CardStackAct {
 export interface CardStackPlace {
   readonly at: number;
   readonly total: number;
-  readonly settled: number;
-  readonly whole: number;
+  readonly within?: string | undefined;
 }
 
 export interface CardStackFlings {
@@ -123,7 +121,7 @@ export function CardStack({
 }: {
   label: string;
   cardKey: string;
-  place: CardStackPlace;
+  place: CardStackPlace | undefined;
   previous: PagerStep;
   next: PagerStep;
   acts: readonly CardStackAct[];
@@ -133,7 +131,10 @@ export function CardStack({
   children: ReactNode;
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null);
-  const behind = Math.min(MOST_BEHIND, Math.max(0, place.total - place.at));
+
+  const behind =
+    place === undefined ? 0 : Math.min(MOST_BEHIND, Math.max(0, place.total - place.at));
+
   const flingsHeld = useRef(flings);
   flingsHeld.current = flings;
 
@@ -161,19 +162,12 @@ export function CardStack({
       aria-label={label}
       aria-roledescription="card stack"
     >
-      {lead === undefined ? null : <div className="ui-card-stack-lead">{lead}</div>}
       <div className="ui-card-stack-bar">
-        <span className="ui-card-stack-meter">
-          <Progress
-            value={place.whole === 0 ? 100 : (place.settled / place.whole) * 100}
-            label={`${String(place.settled)} of ${String(place.whole)} handled`}
-            size={PROGRESS_SIZE.THIN}
-            width={PROGRESS_WIDTH.FILL}
-          />
-        </span>
+        <div className="ui-card-stack-lead">{lead}</div>
         <Pager
           axis={PAGER_AXIS.HORIZONTAL}
-          place={{ at: place.at, total: place.total }}
+          place={place}
+          count={PAGER_COUNT.BETWEEN}
           previous={previous}
           next={next}
         />
