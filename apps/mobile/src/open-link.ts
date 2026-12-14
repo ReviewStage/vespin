@@ -12,7 +12,7 @@ export const LINK_OPENS = {
 
 export type LinkOpens = (typeof LINK_OPENS)[keyof typeof LINK_OPENS];
 
-const ON_TAB_ANCHORED = { withAnchor: true } as const;
+export const ON_TAB_ANCHORED = { withAnchor: true } as const;
 
 export function openInSafari(address: string): void {
   openURL(address).catch((cause: unknown) => console.error("The address did not open.", cause));
