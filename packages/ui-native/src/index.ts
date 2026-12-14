@@ -771,6 +771,7 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  type ChatAskMedia,
   type EditedMessage,
   GAP_STANDING,
   type GapReads,

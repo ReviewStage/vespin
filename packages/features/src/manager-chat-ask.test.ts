@@ -18,9 +18,9 @@ import {
   type ChatThreadAsk,
   chatAnswerShown,
   chatAskOf,
-  chatHeldAsk,
   chatLineOpens,
   chatLineSettled,
+  chatSetAsideAsk,
   chatThreadAsk,
   chatThreadLines,
   chatThreadLinesWithQuiet,
@@ -128,7 +128,11 @@ describe("a member's chat row on a Manager's ask", () => {
       said: "a resolve's note",
       asks: RESOLVED,
       row: { inboxMessageId: SAID.id },
-      drawn: { kind: CHAT_THREAD_LINE.CHAT, askThread: undefined, resolve: RESOLVED.resolves[0] },
+      drawn: {
+        kind: CHAT_THREAD_LINE.CHAT,
+        askThread: RESOLVED.thread,
+        resolve: RESOLVED.resolves[0],
+      },
     },
   ])(
     "draws $said once, as the member's chat row, with no Inbox line beside it",
@@ -318,7 +322,24 @@ describe("a Manager's settled ask on its own chat message", () => {
   ])("stands whole, every option unpicked, once the Manager $said it", ({ thread }) => {
     const item: InboxItem = { ...WITHDRAWN_ITEM, thread };
 
-    expect(chatHeldAsk(inboxRowOf(item), item.thread)).toEqual(thread[0]?.ask);
+    expect(chatSetAsideAsk(inboxRowOf(item), item.thread)).toEqual(thread[0]?.ask);
+  });
+
+  it("drops a resolved-without-answer ask from the agent's chat message", () => {
+    const resolvedAsk: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 3_000,
+      },
+    };
+
+    const item: InboxItem = { ...WITHDRAWN_ITEM, thread: [resolvedAsk] };
+
+    expect(chatSetAsideAsk(inboxRowOf(item), item.thread)).toBe(undefined);
   });
 
   it("stands withdrawn as its row says, over an open copy the device kept before the withdraw", () => {
@@ -333,7 +354,7 @@ describe("a Manager's settled ask on its own chat message", () => {
 
     const row = inboxRowOf({ ...WITHDRAWN_ITEM, thread: [WITHDRAWN_ASK, WITHDRAW_NOTE] });
 
-    expect(chatHeldAsk(row, [keptOpen])).toEqual(WITHDRAWN_ASK.ask);
+    expect(chatSetAsideAsk(row, [keptOpen])).toEqual(WITHDRAWN_ASK.ask);
   });
 
   it("stands from the messages kept on the device once its message has fallen out of its row's digest", () => {
@@ -348,7 +369,7 @@ describe("a Manager's settled ask on its own chat message", () => {
 
     const thread = [WITHDRAWN_ASK, WITHDRAW_NOTE, ...later];
 
-    expect(chatHeldAsk(inboxRowOf({ ...WITHDRAWN_ITEM, thread }), thread)).toEqual(
+    expect(chatSetAsideAsk(inboxRowOf({ ...WITHDRAWN_ITEM, thread }), thread)).toEqual(
       WITHDRAWN_ASK.ask,
     );
   });
@@ -413,6 +434,81 @@ describe("a member's answer edited to another pick", () => {
 
   it("offers the picks standing now to edit", () => {
     expect(shown?.edit?.answered.draft.choices).toEqual(["Wait"]);
+  });
+
+  it("folds an ask answered in words alone or resolved with a chat note", () => {
+    const wordsOnly = { ask: ASK.id, reply: INBOX_REPLY.ANSWERED };
+
+    expect(
+      chatAnswerShown({
+        askItem: { id: WITHDRAWN_ITEM.id, title: WITHDRAWN_ITEM.title },
+        askThread: [asked, { ...SAID, answers: wordsOnly }],
+        message: { answers: wordsOnly },
+      })?.ask,
+    ).toMatchObject({ ask: asked.ask, folded: true, title: WITHDRAWN_ITEM.title });
+
+    const resolvedAsk: InboxMessage = {
+      ...ASK,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Merge now" }, { label: "Wait" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 2_000,
+      },
+    };
+
+    expect(
+      chatAnswerShown({
+        askItem: { id: WITHDRAWN_ITEM.id, title: WITHDRAWN_ITEM.title },
+        askThread: [resolvedAsk, SAID],
+        resolve: { key: ASK.id, id: SAID.id, closer: ADA, note: SAID, at: 2_000 },
+        message: {},
+      })?.ask,
+    ).toMatchObject({
+      ask: resolvedAsk.ask,
+      itemId: WITHDRAWN_ITEM.id,
+      folded: true,
+      title: WITHDRAWN_ITEM.title,
+    });
+  });
+
+  it("keeps both resolve lines when two asks on one item are resolved without notes", () => {
+    const firstAsk: InboxMessage = {
+      ...ASK,
+      id: "0b0e0f0a-0000-4000-8000-000000000011",
+      createdAt: 1_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "First" }, { label: "Skip" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 2_000,
+      },
+    };
+
+    const secondAsk: InboxMessage = {
+      ...ASK,
+      id: "0b0e0f0a-0000-4000-8000-000000000012",
+      createdAt: 3_000,
+      ask: {
+        type: INBOX_ASK.DECIDE,
+        options: [{ label: "Second" }, { label: "Skip" }],
+        status: INBOX_ASK_STATUS.WITHDRAWN,
+        withdrawnBy: ADA.userId,
+        withdrawnAt: 4_000,
+      },
+    };
+
+    const asked = chatThreadAsk(
+      { ...WITHDRAWN_ITEM, status: INBOX_STATUS.CLOSED, closedBy: ADA, settledAt: 4_000 },
+      [firstAsk, secondAsk],
+    );
+
+    expect(asked.resolves.map(({ id, key }) => ({ id, key }))).toEqual([
+      { id: firstAsk.id, key: firstAsk.id },
+      { id: secondAsk.id, key: secondAsk.id },
+    ]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
 import {
   askNumberedPick,
   doDecision,
+  EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
@@ -23,6 +24,7 @@ import {
   ANSWER_TONE,
   type AnswerTone,
   decideButtons,
+  type InboxKnownAsk,
   RECOMMENDED,
 } from "@repo/features/inbox-list-model";
 import { threadAnsweredAsk, threadAnsweredInWords } from "@repo/features/inbox-settled-asks";
@@ -931,6 +933,30 @@ function AnswerWordsOf({
   return <Text>{answerWords(said)}</Text>;
 }
 
+export function FoldedAsk({
+  ask,
+  title,
+}: {
+  ask: InboxKnownAsk;
+  title?: string | undefined;
+}): React.JSX.Element {
+  return (
+    <div
+      className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
+      data-inbox-answered=""
+    >
+      <Disclosure>
+        <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
+          {unpickedAskWords(ask)}
+        </DisclosureSummary>
+        <DisclosureBody>
+          <HeldControls ask={ask} title={title} draft={EMPTY_INBOX_DRAFT} />
+        </DisclosureBody>
+      </Disclosure>
+    </div>
+  );
+}
+
 export function ThreadAnswer({
   thread,
   answers,
@@ -945,23 +971,15 @@ export function ThreadAnswer({
   const answered = picked ?? threadAnsweredInWords(thread, answers);
 
   if (answered === undefined) return <AnswerWordsOf thread={thread} answers={answers} />;
-  const held = <HeldControls ask={answered.ask} title={title} draft={answered.draft} />;
+
+  if (picked === undefined) return <FoldedAsk ask={answered.ask} title={title} />;
 
   return (
     <div
       className="inbox-ask-answered mb-tight-gap flex min-w-0 flex-col gap-block-gap"
       data-inbox-answered=""
     >
-      {picked === undefined ? (
-        <Disclosure>
-          <DisclosureSummary look={DISCLOSURE_SUMMARY.QUIET}>
-            {unpickedAskWords(answered.ask)}
-          </DisclosureSummary>
-          <DisclosureBody>{held}</DisclosureBody>
-        </Disclosure>
-      ) : (
-        held
-      )}
+      <HeldControls ask={answered.ask} title={title} draft={answered.draft} />
     </div>
   );
 }

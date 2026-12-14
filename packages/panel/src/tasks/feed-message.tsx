@@ -1,4 +1,10 @@
-import { SETTLED_DID, SETTLED_SAID, type SettledSaid } from "@repo/features/inbox-list-model";
+import {
+  type InboxKnownAsk,
+  SETTLED_DID,
+  SETTLED_SAID,
+  type SettledSaid,
+} from "@repo/features/inbox-list-model";
+import { threadResolvedAsk } from "@repo/features/inbox-settled-asks";
 import {
   answerCopyWords,
   answeredAsk,
@@ -54,7 +60,7 @@ import {
 import { ChatMessageBody } from "./chat-message-body.js";
 import type { ChatRowActions } from "./chat-row-actions.js";
 import { filesByName } from "./file-chips.js";
-import { ThreadAnswer } from "./inbox-ask-controls.js";
+import { FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
 import { MessageWords, useMessageFiles } from "./inbox-message.js";
 import { InboxPictures } from "./inbox-pictures.js";
 import { useChatAsks } from "./manager-chat-ask.js";
@@ -232,6 +238,7 @@ export function AskAnswerMessage({
   onRemoveDue,
   continues = false,
   settled,
+  resolvedAsk,
   laterable = true,
   marked,
 }: {
@@ -239,6 +246,7 @@ export function AskAnswerMessage({
   message: InboxMessage;
   images: InboxImageReads;
   settled?: SettledSaid | undefined;
+  resolvedAsk?: InboxKnownAsk | undefined;
   laterable?: boolean | undefined;
   onRemoveDue?: (() => void) | undefined;
   continues?: boolean | undefined;
@@ -283,7 +291,11 @@ export function AskAnswerMessage({
         actions={actions}
         under={marked === undefined ? undefined : <ItemMarks marks={marks} agent={marked.agent} />}
       >
-        <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
+        {resolvedAsk === undefined ? (
+          <ThreadAnswer thread={item.thread ?? []} answers={message.answers} title={item.title} />
+        ) : (
+          <FoldedAsk ask={resolvedAsk} title={item.title} />
+        )}
         {words}
       </FeedMessage>
     </InboxPictures>
@@ -321,6 +333,8 @@ export function AskResolvedMessage({
     ...(closer === undefined ? undefined : { member: closer }),
   };
 
+  const resolvedAsk = threadResolvedAsk(item.thread ?? [], resolve.key);
+
   return (
     <AskAnswerMessage
       item={item}
@@ -328,6 +342,7 @@ export function AskResolvedMessage({
       images={images}
       onView={undefined}
       settled={SETTLED_SAID.RESOLVED}
+      resolvedAsk={resolvedAsk}
       laterable={resolve.note !== undefined}
       marked={noteMarked(resolve.note, marking)}
     />
@@ -396,10 +411,27 @@ export function ChatRowAnswered({
   }
 
   if (answers === undefined) {
+    const resolvedAsk =
+      line.resolve === undefined
+        ? undefined
+        : threadResolvedAsk(line.askThread ?? [], line.resolve.key);
+
+    if (resolvedAsk === undefined) {
+      return (
+        <>
+          {body.files}
+          {body.words}
+        </>
+      );
+    }
+
     return (
       <>
-        {body.files}
+        <AskedPictures itemId={line.askItem?.id} control={asks?.inbox.images}>
+          <FoldedAsk ask={resolvedAsk} title={line.askItem?.title} />
+        </AskedPictures>
         {body.words}
+        {body.files}
       </>
     );
   }

@@ -21,6 +21,7 @@ import {
   feedNeedsYouCount,
   feedUnreadCount,
   INBOX_FEED_WORDS,
+  waitingOnWords,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -49,8 +50,12 @@ import {
 } from "@repo/features/inbox-list-model";
 import {
   inboxAnsweredAsks,
+  inboxAnsweredInWords,
   inboxAnsweredMarks,
-  inboxHeldAsks,
+  inboxResolvedNoteAsks,
+  inboxSetAsideAsks,
+  shownSettledAnswer,
+  threadResolvedAsk,
 } from "@repo/features/inbox-settled-asks";
 import {
   INBOX_BOUNDS,
@@ -60,6 +65,7 @@ import {
   inboxThreadRunStart,
   inboxThreadWithOlder,
   inboxWaitsOn,
+  openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
 import { IOS_CATCH_UP_ROUTE, iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
@@ -73,7 +79,12 @@ import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  chatAskOf,
+  inboxNoteSaid,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -117,6 +128,7 @@ import {
   GLYPH,
   GlassDock,
   glyphSymbol,
+  HeldAsk,
   type ListScopes,
   type MarkdownVideo,
   menuWithout,
@@ -130,6 +142,7 @@ import {
   RowForEach,
   type RowSubmenu,
   Screen,
+  SettledAskCard,
   StackSubtitle,
   type ThreadEvent,
   type ThreadMessage,
@@ -676,8 +689,10 @@ export function useThreadDrawn(
 
     return {
       answered: inboxAnsweredAsks(thread),
+      inWords: inboxAnsweredInWords(thread),
+      resolvedNotes: inboxResolvedNoteAsks(undelivered.item, thread),
       marked: inboxAnsweredMarks(thread),
-      held: inboxHeldAsks(thread),
+      setAside: inboxSetAsideAsks(thread),
     };
   }, [undelivered.item]);
 
@@ -763,15 +778,48 @@ export function useThreadDrawn(
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
-  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
-    events.get(at)?.map((event) => ({
-      ...event,
-      who: event.who.agent
-        ? { ...event.who, harness, manager: writerManager }
-        : { ...event.who, picture: pictureOf(event.who.id) },
-    }));
+  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
 
-  const persisted = new Set((item.thread ?? []).map((message) => message.id));
+  const askDoors: OptionMediaDoors = {
+    source: sourceOf,
+    retry,
+    openPage: openOptionPage,
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
+  };
+
+  const askLinks = { repository: holderRepository(holder), openLink };
+  const askTitle = storedTitle(item.title);
+  const itemThread = item.thread ?? [];
+
+  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
+    events.get(at)?.map((event) => {
+      const resolved = threadResolvedAsk(itemThread, event.key);
+
+      return {
+        ...event,
+        who: event.who.agent
+          ? { ...event.who, harness, manager: writerManager }
+          : { ...event.who, picture: pictureOf(event.who.id) },
+        ...(resolved === undefined
+          ? undefined
+          : {
+              ask: (
+                <SettledAskCard
+                  ask={resolved}
+                  draft={EMPTY_INBOX_DRAFT}
+                  title={askTitle}
+                  links={askLinks}
+                  doors={askDoors}
+                  folded
+                />
+              ),
+            }),
+      };
+    });
+
+  const persisted = new Set(itemThread.map((message) => message.id));
 
   const marksOf = (id: string): Pick<ThreadMessage, "menu" | "reminded" | "reactions"> => {
     if (!persisted.has(id)) return {};
@@ -785,31 +833,48 @@ export function useThreadDrawn(
     };
   };
 
-  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
+  const chatAsk = chatAskOf(item, readerId);
+  const setup = setupItemAsked(item);
 
-  const askDoors: OptionMediaDoors = {
-    source: sourceOf,
-    retry,
-    openPage: openOptionPage,
-    openLink,
-    openVideoElsewhere: openOnWeb,
-    repository: holderRepository(holder),
-  };
+  const otherAskedId =
+    chatAsk?.kind === CHAT_ASK.OTHER && setup === undefined
+      ? openAskOf(itemThread)?.message.id
+      : undefined;
 
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
-    const answered = settledAsks.answered.get(message.id);
-    const held = settledAsks.held.get(message.id);
+    const shownAnswer = shownSettledAnswer(
+      settledAsks.answered.get(message.id),
+      settledAsks.inWords.get(message.id),
+      settledAsks.resolvedNotes.get(message.id),
+    );
+
+    const otherAsk =
+      chatAsk?.kind === CHAT_ASK.OTHER && message.id === otherAskedId ? chatAsk : undefined;
+
+    const setAside = settledAsks.setAside.get(message.id);
     const newer = newerAsks.has(message.id);
-    const links = { repository: holderRepository(holder), openLink };
 
     return {
       ...message,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
-      ...answeredParts(message, answered, { title: storedTitle(item.title), links }),
+      ...answeredParts(message, shownAnswer, { title: askTitle, links: askLinks, doors: askDoors }),
       held:
-        held !== undefined ? (
-          <HeldAskCard ask={held} title={storedTitle(item.title)} links={links} doors={askDoors} />
+        otherAsk !== undefined ? (
+          <HeldAsk
+            card={
+              <SettledAskCard
+                ask={otherAsk.ask}
+                draft={EMPTY_INBOX_DRAFT}
+                title={askTitle}
+                links={askLinks}
+                doors={askDoors}
+              />
+            }
+            waiting={waitingOnWords(otherAsk.waitsOn.name)}
+          />
+        ) : setAside !== undefined ? (
+          <HeldAskCard ask={setAside} title={askTitle} links={askLinks} doors={askDoors} />
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
@@ -876,8 +941,9 @@ export function useThreadDrawn(
 
   const chipPullRequests = useChipPullRequests(task?.id);
 
-  const threadAsk = threadAsking(item, answer, askDoors, seen);
-  const composes = setupItemAsked(item) === undefined;
+  const otherAsk = chatAsk?.kind === CHAT_ASK.OTHER;
+  const threadAsk = threadAsking(item, answer, askDoors, seen, otherAsk);
+  const composes = setup === undefined;
 
   const asking = messages.some((message) => message.id === threadAsk?.messageId)
     ? threadAsk
@@ -921,6 +987,7 @@ export function useThreadDrawn(
       linkStanding,
     },
     asking,
+    otherAsk,
     composes,
     askDoors,
     withPictures,
@@ -1072,6 +1139,7 @@ function ThreadDetail({
                 place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
                 askInThread={asking !== undefined}
+                forOther={thread.otherAsk}
                 inColumn
               />
             ) : undefined,
@@ -1124,6 +1192,7 @@ function ThreadDetail({
               place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
               doors={askDoors}
               askInThread={asking !== undefined}
+              forOther={thread.otherAsk}
             />
           ) : null
         }

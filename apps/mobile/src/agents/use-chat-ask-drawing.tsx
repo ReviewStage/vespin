@@ -12,7 +12,7 @@ import {
 } from "@repo/features/manager-chat-ask";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { setupItemAsked } from "@repo/features/setup-card-model";
-import type { ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
+import type { ChatAskMedia, ChatInboxReply, MessageParts, OptionMediaDoors } from "@repo/ui-native";
 import { useRouter } from "expo-router";
 import { type ReactNode, useCallback, useMemo } from "react";
 import { useThreadsMessages } from "../inbox/inbox-rows.js";
@@ -86,6 +86,7 @@ export interface ChatAskDrawing {
   readonly asks: readonly ChatThreadAsk<Parameters<typeof rowMessageParts>[0]>[];
   readonly inboxReply: (reply: ChatInboxReply) => MessageParts | undefined;
   readonly chatAsk: (messageId: string, composed?: boolean) => ReactNode;
+  readonly chatAskMedia: (itemId: string) => ChatAskMedia;
   readonly chatAskWaiting: (messageId: string) => string | undefined;
   readonly threadAsk: (
     threadId: string,
@@ -190,6 +191,7 @@ export function useChatAskDrawing({
     (itemId: string): RowFiles => ({
       files: filesOf(itemId),
       openElsewhere: () => openThreadOnWeb({ taskId: undefined, itemId }),
+      openPage,
       scope: (drawn) => (
         <PicturesProvider
           owner={PICTURE_OWNER.INBOX}
@@ -200,7 +202,26 @@ export function useChatAskDrawing({
         </PicturesProvider>
       ),
     }),
-    [filesOf, openThreadOnWeb],
+    [filesOf, openThreadOnWeb, openPage],
+  );
+
+  const chatAskMedia = useCallback(
+    (itemId: string): ChatAskMedia => {
+      const files = rowFiles(itemId);
+
+      return {
+        doors: {
+          source: files.files.sourceOf,
+          retry: files.files.retry,
+          openPage,
+          openLink: links.openLink,
+          openVideoElsewhere: files.openElsewhere,
+          repository: links.repository,
+        },
+        scope: files.scope,
+      };
+    },
+    [rowFiles, openPage, links],
   );
 
   const replies = useMemo(
@@ -297,5 +318,5 @@ export function useChatAskDrawing({
 
   const askingThreads = useMemo(() => new Set(asking.keys()), [asking]);
 
-  return { asks, inboxReply, chatAsk, chatAskWaiting, threadAsk, askingThreads };
+  return { asks, inboxReply, chatAsk, chatAskMedia, chatAskWaiting, threadAsk, askingThreads };
 }

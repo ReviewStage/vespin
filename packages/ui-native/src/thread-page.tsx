@@ -257,6 +257,7 @@ export type ThreadEvent = {
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
+  readonly ask?: ReactNode | undefined;
 };
 
 type ThreadPageProps = {
@@ -613,15 +614,26 @@ function EventLine({
       spacing={SPACE.S1}
       modifiers={[
         padding({ horizontal: SPACE.S4 }),
-        accessibilityElement("ignore"),
-        accessibilityLabel(heard),
+        ...(event.ask === undefined
+          ? [accessibilityElement("ignore"), accessibilityLabel(heard)]
+          : []),
       ]}
     >
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
         <WriterFace writer={event.who} />
-        <VStack alignment="leading" spacing={SPACE.S1}>
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S1}
+          modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+        >
           <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.WRITER }),
+              foregroundStyle(colors.TEXT_MUTED),
+              ...(event.ask === undefined
+                ? []
+                : [accessibilityElement("ignore"), accessibilityLabel(heard)]),
+            ]}
           >
             <Text
               modifiers={[
@@ -649,6 +661,7 @@ function EventLine({
               {event.reason}
             </Text>
           )}
+          {event.ask}
         </VStack>
       </HStack>
     </VStack>
