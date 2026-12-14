@@ -9,6 +9,7 @@ import {
   ToolbarItem,
   useNativeState,
   VStack,
+  ZStack,
 } from "@expo/ui/swift-ui";
 import * as SwiftModifiers from "@expo/ui/swift-ui/modifiers";
 import {
@@ -25,7 +26,6 @@ import {
   defaultScrollAnchorForRole,
   foregroundStyle,
   frame,
-  glassEffect,
   id,
   lineLimit,
   monospacedDigit,
@@ -65,6 +65,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { AudioClip } from "./audio-clip.js";
 import { BarContent } from "./bar-content.js";
@@ -123,6 +124,7 @@ import { useColors } from "./tokens/colors.js";
 import {
   GLYPH_GAP,
   MARK_SIZE,
+  PRESS_SIZE,
   RADIUS_OFF_GRID,
   READING_WIDTH,
   SPACE,
@@ -569,22 +571,23 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-export function WriterFace({ writer }: { readonly writer: ThreadWriter }) {
+export function WriterFace({
+  writer,
+  size = MARK_SIZE.MESSAGE_FACE,
+}: {
+  readonly writer: ThreadWriter;
+  readonly size?: number | undefined;
+}) {
   return writer.agent ? (
     <AgentTile
       harness={writer.harness}
       face={writer.manager?.face}
       working={writer.manager?.working}
-      size={MARK_SIZE.MESSAGE_FACE}
+      size={size}
       look={AGENT_TILE_LOOK.BARE}
     />
   ) : (
-    <Avatar
-      name={writer.name}
-      id={writer.id}
-      picture={writer.picture}
-      size={MARK_SIZE.MESSAGE_FACE}
-    />
+    <Avatar name={writer.name} id={writer.id} picture={writer.picture} size={size} />
   );
 }
 
@@ -1449,14 +1452,6 @@ export function ThreadPage(props: ThreadPageProps) {
 
 const PILL_PART = " · ";
 
-const PILL_INSET = SPACE.S2;
-
-const PILL_GLASS = glassEffect({
-  glass: { variant: "regular" },
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
-  shape: "capsule",
-});
-
 export type CatchUpPill = {
   readonly writer: ThreadWriter;
   readonly names: readonly string[];
@@ -1470,6 +1465,8 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly asking?: ThreadAsking | undefined;
   readonly at?: string | undefined;
   readonly onAt?: ((at: string | undefined) => void) | undefined;
+  readonly onSend?: (() => void) | undefined;
+  readonly sendLabel?: string | undefined;
   readonly foot?: ReactNode | undefined;
 };
 
@@ -1479,9 +1476,6 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
 
   const modifiers = useMemo(
     () => [
-      padding({ horizontal: SPACE.S3, vertical: SPACE_OFF_GRID.S1_5 }),
-      PILL_GLASS,
-      padding({ horizontal: SPACE.S4, vertical: PILL_INSET }),
       accessibilityElement("ignore"),
       accessibilityLabel(words),
       accessibilityAddTraits(["isHeader"]),
@@ -1490,11 +1484,11 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   );
 
   return (
-    <HStack spacing={GLYPH_GAP.COMPACT} modifiers={modifiers}>
-      <WriterFace writer={pill.writer} />
+    <HStack spacing={GLYPH_GAP.ROW} modifiers={modifiers}>
+      <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
       <Text
         modifiers={[
-          font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+          font({ textStyle: TYPE_ROLE.ROW_TITLE, weight: "semibold" }),
           foregroundStyle(colors.TEXT),
           lineLimit(1),
         ]}
@@ -1502,6 +1496,63 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
         {words}
       </Text>
     </HStack>
+  );
+}
+
+function CatchUpCardHead({
+  pill,
+  onSend,
+  sendLabel,
+}: {
+  readonly pill: CatchUpPill;
+  readonly onSend: (() => void) | undefined;
+  readonly sendLabel: string | undefined;
+}) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const sideInset = onSend === undefined ? SPACE.S4 : PRESS_SIZE;
+
+  return (
+    <VStack spacing={0}>
+      <ZStack
+        modifiers={[
+          frame({ minHeight: PRESS_SIZE, maxWidth: Number.POSITIVE_INFINITY }),
+          padding({ horizontal: SPACE.S3, vertical: SPACE.S2 }),
+          ...(insets.left > 0 || insets.right > 0
+            ? [padding({ leading: insets.left, trailing: insets.right })]
+            : []),
+        ]}
+      >
+        <HStack modifiers={[padding({ horizontal: sideInset })]}>
+          <Spacer />
+          <CatchUpPillView pill={pill} />
+          <Spacer />
+        </HStack>
+        {onSend === undefined ? null : (
+          <HStack>
+            <Spacer />
+            <Button
+              onPress={onSend}
+              modifiers={[
+                buttonStyle("glassProminent"),
+                SwiftModifiers.buttonBorderShape("circle"),
+                SwiftModifiers.controlSize("regular"),
+                SwiftModifiers.tint(colors.ACCENT),
+                foregroundStyle(colors.ON_ACCENT),
+                accessibilityLabel(sendLabel ?? "Send"),
+                accessibilityIdentifier("catch-up-header-send"),
+              ]}
+            >
+              <Image
+                {...glyphImage(GLYPH.CHECK)}
+                modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" })]}
+              />
+            </Button>
+          </HStack>
+        )}
+      </ZStack>
+      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+    </VStack>
   );
 }
 
@@ -1515,7 +1566,9 @@ function openingHeld(
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
-  const { pill, messages, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
+  const { pill, messages, newFrom, older, asking, at, onAt, onSend, sendLabel, foot, ...drawing } =
+    props;
+
   const reduceMotion = useReduceMotion();
   const root = older === undefined ? undefined : messages[0]?.id;
   const olderFrom = older?.from;
@@ -1570,12 +1623,13 @@ export function CatchUpCard(props: CatchUpCardProps) {
   return (
     <PictureSetProvider>
       <VStack spacing={0}>
-        <CatchUpPillView pill={pill} />
+        <CatchUpCardHead pill={pill} onSend={onSend} sendLabel={sendLabel} />
         <Scroll
           bar={SCROLL_BAR.APART}
           modifiers={[
             scrollDismissesKeyboard("interactively"),
             defaultScrollAnchorForRole(opening === undefined ? "bottom" : "top", "initialOffset"),
+            defaultScrollAnchorForRole("bottom", "sizeChanges"),
             defaultScrollAnchorForRole("top", "alignment"),
             reported,
           ]}
