@@ -47,15 +47,17 @@ function unpaidTitle(provider: ModelProvider, look: NoticeLook): string {
     : `Connect ${harness} to run this model`;
 }
 
-export function ConnectAgentBanner({
-  models,
-  unpaid,
-  look = NOTICE_LOOK.INSET,
-}: {
-  models: readonly CatalogModel[];
-  unpaid: ConnectFailure;
-  look?: NoticeLook | undefined;
-}): React.JSX.Element {
+export interface ConnectAgent {
+  readonly title: string;
+  readonly line: string;
+  readonly actions: (size: ButtonSize) => React.JSX.Element[];
+}
+
+export function useConnectAgent(
+  models: readonly CatalogModel[],
+  unpaid: ConnectFailure,
+  look: NoticeLook = NOTICE_LOOK.INSET,
+): ConnectAgent {
   const copy = CONNECT_AGENT_COPY[look];
   const remedy = useRepositoryRemedy();
   const anyPaid = models.some((model) => model.credentialMissing !== true);
@@ -66,9 +68,6 @@ export function ConnectAgentBanner({
 
   const connect = (provider: ModelProvider) =>
     remedy({ reason: FAILURE_REASON.CONNECT_AGENTS, text: unpaid.text, provider })?.();
-
-  const title = anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE;
-  const line = anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL;
 
   const actions = (size: ButtonSize) =>
     offered.map((provider) => (
@@ -82,6 +81,24 @@ export function ConnectAgentBanner({
         {`Connect ${harnessNameOf(provider)}`}
       </Button>
     ));
+
+  return {
+    title: anyPaid ? unpaidTitle(unpaid.provider, look) : copy.NONE_TITLE,
+    line: anyPaid ? copy.OTHER_DETAIL : copy.NONE_DETAIL,
+    actions,
+  };
+}
+
+export function ConnectAgentBanner({
+  models,
+  unpaid,
+  look = NOTICE_LOOK.INSET,
+}: {
+  models: readonly CatalogModel[];
+  unpaid: ConnectFailure;
+  look?: NoticeLook | undefined;
+}): React.JSX.Element {
+  const { title, line, actions } = useConnectAgent(models, unpaid, look);
 
   if (look === NOTICE_LOOK.CHAT) {
     return (

@@ -12,7 +12,7 @@ import type {
 } from "@repo/features/agent-view";
 import { TRANSCRIPT_KIND } from "@repo/features/agent-view";
 import { AGENT_MACHINE, type AgentSummary, isUploadedAttachment } from "@repo/features/agent-wire";
-import { chiefChatFresh } from "@repo/features/chief-welcome";
+import { CHIEF_START_SHOWN, chiefChatFresh } from "@repo/features/chief-welcome";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import { INBOX_EVENT_WORDS } from "@repo/features/inbox-list-model";
 import {
@@ -166,13 +166,8 @@ import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
 import { ChatWorkingLine, useLiveWorkToggle } from "./chat-working-line.js";
 import { useChiefComposerAsks } from "./chief-composer.js";
-import {
-  ChiefModelsUnread,
-  ChiefSetupCards,
-  isOwnChiefOfStaff,
-  useChiefBox,
-} from "./chief-setup.js";
-import { ChiefWelcome } from "./chief-welcome.js";
+import { ChiefModelsUnread, isOwnChiefOfStaff, useChiefBox } from "./chief-setup.js";
+import { ChiefStartCard, useChiefStart } from "./chief-welcome.js";
 import { ComputerDock, useAppsDocked } from "./computer-dock.js";
 import {
   AskQuietMessage,
@@ -672,7 +667,6 @@ function sendingLinesOf(
 
 const CHAT_ROW = {
   SETUP: "setup",
-  WELCOME: "welcome",
   MESSAGE: "message",
   ANSWER: "answer",
   RESOLVED: "resolved",
@@ -684,7 +678,6 @@ const CHAT_ROW = {
 
 type ChatRow =
   | { readonly kind: typeof CHAT_ROW.SETUP; readonly key: string }
-  | { readonly kind: typeof CHAT_ROW.WELCOME; readonly key: string }
   | { readonly kind: typeof CHAT_ROW.MESSAGE; readonly key: string; readonly line: ManagerChatLine }
   | {
       readonly kind: typeof CHAT_ROW.ANSWER;
@@ -713,8 +706,6 @@ type ChatRow =
     };
 
 const SETUP_KEY = "setup";
-
-const WELCOME_KEY = "welcome";
 
 const RULE_KEY = "rule";
 
@@ -769,16 +760,26 @@ function gapRowOf(gap: ManagerChatGap): ChatRow {
 function chatRowsOf(
   start: boolean,
   setup: boolean,
-  welcome: boolean,
   lines: readonly ManagerChatLine[],
   gaps: readonly ManagerChatGap[],
   headed: Set<string>,
   sent: readonly ChatRow[],
 ): readonly ChatRow[] {
+  const laid = messageRowsOf(lines, gaps, headed);
+
+  if (!(start && setup)) return [...laid, ...sent];
+
+  const opening = laid.findIndex(
+    (row) =>
+      row.kind !== CHAT_ROW.MESSAGE || row.line.message.authorKind === MANAGER_CHAT_AUTHOR.PERSON,
+  );
+
+  const at = opening === -1 ? laid.length : opening;
+
   return [
-    ...(start && setup ? [{ kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const] : []),
-    ...messageRowsOf(lines, gaps, headed),
-    ...(start && setup && welcome ? [{ kind: CHAT_ROW.WELCOME, key: WELCOME_KEY } as const] : []),
+    ...laid.slice(0, at),
+    { kind: CHAT_ROW.SETUP, key: SETUP_KEY } as const,
+    ...laid.slice(at),
     ...sent,
   ];
 }
@@ -972,7 +973,6 @@ function findRowOf(row: ChatRow): FindRow {
   if (
     row.kind === CHAT_ROW.RULE ||
     row.kind === CHAT_ROW.SETUP ||
-    row.kind === CHAT_ROW.WELCOME ||
     row.kind === CHAT_ROW.GAP ||
     row.kind === CHAT_ROW.QUIET
   )
@@ -1548,24 +1548,26 @@ function ManagerChatTabBody({
   const headed = useRef(new Set<string>());
   const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
 
-  const fresh = chiefChatFresh(
+  const written = !chiefChatFresh(
     view.messages,
     chatBox.sending.filter((message) => message.refused === undefined).length,
     readerThreads?.filter((thread) => thread.agentId === agent.id).length,
   );
 
+  const start = useChiefStart(agent, control.models, written, chief);
+  const starts = start.shown !== CHIEF_START_SHOWN.NONE;
+
   const rows = useMemo(
     () =>
       chatRowsOf(
         before === undefined,
-        chief,
-        fresh,
+        starts,
         view.top,
         chat?.gaps ?? NO_GAPS,
         headed.current,
         sendingRowsOf(composer.sent, view.sending.channel),
       ),
-    [before, chief, fresh, view.top, chat?.gaps, composer.sent, view.sending],
+    [before, starts, view.top, chat?.gaps, composer.sent, view.sending],
   );
 
   const keys = useMemo(() => rows.map((row) => row.key), [rows]);
@@ -1752,9 +1754,7 @@ function ManagerChatTabBody({
 
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === CHAT_ROW.SETUP)
-      return <ChiefSetupCards agent={agent} models={control.models} />;
-
-    if (row.kind === CHAT_ROW.WELCOME) return <ChiefWelcome />;
+      return <ChiefStartCard agentId={agent.id} taskId={agent.taskId ?? null} start={start} />;
 
     if (row.kind === CHAT_ROW.SENDING) {
       return <SendingLine line={row.line} place={row.place} readerId={control.me} />;
@@ -2132,7 +2132,7 @@ function ManagerThreadTabBody({
     if (row.kind === CHAT_ROW.RULE)
       return <ThreadAskRule agentId={agent.id} count={row.count} messages={threadIds} />;
 
-    if (row.kind === CHAT_ROW.SETUP || row.kind === CHAT_ROW.WELCOME) return null;
+    if (row.kind === CHAT_ROW.SETUP) return null;
 
     if (row.kind === CHAT_ROW.GAP)
       return <ThreadGap agentId={agent.id} root={root} gap={row.gap} />;
