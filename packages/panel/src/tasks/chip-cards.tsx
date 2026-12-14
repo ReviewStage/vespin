@@ -24,7 +24,6 @@ import { namedPlainLinks } from "@repo/features/place-chip-model";
 import { plainWords } from "@repo/features/plain-words";
 import { sentMessageWords } from "@repo/features/transcript-copy";
 import { countWords, TERM } from "@repo/features/words";
-import { type Workspace, workspaceOfSlug } from "@repo/features/workspace-wire";
 import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   DocumentIcon,
@@ -66,17 +65,25 @@ import {
 import {
   chatPersonSender,
   type Directory,
-  MemberDirectory,
+  previewPersonActor,
   useMemberDirectory,
   usePerson,
 } from "../member-directory.js";
+import { useActorDoor } from "../person-door.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { agentActor, messageSender } from "./agent-model.js";
 import { chatFileChips } from "./chat-file-chips.js";
 import { chatMessageBodyText } from "./chat-message-summary.js";
+import {
+  ElsewhereMark,
+  LinkDirectory,
+  useElsewhere,
+  useLinkWorkspace,
+  WorkspaceDirectory,
+} from "./link-workspace.js";
 import { agentOf, useListedAgent } from "./listed-agent.js";
 import { useMentionedReader } from "./mentioned-place.js";
-import { LINKED_PREVIEW, useMessagePreview } from "./message-link-card.js";
+import { LINKED_PREVIEW, useChipPreview } from "./message-preview-read.js";
 import { PageCard } from "./page-card.js";
 import { useTaskMentions } from "./task-mentions.js";
 import { useAgentFace, useKnownNames } from "./use-known-names.js";
@@ -237,31 +244,6 @@ export function PageChipCard({
   if (page === undefined) return fallback;
 
   return <PageCard place={place} page={page} />;
-}
-
-function useLinkWorkspace(written: string): Workspace | undefined {
-  const workspaces = useAppStateSlice(selectWorkspaces);
-
-  return workspaces === undefined ? undefined : workspaceOfSlug(workspaces, written);
-}
-
-export function WorkspaceDirectory({
-  workspace,
-  children,
-}: {
-  workspace: Pick<Workspace, "id" | "memberCount">;
-  children: ReactNode;
-}): ReactNode {
-  const around = useMemberDirectory();
-  const reader = useMentionedReader();
-
-  if (around.workspaceId === workspace.id) return children;
-
-  return (
-    <MemberDirectory workspace={workspace} readerId={around.readerId ?? reader}>
-      {children}
-    </MemberDirectory>
-  );
 }
 
 function MemberCard({
@@ -583,6 +565,8 @@ function useFoundMessage(
   });
 }
 
+type Elsewhere = ReturnType<typeof useElsewhere>;
+
 function previewAgentActor(
   agent: AgentSummary | undefined,
   name: string,
@@ -607,16 +591,8 @@ function previewFound(
   readerId: string | undefined,
 ): FoundMessage {
   const sender =
-    preview.authorKind === MANAGER_CHAT_AUTHOR.AGENT
-      ? previewAgentActor(agent, preview.authorName, face)
-      : preview.authorUserId === undefined
-        ? unnamedSender(preview.authorName)
-        : personActor(
-            { userId: preview.authorUserId, name: preview.authorName },
-            directory.members,
-            readerId,
-            directory.former,
-          );
+    previewPersonActor(preview, directory, readerId) ??
+    previewAgentActor(agent, preview.authorName, face);
 
   return {
     sender,
@@ -641,14 +617,18 @@ function MessageCard({
   agent,
   agentName,
   face,
+  elsewhere,
 }: {
   found: FoundMessage;
   agentId: string;
   agent: AgentSummary | undefined;
   agentName: string;
   face: ManagerFace | undefined;
+  elsewhere: Elsewhere;
 }): React.JSX.Element {
   const now = useMinute();
+  const openSender = useActorDoor(found.sender);
+  const time = found.at === undefined ? undefined : <Time at={found.at} now={now} hint={false} />;
   const drawWords = useContext(ChipCardsContext)?.messageWords;
   const links = usePlainLinkNames();
   const excerpt = namedPlainLinks(plainWords(found.text), links);
@@ -661,7 +641,9 @@ function MessageCard({
     <HoverCard data-message-card="">
       <ActorHead
         actor={found.sender}
-        corner={found.at === undefined ? undefined : <Time at={found.at} now={now} hint={false} />}
+        onOpen={openSender}
+        sub={elsewhere === undefined ? undefined : time}
+        corner={elsewhere === undefined ? time : <ElsewhereMark workspace={elsewhere} />}
       />
       {drawWords !== undefined && saysAnything(found) ? (
         <HoverCardNote blocks>
@@ -693,19 +675,33 @@ function MessageCard({
   );
 }
 
-export function MessageChipCard({
+interface MessageChipCardProps {
+  agentId: string;
+  messageId: string;
+  workspace: string;
+  threadRoot?: string | undefined;
+  reading: ReactNode;
+  fallback: ReactNode;
+}
+
+export function MessageChipCard(props: MessageChipCardProps): ReactNode {
+  const elsewhere = useElsewhere(props.workspace);
+
+  return (
+    <LinkDirectory workspace={props.workspace}>
+      <LinkedMessageCard {...props} elsewhere={elsewhere} />
+    </LinkDirectory>
+  );
+}
+
+function LinkedMessageCard({
   agentId,
   messageId,
   threadRoot,
   reading,
   fallback,
-}: {
-  agentId: string;
-  messageId: string;
-  threadRoot?: string | undefined;
-  reading: ReactNode;
-  fallback: ReactNode;
-}): ReactNode {
+  elsewhere,
+}: MessageChipCardProps & { elsewhere: Elsewhere }): ReactNode {
   const listed = useListedAgent(agentId);
   const agent = agentOf(listed);
   const face = useAgentFace(agentId);
@@ -718,7 +714,7 @@ export function MessageChipCard({
 
   const found = useFoundMessage(agentId, messageId, seat, threadRoot);
   const resolved = found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined;
-  const preview = useMessagePreview({ agentId, messageId }, !resolved);
+  const preview = useChipPreview({ agentId, messageId }, !resolved);
 
   if (found !== FOUND.READING && found !== FOUND.ABSENT && agent !== undefined) {
     return (
@@ -728,6 +724,7 @@ export function MessageChipCard({
         agent={agent}
         agentName={agentName}
         face={face}
+        elsewhere={elsewhere}
       />
     );
   }
@@ -742,6 +739,7 @@ export function MessageChipCard({
         agent={agent}
         agentName={placeName}
         face={face}
+        elsewhere={elsewhere}
       />
     );
   }

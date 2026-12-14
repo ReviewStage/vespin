@@ -265,7 +265,7 @@ test("a Manager message link to an unreadable message keeps the link chip withou
   expect(container.textContent).toContain("Private note");
 });
 
-test("an inline message chip with a generic label upgrades to the thread title and sender avatar once preview resolves", async () => {
+test("an inline message chip with a generic label names the message's author once preview resolves, never its thread or chat", async () => {
   handState({});
 
   const threadPreview: MessagePreview = {
@@ -296,28 +296,46 @@ test("an inline message chip with a generic label upgrades to the thread title a
 
   const chip = container.querySelector("[data-mention-ref]");
   expect(chip).not.toBeNull();
-  expect(chip?.textContent).toContain("Working style: 3-autonomy picker");
+  expect(chip?.textContent).toContain("Message from Dean Stratakos");
+  expect(chip?.textContent).not.toContain("Working style");
   expect(chip?.textContent).not.toContain("Message from Product");
   expect(chip?.querySelector("svg")).toBeNull();
   expect(previewCalls).toBe(1);
 });
 
-test("a bare message URL chip upgrades to a truncated snippet from the chat preview", async () => {
+test("a message a Slack member wrote shows their name and Slack face on the chip and the quote card, not the Manager's", async () => {
   handState({});
+
+  const picture = "https://avatars.slack-edge.com/2026-12-01/hunter_72.png";
+
+  const slackPreview: MessagePreview = {
+    authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+    authorName: "Hunter",
+    authorPicture: picture,
+    at: Date.UTC(2026, 11, 11, 19, 26),
+    sourceKind: MESSAGE_PREVIEW_SOURCE.CHAT,
+    sourceName: "Dinner Manager",
+    agentName: "Dinner Manager",
+    text: "I'm attaching a transcript from the planning session.",
+  };
+
   fakeActPort({
-    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
+    [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: slackPreview }),
   });
 
   const container = await mount(
-    createElement(TranscriptWords, {
-      text: `Checking ${MESSAGE_URL} now.`,
-    }),
+    createElement(TranscriptWords, { text: `Can we read ${MESSAGE_URL} and figure it out?` }),
   );
 
   const chip = container.querySelector("[data-mention-ref]");
-  expect(chip).not.toBeNull();
-  expect(chip?.textContent).toContain("Let's ship the quote cards");
-  expect(chip?.textContent).not.toContain("Message from");
+  const quote = container.querySelector('[data-message-quote="read"]');
+
+  expect({
+    chip: chip?.textContent?.includes("Message from Hunter"),
+    excerpt: chip?.textContent?.includes("transcript"),
+    chipFace: chip?.querySelector("img")?.getAttribute("src"),
+    quoteFace: quote?.querySelector(".ui-message-quote-face img")?.getAttribute("src"),
+  }).toEqual({ chip: true, excerpt: false, chipFace: picture, quoteFace: picture });
 });
 
 test("MessageChipCard resolves thread replies and older messages via the shared preview query", async () => {
@@ -342,6 +360,7 @@ test("MessageChipCard resolves thread replies and older messages via the shared 
     createElement(MessageChipCard, {
       agentId: MANAGER_ID,
       messageId: QUOTED_ID,
+      workspace: "stage",
       reading: createElement("div", { "data-reading": "" }, "Loading"),
       fallback: createElement(UnreadMessageCard, { glyph: null, name: "Message from Product" }),
     }),
@@ -366,6 +385,7 @@ test("MessageChipCard renders the unavailable state when the preview endpoint re
     createElement(MessageChipCard, {
       agentId: MANAGER_ID,
       messageId: QUOTED_ID,
+      workspace: "stage",
       reading: createElement("div", { "data-reading": "" }, "Loading"),
       fallback: createElement(UnreadMessageCard, { glyph: null, name: "Message from Product" }),
     }),
