@@ -16,10 +16,16 @@ import {
   catchUpUndo,
   catchUpUndoable,
 } from "@repo/features/catch-up-model";
-import { ASK_PRESS, INBOX_BOX_WORDS } from "@repo/features/inbox-ask-words";
+import { ASK_PRESS } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
-import { holderName, INBOX_READ_MARK, isUnread, knownAsk } from "@repo/features/inbox-list-model";
+import {
+  holderName,
+  holderRepository,
+  INBOX_READ_MARK,
+  isUnread,
+  knownAsk,
+} from "@repo/features/inbox-list-model";
 import { INBOX_ASK, INBOX_REPLY, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import type { LaterSubject } from "@repo/features/later-wire";
@@ -33,7 +39,6 @@ import {
   BUZZ,
   buzz,
   CatchUpCard,
-  CatchUpComposer,
   CatchUpDeck,
   CatchUpEnd,
   CatchUpFace,
@@ -42,7 +47,6 @@ import {
   GLYPH,
   glyphSymbol,
   type LongPressGroup,
-  type PillFieldHandle,
   ROW_ACTION_TONE,
   Screen,
   SWIPE_SIDE,
@@ -76,12 +80,12 @@ import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SPLIT_TAB, STAYS_PAGE } from "../split-route.js";
 import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
-import type { AskSeen } from "./inbox-ask.js";
+import { type AskSeen, ThreadComposer } from "./inbox-ask.js";
 import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
 
 interface CardDoor {
   readonly card: RefObject<SwipeCardHandle | null>;
-  readonly field: RefObject<PillFieldHandle | null>;
+  readonly focus: () => void;
   readonly refuse: () => void;
 }
 
@@ -90,7 +94,6 @@ interface DeckDoors {
   readonly left: (id: string, left: CatchUpLeft, later?: LaterSubject) => void;
   readonly gone: (id: string) => void;
   readonly focusChange: (id: string, focused: boolean) => void;
-  readonly send: () => void;
 }
 
 type PlannedLeave =
@@ -98,6 +101,12 @@ type PlannedLeave =
   | { readonly left: typeof CATCH_UP_LEFT.SENT; readonly draft: InboxDraft };
 
 const CARD_STYLE = { flex: 1 } as const;
+
+const COMPOSER_TEST_IDS = {
+  field: "catch-up-composer-field",
+  add: "catch-up-composer-add",
+  send: "catch-up-composer-send",
+} as const;
 
 const RIGHT_FACE_GLYPH = GLYPH.CHECK;
 
@@ -119,13 +128,11 @@ function DeckThreadCard({
   listed,
   readerId,
   front,
-  typing,
   doors,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly front: boolean;
-  readonly typing: boolean;
   readonly doors: DeckDoors;
 }) {
   const router = useRouter();
@@ -135,9 +142,10 @@ function DeckThreadCard({
   const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
   const [own, setOwn] = useState(false);
   const [told, setTold] = useState(false);
+  const [focusAsk, setFocusAsk] = useState(0);
+  const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
   const seen = own ? undefined : catchUpDraft;
   const card = useRef<SwipeCardHandle>(null);
-  const field = useRef<PillFieldHandle>(null);
   const refused = useRef(false);
   const leavingAs = useRef<PlannedLeave | undefined>(undefined);
   const draft = shownOf(seen, listed.item, useThreadDraft(stored).draft);
@@ -207,12 +215,16 @@ function DeckThreadCard({
   const { keep } = doors;
 
   useEffect(() => {
-    keep(id, { card, field, refuse: () => setTold(true) });
+    keep(id, {
+      card,
+      focus: () => setFocusAsk((count) => count + 1),
+      refuse: () => setTold(true),
+    });
 
     return () => keep(id, undefined);
   }, [id, keep]);
 
-  const sending = catchUpSend(messages, draft);
+  const sending = catchUpSend(messages, sentDraft ?? draft);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
@@ -260,6 +272,8 @@ function DeckThreadCard({
   };
 
   const gone = () => {
+    setSentDraft(undefined);
+
     if (!refused.current) {
       doors.gone(id);
 
@@ -270,12 +284,29 @@ function DeckThreadCard({
     void card.current?.bringBack();
   };
 
-  const names = [task === undefined ? holderName(thread.holder) : thread.agentName];
+  const sendFromComposer = async (typed: string): Promise<boolean> => {
+    const next = catchUpSend(messages, { ...draft, note: typed });
 
-  const placeholder =
-    thread.asking === undefined
-      ? INBOX_BOX_WORDS.REPLY_PLACEHOLDER
-      : INBOX_BOX_WORDS.NOTE_PLACEHOLDER;
+    if (next.kind === CATCH_UP_SEND.BLOCKED) {
+      setTold(true);
+      buzz(BUZZ.WARNING);
+
+      return false;
+    }
+
+    setSentDraft(next.draft);
+    leavingAs.current = { left: CATCH_UP_LEFT.SENT, draft: next.draft };
+    const went = await card.current?.commit(SWIPE_SIDE.RIGHT);
+
+    if (went === true) return true;
+    leavingAs.current = undefined;
+    setSentDraft(undefined);
+    buzz(BUZZ.WARNING);
+
+    return false;
+  };
+
+  const names = [task === undefined ? holderName(thread.holder) : thread.agentName];
 
   const unread = isUnread(item);
   const { laterMenu } = thread;
@@ -347,17 +378,24 @@ function DeckThreadCard({
             }
             newFrom={catchUpNewFrom(item, readerId)}
             older={olderLine(thread.older, thread.carried)}
-            onSend={front && typing ? doors.send : undefined}
-            sendLabel={CATCH_UP_WORDS.SEND}
             foot={
-              <CatchUpComposer
-                ref={field}
-                words={draft.note}
-                onWords={(note) => answer.onDraft((now) => ({ ...now, note }))}
-                placeholder={placeholder}
-                focused={front && typing}
+              <ThreadComposer
+                item={item}
+                answer={answer}
+                agentName={thread.agentName}
+                place={{
+                  workspaceId: thread.workspaceId,
+                  taskId: task?.id,
+                  repository: holderRepository(thread.holder),
+                }}
+                doors={thread.askDoors}
+                askInThread
+                inColumn
+                sendable={sending.kind === CATCH_UP_SEND.SENDS}
+                onSend={sendFromComposer}
+                focusAsk={focusAsk}
                 onFocusChange={(focused) => doors.focusChange(id, focused)}
-                testID={front ? "catch-up-composer-field" : undefined}
+                testIds={front ? COMPOSER_TEST_IDS : undefined}
               />
             }
             asking={
@@ -386,27 +424,17 @@ function DeckThreadCard({
 const DeckCard = memo(function DeckCard({
   id,
   front,
-  typing,
   doors,
 }: {
   readonly id: string;
   readonly front: boolean;
-  readonly typing: boolean;
   readonly doors: DeckDoors;
 }) {
   const { listed, readerId } = useInboxThread(id);
 
   if (listed === undefined) return null;
 
-  return (
-    <DeckThreadCard
-      listed={listed}
-      readerId={readerId}
-      front={front}
-      typing={typing}
-      doors={doors}
-    />
-  );
+  return <DeckThreadCard listed={listed} readerId={readerId} front={front} doors={doors} />;
 });
 
 function FocusedCatchUpDeck(props: Omit<ComponentProps<typeof CatchUpDeck>, "active">) {
@@ -527,9 +555,8 @@ export function CatchUpScreen() {
       focusChange: (id, focused) => {
         setFocusedId((was) => (focused ? id : was === id ? undefined : was));
       },
-      send: () => void press(SWIPE_SIDE.RIGHT),
     }),
-    [setRun, press],
+    [setRun],
   );
 
   const kept =
@@ -554,7 +581,7 @@ export function CatchUpScreen() {
       return;
     }
 
-    cards.current.get(front)?.field.current?.focus();
+    cards.current.get(front)?.focus();
   }, [front]);
 
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
@@ -643,14 +670,7 @@ export function CatchUpScreen() {
       >
         {[...run.order].reverse().map((id) => (
           <CatchUpSlot key={id} front={id === deck.front}>
-            {mounted.has(id) ? (
-              <DeckCard
-                id={id}
-                front={id === deck.front}
-                typing={id === deck.front && typing}
-                doors={doors}
-              />
-            ) : null}
+            {mounted.has(id) ? <DeckCard id={id} front={id === deck.front} doors={doors} /> : null}
           </CatchUpSlot>
         ))}
       </FocusedCatchUpDeck>

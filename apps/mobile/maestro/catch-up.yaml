@@ -127,7 +127,10 @@ appId: dev.vespin.ios
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: ".*withdrawing one deletes it.*"
-- tapOn: "Send"
+- tapOn:
+    text: "Send"
+    below:
+      id: "catch-up-deck"
 - extendedWaitUntil:
     visible: "9 left"
     timeout: 10000
@@ -155,7 +158,10 @@ appId: dev.vespin.ios
     above:
       id: "catch-up-deck"
 - takeScreenshot: catch-up-blocked
-- tapOn: "Send"
+- tapOn:
+    text: "Send"
+    below:
+      id: "catch-up-deck"
 - waitForAnimationToEnd:
     timeout: 5000
 - assertVisible: "9 left"
@@ -167,9 +173,12 @@ appId: dev.vespin.ios
 - tapOn:
     id: "catch-up-composer-field"
 - extendedWaitUntil:
-    visible:
-      id: "catch-up-header-send"
+    notVisible: "9 left"
     timeout: 10000
+- assertVisible:
+    id: "catch-up-composer-add"
+- assertVisible:
+    id: "catch-up-composer-send"
 - inputText: "Wait until Monday"
 - waitForAnimationToEnd:
     timeout: 5000
@@ -180,36 +189,31 @@ appId: dev.vespin.ios
     end: 50%, 80%
     duration: 400
 - extendedWaitUntil:
-    notVisible:
-      id: "catch-up-header-send"
+    visible: "9 left"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible: "9 left"
 - assertVisible: "Wait until Monday"
 - takeScreenshot: catch-up-dismissed
 - tapOn:
     id: "catch-up-composer-field"
 - extendedWaitUntil:
-    visible:
-      id: "catch-up-header-send"
+    notVisible: "9 left"
     timeout: 10000
 - tapOn:
-    id: "catch-up-header-send"
+    id: "catch-up-composer-send"
 - extendedWaitUntil:
     visible: ".*The digest sends from.*"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000
-- assertVisible:
-    id: "catch-up-header-send"
+- assertNotVisible: "8 left"
 - swipe:
     start: 50%, 25%
     end: 50%, 80%
     duration: 400
 - extendedWaitUntil:
-    notVisible:
-      id: "catch-up-header-send"
+    visible: "8 left"
     timeout: 10000
 - waitForAnimationToEnd:
     timeout: 5000

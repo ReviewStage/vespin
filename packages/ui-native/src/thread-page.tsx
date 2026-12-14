@@ -1517,8 +1517,6 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly asking?: ThreadAsking | undefined;
   readonly at?: string | undefined;
   readonly onAt?: ((at: string | undefined) => void) | undefined;
-  readonly onSend?: (() => void) | undefined;
-  readonly sendLabel?: string | undefined;
   readonly foot?: ReactNode | undefined;
 };
 
@@ -1581,18 +1579,9 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   );
 }
 
-function CatchUpCardHead({
-  pill,
-  onSend,
-  sendLabel,
-}: {
-  readonly pill: CatchUpPill;
-  readonly onSend: (() => void) | undefined;
-  readonly sendLabel: string | undefined;
-}) {
+function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const sideInset = onSend === undefined ? SPACE.S4 : PRESS_SIZE;
 
   return (
     <VStack spacing={0}>
@@ -1605,33 +1594,11 @@ function CatchUpCardHead({
             : []),
         ]}
       >
-        <HStack modifiers={[padding({ horizontal: sideInset })]}>
+        <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
           <Spacer />
           <CatchUpPillView pill={pill} />
           <Spacer />
         </HStack>
-        {onSend === undefined ? null : (
-          <HStack>
-            <Spacer />
-            <Button
-              onPress={onSend}
-              modifiers={[
-                buttonStyle("glassProminent"),
-                SwiftModifiers.buttonBorderShape("circle"),
-                SwiftModifiers.controlSize("regular"),
-                SwiftModifiers.tint(colors.ACCENT),
-                foregroundStyle(colors.ON_ACCENT),
-                accessibilityLabel(sendLabel ?? "Send"),
-                accessibilityIdentifier("catch-up-header-send"),
-              ]}
-            >
-              <Image
-                {...glyphImage(GLYPH.CHECK)}
-                modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" })]}
-              />
-            </Button>
-          </HStack>
-        )}
       </ZStack>
       <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
     </VStack>
@@ -1648,20 +1615,7 @@ function openingHeld(
 }
 
 export function CatchUpCard(props: CatchUpCardProps) {
-  const {
-    pill,
-    messages,
-    replies,
-    newFrom,
-    older,
-    asking,
-    at,
-    onAt,
-    onSend,
-    sendLabel,
-    foot,
-    ...drawing
-  } = props;
+  const { pill, messages, replies, newFrom, older, asking, at, onAt, foot, ...drawing } = props;
 
   const reduceMotion = useReduceMotion();
   const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
@@ -1717,7 +1671,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
   return (
     <PictureSetProvider>
       <VStack spacing={0}>
-        <CatchUpCardHead pill={pill} onSend={onSend} sendLabel={sendLabel} />
+        <CatchUpCardHead pill={pill} />
         <Scroll
           bar={SCROLL_BAR.APART}
           modifiers={[

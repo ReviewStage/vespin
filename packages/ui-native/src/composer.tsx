@@ -115,7 +115,7 @@ function roundModifiers(colors: ReturnType<typeof useColors>, round: number) {
   ];
 }
 
-function DisabledSend() {
+function DisabledSend({ testId }: { readonly testId?: string | undefined }) {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
   const sendSize = useScaledSize(MARK_SIZE.GLYPH);
@@ -130,6 +130,7 @@ function DisabledSend() {
         ...roundFrame(round),
         SwiftModifiers.disabled(true),
         accessibilityLabel("Send"),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
       <Image {...glyphImage(GLYPH.SEND)} size={sendSize} modifiers={roundMark(round)} />
@@ -248,7 +249,13 @@ type ComposerProps = {
   readonly trailing?: ReactNode;
   readonly dictation?: ComposerDictation | undefined;
   readonly pills?: ComposerPills | undefined;
-  readonly testIds?: { readonly field: string; readonly add: string } | undefined;
+  readonly testIds?:
+    | {
+        readonly field: string;
+        readonly add: string;
+        readonly send?: string | undefined;
+      }
+    | undefined;
 };
 
 export const DICTATION_PHASE = {
@@ -514,6 +521,7 @@ function SendButton({
   onStop,
   stopping,
   onTalk,
+  testId,
 }: {
   readonly empty: boolean;
   readonly typed: boolean;
@@ -524,6 +532,7 @@ function SendButton({
   readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
   readonly onTalk: (() => void) | undefined;
+  readonly testId?: string | undefined;
 }) {
   const colors = useColors();
   const round = useScaledSize(SEND_SIZE);
@@ -555,7 +564,7 @@ function SendButton({
     );
   }
 
-  if (empty || held) return <DisabledSend />;
+  if (empty || held) return <DisabledSend testId={testId} />;
 
   if (onSend === undefined) return <RoundSpinner label={SPINNER_WORDS.WAITING} />;
 
@@ -567,6 +576,7 @@ function SendButton({
       modifiers={[
         ...roundModifiers(colors, round),
         accessibilityLabel(act?.label ?? sendLabel ?? "Send"),
+        ...(testId === undefined ? [] : [accessibilityIdentifier(testId)]),
       ]}
     >
       <Image
@@ -851,6 +861,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
           onStop={onStop}
           stopping={stopping}
           onTalk={call?.kind === COMPOSER_CALL.TALK ? call.onTalk : undefined}
+          testId={testIds?.send}
         />
       ) : (
         <SaveButton
