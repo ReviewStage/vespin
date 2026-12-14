@@ -26,6 +26,7 @@ export const DESKTOP_PLATFORM: AppPlatform = {
   pageFrameUrl,
   assetBase: () => new URL(".", document.baseURI).href,
   onMenuCommand: (listener) => appBridge().onMenuCommand(listener),
+  onSwipeCommand: (listener) => appBridge().onSwipeCommand(listener),
   recordSurfaceEvent: (name, properties) => appBridge().recordSurfaceEvent(name, properties),
   openGitHub: (url) => pressAct(ACT_KIND.GITHUB_OPEN, { url }),
   openWeb: (url) => pressAct(ACT_KIND.WEB_OPEN, { url }),

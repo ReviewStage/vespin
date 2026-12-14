@@ -1,17 +1,33 @@
 // @vitest-environment jsdom
 
-import { APP_COMMAND } from "@repo/settings/shortcuts";
+import { APP_COMMAND, type AppCommand } from "@repo/settings/shortcuts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { useAppCommand, useAppKeymap } from "../app-commands.js";
+import { useAppCommand, useAppKeymap, useMenuCommands } from "../app-commands.js";
+import { fakeAppPlatform } from "../testing/app-platform.js";
 import { type FocusSteps, useFocusSteps } from "./inbox-focus-steps.js";
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
+type HeardCommand = (command: AppCommand) => void;
+
+interface HeardCommands {
+  readonly menu: HeardCommand[];
+  readonly swipe: HeardCommand[];
+}
+
+const heard: HeardCommands = { menu: [], swipe: [] };
+
+let platformInstalled: (() => void) | undefined;
+
 afterEach(() => {
+  platformInstalled?.();
+  platformInstalled = undefined;
+  heard.menu.length = 0;
+  heard.swipe.length = 0;
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
@@ -43,6 +59,7 @@ function Window({
   onStep: (stepped: Stepped) => void;
 }): React.JSX.Element {
   useAppKeymap(true);
+  useMenuCommands(true);
   useAppCommand(APP_COMMAND.BACK, () => onStep(STEPPED.WINDOW_BACK));
   useAppCommand(APP_COMMAND.FORWARD, () => onStep(STEPPED.WINDOW_FORWARD));
 
@@ -51,6 +68,18 @@ function Window({
 
 function mounted(has: { back: boolean; forward: boolean }): readonly Stepped[] {
   const ran: Stepped[] = [];
+  platformInstalled = fakeAppPlatform({
+    onMenuCommand: (listener) => {
+      heard.menu.push(listener);
+
+      return () => undefined;
+    },
+    onSwipeCommand: (listener) => {
+      heard.swipe.push(listener);
+
+      return () => undefined;
+    },
+  });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -118,6 +147,44 @@ test("⌘[ goes to window history while the focus is outside the Focus cards", (
   outside.focus();
 
   press(BACK_KEY);
+  outside.remove();
+
+  expect(ran).toEqual([STEPPED.WINDOW_BACK]);
+});
+
+function deliver(listeners: readonly HeardCommand[], command: AppCommand): void {
+  act(() => {
+    for (const listener of listeners) listener(command);
+  });
+}
+
+test("a trackpad swipe never steps Focus cards, while the menu's Back and Forward still do", () => {
+  const ran = mounted({ back: true, forward: true });
+
+  deliver(heard.swipe, APP_COMMAND.BACK);
+  deliver(heard.swipe, APP_COMMAND.FORWARD);
+  deliver(heard.menu, APP_COMMAND.BACK);
+  deliver(heard.menu, APP_COMMAND.FORWARD);
+
+  expect(ran).toEqual([STEPPED.BACK, STEPPED.FORWARD]);
+});
+
+test("a trackpad swipe stays on the first Focus card rather than leaving it for window history", () => {
+  const ran = mounted({ back: false, forward: true });
+
+  deliver(heard.swipe, APP_COMMAND.BACK);
+  deliver(heard.menu, APP_COMMAND.BACK);
+
+  expect(ran).toEqual([STEPPED.WINDOW_BACK]);
+});
+
+test("a trackpad swipe still goes back through window history away from the Focus cards", () => {
+  const ran = mounted({ back: true, forward: true });
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  outside.focus();
+
+  deliver(heard.swipe, APP_COMMAND.BACK);
   outside.remove();
 
   expect(ran).toEqual([STEPPED.WINDOW_BACK]);
