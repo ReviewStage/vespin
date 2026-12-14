@@ -68,11 +68,13 @@ const placed = (agentId: string, unplaced: SandboxProviderKey) =>
       : Effect.fail(unavailable(PLACEMENT.UNKNOWN, false)),
   );
 
-const unplacedProvider = (registry: SandboxRegistryService, site: AgentSandboxSite) =>
-  Effect.map(
-    cloudDefault(registry, site.organizationId),
-    (workspace) => cloudPlaceable(registry, site.forkProvider ?? undefined) ?? workspace,
-  );
+const unplacedProvider = (registry: SandboxRegistryService, site: AgentSandboxSite) => {
+  const forked = cloudPlaceable(registry, site.forkProvider ?? undefined);
+
+  return forked === undefined
+    ? cloudDefault(registry, site.organizationId)
+    : Effect.succeed(forked);
+};
 
 const cloudPlacement = (site: AgentSandboxSite, provider: SandboxProviderKey) =>
   ({
