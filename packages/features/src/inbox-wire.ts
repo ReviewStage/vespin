@@ -1677,6 +1677,14 @@ function tickedWords({ ticked, total }: AnsweredAsk): string {
     : `Ticked ${ticked} of ${total} ${stepsWord(total)}`;
 }
 
+function notDoneWords(answered: AnsweredAsk): string {
+  if (answered.ticked > 0) return tickedWords(answered);
+
+  return answered.total === undefined
+    ? "Not done"
+    : `Ticked none of ${answered.total} ${stepsWord(answered.total)}`;
+}
+
 export function answerWords(answered: AnsweredAsk): string {
   switch (answered.reply) {
     case INBOX_REPLY.CHOSE:
@@ -1692,7 +1700,7 @@ export function answerWords(answered: AnsweredAsk): string {
     case INBOX_REPLY.DONE:
       return "Done";
     case INBOX_REPLY.NOT_DONE:
-      return "Couldn't do it";
+      return notDoneWords(answered);
     case INBOX_REPLY.SUBMITTED:
       return "Filled in the form";
     case INBOX_REPLY.ACKNOWLEDGED:
@@ -1920,7 +1928,7 @@ function stepsRefusal(
   if (!ticked.every((step) => step < ask.steps.length)) return "A tick names no step of the ask.";
 
   if (answers.reply === INBOX_REPLY.DONE && ticked.length !== ask.steps.length) {
-    return "Mark done needs every step ticked.";
+    return "Done needs every step ticked.";
   }
 
   return undefined;

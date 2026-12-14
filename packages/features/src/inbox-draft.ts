@@ -65,8 +65,9 @@ function formFilledIn(form: Pick<InboxForm, "fields">, draft: InboxDraft): boole
 export function inboxMissing(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
+  wordsAnswer = false,
 ): InboxMissing | undefined {
-  if (inboxThreadSend(thread, draft) !== undefined) return undefined;
+  if (inboxThreadSend(thread, draft, wordsAnswer) !== undefined) return undefined;
 
   if (draft.note.trim() !== "" || draft.attachments.length > 0) return undefined;
   const asking = openAskOf(thread);
@@ -173,6 +174,32 @@ export function withStep(
     : { ...draft, steps };
 }
 
+export const ALL_STEPS = {
+  NONE: "none",
+  SOME: "some",
+  ALL: "all",
+} as const;
+
+export type AllSteps = (typeof ALL_STEPS)[keyof typeof ALL_STEPS];
+
+export function allStepsTicked(
+  ask: Pick<InboxDoAsk, "steps">,
+  draft: Pick<InboxDraft, "steps" | "press">,
+): AllSteps {
+  const ticked = new Set(shownTicks(ask, draft));
+  const count = everyStep(ask).filter((at) => ticked.has(at)).length;
+
+  if (count === 0) return ALL_STEPS.NONE;
+
+  return count === shownSteps(ask) ? ALL_STEPS.ALL : ALL_STEPS.SOME;
+}
+
+export function withAllSteps(ask: Pick<InboxDoAsk, "steps">, draft: InboxDraft): InboxDraft {
+  const steps = allStepsTicked(ask, draft) === ALL_STEPS.ALL ? [] : everyStep(ask);
+
+  return { ...draft, steps, press: undefined };
+}
+
 export function withDoPress(
   ask: Pick<InboxDoAsk, "steps">,
   draft: InboxDraft,
@@ -247,9 +274,13 @@ function attachedAnswers(
     return picked;
   }
 
-  return draft.note.trim() === "" && draft.attachments.length === 0
-    ? undefined
-    : { ask: asking.message.id, reply: INBOX_REPLY.ANSWERED };
+  if (draft.note.trim() !== "" || draft.attachments.length > 0) {
+    return { ask: asking.message.id, reply: INBOX_REPLY.ANSWERED };
+  }
+
+  return asking.ask.type === INBOX_ASK.DO
+    ? { ask: asking.message.id, reply: INBOX_REPLY.NOT_DONE, steps: [] }
+    : undefined;
 }
 
 export function answeredDraft(ask: InboxAsk, answers: InboxAnswers): InboxDraft {

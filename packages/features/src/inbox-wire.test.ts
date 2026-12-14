@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { expect, test } from "vitest";
-import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
+import {
+  ALL_STEPS,
+  allStepsTicked,
+  EMPTY_INBOX_DRAFT,
+  inboxMissing,
+  inboxThreadSend,
+  withAllSteps,
+  withStep,
+} from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
 import {
   answeredAsk,
@@ -92,6 +100,12 @@ test.each([
     answers: { ask: ASK_ID, reply: INBOX_REPLY.ANSWERED, steps: [0, 2] },
     words: "Ticked 2 of 3 steps",
   },
+  {
+    answer: "a checklist sent with nothing ticked",
+    ask: CHECKLIST,
+    answers: { ask: ASK_ID, reply: INBOX_REPLY.NOT_DONE, steps: [] },
+    words: "Ticked none of 3 steps",
+  },
 ])("$answer reads the same on the stamp as in the agent's line", ({ ask, answers, words }) => {
   assert.equal(sentStamp(answers, ask).words, words);
   assert.equal(lineWords(ask, answers), words);
@@ -121,6 +135,42 @@ test.each([
     assert.equal(inboxThreadSend(thread, draft, false)?.answers, undefined);
   },
 );
+
+test("a checklist sent with nothing ticked and no words says not done only from the member it waits on", () => {
+  const thread = [{ ...said(1), id: ASK_ID, ask: { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN } }];
+
+  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, true)?.answers).toEqual({
+    ask: ASK_ID,
+    reply: INBOX_REPLY.NOT_DONE,
+    steps: [],
+  });
+  expect(inboxMissing(thread, EMPTY_INBOX_DRAFT, true)).toBeUndefined();
+  expect(inboxThreadSend(thread, EMPTY_INBOX_DRAFT, false)).toBeUndefined();
+});
+
+test("Select all ticks every step, then clears them, and a checklist sends what is ticked", () => {
+  const ask = { ...CHECKLIST, status: INBOX_ASK_STATUS.OPEN };
+  const thread = [{ ...said(1), id: ASK_ID, ask }];
+  const some = withStep(ask, EMPTY_INBOX_DRAFT, 1);
+
+  expect(allStepsTicked(ask, EMPTY_INBOX_DRAFT)).toBe(ALL_STEPS.NONE);
+  expect(allStepsTicked(ask, some)).toBe(ALL_STEPS.SOME);
+  expect(inboxThreadSend(thread, some)?.answers).toEqual({
+    ask: ASK_ID,
+    reply: INBOX_REPLY.ANSWERED,
+    steps: [1],
+  });
+
+  const every = withAllSteps(ask, some);
+
+  expect(allStepsTicked(ask, every)).toBe(ALL_STEPS.ALL);
+  expect(inboxThreadSend(thread, every)?.answers).toEqual({
+    ask: ASK_ID,
+    reply: INBOX_REPLY.DONE,
+    steps: [0, 1, 2],
+  });
+  expect(allStepsTicked(ask, withAllSteps(ask, every))).toBe(ALL_STEPS.NONE);
+});
 
 test("a form sends only the yes or no its member picked, never a No for a question left unanswered", () => {
   const ask = {

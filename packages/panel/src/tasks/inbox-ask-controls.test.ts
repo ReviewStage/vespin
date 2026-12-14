@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import assert from "node:assert/strict";
+import { EMPTY_INBOX_DRAFT, type InboxDraft } from "@repo/features/inbox-draft";
 import {
   INBOX_ASK,
   INBOX_ASK_STATUS,
@@ -9,11 +10,14 @@ import {
   INBOX_REPLY,
   type InboxMessage,
 } from "@repo/features/inbox-wire";
+import { taskListFollowing } from "@repo/host/task-list-following";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test } from "vitest";
-import { FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
+import { TaskListCollectionsProvider } from "../task-list-collections.js";
+import { AskControls, FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
+import { OpenLinkProvider } from "./use-open-link.js";
 
 const ASK_ID = "5d0c8e1a-6b2f-4c3d-9e4f-0a1b2c3d4e5f";
 
@@ -134,6 +138,70 @@ test("FoldedAsk folds a resolved-without-answer ask behind one quiet line that o
 
   expect(page.textContent?.includes("Approve")).toBe(true);
   expect(page.textContent?.includes("Request changes")).toBe(true);
+  act(() => root.unmount());
+  page.remove();
+});
+
+const TODO = {
+  type: INBOX_ASK.DO,
+  steps: ["Add the TXT record", "Add the CNAME record", "Verify the domain"],
+} as const;
+
+function HeldTodo(): React.JSX.Element {
+  const [draft, setDraft] = useState<InboxDraft>(EMPTY_INBOX_DRAFT);
+
+  return createElement(AskControls, {
+    ask: TODO,
+    title: undefined,
+    numbered: false,
+    doors: {
+      draft,
+      disabled: false,
+      onDraft: setDraft,
+      text: {
+        self: undefined,
+        agent: undefined,
+        skills: undefined,
+        keywords: [],
+        onEnter: () => {},
+      },
+    },
+  });
+}
+
+test("a to-do's Select all ticks every step, reads mixed when some are ticked, and clears them all", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(TaskListCollectionsProvider, {
+          collections: taskListFollowing().collections,
+          children: createElement(OpenLinkProvider, { value: () => {} }, createElement(HeldTodo)),
+        }),
+      ),
+    ),
+  );
+
+  const boxes = () => [...page.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+  const states = () => boxes().map((box) => box.getAttribute("aria-checked"));
+
+  expect(page.textContent).not.toContain("Mark done");
+  expect(page.textContent).not.toContain("Couldn't do it");
+  expect(states()).toEqual(["false", "false", "false", "false"]);
+
+  await act(async () => boxes()[2]?.click());
+  expect(states()).toEqual(["mixed", "false", "true", "false"]);
+
+  await act(async () => boxes()[0]?.click());
+  expect(states()).toEqual(["true", "true", "true", "true"]);
+
+  await act(async () => boxes()[0]?.click());
+  expect(states()).toEqual(["false", "false", "false", "false"]);
   act(() => root.unmount());
   page.remove();
 });

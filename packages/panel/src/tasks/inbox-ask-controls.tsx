@@ -1,20 +1,22 @@
 import { draftKindOf } from "@repo/features/draft-text";
 import {
-  ASK_PRESS,
   INBOX_MISSING,
   type InboxMissing,
+  STEP_WORDS,
   unnamedStep,
   unpickedAskWords,
 } from "@repo/features/inbox-ask-words";
 import {
+  ALL_STEPS,
+  type AllSteps,
+  allStepsTicked,
   askNumberedPick,
-  doDecision,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
   type InboxDraft,
   picksNone,
   shownTicks,
-  withDoPress,
+  withAllSteps,
   withNoneOfThese,
   withPicks,
   withStep,
@@ -570,7 +572,6 @@ interface AskDoors {
 
 function AskPress({
   label,
-  variant = BUTTON_VARIANT.OUTLINE,
   recommended = false,
   tone,
   pressed,
@@ -578,7 +579,6 @@ function AskPress({
   onPress,
 }: {
   label: string;
-  variant?: typeof BUTTON_VARIANT.OUTLINE | typeof BUTTON_VARIANT.QUIET;
   recommended?: boolean;
   tone: AnswerTone;
   pressed: boolean;
@@ -587,7 +587,7 @@ function AskPress({
 }): React.JSX.Element {
   return (
     <Button
-      variant={variant}
+      variant={BUTTON_VARIANT.OUTLINE}
       size={BUTTON_SIZE.COMPACT}
       badge={recommended ? RECOMMENDED : undefined}
       pressed={pressed}
@@ -655,6 +655,58 @@ function StepBox({
         <MarkdownMessage words={say} inline link={link} openLink={openLink} />
       )}
     </Checkbox>
+  );
+}
+
+function StepList({
+  steps,
+  ticked,
+  all,
+  disabled,
+  readOnly,
+  onAll,
+  onStep,
+}: {
+  steps: readonly string[];
+  ticked: ReadonlySet<number>;
+  all: AllSteps;
+  disabled?: boolean | undefined;
+  readOnly?: boolean | undefined;
+  onAll?: (() => void) | undefined;
+  onStep?: ((at: number) => void) | undefined;
+}): React.JSX.Element | null {
+  if (steps.length === 0) return null;
+
+  return (
+    <Stack gap={GAP.CONTROL} {...(readOnly === true ? {} : { [OPTIONS_ATTRIBUTE]: "" })}>
+      {steps.length > 1 ? (
+        <div data-inbox-select-all="">
+          <Checkbox
+            checked={all === ALL_STEPS.ALL}
+            mixed={all === ALL_STEPS.SOME}
+            disabled={disabled}
+            readOnly={readOnly}
+            onChange={() => onAll?.()}
+          >
+            {STEP_WORDS.SELECT_ALL}
+          </Checkbox>
+        </div>
+      ) : null}
+      <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label={STEP_WORDS.LIST}>
+        {steps.map((step, at) => (
+          <li key={at} data-inbox-step="">
+            <StepBox
+              step={step}
+              at={at}
+              checked={ticked.has(at)}
+              disabled={disabled}
+              readOnly={readOnly}
+              onChange={() => onStep?.(at)}
+            />
+          </li>
+        ))}
+      </Stack>
+    </Stack>
   );
 }
 
@@ -732,45 +784,17 @@ function OpenControls({
         </div>
       );
     case INBOX_ASK.DO: {
-      const steps = stepsOf(ask, title);
       const ticked = new Set(shownTicks(ask, draft));
-      const decision = doDecision(ask, draft);
 
       return (
-        <>
-          {steps.length === 0 ? null : (
-            <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label="Steps">
-              {steps.map((step, at) => (
-                <li key={at} data-inbox-step="">
-                  <StepBox
-                    step={step}
-                    at={at}
-                    checked={ticked.has(at)}
-                    disabled={disabled}
-                    onChange={() => onDraft(withStep(ask, draft, at))}
-                  />
-                </li>
-              ))}
-            </Stack>
-          )}
-          <div className={INBOX_ASK_PRESSES} {...{ [OPTIONS_ATTRIBUTE]: "" }}>
-            <AskPress
-              label={ASK_PRESS.DONE}
-              tone={ANSWER_TONE.AHEAD}
-              pressed={decision === INBOX_REPLY.DONE}
-              disabled={disabled}
-              onPress={() => onDraft(withDoPress(ask, draft, INBOX_REPLY.DONE))}
-            />
-            <AskPress
-              label={ASK_PRESS.NOT_DONE}
-              variant={BUTTON_VARIANT.QUIET}
-              tone={ANSWER_TONE.BACK}
-              pressed={decision === INBOX_REPLY.NOT_DONE}
-              disabled={disabled}
-              onPress={() => onDraft(withDoPress(ask, draft, INBOX_REPLY.NOT_DONE))}
-            />
-          </div>
-        </>
+        <StepList
+          steps={stepsOf(ask, title)}
+          ticked={ticked}
+          all={allStepsTicked(ask, draft)}
+          disabled={disabled}
+          onAll={() => onDraft(withAllSteps(ask, draft))}
+          onStep={(at) => onDraft(withStep(ask, draft, at))}
+        />
       );
     }
 
@@ -853,30 +877,12 @@ function LeftControls({
       const ticked = new Set(draft.steps ?? []);
 
       return (
-        <>
-          {steps.length === 0 ? null : (
-            <Stack as={LAYOUT_ELEMENT.UL} gap={GAP.CONTROL} aria-label="Steps">
-              {steps.map((step, at) => (
-                <li key={at} data-inbox-step="">
-                  <StepBox step={step} at={at} checked={ticked.has(at)} readOnly />
-                </li>
-              ))}
-            </Stack>
-          )}
-          <div className={INBOX_ASK_PRESSES}>
-            <AskPress
-              label={ASK_PRESS.DONE}
-              tone={ANSWER_TONE.AHEAD}
-              pressed={draft.press === INBOX_REPLY.DONE}
-            />
-            <AskPress
-              label={ASK_PRESS.NOT_DONE}
-              variant={BUTTON_VARIANT.QUIET}
-              tone={ANSWER_TONE.BACK}
-              pressed={draft.press === INBOX_REPLY.NOT_DONE}
-            />
-          </div>
-        </>
+        <StepList
+          steps={steps}
+          ticked={ticked}
+          all={allStepsTicked({ steps }, { steps: draft.steps })}
+          readOnly
+        />
       );
     }
 

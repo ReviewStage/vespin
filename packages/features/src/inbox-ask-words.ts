@@ -104,6 +104,11 @@ export const ASK_PRESS = {
   NOT_DONE: "Couldn't do it",
 } as const;
 
+export const STEP_WORDS = {
+  LIST: "Steps",
+  SELECT_ALL: "Select all",
+} as const;
+
 export const INBOX_BOX_WORDS = {
   NOTE_PLACEHOLDER: "Add a note",
   REPLY_PLACEHOLDER: "Reply",

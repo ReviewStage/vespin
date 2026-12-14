@@ -67,7 +67,7 @@ can't find it in the code, leave it out.
 ### Naming UI and keys
 
 - Name a control exactly as the app spells and capitalizes it, in bold:
-  **New automation**, **Mark done**, **Couldn't do it**. Find the string in
+  **New automation**, **Select all**, **Got it**. Find the string in
   `packages/panel/src` or `packages/ui/src`; don't paraphrase it.
 - A path through Settings uses `›`: **Settings › Workspace**.
 - Keys go in `<kbd>`, one chord per element, with the Mac's glyphs as
