@@ -336,6 +336,7 @@ const mirroredReply = (
     if (member === undefined) return;
     yield* postChatReplyToSlack(agent, threadRoot, words.text, {
       member,
+      userId,
       messageId,
       attachments: words.attachments ?? [],
     });

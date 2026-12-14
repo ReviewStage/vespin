@@ -130,6 +130,11 @@ const OUTSIDE_SLACK_USER = {
   AVATAR: "https://avatars.slack-edge.com/2026-01-01/hunter_192.png",
 } as const;
 
+const MEMBER_FACE = {
+  SLACK: "https://avatars.slack-edge.com/2026-01-01/ada_192.png",
+  VESPIN: "https://avatars.githubusercontent.com/u/1?v=4",
+} as const;
+
 interface SlackCall {
   readonly method: string;
   readonly args: Readonly<Record<string, string>>;
@@ -1303,7 +1308,7 @@ it.layer(SUITE)("our Slack route", (it) => {
           mirroredPosts.map(({ args }) => [args.channel, args.thread_ts, args.username, args.text]),
           [
             ["C0001", "1700000003.000100", "Pricing", "Friday, as planned, <@U0OUTSIDE>."],
-            ["C0001", "1700000003.000100", "Ada Lovelace (Vespin)", "Thanks !channel!"],
+            ["C0001", "1700000003.000100", "Ada Lovelace", "Thanks !channel!"],
           ],
         );
         assert.deepEqual(
@@ -1365,14 +1370,14 @@ it.layer(SUITE)("our Slack route", (it) => {
           [
             {
               method: "files.completeUploadExternal",
-              username: "Ada Lovelace (Vespin)",
+              username: "Ada Lovelace",
               files: JSON.stringify([{ id: "F-Picture 1.png", title: "Picture 1" }]),
               said: true,
               shared: false,
             },
             {
               method: "files.completeUploadExternal",
-              username: "Ada Lovelace (Vespin)",
+              username: "Ada Lovelace",
               files: JSON.stringify([{ id: "F-Picture 3.png", title: "Picture 3" }]),
               said: undefined,
               shared: undefined,
@@ -1409,6 +1414,53 @@ it.layer(SUITE)("our Slack route", (it) => {
             },
           ],
           "a PDF and a video are shared as Slack files in the one message, their markers gone",
+        );
+        const repliedSlack = fakeSlack(calls, "1700000003.000100");
+
+        const facedReply = (slackProfile: Effect.Effect<WireRecord>) =>
+          Effect.gen(function* () {
+            const before = calls.length;
+
+            const faced = slackBotOver((method, args) =>
+              method === "users.info" && args.user === slackUserId
+                ? slackProfile
+                : repliedSlack(method, args),
+            );
+
+            yield* postChatReplyToSlack(named, root, "On it", {
+              member: "Ada Lovelace",
+              userId: owner,
+            }).pipe(Effect.provide(Layer.succeed(SlackBot, faced)));
+
+            return calls
+              .slice(before)
+              .flatMap(({ method, args }) =>
+                method === "chat.postMessage" ? [[args.username, args.icon_url]] : [],
+              );
+          });
+
+        const slackProfile = (profile: WireRecord) =>
+          Effect.succeed({ ok: true, user: { profile: { display_name: "Ada", ...profile } } });
+
+        const slackRefused = Effect.succeed({ ok: false, error: "user_not_found" });
+
+        const noFace = yield* facedReply(slackRefused);
+        yield* database.update(user).set({ image: MEMBER_FACE.VESPIN }).where(eq(user.id, owner));
+
+        assert.deepEqual(
+          [
+            noFace,
+            yield* facedReply(slackProfile({ image_192: MEMBER_FACE.SLACK })),
+            yield* facedReply(slackProfile({})),
+            yield* facedReply(slackRefused),
+          ],
+          [
+            [["Ada Lovelace", undefined]],
+            [["Ada Lovelace", MEMBER_FACE.SLACK]],
+            [["Ada Lovelace", MEMBER_FACE.VESPIN]],
+            [["Ada Lovelace", MEMBER_FACE.VESPIN]],
+          ],
+          "a member's reply is posted under their own name, with their Slack photo, else their Vespin picture, else none",
         );
         const mirrored = calls.length;
 
@@ -1483,6 +1535,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         const slackUserId = `U-${yield* ownerEmail(owner)}`;
         const database = yield* Database;
         const thread = "1700000007.000100";
+        yield* database.update(user).set({ image: MEMBER_FACE.VESPIN }).where(eq(user.id, owner));
 
         yield* runSendSlackMessage(
           { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-1" },
@@ -1619,12 +1672,17 @@ it.layer(SUITE)("our Slack route", (it) => {
           .flatMap((call) =>
             call.method === "chat.postMessage" &&
             call.args.thread_ts === thread &&
-            (call.args.username ?? "").endsWith("(Vespin)")
-              ? [(call.args.blocks ?? "").includes("✓ *Team*\u2003~Enterprise~")]
+            call.args.username === "Test User"
+              ? [
+                  [
+                    (call.args.blocks ?? "").includes("✓ *Team*\u2003~Enterprise~"),
+                    call.args.icon_url,
+                  ],
+                ]
               : [],
           );
 
-        assert.deepEqual(answeredInThread, [true]);
+        assert.deepEqual(answeredInThread, [[true, MEMBER_FACE.VESPIN]]);
 
         const [answerRow] = yield* database
           .select({ id: inboxMessage.id })
@@ -1717,11 +1775,7 @@ it.layer(SUITE)("our Slack route", (it) => {
         yield* kept.run;
         yield* kept.run;
 
-        assert.ok(
-          !calls
-            .slice(repliedBefore)
-            .some((call) => (call.args.username ?? "").endsWith("(Vespin)")),
-        );
+        assert.ok(!calls.slice(repliedBefore).some((call) => call.args.username === "Test User"));
 
         assert.deepEqual(beforeAsk, [INBOX_ASK_STATUS.ANSWERED, INBOX_ASK_STATUS.OPEN]);
         assert.deepEqual(yield* askStatuses, [
@@ -2040,7 +2094,7 @@ it.layer(SUITE)("our Slack route", (it) => {
               (call) =>
                 call.method === "chat.postMessage" &&
                 call.args.thread_ts === thread &&
-                call.args.username === "Hunter (Vespin)",
+                call.args.username === "Hunter",
             ),
         );
 
