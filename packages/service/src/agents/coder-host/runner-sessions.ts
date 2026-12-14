@@ -2509,7 +2509,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const sent = messageLine(message, layout);
         const handsOn = layout.linesRead;
 
-        const handed = yield* handsOn && sent.files.length === 0
+        const handed = yield* handsOn
           ? holdingRunnerIfFree(agent.id, sendHolding(sessionId, message, layout, sent, handsOn))
           : Effect.map(
               holdingRunner(
@@ -2529,7 +2529,15 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const recorded = Option.isSome(found) ? found.value.runner : undefined;
 
-        if (recorded !== undefined && onAnotherMode(recorded.mark, agent)) {
+        const waitsForFiles =
+          sent.files.length > 0 &&
+          (recorded !== undefined ||
+            Option.exists(
+              yield* readAgentRouting(userId, agent.id),
+              (routing) => routing.runnerTokenHash !== null,
+            ));
+
+        if ((recorded !== undefined && onAnotherMode(recorded.mark, agent)) || waitsForFiles) {
           return yield* holdingRunner(
             agent.id,
             sendHolding(sessionId, message, layout, sent, handsOn),
@@ -2552,7 +2560,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           from?.replay === true,
         );
 
-        const carried = { files: opened.files, handed: opened.handed };
+        const carried = { files: [...sent.files, ...opened.files], handed: opened.handed };
         yield* recorded === undefined
           ? queued(agent, ANY_LAUNCH, [opened.line], carried)
           : queued(agent, recorded.mark.firstSequence, [...ahead.lines, opened.line], carried);
