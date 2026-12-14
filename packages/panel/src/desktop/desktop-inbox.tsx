@@ -33,7 +33,7 @@ import {
   type ThreadStripTab,
   threadTab,
 } from "@repo/ui/tab-strip-model";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { LinkWorkspaceProvider } from "../copy-link-item.js";
@@ -72,6 +72,7 @@ import { OpenAddressesHere, openPullRequestsHere, useOpenPlace } from "../tasks/
 import type { FileReads, SidePanelTab } from "../tasks/use-side-panel.js";
 import type { TasksControl } from "../tasks/use-tasks-tab.js";
 import { selectShownInboxViews, useAppStateSlice } from "../use-app-state.js";
+import { keptKey, useKept as useKeptChoice } from "../use-kept.js";
 import { PhoneHead } from "./phone-head.js";
 import {
   SIDE_PANEL_HOLDER,
@@ -88,6 +89,11 @@ const THREAD_PANE_FEED_MIN = 400;
 const EVERYONE_VIEWS: readonly InboxView[] = [INBOX_VIEW.FOCUS, INBOX_VIEW.FEED];
 
 const SEGMENTS_MOST = EVERYONE_VIEWS.length;
+
+const KEPT_VIEW = keptKey(
+  "app.inboxView",
+  Schema.fromJsonString(Schema.Literals(Object.values(INBOX_VIEW))),
+);
 
 const NO_UNREAD: readonly StripTab[] = [];
 
@@ -348,6 +354,7 @@ const DrawnInbox = memo(function DrawnInbox({
   const [picked, setView] = useState<InboxHeadView | undefined>(opensOn);
   const [viewChose, setViewChose] = useState(chosenId);
   const [mailChose, setMailChose] = useState(mailThread);
+  const [keptView, keepView] = useKeptChoice(KEPT_VIEW, INBOX_VIEW.FOCUS);
   const openPlace = useOpenPlace();
 
   if (chosenId !== viewChose) {
@@ -362,14 +369,25 @@ const DrawnInbox = memo(function DrawnInbox({
     if (mailOn !== undefined) setView(mailOn);
   }
 
+  const restingView = shownViews.includes(keptView) ? keptView : INBOX_VIEW.FOCUS;
+
   const view =
     picked === INBOX_HEAD_VIEW.LATER || (picked !== undefined && shownViews.includes(picked))
       ? picked
-      : INBOX_VIEW.FOCUS;
+      : restingView;
 
-  const [lastView, setLastView] = useState<InboxView>(INBOX_VIEW.FOCUS);
+  const [lastView, setLastView] = useState<InboxView>(restingView);
 
   if (view !== INBOX_HEAD_VIEW.LATER && view !== lastView) setLastView(view);
+
+  const chooseView = useCallback(
+    (next: InboxHeadView) => {
+      setView(next);
+
+      if (next !== INBOX_HEAD_VIEW.LATER) keepView(next);
+    },
+    [keepView],
+  );
 
   const onPressTab = (pressed: TabPressed) =>
     pressTab({ sidePanel, mainTabs: tasks.mainTabs, onKeys: setFocus }, pressed);
@@ -499,7 +517,7 @@ const DrawnInbox = memo(function DrawnInbox({
       view={view}
       last={lastView}
       open={tasks.shown}
-      onView={setView}
+      onView={chooseView}
     />
   );
 

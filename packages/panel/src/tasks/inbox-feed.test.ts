@@ -481,6 +481,23 @@ test("Mail lists a read thread with no open ask only until the reader moves off 
   expect(read).toEqual([BUTTON.id, SUBJECT.id, SENDER.id]);
 });
 
+test("the Inbox opens again on the view the reader last chose, once the window is drawn anew", async () => {
+  handInbox([SUBJECT, BUTTON]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await openFeed();
+
+  letAppWindowGo();
+  document.body.innerHTML = "";
+
+  const visitAgain = await drawAppWindow();
+  await visitAgain(`/${ACME.slug}/inbox`);
+
+  const chosen = document.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+  expect(chosen?.textContent).toBe("Feed");
+});
+
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
   handInbox([SENDER]);
 
