@@ -18,6 +18,8 @@ import {
 import type { InboxDraft } from "@repo/features/inbox-draft";
 import { holderName, knownAsk } from "@repo/features/inbox-list-model";
 import { type InboxItem, openAskOf } from "@repo/features/inbox-wire";
+import { iosAppRouteOf } from "@repo/features/ios-app-links";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import {
   AskNote,
@@ -40,14 +42,16 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
-import { Stack, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { type InboxThreadHeld, useInboxThread } from "../inbox/use-inbox.js";
 import { type InboxFeedRead, useInboxNeedsYou } from "../inbox/use-inbox-feed.js";
 import { type ThreadAnswer, useThreadAnswer, useThreadDraft } from "../inbox/use-thread-answer.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
+import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { SPLIT_TAB } from "../split-route.js";
+import { useOnOwnTab } from "../tab-route.js";
 import { useBarRoom } from "../use-bar-room.js";
 import type { AskSeen } from "./inbox-ask.js";
 import { inboxNotRead, olderLine, useThreadDrawn } from "./inbox-screens.js";
@@ -216,7 +220,7 @@ function DeckCard({ id, doors }: { readonly id: string; readonly doors: DeckDoor
   return <DeckThreadCard listed={listed} readerId={readerId} doors={doors} />;
 }
 
-function useCatchUpRun() {
+function useCatchUpRun(startId: string | undefined) {
   const { entries, landed, read } = useInboxNeedsYou();
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectAccountId });
   const now = useMinute();
@@ -229,10 +233,16 @@ function useCatchUpRun() {
     [whole, entries, readerId, now],
   );
 
+  const missingStart =
+    run === undefined &&
+    startId !== undefined &&
+    stillAsks !== undefined &&
+    !stillAsks.has(startId);
+
   let shown = run;
 
-  if (shown === undefined && stillAsks !== undefined) {
-    shown = catchUpRun([...stillAsks]);
+  if (shown === undefined && stillAsks !== undefined && !missingStart) {
+    shown = catchUpRun([...stillAsks], startId);
     setHeld(shown);
   }
 
@@ -242,7 +252,7 @@ function useCatchUpRun() {
     [],
   );
 
-  return { run: shown, stillAsks, setRun, read };
+  return { run: shown, stillAsks, missingStart, setRun, read };
 }
 
 function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
@@ -260,11 +270,20 @@ function CatchUpReading({ read }: { readonly read: InboxFeedRead }) {
 
 export function CatchUpScreen() {
   const router = useRouter();
-  const { run, stillAsks, setRun, read } = useCatchUpRun();
+  const onOwnTab = useOnOwnTab();
+  const { item: startId } = useLocalSearchParams<{ item?: string }>();
+  const { run, stillAsks, missingStart, setRun, read } = useCatchUpRun(startId);
   const [leaving, setLeaving] = useState<string | undefined>(undefined);
   const [gone, setGone] = useState<string | undefined>(undefined);
   const cards = useRef(new Map<string, CardDoor>());
+  const redirected = useRef(false);
   const barRoom = useBarRoom();
+
+  useEffect(() => {
+    if (!missingStart || startId === undefined || redirected.current) return;
+    redirected.current = true;
+    router.replace(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: startId })));
+  }, [missingStart, startId, router, onOwnTab]);
 
   const doors = useMemo(
     (): DeckDoors => ({
@@ -313,7 +332,7 @@ export function CatchUpScreen() {
 
   const done = () => {
     if (router.canGoBack()) router.back();
-    router.navigate(SPLIT_TAB.TASKS);
+    router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
   };
 
   const acts =

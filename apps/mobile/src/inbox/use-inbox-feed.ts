@@ -1,4 +1,5 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import { catchUpAsks } from "@repo/features/catch-up-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -196,6 +197,17 @@ export function useInboxTabBadge(): number {
   const shown = useInboxShown();
 
   return shown ? feedNeedsYouCount(entries) : 0;
+}
+
+export function useCatchUpCount(): number {
+  const { entries, readerId } = useFeedEntries(TAB_BADGE_SCOPE);
+  const shown = useInboxShown();
+  const now = useMinute();
+
+  return useMemo(
+    () => (shown ? catchUpAsks(entries, readerId, now).length : 0),
+    [shown, entries, readerId, now],
+  );
 }
 
 interface FeedStands {

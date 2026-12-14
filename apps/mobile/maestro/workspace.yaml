@@ -57,7 +57,7 @@ env:
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox|Activity"
     timeout: 30000
 - assertNotVisible: "Release manager"
 - runFlow:

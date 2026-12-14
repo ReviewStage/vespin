@@ -40,6 +40,7 @@ import {
 } from "@repo/features/inbox-list-model";
 import {
   IOS_NEW_AGENT_ROUTE,
+  IOS_TAB,
   iosAgentRoute,
   iosAppRouteOf,
   iosRepositoryPullRequestRoute,
@@ -174,7 +175,6 @@ import {
   type Glyph,
   glyphIcon,
   glyphSymbol,
-  HomeTiles,
   KIND_BADGE,
   LEAD_COLUMN,
   LINK_ROW_LOOK,
@@ -283,7 +283,7 @@ import { StackBarLead } from "../stack-column-bar.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
 import { useTabDrawnCount } from "../tab-drawn.js";
-import { useOnOwnTab } from "../tab-route.js";
+import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useHandTask } from "../tasks/handed-task.js";
 import {
   type SectionIconAsk,
@@ -310,7 +310,6 @@ import { useDescriptionPictures } from "../tasks/use-description-pictures.js";
 import { useDescriptionRead } from "../tasks/use-description-read.js";
 import { useFollowWrite } from "../tasks/use-following.js";
 import { useFoundTask } from "../tasks/use-found-task.js";
-import { useHomeTiles } from "../tasks/use-home-tiles.js";
 import {
   INLINE_EDIT_MOST_CHARS,
   type InlineChrome,
@@ -365,7 +364,7 @@ import { type OpenRelation, RELATION_KIND_SYMBOL, useOpenRelation } from "./rela
 import { TaskMissing } from "./task-missing.js";
 import { tasksViewMenu } from "./tasks-view-menu.js";
 
-const TASKS_TITLE = APP_SIDEBAR ? IOS_PLACE_WORDS.TASKS : IOS_PLACE_WORDS.HOME;
+const TASKS_TITLE = IOS_PLACE_WORDS.TASKS;
 
 function useHomeStands(): boolean {
   const compact = useWindowSizeClass() === WINDOW_SIZE_CLASS.COMPACT;
@@ -1577,7 +1576,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
   const homeStands = useHomeStands();
   const managers = useWorkspaceManagers(homeStands ? listing.workspace?.id : undefined);
   const home = useHomeGroups(tree, managers);
-  const tiles = useHomeTiles(homeStands ? listing.workspace?.id : undefined);
   const { chief, none: noChief } = useWorkspaceChief();
 
   const open = (id: string) => {
@@ -1650,7 +1648,6 @@ function TasksTree({ listing, hold, look, search, selected, onSelect, onRefresh 
       onSelect={open}
       onRefresh={onRefresh}
       newAbove={newAbove}
-      lead={homeStands ? <HomeTiles tiles={tiles} /> : undefined}
       empty={unread ?? noneYet}
     >
       {unread === undefined ? (
@@ -3696,16 +3693,21 @@ function TasksStackList({
 }) {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const pushed = useOwnTab() !== IOS_TAB.TASKS;
+  const ownBar = !pushed && !APP_SIDEBAR;
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
   const pageLead = useDetailColumnBar(undefined).lead ?? [];
   const { search, setSearch, listing, refreshTasks, viewMenu } = screen;
   const { field, placement } = useListSearchField(search, setSearch);
+  useSurfaceOpen(pushed ? PRODUCT_SURFACE.TASKS : undefined);
 
   return (
     <>
-      <Stack.Screen options={{ title: TASKS_TITLE, headerShown: true }}>
+      <Stack.Screen
+        options={{ title: TASKS_TITLE, headerShown: true, headerLargeTitleEnabled: ownBar }}
+      >
         <Stack.SearchBar
           ref={field}
           placeholder={SEARCH_TASKS}
@@ -3715,9 +3717,10 @@ function TasksStackList({
           onCancelButtonPress={() => setSearch("")}
         />
       </Stack.Screen>
-      {APP_SIDEBAR ? <StackBarLead lead={pageLead} /> : <SettingsBarButton switcher={switcher} />}
+      {ownBar ? <SettingsBarButton switcher={switcher} /> : null}
+      {APP_SIDEBAR && !pushed ? <StackBarLead lead={pageLead} /> : null}
       <Stack.Toolbar placement="right">
-        {railSwitcher}
+        {pushed ? null : railSwitcher}
         {stackBarMenu(viewMenu, rail)}
       </Stack.Toolbar>
       <Screen>

@@ -14,8 +14,30 @@ env:
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "activity-catch-up"
+    timeout: 15000
 - waitForAnimationToEnd
 - takeScreenshot: activity-needs-you
+- tapOn:
+    id: "activity-catch-up"
+- extendedWaitUntil:
+    visible: "10 left"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "catch-up-card"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: activity-catch-up
+- runFlow:
+    file: subflows/back.yaml
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      id: "activity-catch-up"
+    timeout: 15000
 - tapOn: "All"
 - waitForAnimationToEnd
 - takeScreenshot: activity-list

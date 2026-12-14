@@ -40,13 +40,13 @@ appId: dev.vespin.ios
 - takeScreenshot: inbox-notification-refused
 - tapOn: "Not now"
 - assertNotVisible: "Notifications are off"
-- assertVisible: "Activity"
+- assertVisible: "Inbox|Activity"
 - stopApp
 - launchApp:
     arguments:
       authServer: stub
 - extendedWaitUntil:
-    visible: "DMs|No agent selected"
+    visible: "Home|No conversations yet|No tasks yet|Tasks"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
 - runFlow:
@@ -54,7 +54,7 @@ appId: dev.vespin.ios
     env:
       TAB: Inbox
 - extendedWaitUntil:
-    visible: "Activity"
+    visible: "Inbox|Activity"
     timeout: 30000
 - assertNotVisible: "Sign in to Vespin"
 - runFlow:

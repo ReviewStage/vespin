@@ -15,7 +15,6 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useAccountFiles } from "../../../account-files.js";
 import { hearChiefQuickAction, useChiefAsks } from "../../../agents/chief-ask.js";
-import { useChiefOpeningOwed, useOwedChiefOpening } from "../../../agents/chief-opening.js";
 import { useDmsBadge } from "../../../agents/use-dms.js";
 import { useAppReadyFallback } from "../../../app-ready.js";
 import { useInboxShown, useKeepInboxShown } from "../../../inbox/inbox-shown.js";
@@ -53,8 +52,7 @@ function TabsKept() {
   useChiefAsks();
   useQuickActionRouting(hearChiefQuickAction);
   const segments: readonly string[] = useSegments();
-  useOwedChiefOpening(segments);
-  useAppReadyFallback(useChiefOpeningOwed(segments));
+  useAppReadyFallback();
   const tab = iosTabOfGroup(tabGroupOf(segments));
   useTabSurfaceOpen(tab);
   useKeepStandingTab();
@@ -117,11 +115,11 @@ function AppTabs() {
         ) : null}
         <NativeTabs.Trigger
           name="(agents)"
-          accessibilityLabel={IOS_PLACE_WORDS.DMS}
+          accessibilityLabel={IOS_PLACE_WORDS.HOME}
           testID="agents-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.DMS} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.DMS}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
           {unreadAgents === 0 ? null : (
             <NativeTabs.Trigger.Badge>{String(unreadAgents)}</NativeTabs.Trigger.Badge>
           )}
@@ -129,25 +127,27 @@ function AppTabs() {
         <NativeTabs.Trigger
           name="(inbox)"
           hidden={!inboxShown}
-          accessibilityLabel={IOS_PLACE_WORDS.ACTIVITY}
+          accessibilityLabel={IOS_PLACE_WORDS.INBOX}
           testID="inbox-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.ACTIVITY} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.ACTIVITY}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.INBOX} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.INBOX}</NativeTabs.Trigger.Label>
           {waiting === 0 ? null : (
             <NativeTabs.Trigger.Badge>{String(waiting)}</NativeTabs.Trigger.Badge>
           )}
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(tasks)"
-          accessibilityLabel={IOS_PLACE_WORDS.HOME}
+          hidden
+          accessibilityLabel={IOS_PLACE_WORDS.TASKS}
           testID="tasks-tab"
         >
-          <NativeTabs.Trigger.Icon xcasset={GLYPH.HOME} />
-          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.HOME}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon xcasset={GLYPH.TASK} />
+          <NativeTabs.Trigger.Label>{IOS_PLACE_WORDS.TASKS}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
           name="(automations)"
+          hidden
           accessibilityLabel={IOS_PLACE_WORDS.AUTOMATIONS}
           testID="automations-tab"
         >
