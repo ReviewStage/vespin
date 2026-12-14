@@ -77,6 +77,7 @@ import {
   type NativeStackNavigationProp,
   Stack,
   useFocusEffect,
+  useIsFocused,
   useLocalSearchParams,
   useNavigation,
   useRouter,
@@ -90,6 +91,7 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
@@ -915,9 +917,17 @@ function SearchStackScreen(words: SearchWords) {
   const railSwitcher = useRailSwitcher(switcher);
   const regular = useWindowSizeClass() !== WINDOW_SIZE_CLASS.COMPACT;
   const router = useRouter();
+  const focused = useIsFocused();
+  const opened = useRef(false);
   const begun = useSearchTabBegun();
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
+
+  useEffect(() => {
+    if (APP_SIDEBAR || !focused || opened.current) return;
+    opened.current = true;
+    field.focusOnce();
+  }, [field, focused]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;

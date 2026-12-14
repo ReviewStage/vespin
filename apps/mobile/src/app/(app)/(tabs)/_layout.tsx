@@ -149,8 +149,6 @@ function AppTabs() {
         <NativeTabs.Trigger
           name="(search)"
           role="search"
-          disableAutomaticSearchActivation
-          prominent
           accessibilityLabel={IOS_PLACE_WORDS.SEARCH}
           testID="search-tab"
         >
