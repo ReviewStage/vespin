@@ -6,8 +6,11 @@ import {
   BUZZ,
   buzz,
   type ComposerDictation,
+  type ComposerSendLater,
+  combinedDictationWords,
   DICTATION_PHASE,
   type DictationPhase,
+  wordsHandedBack,
 } from "@repo/ui-native";
 import {
   RecordingPresets,
@@ -87,9 +90,13 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     held.current = words;
   }, [words]);
   const recording = useRef(0);
+  const activeRecording = useRef<number | null>(null);
+  const session = useRef(0);
   const standing = useRef(true);
   const busy = useRef(false);
   const audioOwner = useRef<number | undefined>(undefined);
+
+  const owns = (id: number) => standing.current && session.current === id;
 
   const releaseMicrophone = useCallback((): Promise<void> => {
     const owner = audioOwner.current;
@@ -103,6 +110,8 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   useEffect(
     () => () => {
       standing.current = false;
+      activeRecording.current = null;
+      session.current += 1;
       recording.current += 1;
       const owner = audioOwner.current;
       audioOwner.current = undefined;
@@ -129,26 +138,37 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       () => () => {
         unfocused.current += 1;
 
-        if (recorder.isRecording) cancelRef.current();
+        if (recorder.isRecording) {
+          cancelRef.current();
+        } else if (busy.current) {
+          activeRecording.current = null;
+          session.current += 1;
+          busy.current = false;
+          setPhase(DICTATION_PHASE.IDLE);
+          setStartedAt(undefined);
+        }
       },
       [recorder],
     ),
   );
 
-  const fail = (said: string) => {
+  const fail = (said: string, mine: number) => {
+    if (!owns(mine)) return;
     busy.current = false;
-
-    if (!standing.current) return;
     buzz(BUZZ.ERROR);
     setNote(said);
     setPhase(DICTATION_PHASE.IDLE);
     setStartedAt(undefined);
   };
 
-  const finish = async (which: number, began: number) => {
-    if (recording.current !== which) return;
+  const finish = async (which: number, began: number, sendAfter?: ComposerSendLater) => {
+    if (activeRecording.current !== which) return;
+    activeRecording.current = null;
     recording.current += 1;
-    setPhase(DICTATION_PHASE.TRANSCRIBING);
+    const mine = session.current;
+    const focus = unfocused.current;
+    const draft = held.current;
+    setPhase(sendAfter === undefined ? DICTATION_PHASE.TRANSCRIBING : DICTATION_PHASE.SENDING);
 
     try {
       await recorder.stop();
@@ -156,7 +176,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       logged("Failed to stop the recording")(cause);
       await releaseMicrophone();
       dropClip(recorder.uri);
-      fail(DICTATION_NOTE.FAILED);
+      fail(DICTATION_NOTE.FAILED, mine);
 
       return;
     }
@@ -183,6 +203,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
           answer.failure === AGENT_CALL_FAILURE.OPENAI_KEY_MISSING
             ? DICTATION_NOTE.OPENAI_KEY_MISSING
             : DICTATION_NOTE.FAILED,
+          mine,
         );
 
         return;
@@ -191,22 +212,44 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       const heard = answer.text.trim();
 
       if (heard === "") {
-        fail(DICTATION_NOTE.NO_WORDS);
+        fail(DICTATION_NOTE.NO_WORDS, mine);
+
+        return;
+      }
+
+      if (!owns(mine) || unfocused.current !== focus) return;
+
+      if (sendAfter !== undefined) {
+        const combined = combinedDictationWords(draft, heard);
+        onWords("");
+        let sent = false;
+
+        try {
+          sent = await sendAfter(combined);
+        } catch (cause) {
+          logged("Failed to send the dictated message")(cause);
+        }
+
+        if (!sent && standing.current) onWords(wordsHandedBack(combined, held.current));
+
+        if (!owns(mine)) return;
+        busy.current = false;
+        setPhase(DICTATION_PHASE.IDLE);
+        setStartedAt(undefined);
+
+        if (sent) buzz(BUZZ.SUCCESS);
 
         return;
       }
 
       busy.current = false;
-
-      if (!standing.current) return;
-      const before = held.current.trimEnd();
-      onWords(before === "" ? heard : `${before} ${heard}`);
+      onWords(combinedDictationWords(held.current, heard));
       setPhase(DICTATION_PHASE.IDLE);
       setStartedAt(undefined);
       buzz(BUZZ.SUCCESS);
     } catch (cause) {
       logged("Failed to transcribe the dictation clip")(cause);
-      fail(DICTATION_NOTE.FAILED);
+      fail(DICTATION_NOTE.FAILED, mine);
     } finally {
       dropClip(uri);
     }
@@ -215,19 +258,21 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const start = async () => {
     if (busy.current) return;
     busy.current = true;
+    session.current += 1;
+    const mine = session.current;
     setNote(undefined);
     const focus = unfocused.current;
-    const left = () => unfocused.current !== focus || !standing.current;
+    const left = () => unfocused.current !== focus || !owns(mine);
     const permission = await requestRecordingPermissionsAsync();
 
     if (left()) {
-      busy.current = false;
+      if (owns(mine)) busy.current = false;
 
       return;
     }
 
     if (!permission.granted) {
-      fail(DICTATION_NOTE.MICROPHONE_DENIED);
+      fail(DICTATION_NOTE.MICROPHONE_DENIED, mine);
 
       return;
     }
@@ -241,7 +286,8 @@ export function useDictation(words: string, onWords: (words: string) => void): D
 
       if (left()) {
         await releaseMicrophone();
-        busy.current = false;
+
+        if (owns(mine)) busy.current = false;
 
         return;
       }
@@ -250,13 +296,14 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     } catch (cause) {
       logged("Failed to open the microphone")(cause);
       await releaseMicrophone();
-      fail(DICTATION_NOTE.MICROPHONE_FAILED);
+      fail(DICTATION_NOTE.MICROPHONE_FAILED, mine);
 
       return;
     }
 
     recording.current += 1;
     const which = recording.current;
+    activeRecording.current = which;
     const began = Date.now();
     setStartedAt(began);
     setPhase(DICTATION_PHASE.RECORDING);
@@ -264,6 +311,8 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   };
 
   const cancel = () => {
+    activeRecording.current = null;
+    session.current += 1;
     busy.current = false;
     recording.current += 1;
     setPhase(DICTATION_PHASE.IDLE);
@@ -288,11 +337,17 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   return {
     dictation: {
       phase,
-      startedAt,
       onStart: () => void start(),
       onCancel: cancel,
       onFinish: () => {
-        if (startedAt !== undefined) void finish(recording.current, startedAt);
+        const which = activeRecording.current;
+
+        if (which !== null && startedAt !== undefined) void finish(which, startedAt);
+      },
+      onSend: (send) => {
+        const which = activeRecording.current;
+
+        if (which !== null && startedAt !== undefined) void finish(which, startedAt, send);
       },
       readPower,
     },

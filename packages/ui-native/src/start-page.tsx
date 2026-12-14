@@ -42,6 +42,7 @@ import {
   type ComposerMenu,
   ComposerPageField,
   type ComposerPills,
+  DICTATION_PHASE,
   DockedTools,
 } from "./composer.js";
 import { type SkillSuggestion, SkillSuggestions } from "./composer-head.js";
@@ -491,6 +492,7 @@ function StartTools(props: StartPageProps) {
         onAdd={add.onAdd}
         tools={chips}
         dictation={dictation}
+        onSend={props.onStart}
         onTalk={words.words.trim() === "" ? onTalk : undefined}
         addTestId={testIds.add}
       />
@@ -627,6 +629,8 @@ export function ConversationStartPage(props: ConversationStartPageProps) {
       </>
     );
 
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+
   return (
     <GlassDock
       bar={
@@ -637,7 +641,7 @@ export function ConversationStartPage(props: ConversationStartPageProps) {
           onWords={words.onWords}
           onLongPaste={words.onLongPaste}
           sendable={ready}
-          onSend={ready ? onStart : undefined}
+          onSend={ready || dictating ? onStart : undefined}
           addMenu={add.menu}
           onAdd={add.onAdd}
           call={onTalk === undefined ? undefined : { kind: COMPOSER_CALL.TALK, onTalk }}

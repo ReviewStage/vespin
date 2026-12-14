@@ -167,7 +167,7 @@ export {
   SkillSuggestions,
 } from "./composer-head.js";
 
-export type { ComposerSend } from "./composer-press.js";
+export type { ComposerSend, ComposerSendLater } from "./composer-press.js";
 
 export {
   ConversationEntryRow,
@@ -175,6 +175,8 @@ export {
   type ThreadComment,
   ThreadRow,
 } from "./conversation-rows.js";
+
+export { combinedDictationWords } from "./dictation-wave-model.js";
 
 export { DIFF_SPLIT_WIDTH, type DiffLineTarget, DiffView } from "./diff-view.js";
 

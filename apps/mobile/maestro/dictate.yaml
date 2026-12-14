@@ -19,10 +19,12 @@ appId: dev.vespin.ios
     id: "dictation-dictate"
 - extendedWaitUntil:
     visible:
-      id: "dictation-done"
+      id: "dictation-stop"
     timeout: 10000
 - assertVisible:
     id: "dictation-cancel"
+- assertVisible:
+    id: "dictation-send"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: dictate-recording
@@ -35,13 +37,28 @@ appId: dev.vespin.ios
     id: "dictation-dictate"
 - extendedWaitUntil:
     visible:
-      id: "dictation-done"
+      id: "dictation-stop"
     timeout: 10000
 - tapOn:
-    id: "dictation-done"
+    id: "dictation-stop"
 - extendedWaitUntil:
     visible: "Run the invite tests again."
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: dictate-words
+- tapOn:
+    id: "dictation-dictate"
+- extendedWaitUntil:
+    visible:
+      id: "dictation-send"
+    timeout: 10000
+- tapOn:
+    id: "dictation-send"
+- extendedWaitUntil:
+    visible: "Run the invite tests again. Run the invite tests again."
+    timeout: 15000
+- assertVisible: "Send a follow-up"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: dictate-sent
