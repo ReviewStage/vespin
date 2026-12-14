@@ -89,14 +89,13 @@ export function managerViewsShown({
   ];
 }
 
-export function managerOverviewHolds({
-  agents,
-  tasks,
-}: {
-  agents: readonly Pick<ListedAgent, "archivedAt">[] | undefined;
-  tasks: readonly unknown[];
-}): boolean {
-  return tasks.length > 0 || (agents ?? []).some((agent) => agent.archivedAt === undefined);
+export function managerOverviewHolds(overview: ManagerOverview, waiting: number): boolean {
+  return (
+    waiting > 0 ||
+    [overview.agents, overview.pullRequests, overview.openTasks, overview.doneThisWeek].some(
+      (rows) => rows.length > 0,
+    )
+  );
 }
 
 export const MANAGER_OVERVIEW_SECTION = {

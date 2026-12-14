@@ -364,7 +364,12 @@ function ManagerTasks({
   );
 }
 
-export function useManagerOverviewHolds(tasks: TasksControl, managerId: string): boolean {
+export function useManagerOverviewHolds(
+  tasks: TasksControl,
+  managerId: string,
+  waiting: number,
+): boolean {
+  const now = useMinute();
   const liveAgents = useAgentsOf(tasks.agentsCarried, { startedByAgent: managerId });
   const workedOn = useMemo(() => agentTaskIds(liveAgents), [liveAgents]);
 
@@ -373,7 +378,19 @@ export function useManagerOverviewHolds(tasks: TasksControl, managerId: string):
     taskIds: workedOn,
   });
 
-  return managerOverviewHolds({ agents: liveAgents, tasks: listed });
+  const overview = useMemo(
+    () =>
+      managerOverview({
+        managerId,
+        tasks: listed,
+        agents: liveAgents,
+        pullRequests: undefined,
+        now,
+      }),
+    [managerId, listed, liveAgents, now],
+  );
+
+  return managerOverviewHolds(overview, waiting);
 }
 
 export function ManagerOverview({

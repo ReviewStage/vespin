@@ -841,6 +841,7 @@ function OwnAgentPage({
           tasks={tasks}
           managerId={agent.id}
           needsYou={needsYou}
+          waiting={threads?.waiting.length ?? 0}
           view={view}
           panels={panels}
           onChange={setView}
@@ -1081,6 +1082,7 @@ function ManagerViewBar({
   tasks,
   managerId,
   needsYou,
+  waiting,
   view,
   panels,
   onChange,
@@ -1088,12 +1090,13 @@ function ManagerViewBar({
   tasks: TasksControl;
   managerId: string;
   needsYou: number;
+  waiting: number;
   view: ManagerView;
   panels: (value: ManagerView) => { tab: string; panel: string };
   onChange: (next: ManagerView) => void;
 }): React.JSX.Element {
   const pins = usePinnedThreads(managerId).threads;
-  const overview = useManagerOverviewHolds(tasks, managerId);
+  const overview = useManagerOverviewHolds(tasks, managerId, waiting);
 
   const shown = managerViewsShown({
     view,

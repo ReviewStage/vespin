@@ -234,11 +234,11 @@ function forwardedPorts(agentId: string, answer: PortForwardingAnswer): PlugPort
   };
 }
 
-function agentPortsQuery(agentId: string, reading: boolean) {
+function agentPortsQuery(agentId: string, reading: boolean, drawn = reading) {
   return queryOptions({
     queryKey: [QUERY_ROOT.AGENT_PORTS, agentId],
     queryFn: () => askAct(ACT_KIND.AGENTS_PORTS, { agentId }),
-    enabled: reading,
+    enabled: drawn || reading,
     refetchInterval: reading ? PORTS_LOOK_EVERY_MS : false,
     retry: false,
   });
@@ -323,9 +323,14 @@ function useSharedPort(
   return useSyncExternalStore(subscribe, now, now);
 }
 
-function useHostedPorts(agentId: string, asked: boolean, reading: boolean): PlugPorts {
+function useHostedPorts(
+  agentId: string,
+  asked: boolean,
+  reading: boolean,
+  drawn: boolean,
+): PlugPorts {
   const queryClient = useQueryClient();
-  const listed = useQuery(agentPortsQuery(agentId, asked && reading)).data;
+  const listed = useQuery(agentPortsQuery(agentId, asked && reading, asked && drawn)).data;
   const linked = useSharedPort(agentId, asked, asked && reading);
 
   const hosted = hostedPorts(listed, linked);
@@ -361,18 +366,18 @@ type UsePlugPortsResult = {
   view: PlugPorts;
 };
 
-function usePlugPorts(agent: PlugAgent, open: boolean): UsePlugPortsResult {
+function usePlugPorts(agent: PlugAgent, open: boolean, drawn: boolean): UsePlugPortsResult {
   const { cloud, offered, answer } = useForwarding(agent);
   const forwarded = offered && answer.on;
   const manager = agent.kind === AGENT_KIND.MANAGER;
   const reading = open || ((offered || manager) && turnUnderWay(agent));
-  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading);
+  const hosted = useHostedPorts(agent.id, cloud && !forwarded, reading, manager && drawn);
 
   return { cloud, offered, forwarded, view: forwarded ? forwardedPorts(agent.id, answer) : hosted };
 }
 
 export function useForwardToast(agent: PlugAgent): void {
-  const { offered, view } = usePlugPorts(agent, false);
+  const { offered, view } = usePlugPorts(agent, false, false);
   const toast = useToast();
   const seen = useRef<ReadonlySet<number> | undefined>(undefined);
   useEffect(() => {
@@ -444,7 +449,11 @@ function shareHint(port: number, shared: SharedPort | undefined): string {
 function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<readonly Pending[]>([]);
-  const { cloud, offered, forwarded, view } = usePlugPorts(agent, open);
+  const { cloud, offered, forwarded, view } = usePlugPorts(agent, open, true);
+  const [kept, setKept] = useState(false);
+  const shown = portsChipShown({ manager: agent.kind === AGENT_KIND.MANAGER, open, view });
+
+  if (shown && !kept) setKept(true);
   const copy = useCopyToast();
   const popoverId = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -452,7 +461,7 @@ function CloudForwardChip({ agent }: { agent: PlugAgent }): React.JSX.Element | 
 
   if (!cloud) return null;
 
-  if (!portsChipShown({ manager: agent.kind === AGENT_KIND.MANAGER, open, view })) return null;
+  if (!shown && !kept) return null;
 
   const isPending = (port: number, place: Place) =>
     pending.some((each) => each.port === port && each.place === place);
