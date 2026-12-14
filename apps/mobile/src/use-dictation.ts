@@ -19,11 +19,7 @@ import {
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  acquireDictationAudio,
-  type DictationAudioSeam,
-  releaseDictationAudio,
-} from "./dictation-audio.js";
+import { createDictationAudioCoordinator, type DictationAudioSeam } from "./dictation-audio.js";
 import { useHostActs } from "./host/host-provider.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
 
@@ -67,6 +63,8 @@ const DICTATION_AUDIO_SEAM: DictationAudioSeam = {
   onError: (what, cause) => logged(what)(cause),
 };
 
+const dictationAudio = createDictationAudioCoordinator(DICTATION_AUDIO_SEAM);
+
 export interface Dictation {
   readonly dictation: ComposerDictation;
   readonly note: string | undefined;
@@ -91,19 +89,23 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const recording = useRef(0);
   const standing = useRef(true);
   const busy = useRef(false);
-  const releasing = useRef<Promise<void>>(Promise.resolve());
+  const audioOwner = useRef<number | undefined>(undefined);
 
   const releaseMicrophone = useCallback((): Promise<void> => {
-    const next = releasing.current.then(() => releaseDictationAudio(DICTATION_AUDIO_SEAM));
-    releasing.current = next;
+    const owner = audioOwner.current;
 
-    return next;
+    if (owner === undefined) return Promise.resolve();
+    audioOwner.current = undefined;
+
+    return dictationAudio.release(owner);
   }, []);
 
   useEffect(
     () => () => {
       standing.current = false;
       recording.current += 1;
+      const owner = audioOwner.current;
+      audioOwner.current = undefined;
 
       if (recorder.isRecording) {
         void recorder
@@ -111,8 +113,10 @@ export function useDictation(words: string, onWords: (words: string) => void): D
           .then(() => dropClip(recorder.uri))
           .catch(logged("Failed to stop the recording"))
           .finally(() => {
-            void releaseDictationAudio(DICTATION_AUDIO_SEAM);
+            if (owner !== undefined) void dictationAudio.release(owner);
           });
+      } else if (owner !== undefined) {
+        void dictationAudio.release(owner);
       }
     },
     [recorder],
@@ -157,6 +161,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       return;
     }
 
+    const durationMs = Math.min(Date.now() - began, DICTATION_BOUNDS.MAX_DURATION_MS);
     await releaseMicrophone();
     buzz(BUZZ.LIGHT);
     const uri = recorder.uri;
@@ -169,7 +174,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       const answer = await acts[ACT_KIND.DICTATION_TRANSCRIBE]({
         audio,
         audioType: DICTATION_AUDIO.MP4,
-        durationMs: Math.min(Date.now() - began, DICTATION_BOUNDS.MAX_DURATION_MS),
+        durationMs,
         keywords: [],
       });
 
@@ -230,15 +235,8 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     buzz(BUZZ.MEDIUM);
 
     try {
-      await releasing.current;
-
-      if (left()) {
-        busy.current = false;
-
-        return;
-      }
-
-      await acquireDictationAudio(DICTATION_AUDIO_SEAM);
+      const owner = await dictationAudio.acquire();
+      audioOwner.current = owner;
       await recorder.prepareToRecordAsync();
 
       if (left()) {
@@ -270,17 +268,17 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     recording.current += 1;
     setPhase(DICTATION_PHASE.IDLE);
     setStartedAt(undefined);
+    const owner = audioOwner.current;
+    audioOwner.current = undefined;
 
-    const stopping = recorder
+    void recorder
       .stop()
       .then(() => dropClip(recorder.uri))
       .catch(logged("Failed to stop the recording"))
-      .then(() => releaseDictationAudio(DICTATION_AUDIO_SEAM))
+      .then(() => (owner === undefined ? undefined : dictationAudio.release(owner)))
       .finally(() => {
         buzz(BUZZ.LIGHT);
       });
-
-    releasing.current = stopping;
   };
 
   useEffect(() => {

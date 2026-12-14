@@ -2,6 +2,7 @@ import type { AudioMode } from "expo-audio";
 import { expect, it } from "vitest";
 import {
   acquireDictationAudio,
+  createDictationAudioCoordinator,
   DICTATION_AUDIO_MODE,
   type DictationAudioSeam,
   releaseDictationAudio,
@@ -63,6 +64,27 @@ it("still resets the audio mode to idle if deactivating the session fails", asyn
   expect(steps).toEqual([
     { kind: "active", active: false },
     { kind: "error", what: "Failed to deactivate the audio session", cause: busy },
+    { kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE },
+  ]);
+});
+
+it("ignores a stale release after a newer composer acquires the audio session", async () => {
+  const { seam, steps } = recordedSeam();
+  const audio = createDictationAudioCoordinator(seam);
+
+  const first = await audio.acquire();
+  const second = await audio.acquire();
+
+  await audio.release(first);
+  await audio.release(second);
+  await audio.release(second);
+
+  expect(steps).toEqual([
+    { kind: "mode", mode: DICTATION_AUDIO_MODE.RECORDING },
+    { kind: "active", active: true },
+    { kind: "mode", mode: DICTATION_AUDIO_MODE.RECORDING },
+    { kind: "active", active: true },
+    { kind: "active", active: false },
     { kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE },
   ]);
 });

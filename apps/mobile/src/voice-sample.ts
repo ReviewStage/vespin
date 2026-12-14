@@ -40,6 +40,13 @@ export function useVoiceSample(): VoiceSample {
     else if (begun.current && timeControlStatus === PAUSED) setAsked(false);
   }, [asked, playing, timeControlStatus]);
 
+  useEffect(
+    () => () => {
+      presses.current += 1;
+    },
+    [],
+  );
+
   return {
     playing: asked,
     play: (voice) => {
@@ -48,7 +55,11 @@ export function useVoiceSample(): VoiceSample {
       setAsked(true);
 
       void setAudioModeAsync({ playsInSilentMode: true })
-        .then(() => setIsAudioActiveAsync(true))
+        .then(() => {
+          if (presses.current !== press) return;
+
+          return setIsAudioActiveAsync(true);
+        })
         .catch((cause: unknown) => console.warn("The audio session was not set to play.", cause))
         .then(() => {
           if (presses.current !== press) return;
