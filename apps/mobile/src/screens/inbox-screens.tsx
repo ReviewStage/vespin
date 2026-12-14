@@ -1000,10 +1000,12 @@ function ThreadDetail({
   listed,
   readerId,
   place,
+  focusMessage,
 }: {
   readonly listed: InboxThreadHeld;
   readonly readerId: string | undefined;
   readonly place: ThreadPlace;
+  readonly focusMessage?: string | undefined;
 }) {
   const colors = useColors();
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
@@ -1053,6 +1055,20 @@ function ThreadDetail({
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
   const thread = useThreadDrawn(listed, readerId, answer);
+
+  useEffect(() => {
+    if (
+      focusMessage === undefined ||
+      thread.older.load === undefined ||
+      thread.older.loading ||
+      thread.older.failed
+    ) {
+      return;
+    }
+
+    if (thread.messages.some((message) => message.id === focusMessage)) return;
+    thread.older.load();
+  }, [focusMessage, thread.messages, thread.older]);
   const { item, holder, workspaceId, task, title, agentName, harness, agentFace, later } = thread;
   const { reacting, asking, composes, askDoors, withPictures } = thread;
   const inboxActs = useInboxActs();
@@ -1124,6 +1140,7 @@ function ThreadDetail({
         item.status === INBOX_STATUS.OPEN ? undefined : inboxSettledStanding(inboxRowOf(item))
       }
       asking={asking}
+      focusMessage={focusMessage}
       {...(inStack
         ? {}
         : {
@@ -1811,6 +1828,7 @@ function useChatAskPlace(item: InboxFields | undefined): ChatAskPlace | undefine
 export function InboxThreadScreen() {
   const params = useLocalSearchParams<{
     id: string;
+    message?: string;
     [STAYS_PAGE.PARAM]?: string;
     [OPENED_FROM.PARAM]?: string;
   }>();
@@ -1864,7 +1882,12 @@ export function InboxThreadScreen() {
   return (
     <>
       {listed !== undefined && (chat === undefined || chat.placed) ? (
-        <ThreadDetail listed={listed} readerId={readerId} place={{ inStack: true, steps }} />
+        <ThreadDetail
+          listed={listed}
+          readerId={readerId}
+          place={{ inStack: true, steps }}
+          focusMessage={params.message}
+        />
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />

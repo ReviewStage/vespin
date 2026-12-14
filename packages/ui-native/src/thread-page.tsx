@@ -313,6 +313,7 @@ type ThreadPageProps = {
   readonly menu?: BarMenu | undefined;
   readonly foot?: ReactNode | undefined;
   readonly asking?: ThreadAsking | undefined;
+  readonly focusMessage?: string | undefined;
 };
 
 export type ThreadAsking = {
@@ -1248,6 +1249,7 @@ function ThreadPageBody(props: ThreadPageProps) {
     standing,
     gone,
     asking,
+    focusMessage,
     ...drawing
   } = props;
 
@@ -1262,9 +1264,17 @@ function ThreadPageBody(props: ThreadPageProps) {
   const leads = older?.from;
   const askingId = asking?.messageId;
 
+  const runLeads = useMemo(
+    () => [
+      ...(leads === undefined ? [] : [leads]),
+      ...(focusMessage === undefined ? [] : [focusMessage]),
+    ],
+    [leads, focusMessage],
+  );
+
   const runs = useMemo(
-    () => threadRuns(messages, root, leads === undefined ? [] : [leads], askingId),
-    [messages, root, leads, askingId],
+    () => threadRuns(messages, root, runLeads, askingId),
+    [messages, root, runLeads, askingId],
   );
 
   const [olderSeen, showOlder] = useState(false);
@@ -1414,6 +1424,20 @@ function ThreadPageBody(props: ThreadPageProps) {
   }, [offerLatest, away, jumpToLatest, landed]);
 
   const shown = useDeferredValue(runs, newestRuns(runs, FIRST_DRAWN));
+  const focusedRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (focusMessage === undefined || focusedRef.current === focusMessage) return;
+
+    if (!shown.some((run) => run[0]?.id === focusMessage)) return;
+    focusedRef.current = focusMessage;
+    setFollowsSent(false);
+    setAim((was) => ({
+      anchor: SCROLL_ANCHOR.CENTER,
+      to: focusMessage,
+      serial: was.serial + 1,
+    }));
+  }, [focusMessage, shown]);
 
   const pathTitle = (
     <PathTitle

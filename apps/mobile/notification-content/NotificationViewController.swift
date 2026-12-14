@@ -84,6 +84,7 @@ enum PostMarkdown {
 
 struct PostView: View {
   let title: String
+  var subtitle = ""
   let blocks: [PostBlock]
   var fills = false
 
@@ -99,6 +100,9 @@ struct PostView: View {
     VStack(alignment: .leading, spacing: 8) {
       if !title.isEmpty {
         Text(title).font(.headline).foregroundStyle(Color("Text"))
+      }
+      if !subtitle.isEmpty {
+        Text(subtitle).font(.footnote).foregroundStyle(Color("TextMuted"))
       }
       ForEach(blocks) { BlockView(block: $0) }
     }
@@ -168,16 +172,30 @@ final class NotificationViewController: UIViewController, UNNotificationContentE
 
   func didReceive(_ notification: UNNotification) {
     let content = notification.request.content
-    shown = PostView(title: content.title, blocks: Self.blocks(of: content))
+    shown = PostView(title: content.title, subtitle: content.subtitle, blocks: Self.blocks(of: content))
     log.notice(
       "received \(content.categoryIdentifier, privacy: .public) with \(self.shown.blocks.count, privacy: .public) blocks, markdown \(content.userInfo["markdown"] != nil, privacy: .public)"
     )
-    host.rootView = PostView(title: shown.title, blocks: shown.blocks, fills: true)
+    host.rootView = PostView(
+      title: shown.title,
+      subtitle: shown.subtitle,
+      blocks: shown.blocks,
+      fills: true
+    )
     if content.categoryIdentifier == Self.decideCategory,
       let options = content.userInfo["options"] as? [String], !options.isEmpty
     {
+      let recommended = Set(content.userInfo["recommended"] as? [String] ?? [])
       extensionContext?.notificationActions = options.enumerated().map { place, label in
-        UNNotificationAction(identifier: String(place), title: label, options: [.foreground])
+        let isRecommended = recommended.contains(label)
+        let title = isRecommended ? "\(label) (Recommended)" : label
+        let icon = isRecommended ? UNNotificationActionIcon(systemImageName: "star.fill") : nil
+        return UNNotificationAction(
+          identifier: String(place),
+          title: title,
+          options: [.foreground],
+          icon: icon
+        )
       }
     }
     fit()

@@ -41,7 +41,7 @@ import {
   nodOnOpen,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import { INBOX_PUSH_PRESS, type InboxPushPress } from "@repo/features/inbox-push-wire";
+import { INBOX_PUSH_PRESS, type ThreadPushPress } from "@repo/features/inbox-push-wire";
 import {
   filesLost,
   UNHEARD_UNDELIVERED,
@@ -117,7 +117,7 @@ interface ThreadHeld {
   readonly draft: InboxDraft;
   readonly sending: ReadonlyMap<string, InboxSending>;
   readonly note: string | undefined;
-  readonly pressed?: InboxPushPress;
+  readonly pressed?: ThreadPushPress;
   readonly asNew?: boolean;
   readonly started?: {
     readonly key: string;
@@ -192,7 +192,7 @@ function heardRefusal(cause: unknown): boolean {
 
 function pressedDraft(
   thread: readonly InboxMessage[],
-  press: InboxPushPress,
+  press: ThreadPushPress,
 ): InboxDraft | undefined {
   if (press.kind === INBOX_PUSH_PRESS.REPLY) return { ...EMPTY_INBOX_DRAFT, note: press.text };
   const asking = openAskOf(thread);
@@ -524,7 +524,7 @@ function letGoCloses(itemId: string): void {
   }));
 }
 
-export function pressFromNotification(press: InboxPushPress): void {
+export function pressFromNotification(press: ThreadPushPress): void {
   hold(press.itemId, (was) => ({ ...was, pressed: press }));
 }
 

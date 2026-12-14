@@ -242,7 +242,12 @@ const NOTIFICATION_CONTENT: AppExtension = {
   PRINCIPAL_CLASS: "NotificationViewController",
   FRAMEWORKS: ["UserNotificationsUI"],
   ATTRIBUTES: {
-    UNNotificationExtensionCategory: ["inbox-decide", "inbox-reply"],
+    UNNotificationExtensionCategory: [
+      "inbox-decide",
+      "inbox-reply",
+      "inbox-post",
+      "later-reminder",
+    ],
     UNNotificationExtensionInitialContentSizeRatio: 0.4,
     UNNotificationExtensionDefaultContentHidden: true,
   },
