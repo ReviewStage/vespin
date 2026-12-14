@@ -30,7 +30,6 @@ const LAUNCH_ARGUMENT = {
   TURN_CHANGES: "turnChanges",
   UPDATE_NEEDED: "updateNeeded",
   REFUSE_WRITES: "refuseWrites",
-  HOLD_NOTICES: "holdNotices",
   BUSY_ACCOUNT: "busyAccount",
   BUSY_ACCOUNT_ORIGIN: "busyAccountOrigin",
   BUSY_RENDER: "busyRender",
@@ -298,10 +297,6 @@ export function launchSharePage(): boolean {
 
 export function launchRefusesWrites(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.REFUSE_WRITES);
-}
-
-export function launchHoldsNotices(): boolean {
-  return launchFixtureProfile() !== undefined && launchSaysTrue(LAUNCH_ARGUMENT.HOLD_NOTICES);
 }
 
 function launchLoopbackOrigin(name: LaunchArgument): string | undefined {

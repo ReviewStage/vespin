@@ -256,7 +256,6 @@ env:
       fixture: inbox
       agent: 5ebf7192-3a6c-4d84-8fac-6b7c8d9eafb5
       pullRequest: "127"
-      holdNotices: "true"
 - extendedWaitUntil:
     visible: "Expire an invite after seven days.*"
     timeout: 30000
@@ -477,16 +476,10 @@ env:
 - tapOn: "Pull request, Open"
 - tapOn: "Close pull request"
 - extendedWaitUntil:
-    visible: "Pull request closed"
+    visible: "Pull request, Closed"
     timeout: 30000
-- assertVisible: "Pull request, Closed"
 - waitForAnimationToEnd
 - takeScreenshot: pull-request-closed
-- tapOn:
-    id: "failure-notice-undo"
-- extendedWaitUntil:
-    visible: "Pull request, Open"
-    timeout: 30000
 - launchApp:
     clearState: true
     arguments:

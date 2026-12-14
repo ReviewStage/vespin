@@ -3,6 +3,7 @@ import { sniffImageType } from "@repo/features/image-signature";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
+  alertFailure,
   BUZZ,
   type Buzz,
   buzz,
@@ -12,9 +13,7 @@ import {
   type KeepAct,
   type Keeping,
   type Kept,
-  NOTICE_KIND,
   pictureExtension,
-  useFailureNotices,
   type ViewedPicture,
 } from "@repo/ui-native";
 import { Predicate } from "effect";
@@ -295,7 +294,6 @@ const KEEP_WORK = {
 } as const satisfies Record<KeepAct, (kept: Kept) => Promise<void>>;
 
 export function useKeeping(): Keeping {
-  const notices = useFailureNotices();
   const acts = useHostActs();
 
   return useMemo(() => {
@@ -309,9 +307,8 @@ export function useKeeping(): Keeping {
           buzz(BUZZ.ERROR);
           const refused = cause instanceof PhotosRefused;
 
-          notices.say({
-            kind: NOTICE_KIND.REFUSED,
-            words: refused ? PHOTOS_REFUSED : failed,
+          alertFailure({
+            message: refused ? PHOTOS_REFUSED : failed,
             retry: refused ? undefined : () => run(work, failed, went),
           });
         });
@@ -348,5 +345,5 @@ export function useKeeping(): Keeping {
       copyRich: (copy) =>
         run(() => copiedRich(copy).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], BUZZ.LIGHT),
     };
-  }, [acts, notices]);
+  }, [acts]);
 }

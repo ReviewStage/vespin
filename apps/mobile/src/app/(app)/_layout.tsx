@@ -3,15 +3,14 @@ import { SETUP_GATE } from "@repo/settings";
 import {
   BAR_TITLE,
   ElevatedGround,
-  FailureNoticeLayer,
   NO_GROUND,
   useColors,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack, useIsFocused } from "expo-router";
-import type { ReactElement, ReactNode } from "react";
+import { Stack } from "expo-router";
+import type { ReactElement } from "react";
 import { useChiefAsksSignOut } from "../../agents/chief-ask.js";
 import { useComposerDraftsSignOut } from "../../agents/composer-drafts.js";
 import { useHandedAgentSignOut } from "../../agents/handed-agent.js";
@@ -35,6 +34,7 @@ import { useResumeLoadCount } from "../../resume-load.js";
 import { useCommentDraftsSignOut } from "../../screens/comment-screens.js";
 import { useRecentOpenedSignOut } from "../../search/recent-opened.js";
 import { useSetupGate } from "../../setup/use-setup-gate.js";
+import { useShakeUndo } from "../../shake-undo/shake-undo.js";
 import { ShareSheetSnapshot, useShareSheetSignOut } from "../../share-sheet.js";
 import { SHORT_SHEET_DETENTS } from "../../sheet-stack.js";
 import { useHoldPlacesStanding } from "../../split-columns.js";
@@ -66,16 +66,6 @@ const SHEET_ROUTE = {
 
 const LIFTED_SHEETS: ReadonlySet<string> = new Set(Object.values(SHEET_ROUTE));
 
-const SHEET_PRESENTATIONS: ReadonlySet<string | undefined> = new Set([
-  "modal",
-  "formSheet",
-  "fullScreenModal",
-]);
-
-function SheetNoticeLayer({ children }: { readonly children: ReactNode }) {
-  return <FailureNoticeLayer inFront={useIsFocused()}>{children}</FailureNoticeLayer>;
-}
-
 function screenLayout({
   route,
   options,
@@ -83,20 +73,13 @@ function screenLayout({
 }: {
   readonly route: { readonly name: string };
   readonly options: {
-    readonly presentation?: string | undefined;
     readonly sheetAllowedDetents?: unknown;
   };
   readonly children: ReactElement;
 }): ReactElement {
-  const placed = SHEET_PRESENTATIONS.has(options.presentation) ? (
-    <SheetNoticeLayer>{children}</SheetNoticeLayer>
-  ) : (
-    children
-  );
-
   const lifted = LIFTED_SHEETS.has(route.name) && options.sheetAllowedDetents === undefined;
 
-  return lifted ? <ElevatedGround>{placed}</ElevatedGround> : placed;
+  return lifted ? <ElevatedGround>{children}</ElevatedGround> : children;
 }
 
 function RootKept({
@@ -130,6 +113,7 @@ function RootKept({
   useCrashReportAccount();
   useNoticeForAccount();
   useOfflineNotice();
+  useShakeUndo();
   useRefusedStartsKept();
   useShareSheetSignOut();
   useHostConnectLink(signedIn && !updateNeeded);

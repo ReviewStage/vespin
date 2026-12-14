@@ -119,7 +119,6 @@ import {
   MarkRow,
   MergeActRow,
   markdownShows,
-  NOTICE_KIND,
   OriginSection,
   PATH_PART,
   PullRequestHead,
@@ -134,7 +133,6 @@ import {
   STATUS_TONE,
   ThreadRow,
   useColors,
-  useFailureNotices,
   useMinute,
   useSideRail,
   WORDS_EDGE,
@@ -174,6 +172,7 @@ import {
   usePullRequestViewed,
   usePullRequestViewedRefresh,
 } from "../pull-requests/use-pull-request-viewed.js";
+import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { useSurfaceOpen } from "../surface-open.js";
 import { useScreenActivity } from "../system-activity/use-system-activity.js";
@@ -938,7 +937,6 @@ function PullRequestPage({
   }>();
 
   const shownTitle = retitled !== undefined && sameKey(retitled.on, key) ? retitled.title : title;
-  const notices = useFailureNotices();
   const [closing, setClosing] = useState<PullRequestKey | undefined>(undefined);
   const asks = asked !== undefined && asked.action === offered && sameKey(asked.on, key);
   const open = pullRequest?.state === PULL_REQUEST_STATE.OPEN;
@@ -965,10 +963,8 @@ function PullRequestPage({
     void writes.write({ action: PULL_REQUEST_ACTION.CLOSE }).then((went) => {
       if (!went) return;
 
-      notices.say({
-        kind: NOTICE_KIND.DONE,
-        words: CLOSE_WORDS.CLOSED,
-        undo: () => void writes.write({ action: PULL_REQUEST_ACTION.REOPEN }),
+      registerShakeUndo("Close Pull Request", () => {
+        void writes.write({ action: PULL_REQUEST_ACTION.REOPEN });
       });
     });
 

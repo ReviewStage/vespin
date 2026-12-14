@@ -2,7 +2,6 @@ import { IOS_TAB, iosRouteAgent, iosTabOfGroup } from "@repo/features/ios-app-li
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   CallAccessory,
-  FailureNoticeColumn,
   GLYPH,
   type HeldValue,
   heldValue,
@@ -81,9 +80,7 @@ function PlacesSlot() {
 
   return (
     <>
-      <FailureNoticeColumn>
-        <KeptPlaces backBehavior="history" />
-      </FailureNoticeColumn>
+      <KeptPlaces backBehavior="history" />
       <TabsKept />
     </>
   );

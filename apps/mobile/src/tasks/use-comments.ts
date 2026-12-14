@@ -32,17 +32,16 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import type { ActPortClient } from "@repo/host/contract";
 import { type HeldRead, heldValue } from "@repo/host/held-read";
 import {
+  alertFailure,
   BUZZ,
   buzz,
   type LongPressGroup,
   type MarkedWords,
-  NOTICE_KIND,
   type PictureById,
   THREAD_MEDIA,
   type ThreadEvent,
   type ThreadMedia,
   type ThreadMessage,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
 import { File } from "expo-file-system";
@@ -595,7 +594,6 @@ export function useCommentActs(
   const [editing, setEditingState] = useState<CommentEditing | undefined>(undefined);
   const [editAsk, setEditAsk] = useState(0);
   const [deleting, setDeleting] = useState<CommentDeleting | undefined>(undefined);
-  const notices = useFailureNotices();
   const editingNow = useRef(editing);
 
   const setEditing = useCallback((next: CommentEditing | undefined) => {
@@ -627,7 +625,7 @@ export function useCommentActs(
             if (editingNow.current === undefined) {
               setEditing({ entryId, was, words: kept, files, note });
             } else if (!noticed) {
-              notices.say({ kind: NOTICE_KIND.REFUSED, words: note });
+              alertFailure({ message: note });
             }
           },
           went: BUZZ.SUCCESS,
@@ -680,18 +678,7 @@ export function useCommentActs(
       confirmDelete,
       dismissDelete: () => setDeleting(undefined),
     };
-  }, [
-    acts,
-    write,
-    notices,
-    taskId,
-    threadId,
-    editing,
-    setEditing,
-    editAsk,
-    deleting,
-    onThreadGone,
-  ]);
+  }, [acts, write, taskId, threadId, editing, setEditing, editAsk, deleting, onThreadGone]);
 }
 
 export function threadsOnBlocks(

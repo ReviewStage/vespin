@@ -26,7 +26,6 @@ import {
   NO_TASK_SECTIONS,
   newSectionWrites,
   placeWrites,
-  SECTION_DELETED,
   SECTION_WRITE_FAILED_NOTE,
   sectionOfTask,
   sectionOrder,
@@ -103,11 +102,9 @@ import {
   type Buzz,
   heldValue,
   type MenuPhotoFile,
-  NOTICE_KIND,
   QUIET_ROW_QUESTION,
   type RowAsker,
   type RowQuestion,
-  useFailureNotices,
   useHeldValue,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -120,6 +117,7 @@ import { useLiveFollow } from "../host/live-follow.js";
 import { useInboxWaiting } from "../inbox/inbox-groups.js";
 import { type ListedMember, useListedMembers, useMemberPictures } from "../member-pictures.js";
 import { useMenuPhotos, useMenuRepositoryPictures } from "../menu-photos.js";
+import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 import {
   sendRepositoryPin,
@@ -353,7 +351,6 @@ export interface TaskPlacing {
 export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
 
   const { data: readSections = NO_TASK_SECTIONS } = useQuery({
     ...appStateQuery,
@@ -441,15 +438,8 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     const deleteSection = (section: TaskSection) => {
       const before = current.current;
 
-      const withdraw = notices.say({
-        kind: NOTICE_KIND.DONE,
-        words: SECTION_DELETED,
-        undo: () => {
-          void sendSections(
-            undeleteWrites(before, current.current, section, Date.now()),
-            section.id,
-          );
-        },
+      const withdraw = registerShakeUndo("Delete Section", () => {
+        void sendSections(undeleteWrites(before, current.current, section, Date.now()), section.id);
       });
 
       void sendSections(
@@ -507,7 +497,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
       pinnedRepositories,
       pinRepository,
     };
-  }, [acts, write, notices, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
+  }, [acts, write, state, workspaceId, listed, repositoryPictureOf, pinnedRepositories]);
 }
 
 export interface TasksListing {

@@ -729,11 +729,7 @@ export function useInboxActs(): {
           retry: () => pending.length > 0,
           done: () => {
             if (taken.length === 0) return;
-            settled(
-              taken,
-              SETTLE.ACKNOWLEDGE,
-              changed === 0 ? undefined : acknowledgedNote(taken.length, changed),
-            );
+            settled(taken, SETTLE.ACKNOWLEDGE);
           },
         },
       );
@@ -922,13 +918,7 @@ export function useInboxActs(): {
               const undoable = taken.filter(({ item }) => !item.needsReply);
 
               if (undoable.length === 0) return;
-              settled(
-                undoable,
-                SETTLE.RESOLVE,
-                taken.length === keyed.length
-                  ? SETTLE.RESOLVE.words(taken.map(({ item }) => item))
-                  : closedNote(taken.length, keyed.length - taken.length),
-              );
+              settled(undoable, SETTLE.RESOLVE);
             },
           },
         );

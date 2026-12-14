@@ -213,15 +213,10 @@ export { EditHistorySheet } from "./edit-history-sheet.js";
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
-  FailureNoticeBars,
-  FailureNoticeColumn,
-  FailureNoticeLayer,
-  FailureNoticeProvider,
-  type FailureNotices,
-  useFailureNotices,
-} from "./failure-notice.js";
-
-export { NOTICE_KIND, type NoticeAsk, type NoticeKind } from "./failure-notice-model.js";
+  createOfflineAlertGate,
+  failureAlertWords,
+  type OfflineAlertGate,
+} from "./failure-alert-model.js";
 
 export {
   FEED_NOTICE_TONE,
@@ -650,6 +645,12 @@ export {
 export { SetupCard, type SetupCardAct, type SetupCardMark } from "./setup-card.js";
 
 export {
+  createShakeUndoRegistry,
+  type ShakeUndoBridge,
+  type ShakeUndoRegistry,
+} from "./shake-undo-model.js";
+
+export {
   type BarAction,
   type BarFootItem,
   type BarMenu,
@@ -707,11 +708,13 @@ export {
 } from "./swipe-card.js";
 
 export {
+  alertFailure,
   askForName,
   askForWords,
   askToChoose,
   type ChoiceAct,
   type ChoiceAsk,
+  type FailureAlert,
   type NameAsk,
   shareWords,
   WORDS_KIND,

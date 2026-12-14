@@ -382,6 +382,7 @@ const SHARE_EXTENSION: AppExtension = {
       "swipe-card",
       "app-returns",
       "file-protection",
+      "shake-undo",
       "expo-video",
     ],
     COMMUNITY_MODULES: ["react-native-safe-area-context", "react-native-worklets"],

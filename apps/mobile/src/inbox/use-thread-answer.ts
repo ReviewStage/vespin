@@ -63,11 +63,9 @@ import {
 } from "@repo/features/inbox-wire";
 import {
   ACKNOWLEDGE_UNTAKEN,
-  acknowledgedWords,
   NOT_ACKNOWLEDGED,
   NOT_RESOLVED,
   RESOLVE_UNTAKEN,
-  resolvedWords,
   TOOK_BACK,
   type TookBack,
   untakenSaid,
@@ -87,15 +85,7 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
 import type { PlacedInboxRow } from "@repo/host/inbox-rows";
-import {
-  BUZZ,
-  buzz,
-  type HeldValue,
-  heldValue,
-  NOTICE_KIND,
-  useFailureNotices,
-  useHeldValue,
-} from "@repo/ui-native";
+import { BUZZ, buzz, type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
@@ -105,6 +95,7 @@ import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
+import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useWrite } from "../use-write.js";
 import {
   dropUndelivered,
@@ -145,8 +136,8 @@ export function refusedWords(failure: AgentCallFailure): string {
 }
 
 export const SETTLE = {
-  RESOLVE: { words: resolvedWords, untaken: RESOLVE_UNTAKEN },
-  ACKNOWLEDGE: { words: acknowledgedWords, untaken: ACKNOWLEDGE_UNTAKEN },
+  RESOLVE: { actionName: "Resolve", untaken: RESOLVE_UNTAKEN },
+  ACKNOWLEDGE: { actionName: "Got it", untaken: ACKNOWLEDGE_UNTAKEN },
 } as const;
 
 export type Settle = (typeof SETTLE)[keyof typeof SETTLE];
@@ -624,17 +615,12 @@ function tookBack(
   return "failure" in answer ? TOOK_BACK.UNREACHED : answer.outcome;
 }
 
-export function useSettleUndo(): (
-  threads: readonly SettledThread[],
-  settle: Settle,
-  words?: string,
-) => () => void {
-  const notices = useFailureNotices();
+export function useSettleUndo(): (threads: readonly SettledThread[], settle: Settle) => () => void {
   const acts = useHostActs();
   const write = useWrite();
 
   return useCallback(
-    (threads, settle, words) => {
+    (threads, settle) => {
       const takeBack = () => {
         for (const { item } of threads) letGoCloses(item.id);
         let unreached = threads;
@@ -663,13 +649,9 @@ export function useSettleUndo(): (
         );
       };
 
-      return notices.say({
-        kind: NOTICE_KIND.DONE,
-        words: words ?? settle.words(threads.map(({ item }) => item)),
-        undo: takeBack,
-      });
+      return registerShakeUndo(settle.actionName, takeBack);
     },
-    [notices, acts, write],
+    [acts, write],
   );
 }
 
