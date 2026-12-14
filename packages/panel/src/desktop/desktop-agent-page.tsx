@@ -87,6 +87,7 @@ import {
 import { useManagerNeedsYouCount } from "../tasks/manager-inbox-count.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
 import { useMessageAsked } from "../tasks/message-links.js";
+import { ChosenPageAsk } from "../tasks/page-ask-dock.js";
 import { ManagerGlyph } from "../tasks/tab-look.js";
 import { COLUMN, pressTab, TAB_PRESS, type TabPressed } from "../tasks/tab-press.js";
 import { PULL_REQUEST_VIEW, SIDE_PANEL_WIDTH } from "../tasks/task-tab-model.js";
@@ -925,25 +926,36 @@ function OwnAgentPage({
               )}
             </Fill>
             {drawing.panel === undefined ? null : (
-              <SidePanel
-                {...drawing}
-                panel={drawing.panel}
-                unread={NO_UNREAD}
-                holder={SIDE_PANEL_HOLDER.INBOX}
-                taskId=""
-                workspaceId={workspaceId}
-                repository={repository}
-                pages={pagePlace}
-                agents={agents}
-                openAgents={NO_OPEN_AGENTS}
-                shownAgent={undefined}
-                views={views}
-                shown={tasks.shown}
-                focused={sideFocused}
-                onOpenTarget={openTarget}
-                phone={away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }}
-                thread={thread}
-              />
+              <ChosenPageAsk
+                thread={
+                  besideThread === undefined
+                    ? undefined
+                    : { managerId: agent.id, root: besideThread }
+                }
+                readerId={tasks.me}
+              >
+                <SidePanel
+                  {...drawing}
+                  panel={drawing.panel}
+                  unread={NO_UNREAD}
+                  holder={SIDE_PANEL_HOLDER.INBOX}
+                  taskId=""
+                  workspaceId={workspaceId}
+                  repository={repository}
+                  pages={pagePlace}
+                  agents={agents}
+                  openAgents={NO_OPEN_AGENTS}
+                  shownAgent={undefined}
+                  views={views}
+                  shown={tasks.shown}
+                  focused={sideFocused}
+                  onOpenTarget={openTarget}
+                  phone={
+                    away === undefined ? undefined : { back: label, onBack: sidePanel.onToggle }
+                  }
+                  thread={thread}
+                />
+              </ChosenPageAsk>
             )}
           </div>
         </OpenAddressesHere>

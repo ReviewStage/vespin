@@ -1089,7 +1089,8 @@ body,
   container: side-panel find-scope / inline-size;
 }
 
-.inbox-feed-cards .agent-composer {
+.inbox-feed-cards .agent-composer,
+.page-ask-tray .agent-composer {
   padding-inline: 0;
 }
 .desktop-agent .agent-computer-float,

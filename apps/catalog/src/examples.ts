@@ -53,6 +53,7 @@ import { DEVICE_CODE_STEPS_EXAMPLE } from "./examples/device-code-steps";
 import { DIALOG_ACTIONS_EXAMPLE } from "./examples/dialog-actions";
 import { DIALOGS_EXAMPLE } from "./examples/dialogs";
 import { DISCLOSURES_EXAMPLE } from "./examples/disclosures";
+import { DOCKED_TRAYS_EXAMPLE } from "./examples/docked-trays";
 import { DOCUMENT_OUTLINE_EXAMPLE } from "./examples/document-outline";
 import { DRAFT_CARDS_EXAMPLE } from "./examples/draft-cards";
 import { DRAWER_SWIPES_EXAMPLE } from "./examples/drawer-swipes";
@@ -251,6 +252,7 @@ export const EXAMPLES: readonly Example[] = [
   DIALOGS_EXAMPLE,
   DIALOG_ACTIONS_EXAMPLE,
   DISCLOSURES_EXAMPLE,
+  DOCKED_TRAYS_EXAMPLE,
   DOCUMENT_OUTLINE_EXAMPLE,
   DRAFT_CARDS_EXAMPLE,
   DRAWER_SWIPES_EXAMPLE,

@@ -1,0 +1,6 @@
+@layer components {
+  .ui-docked-tray {
+    max-height: min(60%, calc(var(--ui-space-96) * 5));
+    background: var(--ui-color-ground);
+  }
+}
