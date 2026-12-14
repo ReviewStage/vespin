@@ -9,6 +9,10 @@ on:
       - "packages/**"
       - "patches/**"
       - "pnpm-lock.yaml"
+      - "package.json"
+      - ".nvmrc"
+      - "scripts/bootstrap.sh"
+      - ".github/actions/setup/**"
       - ".github/workflows/ios-ota.yml"
   workflow_dispatch:
 
@@ -85,4 +89,12 @@ jobs:
           IOS_OTA_SIGNING_PRIVATE_KEY: ${{ secrets.IOS_OTA_SIGNING_PRIVATE_KEY }}
           OTA_CHANNEL: testflight
           OTA_RUNTIME_VERSION: ${{ steps.runtime.outputs.runtime_version }}
-        run: pnpm ota:publish dist "$RUNNER_TEMP/expo-config.json"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          published_paths='^(apps/mobile/|packages/|patches/|pnpm-lock\.yaml$|package\.json$|\.nvmrc$|scripts/bootstrap\.sh$|\.github/actions/setup/|\.github/workflows/ios-ota\.yml$)'
+          newer=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" | jq --arg paths "$published_paths" '[(.files // [])[].filename | select(test($paths))] | length')
+          if [[ "$newer" != "0" ]]; then
+            echo "::notice::a newer commit on main changes what this update publishes, so its own run publishes instead of $GITHUB_SHA"
+            exit 0
+          fi
+          pnpm ota:publish dist "$RUNNER_TEMP/expo-config.json"
