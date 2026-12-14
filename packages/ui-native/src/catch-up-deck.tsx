@@ -11,6 +11,7 @@ import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { HostedViews } from "./hosted-views.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
+import { useNoticeDock } from "./notice-floor.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { useColors } from "./tokens/colors.js";
 import { PRESS_SIZE, ROW_INSET, SPACE } from "./tokens/space.js";
@@ -204,6 +205,8 @@ export function CatchUpDeck({
   const restingBottom = bottomInset + footHeight + SPACE.S3;
   const deckTop = restingTop + (raisedTop - restingTop) * progress;
   const deckBottom = overlap > 0 ? Math.max(restingBottom, overlap + SPACE.S2) : restingBottom;
+
+  useNoticeDock(overlap > 0 ? overlap : bottomInset + footHeight);
 
   const onFootLayout = (event: LayoutChangeEvent) => {
     const { height } = event.nativeEvent.layout;

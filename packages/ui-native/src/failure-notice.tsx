@@ -194,7 +194,7 @@ function NoticeBody({
                 modifiers={[
                   font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
                   foregroundStyle(colors.ACCENT_TEXT),
-                  frame({ minHeight: PRESS_SIZE }),
+                  frame({ minWidth: PRESS_SIZE, minHeight: PRESS_SIZE }),
                   SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
                 ]}
               >
