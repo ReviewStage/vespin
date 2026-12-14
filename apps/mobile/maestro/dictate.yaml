@@ -58,6 +58,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Run the invite tests again. Run the invite tests again."
     timeout: 15000
+- assertVisible: "Send a follow-up"
 - waitForAnimationToEnd:
     timeout: 5000
 - takeScreenshot: dictate-sent

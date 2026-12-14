@@ -827,10 +827,15 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
     if (held !== undefined) shown.current = held;
   }, [held]);
 
+  const dictating = props.dictation !== undefined && props.dictation.phase !== DICTATION_PHASE.IDLE;
+  const focusedAsk = useRef(0);
   useEffect(() => {
-    if (focusAsk === undefined || focusAsk === 0) return;
-    door.current?.focus();
-  }, [focusAsk, door]);
+    if (focusAsk === undefined || focusAsk === 0 || focusAsk === focusedAsk.current) return;
+
+    if (door.current === null) return;
+    focusedAsk.current = focusAsk;
+    door.current.focus();
+  }, [focusAsk, door, dictating]);
 
   const type = (next: string) => {
     const pasted = onLongPaste === undefined ? undefined : longPasteIn(shown.current, next);

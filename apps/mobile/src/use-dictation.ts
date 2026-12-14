@@ -89,6 +89,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     held.current = words;
   }, [words]);
   const recording = useRef(0);
+  const activeRecording = useRef<number | null>(null);
   const standing = useRef(true);
   const busy = useRef(false);
   const audioOwner = useRef<number | undefined>(undefined);
@@ -105,6 +106,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   useEffect(
     () => () => {
       standing.current = false;
+      activeRecording.current = null;
       recording.current += 1;
       const owner = audioOwner.current;
       audioOwner.current = undefined;
@@ -131,7 +133,14 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       () => () => {
         unfocused.current += 1;
 
-        if (recorder.isRecording) cancelRef.current();
+        if (recorder.isRecording) {
+          cancelRef.current();
+        } else if (busy.current) {
+          activeRecording.current = null;
+          busy.current = false;
+          setPhase(DICTATION_PHASE.IDLE);
+          setStartedAt(undefined);
+        }
       },
       [recorder],
     ),
@@ -148,8 +157,11 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   };
 
   const finish = async (which: number, began: number, sendAfter?: ComposerSendLater) => {
-    if (recording.current !== which) return;
+    if (activeRecording.current !== which) return;
+    activeRecording.current = null;
     recording.current += 1;
+    const focus = unfocused.current;
+    const draft = held.current;
     setPhase(sendAfter === undefined ? DICTATION_PHASE.TRANSCRIBING : DICTATION_PHASE.SENDING);
 
     try {
@@ -198,14 +210,29 @@ export function useDictation(words: string, onWords: (words: string) => void): D
         return;
       }
 
-      const combined = combinedDictationWords(held.current, heard);
-
-      if (sendAfter !== undefined) {
-        const sent = await sendAfter(combined);
+      if (!standing.current || unfocused.current !== focus) {
         busy.current = false;
 
-        if (!standing.current) return;
-        onWords(sent ? "" : combined);
+        return;
+      }
+
+      const combined = combinedDictationWords(draft, heard);
+
+      if (sendAfter !== undefined) {
+        onWords("");
+        let sent = false;
+
+        try {
+          sent = await sendAfter(combined);
+        } catch (cause) {
+          logged("Failed to send the dictated message")(cause);
+        }
+
+        busy.current = false;
+
+        if (!standing.current || unfocused.current !== focus) return;
+
+        if (!sent) onWords(combined);
         setPhase(DICTATION_PHASE.IDLE);
         setStartedAt(undefined);
 
@@ -215,8 +242,6 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       }
 
       busy.current = false;
-
-      if (!standing.current) return;
       onWords(combined);
       setPhase(DICTATION_PHASE.IDLE);
       setStartedAt(undefined);
@@ -274,6 +299,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
 
     recording.current += 1;
     const which = recording.current;
+    activeRecording.current = which;
     const began = Date.now();
     setStartedAt(began);
     setPhase(DICTATION_PHASE.RECORDING);
@@ -281,6 +307,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   };
 
   const cancel = () => {
+    activeRecording.current = null;
     busy.current = false;
     recording.current += 1;
     setPhase(DICTATION_PHASE.IDLE);
@@ -308,10 +335,14 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       onStart: () => void start(),
       onCancel: cancel,
       onFinish: () => {
-        if (startedAt !== undefined) void finish(recording.current, startedAt);
+        const which = activeRecording.current;
+
+        if (which !== null && startedAt !== undefined) void finish(which, startedAt);
       },
       onSend: (send) => {
-        if (startedAt !== undefined) void finish(recording.current, startedAt, send);
+        const which = activeRecording.current;
+
+        if (which !== null && startedAt !== undefined) void finish(which, startedAt, send);
       },
       readPower,
     },
