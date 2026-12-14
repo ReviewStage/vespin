@@ -22,7 +22,6 @@ import { TASKS_READ } from "@repo/features/tasks-view";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import Constants from "expo-constants";
 import { useIsFocused } from "expo-router";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
@@ -33,6 +32,7 @@ import { appStateQuery } from "./host/app-state-query.js";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
 import { forgetInboxKept, inboxKeptStore, inboxThreadsKept } from "./inbox/inbox-threads-kept.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { type LaunchLongTask, launchLongTasksWithin } from "./launch-load.js";
 import {
   hearLaunchPhases,
@@ -85,7 +85,7 @@ const LAUNCH_STARTED_AT = (() => {
   return since === undefined ? undefined : Date.now() - since;
 })();
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const LAUNCHED_BUILD_KEY = "launchedBuild";
 

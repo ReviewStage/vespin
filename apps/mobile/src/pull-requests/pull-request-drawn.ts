@@ -5,13 +5,13 @@ import {
   type ProductOpenMilliseconds,
   productOpenMilliseconds,
 } from "@repo/features/analytics";
-import Constants from "expo-constants";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "../host/host-provider.js";
+import { INSTALLED_BUILD_NUMBER } from "../installed-build.js";
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 export interface PullRequestPartsDrawn {
   readonly pullRequest: boolean;

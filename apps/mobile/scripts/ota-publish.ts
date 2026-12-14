@@ -1,4 +1,4 @@
-import { createHash, createSign, randomUUID } from "node:crypto";
+import { createHash, createPrivateKey, createSign, randomUUID, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,8 @@ export const OTA_PUBLISH = {
   RETRY_STATUS: 503,
   RETRY_BASE_MS: 2000,
 } as const;
+
+const CERTIFICATE_PATH = join(import.meta.dirname, "..", "certs", "ota-cert.pem");
 
 const CONTENT_TYPES = new Map([
   ["png", "image/png"],
@@ -90,6 +92,7 @@ export interface PublishInputs {
   readonly channel: string;
   readonly runtimeVersion: string;
   readonly privateKey: string;
+  readonly certificate: string;
 }
 
 export function assetHash(bytes: Uint8Array): string {
@@ -201,7 +204,15 @@ async function upload(
   if (!answer.ok) throw new Error(`The upload of ${target.hash} answered ${answer.status}`);
 }
 
+export function keyMatchesCertificate(privateKey: string, certificate: string): boolean {
+  return new X509Certificate(certificate).checkPrivateKey(createPrivateKey(privateKey));
+}
+
 export async function publishUpdate(seams: PublishSeams, inputs: PublishInputs): Promise<void> {
+  if (!keyMatchesCertificate(inputs.privateKey, inputs.certificate)) {
+    throw new Error("The signing key does not match the certificate TestFlight builds embed");
+  }
+
   const byHash = new Map(inputs.update.files.map((file) => [file.asset.hash, file]));
 
   const prepared = Schema.decodeUnknownSync(Schema.fromJsonString(iosUpdatePrepareAnswerSchema))(
@@ -295,6 +306,7 @@ async function main(): Promise<void> {
       channel: requiredEnv("OTA_CHANNEL"),
       runtimeVersion,
       privateKey: requiredEnv("IOS_OTA_SIGNING_PRIVATE_KEY"),
+      certificate: readFileSync(CERTIFICATE_PATH, "utf8"),
     },
   );
 }

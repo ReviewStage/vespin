@@ -9,16 +9,16 @@ import {
   productLoadCount,
   productOpenMilliseconds,
 } from "@repo/features/analytics";
-import Constants from "expo-constants";
 import { type NativeStackNavigationProp, useNavigation } from "expo-router";
 import { useLayoutEffect, useState } from "react";
 import { AppState } from "react-native";
 import type { AgentBodyAtFirst } from "./agents/use-agent.js";
 import { useHostCount } from "./host/host-provider.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { picksBetween } from "./row-picks.js";
 import { lastTouchBetween } from "./taps.js";
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const openedKinds = new Set<ProductSurface>();
 

@@ -23,6 +23,7 @@ const NATIVE_INPUTS = [
   { type: "dir", filePath: "notification-service" },
   { type: "dir", filePath: "share-extension" },
   { type: "dir", filePath: "../../packages/brand/assets" },
+  { type: "dir", filePath: "../../packages/brand/src" },
   { type: "dir", filePath: "../../packages/ui-native/assets" },
   { type: "dir", filePath: "../../patches" },
 ];

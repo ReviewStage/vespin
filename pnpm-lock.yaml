@@ -836,6 +836,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.0.4(effect@4.0.4)(vitest@5.1.2)
+      '@expo/code-signing-certificates':
+        specifier: 0.0.7
+        version: 0.0.7
       '@repo/wire':
         specifier: workspace:*
         version: link:../../packages/wire

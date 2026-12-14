@@ -75,6 +75,7 @@
     "@babel/plugin-transform-parameters": "7.29.7",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
+    "@expo/code-signing-certificates": "0.0.7",
     "@repo/wire": "workspace:*",
     "@types/react": "catalog:mobile",
     "babel-preset-expo": "58.0.24",

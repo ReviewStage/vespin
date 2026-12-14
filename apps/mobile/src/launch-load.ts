@@ -6,12 +6,12 @@ import {
   productLoadMilliseconds,
 } from "@repo/features/analytics";
 import { useQueryClient } from "@tanstack/react-query";
-import Constants from "expo-constants";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { sinceLaunch } from "./launch-phases.js";
 import { launchBeganAway } from "./launch-state.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
@@ -22,7 +22,7 @@ const LAUNCH_ZERO = performance.now() - (sinceLaunch() ?? 0);
 
 const WINDOW_END = LAUNCH_ZERO + LOAD_WINDOW_MS;
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const held = { count: 0, ms: 0 };
 

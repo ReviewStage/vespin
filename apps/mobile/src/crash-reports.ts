@@ -50,6 +50,7 @@ import {
   launchFixtureProfile,
   launchSentryTest,
 } from "./host/launch-arguments.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { LAUNCH_PHASE, launchPhaseMs, launchStartedAt, launchStood } from "./launch-phases.js";
 
 const SentryBuildSchema = Schema.Struct({ dsn: Schema.String, released: Schema.Boolean });
@@ -136,7 +137,7 @@ function releaseOptions(): Pick<NonNullable<Parameters<typeof init>[0]>, "releas
 
   if (updateId !== undefined) return { dist: updateId };
   const version = Constants.expoConfig?.version;
-  const buildNumber = Constants.expoConfig?.ios?.buildNumber;
+  const buildNumber = INSTALLED_BUILD_NUMBER;
   const bundleId = Constants.expoConfig?.ios?.bundleIdentifier;
 
   return version && buildNumber && bundleId
@@ -228,7 +229,7 @@ function traceScreensAfterLaunch(): void {
 }
 
 function startCrashReports(): void {
-  const buildNumber = Constants.expoConfig?.ios?.buildNumber;
+  const buildNumber = INSTALLED_BUILD_NUMBER;
   const updateId = otaUpdateId();
 
   init(sentryOptions(standing, true));

@@ -2,6 +2,12 @@ import { createVerify, generateKeyPairSync } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  convertCertificateToCertificatePEM,
+  convertKeyPairToPEM,
+  generateKeyPair,
+  generateSelfSignedCodeSigningCertificate,
+} from "@expo/code-signing-certificates";
+import {
   IOS_UPDATES,
   IOS_UPDATES_PUBLISHER,
   iosUpdateCommitRequestSchema,
@@ -13,11 +19,24 @@ import { Schema } from "effect";
 import { describe, expect, it, type TestContext } from "vitest";
 import { buildUpdate, expoSignature, type PublishSeams, publishUpdate } from "./ota-publish.js";
 
-const KEYS = generateKeyPairSync("rsa", {
+const FORGE_KEYS = generateKeyPair();
+
+const KEYS = convertKeyPairToPEM(FORGE_KEYS);
+
+const CERTIFICATE = convertCertificateToCertificatePEM(
+  generateSelfSignedCodeSigningCertificate({
+    keyPair: FORGE_KEYS,
+    validityNotBefore: new Date("2026-01-01T00:00:00Z"),
+    validityNotAfter: new Date("2036-01-01T00:00:00Z"),
+    commonName: "Vespin iOS OTA test",
+  }),
+);
+
+const UNRELATED_KEY = generateKeyPairSync("rsa", {
   modulusLength: 2048,
-  publicKeyEncoding: { type: "spki", format: "pem" },
   privateKeyEncoding: { type: "pkcs8", format: "pem" },
-});
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).privateKey;
 
 const BUNDLE = "_expo/static/js/ios/index-abc.hbc";
 
@@ -69,7 +88,9 @@ function signatureVerifies(text: string, header: string): boolean {
 
   if (match?.[1] === undefined) return false;
 
-  return createVerify("RSA-SHA256").update(text, "utf8").verify(KEYS.publicKey, match[1], "base64");
+  return createVerify("RSA-SHA256")
+    .update(text, "utf8")
+    .verify(KEYS.publicKeyPEM, match[1], "base64");
 }
 
 interface FakeService {
@@ -141,7 +162,7 @@ describe("buildUpdate", () => {
 
 describe("expoSignature", () => {
   it("signs the exact text with RSA-SHA256 in Expo's structured-field form", () => {
-    const header = expoSignature(IOS_UPDATES.NO_UPDATE_AVAILABLE_DIRECTIVE, KEYS.privateKey);
+    const header = expoSignature(IOS_UPDATES.NO_UPDATE_AVAILABLE_DIRECTIVE, KEYS.privateKeyPEM);
 
     expect(signatureVerifies(IOS_UPDATES.NO_UPDATE_AVAILABLE_DIRECTIVE, header)).toBe(true);
     expect(signatureVerifies('{"type": "noUpdateAvailable"}', header)).toBe(false);
@@ -171,7 +192,8 @@ describe("publishUpdate", () => {
       update,
       channel: "testflight",
       runtimeVersion: RUNTIME_VERSION,
-      privateKey: KEYS.privateKey,
+      privateKey: KEYS.privateKeyPEM,
+      certificate: CERTIFICATE,
     });
 
     const [prepare, put, commit] = sent;
@@ -209,7 +231,8 @@ describe("publishUpdate", () => {
       update,
       channel: "testflight",
       runtimeVersion: RUNTIME_VERSION,
-      privateKey: KEYS.privateKey,
+      privateKey: KEYS.privateKeyPEM,
+      certificate: CERTIFICATE,
     };
 
     const throttled = service([
@@ -229,5 +252,27 @@ describe("publishUpdate", () => {
     const refused = service([new Response("no", { status: 401 })]);
 
     await expect(publishUpdate(refused.seams, inputs)).rejects.toThrow(/401/u);
+  });
+
+  it("refuses a key the embedded certificate cannot verify before reaching the service", async (t) => {
+    const update = buildUpdate({
+      distDirectory: await exported(t),
+      runtimeVersion: RUNTIME_VERSION,
+      expoClient: {},
+    });
+
+    const { seams, sent } = service([]);
+
+    await expect(
+      publishUpdate(seams, {
+        update,
+        channel: "testflight",
+        runtimeVersion: RUNTIME_VERSION,
+        privateKey: UNRELATED_KEY,
+        certificate: CERTIFICATE,
+      }),
+    ).rejects.toThrow(/does not match the certificate/u);
+
+    expect(sent).toEqual([]);
   });
 });
