@@ -23,6 +23,7 @@ import {
   priorityBannerWords,
   priorityHandled,
   priorityLaid,
+  priorityNoted,
   priorityOpened,
   priorityRecent,
   priorityReprioritized,
@@ -97,6 +98,7 @@ import {
   feedFindRows,
   type HandledFoldPlace,
   HandledFolds,
+  HandledOlderReach,
   HeldCardStates,
   InboxFeedSkeleton,
   itemFindWords,
@@ -162,6 +164,12 @@ function usePriorityState(
   }
 
   if (state === undefined && landed && shown) setState(priorityOpened(rows, now));
+
+  if (state !== undefined) {
+    const noted = priorityNoted(state, rows, now);
+
+    if (noted !== state) setState(noted);
+  }
 
   if (state?.asking !== undefined) {
     const awaited = priorityAwaited(state, rows, now);
@@ -413,6 +421,12 @@ function recentKey(each: PriorityRecentRow<InboxRow>): string {
   return each.row.id;
 }
 
+function openCount(cards: readonly { readonly handled: boolean }[]) {
+  const open = cards.filter((card) => !card.handled).length;
+
+  return open === 0 ? undefined : { value: open };
+}
+
 function PrioritySections({
   laid,
   drawing,
@@ -427,7 +441,7 @@ function PrioritySections({
           <GroupHeader
             look={GROUP_LOOK.SECTION}
             label={PRIORITY_GROUP_WORDS[section.group]}
-            count={{ value: section.cards.length }}
+            count={openCount(section.cards)}
           >
             <Cards
               cards={section.cards}
@@ -472,14 +486,12 @@ function RecentSections({
   rows: readonly PriorityRecentRow<InboxRow>[];
   drawing: Drawing;
 }): React.JSX.Element {
-  const open = rows.filter((each) => !each.handled).length;
-
   return (
     <ReplayUnmask>
       <GroupHeader
         look={GROUP_LOOK.SECTION}
         label={PRIORITY_WORDS.NEEDS_YOU}
-        count={open === 0 ? undefined : { value: open }}
+        count={openCount(rows)}
       >
         {rows.length === 0 ? (
           <GroupSectionBody>
@@ -832,7 +844,16 @@ export function InboxPriority({
           <PrioritySections laid={laid} drawing={drawing} />
         ) : null}
         {order === PRIORITY_LIST.RECENT ? <RecentSections rows={recent} drawing={drawing} /> : null}
-        {order === PRIORITY_LIST.HANDLED ? <HandledList rows={handled} drawing={drawing} /> : null}
+        {order === PRIORITY_LIST.HANDLED ? (
+          <>
+            <HandledList rows={handled} drawing={drawing} />
+            <HandledOlderReach
+              readerId={tasks.me}
+              workspaceId={tasks.workspace?.id}
+              shown={shown}
+            />
+          </>
+        ) : null}
       </>
     );
   })();

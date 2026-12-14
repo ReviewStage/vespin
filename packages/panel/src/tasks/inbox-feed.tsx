@@ -2608,6 +2608,35 @@ function OlderReach({ onNear }: { onNear: (near: boolean) => void }): React.JSX.
   return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
 }
 
+export function HandledOlderReach({
+  readerId,
+  workspaceId,
+  shown,
+}: {
+  readerId: string | undefined;
+  workspaceId: string | undefined;
+  shown: boolean;
+}): React.JSX.Element {
+  const older = useInboxOlderPages(readerId, workspaceId, shown);
+
+  return (
+    <>
+      <OlderReach key={older.landed} onNear={older.onAtEnd} />
+      {older.onRetry === undefined ? null : (
+        <ReplayUnmask>
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+            onRetry={older.onRetry}
+            placement={ERROR_STATE_PLACEMENT.ROWS}
+          >
+            {FEED_WORDS.HANDLED_NOT_READ}
+          </ErrorState>
+        </ReplayUnmask>
+      )}
+    </>
+  );
+}
+
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {
   return <div className="inbox-feed-cards flex min-w-0 flex-col gap-block-gap">{children}</div>;
 }

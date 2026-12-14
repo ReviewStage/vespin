@@ -112,6 +112,7 @@ interface PriorityAsking {
 export interface PriorityState {
   readonly snapshot: PrioritySnapshot;
   readonly asking: PriorityAsking | undefined;
+  readonly askedAt: ReadonlyMap<string, number>;
 }
 
 interface PriorityCard<Row extends PriorityRow> {
@@ -217,8 +218,33 @@ function prioritySnapshot(rows: readonly PriorityRow[], now: number): PrioritySn
   return { rankingId: newest?.rankingId, rankedAt: newest?.rankedAt, placed };
 }
 
+function placedAskedAt(snapshot: PrioritySnapshot): ReadonlyMap<string, number> {
+  return new Map(snapshot.placed.map((each) => [each.itemId, each.at]));
+}
+
 export function priorityOpened(rows: readonly PriorityRow[], now: number): PriorityState {
-  return { snapshot: prioritySnapshot(rows, now), asking: undefined };
+  const snapshot = prioritySnapshot(rows, now);
+
+  return { snapshot, asking: undefined, askedAt: placedAskedAt(snapshot) };
+}
+
+export function priorityNoted(
+  state: PriorityState,
+  rows: readonly PriorityRow[],
+  now: number,
+): PriorityState {
+  let noted: Map<string, number> | undefined;
+
+  for (const row of rows) {
+    if (!asking(row, now)) continue;
+    const at = askedAt(row);
+
+    if (state.askedAt.get(row.id) === at) continue;
+    noted ??= new Map(state.askedAt);
+    noted.set(row.id, at);
+  }
+
+  return noted === undefined ? state : { ...state, askedAt: noted };
 }
 
 export function priorityReprioritized(rows: readonly PriorityRow[], now: number): PriorityState {
@@ -227,6 +253,7 @@ export function priorityReprioritized(rows: readonly PriorityRow[], now: number)
 
   return {
     snapshot,
+    askedAt: placedAskedAt(snapshot),
     asking: unranked
       ? { after: snapshot.rankingId, until: now + PRIORITY_RANK_WAIT_MS }
       : undefined,
@@ -280,6 +307,12 @@ interface CardBuilding<Row extends PriorityRow> {
   readonly rows: Row[];
 }
 
+interface CardSlot<Row extends PriorityRow> {
+  readonly group: PriorityGroup;
+  open: CardBuilding<Row> | undefined;
+  readonly stubs: CardBuilding<Row>[];
+}
+
 function newAsksSince<Row extends PriorityRow>(
   snapshot: PrioritySnapshot,
   rows: readonly Row[],
@@ -326,45 +359,53 @@ export function priorityLaid<Row extends PriorityRow>(
 ): PriorityLaid<Row> {
   const { snapshot } = state;
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const cards: CardBuilding<Row>[] = [];
-  const bundles = new Map<string, CardBuilding<Row>>();
+  const slots: CardSlot<Row>[] = [];
+  const bundles = new Map<string, CardSlot<Row>>();
 
   for (const placed of snapshot.placed) {
     const row = byId.get(placed.itemId);
 
     if (row === undefined || !shownNow(row, now)) continue;
 
+    const bundle = placed.priority?.bundle;
+    const held = bundle === undefined ? undefined : bundles.get(bundle);
+    const slot: CardSlot<Row> = held ?? { group: placed.group, open: undefined, stubs: [] };
+
+    if (held === undefined) {
+      slots.push(slot);
+
+      if (bundle !== undefined) bundles.set(bundle, slot);
+    }
+
     if (row.status !== INBOX_STATUS.OPEN) {
-      cards.push({
+      slot.stubs.push({
         key: row.id,
         handled: true,
-        group: placed.group,
-        priority: placed.priority,
+        group: slot.group,
+        priority: undefined,
         rows: [row],
       });
       continue;
     }
 
-    const bundle = placed.priority?.bundle;
-    const held = bundle === undefined ? undefined : bundles.get(bundle);
-
-    if (held !== undefined) {
-      held.rows.push(row);
+    if (slot.open === undefined) {
+      slot.open = {
+        key: bundle ?? row.id,
+        handled: false,
+        group: slot.group,
+        priority: placed.priority,
+        rows: [row],
+      };
       continue;
     }
 
-    const card: CardBuilding<Row> = {
-      key: bundle ?? row.id,
-      handled: false,
-      group: placed.group,
-      priority: placed.priority,
-      rows: [row],
-    };
-
-    cards.push(card);
-
-    if (bundle !== undefined) bundles.set(bundle, card);
+    slot.open.rows.push(row);
   }
+
+  const cards = slots.flatMap((slot) => [
+    ...(slot.open === undefined ? [] : [slot.open]),
+    ...slot.stubs,
+  ]);
 
   let rank = 0;
 
@@ -403,12 +444,10 @@ export function priorityRecent<Row extends PriorityRow>(
   rows: readonly Row[],
   now: number,
 ): readonly PriorityRecentRow<Row>[] {
-  const placed = new Map(state.snapshot.placed.map((each) => [each.itemId, each.at]));
-
   return rows
     .flatMap((row) => {
       if (asking(row, now)) return [{ row, handled: false, at: askedAt(row) }];
-      const at = placed.get(row.id);
+      const at = state.askedAt.get(row.id);
 
       if (at === undefined || row.status === INBOX_STATUS.OPEN) return [];
 

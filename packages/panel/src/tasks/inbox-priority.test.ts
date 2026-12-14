@@ -249,7 +249,7 @@ test("Priority Inbox falls back to plain Chief of Staff text when no Chief of St
 });
 
 test("an answered Priority card folds where it stood and the Handled tab lists it", async () => {
-  const rankedAt = Date.now() - 11 * 60_000;
+  const rankedAt = 1_800_000_000_000;
   const open = rankedItem(FIRST_RANKING, rankedAt);
   const { page, rerender } = renderPriority({ agents: [CHIEF], opened: [] });
   await rerender(open);

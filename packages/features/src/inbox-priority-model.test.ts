@@ -9,6 +9,7 @@ import {
   priorityBannerWords,
   priorityHandled,
   priorityLaid,
+  priorityNoted,
   priorityOpened,
   priorityRecent,
   priorityReprioritized,
@@ -191,12 +192,17 @@ describe("the Priority order", () => {
 
     expect(
       laid.sections.flatMap((each) =>
-        each.cards.map((card) => ({ key: card.key, handled: card.handled, rank: card.rank })),
+        each.cards.map((card) => ({
+          key: card.key,
+          handled: card.handled,
+          rank: card.rank,
+          reason: card.priority?.reason,
+        })),
       ),
     ).toEqual([
-      { key: uuid("now-a"), handled: false, rank: 1 },
-      { key: uuid("next-a"), handled: true, rank: undefined },
-      { key: uuid("later-a"), handled: false, rank: 2 },
+      { key: uuid("now-a"), handled: false, rank: 1, reason: "Reason 0" },
+      { key: uuid("next-a"), handled: true, rank: undefined, reason: undefined },
+      { key: uuid("later-a"), handled: false, rank: 2, reason: "Reason 3" },
     ]);
     expect(laid.banner).toBeDefined();
     expect(priorityBannerWords(laid.banner ?? { newAsks: 0, reranked: false, ranked: true })).toBe(
@@ -388,6 +394,35 @@ describe("bundles", () => {
     ]);
   });
 
+  it("keeps a bundle's handled stubs beside its open remainder, where the bundle stood", () => {
+    const rows = [
+      bundled("pr-1", ["Merge", "Wait"]),
+      row("solo", { priority: rank({ tier: INBOX_PRIORITY_TIER.NEXT, position: 2 }) }),
+      bundled("pr-3", ["Merge", "Wait"]),
+      bundled("pr-4", ["Merge", "Wait"]),
+    ];
+
+    const settled = rows.map((each) =>
+      each.title === "pr-1" || each.title === "pr-4"
+        ? { ...each, status: INBOX_STATUS.ANSWERED }
+        : each,
+    );
+
+    const [section] = priorityLaid(priorityOpened(rows, NOW), settled, NOW).sections;
+
+    expect(
+      section?.cards.map((card) => ({
+        titles: card.rows.map((each) => each.title),
+        handled: card.handled,
+      })),
+    ).toEqual([
+      { titles: ["pr-3"], handled: false },
+      { titles: ["pr-1"], handled: true },
+      { titles: ["pr-4"], handled: true },
+      { titles: ["solo"], handled: false },
+    ]);
+  });
+
   it("offers no Do all when the bundled asks' options differ", () => {
     const rows = [bundled("pr-1", ["Merge", "Wait"]), bundled("pr-2", ["Approve", "Decline"])];
     const [section] = priorityLaid(priorityOpened(rows, NOW), rows, NOW).sections;
@@ -420,6 +455,37 @@ describe("the Recent order", () => {
       { title: "now-b", handled: false },
       { title: "next-a", handled: false },
       { title: "later-a", handled: false },
+    ]);
+  });
+});
+
+describe("the Recent order's handled stubs", () => {
+  it("keep an ask that arrived after Priority opened, and a follow-up's time, once answered", () => {
+    const opened = [row("older", { at: 10 }), row("followed", { at: 20 })];
+
+    const live = [
+      row("older", { at: 10 }),
+      row("followed", { at: 60, askId: uuid("follow-up") }),
+      row("arrived", { at: 40 }),
+    ];
+
+    const state = priorityNoted(priorityOpened(opened, NOW), live, NOW);
+
+    const settled = [
+      row("older", { at: 10 }),
+      row("followed", { at: 60, askId: uuid("follow-up"), status: INBOX_STATUS.ANSWERED }),
+      row("arrived", { at: 40, status: INBOX_STATUS.ANSWERED }),
+    ];
+
+    expect(
+      priorityRecent(state, settled, NOW).map((each) => ({
+        title: each.row.title,
+        handled: each.handled,
+      })),
+    ).toEqual([
+      { title: "followed", handled: true },
+      { title: "arrived", handled: true },
+      { title: "older", handled: false },
     ]);
   });
 });
