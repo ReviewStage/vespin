@@ -651,9 +651,7 @@ export function useThreadDrawn(
   const agentMark = useChipMarkOf()({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });
 
   const writerManager =
-    agentMark?.kind === CHIP_MARK.MANAGER
-      ? { face: agentMark.face, working: agentMark.working }
-      : undefined;
+    agentMark?.kind === CHIP_MARK.MANAGER ? { face: agentMark.face, working: false } : undefined;
 
   const undelivered = useUndeliveredShown(item);
 
