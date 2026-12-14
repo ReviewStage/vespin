@@ -436,15 +436,31 @@
 
 @media not all and (pointer: coarse) {
   [data-ui-profile="web"][data-ui-density="compact"] {
-    --ui-control-height: 32px;
+    --ui-control-height: 30px;
     --ui-control-inset: var(--ui-space-12);
+    --ui-select-field-width: 200px;
+    --ui-page-inset: var(--ui-space-48);
+    --ui-sidebar-row-height: var(--ui-control-height);
+    --ui-sidebar-text-size: 14px;
+    --ui-sidebar-row-gap: var(--ui-list-gap);
+    --ui-sidebar-places-gap: var(--ui-list-gap);
 
-    --ui-type-body-size: 14px;
+    --ui-type-body-size: 13px;
     --ui-type-body-leading: 20px;
     --ui-type-label-size: 13px;
     --ui-type-label-leading: 18px;
-    --ui-type-title-size: 22px;
-    --ui-type-title-leading: 30px;
+    --ui-type-section-size: 13px;
+    --ui-type-section-leading: 18px;
+    --ui-type-dialog-size: 15px;
+    --ui-type-dialog-leading: 20px;
+    --ui-type-title-size: 26px;
+    --ui-type-title-leading: 34px;
+    --ui-type-reading-size: 15px;
+
+    --ui-settings-row-min-height: 56px;
+    --ui-settings-row-compact-min-height: 32px;
+    --ui-settings-row-list-block: var(--ui-space-8);
+    --ui-settings-row-list-min-height: 40px;
 
     --ui-menu-row-height: 32px;
   }
