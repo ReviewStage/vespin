@@ -1,6 +1,5 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markAwayDevices, markCommandsAwayDevices } from "@repo/database/models/device-store";
-import { MAC_PRESENCE } from "@repo/features/agent-wire";
+import { markCommandsAwayDevices } from "@repo/database/models/device-store";
 import type { SandboxRegistry } from "@repo/sandbox";
 import { Clock, Duration, Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
@@ -59,10 +58,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     keepSandboxesUp: keepRunningSandboxesUp,
     putAwaySandboxes: (now) =>
       Effect.provideService(putAwayIdleSandboxesOfEachProvider(now), HttpClient.HttpClient, http),
-    markAwayHosts: (now, late) =>
-      markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
-        Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
-      ),
     markCommandsAway: (now, late) =>
       markCommandsAwayDevices(now, Duration.toMillis(MACHINE_LISTENER_FRESH)).pipe(
         Effect.flatMap((seen) => lateAway(seen, Duration.toMillis(MACHINE_LISTENER_FRESH), late)),
