@@ -67,7 +67,7 @@ import {
   waitingRunnerFiles,
   withdrawRunnerLine,
 } from "@repo/database/models/runner-line-store";
-import { turnAwaitedByLine } from "@repo/database/models/turn-state";
+import { hasOpenTurn, turnAwaitedByLine } from "@repo/database/models/turn-state";
 import { listWorkspaceVariables } from "@repo/database/models/workspace-environment-store";
 import {
   readInstallScript,
@@ -2936,10 +2936,15 @@ export interface RunnerEnding {
 }
 
 const runnerMayBeAtWork = (agentId: string) =>
-  Effect.map(
-    readNativeRunStanding(agentId),
-    (standing) => Option.isSome(standing) && standing.value.endedAt === null,
-  );
+  Effect.gen(function* () {
+    const standing = yield* readNativeRunStanding(agentId);
+
+    if (Option.isNone(standing)) return false;
+
+    if (standing.value.endedAt === null) return true;
+
+    return yield* hasOpenTurn(standing.value.conversationId);
+  });
 
 interface WarmRunner {
   readonly sessionId: string;
@@ -3090,14 +3095,13 @@ const stoppedHolding = (
       }
     }
 
-    const declined = (heldBy: readonly StopHeldBy[]) =>
-      onHostVm ? stopDeclined(sandboxName, heldBy) : Effect.void;
-
     const place = recordOf(found.value, userId, agentId);
 
     const stopped = yield* Effect.uninterruptibleMask((interruptible) =>
       Effect.gen(function* () {
-        const retired = yield* runnerRetiredIfIdle(userId, agentId, declined);
+        const retired = yield* runnerRetiredIfIdle(userId, agentId, (heldBy) =>
+          stopDeclined(sandboxName, heldBy),
+        );
 
         if (Option.isNone(retired)) return false;
         const bearer = retired.value;

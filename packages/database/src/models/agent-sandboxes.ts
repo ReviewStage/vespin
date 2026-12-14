@@ -3,6 +3,7 @@ import {
   SANDBOX_PROVIDER_KEYS,
   SANDBOX_RECORD_KIND,
   type SandboxProviderKey,
+  TURN_OPEN,
 } from "@repo/wire";
 import {
   and,
@@ -42,7 +43,7 @@ import { agentSessionSandboxTable } from "../schemas/agent-session-sandbox.js";
 import { device } from "../schemas/device.js";
 import { HOST_SANDBOX_STATE, hostSandboxTable } from "../schemas/host-sandbox.js";
 import { sandboxNamespaceRecordTable } from "../schemas/sandbox-namespace-record.js";
-import { conversations } from "../schemas/storage.js";
+import { conversations, turns } from "../schemas/storage.js";
 import { forgetAgentSandboxHolds } from "./agent-sandbox-holds.js";
 import {
   recordSessionInstanceDeleted,
@@ -549,6 +550,17 @@ const findIdle = SqlSchema.findAll({
             or(
               isNull(agentSessionSandboxTable.snapshotAt),
               lt(agentSessionSandboxTable.snapshotAt, agentSandboxTable.usedAt),
+            ),
+            notExists(
+              db
+                .select({ id: turns.id })
+                .from(turns)
+                .where(
+                  and(
+                    eq(turns.conversationId, agentTable.conversationId),
+                    inArray(turns.status, [...TURN_OPEN]),
+                  ),
+                ),
             ),
           ),
         )

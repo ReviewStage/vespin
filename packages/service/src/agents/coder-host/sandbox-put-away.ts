@@ -9,6 +9,7 @@ import {
   type TakingSessionSandbox,
   takingSessionSandboxes,
 } from "@repo/database/models/agent-session-sandboxes";
+import { hasOpenTurn } from "@repo/database/models/turn-state";
 import {
   SANDBOX_CAPABILITY,
   SANDBOX_LEASE_TTL,
@@ -76,10 +77,19 @@ const claimedIn =
     });
 
 const stillIdle = (sandbox: IdleAgentSandbox, usedBy: Date) =>
-  Effect.map(
-    agentSandboxRelease(sandbox.sandboxName),
-    Option.exists((row) => row.usedAt <= usedBy),
-  );
+  Effect.gen(function* () {
+    const row = yield* agentSandboxRelease(sandbox.sandboxName);
+
+    if (Option.isNone(row) || row.value.usedAt > usedBy) return false;
+
+    if (yield* hasOpenTurn(row.value.conversationId)) {
+      yield* Effect.logInfo("an idle sandbox is left up: its agent has a turn open");
+
+      return false;
+    }
+
+    return true;
+  });
 
 const putAwayClaimed = (api: SandboxService, claimed: ClaimedSandbox, bounds: SweepBounds) =>
   Effect.gen(function* () {
