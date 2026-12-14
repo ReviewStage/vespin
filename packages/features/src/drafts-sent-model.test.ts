@@ -1,0 +1,326 @@
+import { describe, expect, it } from "vitest";
+import { COMPOSER_DRAFT_PLACE, type ComposerDraftRow } from "./composer-draft-wire.js";
+import {
+  DRAFTS_SENT_WORDS,
+  draftHasContent,
+  draftPickSummary,
+  draftPlaceTitle,
+  type ListedComposerDraft,
+  mergeWorkspaceDrafts,
+  sentDestination,
+  sentPlaceTitle,
+  sentPreviewText,
+  sortComposerDrafts,
+} from "./drafts-sent-model.js";
+import { INBOX_REPLY } from "./inbox-wire.js";
+import { LINK_DESTINATION } from "./link-grammar.js";
+import { SENT_PLACE, type SentRow } from "./sent-wire.js";
+
+const AGENT_1 = "11111111-1111-4111-8111-111111111111";
+const AGENT_2 = "22222222-2222-4222-8222-222222222222";
+const WORKSPACE_1 = "workspace-1";
+
+function sentRow(overrides: Partial<SentRow> = {}): SentRow {
+  return {
+    id: "sent-1",
+    place: SENT_PLACE.TRANSCRIPT,
+    text: "Ship it",
+    sentAt: 1000,
+    agentId: AGENT_1,
+    agentTitle: "Builder",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: null,
+    threadRoot: null,
+    ...overrides,
+  };
+}
+
+function cloudRow(overrides: Partial<ComposerDraftRow> = {}): ComposerDraftRow {
+  return {
+    id: "draft-1",
+    workspaceId: WORKSPACE_1,
+    placeKey: `agent:${AGENT_1}`,
+    place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1 },
+    text: "Unsent note",
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: null,
+    updatedAt: 1000,
+    ...overrides,
+  };
+}
+
+describe("sentDestination", () => {
+  it("routes transcript messages to the message id on the agent or task", () => {
+    expect(sentDestination(sentRow({ id: "msg-1", taskId: "task-1" }), true)).toEqual({
+      kind: LINK_DESTINATION.MESSAGE,
+      taskId: "task-1",
+      agentId: AGENT_1,
+      messageId: "msg-1",
+    });
+  });
+
+  it("routes chat messages to threadRoot when present, otherwise chatId, otherwise agent", () => {
+    expect(
+      sentDestination(
+        sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: "root-1" }),
+        true,
+      ),
+    ).toEqual({
+      kind: LINK_DESTINATION.MESSAGE,
+      agentId: AGENT_1,
+      messageId: "root-1",
+    });
+
+    expect(
+      sentDestination(
+        sentRow({ place: SENT_PLACE.CHAT, chatId: "chat-1", threadRoot: null }),
+        true,
+      ),
+    ).toEqual({
+      kind: LINK_DESTINATION.MESSAGE,
+      agentId: AGENT_1,
+      messageId: "chat-1",
+    });
+
+    expect(
+      sentDestination(sentRow({ place: SENT_PLACE.CHAT, chatId: null, threadRoot: null }), true),
+    ).toEqual({
+      kind: LINK_DESTINATION.AGENT,
+      agentId: AGENT_1,
+    });
+  });
+
+  it("routes inbox item replies to threadRoot, manager agent, inbox item, or agent when inbox is off", () => {
+    expect(
+      sentDestination(
+        sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", threadRoot: "root-1" }),
+        true,
+      ),
+    ).toEqual({
+      kind: LINK_DESTINATION.MESSAGE,
+      agentId: AGENT_1,
+      messageId: "root-1",
+    });
+
+    expect(
+      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), true, true),
+    ).toEqual({
+      kind: LINK_DESTINATION.AGENT,
+      agentId: AGENT_1,
+    });
+
+    expect(
+      sentDestination(
+        sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1", taskId: "task-1" }),
+        true,
+        false,
+      ),
+    ).toEqual({
+      kind: LINK_DESTINATION.INBOX_ITEM,
+      taskId: "task-1",
+      itemId: "item-1",
+    });
+
+    expect(
+      sentDestination(sentRow({ place: SENT_PLACE.ITEM, itemId: "item-1" }), false, false),
+    ).toEqual({
+      kind: LINK_DESTINATION.AGENT,
+      agentId: AGENT_1,
+    });
+  });
+});
+
+describe("sentPlaceTitle and sentPreviewText", () => {
+  it("labels item replies by title or Reply, and threaded chats as Thread", () => {
+    expect(sentPlaceTitle(sentRow({ place: SENT_PLACE.ITEM, itemTitle: "Approve deploy" }))).toBe(
+      "Approve deploy",
+    );
+    expect(sentPlaceTitle(sentRow({ place: SENT_PLACE.ITEM, itemTitle: null }))).toBe(
+      DRAFTS_SENT_WORDS.REPLY,
+    );
+    expect(sentPlaceTitle(sentRow({ place: SENT_PLACE.CHAT, threadRoot: "root-1" }))).toBe(
+      DRAFTS_SENT_WORDS.THREAD,
+    );
+    expect(sentPlaceTitle(sentRow({ place: SENT_PLACE.TRANSCRIPT }))).toBeUndefined();
+  });
+
+  it("falls back from text to answers or files for sent preview", () => {
+    expect(sentPreviewText(sentRow({ text: "Hello" }))).toBe("Hello");
+    expect(
+      sentPreviewText(
+        sentRow({
+          text: "   ",
+          answers: {
+            ask: "ask-1",
+            reply: INBOX_REPLY.ANSWERED,
+            choices: ["Yes"],
+            values: [{ label: "Env", value: "prod" }],
+            steps: [0, 1],
+          },
+        }),
+      ),
+    ).toBe("Yes · Env: prod · 2 checked");
+    expect(
+      sentPreviewText(
+        sentRow({
+          text: "",
+          files: [{ name: "shot.png", mediaType: "image/png" }],
+        }),
+      ),
+    ).toBe("shot.png");
+    expect(
+      sentPreviewText(
+        sentRow({
+          text: "",
+          files: [
+            { name: "a.png", mediaType: "image/png" },
+            { name: "b.png", mediaType: "image/png" },
+          ],
+        }),
+      ),
+    ).toBe("2 files");
+  });
+});
+
+describe("draft helpers and mergeWorkspaceDrafts", () => {
+  it("formats pick summaries and titles", () => {
+    expect(
+      draftPickSummary({
+        choices: ["Ship now"],
+        values: [
+          { label: "Target", value: "main" },
+          { label: "Empty", value: "   " },
+        ],
+        steps: [0],
+        press: INBOX_REPLY.ANSWERED,
+      }),
+    ).toEqual(["Ship now", "Target: main", "1 checked"]);
+
+    expect(
+      draftPlaceTitle(
+        { kind: COMPOSER_DRAFT_PLACE.INBOX, taskId: null, agentId: AGENT_1, itemId: "item-1" },
+        "Pick region",
+      ),
+    ).toBe("Pick region");
+
+    expect(
+      draftPlaceTitle({
+        kind: COMPOSER_DRAFT_PLACE.AGENT,
+        taskId: null,
+        agentId: AGENT_1,
+        thread: "root-1",
+      }),
+    ).toBe(DRAFTS_SENT_WORDS.THREAD);
+  });
+
+  it("merges cloud and local drafts, filters by workspace/agent/inbox, honors clears, and sorts newest first", () => {
+    const local: readonly ListedComposerDraft[] = [
+      {
+        placeKey: `agent:${AGENT_1}`,
+        place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_1 },
+        text: "Newer local text",
+        attachmentCount: 1,
+        choices: [],
+        values: [],
+        updatedAt: 3000,
+      },
+    ];
+
+    const cloud: readonly ComposerDraftRow[] = [
+      cloudRow({ text: "Stale cloud text", updatedAt: 1000 }),
+      cloudRow({
+        id: "draft-2",
+        placeKey: `inbox:item-1`,
+        place: {
+          kind: COMPOSER_DRAFT_PLACE.INBOX,
+          taskId: null,
+          agentId: AGENT_2,
+          itemId: "item-1",
+        },
+        text: "Inbox reply draft",
+        updatedAt: 2000,
+      }),
+      cloudRow({
+        id: "draft-cleared",
+        placeKey: `agent:${AGENT_2}:thread-1`,
+        place: {
+          kind: COMPOSER_DRAFT_PLACE.AGENT,
+          taskId: null,
+          agentId: AGENT_2,
+          thread: "thread-1",
+        },
+        text: "Deleted locally",
+        updatedAt: 1500,
+      }),
+      cloudRow({
+        id: "draft-other-ws",
+        workspaceId: "workspace-other",
+        placeKey: `agent:${AGENT_2}`,
+        place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: null, agentId: AGENT_2 },
+        text: "Other workspace",
+        updatedAt: 5000,
+      }),
+    ];
+
+    const merged = mergeWorkspaceDrafts({
+      workspaceId: WORKSPACE_1,
+      cloud,
+      local,
+      clearedLocal: new Map([[`agent:${AGENT_2}:thread-1`, 2500]]),
+      agentIds: new Set([AGENT_1, AGENT_2]),
+      inboxOn: true,
+    });
+
+    expect(merged.map((d) => [d.placeKey, d.text, d.attachmentCount])).toEqual([
+      [`agent:${AGENT_1}`, "Newer local text", 1],
+      ["inbox:item-1", "Inbox reply draft", 0],
+    ]);
+
+    const withoutInbox = mergeWorkspaceDrafts({
+      workspaceId: WORKSPACE_1,
+      cloud,
+      local,
+      agentIds: new Set([AGENT_1, AGENT_2]),
+      inboxOn: false,
+    });
+
+    expect(withoutInbox.map((d) => d.placeKey)).toEqual([
+      `agent:${AGENT_1}`,
+      `agent:${AGENT_2}:thread-1`,
+    ]);
+  });
+
+  it("checks draft content and sorts stably by updatedAt descending", () => {
+    expect(
+      draftHasContent({
+        text: "  ",
+        attachmentCount: 0,
+        choices: [],
+        values: [],
+      }),
+    ).toBe(false);
+
+    expect(
+      draftHasContent({
+        text: "",
+        attachmentCount: 1,
+        choices: [],
+        values: [],
+      }),
+    ).toBe(true);
+
+    expect(
+      sortComposerDrafts([
+        { placeKey: "b", updatedAt: 100 },
+        { placeKey: "a", updatedAt: 100 },
+        { placeKey: "c", updatedAt: 200 },
+      ]).map((d) => d.placeKey),
+    ).toEqual(["c", "a", "b"]);
+  });
+});

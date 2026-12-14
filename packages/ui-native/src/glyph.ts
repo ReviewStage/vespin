@@ -72,6 +72,7 @@ const system = (name: SfSymbol): Glyph => name as Glyph;
 export const GLYPH = {
   ACTIVITY: lucide(LUCIDE_SYMBOL.BELL),
   INBOX: lucide(LUCIDE_SYMBOL.INBOX),
+  DRAFTS_AND_SENT: lucide(LUCIDE_SYMBOL.SEND),
   DMS: lucide(LUCIDE_SYMBOL.MESSAGES_SQUARE),
   TASK: lucide(LUCIDE_SYMBOL.LIST_TODO),
   SEARCH: system("magnifyingglass"),

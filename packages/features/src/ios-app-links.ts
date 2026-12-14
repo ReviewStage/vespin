@@ -83,6 +83,7 @@ const IOS_ROUTE = {
   WORKER: "worker",
   AUTOMATION: "/automations",
   AUTOMATION_RUNS: "runs",
+  DRAFTS: "/drafts",
 } as const;
 
 type IosRoutedPlace = Extract<
@@ -212,11 +213,21 @@ export function iosCatchUpRoute(itemId?: string): string {
     : `${IOS_ROUTE.CATCH_UP}?${new URLSearchParams({ [IOS_CATCH_UP_ITEM_PARAM]: itemId })}`;
 }
 
+export const IOS_DRAFTS_ROUTE = IOS_ROUTE.DRAFTS;
+
 export function iosAgentRoute(agentId: string): string {
   return `${IOS_ROUTE.AGENTS}/${encodeURIComponent(agentId)}`;
 }
 
 const IOS_AGENT_MESSAGE_PARAM = "message";
+
+export function iosChatThreadRoute(agentId: string, root: string, messageId?: string): string {
+  const base = `${iosAgentRoute(agentId)}/${IOS_ROUTE.CHAT_THREAD}/${encodeURIComponent(root)}`;
+
+  return messageId === undefined
+    ? base
+    : `${base}?${new URLSearchParams({ [IOS_AGENT_MESSAGE_PARAM]: messageId })}`;
+}
 
 function iosAgentMessageRoute(agentId: string, messageId: string): string {
   const query = new URLSearchParams({ [IOS_AGENT_MESSAGE_PARAM]: messageId });

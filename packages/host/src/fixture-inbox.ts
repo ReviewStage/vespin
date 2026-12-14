@@ -61,6 +61,8 @@ import {
   type AutomationSummary,
   GITHUB_TRIGGER_EVENT,
 } from "@repo/features/automation-wire";
+import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
+import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
 import {
   DESCRIPTION_COMMENT_ACTION,
@@ -175,6 +177,7 @@ import { PULL_REQUEST_WRITE_OUTCOME } from "@repo/features/pull-request-write-wi
 import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
+import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
 import { TASK_SECTION_GLYPH, TASK_SECTION_ICON_KIND } from "@repo/features/task-section-wire";
 import {
   DESCRIPTION_ACTOR,
@@ -4410,6 +4413,76 @@ export function inboxAppState(
     : laid;
 }
 
+const FIXTURE_COMPOSER_DRAFTS: readonly ComposerDraftLiveRow[] = [
+  {
+    id: `agent:${AGENT.DOCS_MANAGER}`,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    placeKey: `agent:${AGENT.DOCS_MANAGER}`,
+    place: {
+      kind: COMPOSER_DRAFT_PLACE.AGENT,
+      taskId: null,
+      agentId: AGENT.DOCS_MANAGER,
+    },
+    text: "Update the onboarding guide with the new workspace invite flow before Friday.",
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: null,
+    updatedAt: LANDED - 5 * MINUTE,
+  },
+  {
+    id: `agent:${AGENT.TRIAGE_MANAGER}`,
+    workspaceId: FIXTURE_IDS.WORKSPACE,
+    placeKey: `agent:${AGENT.TRIAGE_MANAGER}`,
+    place: {
+      kind: COMPOSER_DRAFT_PLACE.AGENT,
+      taskId: null,
+      agentId: AGENT.TRIAGE_MANAGER,
+    },
+    text: "Group the iOS crash reports by build number and flag any regressions.",
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: null,
+    updatedAt: LANDED - 18 * MINUTE,
+  },
+];
+
+let composerDraftRows: readonly ComposerDraftLiveRow[] = FIXTURE_COMPOSER_DRAFTS;
+
+const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a01",
+    place: SENT_PLACE.TRANSCRIPT,
+    text: "Run the rounding test a hundred times with the seed printed, then tell me which seeds fail.",
+    sentAt: LANDED - 4 * MINUTE,
+    agentId: AGENT.ROUNDING,
+    agentTitle: "Fix ledger rounding",
+    taskId: TASK.ROUNDING,
+    taskName: "Fix ledger rounding",
+    itemId: null,
+    itemTitle: null,
+    chatId: null,
+    threadRoot: null,
+  },
+  {
+    id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a02",
+    place: SENT_PLACE.CHAT,
+    text: "Which pull request is it?",
+    sentAt: LANDED - 22 * MINUTE,
+    agentId: AGENT.MANAGER,
+    agentTitle: "Release Manager",
+    taskId: null,
+    taskName: null,
+    itemId: null,
+    itemTitle: null,
+    chatId: MANAGER_DUE_REPLY,
+    threadRoot: MANAGER_THREAD_ROOT,
+  },
+];
+
 function stagedInboxAppState(
   state: AppStateSnapshot,
   workspaceIds: readonly string[],
@@ -4468,7 +4541,7 @@ function stagedInboxAppState(
     [LIVE_READ.LATER]: { ...state[LIVE_READ.LATER], [ADA.userId]: { rows: laterRows } },
     [LIVE_READ.COMPOSER_DRAFTS]: {
       ...state[LIVE_READ.COMPOSER_DRAFTS],
-      [ADA.userId]: { rows: [] },
+      [ADA.userId]: { rows: composerDraftRows },
     },
     [LIVE_READ.MANAGER_CHAT_PINS]: {
       ...state[LIVE_READ.MANAGER_CHAT_PINS],
@@ -5757,6 +5830,9 @@ const ANSWERS: StagedAnswers = {
 
     return { id };
   },
+  [ACT_KIND.SENT_LIST]: ({ workspaceId }) => ({
+    messages: workspaceId === FIXTURE_IDS.WORKSPACE ? FIXTURE_SENT_MESSAGES : [],
+  }),
   [ACT_KIND.COMPOSER_DRAFT_PUT]: ({
     workspaceId,
     placeKey,
@@ -5768,8 +5844,8 @@ const ANSWERS: StagedAnswers = {
     press,
     revision,
     updatedAt,
-  }) => ({
-    draft: {
+  }) => {
+    const draft: ComposerDraftLiveRow = {
       id: placeKey,
       workspaceId,
       placeKey,
@@ -5781,9 +5857,24 @@ const ANSWERS: StagedAnswers = {
       press: press ?? null,
       revision: revision ?? null,
       updatedAt,
-    },
-  }),
-  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => ({ workspaceId, placeKey }),
+    };
+
+    composerDraftRows = [
+      ...composerDraftRows.filter(
+        (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
+      ),
+      draft,
+    ];
+
+    return { draft };
+  },
+  [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
+    composerDraftRows = composerDraftRows.filter(
+      (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
+    );
+
+    return { workspaceId, placeKey };
+  },
   [ACT_KIND.AGENTS_DONE_THREAD]: ({ thread, done }) => ({ thread, doneThrough: done ? 0 : null }),
   [ACT_KIND.AGENTS_INBOX_REMIND]: ({ itemId }) => {
     const held = stagedItem(itemId);

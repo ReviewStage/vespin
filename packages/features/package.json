@@ -200,6 +200,7 @@
     "./desktop-session-wire": "./src/desktop-session-wire.js",
     "./dictation-wire": "./src/dictation-wire.js",
     "./draft-text": "./src/draft-text.js",
+    "./drafts-sent-model": "./src/drafts-sent-model.js",
     "./github-connection-wire": "./src/github-connection-wire.js",
     "./github-autolinks": "./src/github-autolinks.js",
     "./github-held-elsewhere": "./src/github-held-elsewhere.js",
