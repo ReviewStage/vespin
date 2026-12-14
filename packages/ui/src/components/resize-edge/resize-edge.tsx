@@ -38,6 +38,7 @@ export interface ResizeEdgeOptions {
   reserve: (container: HTMLElement) => number;
   label: string;
   onResize: (width: number) => void;
+  onReset?: (() => void) | undefined;
   onToggleCollapsed?: (() => void) | undefined;
   onToggleExpanded?: (() => void) | undefined;
 }
@@ -133,8 +134,6 @@ function keyedWidth(
 
   if (key === "End") return max;
 
-  if (key === "Enter") return options.bounds.DEFAULT;
-
   return undefined;
 }
 
@@ -193,6 +192,11 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
     };
   };
 
+  const reset = () => {
+    if (options.onReset === undefined) onResize(bounds.DEFAULT);
+    else options.onReset();
+  };
+
   return {
     kept: width,
     greatest: bounds.MAX,
@@ -208,8 +212,15 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
       event.currentTarget.setPointerCapture(event.pointerId);
       begin(event, roomFor(event.currentTarget, options));
     },
-    onDoubleClick: () => onResize(bounds.DEFAULT),
+    onDoubleClick: reset,
     onKeyDown: (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        reset();
+
+        return;
+      }
+
       const max = roomFor(event.currentTarget, options);
       const asked = keyedWidth(event.key, Math.min(width, max), max, options);
 

@@ -25,3 +25,10 @@ export const SIDE_PANEL_WIDTH = {
   MIN: 280,
   DEFAULT: 400,
 } as const;
+
+export const THREAD_PANE_WIDTH = {
+  MIN: SIDE_PANEL_WIDTH.MIN,
+  DEFAULT: 400,
+  DEFAULT_SHARE: 0.4,
+  DEFAULT_MAX: 720,
+} as const;
