@@ -638,6 +638,8 @@ const HOME_COPY_SCRIPT = [
 
 const GITHUB_SETUP_EXIT_MARK = "vespin-github-setup-exit";
 
+const HOME_WRITE_WITH_SETUP_BOUND = Duration.seconds(120);
+
 const HOME_WRITE_SCRIPT = [
   'staging="$1"; root="$2"; mode="$3"; setup="$4"; setup_script="$5"; shift 5',
   'mkdir -p -- "$staging"',
@@ -705,6 +707,7 @@ const agentFilesWritten = (
             file.path,
           ]),
         ],
+        ...(setup === undefined ? undefined : { within: HOME_WRITE_WITH_SETUP_BOUND }),
       });
 
       if (setupSettled(ran)) return yield* githubSetupSettled(ran);
@@ -1231,6 +1234,7 @@ function machineOver(
         provider: agent.sandboxProvider ?? undefined,
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
         ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
+        hostNameFolded: true,
       }).pipe(
         Effect.provideService(Sandbox, api),
         Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),

@@ -634,6 +634,7 @@ export interface AgentSandboxOf {
   readonly provider: SandboxProviderKey | undefined;
   readonly savedAs?: string;
   readonly drive?: { readonly fork: { readonly base: string }; readonly at: string };
+  readonly hostNameFolded?: true;
 }
 
 export interface OpenedAgentSandbox {
@@ -807,6 +808,13 @@ const resumedBeforeImage = (of: AgentSandboxOf) =>
 
     if (sandbox === undefined) return undefined;
 
+    if (of.hostNameFolded !== true) {
+      yield* hostNameResolved(api, sandbox).pipe(
+        launchStepTimed(LAUNCH_STEP.HOST_NAME),
+        Effect.annotateLogs(stepAnnotations),
+      );
+    }
+
     return { sandbox, created: false, replaced: undefined } satisfies OpenedAgentSandbox;
   });
 
@@ -870,15 +878,15 @@ const createdFrom = (
       ),
     );
 
-    const onBox = (
+    const onBox = Effect.andThen(
+      of.hostNameFolded === true && opened.drive === undefined
+        ? Effect.void
+        : hostNameResolved(api, opened.sandbox).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME)),
       opened.drive === undefined
         ? Effect.void
-        : Effect.andThen(
-            hostNameResolved(api, opened.sandbox).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME)),
-            driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
-              launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
-            ),
-          )
+        : driveMovedToDisk(api, opened.sandbox, opened.drive).pipe(
+            launchStepTimed(LAUNCH_STEP.DRIVE_TO_DISK),
+          ),
     ).pipe(Effect.annotateLogs(stepAnnotations));
 
     const recorded = opened.created

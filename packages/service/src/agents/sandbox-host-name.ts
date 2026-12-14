@@ -1,7 +1,7 @@
 import type { CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Effect } from "effect";
 
-const RESOLVE_HOST_NAME = `getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
+const RESOLVE_HOST_NAME = `timeout 5 getent hosts "$(uname -n)" > /dev/null || printf '127.0.1.1 %s\\n' "$(uname -n)" >> /etc/hosts`;
 
 const HOST_NAME_UNRESOLVED = "vespin-host-name-unresolved";
 
