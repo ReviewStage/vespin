@@ -268,19 +268,7 @@ export function useChatReactionMenu(
 
   if (message === undefined || react === undefined) return [];
 
-  const offered = OFFERED.map((kind) => {
-    const reacted = reactedTo(message, kind);
-    const face = MANAGER_CHAT_REACTION_FACES[kind];
-
-    return {
-      label: face.press,
-      icon: <span aria-hidden="true">{face.emoji}</span>,
-      onSelect: () => react({ messageId: message.id, kind, reacted: !reacted }),
-    };
-  });
-
   return [
-    ...offered,
     {
       label: CHAT_ADD_REACTION_WORDS,
       icon: <SmilePlusIcon aria-hidden="true" />,

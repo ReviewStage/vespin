@@ -55,9 +55,12 @@ const KEY = {
   DELETE: { key: "Backspace", metaKey: true },
 } as const satisfies Record<string, KeyboardEventInit>;
 
-const PRINTED = {
+const CONTEXT_ONLY = {
   "Add reaction": "R",
   "Reply in thread": "T",
+} as const;
+
+const PRINTED = {
   "Pin message": "P",
   Copy: "⌘C",
   "Copy link": "⇧⌘C",
@@ -196,20 +199,63 @@ function press(menu: HTMLElement, init: KeyboardEventInit): void {
 
 const BOTH_MENUS = [MENU.RIGHT_CLICK, MENU.MORE] as const;
 
-test.each(BOTH_MENUS)("the %s menu prints each item's key", (kind) => {
-  draw(doorsOf());
-  const menu = openMenu(kind);
+function keysIn(menu: HTMLElement, labels: readonly string[]): Record<string, string | undefined> {
+  return Object.fromEntries(labels.map((label) => [label, printed(menu, label)]));
+}
 
-  expect(
-    Object.fromEntries(Object.keys(PRINTED).map((label) => [label, printed(menu, label)])),
-  ).toEqual(PRINTED);
+test("the right-click menu prints each item's key and offers reactions through Add reaction alone", () => {
+  draw(doorsOf());
+  const menu = openMenu(MENU.RIGHT_CLICK);
+
+  expect(keysIn(menu, Object.keys({ ...CONTEXT_ONLY, ...PRINTED }))).toEqual({
+    ...CONTEXT_ONLY,
+    ...PRINTED,
+  });
+  expect(itemOf(menu, "Thumbs up")).toBeUndefined();
+  expect(itemOf(menu, "Thumbs down")).toBeUndefined();
+});
+
+test("the ⋯ menu prints the same keys and leaves Add reaction and Reply in thread to the bar beside it", () => {
+  draw(doorsOf());
+  const menu = openMenu(MENU.MORE);
+
+  expect(keysIn(menu, Object.keys(PRINTED))).toEqual(PRINTED);
+  expect(itemOf(menu, "Add reaction")).toBeUndefined();
+  expect(itemOf(menu, "Reply in thread")).toBeUndefined();
+});
+
+test("in the open right-click menu, T replies in thread", () => {
+  const doors = doorsOf();
+  draw(doors);
+  press(openMenu(MENU.RIGHT_CLICK), KEY.THREAD);
+
+  expect(doors.onThread).toHaveBeenCalledOnce();
+});
+
+test("in the open right-click menu, R opens the reaction picker", () => {
+  draw(doorsOf());
+  const menu = openMenu(MENU.RIGHT_CLICK);
+  press(menu, KEY.REACT);
+
+  expect(itemOf(menu, "Add reaction")?.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("in the open ⋯ menu, R and T do nothing to the message", () => {
+  const doors = doorsOf();
+  draw(doors);
+  const menu = openMenu(MENU.MORE);
+  press(menu, KEY.REACT);
+  press(menu, KEY.THREAD);
+
+  expect(doors.onThread).not.toHaveBeenCalled();
+  expect(document.querySelector("[role=menu]")).not.toBeNull();
+  expect(document.querySelector("[role=dialog]")).toBeNull();
 });
 
 test.each(
   BOTH_MENUS.flatMap((kind) =>
     (
       [
-        ["T replies in thread", KEY.THREAD, "onThread"],
         ["E edits the message", KEY.EDIT, "onEdit"],
         ["U marks the message unread", KEY.UNREAD, "onMarkUnread"],
         ["P pins the message", KEY.PIN, "pin"],
@@ -223,14 +269,6 @@ test.each(
 
   expect(doors[door]).toHaveBeenCalledOnce();
   expect(document.querySelector("[role=menu]")).toBeNull();
-});
-
-test.each(BOTH_MENUS)("in the open %s menu, R opens the reaction picker", (kind) => {
-  draw(doorsOf());
-  const menu = openMenu(kind);
-  press(menu, KEY.REACT);
-
-  expect(itemOf(menu, "Add reaction")?.getAttribute("aria-expanded")).toBe("true");
 });
 
 test.each(BOTH_MENUS)(

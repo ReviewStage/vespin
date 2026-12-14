@@ -215,18 +215,16 @@ export function useMessageActions({
             later.at,
           );
 
-  const reactionItems = reactions?.items ?? [];
-
-  const addReaction = reactionItems.filter((entry) => "panel" in entry);
+  const addReaction = reactions?.items ?? [];
 
   const sections = (
     placement: MenuPlacement | undefined,
-    reacting: readonly MenuEntry[],
+    leading: readonly MenuEntry[],
     worked: readonly MenuEntry[],
   ): MenuEntry[][] =>
     [
-      [...reacting],
-      [...present(threadItem, pinItem, copyItem), ...linkItems],
+      [...leading],
+      [...present(pinItem, copyItem), ...linkItems],
       present(editItem),
       present(readItem),
       present(resolveItem),
@@ -237,13 +235,15 @@ export function useMessageActions({
       present(deleteItem),
     ].filter((group) => group.length > 0);
 
-  const groups = () => sections(menu.open?.placement, reactionItems, present(workItem));
+  const contextLeading = [...addReaction, ...present(threadItem)];
 
-  const moreGroups = () => sections(more.open?.placement, addReaction, []);
+  const groups = () => sections(menu.open?.placement, contextLeading, present(workItem));
 
-  const offered = sections(undefined, reactionItems, present(workItem)).length > 0;
+  const moreGroups = () => sections(more.open?.placement, [], []);
 
-  const moreOffered = sections(undefined, addReaction, []).length > 0;
+  const offered = sections(undefined, contextLeading, present(workItem)).length > 0;
+
+  const moreOffered = sections(undefined, [], []).length > 0;
 
   const barItems = (
     [
