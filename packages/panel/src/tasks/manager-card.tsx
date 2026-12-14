@@ -1,15 +1,15 @@
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import { waitsOnReaderNow } from "@repo/features/inbox-list-model";
-import { MANAGER_CARD_WORDS, managerCardCounts } from "@repo/features/manager-overview-model";
+import {
+  MANAGER_CARD_WORDS,
+  type ManagerCardCount,
+  managerCardCounts,
+  managerWorkingByDelegation,
+} from "@repo/features/manager-overview-model";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { heldValue } from "@repo/host/held-read";
-import {
-  HoverCard,
-  type HoverCardFigure,
-  HoverCardFigures,
-  HoverCardRule,
-  useMinute,
-} from "@repo/ui";
+import { HoverCard, HoverCardFigures, HoverCardRule, useMinute } from "@repo/ui";
+import { ACTOR_KIND, ACTOR_STATE } from "@repo/ui/actor-model";
 import { eq, useLiveQuery } from "@tanstack/react-db";
 import { useMemberDirectory } from "../member-directory.js";
 import { useTaskListCollections } from "../task-list-collections.js";
@@ -18,7 +18,9 @@ import { AgentCardHead, CARD_CORNER, type CardCorner, StartedBy } from "./agent-
 import { useMentionedReader } from "./mentioned-place.js";
 import { INBOX_ITEMS_REACH, useInboxItems } from "./use-inbox-items.js";
 
-function managerCorner(corner: CardCorner): CardCorner {
+function managerCorner(corner: CardCorner, delegated: boolean): CardCorner {
+  if (delegated) return { kind: CARD_CORNER.WORKING, startedAt: undefined };
+
   return corner.kind === CARD_CORNER.ENDED && corner.state === undefined
     ? { ...corner, state: MANAGER_CARD_WORDS.IDLE }
     : corner;
@@ -31,7 +33,7 @@ function useWaitingOnReader(agentId: string, readerId: string | undefined): numb
   return (items ?? []).filter((item) => waitsOnReaderNow(inboxRowOf(item), readerId, now)).length;
 }
 
-function useManagerCounts(agentId: string, waiting: number): readonly HoverCardFigure[] {
+function useManagerCounts(agentId: string, waiting: number): readonly ManagerCardCount[] {
   const { agents, agentPullRequests } = useTaskListCollections();
 
   const { data: started } = useLiveQuery((q) =>
@@ -57,7 +59,7 @@ function useManagerCounts(agentId: string, waiting: number): readonly HoverCardF
     agents: started ?? [],
     pullRequests: opened ?? [],
     waiting,
-  }).map(({ label, count }) => ({ label, figure: count }));
+  });
 }
 
 export function ManagerCard({
@@ -72,7 +74,13 @@ export function ManagerCard({
   const directory = useMemberDirectory();
   const reading = subject.read();
   const waiting = useWaitingOnReader(agentId, useMentionedReader() ?? directory.readerId);
-  const figures = useManagerCounts(agentId, waiting);
+  const counts = useManagerCounts(agentId, waiting);
+
+  const delegated =
+    subject.agent?.archivedAt === undefined &&
+    managerWorkingByDelegation(subject.agent?.status, counts);
+
+  const tile = reading.tile ?? subject.tile;
 
   const shared = directory.members !== undefined && directory.members.length > 1;
   const startedBy = reading.startedBy ?? (shared ? subject.agent?.startedBy : undefined);
@@ -82,9 +90,13 @@ export function ManagerCard({
       <AgentCardHead
         name={subject.name}
         models={models}
-        tile={reading.tile ?? subject.tile}
+        tile={
+          delegated && tile.kind === ACTOR_KIND.AGENT
+            ? { ...tile, state: ACTOR_STATE.WORKING }
+            : tile
+        }
         choice={reading.choice}
-        corner={managerCorner(reading.corner)}
+        corner={managerCorner(reading.corner, delegated)}
       />
       <StartedBy
         by={startedBy}
@@ -94,10 +106,13 @@ export function ManagerCard({
         at={reading.startedAt}
         models={models}
       />
-      {figures.length === 0 ? null : (
+      {counts.length === 0 ? null : (
         <>
           <HoverCardRule />
-          <HoverCardFigures label={MANAGER_CARD_WORDS.LABEL} figures={figures} />
+          <HoverCardFigures
+            label={MANAGER_CARD_WORDS.LABEL}
+            figures={counts.map(({ label, count }) => ({ label, figure: count }))}
+          />
         </>
       )}
     </HoverCard>
