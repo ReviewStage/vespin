@@ -172,6 +172,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
+import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
@@ -1758,7 +1759,7 @@ const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask:
       model: agent.model,
       modelName: modelLabel(agent.model, offered),
       effort: agent.effort,
-      permissionMode: agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+      permissionMode: permissionModeOf(agent),
       runsOn: agentRunsOnOf(agent),
       status: standing(agent).status,
       onYourTask: agent.taskId === ownTask,
@@ -2343,7 +2344,7 @@ function startInputRefusal(
 
 interface StartValues {
   readonly choice: ModelChoice | undefined;
-  readonly permissionMode: AgentPermissionMode;
+  readonly permissionMode: AgentPermissionMode | undefined;
   readonly runsOn: typeof START_RUNS_ON.Type | undefined;
 }
 
@@ -2382,7 +2383,8 @@ function startValuesOf(
   return Result.succeed({
     choice: named ?? (fromAgent ? undefined : { model: calling.model, effort: calling.effort }),
     permissionMode:
-      asked.permissionMode ?? calling.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+      asked.permissionMode ??
+      (calling.kind === AGENT_KIND.MANAGER ? undefined : permissionModeOf(calling)),
     runsOn: asked.runsOn ?? ownPlace,
   });
 }
@@ -2516,11 +2518,14 @@ export function runStartAgent(
         return agentToolRejected(landing.failure);
       }
 
-      const modeRefused = startModeRefusal(
-        choice?.model ?? landing?.success.model,
-        permissionMode,
-        asked.success.permissionMode === undefined,
-      );
+      const modeRefused =
+        permissionMode === undefined
+          ? undefined
+          : startModeRefusal(
+              choice?.model ?? landing?.success.model,
+              permissionMode,
+              asked.success.permissionMode === undefined,
+            );
 
       if (modeRefused !== undefined) return agentToolRejected(modeRefused);
 

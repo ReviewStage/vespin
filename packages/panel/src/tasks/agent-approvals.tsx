@@ -23,7 +23,12 @@ import {
 import { AGENT_PART, type AgentPart } from "@repo/features/agent-parts";
 import { modesOf, modeTakenOn } from "@repo/features/agent-runtime-modes";
 import type { AgentApprovalAnswerView } from "@repo/features/agent-view";
-import { AGENT_STATUS, type AgentRuntime, type AgentSummary } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentRuntime,
+  type AgentSummary,
+} from "@repo/features/agent-wire";
 import { allowedCommandWords } from "@repo/features/allowed-command-model";
 import { harnessOfProvider } from "@repo/features/harness-spec";
 import { providerOf } from "@repo/features/model-label";
@@ -122,7 +127,7 @@ function choosesMode(runtime: AgentRuntime | undefined): boolean {
 }
 
 export function useAgentPermissionMode(input: {
-  agent: Pick<AgentSummary, "id" | "runtime" | "permissionMode"> | undefined;
+  agent: Pick<AgentSummary, "id" | "runtime" | "permissionMode" | "kind"> | undefined;
   write: PermissionModeWriter;
 }): AgentModeControl | undefined {
   const { agent } = input;
@@ -131,7 +136,12 @@ export function useAgentPermissionMode(input: {
   latest.current = input;
   const writes = useRef(0);
   const runtime = agent?.runtime;
-  const mode = agent === undefined || !choosesMode(runtime) ? undefined : modeOf(agent);
+
+  const mode =
+    agent === undefined || agent.kind === AGENT_KIND.MANAGER || !choosesMode(runtime)
+      ? undefined
+      : modeOf(agent);
+
   const noted = note !== undefined && note.agentId === agent?.id ? note.words : undefined;
 
   const choose = useCallback((next: AgentPermissionMode) => {
