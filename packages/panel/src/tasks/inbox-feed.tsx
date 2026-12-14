@@ -458,7 +458,7 @@ function threadWriteRefused(words: string) {
 }
 
 export function useFeedActs(marks: InboxReadMarks): FeedActs {
-  const { mutate: markAgent } = useMutation({
+  const { mutateAsync: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
   });
@@ -469,16 +469,11 @@ export function useFeedActs(marks: InboxReadMarks): FeedActs {
     () => ({
       marks,
       markAgent: (input, onRefused) =>
-        markAgent(
-          input,
-          onRefused === undefined
-            ? undefined
-            : {
-                onSuccess: (answer) => {
-                  if ("failure" in answer) onRefused();
-                },
-                onError: onRefused,
-              },
+        void markAgent(input).then(
+          (answer) => {
+            if ("failure" in answer) onRefused?.();
+          },
+          () => onRefused?.(),
         ),
       doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),

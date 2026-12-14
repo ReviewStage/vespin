@@ -303,20 +303,23 @@ function MailPanes({
 
   const { current, at } = picked;
   const currentKey = current?.key;
+  const listShown = !(split.alone && opened);
 
   useLayoutEffect(() => {
-    if (currentKey === undefined) return;
+    if (currentKey === undefined || !listShown) return;
     const scroller = list.current;
     const row = rowOf(scroller, currentKey);
 
     if (scroller === null || row === undefined) return;
     revealWithin(scroller, row);
     const focused = document.activeElement;
+    const lost = focused === null || focused === document.body;
 
-    if (focused instanceof HTMLElement && scroller.contains(focused) && !row.contains(focused)) {
-      row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-    }
-  }, [currentKey]);
+    const astray =
+      focused instanceof HTMLElement && scroller.contains(focused) && !row.contains(focused);
+
+    if (lost || astray) row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, [currentKey, listShown]);
 
   const holds = () => listHolds(frame.current);
 
@@ -460,7 +463,7 @@ function MailPanes({
       {head}
       <SideSplit
         split={split}
-        side={split.alone && opened ? detailPane : listPane}
+        side={listShown ? listPane : detailPane}
         main={split.alone ? null : detailPane}
       />
     </div>
