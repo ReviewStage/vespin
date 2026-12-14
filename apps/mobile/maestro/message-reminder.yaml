@@ -136,12 +136,9 @@ env:
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true'}
-    commands:
-      - extendedWaitUntil:
-          visible: "Details"
-          timeout: 30000
-      - tapOn: "Details"
-      - tapOn: "Inbox.*"
+    file: subflows/tab.yaml
+    env:
+      TAB: Inbox
 - extendedWaitUntil:
     visible: "Needs you.*[1-9][0-9]*"
     timeout: 30000
