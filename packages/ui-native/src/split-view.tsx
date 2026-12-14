@@ -51,6 +51,7 @@ import {
   useEffect,
 } from "react";
 import { useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useScaledSize } from "./accessibility.js";
 import { BarContent } from "./bar-content.js";
 import { type ColumnWidth, listColumnWidth } from "./column-width-model.js";
@@ -61,9 +62,11 @@ import { choiceContent, type MenuChoice } from "./list-row.js";
 import { AgentTile, MANAGER_FACE_SEAT, ManagerFace, TaskStatusMark } from "./marks.js";
 import type { MenuLead } from "./row-menu-model.js";
 import { Text } from "./text.js";
+import { titleMenuWidth } from "./title-menu-model.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
+import { useSideRail } from "./use-side-rail.js";
 
 const BAR_ITEM_MENU = [menuStyle("button"), buttonStyle("plain"), menuIndicator("hidden")];
 
@@ -290,11 +293,16 @@ export type StackTitleFace = {
   readonly working: boolean;
 };
 
-const TITLE_MENU_HOST = {
-  flex: 1,
-  minWidth: LAYOUT_SIZE.TITLE_MENU.WIDTH,
-  minHeight: LAYOUT_SIZE.TITLE_MENU.HEIGHT,
-} as const;
+function useTitleMenuHostStyle() {
+  const { width } = useWindowDimensions();
+  const { left, right } = useSafeAreaInsets();
+  const rail = useSideRail();
+
+  return {
+    width: titleMenuWidth(width, { left, right }, rail),
+    minHeight: LAYOUT_SIZE.TITLE_MENU.HEIGHT,
+  } as const;
+}
 
 export function StackTitleMenu({
   title,
@@ -309,6 +317,7 @@ export function StackTitleMenu({
 }) {
   const colors = useColors();
   const tile = useScaledSize(MARK_SIZE.LEAD);
+  const hostStyle = useTitleMenuHostStyle();
 
   const lead =
     face !== undefined && (face.face !== undefined || face.harness !== undefined) ? (
@@ -321,7 +330,7 @@ export function StackTitleMenu({
 
   if (menu === undefined) {
     return (
-      <Host matchContents={{ vertical: true }} alignment="center" style={TITLE_MENU_HOST}>
+      <Host matchContents={{ vertical: true }} alignment="center" style={hostStyle}>
         <HStack spacing={GLYPH_GAP.REGULAR} modifiers={[foregroundStyle(colors.TEXT)]}>
           {lead}
           {words}
@@ -331,7 +340,7 @@ export function StackTitleMenu({
   }
 
   return (
-    <Host matchContents={{ vertical: true }} alignment="center" style={TITLE_MENU_HOST}>
+    <Host matchContents={{ vertical: true }} alignment="center" style={hostStyle}>
       <Menu
         label={
           <HStack spacing={GLYPH_GAP.REGULAR}>
