@@ -48,6 +48,7 @@ export const HOSTED_SERVICE_PATH = {
   INBOX: "/api/inbox",
   LATER: "/api/later",
   COMPOSER_DRAFTS: "/api/composer-drafts",
+  COMPOSER_DRAFT_FILE: "/api/composer-drafts/file",
   SENT: "/api/sent",
   INBOX_READ: "/api/inbox/read",
   INBOX_RANK: "/api/inbox/rank",

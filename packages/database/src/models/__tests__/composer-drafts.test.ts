@@ -1,4 +1,5 @@
 import { expect, it } from "@effect/vitest";
+import { AGENT_ATTACHMENT_TYPE, AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { COMPOSER_DRAFT_PLACE } from "@repo/features/composer-draft-wire";
 import { INBOX_REPLY } from "@repo/features/inbox-wire";
 import { Effect, Option } from "effect";
@@ -9,15 +10,18 @@ import {
   openAccount,
   openWorkspace,
 } from "../../testing/index.js";
+import { readAttachmentBlobTombstones } from "../attachment-blob-tombstones.js";
 import {
   deleteComposerDraft,
   listComposerDrafts,
+  readComposerDraftFile,
   upsertComposerDraft,
 } from "../composer-drafts.js";
 
 const T1 = new Date("2026-12-11T10:00:00.000Z");
 const T2 = new Date("2026-12-11T10:05:00.000Z");
 const T3 = new Date("2026-12-11T10:10:00.000Z");
+const T4 = new Date("2026-12-11T10:15:00.000Z");
 
 const AGENT_PLACE = {
   kind: COMPOSER_DRAFT_PLACE.AGENT,
@@ -33,7 +37,117 @@ const INBOX_PLACE = {
   itemId: "item-1",
 } as const;
 
+function storedPicture(name: string) {
+  const id = crypto.randomUUID();
+
+  return {
+    stored: { id, blobKey: `attachments/${id}`, byteCount: 5 },
+    name,
+    contentType: AGENT_ATTACHMENT_TYPE.PNG,
+  };
+}
+
 it.layer(getTestDB())("composer drafts", (it) => {
+  it.effect(
+    "keep a draft's files with the put that wins, read them only as their owner, and let them go with the draft",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* openAccount;
+        const teammate = yield* openAccount;
+        const workspaceId = yield* openWorkspace(owner);
+        yield* joinWorkspace(workspaceId, teammate);
+        const first = storedPicture("Picture 1");
+        const second = storedPicture("Picture 2");
+
+        const put = (files: Parameters<typeof upsertComposerDraft>[1]["files"], updatedAt: Date) =>
+          upsertComposerDraft(owner, {
+            organizationId: workspaceId,
+            placeKey: "agent:agent-1:thread-1",
+            place: AGENT_PLACE,
+            text: "Like this [Picture 1]",
+            files,
+            updatedAt,
+          });
+
+        const created = Option.getOrThrow(yield* put([first, second], T1));
+        expect(created.draft.files).toEqual([
+          { id: first.stored.id, name: "Picture 1", mediaType: "image/png", byteCount: 5 },
+          { id: second.stored.id, name: "Picture 2", mediaType: "image/png", byteCount: 5 },
+        ]);
+
+        const textOnly = Option.getOrThrow(
+          yield* upsertComposerDraft(owner, {
+            organizationId: workspaceId,
+            placeKey: "agent:agent-1:thread-1",
+            place: AGENT_PLACE,
+            text: "Like this, please [Picture 1]",
+            updatedAt: T2,
+          }),
+        );
+
+        expect(textOnly.draft.files?.map((file) => file.id)).toEqual([
+          first.stored.id,
+          second.stored.id,
+        ]);
+
+        const stale = Option.getOrThrow(yield* put([], T1));
+        expect(stale.draft.files?.length).toBe(2);
+
+        const trimmed = Option.getOrThrow(yield* put([{ id: second.stored.id }], T3));
+        expect(trimmed.draft.files?.map((file) => file.id)).toEqual([second.stored.id]);
+        expect(
+          Option.isNone(yield* readComposerDraftFile(owner, workspaceId, first.stored.id)),
+        ).toBe(true);
+
+        const gone = yield* Effect.flip(
+          put([{ id: first.stored.id }, { id: second.stored.id }], T4),
+        );
+
+        expect(gone._tag).toBe("ComposerDraftFileGone");
+
+        const huge = storedPicture("Huge");
+
+        const oversized = yield* Effect.flip(
+          put(
+            [
+              {
+                ...huge,
+                stored: { ...huge.stored, byteCount: AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES },
+              },
+              { id: second.stored.id },
+            ],
+            T4,
+          ),
+        );
+
+        expect(oversized._tag).toBe("ComposerDraftFilesTooLarge");
+
+        const [kept] = yield* listComposerDrafts(owner, workspaceId);
+        expect(kept?.updatedAt).toEqual(T3);
+        expect(kept?.files?.map((file) => file.id)).toEqual([second.stored.id]);
+
+        const read = yield* readComposerDraftFile(owner, workspaceId, second.stored.id);
+        expect(Option.getOrThrow(read)).toMatchObject({
+          name: "Picture 2",
+          contentType: "image/png",
+          body: { blobKey: second.stored.blobKey },
+        });
+        expect(
+          Option.isNone(yield* readComposerDraftFile(teammate, workspaceId, second.stored.id)),
+        ).toBe(true);
+
+        yield* deleteComposerDraft(owner, workspaceId, "agent:agent-1:thread-1");
+        expect(
+          Option.isNone(yield* readComposerDraftFile(owner, workspaceId, second.stored.id)),
+        ).toBe(true);
+
+        const tombstoned = (yield* readAttachmentBlobTombstones(100)).map((each) => each.key);
+        expect(tombstoned).toEqual(
+          expect.arrayContaining([first.stored.blobKey, second.stored.blobKey]),
+        );
+      }),
+  );
+
   it.effect(
     "upsert agent and inbox drafts with staged ask picks and enforce last-write-wins by updatedAt",
     () =>

@@ -441,6 +441,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     change: NOT_YET_BUILT,
   },
   composerDrafts: {
+    file: SCREEN_ONLY,
     list: SCREEN_ONLY,
     put: SCREEN_ONLY,
     remove: SCREEN_ONLY,
