@@ -291,6 +291,7 @@ export type StackTitleFace = {
 };
 
 const TITLE_MENU_HOST = {
+  flex: 1,
   minWidth: LAYOUT_SIZE.TITLE_MENU.WIDTH,
   minHeight: LAYOUT_SIZE.TITLE_MENU.HEIGHT,
 } as const;
@@ -320,7 +321,7 @@ export function StackTitleMenu({
 
   if (menu === undefined) {
     return (
-      <Host matchContents style={TITLE_MENU_HOST}>
+      <Host matchContents={{ vertical: true }} alignment="center" style={TITLE_MENU_HOST}>
         <HStack spacing={GLYPH_GAP.REGULAR} modifiers={[foregroundStyle(colors.TEXT)]}>
           {lead}
           {words}
@@ -330,7 +331,7 @@ export function StackTitleMenu({
   }
 
   return (
-    <Host matchContents style={TITLE_MENU_HOST}>
+    <Host matchContents={{ vertical: true }} alignment="center" style={TITLE_MENU_HOST}>
       <Menu
         label={
           <HStack spacing={GLYPH_GAP.REGULAR}>
