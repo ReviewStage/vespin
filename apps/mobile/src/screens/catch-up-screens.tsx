@@ -1,10 +1,12 @@
 import {
+  CATCH_UP_BACK,
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
   CATCH_UP_WORDS,
   type CatchUpLeft,
   type CatchUpRun,
   catchUpAsks,
+  catchUpBack,
   catchUpDeck,
   catchUpDraft,
   catchUpLeave,
@@ -15,7 +17,6 @@ import {
   catchUpSend,
   catchUpTally,
   catchUpUndo,
-  catchUpUndoNext,
 } from "@repo/features/catch-up-model";
 import { ASK_PRESS } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
@@ -572,9 +573,11 @@ export function CatchUpScreen() {
             return new Map(was).set(id, subject);
           }
 
-          if (left === CATCH_UP_LEFT.SENT) return was.size === 0 ? was : new Map();
+          if (!was.has(id)) return was;
+          const next = new Map(was);
+          next.delete(id);
 
-          return was;
+          return next;
         });
       },
       gone: (id) => {
@@ -626,33 +629,45 @@ export function CatchUpScreen() {
 
   if (run === undefined || deck === undefined) return <CatchUpReading read={read} />;
 
-  const nextUndo = catchUpUndoNext(run, stillAsks, stillOpen);
+  const nextBack = catchUpBack(run, stillAsks, stillOpen);
 
-  const undoShown = nextUndo !== undefined && flying === undefined;
+  const backShown = nextBack !== undefined && flying === undefined;
   const closes = run.left.size > 0;
   const mounted = new Set([deck.front, deck.behind, leaving]);
 
-  const undo = () => {
-    if (nextUndo === undefined || flying !== undefined) return;
+  const stepBack = () => {
+    if (nextBack === undefined || flying !== undefined) return;
+
+    if (nextBack.kind === CATCH_UP_BACK.PREVIOUS) {
+      setRun((was) => catchUpUndo(was, stillAsks, stillOpen));
+      setLeaving(undefined);
+      router.push({
+        pathname: onOwnTab(`/inbox/${encodeURIComponent(nextBack.id)}`),
+        params: { [STAYS_PAGE.PARAM]: STAYS_PAGE.PAGE },
+      });
+
+      return;
+    }
+
     buzz(BUZZ.LIGHT);
 
-    if (run.left.get(nextUndo) === CATCH_UP_LEFT.LATER) {
-      const subject = undoLater.get(nextUndo);
+    if (run.left.get(nextBack.id) === CATCH_UP_LEFT.LATER) {
+      const subject = undoLater.get(nextBack.id);
 
       if (subject !== undefined) later.remove(subject);
-      setRestoring((was) => new Set(was).add(nextUndo));
+      setRestoring((was) => new Set(was).add(nextBack.id));
     }
 
     setUndoLater((was) => {
-      if (!was.has(nextUndo)) return was;
+      if (!was.has(nextBack.id)) return was;
       const next = new Map(was);
-      next.delete(nextUndo);
+      next.delete(nextBack.id);
 
       return next;
     });
     setRun((was) => catchUpUndo(was, stillAsks, stillOpen));
     setLeaving(undefined);
-    void cards.current.get(nextUndo)?.card.current?.bringBack();
+    void cards.current.get(nextBack.id)?.card.current?.bringBack();
   };
 
   const done = () => {
@@ -693,10 +708,10 @@ export function CatchUpScreen() {
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}
-      {undoShown ? (
+      {backShown ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button accessibilityLabel={CATCH_UP_WORDS.UNDO} onPress={undo}>
-            {CATCH_UP_WORDS.UNDO}
+          <Stack.Toolbar.Button accessibilityLabel={nextBack.label} onPress={stepBack}>
+            {nextBack.label}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
       ) : null}

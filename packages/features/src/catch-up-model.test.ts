@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  CATCH_UP_BACK,
   CATCH_UP_LEFT,
   CATCH_UP_SEND,
+  CATCH_UP_WORDS,
+  catchUpBack,
   catchUpDeck,
   catchUpDraft,
   catchUpLeave,
@@ -11,8 +14,6 @@ import {
   catchUpSend,
   catchUpTally,
   catchUpUndo,
-  catchUpUndoable,
-  catchUpUndoNext,
 } from "./catch-up-model.js";
 import { EMPTY_INBOX_DRAFT } from "./inbox-draft.js";
 import type { InboxKnownAsk } from "./inbox-list-model.js";
@@ -102,14 +103,32 @@ describe("catchUpDraft", () => {
 describe("catchUpDeck", () => {
   const run = catchUpRun(["first", "second", "third"]);
 
-  it("brings back the skipped ask in front with Undo, and offers no Undo after a Send", () => {
+  it("brings back the skipped ask in front with Undo, and offers Previous after a Send without restoring it to the deck", () => {
     const skipped = catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED);
     const undone = catchUpUndo(skipped);
     const sent = catchUpLeave(undone, "first", CATCH_UP_LEFT.SENT);
 
+    expect(catchUpBack(skipped, undefined)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
     expect(catchUpDeck(skipped, undefined)).toMatchObject({ front: "second", skipped: 1 });
     expect(catchUpDeck(undone, undefined)).toMatchObject({ front: "first", remaining: 3 });
-    expect(catchUpDeck(catchUpUndo(sent), undefined)).toMatchObject({ front: "second", sent: 1 });
+    expect(catchUpBack(sent, new Set(["second", "third"]), new Set(["second", "third"]))).toEqual({
+      kind: CATCH_UP_BACK.PREVIOUS,
+      id: "first",
+      label: CATCH_UP_WORDS.PREVIOUS,
+    });
+
+    const popped = catchUpUndo(sent, new Set(["second", "third"]), new Set(["second", "third"]));
+    expect(catchUpDeck(popped, new Set(["second", "third"]))).toMatchObject({
+      front: "second",
+      sent: 1,
+    });
+    expect(
+      catchUpBack(popped, new Set(["second", "third"]), new Set(["second", "third"])),
+    ).toBeUndefined();
   });
 
   it("passes over an ask answered elsewhere during the run", () => {
@@ -134,7 +153,11 @@ describe("catchUpDeck", () => {
     const putOff = catchUpLeave(run, "first", CATCH_UP_LEFT.LATER);
     const remaining = new Set(["second", "third"]);
 
-    expect(catchUpUndoable(putOff, remaining)).toBe(true);
+    expect(catchUpBack(putOff, remaining)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
     expect(catchUpDeck(putOff, remaining)).toMatchObject({ front: "second", later: 1 });
     expect(catchUpTally(catchUpDeck(putOff, remaining))).toBe("1 in Later.");
 
@@ -159,7 +182,11 @@ describe("catchUpDeck", () => {
       remaining: 0,
       skipped: 3,
     });
-    expect(catchUpUndoNext(skippedAll, undefined)).toBe("third");
+    expect(catchUpBack(skippedAll, undefined)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "third",
+      label: CATCH_UP_WORDS.UNDO,
+    });
 
     const backThird = catchUpUndo(skippedAll);
     expect(catchUpDeck(backThird, undefined)).toMatchObject({
@@ -168,8 +195,11 @@ describe("catchUpDeck", () => {
       remaining: 1,
       skipped: 2,
     });
-    expect(catchUpUndoable(backThird, undefined)).toBe(true);
-    expect(catchUpUndoNext(backThird, undefined)).toBe("second");
+    expect(catchUpBack(backThird, undefined)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "second",
+      label: CATCH_UP_WORDS.UNDO,
+    });
 
     const backSecond = catchUpUndo(backThird);
     expect(catchUpDeck(backSecond, undefined)).toMatchObject({
@@ -178,7 +208,11 @@ describe("catchUpDeck", () => {
       remaining: 2,
       skipped: 1,
     });
-    expect(catchUpUndoNext(backSecond, undefined)).toBe("first");
+    expect(catchUpBack(backSecond, undefined)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
 
     const backFirst = catchUpUndo(backSecond);
     expect(catchUpDeck(backFirst, undefined)).toMatchObject({
@@ -187,12 +221,11 @@ describe("catchUpDeck", () => {
       remaining: 3,
       skipped: 0,
     });
-    expect(catchUpUndoable(backFirst, undefined)).toBe(false);
-    expect(catchUpUndoNext(backFirst, undefined)).toBeUndefined();
+    expect(catchUpBack(backFirst, undefined)).toBeUndefined();
     expect(catchUpUndo(backFirst)).toBe(backFirst);
   });
 
-  it("re-pushes an ask skipped again after undoing, and clears the stack on Send", () => {
+  it("re-pushes an ask skipped again after undoing, and preserves earlier entries under a Send", () => {
     const skippedTwo = catchUpLeave(
       catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED),
       "second",
@@ -202,7 +235,11 @@ describe("catchUpDeck", () => {
     const undoneSecond = catchUpUndo(skippedTwo);
     const skippedSecondAgain = catchUpLeave(undoneSecond, "second", CATCH_UP_LEFT.SKIPPED);
 
-    expect(catchUpUndoNext(skippedSecondAgain, undefined)).toBe("second");
+    expect(catchUpBack(skippedSecondAgain, undefined)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "second",
+      label: CATCH_UP_WORDS.UNDO,
+    });
     expect(catchUpDeck(catchUpUndo(catchUpUndo(skippedSecondAgain)), undefined)).toMatchObject({
       front: "first",
       remaining: 3,
@@ -210,8 +247,92 @@ describe("catchUpDeck", () => {
     });
 
     const sentThird = catchUpLeave(skippedSecondAgain, "third", CATCH_UP_LEFT.SENT);
-    expect(catchUpUndoable(sentThird, undefined)).toBe(false);
-    expect(catchUpUndo(sentThird)).toBe(sentThird);
+    expect(catchUpBack(sentThird, undefined)).toEqual({
+      kind: CATCH_UP_BACK.PREVIOUS,
+      id: "third",
+      label: CATCH_UP_WORDS.PREVIOUS,
+    });
+
+    const afterPrevious = catchUpUndo(sentThird);
+    expect(catchUpDeck(afterPrevious, undefined)).toMatchObject({
+      front: undefined,
+      remaining: 0,
+      sent: 1,
+      skipped: 2,
+    });
+    expect(catchUpBack(afterPrevious, undefined)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "second",
+      label: CATCH_UP_WORDS.UNDO,
+    });
+  });
+
+  it("steps through mixed Later, Skip, and Sent history and keeps Previous on All caught up", () => {
+    const putOffFirst = catchUpLeave(run, "first", CATCH_UP_LEFT.LATER);
+    const sentSecond = catchUpLeave(putOffFirst, "second", CATCH_UP_LEFT.SENT);
+    const skippedThird = catchUpLeave(sentSecond, "third", CATCH_UP_LEFT.SKIPPED);
+
+    const stillAsks = new Set(["third"]);
+    const stillOpen = new Set(["first", "third"]);
+
+    expect(catchUpBack(skippedThird, stillAsks, stillOpen)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "third",
+      label: CATCH_UP_WORDS.UNDO,
+    });
+
+    const backThird = catchUpUndo(skippedThird, stillAsks, stillOpen);
+    expect(catchUpDeck(backThird, stillAsks)).toMatchObject({
+      front: "third",
+      remaining: 1,
+      sent: 1,
+      later: 1,
+      skipped: 0,
+    });
+    expect(catchUpBack(backThird, stillAsks, stillOpen)).toEqual({
+      kind: CATCH_UP_BACK.PREVIOUS,
+      id: "second",
+      label: CATCH_UP_WORDS.PREVIOUS,
+    });
+
+    const sentLast = catchUpLeave(backThird, "third", CATCH_UP_LEFT.SENT);
+    const emptyAsks = new Set<string>();
+    const onlyLaterOpen = new Set(["first"]);
+
+    expect(catchUpDeck(sentLast, emptyAsks)).toMatchObject({
+      front: undefined,
+      remaining: 0,
+      sent: 2,
+      later: 1,
+    });
+    expect(catchUpBack(sentLast, emptyAsks, onlyLaterOpen)).toEqual({
+      kind: CATCH_UP_BACK.PREVIOUS,
+      id: "third",
+      label: CATCH_UP_WORDS.PREVIOUS,
+    });
+
+    const poppedThird = catchUpUndo(sentLast, emptyAsks, onlyLaterOpen);
+    expect(catchUpBack(poppedThird, emptyAsks, onlyLaterOpen)).toEqual({
+      kind: CATCH_UP_BACK.PREVIOUS,
+      id: "second",
+      label: CATCH_UP_WORDS.PREVIOUS,
+    });
+
+    const poppedSecond = catchUpUndo(poppedThird, emptyAsks, onlyLaterOpen);
+    expect(catchUpBack(poppedSecond, emptyAsks, onlyLaterOpen)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
+
+    const restoredFirst = catchUpUndo(poppedSecond, emptyAsks, onlyLaterOpen);
+    expect(catchUpDeck(restoredFirst, emptyAsks, new Set(["first"]))).toMatchObject({
+      front: "first",
+      remaining: 1,
+      sent: 2,
+      later: 0,
+    });
+    expect(catchUpBack(restoredFirst, emptyAsks, onlyLaterOpen)).toBeUndefined();
   });
 
   it("skips over a stacked ask answered elsewhere and restores an earlier Later ask", () => {
@@ -222,7 +343,11 @@ describe("catchUpDeck", () => {
     const stillAsks = new Set(["second"]);
     const stillOpen = new Set(["first", "second"]);
 
-    expect(catchUpUndoNext(skippedThird, stillAsks, stillOpen)).toBe("second");
+    expect(catchUpBack(skippedThird, stillAsks, stillOpen)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "second",
+      label: CATCH_UP_WORDS.UNDO,
+    });
 
     const backSecond = catchUpUndo(skippedThird, stillAsks, stillOpen);
     expect(catchUpDeck(backSecond, stillAsks)).toMatchObject({
@@ -231,7 +356,11 @@ describe("catchUpDeck", () => {
       later: 1,
       skipped: 1,
     });
-    expect(catchUpUndoNext(backSecond, stillAsks, stillOpen)).toBe("first");
+    expect(catchUpBack(backSecond, stillAsks, stillOpen)).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
 
     const backFirst = catchUpUndo(backSecond, stillAsks, stillOpen);
     expect(catchUpDeck(backFirst, stillAsks, new Set(["first"]))).toMatchObject({
@@ -240,7 +369,7 @@ describe("catchUpDeck", () => {
       remaining: 2,
       later: 0,
     });
-    expect(catchUpUndoable(backFirst, stillAsks, stillOpen)).toBe(false);
+    expect(catchUpBack(backFirst, stillAsks, stillOpen)).toBeUndefined();
 
     const answeredLater = catchUpLeave(
       catchUpLeave(run, "first", CATCH_UP_LEFT.SKIPPED),
@@ -248,7 +377,11 @@ describe("catchUpDeck", () => {
       CATCH_UP_LEFT.LATER,
     );
 
-    expect(catchUpUndoNext(answeredLater, new Set(["first"]), new Set(["first"]))).toBe("first");
+    expect(catchUpBack(answeredLater, new Set(["first"]), new Set(["first"]))).toEqual({
+      kind: CATCH_UP_BACK.UNDO,
+      id: "first",
+      label: CATCH_UP_WORDS.UNDO,
+    });
     expect(
       catchUpDeck(
         catchUpUndo(answeredLater, new Set(["first"]), new Set(["first"])),
