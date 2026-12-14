@@ -545,6 +545,7 @@ export function VideoPlayer({
   const [starts] = useState(() => viewer && !motionHeld());
   const onTimeChangeRef = useRef(onTimeChange);
   onTimeChangeRef.current = onTimeChange;
+  const pendingSeek = useRef<{ dataUrl: string; at: number } | undefined>(undefined);
 
   const read = (shown: HTMLVideoElement, moved = true) => {
     const duration = Number.isFinite(shown.duration) ? shown.duration : 0;
@@ -579,8 +580,28 @@ export function VideoPlayer({
           onExpand();
         };
 
+  const applyPendingSeek = (shown: HTMLVideoElement) => {
+    const queued = pendingSeek.current;
+
+    if (queued === undefined || queued.dataUrl !== dataUrl || !Number.isFinite(shown.duration)) {
+      return;
+    }
+
+    pendingSeek.current = undefined;
+    shown.currentTime = Math.min(queued.at, shown.duration);
+  };
+
   const seek = (at: number) => {
-    if (video.current !== null) video.current.currentTime = at;
+    const shown = video.current;
+
+    if (shown !== null && Number.isFinite(shown.duration)) {
+      pendingSeek.current = undefined;
+      shown.currentTime = at;
+    } else {
+      pendingSeek.current = { dataUrl, at };
+      if (shown !== null) shown.currentTime = at;
+    }
+
     onTimeChangeRef.current?.(at * MS_PER_SECOND);
   };
 
@@ -634,10 +655,12 @@ export function VideoPlayer({
           kept.forget();
           probeLength(shown);
           kept.resume(shown);
+          applyPendingSeek(shown);
           read(shown);
         }}
         onDurationChange={(event) => {
           kept.resume(event.currentTarget);
+          applyPendingSeek(event.currentTarget);
           read(event.currentTarget);
         }}
         onTimeUpdate={(event) => read(event.currentTarget)}

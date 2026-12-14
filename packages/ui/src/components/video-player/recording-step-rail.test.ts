@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, createElement } from "react";
+import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import {
@@ -10,6 +10,7 @@ import {
   type RecordingMark,
 } from "./recording-marks.js";
 import { RECORDING_STEP_RAIL_VIEW, RecordingStepRail } from "./recording-step-rail.js";
+import { VideoPlayer, type VideoPlayerHandle } from "./video-player.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -164,4 +165,34 @@ test("RecordingStepRail collapsed view renders MarkStrip and expands on press", 
   });
 
   expect(expanded).toBe(1);
+});
+
+test("VideoPlayer preserves a seek requested before loadedmetadata", () => {
+  const player = createRef<VideoPlayerHandle>();
+  const times: number[] = [];
+
+  const container = mount(
+    createElement(VideoPlayer, {
+      ref: player,
+      dataUrl: "data:video/mp4;base64,AAAA",
+      label: "Before metadata",
+      onTimeChange: (timeMs) => times.push(timeMs),
+    }),
+  );
+
+  const video = container.querySelector<HTMLVideoElement>("video");
+  expect(video).not.toBeNull();
+
+  act(() => {
+    player.current?.seek(12_000);
+  });
+
+  Object.defineProperty(video, "duration", { configurable: true, value: 30 });
+
+  act(() => {
+    video?.dispatchEvent(new Event("loadedmetadata"));
+  });
+
+  expect(video?.currentTime).toBe(12);
+  expect(times.at(-1)).toBe(12_000);
 });
