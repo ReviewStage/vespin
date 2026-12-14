@@ -108,9 +108,10 @@ export function ConnectAgentMenu({
   connect: ConnectAgent;
   size: ButtonSize;
 }): React.JSX.Element {
-  const menu = useMenu(true);
+  const several = connect.offered.length > 1;
+  const menu = useMenu(several);
 
-  if (connect.offered.length < 2) return <>{connect.actions(size)}</>;
+  if (!several) return <>{connect.actions(size)}</>;
 
   return (
     <>

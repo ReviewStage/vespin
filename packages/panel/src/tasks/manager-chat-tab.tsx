@@ -1558,7 +1558,19 @@ function ManagerChatTabBody({
     ) === OLDER_READ.FAILED;
 
   const onOlder = before === undefined ? undefined : () => readOlder({ agentId: agent.id, before });
-  const onNearTop = olderAsked?.before === before ? undefined : onOlder;
+
+  const claimed = useRef<{ readonly agentId: string; readonly before: number } | undefined>(
+    undefined,
+  );
+
+  const onNearTop =
+    before === undefined || olderAsked?.before === before
+      ? undefined
+      : () => {
+          if (claimed.current?.agentId === agent.id && claimed.current.before === before) return;
+          claimed.current = { agentId: agent.id, before };
+          readOlder({ agentId: agent.id, before });
+        };
 
   const chief = isOwnChiefOfStaff(agent, control.me);
   const chiefBox = useChiefBox(agent, control.models, control.modelsFailed);
@@ -1569,11 +1581,13 @@ function ManagerChatTabBody({
   const headed = useRef(new Set<string>());
   const readerThreads = heldValue(useHeld(managerThreadsQuery(control.me)))?.threads;
 
-  const written = !chiefChatFresh(
-    view.messages,
-    chatBox.sending.filter((message) => message.refused === undefined).length,
-    readerThreads?.filter((thread) => thread.agentId === agent.id).length,
-  );
+  const written =
+    (chat?.gaps ?? NO_GAPS).length > 0 ||
+    !chiefChatFresh(
+      view.messages,
+      chatBox.sending.filter((message) => message.refused === undefined).length,
+      readerThreads?.filter((thread) => thread.agentId === agent.id).length,
+    );
 
   const start = useChiefStart(agent, control.models, written, chief);
   const starts = start.shown !== CHIEF_START_SHOWN.NONE;

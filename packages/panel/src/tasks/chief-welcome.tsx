@@ -264,7 +264,7 @@ export function ChiefStartCard({
     : CHIEF_START.ASKS_TITLE;
 
   return (
-    <div className="-mx-ui-8">
+    <div className="chief-setup">
       <NoticeCard
         look={BANNER_LOOK.CARD}
         tone={STATUS_TONE.WORKING}
