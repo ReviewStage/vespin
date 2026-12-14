@@ -44,6 +44,7 @@ env:
     timeout: 10000
 - tapOn: "Weekly digest"
 - waitForAnimationToEnd
+- tapOn: "More"
 - tapOn: "Edit"
 - waitForAnimationToEnd
 - assertVisible: "Edit automation"

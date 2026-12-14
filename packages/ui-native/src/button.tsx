@@ -581,7 +581,12 @@ function ScopeChips({ label, scopes }: Omit<ListScopes, "look">) {
   );
 }
 
-export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: ListScopes) {
+export function ScopeControl({
+  label,
+  scopes,
+  look = SCOPE_LOOK.SEGMENTED,
+  inset = true,
+}: ListScopes & { readonly inset?: boolean | undefined }) {
   const picker = useHeldSelection(scopes.find((scope) => scope.selected)?.label ?? "", (picked) =>
     scopes.find((scope) => scope.label === picked)?.onPress(),
   );
@@ -598,7 +603,7 @@ export function ScopeControl({ label, scopes, look = SCOPE_LOOK.SEGMENTED }: Lis
         ...(look === SCOPE_LOOK.MENU
           ? [frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]
           : []),
-        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
+        ...(inset ? [padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 })] : []),
       ]}
     >
       {scopes.map((scope) => (

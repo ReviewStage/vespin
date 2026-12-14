@@ -50,7 +50,6 @@ import {
   FailedReadRow,
   firingLook,
   GLYPH,
-  glyphSymbol,
   LIST_LOOK,
   type ListScopes,
   ListSection,
@@ -65,7 +64,6 @@ import {
   SettingsForm,
   ToggleRow,
   TRY_AGAIN_WORDS,
-  useColors,
   useMinute,
   useSideRail,
   ValueRow,
@@ -279,7 +277,6 @@ function AutomationDetail({
   readonly acts: AutomationActs;
 }) {
   const router = useRouter();
-  const colors = useColors();
   const now = useMinute();
   const maker = useAutomationMaker(automation, workspace.id);
   const rail = useSideRail();
@@ -296,17 +293,7 @@ function AutomationDetail({
   return (
     <>
       <Stack.Screen options={{ title: automation.name }} />
-      <Stack.Toolbar placement="right">
-        {stackBarMenu(menu, rail)}
-        <Stack.Toolbar.Button
-          icon={glyphSymbol(GLYPH.EDIT)}
-          tintColor={colors.TEXT}
-          accessibilityLabel={AUTOMATION_PHONE_WORDS.EDIT}
-          onPress={edit}
-        >
-          {AUTOMATION_PHONE_WORDS.EDIT}
-        </Stack.Toolbar.Button>
-      </Stack.Toolbar>
+      <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>
       <Screen ground={SCREEN_GROUND.GROUPED}>
         <SettingsForm>
           <ListSection>
