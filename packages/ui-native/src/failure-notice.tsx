@@ -30,7 +30,7 @@ import {
 } from "react";
 import { AccessibilityInfo, PanResponder, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useReduceMotion } from "./accessibility.js";
+import { useAccessibilitySize, useReduceMotion } from "./accessibility.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import {
   NO_NOTICE,
@@ -141,6 +141,7 @@ function NoticeBody({
   readonly onPress: () => void;
 }) {
   const colors = useColors();
+  const accessibilitySize = useAccessibilitySize();
   const reduceMotion = useReduceMotion();
   const refused = notice.kind === NOTICE_KIND.REFUSED;
   const ink = refused ? colors.ATTENTION : colors.TEXT_MUTED;
@@ -166,7 +167,7 @@ function NoticeBody({
           modifiers={[
             font({ textStyle: TYPE_ROLE.ROW_LINE }),
             foregroundStyle(colors.TEXT),
-            lineLimit(2),
+            ...(accessibilitySize ? [] : [lineLimit(2)]),
             layoutPriority(1),
           ]}
         >
