@@ -1,5 +1,5 @@
 import type { DeckPass } from "@repo/features/inbox-deck-model";
-import { CARD_FLING, Card, CardStack, type CardStackAct, EmptyState } from "@repo/ui";
+import { Card, CardStack, type CardStackAct, EmptyState } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 
 const FOCUS_CAUGHT_UP_WORDS = {
@@ -60,13 +60,6 @@ export function FocusCaughtUp({
       previous={{ label: FOCUS_CAUGHT_UP_WORDS.PREVIOUS, onStep: back }}
       next={{ label: FOCUS_CAUGHT_UP_WORDS.DONE, onStep: undefined }}
       acts={acts}
-      flings={{
-        [CARD_FLING.BACK]: {
-          label: review ?? FOCUS_CAUGHT_UP_WORDS.DONE,
-          onFling: review === undefined ? onDone : onReview,
-        },
-        [CARD_FLING.ON]: { label: FOCUS_CAUGHT_UP_WORDS.DONE, onFling: onDone },
-      }}
       holdsKeys={holdsKeys}
     >
       <Card>

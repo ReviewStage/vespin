@@ -32,10 +32,6 @@ function Stack(): React.JSX.Element {
         { label: "Skip", icon: <GLYPH.CARRY_ON />, fling: CARD_FLING.BACK, onAct: skip },
         { label: "Done", icon: <GLYPH.DONE />, primary: true, fling: CARD_FLING.ON, onAct: done },
       ]}
-      flings={{
-        [CARD_FLING.BACK]: { label: "Skip", onFling: skip },
-        [CARD_FLING.ON]: { label: "Done", onFling: done },
-      }}
       holdsKeys={() => false}
       lead={<QuietWords>Ranked by Chief of Staff</QuietWords>}
     >
