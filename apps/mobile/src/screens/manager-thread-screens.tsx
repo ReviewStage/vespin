@@ -557,6 +557,7 @@ export function ManagerThread({
             wholePart: whole.read,
             sending: chatPage.sending,
             managerName: chatFaces?.managerName,
+            managerAgentId: id,
             readerName: chatFaces?.readerName,
             placeAddress,
             threadReasons,

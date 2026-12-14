@@ -18,6 +18,7 @@ import {
   feedEntryTitle,
   feedReminderMark,
   INBOX_FEED_WORDS,
+  inboxLineMessage,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -36,13 +37,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import {
-  INBOX_ASK,
-  INBOX_MESSAGE_AUTHOR,
-  type InboxMessage,
-  inboxThreadWithOlder,
-  openAskOf,
-} from "@repo/features/inbox-wire";
+import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import {
@@ -150,6 +145,7 @@ import type { PhoneFeedEntry } from "../inbox/use-inbox-feed.js";
 import type { PriorityMark } from "../inbox/use-inbox-priority.js";
 import { pendingThreadFile, useThreadAnswer } from "../inbox/use-thread-answer.js";
 import { useThreadOlder } from "../inbox/use-thread-older.js";
+import { useWriterOpen } from "../inbox/writer-open.js";
 import type { Later } from "../later/use-later.js";
 import { type PictureOf, useMemberFaces, useMemberPictures } from "../member-pictures.js";
 import { lowerKeyboard } from "../native-interactions-module.js";
@@ -383,12 +379,6 @@ interface FeedAgentWriter {
   readonly face?: ManagerFace | null | undefined;
 }
 
-function itemLineMessage(message: InboxMessage, readerId: string | undefined): NewLineMessage {
-  const own = message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId;
-
-  return { id: message.id, at: message.createdAt, own };
-}
-
 function threadLineMessage(
   message: ManagerThreadMessage,
   readerId: string | undefined,
@@ -398,13 +388,16 @@ function threadLineMessage(
 
 function itemCardMessage(
   shown: InboxThreadMessage,
+  agentId: string,
   agent: FeedAgentWriter,
   pictureOf: PictureOf,
+  writerOpen: ReturnType<typeof useWriterOpen>,
   continues: boolean,
   files: ThreadFiles,
   openElsewhere: () => void,
 ): FeedCardMessage {
   const { writer } = shown;
+  const onOpen = writerOpen(agentId, writer);
 
   return {
     id: shown.id,
@@ -417,12 +410,14 @@ function itemCardMessage(
             agent.face === undefined || agent.face === null
               ? undefined
               : { face: agent.face, working: false },
+          onOpen,
         }
       : {
           name: writer.name,
           agent: false,
           id: writer.userId,
           picture: writer.slackPicture ?? pictureOf(writer.userId),
+          onOpen,
         },
     at: shown.at,
     words: shown.words,
@@ -445,6 +440,7 @@ function TaskThreadCard({
   readonly doors: FeedDoors;
 }) {
   const { holder, item } = entry;
+  const writerOpen = useWriterOpen();
   const agent = useShownAgent(item.agentId);
   const agentName = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
   const harness = agent === undefined ? undefined : providerOf(agent.model);
@@ -477,8 +473,8 @@ function TaskThreadCard({
   const managerFace = "agent" in holder ? holder.agent.face : undefined;
   const ready = !stored || storedMessages !== undefined;
   const [rootMessage, ...replyMessages] = thread;
-  const lineRoot = rootMessage === undefined ? undefined : itemLineMessage(rootMessage, readerId);
-  const lineReplies = replyMessages.map((each) => itemLineMessage(each, readerId));
+  const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
+  const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
 
   const freshLine = cardNewLineOf({
     root: lineRoot,
@@ -501,7 +497,7 @@ function TaskThreadCard({
     ready,
     root: lineRoot,
     replies: replyMessages,
-    lineOf: (each) => itemLineMessage(each, readerId),
+    lineOf: (each) => inboxLineMessage(each, readerId),
     lineNow,
     openAskId,
     earlierOpen,
@@ -655,7 +651,16 @@ function TaskThreadCard({
       root:
         rootShown === undefined
           ? undefined
-          : itemCardMessage(rootShown, writer, pictureOf, false, threadFiles, openOnWeb),
+          : itemCardMessage(
+              rootShown,
+              item.agentId,
+              writer,
+              pictureOf,
+              writerOpen,
+              false,
+              threadFiles,
+              openOnWeb,
+            ),
       replies: slice.shown.flatMap((each) => {
         const shown = byId.get(each.id);
 
@@ -664,8 +669,10 @@ function TaskThreadCard({
           : [
               itemCardMessage(
                 shown,
+                item.agentId,
                 writer,
                 pictureOf,
+                writerOpen,
                 continuing.has(each.id),
                 threadFiles,
                 openOnWeb,
@@ -675,10 +682,12 @@ function TaskThreadCard({
     };
   }, [
     formatted,
+    item.agentId,
     agentName,
     harness,
     managerFace,
     pictureOf,
+    writerOpen,
     rootMessage,
     slice,
     earlierOpen,
@@ -848,8 +857,10 @@ function chatPictures(
 
 function chatCardMessage(
   message: ManagerThreadMessage,
+  agentId: string,
   manager: { readonly name: string; readonly face: ManagerThreadView["managerFace"] },
   pictureOf: PictureOf,
+  writerOpen: ReturnType<typeof useWriterOpen>,
   continues: boolean,
   placed: ReturnType<typeof chatCardPictures>,
   refOf: ReturnType<typeof usePictures>["refOf"],
@@ -857,6 +868,7 @@ function chatCardMessage(
 ): FeedCardMessage {
   const agent = message.authorKind === MANAGER_CHAT_AUTHOR.AGENT;
   const userId = message.authorUserId ?? undefined;
+  const onOpen = writerOpen(agentId, { agent, userId });
   const renderedPictures = placed.pictures.length + (placed.wordPictures?.size ?? 0);
   const remainingFiles = Math.max(0, message.attachments.length - renderedPictures);
 
@@ -867,8 +879,15 @@ function chatCardMessage(
           name: manager.name,
           agent: true,
           manager: manager.face === null ? undefined : { face: manager.face, working: false },
+          onOpen,
         }
-      : { name: message.authorName, agent: false, id: userId, picture: pictureOf(userId) },
+      : {
+          name: message.authorName,
+          agent: false,
+          id: userId,
+          picture: pictureOf(userId),
+          onOpen,
+        },
     at: message.createdAt,
     words: placed.words,
     typed: !agent,
@@ -906,6 +925,7 @@ function ManagerThreadCard({
   readonly doors: FeedDoors;
 }) {
   const { asks } = entry;
+  const writerOpen = useWriterOpen();
   const links = useTitleLinkNames(asks[0]?.item.title ?? "");
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -1145,8 +1165,10 @@ function ManagerThreadCard({
     return {
       root: chatCardMessage(
         read.root,
+        agentId,
         writer,
         pictureOf,
+        writerOpen,
         false,
         pictured.get(read.root.id) ?? chatCardPictures(read.root),
         refOf,
@@ -1155,8 +1177,10 @@ function ManagerThreadCard({
       replies: allReplies.map((each) =>
         chatCardMessage(
           each,
+          agentId,
           writer,
           pictureOf,
+          writerOpen,
           continuing.has(each.id),
           pictured.get(each.id) ?? chatCardPictures(each),
           refOf,
@@ -1166,12 +1190,14 @@ function ManagerThreadCard({
     };
   }, [
     allReplies,
+    agentId,
     name,
     read.managerFace,
     read.root,
     earlier,
     newAt,
     pictureOf,
+    writerOpen,
     pictured,
     refOf,
     retry,

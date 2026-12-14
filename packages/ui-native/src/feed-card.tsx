@@ -29,8 +29,7 @@ import {
   scrollEdgeEffectStyle,
 } from "@expo/ui/swift-ui/modifiers";
 import { standsInView } from "@repo/features/feed-view-dwell";
-import { INBOX_FEED_WORDS, moreRepliesWords } from "@repo/features/inbox-feed-model";
-import { INBOX_EARLIER_WORDS, SETTLED_DID } from "@repo/features/inbox-list-model";
+import { INBOX_FEED_WORDS } from "@repo/features/inbox-feed-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { plainWords } from "@repo/features/plain-words";
@@ -61,7 +60,11 @@ import {
   CHIP_SIZE,
   type ListScopes,
 } from "./button.js";
-import { TRY_AGAIN_WORDS } from "./empty-state.js";
+import {
+  EarlierRepliesRow,
+  type FeedCardEarlier,
+  hasEarlierReplies,
+} from "./earlier-replies-row.js";
 import {
   feedCardMessageHasMedia,
   feedCardMessageWords,
@@ -100,7 +103,8 @@ import {
   type ThreadDrawing,
   type ThreadMedia,
   type ThreadMessage,
-  WriterFace,
+  WriterHead,
+  WriterSeat,
 } from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -817,12 +821,7 @@ const NO_OPEN_LINK = (): void => undefined;
 
 const NO_MEDIA: readonly ThreadMedia[] = [];
 
-export interface FeedCardEarlier {
-  readonly count: number;
-  readonly busy?: boolean | undefined;
-  readonly failed?: boolean | undefined;
-  readonly onOpen: () => void;
-}
+export type { FeedCardEarlier };
 
 function FeedNewRule({ unread }: { readonly unread: boolean }) {
   const colors = useColors();
@@ -850,77 +849,6 @@ function FeedNewRule({ unread }: { readonly unread: boolean }) {
   );
 }
 
-function FeedEarlierRow({ earlier }: { readonly earlier: FeedCardEarlier }) {
-  const colors = useColors();
-
-  if (earlier.failed === true) {
-    return (
-      <HStack spacing={SPACE_OFF_GRID.S2_5}>
-        <ProblemLine text={INBOX_EARLIER_WORDS.EARLIER_NOT_READ} />
-        <Button onPress={earlier.onOpen} modifiers={[buttonStyle("plain")]}>
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-              foregroundStyle(colors.TEXT),
-            ]}
-          >
-            {TRY_AGAIN_WORDS}
-          </Text>
-        </Button>
-        <Spacer />
-      </HStack>
-    );
-  }
-
-  if (earlier.busy === true) {
-    return (
-      <HStack
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
-        ]}
-      >
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.ROW_LINE }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {INBOX_EARLIER_WORDS.READING_EARLIER}
-        </Text>
-        <Spacer />
-      </HStack>
-    );
-  }
-
-  if (earlier.count <= 0) return null;
-  const words = moreRepliesWords(earlier.count);
-
-  return (
-    <Button
-      onPress={earlier.onOpen}
-      modifiers={[
-        buttonStyle("borderless"),
-        frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-        accessibilityLabel(words),
-      ]}
-    >
-      <HStack
-        modifiers={[
-          frame({ maxWidth: Number.POSITIVE_INFINITY, minHeight: SPACE.S8, alignment: "leading" }),
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ]}
-      >
-        <Text
-          modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
-            foregroundStyle(colors.ACCENT_TEXT),
-          ]}
-        >
-          {words}
-        </Text>
-        <Spacer />
-      </HStack>
-    </Button>
-  );
-}
-
 function FeedMessageRow({
   message,
   room,
@@ -931,7 +859,6 @@ function FeedMessageRow({
   readonly drawing: ThreadDrawing;
 }) {
   const colors = useColors();
-  const large = useAccessibilitySize();
   const head = message.continues !== true;
   const { writer } = message;
   const richBody = feedCardMessageHasMedia(message);
@@ -945,45 +872,8 @@ function FeedMessageRow({
         ? `${MEDIA_SENT} ${countWords(files, MEDIA_NOUN)}`
         : countWords(files, MEDIA_NOUN);
 
-  const named = (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
-        foregroundStyle(colors.TEXT),
-        lineLimit(large ? TITLE_LINES.ACCESSIBILITY : 1),
-      ]}
-    >
-      {writer.name}
-    </Text>
-  );
-
-  const name =
-    message.settles === undefined ? (
-      named
-    ) : (
-      <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
-        {named}
-        <Text
-          modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
-        >
-          {SETTLED_DID[message.settles]}
-        </Text>
-      </HStack>
-    );
-
-  const time = <RowTime at={message.at} />;
-
-  const writerHead = large ? (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-      {name}
-      {time}
-    </VStack>
-  ) : (
-    <HStack spacing={GLYPH_GAP.ROW} alignment="firstTextBaseline">
-      {name}
-      {time}
-      <Spacer />
-    </HStack>
+  const writerHead = (
+    <WriterHead writer={writer} settles={message.settles} time={<RowTime at={message.at} />} />
   );
 
   const content = (
@@ -1043,7 +933,7 @@ function FeedMessageRow({
 
   return (
     <HStack alignment="top" spacing={GLYPH_GAP.MESSAGE}>
-      <WriterFace writer={writer} />
+      <WriterSeat writer={writer} />
       {content}
     </HStack>
   );
@@ -1161,9 +1051,7 @@ export function FeedCard({
       </VStack>
     );
 
-  const hasEarlier =
-    earlier !== undefined &&
-    (earlier.count > 0 || earlier.failed === true || earlier.busy === true);
+  const hasEarlier = hasEarlierReplies(earlier);
 
   const hasMessages = root !== undefined || replies.length > 0 || hasEarlier;
 
@@ -1241,7 +1129,7 @@ export function FeedCard({
           {root === undefined ? null : (
             <FeedMessageRow message={root} room={footRoom} drawing={drawing} />
           )}
-          {hasEarlier ? <FeedEarlierRow earlier={earlier} /> : null}
+          {hasEarlier ? <EarlierRepliesRow earlier={earlier} /> : null}
           {replies.map((reply, index) => (
             <Fragment key={reply.id}>
               {index === newAt ? <FeedNewRule unread={unread} /> : null}

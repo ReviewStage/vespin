@@ -650,9 +650,7 @@ export function useThreadDrawn(
   const agentMark = useChipMarkOf()({ kind: ENTITY_KIND.AGENT, agentId: item.agentId });
 
   const writerManager =
-    agentMark?.kind === CHIP_MARK.MANAGER
-      ? { face: agentMark.face, working: agentMark.working }
-      : undefined;
+    agentMark?.kind === CHIP_MARK.MANAGER ? { face: agentMark.face, working: false } : undefined;
 
   const undelivered = useUndeliveredShown(item);
 
@@ -779,8 +777,17 @@ export function useThreadDrawn(
       return {
         ...event,
         who: event.who.agent
-          ? { ...event.who, harness, manager: writerManager }
-          : { ...event.who, picture: pictureOf(event.who.id) },
+          ? {
+              ...event.who,
+              harness,
+              manager: writerManager,
+              onOpen: writerOpen(item.agentId, event.who),
+            }
+          : {
+              ...event.who,
+              picture: pictureOf(event.who.id),
+              onOpen: writerOpen(item.agentId, { agent: false, userId: event.who.id }),
+            },
         ...(resolved === undefined
           ? undefined
           : {

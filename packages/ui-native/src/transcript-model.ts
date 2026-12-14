@@ -723,6 +723,7 @@ interface TranscriptReading {
   readonly brief?: AgentBrief | undefined;
   readonly worker?: boolean | undefined;
   readonly placeAddress?: ((place: LinkDestination) => string | undefined) | undefined;
+  readonly managerAgentId?: string | undefined;
   readonly waitingCalls?: ReadonlySet<string> | undefined;
   readonly askingThreads?: ReadonlySet<string> | undefined;
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
@@ -2774,6 +2775,22 @@ function chatSetupItems(message: string, parts: readonly AgentPart[]): readonly 
   });
 }
 
+function senderAddress(
+  manager: boolean,
+  userId: string | undefined,
+  reading?: TranscriptReading | undefined,
+): string | undefined {
+  if (manager) {
+    return reading?.managerAgentId === undefined
+      ? undefined
+      : reading.placeAddress?.({ kind: LINK_DESTINATION.AGENT, agentId: reading.managerAgentId });
+  }
+
+  return userId === undefined
+    ? undefined
+    : reading?.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId });
+}
+
 function chatSenderOf(
   message: ManagerChatLine["message"],
   reading?: TranscriptReading | undefined,
@@ -2785,10 +2802,7 @@ function chatSenderOf(
     name: message.authorName,
     manager,
     userId,
-    address:
-      userId === undefined
-        ? undefined
-        : reading?.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+    address: senderAddress(manager, userId, reading),
   };
 }
 
@@ -3154,10 +3168,7 @@ function inboxReplyItem(
       name,
       manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
       userId,
-      address:
-        userId === undefined
-          ? undefined
-          : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+      address: senderAddress(message.author !== INBOX_MESSAGE_AUTHOR.MEMBER, userId, reading),
     },
     inbox: { itemId: item.id, messageId: message.id },
     reactions: reactionsOf?.(message.id),
@@ -3218,6 +3229,7 @@ function quietItem(
   key: string,
   quiet: ChatAskQuiet,
   managerName: string | undefined,
+  reading?: TranscriptReading | undefined,
 ): TranscriptItem {
   const place = `quiet:${key}`;
 
@@ -3232,7 +3244,12 @@ function quietItem(
     stamp: undefined,
     joinsAbove: false,
     joinsBelow: false,
-    channel: { name: managerName ?? "", manager: true, userId: undefined },
+    channel: {
+      name: managerName ?? "",
+      manager: true,
+      userId: undefined,
+      address: senderAddress(true, undefined, reading),
+    },
     sender: undefined,
     received: true,
     manager: true,
@@ -3276,7 +3293,7 @@ export function managerThreadItems(
 
   const lines = laid.flatMap((line) => {
     if (line.kind === CHAT_THREAD_LINE.QUIET)
-      return [quietItem(line.key, line.quiet, reading.managerName)];
+      return [quietItem(line.key, line.quiet, reading.managerName, read)];
 
     if (line.kind === CHAT_THREAD_LINE.INBOX)
       return [inboxReplyItem(line.item, line.message, read, reading.inboxReactions)];
