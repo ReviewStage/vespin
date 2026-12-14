@@ -91,6 +91,8 @@ test("starts as one quiet line the whole head opens, with the ask's words under 
   expect(pane.textContent).not.toContain(TRAY_WORDS);
   expect(press(pane)?.getAttribute("aria-expanded")).toBe("false");
   expect(press(pane)?.textContent).toContain(QUESTION);
+  expect(press(pane)?.getAttribute("aria-label")).toContain("Release manager");
+  expect(press(pane)?.getAttribute("aria-label")).toContain("Asked you");
   expect(edge(pane)).toBeNull();
 
   act(() => press(pane)?.click());

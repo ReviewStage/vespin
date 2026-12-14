@@ -23,13 +23,14 @@
   }
 
   .ui-resize-edge[data-side="top"] {
-    top: -3px;
+    top: 0;
     right: 0;
     bottom: auto;
     left: 0;
     width: auto;
     height: 6px;
     cursor: row-resize;
+    touch-action: none;
   }
 
   .ui-resize-edge:is(:active, :focus-visible) {

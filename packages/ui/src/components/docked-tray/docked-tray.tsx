@@ -105,7 +105,7 @@ export function DockedTray({
       <div className="ui-docked-tray-head flex-none">
         <LineButton
           look={LINE_BUTTON_LOOK.HEAD}
-          aria-label={`${summaryWords}, ${open ? words.close : words.open}`}
+          aria-label={`${place.label} · ${summaryWords} · ${words.reason}, ${open ? words.close : words.open}`}
           aria-expanded={open}
           aria-controls={body}
           onClick={() => onOpenChange(!open)}
