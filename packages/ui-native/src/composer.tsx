@@ -328,7 +328,7 @@ function DictationPress({
         accessibilityIdentifier(`dictation-${label.toLowerCase()}`),
       ]}
     >
-      <Image {...glyphImage(glyph)} size={size} color={colors.TEXT_MUTED} modifiers={PRESS_FRAME} />
+      <Image {...glyphImage(glyph)} size={size} color={colors.TEXT} modifiers={PRESS_FRAME} />
     </Button>
   );
 }
@@ -619,7 +619,7 @@ function AddMenu({ menu, testId }: { readonly menu: ComposerMenu; readonly testI
         <Image
           {...glyphImage(GLYPH.ADD)}
           size={addSize}
-          color={colors.TEXT_MUTED}
+          color={colors.TEXT}
           modifiers={PRESS_FRAME}
         />
       }
@@ -660,7 +660,7 @@ function AddPress({
       <Image
         {...glyphImage(GLYPH.ADD)}
         size={addSize}
-        color={colors.TEXT_MUTED}
+        color={colors.TEXT}
         modifiers={PRESS_FRAME}
       />
     </Button>
