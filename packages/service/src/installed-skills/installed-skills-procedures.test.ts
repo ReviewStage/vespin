@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { it } from "@effect/vitest";
 import { Database, type DatabaseServices } from "@repo/database/core/query";
@@ -109,7 +109,13 @@ function tarHeader(name: string, type: string, size: number): Uint8Array {
   return header;
 }
 
+const archives = new Map<string, Uint8Array<ArrayBuffer>>();
+
 function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuffer> {
+  const key = `${repository.owner}/${repository.name}@${sha}`;
+  const made = archives.get(key);
+
+  if (made !== undefined) return made;
   const tail = ` comment=${sha}\n`;
   let length = tail.length + 1;
 
@@ -137,7 +143,13 @@ function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuf
     ];
   });
 
-  return new Uint8Array(gzipSync(Buffer.concat([...blocks, new Uint8Array(1024)])));
+  const archive = new Uint8Array(
+    gzipSync(Buffer.concat([...blocks, new Uint8Array(1024)]), { level: 1 }),
+  );
+
+  archives.set(key, archive);
+
+  return archive;
 }
 
 function repositoryScript(repository: FakeRepository) {
@@ -335,6 +347,64 @@ it.layer(getTestDB())("the installed skills routes", (it) => {
           yield* ask(`${SKILLS}/preview`, owner, preview(connected, `${paste}/tree/nowhere`)),
           { status: HOSTED_HTTP_STATUS.FORBIDDEN, body: unreached },
         );
+      }),
+  );
+
+  it.effect(
+    "a skill's folder in a repository whose archive passes 16 MB previews and installs, read from that folder alone",
+    () =>
+      Effect.gen(function* () {
+        const studio = fakeRepository("acme", "studio");
+        const motion = skillFile("motion", "Moves things on screen.");
+        commitTo(studio, "main", {
+          "assets/render.bin": randomBytes(17 * 1024 * 1024).toString("base64"),
+          "skills/motion/SKILL.md": motion,
+          "skills/motion/references/easing.md": "Ease out.",
+          "skills/figma/SKILL.md": skillFile("figma", "Reads a design."),
+        });
+        const owner = yield* openGithubUser();
+        const workspace = yield* openWorkspace(owner);
+        const ask = yield* routes(githubReaching([], undefined, {}, repositoryScript(studio)));
+        const folder = "https://github.com/acme/studio/tree/main/skills/motion";
+
+        const previewed = sourcePreview(
+          yield* ask(`${SKILLS}/preview`, owner, preview(workspace, folder)),
+        );
+
+        assert.deepEqual(
+          previewed.skills.map(({ name, path, fileCount, bytes }) => ({
+            name,
+            path,
+            fileCount,
+            bytes,
+          })),
+          [
+            {
+              name: "motion",
+              path: "skills/motion",
+              fileCount: 2,
+              bytes: Buffer.byteLength(motion) + Buffer.byteLength("Ease out."),
+            },
+          ],
+        );
+
+        const [made] = readAnswer(
+          installedSkillInstallAnswerSchema,
+          201,
+          yield* ask(
+            SKILLS,
+            owner,
+            install({
+              workspaceId: workspace,
+              scope: INSTALLED_SKILL_SCOPE.PERSONAL,
+              text: folder,
+              skills: ["motion"],
+            }),
+          ),
+        ).skills;
+
+        assert.ok(made);
+        assert.equal(yield* storedText(owner, made.id, "SKILL.md"), motion);
       }),
   );
 

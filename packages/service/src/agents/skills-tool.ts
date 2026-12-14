@@ -5,8 +5,10 @@ import {
   SKILL_PASTE_KIND,
 } from "@repo/features/installed-skill-route-wire";
 import {
+  INSTALLED_SKILL_REFUSAL,
   INSTALLED_SKILL_SCOPE,
   INSTALLED_SKILL_SOURCE,
+  type InstalledSkillRefusal,
   type InstalledSkillScope,
   SKILL_SETUP_KEY,
 } from "@repo/features/installed-skill-wire";
@@ -109,8 +111,21 @@ const SKILLS_REFUSAL = {
   SPACED: "Not run: a skill's name or folder holding a space is installed in Settings › Skills.",
   TOO_MANY: "Not run: install fewer skills at once, so the card can name each one.",
   REFUSED: "Not run: that id or source was refused; check it against list or preview.",
+  NO_SKILLS: "Not run: no SKILL.md is under that link; link a skill's folder, or one above it.",
+  NAME_TAKEN: "Not run: a skill of that name is already installed; remove it first.",
   UNAVAILABLE: "Not run: skills could not be reached just now. The call may be made again.",
 } as const;
+
+const SKILL_FILE_REFUSAL = {
+  [INSTALLED_SKILL_REFUSAL.NO_SKILL_FILE]: SKILLS_REFUSAL.NO_SKILLS,
+  [INSTALLED_SKILL_REFUSAL.SKILL_FILE_INVALID]:
+    "Not run: its SKILL.md lacks a valid name and description in its frontmatter.",
+  [INSTALLED_SKILL_REFUSAL.TOO_LARGE]:
+    "Not run: that link holds too much to read. Link a skill's own folder, or copy it into a " +
+    "smaller repository and link that.",
+  [INSTALLED_SKILL_REFUSAL.CREDENTIAL]:
+    "Not run: the skill holds what looks like a credential, so it is not installed.",
+} as const satisfies Record<InstalledSkillRefusal, string>;
 
 const SCOPE_WORDS = {
   [INSTALLED_SKILL_SCOPE.PERSONAL]: "for you",
@@ -167,6 +182,12 @@ function refusalWords(refusal: HostedRefusal): string {
     case HOSTED_API_ERROR.GITHUB_UNANSWERED:
     case HOSTED_API_ERROR.NO_REPOSITORY:
       return SKILLS_REFUSAL.UNREACHABLE;
+    case HOSTED_API_ERROR.SKILL_NAME_TAKEN:
+      return SKILLS_REFUSAL.NAME_TAKEN;
+    case HOSTED_API_ERROR.SKILL_FILES_REFUSED:
+      return refusal.skillRefusal === undefined
+        ? SKILLS_REFUSAL.REFUSED
+        : SKILL_FILE_REFUSAL[refusal.skillRefusal];
     default:
       return SKILLS_REFUSAL.UNAVAILABLE;
   }
@@ -219,6 +240,8 @@ const runPreview = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
 
+  if (preview.skills.length === 0) return agentToolRejected(SKILLS_REFUSAL.NO_SKILLS);
+
   return {
     status: ACTION_RESULT_STATUS.ACCEPTED,
     repository: `${preview.owner}/${preview.repo}`,
@@ -268,6 +291,8 @@ const runInstall = /* @__PURE__ */ Effect.fnUntraced(function* (
   const preview = yield* sourcePreview(userId, workspaceId, input.source);
 
   if (preview === undefined) return agentToolRejected(SKILLS_REFUSAL.NOT_GITHUB);
+
+  if (preview.skills.length === 0) return agentToolRejected(SKILLS_REFUSAL.NO_SKILLS);
 
   const paste = parseSkillPaste(input.source);
   const pasted = paste.kind === SKILL_PASTE_KIND.SOURCE ? paste : undefined;
