@@ -316,6 +316,14 @@ export interface AppTranscriptRead {
   readonly newest?: AppTranscriptNewestRead;
 }
 
+export const LIVE_SEAL_ERROR = {
+  NETWORK: "network",
+  SERVER: "server",
+  REFUSED: "refused",
+} as const;
+
+export type LiveSealError = (typeof LIVE_SEAL_ERROR)[keyof typeof LIVE_SEAL_ERROR];
+
 export interface AppTranscriptNewestRead {
   readonly askedAt: number;
   readonly answeredAt: number;
@@ -323,6 +331,8 @@ export interface AppTranscriptNewestRead {
   readonly pastAskedAt?: number;
   readonly liveSealedAt?: number;
   readonly liveRowsAt?: number;
+  readonly liveSealAttempts?: number;
+  readonly liveSealError?: LiveSealError;
 }
 
 export type AppTranscripts = Readonly<
