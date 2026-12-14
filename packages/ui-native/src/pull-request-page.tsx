@@ -467,13 +467,15 @@ export function PullRequestHead({
           {labelChips}
           {labelChip}
         </VStack>
+      ) : labels.length === 0 ? (
+        labelChip
       ) : (
-        <ScrollView axes="horizontal" showsIndicators={false}>
-          <HStack spacing={SPACE_OFF_GRID.S1_5}>
-            {labelChips}
-            {labelChip}
-          </HStack>
-        </ScrollView>
+        <HStack spacing={SPACE_OFF_GRID.S1_5}>
+          <ScrollView axes="horizontal" showsIndicators={false}>
+            <HStack spacing={SPACE_OFF_GRID.S1_5}>{labelChips}</HStack>
+          </ScrollView>
+          {labelChip}
+        </HStack>
       )}
       {branches === undefined && reading ? (
         <HStack spacing={GLYPH_GAP.COMPACT} modifiers={[redacted(), accessibilityHidden()]}>
