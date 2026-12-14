@@ -273,6 +273,7 @@ export function managerSuggestionDonationOf(input: {
   readonly at?: number | undefined;
 }): ManagerSuggestionDonation {
   const face = input.face === undefined ? undefined : drawableManagerFace(input.face);
+
   const at =
     input.at !== undefined && Number.isFinite(input.at) && input.at > 0 ? input.at : undefined;
 
