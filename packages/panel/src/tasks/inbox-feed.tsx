@@ -2086,11 +2086,7 @@ function ManagerThreadCard({
     }
 
     readEntry(entry, acts, drafted);
-    tasks.agentView.onOpen(thread.agentId);
-    tasks.onRevealMessage(
-      { kind: LINK_DESTINATION.MESSAGE, agentId: thread.agentId, messageId: thread.rootId },
-      true,
-    );
+    tasks.onOpenThread(thread.agentId, thread.rootId);
   };
 
   const openManager = () => {

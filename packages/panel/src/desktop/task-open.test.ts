@@ -2,7 +2,12 @@
 
 import assert from "node:assert/strict";
 import { INBOX_SCOPE_KIND } from "@repo/features/agent-view";
-import { AGENT_KIND, AGENT_STATUS, type AgentSummary } from "@repo/features/agent-wire";
+import {
+  AGENT_KIND,
+  AGENT_STATUS,
+  type AgentSummary,
+  type ListedAgent,
+} from "@repo/features/agent-wire";
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
@@ -19,14 +24,21 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import { agentTab, pageTab } from "@repo/ui/tab-strip-model";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
 import { useAgentRoute } from "../agent-route.js";
 import { runAppCommand } from "../app-commands.js";
+import { useAutomationsRoute } from "../automations-route.js";
 import { type InboxRoute, useInboxRoute } from "../inbox-route.js";
+import { useHistoryRows } from "../places/history-rows.js";
 import { useLinkReads } from "../places/link-reads.js";
 import { usePlaceArrivals } from "../places/place-binding.js";
 import { usePlaceLeave } from "../places/place-leave.js";
 import { useWindowPlace } from "../places/routed-places.js";
+import {
+  type NavigationHistory,
+  useRoutedStanding,
+  useWindowHistory,
+} from "../places/window-history.js";
 import { SHELL_ROOM } from "../shell-room.js";
 import { useTaskRoute } from "../task-route.js";
 import { MAIN_TAB } from "../tasks/task-tab-model.js";
@@ -36,6 +48,7 @@ import { NO_LOOKS } from "../tasks/use-task-looks.js";
 import { useTaskWorkspaceOf } from "../tasks/use-task-relation-writes.js";
 import { type TasksControl, useTasksTab } from "../tasks/use-tasks-tab.js";
 import { fakeActPort, fakeActPortCalls } from "../testing/app-bridge.js";
+import { fakeAppPlatform, QUIET_PANEL } from "../testing/app-platform.js";
 import { handState } from "../testing/app-state.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -46,6 +59,7 @@ import {
   tellingTranscripts,
 } from "../testing/tasks-control.js";
 import { windowRouter } from "../testing/window-router.js";
+import { useVersionHistoryRoute } from "../version-history-route.js";
 import { useHomeRoute, useUnknownWorkspaceRoute } from "../workspace-routes.js";
 import { DesktopTasks } from "./desktop-tasks.js";
 import { prefetchAgentPlaces } from "./pages-on-demand.js";
@@ -243,9 +257,41 @@ const BILLING_EXPORT = "1a7b3d5f-9c2e-4f40-8b68-2d3e4f5a6b71";
 
 const IDLE_RUN = { fixtureMode: false, profile: "idle" };
 
-function mountTab(listed: TasksView = LISTED, run = IDLE_RUN, drawsPage = false) {
+function FollowedHistory({
+  tasks: shown,
+  inbox: route,
+  onHistory,
+}: {
+  tasks: TasksControl;
+  inbox: InboxRoute;
+  onHistory: (history: NavigationHistory) => void;
+}) {
+  onHistory(
+    useWindowHistory({
+      known: true,
+      link: undefined,
+      routed: useRoutedStanding(),
+      automations: useAutomationsRoute({ narrow: false }),
+      versionHistory: useVersionHistoryRoute({ narrow: false }),
+      inbox: route,
+      room: SHELL_ROOM.WIDE,
+      rows: useHistoryRows(),
+      tasks: shown,
+    }),
+  );
+
+  return null;
+}
+
+function mountTab(
+  listed: TasksView = LISTED,
+  run = IDLE_RUN,
+  drawsPage = false,
+  followsHistory = false,
+) {
   let control: TasksControl | undefined;
   let inbox: InboxRoute | undefined;
+  let history: NavigationHistory | undefined;
   let tasks = listed;
   const drawn: (string | undefined)[] = [];
 
@@ -279,7 +325,17 @@ function mountTab(listed: TasksView = LISTED, run = IDLE_RUN, drawsPage = false)
     inbox = useInboxRoute();
     drawn.push(control.activeTaskId);
 
-    return drawsPage ? createElement(DesktopTasks, { looks: NO_LOOKS, tasks: control }) : null;
+    return followsHistory
+      ? createElement(FollowedHistory, {
+          tasks: control,
+          inbox,
+          onHistory: (followed) => {
+            history = followed;
+          },
+        })
+      : drawsPage
+        ? createElement(DesktopTasks, { looks: NO_LOOKS, tasks: control })
+        : null;
   }
 
   const container = document.body.appendChild(document.createElement("div"));
@@ -293,6 +349,7 @@ function mountTab(listed: TasksView = LISTED, run = IDLE_RUN, drawsPage = false)
     router,
     control: () => control ?? assert.fail("the tab stands"),
     inbox: () => inbox ?? assert.fail("the Inbox's route stands"),
+    history: () => history ?? assert.fail("the window's history stands"),
     drawnFrom: (at: number) =>
       drawn.slice(at).filter((taskId, index, all) => index === 0 || all[index - 1] !== taskId),
     draws: () => drawn.length,
@@ -351,6 +408,50 @@ test("a link to a kept Inbox item whose task the list no longer carries opens in
     opened: true,
   });
   assert.equal(tab.control().workspace?.id, ACME.id);
+});
+
+test("a Manager's thread opened from Drafts & sent is one step back, even once the page opens the thread it was asked for", async () => {
+  const manager: ListedAgent = {
+    ...AGENT,
+    id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
+    taskId: null,
+    workspaceId: PERSONAL.id,
+    repository: null,
+    title: "Release manager",
+    kind: AGENT_KIND.MANAGER,
+  };
+
+  const root = "7b2d40e8";
+  const listed = { ...LISTED, taskAgents: [manager] };
+  handState({}, { tasks: listed });
+  fakeActPort(fakeActPortCalls());
+  const uninstall = fakeAppPlatform(QUIET_PANEL);
+  onTestFinished(uninstall);
+
+  const tab = mountTab(listed, IDLE_RUN, false, true);
+  await settle();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  const opened = tab.router.addresses().length;
+
+  act(() => tab.control().onOpenThread(manager.id, root));
+  await settle();
+  act(() =>
+    tab
+      .control()
+      .managerPages.of(manager.id)
+      .besideThread.setState(() => root),
+  );
+  await settle();
+
+  expect(tab.router.addresses().slice(opened)).toEqual([
+    expect.stringMatching(new RegExp(`/agent/${manager.id}$`, "u")),
+  ]);
+
+  act(() => tab.history().onBack());
+  await settle();
+
+  expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
 });
 
 test("switching workspace from a list page keeps the list page it left as a step back", async () => {
