@@ -1,5 +1,4 @@
 import { playheadText } from "@repo/features/time-format";
-import { countWords } from "@repo/features/words";
 import { useMemo } from "react";
 import { GLYPH } from "../../icons/glyph-registry.js";
 import {
@@ -154,7 +153,6 @@ export function RecordingStepRail({
                       }
                     : undefined
                 }
-                tooltip={commented > 0 ? countWords(commented, RECORDING_COMMENT_NOUN) : undefined}
                 look={GROUP_LOOK.HEADING}
                 heading={GROUP_HEADING.H3}
                 chevron={GROUP_CHEVRON.END}
