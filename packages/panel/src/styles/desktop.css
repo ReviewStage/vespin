@@ -740,7 +740,6 @@ body,
 
 .desktop-document {
   --comment-gutter: var(--ui-page-inset);
-  --description-outline-room: calc(var(--ui-space-16) + 2 * var(--ui-space-8));
 
   position: relative;
 }
@@ -760,16 +759,16 @@ body,
 }
 
 .desktop-document .description-document-body[data-outlined] {
-  padding-right: calc(var(--comment-gutter) + var(--description-outline-room));
+  padding-right: calc(var(--comment-gutter) + var(--document-outline-room));
 }
 
 .description-outline {
   position: absolute;
   z-index: 1;
   top: 0;
-  right: var(--description-outline-edge, 0);
+  right: var(--description-outline-edge, var(--document-outline-clearance));
   bottom: 0;
-  width: var(--description-outline-room);
+  width: var(--document-outline-room);
   pointer-events: none;
 }
 

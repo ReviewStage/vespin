@@ -468,6 +468,16 @@
   --ui-color-code-ground: var(--ui-color-ground);
 }
 
+.page-outline {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: var(--page-outline-edge, var(--document-outline-clearance));
+  bottom: 0;
+  width: var(--document-outline-room);
+  pointer-events: none;
+}
+
 .page-skeleton {
   position: absolute;
   inset: 0;
