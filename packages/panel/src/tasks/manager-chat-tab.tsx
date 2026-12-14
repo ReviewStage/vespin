@@ -160,6 +160,7 @@ import { LOG_ROW_CLASS, ToolCallView, TurnWorkRows } from "./agent-tab.js";
 import { AgentTabFoot, AgentTabFrame } from "./agent-tab-frame.js";
 import { ManagerChatSkeleton, ManagerThreadSkeleton } from "./agent-tab-skeleton.js";
 import { useChatEditHistory } from "./chat-edit-history.js";
+import { useMessageActions } from "./chat-message-actions.js";
 import { ChatMessageBody } from "./chat-message-body.js";
 import { useChatRowActions } from "./chat-row-actions.js";
 import type { ChatWorkToggle } from "./chat-work.js";
@@ -227,7 +228,7 @@ import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.
 import {
   NotSentLine,
   UndeliveredLines,
-  useSendingLineActions,
+  useLineRemedies,
   useSentLineMarks,
 } from "./undelivered-mark.js";
 import {
@@ -601,7 +602,7 @@ function SendingLine({
   const { members } = useMemberDirectory();
   const name = members?.find((member) => member.userId === readerId)?.name ?? "";
   const reader = usePerson(readerId === undefined ? undefined : { userId: readerId, name });
-  const actions = useSendingLineActions(line.id, line.text);
+  const actions = useMessageActions({ words: line.text, ...useLineRemedies(line.id) });
 
   const files = line.attachments.map(
     (file): MessageFileChip => ({ name: file.name, mediaType: file.mediaType, url: fileUrl(file) }),

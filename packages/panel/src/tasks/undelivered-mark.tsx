@@ -4,9 +4,9 @@ import { VERB } from "@repo/features/words";
 import { MessageFailedMark, MessageNotSent } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
+import type { MenuAction } from "../desktop/action-menu.js";
 import { failureShown } from "../failure-report.js";
 import { refusedAtLimit, SENT_LINE_STATE } from "./agent-model.js";
-import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import { sameNotes, sameSet, useKept, useSteady } from "./kept-draws.js";
 import type { HeldComposer } from "./use-agent-composer.js";
 
@@ -133,31 +133,35 @@ export function useLineSending(messageId: string): boolean {
   return useContext(MarksContext).sending.has(messageId);
 }
 
-export function useSendingLineActions(messageId: string, words: string): ChatMessageActions {
+interface LineRemedies {
+  readonly send?: MenuAction | undefined;
+  readonly onEdit?: (() => void) | undefined;
+  readonly discard?: MenuAction | undefined;
+}
+
+export function useLineRemedies(messageId: string): LineRemedies {
   const marks = useContext(MarksContext);
-  const unsent = marks.unsent.has(messageId);
+
+  if (!marks.unsent.has(messageId)) return {};
   const { retry, takeBack } = marks;
 
-  return useMessageActions({
-    words,
+  return {
     send:
-      !unsent || retry === undefined
+      retry === undefined
         ? undefined
         : {
             label: VERB.TRY_AGAIN,
             icon: <GLYPH.RETRY aria-hidden="true" />,
             onSelect: () => retry(messageId),
           },
-    onEdit: !unsent || takeBack === undefined ? undefined : () => takeBack(messageId),
-    discard: !unsent
-      ? undefined
-      : {
-          label: ACT_WORDS.DELETE,
-          icon: <GLYPH.DELETE aria-hidden="true" />,
-          danger: true,
-          onSelect: () => marks.drop(messageId),
-        },
-  });
+    onEdit: takeBack === undefined ? undefined : () => takeBack(messageId),
+    discard: {
+      label: ACT_WORDS.DELETE,
+      icon: <GLYPH.DELETE aria-hidden="true" />,
+      danger: true,
+      onSelect: () => marks.drop(messageId),
+    },
+  };
 }
 
 export function useLineMarked(messageId: string): boolean {
