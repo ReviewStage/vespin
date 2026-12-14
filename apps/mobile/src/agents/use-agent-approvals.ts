@@ -122,7 +122,7 @@ export function useAgentApprovals(
   const [state, setState] = useState<{
     readonly agentId: string;
     readonly held: ReadonlyMap<string, Held>;
-  }>(() => ({ agentId, held: new Map() }));
+  }>(() => ({ agentId, held: heldWith(new Map(), pending, running) }));
 
   const fresh = state.agentId === agentId ? state : { agentId, held: new Map<string, Held>() };
   const built = heldWith(fresh.held, pending, running);

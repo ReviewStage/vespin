@@ -7,8 +7,8 @@ import type { PageMark } from "@repo/features/page-pick";
 import { ACT_KIND } from "@repo/host/acts";
 import { alertFailure, BUZZ, buzz } from "@repo/ui-native";
 import { randomUUID } from "expo-crypto";
-import { type Href, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Href, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import {
   type AttachedPictures,
@@ -70,25 +70,27 @@ export function usePageDraftsSignOut(signedIn: boolean): void {
   useEffect(() => followPageDraftsAccount(signedIn), [signedIn]);
 }
 
-export function useStandingPageThread(threadId: string | undefined, standing: boolean): void {
+export function useStandingPageThread(threadId: string | undefined): void {
   const router = useRouter();
 
-  useEffect(() => {
-    if (threadId === undefined || !standing) return;
-    const reopen = (to: Href) => router.replace(to);
-    standingPageThreads.set(threadId, reopen);
-    openingPageThreads.delete(threadId);
-    const early = earlyPageRefusals.get(threadId);
+  useFocusEffect(
+    useCallback(() => {
+      if (threadId === undefined) return;
+      const reopen = (to: Href) => router.replace(to);
+      standingPageThreads.set(threadId, reopen);
+      openingPageThreads.delete(threadId);
+      const early = earlyPageRefusals.get(threadId);
 
-    if (early !== undefined) {
-      earlyPageRefusals.delete(threadId);
-      reopen(early);
-    }
+      if (early !== undefined) {
+        earlyPageRefusals.delete(threadId);
+        reopen(early);
+      }
 
-    return () => {
-      standingPageThreads.delete(threadId);
-    };
-  }, [threadId, standing, router]);
+      return () => {
+        standingPageThreads.delete(threadId);
+      };
+    }, [threadId, router]),
+  );
 }
 
 function draftOf(spot: PageSpot): PageDraft | undefined {

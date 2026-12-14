@@ -23,7 +23,7 @@ import type { AppStateSnapshot } from "@repo/host/app-state";
 import { atForeground } from "@repo/runtime/effect";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused } from "expo-router";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Settings } from "react-native";
 import { finishLaunchTrace } from "./crash-reports.js";
 import { crashReportsModule } from "./crash-reports-module.js";
@@ -501,6 +501,22 @@ export function useAppReadyCount(
 
   useReadyCount(inFront && shown, inFront ? landing : undefined, rowsKept, inFront && failed);
 }
+
+export const AppReadyCount = memo(function AppReadyCount({
+  shown,
+  landing,
+  rowsKept,
+  failed,
+}: {
+  readonly shown: boolean;
+  readonly landing: ProductLanding | undefined;
+  readonly rowsKept: boolean | undefined;
+  readonly failed: boolean;
+}): null {
+  useAppReadyCount(shown, landing, rowsKept, failed);
+
+  return null;
+});
 
 export function useAppReadyFallback(): void {
   const open = useSyncExternalStore(hearClaims, unclaimed);

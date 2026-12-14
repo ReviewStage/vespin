@@ -238,7 +238,7 @@ import {
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
-import { useAppReadyCount } from "../app-ready.js";
+import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
@@ -786,8 +786,21 @@ type AgentConversationPageProps = {
   readonly onLeaveRoot?: (() => void) | undefined;
 };
 
-export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
+function FocusedPlaceholderScope({
+  surfaces,
+  children,
+}: {
+  readonly surfaces: typeof TRANSCRIPT_SURFACES;
+  readonly children: ReactNode;
+}) {
   const focused = useIsFocused();
+
+  return (
+    <PlaceholderScope surfaces={focused ? surfaces : NO_SURFACES}>{children}</PlaceholderScope>
+  );
+}
+
+export function AgentConversationPage({ id, message, ...opening }: AgentConversationPageProps) {
   const listed = useAgentRow(id || undefined);
   const manager = listed?.kind === AGENT_KIND.MANAGER;
   const body = useAgentBodyHeldAtFirst(id, listed && manager);
@@ -817,14 +830,14 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
   if (views?.view === MANAGER_VIEW.OVERVIEW) return <ManagerOverviewPage id={id} views={views} />;
 
   return (
-    <PlaceholderScope surfaces={focused ? TRANSCRIPT_SURFACES : NO_SURFACES}>
+    <FocusedPlaceholderScope surfaces={TRANSCRIPT_SURFACES}>
       <AgentConversation
         id={id}
         {...opening}
         message={switched ? undefined : message}
         views={views}
       />
-    </PlaceholderScope>
+    </FocusedPlaceholderScope>
   );
 }
 
@@ -1001,20 +1014,27 @@ const AgentConversation = memo(function AgentConversation({
   const chatFaces = useChatFaces(chat ? shown : undefined, readerId);
   const chatHeld = useManagerChat(id, chat);
   const chatPage = heldValue(chatHeld);
-  useAppReadyCount(
-    chat ? standingHolds(chatHeld.standing) : shown !== undefined && transcript !== undefined,
+
+  const readyShown = chat
+    ? standingHolds(chatHeld.standing)
+    : shown !== undefined && transcript !== undefined;
+
+  const readyLanding =
     shown === undefined
       ? undefined
       : shown.managerRole === MANAGER_ROLE.CHIEF_OF_STAFF
         ? PRODUCT_LANDING.CHIEF
-        : PRODUCT_LANDING.OTHER,
-    chat ? chatHeld.standing === HELD_STANDING.KEPT : keptWindow,
+        : PRODUCT_LANDING.OTHER;
+
+  const readyRowsKept = chat ? chatHeld.standing === HELD_STANDING.KEPT : keptWindow;
+
+  const readyFailed =
     shown === undefined
       ? shownFailed || shownSettled
       : chat
         ? chatHeld.standing === HELD_STANDING.NEVER_FAILED
-        : held?.failed === true || transcript?.failure !== undefined,
-  );
+        : held?.failed === true || transcript?.failure !== undefined;
+
   const reacting = useChatReact(id);
 
   const askLinks = useMemo(
@@ -2123,6 +2143,12 @@ const AgentConversation = memo(function AgentConversation({
 
   return (
     <>
+      <AppReadyCount
+        shown={readyShown}
+        landing={readyLanding}
+        rowsKept={readyRowsKept}
+        failed={readyFailed}
+      />
       <Stack.Screen options={barOptions} />
       <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
       {asks}

@@ -47,7 +47,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
-import { type Href, Stack, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import { type Href, Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useMemberPictures } from "../member-pictures.js";
@@ -384,31 +384,30 @@ function CommentThread({
   const commentActsOf = useCommentActs(taskId, id, leave);
   const editField = useRef<PillFieldHandle | null>(null);
   const { editing } = commentActsOf;
-  const standing = useIsFocused();
 
-  useEffect(() => {
-    if (!standing) return;
+  useFocusEffect(
+    useCallback(() => {
+      const reopen = (reopening: Reopening) => {
+        const { taskId: task, ...span } = reopening;
+        router.replace({ pathname: COMMENT_ROUTE.NEW, params: { task, ...span } });
+      };
 
-    const reopen = (reopening: Reopening) => {
-      const { taskId: task, ...span } = reopening;
-      router.replace({ pathname: COMMENT_ROUTE.NEW, params: { task, ...span } });
-    };
+      standingThreads.set(id, reopen);
+      openingThreads.delete(id);
+      const early = earlyRefusals.get(id);
 
-    standingThreads.set(id, reopen);
-    openingThreads.delete(id);
-    const early = earlyRefusals.get(id);
+      if (early !== undefined) {
+        earlyRefusals.delete(id);
+        reopen(early);
+      }
 
-    if (early !== undefined) {
-      earlyRefusals.delete(id);
-      reopen(early);
-    }
+      return () => {
+        standingThreads.delete(id);
+      };
+    }, [id, router]),
+  );
 
-    return () => {
-      standingThreads.delete(id);
-    };
-  }, [standing, id, router]);
-
-  useStandingPageThread(pageId === undefined ? undefined : id, standing);
+  useStandingPageThread(pageId === undefined ? undefined : id);
 
   const agents = commentAgents([...(overview?.agents ?? []), ...(overview?.archived ?? [])]);
 

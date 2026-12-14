@@ -264,7 +264,10 @@ export function useInboxPriority(shown: InboxFeedShown): InboxPriorityShown {
   const chosen = useHeldValue(PRIORITY_ORDER_HELD);
   const chief = useChiefOfStaff(shown.workspaceId).agent;
   const { rows, entryOf } = useMemo(() => feedRows(shown.entries), [shown.entries]);
-  const [held, setHeld] = useState<PriorityHeld | undefined>(undefined);
+
+  const [held, setHeld] = useState<PriorityHeld | undefined>(() =>
+    landed ? { state: priorityOpened(rows, Date.now()), away } : undefined,
+  );
 
   const [folded, setFolded] = useState<ReadonlySet<string>>(
     () => new Set([PRIORITY_SECTION.HANDLED]),

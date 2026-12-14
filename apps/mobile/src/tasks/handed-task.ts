@@ -51,7 +51,9 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
       taskId === undefined ? undefined : state[LIVE_READ.HELD_TASK][taskId]?.rows,
   });
 
-  const [listed, setListed] = useState(() => taskId !== undefined && taskListedOnce(taskId));
+  const [listed, setListed] = useState(
+    () => (taskId !== undefined && taskListedOnce(taskId)) || row !== undefined,
+  );
 
   if (!listed && row !== undefined) setListed(true);
 
@@ -71,7 +73,7 @@ export function useHandedTask(taskId: string | undefined): TaskSummary | undefin
     if (taken !== undefined && handed === taken) handed = undefined;
   }, [taken]);
 
-  const [retired, setRetired] = useState(false);
+  const [retired, setRetired] = useState(() => row !== undefined || ownTask !== undefined);
 
   if (!retired && (row !== undefined || ownTask !== undefined)) setRetired(true);
 

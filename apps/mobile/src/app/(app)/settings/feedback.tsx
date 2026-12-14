@@ -110,7 +110,10 @@ export default function FeedbackScreen() {
   const title = screenTitle(asked, about);
   const { data: listed } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(listed ?? NO_WORKSPACES);
-  const [openedIn, setOpenedIn] = useState<FeedbackWorkspace | undefined>(undefined);
+
+  const [openedIn, setOpenedIn] = useState<FeedbackWorkspace | undefined>(() =>
+    chosen === undefined ? undefined : { id: chosen.id, name: chosen.name },
+  );
 
   if (openedIn === undefined && chosen !== undefined) {
     setOpenedIn({ id: chosen.id, name: chosen.name });

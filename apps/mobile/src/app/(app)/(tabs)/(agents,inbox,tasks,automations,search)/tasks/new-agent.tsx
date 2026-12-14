@@ -33,7 +33,7 @@ export default function StartAgentRoute() {
   const read = useOpenedSuggestion({ suggestedBy, button });
   const opened = read?.view.action.kind === REPLY_BUTTON_ACTION.START ? read : undefined;
   const suggester = useShownAgent(suggestedBy ?? "");
-  const [held, setHeld] = useState<OpenedSuggestion | undefined>(undefined);
+  const [held, setHeld] = useState<OpenedSuggestion | undefined>(opened);
   const source = useShownAgent(forkOf ?? continueOf ?? "");
 
   const fork: AgentFork | undefined =

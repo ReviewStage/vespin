@@ -256,15 +256,16 @@ export function useInboxFeed(agent?: string): InboxFeedShown {
   const away = useAwayFromFront();
   const now = useMinute();
   const landed = read && threads !== HELD_STANDING.NEVER;
-  const [held, setHeld] = useState<HeldFeed | undefined>(undefined);
+
+  const [held, setHeld] = useState<HeldFeed>(() =>
+    heldFeed(undefined, entries, { away, landed }, (entry) =>
+      feedEntryHandled(entry, readerId, now),
+    ),
+  );
+
   let standing = held;
 
-  if (
-    standing === undefined ||
-    standing.entries !== entries ||
-    standing.away !== away ||
-    standing.landed !== landed
-  ) {
+  if (standing.entries !== entries || standing.away !== away || standing.landed !== landed) {
     standing = heldFeed(standing, entries, { away, landed }, (entry) =>
       feedEntryHandled(entry, readerId, now),
     );

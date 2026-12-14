@@ -43,7 +43,7 @@ import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
-import { useAppReadyCount } from "../app-ready.js";
+import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { TitledBarLead, useRailSwitcher } from "../settings-button.js";
@@ -433,18 +433,20 @@ function agentsEmpty(
   );
 }
 
-function useAgentsListReady(shows: ListShows): void {
+function AgentsListReady({ shows }: { readonly shows: ListShows }) {
   const { data: kept = false } = useQuery({
     ...appStateQuery,
     select: (state) =>
       state.tasks.listKept === true || taskListStanding(state.tasks) === HELD_STANDING.KEPT,
   });
 
-  useAppReadyCount(
-    shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY,
-    PRODUCT_LANDING.HOME,
-    kept,
-    shows === LIST_SHOWS.FAILED,
+  return (
+    <AppReadyCount
+      shown={shows === LIST_SHOWS.ROWS || shows === LIST_SHOWS.EMPTY}
+      landing={PRODUCT_LANDING.HOME}
+      rowsKept={kept}
+      failed={shows === LIST_SHOWS.FAILED}
+    />
   );
 }
 
@@ -458,24 +460,26 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
   const rows = dmsShown(dms, show === DMS_SHOW.UNREAD);
   const shows = listShows(rows.length > 0, read);
   useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
-  useAgentsListReady(shows);
 
   return (
-    <RowList
-      look={LIST_LOOK.PLAIN}
-      barStands
-      lead={<HomeTiles tiles={tiles} />}
-      onSelect={(id) => {
-        if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
-        router.push(onOwnTab(iosAgentRoute(id)));
-      }}
-      onRefresh={refreshTasks}
-      empty={agentsEmpty(shows, show, refreshTasks)}
-    >
-      {shows === LIST_SHOWS.ROWS ? (
-        <DmsConversations rows={rows} folds={folds} shown={shown} />
-      ) : null}
-    </RowList>
+    <>
+      <AgentsListReady shows={shows} />
+      <RowList
+        look={LIST_LOOK.PLAIN}
+        barStands
+        lead={<HomeTiles tiles={tiles} />}
+        onSelect={(id) => {
+          if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
+          router.push(onOwnTab(iosAgentRoute(id)));
+        }}
+        onRefresh={refreshTasks}
+        empty={agentsEmpty(shows, show, refreshTasks)}
+      >
+        {shows === LIST_SHOWS.ROWS ? (
+          <DmsConversations rows={rows} folds={folds} shown={shown} />
+        ) : null}
+      </RowList>
+    </>
   );
 }
 
