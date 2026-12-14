@@ -271,6 +271,11 @@ async function mountDrafts(
   const openedLinks: ReadLink[] = [];
   const openedAgents: string[] = [];
 
+  const revealedMessages: {
+    readonly place: Parameters<ReturnType<typeof tasksControl>["onRevealMessage"]>[0];
+    readonly thread: boolean | undefined;
+  }[] = [];
+
   const openedThreads: { readonly agentId: string; readonly root: string }[] = [];
 
   const patch = {
@@ -336,6 +341,9 @@ async function mountDrafts(
         openedAgents.push(agentId);
       },
     },
+    onRevealMessage: (place, thread) => {
+      revealedMessages.push({ place, thread });
+    },
     onOpenThread: (agentId, root) => {
       openedThreads.push({ agentId, root });
     },
@@ -381,7 +389,7 @@ async function mountDrafts(
     }
   });
 
-  return { container, acts, openedLinks, openedAgents, openedThreads };
+  return { container, acts, openedLinks, openedAgents, revealedMessages, openedThreads };
 }
 
 function buttonByLabel(root: HTMLElement, label: string): HTMLButtonElement {
@@ -412,7 +420,7 @@ test("DraftsPage renders the signed-in member's profile photo from MemberDirecto
 });
 
 test("Edit on a Manager reply draft opens that Manager's page with the thread pane open", async () => {
-  const { container, openedLinks, openedAgents, openedThreads } = await mountDrafts([
+  const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts([
     {
       place: {
         kind: DRAFT_PLACE.INBOX,
@@ -426,8 +434,13 @@ test("Edit on a Manager reply draft opens that Manager's page with the thread pa
 
   act(() => buttonByLabel(container, "Edit").click());
 
-  expect(openedAgents).toEqual([]);
-  expect(openedThreads).toEqual([{ agentId: MANAGER_ID, root: ASK_MESSAGE_ID }]);
+  expect(openedAgents).toEqual([MANAGER_ID]);
+  expect(revealedMessages).toEqual([
+    {
+      place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
+      thread: true,
+    },
+  ]);
   expect(openedLinks).toEqual([]);
 });
 
@@ -572,7 +585,7 @@ test("Send on a draft with attachments sends immediately", async () => {
 });
 
 test("Send on an incomplete required ask form falls back to opening the draft", async () => {
-  const { container, acts, openedAgents, openedThreads } = await mountDrafts([
+  const { container, acts, openedAgents, revealedMessages } = await mountDrafts([
     {
       place: {
         kind: DRAFT_PLACE.INBOX,
@@ -593,8 +606,13 @@ test("Send on an incomplete required ask form falls back to opening the draft", 
   });
 
   expect(acts).toEqual([]);
-  expect(openedAgents).toEqual([]);
-  expect(openedThreads).toEqual([{ agentId: MANAGER_ID, root: FORM_MESSAGE_ID }]);
+  expect(openedAgents).toEqual([MANAGER_ID]);
+  expect(revealedMessages).toEqual([
+    {
+      place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: FORM_MESSAGE_ID },
+      thread: true,
+    },
+  ]);
 });
 
 test("draft with staged ask picks or attachments renders them and hides empty drafts", async () => {
@@ -830,7 +848,7 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
     sentAt: 1_700_000_000_001,
   };
 
-  const { container, openedLinks, openedAgents, openedThreads } = await mountDrafts([], {
+  const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts([], {
     sentList: () => Promise.resolve({ messages: [managerRow, workerRow] }),
   });
 
@@ -846,8 +864,13 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
   expect(managerWords).toBeDefined();
   act(() => managerWords?.click());
 
-  expect(openedAgents).toEqual([]);
-  expect(openedThreads).toEqual([{ agentId: MANAGER_ID, root: ASK_MESSAGE_ID }]);
+  expect(openedAgents).toEqual([MANAGER_ID]);
+  expect(revealedMessages).toEqual([
+    {
+      place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
+      thread: true,
+    },
+  ]);
   expect(openedLinks).toEqual([]);
 
   const workerWords = [...container.querySelectorAll<HTMLElement>("p")].find(
@@ -866,7 +889,7 @@ test("clicking a Sent Manager item opens the Manager page and thread instead of 
 });
 
 test("clicking an unloaded Manager inbox draft opens the Manager page and thread instead of the inbox feed", async () => {
-  const { container, openedLinks, openedAgents, openedThreads } = await mountDrafts(
+  const { container, openedLinks, openedAgents, revealedMessages } = await mountDrafts(
     [
       {
         place: {
@@ -894,7 +917,12 @@ test("clicking an unloaded Manager inbox draft opens the Manager page and thread
     await settleQueries();
   });
 
-  expect(openedAgents).toEqual([]);
-  expect(openedThreads).toEqual([{ agentId: MANAGER_ID, root: ASK_MESSAGE_ID }]);
+  expect(openedAgents).toEqual([MANAGER_ID]);
+  expect(revealedMessages).toEqual([
+    {
+      place: { kind: LINK_DESTINATION.MESSAGE, agentId: MANAGER_ID, messageId: ASK_MESSAGE_ID },
+      thread: true,
+    },
+  ]);
   expect(openedLinks).toEqual([]);
 });

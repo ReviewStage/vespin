@@ -4,6 +4,7 @@ import { EMPTY_INBOX_DRAFT, type InboxDraft, inboxThreadSend } from "@repo/featu
 import { managerThreadReason } from "@repo/features/inbox-feed-model";
 import { readersItem } from "@repo/features/inbox-list-model";
 import { INBOX_ASK, type InboxItem } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import {
   CHAT_ASK,
   type ChatAsk,
@@ -235,7 +236,7 @@ export function ChatMessageAsk({ messageId }: { messageId: string }): ReactNode 
 }
 
 export function useOpenManagerAsk(
-  tasks: Pick<TasksControl, "onOpenThread">,
+  tasks: Pick<TasksControl, "agentView" | "onRevealMessage">,
 ): (item: Pick<InboxItem, "agentId" | "key">) => boolean {
   const { agents } = useTaskListCollections();
 
@@ -243,7 +244,11 @@ export function useOpenManagerAsk(
     const message = managerAskMessage(item, agents.get(item.agentId)?.kind);
 
     if (message === undefined) return false;
-    tasks.onOpenThread(item.agentId, message);
+    tasks.agentView.onOpen(item.agentId);
+    tasks.onRevealMessage(
+      { kind: LINK_DESTINATION.MESSAGE, agentId: item.agentId, messageId: message },
+      true,
+    );
 
     return true;
   };

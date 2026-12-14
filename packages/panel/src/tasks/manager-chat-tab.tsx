@@ -1633,7 +1633,9 @@ function ManagerChatTabBody({
       ? askedLanding.root
       : askedLanding?.kind === CHAT_LANDING.CHAT
         ? asked?.messageId
-        : undefined;
+        : askedLanding?.kind === CHAT_LANDING.UNREAD
+          ? soughtRoot
+          : undefined;
 
   const openAsked = useSteadyDoor((thread: string) => openRoot?.(thread));
   useEffect(() => {

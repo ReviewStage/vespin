@@ -23,7 +23,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { RoutedExitsProvider } from "../places/routed-exits.js";
 import { type MessageReveal, MessageRevealProvider } from "../tasks/message-links.js";
 import { FAKE_ANSWER, fakeActs } from "../testing/app-bridge.js";
-import { handState } from "../testing/app-state.js";
+import { handState, type ListedAppState, writeExperiments } from "../testing/app-state.js";
 import { editorBundleLanded, installEditorLayout } from "../testing/composer.js";
 import { settleQueries, withQueryClient } from "../testing/copy-feedback.js";
 import { installScrollIntoView } from "../testing/scroll-into-view.js";
@@ -89,9 +89,39 @@ const THREAD_REPLY: ManagerChatLiveMessage = {
   editedAt: null,
 };
 
+const OLDER_ROOT: ManagerChatLiveMessage = {
+  ...ROOT_MESSAGE,
+  id: "0000000a",
+  seq: 0,
+  clientKey: "key-0000000a",
+  text: "Which branch do we cut from?",
+  createdAt: 500,
+};
+
 const roots: Root[] = [];
 
-async function mountManagerPage() {
+function managerPageState(landed: boolean): Partial<ListedAppState> {
+  const chat = { rows: { messages: [ROOT_MESSAGE] }, kept: true } as const;
+
+  const thread = {
+    [ROOT_MESSAGE.id]: { rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] }, kept: true },
+  } as const;
+
+  return {
+    tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
+    [LIVE_READ.MANAGER_CHAT]: landed ? { [MANAGER.id]: chat } : {},
+    [LIVE_READ.MANAGER_CHAT_THREAD]: landed ? { [MANAGER.id]: thread } : {},
+    [LIVE_READ.INBOX_ITEMS]: {
+      rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [] } },
+      kept: true,
+    },
+  };
+}
+
+async function mountManagerPage(
+  landed = true,
+  onRevealed: (ask: number) => void = () => undefined,
+) {
   fakeActs({
     act: () => Promise.resolve({ status: FAKE_ANSWER.REFUSED, reason: "Not here." }),
   });
@@ -100,33 +130,7 @@ async function mountManagerPage() {
     { messages: [], cursor: "1:0", status: AGENT_STATUS.COMPLETED, title: null },
   ]);
 
-  handState(
-    {},
-    {
-      tasks: { ...IDLE_TASKS_VIEW, taskAgents: [MANAGER] },
-      [LIVE_READ.MANAGER_CHAT]: {
-        [MANAGER.id]: {
-          rows: { messages: [ROOT_MESSAGE] },
-          kept: true,
-        },
-      },
-      [LIVE_READ.MANAGER_CHAT_THREAD]: {
-        [MANAGER.id]: {
-          [ROOT_MESSAGE.id]: {
-            rows: {
-              root: ROOT_MESSAGE,
-              messages: [THREAD_REPLY],
-            },
-            kept: true,
-          },
-        },
-      },
-      [LIVE_READ.INBOX_ITEMS]: {
-        rows: { [INBOX_SCOPE_KIND.TASK]: {}, agents: { [MANAGER.id]: [] } },
-        kept: true,
-      },
-    },
-  );
+  handState({}, managerPageState(landed));
 
   const held = new ManagerPagesHeld();
 
@@ -135,6 +139,7 @@ async function mountManagerPage() {
     workspace: ACME,
     listedAgents: [MANAGER],
     me: READER.userId,
+    onMessageRevealed: onRevealed,
   });
 
   const history = createMemoryHistory({ initialEntries: [`/acme/agent/${MANAGER.id}`] });
@@ -175,7 +180,7 @@ async function mountManagerPage() {
         withQueryClient(
           createElement(
             MessageRevealProvider,
-            { value: { reveal: state.reveal, onRevealed: () => undefined } },
+            { value: { reveal: state.reveal, onRevealed } },
             createElement(KeptPane, {
               shown: state.keptShown,
               answering: state.keptShown,
@@ -278,4 +283,103 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
   await settleFrames();
 
   expect(threadPane?.contains(document.activeElement)).toBe(true);
+});
+
+test("closing one thread keeps the reveal asked for a message outside it", async () => {
+  const revealed: number[] = [];
+
+  const reveal: MessageReveal = {
+    agentId: MANAGER.id,
+    messageId: OLDER_ROOT.id,
+    ask: 1,
+    thread: true,
+  };
+
+  const page = await mountManagerPage(false, (ask) => revealed.push(ask));
+  const shown = () => page.draw({ keptShown: true, tasksShown: true, reveal });
+  act(() => page.held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  shown();
+  await settleFrames();
+
+  const close = page.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Close thread"]',
+  );
+
+  expect(close).not.toBeNull();
+  act(() => close?.click());
+  shown();
+  await settleFrames();
+
+  expect(revealed).toEqual([]);
+});
+
+test("a thread asked for by a root older than the loaded chat opens once its thread read confirms the root", async () => {
+  const reveal: MessageReveal = {
+    agentId: MANAGER.id,
+    messageId: OLDER_ROOT.id,
+    ask: 1,
+    thread: true,
+  };
+
+  const page = await mountManagerPage();
+  const landed = managerPageState(true);
+
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        ...landed,
+        [LIVE_READ.MANAGER_CHAT_THREAD]: {
+          [MANAGER.id]: {
+            [ROOT_MESSAGE.id]: {
+              rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] },
+              kept: true,
+            },
+            [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
+          },
+        },
+      },
+    ),
+  );
+
+  page.draw({ keptShown: true, tasksShown: true, reveal });
+  await settleQueries();
+  page.draw({ keptShown: true, tasksShown: true, reveal });
+  await settleFrames();
+
+  expect(page.held.of(MANAGER.id).besideThread.state).toBe(OLDER_ROOT.id);
+});
+
+test("a thread closed while its asked reveal waits on the chat stays closed once the chat lands", async () => {
+  let reveal: MessageReveal | undefined = {
+    agentId: MANAGER.id,
+    messageId: ROOT_MESSAGE.id,
+    ask: 1,
+    thread: true,
+  };
+
+  const page = await mountManagerPage(false, (ask) => {
+    if (reveal?.ask === ask) reveal = undefined;
+  });
+
+  const shown = () => page.draw({ keptShown: true, tasksShown: true, reveal });
+  act(() => page.held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  shown();
+  await settleFrames();
+
+  const close = page.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Close thread"]',
+  );
+
+  expect(close).not.toBeNull();
+  act(() => close?.click());
+  shown();
+  await settleFrames();
+
+  act(() => writeExperiments({}, managerPageState(true)));
+  await settleQueries();
+  shown();
+  await settleFrames();
+
+  expect(page.held.of(MANAGER.id).besideThread.state).toBeUndefined();
 });

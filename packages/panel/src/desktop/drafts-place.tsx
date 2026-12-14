@@ -67,6 +67,14 @@ function agentPlace(agentId: string, taskId: string | null): LinkDestination {
     : { kind: LINK_DESTINATION.AGENT, taskId, agentId };
 }
 
+type MessagePlace = Extract<LinkDestination, { readonly kind: typeof LINK_DESTINATION.MESSAGE }>;
+
+function messagePlace(agentId: string, taskId: string | null, messageId: string): MessagePlace {
+  return taskId === null
+    ? { kind: LINK_DESTINATION.MESSAGE, agentId, messageId }
+    : { kind: LINK_DESTINATION.MESSAGE, taskId, agentId, messageId };
+}
+
 function itemPlace(agentId: string, taskId: string | null, itemId: string): LinkDestination {
   return taskId === null
     ? { kind: LINK_DESTINATION.INBOX_ITEM, agentId, itemId }
@@ -202,35 +210,56 @@ function useDraftEditor(
 
       if (item !== undefined && openManagerAsk(item)) return;
       const agent = agents.get(place.agentId);
-      const manager = agent !== undefined && isManager(agent);
 
-      const chatMessage =
-        agent === undefined && item !== undefined ? chatAskMessage(item) : undefined;
-
-      if (chatMessage !== undefined) {
-        tasks.onOpenThread(place.agentId, chatMessage);
+      if (agent !== undefined && isManager(agent)) {
+        tasks.agentView.onOpen(place.agentId);
+        void queryClient
+          .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
+          .then((answer) => {
+            if ("failure" in answer || answer.messageId === undefined) return;
+            tasks.onRevealMessage(
+              messagePlace(place.agentId, place.taskId, answer.messageId),
+              true,
+            );
+          })
+          .catch(() => undefined);
 
         return;
       }
 
-      if (agent !== undefined && !manager) {
-        openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+      if (agent === undefined) {
+        const chatMessage = item === undefined ? undefined : chatAskMessage(item);
+
+        if (chatMessage !== undefined) {
+          tasks.agentView.onOpen(place.agentId);
+          tasks.onRevealMessage(messagePlace(place.agentId, place.taskId, chatMessage), true);
+
+          return;
+        }
+
+        void queryClient
+          .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
+          .then((answer) => {
+            if (!("failure" in answer) && answer.messageId !== undefined) {
+              tasks.agentView.onOpen(place.agentId);
+              tasks.onRevealMessage(
+                messagePlace(place.agentId, place.taskId, answer.messageId),
+                true,
+              );
+
+              return;
+            }
+
+            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+          })
+          .catch(() => {
+            openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
+          });
 
         return;
       }
 
-      const unhomed = () => {
-        if (manager) tasks.agentView.onOpen(place.agentId);
-        else openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
-      };
-
-      void queryClient
-        .fetchQuery(inboxItemHomeQueryOptions(place.itemId))
-        .then((answer) => {
-          if ("failure" in answer || answer.messageId === undefined) unhomed();
-          else tasks.onOpenThread(place.agentId, answer.messageId);
-        })
-        .catch(unhomed);
+      openPlace?.(itemPlace(place.agentId, place.taskId, place.itemId));
 
       return;
     }
@@ -298,8 +327,15 @@ function SentList({
   const open = (sent: SentRow) => {
     const root = sent.threadRoot;
 
-    if ((sent.place === SENT_PLACE.CHAT || sent.place === SENT_PLACE.ITEM) && root !== null) {
+    if (sent.place === SENT_PLACE.CHAT && root !== null) {
       tasks.onOpenThread(sent.agentId, root);
+
+      return;
+    }
+
+    if (sent.place === SENT_PLACE.ITEM && root !== null) {
+      tasks.agentView.onOpen(sent.agentId);
+      tasks.onRevealMessage(messagePlace(sent.agentId, sent.taskId, root), true);
 
       return;
     }
