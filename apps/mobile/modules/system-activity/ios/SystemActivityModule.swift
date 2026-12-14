@@ -172,7 +172,7 @@ public final class SystemActivityModule: Module {
       self.index.deleteAllSearchableItems(completionHandler: Self.answer(promise))
     }.runOnQueue(Self.calls)
 
-    AsyncFunction("donateManager") { (record: ManagerSuggestionRecord) async in
+    AsyncFunction("donateManager") { (record: ManagerSuggestionRecord) async -> Bool in
       await ManagerSuggestion.donate(
         conversationId: record.conversationId,
         agentId: record.agentId,

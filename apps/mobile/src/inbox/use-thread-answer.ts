@@ -1,6 +1,6 @@
 import { ACCOUNT_STATUS } from "@repo/credentials/snapshot";
 import { AGENT_CALL_FAILURE, type AgentCallFailure } from "@repo/features/agent-view";
-import type { AgentAttachment } from "@repo/features/agent-wire";
+import { AGENT_KIND, type AgentAttachment } from "@repo/features/agent-wire";
 import {
   type InboxDraftPlace,
   inboxDraftClearedFromCloud,
@@ -976,7 +976,7 @@ export function useThreadAnswer(
   };
 
   const donateThreadManager = () => {
-    if (!("agent" in listed.holder)) return;
+    if (!("agent" in listed.holder) || listed.holder.agent.kind !== AGENT_KIND.MANAGER) return;
     const { agent } = listed.holder;
     donateManagerSuggestion({
       workspaceId: agent.workspaceId,

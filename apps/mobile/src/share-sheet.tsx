@@ -134,17 +134,17 @@ function useSnapshotState(accountId: string) {
     [accountId, workspaceName, tasks, places],
   );
 
-  return { snapshot, places };
+  return { snapshot, destinations };
 }
 
 function SnapshotWriter({ accountId }: { readonly accountId: string }) {
-  const { snapshot, places } = useSnapshotState(accountId);
+  const { snapshot, destinations } = useSnapshotState(accountId);
   useEffect(() => {
     if (snapshot !== undefined) writeAppGroupFile(APP_GROUP_FILE.SHARE_SNAPSHOT, snapshot);
   }, [snapshot]);
   useEffect(() => {
-    if (places !== undefined) seedManagerSuggestions(places);
-  }, [places]);
+    if (destinations !== undefined) seedManagerSuggestions(destinations);
+  }, [destinations]);
 
   return null;
 }

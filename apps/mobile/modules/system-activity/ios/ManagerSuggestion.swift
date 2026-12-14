@@ -12,6 +12,7 @@ enum ManagerSuggestion {
   private static let defaultCharacter = "ManagerFaces/ghost-rest-yellow"
   private static let defaultFill = "ManagerFaces/fill-yellow"
 
+  @discardableResult
   static func donate(
     conversationId: String,
     agentId: String,
@@ -21,8 +22,8 @@ enum ManagerSuggestion {
     emoji: String?,
     glyph: String?,
     at: Double? = nil
-  ) async {
-    guard !conversationId.isEmpty, !agentId.isEmpty, !name.isEmpty else { return }
+  ) async -> Bool {
+    guard !conversationId.isEmpty, !agentId.isEmpty, !name.isEmpty else { return false }
 
     let image = avatarData(
       character: character, color: color, emoji: emoji, glyph: glyph
@@ -64,8 +65,10 @@ enum ManagerSuggestion {
 
     do {
       try await interaction.donate()
+      return true
     } catch {
       log.error("Manager suggestion donation failed: \(error.localizedDescription, privacy: .public)")
+      return false
     }
   }
 
