@@ -133,6 +133,7 @@ const COPY_ONE_SCRIPT = [
 
 const COPY_SCRIPT = [
   "set -uo pipefail",
+  "umask 0022",
   'run="$1"',
   'copy_one="$2"',
   'held="$3"',

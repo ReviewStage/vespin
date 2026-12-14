@@ -92,6 +92,7 @@ interface LocalSandboxQuirks {
   readonly refused?: boolean;
   readonly envFirstLineOnly?: boolean;
   readonly manifestLost?: boolean;
+  readonly launcherUmask?: string;
 }
 
 function execEnv(env: Readonly<Record<string, string>> | undefined, quirks: LocalSandboxQuirks) {
@@ -154,7 +155,21 @@ function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
 
         ends.push(
           new Promise<void>((resolve, reject) => {
-            spawn("bash", ["-c", script ?? "", name ?? "", ...placed], {
+            const launched =
+              quirks.launcherUmask === undefined
+                ? ["bash", "-c", script ?? "", name ?? "", ...placed]
+                : [
+                    "sh",
+                    "-c",
+                    `umask ${quirks.launcherUmask}; exec "$0" "$@"`,
+                    "bash",
+                    "-c",
+                    script ?? "",
+                    name ?? "",
+                    ...placed,
+                  ];
+
+            spawn(launched[0] ?? "", launched.slice(1), {
               cwd: under(root, command.ask.cwd ?? "/"),
               env: { ...process.env, ...execEnv(command.ask.env, quirks) },
               stdio: "ignore",
@@ -282,6 +297,32 @@ it.effect(
           { folder: "acme/relay", outcome: COPY_OUTCOME.LANDED },
         ],
       });
+    }),
+);
+
+it.effect(
+  "a copy launched under a private umask leaves its outcomes and owner readable to a progress reader of another user",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+      const sandbox = localSandbox(root, { launcherUmask: "077" });
+
+      const copies: readonly RepositoryCopy[] = [
+        { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+      yield* sandbox.ended;
+      const run = join(root, "tmp", "vespin-copies", "run-1");
+
+      const othersRead = (path: string) =>
+        Effect.promise(() => stat(path).then((each) => (each.mode & 0o005) === 0o005));
+
+      expect({
+        outcomes: yield* othersRead(join(run, "outcomes")),
+        owner: yield* othersRead(join(run, "lock")),
+      }).toEqual({ outcomes: true, owner: true });
     }),
 );
 
