@@ -43,7 +43,6 @@ import {
   EmptyState,
   GLYPH,
   ListSection,
-  MarkdownPage,
   PickRows,
   SCREEN_GROUND,
   ScopePicker,
@@ -58,12 +57,11 @@ import {
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { Stack, useLocalSearchParams } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useChosenWorkspace } from "../../../chosen-workspace.js";
 import { useCloseSheet } from "../../../close-sheet.js";
 import { appStateQuery } from "../../../host/app-state-query.js";
 import { useHostActs } from "../../../host/host-provider.js";
-import { LINK_OPENS, useOpenLink } from "../../../open-link.js";
 import {
   skillAsked,
   skillLeftIn,
@@ -235,7 +233,6 @@ function SkillForms({
   const close = useCloseSheet();
   const acts = useHostActs();
   const write = useWrite();
-  const openLink = useOpenLink(undefined, LINK_OPENS.OUT_OF_SHEET);
 
   const { data: account } = useQuery({ ...appStateQuery, select: selectAccount });
   const readerId = account === undefined ? undefined : signedInAccountId(account);
@@ -263,7 +260,6 @@ function SkillForms({
   const [source, setSource] = useState("");
   const [drafting, setDrafting] = useState<Drafting | undefined>(undefined);
   const [leftOut, setLeftOut] = useState(0);
-  const [previewing, setPreviewing] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const out = useRef(false);
@@ -393,7 +389,6 @@ function SkillForms({
         unanswered: failureLine(UNANSWERED),
         inPlace: (refusal) => {
           setNote(refusal);
-          setPreviewing(false);
         },
         went: BUZZ.SUCCESS,
       },
@@ -445,20 +440,6 @@ function SkillForms({
 
   const fields = (
     <SettingsForm>
-      {editing === undefined && scopes.length > 1 ? (
-        <ListSection title={SKILLS_LINE.SKILL_FOR}>
-          <PickRows
-            options={scopes.map((each) => ({ id: each.value, label: each.label }))}
-            picked={scope}
-            onPick={(picked) => {
-              if (sending) return;
-              const matched = scopes.find((each) => each.value === picked);
-
-              if (matched !== undefined) setScope(matched.value);
-            }}
-          />
-        </ListSection>
-      ) : null}
       <ListSection title={SKILLS_LINE.SOURCE} footer={sourceFooter}>
         <WordsField
           placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
@@ -525,35 +506,23 @@ function SkillForms({
     </SettingsForm>
   );
 
-  const body: ReactNode = (
-    <ScopePicker
-      label={SKILLS_LINE.INSTRUCTIONS_VIEW}
-      scopes={[
-        {
-          label: SKILLS_LINE.WRITE_TAB,
-          selected: !previewing,
-          onPress: () => setPreviewing(false),
-        },
-        {
-          label: SKILLS_LINE.PREVIEW_TAB,
-          selected: previewing,
-          onPress: () => setPreviewing(true),
-        },
-      ]}
-    >
-      {previewing ? (
-        <MarkdownPage
-          title={form.name}
-          words={
-            form.instructions.trim() === "" ? SKILLS_LINE.NOTHING_TO_PREVIEW : form.instructions
-          }
-          onOpenLink={openLink}
-        />
-      ) : (
-        fields
-      )}
-    </ScopePicker>
-  );
+  const body =
+    editing === undefined && scopes.length > 1 ? (
+      <ScopePicker
+        label={SKILLS_LINE.SKILL_FOR}
+        scopes={scopes.map((each) => ({
+          label: each.label,
+          selected: each.value === scope,
+          onPress: () => {
+            if (!sending) setScope(each.value);
+          },
+        }))}
+      >
+        {fields}
+      </ScopePicker>
+    ) : (
+      fields
+    );
 
   return (
     <>
