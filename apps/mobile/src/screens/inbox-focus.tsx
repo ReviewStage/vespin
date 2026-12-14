@@ -626,7 +626,6 @@ export function InboxFocus({
       )}
       <CatchUpDeck
         barRoom={barRoom}
-        underBars
         acts={footActs}
         end={
           <CatchUpEnd

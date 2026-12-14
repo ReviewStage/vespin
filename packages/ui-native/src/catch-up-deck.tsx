@@ -1,14 +1,16 @@
 import { Host, HStack } from "@expo/ui/swift-ui";
 import { tint } from "@expo/ui/swift-ui/modifiers";
 import { type ReactNode, useEffect, useState } from "react";
-import { Animated, StyleSheet, View } from "react-native";
+import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
 import { EmptyState } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
+import { MessageWashProvider } from "./held-menu.js";
+import { KeyboardDeckArea } from "./keyboard-dock.js";
 import { ElevatedGround, useColors } from "./tokens/colors.js";
-import { CARD_SIZE, RADIUS_OFF_GRID, READING_WIDTH, SPACE } from "./tokens/space.js";
+import { CARD_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, READING_WIDTH, SPACE } from "./tokens/space.js";
 
 export interface CatchUpFootAct {
   readonly label: string;
@@ -19,9 +21,10 @@ export interface CatchUpFootAct {
 const END_FADE_MS = 300;
 
 const styles = StyleSheet.create({
-  page: { flex: 1, paddingHorizontal: SPACE.S3, gap: SPACE.S3 },
-  deck: { flex: 1 },
-  reading: { width: "100%", maxWidth: READING_WIDTH, alignSelf: "center" },
+  page: { flex: 1 },
+  deck: { position: "absolute" },
+  footWrap: { position: "absolute" },
+  footRest: { height: SPACE.S1 },
   foot: { alignSelf: "stretch" },
   face: {
     flex: 1,
@@ -32,7 +35,7 @@ const styles = StyleSheet.create({
   faceHost: { flex: 1 },
 });
 
-const UNDER_BARS_EDGES = ["bottom", "left", "right"] as const;
+const SIDE_EDGES = ["left", "right"] as const;
 
 export function CatchUpSlot({
   front,
@@ -63,7 +66,7 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
         style={[styles.face, { backgroundColor: colors.GROUND, borderColor: colors.CHIP_EDGE }]}
       >
         <Host style={styles.faceHost} ignoreSafeArea="all" modifiers={[tint(colors.TEXT)]}>
-          {children}
+          <MessageWashProvider color={colors.GROUND}>{children}</MessageWashProvider>
         </Host>
       </View>
     </ElevatedGround>
@@ -130,63 +133,87 @@ function CatchUpFoot({ acts }: { readonly acts: readonly CatchUpFootAct[] }) {
 }
 
 export function CatchUpDeck({
+  active = true,
   barRoom,
   end,
   acts,
-  underBars = false,
+  onKeyboardChange,
   testID,
   children,
 }: {
+  readonly active?: boolean | undefined;
   readonly barRoom: number | undefined;
   readonly end: ReactNode;
   readonly acts: readonly CatchUpFootAct[];
-  readonly underBars?: boolean | undefined;
+  readonly onKeyboardChange?: ((up: boolean) => void) | undefined;
   readonly testID?: string | undefined;
   readonly children: ReactNode;
 }) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const paddingTop = (barRoom ?? insets.top) + SPACE.S3;
+  const [width, setWidth] = useState(0);
+  const [footHeight, setFootHeight] = useState(PRESS_SIZE);
+  const [overlap, setOverlap] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const footed = acts.length > 0;
 
-  const deck = (
-    <View
-      style={[styles.deck, underBars ? styles.reading : undefined]}
-      collapsable={false}
-      testID={testID}
-    >
-      {end}
-      {children}
-    </View>
-  );
+  const sideInset = Math.max(SPACE.S3, (width - READING_WIDTH) / 2);
+  const restingTop = (barRoom ?? insets.top) + SPACE.S3;
+  const raisedTop = insets.top + SPACE.S2;
+  const bottomInset = Math.max(insets.bottom, SPACE.S3);
+  const restingBottom = bottomInset + (footed ? footHeight : SPACE.S1) + SPACE.S3;
+  const deckTop = restingTop + (raisedTop - restingTop) * progress;
+  const deckBottom = overlap > 0 ? Math.max(restingBottom, overlap + SPACE.S2) : restingBottom;
+  const sides = { left: sideInset, right: sideInset };
 
-  if (underBars) {
-    return (
-      <SafeAreaView
-        edges={UNDER_BARS_EDGES}
-        style={[
-          styles.page,
-          { backgroundColor: colors.GROUND, paddingTop, paddingBottom: SPACE.S3 },
-        ]}
-      >
-        {deck}
-        {acts.length === 0 ? null : <CatchUpFoot acts={acts} />}
-      </SafeAreaView>
-    );
-  }
+  const onPageLayout = (event: LayoutChangeEvent) => {
+    const laid = event.nativeEvent.layout.width;
+
+    if (laid > 0 && laid !== width) setWidth(laid);
+  };
+
+  const onFootLayout = (event: LayoutChangeEvent) => {
+    const { height } = event.nativeEvent.layout;
+
+    if (footed && height > 0 && height !== footHeight) setFootHeight(height);
+  };
 
   return (
-    <View
-      style={[
-        styles.page,
-        {
-          backgroundColor: colors.GROUND,
-          paddingTop,
-          paddingBottom: Math.max(insets.bottom, SPACE.S3),
-        },
-      ]}
+    <SafeAreaView
+      edges={SIDE_EDGES}
+      style={[styles.page, { backgroundColor: colors.GROUND }]}
+      onLayout={onPageLayout}
     >
-      {deck}
-      <CatchUpFoot acts={acts} />
-    </View>
+      <KeyboardDeckArea
+        active={active}
+        restingTop={restingTop}
+        raisedTop={raisedTop}
+        sideInset={sideInset}
+        deckGap={SPACE.S3}
+        keyboardGap={SPACE.S2}
+        style={styles.page}
+        onOverlap={({ nativeEvent }) => {
+          setOverlap(nativeEvent.overlap);
+          setProgress(nativeEvent.progress);
+          onKeyboardChange?.(nativeEvent.overlap > 0);
+        }}
+      >
+        <View
+          style={[styles.footWrap, sides, { bottom: bottomInset }]}
+          onLayout={onFootLayout}
+          collapsable={false}
+        >
+          {footed ? <CatchUpFoot acts={acts} /> : <View style={styles.footRest} />}
+        </View>
+        <View
+          style={[styles.deck, sides, { top: deckTop, bottom: deckBottom }]}
+          collapsable={false}
+          testID={testID}
+        >
+          {end}
+          {children}
+        </View>
+      </KeyboardDeckArea>
+    </SafeAreaView>
   );
 }
