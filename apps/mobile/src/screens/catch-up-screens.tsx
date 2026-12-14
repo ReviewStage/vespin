@@ -293,6 +293,7 @@ function DeckThreadCard({
         : undefined;
 
   const freshNewFrom = catchUpNewFrom(item, readerId);
+
   const newFrom =
     freshNewFrom !== undefined && !hiddenIds.has(freshNewFrom) ? freshNewFrom : undefined;
 
