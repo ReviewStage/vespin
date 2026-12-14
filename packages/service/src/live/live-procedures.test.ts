@@ -1701,62 +1701,38 @@ const askScope = (options: {
     return { status: response.status, body };
   });
 
-it.layer(getTestDB())("a plan's and an agent's inbox live reads", (it) => {
+it.layer(getTestDB())("a task's inbox live read", (it) => {
   it.effect(
-    "a plan's inbox, or an agent's, is answered polled as its items, threads, and files for an account that reaches it, and not found for one that does not",
+    "a task's inbox is answered polled as its items, threads, and files for an account that reaches it, and not found for one that does not",
     () =>
       Effect.gen(function* () {
         const owner = yield* openUser;
         const stranger = yield* openUser;
         const task = yield* startTask(owner, { name: "Teammate invitations" });
+        const scope = { path: "/api/live/task-inbox", id: task.id };
 
-        const started = yield* createAgent(owner, {
-          taskId: task.id,
-          idempotencyKey: randomUUID(),
-          model: "anthropic/claude-opus-5.5",
-          effort: "high",
-          repository: "acme/relay",
-          descriptionSnapshot: "# Teammate invitations\n",
-          prompt: null,
-          runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
-        });
+        const polled = yield* askScope({ bearer: owner, ...scope });
+        assert.equal(polled.status, HOSTED_HTTP_STATUS.OK);
+        const answer = Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(polled.body);
+        assert.equal(answer.url, LIVE_POLL_URL);
+        assert.deepEqual(Object.keys(answer.queries).toSorted(), ["files", "items", "messages"]);
 
-        assert.ok(Option.isSome(started));
-
-        const scopes = [
-          { path: "/api/live/task-inbox", id: task.id },
-          { path: "/api/live/agent-inbox", id: started.value.agent.id },
-        ];
-
-        for (const scope of scopes) {
-          const polled = yield* askScope({ bearer: owner, ...scope });
-          assert.equal(polled.status, HOSTED_HTTP_STATUS.OK, scope.path);
-          const answer = Schema.decodeUnknownSync(TASK_INBOX_READ.answer)(polled.body);
-          assert.equal(answer.url, LIVE_POLL_URL);
-          assert.deepEqual(Object.keys(answer.queries).toSorted(), ["files", "items", "messages"]);
-
-          for (const [part, query] of Object.entries(answer.queries)) {
-            assert.deepEqual(query.rows, [], `${part} holds nothing yet`);
-          }
-
-          assert.deepEqual(yield* askScope({ bearer: stranger, ...scope }), {
-            status: HOSTED_HTTP_STATUS.NOT_FOUND,
-            body: { error: HOSTED_API_ERROR.NOT_FOUND },
-          });
-          assert.deepEqual(
-            yield* askScope({
-              bearer: owner,
-              userId: stranger,
-              ...scope,
-            }),
-            {
-              status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
-              body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
-            },
-            "a read naming another account is signed out",
-          );
+        for (const [part, query] of Object.entries(answer.queries)) {
+          assert.deepEqual(query.rows, [], `${part} holds nothing yet`);
         }
 
+        assert.deepEqual(yield* askScope({ bearer: stranger, ...scope }), {
+          status: HOSTED_HTTP_STATUS.NOT_FOUND,
+          body: { error: HOSTED_API_ERROR.NOT_FOUND },
+        });
+        assert.deepEqual(
+          yield* askScope({ bearer: owner, userId: stranger, ...scope }),
+          {
+            status: HOSTED_HTTP_STATUS.UNAUTHORIZED,
+            body: { error: HOSTED_API_ERROR.INVALID_TOKEN },
+          },
+          "a read naming another account is signed out",
+        );
         assert.deepEqual(
           yield* askScope({
             bearer: owner,

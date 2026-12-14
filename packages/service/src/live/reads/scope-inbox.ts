@@ -1,6 +1,5 @@
 import { liveStatementOf } from "@repo/database/core/live-statement";
 import type { StoreFailure } from "@repo/database/core/query";
-import { readVisibleAgent } from "@repo/database/models/agent-store";
 import { readTaskHeader } from "@repo/database/models/task-store";
 import { TOPIC } from "@repo/database/sync/notification";
 import {
@@ -16,11 +15,10 @@ import {
   taskSync,
   userSync,
 } from "@repo/database/sync/tables";
-import { AGENT_INBOX_READ, TASK_INBOX_READ } from "@repo/features/inbox-live";
+import { TASK_INBOX_READ } from "@repo/features/inbox-live";
 import { Effect, Option } from "effect";
 import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../../http/http-effect.js";
 import {
-  memberAgentInboxLiveStatements,
   taskInboxDeltaStatements,
   taskInboxLiveStatements,
   taskInboxLost,
@@ -70,14 +68,4 @@ export const taskInboxRead = bindLiveRead(TASK_INBOX_READ, {
     },
     statements: ({ userId, id }, moved) => taskInboxDeltaStatements({ userId }, id, moved),
   },
-});
-
-export const agentInboxRead = bindLiveRead(AGENT_INBOX_READ, {
-  reads: SCOPE_INBOX_READS,
-  topics: ({ userId, id }) => [
-    [TOPIC.AGENT, id],
-    [TOPIC.ACCOUNT, userId],
-  ],
-  statements: ({ userId, id }) => memberAgentInboxLiveStatements({ userId }, id),
-  admit: ({ userId, id }) => found(readVisibleAgent(userId, id)),
 });

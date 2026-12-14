@@ -101,7 +101,7 @@ import {
 } from "../../inbox/inbox-store.js";
 import { accountInboxRead } from "../../live/reads/account-inbox.js";
 import { inboxItemsRead } from "../../live/reads/inbox-items.js";
-import { agentInboxRead, taskInboxRead } from "../../live/reads/scope-inbox.js";
+import { taskInboxRead } from "../../live/reads/scope-inbox.js";
 import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { changesSent, wakes } from "../../testing/sync-wakes.js";
 import { accountInboxPast, agentInboxPast } from "./inbox-page.js";
@@ -493,10 +493,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             taskInboxRead.statements({ userId: reader, id: agent.taskId ?? "" }),
           );
 
-          const ofAgent = Option.getOrThrow(
-            agentInboxRead.statements({ userId: reader, id: agent.agentId }),
-          );
-
           const liveOf = (statements: typeof plan) =>
             Effect.gen(function* () {
               const sql = yield* SqlClient.SqlClient;
@@ -511,10 +507,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
             });
 
           assert.deepEqual(yield* liveOf(plan), yield* taskInboxItems(reader, agent.taskId ?? ""));
-          assert.deepEqual(
-            yield* liveOf(ofAgent),
-            yield* memberAgentInboxItems(reader, agent.agentId),
-          );
         }
 
         const read = yield* taskInboxItems(teammate, agent.taskId ?? "");
@@ -885,10 +877,6 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("the inbox store", (it) => {
         yield* remindInboxItem(reader, asked.id, null);
         yield* remindInboxItem(reader, plain.id, null, null, new Date(later));
 
-        assert.ok(
-          wakes(remindedHeard, agentInboxRead.topics({ userId: reader, id: agent.agentId })),
-          "the agent's open Inbox hears it",
-        );
         assert.ok(
           wakes(remindedHeard, taskInboxRead.topics({ userId: reader, id: agent.taskId ?? "" })),
           "the task's open Inbox hears it",

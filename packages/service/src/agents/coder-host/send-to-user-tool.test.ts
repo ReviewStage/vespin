@@ -35,18 +35,15 @@ import {
   AUTOMATION_FIRING,
   AUTOMATION_TRIGGER,
 } from "@repo/features/automation-wire";
-import { AGENT_INBOX_READ, inboxOfLiveRows } from "@repo/features/inbox-live";
 import { INBOX_ASK, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import type { WireBoundaryInput } from "@repo/wire";
 import { m4aBytes, mp4Padded, pngBytes } from "@repo/wire/testing";
 import { and, eq } from "drizzle-orm";
-import { Effect, Layer, Option, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Effect, Layer, Option } from "effect";
 import { expect } from "vitest";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../../core.js";
-import { agentInboxItemOfKey } from "../../inbox/inbox-store.js";
-import { agentInboxRead } from "../../live/reads/scope-inbox.js";
+import { agentInboxItemOfKey, memberAgentInboxItems } from "../../inbox/inbox-store.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "../../slack/slack-bot.js";
 import {
   BLOB_STORE_FAILURE,
@@ -450,29 +447,14 @@ it.layer(Layer.merge(getTestDB(), blobs.layer))("chat_send's asks", (it) => {
         expect(replacing.replacedBy).toEqual(byAgain);
         expect(last.replacedBy).toBeUndefined();
 
-        const liveFor = (readerId: string) =>
-          Effect.gen(function* () {
-            const statements = Option.getOrThrow(
-              agentInboxRead.statements({ userId: readerId, id: manager.id }),
-            );
+        const listedFor = (readerId: string) => memberAgentInboxItems(readerId, manager.id);
 
-            const sql = yield* SqlClient.SqlClient;
-
-            const rows = yield* Effect.all({
-              items: sql.unsafe(statements.items.sql, [...statements.items.params]),
-              messages: sql.unsafe(statements.messages.sql, [...statements.messages.params]),
-              files: sql.unsafe(statements.files.sql, [...statements.files.params]),
-            });
-
-            return inboxOfLiveRows(yield* Schema.decodeUnknownEffect(AGENT_INBOX_READ.rows)(rows));
-          });
-
-        const live = yield* liveFor(manager.userId);
-        expect(live.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
-        expect(live.find((item) => item.id === replacing.id)?.replacedBy).toEqual(byAgain);
+        const listed = yield* listedFor(manager.userId);
+        expect(listed.find((item) => item.id === replaced.id)?.replacedBy).toEqual(byFolded);
+        expect(listed.find((item) => item.id === replacing.id)?.replacedBy).toEqual(byAgain);
 
         const outsider = yield* openManager;
-        const theirs = yield* liveFor(outsider.userId);
+        const theirs = yield* listedFor(outsider.userId);
         expect(
           theirs.flatMap((item) => (item.replacedBy === undefined ? [] : [item.replacedBy])),
         ).toEqual([]);
