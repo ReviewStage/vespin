@@ -371,6 +371,39 @@ test("a card's title draws the agent its stored title mentions as its chip, keep
   );
 });
 
+test("a Manager's thread with no title draws its first line's picture and mention as chips, never gluing the picture into the words", async () => {
+  const thread = managerThread(
+    6,
+    `T[Picture 1]his page broke, ask [@Digest](https://vespin.dev/${ACME.slug}/agent/${AGENT.id})`,
+    APART,
+  );
+
+  handInbox(
+    [SUBJECT],
+    [
+      {
+        ...thread,
+        root: {
+          ...thread.root,
+          attachments: [{ id: "picture-page", mediaType: "image/png", name: "Picture 1" }],
+        },
+      },
+    ],
+  );
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+
+  const title = cardTitled("his page broke").querySelector<HTMLElement>(".ui-feed-card-title");
+
+  assert.ok(title, "the card draws its title");
+  expect(
+    [...title.querySelectorAll<HTMLElement>(".ui-inline-ref")].map((chip) => chip.textContent),
+  ).toEqual(["picture Picture 1", "agent Digest"]);
+  expect(title.textContent).not.toMatch(/\[Picture 1\]|TPicture|Picture 1his/u);
+});
+
 test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {
   handInbox(
     [SUBJECT],

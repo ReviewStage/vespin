@@ -20,11 +20,11 @@ import {
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
-import { markersAsNames } from "./file-marker.js";
+import { fileMarkers, isPictureName, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
-import { linkLabels } from "./mention-link.js";
+import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { type RecordingMark, recordingMarksReadSchema } from "./recording-wire.js";
@@ -1245,15 +1245,30 @@ const STARTED_TITLE_FALLBACK = "Untitled item";
 
 const THEMATIC_BREAK = /^\s*([-*_])(?:[ \t]*\1){2,}\s*$/u;
 
-function plainLine(line: string): string {
-  if (fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line)) return "";
+const LINE_LEAD = /^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u;
 
-  return linkLabels(line.replace(/!\[/gu, "["))
-    .replace(/^\s*(?:#{1,6}|>+|[-*+]|\d+[.)])\s+/u, "")
-    .replace(/[*`~]/gu, "")
-    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
-    .replace(/\s+/gu, " ")
-    .trim();
+const LONE_MARKS = /[*`~]/gu;
+
+const EDGE_UNDERSCORES = /(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu;
+
+const FILE_SLOT = "\uE000";
+
+const FILE_SLOTS = /\uE000/gu;
+
+const SLOT_NEIGHBOR = /[\p{L}\p{N}\uE000]/u;
+
+function noTitleLine(line: string): boolean {
+  return fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line);
+}
+
+function plainMarks(words: string): string {
+  return words.replace(LONE_MARKS, "").replace(EDGE_UNDERSCORES, "").replace(/\s+/gu, " ");
+}
+
+function plainLine(line: string): string {
+  if (noTitleLine(line)) return "";
+
+  return plainMarks(linkLabels(line.replace(/!\[/gu, "[")).replace(LINE_LEAD, "")).trim();
 }
 
 function shortTitle(words: string): string {
@@ -1264,17 +1279,207 @@ function shortTitle(words: string): string {
   return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-export function inboxStartTitle(
-  request: Pick<InboxStartRequest, "title" | "text" | "attachments">,
-): string {
+interface SlottedLine {
+  readonly line: string;
+  readonly names: readonly string[];
+}
+
+function spacedSlots(line: string, slot: (at: number) => string): string {
+  let at = 0;
+
+  return line.replace(FILE_SLOTS, (_, offset: number) => {
+    const before = line[offset - 1];
+    const after = line[offset + 1];
+    const lead = before !== undefined && SLOT_NEIGHBOR.test(before) ? " " : "";
+    const trail = after !== undefined && SLOT_NEIGHBOR.test(after) ? " " : "";
+    const drawn = `${lead}${slot(at)}${trail}`;
+
+    at += 1;
+
+    return drawn;
+  });
+}
+
+function startLine(text: string): SlottedLine | undefined {
+  const plain = text.replaceAll(FILE_SLOT, "");
+  const names: string[] = [];
+  let slotted = "";
+  let from = 0;
+
+  for (const marker of fileMarkers(plain)) {
+    slotted += plain.slice(from, marker.start) + FILE_SLOT;
+    names.push(marker.name);
+    from = marker.end;
+  }
+
+  let seen = 0;
+
+  for (const line of unescapedMarkers(slotted + plain.slice(from)).split("\n")) {
+    const count = line.match(FILE_SLOTS)?.length ?? 0;
+    const own = names.slice(seen, seen + count);
+
+    seen += count;
+
+    if (plainLine(spacedSlots(line, (at) => own[at] ?? "")) !== "") {
+      return { line, names: own };
+    }
+  }
+
+  return undefined;
+}
+
+export interface StartTitleFile {
+  readonly name?: string | undefined;
+  readonly mediaType: string;
+}
+
+interface StartTitleRequest {
+  readonly title?: string | undefined;
+  readonly text: string;
+  readonly attachments?: readonly StartTitleFile[] | undefined;
+}
+
+function namedFile(request: StartTitleRequest): StartTitleFile | undefined {
+  return request.attachments?.find((each) => each.name !== undefined && each.name !== "");
+}
+
+export function inboxStartTitle(request: StartTitleRequest): string {
   if (request.title !== undefined) return request.title;
+  const start = startLine(request.text);
 
-  const line = markersAsNames(request.text)
-    .split("\n")
-    .map(plainLine)
-    .find((each) => each !== "");
+  const line =
+    start === undefined
+      ? undefined
+      : plainLine(spacedSlots(start.line, (at) => start.names[at] ?? ""));
 
-  return shortTitle(line ?? request.attachments?.[0]?.name ?? STARTED_TITLE_FALLBACK);
+  return shortTitle(line ?? namedFile(request)?.name ?? STARTED_TITLE_FALLBACK);
+}
+
+export const START_TITLE_PIECE = {
+  ...LINK_PIECE,
+  FILE: "file",
+} as const;
+
+export type StartTitlePiece =
+  | LinkPiece
+  | {
+      readonly kind: typeof START_TITLE_PIECE.FILE;
+      readonly name: string;
+      readonly picture: boolean;
+    };
+
+function pieceLength(piece: StartTitlePiece): number {
+  return piece.kind === START_TITLE_PIECE.WORDS ? piece.words.length : piece.name.length;
+}
+
+function cutPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece[] {
+  const kept: StartTitlePiece[] = [];
+  let room = STARTED_TITLE_CHARS;
+
+  for (const piece of pieces) {
+    if (pieceLength(piece) <= room) {
+      kept.push(piece);
+      room -= pieceLength(piece);
+      continue;
+    }
+
+    if (piece.kind === START_TITLE_PIECE.WORDS) {
+      const cut = piece.words.slice(0, room);
+      const space = cut.lastIndexOf(" ");
+      const said = (space > room / 2 ? cut.slice(0, space) : cut).trimEnd();
+
+      kept.push({ kind: START_TITLE_PIECE.WORDS, words: `${said}…` });
+
+      return kept;
+    }
+
+    const before = kept.at(-1);
+
+    if (before?.kind === START_TITLE_PIECE.WORDS) {
+      kept[kept.length - 1] = { ...before, words: `${before.words.trimEnd()}…` };
+    } else kept.push({ kind: START_TITLE_PIECE.WORDS, words: "…" });
+
+    return kept;
+  }
+
+  return kept;
+}
+
+function slotPieces(words: string, names: readonly string[], from: number): StartTitlePiece[] {
+  const pieces: StartTitlePiece[] = [];
+
+  words.split(FILE_SLOT).forEach((said, at) => {
+    if (at > 0) {
+      const name = names[from + at - 1] ?? "";
+
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, picture: isPictureName(name) });
+    }
+
+    if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
+  });
+
+  return pieces;
+}
+
+function trimmedPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece[] {
+  const last = pieces.length - 1;
+
+  return pieces.flatMap((piece, at): readonly StartTitlePiece[] => {
+    if (piece.kind !== START_TITLE_PIECE.WORDS) return [piece];
+    const started = at === 0 ? piece.words.trimStart() : piece.words;
+    const words = at === last ? started.trimEnd() : started;
+
+    return words === "" ? [] : [{ ...piece, words }];
+  });
+}
+
+export function inboxStartTitlePieces(
+  request: Omit<StartTitleRequest, "title">,
+): readonly StartTitlePiece[] {
+  const start = startLine(request.text);
+
+  if (start === undefined) {
+    const file = namedFile(request);
+
+    return file?.name === undefined
+      ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
+      : [
+          {
+            kind: START_TITLE_PIECE.FILE,
+            name: file.name,
+            picture: file.mediaType.startsWith("image/"),
+          },
+        ];
+  }
+
+  const line = spacedSlots(
+    start.line.replace(/!\[/gu, "[").replace(LINE_LEAD, ""),
+    () => FILE_SLOT,
+  );
+
+  let slot = 0;
+
+  const pieces = linkPieces(line).flatMap((piece): StartTitlePiece[] => {
+    if (piece.kind === LINK_PIECE.LINK) {
+      slot += piece.label.split(FILE_SLOT).length - 1;
+
+      return [
+        {
+          ...piece,
+          label: piece.label.replaceAll(FILE_SLOT, ""),
+          name: piece.name.replaceAll(FILE_SLOT, ""),
+        },
+      ];
+    }
+
+    const from = slot;
+
+    slot += piece.words.split(FILE_SLOT).length - 1;
+
+    return slotPieces(plainMarks(piece.words), start.names, from);
+  });
+
+  return cutPieces(trimmedPieces(pieces));
 }
 
 export const inboxItemHomeSchema = EffectSchema.Struct({
