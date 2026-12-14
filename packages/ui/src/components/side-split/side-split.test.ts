@@ -1,5 +1,15 @@
-import { describe, expect, test } from "vitest";
-import { sideSplitDrawn } from "./side-split.js";
+// @vitest-environment jsdom
+
+import { act, createElement, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { SideSplit, sideSplitDrawn, useSideSplit } from "./side-split.js";
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const BOUNDS = { MIN: 280, DEFAULT: 400, DEFAULT_SHARE: 0.4, DEFAULT_MAX: 720 } as const;
 
@@ -53,4 +63,99 @@ describe("sideSplitDrawn", () => {
       }),
     ).toBe(200);
   });
+});
+
+const observed: (() => void)[] = [];
+const roots: Root[] = [];
+let room = 0;
+
+class StandInResizeObserver {
+  readonly #heard: () => void;
+
+  constructor(heard: () => void) {
+    this.#heard = heard;
+  }
+
+  observe(): void {
+    observed.push(this.#heard);
+    this.#heard();
+  }
+
+  disconnect(): void {}
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) act(() => root.unmount());
+  observed.splice(0);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
+
+function Split(): React.JSX.Element {
+  const [width, setWidth] = useState<number | undefined>(undefined);
+
+  const split = useSideSplit({
+    open: true,
+    width,
+    bounds: BOUNDS,
+    mainMin: MAIN_MIN,
+    label: "Resize",
+    onResize: setWidth,
+  });
+
+  return createElement(SideSplit, { split, main: null, side: null });
+}
+
+function drawSplit() {
+  vi.stubGlobal("ResizeObserver", StandInResizeObserver);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, 0, room, 600),
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  act(() => root.render(createElement(Split)));
+  const pane = () => host.querySelector<HTMLElement>(".ui-side-split-pane") ?? host;
+  const edge = host.querySelector<HTMLElement>("[role=separator]");
+
+  if (edge === null) throw new Error("no edge drawn");
+
+  return { pane, edge };
+}
+
+function resizeTo(width: number): void {
+  room = width;
+  act(() => {
+    for (const heard of observed) heard();
+  });
+}
+
+test.each([
+  [
+    "a double-click",
+    (edge: HTMLElement) => edge.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })),
+  ],
+  [
+    "Enter",
+    (edge: HTMLElement) =>
+      edge.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  ],
+])("%s on the edge hands the pane back to its share of the room", (_, reset) => {
+  room = 740;
+  const { pane, edge } = drawSplit();
+  act(() => {
+    edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
+  resizeTo(1500);
+  expect(pane().style.width).toBe("324px");
+
+  act(() => {
+    reset(edge);
+  });
+  expect(pane().style.width).toBe("600px");
+
+  resizeTo(1200);
+  expect(pane().style.width).toBe("480px");
 });

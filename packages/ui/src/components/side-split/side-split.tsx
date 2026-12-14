@@ -20,7 +20,7 @@ export interface SideSplitOptions {
   bounds: SideSplitBounds;
   mainMin: number;
   label: string;
-  onResize: (width: number) => void;
+  onResize: (width: number | undefined) => void;
 }
 
 const PANE = "ui-side-split-pane";
@@ -86,10 +86,11 @@ export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
   const edge = useResizeEdge({
     side: RESIZE_EDGE_SIDE.LEFT,
     width: width ?? drawn,
-    bounds: { ...bounds, DEFAULT: sideSplitDefault(room, bounds) },
+    bounds,
     reserve: () => mainMin,
     label,
     onResize,
+    onReset: () => onResize(undefined),
   });
 
   const alone = open && room > 0 && room < mainMin + bounds.MIN;

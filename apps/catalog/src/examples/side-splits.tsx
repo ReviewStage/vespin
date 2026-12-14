@@ -20,7 +20,7 @@ const MAIN_MIN = 200;
 
 function SplitBox({ narrow }: { narrow: boolean }): React.JSX.Element {
   const [open, setOpen] = useState(true);
-  const [width, setWidth] = useState<number>(BOUNDS.DEFAULT);
+  const [width, setWidth] = useState<number | undefined>(undefined);
 
   const split = useSideSplit({
     open,
@@ -65,7 +65,9 @@ function SplitBox({ narrow }: { narrow: boolean }): React.JSX.Element {
             />
             <div className="catalog-side-split-view">
               <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
-                {split.alone ? "Alone, the view hidden" : `Drag the edge · ${String(width)}px`}
+                {split.alone
+                  ? "Alone, the view hidden"
+                  : `Drag the edge · ${String(split.drawn)}px`}
               </Text>
             </div>
           </>

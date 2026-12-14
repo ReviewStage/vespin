@@ -655,7 +655,7 @@ function OwnAgentPage({
   );
 
   const threadWidth = useSelector(held.threadWidth);
-  const setThreadWidth = (width: number) => held.threadWidth.setState(() => width);
+  const setThreadWidth = (width: number | undefined) => held.threadWidth.setState(() => width);
 
   const threadDoors = useMemo(
     () =>
