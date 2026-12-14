@@ -21,6 +21,7 @@ import {
 } from "@repo/database/models/agent-runner-record";
 import { recordSessionSourceMissed } from "@repo/database/models/agent-session-sandboxes";
 import { type Agent, hasRepository, type WithRepository } from "@repo/database/models/agent-store";
+import { tombstoneUnwrittenUploads } from "@repo/database/models/attachment-blob-tombstones";
 import { withSessionClaim } from "@repo/database/models/session-claims";
 import { pushQueuedPickup } from "@repo/database/models/turn-state";
 import { readWorkspaceSandboxVcpus } from "@repo/database/models/workspace-sandbox-size-store";
@@ -38,6 +39,7 @@ import {
   SANDBOX_GIT_CREDENTIAL,
   SANDBOX_STATUS,
   Sandbox,
+  type SandboxFile,
   type SandboxPlanLimit,
   SandboxRegistry,
   type SandboxRunning,
@@ -62,6 +64,8 @@ import {
   Result,
 } from "effect";
 import { AfterResponse, afterResponse } from "../../http/after-response.js";
+import { logStoreFailure } from "../../http/store-failure.js";
+import { logBlobStoreFailure } from "../../storage/blob-store.js";
 import { agentRepositoryCopyStarted } from "../agent-repository-copy.js";
 import {
   type AgentSandbox,
@@ -193,7 +197,14 @@ import {
   WORKSPACE_OPENED_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
-import { fetchesMissed, fetchFileAsk, fileFetched, fileFetches } from "./stored-file-fetch.js";
+import {
+  fetchesMissed,
+  fetchFileAsk,
+  fileFetched,
+  fileFetches,
+  isBlobStoreUnconfigured,
+  withStagedFiles,
+} from "./stored-file-fetch.js";
 
 const DRIVE_STATE_FOLDER = `${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/${SANDBOX_STATE_FOLDER}`;
 
@@ -789,6 +800,59 @@ function lifecycleOver(
       return { name: up.name, running: up.running } satisfies SandboxRunning;
     });
 
+  const tombstoneStaged = (keys: readonly string[], ttlSeconds: number) =>
+    tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
+      Effect.provide(context),
+      Effect.as(true),
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed(() => false),
+    );
+
+  const fetchedStagedFiles = (
+    place: SandboxRunning,
+    files: readonly SandboxFile[],
+    root: string,
+    asAgentUser: boolean,
+  ) =>
+    Effect.map(
+      withStagedFiles(
+        files,
+        (staged) =>
+          Effect.flatMap(fileFetches(staged), (fetches) =>
+            fetchesMissed(fetches, (fetch) => {
+              const ask = fetchFileAsk(fetch, root);
+
+              return ask === undefined
+                ? Effect.succeed(false)
+                : Effect.map(
+                    api.run(place, asAgentUser ? agentUserCommand(ask) : ask),
+                    fileFetched,
+                  );
+            }),
+          ),
+        tombstoneStaged,
+      ),
+      Option.getOrElse(() => files.map((file) => file.path)),
+    );
+
+  const stagedToTemp = (place: SandboxRunning, files: readonly SandboxFile[]) =>
+    Effect.gen(function* () {
+      const missed = yield* fetchedStagedFiles(place, files, HOME_STAGING_FOLDER, false).pipe(
+        Effect.catchTag("BlobStoreFailure", (failure) =>
+          Effect.andThen(
+            isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+            Effect.succeed(files.map((file) => file.path)),
+          ),
+        ),
+      );
+
+      if (missed.length === 0) return;
+      const missedSet = new Set(missed);
+      const fallback = files.filter((file) => missedSet.has(file.path));
+
+      if (fallback.length > 0) yield* api.writeFiles(place, fallback);
+    });
+
   return {
     findPlace: (userId, session) =>
       Effect.map(
@@ -863,11 +927,29 @@ function lifecycleOver(
     writeFile: (session, file) =>
       Effect.gen(function* () {
         const running = yield* runningSession(session);
-        yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
-          { path: file.name, contents: file.contents },
-        ]);
+        const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
 
-        return `${ATTACHMENT_DIRECTORY}/${file.name}`;
+        const missed = yield* fetchedStagedFiles(
+          running,
+          [{ path, contents: file.contents, mode: ATTACHMENT_FILE_MODE }],
+          ATTACHMENT_DIRECTORY,
+          true,
+        ).pipe(
+          Effect.catchTag("BlobStoreFailure", (failure) =>
+            Effect.andThen(
+              isBlobStoreUnconfigured(failure) ? Effect.void : logBlobStoreFailure(failure),
+              Effect.succeed([path]),
+            ),
+          ),
+        );
+
+        if (missed.length > 0) {
+          yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
+            { path: file.name, contents: file.contents },
+          ]);
+        }
+
+        return path;
       }),
 
     restoreCheckout: (session, snapshot) =>
@@ -902,7 +984,7 @@ function lifecycleOver(
           const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
 
           return yield* Effect.gen(function* () {
-            yield* api.writeFiles(running, [
+            yield* stagedToTemp(running, [
               { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
             ]);
             const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
@@ -943,7 +1025,7 @@ function lifecycleOver(
           const outPath = `/tmp/vespin-cmp-out-${id}.gif`;
 
           return yield* Effect.gen(function* () {
-            yield* api.writeFiles(running, [
+            yield* stagedToTemp(running, [
               { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
               { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
             ]);
