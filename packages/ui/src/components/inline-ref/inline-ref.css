@@ -1,0 +1,5 @@
+@property --ui-inline-ref-glyph-side {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}

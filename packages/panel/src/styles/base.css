@@ -157,21 +157,23 @@ body,
 }
 
 :where(
-  button,
-  [role="button"],
-  [role="tab"],
-  [role="menuitem"],
-  [role="menuitemcheckbox"],
-  [role="menuitemradio"],
-  [role="option"],
-  [role="switch"],
-  [role="slider"],
-  [role="separator"],
-  summary,
-  label,
-  svg,
-  img,
-  [draggable="true"]
+  :is(
+    button,
+    [role="button"],
+    [role="tab"],
+    [role="menuitem"],
+    [role="menuitemcheckbox"],
+    [role="menuitemradio"],
+    [role="option"],
+    [role="switch"],
+    [role="slider"],
+    [role="separator"],
+    summary,
+    label,
+    svg,
+    img,
+    [draggable="true"]
+  ):not(.ui-inline-ref, .ui-inline-ref *)
 ) {
   -webkit-user-select: none;
   user-select: none;

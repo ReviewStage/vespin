@@ -22,7 +22,6 @@ export function StatusGlyph({
         aria-label={label}
       >
         {children}
-        <span className="ui-status-glyph-dot" aria-hidden="true" />
       </span>
     </Tooltip>
   );

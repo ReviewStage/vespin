@@ -372,7 +372,7 @@ function ParsedMarkdown({
     const root = line ? cn(className, "whitespace-nowrap") : cn(MARKDOWN_CLASS.FLOW, className);
 
     return (
-      <InlineRefFitScope fit={line ? INLINE_REF_FIT.LINE : INLINE_REF_FIT.FLOW}>
+      <InlineRefFitScope fit={line ? INLINE_REF_FIT.LINE : INLINE_REF_FIT.FLOW} words>
         <Streamdown
           mode={streaming ? "streaming" : "static"}
           className={root}

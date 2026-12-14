@@ -224,7 +224,11 @@ function AvatarDisc({
       {...named}
     >
       {shown || blank ? null : (
-        <ShadcnAvatarFallback>{standIn(glyph, letter)}</ShadcnAvatarFallback>
+        <ShadcnAvatarFallback
+          data-letter={glyph === undefined && letter !== "" ? letter : undefined}
+        >
+          {standIn(glyph, letter)}
+        </ShadcnAvatarFallback>
       )}
       {url === undefined ? null : (
         <img

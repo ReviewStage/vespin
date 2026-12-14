@@ -413,7 +413,7 @@ test("a Manager's thread with no title draws its first line's picture and mentio
     [...(title?.querySelectorAll<HTMLElement>(".ui-inline-ref") ?? [])].map(
       (chip) => chip.textContent,
     ),
-  ).toEqual(["picture Picture 1", "agent Digest"]);
+  ).toEqual(["Picture 1", "Digest"]);
   expect(title?.textContent).not.toMatch(/\[Picture 1\]/u);
 });
 
@@ -739,7 +739,7 @@ test("a card answering the reader's own line draws that line's picture and menti
       (chip) => chip.textContent,
     );
 
-  assert.deepEqual(chips(pill), ["picture Picture 1", "agent Digest"]);
+  assert.deepEqual(chips(pill), ["Picture 1", "Digest"]);
 
   const presses = [...pill.querySelectorAll("button, a[href], [tabindex]")].filter(
     (press) => press.closest("[inert]") === null,
