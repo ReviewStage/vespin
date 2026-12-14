@@ -63,6 +63,7 @@ import type { WorkspaceSlackBot } from "@repo/features/slack-bot-wire";
 import {
   SLACK_MANAGER_APP_FAILURE,
   SLACK_MANAGER_APP_ROW_STATE,
+  type SlackManagerAppRow,
 } from "@repo/features/slack-manager-app-wire";
 import type { ListedTasksView } from "@repo/features/tasks-view";
 import type { WorkspaceVariable } from "@repo/features/workspace-environment-wire";
@@ -196,11 +197,13 @@ const STAGED_SENT = [
   },
 ] as const;
 
-const STAGED_SLACK_MANAGERS = [
+let stagedSlackManagers: readonly SlackManagerAppRow[] = [
   {
     agentId: FIXTURE_MANAGER_ID.RELEASE,
     title: "Release manager",
     state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+    handle: "Release manager",
+    slackUrl: "https://slack.com/app_redirect?app=A0FIXTURE1&team=T0FIXTURE1",
   },
   {
     agentId: FIXTURE_MANAGER_ID.REVIEW,
@@ -1498,9 +1501,16 @@ const ANSWERS: StagedAnswers = {
   [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => ({ saved: true }),
   [ACT_KIND.SENT_LIST]: () => ({ messages: STAGED_SENT }),
   [ACT_KIND.SLACK_MANAGER_APP_LIST]: () => ({
-    managers: STAGED_SLACK_MANAGERS,
+    managers: stagedSlackManagers,
     channelNames: ["general", "releases", "review-manager"],
   }),
+  [ACT_KIND.SLACK_MANAGER_APP_RENAME]: ({ agentId, handle }) => {
+    stagedSlackManagers = stagedSlackManagers.map((manager) =>
+      manager.agentId === agentId ? { ...manager, handle } : manager,
+    );
+
+    return { handle };
+  },
   [ACT_KIND.SLACK_MANAGER_APP_INSTALL_URL]: () => ({
     url: null,
     failure: SLACK_MANAGER_APP_FAILURE.TOKEN_REFUSED,

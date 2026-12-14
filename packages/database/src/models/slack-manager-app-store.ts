@@ -46,6 +46,9 @@ export interface SlackManagerAppStanding {
   readonly title: string | null;
   readonly managerRole: ManagerRole | null;
   readonly state: SlackManagerAppState | null;
+  readonly handle: string | null;
+  readonly appId: string | null;
+  readonly teamId: string | null;
 }
 
 export interface SlackManagerApp extends SlackManagerAppOwner {
@@ -205,6 +208,9 @@ const findStandings = SqlSchema.findAll({
     title: Schema.NullOr(Schema.String),
     managerRole: Schema.NullOr(Schema.Literals(Object.values(MANAGER_ROLE))),
     state: Schema.NullOr(Schema.Literals(Object.values(SLACK_MANAGER_APP_STATE))),
+    handle: Schema.NullOr(Schema.String),
+    appId: Schema.NullOr(Schema.String),
+    teamId: Schema.NullOr(Schema.String),
   }),
   execute: ({ userId, organizationId }) =>
     Database.use((db) =>
@@ -215,6 +221,9 @@ const findStandings = SqlSchema.findAll({
           title: agentTable.title,
           managerRole: agentTable.managerRole,
           state: slackManagerApp.state,
+          handle: slackManagerApp.handle,
+          appId: slackManagerApp.appId,
+          teamId: slackManagerApp.teamId,
         })
         .from(agentTable)
         .leftJoin(
@@ -282,6 +291,31 @@ const writeUninstall = SqlSchema.findAll({
           updatedAt: row.now,
         })
         .where(and(eq(slackManagerApp.agentId, row.agentId), eq(slackManagerApp.appId, row.appId)))
+        .returning({ agentId: slackManagerApp.agentId }),
+    ),
+});
+
+const writeHandle = SqlSchema.findAll({
+  Request: Schema.Struct({
+    agentId: Schema.String,
+    organizationId: Schema.String,
+    appId: Schema.String,
+    handle: Schema.String,
+    now: Schema.Date,
+  }),
+  Result: Schema.Struct({ agentId: Schema.String }),
+  execute: (row) =>
+    Database.use((db) =>
+      db
+        .update(slackManagerApp)
+        .set({ handle: row.handle, updatedAt: row.now })
+        .where(
+          and(
+            eq(slackManagerApp.agentId, row.agentId),
+            eq(slackManagerApp.organizationId, row.organizationId),
+            eq(slackManagerApp.appId, row.appId),
+          ),
+        )
         .returning({ agentId: slackManagerApp.agentId }),
     ),
 });
@@ -457,6 +491,18 @@ export function uninstallSlackManagerApp(agentId: string, appId: string): TaskSt
   return Effect.gen(function* () {
     const now = yield* DateTime.nowAsDate;
     const written = yield* writeUninstall({ agentId, appId, now });
+
+    return written.length > 0;
+  });
+}
+
+export function renameSlackManagerApp(
+  owner: SlackManagerAppOwner,
+  handle: string,
+): TaskStoreEffect<boolean> {
+  return Effect.gen(function* () {
+    const now = yield* DateTime.nowAsDate;
+    const written = yield* writeHandle({ ...owner, handle, now });
 
     return written.length > 0;
   });

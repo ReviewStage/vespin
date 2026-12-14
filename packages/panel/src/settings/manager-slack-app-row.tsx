@@ -5,19 +5,36 @@ import {
   SLACK_MANAGER_HANDLE_MAX_CHARS,
   type SlackManagerAppFailure,
   type SlackManagerAppListAnswer,
+  type SlackManagerAppRenameAnswer,
   type SlackManagerAppRow,
   slackHandleClashingChannel,
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
-import { BUTTON_VARIANT, Button, Inline, SettingsRow, TextField } from "@repo/ui";
-import { RefreshCwIcon } from "@repo/ui/icons";
+import {
+  BUTTON_VARIANT,
+  Button,
+  DIALOG_TONE,
+  Dialog,
+  DialogActions,
+  ErrorLine,
+  Inline,
+  SettingsRow,
+  TEXT_FIELD_AUTO_COMPLETE,
+  TextField,
+  useConfirmDialog,
+} from "@repo/ui";
+import { ArrowUpRightIcon, PencilIcon, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ACTION_RESULT_STATUS, type ActionResult } from "@repo/wire";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { askAct } from "../act.js";
-import { refusedShown } from "../failure-report.js";
+import { ANSWER_ACCEPTED, refusedWith, useConfirmAct } from "../confirm-act.js";
+import { useFormDialog } from "../desktop/use-form-dialog.js";
+import { confirmFailure, refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
+import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
@@ -42,6 +59,14 @@ const FAILURE_WORDS: Record<SlackManagerAppFailure, string> = {
 const WORDS = {
   LABEL: "Slack app",
   INSTALLED: "Installed",
+  INSTALLED_AS: "Installed as",
+  CREATED_AS: "Created as",
+  OPEN_IN_SLACK: "Open in Slack",
+  RENAME: "Rename…",
+  RENAME_TITLE: "Rename Slack app",
+  SAVE: "Save",
+  SAVING: "Saving…",
+  RENAME_FAILED: "This Manager's Slack app couldn't be renamed. Try again.",
   CREATE: "Add to Slack",
   INSTALL: "Install",
   REINSTALL: "Reinstall",
@@ -99,6 +124,118 @@ function refusalWords(refused: {
   const words = FAILURE_WORDS[refused.failure];
 
   return refused.detail === undefined ? words : `${words} Slack said: ${refused.detail}`;
+}
+
+type RenameAnswer = SlackManagerAppRenameAnswer | { readonly failure: string };
+
+function renamed(answer: RenameAnswer): answer is SlackManagerAppRenameAnswer {
+  return "handle" in answer;
+}
+
+function renameRefusalWords(answer: RenameAnswer | undefined): string {
+  if (answer === undefined || !renamed(answer)) return WORDS.RENAME_FAILED;
+
+  if (answer.clashingChannel !== undefined) return clashWords(answer.clashingChannel);
+
+  return refusalWords(answer) ?? WORDS.RENAME_FAILED;
+}
+
+function renameAnswered(answer: RenameAnswer): ActionResult {
+  if (renamed(answer) && answer.handle !== null) return ANSWER_ACCEPTED;
+
+  return { status: ACTION_RESULT_STATUS.REJECTED, reason: renameRefusalWords(answer) };
+}
+
+function useRenameDialog({
+  workspaceId,
+  agentId,
+  handle,
+  onSettled,
+}: {
+  workspaceId: string;
+  agentId: string;
+  handle: string | undefined;
+  onSettled: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const field = useRef<HTMLInputElement | null>(null);
+  const refusalId = useId();
+  const picked = typed.trim();
+
+  const renaming = useMutation({
+    mutationKey: [ACT_KIND.SLACK_MANAGER_APP_RENAME, workspaceId, agentId],
+    mutationFn: (): Promise<RenameAnswer> =>
+      askAct(ACT_KIND.SLACK_MANAGER_APP_RENAME, { workspaceId, agentId, handle: picked }),
+    onSettled,
+  });
+
+  const confirmAct = useConfirmAct(renaming, {
+    send: () => renaming.mutateAsync(),
+    answered: renameAnswered,
+    failed: refusedWith,
+  });
+
+  const confirm = useConfirmDialog(
+    { subject: handle !== undefined, surfaceOpen: true },
+    confirmAct,
+    confirmFailure(FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
+  );
+
+  const form = useFormDialog(confirm, picked !== "" && picked !== handle);
+
+  const change = (next: string) => {
+    setTyped(next);
+
+    if (confirm.rejection !== undefined) confirm.ask();
+  };
+
+  const dialog =
+    handle === undefined ? null : (
+      <Dialog
+        open={form.open}
+        title={WORDS.RENAME_TITLE}
+        replayUnmasked
+        busy={form.settling}
+        refused={form.refusal !== undefined}
+        initialFocus={field}
+        onDismiss={form.dismiss}
+        actions={
+          <DialogActions
+            onCancel={form.dismiss}
+            act={{
+              verb: WORDS.SAVE,
+              tone: DIALOG_TONE.PRIMARY,
+              running: WORDS.SAVING,
+              ...form.act,
+            }}
+          />
+        }
+      >
+        <TextField
+          ref={field}
+          label={WORDS.HANDLE}
+          describedBy={form.refusal === undefined ? undefined : refusalId}
+          invalid={form.refusal !== undefined}
+          autoComplete={TEXT_FIELD_AUTO_COMPLETE.OFF}
+          autoCorrect={false}
+          spellCheck={false}
+          maxLength={SLACK_MANAGER_HANDLE_MAX_CHARS}
+          value={typed}
+          disabled={form.settling}
+          onEnter={form.submit}
+          onChange={change}
+        />
+        <ErrorLine id={refusalId} error={form.refusal} />
+      </Dialog>
+    );
+
+  return {
+    ask: () => {
+      setTyped(handle ?? "");
+      confirm.ask();
+    },
+    dialog,
+  };
 }
 
 function tokenFailureOf(
@@ -225,9 +362,18 @@ export function ManagerSlackAppRow({
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
 
+  const openLink = useOpenLink();
+
   const readFailed = read.isError || (read.data !== undefined && "failure" in read.data);
   const standing = standingOf(read.data, agentId);
   const installed = standing?.state === SLACK_MANAGER_APP_ROW_STATE.INSTALLED;
+
+  const rename = useRenameDialog({
+    workspaceId,
+    agentId,
+    handle: standing?.handle,
+    onSettled: () => client.invalidateQueries({ queryKey: key }),
+  });
 
   useEffect(() => {
     if (installed) return;
@@ -274,10 +420,43 @@ export function ManagerSlackAppRow({
   const clash = unmade ? clashingChannel(read.data, handle) : undefined;
 
   const handleWords = clash === undefined ? WORDS.HANDLE_HINT : clashWords(clash);
-  const standingWords = installed ? WORDS.INSTALLED : undefined;
-  const description = unmade ? <ReplayMask>{handleWords}</ReplayMask> : standingWords;
+  const named = standing?.handle;
+  const slackUrl = installed ? standing?.slackUrl : undefined;
 
-  const actions = installed
+  const nameWords =
+    named === undefined
+      ? undefined
+      : `${installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS} ${named}`;
+
+  const standingWords = installed && named === undefined ? WORDS.INSTALLED : nameWords;
+  const description = <ReplayMask>{unmade ? handleWords : standingWords}</ReplayMask>;
+
+  const renameAction =
+    named === undefined
+      ? []
+      : [
+          {
+            label: WORDS.RENAME,
+            icon: <PencilIcon />,
+            onSelect: () => {
+              setProblem(undefined);
+              rename.ask();
+            },
+          },
+        ];
+
+  const openAction =
+    slackUrl === undefined
+      ? []
+      : [
+          {
+            label: WORDS.OPEN_IN_SLACK,
+            icon: <ArrowUpRightIcon />,
+            onSelect: () => openLink(slackUrl),
+          },
+        ];
+
+  const reinstallAction = installed
     ? [
         {
           label: WORDS.REINSTALL,
@@ -287,6 +466,8 @@ export function ManagerSlackAppRow({
         },
       ]
     : [];
+
+  const actions = [[...openAction, ...renameAction], reinstallAction];
 
   const control = unmade ? (
     <Inline wrap={false}>
@@ -323,16 +504,19 @@ export function ManagerSlackAppRow({
   ) : undefined;
 
   return (
-    <MenuRow
-      thing={WORDS.LABEL}
-      actions={actions}
-      row={{
-        leading: SLACK_MARK,
-        label: WORDS.LABEL,
-        description,
-        error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
-        control,
-      }}
-    />
+    <>
+      <MenuRow
+        thing={WORDS.LABEL}
+        actions={actions}
+        row={{
+          leading: SLACK_MARK,
+          label: WORDS.LABEL,
+          description,
+          error: refusedShown(shown, FAILURE_SURFACE.WORKSPACE_SLACK_MANAGER_APP, { agentId }),
+          control,
+        }}
+      />
+      {rename.dialog}
+    </>
   );
 }

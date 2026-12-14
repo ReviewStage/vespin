@@ -255,3 +255,84 @@ test("returning focus to the window refetches and flips Install to Installed", a
   expect(buttonNamed(container, "Install")).toBeUndefined();
   expect(moreButton(container)).toBeDefined();
 });
+
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+
+  act(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function dialogOf(): HTMLElement | null {
+  return document.body.querySelector('[role="dialog"]');
+}
+
+test("an installed app shows its Slack handle and renames it in a dialog that keeps Slack's refusal in view", async () => {
+  const asked: string[] = [];
+  let clashing = true;
+
+  fakeActPort({
+    [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
+    [ACT_KIND.SLACK_MANAGER_APP_LIST]: () =>
+      Promise.resolve({
+        managers: [
+          {
+            agentId: AGENT_ID,
+            title: "Release manager",
+            state: SLACK_MANAGER_APP_ROW_STATE.INSTALLED,
+            handle: "Release bot",
+            slackUrl: "https://slack.com/app_redirect?app=A0001&team=T0ACME",
+          },
+        ],
+      }),
+    [ACT_KIND.SLACK_MANAGER_APP_RENAME]: ({ handle }) => {
+      asked.push(handle);
+
+      return Promise.resolve(clashing ? { handle: null, clashingChannel: "releases" } : { handle });
+    },
+  });
+
+  const container = mountRow();
+
+  await vi.waitFor(() => expect(container.textContent).toContain("Installed as Release bot"));
+  expect(buttonNamed(container, "Open in Slack")).toBeUndefined();
+  expect(buttonNamed(container, "Release bot")).toBeUndefined();
+
+  await act(async () => moreButton(container)?.click());
+
+  const items = [...document.body.querySelectorAll('[role="menuitem"]')];
+
+  expect(items.map((item) => item.textContent?.trim())).toEqual([
+    "Open in Slack",
+    "Rename…",
+    "Reinstall",
+  ]);
+
+  await act(async () => {
+    items[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+  await vi.waitFor(() => expect(dialogOf()?.querySelector("input")?.value).toBe("Release bot"));
+  const input = dialogOf()?.querySelector("input");
+
+  if (input === null || input === undefined) return;
+
+  expect(input.getAttribute("aria-label")).toBe("Slack handle");
+  expect(dialogOf()?.textContent).not.toContain("Slack handle");
+
+  typeInto(input, "  Releases ");
+  await act(async () => buttonNamed(dialogOf() ?? document.body, "Save")?.click());
+
+  await vi.waitFor(() =>
+    expect(dialogOf()?.textContent).toContain("#releases already has this name"),
+  );
+
+  clashing = false;
+  typeInto(input, "Ship captain");
+  await act(async () => buttonNamed(dialogOf() ?? document.body, "Save")?.click());
+
+  await vi.waitFor(() => expect(asked).toEqual(["Releases", "Ship captain"]));
+  await vi.waitFor(() => expect(dialogOf()).toBeNull());
+});

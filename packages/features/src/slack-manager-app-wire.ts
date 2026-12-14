@@ -49,9 +49,28 @@ export function slackHandleClashingChannel(
   return channelNames.find((name) => slackNameKey(name, name.length) === key);
 }
 
+const SLACK_APP_REDIRECT_URL = "https://slack.com/app_redirect";
+
+export function slackManagerAppUrl(appId: string, teamId: string): string {
+  const url = new URL(SLACK_APP_REDIRECT_URL);
+  url.searchParams.set("app", appId);
+  url.searchParams.set("team", teamId);
+
+  return url.toString();
+}
+
 const slackManagerAppRequestSchema = EffectSchema.Struct({
   workspaceId: workspaceIdSchema,
   agentId: wireUuidSchema,
+});
+
+export const slackManagerAppRenameRequestSchema = EffectSchema.Struct({
+  ...slackManagerAppRequestSchema.fields,
+  handle: EffectSchema.String.check(
+    EffectSchema.isTrimmed(),
+    EffectSchema.isMinLength(1),
+    EffectSchema.isMaxLength(SLACK_MANAGER_HANDLE_MAX_CHARS),
+  ),
 });
 
 export const slackManagerAppCreateRequestSchema = EffectSchema.Struct({
@@ -93,6 +112,14 @@ export const slackManagerAppInstallUrlAnswerSchema = EffectSchema.Struct({
 
 export type SlackManagerAppInstallUrlAnswer = typeof slackManagerAppInstallUrlAnswerSchema.Type;
 
+export const slackManagerAppRenameAnswerSchema = EffectSchema.Struct({
+  handle: EffectSchema.NullOr(EffectSchema.String),
+  clashingChannel: EffectSchema.optionalKey(EffectSchema.String),
+  ...failureFields,
+});
+
+export type SlackManagerAppRenameAnswer = typeof slackManagerAppRenameAnswerSchema.Type;
+
 export const slackManagerAppInstallOpenedSchema = EffectSchema.Struct(failureFields);
 
 export const slackManagerAppListRequestSchema = EffectSchema.Struct({
@@ -107,6 +134,8 @@ const slackManagerAppRowSchema = EffectSchema.Struct({
     SLACK_MANAGER_APP_ROW_STATE.CREATED,
   ),
   defaultHandle: EffectSchema.optionalKey(EffectSchema.String),
+  handle: EffectSchema.optionalKey(EffectSchema.String),
+  slackUrl: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 export type SlackManagerAppRow = typeof slackManagerAppRowSchema.Type;

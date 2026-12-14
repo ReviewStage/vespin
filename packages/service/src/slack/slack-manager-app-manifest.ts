@@ -162,6 +162,14 @@ function slackManagerBotName(title: string, memberNames: readonly string[]): str
   return slackShownName(title.trim(), memberNames, SLACK_MANIFEST_LIMIT.NAME);
 }
 
+export function slackManagerShownHandle(
+  handle: string | null,
+  title: string,
+  memberNames: readonly string[],
+): string {
+  return handle ?? slackManagerBotName(title.trim(), memberNames);
+}
+
 export function slackManagerFallbackHandle(title: string): string {
   return `${title.trim()}${FALLBACK_HANDLE_SUFFIX}`;
 }
@@ -191,7 +199,10 @@ export function slackManagerAppManifest(
       description: about.slice(0, SLACK_MANIFEST_LIMIT.DESCRIPTION),
     },
     features: {
-      bot_user: { display_name: input.handle ?? name, always_online: true },
+      bot_user: {
+        display_name: slackManagerShownHandle(input.handle, title, input.memberNames),
+        always_online: true,
+      },
       agent_view: { agent_description: about.slice(0, SLACK_MANIFEST_LIMIT.AGENT_DESCRIPTION) },
       app_home: {
         home_tab_enabled: false,

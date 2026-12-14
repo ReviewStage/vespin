@@ -129,6 +129,8 @@ import {
   type SlackManagerAppInstallUrlAnswerView,
   type SlackManagerAppListAnswerView,
   type SlackManagerAppListParams,
+  type SlackManagerAppRenameAnswerView,
+  type SlackManagerAppRenameParams,
   type SoundAddAnswerView,
   type SoundAddParams,
   type SoundChoiceAnswerView,
@@ -308,6 +310,7 @@ import {
   SLACK_MANAGER_APP_QUERY,
   slackManagerAppCreateRequestSchema,
   slackManagerAppListRequestSchema,
+  slackManagerAppRenameRequestSchema,
 } from "./slack-manager-app-wire.js";
 import {
   SOUND_CLIP_QUERY,
@@ -1053,6 +1056,18 @@ export class HostedAgentClient {
     if (admitted === undefined) return Effect.succeed(UNANSWERED);
 
     return hostedCall(this.#hosted.slackManagerApp.installUrl, admitted, {
+      deadline: HOSTED_DEADLINE.WHOLE,
+    });
+  }
+
+  renameSlackManagerApp(
+    params: SlackManagerAppRenameParams,
+  ): Effect.Effect<SlackManagerAppRenameAnswerView, never, HttpClient.HttpClient> {
+    const admitted = Result.getOrUndefined(readEither(slackManagerAppRenameRequestSchema)(params));
+
+    if (admitted === undefined) return Effect.succeed(UNANSWERED);
+
+    return hostedCall(this.#hosted.slackManagerApp.rename, admitted, {
       deadline: HOSTED_DEADLINE.WHOLE,
     });
   }

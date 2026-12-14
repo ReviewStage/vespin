@@ -1075,6 +1075,7 @@ function fakeService() {
     createSlackManagerApp: () => Effect.succeed({ app: null, failure: "token_missing" }),
     slackManagerAppInstallUrl: () =>
       Effect.succeed({ url: "https://slack.com/oauth/v2/authorize" }),
+    renameSlackManagerApp: () => Effect.succeed({ handle: null, failure: "token_missing" }),
     readSound: () => Effect.succeed({ clip: null }),
     addSound: () => Effect.succeed({ failure: AGENT_CALL_FAILURE.UNANSWERED }),
     renameSound: () =>

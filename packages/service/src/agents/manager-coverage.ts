@@ -476,7 +476,12 @@ export const MANAGER_EXCLUSIONS = {
   },
   pushDevices: { register: INTERNAL, unregister: INTERNAL, status: INTERNAL, notify: INTERNAL },
   slackConfigToken: { read: SECRET, save: SECRET, remove: SECRET },
-  slackManagerApp: { list: SCREEN_ONLY, create: SECRET, installUrl: NEEDS_BROWSER },
+  slackManagerApp: {
+    list: SCREEN_ONLY,
+    create: SECRET,
+    installUrl: NEEDS_BROWSER,
+    rename: NOT_YET_BUILT,
+  },
   supportAccess: { grant: SECURITY, revoke: SECURITY },
   taskFiles: {
     file: CODING_AGENT,

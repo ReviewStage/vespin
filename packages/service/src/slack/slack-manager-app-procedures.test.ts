@@ -6,7 +6,10 @@ import { readAgent } from "@repo/database/models/agent-store";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { saveSlackConfigToken } from "@repo/database/models/slack-config-token-store";
 import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
-import { slackManagerAppOfAgent } from "@repo/database/models/slack-manager-app-store";
+import {
+  installSlackManagerApp,
+  slackManagerAppOfAgent,
+} from "@repo/database/models/slack-manager-app-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import {
   getTestDB,
@@ -80,6 +83,7 @@ interface SlackAnswers {
   readonly refusalMessages?: readonly string[];
   readonly refusedCreates?: number;
   readonly iconRefusal?: string;
+  readonly updateRefusal?: string;
 }
 
 function slackApi({
@@ -87,6 +91,7 @@ function slackApi({
   refusalMessages,
   refusedCreates = Number.POSITIVE_INFINITY,
   iconRefusal,
+  updateRefusal,
 }: SlackAnswers = {}) {
   const appId = `A${randomUUID().slice(0, 8).toUpperCase()}`;
   const heard: Heard[] = [];
@@ -111,6 +116,8 @@ function slackApi({
       if (authorization !== `Bearer ${ACCESS_TOKEN}`) {
         return Response.json({ ok: false, error: "no_permission" });
       }
+
+      if (updateRefusal !== undefined) return Response.json({ ok: false, error: updateRefusal });
 
       updated.push(JSON.parse(form.get("manifest") ?? "null"));
       updatedBy.push(authorization);
@@ -225,6 +232,32 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title =
         return JSON.parse(yield* Effect.promise(() => response.text()));
       });
 
+    const rename = (handle: string) =>
+      Effect.gen(function* () {
+        const response = yield* hostedAnswer(
+          { slackManagerApp: procedures },
+          services,
+          new Request(new URL("/api/workspaces/slack-manager-app/rename", ORIGIN), {
+            method: "POST",
+            headers: { authorization: `Bearer ${userId}`, "content-type": "application/json" },
+            body: JSON.stringify({ workspaceId, agentId: agent.id, handle }),
+          }),
+        );
+
+        return JSON.parse(yield* Effect.promise(() => response.text()));
+      });
+
+    const installed = (appId: string) =>
+      installSlackManagerApp(ring, {
+        organizationId: workspaceId,
+        agentId: agent.id,
+        appId,
+        botToken: Redacted.make("bot-fixture-token"),
+        botUserId: "U0001",
+        botId: "B0001",
+        scopes: ["chat:write"],
+      });
+
     const list = () =>
       Effect.gen(function* () {
         const url = new URL("/api/workspaces/slack-manager-app", ORIGIN);
@@ -269,6 +302,8 @@ const openManagerWithToken = (slack: Layer.Layer<HttpClient.HttpClient>, title =
       agentId: agent.id,
       create,
       install,
+      rename,
+      installed,
       list,
       renamed,
       teammate,
@@ -486,5 +521,63 @@ it.layer(getTestDB())("creating a Manager's Slack app", (it) => {
 
       assert.deepEqual(slack.updatedBy, []);
     }),
+  );
+});
+
+it.layer(getTestDB())("renaming a Manager's Slack app", (it) => {
+  it.effect(
+    "pushes the new handle to Slack as the bot's display name and lists it, with a link to open the app once installed",
+    () =>
+      Effect.gen(function* () {
+        const slack = slackApi();
+        const manager = yield* openManagerWithToken(slack.layer);
+
+        yield* manager.create("release-bot");
+        const created = yield* manager.list();
+        yield* manager.installed(slack.appId);
+        const answer = yield* manager.rename("Ship captain");
+        const after = yield* manager.list();
+
+        assert.deepEqual(answer, { handle: "Ship captain" });
+        assert.deepEqual(
+          slack.updated.map((manifest) => [
+            manifest.display_information.name,
+            manifest.features.bot_user.display_name,
+          ]),
+          [["Test (Vespin)", "Ship captain"]],
+        );
+        assert.deepEqual(
+          [created, after].map(({ managers }) =>
+            managers.map(({ handle, slackUrl }: SlackManagerAppRow) => [handle, slackUrl]),
+          ),
+          [
+            [["release-bot", undefined]],
+            [["Ship captain", `https://slack.com/app_redirect?app=${slack.appId}&team=${TEAM_ID}`]],
+          ],
+        );
+      }),
+  );
+
+  it.effect(
+    "keeps the old handle when it would block a public channel's name or Slack refuses it",
+    () =>
+      Effect.gen(function* () {
+        const slack = slackApi({ updateRefusal: "invalid_manifest" });
+        const manager = yield* openManagerWithToken(slack.layer);
+
+        yield* manager.create("release-bot");
+        const clashing = yield* manager.rename("Releases");
+        const refused = yield* manager.rename("Ship captain");
+        const stored = yield* slackManagerAppOfAgent(ring, manager.workspaceId, manager.agentId);
+
+        assert.deepEqual(
+          [clashing, refused, Option.map(stored, ({ handle }) => handle)],
+          [
+            { handle: null, clashingChannel: "releases" },
+            { handle: null, failure: "slack_refused", detail: "invalid_manifest" },
+            Option.some("release-bot"),
+          ],
+        );
+      }),
   );
 });
