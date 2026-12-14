@@ -103,6 +103,8 @@ beyond `strict-read-sets.json`'s baseline, and a floor past what the newest
 `v*`, `host-v*`, `cli-v*`, or `ios-v*` tag sends. `[review]` Before step 3,
 confirm each release is published and a TestFlight build from after step 1
 is with testers; a dispatched iOS release has no tag for the check to read.
+`[review]` A floor raise keeps the below-floor 503 for queued writes from
+builds before API 27 (`handler.ts`); dropping it loses their offline writes.
 
 ## Testing
 

@@ -395,7 +395,7 @@ it.layer(getTestDB())("a thread's phone alert", (it) => {
         yield* registerPushDevice(userId, {
           ...olderPhone,
           bundleId: "dev.vespin.ios",
-          apiVersion: HOSTED_API_VERSION - 1,
+          apiVersion: 25,
         });
         yield* setPushDeviceNotify(userId, currentPhone, PUSH_NOTIFY.AWAY);
         yield* setPushDeviceNotify(userId, olderPhone, PUSH_NOTIFY.AWAY);
