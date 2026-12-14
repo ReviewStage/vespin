@@ -1123,7 +1123,7 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
                 ask: {
                   type: INBOX_ASK.DECIDE,
                   options: [
-                    { label: `${wideLabel}1`, recommended: true },
+                    { label: `${wideLabel}1` },
                     { label: `${wideLabel}2` },
                     { label: `${wideLabel}3` },
                     { label: `${wideLabel}4` },
