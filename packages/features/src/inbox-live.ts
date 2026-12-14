@@ -257,8 +257,10 @@ const inboxLiveMessageSchema = EffectSchema.Struct({
   createdAt: countedNumber,
 });
 
+const { comparison: _comparison, ...liveFileFields } = inboxAnswerFileSchema.fields;
+
 const inboxLiveFileSchema = EffectSchema.Struct({
-  ...inboxAnswerFileSchema.fields,
+  ...liveFileFields,
   width: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   height: EffectSchema.optionalKey(EffectSchema.NullOr(inboxPictureSideSchema)),
   marks: EffectSchema.optionalKey(EffectSchema.NullOr(recordingMarksReadSchema)),

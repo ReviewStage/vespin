@@ -13,6 +13,7 @@ import {
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
 import { measuredMedia, sniffMediaType } from "@repo/features/media-signature";
+import { recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { describeWire, readEither } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -52,6 +53,17 @@ const SHOW_MEDIA_INPUT = Schema.Struct({
           Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_ALT_CHARS)),
           "What the file shows, or a clip holds, in one line: its caption under it and its words for a reader who cannot see or hear it.",
         ),
+        before_path: Schema.optionalKey(
+          describeWire(
+            Schema.String.check(
+              Schema.isNonEmpty(),
+              Schema.isMaxLength(INBOX_BOUNDS.MAX_PATH_CHARS),
+            ),
+            "Optional path to a before recording in your sandbox to pair side-by-side with `path` (the after recording) in one synced player.",
+          ),
+        ),
+        before_label: Schema.optionalKey(recordingComparisonLabelSchema),
+        after_label: Schema.optionalKey(recordingComparisonLabelSchema),
       }),
     ).check(Schema.isMinLength(1), Schema.isMaxLength(CONVERSATION_PICTURE_BOUNDS.MAX_PER_CALL)),
     "The files to show, in the order they are read; several shown in one call stand together as one set.",
@@ -178,22 +190,73 @@ export function runShowMedia(
     const read = readEither(SHOW_MEDIA_INPUT)(asPictureList(input));
 
     if (Result.isFailure(read)) return showMediaRejected(SHOW_MEDIA_REFUSAL.UNREADABLE);
-    const pictures: PictureToKeep[] = [];
+    const primaryPictures: PictureToKeep[] = [];
 
-    for (const image of read.success.images) {
+    const beforePictures: {
+      readonly primaryIndex: number;
+      readonly picture: PictureToKeep;
+      readonly beforeLabel: string | undefined;
+      readonly afterLabel: string | undefined;
+    }[] = [];
+
+    for (const [index, image] of read.success.images.entries()) {
       const picture = yield* storeSandboxPicture(binding.sandbox, image.path);
 
       if (Result.isFailure(picture)) return showMediaRejected(picture.failure);
-      pictures.push(picture.success);
+      primaryPictures.push(picture.success);
+
+      if (image.before_path !== undefined) {
+        const beforePicture = yield* storeSandboxPicture(binding.sandbox, image.before_path);
+
+        if (Result.isFailure(beforePicture)) return showMediaRejected(beforePicture.failure);
+        beforePictures.push({
+          primaryIndex: index,
+          picture: beforePicture.success,
+          beforeLabel: image.before_label,
+          afterLabel: image.after_label,
+        });
+      }
     }
 
-    const kept = yield* keepStoredPictures(binding.target, pictures);
+    const kept = yield* keepStoredPictures(binding.target, [
+      ...primaryPictures,
+      ...beforePictures.map((entry) => entry.picture),
+    ]);
 
     if (Option.isNone(kept)) return showMediaRejected(SHOW_MEDIA_REFUSAL.UNAVAILABLE);
 
+    const primaryKept = kept.value.slice(0, primaryPictures.length);
+    const beforeKept = kept.value.slice(primaryPictures.length);
+
+    const pairedPrimary: KeptPicture[] = primaryKept.map((each, index) => {
+      const pairPos = beforePictures.findIndex((entry) => entry.primaryIndex === index);
+
+      if (pairPos < 0) return each;
+      const beforeEntry = beforePictures[pairPos];
+      const before = beforeKept[pairPos];
+
+      if (beforeEntry === undefined || before === undefined) return each;
+
+      return {
+        ...each,
+        comparison: {
+          beforeId: before.id,
+          ...(beforeEntry.beforeLabel === undefined
+            ? undefined
+            : { beforeLabel: beforeEntry.beforeLabel }),
+          ...(beforeEntry.afterLabel === undefined
+            ? undefined
+            : { afterLabel: beforeEntry.afterLabel }),
+          ...(before.marks === undefined ? undefined : { beforeMarks: before.marks }),
+        },
+      };
+    });
+
+    const allKept = [...pairedPrimary, ...beforeKept];
+
     const answer = {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      pictures: kept.value.map((each) => ({ ...each })),
+      pictures: allKept.map((each) => ({ ...each })),
     };
 
     if (binding.chat === undefined) return answer;
@@ -201,7 +264,7 @@ export function runShowMedia(
     const written = yield* writeManagerSaid(binding.chat.manager, {
       clientKey: yield* binding.chat.clientKey,
       text: "",
-      attachments: kept.value.map((each, index) =>
+      attachments: pairedPrimary.map((each, index) =>
         chatAttachmentOf(each, read.success.images[index]?.caption),
       ),
     });

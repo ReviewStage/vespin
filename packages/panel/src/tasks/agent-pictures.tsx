@@ -10,7 +10,7 @@ import {
   type AgentTranscriptMessage,
   agentAttachmentTypeOf,
 } from "@repo/features/agent-wire";
-import type { FileChip } from "@repo/features/attachment-model";
+import type { FileChip, RecordingComparison } from "@repo/features/attachment-model";
 import { isPlayedType, type KeptPicture } from "@repo/features/conversation-picture-wire";
 import { type MessageFileChip, messageFileChips } from "@repo/features/message-files";
 import { formatBytes } from "@repo/features/number-format";
@@ -116,17 +116,30 @@ function usePictureStates(
 function heldFiles(
   items: readonly ViewedPicture[],
   states: readonly PictureState[],
+  beforeStates: readonly PictureState[],
 ): readonly HeldFile[] {
   return items.flatMap(({ picture, words }, index) => {
     const state = states[index];
 
     if (state?.kind !== PICTURE_STATE.READY) return [];
+    const beforeState = beforeStates[index];
+
+    const comparison: RecordingComparison | undefined =
+      picture.comparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
+        ? {
+            beforeUrl: beforeState.url,
+            beforeLabel: picture.comparison.beforeLabel,
+            afterLabel: picture.comparison.afterLabel,
+            beforeMarks: picture.comparison.beforeMarks,
+          }
+        : undefined;
 
     const file: FileChip = {
       name: viewerName(words, picture),
       mediaType: picture.mediaType,
       url: state.url,
       ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
+      ...(comparison === undefined ? undefined : { comparison }),
     };
 
     return [{ file, id: picture.id }];
@@ -163,7 +176,12 @@ function OpenViewer({
     items.map((each) => each.picture.id),
   );
 
-  const files = heldFiles(items, states);
+  const beforeStates = usePictureStates(
+    door,
+    items.map((each) => each.picture.comparison?.beforeId),
+  );
+
+  const files = heldFiles(items, states, beforeStates);
   const at = files.findIndex((each) => each.id === id);
 
   return at < 0 ? null : (
@@ -218,9 +236,28 @@ function ShownOne({
   onOpen: () => void;
 }): ReactNode {
   const state = usePicture(pictureQuery(door.owner, shown.picture.id, door.read), pictureUnread);
+  const wireComparison = shown.picture.comparison;
+
+  const beforeState = usePicture(
+    {
+      ...pictureQuery(door.owner, wireComparison?.beforeId ?? "", door.read),
+      enabled: wireComparison !== undefined,
+    },
+    pictureUnread,
+  );
 
   const video =
     state.kind === PICTURE_STATE.READY && (isVideoDataUrl(state.url) || isAudioDataUrl(state.url));
+
+  const comparison: RecordingComparison | undefined =
+    wireComparison !== undefined && beforeState.kind === PICTURE_STATE.READY
+      ? {
+          beforeUrl: beforeState.url,
+          beforeLabel: wireComparison.beforeLabel,
+          afterLabel: wireComparison.afterLabel,
+          beforeMarks: wireComparison.beforeMarks,
+        }
+      : undefined;
 
   return (
     <PictureBlock
@@ -233,6 +270,7 @@ function ShownOne({
           : knownPictureSize(shown.picture.width, shown.picture.height)
       }
       marks={shown.picture.marks}
+      comparison={comparison}
       onOpen={onOpen}
     />
   );

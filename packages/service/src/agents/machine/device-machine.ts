@@ -371,6 +371,7 @@ function deviceMachineOver(
       ),
     uploadPhoneCopy: () => Effect.succeed(false),
     uploadBurnedVideo: () => Effect.succeed(false),
+    uploadBurnedComparisonVideo: () => Effect.succeed(false),
   });
 
   const keyRing = keyRingOf(Option.getOrUndefined(environment)?.providerKeyEncryptionKeys);
@@ -750,6 +751,8 @@ function deviceMachineOver(
     phoneAudio: () => Effect.succeed(undefined),
     burnedVideo: () => Effect.succeed(undefined),
     renderRecordingGif: () => Effect.succeed(undefined),
+    burnedComparisonVideo: () => Effect.succeed(undefined),
+    renderComparisonGif: () => Effect.succeed(undefined),
     selfUpload: (session) =>
       Effect.gen(function* () {
         const pin = yield* pinOfSession(session);

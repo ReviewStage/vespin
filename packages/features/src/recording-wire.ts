@@ -7,7 +7,13 @@ export const RECORDING_LIMITS = {
   CAPTION_MAX_CHARS: 300,
   MARK_TEXT_MAX_CHARS: 40,
   MARK_NOTE_MAX_CHARS: 40,
+  COMPARISON_LABEL_MAX_CHARS: 32,
   MAX_MARKS: 200,
+} as const;
+
+export const RECORDING_COMPARISON_LABEL = {
+  BEFORE: "main",
+  AFTER: "this PR",
 } as const;
 
 export const RECORDING_FAILURE = {
@@ -109,3 +115,242 @@ const recordingMarkReadSchema = Schema.Union([
 ]);
 
 export const recordingMarksReadSchema = arrayReadingKnown(recordingMarkReadSchema);
+
+export const recordingComparisonLabelSchema = describeWire(
+  Schema.String.check(
+    Schema.isNonEmpty(),
+    Schema.isMaxLength(RECORDING_LIMITS.COMPARISON_LABEL_MAX_CHARS),
+    Schema.isPattern(/^[^\r\n]*$/u),
+  ),
+  `Short label for one side of a before/after recording pair (e.g. "main" or "this PR"), at most ${RECORDING_LIMITS.COMPARISON_LABEL_MAX_CHARS} characters.`,
+);
+
+export const recordingComparisonSchema = Schema.Struct({
+  beforeId: Schema.String,
+  beforeLabel: Schema.optionalKey(recordingComparisonLabelSchema),
+  afterLabel: Schema.optionalKey(recordingComparisonLabelSchema),
+  beforeMarks: Schema.optionalKey(recordingMarksReadSchema),
+});
+
+export type RecordingComparisonWire = typeof recordingComparisonSchema.Type;
+
+export interface PairedRecordingStep {
+  readonly index: number;
+  readonly text: string;
+  readonly timeMs: number;
+  readonly beforeTimeMs: number | undefined;
+  readonly afterTimeMs: number | undefined;
+  readonly beforeNote: string | undefined;
+  readonly afterNote: string | undefined;
+}
+
+export interface PairedRecordingChapter {
+  readonly index: number;
+  readonly text: string;
+  readonly timeMs: number;
+}
+
+export interface PairedRecordingGroup {
+  readonly key: string;
+  readonly chapter: PairedRecordingChapter | undefined;
+  readonly steps: readonly PairedRecordingStep[];
+}
+
+export interface PairedRecordingMarks {
+  readonly chapters: readonly PairedRecordingChapter[];
+  readonly steps: readonly PairedRecordingStep[];
+  readonly groups: readonly PairedRecordingGroup[];
+}
+
+type ChapterMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.CHAPTER }>;
+
+type StepMark = Extract<RecordingMark, { readonly kind: typeof RECORDING_MARK_KIND.STEP }>;
+
+function normalizedStepText(text: string): string {
+  return text.replace(/\s+/gu, " ").trim().toLowerCase();
+}
+
+function lcsAnchors(
+  before: readonly StepMark[],
+  after: readonly StepMark[],
+): readonly (readonly [number, number])[] {
+  const rows = before.length;
+  const cols = after.length;
+
+  const table: number[][] = Array.from({ length: rows + 1 }, () =>
+    Array.from({ length: cols + 1 }, () => 0),
+  );
+
+  for (let i = rows - 1; i >= 0; i -= 1) {
+    const row = table[i];
+    const nextRow = table[i + 1];
+    const beforeStep = before[i];
+
+    if (row === undefined || nextRow === undefined || beforeStep === undefined) continue;
+    const beforeKey = normalizedStepText(beforeStep.text);
+
+    for (let j = cols - 1; j >= 0; j -= 1) {
+      const afterStep = after[j];
+
+      if (afterStep === undefined) continue;
+
+      if (beforeKey === normalizedStepText(afterStep.text)) {
+        row[j] = (nextRow[j + 1] ?? 0) + 1;
+      } else {
+        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+      }
+    }
+  }
+
+  const anchors: (readonly [number, number])[] = [];
+  let i = 0;
+  let j = 0;
+
+  while (i < rows && j < cols) {
+    const beforeStep = before[i];
+    const afterStep = after[j];
+
+    if (
+      beforeStep !== undefined &&
+      afterStep !== undefined &&
+      normalizedStepText(beforeStep.text) === normalizedStepText(afterStep.text)
+    ) {
+      anchors.push([i, j]);
+      i += 1;
+      j += 1;
+      continue;
+    }
+
+    const down = table[i + 1]?.[j] ?? 0;
+    const right = table[i]?.[j + 1] ?? 0;
+
+    if (down >= right) i += 1;
+    else j += 1;
+  }
+
+  return anchors;
+}
+
+export function pairRecordingMarks(
+  beforeMarks: readonly RecordingMark[],
+  afterMarks: readonly RecordingMark[],
+): PairedRecordingMarks {
+  const orderedBefore = [...beforeMarks].toSorted((left, right) => left.timeMs - right.timeMs);
+  const orderedAfter = [...afterMarks].toSorted((left, right) => left.timeMs - right.timeMs);
+
+  const beforeChapters = orderedBefore.filter(
+    (mark): mark is ChapterMark => mark.kind === RECORDING_MARK_KIND.CHAPTER,
+  );
+
+  const afterChapters = orderedAfter.filter(
+    (mark): mark is ChapterMark => mark.kind === RECORDING_MARK_KIND.CHAPTER,
+  );
+
+  const sourceChapters = afterChapters.length > 0 ? afterChapters : beforeChapters;
+  const chaptersFromAfter = afterChapters.length > 0;
+
+  const chapters: PairedRecordingChapter[] = sourceChapters.map((chapter, index) => ({
+    index,
+    text: chapter.text,
+    timeMs: chapter.timeMs,
+  }));
+
+  const beforeSteps = orderedBefore.filter(
+    (mark): mark is StepMark => mark.kind === RECORDING_MARK_KIND.STEP,
+  );
+
+  const afterSteps = orderedAfter.filter(
+    (mark): mark is StepMark => mark.kind === RECORDING_MARK_KIND.STEP,
+  );
+
+  const anchors = lcsAnchors(beforeSteps, afterSteps);
+
+  const pairs: { readonly before: StepMark | undefined; readonly after: StepMark | undefined }[] =
+    [];
+
+  let beforeCursor = 0;
+  let afterCursor = 0;
+
+  for (const [bIdx, aIdx] of anchors) {
+    const bGap = bIdx - beforeCursor;
+    const aGap = aIdx - afterCursor;
+    const gap = Math.max(bGap, aGap);
+
+    for (let offset = 0; offset < gap; offset += 1) {
+      pairs.push({
+        before: offset < bGap ? beforeSteps[beforeCursor + offset] : undefined,
+        after: offset < aGap ? afterSteps[afterCursor + offset] : undefined,
+      });
+    }
+
+    pairs.push({ before: beforeSteps[bIdx], after: afterSteps[aIdx] });
+    beforeCursor = bIdx + 1;
+    afterCursor = aIdx + 1;
+  }
+
+  const bRest = beforeSteps.length - beforeCursor;
+  const aRest = afterSteps.length - afterCursor;
+  const rest = Math.max(bRest, aRest);
+
+  for (let offset = 0; offset < rest; offset += 1) {
+    pairs.push({
+      before: offset < bRest ? beforeSteps[beforeCursor + offset] : undefined,
+      after: offset < aRest ? afterSteps[afterCursor + offset] : undefined,
+    });
+  }
+
+  const steps: PairedRecordingStep[] = pairs.map(({ before, after }, index) => ({
+    index,
+    text: after?.text ?? before?.text ?? "",
+    timeMs: after?.timeMs ?? before?.timeMs ?? 0,
+    beforeTimeMs: before?.timeMs,
+    afterTimeMs: after?.timeMs,
+    beforeNote: before?.note,
+    afterNote: after?.note,
+  }));
+
+  if (chapters.length === 0) {
+    return {
+      chapters,
+      steps,
+      groups: steps.length === 0 ? [] : [{ key: "steps-leading", chapter: undefined, steps }],
+    };
+  }
+
+  const leading: PairedRecordingStep[] = [];
+  const byChapter: PairedRecordingStep[][] = chapters.map(() => []);
+
+  for (const step of steps) {
+    const anchorMs = chaptersFromAfter
+      ? (step.afterTimeMs ?? step.beforeTimeMs ?? 0)
+      : (step.beforeTimeMs ?? step.afterTimeMs ?? 0);
+
+    let chapterIdx = -1;
+
+    for (const chapter of chapters) {
+      if (chapter.timeMs <= anchorMs) chapterIdx = chapter.index;
+    }
+
+    if (chapterIdx < 0) {
+      leading.push(step);
+    } else {
+      byChapter[chapterIdx]?.push(step);
+    }
+  }
+
+  const groups: PairedRecordingGroup[] = [];
+
+  if (leading.length > 0) {
+    groups.push({ key: "steps-leading", chapter: undefined, steps: leading });
+  }
+
+  for (const chapter of chapters) {
+    groups.push({
+      key: `chapter-${String(chapter.index)}-${chapter.text}`,
+      chapter,
+      steps: byChapter[chapter.index] ?? [],
+    });
+  }
+
+  return { chapters, steps, groups };
+}
