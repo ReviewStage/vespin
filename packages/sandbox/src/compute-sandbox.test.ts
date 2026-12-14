@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+import { vi } from "vitest";
 import type { SandboxService } from "./sandbox.js";
 import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
@@ -879,4 +880,76 @@ it.effect("a run interrupted while its command runs stops the command", () =>
 
     assert.deepEqual(memory.state.commands[0]?.signals, ["SIGTERM"]);
   }),
+);
+
+it.effect(
+  "reached reuses the opened handle across operations within TTL and re-checks after expiry",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox();
+      const getById = vi.spyOn(memory.provider.instances, "getById");
+      const opened = yield* memory.service.create(CREATE_ASK);
+
+      expect(getById).toHaveBeenCalledTimes(0);
+
+      yield* memory.service.writeFiles(opened, [
+        { path: "/tmp/cached.txt", contents: new TextEncoder().encode("ok"), mode: 0o644 },
+      ]);
+      yield* memory.service.readFile(opened, "/tmp/cached.txt", 64);
+      yield* memory.service.run(opened, { command: "true", args: [] });
+      yield* memory.service.start(opened, { command: "true", args: [], sudo: false });
+      yield* memory.service.route(opened, 9400);
+
+      expect(getById).toHaveBeenCalledTimes(0);
+
+      yield* TestClock.adjust(Duration.seconds(16));
+      yield* memory.service.run(opened, { command: "true", args: [] });
+
+      expect(getById).toHaveBeenCalledTimes(1);
+
+      yield* memory.service.run(opened, { command: "true", args: [] });
+
+      expect(getById).toHaveBeenCalledTimes(1);
+    }),
+);
+
+it.effect(
+  "reached invalidates its cache on external stop and reports gone for a restarted session",
+  () =>
+    Effect.gen(function* () {
+      const memory = memorySandbox({ pauses: true });
+      const getById = vi.spyOn(memory.provider.instances, "getById");
+      const before = yield* memory.service.create(CREATE_ASK);
+
+      const record = memory.state.sandboxes.get(NAME);
+      assert.ok(record !== undefined);
+      record.status = SANDBOX_STATUS.STOPPED;
+
+      const stoppedFailure = yield* Effect.flip(
+        memory.service.run(before, { command: "true", args: [] }),
+      );
+
+      expect(stoppedFailure._tag).toBe("SandboxGone");
+      expect(getById).toHaveBeenCalledTimes(0);
+
+      const secondFailure = yield* Effect.flip(
+        memory.service.run(before, { command: "true", args: [] }),
+      );
+
+      expect(secondFailure._tag).toBe("SandboxGone");
+      expect(getById).toHaveBeenCalledTimes(1);
+
+      const resumed = yield* memory.service.resume(NAME);
+      assert.ok(resumed !== undefined);
+      expect(resumed.running).not.toBe(before.running);
+
+      const getCallsBeforeStale = getById.mock.calls.length;
+
+      const staleFailure = yield* Effect.flip(
+        memory.service.run(before, { command: "true", args: [] }),
+      );
+
+      expect(staleFailure._tag).toBe("SandboxGone");
+      expect(getById).toHaveBeenCalledTimes(getCallsBeforeStale);
+    }),
 );

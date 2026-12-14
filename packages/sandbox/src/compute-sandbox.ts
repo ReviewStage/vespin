@@ -147,6 +147,11 @@ const UNMADE_BOUND = Duration.seconds(30);
 
 const FILE_BYTES_BOUND = Duration.minutes(3);
 
+const REACHED_CACHE = {
+  TTL: Duration.seconds(15),
+  CAPACITY: 256,
+} as const;
+
 const DETAIL_CHARS = 300;
 
 const STDERR_TAIL_CHARS = 600;
@@ -380,6 +385,12 @@ interface Standing {
   readonly status: SandboxStatus;
 }
 
+interface ReachedHandle {
+  readonly instance: ProviderInstance;
+  readonly running: string;
+  readonly expiresAt: number;
+}
+
 export type ExpiringSnapshot = TakenSnapshot & { readonly expiresAt: Date | undefined };
 
 export interface SandboxSnapshotExpiry {
@@ -455,6 +466,27 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
 
   const pausable = putAway === PUT_AWAY.PAUSE ? provider.instances.pause?.createOptions : undefined;
+  const reachedCache = new Map<string, ReachedHandle>();
+
+  const forgetReached = (name: string) => {
+    reachedCache.delete(name);
+  };
+
+  const rememberReached = (name: string, instance: ProviderInstance, running: string) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      reachedCache.delete(name);
+      reachedCache.set(name, {
+        instance,
+        running,
+        expiresAt: now + Duration.toMillis(REACHED_CACHE.TTL),
+      });
+
+      if (reachedCache.size > REACHED_CACHE.CAPACITY) {
+        const oldest = reachedCache.keys().next().value;
+
+        if (oldest !== undefined) reachedCache.delete(oldest);
+      }
+    });
 
   const called = <A>(
     call: SandboxCall,
@@ -487,7 +519,17 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.flatMap(instanceOf(call, name), (instance) =>
       Effect.map(
         called(call, () => instance.getInfo()),
-        (info) => ({ instance, info, status: statusOf(info) }),
+        (info) => {
+          const status = statusOf(info);
+
+          if (!UP_STATUSES.has(status)) forgetReached(name);
+
+          return { instance, info, status };
+        },
+      ),
+    ).pipe(
+      Effect.tapError((refusal) =>
+        isGone(refusal) ? Effect.sync(() => forgetReached(name)) : Effect.void,
       ),
     );
 
@@ -510,19 +552,45 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const reached = (call: SandboxCall, target: SandboxTarget) =>
     Effect.gen(function* () {
-      const { instance, info, status } = yield* standing(call, nameOf(target));
+      const name = nameOf(target);
+      const now = yield* Clock.currentTimeMillis;
+      const cached = reachedCache.get(name);
+
+      if (cached !== undefined && cached.expiresAt > now) {
+        if (!Predicate.isString(target) && target.running !== cached.running) {
+          return yield* gone(call, "the sandbox started again");
+        }
+
+        return cached.instance;
+      }
+
+      if (cached !== undefined) reachedCache.delete(name);
+
+      const { instance, info, status } = yield* standing(call, name);
 
       if (!UP_STATUSES.has(status)) return yield* gone(call, "the sandbox is not running");
 
-      if (!Predicate.isString(target) && target.running !== runningOf(instance, info)) {
+      const running = runningOf(instance, info);
+      yield* rememberReached(name, instance, running);
+
+      if (!Predicate.isString(target) && target.running !== running) {
         return yield* gone(call, "the sandbox started again");
       }
 
       return instance;
     });
 
-  const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
+  const withReached = <A, R>(
+    call: SandboxCall,
+    target: SandboxTarget,
+    use: (instance: ProviderInstance) => Effect.Effect<A, Refused, R>,
+  ): Effect.Effect<A, Refused, R> =>
     Effect.flatMap(reached(call, target), (instance) =>
+      use(instance).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(nameOf(target))))),
+    );
+
+  const processOf = (call: SandboxCall, target: SandboxTarget, commandId: string) =>
+    withReached(call, target, (instance) =>
       called(call, (signal) => commands.attach(instance, commandId, signal)),
     );
 
@@ -534,7 +602,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   ) =>
     Effect.acquireUseRelease(processOf(call, target, commandId), use, (process) =>
       Effect.sync(() => process.released()),
-    );
+    ).pipe(Effect.tapError(() => Effect.sync(() => forgetReached(nameOf(target)))));
 
   const neutral = <A>(
     effect: Effect.Effect<A, Refused | LeftBehind>,
@@ -601,7 +669,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           ),
           (instance) =>
             restore(called(call, () => instance.getInfo())).pipe(
-              Effect.map((info) => openedOf(instance, info)),
+              Effect.flatMap((info) =>
+                Effect.flatMap(
+                  Effect.sync(() => openedOf(instance, info)),
+                  (opened) =>
+                    Effect.as(
+                      rememberReached(instance.instanceId, instance, opened.running),
+                      opened,
+                    ),
+                ),
+              ),
               Effect.onError((cause) =>
                 Cause.hasFails(cause) ? Effect.void : unmade(instance.instanceId),
               ),
@@ -613,12 +690,13 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const deleted = (name: string) =>
     Effect.gen(function* () {
+      forgetReached(name);
       const before = yield* BeforeSandboxDelete;
       yield* before({ name, provider: providerName });
       yield* called(SANDBOX_CALL.DELETE, () => provider.instances.destroy(name)).pipe(
         Effect.catchIf(isGone, () => Effect.void),
       );
-    });
+    }).pipe(Effect.ensuring(Effect.sync(() => forgetReached(name))));
 
   const unmade = (name: string) =>
     Effect.interruptible(deleted(name)).pipe(
@@ -655,17 +733,25 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
+      forgetReached(instance.instanceId);
       yield* called(SANDBOX_CALL.RESUME, () => instance.resume?.() ?? Promise.reject());
 
-      return openedOf(instance, yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()));
+      const opened = openedOf(
+        instance,
+        yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()),
+      );
+
+      yield* rememberReached(instance.instanceId, instance, opened.running);
+
+      return opened;
     });
 
   const paused = (target: SandboxTarget) =>
-    Effect.flatMap(reached(SANDBOX_CALL.PAUSE, target), (instance) =>
+    withReached(SANDBOX_CALL.PAUSE, target, (instance) =>
       instance.pause === undefined
         ? Effect.fail(unsupported(SANDBOX_CALL.PAUSE, SANDBOX_CAPABILITY.PAUSE))
         : called(SANDBOX_CALL.PAUSE, () => instance.pause?.() ?? Promise.reject()),
-    );
+    ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(nameOf(target)))));
 
   const found = (call: SandboxCall, name: string) =>
     standing(call, name).pipe(
@@ -681,9 +767,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           Effect.catchIf(isGone, () => Effect.succeed(false)),
         );
 
-        if (!kept) return Option.none();
+        if (!kept) {
+          forgetReached(instance.instanceId);
 
-        return Option.some(openedOf(instance, info));
+          return Option.none();
+        }
+
+        const opened = openedOf(instance, info);
+        yield* rememberReached(instance.instanceId, instance, opened.running);
+
+        return Option.some(opened);
       }
 
       const resumed =
@@ -837,12 +930,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     );
 
   const uploaded = (target: SandboxTarget, files: readonly SandboxFile[]) =>
-    Effect.flatMap(reached(SANDBOX_CALL.FS_WRITE, target), (instance) =>
-      uploadedTo(instance, files),
-    );
+    withReached(SANDBOX_CALL.FS_WRITE, target, (instance) => uploadedTo(instance, files));
 
   const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
-    Effect.flatMap(reached(SANDBOX_CALL.FS_READ, target), (instance) =>
+    withReached(SANDBOX_CALL.FS_READ, target, (instance) =>
       called(
         SANDBOX_CALL.FS_READ,
         (signal) => fileBytes.read(instance, path, maxBytes, signal),
@@ -923,29 +1014,31 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.gen(function* () {
       const snapshots = yield* snapshotsOf();
 
-      const instance = yield* reached(SANDBOX_CALL.SNAPSHOT, target);
+      return yield* withReached(SANDBOX_CALL.SNAPSHOT, target, (instance) =>
+        Effect.gen(function* () {
+          yield* staleFilesSwept(instance);
 
-      yield* staleFilesSwept(instance);
+          const expiry = config.snapshotExpiry;
 
-      const expiry = config.snapshotExpiry;
+          if (expiry !== undefined) {
+            return yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+              expiry.take(instance, expiry.after, options.name),
+            );
+          }
 
-      if (expiry !== undefined) {
-        return yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-          expiry.take(instance, expiry.after, options.name),
-        );
-      }
+          const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
+            snapshots.create(nameOf(target), options),
+          );
 
-      const taken: unknown = yield* called(SANDBOX_CALL.SNAPSHOT, () =>
-        snapshots.create(nameOf(target), options),
-      );
+          const snapshot = Option.getOrUndefined(takenOf(taken));
 
-      const snapshot = Option.getOrUndefined(takenOf(taken));
+          if (snapshot === undefined) {
+            return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
+          }
 
-      if (snapshot === undefined) {
-        return yield* unavailable(SANDBOX_CALL.SNAPSHOT, "the snapshot came back with no id");
-      }
-
-      return { ...snapshot, expiresAt: undefined } satisfies ExpiringSnapshot;
+          return { ...snapshot, expiresAt: undefined } satisfies ExpiringSnapshot;
+        }),
+      ).pipe(Effect.ensuring(Effect.sync(() => forgetReached(nameOf(target)))));
     });
 
   return {
@@ -983,14 +1076,14 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       portAuth === SANDBOX_PORT_AUTH.TOKEN_RETURNED_ONCE
         ? Effect.flatMap(
             neutral(
-              Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+              withReached(SANDBOX_CALL.ROUTE, target, (instance) =>
                 called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port, newToken: true })),
               ),
             ),
             (tokened) => tokenedRoute(port, tokened),
           )
         : neutral(
-            Effect.flatMap(reached(SANDBOX_CALL.ROUTE, target), (instance) =>
+            withReached(SANDBOX_CALL.ROUTE, target, (instance) =>
               Effect.map(
                 called(SANDBOX_CALL.ROUTE, () => instance.getUrl({ port })),
                 (url) => ({ port, url, token: undefined }),
@@ -999,12 +1092,9 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
           ),
     run: (target, ask) =>
       neutral(
-        Effect.gen(function* () {
-          const instance = yield* reached(SANDBOX_CALL.CMD, target);
-          const within = ask.within ?? COMMAND_BOUND.RUN;
-
-          return yield* ranOn(instance, ask, within);
-        }),
+        withReached(SANDBOX_CALL.CMD, target, (instance) =>
+          ranOn(instance, ask, ask.within ?? COMMAND_BOUND.RUN),
+        ),
       ),
     start: (target, ask) =>
       neutral(
@@ -1013,17 +1103,19 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             return yield* unsupported(SANDBOX_CALL.CMD, SANDBOX_CAPABILITY.STDIN);
           }
 
-          const instance = yield* reached(SANDBOX_CALL.CMD, target);
+          return yield* withReached(SANDBOX_CALL.CMD, target, (instance) =>
+            Effect.gen(function* () {
+              const process = yield* called(SANDBOX_CALL.CMD, (signal) =>
+                commands
+                  .start(instance, ask, signal)
+                  .then((started) => (signal.aborted ? startedLate(started, signal) : started)),
+              );
 
-          const process = yield* called(SANDBOX_CALL.CMD, (signal) =>
-            commands
-              .start(instance, ask, signal)
-              .then((started) => (signal.aborted ? startedLate(started, signal) : started)),
+              process.released();
+
+              return process.id;
+            }),
           );
-
-          process.released();
-
-          return process.id;
         }),
       ),
     commandInput: (target, commandId, input) =>
