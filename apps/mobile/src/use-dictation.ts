@@ -13,11 +13,13 @@ import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
+  setIsAudioActiveAsync,
   useAudioRecorder,
 } from "expo-audio";
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createDictationAudioCoordinator, type DictationAudioSeam } from "./dictation-audio.js";
 import { useHostActs } from "./host/host-provider.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
 
@@ -55,9 +57,13 @@ function dropClip(uri: string | null): void {
   }
 }
 
-function releaseMicrophone(): void {
-  setAudioModeAsync({ allowsRecording: false }).catch(logged("Failed to release the microphone"));
-}
+const DICTATION_AUDIO_SEAM: DictationAudioSeam = {
+  setAudioMode: setAudioModeAsync,
+  setAudioActive: setIsAudioActiveAsync,
+  onError: (what, cause) => logged(what)(cause),
+};
+
+const dictationAudio = createDictationAudioCoordinator(DICTATION_AUDIO_SEAM);
 
 export interface Dictation {
   readonly dictation: ComposerDictation;
@@ -83,18 +89,34 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const recording = useRef(0);
   const standing = useRef(true);
   const busy = useRef(false);
+  const audioOwner = useRef<number | undefined>(undefined);
+
+  const releaseMicrophone = useCallback((): Promise<void> => {
+    const owner = audioOwner.current;
+
+    if (owner === undefined) return Promise.resolve();
+    audioOwner.current = undefined;
+
+    return dictationAudio.release(owner);
+  }, []);
 
   useEffect(
     () => () => {
       standing.current = false;
       recording.current += 1;
+      const owner = audioOwner.current;
+      audioOwner.current = undefined;
 
       if (recorder.isRecording) {
-        recorder
+        void recorder
           .stop()
           .then(() => dropClip(recorder.uri))
-          .catch(logged("Failed to stop the recording"));
-        releaseMicrophone();
+          .catch(logged("Failed to stop the recording"))
+          .finally(() => {
+            if (owner !== undefined) void dictationAudio.release(owner);
+          });
+      } else if (owner !== undefined) {
+        void dictationAudio.release(owner);
       }
     },
     [recorder],
@@ -132,14 +154,15 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       await recorder.stop();
     } catch (cause) {
       logged("Failed to stop the recording")(cause);
-      releaseMicrophone();
+      await releaseMicrophone();
       dropClip(recorder.uri);
       fail(DICTATION_NOTE.FAILED);
 
       return;
     }
 
-    releaseMicrophone();
+    const durationMs = Math.min(Date.now() - began, DICTATION_BOUNDS.MAX_DURATION_MS);
+    await releaseMicrophone();
     buzz(BUZZ.LIGHT);
     const uri = recorder.uri;
 
@@ -151,7 +174,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       const answer = await acts[ACT_KIND.DICTATION_TRANSCRIBE]({
         audio,
         audioType: DICTATION_AUDIO.MP4,
-        durationMs: Math.min(Date.now() - began, DICTATION_BOUNDS.MAX_DURATION_MS),
+        durationMs,
         keywords: [],
       });
 
@@ -212,11 +235,12 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     buzz(BUZZ.MEDIUM);
 
     try {
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      const owner = await dictationAudio.acquire();
+      audioOwner.current = owner;
       await recorder.prepareToRecordAsync();
 
       if (left()) {
-        releaseMicrophone();
+        await releaseMicrophone();
         busy.current = false;
 
         return;
@@ -225,7 +249,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       recorder.record();
     } catch (cause) {
       logged("Failed to open the microphone")(cause);
-      releaseMicrophone();
+      await releaseMicrophone();
       fail(DICTATION_NOTE.MICROPHONE_FAILED);
 
       return;
@@ -244,12 +268,15 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     recording.current += 1;
     setPhase(DICTATION_PHASE.IDLE);
     setStartedAt(undefined);
-    recorder
+    const owner = audioOwner.current;
+    audioOwner.current = undefined;
+
+    void recorder
       .stop()
       .then(() => dropClip(recorder.uri))
       .catch(logged("Failed to stop the recording"))
+      .then(() => (owner === undefined ? undefined : dictationAudio.release(owner)))
       .finally(() => {
-        releaseMicrophone();
         buzz(BUZZ.LIGHT);
       });
   };

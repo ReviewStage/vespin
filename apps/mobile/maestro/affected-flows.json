@@ -644,7 +644,11 @@
       "flows": ["person", "sender"]
     },
     {
-      "paths": ["apps/mobile/src/use-dictation.ts", "packages/ui-native/src/dictation-wave"],
+      "paths": [
+        "apps/mobile/src/use-dictation.ts",
+        "apps/mobile/src/dictation-audio.ts",
+        "packages/ui-native/src/dictation-wave"
+      ],
       "flows": ["dictate"]
     },
     {
