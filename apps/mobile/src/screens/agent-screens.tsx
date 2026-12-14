@@ -120,6 +120,7 @@ import {
   PlaceholderScope,
   PULL_REQUEST_LOOK,
   rowsNear,
+  runActionLead,
   Screen,
   SettingsForm,
   type StackTitleFace,
@@ -2019,7 +2020,7 @@ const AgentConversation = memo(function AgentConversation({
                       choices: [],
                       actions: runActions.map((offered) => ({
                         label: runActionMenuLabel(offered.action, offered.runs),
-                        symbol: offered.runs ? GLYPH.STOP : GLYPH.RUN,
+                        ...runActionLead(offered.action.icon),
                         detail:
                           offered.pending === RUN_PRESS.STOP
                             ? RUN_ACTION_WORDS.STOPPING

@@ -6,6 +6,8 @@ import { DEVICE_PLATFORM, type DevicePlatform } from "@repo/features/device-agen
 import { ALERT_KIND, type AlertKind } from "@repo/features/markdown-alert";
 import { glyphKey } from "@repo/features/section-icon-model";
 import {
+  knownTaskSectionIcon,
+  type LooseTaskSectionIcon,
   TASK_SECTION_GLYPH,
   TASK_SECTION_ICON_KIND,
   type TaskSectionGlyph,
@@ -399,12 +401,22 @@ export function runsOnGlyph(place: {
 
 const EVERY_LUCIDE: ReadonlySet<string> = new Set(EVERY_LUCIDE_SYMBOL);
 
-export function sectionGlyph(icon: TaskSectionIcon | undefined): Glyph {
-  if (icon === undefined || icon.kind === TASK_SECTION_ICON_KIND.EMOJI) return GLYPH.FOLDER;
+function iconGlyph(icon: TaskSectionIcon | undefined): Glyph | undefined {
+  if (icon === undefined || icon.kind === TASK_SECTION_ICON_KIND.EMOJI) return undefined;
 
   if (isSectionGlyph(icon.glyph)) return SECTION_GLYPH[icon.glyph];
 
-  return lucideGlyph(icon.glyph) ?? GLYPH.FOLDER;
+  return lucideGlyph(icon.glyph);
+}
+
+export function sectionGlyph(icon: TaskSectionIcon | undefined): Glyph {
+  return iconGlyph(icon) ?? GLYPH.FOLDER;
+}
+
+export function runActionGlyph(icon: LooseTaskSectionIcon | undefined): Glyph {
+  const known = icon === undefined ? undefined : knownTaskSectionIcon(icon);
+
+  return iconGlyph(known) ?? GLYPH.RUN;
 }
 
 export function lucideGlyph(glyph: string): Glyph | undefined {
