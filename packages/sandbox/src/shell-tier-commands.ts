@@ -15,7 +15,9 @@ import {
   runsInPlace,
 } from "./command-line.js";
 import {
+  COMMAND_SIGNAL,
   CommandGone,
+  type CommandSignal,
   NATIVE_BACKSTOP,
   type NativeCommands,
   type NativeProcess,
@@ -56,6 +58,35 @@ function launchedWith(instance: ProviderInstance, env: CommandEnv | undefined): 
       first && env !== undefined ? { ...options, env: { ...env } } : options,
     );
   };
+}
+
+const SIGNAL_NAME = {
+  [COMMAND_SIGNAL.TERM]: "TERM",
+  [COMMAND_SIGNAL.KILL]: "KILL",
+} as const satisfies Record<CommandSignal, string>;
+
+async function groupSignaledAcrossUsers(
+  instance: ProviderInstance,
+  jobId: string,
+  sent: CommandSignal,
+): Promise<void> {
+  if (!SHELL_TIER_JOB_ID.test(jobId)) return;
+
+  await instance
+    .runCommand(
+      `${JOBS_ROOT_FOUND}; pg=$(cat "$r/.computesdk/jobs/${jobId}/pid" 2>/dev/null) && [ ! -e "$r/.computesdk/jobs/${jobId}/exit" ] && sudo -n kill -s ${SIGNAL_NAME[sent]} -- "-$pg" 2>/dev/null; true`,
+    )
+    .catch(() => undefined);
+}
+
+async function signalSent(
+  instance: ProviderInstance,
+  handle: ProcessHandle,
+  sent: CommandSignal,
+): Promise<void> {
+  await groupSignaledAcrossUsers(instance, handle.jobId, sent);
+
+  await handle.kill(sent).catch(goneIfMissing);
 }
 
 async function jobRemoved(instance: ProviderInstance, jobId: string): Promise<void> {
@@ -99,6 +130,7 @@ async function outputRead(
 }
 
 function processOf(
+  instance: ProviderInstance,
   handle: ProcessHandle,
   afterRead: () => Promise<void> = () => Promise.resolve(),
 ): NativeProcess {
@@ -107,7 +139,7 @@ function processOf(
     ended: (within, signal) =>
       Duration.isZero(within) ? exitRead(handle) : exitAwaited(handle, within, signal),
     output: () => outputRead(handle, afterRead),
-    signaled: (sent) => handle.kill(sent).catch(goneIfMissing),
+    signaled: (sent) => signalSent(instance, handle, sent),
     stdin: {
       written: (bytes) => handle.write(bytes).catch(goneIfMissing),
       closed: () => handle.closeStdin().catch(goneIfMissing),
@@ -128,7 +160,7 @@ function started(instance: ProviderInstance, ask: DetachedCommandAsk): Promise<N
     launchedWith(instance, outerEnv(ask)),
     commandLine(commandWords(ask)),
     jobOptions(ask),
-  ).then((handle) => processOf(handle));
+  ).then((handle) => processOf(instance, handle));
 }
 
 function ranBounded(
@@ -140,7 +172,7 @@ function ranBounded(
     ...jobOptions(ask),
     timeoutMs: Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP)),
     retentionMs: Duration.toMillis(BOUNDED_RETENTION),
-  }).then((handle) => processOf(handle, () => jobRemoved(instance, handle.jobId)));
+  }).then((handle) => processOf(instance, handle, () => jobRemoved(instance, handle.jobId)));
 }
 
 async function attached(instance: ProviderInstance, id: string): Promise<NativeProcess> {
@@ -148,7 +180,7 @@ async function attached(instance: ProviderInstance, id: string): Promise<NativeP
     throw new CommandGone({ detail: "the command id names no shell-tier job" });
   }
 
-  return processOf(attachShellProcess(runnerOn(instance), id, { stdin: true }));
+  return processOf(instance, attachShellProcess(runnerOn(instance), id, { stdin: true }));
 }
 
 export const SHELL_TIER_COMMANDS: NativeCommands = {
