@@ -1,5 +1,6 @@
 import { vercel } from "@computesdk/vercel";
 import { Session, Sandbox as VercelSandbox } from "@vercel/sandbox";
+import { Duration } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 const NAME = "agent-sandbox-fixture";
@@ -62,4 +63,12 @@ it("a lifetime that outlasts the session by under a second asks Vercel for no ex
 
 it("a lifetime that outlasts the session extends it by the difference", async () => {
   expect(await extendedBy(SESSION_TIMEOUT + 30_000)).toEqual([30_000]);
+});
+
+it("a lifetime past a day from the session's start extends it only to a day", async () => {
+  const day = Duration.toMillis(Duration.days(1));
+
+  expect(await extendedBy(day + Duration.toMillis(Duration.hours(1)))).toEqual([
+    day - SESSION_TIMEOUT,
+  ]);
 });

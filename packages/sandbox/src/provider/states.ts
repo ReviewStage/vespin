@@ -16,11 +16,5 @@ function vercelSandboxOf(instance: ProviderInstance): VercelSandbox | undefined 
 export const vercelSessionOf: SandboxSessionReader = (instance) =>
   vercelSandboxOf(instance)?.currentSession().sessionId;
 
-export function vercelSessionStartedAt(instance: ProviderInstance): number | undefined {
-  const session = vercelSandboxOf(instance)?.currentSession();
-
-  return (session?.startedAt ?? session?.createdAt)?.getTime();
-}
-
 export const vercelSnapshotCreated: SnapshotCreatedReader = (taken) =>
   Option.getOrUndefined(vercelSnapshotReported(taken.metadata))?.status === VERCEL_SNAPSHOT_CREATED;
