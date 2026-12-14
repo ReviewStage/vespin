@@ -1,6 +1,7 @@
 import { fileMarker } from "@repo/features/file-marker";
 import { TEXT_ELEMENT, TEXT_VARIANT, Text, useKeptShown } from "@repo/ui";
 import { afterPaint } from "@repo/ui/after-paint";
+import { ReplayMask } from "@repo/ui/session-replay-marks";
 import {
   createContext,
   type ReactNode,
@@ -57,7 +58,7 @@ export function ComposerPlaceholder({ children }: { children: string }): React.J
       className="agent-composer-placeholder"
       aria-hidden="true"
     >
-      {children}
+      <ReplayMask>{children}</ReplayMask>
     </Text>
   );
 }

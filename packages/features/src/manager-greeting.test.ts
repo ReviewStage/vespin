@@ -9,7 +9,6 @@ function line(
 ): ManagerChatLiveMessage {
   return {
     id: `m${seq}`,
-    agentId: "manager",
     seq,
     clientKey: `m${seq}`,
     authorKind,
