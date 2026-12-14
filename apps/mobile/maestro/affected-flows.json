@@ -908,7 +908,13 @@
     },
     {
       "paths": ["packages/ui-native/src/new-above.tsx"],
-      "flows": ["lists-new-above", "inbox-feed", "inbox-feed-landing-focus", "home-first-read"]
+      "flows": [
+        "lists-new-above",
+        "inbox-feed",
+        "inbox-feed-landing-focus",
+        "home-first-read",
+        "manager-chat-new-below"
+      ]
     },
     {
       "paths": [
