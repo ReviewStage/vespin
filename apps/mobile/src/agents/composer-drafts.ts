@@ -2,6 +2,7 @@ import { withLocalAttachmentMarkers } from "@repo/features/composer-draft-sync";
 import { COMPOSER_DRAFT_PLACE, composerDraftPlaceKey } from "@repo/features/composer-draft-wire";
 import { draftHasContent, type ListedComposerDraft } from "@repo/features/drafts-sent-model";
 import { useEffect, useSyncExternalStore } from "react";
+import { forgetKeptDraftFiles, keepDraftFiles } from "../kept-draft-files.js";
 import type { HeldPicture } from "../use-attached-pictures.js";
 
 export interface LocalDraftsSnapshot {
@@ -30,13 +31,17 @@ const EMPTY_LOCAL_DRAFTS: LocalDraftsSnapshot = { drafts: [], cleared: new Map()
 
 let localAgentDraftsSnapshot: LocalDraftsSnapshot = EMPTY_LOCAL_DRAFTS;
 
-function agentDraftKey(agentId: string, thread: string | undefined): string {
-  return composerDraftPlaceKey({
+function agentDraftPlace(agentId: string, thread: string | undefined) {
+  return {
     kind: COMPOSER_DRAFT_PLACE.AGENT,
     taskId: null,
     agentId,
     ...(thread === undefined ? undefined : { thread }),
-  });
+  } as const;
+}
+
+function agentDraftKey(agentId: string, thread: string | undefined): string {
+  return composerDraftPlaceKey(agentDraftPlace(agentId, thread));
 }
 
 function buildLocalAgentDrafts(): LocalDraftsSnapshot {
@@ -239,6 +244,10 @@ export function keptDraft(agentId: string, thread: string | undefined): UnsentDr
 export function clearSentAgentDraft(agentId: string, thread: string | undefined): void {
   const key = agentDraftKey(agentId, thread);
 
+  if (keptPictures(agentId, thread).length > 0) {
+    keepDraftFiles(agentDraftPlace(agentId, thread), [], 0);
+  }
+
   if (thread === undefined) {
     unsentWords.delete(agentId);
     unsentPictures.delete(agentId);
@@ -326,7 +335,53 @@ export function keepPictures(
   pictures: readonly HeldPicture[],
 ): void {
   const key = agentDraftKey(agentId, thread);
+  const was = keptPictures(agentId, thread);
 
+  const same =
+    pictures.length === was.length &&
+    pictures.every((picture, at) => picture.file === was[at]?.file);
+
+  if (!same) {
+    keepDraftFiles(
+      agentDraftPlace(agentId, thread),
+      pictures.map((picture) => picture.file),
+      Date.now(),
+    );
+  }
+
+  holdPictures(agentId, thread, pictures, key);
+}
+
+export function restoreKeptPictures(
+  agentId: string,
+  thread: string | undefined,
+  pictures: readonly HeldPicture[],
+  updatedAt: number,
+): void {
+  if (pictures.length === 0 || keptPictures(agentId, thread).length > 0) return;
+  const key = agentDraftKey(agentId, thread);
+  const stamped = unsentUpdatedAt.get(key);
+  holdPictures(agentId, thread, pictures, key);
+  unsentUpdatedAt.set(key, Math.max(updatedAt, stamped ?? 0));
+  draftsChanged();
+  const existing = keptDraft(agentId, thread);
+
+  const words = withLocalAttachmentMarkers(
+    existing?.words ?? "",
+    pictures.map((picture) => picture.file.name),
+  );
+
+  if (existing?.words === words) return;
+  keepDraftInternal(agentId, thread, { words, laidFor: existing?.laidFor }, false);
+  notifyRemote(agentId, thread, words);
+}
+
+function holdPictures(
+  agentId: string,
+  thread: string | undefined,
+  pictures: readonly HeldPicture[],
+  key: string,
+): void {
   if (pictures.length > 0) {
     unsentUpdatedAt.set(key, Date.now());
     clearedLocalAt.delete(key);
@@ -356,6 +411,7 @@ export function keepPictures(
 
 export function followDraftsAccount(signedIn: boolean): void {
   if (wasSignedIn && !signedIn) {
+    forgetKeptDraftFiles();
     unsentWords.clear();
     unsentReplies.clear();
     unsentPictures.clear();
