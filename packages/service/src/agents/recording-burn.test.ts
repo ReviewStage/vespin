@@ -4,12 +4,15 @@ import {
   BURN_LAYOUT,
   BURN_PALETTE,
   computeBurnLayout,
+  computeComparisonBurnLayout,
+  formatComparisonEvidenceBlock,
   formatRecordingEvidenceBlock,
   formatRecordingStepsDetails,
   groupBurnMarks,
   layoutRailRows,
   RAIL_ROW_KIND,
   renderBurnOverlaySvg,
+  renderComparisonBurnOverlaySvg,
   slackMp4Filename,
 } from "./recording-burn.js";
 
@@ -213,5 +216,99 @@ describe("recording-burn formatting", () => {
     expect(details).not.toContain("<!-- /vespin:checked -->");
     expect(details).not.toContain("<script>");
     expect(details).toContain("@\u200bteam");
+  });
+
+  it("computes side-by-side comparison burn layout and renders all-light SVG with full step table", () => {
+    const beforeMarks: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link" },
+      {
+        kind: RECORDING_MARK_KIND.STEP,
+        timeMs: 2_000,
+        text: "Click Accept invite",
+        note: "This invite has expired",
+      },
+    ];
+
+    const afterMarks: readonly RecordingMark[] = [
+      { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+      { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link" },
+      {
+        kind: RECORDING_MARK_KIND.STEP,
+        timeMs: 2_000,
+        text: "Click Accept invite",
+        note: "Hunter Park joined Acme",
+      },
+    ];
+
+    const layout = computeComparisonBurnLayout({
+      beforeWidth: 1280,
+      beforeHeight: 720,
+      beforeDurationMs: 4_000,
+      beforeMarks,
+      afterWidth: 1280,
+      afterHeight: 720,
+      afterDurationMs: 5_000,
+      afterMarks,
+      beforeLabel: "main",
+      afterLabel: "this PR",
+    });
+
+    expect(layout.canvasWidth % 2).toBe(0);
+    expect(layout.canvasHeight % 2).toBe(0);
+    expect(layout.durationMs).toBe(5_000);
+    expect(layout.intervals.length).toBe(2);
+
+    const second = layout.intervals[1];
+    expect(second?.activeStepIndex).toBe(1);
+
+    if (second === undefined) throw new Error("expected second interval");
+    const svg = renderComparisonBurnOverlaySvg(layout, second);
+
+    expect(svg).toContain(`fill="${BURN_PALETTE.SURFACE}"`);
+    expect(svg).toContain(`fill="${BURN_PALETTE.TINT}"`);
+    expect(svg).toContain("Before · main");
+    expect(svg).toContain("After · this PR");
+    expect(svg).toContain("This invite has expired");
+    expect(svg).toContain("Hunter Park joined Acme");
+  });
+
+  it("formats GitHub PR comparison evidence block with GIF and collapsed Before vs After table", () => {
+    const beforeMarks: readonly RecordingMark[] = [
+      {
+        kind: RECORDING_MARK_KIND.STEP,
+        timeMs: 1_000,
+        text: "Click Accept invite",
+        note: "This invite has expired",
+      },
+    ];
+
+    const afterMarks: readonly RecordingMark[] = [
+      {
+        kind: RECORDING_MARK_KIND.STEP,
+        timeMs: 1_000,
+        text: "Click Accept invite",
+        note: "Hunter Park joined Acme",
+      },
+    ];
+
+    const block = formatComparisonEvidenceBlock({
+      caption: "Invite acceptance fix",
+      mediaUrl: "https://github.com/Acme/Relay/blob/pr-42/1-invite-abc.gif?raw=true",
+      vespinUrl: "https://vespin.dev/acme/agent/a1",
+      beforeMarks,
+      afterMarks,
+      beforeLabel: "main",
+      afterLabel: "this PR",
+      asGif: true,
+    });
+
+    expect(block).toContain("**Invite acceptance fix**");
+    expect(block).toContain("<summary>1 step · before vs after · open in Vespin</summary>");
+    expect(block).toContain("| Time | Step | Before · main | After · this PR |");
+    expect(block).toContain(
+      "| `0:01` | Click Accept invite | This invite has expired | Hunter Park joined Acme |",
+    );
+    expect(block).toContain("[Open in Vespin](https://vespin.dev/acme/agent/a1)");
   });
 });

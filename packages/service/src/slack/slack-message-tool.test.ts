@@ -419,6 +419,104 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         assert.deepEqual(unmarkedBytes, [cleanPhoneMp4]);
       }),
   );
+
+  it.effect("uploads a side-by-side burned MP4 when comparisons are passed", () =>
+    Effect.gen(function* () {
+      const agent = yield* openAgent(AGENT_KIND.CODER);
+      const beforeWebm = webmBytes(16, 12);
+      const afterWebm = webmBytes(24, 12);
+      const burnedPairMp4 = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x70]);
+      const store = memoryBlobStore();
+      const uploadedNames: string[] = [];
+      const uploadedBytes: Uint8Array[] = [];
+
+      const slack: SlackWebApi = (method, args) => {
+        if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
+          uploadedNames.push(args.filename);
+        }
+
+        return slackWithChannel(method, args);
+      };
+
+      const transfer: SlackFileTransfer = {
+        ...slackFileTransferFake(),
+        send: (url, body) =>
+          Effect.map(streamed(body), (bytes) => {
+            if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) {
+              uploadedBytes.push(bytes);
+            }
+          }),
+        read: () => Effect.die("Slack's files were read"),
+      };
+
+      const beforePath = "before.webm";
+      const afterPath = "after.webm";
+      let receivedBeforeLabel: string | undefined;
+      let receivedAfterLabel: string | undefined;
+
+      const sandbox: InboxSandboxDoor = () =>
+        Promise.resolve({
+          checkout: CODER.CHECKOUT_PATH,
+          readFile: ({ path }) => {
+            if (path === posix.resolve(CODER.CHECKOUT_PATH, beforePath)) {
+              return Promise.resolve(
+                new ReadableStream({
+                  start(c) {
+                    c.enqueue(beforeWebm);
+                    c.close();
+                  },
+                }),
+              );
+            }
+
+            if (path === posix.resolve(CODER.CHECKOUT_PATH, afterPath)) {
+              return Promise.resolve(
+                new ReadableStream({
+                  start(c) {
+                    c.enqueue(afterWebm);
+                    c.close();
+                  },
+                }),
+              );
+            }
+
+            return Promise.resolve(null);
+          },
+          burnedComparisonVideo: (options) => {
+            receivedBeforeLabel = options.beforeLabel;
+            receivedAfterLabel = options.afterLabel;
+
+            return Promise.resolve(burnedPairMp4);
+          },
+        });
+
+      const answer = yield* runSendSlackMessage(
+        { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+        unparsedWire({
+          text: "Before vs after on the invite fix.",
+          channel: CHANNEL,
+          comparisons: [
+            {
+              before: beforePath,
+              after: afterPath,
+              before_label: "main",
+              after_label: "this PR",
+            },
+          ],
+        }),
+        sandbox,
+      ).pipe(
+        Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
+        Effect.provide(store.layer),
+      );
+
+      assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
+      assert.equal(receivedBeforeLabel, "main");
+      assert.equal(receivedAfterLabel, "this PR");
+      assert.deepEqual(uploadedNames, ["after.mp4"]);
+      assert.deepEqual(uploadedBytes, [burnedPairMp4]);
+    }),
+  );
 });
 
 it.layer(getTestDB())("send_slack_message's chat line", (it) => {

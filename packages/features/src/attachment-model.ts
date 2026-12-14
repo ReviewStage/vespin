@@ -6,12 +6,20 @@ import { countWords } from "./words.js";
 
 const PEEK_CHARS = 1_000;
 
+export interface RecordingComparison {
+  readonly beforeUrl: string;
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+  readonly beforeMarks?: readonly RecordingMark[] | undefined;
+}
+
 export interface FileChip {
   readonly name: string;
   readonly mediaType: string;
   readonly url: string;
   readonly alt?: string | undefined;
   readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparison | undefined;
 }
 
 export const ATTACHMENT_VIEW = {

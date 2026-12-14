@@ -687,12 +687,22 @@ function listOf(value: UnparsedWireValue, key: string): readonly WireValue[] {
 }
 
 function joinedSets(first: ToolPart, second: ToolPart): ToolPart {
+  const firstImages = listOf(first.input, "images");
+  const secondImages = listOf(second.input, "images");
+  const firstPictures = listOf(first.output, "pictures");
+  const secondPictures = listOf(second.output, "pictures");
+
   return {
     ...first,
-    input: { images: [...listOf(first.input, "images"), ...listOf(second.input, "images")] },
+    input: { images: [...firstImages, ...secondImages] },
     output: {
       status: ACTION_RESULT_STATUS.ACCEPTED,
-      pictures: [...listOf(first.output, "pictures"), ...listOf(second.output, "pictures")],
+      pictures: [
+        ...firstPictures.slice(0, firstImages.length),
+        ...secondPictures.slice(0, secondImages.length),
+        ...firstPictures.slice(firstImages.length),
+        ...secondPictures.slice(secondImages.length),
+      ],
     },
   };
 }

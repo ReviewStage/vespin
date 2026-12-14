@@ -52,7 +52,7 @@ import type { ManagerFace } from "./manager-face.js";
 import { insideCode } from "./mention-link.js";
 import { namedPlainLinks, type PlainLinkNames, placesSpelledIn } from "./place-chip-model.js";
 import { plainWords } from "./plain-words.js";
-import type { RecordingMark } from "./recording-wire.js";
+import type { RecordingComparisonWire, RecordingMark } from "./recording-wire.js";
 import { matchesTokens } from "./search-tokens.js";
 import type { TaskSummary } from "./task-wire.js";
 import { countWords, loadingWords, readFailedWords, TERM } from "./words.js";
@@ -1407,6 +1407,7 @@ export interface InboxMessageMedia extends CarriedSize {
   readonly name: string;
   readonly mediaType: string;
   readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 export interface InboxThreadMessage {
@@ -1436,6 +1437,7 @@ interface InboxDrawnMedia extends CarriedSize {
   readonly kind: Exclude<InboxMediaKind, typeof INBOX_MEDIA.FILE>;
   readonly attachmentId: string;
   readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: RecordingComparisonWire | undefined;
 }
 
 function carriedSize(file: InboxMessageFile | undefined): CarriedSize {
@@ -1519,6 +1521,7 @@ export function inboxThreadMessages(
         attachmentId,
         ...carriedSize(file),
         ...(file?.marks === undefined ? undefined : { marks: file.marks }),
+        ...(file?.comparison === undefined ? undefined : { comparison: file.comparison }),
       };
     });
 
@@ -1546,6 +1549,7 @@ export function inboxThreadMessages(
         mediaType: file.mediaType,
         ...carriedSize(file),
         ...(file.marks === undefined ? undefined : { marks: file.marks }),
+        ...(file.comparison === undefined ? undefined : { comparison: file.comparison }),
       };
 
       if (kind !== INBOX_MEDIA.PICTURE || !markers.has(file.name) || named.has(file.name)) {

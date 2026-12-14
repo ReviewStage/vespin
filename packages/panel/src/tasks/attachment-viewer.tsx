@@ -12,6 +12,7 @@ import { SHORTCUT_KEY, type ShortcutChord } from "@repo/settings/shortcuts";
 import {
   AUDIO_PLAYER_PLACE,
   AudioPlayer,
+  BeforeAfterPlayer,
   Button,
   ButtonLink,
   CloseIcon,
@@ -323,6 +324,26 @@ function ViewerVideo({
   const player = useRef<VideoPlayerHandle>(null);
   const [timeMs, setTimeMs] = useState(0);
 
+  if (file.comparison !== undefined) {
+    return (
+      <div
+        className="attachment-viewer-body min-h-0 flex-auto flex flex-col overflow-hidden bg-surface"
+        {...DIALOG_VEIL}
+      >
+        <BeforeAfterPlayer
+          beforeDataUrl={file.comparison.beforeUrl}
+          afterDataUrl={file.url}
+          label={file.alt ?? file.name}
+          beforeLabel={file.comparison.beforeLabel}
+          afterLabel={file.comparison.afterLabel}
+          beforeMarks={file.comparison.beforeMarks}
+          afterMarks={file.marks}
+          place={VIDEO_PLAYER_PLACE.VIEWER}
+        />
+      </div>
+    );
+  }
+
   if (uiMarks.length === 0) {
     return (
       <div
@@ -579,8 +600,11 @@ export function AttachmentViewer({
     view === ATTACHMENT_VIEW.PDF;
 
   const walking = !phone && files.length > 1;
-  const hasMarks = file.marks !== undefined && file.marks.length > 0;
-  const hug = !phone && video;
+
+  const hasMarks =
+    file.marks !== undefined && file.marks.length > 0 && file.comparison === undefined;
+
+  const hug = !phone && video && file.comparison === undefined;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (image && zoom.keyDown(event)) {

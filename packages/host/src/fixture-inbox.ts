@@ -509,6 +509,8 @@ const RECORDED = {
   PICTURE: "92f3b536-7eaf-4bc8-a3e0-1a2b3c4d5e6f",
   SCREENSHOT: "c5169e82-a1d3-4efb-96b3-4d5e6f708193",
   VIDEO: "a3f4c647-8fb0-4cd9-b4f1-2b3c4d5e6f70",
+  VIDEO_BEFORE: "c4e5d758-90c1-4dea-85b3-3c4d5e6f7091",
+  VIDEO_AFTER: "d5f6e869-a1d2-4efb-96c4-4d5e6f7081a2",
   PLAN: "b4058d71-90c2-4dea-85a2-3c4d5e6f7182",
 } as const;
 
@@ -536,6 +538,42 @@ const INVITE_FLOW_MARKS: readonly RecordingMark[] = [
     kind: RECORDING_MARK_KIND.STEP,
     timeMs: 1_400,
     text: "Confirm workspace joined",
+    note: "Redirects to Inbox",
+  },
+];
+
+const INVITE_COMPARE_BEFORE_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link from email" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 600,
+    text: "Click Accept invite",
+    note: "This invite has expired",
+  },
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 1_200, text: "Result" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 1_200,
+    text: "Check workspace membership",
+    note: "Stuck on error screen",
+  },
+];
+
+const INVITE_COMPARE_AFTER_MARKS: readonly RecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link from email" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 600,
+    text: "Click Accept invite",
+    note: "Hunter Park joined Acme",
+  },
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 1_200, text: "Result" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 1_200,
+    text: "Check workspace membership",
     note: "Redirects to Inbox",
   },
 ];
@@ -870,6 +908,27 @@ const INVITES_ITEMS: readonly InboxItem[] = [
             name: "invite-flow.webm",
             mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
             marks: INVITE_FLOW_MARKS,
+          },
+        ],
+      },
+      {
+        ...agentSaid(
+          116,
+          23 * MINUTE + 30 * 1_000,
+          "Before vs after on the invite acceptance fix:",
+        ),
+        files: [
+          {
+            attachmentId: RECORDED.VIDEO_AFTER,
+            name: "invite-fix-comparison.webm",
+            mediaType: CONVERSATION_MEDIA_TYPE.WEBM,
+            marks: INVITE_COMPARE_AFTER_MARKS,
+            comparison: {
+              beforeId: RECORDED.VIDEO_BEFORE,
+              beforeLabel: "main",
+              afterLabel: "this PR",
+              beforeMarks: INVITE_COMPARE_BEFORE_MARKS,
+            },
           },
         ],
       },
@@ -5904,7 +5963,11 @@ const ANSWERS: StagedAnswers = {
       return { contentType: AGENT_ATTACHMENT_TYPE.PDF, base64: FIXTURE_PLAN_PDF };
     }
 
-    if (attachmentId === RECORDED.VIDEO) {
+    if (
+      attachmentId === RECORDED.VIDEO ||
+      attachmentId === RECORDED.VIDEO_BEFORE ||
+      attachmentId === RECORDED.VIDEO_AFTER
+    ) {
       return playable === MP4_TYPE
         ? { contentType: MP4_TYPE, base64: FIXTURE_VIDEO_MP4 }
         : { contentType: CONVERSATION_MEDIA_TYPE.WEBM, base64: FIXTURE_VIDEO_WEBM };

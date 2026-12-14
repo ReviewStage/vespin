@@ -1,4 +1,4 @@
-import { chipBase64, sizeLabel } from "@repo/features/attachment-model";
+import { chipBase64, type RecordingComparison, sizeLabel } from "@repo/features/attachment-model";
 import { DESCRIPTION_FILE_TYPE } from "@repo/features/description-attachment-wire";
 import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
 import {
@@ -7,6 +7,7 @@ import {
   AttachmentChip,
   type AttachmentChipState,
   AudioPlayer,
+  BeforeAfterPlayer,
   CARD_CORNER,
   CARD_ELEMENT,
   CARD_PADDING,
@@ -224,6 +225,7 @@ export function PictureBlock({
   pointerOpens = true,
   size,
   marks,
+  comparison,
 }: {
   ref?: React.Ref<HTMLSpanElement> | undefined;
   state: PictureState;
@@ -234,6 +236,7 @@ export function PictureBlock({
   onOpen?: (() => void) | undefined;
   pointerOpens?: boolean | undefined;
   marks?: readonly WireRecordingMark[] | undefined;
+  comparison?: RecordingComparison | undefined;
 }): React.JSX.Element {
   const read =
     caption === undefined || caption === "" ? null : (
@@ -259,7 +262,20 @@ export function PictureBlock({
   if (state.kind === PICTURE_STATE.READY && isVideoDataUrl(state.url)) {
     return (
       <span ref={ref} className={PICTURE_BLOCK_CLASS} data-state={state.kind} data-video="">
-        <InlineVideo dataUrl={state.url} label={alt} marks={marks} onExpand={onOpen} />
+        {comparison === undefined ? (
+          <InlineVideo dataUrl={state.url} label={alt} marks={marks} onExpand={onOpen} />
+        ) : (
+          <BeforeAfterPlayer
+            beforeDataUrl={comparison.beforeUrl}
+            afterDataUrl={state.url}
+            label={alt}
+            beforeLabel={comparison.beforeLabel}
+            afterLabel={comparison.afterLabel}
+            beforeMarks={comparison.beforeMarks}
+            afterMarks={marks}
+            onExpand={onOpen}
+          />
+        )}
         {said}
       </span>
     );

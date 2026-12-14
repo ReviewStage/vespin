@@ -1,8 +1,6 @@
 import type { DatabaseServices } from "@repo/database/core/query";
-import { markAwayDevices } from "@repo/database/models/device-store";
-import { MAC_PRESENCE } from "@repo/features/agent-wire";
 import type { SandboxRegistry } from "@repo/sandbox";
-import { Clock, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpClient, HttpRouter } from "effect/http";
 import { keepRunningSandboxesUp } from "../agents/coder-host/reconcile.js";
 import { putAwayIdleSandboxesOfEachProvider } from "../agents/coder-host/sandbox-put-away.js";
@@ -16,7 +14,6 @@ import { ANY_METHOD, type WebRoutes } from "../route.js";
 import { purgeAttachmentBlobs } from "../storage/attachment-blob-purge.js";
 import { BlobStore } from "../storage/blob-store.js";
 import { nudgeQuietTasks } from "../tasks/quiet-task-nudges.js";
-import { type LateCatches, lateAmong } from "./late-catch.js";
 import { MAINTENANCE_SWEEP, MAINTENANCE_SWEEP_PATH } from "./maintenance-bounds.js";
 import { handleMaintenanceSweep } from "./maintenance-sweep.js";
 
@@ -27,18 +24,6 @@ const SWEEP_MONITOR: CronMonitor = {
   checkInMarginMinutes: 1,
   failuresBeforeIssue: 3,
 };
-
-const lateAway = (seen: readonly Date[], freshMs: number, late: LateCatches) =>
-  Effect.map(Clock.currentTimeMillis, (read) => {
-    late.add(
-      lateAmong(
-        seen.map((at) => at.getTime() + freshMs),
-        read,
-      ),
-    );
-
-    return seen.length;
-  });
 
 const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEffect")(function* (
   request: Request,
@@ -58,10 +43,6 @@ const maintenanceSweepEffect = /* @__PURE__ */ Effect.fn("web/maintenanceSweepEf
     keepSandboxesUp: keepRunningSandboxesUp,
     putAwaySandboxes: (now) =>
       Effect.provideService(putAwayIdleSandboxesOfEachProvider(now), HttpClient.HttpClient, http),
-    markAwayHosts: (now, late) =>
-      markAwayDevices(now, MAC_PRESENCE.FRESH_MS).pipe(
-        Effect.flatMap((seen) => lateAway(seen, MAC_PRESENCE.FRESH_MS, late)),
-      ),
     stopIdleHostSandboxes,
     pruneSandboxRecords: pruneSandboxNamespaceRecords,
     purgeAttachmentBlobs: (_now, late) =>

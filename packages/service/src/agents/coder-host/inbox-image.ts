@@ -48,6 +48,24 @@ interface InboxSandbox {
     readonly extension: string;
     readonly marks: readonly RecordingMark[];
   }) => PromiseLike<Uint8Array | null>;
+  readonly burnedComparisonVideo?: (options: {
+    readonly beforePath: string;
+    readonly afterPath: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  }) => PromiseLike<Uint8Array | null>;
+  readonly renderComparisonGif?: (options: {
+    readonly beforeBytes: Uint8Array;
+    readonly beforeExtension: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterBytes: Uint8Array;
+    readonly afterExtension: string;
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  }) => PromiseLike<Uint8Array | null>;
   readonly writeFile?: (file: {
     readonly name: string;
     readonly contents: Uint8Array;
@@ -66,6 +84,17 @@ export interface SandboxSelfUpload {
   readonly uploadBurnedVideo?: (
     path: string,
     marks: readonly RecordingMark[],
+    upload: SandboxUpload,
+  ) => PromiseLike<boolean>;
+  readonly uploadBurnedComparisonVideo?: (
+    options: {
+      readonly beforePath: string;
+      readonly afterPath: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
     upload: SandboxUpload,
   ) => PromiseLike<boolean>;
 }
