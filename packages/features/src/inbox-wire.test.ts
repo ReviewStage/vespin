@@ -205,6 +205,50 @@ test("a thread started with no subject keeps its pictures and mentions as chips,
   ).toEqual([{ kind: START_TITLE_PIECE.FILE, name: "Picture 2", picture: true }]);
 });
 
+test("a thread's start title spaces pictures past formatting marks, skips markers inside links, and keeps a long first chip", () => {
+  const LONG = `${"quarterly board report ".repeat(4)}.pdf`;
+
+  expect(inboxStartTitle({ text: "**First**[Picture 1]**last**" })).toBe("First Picture 1 last");
+  expect(
+    inboxStartTitlePieces({
+      text: '[**spec**](https://example.com "[Picture 1]") [File: notes.txt]',
+      attachments: [{ name: "notes.txt", mediaType: "text/plain" }],
+    }),
+  ).toEqual([
+    { kind: START_TITLE_PIECE.LINK, label: "spec", target: "https://example.com", name: "spec" },
+    { kind: START_TITLE_PIECE.WORDS, words: " " },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", picture: false },
+  ]);
+
+  for (const pieces of [
+    inboxStartTitlePieces({ text: `[File: ${LONG}] later` }),
+    inboxStartTitlePieces({
+      text: "",
+      attachments: [{ name: LONG, mediaType: "application/pdf" }],
+    }),
+  ]) {
+    expect(pieces).toHaveLength(1);
+    const [chip] = pieces;
+
+    expect(chip?.kind).toBe(START_TITLE_PIECE.FILE);
+    expect(chip?.kind === START_TITLE_PIECE.FILE ? chip.name : "").toBe(
+      `${LONG.slice(0, 59).trimEnd()}…`,
+    );
+  }
+});
+
+test("a thread's start title draws a named picture as a picture chip", () => {
+  expect(
+    inboxStartTitlePieces({
+      text: "see [File: screenshot.png]",
+      attachments: [{ name: "screenshot.png", mediaType: "image/png" }],
+    }),
+  ).toEqual([
+    { kind: START_TITLE_PIECE.WORDS, words: "see " },
+    { kind: START_TITLE_PIECE.FILE, name: "screenshot.png", picture: true },
+  ]);
+});
+
 test("a thread started with no subject is titled by its message's first line that says anything, as plain words cut on a word, else by its first file's name", () => {
   const PDF = { name: "invoice.pdf", mediaType: "application/pdf", data: "JVBERi0=" } as const;
   assert.equal(inboxStartTitle({ title: "Pricing", text: "Anything." }), "Pricing");

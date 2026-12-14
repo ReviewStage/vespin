@@ -397,11 +397,12 @@ test("a Manager's thread with no title draws its first line's picture and mentio
 
   const title = cardTitled("his page broke").querySelector<HTMLElement>(".ui-feed-card-title");
 
-  assert.ok(title, "the card draws its title");
   expect(
-    [...title.querySelectorAll<HTMLElement>(".ui-inline-ref")].map((chip) => chip.textContent),
+    [...(title?.querySelectorAll<HTMLElement>(".ui-inline-ref") ?? [])].map(
+      (chip) => chip.textContent,
+    ),
   ).toEqual(["picture Picture 1", "agent Digest"]);
-  expect(title.textContent).not.toMatch(/\[Picture 1\]|TPicture|Picture 1his/u);
+  expect(title?.textContent).not.toMatch(/\[Picture 1\]|TPicture|Picture 1his/u);
 });
 
 test("a Manager's thread card says Slack, linking the Slack thread, only where the thread is mirrored there", async () => {

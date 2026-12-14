@@ -1338,8 +1338,16 @@ function wordsPiece(words: string): readonly LinkPiece[] {
   return words === "" ? [] : [{ kind: LINK_PIECE.WORDS, words }];
 }
 
-export function linkPieces(words: string): readonly LinkPiece[] {
-  const pieces: LinkPiece[] = [];
+interface LinkSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly label: string;
+  readonly target: string;
+  readonly picture: boolean;
+}
+
+function spannedLinks(words: string): readonly LinkSpan[] {
+  const spans: LinkSpan[] = [];
   let from = 0;
   let open: number | undefined;
 
@@ -1353,23 +1361,16 @@ export function linkPieces(words: string): readonly LinkPiece[] {
       const link = words[at + 1] === "(" ? destinationEnd(words, at + 2) : undefined;
 
       if (link !== undefined && "end" in link) {
-        const label = readLabel(words.slice(open + 1, at));
         const mark = open - 1;
         const picture = mark >= from && words[mark] === "!" && !escapedAt(words, mark);
-        pieces.push(...wordsPiece(words.slice(from, picture ? mark : open)));
 
-        pieces.push(
-          ...(picture
-            ? wordsPiece(label)
-            : [
-                {
-                  kind: LINK_PIECE.LINK,
-                  label,
-                  target: link.target,
-                  name: linkMention(label, link.target, null)?.name ?? label,
-                } as const,
-              ]),
-        );
+        spans.push({
+          start: picture ? mark : open,
+          end: link.end + 1,
+          label: readLabel(words.slice(open + 1, at)),
+          target: link.target,
+          picture,
+        });
 
         from = link.end + 1;
         at = link.end;
@@ -1379,6 +1380,36 @@ export function linkPieces(words: string): readonly LinkPiece[] {
 
       open = undefined;
     }
+  }
+
+  return spans;
+}
+
+export function linkSpans(words: string): readonly Pick<LinkSpan, "start" | "end">[] {
+  return spannedLinks(words).map(({ start, end }) => ({ start, end }));
+}
+
+export function linkPieces(words: string): readonly LinkPiece[] {
+  const pieces: LinkPiece[] = [];
+  let from = 0;
+
+  for (const { start, end, label, target, picture } of spannedLinks(words)) {
+    pieces.push(...wordsPiece(words.slice(from, start)));
+
+    pieces.push(
+      ...(picture
+        ? wordsPiece(label)
+        : [
+            {
+              kind: LINK_PIECE.LINK,
+              label,
+              target,
+              name: linkMention(label, target, null)?.name ?? label,
+            } as const,
+          ]),
+    );
+
+    from = end;
   }
 
   return [...pieces, ...wordsPiece(words.slice(from))];

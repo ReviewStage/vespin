@@ -24,7 +24,7 @@ import { fileMarkers, isPictureName, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
-import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces } from "./mention-link.js";
+import { LINK_PIECE, type LinkPiece, linkLabels, linkPieces, linkSpans } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
 import { readMarkSchema } from "./read-mark.js";
 import { type RecordingMark, recordingMarksReadSchema } from "./recording-wire.js";
@@ -1257,6 +1257,10 @@ const FILE_SLOTS = /\uE000/gu;
 
 const SLOT_NEIGHBOR = /[\p{L}\p{N}\uE000]/u;
 
+const FORMAT_MARK = /[*_~`]/u;
+
+const CUT_MARK = "…";
+
 function noTitleLine(line: string): boolean {
   return fenceOpened(line.trimStart()) !== undefined || THEMATIC_BREAK.test(line);
 }
@@ -1276,7 +1280,7 @@ function shortTitle(words: string): string {
   const cut = words.slice(0, STARTED_TITLE_CHARS);
   const space = cut.lastIndexOf(" ");
 
-  return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  return `${(space > STARTED_TITLE_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}${CUT_MARK}`;
 }
 
 interface SlottedLine {
@@ -1284,12 +1288,20 @@ interface SlottedLine {
   readonly names: readonly string[];
 }
 
+function neighborOf(line: string, from: number, step: 1 | -1): string | undefined {
+  let at = from;
+
+  while (line[at] !== undefined && FORMAT_MARK.test(line[at] ?? "")) at += step;
+
+  return line[at];
+}
+
 function spacedSlots(line: string, slot: (at: number) => string): string {
   let at = 0;
 
   return line.replace(FILE_SLOTS, (_, offset: number) => {
-    const before = line[offset - 1];
-    const after = line[offset + 1];
+    const before = neighborOf(line, offset - 1, -1);
+    const after = neighborOf(line, offset + 1, 1);
     const lead = before !== undefined && SLOT_NEIGHBOR.test(before) ? " " : "";
     const trail = after !== undefined && SLOT_NEIGHBOR.test(after) ? " " : "";
     const drawn = `${lead}${slot(at)}${trail}`;
@@ -1302,11 +1314,13 @@ function spacedSlots(line: string, slot: (at: number) => string): string {
 
 function startLine(text: string): SlottedLine | undefined {
   const plain = text.replaceAll(FILE_SLOT, "");
+  const links = linkSpans(plain);
   const names: string[] = [];
   let slotted = "";
   let from = 0;
 
   for (const marker of fileMarkers(plain)) {
+    if (links.some((link) => marker.start >= link.start && marker.start < link.end)) continue;
     slotted += plain.slice(from, marker.start) + FILE_SLOT;
     names.push(marker.name);
     from = marker.end;
@@ -1328,7 +1342,7 @@ function startLine(text: string): SlottedLine | undefined {
   return undefined;
 }
 
-export interface StartTitleFile {
+interface StartTitleFile {
   readonly name?: string | undefined;
   readonly mediaType: string;
 }
@@ -1372,6 +1386,18 @@ function pieceLength(piece: StartTitlePiece): number {
   return piece.kind === START_TITLE_PIECE.WORDS ? piece.words.length : piece.name.length;
 }
 
+function cutName(name: string, room: number): string {
+  return `${name.slice(0, Math.max(room - CUT_MARK.length, 1)).trimEnd()}${CUT_MARK}`;
+}
+
+function cutChip(piece: Exclude<StartTitlePiece, { readonly kind: "words" }>, room: number) {
+  if (piece.kind === START_TITLE_PIECE.FILE) return { ...piece, name: cutName(piece.name, room) };
+
+  const name = cutName(piece.name, room);
+
+  return { ...piece, name, label: piece.label === piece.target ? piece.label : name };
+}
+
 function cutPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece[] {
   const kept: StartTitlePiece[] = [];
   let room = STARTED_TITLE_CHARS;
@@ -1388,16 +1414,17 @@ function cutPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece
       const space = cut.lastIndexOf(" ");
       const said = (space > room / 2 ? cut.slice(0, space) : cut).trimEnd();
 
-      kept.push({ kind: START_TITLE_PIECE.WORDS, words: `${said}…` });
+      kept.push({ kind: START_TITLE_PIECE.WORDS, words: `${said}${CUT_MARK}` });
 
       return kept;
     }
 
+    if (kept.length === 0) return [cutChip(piece, room)];
     const before = kept.at(-1);
 
     if (before?.kind === START_TITLE_PIECE.WORDS) {
-      kept[kept.length - 1] = { ...before, words: `${before.words.trimEnd()}…` };
-    } else kept.push({ kind: START_TITLE_PIECE.WORDS, words: "…" });
+      kept[kept.length - 1] = { ...before, words: `${before.words.trimEnd()}${CUT_MARK}` };
+    } else kept.push({ kind: START_TITLE_PIECE.WORDS, words: CUT_MARK });
 
     return kept;
   }
@@ -1405,14 +1432,19 @@ function cutPieces(pieces: readonly StartTitlePiece[]): readonly StartTitlePiece
   return kept;
 }
 
-function slotPieces(words: string, names: readonly string[], from: number): StartTitlePiece[] {
+function slotPieces(
+  words: string,
+  names: readonly string[],
+  from: number,
+  picture: (name: string) => boolean,
+): StartTitlePiece[] {
   const pieces: StartTitlePiece[] = [];
 
   words.split(FILE_SLOT).forEach((said, at) => {
     if (at > 0) {
       const name = names[from + at - 1] ?? "";
 
-      pieces.push({ kind: START_TITLE_PIECE.FILE, name, picture: isPictureName(name) });
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, picture: picture(name) });
     }
 
     if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
@@ -1433,6 +1465,16 @@ function trimmedPieces(pieces: readonly StartTitlePiece[]): readonly StartTitleP
   });
 }
 
+function isPictureFile(file: StartTitleFile): boolean {
+  return file.mediaType.startsWith("image/");
+}
+
+function plainLink(piece: Extract<LinkPiece, { readonly kind: "link" }>): LinkPiece {
+  if (piece.label === piece.target) return piece;
+
+  return { ...piece, label: plainMarks(piece.label).trim(), name: plainMarks(piece.name).trim() };
+}
+
 export function inboxStartTitlePieces(
   request: Omit<StartTitleRequest, "title">,
 ): readonly StartTitlePiece[] {
@@ -1443,40 +1485,27 @@ export function inboxStartTitlePieces(
 
     return file?.name === undefined
       ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
-      : [
-          {
-            kind: START_TITLE_PIECE.FILE,
-            name: file.name,
-            picture: file.mediaType.startsWith("image/"),
-          },
-        ];
+      : cutPieces([
+          { kind: START_TITLE_PIECE.FILE, name: file.name, picture: isPictureFile(file) },
+        ]);
   }
 
-  const line = spacedSlots(
-    start.line.replace(/!\[/gu, "[").replace(LINE_LEAD, ""),
-    () => FILE_SLOT,
-  );
+  const picture = (name: string) => {
+    const file = request.attachments?.find((each) => each.name === name);
 
+    return file === undefined ? isPictureName(name) : isPictureFile(file);
+  };
+
+  const line = spacedSlots(start.line.replace(LINE_LEAD, ""), () => FILE_SLOT);
   let slot = 0;
 
   const pieces = linkPieces(line).flatMap((piece): StartTitlePiece[] => {
-    if (piece.kind === LINK_PIECE.LINK) {
-      slot += piece.label.split(FILE_SLOT).length - 1;
-
-      return [
-        {
-          ...piece,
-          label: piece.label.replaceAll(FILE_SLOT, ""),
-          name: piece.name.replaceAll(FILE_SLOT, ""),
-        },
-      ];
-    }
-
+    if (piece.kind === LINK_PIECE.LINK) return [plainLink(piece)];
     const from = slot;
 
     slot += piece.words.split(FILE_SLOT).length - 1;
 
-    return slotPieces(plainMarks(piece.words), start.names, from);
+    return slotPieces(plainMarks(piece.words), start.names, from, picture);
   });
 
   return cutPieces(trimmedPieces(pieces));
