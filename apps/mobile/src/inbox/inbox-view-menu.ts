@@ -7,6 +7,7 @@ import { appStateQuery } from "../host/app-state-query.js";
 
 export const IOS_INBOX_VIEWS = [
   INBOX_VIEW.FEED,
+  INBOX_VIEW.PRIORITY,
   INBOX_VIEW.FOCUS,
 ] as const satisfies readonly InboxView[];
 
@@ -22,6 +23,7 @@ const INBOX_VIEW_MENU_LABEL = "Inbox view";
 
 const INBOX_VIEW_FACE = {
   [INBOX_VIEW.FEED]: { label: "Feed", symbol: GLYPH.ACTIVITY },
+  [INBOX_VIEW.PRIORITY]: { label: "Priority", symbol: GLYPH.GOAL },
   [INBOX_VIEW.FOCUS]: { label: "Focus", symbol: GLYPH.STACK },
 } as const satisfies Record<IosInboxView, { readonly label: string; readonly symbol: Glyph }>;
 

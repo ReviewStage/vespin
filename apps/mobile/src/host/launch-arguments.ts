@@ -14,6 +14,7 @@ const LAUNCH_ARGUMENT = {
   SETUP_OWED: "setupOwed",
   INBOX_OFF: "inboxOff",
   INBOX_FOCUS: "inboxFocus",
+  INBOX_VIEW: "inboxView",
   DUE_REMINDER: "dueReminder",
   LAND_THREADS: "landThreads",
   LAND_MANAGER_CHAT: "landManagerChat",
@@ -184,6 +185,15 @@ export function launchInboxOff(): boolean {
 
 export function launchInboxFocus(): boolean {
   return launchSaysTrue(LAUNCH_ARGUMENT.INBOX_FOCUS);
+}
+
+const PRIORITY_INBOX_VIEW = "priority";
+
+export function launchInboxPriority(): boolean {
+  return (
+    launchFixtureProfile() !== undefined &&
+    LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
+  );
 }
 
 export function launchSuggestion(): boolean {

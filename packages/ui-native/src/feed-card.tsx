@@ -380,10 +380,14 @@ export function FeedList<Entry>({
   onAtEnd,
   scope,
   scopes,
+  order,
+  notice,
   testId,
 }: {
   readonly sections: readonly FeedListSection<Entry>[];
   readonly scopes?: ListScopes | undefined;
+  readonly order?: ListScopes | undefined;
+  readonly notice?: ReactNode | undefined;
   readonly lead?: ReactNode | undefined;
   readonly leadShown?: boolean | undefined;
   readonly catchUp?: FeedCatchUp | undefined;
@@ -420,10 +424,11 @@ export function FeedList<Entry>({
   );
 
   const chosenScope = scopes?.scopes.find((each) => each.selected)?.label;
+  const chosenOrder = order?.scopes.find((each) => each.selected)?.label;
 
   const folds: ListNarrowing = useMemo(
-    () => [chosenScope, ...sections.map((section) => section.fold?.folded)],
-    [chosenScope, sections],
+    () => [chosenScope, chosenOrder, ...sections.map((section) => section.fold?.folded)],
+    [chosenScope, chosenOrder, sections],
   );
 
   const lastKey = rowKeys.at(-1);
@@ -491,6 +496,8 @@ export function FeedList<Entry>({
                         keys: rowKeys,
                         lead:
                           (scopes === undefined ? 0 : 1) +
+                          (order === undefined ? 0 : 1) +
+                          (notice === undefined ? 0 : 1) +
                           (catchUp === undefined ? 0 : 1) +
                           (leadShown === true ? 1 : 0) +
                           (failed === undefined ? 0 : 1),
@@ -504,6 +511,8 @@ export function FeedList<Entry>({
               ]}
             >
               {scopes === undefined ? null : <ScopeRow scopes={scopes} />}
+              {order === undefined ? null : <ScopeRow scopes={order} />}
+              {notice === undefined ? null : <FeedRow swipes={NO_SWIPES}>{notice}</FeedRow>}
               {catchUp === undefined ? null : <FeedCatchUpRow catchUp={catchUp} />}
               {lead === undefined ? null : lead}
               {failed === undefined ? null : <FeedFailedRow failure={failed} />}
@@ -1457,22 +1466,34 @@ export function FeedAskFoot({
   );
 }
 
+export const FEED_NOTICE_TONE = {
+  FAILED: "failed",
+  NEWS: "news",
+} as const;
+
+type FeedNoticeTone = (typeof FEED_NOTICE_TONE)[keyof typeof FEED_NOTICE_TONE];
+
 export function FeedNotice({
   title,
   agent,
   words,
   at,
+  tone = FEED_NOTICE_TONE.FAILED,
+  foot,
   onOpen,
   onInView,
 }: {
   readonly title: string;
   readonly agent: Omit<Extract<FeedPlaceMark, { readonly status?: undefined }>, "status">;
   readonly words: string;
-  readonly at: number;
+  readonly at: number | undefined;
+  readonly tone?: FeedNoticeTone | undefined;
+  readonly foot?: ReactNode | undefined;
   readonly onOpen: () => void;
   readonly onInView?: ((inView: boolean) => void) | undefined;
 }) {
   const viewed = useInViewModifiers(onInView);
+  const failed = tone === FEED_NOTICE_TONE.FAILED;
 
   return (
     <FeedSummary
@@ -1487,10 +1508,11 @@ export function FeedNotice({
       title={title}
       at={at}
       unread={false}
-      context={<FeedContext failed={words} />}
+      context={failed ? <FeedContext failed={words} /> : <FeedContext need={words} />}
       preview={undefined}
-      heard={summaryHeard([words, sinceHeard(at, Date.now())])}
+      heard={summaryHeard([words, at === undefined ? undefined : sinceHeard(at, Date.now())])}
       onOpen={onOpen}
+      foot={foot}
       viewed={viewed}
     />
   );

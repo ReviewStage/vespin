@@ -115,7 +115,7 @@ import {
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
-import type { InboxView } from "@repo/settings/inbox-view";
+import { INBOX_VIEW, type InboxView } from "@repo/settings/inbox-view";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -255,6 +255,7 @@ import {
   undeliveredOf,
 } from "./inbox-ask.js";
 import { InboxFeedList } from "./inbox-feed.js";
+import { InboxPriorityList } from "./inbox-priority.js";
 import { useRemind } from "./inbox-remind.js";
 import { LaterList } from "./later-screens.js";
 
@@ -1269,7 +1270,7 @@ function activityScopes(choice: ActivityChoice, needing: number): ListScopes {
   };
 }
 
-function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
+function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice, view?: InboxView) {
   const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
   const router = useRouter();
@@ -1310,6 +1311,7 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
     refresh: acts.refresh,
     scope,
     scopes: choice === undefined ? undefined : activityScopes(choice, shown.needing),
+    view: choice === undefined ? INBOX_VIEW.FEED : (view ?? INBOX_VIEW.FEED),
     catchUp:
       catchUpCount > 0 ? { label: catchUpOnWords(catchUpCount), onPress: openCatchUp } : undefined,
   };
@@ -1439,6 +1441,31 @@ function feedView(
   const sections = feedSections(screen);
   const listing = sections.some((section) => section.entries.length > 0);
 
+  const failure =
+    shown.retryThreads === undefined
+      ? undefined
+      : { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads };
+
+  if (screen.view === INBOX_VIEW.PRIORITY) {
+    return (
+      <InboxPriorityList
+        shown={shown}
+        scopes={scopes}
+        rest={
+          screen.scope === ACTIVITY_SCOPE.ALL
+            ? sections.filter((section) => section.key !== FEED_SECTION.NEEDS_YOU)
+            : []
+        }
+        onOpenItem={onOpenItem}
+        onRefresh={screen.refresh}
+        later={held.later}
+        removeDue={held.remind.removeDue}
+        failure={failure}
+        empty={<FeedEmpty screen={screen} />}
+      />
+    );
+  }
+
   return (
     <InboxFeedList
       sections={sections}
@@ -1450,11 +1477,7 @@ function feedView(
       onRefresh={screen.refresh}
       later={held.later}
       removeDue={held.remind.removeDue}
-      failure={
-        listing && shown.retryThreads !== undefined
-          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
-          : undefined
-      }
+      failure={listing ? failure : undefined}
       empty={listing ? undefined : <FeedEmpty screen={screen} />}
       onAtEnd={screen.scope === ACTIVITY_SCOPE.ALL ? shown.onAtEnd : undefined}
     />
@@ -1527,11 +1550,12 @@ export const InboxFeedBar = memo(function InboxFeedBar({
 type ActivityLayoutProps = {
   readonly held: InboxHeld;
   readonly choice: ActivityChoice;
+  readonly view: InboxView;
   readonly menu: BarMenu | undefined;
 };
 
-function InboxFeedStack({ held, choice, menu }: ActivityLayoutProps) {
-  const screen = useInboxFeedScreen(held, choice);
+function InboxFeedStack({ held, choice, view, menu }: ActivityLayoutProps) {
+  const screen = useInboxFeedScreen(held, choice, view);
   const open = useFeedPush(screen);
 
   return (
@@ -1542,8 +1566,8 @@ function InboxFeedStack({ held, choice, menu }: ActivityLayoutProps) {
   );
 }
 
-function InboxFeedPage({ held, choice, menu }: ActivityLayoutProps) {
-  const screen = useInboxFeedScreen(held, choice);
+function InboxFeedPage({ held, choice, view, menu }: ActivityLayoutProps) {
+  const screen = useInboxFeedScreen(held, choice, view);
   const open = useFeedPush(screen);
   const showSidebar = useShowSidebarAct();
   const lead = showSidebar === undefined ? [] : [showSidebar];
@@ -1561,12 +1585,13 @@ function InboxFeedSplitScreen({
   select,
   held,
   choice,
+  view,
   menu,
 }: ActivityLayoutProps & {
   readonly selected: string | undefined;
   readonly select: (id: string) => void;
 }) {
-  const screen = useInboxFeedScreen(held, choice);
+  const screen = useInboxFeedScreen(held, choice, view);
 
   useSurfaceOpen(selected === undefined ? undefined : PRODUCT_SURFACE.THREAD, selected);
 
@@ -1679,14 +1704,16 @@ function InboxLayouts({
 
   if (Drawn !== undefined) return <Drawn held={held} menu={menu} />;
 
-  return <InboxFeedLayouts held={held} menu={menu} />;
+  return <InboxFeedLayouts held={held} view={viewChoice.view} menu={menu} />;
 }
 
 function InboxFeedLayouts({
   held,
+  view,
   menu,
 }: {
   readonly held: InboxHeld;
+  readonly view: InboxView;
   readonly menu: BarMenu | undefined;
 }) {
   const sizeClass = useWindowSizeClass();
@@ -1694,7 +1721,7 @@ function InboxFeedLayouts({
   const { selected, select } = useSplitSelection(SPLIT_TAB.INBOX, feedAlone);
   const choice = useActivityScope();
 
-  if (feedAlone) return <InboxFeedPage held={held} choice={choice} menu={menu} />;
+  if (feedAlone) return <InboxFeedPage held={held} choice={choice} view={view} menu={menu} />;
 
   if (sizeClass === WINDOW_SIZE_CLASS.REGULAR) {
     return (
@@ -1703,12 +1730,13 @@ function InboxFeedLayouts({
         select={select}
         held={held}
         choice={choice}
+        view={view}
         menu={menu}
       />
     );
   }
 
-  return <InboxFeedStack held={held} choice={choice} menu={menu} />;
+  return <InboxFeedStack held={held} choice={choice} view={view} menu={menu} />;
 }
 
 function useInboxHeld(agent?: string): InboxHeld {
