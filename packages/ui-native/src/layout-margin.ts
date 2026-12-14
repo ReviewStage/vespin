@@ -1,26 +1,13 @@
 import { useWindowDimensions } from "react-native";
-import { LAYOUT_MARGIN, MARK_SIZE, ROW_INSET, SPACE_OFF_GRID } from "./tokens/space.js";
+import { useScaledSize } from "./accessibility.js";
+import { type RowInset, rowInsetForWidth } from "./layout-margin-model.js";
+import { MARK_SIZE } from "./tokens/space.js";
 
-export type RowInset = {
-  readonly margin: number;
-  readonly dotted: number;
-  readonly lead: number;
-  readonly text: number;
-};
-
-function layoutMargin(width: number): number {
-  return width >= LAYOUT_MARGIN.WIDE_MIN_WIDTH ? LAYOUT_MARGIN.WIDE : LAYOUT_MARGIN.NARROW;
-}
+export type { RowInset };
 
 export function useRowInset(): RowInset {
   const { width } = useWindowDimensions();
-  const margin = layoutMargin(width);
-  const lead = margin + ROW_INSET.GUTTER;
+  const railWidth = useScaledSize(MARK_SIZE.ROW_RAIL);
 
-  return {
-    margin,
-    dotted: margin - MARK_SIZE.UNREAD,
-    lead,
-    text: lead + MARK_SIZE.LEAD + SPACE_OFF_GRID.S2_5,
-  };
+  return rowInsetForWidth(width, railWidth);
 }

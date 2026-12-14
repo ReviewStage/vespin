@@ -58,7 +58,9 @@ const ATTENTION_TINT_ALPHA = "24";
 
 const ACCENT_WASH_ALPHA = "1a";
 
-const TONE_ROLE: Readonly<Record<StatusTone, keyof BrandColors>> = {
+const TONE_WASH_ALPHA = "1a";
+
+const TONE_ROLE = {
   [STATUS_TONE.NEUTRAL]: "TEXT_MUTED",
   [STATUS_TONE.WORKING]: "WORKING",
   [STATUS_TONE.STARTING]: "STARTING",
@@ -66,7 +68,7 @@ const TONE_ROLE: Readonly<Record<StatusTone, keyof BrandColors>> = {
   [STATUS_TONE.COMPLETE]: "COMPLETE",
   [STATUS_TONE.MERGED]: "MERGED",
   [STATUS_TONE.DANGER]: "DANGER",
-};
+} as const satisfies Record<StatusTone, keyof BrandColors>;
 
 function strongerContrast(colors: BrandColors): BrandColors {
   return {
@@ -164,4 +166,10 @@ export function clearOf(color: string): string {
 
 export function toneColor(colors: BrandColors, tone: StatusTone): string {
   return colors[TONE_ROLE[tone]];
+}
+
+export function toneWash(colors: BrandColors, tone: StatusTone): string {
+  if (tone === STATUS_TONE.NEUTRAL) return colors.CHIP_HOVER;
+
+  return `${toneColor(colors, tone)}${TONE_WASH_ALPHA}`;
 }

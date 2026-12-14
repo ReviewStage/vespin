@@ -63,6 +63,7 @@ export const MARK_SIZE = {
   LEAD: 20,
   ACTION_GLYPH: 22,
   ROW_MARK: 24,
+  ROW_RAIL: 30,
   FORM_GLYPH: 17,
   SECTION_GLYPH: 20,
   FOLD: 12,
@@ -196,10 +197,20 @@ export const ROW_INSET = {
   ACTIVITY_LINE_GAP: SPACE_OFF_GRID.S0_5,
   FILL: SPACE_OFF_GRID.S0_5,
   UNREAD_LEAD: 17,
+  CARD_HORIZONTAL: SPACE.S3,
+  CARD_VERTICAL: SPACE_OFF_GRID.S2_5,
+  CARD_PIP_OFFSET: SPACE.S2,
+  CARD_TEXT: SPACE.S3 + MARK_SIZE.ROW_RAIL + SPACE_OFF_GRID.S2_5,
 } as const;
 
 export const LEAD_COLUMN = {
   ROW: { gutter: ROW_INSET.GUTTER, width: MARK_SIZE.LEAD, mark: MARK_SIZE.INLINE_GLYPH, span: 28 },
+  RAIL: {
+    gutter: 0,
+    width: MARK_SIZE.ROW_RAIL,
+    mark: MARK_SIZE.GLYPH,
+    span: MARK_SIZE.ROW_RAIL,
+  },
   TASK: {
     gutter: 0,
     width: MARK_SIZE.ROW_MARK,

@@ -577,7 +577,7 @@ function FoundList({
 
   return (
     <RowList
-      look={LIST_LOOK.PLAIN}
+      look={LIST_LOOK.DETAIL}
       searched={query}
       scopes={scopes}
       selected={picked?.picked}
@@ -701,7 +701,7 @@ function useRecentScreen(opens: SearchOpens) {
 
   const results = (
     <RowList
-      look={LIST_LOOK.PLAIN}
+      look={LIST_LOOK.DETAIL}
       selected={opens.beside?.picked}
       onSelect={open}
       onRefresh={async () => {
@@ -798,7 +798,7 @@ function SearchStartList({ leave }: { readonly leave: (() => void) | undefined }
 
   return (
     <Screen>
-      <RowList look={LIST_LOOK.PLAIN} onSelect={open}>
+      <RowList look={LIST_LOOK.DETAIL} onSelect={open}>
         <StartSections managers={managers} asking={asking} goTo={goTo} />
       </RowList>
     </Screen>

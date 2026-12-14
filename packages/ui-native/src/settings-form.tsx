@@ -45,7 +45,7 @@ import {
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { Array as Arr } from "effect";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
@@ -56,11 +56,14 @@ import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
 import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { keepsPlace } from "./interactions.js";
+import { useRowInset } from "./layout-margin.js";
 import {
   actionButton,
   LongPressMenu,
+  RailWell,
   ROW_ACTION_TONE,
   type RowAction,
+  rowPlacement,
   useKeptInsetSelection,
 } from "./list-row.js";
 import {
@@ -77,6 +80,7 @@ import { PickedCheck } from "./picked-check.js";
 import { ProblemLine } from "./problem-line.js";
 import { FOOTER_TONE, ListSection } from "./row-list.js";
 import { CHOICE_MARK, type ChoiceMark, markLook } from "./row-menu-model.js";
+import { RowGroupedContext } from "./row-open.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -84,6 +88,7 @@ import {
   LEAD_COLUMN,
   MARK_SIZE,
   PRESS_SIZE,
+  ROW_INSET,
   SPACE,
   SPACE_OFF_GRID,
 } from "./tokens/space.js";
@@ -995,8 +1000,70 @@ export function MemberRow({
   onOpen,
 }: MemberRowProps) {
   const colors = useColors();
-  const faceSize = useScaledSize(ROW_FACE_SIZE);
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
+  const faceSize = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : ROW_FACE_SIZE);
   const selection = useKeptInsetSelection(id);
+  const showChevron = look !== MEMBER_ROW_LOOK.BESIDE && !grouped;
+
+  const content = (
+    <HStack
+      spacing={SPACE_OFF_GRID.S2_5}
+      modifiers={[
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        ...(grouped ? [] : selection.fill),
+      ]}
+    >
+      <Avatar name={name} picture={picture} size={faceSize} />
+      <WordsAndEnd
+        words={
+          <VStack alignment="leading" spacing={0}>
+            <Text
+              modifiers={[
+                foregroundStyle(colors.TEXT),
+                ...(grouped ? [] : [alignmentGuide("listRowSeparatorLeading", 0)]),
+              ]}
+            >
+              {name}
+            </Text>
+            <Text
+              modifiers={[
+                font({ textStyle: TYPE_ROLE.ROW_LINE }),
+                foregroundStyle(colors.TEXT_MUTED),
+              ]}
+            >
+              {addressWords(line)}
+            </Text>
+          </VStack>
+        }
+        end={
+          role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
+        }
+      />
+      {showChevron ? <GoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
+    </HStack>
+  );
+
+  if (grouped) {
+    return (
+      <SwiftUIButton
+        onPress={onOpen}
+        modifiers={[
+          ...rowPlacement(colors, inset, {
+            dot: false,
+            selected: selection.selected,
+            grouped: true,
+          }),
+          buttonStyle("borderless"),
+          accessibilityLabel(name),
+          ...spokenValue(line, role),
+          ...(selection.selected ? [accessibilityAddTraits(["isSelected"])] : []),
+        ]}
+      >
+        {content}
+      </SwiftUIButton>
+    );
+  }
 
   return (
     <PressedRow
@@ -1006,41 +1073,7 @@ export function MemberRow({
       clear={look !== MEMBER_ROW_LOOK.FORM}
       selected={selection.selected}
     >
-      <HStack
-        spacing={SPACE_OFF_GRID.S2_5}
-        modifiers={[
-          SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-          ...selection.fill,
-        ]}
-      >
-        <Avatar name={name} picture={picture} size={faceSize} />
-        <WordsAndEnd
-          words={
-            <VStack alignment="leading" spacing={0}>
-              <Text
-                modifiers={[
-                  foregroundStyle(colors.TEXT),
-                  alignmentGuide("listRowSeparatorLeading", 0),
-                ]}
-              >
-                {name}
-              </Text>
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.ROW_LINE }),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {addressWords(line)}
-              </Text>
-            </VStack>
-          }
-          end={
-            role === undefined ? null : <Text modifiers={[foregroundStyle(VALUE_INK)]}>{role}</Text>
-          }
-        />
-        {look === MEMBER_ROW_LOOK.BESIDE ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
-      </HStack>
+      {content}
     </PressedRow>
   );
 }
@@ -1534,12 +1567,15 @@ export function AutomationRow({
   testId,
 }: AutomationRowProps) {
   const colors = useColors();
+  const inset = useRowInset();
+  const grouped = useContext(RowGroupedContext);
   const fills = useSystemColors();
   const leadSize = useScaledSize(LEAD_COLUMN.FORM.mark);
-  const leadWidth = useScaledSize(LEAD_COLUMN.FORM.width);
+  const leadWidth = useScaledSize(grouped ? MARK_SIZE.ROW_RAIL : LEAD_COLUMN.FORM.width);
   const faceSize = useScaledSize(MARK_SIZE.FACE);
   const selection = useKeptInsetSelection(id);
   const ink = faded ? colors.TEXT_MUTED : colors.TEXT;
+  const showChevron = onPress !== undefined && !grouped;
 
   const lastLine =
     manager === undefined
@@ -1562,10 +1598,16 @@ export function AutomationRow({
       spacing={SPACE_OFF_GRID.S2_5}
       modifiers={[
         SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
-        ...selection.fill,
+        ...(grouped ? [] : selection.fill),
       ]}
     >
-      <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+      {grouped ? (
+        <RailWell size={leadWidth} fill={colors.CHIP_HOVER}>
+          {lead}
+        </RailWell>
+      ) : (
+        <HStack modifiers={[frame({ width: leadWidth })]}>{lead}</HStack>
+      )}
       <WordsAndEnd
         words={
           <VStack alignment="leading" spacing={SPACE.S1}>
@@ -1610,12 +1652,19 @@ export function AutomationRow({
           )
         }
       />
-      {onPress === undefined ? null : <GoesMark goes={PUSH_ROW_GOES.PAGE} />}
+      {showChevron ? <GoesMark goes={PUSH_ROW_GOES.PAGE} /> : null}
     </HStack>
   );
 
   const placed = [
-    listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED),
+    ...(grouped
+      ? rowPlacement(colors, inset, {
+          dot: false,
+          selected: selection.selected,
+          vertical: ROW_INSET.CARD_VERTICAL,
+          grouped: true,
+        })
+      : [listRowBackground(look === AUTOMATION_ROW_LOOK.LIST ? "clear" : colors.RAISED)]),
     accessibilityElement("combine"),
     accessibilityLabel(title),
     ...selection.heard,
@@ -1624,7 +1673,13 @@ export function AutomationRow({
   ];
 
   const drawn =
-    onPress === undefined ? content : <SwiftUIButton onPress={onPress}>{content}</SwiftUIButton>;
+    onPress === undefined ? (
+      content
+    ) : (
+      <SwiftUIButton onPress={onPress} modifiers={grouped ? [buttonStyle("borderless")] : []}>
+        {content}
+      </SwiftUIButton>
+    );
 
   const groups = [acts, ...more, ...(remove === undefined ? [] : [[remove]])];
 
