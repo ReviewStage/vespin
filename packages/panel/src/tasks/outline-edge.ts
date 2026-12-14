@@ -1,6 +1,6 @@
 const SHORTHAND = /\s+/u;
 
-export const OUTLINE_CLEARANCE = "--document-outline-clearance";
+const OUTLINE_CLEARANCE = "--document-outline-clearance";
 
 export const OUTLINE_ROOM = "--document-outline-room";
 
