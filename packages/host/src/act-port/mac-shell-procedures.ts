@@ -243,7 +243,12 @@ export function macShellProcedures<Sender>(
       yield* sleep(RUN_ACTION_STOP.POLL);
     }
 
-    if (shell.groupRuns()) shell.signalGroup(MAC_SHELL_SIGNAL.KILL);
+    if (!shell.groupRuns()) return;
+    shell.signalGroup(MAC_SHELL_SIGNAL.KILL);
+
+    for (let poll = 0; poll < polls && shell.groupRuns(); poll += 1) {
+      yield* sleep(RUN_ACTION_STOP.POLL);
+    }
   });
 
   return {

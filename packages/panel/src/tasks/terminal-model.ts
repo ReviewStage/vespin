@@ -4,7 +4,7 @@ import {
   type MirrorFailure,
   type MirrorStanding,
 } from "@repo/features/mirror-steps";
-import { SHELL_EXITED_WORDS, VERB } from "@repo/features/words";
+import { VERB } from "@repo/features/words";
 
 export const TERMINAL_STATE = {
   CONNECTING: "connecting",
@@ -55,9 +55,7 @@ export interface TerminalBar {
 }
 
 export interface TerminalLook {
-  readonly words: string;
   readonly bar: TerminalBar | undefined;
-  readonly phoneBar: TerminalBar | undefined;
   readonly dim: boolean;
 }
 
@@ -96,23 +94,22 @@ const MIRROR_FAILURE_WORDS = {
 } as const satisfies Record<MirrorFailure, string>;
 
 function mirrorLook(standing: MirrorStanding): TerminalLook {
-  const look = (words: string, sentence: string): TerminalLook => {
-    const bar = { words: sentence, busy: true, late: true };
-
-    return { words, bar, phoneBar: bar, dim: false };
-  };
+  const look = (sentence: string): TerminalLook => ({
+    bar: { words: sentence, busy: true, late: true },
+    dim: false,
+  });
 
   switch (standing.kind) {
     case MIRROR_STANDING.WAITING:
-      return look("waiting for sandbox", "Waiting for the agent’s sandbox…");
+      return look("Waiting for the agent’s sandbox…");
     case MIRROR_STANDING.CLONING:
-      return look("cloning repository", "Cloning the repository on this Mac…");
+      return look("Cloning the repository on this Mac…");
     case MIRROR_STANDING.PREPARING:
-      return look("preparing files", "Preparing the agent’s files on this Mac…");
+      return look("Preparing the agent’s files on this Mac…");
     case MIRROR_STANDING.FAILED: {
       const code = standing.code === undefined ? "" : ` (code ${standing.code})`;
 
-      return look("retrying", `${MIRROR_FAILURE_WORDS[standing.failure]}${code}. Trying again…`);
+      return look(`${MIRROR_FAILURE_WORDS[standing.failure]}${code}. Trying again…`);
     }
   }
 }
@@ -123,62 +120,46 @@ export function terminalLook(state: TerminalState, mirror?: MirrorStanding): Ter
       if (mirror !== undefined) return mirrorLook(mirror);
 
       return {
-        words: "connecting…",
-        bar: undefined,
-        phoneBar: { words: "Connecting…", busy: true, late: true },
+        bar: { words: "Connecting…", busy: true, late: true },
         dim: false,
       };
     case TERMINAL_STATE.ATTACHED:
       return {
-        words: "connected",
         bar: undefined,
-        phoneBar: undefined,
         dim: false,
       };
     case TERMINAL_STATE.RECONNECTING:
       return {
-        words: "reconnecting…",
         bar: { words: "Connection lost. Reconnecting…", action: RETRY, busy: true, late: true },
-        phoneBar: undefined,
         dim: true,
       };
     case TERMINAL_STATE.IDLE:
       return {
-        words: "disconnected",
         bar: {
           words: "Disconnected. Press any key to reconnect.",
           busy: false,
           late: false,
         },
-        phoneBar: undefined,
         dim: true,
       };
     case TERMINAL_STATE.STOPPED:
       return {
-        words: "sandbox stopped",
         bar: undefined,
-        phoneBar: undefined,
         dim: true,
       };
     case TERMINAL_STATE.STARTING:
       return {
-        words: "waiting for sandbox",
         bar: { words: "Waiting for the agent to open its sandbox…", busy: true, late: false },
-        phoneBar: undefined,
         dim: false,
       };
     case TERMINAL_STATE.EXITED:
       return {
-        words: SHELL_EXITED_WORDS,
         bar: exitedBar(state.code),
-        phoneBar: undefined,
         dim: false,
       };
     case TERMINAL_STATE.UNREACHABLE:
       return {
-        words: "unreachable",
         bar: { words: UNREACHED_WORDS[state.why], action: RETRY, busy: false, late: false },
-        phoneBar: undefined,
         dim: true,
       };
   }

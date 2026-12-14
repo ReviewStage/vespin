@@ -172,7 +172,7 @@ import { PageAskDock } from "../tasks/page-ask-dock.js";
 import { PagePane } from "../tasks/page-pane.js";
 import { peopleOf } from "../tasks/pull-request-card.js";
 import type { PullRequestMarked } from "../tasks/pull-request-mark.js";
-import { type RunTabLook, runEndMark, useRunTabLooks } from "../tasks/run-action-shells.js";
+import { type RunTabLook, useRunTabLooks } from "../tasks/run-action-shells.js";
 import { stripTabTakesFind, stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import {
   AgentGlyph,
@@ -1105,7 +1105,6 @@ function stripTabs(input: {
       look: look(tab, {
         ...tabLook({ kind: TAB_KIND.TERMINAL, title: tab.title, action: run }),
         detail: subject.name,
-        endMark: runEndMark(run),
         card: hungCard({ kind: TAB_KIND.TERMINAL, subject, models }),
       }),
       close: () => panel.onClose(tab),
@@ -1121,7 +1120,6 @@ function stripTabs(input: {
       look: look(tab, {
         ...tabLook({ kind: TAB_KIND.LOCAL, title: tab.title, action: run }),
         detail: subject.name,
-        endMark: runEndMark(run),
         card: hungCard({ kind: TAB_KIND.LOCAL, subject, models }),
       }),
       close: () => panel.onClose(tab),

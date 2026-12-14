@@ -1,7 +1,7 @@
 import { SHELLS_LOOK_EVERY_MS } from "@repo/features/run-actions-model";
 import { knownTaskSectionIcon, type LooseTaskSectionIcon } from "@repo/features/task-section-wire";
 import { ACT_KIND } from "@repo/host/acts";
-import { PlayIcon, SPINNER_MEANS, SPINNER_SIZE, Spinner } from "@repo/ui";
+import { PlayIcon, STATUS_TONE, StatusGlyph } from "@repo/ui";
 import { STRIP_TAB_KIND } from "@repo/ui/tab-strip-model";
 import { queryOptions, useQueries } from "@tanstack/react-query";
 import { useCallback, useContext, useMemo } from "react";
@@ -41,16 +41,13 @@ export function runActionGlyph(icon: LooseTaskSectionIcon | undefined): React.JS
 
 const RUNNING_WORDS = "Running";
 
-export function runEndMark(run: RunTabLook | undefined): React.JSX.Element | undefined {
-  if (run?.running !== true) return undefined;
+export function runningGlyph(glyph: React.JSX.Element, run: RunTabLook): React.JSX.Element {
+  if (run.running !== true) return glyph;
 
   return (
-    <Spinner
-      label={RUNNING_WORDS}
-      size={SPINNER_SIZE.SMALL}
-      delay={false}
-      means={SPINNER_MEANS.PROGRESS}
-    />
+    <StatusGlyph tone={STATUS_TONE.COMPLETE} label={RUNNING_WORDS} hinted={false}>
+      {glyph}
+    </StatusGlyph>
   );
 }
 
