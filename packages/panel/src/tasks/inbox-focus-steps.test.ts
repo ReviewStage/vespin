@@ -56,7 +56,6 @@ function mounted(has: { back: boolean; forward: boolean }): readonly Stepped[] {
   root = createRoot(host);
 
   const steps: FocusSteps = {
-    shown: true,
     back: has.back ? () => ran.push(STEPPED.BACK) : undefined,
     forward: has.forward ? () => ran.push(STEPPED.FORWARD) : undefined,
   };
