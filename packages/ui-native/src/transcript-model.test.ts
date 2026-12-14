@@ -16,6 +16,7 @@ import {
 import { managerChatView } from "@repo/features/manager-chat-view";
 import { MODEL_PROVIDER } from "@repo/features/models-wire";
 import { PILL_KIND, PILL_RUN, typedPillRuns, typedRunsMarkdown } from "@repo/features/pill-words";
+import { repliedText } from "@repo/features/time-format";
 import { MESSAGE_ROLE } from "@repo/wire";
 import { describe, expect, it } from "vitest";
 import {
@@ -153,11 +154,13 @@ describe("a Manager's chat read by its own messages", () => {
     expect(rows).toHaveLength(30);
 
     CHIEF_THREAD_REPLIES.forEach((count, at) => {
-      const thread = threadOf(rows, 400 - at * 10);
+      const seq = 400 - at * 10;
+      const thread = threadOf(rows, seq);
 
       expect(thread?.replies).toBe(count);
       expect(thread?.words).toBe(repliesSaid(count));
       expect(thread?.repliers.map(({ name }) => name)).toEqual(count === 0 ? [] : [TEAMMATE.name]);
+      expect(thread?.last).toBe(count === 0 ? undefined : repliedText(seq * 1_000 + 500, 500_000));
     });
   });
 
