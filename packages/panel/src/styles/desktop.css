@@ -573,16 +573,6 @@ body,
 :where(:root):not([data-ui-room="narrow"])
   .desktop-shell
   > .desktop-main
-  .desktop-task:has(> .desktop-task-main)
-  > .side-panel
-  > .ui-resize-edge {
-  top: 0;
-  left: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .desktop-shell
-  > .desktop-main
   .desktop-task[data-barless="true"]
   > .desktop-task-main::before {
   top: 0;
@@ -1505,15 +1495,6 @@ body,
 }
 
 :where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  .desktop-task
-  > .side-panel
-  > .ui-resize-edge {
-  left: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
   .places-shell[data-room]
   > .title-bar-controls[data-edge="end"] {
   --title-bar-ground: var(--ui-color-ground);
@@ -1770,25 +1751,6 @@ body,
   > .desktop-task
   > .agent-page
   ~ .side-panel
-  > .ui-resize-edge,
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > :where(.ui-kept-pane)
-  > .desktop-task
-  > .agent-page
-  ~ .side-panel
-  > .ui-resize-edge {
-  z-index: calc(var(--ui-z-menu) - 1);
-  top: 0;
-}
-
-:where(:root):not([data-ui-room="narrow"])
-  .places-shell
-  > .desktop-main
-  > .desktop-task
-  > .agent-page
-  ~ .side-panel
   > .ui-tab-notice,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
@@ -1926,7 +1888,6 @@ body,
   > .desktop-task[data-panel-beside="true"]
   > .side-panel
   > .ui-resize-edge {
-  z-index: calc(var(--ui-z-menu) - 1);
   top: calc(-1 * var(--frame-row-height));
 }
 
