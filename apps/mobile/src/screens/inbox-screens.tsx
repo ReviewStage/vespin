@@ -129,7 +129,6 @@ import {
   type FeedListSection,
   GLYPH,
   GlassDock,
-  glyphSymbol,
   HeldAsk,
   type ListScopes,
   type MarkdownVideo,
@@ -291,11 +290,6 @@ const doNothing = (): void => undefined;
 const PLAYED_LABEL = {
   [INBOX_MEDIA.VIDEO]: "Video",
   [INBOX_MEDIA.AUDIO]: "Sound clip",
-} as const;
-
-const STEP_WORDS = {
-  PREVIOUS: APP_SHORTCUTS[APP_COMMAND.PREVIOUS_INBOX_ITEM].label,
-  NEXT: APP_SHORTCUTS[APP_COMMAND.NEXT_INBOX_ITEM].label,
 } as const;
 
 const handedOrders = new Map<string, readonly string[]>();
@@ -586,41 +580,14 @@ const THREAD_MENU_STANDING: BarMenu = { ...MORE, choices: [], actions: [] };
 
 const THREAD_MENU_DIMMED: BarMenu = { ...THREAD_MENU_STANDING, disabled: true };
 
-type ThreadBarItems = {
-  readonly previous: (() => void) | undefined;
-  readonly next: (() => void) | undefined;
-  readonly menu: BarMenu;
-  readonly rail: boolean;
-};
-
-function threadBar({ previous, next, menu, rail }: ThreadBarItems) {
-  return (
-    <Stack.Toolbar placement="right">
-      <Stack.Toolbar.Button
-        accessibilityLabel={STEP_WORDS.PREVIOUS}
-        disabled={previous === undefined}
-        icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-        onPress={previous ?? doNothing}
-      >
-        {STEP_WORDS.PREVIOUS}
-      </Stack.Toolbar.Button>
-      <Stack.Toolbar.Button
-        accessibilityLabel={STEP_WORDS.NEXT}
-        disabled={next === undefined}
-        icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-        onPress={next ?? doNothing}
-      >
-        {STEP_WORDS.NEXT}
-      </Stack.Toolbar.Button>
-      {stackBarMenu(menu, rail)}
-    </Stack.Toolbar>
-  );
+function threadBar(menu: BarMenu, rail: boolean) {
+  return <Stack.Toolbar placement="right">{stackBarMenu(menu, rail)}</Stack.Toolbar>;
 }
 
 export function threadRouteBar(rail: boolean) {
   return (
     <Stack.Screen name={THREAD_ROUTE} options={{ headerBackTitle: INBOX_TITLE, title: "" }}>
-      {threadBar({ previous: doNothing, next: doNothing, menu: THREAD_MENU_STANDING, rail })}
+      {threadBar(THREAD_MENU_STANDING, rail)}
     </Stack.Screen>
   );
 }
@@ -1049,8 +1016,6 @@ function ThreadDetail({
     router.replace(threadRoute(id));
   };
 
-  const stepOf = (id: string | undefined) => (id === undefined ? undefined : () => stepTo(id));
-
   const focused = useIsFocused();
   const rail = useSideRail();
   useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
@@ -1179,12 +1144,7 @@ function ThreadDetail({
           leading={regular}
         />
       )}
-      {threadBar({
-        previous: stepOf(place.steps.previous),
-        next: stepOf(place.steps.next),
-        menu: compactMenu,
-        rail,
-      })}
+      {threadBar(compactMenu, rail)}
       <GlassDock
         bar={
           composes ? (
@@ -1854,7 +1814,7 @@ export function InboxThreadScreen() {
       ) : (
         <>
           <Stack.Screen options={{ title: "" }} />
-          {threadBar({ previous: undefined, next: undefined, menu: THREAD_MENU_DIMMED, rail })}
+          {threadBar(THREAD_MENU_DIMMED, rail)}
           <Screen>
             {chat === undefined || chat.placed ? (
               <ThreadNotDrawn feed={feed} onRetry={retry} />
