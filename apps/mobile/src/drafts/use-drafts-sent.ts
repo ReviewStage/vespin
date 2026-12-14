@@ -85,6 +85,7 @@ export function useWorkspaceDrafts(
   const cloud = heldValue(held) ?? NO_CLOUD_DRAFTS;
   const localAgents = useLocalAgentDrafts();
   const localInbox = useLocalInboxDrafts();
+  const inboxItems = useDraftsSentInboxItems();
   const inboxOn = useInboxShown();
 
   const candidateAgentIds = useMemo(() => {
@@ -136,8 +137,10 @@ export function useWorkspaceDrafts(
       clearedLocal: cleared,
       agentIds: workspaceAgentIds,
       inboxOn,
+      inboxItemOf: (place) =>
+        findWorkspaceInboxItem(inboxItems, place.itemId, place.agentId, place.taskId),
     });
-  }, [workspaceId, cloud, localAgents, localInbox, agents, inboxOn]);
+  }, [workspaceId, cloud, localAgents, localInbox, agents, inboxOn, inboxItems]);
 }
 
 export interface SentMessagesRead {

@@ -17,12 +17,14 @@ const CLOUD_DRAFT_DECISION = {
   IGNORE: "ignore",
   APPLY: "apply",
   CLEAR: "clear",
+  STALE_REMOVE: "staleRemove",
 } as const;
 
 interface DraftSyncStamp {
   readonly updatedAt: number;
   readonly dirty: boolean;
   readonly hadRemote: boolean;
+  readonly cleared?: boolean | undefined;
 }
 
 type CloudDraftDecision =
@@ -35,6 +37,11 @@ type CloudDraftDecision =
   | {
       readonly kind: typeof CLOUD_DRAFT_DECISION.CLEAR;
       readonly stamp: DraftSyncStamp;
+    }
+  | {
+      readonly kind: typeof CLOUD_DRAFT_DECISION.STALE_REMOVE;
+      readonly row: ComposerDraftRow;
+      readonly updatedAt: number;
     };
 
 function inboxDraftHasCloudContent(
@@ -109,6 +116,7 @@ function inboxDraftToPutParams(
   place: Extract<ComposerDraftPlace, { readonly kind: typeof COMPOSER_DRAFT_PLACE.INBOX }>,
   draft: Pick<InboxDraft, "note" | "choices" | "values" | "steps" | "press">,
   updatedAt: number,
+  revision?: number | undefined,
 ): ComposerDraftPutParams {
   const steps = draft.steps ?? [];
 
@@ -123,6 +131,7 @@ function inboxDraftToPutParams(
       draft.values.length === 0 ? null : draft.values.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_VALUES),
     steps: steps.length === 0 ? null : steps.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_STEPS),
     press: draft.press ?? null,
+    ...(revision === undefined ? undefined : { revision }),
     updatedAt,
   };
 }
@@ -145,17 +154,22 @@ function agentDraftToPutParams(
 function nextLocalStamp(stamp: DraftSyncStamp | undefined, now: number): DraftSyncStamp {
   const updatedAt = stamp === undefined ? now : Math.max(now, stamp.updatedAt + 1);
 
-  return { updatedAt, dirty: true, hadRemote: stamp?.hadRemote ?? false };
+  return { updatedAt, dirty: true, hadRemote: stamp?.hadRemote ?? false, cleared: false };
 }
 
 function sentLocalStamp(stamp: DraftSyncStamp | undefined, now: number): DraftSyncStamp {
   const updatedAt = stamp === undefined ? now : Math.max(now, stamp.updatedAt + 1);
 
-  return { updatedAt, dirty: false, hadRemote: false };
+  return { updatedAt, dirty: false, hadRemote: false, cleared: true };
 }
 
 function flushedLocalStamp(stamp: DraftSyncStamp, hasContent: boolean): DraftSyncStamp {
-  return { updatedAt: stamp.updatedAt, dirty: false, hadRemote: hasContent };
+  return {
+    updatedAt: stamp.updatedAt,
+    dirty: false,
+    hadRemote: hasContent,
+    cleared: !hasContent,
+  };
 }
 
 function reconcileCloudDraft(
@@ -164,20 +178,28 @@ function reconcileCloudDraft(
 ): CloudDraftDecision {
   if (remote !== undefined) {
     if (local !== undefined && remote.updatedAt <= local.updatedAt) {
+      if (local.cleared === true && !local.dirty && !local.hadRemote) {
+        return {
+          kind: CLOUD_DRAFT_DECISION.STALE_REMOVE,
+          row: remote,
+          updatedAt: local.updatedAt,
+        };
+      }
+
       return { kind: CLOUD_DRAFT_DECISION.IGNORE };
     }
 
     return {
       kind: CLOUD_DRAFT_DECISION.APPLY,
       row: remote,
-      stamp: { updatedAt: remote.updatedAt, dirty: false, hadRemote: true },
+      stamp: { updatedAt: remote.updatedAt, dirty: false, hadRemote: true, cleared: false },
     };
   }
 
   if (local !== undefined && !local.dirty && local.hadRemote) {
     return {
       kind: CLOUD_DRAFT_DECISION.CLEAR,
-      stamp: { updatedAt: local.updatedAt, dirty: false, hadRemote: false },
+      stamp: { updatedAt: local.updatedAt, dirty: false, hadRemote: false, cleared: false },
     };
   }
 
@@ -214,7 +236,12 @@ export interface ComposerDraftSync {
   readonly noteAgentDraft: (workspaceId: string, place: AgentDraftPlace, text: string) => void;
   readonly clearAgentDraftOnSend: (workspaceId: string, place: AgentDraftPlace) => void;
   readonly flushAgentDraft: (agentId: string, thread: string | undefined) => void;
-  readonly noteInboxDraft: (workspaceId: string, place: InboxDraftPlace, draft: InboxDraft) => void;
+  readonly noteInboxDraft: (
+    workspaceId: string,
+    place: InboxDraftPlace,
+    draft: InboxDraft,
+    revision?: number | undefined,
+  ) => void;
   readonly clearInboxDraftOnSend: (workspaceId: string, place: InboxDraftPlace) => void;
   readonly flushInboxDraft: (itemId: string) => void;
   readonly reconcile: (rows: readonly ComposerDraftRow[]) => void;
@@ -225,11 +252,6 @@ export interface ComposerDraftSync {
 interface PendingFlush {
   readonly cancel: () => void;
   readonly flush: () => void;
-}
-
-function sendQuietly(sent: Promise<void> | undefined): void {
-  if (sent === undefined) return;
-  void sent.catch(() => undefined);
 }
 
 function defaultSchedule(fn: () => void, ms: number): () => void {
@@ -244,6 +266,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   const schedule = callbacks.schedule ?? defaultSchedule;
 
   let transport: ComposerDraftTransport | undefined;
+  let generation = 0;
 
   const agentStamps = new Map<string, DraftSyncStamp>();
   const threadStamps = new Map<string, Map<string, DraftSyncStamp>>();
@@ -252,6 +275,49 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   const agentPending = new Map<string, PendingFlush>();
   const threadPending = new Map<string, Map<string, PendingFlush>>();
   const inboxPending = new Map<string, PendingFlush>();
+  const inFlight = new Map<string, Promise<void>>();
+
+  const enqueueWrite = (placeKey: string, run: () => Promise<void> | undefined): void => {
+    const gen = generation;
+    const prev = inFlight.get(placeKey);
+
+    if (prev === undefined) {
+      const current = run();
+
+      if (current === undefined) return;
+
+      const settled = current
+        .catch(() => undefined)
+        .finally(() => {
+          if (gen === generation && inFlight.get(placeKey) === settled) inFlight.delete(placeKey);
+        });
+
+      inFlight.set(placeKey, settled);
+
+      return;
+    }
+
+    const chained = prev
+      .then(() => (gen === generation ? run() : undefined))
+      .catch(() => undefined)
+      .finally(() => {
+        if (gen === generation && inFlight.get(placeKey) === chained) inFlight.delete(placeKey);
+      });
+
+    inFlight.set(placeKey, chained);
+  };
+
+  const removeStaleCloudRow = (row: ComposerDraftRow, updatedAt: number): void => {
+    if (inFlight.has(row.placeKey)) return;
+
+    enqueueWrite(row.placeKey, () =>
+      transport?.remove({
+        workspaceId: row.workspaceId,
+        placeKey: row.placeKey,
+        updatedAt,
+      }),
+    );
+  };
 
   const agentStampOf = (agentId: string, thread: string | undefined): DraftSyncStamp | undefined =>
     thread === undefined ? agentStamps.get(agentId) : threadStamps.get(agentId)?.get(thread);
@@ -328,17 +394,18 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     const flush = (): void => {
       cancelAgentPending(place.agentId, place.thread);
       const hasContent = text !== "";
+      const placeKey = composerDraftPlaceKey(place);
       setAgentStamp(place.agentId, place.thread, flushedLocalStamp(stamp, hasContent));
 
       if (hasContent) {
-        sendQuietly(
+        enqueueWrite(placeKey, () =>
           transport?.put(agentDraftToPutParams(workspaceId, place, text, stamp.updatedAt)),
         );
       } else {
-        sendQuietly(
+        enqueueWrite(placeKey, () =>
           transport?.remove({
             workspaceId,
-            placeKey: composerDraftPlaceKey(place),
+            placeKey,
             updatedAt: stamp.updatedAt,
           }),
         );
@@ -356,10 +423,11 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     setAgentStamp(place.agentId, place.thread, stamp);
 
     if (prev?.hadRemote === true || prev?.dirty === true) {
-      sendQuietly(
+      const placeKey = composerDraftPlaceKey(place);
+      enqueueWrite(placeKey, () =>
         transport?.remove({
           workspaceId,
-          placeKey: composerDraftPlaceKey(place),
+          placeKey,
           updatedAt: stamp.updatedAt,
         }),
       );
@@ -373,7 +441,12 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     held?.flush();
   };
 
-  const noteInboxDraft = (workspaceId: string, place: InboxDraftPlace, draft: InboxDraft): void => {
+  const noteInboxDraft = (
+    workspaceId: string,
+    place: InboxDraftPlace,
+    draft: InboxDraft,
+    revision?: number | undefined,
+  ): void => {
     const hasContent = inboxDraftHasCloudContent(draft);
     const prev = inboxStamps.get(place.itemId);
 
@@ -384,17 +457,20 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
 
     const flush = (): void => {
       cancelInboxPending(place.itemId);
+      const placeKey = composerDraftPlaceKey(place);
       inboxStamps.set(place.itemId, flushedLocalStamp(stamp, hasContent));
 
       if (hasContent) {
-        sendQuietly(
-          transport?.put(inboxDraftToPutParams(workspaceId, place, draft, stamp.updatedAt)),
+        enqueueWrite(placeKey, () =>
+          transport?.put(
+            inboxDraftToPutParams(workspaceId, place, draft, stamp.updatedAt, revision),
+          ),
         );
       } else {
-        sendQuietly(
+        enqueueWrite(placeKey, () =>
           transport?.remove({
             workspaceId,
-            placeKey: composerDraftPlaceKey(place),
+            placeKey,
             updatedAt: stamp.updatedAt,
           }),
         );
@@ -412,10 +488,11 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     inboxStamps.set(place.itemId, stamp);
 
     if (prev?.hadRemote === true || prev?.dirty === true) {
-      sendQuietly(
+      const placeKey = composerDraftPlaceKey(place);
+      enqueueWrite(placeKey, () =>
         transport?.remove({
           workspaceId,
-          placeKey: composerDraftPlaceKey(place),
+          placeKey,
           updatedAt: stamp.updatedAt,
         }),
       );
@@ -461,6 +538,8 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
         cancelAgentPending(agentId, undefined);
         agentStamps.set(agentId, decision.stamp);
         callbacks.onApplyAgent(agentId, undefined, decision.row.text);
+      } else if (decision.kind === CLOUD_DRAFT_DECISION.STALE_REMOVE) {
+        removeStaleCloudRow(decision.row, decision.updatedAt);
       }
     }
 
@@ -482,6 +561,8 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
           cancelAgentPending(agentId, thread);
           setAgentStamp(agentId, thread, decision.stamp);
           callbacks.onApplyAgent(agentId, thread, decision.row.text);
+        } else if (decision.kind === CLOUD_DRAFT_DECISION.STALE_REMOVE) {
+          removeStaleCloudRow(decision.row, decision.updatedAt);
         }
       }
     }
@@ -507,6 +588,8 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
         cancelInboxPending(itemId);
         inboxStamps.set(itemId, decision.stamp);
         callbacks.onApplyInbox(itemId, decision.row);
+      } else if (decision.kind === CLOUD_DRAFT_DECISION.STALE_REMOVE) {
+        removeStaleCloudRow(decision.row, decision.updatedAt);
       }
     }
 
@@ -532,6 +615,8 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   };
 
   const reset = (): void => {
+    generation += 1;
+
     for (const entry of agentPending.values()) entry.cancel();
     agentPending.clear();
 
@@ -547,6 +632,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     agentStamps.clear();
     threadStamps.clear();
     inboxStamps.clear();
+    inFlight.clear();
   };
 
   return {

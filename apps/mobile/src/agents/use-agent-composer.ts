@@ -83,6 +83,7 @@ import { ranTypedCommand, type SkillCommands } from "../use-skill-offer.js";
 import { useWrite } from "../use-write.js";
 import { useChiefAskLaid } from "./chief-ask.js";
 import {
+  clearSentAgentDraft,
   keepDraft,
   keepPictures,
   keptDraft,
@@ -562,6 +563,8 @@ export function useAgentComposer(
     const sent: Sent = { id: randomUUID(), words: text, pictures: held };
     setNote(undefined);
 
+    clearSentAgentDraft(agentId, draftAs);
+
     if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, agentPlace);
 
     const saying = {
@@ -740,7 +743,6 @@ export function useAgentComposer(
     const sent: Sent = { id: randomUUID(), words: text, pictures: held };
     setNote(undefined);
 
-    if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, agentPlace);
     giveBackRewritten(stash);
 
     heldSends.set(sentLineId(sent.id), sent);
@@ -1068,7 +1070,11 @@ export function useAgentComposer(
       if (!own || !holdsOwn) return undefined;
       const held = pictures.take();
       setWords("");
-      noteOwnDraft("");
+      clearSentAgentDraft(agentId, draftAs);
+
+      if (workspaceId !== undefined) {
+        composerDraftSync.clearAgentDraftOnSend(workspaceId, agentPlace);
+      }
 
       return { words, files: held.map((picture) => picture.file) };
     },

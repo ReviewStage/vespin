@@ -4,7 +4,12 @@ import {
   type ComposerDraftRow,
   composerDraftPlaceKey,
 } from "./composer-draft-wire.js";
-import type { InboxFormValue, InboxReplyKind } from "./inbox-wire.js";
+import {
+  INBOX_STATUS,
+  type InboxFormValue,
+  type InboxItem,
+  type InboxReplyKind,
+} from "./inbox-wire.js";
 import { LINK_DESTINATION, type LinkDestination } from "./link-grammar.js";
 import { SENT_PLACE, type SentRow } from "./sent-wire.js";
 import { IRREVERSIBLE_WORDS } from "./words.js";
@@ -211,6 +216,38 @@ function cloudRowToDraft(row: ComposerDraftRow): ListedComposerDraft | undefined
   };
 }
 
+type InboxDraftPlace = Extract<
+  ComposerDraftPlace,
+  { readonly kind: typeof COMPOSER_DRAFT_PLACE.INBOX }
+>;
+
+function draftWithoutLapsedPicks(
+  draft: ListedComposerDraft,
+  item: Pick<InboxItem, "revision" | "status"> | undefined,
+): ListedComposerDraft {
+  if (
+    draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX ||
+    item === undefined ||
+    !draftHasPicks(draft)
+  ) {
+    return draft;
+  }
+
+  const standing = item.status === INBOX_STATUS.OPEN && draft.revision === item.revision;
+
+  if (standing) return draft;
+
+  return {
+    placeKey: draft.placeKey,
+    place: draft.place,
+    text: draft.text,
+    attachmentCount: draft.attachmentCount,
+    choices: [],
+    values: [],
+    updatedAt: draft.updatedAt,
+  };
+}
+
 export function mergeWorkspaceDrafts(input: {
   readonly workspaceId: string;
   readonly cloud: readonly ComposerDraftRow[];
@@ -218,6 +255,9 @@ export function mergeWorkspaceDrafts(input: {
   readonly clearedLocal?: ReadonlyMap<string, number> | undefined;
   readonly agentIds: ReadonlySet<string>;
   readonly inboxOn: boolean;
+  readonly inboxItemOf?:
+    | ((place: InboxDraftPlace) => Pick<InboxItem, "revision" | "status"> | undefined)
+    | undefined;
 }): readonly ListedComposerDraft[] {
   const byKey = new Map<string, ListedComposerDraft>();
 
@@ -242,12 +282,22 @@ export function mergeWorkspaceDrafts(input: {
     }
   }
 
-  const kept = [...byKey.values()].filter(
-    (draft) =>
+  const kept: ListedComposerDraft[] = [];
+
+  for (const raw of byKey.values()) {
+    const draft =
+      input.inboxItemOf !== undefined && raw.place.kind === COMPOSER_DRAFT_PLACE.INBOX
+        ? draftWithoutLapsedPicks(raw, input.inboxItemOf(raw.place))
+        : raw;
+
+    if (
       draftHasContent(draft) &&
       input.agentIds.has(draft.place.agentId) &&
-      (input.inboxOn || draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX),
-  );
+      (input.inboxOn || draft.place.kind !== COMPOSER_DRAFT_PLACE.INBOX)
+    ) {
+      kept.push(draft);
+    }
+  }
 
   return sortComposerDrafts(kept);
 }

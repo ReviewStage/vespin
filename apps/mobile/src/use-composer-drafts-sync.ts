@@ -30,6 +30,7 @@ export function useComposerDraftsSync(signedIn: boolean): void {
   const acts = useHostActs();
   const account = useQuery({ ...appStateQuery, select: selectAccount }).data;
   const accountId = account === undefined ? undefined : signedInAccountId(account);
+  const previousAccountId = useRef<string | undefined>(accountId);
   const wasSignedIn = useRef(signedIn);
 
   useEffect(() => {
@@ -55,13 +56,21 @@ export function useComposerDraftsSync(signedIn: boolean): void {
   }, [signedIn, accountId, acts]);
 
   useEffect(() => {
-    if (wasSignedIn.current && !signedIn) {
+    const signedOut = wasSignedIn.current && !signedIn;
+
+    const switchedAccount =
+      previousAccountId.current !== undefined &&
+      accountId !== undefined &&
+      previousAccountId.current !== accountId;
+
+    if (signedOut || switchedAccount) {
       composerDraftSync.reset();
       clearInboxDraftsOnSignOut();
     }
 
     wasSignedIn.current = signedIn;
-  }, [signedIn]);
+    previousAccountId.current = accountId;
+  }, [signedIn, accountId]);
 
   useLiveFollow(accountId, () => acts[ACT_KIND.COMPOSER_DRAFTS_FOLLOW]());
 
