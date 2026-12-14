@@ -94,6 +94,7 @@ export const TRANSFER_WORDS = {
 } as const;
 
 export const PULL_REQUEST_FOOTER_WORDS = {
+  HEADING: "Pull requests",
   LABEL: "Say where an agent's work started",
   DETAIL:
     "End each pull request an agent opens with one line linking where it was asked, the agent's page, and who asked for it.",

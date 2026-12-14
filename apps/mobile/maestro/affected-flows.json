@@ -208,7 +208,7 @@
         "apps/mobile/src/chosen-workspace.ts",
         "packages/ui-native/src/account-button.tsx"
       ],
-      "flows": ["workspace"]
+      "flows": ["workspace", "settings-workspace-github"]
     },
     {
       "paths": [
