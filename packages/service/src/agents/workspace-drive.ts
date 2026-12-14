@@ -43,7 +43,6 @@ const WORKSPACE_SEED = {
 } as const;
 
 export const DRIVE_BROKEN = {
-  REPOSITORY_FAILED: "repository_failed",
   BUILD_FAILED: "fill_failed",
 } as const;
 

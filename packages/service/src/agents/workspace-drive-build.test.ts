@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import {
   workspaceDriveFailures,
@@ -352,19 +352,48 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nfailed\nfatal: early EOF\n`], "done"),
         ]);
 
-        const builder = yield* builderOpened(workspaceId, services);
-        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        const { reported, recorder } = brokenReports();
+        const logged: { readonly level: string; readonly words: string }[] = [];
+
+        const logger = Logger.layer([
+          Logger.make((options) => {
+            logged.push({
+              level: options.logLevel,
+              words: [options.message].flat().map(String).join(" "),
+            });
+          }),
+        ]);
+
+        const observed = Layer.mergeAll(services, logger);
+        const builder = yield* builderOpened(workspaceId, observed);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(observed));
         assert.ok(round !== null);
         assert.deepEqual(round.copies.map((copy) => copy.folder).sort(), [MONOLITH, RELAY]);
 
-        const first = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
-        const second = yield* driveRoundPolled(builder, first).pipe(Effect.provide(services));
+        const first = yield* driveRoundPolled(builder, round).pipe(
+          Effect.provide(observed),
+          Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+        );
+
+        const second = yield* driveRoundPolled(builder, first).pipe(
+          Effect.provide(observed),
+          Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+        );
 
         assert.deepEqual([first.done, second.done], [false, true]);
         assert.deepEqual(yield* workspaceDriveRepositories(workspaceId, PRODUCTION_HOME), []);
         assert.deepEqual(yield* workspaceDriveFailures(workspaceId, PRODUCTION_HOME, EPOCH), [
           { repository: MONOLITH, failure: "fatal: early EOF" },
         ]);
+        expect(reported).toEqual([]);
+        expect(
+          logged.some(
+            (each) =>
+              each.level === "Warn" &&
+              each.words.includes(MONOLITH) &&
+              each.words.includes("fatal: early EOF"),
+          ),
+        ).toBe(true);
 
         yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
           builder,
