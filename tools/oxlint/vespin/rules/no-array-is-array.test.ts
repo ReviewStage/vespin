@@ -41,6 +41,22 @@ tester.run("no-array-is-array", noArrayIsArrayRule, {
       filename: TS_FILE,
     },
     {
+      code: 'const ok = Array.isArray(value);\nimport { Array } from "effect";',
+      filename: TS_FILE,
+    },
+    {
+      code: 'import { Array } from "effect";\nconst { isArray } = Array;\nconst ok = isArray(value);',
+      filename: TS_FILE,
+    },
+    {
+      code: "function check(Array: { isArray(value: unknown): boolean }) { return Array.isArray(1); }",
+      filename: TS_FILE,
+    },
+    {
+      code: "function check(window: { Array: { isArray(value: unknown): boolean } }) { return window.Array.isArray(1); }",
+      filename: TS_FILE,
+    },
+    {
       code: "const ok = Array.isArray(value);",
       filename: MJS_FILE,
     },
@@ -73,6 +89,21 @@ tester.run("no-array-is-array", noArrayIsArrayRule, {
     },
     {
       code: "const ok = window.Array.isArray(value);",
+      filename: TS_FILE,
+      errors: [{ messageId: "arrayIsArray" }],
+    },
+    {
+      code: "const { isArray } = Array;",
+      filename: TS_FILE,
+      errors: [{ messageId: "arrayIsArray" }],
+    },
+    {
+      code: "const { isArray: check } = globalThis.Array;",
+      filename: TS_FILE,
+      errors: [{ messageId: "arrayIsArray" }],
+    },
+    {
+      code: "let isArray;\n({ isArray } = Array);",
       filename: TS_FILE,
       errors: [{ messageId: "arrayIsArray" }],
     },

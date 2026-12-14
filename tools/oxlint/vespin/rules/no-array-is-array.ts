@@ -5,39 +5,72 @@ import { repositoryPathOf, TYPESCRIPT_SOURCE } from "../shared/repository-path.t
 
 const GLOBAL_HOSTS: ReadonlySet<string> = new Set(["globalThis", "window", "self"]);
 
+interface ScopeLike {
+  readonly references: readonly {
+    readonly identifier: ESTree.Node;
+    readonly resolved: { readonly defs: readonly unknown[] } | null;
+  }[];
+}
+
 function isPropertyNamed(node: ESTree.MemberExpression, name: string): boolean {
   if (!node.computed) return node.property.type === "Identifier" && node.property.name === name;
 
   return node.property.type === "Literal" && node.property.value === name;
 }
 
-function isGlobalArrayMember(node: ESTree.Expression): boolean {
-  if (node.type !== "MemberExpression") return false;
-  if (!isPropertyNamed(node, "Array")) return false;
+type ObjectDestructure = ESTree.ObjectPattern | ESTree.ObjectAssignmentTarget;
+type ObjectDestructureProperty = ESTree.BindingProperty | ESTree.AssignmentTargetProperty;
 
-  return node.object.type === "Identifier" && GLOBAL_HOSTS.has(node.object.name);
-}
-
-function importsEffectArray(node: ESTree.ImportDeclaration): boolean {
-  const source = node.source.value;
-  if (source === "effect") {
-    return node.specifiers.some(
-      (specifier) =>
-        specifier.type === "ImportSpecifier" &&
-        specifier.imported.type === "Identifier" &&
-        specifier.imported.name === "Array" &&
-        specifier.local.name === "Array",
-    );
+function isKeyNamed(property: ObjectDestructureProperty, name: string): boolean {
+  if (!property.computed) {
+    return property.key.type === "Identifier" && property.key.name === name;
   }
 
-  if (source === "effect/Array") {
-    return node.specifiers.some(
-      (specifier) =>
-        specifier.type === "ImportNamespaceSpecifier" && specifier.local.name === "Array",
+  return property.key.type === "Literal" && property.key.value === name;
+}
+
+function isUnboundGlobal(scopes: readonly ScopeLike[], identifier: ESTree.Node): boolean {
+  for (const scope of scopes) {
+    const reference = scope.references.find(
+      (candidate) =>
+        candidate.identifier.start === identifier.start &&
+        candidate.identifier.end === identifier.end,
     );
+    if (reference !== undefined) {
+      return reference.resolved === null || reference.resolved.defs.length === 0;
+    }
+  }
+
+  return true;
+}
+
+function isGlobalArrayExpression(node: ESTree.Node, scopes: readonly ScopeLike[]): boolean {
+  if (node.type === "ParenthesizedExpression") {
+    return isGlobalArrayExpression(node.expression, scopes);
+  }
+
+  if (node.type === "Identifier" && node.name === "Array") {
+    return isUnboundGlobal(scopes, node);
+  }
+
+  if (
+    node.type === "MemberExpression" &&
+    isPropertyNamed(node, "Array") &&
+    node.object.type === "Identifier" &&
+    GLOBAL_HOSTS.has(node.object.name)
+  ) {
+    return isUnboundGlobal(scopes, node.object);
   }
 
   return false;
+}
+
+function destructuredIsArray(pattern: ObjectDestructure): ObjectDestructureProperty | undefined {
+  for (const property of pattern.properties) {
+    if (property.type === "Property" && isKeyNamed(property, "isArray")) return property;
+  }
+
+  return undefined;
 }
 
 export const noArrayIsArrayRule = defineRule({
@@ -53,30 +86,31 @@ export const noArrayIsArrayRule = defineRule({
     },
   },
   createOnce(context) {
-    let effectArrayBound = false;
-
     return {
       before() {
-        effectArrayBound = false;
-
         return TYPESCRIPT_SOURCE.test(repositoryPathOf(context.filename));
-      },
-      ImportDeclaration(node) {
-        if (importsEffectArray(node)) effectArrayBound = true;
       },
       MemberExpression(node) {
         if (!isPropertyNamed(node, "isArray")) return;
-        if (isGlobalArrayMember(node.object)) {
+        const scopes = context.sourceCode.scopeManager.scopes;
+        if (isGlobalArrayExpression(node.object, scopes)) {
           context.report({ node, messageId: "arrayIsArray" });
-
-          return;
         }
-        if (
-          !effectArrayBound &&
-          node.object.type === "Identifier" &&
-          node.object.name === "Array"
-        ) {
-          context.report({ node, messageId: "arrayIsArray" });
+      },
+      VariableDeclarator(node) {
+        if (node.id.type !== "ObjectPattern" || node.init === null) return;
+        const property = destructuredIsArray(node.id);
+        if (property === undefined) return;
+        if (isGlobalArrayExpression(node.init, context.sourceCode.scopeManager.scopes)) {
+          context.report({ node: property, messageId: "arrayIsArray" });
+        }
+      },
+      AssignmentExpression(node) {
+        if (node.left.type !== "ObjectPattern") return;
+        const property = destructuredIsArray(node.left);
+        if (property === undefined) return;
+        if (isGlobalArrayExpression(node.right, context.sourceCode.scopeManager.scopes)) {
+          context.report({ node: property, messageId: "arrayIsArray" });
         }
       },
     };

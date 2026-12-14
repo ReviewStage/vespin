@@ -1154,6 +1154,10 @@ function recordOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefine
   return isKeyed(value.rows) ? value.rows : undefined;
 }
 
+function isRowList(value: HeldValue): value is readonly Keyed[] {
+  return Arr.isArray(value);
+}
+
 function rowsOf(entry: HostReadSliceEntry, value: HeldValue): readonly Keyed[] | undefined {
   if (!isKeyed(value)) return undefined;
 
@@ -1164,9 +1168,7 @@ function rowsOf(entry: HostReadSliceEntry, value: HeldValue): readonly Keyed[] |
         : value.rows
       : recordOf(entry, value)?.[entry.rowsAt];
 
-  return Arr.isArray(rows) && rows.every((row): row is Keyed => Predicate.isObjectOrArray(row))
-    ? rows
-    : undefined;
+  return isRowList(rows) ? rows : undefined;
 }
 
 function besideOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefined {
