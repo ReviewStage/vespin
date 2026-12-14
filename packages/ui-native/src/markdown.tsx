@@ -1483,6 +1483,7 @@ export function Picture({
         ) : (
           <HeldMenu acts={acts} width={boxWidth}>
             <Press
+              {...HOLD_UNDER_MENU}
               onPress={show}
               disabled={source == null}
               accessibilityRole="imagebutton"

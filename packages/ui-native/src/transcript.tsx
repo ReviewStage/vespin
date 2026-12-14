@@ -100,12 +100,12 @@ import {
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
-import { AgentTile, IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
+import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
-  FaceHost,
+  AgentFace,
   MESSAGE_SEAT,
   type MessageFaces,
   MessageRow,
@@ -2320,11 +2320,7 @@ function SaidFace({
 
   const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
 
-  return (
-    <FaceHost size={size}>
-      <AgentTile harness={agent.harness} face={face} size={size} />
-    </FaceHost>
-  );
+  return <AgentFace harness={agent.harness} face={face} size={size} />;
 }
 
 function RowBody({
