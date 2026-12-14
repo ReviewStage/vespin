@@ -117,6 +117,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   later,
   several,
   place,
+  placeKey,
 }: {
   listed: InboxListed<InboxAnyHolder>;
   chosen: boolean;
@@ -137,6 +138,7 @@ export const InboxItemRow = memo(function InboxItemRow({
   later?: InboxLaterDoors | undefined;
   several?: InboxChosen | undefined;
   place?: VirtualRowPlace | undefined;
+  placeKey?: string | undefined;
 }): React.JSX.Element {
   const { holder, item } = listed;
   const unread = isUnread(item);
@@ -228,6 +230,7 @@ export const InboxItemRow = memo(function InboxItemRow({
         }
         more={!coarse}
         place={place}
+        placeKey={placeKey}
       />
     </RowHintOptions>
   );

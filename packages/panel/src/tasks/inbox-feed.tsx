@@ -370,7 +370,7 @@ const FEED_SKELETON_CARDS = [
 const SKELETON_NAME = "112px";
 const SKELETON_TIME = "40px";
 
-interface FeedActs {
+export interface FeedActs {
   readonly marks: InboxReadMarks;
   readonly markAgent: (input: {
     readonly agentId: string;

@@ -14,7 +14,15 @@ export interface SideSplitBounds {
   readonly DEFAULT_MAX?: number;
 }
 
+export const SIDE_SPLIT_AT = {
+  START: "start",
+  END: "end",
+} as const;
+
+export type SideSplitAt = (typeof SIDE_SPLIT_AT)[keyof typeof SIDE_SPLIT_AT];
+
 export interface SideSplitOptions {
+  at?: SideSplitAt | undefined;
   open: boolean;
   expanded?: boolean;
   width: number | undefined;
@@ -28,6 +36,7 @@ const PANE = "ui-side-split-pane";
 
 export interface SideSplitHandle {
   readonly ref: (element: HTMLElement | null) => (() => void) | undefined;
+  readonly at: SideSplitAt;
   readonly open: boolean;
   readonly alone: boolean;
   readonly crowded: boolean;
@@ -59,7 +68,16 @@ export function sideSplitDrawn(options: {
 }
 
 export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
-  const { open, expanded = false, width, bounds, mainMin, label, onResize } = options;
+  const {
+    at = SIDE_SPLIT_AT.END,
+    open,
+    expanded = false,
+    width,
+    bounds,
+    mainMin,
+    label,
+    onResize,
+  } = options;
   const [room, setRoom] = useState(0);
   const [held, setHeld] = useState(false);
 
@@ -86,7 +104,7 @@ export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
   const drawn = sideSplitDrawn({ room, width, bounds, mainMin });
 
   const edge = useResizeEdge({
-    side: RESIZE_EDGE_SIDE.LEFT,
+    side: at === SIDE_SPLIT_AT.START ? RESIZE_EDGE_SIDE.RIGHT : RESIZE_EDGE_SIDE.LEFT,
     width: width ?? drawn,
     bounds,
     reserve: () => mainMin,
@@ -98,7 +116,7 @@ export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
   const crowded = open && room > 0 && room < mainMin + bounds.MIN;
   const alone = crowded || (open && expanded);
 
-  return { ref, open, alone, crowded, sideHeld: alone || (open && held), drawn, edge };
+  return { ref, at, open, alone, crowded, sideHeld: alone || (open && held), drawn, edge };
 }
 
 export function SideSplit({
@@ -123,8 +141,9 @@ export function SideSplit({
       </div>
       {split.open ? (
         <div
-          className="ui-side-split-pane relative flex min-h-0 min-w-0 flex-col border-border data-[alone]:flex-1 not-data-[alone]:flex-none not-data-[alone]:border-l"
+          className="ui-side-split-pane relative flex min-h-0 min-w-0 flex-col border-border data-[alone]:flex-1 not-data-[alone]:flex-none data-[at=end]:not-data-[alone]:border-l data-[at=start]:order-first data-[at=start]:not-data-[alone]:border-r"
           data-alone={alone ? "" : undefined}
+          data-at={split.at}
           style={alone ? undefined : { width: split.drawn }}
         >
           {alone ? null : <ResizeEdge edge={split.edge} />}

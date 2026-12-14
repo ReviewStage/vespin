@@ -3,6 +3,7 @@ import { Predicate } from "effect";
 import {
   type CSSProperties,
   createContext,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEventHandler,
@@ -258,6 +259,21 @@ export interface ListRun {
   readonly row: (index: number, place: VirtualRowPlace) => ReactNode;
 }
 
+const PLACE_KEY_SELECTOR = "[data-place-key]";
+
+function stepPlaceKey(event: FocusEvent<HTMLElement>): string | undefined {
+  const { target, relatedTarget, currentTarget } = event;
+
+  if (!(relatedTarget instanceof Element) || !currentTarget.contains(relatedTarget))
+    return undefined;
+  const row = target instanceof Element ? target.closest<HTMLElement>(PLACE_KEY_SELECTOR) : null;
+
+  if (row === null || !currentTarget.contains(row)) return undefined;
+  const from = relatedTarget.closest<HTMLElement>(PLACE_KEY_SELECTOR);
+
+  return from === row ? undefined : row.dataset["placeKey"];
+}
+
 export function List({
   id,
   label,
@@ -268,6 +284,7 @@ export function List({
   joinsWalk = false,
   selection,
   onPointerDown,
+  onStepTo,
   run,
   children,
 }: {
@@ -280,6 +297,7 @@ export function List({
   joinsWalk?: boolean;
   selection?: ListSelection | undefined;
   onPointerDown?: PointerEventHandler<HTMLElement> | undefined;
+  onStepTo?: ((placeKey: string) => void) | undefined;
   run?: ListRun | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
@@ -301,6 +319,15 @@ export function List({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!chooser.onKeyDown(event) && !joinsWalk) roving.onKeyDown(event);
+  };
+
+  const onFocus = (event: FocusEvent<HTMLElement>) => {
+    if (!joinsWalk) roving.onFocus(event);
+
+    if (onStepTo === undefined) return;
+    const key = stepPlaceKey(event);
+
+    if (key !== undefined) onStepTo(key);
   };
 
   const contexts = (rows: ReactNode) => (
@@ -331,6 +358,7 @@ export function List({
             ...(!joinsWalk && roving),
             id,
             onKeyDown,
+            onFocus,
             ...selectionRoot(),
             "data-variant": variant,
             "data-density": density,
@@ -349,6 +377,7 @@ export function List({
     <ul
       {...(joinsWalk ? {} : roving)}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
       id={id}
       className={LIST_CLASS}
       {...selectionRoot()}
