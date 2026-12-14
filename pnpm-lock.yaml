@@ -372,8 +372,8 @@ importers:
         specifier: 1.95.0
         version: 1.95.0
       '@withturnstile/select':
-        specifier: 0.1.13
-        version: 0.1.13(vitest@5.1.2)
+        specifier: 0.1.15
+        version: 0.1.15(vitest@5.1.2)
       effect:
         specifier: 'catalog:'
         version: 4.0.4
@@ -6924,8 +6924,8 @@ packages:
   '@vscode/tree-sitter-wasm@0.3.1':
     resolution: {integrity: sha512-RJFoomET6FajjG511fmQxeBQfU6M24a0aFZPqpid+ttIxanWf1VGytBG0UmsGjt07qmIPJS8U31D+aecuCucsQ==}
 
-  '@withturnstile/select@0.1.13':
-    resolution: {integrity: sha512-6aiBx/ItNjQL/RihgJd0UtTqPQ5j2irzxis6yGrJ7+lYLQwy2WPJjKmWw/Cuz8bgw22F2SVw+zJlf2qWsVFzvQ==}
+  '@withturnstile/select@0.1.15':
+    resolution: {integrity: sha512-+vIfCtZoXxxWk0Xq79eQGqp0/hxnwJknslu8rW8kPk5bO0rSmeFlRzMwy5SbyTAJvHWvdmX36ODivwjFIfPG7Q==}
     engines: {node: '>=18.17'}
     hasBin: true
     peerDependencies:
@@ -16785,7 +16785,7 @@ snapshots:
 
   '@vscode/tree-sitter-wasm@0.3.1': {}
 
-  '@withturnstile/select@0.1.13(vitest@5.1.2)':
+  '@withturnstile/select@0.1.15(vitest@5.1.2)':
     dependencies:
       picomatch: 4.0.7
       typescript: 5.9.3
