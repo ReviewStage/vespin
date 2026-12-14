@@ -28,6 +28,7 @@ export function StackSubtitle({
   readonly face?: BarFace | undefined;
 }) {
   const titleMark = face === undefined ? undefined : agentTitleMark(face);
+
   const mark =
     face === undefined || titleMark === undefined ? undefined : { ...titleMark, title: face.title };
 
