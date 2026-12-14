@@ -1,17 +1,42 @@
 import { Equal } from "effect";
 import type { AgentAttachment } from "./agent-wire.js";
-import type { ComposerDraftPutParams, ComposerDraftRemoveParams } from "./composer-draft-view.js";
+import type {
+  ComposerDraftFileParams,
+  ComposerDraftPutParams,
+  ComposerDraftRemoveParams,
+} from "./composer-draft-view.js";
 import {
   COMPOSER_DRAFT_BOUNDS,
   COMPOSER_DRAFT_PLACE,
+  type ComposerDraftFile,
+  type ComposerDraftFilePut,
   type ComposerDraftPlace,
   type ComposerDraftRow,
   composerDraftPlaceKey,
+  isKeptDraftFile,
 } from "./composer-draft-wire.js";
 import { fileMarker, writtenMarkers } from "./file-marker.js";
 import { EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft.js";
 
 export const COMPOSER_DRAFT_DEBOUNCE_MS = 1_500;
+
+export const COMPOSER_DRAFT_PUT_REFUSAL = {
+  FILES_GONE: "files-gone",
+} as const;
+
+export type ComposerDraftPutRefusal =
+  (typeof COMPOSER_DRAFT_PUT_REFUSAL)[keyof typeof COMPOSER_DRAFT_PUT_REFUSAL];
+
+export interface ComposerDraftPutAnswer {
+  readonly files: readonly ComposerDraftFile[];
+  readonly updatedAt: number;
+}
+
+export type ComposerDraftPutOutcome = ComposerDraftPutAnswer | ComposerDraftPutRefusal | undefined;
+
+function isPutAnswer(outcome: ComposerDraftPutOutcome): outcome is ComposerDraftPutAnswer {
+  return outcome !== undefined && outcome !== COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE;
+}
 
 const CLOUD_DRAFT_DECISION = {
   IGNORE: "ignore",
@@ -26,6 +51,15 @@ interface DraftSyncStamp {
   readonly hadRemote: boolean;
   readonly cleared?: boolean | undefined;
 }
+
+interface CloudFiles {
+  readonly listed: readonly string[];
+  readonly missing: ReadonlySet<string>;
+  readonly boundAt: number;
+  readonly held: ReadonlyMap<string, AgentAttachment>;
+}
+
+const NO_CLOUD_FILES: CloudFiles = { listed: [], missing: new Set(), boundAt: 0, held: new Map() };
 
 type CloudDraftDecision =
   | { readonly kind: typeof CLOUD_DRAFT_DECISION.IGNORE }
@@ -44,11 +78,15 @@ type CloudDraftDecision =
       readonly updatedAt: number;
     };
 
-function inboxDraftHasCloudContent(
-  draft: Pick<InboxDraft, "note" | "choices" | "values" | "steps" | "press">,
-): boolean {
+type InboxCloudContent = Pick<
+  InboxDraft,
+  "note" | "choices" | "values" | "steps" | "press" | "attachments"
+>;
+
+function inboxDraftHasCloudContent(draft: InboxCloudContent): boolean {
   return (
     draft.note !== "" ||
+    draft.attachments.length > 0 ||
     draft.choices.length > 0 ||
     draft.values.length > 0 ||
     (draft.steps ?? []).length > 0 ||
@@ -56,12 +94,11 @@ function inboxDraftHasCloudContent(
   );
 }
 
-export function sameInboxCloudContent(
-  one: Pick<InboxDraft, "note" | "choices" | "values" | "steps" | "press">,
-  other: Pick<InboxDraft, "note" | "choices" | "values" | "steps" | "press">,
-): boolean {
+export function sameInboxCloudContent(one: InboxCloudContent, other: InboxCloudContent): boolean {
   return (
     one.note === other.note &&
+    one.attachments.length === other.attachments.length &&
+    one.attachments.every((file, at) => file === other.attachments[at]) &&
     Equal.equals(one.choices, other.choices) &&
     Equal.equals(one.values, other.values) &&
     Equal.equals(one.steps ?? [], other.steps ?? []) &&
@@ -151,6 +188,15 @@ function agentDraftToPutParams(
   };
 }
 
+function agentPlaceKey(agentId: string, thread: string | undefined): string {
+  return composerDraftPlaceKey({
+    kind: COMPOSER_DRAFT_PLACE.AGENT,
+    taskId: null,
+    agentId,
+    ...(thread === undefined ? undefined : { thread }),
+  });
+}
+
 function nextLocalStamp(stamp: DraftSyncStamp | undefined, now: number): DraftSyncStamp {
   const updatedAt = stamp === undefined ? now : Math.max(now, stamp.updatedAt + 1);
 
@@ -217,14 +263,26 @@ export type InboxDraftPlace = Extract<
 >;
 
 interface ComposerDraftTransport {
-  readonly put: (params: ComposerDraftPutParams) => Promise<void>;
+  readonly put: (params: ComposerDraftPutParams) => Promise<ComposerDraftPutOutcome>;
   readonly remove: (params: ComposerDraftRemoveParams) => Promise<void>;
+  readonly file?:
+    | ((params: ComposerDraftFileParams) => Promise<AgentAttachment | undefined>)
+    | undefined;
 }
 
 export interface ComposerDraftSyncCallbacks {
-  readonly onApplyAgent: (agentId: string, thread: string | undefined, text: string) => void;
+  readonly onApplyAgent: (
+    agentId: string,
+    thread: string | undefined,
+    text: string,
+    files: readonly AgentAttachment[],
+  ) => void;
   readonly onClearAgent: (agentId: string, thread: string | undefined) => void;
-  readonly onApplyInbox: (itemId: string, row: ComposerDraftRow) => void;
+  readonly onApplyInbox: (
+    itemId: string,
+    row: ComposerDraftRow,
+    files: readonly AgentAttachment[],
+  ) => void;
   readonly onClearInbox: (itemId: string) => void;
   readonly now?: (() => number) | undefined;
   readonly debounceMs?: number | undefined;
@@ -233,7 +291,12 @@ export interface ComposerDraftSyncCallbacks {
 
 export interface ComposerDraftSync {
   readonly setTransport: (transport: ComposerDraftTransport | undefined) => void;
-  readonly noteAgentDraft: (workspaceId: string, place: AgentDraftPlace, text: string) => void;
+  readonly noteAgentDraft: (
+    workspaceId: string,
+    place: AgentDraftPlace,
+    text: string,
+    files?: readonly AgentAttachment[],
+  ) => void;
   readonly clearAgentDraftOnSend: (workspaceId: string, place: AgentDraftPlace) => void;
   readonly flushAgentDraft: (agentId: string, thread: string | undefined) => void;
   readonly noteInboxDraft: (
@@ -276,6 +339,168 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
   const threadPending = new Map<string, Map<string, PendingFlush>>();
   const inboxPending = new Map<string, PendingFlush>();
   const inFlight = new Map<string, Promise<void>>();
+
+  const fileIds = new WeakMap<AgentAttachment, string>();
+  const cloudFiles = new Map<string, CloudFiles>();
+
+  const cloudFilesAt = (placeKey: string): CloudFiles => cloudFiles.get(placeKey) ?? NO_CLOUD_FILES;
+
+  const filesToPut = (
+    placeKey: string,
+    files: readonly AgentAttachment[],
+  ): readonly ComposerDraftFilePut[] => {
+    const held = files.map((file): ComposerDraftFilePut => {
+      const id = fileIds.get(file);
+
+      return id === undefined ? file : { id };
+    });
+
+    const named = new Set(files.flatMap((file) => [fileIds.get(file)]));
+    const missing = [...cloudFilesAt(placeKey).missing].filter((id) => !named.has(id));
+
+    return [...held, ...missing.map((id) => ({ id }))];
+  };
+
+  const noteFiles = (
+    placeKey: string,
+    sent: readonly ComposerDraftFilePut[],
+    answer: ComposerDraftPutAnswer,
+    updatedAt: number,
+  ): void => {
+    const was = cloudFilesAt(placeKey);
+
+    if (answer.updatedAt !== updatedAt || updatedAt < was.boundAt) return;
+
+    if (sent.length === answer.files.length) {
+      for (const [at, file] of sent.entries()) {
+        const id = answer.files[at]?.id;
+
+        if (id !== undefined && !isKeptDraftFile(file)) fileIds.set(file, id);
+      }
+    }
+
+    const listed = answer.files.map((file) => file.id);
+    const kept = new Set(listed);
+
+    const bound = new Map(
+      sent.flatMap((file) => {
+        if (isKeptDraftFile(file)) return [];
+        const id = fileIds.get(file);
+
+        return id === undefined ? [] : [[id, file] as const];
+      }),
+    );
+
+    cloudFiles.set(placeKey, {
+      listed,
+      missing: new Set([...was.missing].filter((id) => kept.has(id))),
+      boundAt: updatedAt,
+      held: new Map(
+        listed.flatMap((id) => {
+          const file = bound.get(id) ?? was.held.get(id);
+
+          return file === undefined ? [] : [[id, file] as const];
+        }),
+      ),
+    });
+  };
+
+  const forgetFiles = (placeKey: string, files: readonly AgentAttachment[]): void => {
+    for (const file of files) fileIds.delete(file);
+    cloudFiles.delete(placeKey);
+  };
+
+  const putDraft = (
+    params: ComposerDraftPutParams,
+    files: readonly AgentAttachment[],
+  ): Promise<void> | undefined => {
+    const current = transport;
+
+    if (current === undefined) return undefined;
+    const sent = filesToPut(params.placeKey, files);
+
+    return current.put({ ...params, files: sent }).then((outcome) => {
+      if (outcome === COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE) {
+        forgetFiles(params.placeKey, files);
+
+        return current.put({ ...params, files }).then((again) => {
+          if (isPutAnswer(again)) noteFiles(params.placeKey, files, again, params.updatedAt);
+        });
+      }
+
+      if (isPutAnswer(outcome)) noteFiles(params.placeKey, sent, outcome, params.updatedAt);
+
+      return undefined;
+    });
+  };
+
+  const heldFiles = (placeKey: string): ReadonlyMap<string, AgentAttachment> =>
+    cloudFilesAt(placeKey).held;
+
+  const laidFiles = (row: ComposerDraftRow): readonly AgentAttachment[] => {
+    const listed = (row.files ?? []).map((file) => file.id);
+    const held = heldFiles(row.placeKey);
+
+    cloudFiles.set(row.placeKey, {
+      listed,
+      missing: new Set(listed.filter((id) => !held.has(id))),
+      boundAt: row.updatedAt,
+      held,
+    });
+
+    return listed.flatMap((id) => {
+      const file = held.get(id);
+
+      return file === undefined ? [] : [file];
+    });
+  };
+
+  const fetchMissingFiles = (
+    row: ComposerDraftRow,
+    stampOf: () => DraftSyncStamp | undefined,
+    apply: (files: readonly AgentAttachment[]) => void,
+  ): void => {
+    const missing = [...cloudFilesAt(row.placeKey).missing];
+    const read = transport?.file;
+
+    if (missing.length === 0 || read === undefined) return;
+    const gen = generation;
+
+    void Promise.all(
+      missing.map((fileId) =>
+        read({ workspaceId: row.workspaceId, fileId }).catch(() => undefined),
+      ),
+    ).then((fetched) => {
+      if (gen !== generation) return;
+      const stamp = stampOf();
+
+      if (stamp === undefined || stamp.dirty || stamp.updatedAt !== row.updatedAt) return;
+      const files = cloudFilesAt(row.placeKey);
+      const held = new Map(files.held);
+
+      for (const [at, id] of missing.entries()) {
+        const bytes = fetched[at];
+
+        if (bytes === undefined || !files.missing.has(id)) continue;
+        held.set(id, bytes);
+        fileIds.set(bytes, id);
+      }
+
+      cloudFiles.set(row.placeKey, {
+        ...files,
+        missing: new Set([...files.missing].filter((id) => !held.has(id))),
+        held,
+      });
+
+      apply(
+        files.listed.flatMap((id) => {
+          const bytes = held.get(id);
+
+          return bytes === undefined ? [] : [bytes];
+        }),
+      );
+    });
+  };
 
   const enqueueWrite = (placeKey: string, run: () => Promise<void> | undefined): void => {
     const gen = generation;
@@ -383,23 +608,28 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     inboxPending.delete(itemId);
   };
 
-  const noteAgentDraft = (workspaceId: string, place: AgentDraftPlace, text: string): void => {
+  const noteAgentDraft = (
+    workspaceId: string,
+    place: AgentDraftPlace,
+    text: string,
+    files: readonly AgentAttachment[] = [],
+  ): void => {
     const prev = agentStampOf(place.agentId, place.thread);
+    const hasContent = text !== "" || files.length > 0;
 
-    if (text === "" && prev?.hadRemote !== true && prev?.dirty !== true) return;
+    if (!hasContent && prev?.hadRemote !== true && prev?.dirty !== true) return;
     const stamp = nextLocalStamp(prev, now());
     setAgentStamp(place.agentId, place.thread, stamp);
     cancelAgentPending(place.agentId, place.thread);
 
     const flush = (): void => {
       cancelAgentPending(place.agentId, place.thread);
-      const hasContent = text !== "";
       const placeKey = composerDraftPlaceKey(place);
       setAgentStamp(place.agentId, place.thread, flushedLocalStamp(stamp, hasContent));
 
       if (hasContent) {
         enqueueWrite(placeKey, () =>
-          transport?.put(agentDraftToPutParams(workspaceId, place, text, stamp.updatedAt)),
+          putDraft(agentDraftToPutParams(workspaceId, place, text, stamp.updatedAt), files),
         );
       } else {
         enqueueWrite(placeKey, () =>
@@ -462,8 +692,9 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
 
       if (hasContent) {
         enqueueWrite(placeKey, () =>
-          transport?.put(
+          putDraft(
             inboxDraftToPutParams(workspaceId, place, draft, stamp.updatedAt, revision),
+            draft.attachments,
           ),
         );
       } else {
@@ -537,7 +768,12 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
       if (decision.kind === CLOUD_DRAFT_DECISION.APPLY) {
         cancelAgentPending(agentId, undefined);
         agentStamps.set(agentId, decision.stamp);
-        callbacks.onApplyAgent(agentId, undefined, decision.row.text);
+        callbacks.onApplyAgent(agentId, undefined, decision.row.text, laidFiles(decision.row));
+        fetchMissingFiles(
+          decision.row,
+          () => agentStamps.get(agentId),
+          (files) => callbacks.onApplyAgent(agentId, undefined, decision.row.text, files),
+        );
       } else if (decision.kind === CLOUD_DRAFT_DECISION.STALE_REMOVE) {
         removeStaleCloudRow(decision.row, decision.updatedAt);
       }
@@ -549,6 +785,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
 
       if (decision.kind === CLOUD_DRAFT_DECISION.CLEAR) {
         agentStamps.set(agentId, decision.stamp);
+        cloudFiles.delete(agentPlaceKey(agentId, undefined));
         callbacks.onClearAgent(agentId, undefined);
       }
     }
@@ -560,7 +797,12 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
         if (decision.kind === CLOUD_DRAFT_DECISION.APPLY) {
           cancelAgentPending(agentId, thread);
           setAgentStamp(agentId, thread, decision.stamp);
-          callbacks.onApplyAgent(agentId, thread, decision.row.text);
+          callbacks.onApplyAgent(agentId, thread, decision.row.text, laidFiles(decision.row));
+          fetchMissingFiles(
+            decision.row,
+            () => threadStamps.get(agentId)?.get(thread),
+            (files) => callbacks.onApplyAgent(agentId, thread, decision.row.text, files),
+          );
         } else if (decision.kind === CLOUD_DRAFT_DECISION.STALE_REMOVE) {
           removeStaleCloudRow(decision.row, decision.updatedAt);
         }
@@ -576,6 +818,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
 
         if (decision.kind === CLOUD_DRAFT_DECISION.CLEAR) {
           setAgentStamp(agentId, thread, decision.stamp);
+          cloudFiles.delete(agentPlaceKey(agentId, thread));
           callbacks.onClearAgent(agentId, thread);
         }
       }
@@ -587,7 +830,12 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
       if (decision.kind === CLOUD_DRAFT_DECISION.APPLY) {
         cancelInboxPending(itemId);
         inboxStamps.set(itemId, decision.stamp);
-        callbacks.onApplyInbox(itemId, decision.row);
+        callbacks.onApplyInbox(itemId, decision.row, laidFiles(decision.row));
+        fetchMissingFiles(
+          decision.row,
+          () => inboxStamps.get(itemId),
+          (files) => callbacks.onApplyInbox(itemId, decision.row, files),
+        );
       } else if (decision.kind === CLOUD_DRAFT_DECISION.STALE_REMOVE) {
         removeStaleCloudRow(decision.row, decision.updatedAt);
       }
@@ -599,6 +847,14 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
 
       if (decision.kind === CLOUD_DRAFT_DECISION.CLEAR) {
         inboxStamps.set(itemId, decision.stamp);
+        cloudFiles.delete(
+          composerDraftPlaceKey({
+            kind: COMPOSER_DRAFT_PLACE.INBOX,
+            taskId: null,
+            agentId: "",
+            itemId,
+          }),
+        );
         callbacks.onClearInbox(itemId);
       }
     }
@@ -633,6 +889,7 @@ export function createComposerDraftSync(callbacks: ComposerDraftSyncCallbacks): 
     threadStamps.clear();
     inboxStamps.clear();
     inFlight.clear();
+    cloudFiles.clear();
   };
 
   return {

@@ -1,3 +1,4 @@
+import type { AgentAttachment } from "@repo/features/agent-wire";
 import {
   type ComposerDraftSyncCallbacks,
   createComposerDraftSync,
@@ -21,10 +22,15 @@ export function setComposerDraftRemoteHandlers(next: RemoteHandlers): void {
 }
 
 export const composerDraftSync = createComposerDraftSync({
-  onApplyAgent: (agentId: string, thread: string | undefined, text: string) =>
-    handlers.onApplyAgent(agentId, thread, text),
+  onApplyAgent: (
+    agentId: string,
+    thread: string | undefined,
+    text: string,
+    files: readonly AgentAttachment[],
+  ) => handlers.onApplyAgent(agentId, thread, text, files),
   onClearAgent: (agentId: string, thread: string | undefined) =>
     handlers.onClearAgent(agentId, thread),
-  onApplyInbox: (itemId: string, row: ComposerDraftRow) => handlers.onApplyInbox(itemId, row),
+  onApplyInbox: (itemId: string, row: ComposerDraftRow, files: readonly AgentAttachment[]) =>
+    handlers.onApplyInbox(itemId, row, files),
   onClearInbox: (itemId: string) => handlers.onClearInbox(itemId),
 });

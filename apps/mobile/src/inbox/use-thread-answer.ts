@@ -591,7 +591,11 @@ export function pressFromNotification(press: ThreadPushPress): void {
   hold(press.itemId, (was) => ({ ...was, pressed: press }));
 }
 
-export function applyRemoteInboxDraft(itemId: string, row: ComposerDraftRow): void {
+export function applyRemoteInboxDraft(
+  itemId: string,
+  row: ComposerDraftRow,
+  files?: readonly AgentAttachment[],
+): void {
   if (row.place.kind === COMPOSER_DRAFT_PLACE.INBOX) {
     inboxDraftMeta.set(itemId, {
       place: row.place,
@@ -602,7 +606,7 @@ export function applyRemoteInboxDraft(itemId: string, row: ComposerDraftRow): vo
   }
 
   hold(itemId, (was) => {
-    const next = inboxDraftFromCloud(row, was.draft.attachments);
+    const next = inboxDraftFromCloud(row, files ?? was.draft.attachments);
 
     return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
   });
@@ -612,7 +616,7 @@ export function applyRemoteInboxDraft(itemId: string, row: ComposerDraftRow): vo
 export function clearRemoteInboxDraft(itemId: string): void {
   if (!threads.has(itemId)) return;
   hold(itemId, (was) => {
-    const next = inboxDraftClearedFromCloud(was.draft.attachments);
+    const next = inboxDraftClearedFromCloud([]);
 
     return sameInboxCloudContent(was.draft, next) ? was : { ...was, draft: next };
   });

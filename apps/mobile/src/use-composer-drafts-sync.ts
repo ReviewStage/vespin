@@ -1,5 +1,7 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
+import { COMPOSER_DRAFT_PUT_REFUSAL } from "@repo/features/composer-draft-sync";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
@@ -19,6 +21,7 @@ import {
   clearInboxDraftsOnSignOut,
   clearRemoteInboxDraft,
 } from "./inbox/use-thread-answer.js";
+import { heldPictureOf } from "./use-attached-pictures.js";
 
 const NO_DRAFTS: readonly ComposerDraftLiveRow[] = [];
 
@@ -35,7 +38,8 @@ export function useComposerDraftsSync(signedIn: boolean): void {
 
   useEffect(() => {
     setComposerDraftRemoteHandlers({
-      onApplyAgent: applyRemoteDraft,
+      onApplyAgent: (agentId, thread, text, files) =>
+        applyRemoteDraft(agentId, thread, text, files.map(heldPictureOf)),
       onClearAgent: clearRemoteDraft,
       onApplyInbox: applyRemoteInboxDraft,
       onClearInbox: clearRemoteInboxDraft,
@@ -50,8 +54,21 @@ export function useComposerDraftsSync(signedIn: boolean): void {
     }
 
     composerDraftSync.setTransport({
-      put: (params) => acts[ACT_KIND.COMPOSER_DRAFT_PUT](params).then(() => undefined),
+      put: (params) =>
+        acts[ACT_KIND.COMPOSER_DRAFT_PUT](params).then((answer) => {
+          if (!("failure" in answer)) {
+            return { files: answer.draft.files ?? [], updatedAt: answer.draft.updatedAt };
+          }
+
+          return answer.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
+            ? COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE
+            : undefined;
+        }),
       remove: (params) => acts[ACT_KIND.COMPOSER_DRAFT_REMOVE](params).then(() => undefined),
+      file: (params) =>
+        acts[ACT_KIND.COMPOSER_DRAFT_FILE](params).then((answer) =>
+          "failure" in answer ? undefined : answer,
+        ),
     });
   }, [signedIn, accountId, acts]);
 

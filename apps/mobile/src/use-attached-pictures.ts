@@ -358,6 +358,7 @@ export interface AttachedPictures {
   readonly detach: (id: string) => void;
   readonly take: () => readonly HeldPicture[];
   readonly putBack: (pictures: readonly HeldPicture[]) => void;
+  readonly replace: (pictures: readonly HeldPicture[]) => void;
   readonly pasteText: (words: string) => boolean;
 }
 
@@ -816,6 +817,10 @@ export function useAttachedPictures(
       held.current = next;
       setPictures(next);
       onNote(undefined);
+    },
+    replace: (pictures) => {
+      held.current = pictures;
+      setPictures(pictures);
     },
     take: () => {
       const taken = held.current;

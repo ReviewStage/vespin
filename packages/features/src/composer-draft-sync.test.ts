@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentAttachment } from "./agent-wire.js";
 import {
   COMPOSER_DRAFT_DEBOUNCE_MS,
+  COMPOSER_DRAFT_PUT_REFUSAL,
   createComposerDraftSync,
   inboxDraftClearedFromCloud,
   inboxDraftFromCloud,
@@ -137,6 +138,93 @@ describe("local attachment preservation", () => {
 });
 
 describe("createComposerDraftSync", () => {
+  it("sends a draft's pictures once, keeps them by id, resends a gone one, and lays in another device's", async () => {
+    const clock = makeFakeClock(1_000);
+    const applied: Array<readonly AgentAttachment[]> = [];
+    const puts: ComposerDraftPutParams[] = [];
+    const stored = new Map<string, AgentAttachment>();
+    const fromPhone: AgentAttachment = { ...PICTURE, name: "Picture 2", data: "cGhvbmU=" };
+    let made = 0;
+
+    const sync = createComposerDraftSync({
+      now: clock.now,
+      schedule: clock.schedule,
+      onApplyAgent: (_agentId, _thread, _text, files) => applied.push(files),
+      onClearAgent: () => undefined,
+      onApplyInbox: () => undefined,
+      onClearInbox: () => undefined,
+    });
+
+    sync.setTransport({
+      put: async (params) => {
+        puts.push(params);
+
+        if (params.files?.some((file) => "id" in file && !stored.has(file.id)) === true) {
+          return COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE;
+        }
+
+        return {
+          updatedAt: params.updatedAt,
+          files: (params.files ?? []).map((file) => {
+            if ("id" in file)
+              return { id: file.id, name: "Picture", mediaType: "image/png", byteCount: 5 };
+            made += 1;
+            const id = `file-${made}`;
+            stored.set(id, file);
+
+            return { id, name: "Picture", mediaType: "image/png", byteCount: 5 };
+          }),
+        };
+      },
+      remove: async () => undefined,
+      file: async ({ fileId }) => stored.get(fileId),
+    });
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Like this [Picture 1]", [PICTURE]);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Like this, please [Picture 1]", [PICTURE]);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+
+    expect(puts.map((put) => put.files)).toEqual([[PICTURE], [{ id: "file-1" }]]);
+
+    stored.delete("file-1");
+    const third: AgentAttachment = { ...PICTURE, name: "Picture 3", data: "dGhpcmQ=" };
+    sync.noteAgentDraft(WORKSPACE_ID, AGENT_PLACE, "Like this [Picture 1] [Picture 3]", [
+      PICTURE,
+      third,
+    ]);
+    clock.advance(COMPOSER_DRAFT_DEBOUNCE_MS);
+    await settle();
+    await settle();
+
+    expect(puts.slice(2).map((put) => put.files)).toEqual([
+      [{ id: "file-1" }, third],
+      [PICTURE, third],
+    ]);
+
+    stored.set("phone-file", fromPhone);
+
+    sync.reconcile([
+      rowOf({
+        place: AGENT_PLACE,
+        placeKey: composerDraftPlaceKey(AGENT_PLACE),
+        text: "Like this [Picture 1] and [Picture 2]",
+        files: [
+          { id: "file-2", name: "Picture 1", mediaType: "image/png", byteCount: 5 },
+          { id: "phone-file", name: "Picture 2", mediaType: "image/png", byteCount: 5 },
+        ],
+        updatedAt: clock.now() + 10_000,
+      }),
+    ]);
+    await settle();
+
+    expect(applied).toEqual([[PICTURE], [PICTURE, fromPhone]]);
+  });
+
   it("applies newer remote drafts and ignores stale remote rows", () => {
     const clock = makeFakeClock(2_000);
     const appliedAgents: Array<{ agentId: string; thread: string | undefined; text: string }> = [];

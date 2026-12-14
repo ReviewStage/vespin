@@ -48,7 +48,7 @@ it("opens the next account's composers empty after the last account signs out", 
   ]);
 });
 
-it("preserves local pictures and notifies subscribers when remote drafts apply or clear", () => {
+it("keeps local pictures under remote words, lays in another device's, and lets a remote clear take them", () => {
   followDraftsAccount(true);
 
   const picture: HeldPicture = {
@@ -56,19 +56,38 @@ it("preserves local pictures and notifies subscribers when remote drafts apply o
     file: { name: "Picture 1", mediaType: "image/png", data: "iVBORw0KGgo=" },
   };
 
+  const fromPhone: HeldPicture = {
+    id: "picture-phone",
+    file: { name: "Picture 2", mediaType: "image/png", data: "cGhvbmU=" },
+  };
+
   keepPictures("agent-b", undefined, [picture]);
 
-  const heard: string[] = [];
-  const stop = subscribeRemoteAgentDraft("agent-b", undefined, (words) => heard.push(words));
+  const heard: Array<readonly [string, readonly HeldPicture[] | undefined]> = [];
+
+  const stop = subscribeRemoteAgentDraft("agent-b", undefined, (words, pictures) =>
+    heard.push([words, pictures]),
+  );
 
   applyRemoteDraft("agent-b", undefined, "From desktop");
   expect(keptDraft("agent-b", undefined)?.words).toBe("From desktop [Picture 1] ");
   expect(keptPictures("agent-b", undefined)).toEqual([picture]);
 
+  applyRemoteDraft("agent-b", undefined, "From desktop [Picture 1] [Picture 2] ", [
+    { id: "fresh", file: picture.file },
+    fromPhone,
+  ]);
+  expect(keptPictures("agent-b", undefined)).toEqual([picture, fromPhone]);
+
   clearRemoteDraft("agent-b", undefined);
-  expect(keptDraft("agent-b", undefined)?.words).toBe("[Picture 1] ");
-  expect(keptPictures("agent-b", undefined)).toEqual([picture]);
-  expect(heard).toEqual(["From desktop [Picture 1] ", "[Picture 1] "]);
+  expect(keptDraft("agent-b", undefined)).toBeUndefined();
+  expect(keptPictures("agent-b", undefined)).toEqual([]);
+
+  expect(heard).toEqual([
+    ["From desktop [Picture 1] ", undefined],
+    ["From desktop [Picture 1] [Picture 2] ", [picture, fromPhone]],
+    ["", []],
+  ]);
 
   stop();
   followDraftsAccount(false);
