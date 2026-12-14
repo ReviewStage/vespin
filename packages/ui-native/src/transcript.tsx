@@ -140,6 +140,7 @@ import {
 } from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { MONOSPACE_FONT, ROLE_SIZE } from "./tokens/type.js";
+import { transcriptItemType } from "./transcript-item-type-model.js";
 import { CALL_SYMBOL } from "./transcript-look.js";
 import {
   CALL_GROUP_PLACE,
@@ -340,10 +341,6 @@ function fromEnd({
   contentInset,
 }: NativeScrollEvent): number {
   return contentSize.height + contentInset.bottom - (contentOffset.y + layoutMeasurement.height);
-}
-
-function itemType(item: TranscriptItem): TranscriptItem["kind"] {
-  return item.kind;
 }
 
 function itemKey(item: TranscriptItem): string {
@@ -2888,6 +2885,33 @@ export type TranscriptReveal =
 
 type LandedRow = { readonly key: string; readonly serial: number };
 
+const Landed = createContext<LandedRow | undefined>(undefined);
+
+function TranscriptCell({
+  item,
+  drawing,
+}: {
+  readonly item: TranscriptItem;
+  readonly drawing: RowDrawing;
+}) {
+  const landed = useContext(Landed);
+  const key = itemKey(item);
+
+  return (
+    <RecycledRow value={key}>
+      <PictureSetProvider>
+        {landed !== undefined && key === landed.key ? (
+          <LandedWash key={landed.serial}>
+            <TranscriptRow item={item} drawing={drawing} />
+          </LandedWash>
+        ) : (
+          <TranscriptRow item={item} drawing={drawing} />
+        )}
+      </PictureSetProvider>
+    </RecycledRow>
+  );
+}
+
 function revealedIndex(items: readonly TranscriptItem[], reveal: TranscriptReveal): number {
   if ("callId" in reveal) {
     return items.findIndex(
@@ -3301,19 +3325,9 @@ export function AgentTranscript({
 
   const renderItem = useCallback(
     ({ item }: { readonly item: TranscriptItem }) => (
-      <RecycledRow value={itemKey(item)}>
-        <PictureSetProvider>
-          {landed !== undefined && itemKey(item) === landed.key ? (
-            <LandedWash key={landed.serial}>
-              <TranscriptRow item={item} drawing={rowDrawing} />
-            </LandedWash>
-          ) : (
-            <TranscriptRow item={item} drawing={rowDrawing} />
-          )}
-        </PictureSetProvider>
-      </RecycledRow>
+      <TranscriptCell item={item} drawing={rowDrawing} />
     ),
-    [rowDrawing, landed],
+    [rowDrawing],
   );
 
   useEffect(() => {
@@ -3395,57 +3409,58 @@ export function AgentTranscript({
       >
         {measured ? (
           <GapReach value={gapReach}>
-            <FlashList
-              key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
-              ref={list}
-              style={hasRows && !placed ? styles.unplaced : undefined}
-              data={items}
-              keyExtractor={itemKey}
-              getItemType={itemType}
-              renderItem={renderItem}
-              extraData={landed}
-              ListHeaderComponent={
-                <>
-                  {head}
-                  {older === undefined ? null : <OlderRow older={older} />}
-                </>
-              }
-              ListEmptyComponent={
-                empty === undefined || hasRows ? undefined : (
-                  <InlineHost style={styles.emptyHost}>
-                    <EmptyState {...empty} />
-                  </InlineHost>
-                )
-              }
-              ListFooterComponent={<View style={{ height: foot }} />}
-              contentContainerStyle={[
-                styles.content,
-                hasRows ? undefined : styles.emptyContent,
-                { paddingLeft: sides, paddingRight: sides },
-                bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
-              ]}
-              contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
-              initialScrollIndex={
-                !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
-              }
-              initialScrollIndexParams={
-                revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
-              }
-              maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
-              automaticallyAdjustKeyboardInsets
-              keyboardDismissMode="interactive"
-              onScroll={onScroll}
-              onScrollBeginDrag={onScrollBegin}
-              onContentSizeChange={onContentSize}
-              onScrollEndDrag={onDragEnd}
-              onMomentumScrollEnd={(event) => {
-                onScrollSettled(event);
-                focusSentTo();
-              }}
-              scrollEventThrottle={64}
-              onViewableItemsChanged={onShown}
-              accessibilityLabel="Transcript"
-            />
+            <Landed value={landed}>
+              <FlashList
+                key={hasRows ? LIST_HOLDS.ROWS : LIST_HOLDS.EMPTY}
+                ref={list}
+                style={hasRows && !placed ? styles.unplaced : undefined}
+                data={items}
+                keyExtractor={itemKey}
+                getItemType={transcriptItemType}
+                renderItem={renderItem}
+                ListHeaderComponent={
+                  <>
+                    {head}
+                    {older === undefined ? null : <OlderRow older={older} />}
+                  </>
+                }
+                ListEmptyComponent={
+                  empty === undefined || hasRows ? undefined : (
+                    <InlineHost style={styles.emptyHost}>
+                      <EmptyState {...empty} />
+                    </InlineHost>
+                  )
+                }
+                ListFooterComponent={<View style={{ height: foot }} />}
+                contentContainerStyle={[
+                  styles.content,
+                  hasRows ? undefined : styles.emptyContent,
+                  { paddingLeft: sides, paddingRight: sides },
+                  bar === undefined ? undefined : { paddingTop: bar + CONTENT_EDGE },
+                ]}
+                contentInsetAdjustmentBehavior={bar === undefined ? "automatic" : "never"}
+                initialScrollIndex={
+                  !hasRows ? undefined : revealOpening >= 0 ? revealOpening : items.length - 1
+                }
+                initialScrollIndexParams={
+                  revealOpening >= 0 ? OPEN_AT_REVEAL : { viewOffset: OPEN_PAST_NEWEST }
+                }
+                maintainVisibleContentPosition={followsEnd ? FOLLOWING_END : HOLDING_PLACE}
+                automaticallyAdjustKeyboardInsets
+                keyboardDismissMode="interactive"
+                onScroll={onScroll}
+                onScrollBeginDrag={onScrollBegin}
+                onContentSizeChange={onContentSize}
+                onScrollEndDrag={onDragEnd}
+                onMomentumScrollEnd={(event) => {
+                  onScrollSettled(event);
+                  focusSentTo();
+                }}
+                scrollEventThrottle={64}
+                onViewableItemsChanged={onShown}
+                accessibilityLabel="Transcript"
+              />
+            </Landed>
           </GapReach>
         ) : null}
         {react === undefined ? null : (
