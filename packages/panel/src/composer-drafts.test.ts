@@ -477,6 +477,10 @@ test("words another window wrote for another box stand in storage when this wind
   assert.deepEqual(keptWords(), ["Ship the export", "Fix login now"]);
 });
 
+interface DecliningPut {
+  row: ComposerDraftLiveRow | undefined;
+}
+
 function cloudSyncHarness(
   account: { readonly id: string; readonly email: string },
   place: DraftPlace,
@@ -485,12 +489,22 @@ function cloudSyncHarness(
   const puts: ComposerDraftPutParams[] = [];
   const removes: ComposerDraftRemoveParams[] = [];
   const cloudFiles = new Map<string, AgentAttachment>();
+  const unreadable = new Set<string>();
+  const fileReads: string[] = [];
+  const declining: DecliningPut = { row: undefined };
 
   fakeActPort({
-    [ACT_KIND.COMPOSER_DRAFT_FILE]: async ({ fileId }) =>
-      cloudFiles.get(fileId) ?? { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+    [ACT_KIND.COMPOSER_DRAFT_FILE]: async ({ fileId }) => {
+      fileReads.push(fileId);
+
+      return unreadable.has(fileId)
+        ? { failure: AGENT_CALL_FAILURE.NOT_FOUND }
+        : (cloudFiles.get(fileId) ?? { failure: AGENT_CALL_FAILURE.NOT_FOUND });
+    },
     [ACT_KIND.COMPOSER_DRAFT_PUT]: async (params) => {
       puts.push(params);
+
+      if (declining.row !== undefined) return { draft: declining.row };
 
       const gone = params.files?.some((file) => !("data" in file) && !cloudFiles.has(file.id));
 
@@ -594,6 +608,9 @@ function cloudSyncHarness(
     puts,
     removes,
     cloudFiles,
+    unreadable,
+    fileReads,
+    declining,
     deliver,
     draft: () => {
       if (latest === undefined) throw new Error("Draft harness did not mount.");
@@ -630,7 +647,7 @@ it.effect(
       yield* TestClock.adjust(Duration.millis(1600));
       yield* Effect.promise(settle);
       expect(harness.puts).toHaveLength(2);
-      expect(harness.puts[1]?.files).toBeUndefined();
+      expect(harness.puts[1]?.files).toEqual([{ id: "cloud-file-1" }]);
 
       const fromPhone = { ...PICTURE, name: "Picture 2", data: "cGhvbmU=" };
       harness.cloudFiles.set("phone-file", fromPhone);
@@ -677,6 +694,91 @@ it.effect(
         [PICTURE, fromPhone, third],
       ]);
     }),
+);
+
+function phoneRow(files: readonly string[], updatedAt: number, text = ""): ComposerDraftLiveRow {
+  return {
+    id: "draft-agent",
+    workspaceId: "workspace-personal",
+    placeKey: `agent:${INVITES.agent.id}`,
+    place: { kind: COMPOSER_DRAFT_PLACE.AGENT, taskId: INVITES.plan.id, agentId: INVITES.agent.id },
+    text,
+    choices: null,
+    values: null,
+    steps: null,
+    press: null,
+    revision: null,
+    files: files.map((id) => ({ id, name: id, mediaType: "image/png", byteCount: 5 })),
+    updatedAt,
+  };
+}
+
+it.effect(
+  "cloud sync lays in a file-only draft, fetches only missing files, keeps an unread one by id, and drops synced files on a remote clear",
+  () =>
+    Effect.gen(function* () {
+      serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+      const place: DraftPlace = {
+        kind: DRAFT_PLACE.AGENT,
+        taskId: INVITES.plan.id,
+        agentId: INVITES.agent.id,
+      };
+
+      const harness = cloudSyncHarness(DEAN, place);
+      const first = { ...PICTURE, name: "phone-1", data: "b25l" };
+      const second = { ...PICTURE, name: "phone-2", data: "dHdv" };
+      harness.cloudFiles.set("phone-1", first);
+      harness.cloudFiles.set("phone-2", second);
+      harness.cloudFiles.set("phone-unread", PICTURE);
+      harness.unreadable.add("phone-unread");
+
+      harness.deliver([phoneRow(["phone-1", "phone-unread"], Date.now() + 10_000)]);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => expect(harness.draft().attachments).toEqual([first])),
+      );
+
+      harness.update((was) => ({ ...was, text: "Note " }));
+      yield* TestClock.adjust(Duration.millis(1600));
+      yield* Effect.promise(settle);
+      expect(harness.puts.at(-1)?.files).toEqual([{ id: "phone-1" }, { id: "phone-unread" }]);
+
+      harness.deliver([phoneRow(["phone-1", "phone-2"], Date.now() + 20_000, "Note ")]);
+      yield* Effect.promise(() =>
+        vi.waitFor(() => expect(harness.draft().attachments).toEqual([first, second])),
+      );
+      expect(harness.fileReads).toEqual(["phone-1", "phone-unread", "phone-2"]);
+
+      harness.deliver([]);
+      yield* Effect.promise(settle);
+      expect(harness.draft().attachments).toEqual([]);
+    }),
+);
+
+it.effect("cloud sync binds file ids only from a put the service applied", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+    const place: DraftPlace = {
+      kind: DRAFT_PLACE.AGENT,
+      taskId: INVITES.plan.id,
+      agentId: INVITES.agent.id,
+    };
+
+    const harness = cloudSyncHarness(DEAN, place);
+    const mine = { ...PICTURE, data: "bWluZQ==" };
+    harness.declining.row = phoneRow(["theirs"], Date.now() + 60_000, "Theirs [theirs]");
+    harness.update((was) => ({ ...was, text: "Mine [Picture 1] ", attachments: [mine] }));
+    yield* TestClock.adjust(Duration.millis(1600));
+    yield* Effect.promise(settle);
+
+    harness.declining.row = undefined;
+    harness.update((was) => ({ ...was, text: "Mine, still [Picture 1] " }));
+    yield* TestClock.adjust(Duration.millis(1600));
+    yield* Effect.promise(settle);
+
+    expect(harness.puts.map((put) => put.files)).toEqual([[mine], [mine]]);
+  }),
 );
 
 it.effect("cloud sync debounces agent draft puts and flushes immediately on blur", () =>

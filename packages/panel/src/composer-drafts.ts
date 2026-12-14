@@ -595,6 +595,7 @@ function sameCloudFields(one: Draft, other: Draft): boolean {
 
 interface CloudDraftPut {
   readonly files: readonly ComposerDraftFile[];
+  readonly updatedAt: number;
 }
 
 const CLOUD_PUT_REFUSAL = {
@@ -616,56 +617,77 @@ const cloudSinkByOwner = new Map<Owner, CloudDraftSink>();
 
 const cloudFileIds = new WeakMap<AgentAttachment, string>();
 
-const cloudFilesByOwner = new Map<Owner, Map<string, readonly string[]>>();
+interface CloudFiles {
+  readonly listed: readonly string[];
+  readonly missing: ReadonlySet<string>;
+  readonly boundAt: number;
+}
 
-function cloudFilesOf(owner: Owner): Map<string, readonly string[]> {
+const NO_CLOUD_FILES: CloudFiles = { listed: [], missing: new Set(), boundAt: 0 };
+
+const cloudFilesByOwner = new Map<Owner, Map<string, CloudFiles>>();
+
+function cloudFilesOf(owner: Owner): Map<string, CloudFiles> {
   const standing = cloudFilesByOwner.get(owner);
 
   if (standing !== undefined) return standing;
-  const made = new Map<string, readonly string[]>();
+  const made = new Map<string, CloudFiles>();
   cloudFilesByOwner.set(owner, made);
 
   return made;
+}
+
+function cloudFilesAt(owner: Owner, placeKey: string): CloudFiles {
+  return cloudFilesOf(owner).get(placeKey) ?? NO_CLOUD_FILES;
 }
 
 function filesToPut(
   owner: Owner,
   placeKey: string,
   files: readonly AgentAttachment[],
-): readonly ComposerDraftFilePut[] | undefined {
-  const ids = files.map((file) => cloudFileIds.get(file));
-  const stored = cloudFilesOf(owner).get(placeKey) ?? [];
-
-  const unchanged =
-    ids.length === stored.length && ids.every((id, at) => id !== undefined && id === stored[at]);
-
-  if (unchanged) return undefined;
-
-  return files.map((file, at) => {
-    const id = ids[at];
+): readonly ComposerDraftFilePut[] {
+  const held = files.map((file): ComposerDraftFilePut => {
+    const id = cloudFileIds.get(file);
 
     return id === undefined ? file : { id };
   });
+
+  const named = new Set(
+    files.flatMap((file) => Option.toArray(Option.fromUndefinedOr(cloudFileIds.get(file)))),
+  );
+
+  const missing = [...cloudFilesAt(owner, placeKey).missing].filter((id) => !named.has(id));
+
+  return [...held, ...missing.map((id) => ({ id }))];
 }
 
 function noteCloudFiles(
   owner: Owner,
   placeKey: string,
-  sent: readonly AgentAttachment[],
-  files: readonly ComposerDraftFile[],
+  sent: readonly ComposerDraftFilePut[],
+  written: CloudDraftPut,
+  updatedAt: number,
 ): void {
-  if (sent.length === files.length) {
-    for (const [at, file] of sent.entries()) {
-      const id = files[at]?.id;
+  const was = cloudFilesAt(owner, placeKey);
 
-      if (id !== undefined) cloudFileIds.set(file, id);
+  if (written.updatedAt !== updatedAt || updatedAt < was.boundAt) return;
+
+  if (sent.length === written.files.length) {
+    for (const [at, file] of sent.entries()) {
+      const id = written.files[at]?.id;
+
+      if (id !== undefined && "data" in file) cloudFileIds.set(file, id);
     }
   }
 
-  cloudFilesOf(owner).set(
-    placeKey,
-    files.map((file) => file.id),
-  );
+  const listed = written.files.map((file) => file.id);
+  const kept = new Set(listed);
+
+  cloudFilesOf(owner).set(placeKey, {
+    listed,
+    missing: new Set([...was.missing].filter((id) => kept.has(id))),
+    boundAt: updatedAt,
+  });
 }
 
 function forgetCloudFiles(owner: Owner, placeKey: string, files: readonly AgentAttachment[]): void {
@@ -790,14 +812,8 @@ function flushCloudDrafts(owner: Owner): void {
     const updatedAt = kept.updatedAt ?? stampNow();
     const placeKey = composerDraftPlaceKey(place);
     const sent = inlineAttachmentsOf(kept.attachments);
-
-    const params = putParamsOf(
-      workspaceId,
-      place,
-      kept,
-      updatedAt,
-      filesToPut(owner, placeKey, sent),
-    );
+    const filesPut = filesToPut(owner, placeKey, sent);
+    const params = putParamsOf(workspaceId, place, kept, updatedAt, filesPut);
 
     void sink
       .put(params)
@@ -813,7 +829,7 @@ function flushCloudDrafts(owner: Owner): void {
 
         cloudSeenByOwner.get(owner)?.add(params.placeKey);
 
-        if (params.files !== undefined) noteCloudFiles(owner, placeKey, sent, written.files);
+        noteCloudFiles(owner, placeKey, filesPut, written, updatedAt);
         markDraftSynced(owner, localPlace, updatedAt);
       })
       .catch(() => undefined);
@@ -839,6 +855,7 @@ function queueCloudPut(owner: Owner, place: ComposerDraftPlace): void {
 function clearCloudFields(draft: KeptDraft): KeptDraft {
   return {
     ...draft,
+    attachments: draft.attachments.filter(isUploadedAttachment),
     text: "",
     choices: [],
     values: [],
@@ -871,75 +888,105 @@ function withCloudRow(
   };
 }
 
-function withCloudFiles(owner: Owner, draft: KeptDraft, row: ComposerDraftLiveRow): KeptDraft {
-  const listed = row.files ?? [];
-  cloudFilesOf(owner).set(
-    row.placeKey,
-    listed.map((file) => file.id),
-  );
-
-  const held = new Map(
-    inlineAttachmentsOf(draft.attachments).flatMap((file) => {
+function heldCloudFiles(draft: KeptDraft | undefined): Map<string, AgentAttachment> {
+  return new Map(
+    inlineAttachmentsOf(draft?.attachments ?? NO_FILES).flatMap((file) => {
       const id = cloudFileIds.get(file);
 
       return id === undefined ? [] : [[id, file] as const];
     }),
   );
+}
 
-  const laid = listed.flatMap((file) => Option.toArray(Option.fromUndefinedOr(held.get(file.id))));
-  const missing = listed.filter((file) => !held.has(file.id));
+function laidCloudFiles(
+  draft: KeptDraft,
+  listed: readonly string[],
+  fetched: ReadonlyMap<string, AgentAttachment>,
+): readonly MessageAttachment[] {
+  const held = heldCloudFiles(draft);
+  const named = new Set(listed);
 
-  if (missing.length > 0) fetchCloudFiles(owner, draft.place, row);
+  const laid = listed.flatMap((id) =>
+    Option.toArray(Option.fromUndefinedOr(held.get(id) ?? fetched.get(id))),
+  );
 
-  const uploaded = draft.attachments.filter(isUploadedAttachment);
-  const attachments = [...laid, ...uploaded];
+  const unsent = inlineAttachmentsOf(draft.attachments).filter((file) => {
+    const id = cloudFileIds.get(file);
+
+    return id === undefined || !named.has(id);
+  });
+
+  return [...laid, ...unsent, ...draft.attachments.filter(isUploadedAttachment)];
+}
+
+function withCloudFiles(
+  owner: Owner,
+  place: ListedDraftPlace,
+  draft: KeptDraft,
+  row: ComposerDraftLiveRow,
+): KeptDraft {
+  const listed = (row.files ?? []).map((file) => file.id);
+  const held = heldCloudFiles(draft);
+  const missing = listed.filter((id) => !held.has(id));
+
+  cloudFilesOf(owner).set(row.placeKey, {
+    listed,
+    missing: new Set(missing),
+    boundAt: row.updatedAt,
+  });
+
+  if (missing.length > 0) fetchCloudFiles(owner, place, row, missing);
+
+  const laid = listed.flatMap((id) => Option.toArray(Option.fromUndefinedOr(held.get(id))));
+  const attachments = [...laid, ...draft.attachments.filter(isUploadedAttachment)];
 
   return sameFiles(laid, inlineAttachmentsOf(draft.attachments))
     ? draft
     : { ...draft, attachments };
 }
 
-function fetchCloudFiles(owner: Owner, place: DraftPlace, row: ComposerDraftLiveRow): void {
+function fetchCloudFiles(
+  owner: Owner,
+  place: ListedDraftPlace,
+  row: ComposerDraftLiveRow,
+  missing: readonly string[],
+): void {
   const sink = cloudSinkByOwner.get(owner);
 
   if (sink === undefined) return;
-  const listed = row.files ?? [];
 
   void Promise.all(
-    listed.map((file) =>
-      sink.file({ workspaceId: row.workspaceId, fileId: file.id }).catch(() => undefined),
+    missing.map((fileId) =>
+      sink.file({ workspaceId: row.workspaceId, fileId }).catch(() => undefined),
     ),
   ).then((read) => {
-    const drafts = draftsOf(owner);
-    const held = drafts.state;
-    const standing = held.find((kept) => Equal.equals(kept.place, place));
+    if (cloudSinkByOwner.get(owner) !== sink) return;
+    const files = cloudFilesAt(owner, row.placeKey);
 
-    if (standing === undefined || standing.updatedAt !== row.updatedAt) return;
+    const fetched = new Map(
+      missing.flatMap((id, at) => {
+        const bytes = read[at];
 
-    const byId = new Map(
-      inlineAttachmentsOf(standing.attachments).flatMap((file) => {
-        const id = cloudFileIds.get(file);
-
-        return id === undefined ? [] : [[id, file] as const];
+        return bytes === undefined || !files.missing.has(id) ? [] : [[id, bytes] as const];
       }),
     );
 
-    const laid = listed.flatMap((file, at) => {
-      const known = byId.get(file.id);
+    if (fetched.size === 0) return;
 
-      if (known !== undefined) return [known];
-      const fetched = read[at];
+    for (const [id, bytes] of fetched) cloudFileIds.set(bytes, id);
 
-      if (fetched === undefined) return [];
-      cloudFileIds.set(fetched, file.id);
-
-      return [fetched];
+    cloudFilesOf(owner).set(row.placeKey, {
+      ...files,
+      missing: new Set([...files.missing].filter((id) => !fetched.has(id))),
     });
 
-    const attachments = [...laid, ...standing.attachments.filter(isUploadedAttachment)];
+    const drafts = draftsOf(owner);
+    const held = drafts.state;
+    const standing = keptIn(held, place) ?? withCloudRow(undefined, place, row);
+    const attachments = laidCloudFiles(standing, files.listed, fetched);
     const next = withDraft(held, place, { ...standing, attachments });
     keepFilesOf(owner, held, next);
-    drafts.setState(() => next);
+    drafts.setState(() => writeDrafts(owner, next));
   });
 }
 
@@ -984,7 +1031,7 @@ function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): 
     if (row.updatedAt > localUpdatedAt) {
       pending?.delete(placeKey);
       tombstones.delete(placeKey);
-      const merged = withCloudFiles(owner, withCloudRow(local, place, row), row);
+      const merged = withCloudFiles(owner, place, withCloudRow(local, place, row), row);
 
       if (local === undefined || !Equal.equals(local, merged)) {
         next = withDraft(next, place, merged);
@@ -1018,6 +1065,7 @@ function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): 
   }
 
   if (!changed) return;
+  keepFilesOf(owner, held, next);
   drafts.setState(() => writeDrafts(owner, next));
 }
 
@@ -1172,7 +1220,15 @@ function keepFilesOf(owner: Owner, was: readonly KeptDraft[], now: readonly Kept
     if (standing !== undefined && !filesMoved && (files.length === 0 || wasAlone === alone))
       continue;
     touched?.add(text);
-    void keepDraftFiles(owner, text, inlineAttachmentsOf(files), alone);
+    const inline = inlineAttachmentsOf(files);
+
+    void keepDraftFiles(
+      owner,
+      text,
+      inline,
+      alone,
+      inline.map((file) => cloudFileIds.get(file) ?? null),
+    );
   }
 }
 
@@ -1208,6 +1264,12 @@ function readFilesOf(owner: Owner): void {
         return [];
       }
 
+      for (const [at, file] of entry.files.entries()) {
+        const id = entry.ids[at];
+
+        if (id !== null && id !== undefined) cloudFileIds.set(file, id);
+      }
+
       return [{ place: place.value, files: entry.files }];
     });
 
@@ -1221,6 +1283,7 @@ function readFilesOf(owner: Owner): void {
 
 function forgetFilesOf(owner: string): void {
   filesReadByOwner.set(owner, new Set());
+  cloudFilesByOwner.delete(owner);
   void forgetDraftFiles(owner);
   const drafts = draftsByOwner.get(owner);
 
@@ -1605,7 +1668,9 @@ export function useDraftsCloudSync(
       put: (params) =>
         latest.current.put(params).then(
           (answer) => {
-            if (!("failure" in answer)) return { files: answer.draft.files ?? [] };
+            if (!("failure" in answer)) {
+              return { files: answer.draft.files ?? [], updatedAt: answer.draft.updatedAt };
+            }
 
             return answer.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
               ? CLOUD_PUT_REFUSAL.FILES_GONE

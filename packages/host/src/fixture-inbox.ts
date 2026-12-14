@@ -4615,6 +4615,18 @@ const composerDraftFiles = new Map<
   ],
 ]);
 
+let composerDraftFilesMade = 0;
+
+function dropUnlistedDraftFiles(): void {
+  const listed = new Set(
+    composerDraftRows.flatMap((row) => (row.files ?? []).map((file) => file.id)),
+  );
+
+  for (const id of [...composerDraftFiles.keys()]) {
+    if (!listed.has(id)) composerDraftFiles.delete(id);
+  }
+}
+
 const FIXTURE_SENT_MESSAGES: readonly SentRow[] = [
   {
     id: "7d9f0d64-1d34-4a4e-9a3c-0f3b7b2c1a01",
@@ -6013,7 +6025,9 @@ const ANSWERS: StagedAnswers = {
       (each) => each.workspaceId === workspaceId && each.placeKey === placeKey,
     );
 
-    if (files?.some((file) => isKeptDraftFile(file) && !composerDraftFiles.has(file.id))) {
+    const standingIds = new Set((standing?.files ?? []).map((file) => file.id));
+
+    if (files?.some((file) => isKeptDraftFile(file) && !standingIds.has(file.id))) {
       return { failure: AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT };
     }
 
@@ -6027,7 +6041,8 @@ const ANSWERS: StagedAnswers = {
               return known === undefined ? [] : [{ id: file.id, ...known.summary }];
             }
 
-            const id = `draft-file-${composerDraftFiles.size + 1}`;
+            composerDraftFilesMade += 1;
+            const id = `draft-file-${composerDraftFilesMade}`;
 
             const summary = {
               name: file.name,
@@ -6061,15 +6076,27 @@ const ANSWERS: StagedAnswers = {
       ),
       draft,
     ];
+    dropUnlistedDraftFiles();
 
     return { draft };
   },
-  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ fileId }) =>
-    composerDraftFiles.get(fileId)?.file ?? { failure: AGENT_CALL_FAILURE.NOT_FOUND },
+  [ACT_KIND.COMPOSER_DRAFT_FILE]: ({ workspaceId, fileId }) => {
+    const listed = composerDraftRows.some(
+      (each) =>
+        each.workspaceId === workspaceId && (each.files ?? []).some((file) => file.id === fileId),
+    );
+
+    return (
+      (listed ? composerDraftFiles.get(fileId)?.file : undefined) ?? {
+        failure: AGENT_CALL_FAILURE.NOT_FOUND,
+      }
+    );
+  },
   [ACT_KIND.COMPOSER_DRAFT_REMOVE]: ({ workspaceId, placeKey }) => {
     composerDraftRows = composerDraftRows.filter(
       (each) => !(each.workspaceId === workspaceId && each.placeKey === placeKey),
     );
+    dropUnlistedDraftFiles();
 
     return { workspaceId, placeKey };
   },
