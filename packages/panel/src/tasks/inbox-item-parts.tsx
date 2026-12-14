@@ -21,6 +21,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { TASK_STATUS_WORDS } from "@repo/features/task-standing-words";
+import { workspaceKeyName } from "@repo/features/workspace-wire";
 import {
   cn,
   DraftMark,
@@ -184,7 +185,8 @@ export function InboxItemCard({
 
 function HolderDetail({ holder }: { holder: InboxHolder }): React.JSX.Element {
   const workspaces = useAppStateSlice(selectWorkspaces);
-  const workspaceName = workspaces?.find((each) => each.id === holder.task.workspaceId)?.name;
+  const workspace = workspaces?.find((each) => each.id === holder.task.workspaceId);
+  const workspaceName = workspace === undefined ? undefined : workspaceKeyName(workspace);
 
   return (
     <HoverCardRow
