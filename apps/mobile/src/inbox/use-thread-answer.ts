@@ -48,6 +48,7 @@ import {
   filesLost,
   UNHEARD_UNDELIVERED,
   type UndeliveredReply,
+  undeliveredAnswerSettled,
   undeliveredDraft,
   undeliveredOn,
   undeliveredTakenBack,
@@ -460,6 +461,14 @@ function answerOut(
   );
 }
 
+function dropAnswersTo(itemId: string, askId: string | undefined): void {
+  if (askId === undefined) return;
+
+  for (const line of undeliveredOnItem(itemId)) {
+    if (line.answers?.ask === askId) dropUndelivered(line.key);
+  }
+}
+
 function heldNow(itemId: string): ThreadHeld {
   return threads.get(itemId)?.read() ?? NOTHING_HELD;
 }
@@ -849,7 +858,9 @@ export function useUndeliveredShown(item: InboxItem): UndeliveredShown {
       queuedSends.some((each) => each.key === key) ||
       (item.thread ?? []).some(({ id, clientKey }) => id === key || clientKey === key);
 
-    const lines = undeliveredOn(all, item.id, out);
+    const lines = undeliveredOn(all, item.id, out).filter(
+      (line) => !undeliveredAnswerSettled(item.thread, line),
+    );
 
     return { item: withUndelivered(item, lines, reader), lines };
   }, [item, all, sending, startOut, started, queuedSends, reader]);
@@ -1126,6 +1137,7 @@ export function useThreadAnswer(
         went: sent.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
         done: () => {
           dropUndelivered(key);
+          dropAnswersTo(itemId, sent.answers?.ask);
           hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
           onAccepted?.();
         },

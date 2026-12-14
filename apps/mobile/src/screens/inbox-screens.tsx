@@ -56,6 +56,7 @@ import {
   shownSettledAnswer,
   threadResolvedAsk,
 } from "@repo/features/inbox-settled-asks";
+import { withoutUndeliveredAnswers } from "@repo/features/inbox-undelivered";
 import {
   INBOX_BOUNDS,
   INBOX_STATUS,
@@ -629,13 +630,13 @@ export function useThreadDrawn(
     const thread = undelivered.item.thread ?? [];
 
     return {
-      answered: inboxAnsweredAsks(thread),
-      inWords: inboxAnsweredInWords(thread),
+      answered: withoutUndeliveredAnswers(inboxAnsweredAsks(thread), undelivered.lines),
+      inWords: withoutUndeliveredAnswers(inboxAnsweredInWords(thread), undelivered.lines),
       resolvedNotes: inboxResolvedNoteAsks(undelivered.item, thread),
       marked: inboxAnsweredMarks(thread),
       setAside: inboxSetAsideAsks(thread),
     };
-  }, [undelivered.item]);
+  }, [undelivered.item, undelivered.lines]);
 
   const newerAsks = useMemo(() => newerAskMessages(undelivered.item), [undelivered.item]);
 

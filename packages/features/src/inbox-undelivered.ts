@@ -5,6 +5,7 @@ import { answeredDraft, EMPTY_INBOX_DRAFT, type InboxDraft } from "./inbox-draft
 import { knownAsk } from "./inbox-list-model.js";
 import {
   INBOX_ASK,
+  INBOX_ASK_STATUS,
   INBOX_MESSAGE_AUTHOR,
   type InboxAnswers,
   type InboxItem,
@@ -117,16 +118,36 @@ function threadHoldsKey(thread: readonly InboxMessage[] | undefined, key: string
   return (thread ?? []).some((message) => message.clientKey === key);
 }
 
+export function undeliveredAnswerSettled(
+  thread: readonly InboxMessage[] | undefined,
+  reply: Pick<UndeliveredReply, "key" | "answers">,
+): boolean {
+  const askId = reply.answers?.ask;
+
+  if (askId === undefined) return false;
+
+  return (thread ?? []).some(
+    (message) =>
+      (message.id === askId && message.ask?.status === INBOX_ASK_STATUS.ANSWERED) ||
+      (message.answers?.ask === askId && message.clientKey !== reply.key),
+  );
+}
+
 export function undeliveredSettled(
   all: readonly UndeliveredReply[],
   items: readonly Pick<InboxItem, "id" | "thread">[],
 ): ReadonlySet<string> {
   const byId = new Map(items.map((item) => [item.id, item]));
 
-  const went = (reply: UndeliveredReply) =>
-    reply.startsThread === true
-      ? items.some((item) => threadHoldsKey(item.thread, reply.key))
-      : threadHoldsKey(byId.get(reply.itemId)?.thread, reply.key);
+  const went = (reply: UndeliveredReply) => {
+    if (reply.startsThread === true) {
+      return items.some((item) => threadHoldsKey(item.thread, reply.key));
+    }
+
+    const thread = byId.get(reply.itemId)?.thread;
+
+    return threadHoldsKey(thread, reply.key) || undeliveredAnswerSettled(thread, reply);
+  };
 
   return new Set(all.flatMap((reply) => (went(reply) ? [reply.key] : [])));
 }
@@ -152,6 +173,17 @@ export function undeliveredDraft(
   const press = ask?.type === INBOX_ASK.DO ? picks.press : undefined;
 
   return { ...picks, press, note: reply.text, attachments: reply.attachments };
+}
+
+export function withoutUndeliveredAnswers<Answered>(
+  answered: ReadonlyMap<string, Answered>,
+  lines: readonly Pick<UndeliveredReply, "key">[],
+): ReadonlyMap<string, Answered> {
+  if (lines.length === 0 || !lines.some((line) => answered.has(line.key))) return answered;
+
+  const held = new Set(lines.map((line) => line.key));
+
+  return new Map([...answered].filter(([id]) => !held.has(id)));
 }
 
 export function withUndelivered(
