@@ -1631,7 +1631,8 @@ function ManagerChatTabBody({
   const askedRoot =
     askedLanding?.kind === CHAT_LANDING.THREAD
       ? askedLanding.root
-      : askedLanding?.kind === CHAT_LANDING.CHAT
+      : askedLanding?.kind === CHAT_LANDING.CHAT ||
+          (asked?.thread === true && soughtRoot === asked.messageId)
         ? asked?.messageId
         : undefined;
 

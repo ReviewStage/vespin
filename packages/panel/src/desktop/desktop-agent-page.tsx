@@ -700,7 +700,10 @@ function OwnAgentPage({
   });
 
   const closeThread = () => {
-    if (messageAsked?.thread === true) tasks.onMessageRevealed(messageAsked.ask);
+    if (messageAsked?.thread === true && messageAsked.messageId === besideThread) {
+      tasks.onMessageRevealed(messageAsked.ask);
+    }
+
     setBesideThread(undefined);
   };
 

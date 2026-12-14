@@ -89,6 +89,15 @@ const THREAD_REPLY: ManagerChatLiveMessage = {
   editedAt: null,
 };
 
+const OLDER_ROOT: ManagerChatLiveMessage = {
+  ...ROOT_MESSAGE,
+  id: "0000000a",
+  seq: 0,
+  clientKey: "key-0000000a",
+  text: "Which branch do we cut from?",
+  createdAt: 500,
+};
+
 const roots: Root[] = [];
 
 function managerPageState(landed: boolean): Partial<ListedAppState> {
@@ -274,6 +283,71 @@ test("leaving a Manager with an open thread and returning focuses the main chat 
   await settleFrames();
 
   expect(threadPane?.contains(document.activeElement)).toBe(true);
+});
+
+test("closing one thread keeps the reveal asked for a message outside it", async () => {
+  const revealed: number[] = [];
+
+  const reveal: MessageReveal = {
+    agentId: MANAGER.id,
+    messageId: OLDER_ROOT.id,
+    ask: 1,
+    thread: true,
+  };
+
+  const page = await mountManagerPage(false, (ask) => revealed.push(ask));
+  const shown = () => page.draw({ keptShown: true, tasksShown: true, reveal });
+  act(() => page.held.of(MANAGER.id).besideThread.setState(() => ROOT_MESSAGE.id));
+  shown();
+  await settleFrames();
+
+  const close = page.container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Close thread"]',
+  );
+
+  expect(close).not.toBeNull();
+  act(() => close?.click());
+  shown();
+  await settleFrames();
+
+  expect(revealed).toEqual([]);
+});
+
+test("a thread asked for by a root older than the loaded chat opens once its thread read confirms the root", async () => {
+  const reveal: MessageReveal = {
+    agentId: MANAGER.id,
+    messageId: OLDER_ROOT.id,
+    ask: 1,
+    thread: true,
+  };
+
+  const page = await mountManagerPage();
+  const landed = managerPageState(true);
+
+  act(() =>
+    writeExperiments(
+      {},
+      {
+        ...landed,
+        [LIVE_READ.MANAGER_CHAT_THREAD]: {
+          [MANAGER.id]: {
+            [ROOT_MESSAGE.id]: {
+              rows: { root: ROOT_MESSAGE, messages: [THREAD_REPLY] },
+              kept: true,
+            },
+            [OLDER_ROOT.id]: { rows: { root: OLDER_ROOT, messages: [] }, kept: true },
+          },
+        },
+      },
+    ),
+  );
+
+  page.draw({ keptShown: true, tasksShown: true, reveal });
+  await settleQueries();
+  page.draw({ keptShown: true, tasksShown: true, reveal });
+  await settleFrames();
+
+  expect(page.held.of(MANAGER.id).besideThread.state).toBe(OLDER_ROOT.id);
 });
 
 test("a thread closed while its asked reveal waits on the chat stays closed once the chat lands", async () => {
