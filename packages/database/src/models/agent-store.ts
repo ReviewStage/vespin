@@ -101,6 +101,7 @@ import {
   type ConversationRuntime,
   MESSAGE_SENDER,
   messageSenderSchema,
+  NATIVE_RUNTIMES,
 } from "../storage-vocabulary.js";
 import { agentAutomationNameSql, agentAutomationRunSql } from "./agent-name.js";
 import { deletingAttachments } from "./attachment-blob-tombstones.js";
@@ -1323,11 +1324,6 @@ const findRunnerTokenConversation = SqlSchema.findOneOption({
         .limit(1),
     ),
 });
-
-const NATIVE_RUNTIMES = Object.values(CONVERSATION_RUNTIME).filter(
-  (runtime): runtime is Exclude<ConversationRuntime, typeof CONVERSATION_RUNTIME.RETIRED> =>
-    runtime !== CONVERSATION_RUNTIME.RETIRED,
-);
 
 const findNativeAgentConversations = SqlSchema.findAll({
   Request: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),

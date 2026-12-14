@@ -62,7 +62,9 @@ import {
   holdingAgentLines,
   notedRunnerLine,
   queueRunnerLine,
+  RUNNER_RETIRE_HOLD,
   requeueRunnerLine,
+  retireIdleRunner,
   runnerLineWaitingSince,
   swapWaitingRunnerWords,
   waitingRunnerFiles,
@@ -3039,8 +3041,7 @@ export interface UnheldSandbox {
 
 const STOP_HELD_BY = {
   ...AGENT_SANDBOX_BEAT_KIND,
-  TURN_AT_WORK: "turn at work",
-  LINE_WAITING: "line waiting",
+  ...RUNNER_RETIRE_HOLD,
 } as const;
 
 type StopHeldBy = (typeof STOP_HELD_BY)[keyof typeof STOP_HELD_BY];
@@ -3055,35 +3056,17 @@ const runnerRetiredIfIdle = (
   agentId: string,
   declined: (heldBy: readonly StopHeldBy[]) => Effect.Effect<void>,
 ) =>
-  holdingAgentLines(
-    agentId,
-    Effect.gen(function* () {
-      if (yield* runnerMayBeAtWork(agentId)) {
-        yield* declined([STOP_HELD_BY.TURN_AT_WORK]);
+  Effect.gen(function* () {
+    const retirement = yield* retireIdleRunner(userId, agentId);
 
-        return Option.none();
-      }
+    if (!retirement.retired) {
+      yield* declined([retirement.heldBy]);
 
-      if (Option.isSome(yield* runnerLineWaitingSince(userId, agentId))) {
-        yield* declined([STOP_HELD_BY.LINE_WAITING]);
+      return Option.none<string | null>();
+    }
 
-        return Option.none();
-      }
-
-      const routing = yield* readAgentRouting(userId, agentId);
-      const bearer = Option.isSome(routing) ? routing.value.runnerTokenHash : null;
-      yield* recordAgentRunnerToken(userId, agentId, null);
-
-      if (yield* runnerMayBeAtWork(agentId)) {
-        if (bearer !== null) yield* restoreAgentRunnerToken(userId, agentId, bearer);
-        yield* declined([STOP_HELD_BY.TURN_AT_WORK]);
-
-        return Option.none();
-      }
-
-      return Option.some(bearer);
-    }),
-  );
+    return Option.some(retirement.bearer);
+  });
 
 const putAwayHoldLogged = (sandboxName: string, now: Date, held: boolean) =>
   agentSandboxBeatsOf(sandboxName).pipe(
