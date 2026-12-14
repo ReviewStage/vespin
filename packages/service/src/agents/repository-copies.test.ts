@@ -326,7 +326,7 @@ it.effect(
     }),
 );
 
-it.effect(
+it.effect.runIf(process.platform === "linux")(
   "a copy whose owner lives on as a user the progress reader cannot signal reads as running, never dead",
   (t) =>
     Effect.gen(function* () {

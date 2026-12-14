@@ -34,6 +34,8 @@ const BOUNDED_RETENTION = Duration.minutes(1);
 
 const JOBS_ROOT_FOUND = 'r=$TMPDIR; [ -n "$r" ] || r=/tmp';
 
+const GROUP_SIGNAL_BOUND = Duration.seconds(10);
+
 function goneIfMissing(cause: unknown): never {
   if (cause instanceof Error && SHELL_TIER_MISSING.test(cause.message)) {
     throw new CommandGone({ detail: cause.message });
@@ -75,6 +77,7 @@ async function groupSignaledAcrossUsers(
   await instance
     .runCommand(
       `${JOBS_ROOT_FOUND}; pg=$(cat "$r/.computesdk/jobs/${jobId}/pid" 2>/dev/null) && [ ! -e "$r/.computesdk/jobs/${jobId}/exit" ] && sudo -n kill -s ${SIGNAL_NAME[sent]} -- "-$pg" 2>/dev/null; true`,
+      { timeout: Duration.toMillis(GROUP_SIGNAL_BOUND) },
     )
     .catch(() => undefined);
 }
