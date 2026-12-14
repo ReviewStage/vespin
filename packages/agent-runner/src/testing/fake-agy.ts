@@ -54,6 +54,7 @@ export interface FakeAgyScript {
   readonly images?: boolean;
   readonly lists?: boolean;
   readonly listsAfter?: Duration.Input;
+  readonly exitsOnInitialize?: boolean;
   readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
 }
@@ -516,11 +517,15 @@ export function fakeAgy(
 
           switch (method) {
             case "initialize":
-              return yield* write({
+              yield* write({
                 jsonrpc: "2.0",
                 id: id ?? 0,
                 result: initializeResult(script.images ?? true),
               });
+
+              if (script.exitsOnInitialize === true) yield* Queue.end(stdout);
+
+              return;
             case "session/new":
             case "session/load":
               record.opened.push({ method, listed: record.listed });
