@@ -323,6 +323,30 @@ export interface AgentMachineService {
       readonly marks: readonly RecordingMark[];
     },
   ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly burnedComparisonVideo: (
+    session: string,
+    options: {
+      readonly beforePath: string;
+      readonly afterPath: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
+  readonly renderComparisonGif: (
+    session: string,
+    options: {
+      readonly beforeBytes: Uint8Array;
+      readonly beforeExtension: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterBytes: Uint8Array;
+      readonly afterExtension: string;
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
+  ) => Effect.Effect<Uint8Array | undefined, SandboxError>;
 }
 
 export const PHONE_COPY = {
@@ -346,6 +370,17 @@ export interface SelfUpload {
   readonly uploadBurnedVideo: (
     path: string,
     marks: readonly RecordingMark[],
+    upload: SandboxUpload,
+  ) => Effect.Effect<boolean, SandboxError>;
+  readonly uploadBurnedComparisonVideo: (
+    options: {
+      readonly beforePath: string;
+      readonly afterPath: string;
+      readonly beforeMarks: readonly RecordingMark[];
+      readonly afterMarks: readonly RecordingMark[];
+      readonly beforeLabel?: string | undefined;
+      readonly afterLabel?: string | undefined;
+    },
     upload: SandboxUpload,
   ) => Effect.Effect<boolean, SandboxError>;
 }

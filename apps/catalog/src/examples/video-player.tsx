@@ -1,4 +1,6 @@
+import type { RecordingMark as WireRecordingMark } from "@repo/features/recording-wire";
 import {
+  BeforeAfterPlayer,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -222,6 +224,28 @@ function ChapteredPreview({
   );
 }
 
+const BEFORE_AFTER_BEFORE_MARKS: readonly WireRecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link from email" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 1_200,
+    text: "Click Accept invite",
+    note: "This invite has expired",
+  },
+];
+
+const BEFORE_AFTER_AFTER_MARKS: readonly WireRecordingMark[] = [
+  { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+  { kind: RECORDING_MARK_KIND.STEP, timeMs: 0, text: "Open invite link from email" },
+  {
+    kind: RECORDING_MARK_KIND.STEP,
+    timeMs: 1_200,
+    text: "Click Accept invite",
+    note: "Hunter Park joined Acme",
+  },
+];
+
 function VideoPlayers(): React.JSX.Element {
   const standIn = useStandIn();
   const heard = useStandIn(true);
@@ -284,6 +308,18 @@ function VideoPlayers(): React.JSX.Element {
           label="Twelve-step workspace walkthrough"
           marks={TWELVE_STEP_MARKS}
           initialTimeMs={23_000}
+        />
+      </CatalogSection>
+      <CatalogSection id="video-player-before-after" title="Before and after comparison">
+        <BeforeAfterPlayer
+          beforeDataUrl={url}
+          afterDataUrl={url}
+          label="Invite acceptance fix"
+          beforeLabel="main"
+          afterLabel="this PR"
+          beforeMarks={BEFORE_AFTER_BEFORE_MARKS}
+          afterMarks={BEFORE_AFTER_AFTER_MARKS}
+          place={VIDEO_PLAYER_PLACE.VIEWER}
         />
       </CatalogSection>
     </>

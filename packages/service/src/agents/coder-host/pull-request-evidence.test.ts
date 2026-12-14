@@ -404,4 +404,106 @@ it.layer(Layer.merge(getTestDB(), memoryBlobStore().layer))("post_pull_request_e
       assert.ok(github.body().includes("  - `0:02` See expiry notice"));
     }),
   );
+
+  it.effect(
+    "renders a side-by-side comparison GIF with Before vs After table when before_id is given",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openAgent(47);
+        const github = repository(ASSETS.STANDS);
+
+        const beforeMarks: readonly RecordingMark[] = [
+          { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+          {
+            kind: RECORDING_MARK_KIND.STEP,
+            timeMs: 1_000,
+            text: "Click Accept invite",
+            note: "This invite has expired",
+          },
+        ];
+
+        const afterMarks: readonly RecordingMark[] = [
+          { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Open invite" },
+          {
+            kind: RECORDING_MARK_KIND.STEP,
+            timeMs: 1_000,
+            text: "Click Accept invite",
+            note: "Hunter Park joined Acme",
+          },
+        ];
+
+        const beforeId = yield* keptBeside(opened.target, 1, true, {
+          bytes: mp4Bytes(16, 12),
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          width: 16,
+          height: 12,
+          marks: beforeMarks,
+        });
+
+        const afterId = yield* keptBeside(opened.target, 2, true, {
+          bytes: mp4Bytes(24, 12),
+          contentType: CONVERSATION_MEDIA_TYPE.MP4,
+          width: 24,
+          height: 12,
+          marks: afterMarks,
+        });
+
+        const fakeGif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x02, 0x00]);
+        let passedBeforeMarks: readonly RecordingMark[] = [];
+        let passedAfterMarks: readonly RecordingMark[] = [];
+
+        const sandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: "/workspace/repository",
+            readFile: () => Promise.resolve(null),
+            renderComparisonGif: (options) => {
+              passedBeforeMarks = options.beforeMarks;
+              passedAfterMarks = options.afterMarks;
+
+              return Promise.resolve(fakeGif);
+            },
+          });
+
+        const written = yield* post(
+          opened,
+          github,
+          {
+            repository: RELAY_FULL_NAME,
+            number: NUMBER,
+            lines: LINES,
+            media: [
+              {
+                id: afterId,
+                before_id: beforeId,
+                before_label: "main",
+                after_label: "this PR",
+                caption: "Invite acceptance fix",
+              },
+            ],
+          },
+          sandbox,
+        );
+
+        assert.equal(written.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.deepEqual(passedBeforeMarks, beforeMarks);
+        assert.deepEqual(passedAfterMarks, afterMarks);
+
+        const treeCall = github.sent.find((each) => each.path.endsWith("/git/trees"));
+        const uploadedPath = treeCall?.body.tree?.[0]?.path ?? "";
+
+        assert.match(uploadedPath, /^pr-12\/1-invite-acceptance-fix-[0-9a-f]{12}\.gif$/u);
+        assert.ok(github.body().includes("**Invite acceptance fix**"));
+        assert.ok(
+          github.body().includes("<summary>1 step · before vs after · open in Vespin</summary>"),
+        );
+        assert.ok(github.body().includes("| Time | Step | Before · main | After · this PR |"));
+        assert.ok(
+          github
+            .body()
+            .includes(
+              "| `0:01` | Click Accept invite | This invite has expired | Hunter Park joined Acme |",
+            ),
+        );
+      }),
+  );
 });

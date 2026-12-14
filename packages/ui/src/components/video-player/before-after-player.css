@@ -1,0 +1,17 @@
+@layer components {
+  .ui-before-after-bar {
+    --ui-slider-segment-track: var(--ui-color-fill-subtle);
+    --ui-slider-segment-fill: var(--ui-color-text);
+  }
+
+  .ui-before-after-table {
+    max-height: calc(10 * (var(--ui-type-label-leading) + 2 * var(--ui-space-6) + 1px));
+  }
+
+  .ui-before-after-row {
+    grid-template-columns: calc(var(--ui-space-48) + var(--ui-space-8)) minmax(0, 1.2fr) minmax(
+        0,
+        1fr
+      ) minmax(0, 1fr);
+  }
+}

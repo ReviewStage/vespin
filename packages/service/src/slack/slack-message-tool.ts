@@ -19,6 +19,7 @@ import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
 import {
   CONVERSATION_MEDIA_TYPE,
+  isVideoType,
   type KeptPicture,
 } from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
@@ -33,7 +34,7 @@ import {
   mentionName,
 } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { RecordingMark } from "@repo/features/recording-wire";
+import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, MP4_TYPE } from "@repo/features/video-signature";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
@@ -84,6 +85,7 @@ const SLACK_FILE_REFUSAL = {
   NO_FILE: "Not sent: no such file in your sandbox:",
   NOT_IMAGE:
     "Not sent: that file is not a PNG, JPEG, or WebP image, a WebM or MP4 video, or a WAV, MP3, M4A, AAC, or Ogg sound clip:",
+  NOT_VIDEO_PAIR: "Not sent: comparisons pair only WebM or MP4 recordings:",
   TOO_LARGE: `Not sent: a picture is shared up to ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, and a video or a sound clip up to ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB; make it smaller and send it again:`,
   UNREADABLE: "Not sent: that file could not be read from your sandbox:",
 } as const;
@@ -132,6 +134,19 @@ const SEND_SLACK_MESSAGE_INPUT = Schema.Struct({
         `files under the message: a PNG, JPEG, or WebP of at most ${INBOX_BOUNDS.MAX_IMAGE_BYTES / 1_000_000} MB, or a WebM or ` +
         `MP4 video or a WAV, MP3, M4A, AAC, or Ogg sound clip of at most ${MAX_MEDIA_FILE_BYTES / 1_000_000} MB. ` +
         `They also show in ${PRODUCT_NAME}, in your transcript or your chat.`,
+    ),
+  ),
+  comparisons: Schema.optionalKey(
+    describeWire(
+      Schema.Array(
+        Schema.Struct({
+          before: Schema.Trim.check(Schema.isNonEmpty()),
+          after: Schema.Trim.check(Schema.isNonEmpty()),
+          before_label: Schema.optionalKey(recordingComparisonLabelSchema),
+          after_label: Schema.optionalKey(recordingComparisonLabelSchema),
+        }),
+      ).check(Schema.isMaxLength(SLACK_MESSAGE_FILES)),
+      "Before/after recording pairs in your sandbox, each rendered as one side-by-side MP4 with chapter scrubber and full step table underneath.",
     ),
   ),
 });
@@ -351,10 +366,87 @@ const storeBurnedSlackVideo = (
     Effect.catch(() => Effect.succeed(undefined)),
   );
 
+const storeBurnedComparisonSlackVideo = (
+  door: InboxSandboxDoor,
+  options: {
+    readonly beforePath: string;
+    readonly afterPath: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  },
+): Effect.Effect<
+  { readonly blobKey: string; readonly byteCount: number } | undefined,
+  never,
+  AttachmentUploads
+> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Effect.tryPromise(() => door());
+    const resolvedBefore = posix.resolve(sandbox.checkout, options.beforePath);
+    const resolvedAfter = posix.resolve(sandbox.checkout, options.afterPath);
+
+    const burnOptions = {
+      beforePath: resolvedBefore,
+      afterPath: resolvedAfter,
+      beforeMarks: options.beforeMarks,
+      afterMarks: options.afterMarks,
+      beforeLabel: options.beforeLabel,
+      afterLabel: options.afterLabel,
+    };
+
+    const uploadBurned = sandbox.selfUpload?.uploadBurnedComparisonVideo;
+
+    if (uploadBurned !== undefined) {
+      const reserved = yield* reserveAttachmentUpload;
+      const store = yield* BlobStore;
+
+      const presigned = yield* store.presignPut(reserved.blobKey, {
+        contentType: MP4_TYPE,
+        maxBytes: MAX_MEDIA_FILE_BYTES,
+        validForSeconds: SANDBOX_UPLOAD_SECONDS,
+      });
+
+      const uploaded = yield* Effect.tryPromise(() => uploadBurned(burnOptions, presigned));
+
+      if (!uploaded) return undefined;
+      const head = yield* store.head(reserved.blobKey);
+
+      if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
+        return { blobKey: reserved.blobKey, byteCount: head.value.size };
+      }
+
+      return undefined;
+    }
+
+    const renderBurned = sandbox.burnedComparisonVideo;
+
+    if (renderBurned === undefined) return undefined;
+    const burned = yield* Effect.tryPromise(() => renderBurned(burnOptions));
+
+    if (burned === null || burned.byteLength === 0 || burned.byteLength > MAX_MEDIA_FILE_BYTES) {
+      return undefined;
+    }
+
+    const reserved = yield* reserveAttachmentUpload;
+    const store = yield* BlobStore;
+    yield* store.put(reserved.blobKey, burned, MP4_TYPE);
+
+    return { blobKey: reserved.blobKey, byteCount: burned.byteLength };
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning(
+        "A Slack comparison recording's side-by-side MP4 was not rendered; using fallback.",
+      ),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+
 const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
   sandbox: InboxSandboxDoor,
   agent: Agent,
   paths: readonly string[],
+  comparisons: NonNullable<SendSlackMessageInput["comparisons"]> = [],
 ) {
   const files: SharedFile[] = [];
 
@@ -409,6 +501,83 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     files.push({
       picture,
       upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
+    });
+  }
+
+  for (const pair of comparisons) {
+    const beforeStored = yield* storeSandboxMediaFile(sandbox, pair.before, SLACK_FILE_REFUSAL);
+
+    if (Result.isFailure(beforeStored)) return Result.fail<string>(beforeStored.failure);
+    const afterStored = yield* storeSandboxMediaFile(sandbox, pair.after, SLACK_FILE_REFUSAL);
+
+    if (Result.isFailure(afterStored)) return Result.fail<string>(afterStored.failure);
+
+    const { picture: beforePicture } = beforeStored.success;
+    const { stored: afterSaved, picture: afterPicture } = afterStored.success;
+
+    if (beforePicture === undefined || !isVideoType(beforePicture.contentType)) {
+      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.before}`);
+    }
+
+    if (afterPicture === undefined || !isVideoType(afterPicture.contentType)) {
+      return Result.fail<string>(`${SLACK_FILE_REFUSAL.NOT_VIDEO_PAIR} ${pair.after}`);
+    }
+
+    const beforeMarks =
+      beforePicture === undefined
+        ? []
+        : yield* readConversationPictureMarks(agent.conversationId, beforePicture.sha256).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.orElseSucceed((): readonly RecordingMark[] => []),
+          );
+
+    const afterMarks =
+      afterPicture === undefined
+        ? []
+        : yield* readConversationPictureMarks(agent.conversationId, afterPicture.sha256).pipe(
+            Effect.tapError(logStoreFailure),
+            Effect.orElseSucceed((): readonly RecordingMark[] => []),
+          );
+
+    const burned = yield* storeBurnedComparisonSlackVideo(sandbox, {
+      beforePath: pair.before,
+      afterPath: pair.after,
+      beforeMarks,
+      afterMarks,
+      beforeLabel: pair.before_label,
+      afterLabel: pair.after_label,
+    });
+
+    const baseName = posix.basename(pair.after);
+
+    if (burned !== undefined) {
+      files.push({
+        picture: afterPicture,
+        upload: { name: slackMp4Filename(baseName), stored: burned },
+      });
+      continue;
+    }
+
+    if (
+      afterPicture?.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
+      afterSaved.phone !== undefined
+    ) {
+      files.push({
+        picture: afterPicture,
+        upload: {
+          name: slackMp4Filename(baseName),
+          stored: { blobKey: afterSaved.phone.blobKey, byteCount: afterSaved.phone.byteCount },
+        },
+      });
+      continue;
+    }
+
+    files.push({
+      picture: afterPicture,
+      upload: {
+        name: baseName,
+        stored: { blobKey: afterSaved.blobKey, byteCount: afterSaved.byteCount },
+      },
     });
   }
 
@@ -491,7 +660,9 @@ export function runSendSlackMessage(
 
   if (
     Result.isFailure(read) ||
-    (read.success.channel !== undefined && read.success.member !== undefined)
+    (read.success.channel !== undefined && read.success.member !== undefined) ||
+    (read.success.files?.length ?? 0) + (read.success.comparisons?.length ?? 0) >
+      SLACK_MESSAGE_FILES
   ) {
     return Effect.succeed(agentToolRejected(SLACK_MESSAGE_REFUSAL.UNREADABLE));
   }
@@ -507,7 +678,13 @@ export function runSendSlackMessage(
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
-      const files = yield* storedFiles(sandbox, agent, read.success.files ?? []);
+
+      const files = yield* storedFiles(
+        sandbox,
+        agent,
+        read.success.files ?? [],
+        read.success.comparisons ?? [],
+      );
 
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
       const text = yield* withSlackMentions(reach.bot, agent.organizationId, read.success.text);

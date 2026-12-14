@@ -27,7 +27,12 @@ import { fenceOpened } from "./markdown-fence.js";
 import { linkLabels } from "./mention-link.js";
 import { pageVersionNumberSchema, taskPagePlaceSchema } from "./page-wire.js";
 import { readMarkSchema } from "./read-mark.js";
-import { type RecordingMark, recordingMarksReadSchema } from "./recording-wire.js";
+import {
+  type RecordingComparisonWire,
+  type RecordingMark,
+  recordingComparisonSchema,
+  recordingMarksReadSchema,
+} from "./recording-wire.js";
 import { chosenIdSchema, countedNumber, memberRefSchema, wireUuidSchema } from "./service-wire.js";
 import { CODE_PATH_MAX_CHARS, codeLineSchema, workspaceIdSchema } from "./task-wire.js";
 import { boundedText, filledText } from "./text-schema.js";
@@ -765,6 +770,7 @@ export const inboxAnswerFileSchema = EffectSchema.Struct({
   width: EffectSchema.optionalKey(inboxPictureSideSchema),
   height: EffectSchema.optionalKey(inboxPictureSideSchema),
   marks: EffectSchema.optionalKey(recordingMarksReadSchema),
+  comparison: EffectSchema.optionalKey(recordingComparisonSchema),
 });
 
 type InboxAnswerFile = typeof inboxAnswerFileSchema.Type;
@@ -776,10 +782,11 @@ interface InboxFileRow {
   readonly width?: number | null | undefined;
   readonly height?: number | null | undefined;
   readonly marks?: readonly RecordingMark[] | null | undefined;
+  readonly comparison?: RecordingComparisonWire | null | undefined;
 }
 
 export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
-  const { attachmentId, name, mediaType, width, height, marks } = row;
+  const { attachmentId, name, mediaType, width, height, marks, comparison } = row;
 
   return {
     attachmentId,
@@ -789,6 +796,7 @@ export function inboxFileOfRow(row: InboxFileRow): InboxAnswerFile {
       ? undefined
       : { width, height }),
     ...(marks === undefined || marks === null || marks.length === 0 ? undefined : { marks }),
+    ...(comparison === undefined || comparison === null ? undefined : { comparison }),
   };
 }
 

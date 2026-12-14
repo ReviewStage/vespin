@@ -21,7 +21,7 @@ import { githubRepositoryFullNameSchema } from "@repo/features/github-repositori
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import type { RecordingMark } from "@repo/features/recording-wire";
+import { type RecordingMark, recordingComparisonLabelSchema } from "@repo/features/recording-wire";
 import { escapeHtml, escapePattern } from "@repo/features/text-escape";
 import type { GitHubFailure } from "@repo/github";
 import {
@@ -41,7 +41,7 @@ import { type GitHubBearer, githubRead, readOptional } from "../../github/github
 import { logStoreFailure } from "../../http/store-failure.js";
 import { attachmentBytes } from "../../storage/attachment-bytes.js";
 import type { BlobStoreFailure } from "../../storage/blob-store.js";
-import { formatRecordingEvidenceBlock } from "../recording-burn.js";
+import { formatComparisonEvidenceBlock, formatRecordingEvidenceBlock } from "../recording-burn.js";
 import { workspaceStepOf } from "../written-mentions.js";
 import { agentRepositoryToken, type CheckoutServices } from "./checkout.js";
 import type { InboxSandboxDoor } from "./inbox-image.js";
@@ -89,6 +89,14 @@ const evidenceInputSchema = Schema.Struct({
       Schema.Array(
         Schema.Struct({
           id: describeWire(PICTURE_ID, `The id ${AGENT_TOOL.SHOW_MEDIA} answered for the file.`),
+          before_id: Schema.optionalKey(
+            describeWire(
+              PICTURE_ID,
+              `Optional id ${AGENT_TOOL.SHOW_MEDIA} answered for the before recording to pair side-by-side with \`id\`.`,
+            ),
+          ),
+          before_label: Schema.optionalKey(recordingComparisonLabelSchema),
+          after_label: Schema.optionalKey(recordingComparisonLabelSchema),
           caption: describeWire(
             Schema.Trim.check(Schema.isNonEmpty(), Schema.isMaxLength(INBOX_BOUNDS.MAX_ALT_CHARS)),
             "What it shows, in one line.",
@@ -125,6 +133,7 @@ export const EVIDENCE_WORDS = {
     "Not written: that pull request is not yours. Write only on a pull request opened from the branch you work on, in that repository.",
   NOT_SHOWN: `Not written: this id names no picture or recording you showed with ${AGENT_TOOL.SHOW_MEDIA} in this transcript:`,
   SOUND: "Not written: a pull request plays no sound clip:",
+  NOT_VIDEO_PAIR: "Not written: before_id pairs only WebM or MP4 recordings:",
   TOO_LONG: `Not written: the description would pass GitHub's ${EVIDENCE_BOUNDS.MAX_BODY_CHARS} characters. Write fewer or shorter lines.`,
   NO_ASSETS_BRANCH: `Written in words alone: this repository has no \`${ASSETS_BRANCH}\` branch, so no picture went up. Tell the developer that making one turns pictures on.`,
   NOT_COPIED: `Written in words alone: the pictures could not be put on \`${ASSETS_BRANCH}\`. The call may be made again.`,
@@ -169,6 +178,11 @@ interface PostedFile {
   readonly drawn: Drawn;
   readonly caption: string;
   readonly marks?: readonly RecordingMark[] | undefined;
+  readonly comparison?: {
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  };
 }
 
 const PullRequestSchema = Schema.Struct({
@@ -236,13 +250,24 @@ function evidenceSection(
   const recordings = files.flatMap((each) =>
     each.drawn === DRAWN.RECORDING || each.drawn === DRAWN.RECORDING_GIF
       ? [
-          formatRecordingEvidenceBlock({
-            caption: unmarked(each.caption),
-            mediaUrl: address(each.name),
-            vespinUrl,
-            marks: each.marks,
-            asGif: each.drawn === DRAWN.RECORDING_GIF,
-          }),
+          each.comparison === undefined
+            ? formatRecordingEvidenceBlock({
+                caption: unmarked(each.caption),
+                mediaUrl: address(each.name),
+                vespinUrl,
+                marks: each.marks,
+                asGif: each.drawn === DRAWN.RECORDING_GIF,
+              })
+            : formatComparisonEvidenceBlock({
+                caption: unmarked(each.caption),
+                mediaUrl: address(each.name),
+                vespinUrl,
+                beforeMarks: each.comparison.beforeMarks,
+                afterMarks: each.marks ?? [],
+                beforeLabel: each.comparison.beforeLabel,
+                afterLabel: each.comparison.afterLabel,
+                asGif: each.drawn === DRAWN.RECORDING_GIF,
+              }),
         ]
       : [],
   );
@@ -306,6 +331,39 @@ const renderedGifOf = (
   );
 };
 
+const renderedComparisonGifOf = (
+  door: InboxSandboxDoor | undefined,
+  options: {
+    readonly beforeBytes: Uint8Array;
+    readonly beforeExtension: string;
+    readonly beforeMarks: readonly RecordingMark[];
+    readonly afterBytes: Uint8Array;
+    readonly afterExtension: string;
+    readonly afterMarks: readonly RecordingMark[];
+    readonly beforeLabel?: string | undefined;
+    readonly afterLabel?: string | undefined;
+  },
+): Effect.Effect<Uint8Array | undefined> => {
+  if (door === undefined) return Effect.succeed(undefined);
+
+  return Effect.tryPromise(async () => {
+    const sandbox = await door();
+    const render = sandbox.renderComparisonGif;
+
+    if (render === undefined) return undefined;
+    const gif = await render(options);
+
+    return gif !== null && gif.byteLength > 0 ? gif : undefined;
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning(
+        "A pull request comparison recording's animated GIF was not rendered; using fallback.",
+      ),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+};
+
 const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(function* (
   target: ConversationTarget,
   input: EvidenceInput,
@@ -331,6 +389,86 @@ const postedFiles = /* @__PURE__ */ Effect.fn("web/evidencePostedFiles")(functio
     if (Option.isNone(bytes)) return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.id}`);
     const extension = MEDIA_EXTENSION[type];
     const isVideo = type === CONVERSATION_MEDIA_TYPE.MP4 || type === CONVERSATION_MEDIA_TYPE.WEBM;
+
+    if (each.before_id !== undefined && !isVideo) {
+      return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.id}`);
+    }
+
+    if (isVideo && each.before_id !== undefined) {
+      const shownBefore = yield* readShownConversationPicture(
+        target.conversationId,
+        each.before_id,
+      );
+
+      if (Option.isNone(shownBefore))
+        return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
+
+      const beforeRec =
+        shownBefore.value.contentType === CONVERSATION_MEDIA_TYPE.WEBM &&
+        shownBefore.value.phone !== undefined;
+
+      const beforeType: ConversationMediaType = beforeRec
+        ? CONVERSATION_MEDIA_TYPE.MP4
+        : shownBefore.value.contentType;
+
+      if (isAudioType(beforeType)) return Result.fail(`${EVIDENCE_WORDS.SOUND} ${each.before_id}`);
+
+      if (
+        beforeType !== CONVERSATION_MEDIA_TYPE.MP4 &&
+        beforeType !== CONVERSATION_MEDIA_TYPE.WEBM
+      ) {
+        return Result.fail(`${EVIDENCE_WORDS.NOT_VIDEO_PAIR} ${each.before_id}`);
+      }
+
+      const beforeBytes = yield* attachmentBytes(
+        beforeRec ? shownBefore.value.phone : shownBefore.value.body,
+      );
+
+      if (Option.isNone(beforeBytes)) {
+        return Result.fail(`${EVIDENCE_WORDS.NOT_SHOWN} ${each.before_id}`);
+      }
+
+      const beforeMarks = shownBefore.value.marks ?? [];
+
+      const gif = yield* renderedComparisonGifOf(sandbox, {
+        beforeBytes: beforeBytes.value,
+        beforeExtension: MEDIA_EXTENSION[beforeType],
+        beforeMarks,
+        afterBytes: bytes.value,
+        afterExtension: extension,
+        afterMarks: marks ?? [],
+        beforeLabel: each.before_label,
+        afterLabel: each.after_label,
+      });
+
+      const comparison = {
+        beforeMarks,
+        beforeLabel: each.before_label,
+        afterLabel: each.after_label,
+      };
+
+      if (gif !== undefined) {
+        files.push({
+          bytes: gif,
+          name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(gif).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.gif`,
+          drawn: DRAWN.RECORDING_GIF,
+          caption: each.caption,
+          marks,
+          comparison,
+        });
+        continue;
+      }
+
+      files.push({
+        bytes: bytes.value,
+        name: `${index + 1}-${slugOf(each.caption)}-${sha256Hex(bytes.value).slice(0, EVIDENCE_BOUNDS.NAME_HASH_CHARS)}.${extension}`,
+        drawn: DRAWN.RECORDING,
+        caption: each.caption,
+        marks,
+        comparison,
+      });
+      continue;
+    }
 
     if (isVideo) {
       const gif = yield* renderedGifOf(sandbox, bytes.value, extension, marks ?? []);

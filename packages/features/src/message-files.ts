@@ -2,6 +2,7 @@ import { isRecord, isWireString } from "@repo/wire";
 import type { AgentTranscriptMessage } from "./agent-wire.js";
 import { chipBase64, type FileChip } from "./attachment-model.js";
 import { keptPictureIdOf, keptPictureSizeOf } from "./conversation-picture-wire.js";
+import type { RecordingComparisonWire } from "./recording-wire.js";
 
 const FILE_PART = "file";
 
@@ -9,6 +10,7 @@ export interface MessageFileChip extends FileChip {
   readonly pictureId?: string;
   readonly width?: number;
   readonly height?: number;
+  readonly wireComparison?: RecordingComparisonWire | undefined;
 }
 
 export function messageFileChips(message: AgentTranscriptMessage): MessageFileChip[] {

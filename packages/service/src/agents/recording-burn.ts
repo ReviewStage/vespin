@@ -1,5 +1,10 @@
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
+import {
+  pairRecordingMarks,
+  RECORDING_COMPARISON_LABEL,
+  RECORDING_MARK_KIND,
+  type RecordingMark,
+} from "@repo/features/recording-wire";
 import { escapeHtml } from "@repo/features/text-escape";
 import { playheadText } from "@repo/features/time-format";
 
@@ -771,6 +776,530 @@ export function formatRecordingEvidenceBlock(options: {
     marks !== undefined && marks.length > 0
       ? formatRecordingStepsDetails(marks, vespinUrl)
       : undefined;
+
+  if (!asGif) {
+    const link = `▶ [Recording: ${escapeMarkdownText(caption)}](${mediaUrl})`;
+
+    return details === undefined ? link : `${link}\n\n${details}`;
+  }
+
+  const header = `**${escapeMarkdownText(caption)}**`;
+  const gifImg = `<a href="${escapeHtml(targetUrl)}"><img src="${escapeHtml(mediaUrl)}" alt="${escapeHtml(caption)}" width="${BURN_LAYOUT.GIF_WIDTH}"></a>`;
+
+  return details === undefined ? `${header}\n\n${gifImg}` : `${header}\n\n${gifImg}\n\n${details}`;
+}
+
+export const COMPARISON_BURN_LAYOUT = {
+  MAX_SIDE_WIDTH: 560,
+  MAX_SIDE_HEIGHT: 360,
+  HEADER_HEIGHT: 30,
+  TABLE_HEADER_HEIGHT: 26,
+  TABLE_CHAPTER_HEIGHT: 24,
+  TABLE_STEP_HEIGHT: 28,
+  TABLE_PAD_X: 14,
+  TABLE_PAD_Y: 8,
+  MAX_TABLE_STEPS: 16,
+} as const;
+
+const COMPARISON_TABLE_ROW_KIND = {
+  CHAPTER: "chapter",
+  STEP: "step",
+} as const;
+
+type ComparisonBurnTableRow =
+  | {
+      readonly kind: typeof COMPARISON_TABLE_ROW_KIND.CHAPTER;
+      readonly text: string;
+      readonly active: boolean;
+      readonly y: number;
+      readonly height: number;
+    }
+  | {
+      readonly kind: typeof COMPARISON_TABLE_ROW_KIND.STEP;
+      readonly timestamp: string;
+      readonly text: string;
+      readonly beforeNote: string;
+      readonly afterNote: string;
+      readonly active: boolean;
+      readonly y: number;
+      readonly height: number;
+    };
+
+export interface ComparisonBurnStateInterval {
+  readonly index: number;
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly activeChapterIndex: number;
+  readonly activeStepIndex: number;
+  readonly rows: readonly ComparisonBurnTableRow[];
+}
+
+export interface ComparisonBurnLayout {
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+  readonly headerHeight: number;
+  readonly sideWidth: number;
+  readonly sideHeight: number;
+  readonly videoY: number;
+  readonly afterX: number;
+  readonly scrubberY: number;
+  readonly scrubberHeight: number;
+  readonly trackX: number;
+  readonly trackY: number;
+  readonly trackWidth: number;
+  readonly trackHeight: number;
+  readonly tableY: number;
+  readonly tableHeight: number;
+  readonly beforeLabel: string;
+  readonly afterLabel: string;
+  readonly durationMs: number;
+  readonly hasChapters: boolean;
+  readonly segments: readonly BurnChapterSegment[];
+  readonly intervals: readonly ComparisonBurnStateInterval[];
+}
+
+function comparisonSideHeading(prefix: string, label: string): string {
+  return label.toLowerCase() === prefix.toLowerCase() ? prefix : `${prefix} · ${label}`;
+}
+
+export function computeComparisonBurnLayout(options: {
+  readonly beforeWidth: number;
+  readonly beforeHeight: number;
+  readonly beforeDurationMs: number;
+  readonly beforeMarks: readonly RecordingMark[];
+  readonly afterWidth: number;
+  readonly afterHeight: number;
+  readonly afterDurationMs: number;
+  readonly afterMarks: readonly RecordingMark[];
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+}): ComparisonBurnLayout {
+  const safeW = Math.max(2, options.afterWidth, options.beforeWidth);
+  const safeH = Math.max(2, options.afterHeight, options.beforeHeight);
+
+  const scale = Math.min(
+    1,
+    COMPARISON_BURN_LAYOUT.MAX_SIDE_WIDTH / safeW,
+    COMPARISON_BURN_LAYOUT.MAX_SIDE_HEIGHT / safeH,
+  );
+
+  const sideWidth = even(safeW * scale);
+  const sideHeight = even(safeH * scale);
+
+  const durationMs = Math.max(
+    100,
+    Math.round(Math.max(options.beforeDurationMs, options.afterDurationMs)),
+  );
+
+  const beforeLabel = options.beforeLabel ?? RECORDING_COMPARISON_LABEL.BEFORE;
+  const afterLabel = options.afterLabel ?? RECORDING_COMPARISON_LABEL.AFTER;
+
+  const paired = pairRecordingMarks(options.beforeMarks, options.afterMarks);
+  const hasChapters = paired.chapters.length > 0;
+  const headerHeight = COMPARISON_BURN_LAYOUT.HEADER_HEIGHT;
+  const videoY = headerHeight;
+  const afterX = sideWidth;
+  const scrubberY = videoY + sideHeight;
+
+  const scrubberHeight = hasChapters
+    ? BURN_LAYOUT.SCRUBBER_HEIGHT_WITH_CHAPTERS
+    : BURN_LAYOUT.SCRUBBER_HEIGHT_PLAIN;
+
+  const canvasWidth = even(sideWidth * 2);
+  const trackX = BURN_LAYOUT.SCRUBBER_PAD_X;
+  const trackY = scrubberY + BURN_LAYOUT.SCRUBBER_TRACK_Y_OFFSET;
+  const trackWidth = Math.max(20, canvasWidth - BURN_LAYOUT.SCRUBBER_PAD_X * 2);
+
+  const chapterMarks: ChapterMark[] = paired.chapters.map((chapter) => ({
+    kind: RECORDING_MARK_KIND.CHAPTER,
+    timeMs: chapter.timeMs,
+    text: chapter.text,
+  }));
+
+  const segments = buildSegments(chapterMarks, durationMs, trackX, trackWidth);
+  const tableY = scrubberY + scrubberHeight;
+
+  const visibleStepCount = Math.min(paired.steps.length, COMPARISON_BURN_LAYOUT.MAX_TABLE_STEPS);
+  let remainingSteps = visibleStepCount;
+
+  const staticRows: (
+    | {
+        readonly kind: typeof COMPARISON_TABLE_ROW_KIND.CHAPTER;
+        readonly chapterIndex: number;
+        readonly text: string;
+        readonly y: number;
+        readonly height: number;
+      }
+    | {
+        readonly kind: typeof COMPARISON_TABLE_ROW_KIND.STEP;
+        readonly stepIndex: number;
+        readonly timestamp: string;
+        readonly text: string;
+        readonly beforeNote: string;
+        readonly afterNote: string;
+        readonly y: number;
+        readonly height: number;
+      }
+  )[] = [];
+
+  let cursorY =
+    tableY + COMPARISON_BURN_LAYOUT.TABLE_HEADER_HEIGHT + COMPARISON_BURN_LAYOUT.TABLE_PAD_Y;
+
+  for (const group of paired.groups) {
+    if (remainingSteps <= 0 && group.steps.length > 0) break;
+
+    if (group.chapter !== undefined) {
+      staticRows.push({
+        kind: COMPARISON_TABLE_ROW_KIND.CHAPTER,
+        chapterIndex: group.chapter.index,
+        text: group.chapter.text,
+        y: cursorY,
+        height: COMPARISON_BURN_LAYOUT.TABLE_CHAPTER_HEIGHT,
+      });
+      cursorY += COMPARISON_BURN_LAYOUT.TABLE_CHAPTER_HEIGHT + BURN_LAYOUT.ROW_GAP;
+    }
+
+    for (const step of group.steps) {
+      if (remainingSteps <= 0) break;
+      staticRows.push({
+        kind: COMPARISON_TABLE_ROW_KIND.STEP,
+        stepIndex: step.index,
+        timestamp: playheadText(step.timeMs),
+        text: step.text,
+        beforeNote: step.beforeNote ?? "—",
+        afterNote: step.afterNote ?? "—",
+        y: cursorY,
+        height: COMPARISON_BURN_LAYOUT.TABLE_STEP_HEIGHT,
+      });
+      cursorY += COMPARISON_BURN_LAYOUT.TABLE_STEP_HEIGHT + BURN_LAYOUT.ROW_GAP;
+      remainingSteps -= 1;
+    }
+  }
+
+  const tableHeight =
+    staticRows.length === 0 ? 0 : cursorY - tableY + COMPARISON_BURN_LAYOUT.TABLE_PAD_Y;
+
+  const canvasHeight = even(tableY + tableHeight);
+
+  const boundaries = [
+    ...new Set([
+      0,
+      ...paired.chapters.map((chapter) =>
+        Math.max(0, Math.min(durationMs, Math.round(chapter.timeMs))),
+      ),
+      ...paired.steps.map((step) => Math.max(0, Math.min(durationMs, Math.round(step.timeMs)))),
+      durationMs,
+    ]),
+  ].toSorted((left, right) => left - right);
+
+  const activeChapterAtMs = (ms: number): number => {
+    let active = -1;
+
+    for (const chapter of paired.chapters) {
+      if (chapter.timeMs <= ms) active = chapter.index;
+    }
+
+    return active;
+  };
+
+  const activeStepAtMs = (ms: number): number => {
+    let active = -1;
+    let bestTimeMs = -1;
+
+    for (const step of paired.steps) {
+      if (step.timeMs <= ms && step.timeMs >= bestTimeMs) {
+        active = step.index;
+        bestTimeMs = step.timeMs;
+      }
+    }
+
+    return active;
+  };
+
+  const buildRows = (
+    activeChapterIndex: number,
+    activeStepIndex: number,
+  ): ComparisonBurnTableRow[] =>
+    staticRows.map((row) =>
+      row.kind === COMPARISON_TABLE_ROW_KIND.CHAPTER
+        ? {
+            kind: COMPARISON_TABLE_ROW_KIND.CHAPTER,
+            text: row.text,
+            active: row.chapterIndex === activeChapterIndex,
+            y: row.y,
+            height: row.height,
+          }
+        : {
+            kind: COMPARISON_TABLE_ROW_KIND.STEP,
+            timestamp: row.timestamp,
+            text: row.text,
+            beforeNote: row.beforeNote,
+            afterNote: row.afterNote,
+            active: row.stepIndex === activeStepIndex,
+            y: row.y,
+            height: row.height,
+          },
+    );
+
+  const intervals: ComparisonBurnStateInterval[] = [];
+
+  for (let i = 0; i < boundaries.length - 1; i += 1) {
+    const startMs = boundaries[i];
+    const endMs = boundaries[i + 1];
+
+    if (startMs === undefined || endMs === undefined || endMs <= startMs) continue;
+    const activeChapterIndex = activeChapterAtMs(startMs);
+    const activeStepIndex = activeStepAtMs(startMs);
+
+    intervals.push({
+      index: intervals.length,
+      startMs,
+      endMs,
+      activeChapterIndex,
+      activeStepIndex,
+      rows: buildRows(activeChapterIndex, activeStepIndex),
+    });
+  }
+
+  if (intervals.length === 0) {
+    const activeChapterIndex = activeChapterAtMs(0);
+    const activeStepIndex = activeStepAtMs(0);
+
+    intervals.push({
+      index: 0,
+      startMs: 0,
+      endMs: durationMs,
+      activeChapterIndex,
+      activeStepIndex,
+      rows: buildRows(activeChapterIndex, activeStepIndex),
+    });
+  }
+
+  return {
+    canvasWidth,
+    canvasHeight,
+    headerHeight,
+    sideWidth,
+    sideHeight,
+    videoY,
+    afterX,
+    scrubberY,
+    scrubberHeight,
+    trackX,
+    trackY,
+    trackWidth,
+    trackHeight: BURN_LAYOUT.SCRUBBER_TRACK_HEIGHT,
+    tableY,
+    tableHeight,
+    beforeLabel,
+    afterLabel,
+    durationMs,
+    hasChapters,
+    segments,
+    intervals,
+  };
+}
+
+export function renderComparisonBurnOverlaySvg(
+  layout: ComparisonBurnLayout,
+  state: ComparisonBurnStateInterval,
+): string {
+  const {
+    canvasWidth,
+    canvasHeight,
+    headerHeight,
+    sideWidth,
+    sideHeight,
+    videoY,
+    afterX,
+    scrubberY,
+    trackY,
+    trackHeight,
+    tableY,
+    tableHeight,
+    beforeLabel,
+    afterLabel,
+    hasChapters,
+    segments,
+  } = layout;
+
+  const beforeHeading = comparisonSideHeading("Before", beforeLabel);
+  const afterHeading = comparisonSideHeading("After", afterLabel);
+
+  const segmentCutouts = segments
+    .map(
+      (seg) =>
+        `<rect x="${seg.x}" y="${trackY}" width="${seg.width}" height="${trackHeight}" rx="2" fill="#000000"/>`,
+    )
+    .join("");
+
+  const chapterLabels = hasChapters
+    ? segments
+        .flatMap((seg) => {
+          const maxChars = Math.floor((seg.width - 4) / 6.2);
+
+          if (maxChars < 3) return [];
+          const label = truncateLabel(seg.label, maxChars);
+
+          if (label === "") return [];
+          const active = seg.index === state.activeChapterIndex;
+
+          return [
+            `<text x="${seg.x}" y="${trackY + trackHeight + 16}" font-family="${FONT_FAMILY}" font-size="11" font-weight="${active ? "600" : "400"}" fill="${active ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE}">${escapeHtml(label)}</text>`,
+          ];
+        })
+        .join("")
+    : "";
+
+  const padX = COMPARISON_BURN_LAYOUT.TABLE_PAD_X;
+  const usableW = Math.max(200, canvasWidth - padX * 2);
+  const timeX = padX;
+  const stepX = padX + 54;
+  const colSpan = Math.floor((usableW - 54) / 3);
+  const beforeX = stepX + colSpan + 12;
+  const afterXCol = beforeX + colSpan;
+  const stepMaxChars = Math.max(12, Math.floor((colSpan - 8) / 6.6));
+  const noteMaxChars = Math.max(12, Math.floor((colSpan - 12) / 6.4));
+
+  const tableHeader =
+    tableHeight > 0
+      ? [
+          `<line x1="0" y1="${tableY + 0.5}" x2="${canvasWidth}" y2="${tableY + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
+          `<rect x="0" y="${tableY + 1}" width="${canvasWidth}" height="${COMPARISON_BURN_LAYOUT.TABLE_HEADER_HEIGHT - 1}" fill="${BURN_PALETTE.TINT}"/>`,
+          `<text x="${timeX}" y="${tableY + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="500" fill="${BURN_PALETTE.INK_SUBTLE}">Time</text>`,
+          `<text x="${stepX}" y="${tableY + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="500" fill="${BURN_PALETTE.INK_SUBTLE}">Step</text>`,
+          `<text x="${beforeX}" y="${tableY + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="500" fill="${BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(beforeHeading, noteMaxChars))}</text>`,
+          `<text x="${afterXCol}" y="${tableY + 17}" font-family="${FONT_FAMILY}" font-size="11" font-weight="500" fill="${BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(afterHeading, noteMaxChars))}</text>`,
+          `<line x1="0" y1="${tableY + COMPARISON_BURN_LAYOUT.TABLE_HEADER_HEIGHT + 0.5}" x2="${canvasWidth}" y2="${tableY + COMPARISON_BURN_LAYOUT.TABLE_HEADER_HEIGHT + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
+        ].join("")
+      : "";
+
+  const pillX = padX - 6;
+  const pillW = canvasWidth - (padX - 6) * 2;
+
+  const tableRows = state.rows
+    .map((row) => {
+      if (row.kind === COMPARISON_TABLE_ROW_KIND.CHAPTER) {
+        return `<text x="${timeX}" y="${row.y + 16}" font-family="${FONT_FAMILY}" font-size="11.5" font-weight="600" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(row.text, 60))}</text>`;
+      }
+
+      const pill = row.active
+        ? `<rect x="${pillX}" y="${row.y}" width="${pillW}" height="${row.height}" rx="6" fill="${BURN_PALETTE.TINT}"/>`
+        : "";
+
+      const textY = row.y + 18;
+      const timeEl = `<text x="${timeX}" y="${textY}" font-family="${FONT_FAMILY}" font-size="11" fill="${BURN_PALETTE.INK_SUBTLE}">${escapeHtml(row.timestamp)}</text>`;
+      const stepEl = `<text x="${stepX}" y="${textY}" font-family="${FONT_FAMILY}" font-size="12" font-weight="${row.active ? "500" : "400"}" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_MUTED}">${escapeHtml(truncateLabel(row.text, stepMaxChars))}</text>`;
+      const beforeEl = `<text x="${beforeX}" y="${textY}" font-family="${FONT_FAMILY}" font-size="11.5" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(row.beforeNote, noteMaxChars))}</text>`;
+      const afterEl = `<text x="${afterXCol}" y="${textY}" font-family="${FONT_FAMILY}" font-size="11.5" fill="${row.active ? BURN_PALETTE.INK : BURN_PALETTE.INK_SUBTLE}">${escapeHtml(truncateLabel(row.afterNote, noteMaxChars))}</text>`;
+
+      return `${pill}${timeEl}${stepEl}${beforeEl}${afterEl}`;
+    })
+    .join("");
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasWidth}" height="${canvasHeight}" viewBox="0 0 ${canvasWidth} ${canvasHeight}">`,
+    "<defs>",
+    `<mask id="cutout">`,
+    `<rect x="0" y="0" width="${canvasWidth}" height="${canvasHeight}" fill="#ffffff"/>`,
+    `<rect x="0" y="${videoY}" width="${sideWidth}" height="${sideHeight}" fill="#000000"/>`,
+    `<rect x="${afterX}" y="${videoY}" width="${sideWidth}" height="${sideHeight}" fill="#000000"/>`,
+    segmentCutouts,
+    "</mask>",
+    "</defs>",
+    `<rect x="0" y="0" width="${canvasWidth}" height="${canvasHeight}" fill="${BURN_PALETTE.SURFACE}" mask="url(#cutout)"/>`,
+    `<text x="${padX}" y="19" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${BURN_PALETTE.INK}">${escapeHtml(beforeHeading)}</text>`,
+    `<text x="${afterX + padX}" y="19" font-family="${FONT_FAMILY}" font-size="12" font-weight="600" fill="${BURN_PALETTE.INK}">${escapeHtml(afterHeading)}</text>`,
+    `<line x1="0" y1="${headerHeight + 0.5}" x2="${canvasWidth}" y2="${headerHeight + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
+    `<line x1="${afterX + 0.5}" y1="0" x2="${afterX + 0.5}" y2="${scrubberY}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
+    `<line x1="0" y1="${scrubberY + 0.5}" x2="${canvasWidth}" y2="${scrubberY + 0.5}" stroke="${BURN_PALETTE.BORDER}" stroke-width="1"/>`,
+    chapterLabels,
+    tableHeader,
+    tableRows,
+    "</svg>",
+  ].join("");
+}
+
+function escapeTableCell(text: string): string {
+  return escapeMarkdownText(text).replaceAll("|", "\\|");
+}
+
+function formatComparisonStepsDetails(options: {
+  readonly beforeMarks: readonly RecordingMark[];
+  readonly afterMarks: readonly RecordingMark[];
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+  readonly vespinUrl: string | undefined;
+}): string | undefined {
+  const paired = pairRecordingMarks(options.beforeMarks, options.afterMarks);
+
+  if (paired.steps.length === 0) return undefined;
+
+  const beforeHeading = comparisonSideHeading(
+    "Before",
+    options.beforeLabel ?? RECORDING_COMPARISON_LABEL.BEFORE,
+  );
+
+  const afterHeading = comparisonSideHeading(
+    "After",
+    options.afterLabel ?? RECORDING_COMPARISON_LABEL.AFTER,
+  );
+
+  const count = paired.steps.length;
+  const summary = `${count} ${count === 1 ? "step" : "steps"} · before vs after · open in ${PRODUCT_NAME}`;
+
+  const footer =
+    options.vespinUrl === undefined ? "" : `\n\n[Open in ${PRODUCT_NAME}](${options.vespinUrl})`;
+
+  const lines: string[] = [
+    `| Time | Step | ${escapeTableCell(beforeHeading)} | ${escapeTableCell(afterHeading)} |`,
+    "| --- | --- | --- | --- |",
+  ];
+
+  let usedChars = summary.length + footer.length + lines.join("\n").length + 64;
+  let omitted = 0;
+
+  for (const step of paired.steps) {
+    const row = `| \`${playheadText(step.timeMs)}\` | ${escapeTableCell(step.text)} | ${escapeTableCell(step.beforeNote ?? "—")} | ${escapeTableCell(step.afterNote ?? "—")} |`;
+
+    if (usedChars + row.length + 1 > MAX_DETAILS_CHARS) {
+      omitted += 1;
+      continue;
+    }
+
+    lines.push(row);
+    usedChars += row.length + 1;
+  }
+
+  if (omitted > 0) {
+    lines.push(`| — | … and ${omitted} more ${omitted === 1 ? "step" : "steps"} | — | — |`);
+  }
+
+  return `<details>\n<summary>${summary}</summary>\n\n${lines.join("\n")}${footer}\n</details>`;
+}
+
+export function formatComparisonEvidenceBlock(options: {
+  readonly caption: string;
+  readonly mediaUrl: string;
+  readonly vespinUrl: string | undefined;
+  readonly beforeMarks: readonly RecordingMark[];
+  readonly afterMarks: readonly RecordingMark[];
+  readonly beforeLabel?: string | undefined;
+  readonly afterLabel?: string | undefined;
+  readonly asGif: boolean;
+}): string {
+  const { caption, mediaUrl, vespinUrl, beforeMarks, afterMarks, beforeLabel, afterLabel, asGif } =
+    options;
+
+  const targetUrl = vespinUrl ?? mediaUrl;
+
+  const details = formatComparisonStepsDetails({
+    beforeMarks,
+    afterMarks,
+    beforeLabel,
+    afterLabel,
+    vespinUrl,
+  });
 
   if (!asGif) {
     const link = `▶ [Recording: ${escapeMarkdownText(caption)}](${mediaUrl})`;

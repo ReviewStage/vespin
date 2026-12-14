@@ -105,6 +105,7 @@ import {
   type RepositoryCredential,
 } from "../github-credential.js";
 import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
+import { BURN_LAYOUT } from "../recording-burn.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   GROUP_WRITES,
@@ -166,11 +167,15 @@ import {
   phoneVideoUploadAsk,
 } from "./phone-video.js";
 import {
+  burnComparisonGifAsk,
+  burnComparisonMp4Ask,
+  burnComparisonMp4UploadAsk,
   burnedGifOf,
   burnedMp4Of,
   burnRecordingGifAsk,
   burnRecordingMp4Ask,
   burnRecordingMp4UploadAsk,
+  validBurnedGifBytes,
 } from "./recording-burn-script.js";
 import {
   handoverWarned,
@@ -865,6 +870,71 @@ function lifecycleOver(
         }),
       ),
 
+    burnedComparisonVideo: (session, options) =>
+      Effect.flatMap(runningSession(session), (running) =>
+        Effect.map(
+          api.run(
+            running,
+            burnComparisonMp4Ask(options.beforePath, options.afterPath, {
+              beforeMarks: options.beforeMarks,
+              afterMarks: options.afterMarks,
+              beforeLabel: options.beforeLabel,
+              afterLabel: options.afterLabel,
+            }),
+          ),
+          burnedMp4Of,
+        ),
+      ),
+
+    renderComparisonGif: (session, options) =>
+      Effect.flatMap(runningSession(session), (running) =>
+        Effect.gen(function* () {
+          const id = crypto.randomUUID();
+          const beforeExt = options.beforeExtension.replace(/[^a-z0-9]/giu, "") || "webm";
+          const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
+          const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
+          const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
+          const outPath = `/tmp/vespin-cmp-out-${id}.gif`;
+
+          return yield* Effect.gen(function* () {
+            yield* api.writeFiles(running, [
+              { path: beforePath, contents: options.beforeBytes, mode: ATTACHMENT_FILE_MODE },
+              { path: afterPath, contents: options.afterBytes, mode: ATTACHMENT_FILE_MODE },
+            ]);
+
+            const run = yield* api.run(
+              running,
+              burnComparisonGifAsk(
+                beforePath,
+                afterPath,
+                {
+                  beforeMarks: options.beforeMarks,
+                  afterMarks: options.afterMarks,
+                  beforeLabel: options.beforeLabel,
+                  afterLabel: options.afterLabel,
+                },
+                outPath,
+              ),
+            );
+
+            if (run.exitCode !== 0) return undefined;
+            const expectedBytes = Number(run.stdout.trim());
+
+            if (!Number.isInteger(expectedBytes) || expectedBytes <= 0) return undefined;
+
+            const bytes = yield* api.readFile(running, outPath, BURN_LAYOUT.GIF_MAX_BYTES + 1);
+
+            return validBurnedGifBytes(bytes, BURN_LAYOUT.GIF_MAX_BYTES, expectedBytes);
+          }).pipe(
+            Effect.ensuring(
+              api
+                .run(running, { command: "rm", args: ["-f", beforePath, afterPath, outPath] })
+                .pipe(Effect.ignore),
+            ),
+          );
+        }),
+      ),
+
     selfUpload: (session) =>
       Effect.succeed({
         probe: (path, headBytes) =>
@@ -891,6 +961,26 @@ function lifecycleOver(
           Effect.flatMap(runningSession(session), (running) =>
             Effect.map(
               api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
+              copyUploaded,
+            ),
+          ),
+        uploadBurnedComparisonVideo: (options, upload) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.map(
+              api.run(
+                running,
+                burnComparisonMp4UploadAsk(
+                  options.beforePath,
+                  options.afterPath,
+                  {
+                    beforeMarks: options.beforeMarks,
+                    afterMarks: options.afterMarks,
+                    beforeLabel: options.beforeLabel,
+                    afterLabel: options.afterLabel,
+                  },
+                  upload,
+                ),
+              ),
               copyUploaded,
             ),
           ),
@@ -1624,6 +1714,12 @@ export function sandboxLifecycle(
 
     renderRecordingGif: (session, options) =>
       at(session, (on) => on.renderRecordingGif(session, options)),
+
+    burnedComparisonVideo: (session, options) =>
+      at(session, (on) => on.burnedComparisonVideo(session, options)),
+
+    renderComparisonGif: (session, options) =>
+      at(session, (on) => on.renderComparisonGif(session, options)),
 
     selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
   };
