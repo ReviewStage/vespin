@@ -24,15 +24,15 @@ export const COMPOSER_DRAFT_PUT_REFUSAL = {
   FILES_GONE: "files-gone",
 } as const;
 
-export type ComposerDraftPutRefusal =
+type ComposerDraftPutRefusal =
   (typeof COMPOSER_DRAFT_PUT_REFUSAL)[keyof typeof COMPOSER_DRAFT_PUT_REFUSAL];
 
-export interface ComposerDraftPutAnswer {
+interface ComposerDraftPutAnswer {
   readonly files: readonly ComposerDraftFile[];
   readonly updatedAt: number;
 }
 
-export type ComposerDraftPutOutcome = ComposerDraftPutAnswer | ComposerDraftPutRefusal | undefined;
+type ComposerDraftPutOutcome = ComposerDraftPutAnswer | ComposerDraftPutRefusal | undefined;
 
 function isPutAnswer(outcome: ComposerDraftPutOutcome): outcome is ComposerDraftPutAnswer {
   return outcome !== undefined && outcome !== COMPOSER_DRAFT_PUT_REFUSAL.FILES_GONE;
