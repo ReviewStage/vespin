@@ -83,7 +83,7 @@ async function mountAsk(): Promise<LinkedSendAsk> {
 }
 
 function choiceNamed(label: string): HTMLElement {
-  const found = [...document.querySelectorAll<HTMLElement>(".ui-choice")].find((choice) =>
+  const found = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((choice) =>
     choice.textContent?.includes(label),
   );
 
@@ -92,59 +92,82 @@ function choiceNamed(label: string): HTMLElement {
   return found;
 }
 
-function drawnUnder(label: string): HTMLElement {
-  const drawn = choiceNamed(label).closest(".ui-choice-card-head")?.parentElement ?? null;
-
-  if (drawn === null) throw new Error(`nothing drawn under ${label}`);
-
-  return drawn;
+interface ShownAs {
+  readonly withMessage: string;
+  readonly linkOnly: string;
 }
 
-function quotesUnder(label: string): number {
-  return drawnUnder(label).querySelectorAll('[data-message-quote="read"]').length;
+function shownAs(): ShownAs {
+  const words = document.querySelector('[role="alertdialog"]')?.textContent ?? "";
+  const [, afterShown = ""] = words.split(LINKED_SEND_WORDS.SHOWN_LABEL);
+  const [withMessage = "", linkOnly = ""] = afterShown.split(LINKED_SEND_WORDS.LINK_ONLY_LABEL);
+
+  return { withMessage, linkOnly };
 }
 
-test("the send ask draws the message with its quote, and link only as readers without access see it", async () => {
+interface OpenAsk {
+  readonly answer: () => boolean | undefined;
+}
+
+async function openAsk(text: string): Promise<OpenAsk> {
   handState({});
   fakeActPort({
     [ACT_KIND.AGENTS_MESSAGE_PREVIEW]: () => Promise.resolve({ preview: PREVIEW }),
   });
 
   const ask = await mountAsk();
-  expect(ask.needed(TEXT)).toBe(true);
+  expect(ask.needed(text)).toBe(true);
 
-  let answer: boolean | undefined | "pending" = "pending";
+  const answered = new Map<"shown", boolean | undefined>();
+
   await act(async () => {
-    void ask.ask(TEXT).then((shown) => {
-      answer = shown;
-    });
+    void ask.ask(text).then((shown) => answered.set("shown", shown));
   });
   await settle();
 
-  expect(document.body.textContent).toContain(LINKED_SEND_WORDS.TITLE);
-  expect(quotesUnder(LINKED_SEND_WORDS.SHOWN_LABEL)).toBe(1);
-  expect(drawnUnder(LINKED_SEND_WORDS.SHOWN_LABEL).textContent).toContain(PREVIEW.text);
-  expect(drawnUnder(LINKED_SEND_WORDS.LINK_ONLY_LABEL).textContent).toContain(
-    "Can we do something like",
+  return { answer: () => answered.get("shown") };
+}
+
+async function press(label: string): Promise<void> {
+  const found = [...document.querySelectorAll<HTMLElement>("button")].find(
+    (button) => button.textContent === label,
   );
-  expect(quotesUnder(LINKED_SEND_WORDS.LINK_ONLY_LABEL)).toBe(0);
-  expect(drawnUnder(LINKED_SEND_WORDS.LINK_ONLY_LABEL).textContent).not.toContain(PREVIEW.text);
-  expect(drawnUnder(LINKED_SEND_WORDS.LINK_ONLY_LABEL).textContent).not.toContain(
-    PREVIEW.authorName,
-  );
+
+  await act(async () => {
+    found?.click();
+  });
+  await settle();
+}
+
+test("the send ask draws the message with its quote, and link only as readers without access see it", async () => {
+  const asked = await openAsk(TEXT);
+  const { withMessage, linkOnly } = shownAs();
+
+  expect(withMessage).toContain("Can we do something like");
+  expect(withMessage).toContain(PREVIEW.authorName);
+  expect(withMessage).toContain(PREVIEW.text);
+  expect(linkOnly).toContain("Can we do something like");
+  expect(linkOnly).not.toContain(PREVIEW.authorName);
+  expect(linkOnly).not.toContain(PREVIEW.text);
 
   await act(async () => {
     choiceNamed(LINKED_SEND_WORDS.LINK_ONLY_LABEL).click();
   });
 
-  const send = [...document.querySelectorAll("button")].find(
-    (button) => button.textContent === LINKED_SEND_WORDS.SEND,
-  );
+  await press(LINKED_SEND_WORDS.SEND);
 
-  await act(async () => {
-    send?.click();
-  });
-  await settle();
+  expect(asked.answer()).toBe(false);
+});
 
-  expect(answer).toBe(false);
+test("the send ask draws no quote for a link past the three a sent message keeps", async () => {
+  const heading = (id: string) =>
+    `# [Note](https://vespin.dev/stage/agent/${SOURCE_ID}/message/${id})`;
+
+  const text = [heading("00000001"), heading("00000002"), heading("00000003"), TEXT].join("\n\n");
+
+  await openAsk(text);
+
+  expect(shownAs().withMessage).toContain("Can we do something like");
+  expect(shownAs().withMessage).not.toContain(PREVIEW.text);
+  expect(shownAs().withMessage).not.toContain(PREVIEW.authorName);
 });
