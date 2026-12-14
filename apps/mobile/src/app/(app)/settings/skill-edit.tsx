@@ -445,6 +445,20 @@ function SkillForms({
 
   const fields = (
     <SettingsForm>
+      {editing === undefined && scopes.length > 1 ? (
+        <ListSection title={SKILLS_LINE.SKILL_FOR}>
+          <PickRows
+            options={scopes.map((each) => ({ id: each.value, label: each.label }))}
+            picked={scope}
+            onPick={(picked) => {
+              if (sending) return;
+              const matched = scopes.find((each) => each.value === picked);
+
+              if (matched !== undefined) setScope(matched.value);
+            }}
+          />
+        </ListSection>
+      ) : null}
       <ListSection title={SKILLS_LINE.SOURCE} footer={sourceFooter}>
         <WordsField
           placeholder={SKILLS_LINE.SOURCE_PLACEHOLDER}
@@ -511,27 +525,34 @@ function SkillForms({
     </SettingsForm>
   );
 
-  const body: ReactNode = previewing ? (
-    <MarkdownPage
-      title={form.name}
-      words={form.instructions.trim() === "" ? SKILLS_LINE.NOTHING_TO_PREVIEW : form.instructions}
-      onOpenLink={openLink}
-    />
-  ) : editing === undefined && scopes.length > 1 ? (
+  const body: ReactNode = (
     <ScopePicker
-      label={SKILLS_LINE.SKILL_FOR}
-      scopes={scopes.map((each) => ({
-        label: each.label,
-        selected: each.value === scope,
-        onPress: () => {
-          if (!sending) setScope(each.value);
+      label={SKILLS_LINE.INSTRUCTIONS_VIEW}
+      scopes={[
+        {
+          label: SKILLS_LINE.WRITE_TAB,
+          selected: !previewing,
+          onPress: () => setPreviewing(false),
         },
-      }))}
+        {
+          label: SKILLS_LINE.PREVIEW_TAB,
+          selected: previewing,
+          onPress: () => setPreviewing(true),
+        },
+      ]}
     >
-      {fields}
+      {previewing ? (
+        <MarkdownPage
+          title={form.name}
+          words={
+            form.instructions.trim() === "" ? SKILLS_LINE.NOTHING_TO_PREVIEW : form.instructions
+          }
+          onOpenLink={openLink}
+        />
+      ) : (
+        fields
+      )}
     </ScopePicker>
-  ) : (
-    fields
   );
 
   return (
@@ -542,9 +563,6 @@ function SkillForms({
         }}
       />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button tintColor={colors.TEXT} onPress={() => setPreviewing(!previewing)}>
-          {previewing ? SKILLS_LINE.WRITE_TAB : SKILLS_LINE.PREVIEW_TAB}
-        </Stack.Toolbar.Button>
         <Stack.Toolbar.Button
           variant="prominent"
           tintColor={colors.ACCENT}
