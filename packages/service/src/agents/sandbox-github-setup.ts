@@ -1,4 +1,5 @@
 import {
+  type CommandRun,
   type SandboxRunning,
   type SandboxService,
   SandboxUnavailable,
@@ -24,15 +25,8 @@ function setupAsk(setup: GitHubCredentialSetup, user: string | undefined) {
     : { command: "sudo", args: ["-n", "-u", user, "-H", ...script] };
 }
 
-export const githubSetupRan = (
-  api: SandboxService,
-  place: SandboxRunning,
-  setup: GitHubCredentialSetup,
-  user?: string,
-) =>
+export const githubSetupSettled = (ran: CommandRun) =>
   Effect.gen(function* () {
-    const ran = yield* api.run(place, setupAsk(setup, user));
-
     if (ran.exitCode === 0) return;
 
     if (ran.exitCode === GH_LOGIN_FAILED_EXIT) {
@@ -45,3 +39,10 @@ export const githubSetupRan = (
 
     return yield* new SandboxUnavailable({ detail: SETUP_NOT_RUN });
   });
+
+export const githubSetupRan = (
+  api: SandboxService,
+  place: SandboxRunning,
+  setup: GitHubCredentialSetup,
+  user?: string,
+) => Effect.flatMap(api.run(place, setupAsk(setup, user)), githubSetupSettled);

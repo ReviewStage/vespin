@@ -98,6 +98,8 @@ import { NATIVE_SKILLS_PATH } from "../coder-host/native-skills.js";
 import { carriesSourceWork } from "../coder-host/source-missed.js";
 import { ownDriveReleased } from "../drive-era.js";
 import {
+  GITHUB_SETUP_SCRIPT,
+  type GitHubCredentialSetup,
   githubCommandEnv,
   githubCredentialSetup,
   githubHeaderFiles,
@@ -114,8 +116,13 @@ import {
   runInSandbox,
 } from "../repository-shell.js";
 import { boxGitCredential } from "../sandbox-git-credential-token.js";
-import { githubSetupRan } from "../sandbox-github-setup.js";
+import { githubSetupSettled } from "../sandbox-github-setup.js";
 import { forkStartSnapshot, homeOf } from "../sandbox-home.js";
+import {
+  HOST_NAME_RESOLVED_FIRST,
+  hostNameResolved,
+  hostNameWarned,
+} from "../sandbox-host-name.js";
 import {
   agentOpenedSandbox,
   agentPlacedSandbox,
@@ -178,12 +185,12 @@ import {
   validBurnedGifBytes,
 } from "./recording-burn-script.js";
 import {
+  HOST_NAMED_WORKSPACE_TO_AGENT,
   handoverWarned,
   repositorySandboxOver,
   SAFE_DIRECTORY_DECLARED,
   type SandboxRunner,
   WORKSPACE_OPENED_TO_AGENT,
-  WORKSPACE_TO_AGENT,
 } from "./sandbox-checkout.js";
 import { fileProbeOf, probeFileAsk, uploadFileAsk } from "./sandbox-upload.js";
 import { fetchesMissed, fetchFileAsk, fileFetched, fileFetches } from "./stored-file-fetch.js";
@@ -248,6 +255,18 @@ const CHECKOUT_CONFIG_PATH = `${CHECKOUT_GIT_PATH}/config`;
 const RESTORE_PLAN_UNREAD = "the restored checkout's commit identity could not be read";
 
 const READIED_MARK = "/var/lib/vespin/readied";
+
+const READIED_PROBE: CommandAsk = {
+  command: "sudo",
+  args: ["-n", "sh", "-c", `${HOST_NAME_RESOLVED_FIRST}\ntest -e ${READIED_MARK}`],
+};
+
+const STANDING_HOST_NAME = {
+  RESOLVED_ON_OPEN: "resolved on open",
+  RESOLVED_WITH_PROBE: "resolved with probe",
+} as const;
+
+type StandingHostName = (typeof STANDING_HOST_NAME)[keyof typeof STANDING_HOST_NAME];
 
 const RUNNER_DIGEST_LINE = /^([0-9a-f]{64}) [ *](.+)$/u;
 
@@ -617,8 +636,12 @@ const HOME_COPY_SCRIPT = [
   "done",
 ].join("\n");
 
+const GITHUB_SETUP_EXIT_MARK = "vespin-github-setup-exit";
+
+const HOME_WRITE_WITH_SETUP_BOUND = Duration.seconds(120);
+
 const HOME_WRITE_SCRIPT = [
-  'staging="$1"; root="$2"; mode="$3"; shift 3',
+  'staging="$1"; root="$2"; mode="$3"; setup="$4"; setup_script="$5"; shift 5',
   'mkdir -p -- "$staging"',
   `sudo -n find "$(dirname -- "$staging")" -mindepth 1 -maxdepth 1 -name "${HOME_STAGING_PREFIX}*" -mmin +${HOME_STAGING_STALE_MINUTES} ! -path "$staging" -exec rm -rf -- {} + || true`,
   `sudo -n chown -R ${AGENT_USER}:${AGENT_USER} -- "$staging"`,
@@ -626,8 +649,19 @@ const HOME_WRITE_SCRIPT = [
   `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy "$root" "$staging" "$mode" "$@"`,
   "copied=$?",
   'sudo -n rm -rf -- "$staging"',
-  'exit "$copied"',
+  '[ "$copied" -eq 0 ] || exit "$copied"',
+  '[ -n "$setup" ] || exit 0',
+  "gone=()",
+  `while [ "$#" -gt 0 ]; do [ "$1" = ${HOME_FILE_ACTION.REMOVE} ] && gone+=("$2"); shift 2; done`,
+  `sudo -n -u ${AGENT_USER} -H bash -c "$setup_script" github-setup "$setup" "\${gone[@]}"`,
+  "status=$?",
+  `echo "${GITHUB_SETUP_EXIT_MARK} $status"`,
+  'exit "$status"',
 ].join("\n");
+
+function setupSettled(ran: CommandRun): boolean {
+  return ran.stdout.split("\n").some((line) => line.startsWith(`${GITHUB_SETUP_EXIT_MARK} `));
+}
 
 const HOME_COPY_STDERR_CHARS = 500;
 
@@ -642,9 +676,10 @@ const agentFilesWritten = (
   root: string,
   mode: number,
   files: readonly AgentFile[],
+  setup?: GitHubCredentialSetup["mode"],
 ) =>
   Effect.gen(function* () {
-    if (files.length === 0) return;
+    if (files.length === 0 && setup === undefined) return;
     const staging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${randomUUID()}`;
 
     const staged = files.flatMap((file, index) =>
@@ -665,12 +700,17 @@ const agentFilesWritten = (
           staging,
           root,
           mode.toString(8),
+          setup ?? "",
+          setup === undefined ? "" : GITHUB_SETUP_SCRIPT,
           ...files.flatMap((file) => [
             file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
             file.path,
           ]),
         ],
+        ...(setup === undefined ? undefined : { within: HOME_WRITE_WITH_SETUP_BOUND }),
       });
+
+      if (setupSettled(ran)) return yield* githubSetupSettled(ran);
 
       if (ran.exitCode === 0) return;
       yield* Effect.logWarning(
@@ -689,7 +729,12 @@ const agentFilesWritten = (
     );
   });
 
-const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: readonly HomeFile[]) =>
+const homeFilesWritten = (
+  api: SandboxService,
+  place: SandboxRunning,
+  files: readonly HomeFile[],
+  setup?: GitHubCredentialSetup["mode"],
+) =>
   agentFilesWritten(
     api,
     place,
@@ -702,16 +747,18 @@ const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: rea
           ? undefined
           : new TextEncoder().encode(Redacted.value(file.contents)),
     })),
+    setup,
   );
 
 const githubCredentialWritten = (
   api: SandboxService,
   place: MachinePlace,
   credential: RepositoryCredential | undefined,
+  homeFiles: readonly HomeFile[],
 ) =>
   Effect.gen(function* () {
     if (api.gitCredential === SANDBOX_GIT_CREDENTIAL.HEADER_FILE) {
-      return yield* homeFilesWritten(api, place, githubHeaderFiles(credential));
+      return yield* homeFilesWritten(api, place, [...homeFiles, ...githubHeaderFiles(credential)]);
     }
 
     const helper =
@@ -724,8 +771,7 @@ const githubCredentialWritten = (
           });
 
     const setup = githubCredentialSetup(credential, helper);
-    yield* homeFilesWritten(api, place, setup.files);
-    yield* githubSetupRan(api, place, setup, AGENT_USER);
+    yield* homeFilesWritten(api, place, [...homeFiles, ...setup.files], setup.mode);
   });
 
 function lifecycleOver(
@@ -757,8 +803,8 @@ function lifecycleOver(
 
     recordRunner: recordedIn,
 
-    writeGitHubCredential: (place, credential) =>
-      Effect.flatMap(credential, (held) => githubCredentialWritten(api, place, held)),
+    writeGitHubCredential: (place, credential, homeFiles = []) =>
+      Effect.flatMap(credential, (held) => githubCredentialWritten(api, place, held, homeFiles)),
 
     stop: (place) => Effect.provideContext(putAwaySandbox(api, place), context),
 
@@ -1124,11 +1170,14 @@ function machineOver(
       yield* setUp(context, later, agent, opened, yield* setup, github);
     });
 
-  const workspaceHanded = (opened: SandboxRunning, handover: CommandAsk = WORKSPACE_TO_AGENT) =>
+  const workspaceHanded = (opened: SandboxRunning, handover: CommandAsk) =>
     Effect.flatMap(api.run(opened, handover), (ran) =>
-      ran.exitCode === 0
-        ? handoverWarned(ran)
-        : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
+      Effect.andThen(
+        hostNameWarned(ran),
+        ran.exitCode === 0
+          ? handoverWarned(ran)
+          : Effect.fail(new CheckoutRefused({ reason: REPOSITORY_REFUSAL.SANDBOX_UNAVAILABLE })),
+      ),
     );
 
   const checkedOutIn = (
@@ -1140,7 +1189,6 @@ function machineOver(
   ) =>
     Effect.gen(function* () {
       const sandbox = checkoutIn(opened);
-      yield* workspaceHanded(opened);
       yield* Effect.provideContext(
         recordedBootStep(checkout.agent.id, BOOT_STEP.REPOSITORY),
         context,
@@ -1171,6 +1219,7 @@ function machineOver(
     sessionId: string,
     attempt: CreateAttempt,
     checkout: AgentCheckoutReads | undefined,
+    standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
       const context = yield* Effect.context<DatabaseServices | SandboxRegistry>();
@@ -1185,6 +1234,7 @@ function machineOver(
         provider: agent.sandboxProvider ?? undefined,
         ...(attempt.savedAs === undefined ? undefined : { savedAs: attempt.savedAs }),
         ...(attempt.drive === undefined ? undefined : { drive: attempt.drive }),
+        hostNameFolded: true,
       }).pipe(
         Effect.provideService(Sandbox, api),
         Effect.provideService(SandboxRegistry, Context.get(context, SandboxRegistry)),
@@ -1193,7 +1243,15 @@ function machineOver(
 
       const opened = runningOf(sandbox);
 
-      if (created) yield* recordedSandboxBooting(agent.id, opened.name);
+      if (created) {
+        yield* recordedSandboxBooting(agent.id, opened.name);
+        yield* workspaceHanded(opened, HOST_NAMED_WORKSPACE_TO_AGENT).pipe(
+          launchStepTimed(LAUNCH_STEP.WORKSPACE_HANDOVER),
+          Effect.tapError(() => setUpFailedDeleted(opened.name)),
+        );
+      } else if (standing === STANDING_HOST_NAME.RESOLVED_ON_OPEN) {
+        yield* hostNameResolved(api, opened).pipe(launchStepTimed(LAUNCH_STEP.HOST_NAME));
+      }
 
       const recordedOpen = recordedSandboxOpen(
         agent.id,
@@ -1202,12 +1260,6 @@ function machineOver(
       );
 
       if (!created || checkout === undefined) {
-        if (created) {
-          yield* workspaceHanded(opened).pipe(
-            Effect.tapError(() => setUpFailedDeleted(opened.name)),
-          );
-        }
-
         yield* recordedOpen;
 
         return { ...opened, created, from: attempt.from, checkedOut: Effect.void };
@@ -1229,10 +1281,11 @@ function machineOver(
     sessionId: string,
     attempts: readonly CreateAttempt[],
     checkout: AgentCheckoutReads | undefined,
+    standing: StandingHostName,
   ) =>
     Effect.gen(function* () {
       for (const attempt of attempts) {
-        const opened = yield* Effect.result(gotOn(agent, sessionId, attempt, checkout));
+        const opened = yield* Effect.result(gotOn(agent, sessionId, attempt, checkout, standing));
 
         const gone =
           Result.isFailure(opened) &&
@@ -1341,7 +1394,13 @@ function machineOver(
         FROM_IMAGE,
       ];
 
-      const opened = yield* openedFromFirst(agent, sessionId, attempts, checkout);
+      const opened = yield* openedFromFirst(
+        agent,
+        sessionId,
+        attempts,
+        checkout,
+        STANDING_HOST_NAME.RESOLVED_ON_OPEN,
+      );
 
       if (Result.isFailure(opened)) return yield* Effect.fail(opened.failure);
       const { created, from } = opened.success;
@@ -1501,14 +1560,20 @@ function machineOver(
               ? [{ from: CREATED_FROM.SOURCE, snapshot }, FROM_IMAGE]
               : [{ from: CREATED_FROM.SAVED, snapshot, savedAs }];
 
-        const opened = yield* openedFromFirst(agent, found.session, attempts, undefined);
+        const opened = yield* openedFromFirst(
+          agent,
+          found.session,
+          attempts,
+          undefined,
+          STANDING_HOST_NAME.RESOLVED_WITH_PROBE,
+        );
 
         if (Result.isFailure(opened)) return yield* opened.failure;
         const { name, running, created, from } = opened.success;
 
         const remade =
           !created &&
-          (yield* api.run({ name, running }, { command: "test", args: ["-e", READIED_MARK] }))
+          (yield* api.run({ name, running }, READIED_PROBE).pipe(Effect.tap(hostNameWarned)))
             .exitCode !== 0;
 
         if (remade) yield* workspaceHanded({ name, running }, WORKSPACE_OPENED_TO_AGENT);
@@ -1673,8 +1738,8 @@ export function sandboxLifecycle(
 
     recordRunner: recordedIn,
 
-    writeGitHubCredential: (place, credential) =>
-      at(place.session, (on) => on.writeGitHubCredential(place, credential)),
+    writeGitHubCredential: (place, credential, homeFiles) =>
+      at(place.session, (on) => on.writeGitHubCredential(place, credential, homeFiles)),
 
     stop: (place) => at(place.session, (on) => on.stop(place)),
 

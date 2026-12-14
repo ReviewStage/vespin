@@ -1200,13 +1200,8 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
               ? waitingFilesWritten(agent, place.running, layout.fetchesFiles)
               : Effect.void,
             layout.linesRead ? clearRunnerLines(userId, agent.id) : Effect.void,
-            made.homeFiles.length === 0
-              ? Effect.void
-              : machine
-                  .writeHomeFiles(place.running, made.homeFiles)
-                  .pipe(launchStepTimed(LAUNCH_STEP.HOME_FILES)),
             machine
-              .writeGitHubCredential(place.running, made.github)
+              .writeGitHubCredential(place.running, made.github, made.homeFiles)
               .pipe(launchStepTimed(LAUNCH_STEP.GITHUB_TOKEN)),
           ],
           { concurrency: "unbounded", discard: true },

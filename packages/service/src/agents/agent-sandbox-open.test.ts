@@ -49,6 +49,7 @@ import { Clock, Deferred, Duration, Effect, Exit, Fiber, Redacted } from "effect
 import { SqlClient } from "effect/sql";
 import { SqlError, UnknownError } from "effect/sql/SqlError";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { UsageQueues } from "../billing/usage-queues.js";
 import { fixtureAgentImage } from "../testing/agent-image-fake.js";
 import { boxShellToolsOnPath } from "../testing/box-shell-tools.js";
@@ -491,6 +492,32 @@ it.layer(getTestDB())("an agent's sandbox looked up by its session", (it) => {
           ),
           PROVIDER_ID,
         );
+      }),
+  );
+
+  it.effect(
+    "created for a caller that does not resolve its host name itself, adds that name to the box's hosts before handing it back",
+    () =>
+      Effect.gen(function* () {
+        const { sessionId, agentId } = yield* openRecordedSandbox;
+        const sandboxes = memorySandbox();
+
+        const { created } = yield* openAgentSandbox({
+          sessionId,
+          agentId,
+          tags: {},
+          vcpus: undefined,
+          provider: undefined,
+        }).pipe(
+          Effect.provideService(SandboxRegistry, sandboxes.registry),
+          Effect.provideService(AgentImage, fixtureAgentImage()),
+        );
+
+        const hostsWritten = sandboxes.state.commands.some(({ ask }) =>
+          ask.args.some((arg) => arg.includes("/etc/hosts")),
+        );
+
+        expect({ created, hostsWritten }).toEqual({ created: true, hostsWritten: true });
       }),
   );
 });
