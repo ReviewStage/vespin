@@ -114,7 +114,7 @@ function touched(draft: InboxDraft): boolean {
     draft.attachments.length > 0 ||
     draft.choices.length > 0 ||
     draft.values.length > 0 ||
-    (draft.steps ?? []).length > 0 ||
+    draft.steps !== undefined ||
     draft.press !== undefined
   );
 }

@@ -101,17 +101,20 @@ describe("catchUpDraft", () => {
     expect(catchUpDraft(ask, EMPTY_INBOX_DRAFT).values).toEqual([{ label: "Region", value: "eu" }]);
   });
 
-  it("ticks every step of a to-do no one has touched, and leaves one with a tick", () => {
+  it.each([
+    { held: "a tick", steps: [1] },
+    { held: "every tick cleared", steps: [] },
+  ])("ticks every step of an untouched to-do, and leaves one with $held", ({ steps }) => {
     const ask: InboxKnownAsk = {
       type: INBOX_ASK.DO,
       steps: ["Rotate the key", "Restart the worker", "Watch the logs"],
       status: INBOX_ASK_STATUS.OPEN,
     };
 
-    const ticked = { ...EMPTY_INBOX_DRAFT, steps: [1] };
+    const held = { ...EMPTY_INBOX_DRAFT, steps };
 
     expect(catchUpDraft(ask, EMPTY_INBOX_DRAFT).steps).toEqual([0, 1, 2]);
-    expect(catchUpDraft(ask, ticked)).toBe(ticked);
+    expect(catchUpDraft(ask, held)).toBe(held);
   });
 });
 
