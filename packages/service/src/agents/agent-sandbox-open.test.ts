@@ -253,6 +253,7 @@ const GH_STORING_LOGIN = [
 
 const CURL_IN_FLIGHT = [
   "#!/bin/sh",
+  "cat > /dev/null",
   "printf 'username=x-access-token\\npassword=ghs_in_flight\\n'",
 ].join("\n");
 
