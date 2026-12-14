@@ -95,6 +95,7 @@ const managerAskTurnSender = alias(agentTable, "manager_ask_turn_sender");
 const nudgedOwner = alias(agentTable, "nudged_owner");
 const nudgeLine = alias(messages, "nudge_line");
 const nudgeReply = alias(inboxMessage, "nudge_reply");
+const nudgeTurn = alias(turns, "nudge_turn");
 
 const OF_TASK_AGENTS = sql`${turns.conversationId} in (select ${taskAgent.conversationId} from ${agentTable} ${sql.identifier("task_agent")} where ${taskAgent.taskId} = ${task.id})`;
 
@@ -129,6 +130,7 @@ const MANAGER_ASK_ON_TASK = queryBuilder
       eq(managerAsk.organizationId, task.organizationId),
       isNull(managerAsk.taskId),
       eq(managerAsk.status, INBOX_STATUS.OPEN),
+      lte(managerAskTurnLine.placedAt, managerAskLine.createdAt),
       or(
         eq(managerAskTurnSender.taskId, task.id),
         eq(managerAskTurnLine.clientId, taskStall.nudgeLineId),
@@ -136,31 +138,39 @@ const MANAGER_ASK_ON_TASK = queryBuilder
     ),
   );
 
-const MANAGER_ANSWERED_NUDGE = queryBuilder
-  .select({ id: nudgeReply.id })
-  .from(nudgedOwner)
-  .innerJoin(
-    nudgeLine,
-    and(
-      eq(nudgeLine.conversationId, nudgedOwner.conversationId),
-      eq(nudgeLine.clientId, taskStall.nudgeLineId),
-    ),
-  )
-  .innerJoin(
-    nudgeReply,
-    and(
-      eq(nudgeReply.turnId, nudgeLine.turnId),
-      eq(nudgeReply.agentId, nudgedOwner.id),
-      eq(nudgeReply.author, INBOX_MESSAGE_AUTHOR.AGENT),
-    ),
-  )
-  .where(
-    and(
-      eq(nudgedOwner.id, taskStall.nudgedAgentId),
-      eq(nudgedOwner.kind, AGENT_KIND.MANAGER),
-      eq(nudgedOwner.organizationId, task.organizationId),
-    ),
-  );
+const managerAnsweredNudge = (settled: boolean) =>
+  queryBuilder
+    .select({ id: nudgeReply.id })
+    .from(nudgedOwner)
+    .innerJoin(
+      nudgeLine,
+      and(
+        eq(nudgeLine.conversationId, nudgedOwner.conversationId),
+        eq(nudgeLine.clientId, taskStall.nudgeLineId),
+      ),
+    )
+    .innerJoin(
+      nudgeReply,
+      and(
+        eq(nudgeReply.turnId, nudgeLine.turnId),
+        eq(nudgeReply.agentId, nudgedOwner.id),
+        eq(nudgeReply.author, INBOX_MESSAGE_AUTHOR.AGENT),
+        gt(nudgeReply.createdAt, nudgeLine.placedAt),
+      ),
+    )
+    .innerJoin(nudgeTurn, eq(nudgeTurn.id, nudgeLine.turnId))
+    .where(
+      and(
+        eq(nudgedOwner.id, taskStall.nudgedAgentId),
+        eq(nudgedOwner.kind, AGENT_KIND.MANAGER),
+        eq(nudgedOwner.organizationId, task.organizationId),
+        settled ? not(inArray(nudgeTurn.status, [...TURN_OPEN])) : undefined,
+      ),
+    );
+
+const MANAGER_ANSWERED_NUDGE = managerAnsweredNudge(false);
+
+const MANAGER_ANSWERED_NUDGE_SETTLED = managerAnsweredNudge(true);
 
 const BOOKED_WAKEUP = queryBuilder
   .select({ id: agentWakeupTable.id })
@@ -234,7 +244,11 @@ const findQuiet = SqlSchema.findAll({
           and(
             ofTask(taskId),
             NOTHING_WAITED_ON,
-            or(isNull(taskStall.taskId), not(NO_LINE_SINCE_NUDGE), exists(MANAGER_ANSWERED_NUDGE)),
+            or(
+              isNull(taskStall.taskId),
+              not(NO_LINE_SINCE_NUDGE),
+              exists(MANAGER_ANSWERED_NUDGE_SETTLED),
+            ),
           ),
         )
         .as("quiet");

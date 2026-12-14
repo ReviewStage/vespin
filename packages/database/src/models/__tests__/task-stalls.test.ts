@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { INBOX_MESSAGE_AUTHOR, INBOX_STATUS } from "@repo/features/inbox-wire";
 import { TASK_STATUS } from "@repo/features/task-wire";
 import { EXPERIMENT } from "@repo/settings";
@@ -88,11 +87,48 @@ interface TurnLine {
   readonly clientId?: string;
 }
 
+type LineSender =
+  | typeof MESSAGE_SENDER.MEMBER
+  | typeof MESSAGE_SENDER.APP
+  | typeof MESSAGE_SENDER.AGENT;
+
+interface Conversation {
+  readonly owner: string;
+  readonly conversationId: string;
+}
+
+const lineIn = (
+  target: Conversation,
+  turnId: string,
+  sender: LineSender,
+  placed: Date,
+  line: TurnLine = {},
+) =>
+  Effect.gen(function* () {
+    const db = yield* Database;
+    seq += 1;
+    yield* db.insert(messages).values({
+      userId: target.owner,
+      conversationId: target.conversationId,
+      seq,
+      turnId,
+      clientId: line.clientId ?? randomUUID(),
+      role: MESSAGE_ROLE.USER,
+      parts: [{ type: "text", text: "Carry on." }],
+      metadata: { channel: MESSAGE_CHANNEL.TYPED },
+      placedAt: placed,
+      finishedAt: placed,
+      sender,
+      senderUserId: sender === MESSAGE_SENDER.MEMBER ? target.owner : null,
+      senderAgentId: line.senderAgentId ?? null,
+    });
+  });
+
 const turnFrom = (
-  target: { readonly owner: string; readonly conversationId: string },
-  sender: typeof MESSAGE_SENDER.MEMBER | typeof MESSAGE_SENDER.APP | typeof MESSAGE_SENDER.AGENT,
+  target: Conversation,
+  sender: LineSender,
   queued: Date,
-  settled: Date,
+  settled: Date | null,
   line: TurnLine = {},
 ) =>
   Effect.gen(function* () {
@@ -104,7 +140,7 @@ const turnFrom = (
         userId: target.owner,
         conversationId: target.conversationId,
         origin: TURN_ORIGIN.TYPED,
-        status: TURN_STATUS.SETTLED,
+        status: settled === null ? TURN_STATUS.RUNNING : TURN_STATUS.SETTLED,
         queuedAt: queued,
         startedAt: queued,
         settledAt: settled,
@@ -112,22 +148,7 @@ const turnFrom = (
       .returning({ id: turns.id });
 
     if (turn === undefined) return yield* Effect.die("the turn was not written");
-    seq += 1;
-    yield* db.insert(messages).values({
-      userId: target.owner,
-      conversationId: target.conversationId,
-      seq,
-      turnId: turn.id,
-      clientId: line.clientId ?? randomUUID(),
-      role: MESSAGE_ROLE.USER,
-      parts: [{ type: "text", text: "Carry on." }],
-      metadata: { channel: MESSAGE_CHANNEL.TYPED },
-      placedAt: queued,
-      finishedAt: queued,
-      sender,
-      senderUserId: sender === MESSAGE_SENDER.MEMBER ? target.owner : null,
-      senderAgentId: line.senderAgentId ?? null,
-    });
+    yield* lineIn(target, turn.id, sender, queued, line);
 
     return turn.id;
   });
@@ -216,18 +237,17 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
       const opened = yield* openQuietTask;
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(-2 * HOUR), at(-HOUR));
 
-      assert.deepEqual(yield* quietAt(opened.taskId, at(HOUR)), []);
+      expect(yield* quietAt(opened.taskId, at(HOUR))).toEqual([]);
 
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(HOUR), at(2 * HOUR));
 
-      assert.deepEqual(yield* quietAt(opened.taskId, at(2 * HOUR + 20 * MINUTE)), []);
+      expect(yield* quietAt(opened.taskId, at(2 * HOUR + 20 * MINUTE))).toEqual([]);
       const quiet = yield* quietAt(opened.taskId, at(2 * HOUR + 31 * MINUTE));
 
-      assert.deepEqual(
-        quiet.map((row) => [row.ownerAgentId, row.ownerIsManager]),
-        [[opened.agentId, false]],
-      );
-      assert.equal(yield* nudgedAt(opened.taskId, at(2 * HOUR + 31 * MINUTE)), true);
+      expect(quiet.map((row) => [row.ownerAgentId, row.ownerIsManager])).toEqual([
+        [opened.agentId, false],
+      ]);
+      expect(yield* nudgedAt(opened.taskId, at(2 * HOUR + 31 * MINUTE))).toBe(true);
 
       yield* turnFrom(
         opened,
@@ -236,11 +256,11 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
         at(2 * HOUR + 32 * MINUTE),
       );
 
-      assert.deepEqual(yield* quietAt(opened.taskId, at(5 * HOUR)), []);
+      expect(yield* quietAt(opened.taskId, at(5 * HOUR))).toEqual([]);
 
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(5 * HOUR), at(5 * HOUR + MINUTE));
 
-      assert.equal(yield* nudgedAt(opened.taskId, at(7 * HOUR + 2 * MINUTE)), true);
+      expect(yield* nudgedAt(opened.taskId, at(7 * HOUR + 2 * MINUTE))).toBe(true);
     }),
   );
 
@@ -263,8 +283,16 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
 
       const askId = yield* managerAsked(workspace, manager, managerTurn, at(2 * HOUR));
 
-      assert.deepEqual(yield* quietAt(asking.taskId, at(3 * HOUR)), []);
-      assert.equal((yield* quietAt(other.taskId, at(3 * HOUR))).length, 1);
+      yield* lineIn(
+        { owner: workspace.owner, conversationId: manager.conversationId },
+        managerTurn,
+        MESSAGE_SENDER.AGENT,
+        at(2 * HOUR + MINUTE),
+        { senderAgentId: other.agentId },
+      );
+
+      expect(yield* quietAt(asking.taskId, at(3 * HOUR))).toEqual([]);
+      expect((yield* quietAt(other.taskId, at(3 * HOUR))).length).toBe(1);
 
       const db = yield* Database;
       yield* db
@@ -272,7 +300,7 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
         .set({ status: INBOX_STATUS.ANSWERED, openAskMessageId: null })
         .where(eq(inboxItem.id, askId));
 
-      assert.equal((yield* quietAt(asking.taskId, at(3 * HOUR))).length, 1);
+      expect((yield* quietAt(asking.taskId, at(3 * HOUR))).length).toBe(1);
     }),
   );
 
@@ -293,30 +321,46 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
         const nudge = at(3 * HOUR);
         const [quiet] = yield* quietAt(opened.taskId, nudge);
 
-        assert.deepEqual(
-          [quiet?.ownerAgentId, quiet?.ownerIsManager, quiet?.nudges],
-          [manager.id, true, 0],
-        );
-        assert.equal(yield* nudgedAt(opened.taskId, nudge), true);
+        expect([quiet?.ownerAgentId, quiet?.ownerIsManager, quiet?.nudges]).toEqual([
+          manager.id,
+          true,
+          0,
+        ]);
+        expect(yield* nudgedAt(opened.taskId, nudge)).toBe(true);
+
+        const managerChat = { owner: workspace.owner, conversationId: manager.conversationId };
 
         const nudgeTurn = yield* turnFrom(
-          { owner: workspace.owner, conversationId: manager.conversationId },
-          MESSAGE_SENDER.APP,
-          nudge,
-          at(3 * HOUR + MINUTE),
-          { clientId: sentLineId(quietTaskNudgeKey(opened.taskId, nudge)) },
+          managerChat,
+          MESSAGE_SENDER.MEMBER,
+          at(3 * HOUR - 10 * MINUTE),
+          null,
         );
+
+        yield* managerSaid(manager, nudgeTurn, at(3 * HOUR - 5 * MINUTE));
+        yield* lineIn(managerChat, nudgeTurn, MESSAGE_SENDER.APP, nudge, {
+          clientId: sentLineId(quietTaskNudgeKey(opened.taskId, nudge)),
+        });
+
+        expect((yield* unansweredAt(opened.taskId, at(7 * HOUR + MINUTE))).length).toBe(1);
 
         yield* managerSaid(manager, nudgeTurn, at(3 * HOUR + MINUTE));
 
-        assert.deepEqual(yield* unansweredAt(opened.taskId, at(8 * HOUR)), []);
-        assert.deepEqual(yield* quietAt(opened.taskId, at(4 * HOUR)), []);
+        expect(yield* unansweredAt(opened.taskId, at(8 * HOUR))).toEqual([]);
+        expect(yield* quietAt(opened.taskId, at(5 * HOUR + MINUTE))).toEqual([]);
+
+        yield* db
+          .update(turns)
+          .set({ status: TURN_STATUS.SETTLED, settledAt: at(3 * HOUR + 2 * MINUTE) })
+          .where(eq(turns.id, nudgeTurn));
+
+        expect(yield* quietAt(opened.taskId, at(4 * HOUR))).toEqual([]);
 
         const [again] = yield* quietAt(opened.taskId, at(5 * HOUR + MINUTE));
 
-        assert.deepEqual([again?.nudges, again?.quietSince.getTime()], [1, nudge.getTime()]);
-        assert.equal(yield* nudgedAt(opened.taskId, at(5 * HOUR + MINUTE)), true);
-        assert.equal((yield* unansweredAt(opened.taskId, at(9 * HOUR + 2 * MINUTE))).length, 1);
+        expect([again?.nudges, again?.quietSince.getTime()]).toEqual([1, nudge.getTime()]);
+        expect(yield* nudgedAt(opened.taskId, at(5 * HOUR + MINUTE))).toBe(true);
+        expect((yield* unansweredAt(opened.taskId, at(9 * HOUR + 2 * MINUTE))).length).toBe(1);
       }),
   );
 
@@ -327,21 +371,20 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(HOUR), at(2 * HOUR));
       yield* nudgedAt(opened.taskId, at(3 * HOUR));
 
-      assert.deepEqual(yield* unansweredAt(opened.taskId, at(6 * HOUR)), []);
+      expect(yield* unansweredAt(opened.taskId, at(6 * HOUR))).toEqual([]);
       const unanswered = yield* unansweredAt(opened.taskId, at(7 * HOUR));
 
-      assert.deepEqual(
+      expect(
         unanswered.map((row) => [row.chiefOfStaffId, row.nudgedAgentId, row.nudgedAt.getTime()]),
-        [[chief.id, opened.agentId, at(3 * HOUR).getTime()]],
-      );
+      ).toEqual([[chief.id, opened.agentId, at(3 * HOUR).getTime()]]);
 
       const [stall] = unanswered;
 
       if (stall === undefined) return yield* Effect.die("the stall was not read");
 
-      assert.equal(yield* claimedStallEscalation(stall, at(7 * HOUR)), true);
-      assert.equal(yield* claimedStallEscalation(stall, at(7 * HOUR + MINUTE)), false);
-      assert.deepEqual(yield* unansweredAt(opened.taskId, at(9 * HOUR)), []);
+      expect(yield* claimedStallEscalation(stall, at(7 * HOUR))).toBe(true);
+      expect(yield* claimedStallEscalation(stall, at(7 * HOUR + MINUTE))).toBe(false);
+      expect(yield* unansweredAt(opened.taskId, at(9 * HOUR))).toEqual([]);
     }),
   );
 
@@ -357,8 +400,8 @@ it.layer(getTestDB())("a quiet In progress task", (it) => {
       yield* turnFrom(opened, MESSAGE_SENDER.MEMBER, at(7 * HOUR), at(7 * HOUR + MINUTE));
       yield* nudgedAt(opened.taskId, at(9 * HOUR + 2 * MINUTE));
 
-      assert.equal(yield* claimedStallEscalation(stale, at(9 * HOUR + 2 * MINUTE)), false);
-      assert.equal((yield* unansweredAt(opened.taskId, at(13 * HOUR + 3 * MINUTE))).length, 1);
+      expect(yield* claimedStallEscalation(stale, at(9 * HOUR + 2 * MINUTE))).toBe(false);
+      expect((yield* unansweredAt(opened.taskId, at(13 * HOUR + 3 * MINUTE))).length).toBe(1);
     }),
   );
 });
