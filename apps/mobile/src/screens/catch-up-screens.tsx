@@ -98,7 +98,11 @@ interface DeckDoors {
 
 type PlannedLeave =
   | { readonly left: typeof CATCH_UP_LEFT.LATER; readonly subject: LaterSubject }
-  | { readonly left: typeof CATCH_UP_LEFT.SENT; readonly draft: InboxDraft };
+  | {
+      readonly left: typeof CATCH_UP_LEFT.SENT;
+      readonly draft: InboxDraft;
+      readonly resolve?: ((sent: boolean) => void) | undefined;
+    };
 
 const CARD_STYLE = { flex: 1 } as const;
 
@@ -245,11 +249,13 @@ function DeckThreadCard({
       }
 
       if (answer.send(planned.draft)) {
+        planned.resolve?.(true);
         doors.left(id, CATCH_UP_LEFT.SENT);
 
         return;
       }
 
+      planned.resolve?.(false);
       refused.current = true;
 
       return;
@@ -295,15 +301,17 @@ function DeckThreadCard({
     }
 
     setSentDraft(next.draft);
-    leavingAs.current = { left: CATCH_UP_LEFT.SENT, draft: next.draft };
-    const went = await card.current?.commit(SWIPE_SIDE.RIGHT);
 
-    if (went === true) return true;
-    leavingAs.current = undefined;
-    setSentDraft(undefined);
-    buzz(BUZZ.WARNING);
-
-    return false;
+    return new Promise<boolean>((resolve) => {
+      leavingAs.current = { left: CATCH_UP_LEFT.SENT, draft: next.draft, resolve };
+      void card.current?.commit(SWIPE_SIDE.RIGHT).then((went) => {
+        if (went === true) return;
+        leavingAs.current = undefined;
+        setSentDraft(undefined);
+        buzz(BUZZ.WARNING);
+        resolve(false);
+      });
+    });
   };
 
   const names = [task === undefined ? holderName(thread.holder) : thread.agentName];
@@ -391,6 +399,7 @@ function DeckThreadCard({
                 doors={thread.askDoors}
                 askInThread
                 inColumn
+                allowNewThread={false}
                 sendable={sending.kind === CATCH_UP_SEND.SENDS}
                 onSend={sendFromComposer}
                 focusAsk={focusAsk}

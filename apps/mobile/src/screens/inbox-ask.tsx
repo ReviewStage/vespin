@@ -729,6 +729,7 @@ export function ThreadComposer({
   replies,
   sendable,
   onSend,
+  allowNewThread = true,
   focusAsk,
   onFocusChange,
   testIds,
@@ -749,6 +750,7 @@ export function ThreadComposer({
   readonly replies?: ReactNode | undefined;
   readonly sendable?: boolean | undefined;
   readonly onSend?: ((typed: string) => boolean | Promise<boolean>) | undefined;
+  readonly allowNewThread?: boolean | undefined;
   readonly focusAsk?: number | undefined;
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
   readonly testIds?:
@@ -872,7 +874,8 @@ export function ThreadComposer({
     () => composerDraftSync.flushInboxDraft(item.id),
   );
 
-  const asks = askInThread !== true && !forOther && controlsStand(item) && !asNew;
+  const startsNew = allowNewThread && asNew;
+  const asks = askInThread !== true && !forOther && controlsStand(item) && !startsNew;
 
   const head = composerHead({
     lead: replies,
@@ -882,7 +885,7 @@ export function ThreadComposer({
     note: said,
   });
 
-  const placeholder = asNew
+  const placeholder = startsNew
     ? INBOX_BOX_WORDS.NEW_THREAD_PLACEHOLDER
     : !forOther && controlsStand(item)
       ? INBOX_BOX_WORDS.NOTE_PLACEHOLDER
@@ -899,14 +902,14 @@ export function ThreadComposer({
           },
         };
 
-  const sendWith = asNew || onSend === undefined ? sendTyped : onSend;
+  const sendWith = startsNew || onSend === undefined ? sendTyped : onSend;
 
   const props = {
     placeholder,
     words: draft.note,
     onWords: onNote,
     pills: composerPills,
-    sendable: !asNew && (sendable ?? (answerReady || nods)) && reads === 0,
+    sendable: !startsNew && (sendable ?? (answerReady || nods)) && reads === 0,
     onSend: (typed: string) =>
       reads === 0 &&
       (onUnarchive === undefined || nods
@@ -924,13 +927,15 @@ export function ThreadComposer({
     addMenu: {
       actions: [{ ...ATTACH_PHOTOS, onPress: attach }],
       submenus: place.taskId === undefined ? [] : box.submenus,
-      switches: [
-        {
-          label: `${INBOX_BOX_WORDS.SEND_AS_NEW} ${agentName}`,
-          on: asNew,
-          onPress: () => setAsNew(!asNew),
-        },
-      ],
+      switches: allowNewThread
+        ? [
+            {
+              label: `${INBOX_BOX_WORDS.SEND_AS_NEW} ${agentName}`,
+              on: asNew,
+              onPress: () => setAsNew(!asNew),
+            },
+          ]
+        : [],
     },
   };
 
