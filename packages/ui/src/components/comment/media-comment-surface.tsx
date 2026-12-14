@@ -105,8 +105,6 @@ export function mediaRegionViewportBox(
       top: content.top,
       right: content.left + content.width,
       bottom: content.top + content.height,
-      width: content.width,
-      height: content.height,
     };
   }
 
@@ -121,8 +119,6 @@ export function mediaRegionViewportBox(
       top: top - PIN_ANCHOR_HALF_PX,
       right: left + PIN_ANCHOR_HALF_PX,
       bottom: top + PIN_ANCHOR_HALF_PX,
-      width: PIN_ANCHOR_HALF_PX * 2,
-      height: PIN_ANCHOR_HALF_PX * 2,
     };
   }
 
@@ -131,8 +127,6 @@ export function mediaRegionViewportBox(
     top,
     right: left + width,
     bottom: top + height,
-    width,
-    height,
   };
 }
 
