@@ -86,3 +86,37 @@ test("pressing the quoted words opens the message, and Show more unfolds them in
     opened: opened.mock.calls.length,
   }).toEqual({ unfolded: 0, fold: "Show less", opened: 1 });
 });
+
+test("pressing the author's name opens the author, and the rest of the card still opens the message", () => {
+  standInResizeObserver();
+  const opened = vi.fn();
+  const authored = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+
+  act(() =>
+    root.render(
+      createElement(MessageQuoteCard, {
+        face: null,
+        name: "Ada Lovelace",
+        at: Date.UTC(2026, 11, 11, 13, 36),
+        source: "Chat with Launch Notes",
+        words: WORDS,
+        onOpen: opened,
+        onAuthor: authored,
+        children: createElement("p", null, WORDS),
+      }),
+    ),
+  );
+
+  act(() => container.querySelector<HTMLElement>("[aria-label='Open Ada Lovelace']")?.click());
+  const afterAuthor = { authored: authored.mock.calls.length, opened: opened.mock.calls.length };
+  act(() => container.querySelector("p")?.click());
+
+  expect({
+    afterAuthor,
+    opened: opened.mock.calls.length,
+  }).toEqual({ afterAuthor: { authored: 1, opened: 0 }, opened: 1 });
+});

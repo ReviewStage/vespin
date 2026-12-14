@@ -36,7 +36,6 @@ import type {
 } from "@repo/features/models-wire";
 import { SENTRY_SEND_SPAN } from "@repo/features/sentry-tracing";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { type DraftSuggestion, sentOf } from "@repo/features/suggestion-model";
 import type { TranscriptReader } from "@repo/features/transcript-copy";
 import { ACT_KIND } from "@repo/host/acts";
 import type { PortActPayload } from "@repo/host/contract";
@@ -118,7 +117,6 @@ import {
 import { type HeldUpdate, heldUpdateOver } from "./refused-send.js";
 import { keptSkills } from "./repository-skills.js";
 import type { SkillSource } from "./skill-picker.js";
-import { useSuggestionSender } from "./suggestion-send.js";
 import type { MessageSender, MessageUnsender } from "./use-agent-composer.js";
 import type { ChoiceWriter } from "./use-agent-model.js";
 import { useListedPullRequests } from "./use-agent-pull-request.js";
@@ -676,11 +674,6 @@ export interface AgentsControl {
     words: string,
     attachments: readonly MessageAttachment[],
   ) => string;
-  onSuggestDraft: (
-    suggestion: DraftSuggestion,
-    words: string,
-    choice: ModelChoice | undefined,
-  ) => string;
   onDropFork: () => void;
   onDraftChange: (
     change: Partial<
@@ -711,16 +704,6 @@ export interface AgentsControl {
   startFork: (
     draftId: string,
     fork: AgentFork,
-    words: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ) => Promise<StartFailure | undefined>;
-  startSuggestion: (
-    draftId: string,
-    suggestion: DraftSuggestion,
     words: string,
     choice: ModelChoice | undefined,
     attachments: readonly MessageAttachment[],
@@ -772,7 +755,6 @@ export interface AgentDraft {
   readonly choice: ModelChoice | undefined;
   readonly disabledServers?: readonly string[] | undefined;
   readonly fork?: AgentFork | undefined;
-  readonly suggestion?: DraftSuggestion | undefined;
   readonly runsOn?: AgentRunsOnRequest | undefined;
   readonly permissionMode?: AgentPermissionMode | undefined;
   readonly refused?: StartFailure | undefined;
@@ -780,14 +762,7 @@ export interface AgentDraft {
 
 type DraftChoices = Pick<
   AgentDraft,
-  | "id"
-  | "choice"
-  | "disabledServers"
-  | "fork"
-  | "suggestion"
-  | "runsOn"
-  | "permissionMode"
-  | "refused"
+  "id" | "choice" | "disabledServers" | "fork" | "runsOn" | "permissionMode" | "refused"
 >;
 
 function taskDraft(
@@ -805,7 +780,6 @@ function taskDraft(
     choice: held?.choice,
     ...serversOf(held?.disabledServers),
     ...forkOf(held === undefined ? kept?.place.fork : held.fork),
-    ...suggestionOf(held === undefined ? kept?.place.suggestion : held.suggestion),
     ...runsOnOf(held?.runsOn),
     ...pickedModeOf(held?.permissionMode),
     ...(held?.refused === undefined ? undefined : { refused: held.refused }),
@@ -824,12 +798,6 @@ export interface HandedDraft {
 
 function forkOf(fork: AgentFork | undefined): { readonly fork?: AgentFork } {
   return fork === undefined ? {} : { fork };
-}
-
-function suggestionOf(suggestion: DraftSuggestion | undefined): {
-  readonly suggestion?: DraftSuggestion;
-} {
-  return suggestion === undefined ? {} : { suggestion };
 }
 
 function pickedModeOf(permissionMode: AgentPermissionMode | undefined): {
@@ -866,14 +834,13 @@ interface ClosedDraft {
 }
 
 function choicesOf(draft: AgentDraft): DraftChoices {
-  const { id, choice, disabledServers, fork, suggestion, runsOn, permissionMode, refused } = draft;
+  const { id, choice, disabledServers, fork, runsOn, permissionMode, refused } = draft;
 
   return {
     id,
     choice,
     ...serversOf(disabledServers),
     ...forkOf(fork),
-    ...suggestionOf(suggestion),
     ...runsOnOf(runsOn),
     ...pickedModeOf(permissionMode),
     ...(refused === undefined ? undefined : { refused }),
@@ -888,7 +855,6 @@ export function holdsNothing(draft: AgentDraft): boolean {
   return (
     holdsNoWords(draft) &&
     draft.fork === undefined &&
-    draft.suggestion === undefined &&
     draft.choice === undefined &&
     draft.disabledServers === undefined &&
     draft.runsOn === undefined &&
@@ -1020,7 +986,6 @@ export function useAgents(input: {
   );
 
   const { mutateAsync: sendStop } = useMutationCalls(actMutation(ACT_KIND.AGENTS_STOP));
-  const sendSuggestion = useSuggestionSender();
   const { mutateAsync: sendRewind } = useMutationCalls(actMutation(ACT_KIND.AGENTS_REWIND));
   const { mutateAsync: sendUnsend } = useMutationCalls(actMutation(ACT_KIND.AGENTS_UNSEND));
   const { mutateAsync: sendClear } = useMutationCalls(actMutation(ACT_KIND.AGENTS_CLEAR));
@@ -1363,17 +1328,11 @@ export function useAgents(input: {
     return id;
   };
 
-  const wordsPlace = (
-    on: string,
-    id: string,
-    fork: AgentFork | undefined,
-    suggestion?: DraftSuggestion,
-  ): NewAgentPlace => ({
+  const wordsPlace = (on: string, id: string, fork: AgentFork | undefined): NewAgentPlace => ({
     kind: DRAFT_PLACE.NEW_AGENT,
     taskId: on,
     draftId: id,
     ...forkOf(fork),
-    ...suggestionOf(suggestion),
   });
 
   const moveWords = (
@@ -1381,7 +1340,6 @@ export function useAgents(input: {
     id: string,
     fork: AgentFork | undefined,
     carried: Pick<Draft, "text" | "attachments"> = NOTHING_CARRIED,
-    suggestion?: DraftSuggestion,
   ) => {
     const text = [draft?.prompt ?? "", carried.text].filter((each) => each !== "").join("\n\n");
     const attachments = [...(draft?.attachments ?? []), ...carried.attachments];
@@ -1391,7 +1349,7 @@ export function useAgents(input: {
       writer.drop((place) => place.kind === DRAFT_PLACE.NEW_AGENT && place.draftId === was);
     }
 
-    writer.update(wordsPlace(on, id, fork, suggestion), (kept) => ({ ...kept, text, attachments }));
+    writer.update(wordsPlace(on, id, fork), (kept) => ({ ...kept, text, attachments }));
   };
 
   const onForkDraft = (fork: AgentFork): string => {
@@ -1435,32 +1393,6 @@ export function useAgents(input: {
     return id;
   };
 
-  const onSuggestDraft = (
-    suggestion: DraftSuggestion,
-    words: string,
-    choice: ModelChoice | undefined,
-  ): string => {
-    if (draft?.suggestion?.buttonId === suggestion.buttonId) return draft.id;
-    const id = mintKey();
-
-    if (taskId === undefined) return id;
-    const brief = { text: words.trim(), attachments: [] };
-
-    if (draft?.suggestion === undefined) {
-      moveWords(taskId, id, undefined, brief, suggestion);
-    } else {
-      onDiscardDraft(draft.id);
-      writer.update(wordsPlace(taskId, id, undefined, suggestion), (kept) => ({
-        ...kept,
-        ...brief,
-      }));
-    }
-
-    withDraft(taskId, { id, choice, suggestion });
-
-    return id;
-  };
-
   const onDropFork = () => {
     if (draft === undefined) return;
 
@@ -1489,7 +1421,7 @@ export function useAgents(input: {
 
   const writeWords = (next: (was: Draft) => Draft) => {
     if (taskId === undefined || draft === undefined) return;
-    writer.update(wordsPlace(taskId, draft.id, draft.fork, draft.suggestion), next);
+    writer.update(wordsPlace(taskId, draft.id, draft.fork), next);
   };
 
   const onDraftChange = (
@@ -1503,7 +1435,6 @@ export function useAgents(input: {
       choice: draft.choice,
       disabledServers: draft.disabledServers,
       ...(draft.fork === undefined ? undefined : { fork: draft.fork }),
-      ...suggestionOf(draft.suggestion),
       ...runsOnOf(draft.runsOn),
       ...pickedModeOf(draft.permissionMode),
       ...(draft.refused === undefined ? undefined : { refused: draft.refused }),
@@ -1569,18 +1500,11 @@ export function useAgents(input: {
     const id = keeps ? mintKey() : choices.id;
 
     if (keeps) {
-      const suggestion =
-        choices.suggestion === undefined ||
-        choices.suggestion.buttonId === standing.suggestion?.buttonId
-          ? standing.suggestion
-          : undefined;
-
-      const { suggestion: _standing, ...rest } = choicesOf(standing);
-      moveWords(on, id, standing.fork, words, suggestion);
-      withDraft(on, { ...rest, ...suggestionOf(suggestion), id });
+      moveWords(on, id, standing.fork, words);
+      withDraft(on, { ...choicesOf(standing), id });
     } else {
       if (standing !== undefined) letGo(standing.id);
-      writer.update(wordsPlace(on, id, choices.fork, choices.suggestion), (was) => ({
+      writer.update(wordsPlace(on, id, choices.fork), (was) => ({
         ...was,
         ...words,
       }));
@@ -1688,44 +1612,6 @@ export function useAgents(input: {
     dropHeld(taskId, draftId);
     writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);
     landed(taskId, answer.agent);
-
-    return undefined;
-  };
-
-  const startSuggestion = async (
-    draftId: string,
-    suggestion: DraftSuggestion,
-    words: string,
-    choice: ModelChoice | undefined,
-    attachments: readonly MessageAttachment[],
-    disabledServers?: readonly string[] | undefined,
-    runsOn?: AgentRunsOnRequest,
-    permissionMode?: AgentPermissionMode,
-  ): Promise<StartFailure | undefined> => {
-    if (taskId === undefined) return { reason: FAILURE_REASON.OTHER, text: START_NEEDS_TASK };
-
-    const result = await sendSuggestion(
-      {
-        agentId: suggestion.agentId,
-        buttonId: suggestion.buttonId,
-        sent: sentOf(
-          suggestion,
-          words,
-          attachments,
-          choice,
-          disabledServers,
-          runsOn,
-          permissionMode,
-        ),
-      },
-      true,
-      taskId,
-    );
-
-    if ("failure" in result) return result.failure;
-    dropHeld(taskId, draftId);
-    writer.drop((kept) => kept.kind === DRAFT_PLACE.NEW_AGENT && kept.draftId === draftId);
-    landed(taskId, { id: result.reached });
 
     return undefined;
   };
@@ -2047,7 +1933,6 @@ export function useAgents(input: {
   const steadyStartPrompt = useSteadyDoor(startPrompt);
   const steadyStartFork = useSteadyDoor(startFork);
   const steadyStartBlank = useSteadyDoor(startBlank);
-  const steadyStartSuggestion = useSteadyDoor(startSuggestion);
   const steadyContinueAgent = useSteadyDoor(continueAgent);
 
   const readInboxImage = useCallback<InboxImageReader>(
@@ -2067,7 +1952,6 @@ export function useAgents(input: {
     onNewDraft,
     onForkDraft,
     onContinueDraft,
-    onSuggestDraft,
     onDropFork,
     onDraftChange,
     onHandDraft,
@@ -2077,7 +1961,6 @@ export function useAgents(input: {
     startPrompt: steadyStartPrompt,
     startFork: steadyStartFork,
     startBlank: steadyStartBlank,
-    startSuggestion: steadyStartSuggestion,
     onRetryList,
     models: offered.data?.models,
     modelsFailed: offered.isError || modelsRead.state === MODELS_READ.FAILED,

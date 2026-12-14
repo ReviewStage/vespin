@@ -10,7 +10,6 @@ import { Effect } from "effect";
 import { afterEach, vi } from "vitest";
 import { computeSandbox } from "../compute-sandbox.js";
 import { SNAPSHOT_PROGRESS, type SnapshotProgress } from "../vocabulary.js";
-import { instaboxFileBytes, vercelFileBytes } from "./file-bytes.js";
 import { instaboxSnapshotProgressOf, vercelSnapshotProgressOf } from "./snapshot-progress.js";
 
 const SANDBOX = "sandbox-fixture";
@@ -67,7 +66,6 @@ it.effect.each([
       const api = computeSandbox(instabox({ apiKey: "key-fixture" }), {
         vcpus: 4,
         snapshotProgressOf: instaboxSnapshotProgressOf,
-        files: instaboxFileBytes,
       });
 
       assert.deepEqual(
@@ -120,7 +118,6 @@ it.effect.each([
       {
         vcpus: 2,
         snapshotProgressOf: vercelSnapshotProgressOf,
-        files: vercelFileBytes,
       },
     );
 

@@ -23,16 +23,29 @@ import {
 import { readAgent } from "@repo/database/models/agent-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { agentSessionSandboxTable } from "@repo/database/schemas/agent-session-sandbox";
+import { attachmentBlobTombstone } from "@repo/database/schemas/attachment-blob-tombstone";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { temporaryDirectory } from "@repo/runtime/testing";
 import { SandboxRegistry } from "@repo/sandbox";
-import { MEMORY_PROVIDER, memorySandbox, sandboxRegistryOver } from "@repo/sandbox/testing";
+import {
+  MEMORY_PROVIDER,
+  type MemorySandboxHooks,
+  memorySandbox,
+  sandboxRegistryOver,
+} from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
 import { Brand, Context, Effect, Layer, Option, Redacted, Result } from "effect";
 import { expect } from "vitest";
+import {
+  BLOB_STORE_FAILURE,
+  BLOB_STORE_OPERATION,
+  BlobStore,
+  BlobStoreFailure,
+} from "../../storage/blob-store.js";
 import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
+import { memoryBlobStore } from "../../testing/blob-store-fake.js";
 import { NO_GITHUB } from "../../testing/github-app-fake.js";
 import { AgentImage } from "../coder-host/agent-image.js";
 import type { MachineName, MachineRunning } from "./agent-machine.js";
@@ -238,9 +251,9 @@ const SANDBOX_HOME = { provider: MEMORY_PROVIDER, namespace: "" };
 
 const RECORDED_AT = new Date("2026-12-09T12:00:00Z");
 
-const forkStanding = (startedFrom: string | undefined) =>
+const forkStanding = (startedFrom: string | undefined, hooks: MemorySandboxHooks = {}) =>
   Effect.gen(function* () {
-    const sandboxes = memorySandbox();
+    const sandboxes = memorySandbox(hooks);
     const userId = yield* openAccount;
     const agentId = yield* openAgentOnOwnTask(userId, yield* openWorkspace(userId));
     const session = `wrun_${randomUUID()}`;
@@ -581,4 +594,119 @@ it.effect("a runner whose first lines die is killed rather than left running", (
       Layer.mergeAll(getTestDB(), NO_GITHUB, Layer.succeed(AgentImage, fixtureAgentImage())),
     ),
   ),
+);
+
+it.effect(
+  "writeFile, renderRecordingGif, and renderComparisonGif stage through presigned GET instead of writeFiles and clean up staged blobs",
+  () => {
+    const blobs = memoryBlobStore();
+
+    return Effect.gen(function* () {
+      const { sandboxes, session, context } = yield* forkStanding(undefined);
+      const lifecycle = sandboxLifecycle(context);
+      const pdf = new TextEncoder().encode("%PDF-1.7 attachment");
+      const clip = new TextEncoder().encode("webm-bytes");
+
+      const writtenPath = yield* lifecycle.writeFile(session, {
+        name: "description/att-1.pdf",
+        contents: pdf,
+      });
+
+      expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-1.pdf");
+
+      yield* lifecycle.renderRecordingGif(session, {
+        bytes: clip,
+        extension: "webm",
+        marks: [],
+      });
+
+      yield* lifecycle.renderComparisonGif(session, {
+        beforeBytes: clip,
+        beforeExtension: "webm",
+        beforeMarks: [],
+        afterBytes: clip,
+        afterExtension: "webm",
+        afterMarks: [],
+      });
+
+      const fetches = sandboxes.state.commands.filter(
+        (each) => each.ask.env?.["VESPIN_FETCH_URL"] !== undefined,
+      );
+
+      expect(fetches).toHaveLength(4);
+      expect(sandboxes.state.files).toEqual([]);
+      expect(blobs.objects.size).toBe(0);
+
+      for (const command of fetches) {
+        const url = new URL(command.ask.env?.["VESPIN_FETCH_URL"] ?? "");
+        expect(url.pathname.startsWith("/sandbox-fetches/")).toBe(true);
+        expect(url.searchParams.get("operation")).toBe(BLOB_STORE_OPERATION.PRESIGN_GET);
+        expect(
+          sandboxes.state.commands.every((each) =>
+            (each.ask.args ?? []).every(
+              (arg) => !arg.includes(url.host) && !arg.includes(url.href),
+            ),
+          ),
+        ).toBe(true);
+      }
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), blobs.layer)));
+  },
+);
+
+it.effect(
+  "writeFile and renderRecordingGif fall back to direct writes when sandbox fetch exits nonzero, and record tombstones if staged blob deletion fails",
+  () => {
+    const blobs = memoryBlobStore();
+
+    const failingDelete = Layer.effect(
+      BlobStore,
+      Effect.map(BlobStore, (inner) => ({
+        ...inner,
+        delete: (pathnames: readonly string[]) =>
+          Effect.fail(
+            new BlobStoreFailure({
+              operation: BLOB_STORE_OPERATION.DELETE,
+              reason: BLOB_STORE_FAILURE.REQUEST,
+              pathnames,
+            }),
+          ),
+      })),
+    ).pipe(Layer.provide(blobs.layer));
+
+    return Effect.gen(function* () {
+      const { sandboxes, session, context } = yield* forkStanding(undefined, {
+        run: (command) =>
+          command.ask.env?.["VESPIN_FETCH_URL"] !== undefined
+            ? { exitCode: 1, stdout: "", stderr: "curl failed" }
+            : undefined,
+      });
+
+      const lifecycle = sandboxLifecycle(context);
+      const pdf = new TextEncoder().encode("%PDF-1.7 fallback");
+      const clip = new TextEncoder().encode("webm-fallback");
+
+      const writtenPath = yield* lifecycle.writeFile(session, {
+        name: "description/att-fallback.pdf",
+        contents: pdf,
+      });
+
+      expect(writtenPath).toBe("/workspace/.agent/attachments/description/att-fallback.pdf");
+
+      yield* lifecycle.renderRecordingGif(session, {
+        bytes: clip,
+        extension: "webm",
+        marks: [],
+      });
+
+      expect(sandboxes.state.files.length).toBe(2);
+
+      const tombstones = yield* Database.use((db) =>
+        db.select({ key: attachmentBlobTombstone.key }).from(attachmentBlobTombstone),
+      );
+
+      expect(
+        tombstones.filter((row) => row.key.startsWith("sandbox-fetches/")).length,
+      ).toBeGreaterThanOrEqual(2);
+    }).pipe(Effect.provide(Layer.merge(getTestDB(), failingDelete)));
+  },
 );

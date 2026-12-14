@@ -72,7 +72,6 @@ export const SETTINGS_SEARCH_ROW = {
 export const EXPERIMENT_ANCHOR = {
   [EXPERIMENT.REWIND_FILES]: "experiment-rewind-files",
   [EXPERIMENT.TURN_CHANGES]: "experiment-turn-changes",
-  [EXPERIMENT.REPLY_BUTTONS]: "experiment-reply-buttons",
   [EXPERIMENT.QUIET_TASK_NUDGES]: "experiment-quiet-task-nudges",
   [EXPERIMENT.INBOX_VIEWS]: "experiment-inbox-views",
   [EXPERIMENT.INBOX_PRIORITY_VIEW]: "experiment-inbox-priority-view",

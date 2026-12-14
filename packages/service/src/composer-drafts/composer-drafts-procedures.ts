@@ -1,11 +1,19 @@
 import {
+  type ComposerDraftFileToKeep,
   deleteComposerDraft,
   listComposerDrafts,
+  readComposerDraftFile,
   type StoredComposerDraft,
   upsertComposerDraft,
 } from "@repo/database/models/composer-drafts";
 import { isWorkspaceMember } from "@repo/database/models/workspace-store";
-import { COMPOSER_DRAFT_QUERY, type ComposerDraftRow } from "@repo/features/composer-draft-wire";
+import { agentAttachmentTypeOf } from "@repo/features/agent-wire";
+import {
+  COMPOSER_DRAFT_QUERY,
+  type ComposerDraftFilePut,
+  type ComposerDraftRow,
+  isKeptDraftFile,
+} from "@repo/features/composer-draft-wire";
 import { Effect, Option } from "effect";
 import {
   HOSTED_REFUSAL,
@@ -13,17 +21,40 @@ import {
   type UserIdResolver,
 } from "../http/http-effect.js";
 import { accountMiddleware, hosted } from "../orpc/base.js";
+import { attachmentBytes } from "../storage/attachment-bytes.js";
+import { putAttachment, withAttachmentUploads } from "../storage/attachment-uploads.js";
+
+const FILES_REFUSAL = {
+  GONE: "gone",
+  TOO_LARGE: "too-large",
+} as const;
 
 export interface ComposerDraftsProcedureSeams {
   resolveUserId: UserIdResolver;
 }
 
-function wireRowOf({ organizationId, updatedAt, ...rest }: StoredComposerDraft): ComposerDraftRow {
+function wireRowOf({
+  organizationId,
+  updatedAt,
+  files,
+  ...rest
+}: StoredComposerDraft): ComposerDraftRow {
   return {
     ...rest,
     workspaceId: organizationId,
+    ...(files === null ? undefined : { files }),
     updatedAt: updatedAt.getTime(),
   };
+}
+
+function fileToKeep(file: ComposerDraftFilePut) {
+  if (isKeptDraftFile(file)) return Effect.succeed<ComposerDraftFileToKeep>({ id: file.id });
+  const contentType = agentAttachmentTypeOf(file.mediaType);
+
+  return Effect.map(
+    putAttachment(Buffer.from(file.data, "base64"), contentType),
+    (stored): ComposerDraftFileToKeep => ({ stored, name: file.name, contentType }),
+  );
 }
 
 export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
@@ -47,20 +78,46 @@ export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
       return { drafts: drafts.map(wireRowOf) };
     }),
     put: signedIn.put.effect(function* ({ context, input }) {
+      if (
+        !(yield* hostedStoreOrUnavailable(isWorkspaceMember(context.userId, input.workspaceId)))
+      ) {
+        return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+      }
+
       const written = yield* hostedStoreOrUnavailable(
-        upsertComposerDraft(context.userId, {
-          organizationId: input.workspaceId,
-          placeKey: input.placeKey,
-          place: input.place,
-          text: input.text,
-          choices: input.choices,
-          values: input.values,
-          steps: input.steps,
-          press: input.press,
-          revision: input.revision,
-          updatedAt: new Date(input.updatedAt),
-        }),
+        withAttachmentUploads(
+          Effect.flatMap(
+            input.files === undefined
+              ? Effect.succeed(undefined)
+              : Effect.forEach(input.files, fileToKeep),
+            (files) =>
+              upsertComposerDraft(context.userId, {
+                organizationId: input.workspaceId,
+                placeKey: input.placeKey,
+                place: input.place,
+                text: input.text,
+                choices: input.choices,
+                values: input.values,
+                steps: input.steps,
+                press: input.press,
+                revision: input.revision,
+                ...(files === undefined ? undefined : { files }),
+                updatedAt: new Date(input.updatedAt),
+              }),
+          ),
+        ).pipe(
+          Effect.catchTags({
+            ComposerDraftFileGone: () => Effect.succeed(FILES_REFUSAL.GONE),
+            ComposerDraftFilesTooLarge: () => Effect.succeed(FILES_REFUSAL.TOO_LARGE),
+          }),
+        ),
       );
+
+      if (written === FILES_REFUSAL.GONE) return yield* Effect.fail(HOSTED_REFUSAL.UPLOAD_NOT_KEPT);
+
+      if (written === FILES_REFUSAL.TOO_LARGE) {
+        return yield* Effect.fail(HOSTED_REFUSAL.REQUEST_TOO_LARGE);
+      }
 
       if (Option.isNone(written)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
 
@@ -90,6 +147,29 @@ export function composerDraftsProcedures(seams: ComposerDraftsProcedureSeams) {
         placeKey,
         ...(deleted.value.txid === undefined ? undefined : { txid: deleted.value.txid }),
       };
+    }),
+    file: signedIn.file.effect(function* ({ context, input }) {
+      const workspaceId = input.query[COMPOSER_DRAFT_QUERY.WORKSPACE_ID];
+      const fileId = input.query[COMPOSER_DRAFT_QUERY.FILE_ID];
+
+      const found = yield* hostedStoreOrUnavailable(
+        Effect.gen(function* () {
+          const file = yield* readComposerDraftFile(context.userId, workspaceId, fileId);
+
+          if (Option.isNone(file)) return Option.none();
+          const bytes = yield* attachmentBytes(file.value.body);
+
+          return Option.map(bytes, (read) => ({
+            name: file.value.name,
+            mediaType: agentAttachmentTypeOf(file.value.contentType),
+            data: Buffer.from(read).toString("base64"),
+          }));
+        }),
+      );
+
+      if (Option.isNone(found)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      return found.value;
     }),
   };
 }

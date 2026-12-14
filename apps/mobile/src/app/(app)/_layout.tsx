@@ -18,6 +18,7 @@ import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
+import { useKeptDraftFiles } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
@@ -126,6 +127,8 @@ export default function GuardedScreens() {
     ...appStateQuery,
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
+
+  useKeptDraftFiles(signedIn);
 
   const { data: updateNeeded = false } = useQuery({
     ...appStateQuery,

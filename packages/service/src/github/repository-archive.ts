@@ -1,13 +1,14 @@
-import { gunzipSync } from "node:zlib";
 import { repositoryParts } from "@repo/wire";
-import { Data, Effect, Option, Predicate, Stream } from "effect";
+import { Data, Effect, Option, Predicate, Result, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type GitHubBearer, readStream } from "./github-app.js";
 
 const ARCHIVE_BOUNDS = {
-  MAX_ARCHIVE_BYTES: 16 * 1024 * 1024,
-  MAX_UNPACKED_BYTES: 64 * 1024 * 1024,
+  MAX_ARCHIVE_BYTES: 256 * 1024 * 1024,
+  MAX_UNPACKED_BYTES: 1024 * 1024 * 1024,
+  MAX_KEPT_BYTES: 16 * 1024 * 1024,
+  MAX_LISTED_FILES: 100_000,
 } as const;
 
 const CODELOAD = "https://codeload.github.com";
@@ -39,9 +40,22 @@ export class ArchiveUnread extends Data.TaggedError("ArchiveUnread")<{
   readonly reason: ArchiveUnreadReason;
 }> {}
 
+export const ARCHIVE_PICK = {
+  SKIP: "skip",
+  SIZE: "size",
+  BYTES: "bytes",
+} as const;
+
+export type ArchivePick = (typeof ARCHIVE_PICK)[keyof typeof ARCHIVE_PICK];
+
+interface ArchiveFile {
+  readonly size: number;
+  readonly bytes?: Uint8Array;
+}
+
 export interface RepositoryArchive {
   readonly sha: string;
-  readonly files: ReadonlyMap<string, Uint8Array>;
+  readonly files: ReadonlyMap<string, ArchiveFile>;
 }
 
 function field(header: Uint8Array, offset: number, length: number): string {
@@ -71,69 +85,201 @@ function paxRecords(body: Uint8Array): ReadonlyMap<string, string> {
   return records;
 }
 
-function readTar(tar: Uint8Array): Option.Option<RepositoryArchive> {
-  const files = new Map<string, Uint8Array>();
-  let sha: string | undefined;
-  let longPath: string | undefined;
-  let at = 0;
+function byteQueue() {
+  const chunks: Uint8Array[] = [];
+  let head = 0;
+  let held = 0;
 
-  while (at + TAR_BLOCK <= tar.length) {
-    const header = tar.subarray(at, at + TAR_BLOCK);
+  const shed = (count: number, into: Uint8Array | undefined) => {
+    let at = 0;
 
-    if (header.every((byte) => byte === 0)) break;
-    const size = Number.parseInt(field(header, 124, 12).trim() || "0", 8);
+    while (at < count) {
+      const first = chunks[0];
 
-    if (!Number.isSafeInteger(size)) return Option.none();
-    const body = tar.subarray(at + TAR_BLOCK, at + TAR_BLOCK + size);
-    const type = String.fromCharCode(header[156] ?? 0);
+      if (first === undefined) break;
+      const piece = first.subarray(head, head + count - at);
+      into?.set(piece, at);
+      at += piece.length;
+      head += piece.length;
 
-    if (type === TAR_TYPE.PAX_GLOBAL) {
-      sha = paxRecords(body).get(PAX_COMMIT) ?? sha;
-    } else if (type === TAR_TYPE.PAX_ENTRY) {
-      longPath = paxRecords(body).get(PAX_PATH);
-    } else {
-      const prefix = field(header, 345, 155);
-      const path = longPath ?? (prefix === "" ? "" : `${prefix}/`) + field(header, 0, 100);
-      const top = path.indexOf("/");
-
-      if ((type === TAR_TYPE.FILE || type === TAR_TYPE.FILE_OLD) && top !== -1) {
-        files.set(path.slice(top + 1), body);
+      if (head === first.length) {
+        chunks.shift();
+        head = 0;
       }
-
-      longPath = undefined;
     }
 
-    at += TAR_BLOCK + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
-  }
+    held -= at;
 
-  return sha !== undefined && COMMIT_SHA.test(sha) ? Option.some({ sha, files }) : Option.none();
+    return at;
+  };
+
+  return {
+    held: () => held,
+    push: (chunk: Uint8Array) => {
+      if (chunk.length === 0) return;
+      chunks.push(chunk);
+      held += chunk.length;
+    },
+    take: (count: number) => {
+      const taken = new Uint8Array(count);
+      shed(count, taken);
+
+      return taken;
+    },
+    drop: (count: number) => shed(count, undefined),
+  };
+}
+
+const TAR_STEP = {
+  HEADER: "header",
+  META: "meta",
+  KEEP: "keep",
+  SKIP: "skip",
+  END: "end",
+} as const;
+
+type TarStep =
+  | { readonly kind: typeof TAR_STEP.HEADER }
+  | { readonly kind: typeof TAR_STEP.META; readonly type: string; readonly size: number }
+  | { readonly kind: typeof TAR_STEP.KEEP; readonly path: string; readonly size: number }
+  | { readonly kind: typeof TAR_STEP.SKIP; readonly left: number }
+  | { readonly kind: typeof TAR_STEP.END };
+
+const AT_HEADER: TarStep = { kind: TAR_STEP.HEADER };
+
+function padded(size: number): number {
+  return Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+}
+
+function tarReader(pick: (path: string) => ArchivePick) {
+  const queue = byteQueue();
+  const files = new Map<string, ArchiveFile>();
+  let step: TarStep = AT_HEADER;
+  let sha: string | undefined;
+  let longPath: string | undefined;
+  let kept = 0;
+  let unpacked = 0;
+
+  const entered = (header: Uint8Array): Result.Result<TarStep, ArchiveUnreadReason> => {
+    if (header.every((byte) => byte === 0)) return Result.succeed({ kind: TAR_STEP.END });
+    const size = Number.parseInt(field(header, 124, 12).trim() || "0", 8);
+
+    if (!Number.isSafeInteger(size) || size < 0) return Result.fail(ARCHIVE_UNREAD.UNANSWERED);
+    const type = String.fromCharCode(header[156] ?? 0);
+
+    if (type === TAR_TYPE.PAX_GLOBAL || type === TAR_TYPE.PAX_ENTRY) {
+      return Result.succeed({ kind: TAR_STEP.META, type, size });
+    }
+
+    const prefix = field(header, 345, 155);
+    const path = longPath ?? (prefix === "" ? "" : `${prefix}/`) + field(header, 0, 100);
+    const top = path.indexOf("/");
+    longPath = undefined;
+
+    const picked =
+      (type === TAR_TYPE.FILE || type === TAR_TYPE.FILE_OLD) && top !== -1
+        ? pick(path.slice(top + 1))
+        : ARCHIVE_PICK.SKIP;
+
+    if (picked !== ARCHIVE_PICK.SKIP && files.size >= ARCHIVE_BOUNDS.MAX_LISTED_FILES) {
+      return Result.fail(ARCHIVE_UNREAD.TOO_LARGE);
+    }
+
+    if (picked === ARCHIVE_PICK.SIZE) files.set(path.slice(top + 1), { size });
+
+    if (picked !== ARCHIVE_PICK.BYTES)
+      return Result.succeed({ kind: TAR_STEP.SKIP, left: padded(size) });
+    kept += size;
+
+    return kept > ARCHIVE_BOUNDS.MAX_KEPT_BYTES
+      ? Result.fail(ARCHIVE_UNREAD.TOO_LARGE)
+      : Result.succeed({ kind: TAR_STEP.KEEP, path: path.slice(top + 1), size });
+  };
+
+  const advanced = (): Result.Result<TarStep, ArchiveUnreadReason> | undefined => {
+    switch (step.kind) {
+      case TAR_STEP.HEADER:
+        return queue.held() < TAR_BLOCK ? undefined : entered(queue.take(TAR_BLOCK));
+      case TAR_STEP.META: {
+        if (queue.held() < padded(step.size)) return undefined;
+
+        const records = paxRecords(queue.take(padded(step.size)).subarray(0, step.size));
+
+        if (step.type === TAR_TYPE.PAX_GLOBAL) sha = records.get(PAX_COMMIT) ?? sha;
+        else longPath = records.get(PAX_PATH);
+
+        return Result.succeed(AT_HEADER);
+      }
+
+      case TAR_STEP.KEEP: {
+        if (queue.held() < padded(step.size)) return undefined;
+
+        files.set(step.path, {
+          size: step.size,
+          bytes: queue.take(padded(step.size)).subarray(0, step.size),
+        });
+
+        return Result.succeed(AT_HEADER);
+      }
+
+      case TAR_STEP.SKIP: {
+        const left = step.left - queue.drop(step.left);
+
+        if (left === 0) return Result.succeed(AT_HEADER);
+
+        return left === step.left ? undefined : Result.succeed({ ...step, left });
+      }
+
+      case TAR_STEP.END:
+        queue.drop(queue.held());
+
+        return undefined;
+    }
+  };
+
+  return {
+    push: (chunk: Uint8Array): ArchiveUnreadReason | undefined => {
+      unpacked += chunk.length;
+
+      if (unpacked > ARCHIVE_BOUNDS.MAX_UNPACKED_BYTES) return ARCHIVE_UNREAD.TOO_LARGE;
+      queue.push(chunk);
+
+      for (;;) {
+        const next = advanced();
+
+        if (next === undefined) return undefined;
+
+        if (Result.isFailure(next)) return next.failure;
+        step = next.success;
+      }
+    },
+    read: (): Option.Option<RepositoryArchive> =>
+      sha !== undefined && COMMIT_SHA.test(sha) ? Option.some({ sha, files }) : Option.none(),
+  };
 }
 
 function boundedBody<E>(body: Stream.Stream<Uint8Array, E>) {
   return body.pipe(
     Stream.mapAccum(
       () => 0,
-      (seen, chunk: Uint8Array) => {
-        const kept = chunk.subarray(0, Math.max(0, ARCHIVE_BOUNDS.MAX_ARCHIVE_BYTES + 1 - seen));
-        const total = seen + kept.length;
-
-        return [total, [{ kept, total }]] as const;
-      },
+      (seen, chunk: Uint8Array) => [seen + chunk.length, [{ chunk, total: seen + chunk.length }]],
     ),
-    Stream.takeUntil(({ total }) => total > ARCHIVE_BOUNDS.MAX_ARCHIVE_BYTES),
-    Stream.runCollect,
-    Effect.map((pieces) => {
-      const bytes = new Uint8Array(pieces.at(-1)?.total ?? 0);
-      let at = 0;
-
-      for (const { kept } of pieces) {
-        bytes.set(kept, at);
-        at += kept.length;
-      }
-
-      return bytes;
-    }),
+    Stream.mapEffect(({ chunk, total }) =>
+      total > ARCHIVE_BOUNDS.MAX_ARCHIVE_BYTES
+        ? Effect.fail(new ArchiveUnread({ reason: ARCHIVE_UNREAD.TOO_LARGE }))
+        : Effect.succeed<BufferSource>(new Uint8Array(chunk)),
+    ),
   );
+}
+
+function gunzipped(body: Stream.Stream<BufferSource, ArchiveUnread>) {
+  return Stream.fromReadableStream({
+    evaluate: () => Stream.toReadableStream(body).pipeThrough(new DecompressionStream("gzip")),
+    onError: (error) =>
+      error instanceof ArchiveUnread
+        ? error
+        : new ArchiveUnread({ reason: ARCHIVE_UNREAD.UNANSWERED }),
+  });
 }
 
 function refPath(ref: string): string {
@@ -189,6 +335,7 @@ export function readRepositoryArchive(
   repository: { readonly fullName: string; readonly public: boolean },
   bearer: GitHubBearer | null,
   ref: string,
+  pick: (path: string) => ArchivePick,
 ): Effect.Effect<RepositoryArchive, ArchiveUnread, HttpClient.HttpClient> {
   const unread = (reason: ArchiveUnreadReason) => new ArchiveUnread({ reason });
 
@@ -199,18 +346,15 @@ export function readRepositoryArchive(
 
   const read = Effect.scoped(
     Effect.gen(function* () {
-      const gzipped = yield* boundedBody(yield* body);
+      const reader = tarReader(pick);
 
-      if (gzipped.byteLength > ARCHIVE_BOUNDS.MAX_ARCHIVE_BYTES) {
-        return yield* unread(ARCHIVE_UNREAD.TOO_LARGE);
-      }
+      yield* Stream.runForEach(gunzipped(boundedBody(yield* body)), (chunk) => {
+        const refused = reader.push(chunk);
 
-      const tar = yield* Effect.try({
-        try: () => gunzipSync(gzipped, { maxOutputLength: ARCHIVE_BOUNDS.MAX_UNPACKED_BYTES }),
-        catch: () => unread(ARCHIVE_UNREAD.TOO_LARGE),
+        return refused === undefined ? Effect.void : Effect.fail(unread(refused));
       });
 
-      const archive = readTar(tar);
+      const archive = reader.read();
 
       if (Option.isNone(archive)) {
         yield* Effect.logWarning("An archive named no commit");

@@ -11,6 +11,7 @@ import {
   EditedMark,
   GAP,
   LAYOUT_ELEMENT,
+  MediaCommentSurface,
   MoreButton,
   QuietWords,
   STATUS_TONE,
@@ -122,6 +123,36 @@ function Comments(): React.JSX.Element {
               onHover={() => undefined}
             />
           </Stack>
+        </div>
+      </CatalogSection>
+      <CatalogSection id="media-comment-surface" title="Pinned regions on images and videos">
+        <div className="catalog-frame relative">
+          <MediaCommentSurface
+            media={null}
+            picking={false}
+            regions={[
+              {
+                id: "sample-region",
+                region: { x: 0.2, y: 0.2, width: 0.4, height: 0.3 },
+                open: false,
+                pointed: false,
+                label: "Open thread",
+                pin: (
+                  <CommentPin
+                    author={{ name: "Ada Lovelace", id: "user-ada", picture: PICTURE }}
+                    count={1}
+                    label="1 comment"
+                    preview="Tighten spacing here."
+                    open={false}
+                    onPress={() => undefined}
+                    onHover={() => undefined}
+                  />
+                ),
+              },
+            ]}
+            onPick={() => undefined}
+            onRegionPress={() => undefined}
+          />
         </div>
       </CatalogSection>
       <CatalogSection id="comment-quote" title="What a comment is on, folded to three lines">

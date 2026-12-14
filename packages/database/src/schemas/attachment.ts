@@ -33,6 +33,7 @@ import {
 import { INBOX_ATTACHMENT_KIND, type InboxAttachmentKind } from "../storage-vocabulary.js";
 import { bound, literal, timestamptz } from "./_helpers.js";
 import { organization, user } from "./auth.js";
+import { composerDraft } from "./composer-draft.js";
 import { descriptionComment } from "./description-comment.js";
 import { inboxItem } from "./inbox.js";
 import { inboxMessage } from "./inbox-message.js";
@@ -63,18 +64,21 @@ const isVideo = (table: { readonly contentType: AnyPgColumn }) =>
 const isPdf = (table: { readonly contentType: AnyPgColumn }) =>
   sql`${table.contentType} = ${literal(AGENT_ATTACHMENT_TYPE.PDF)}`;
 
-const ownerColumns = (table: {
+interface OwnerColumns {
   readonly inboxItemId: AnyPgColumn;
   readonly conversationId: AnyPgColumn;
   readonly descriptionCommentId: AnyPgColumn;
-}) => [table.inboxItemId, table.conversationId, table.descriptionCommentId];
+  readonly composerDraftId: AnyPgColumn;
+}
 
-export const ownedByTaskAlone = (table: {
-  readonly taskId: AnyPgColumn;
-  readonly inboxItemId: AnyPgColumn;
-  readonly conversationId: AnyPgColumn;
-  readonly descriptionCommentId: AnyPgColumn;
-}) =>
+const ownerColumns = (table: OwnerColumns) => [
+  table.inboxItemId,
+  table.conversationId,
+  table.descriptionCommentId,
+  table.composerDraftId,
+];
+
+export const ownedByTaskAlone = (table: OwnerColumns & { readonly taskId: AnyPgColumn }) =>
   sql`(${table.taskId} is not null and num_nonnulls(${sql.join(ownerColumns(table), sql`, `)}) = 0)`;
 
 export const attachment = pgTable(
@@ -94,6 +98,9 @@ export const attachment = pgTable(
       onDelete: "cascade",
     }),
     descriptionCommentId: uuid("description_comment_id").references(() => descriptionComment.id, {
+      onDelete: "cascade",
+    }),
+    composerDraftId: uuid("composer_draft_id").references(() => composerDraft.id, {
       onDelete: "cascade",
     }),
     kind: text("kind").$type<InboxAttachmentKind>(),
@@ -124,6 +131,13 @@ export const attachment = pgTable(
       .where(sql`${table.descriptionCommentId} is not null`),
     uniqueIndex("attachment_conversation_sha256").on(table.conversationId, table.sha256),
     index("attachment_task").on(table.taskId).where(sql`${table.taskId} is not null`),
+    index("attachment_composer_draft")
+      .on(table.composerDraftId)
+      .where(sql`${table.composerDraftId} is not null`),
+    check(
+      "attachment_composer_draft_file",
+      sql`${table.composerDraftId} is null or (${table.taskId} is null and ${table.organizationId} is not null and ${table.name} is not null and ${table.position} is not null and ${table.phoneBlobKey} is null and ${table.byteCount} <= ${bound(AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES)})`,
+    ),
     check(
       "attachment_one_owner",
       sql`(num_nonnulls(${sql.join(ownerColumns(table), sql`, `)}) = 1 or ${ownedByTaskAlone(table)}) and (${table.inboxMessageId} is null or ${table.inboxItemId} is not null)`,

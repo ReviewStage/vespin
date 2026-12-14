@@ -1281,6 +1281,7 @@ export const composeTasks = /* @__PURE__ */ Effect.fn("host/composeTasks")(funct
         {
           id: subject.taskId,
           ...(subject.pageId === undefined ? undefined : { page: subject.pageId }),
+          ...(subject.mediaId === undefined ? undefined : { media: subject.mediaId }),
           userId,
           ...(sync === undefined ? undefined : { sync }),
         },

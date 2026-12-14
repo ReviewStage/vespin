@@ -1,6 +1,11 @@
 import { requireNativeView } from "expo";
 import type { ComponentType, ReactElement, ReactNode } from "react";
-import { type NativeSyntheticEvent, useColorScheme } from "react-native";
+import {
+  type NativeSyntheticEvent,
+  type StyleProp,
+  useColorScheme,
+  type ViewStyle,
+} from "react-native";
 import { longPressTree } from "./list-row.js";
 import { filledGroups, type LongPressGroup, menuPressAt } from "./row-menu-model.js";
 import type { PreviewTree } from "./row-preview-model.js";
@@ -13,6 +18,7 @@ interface PressedPlace {
 interface NativeContextMenuProps {
   readonly menu: string;
   readonly corner: number;
+  readonly style?: StyleProp<ViewStyle> | undefined;
   readonly onPressPlace: (event: NativeSyntheticEvent<PressedPlace>) => void;
   readonly onPressPreview: () => void;
   readonly children: ReactNode;
@@ -30,12 +36,14 @@ export function ContextMenu({
   title,
   preview,
   corner = 0,
+  style,
   children,
 }: {
   readonly groups: readonly LongPressGroup[];
   readonly title?: string | undefined;
   readonly preview?: { readonly tree: PreviewTree; readonly onPress: () => void } | undefined;
   readonly corner?: number | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
   readonly children: ReactElement;
 }) {
   const colors = useColors();
@@ -47,6 +55,7 @@ export function ContextMenu({
     <NativeContextMenu
       menu={longPressTree(groups, title, colors, dark, preview?.tree)}
       corner={corner}
+      style={style}
       onPressPlace={(event) => menuPressAt(groups, event.nativeEvent.path)?.()}
       onPressPreview={() => preview?.onPress()}
     >

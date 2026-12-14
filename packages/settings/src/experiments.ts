@@ -5,7 +5,6 @@ import { Option, Schema } from "effect";
 export const EXPERIMENT = {
   REWIND_FILES: "rewind-files",
   TURN_CHANGES: "turn-changes",
-  REPLY_BUTTONS: "reply-buttons",
   QUIET_TASK_NUDGES: "quiet-task-nudges",
   INBOX_VIEWS: "inbox-views",
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
@@ -22,6 +21,13 @@ export const GRADUATED_WORKSPACE_EXPERIMENT = {
   GEMINI: "gemini",
   CUSTOM_MCP_SERVERS: "custom-mcp-servers",
 } as const;
+
+export const RETIRED_WORKSPACE_EXPERIMENT = {
+  REPLY_BUTTONS: "reply-buttons",
+} as const;
+
+export type RetiredWorkspaceExperiment =
+  (typeof RETIRED_WORKSPACE_EXPERIMENT)[keyof typeof RETIRED_WORKSPACE_EXPERIMENT];
 
 export type GraduatedWorkspaceExperiment =
   (typeof GRADUATED_WORKSPACE_EXPERIMENT)[keyof typeof GRADUATED_WORKSPACE_EXPERIMENT];
@@ -88,15 +94,6 @@ export const EXPERIMENTS = [
     detail: "Show the files each turn changed under it, and open them in a tab.",
     owner: "Dean",
     since: "2026-11-12",
-  },
-  {
-    key: EXPERIMENT.REPLY_BUTTONS,
-    scope: EXPERIMENT_SCOPE.WORKSPACE,
-    listed: true,
-    name: "Suggestions",
-    detail: "Agents suggest a new agent or a message to send, which you can edit before sending.",
-    owner: "Dean",
-    since: "2026-11-10",
   },
   {
     key: EXPERIMENT.QUIET_TASK_NUDGES,

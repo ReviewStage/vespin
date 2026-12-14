@@ -3,7 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { CARD_FLING, CardStack } from "./card-stack.js";
+import { CardStack } from "./card-stack.js";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -23,7 +23,6 @@ function drawStack(steps: string[]): HTMLTextAreaElement {
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  const stay = () => undefined;
 
   act(() =>
     root.render(
@@ -34,10 +33,6 @@ function drawStack(steps: string[]): HTMLTextAreaElement {
         previous: { label: "Previous card", onStep: () => steps.push("previous") },
         next: { label: "Next card", onStep: () => steps.push("next") },
         acts: [],
-        flings: {
-          [CARD_FLING.BACK]: { label: "Skip", onFling: stay },
-          [CARD_FLING.ON]: { label: "Done", onFling: stay },
-        },
         holdsKeys: () => true,
         children: createElement("textarea", { "aria-label": "Reply" }),
       }),

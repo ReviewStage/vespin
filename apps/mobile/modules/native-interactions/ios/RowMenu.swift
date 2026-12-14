@@ -351,7 +351,7 @@ private let liftShare: CGFloat = 0.5
 
 private let liftLeast: CGFloat = 160
 
-private func liftRoom() -> CGFloat {
+func liftRoom() -> CGFloat {
   let window = UIApplication.shared.connectedScenes
     .compactMap { $0 as? UIWindowScene }
     .flatMap { $0.windows }

@@ -34,7 +34,6 @@ export const QUERY_ROOT = {
   GITHUB_EDIT_HISTORY: "github-edit-history",
   APP_STATE: "appState",
   LINK_PREVIEW: "link-preview",
-  REPLY_BUTTON: "reply-button",
   PAGE_SOURCE: "page-source",
   CODE_COLORING: "code-coloring",
   AGENT_PAGE: "agent-page",

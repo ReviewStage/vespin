@@ -82,6 +82,7 @@ export const messagePreviewSchema = EffectSchema.Struct({
   authorKind: literalsReadingUnknown(Object.values(MANAGER_CHAT_AUTHOR), MANAGER_CHAT_AUTHOR.AGENT),
   authorUserId: EffectSchema.optionalKey(EffectSchema.String),
   authorName: EffectSchema.String,
+  authorPicture: EffectSchema.optionalKey(EffectSchema.String),
   at: EffectSchema.Number,
   sourceKind: literalsReadingUnknown(
     Object.values(MESSAGE_PREVIEW_SOURCE),

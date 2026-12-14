@@ -15,7 +15,6 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
-import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords, SetupResult } from "@repo/features/tool-call-model";
@@ -46,6 +45,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   View,
 } from "react-native";
@@ -100,12 +100,12 @@ import {
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
-import { AgentTile, IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
+import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
-  FaceHost,
+  AgentFace,
   MESSAGE_SEAT,
   type MessageFaces,
   MessageRow,
@@ -116,7 +116,7 @@ import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
-import { OwnPresses, Press } from "./press.js";
+import { HOLD_UNDER_MENU, OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
@@ -124,7 +124,6 @@ import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
-import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -1499,6 +1498,7 @@ function OpeningCard({
         surface={colors.SURFACE}
       >
         <Press
+          {...HOLD_UNDER_MENU}
           onPress={() => drawing.onToggle(item)}
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
@@ -1717,9 +1717,6 @@ interface RowDrawing {
   readonly onOpenPullRequest?: ((item: PullRequestItem) => void) | undefined;
   readonly pullRequestActs?: ((item: PullRequestItem) => readonly PullRequestAct[]) | undefined;
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
-  readonly suggestion?:
-    | ((link: ReplyButtonLink, words: string) => SuggestionLook | undefined)
-    | undefined;
   readonly placeCall?: ((callId: string, row: HostInstance | null) => void) | undefined;
   readonly undelivered?: ((lineId: string) => UndeliveredLine | undefined) | undefined;
   readonly channel?: MessageFaces | undefined;
@@ -2320,11 +2317,7 @@ function SaidFace({
 
   const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
 
-  return (
-    <FaceHost size={size}>
-      <AgentTile harness={agent.harness} face={face} size={size} />
-    </FaceHost>
-  );
+  return <AgentFace harness={agent.harness} face={face} size={size} />;
 }
 
 function RowBody({
@@ -2434,7 +2427,6 @@ function RowBody({
                   repository={drawing.repository}
                   linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
-                  suggestion={drawing.suggestion}
                   width={rowWidthOf(item, drawing)}
                 />
               </MessageWords>
@@ -3026,6 +3018,14 @@ export function AgentTranscript({
     setFollowing(atEnd);
   }, []);
 
+  const holdEnd = useCallback(() => {
+    if (!anchored.current) return;
+    // SAFETY: FlashList's native scroll ref is the mounted React Native ScrollView's instance (`CompatScroller` names its component type).
+    const scroller = list.current?.getNativeScrollRef() as ScrollViewInstance | null | undefined;
+
+    scroller?.scrollToEnd({ animated: false });
+  }, []);
+
   const [away, setAway] = useState(false);
   const [reached, setReached] = useState(false);
   const [width, setWidth] = useState(0);
@@ -3248,12 +3248,12 @@ export function AgentTranscript({
   }, [rowTop, revealedAt, releaseGone]);
 
   const onContentSize = useCallback(() => {
-    if (anchored.current) list.current?.scrollToEnd({ animated: false });
+    if (anchored.current) holdEnd();
     else holdOpened();
 
     setPlaced(hasRows);
     lookForAsk();
-  }, [holdOpened, hasRows, lookForAsk]);
+  }, [holdEnd, holdOpened, hasRows, lookForAsk]);
 
   const onScrollBegin = useCallback(() => {
     opened.current = undefined;
@@ -3380,8 +3380,8 @@ export function AgentTranscript({
     if (dock === dockWas.current) return;
     dockWas.current = dock;
 
-    if (anchored.current) list.current?.scrollToEnd({ animated: false });
-  }, [dock]);
+    holdEnd();
+  }, [dock, holdEnd]);
 
   return (
     <SafeAreaView edges={SIDE_EDGES} style={[styles.list, { backgroundColor: colors.GROUND }]}>
@@ -3390,7 +3390,7 @@ export function AgentTranscript({
         onLayout={(event) => {
           setWidth(event.nativeEvent.layout.width);
 
-          if (anchored.current) list.current?.scrollToEnd({ animated: false });
+          holdEnd();
         }}
       >
         {measured ? (

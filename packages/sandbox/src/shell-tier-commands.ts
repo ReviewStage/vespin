@@ -4,6 +4,7 @@ import {
   type ProcessHandle,
   ProcessWaitTimeoutError,
   type ProviderInstance,
+  type RunCommandOptions,
   startShellProcess,
 } from "computesdk";
 import { Duration, Option } from "effect";
@@ -15,6 +16,7 @@ import {
   runsInPlace,
 } from "./command-line.js";
 import {
+  abortedWith,
   COMMAND_SIGNAL,
   CommandGone,
   type CommandSignal,
@@ -29,8 +31,6 @@ const SHELL_TIER_JOB_ID = /^j[0-9a-z]{8}[0-9a-f]{16}$/u;
 const SHELL_TIER_MISSING = /not found \(expired or never started\)/u;
 
 const PROCESS_EXITED = "exited";
-
-const BOUNDED_RETENTION = Duration.minutes(1);
 
 const JOBS_ROOT_FOUND = 'r=$TMPDIR; [ -n "$r" ] || r=/tmp';
 
@@ -92,14 +92,6 @@ async function signalSent(
   await handle.kill(sent).catch(goneIfMissing);
 }
 
-async function jobRemoved(instance: ProviderInstance, jobId: string): Promise<void> {
-  if (!SHELL_TIER_JOB_ID.test(jobId)) return;
-
-  await instance
-    .runCommand(`${JOBS_ROOT_FOUND}; rm -rf -- "$r/.computesdk/jobs/${jobId}"`)
-    .catch(() => undefined);
-}
-
 function exitRead(handle: ProcessHandle): Promise<Option.Option<number | undefined>> {
   return handle
     .status()
@@ -124,24 +116,18 @@ function exitAwaited(
 
 async function outputRead(
   handle: ProcessHandle,
-  afterRead: () => Promise<void>,
 ): Promise<{ readonly stdout: string; readonly stderr: string }> {
   const { stdout, stderr } = await handle.status().catch(goneIfMissing);
-  await afterRead();
 
   return { stdout, stderr };
 }
 
-function processOf(
-  instance: ProviderInstance,
-  handle: ProcessHandle,
-  afterRead: () => Promise<void> = () => Promise.resolve(),
-): NativeProcess {
+function processOf(instance: ProviderInstance, handle: ProcessHandle): NativeProcess {
   return {
     id: handle.jobId,
     ended: (within, signal) =>
       Duration.isZero(within) ? exitRead(handle) : exitAwaited(handle, within, signal),
-    output: () => outputRead(handle, afterRead),
+    output: () => outputRead(handle),
     signaled: (sent) => signalSent(instance, handle, sent),
     stdin: {
       written: (bytes) => handle.write(bytes).catch(goneIfMissing),
@@ -158,6 +144,17 @@ function jobOptions(ask: DetachedCommandAsk) {
   };
 }
 
+function directOptions(ask: DetachedCommandAsk, within: Duration.Duration): RunCommandOptions {
+  const env = outerEnv(ask);
+  const timeoutMs = Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP));
+
+  return {
+    ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),
+    ...(env !== undefined ? { env: { ...env } } : undefined),
+    ...(Number.isFinite(timeoutMs) ? { timeout: Math.max(1, Math.ceil(timeoutMs)) } : undefined),
+  };
+}
+
 function started(instance: ProviderInstance, ask: DetachedCommandAsk): Promise<NativeProcess> {
   return startShellProcess(
     launchedWith(instance, outerEnv(ask)),
@@ -166,16 +163,42 @@ function started(instance: ProviderInstance, ask: DetachedCommandAsk): Promise<N
   ).then((handle) => processOf(instance, handle));
 }
 
-function ranBounded(
+async function ranDirect(
   instance: ProviderInstance,
   ask: DetachedCommandAsk,
   within: Duration.Duration,
 ): Promise<NativeProcess> {
-  return startShellProcess(launchedWith(instance, outerEnv(ask)), commandLine(commandWords(ask)), {
-    ...jobOptions(ask),
-    timeoutMs: Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP)),
-    retentionMs: Duration.toMillis(BOUNDED_RETENTION),
-  }).then((handle) => processOf(instance, handle, () => jobRemoved(instance, handle.jobId)));
+  const state = { stdout: "", stderr: "", stopped: false };
+
+  const completed = instance
+    .runCommand(commandLine(commandWords(ask)), directOptions(ask, within))
+    .then((result) => {
+      state.stdout = result.stdout;
+      state.stderr = result.stderr;
+
+      return Option.some<number | undefined>(result.exitCode);
+    });
+
+  void completed.catch(() => undefined);
+
+  return {
+    id: "",
+    ended: (waitWithin, signal) => {
+      if (state.stopped) return Promise.resolve(Option.some(undefined));
+
+      return Duration.isZero(waitWithin)
+        ? Promise.race([completed, Promise.resolve(Option.none<number | undefined>())])
+        : abortedWith(signal, completed);
+    },
+    output: () => Promise.resolve({ stdout: state.stdout, stderr: state.stderr }),
+    signaled: () => {
+      state.stopped = true;
+
+      return Promise.resolve();
+    },
+    stdin: undefined,
+    released: () => undefined,
+  };
 }
 
 async function attached(instance: ProviderInstance, id: string): Promise<NativeProcess> {
@@ -188,7 +211,7 @@ async function attached(instance: ProviderInstance, id: string): Promise<NativeP
 
 export const SHELL_TIER_COMMANDS: NativeCommands = {
   stdin: true,
-  run: (instance, { ask, within }) => ranBounded(instance, { ...ask, sudo: false }, within),
+  run: (instance, { ask, within }) => ranDirect(instance, { ...ask, sudo: false }, within),
   start: (instance, ask) => started(instance, ask),
   attach: (instance, id) => attached(instance, id),
 };

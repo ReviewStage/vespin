@@ -6,6 +6,7 @@ import {
   inboxDraftClearedFromCloud,
   inboxDraftFromCloud,
   sameInboxCloudContent,
+  withLocalAttachmentMarkers,
 } from "@repo/features/composer-draft-sync";
 import {
   COMPOSER_DRAFT_PLACE,
@@ -21,6 +22,7 @@ import {
   inboxRowOf,
 } from "@repo/features/inbox-digest";
 import {
+  answerWithBox,
   type DraftEnd,
   EMPTY_INBOX_DRAFT,
   fieldValueOf,
@@ -101,6 +103,7 @@ import type { LocalDraftsSnapshot } from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { keepDraftFiles } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useWrite } from "../use-write.js";
@@ -233,6 +236,59 @@ const clearedInboxAt = new Map<string, number>();
 
 const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
 
+const keptInboxFiles = new Map<
+  string,
+  { readonly place: InboxDraftPlace; readonly files: readonly AgentAttachment[] }
+>();
+
+function keepInboxFiles(): void {
+  const held = new Map<string, readonly AgentAttachment[]>();
+
+  for (const itemId of inboxDraftMeta.keys()) {
+    const files = threads.get(itemId)?.read().draft.attachments ?? [];
+
+    if (files.length > 0) held.set(itemId, files);
+  }
+
+  for (const [itemId, kept] of keptInboxFiles) {
+    if (held.has(itemId)) continue;
+    keptInboxFiles.delete(itemId);
+    keepDraftFiles(kept.place, [], 0);
+  }
+
+  for (const [itemId, files] of held) {
+    const meta = inboxDraftMeta.get(itemId);
+
+    if (meta === undefined || keptInboxFiles.get(itemId)?.files === files) continue;
+    keptInboxFiles.set(itemId, { place: meta.place, files });
+    keepDraftFiles(meta.place, files, meta.updatedAt);
+  }
+}
+
+export function restoreKeptInboxFiles(
+  place: InboxDraftPlace,
+  files: readonly AgentAttachment[],
+  updatedAt: number,
+): void {
+  if (files.length === 0 || heldNow(place.itemId).draft.attachments.length > 0) return;
+  keptInboxFiles.set(place.itemId, { place, files });
+
+  if (!inboxDraftMeta.has(place.itemId)) inboxDraftMeta.set(place.itemId, { place, updatedAt });
+
+  hold(place.itemId, (was) => ({
+    ...was,
+    draft: {
+      ...was.draft,
+      note: withLocalAttachmentMarkers(
+        was.draft.note,
+        files.map((file) => file.name),
+      ),
+      attachments: files,
+    },
+  }));
+  publishLocalInboxDrafts();
+}
+
 function inboxDraftIsEmpty(draft: InboxDraft): boolean {
   return !draftHasContent({
     text: draft.note,
@@ -344,6 +400,7 @@ function publishLocalInboxDrafts(): void {
     if (draftHasContent(draft)) entries.push(draft);
   }
 
+  keepInboxFiles();
   localInboxDrafts.set(
     entries.length === 0 && clearedInboxAt.size === 0
       ? EMPTY_LOCAL_INBOX_DRAFTS
@@ -561,6 +618,7 @@ export function clearInboxDraftsOnSignOut(): void {
   threads.clear();
   inboxDraftMeta.clear();
   clearedInboxAt.clear();
+  keptInboxFiles.clear();
   localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
   sends.set(new Map());
 }
@@ -797,6 +855,7 @@ export interface ThreadAnswer {
   readonly note: string | undefined;
   readonly send: (pressed?: InboxDraft) => boolean;
   readonly sendAnswer: (answer: InboxDraft) => boolean;
+  readonly sendPick: (answer: InboxDraft) => boolean;
   readonly resolve: () => void;
   readonly acknowledge: () => void;
   readonly asNew: boolean;
@@ -1009,7 +1068,7 @@ export function useThreadAnswer(
     const edited = fromBox ? heldNow(itemId).edited : undefined;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
 
-    if (fromBox) {
+    if (fromBox || !emptyDraft(sending)) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
       clearInboxPlace(inboxPlace, workspaceId);
     }
@@ -1026,6 +1085,12 @@ export function useThreadAnswer(
 
   const send = (pressed?: InboxDraft) => sendDraft(pressed ?? heldNow(itemId).draft, true);
   const sendAnswer = (answer: InboxDraft) => sendDraft(answer, false);
+
+  const sendPick = (answer: InboxDraft) => {
+    const held = heldNow(itemId);
+
+    return sendAnswer(answerWithBox(answer, held.draft, held.asNew === true));
+  };
 
   const resolve = () => {
     const key = randomUUID();
@@ -1307,6 +1372,7 @@ export function useThreadAnswer(
     note,
     send,
     sendAnswer,
+    sendPick,
     resolve,
     acknowledge,
     asNew,

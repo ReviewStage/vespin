@@ -279,10 +279,6 @@ function FocusDeck({
           previous={{ label: FOCUS_WORDS.PREVIOUS, onStep: back }}
           next={{ label: FOCUS_WORDS.NEXT, onStep: forward }}
           acts={stackActs}
-          flings={{
-            [CARD_FLING.BACK]: { label: FOCUS_WORDS.SKIP, onFling: () => forward?.() },
-            [CARD_FLING.ON]: { label: FOCUS_WORDS.DONE, onFling: finish ?? (() => forward?.()) },
-          }}
           holdsKeys={() => shown && holds()}
         >
           <ReplayMask>

@@ -181,8 +181,8 @@ export function ChannelMessage({
 
 function ThreadUnread(): React.JSX.Element {
   return (
-    <span className="ui-thread-replies-unread flex flex-none items-center gap-icon-gap-compact text-accent-ink">
-      <span className="size-status-dot flex-none rounded-disc bg-accent-ink" aria-hidden="true" />
+    <span className="ui-thread-replies-unread flex flex-none items-center gap-icon-gap-compact text-working">
+      <span className="size-status-dot flex-none rounded-disc bg-working" aria-hidden="true" />
       {CHAT_THREAD_WORDS.UNREAD}
     </span>
   );

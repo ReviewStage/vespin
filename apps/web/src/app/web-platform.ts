@@ -156,6 +156,7 @@ export function webPlatform(
     pageFrameUrl: (page) => new URL(hostedPageFramePath(page), location.origin).href,
     assetBase: () => new URL(PANEL_ASSET_BASE, location.origin).href,
     onMenuCommand: () => ignore,
+    onSwipeCommand: () => ignore,
     recordSurfaceEvent: shell.recordSurfaceEvent,
     openGitHub: openGitHubTab,
     openWeb: openLink,

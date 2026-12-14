@@ -85,7 +85,9 @@ function laidOver(tasks: TasksModule, inbox: InboxModule): TasksFixture {
           kind === ACT_KIND.AGENTS_INBOX_RANK_NOW ||
           kind === ACT_KIND.LATER_PUT ||
           kind === ACT_KIND.LATER_CHANGE ||
-          kind === ACT_KIND.LATER_REMOVE)
+          kind === ACT_KIND.LATER_REMOVE ||
+          kind === ACT_KIND.TASKS_COMMENT_START ||
+          kind === ACT_KIND.TASKS_COMMENT_ACT)
       ) {
         fixtureMoved();
       }

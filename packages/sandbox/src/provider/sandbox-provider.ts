@@ -6,7 +6,6 @@ import { Drive, DriveAPIError } from "@vercel/sandbox";
 import { Effect } from "effect";
 import type { SandboxProviderEntry } from "../registry.js";
 import { SANDBOX_IDS, SANDBOX_PORT_AUTH, SANDBOX_ROUTED_PORT } from "../vocabulary.js";
-import { instaboxFileBytes, sailFileBytes, vercelFileBytes } from "./file-bytes.js";
 import {
   instaboxSnapshotProgressOf,
   sailSnapshotProgressOf,
@@ -44,7 +43,6 @@ const VERCEL_SANDBOX_ENTRY: SandboxProviderEntry = {
   sessionOf: vercelSessionOf,
   snapshotCreated: vercelSnapshotCreated,
   vcpusOf: vercelVcpusOf,
-  files: vercelFileBytes,
   snapshotSourceOf: vercelSnapshotSourceOf,
   snapshotProgressOf: vercelSnapshotProgressOf,
   declared: {
@@ -64,7 +62,6 @@ const SAIL_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.TWO,
   vcpusOf: sailVcpusOf,
-  files: sailFileBytes,
   snapshotProgressOf: sailSnapshotProgressOf,
   declared: {
     ports: [SANDBOX_ROUTED_PORT],
@@ -82,7 +79,6 @@ const INSTABOX_SANDBOX_ENTRY: SandboxProviderEntry = {
   ids: SANDBOX_IDS.OPAQUE,
   vcpus: SANDBOX_VCPUS.FOUR,
   vcpusOf: instaboxVcpusOf,
-  files: instaboxFileBytes,
   snapshotProgressOf: instaboxSnapshotProgressOf,
   declared: {
     ports: [SANDBOX_ROUTED_PORT],

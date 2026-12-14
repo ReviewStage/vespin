@@ -9,7 +9,7 @@ import { ChatPictures, KeptFileChips, KeptPictureRow } from "./agent-pictures.js
 import { chatFileChips } from "./chat-file-chips.js";
 import { LONE_LINK, loneLinkOf } from "./lone-link.js";
 import { LoneLinkCard } from "./lone-link-card.js";
-import { QuoteHolderOf } from "./message-link-card.js";
+import { QuoteHolderOf } from "./message-preview-read.js";
 import { SentMessage, type SentMessageBody } from "./skill-chip.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 

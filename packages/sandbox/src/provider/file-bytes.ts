@@ -1,165 +1,235 @@
-import { InstaboxError, Sandbox as InstaboxSandbox } from "@insforge/instabox-sdk";
-import { FileNotFoundError, Sailbox } from "@sailresearch/sdk";
-import { Sandbox as VercelSandbox } from "@vercel/sandbox";
+import { randomUUID } from "node:crypto";
+import { posix } from "node:path";
+import { createGzip } from "node:zlib";
 import type { ProviderInstance } from "computesdk";
+import { pack } from "tar-stream";
 import type { SandboxFileBytes } from "../compute-sandbox.js";
 import type { SandboxFile } from "../vocabulary.js";
 
-const INSTABOX_NOT_FOUND = "not_found";
+const UPLOAD_TEMP_PREFIX = "/tmp/.vespin-files-";
 
-const INSTABOX_WRITES_AT_ONCE = 8;
+const ARCHIVE_FILENAME = "archive.tgz.b64";
 
-class NativeHandleMissing extends Error {
-  override readonly name = "NativeHandleMissing";
+const SHARED_UMASK = "0022";
+
+const COMMAND_TIMEOUT_MS = 180_000;
+
+const MISSING_FILE_PATTERN = /no such file or directory/iu;
+
+interface TarFileEntry {
+  readonly name: string;
+  readonly contents: Uint8Array;
+  readonly mode: number;
 }
 
-function nativeOf<T>(instance: ProviderInstance, isNative: (native: unknown) => native is T): T {
-  const native: unknown = instance.getInstance();
-
-  if (!isNative(native)) throw new NativeHandleMissing("the sandbox's handle is not its SDK's");
-
-  return native;
+function shellWord(word: string): string {
+  return `'${word.replaceAll("'", `'\\''`)}'`;
 }
 
-function isVercelSandbox(native: unknown): native is VercelSandbox {
-  return native instanceof VercelSandbox;
-}
-
-function isSailbox(native: unknown): native is Sailbox {
-  return native instanceof Sailbox;
-}
-
-function isInstaboxSandbox(native: unknown): native is InstaboxSandbox {
-  return native instanceof InstaboxSandbox;
+function normalizedPath(path: string): string {
+  return posix.normalize(path);
 }
 
 function lastOfEachPath(files: readonly SandboxFile[]): readonly SandboxFile[] {
-  return [...new Map(files.map((file) => [file.path, file])).values()];
+  return [...new Map(files.map((file) => [normalizedPath(file.path), file])).values()];
 }
 
-function byMode(files: readonly SandboxFile[]): ReadonlyMap<number, Record<string, Uint8Array>> {
-  const groups = new Map<number, Record<string, Uint8Array>>();
+function stripLeadingSlashes(path: string): string {
+  let start = 0;
 
-  for (const file of lastOfEachPath(files)) {
-    const group = groups.get(file.mode) ?? {};
-    group[file.path] = file.contents;
-    groups.set(file.mode, group);
+  while (start < path.length && path[start] === "/") start += 1;
+
+  return path.slice(start);
+}
+
+async function packTarGz(entries: readonly TarFileEntry[]): Promise<Buffer> {
+  const archive = pack();
+  const gzip = createGzip();
+  const chunks: Buffer[] = [];
+
+  const collected = new Promise<Buffer>((resolve, reject) => {
+    archive.on("error", reject);
+    gzip.on("error", reject);
+    gzip.on("data", (chunk: Buffer | Uint8Array) => {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    });
+    gzip.on("end", () => resolve(Buffer.concat(chunks)));
+  });
+
+  archive.pipe(gzip);
+
+  for (const entry of entries) {
+    const buffer = Buffer.from(
+      entry.contents.buffer,
+      entry.contents.byteOffset,
+      entry.contents.byteLength,
+    );
+
+    await new Promise<void>((resolve, reject) => {
+      archive.entry(
+        {
+          name: entry.name,
+          type: "file",
+          mode: entry.mode,
+          size: buffer.byteLength,
+        },
+        buffer,
+        (cause) => {
+          if (cause) reject(cause);
+          else resolve();
+        },
+      );
+    });
   }
 
-  return groups;
+  archive.finalize();
+
+  return collected;
 }
 
-async function eachAtMost<A>(
-  items: readonly A[],
-  atOnce: number,
-  signal: AbortSignal,
-  act: (item: A) => Promise<void>,
+async function cleanupStaging(
+  instance: ProviderInstance,
+  tempDir: string,
+  tempPath: string,
 ): Promise<void> {
-  let next = 0;
-  let failed = false;
-
-  const lane = async () => {
-    while (next < items.length && !failed) {
-      signal.throwIfAborted();
-      const item = items[next];
-      next += 1;
-
-      if (item !== undefined) {
-        await act(item).catch((cause: unknown) => {
-          failed = true;
-          throw cause;
-        });
-      }
-    }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, lane));
+  await instance.filesystem.remove(tempPath).catch(() => undefined);
+  await instance.filesystem.remove(tempDir).catch(() => undefined);
 }
 
-async function boundedBytes(
-  chunks: AsyncIterable<Uint8Array | string>,
-  maxBytes: number,
-): Promise<Uint8Array> {
-  const kept: Uint8Array[] = [];
-  let length = 0;
+async function extractBatch(
+  instance: ProviderInstance,
+  entries: readonly TarFileEntry[],
+  directory: string,
+  signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted();
+  const encoded = (await packTarGz(entries)).toString("base64");
+  const tempDir = `${UPLOAD_TEMP_PREFIX}${randomUUID()}`;
+  const tempPath = `${tempDir}/${ARCHIVE_FILENAME}`;
+  const quotedTempDir = shellWord(tempDir);
+  const quotedTempPath = shellWord(tempPath);
+  const quotedDir = shellWord(directory);
 
-  if (maxBytes > 0) {
-    for await (const chunk of chunks) {
-      const taken = Buffer.from(chunk).subarray(0, maxBytes - length);
-      kept.push(taken);
-      length += taken.length;
-
-      if (length >= maxBytes) break;
-    }
-  }
-
-  return new Uint8Array(Buffer.concat(kept, length));
-}
-
-async function unlessMissing<A>(
-  read: () => Promise<A>,
-  missing: (cause: unknown) => boolean,
-): Promise<A | undefined> {
   try {
-    return await read();
+    signal.throwIfAborted();
+
+    const prepared = await instance.runCommand(`mkdir -m 0700 -- ${quotedTempDir}`, {
+      timeout: COMMAND_TIMEOUT_MS,
+    });
+
+    if (prepared.exitCode !== 0) {
+      const detail = prepared.stderr.trim();
+
+      throw new Error(
+        detail === ""
+          ? `failed to prepare upload directory (exit ${prepared.exitCode})`
+          : `failed to prepare upload directory (exit ${prepared.exitCode}): ${detail}`,
+      );
+    }
+
+    signal.throwIfAborted();
+    await instance.filesystem.writeFile(tempPath, encoded);
+
+    signal.throwIfAborted();
+
+    const result = await instance.runCommand(
+      `d=${quotedTempDir}; f=${quotedTempPath}; trap 'rm -rf -- "$d"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${quotedDir}`,
+      { timeout: COMMAND_TIMEOUT_MS },
+    );
+
+    if (result.exitCode !== 0) {
+      const detail = result.stderr.trim();
+
+      throw new Error(
+        detail === ""
+          ? `failed to extract files (exit ${result.exitCode})`
+          : `failed to extract files (exit ${result.exitCode}): ${detail}`,
+      );
+    }
   } catch (cause) {
-    if (missing(cause)) return undefined;
+    await cleanupStaging(instance, tempDir, tempPath);
     throw cause;
   }
 }
 
-export const vercelFileBytes: SandboxFileBytes = {
-  write: (instance, files, signal) =>
-    nativeOf(instance, isVercelSandbox).writeFiles(
-      lastOfEachPath(files).map((file) => ({
-        path: file.path,
-        content: file.contents,
-        mode: file.mode,
-      })),
-      { signal },
-    ),
-  read: async (instance, path, maxBytes, signal) => {
-    const stream = await nativeOf(instance, isVercelSandbox).readFile({ path }, { signal });
+async function writeComputeFiles(
+  instance: ProviderInstance,
+  files: readonly SandboxFile[],
+  signal: AbortSignal,
+): Promise<void> {
+  const unique = lastOfEachPath(files);
 
-    return stream === null ? undefined : boundedBytes(stream, maxBytes);
-  },
-};
+  if (unique.length === 0) return;
 
-export const sailFileBytes: SandboxFileBytes = {
-  write: async (instance, files, signal) => {
-    const sailbox = nativeOf(instance, isSailbox);
+  const absolute: TarFileEntry[] = [];
+  const relative: TarFileEntry[] = [];
 
-    for (const [mode, group] of byMode(files)) {
-      signal.throwIfAborted();
-      await sailbox.fs.writeFiles(group, { mode });
+  for (const file of unique) {
+    const path = normalizedPath(file.path);
+
+    if (path.startsWith("/")) {
+      const name = stripLeadingSlashes(path);
+
+      if (name === "") throw new Error(`cannot write file at root path: ${file.path}`);
+
+      absolute.push({ name, contents: file.contents, mode: file.mode });
+    } else {
+      relative.push({ name: path, contents: file.contents, mode: file.mode });
     }
-  },
-  read: (instance, path, maxBytes, signal) =>
-    unlessMissing(
-      async () => {
-        signal.throwIfAborted();
+  }
 
-        return boundedBytes(await nativeOf(instance, isSailbox).fs.readStream(path), maxBytes);
-      },
-      (cause) => cause instanceof FileNotFoundError,
-    ),
-};
+  if (absolute.length > 0) await extractBatch(instance, absolute, "/", signal);
 
-export const instaboxFileBytes: SandboxFileBytes = {
-  write: async (instance, files, signal) => {
-    const sandbox = nativeOf(instance, isInstaboxSandbox);
+  if (relative.length > 0) await extractBatch(instance, relative, ".", signal);
+}
 
-    await eachAtMost(lastOfEachPath(files), INSTABOX_WRITES_AT_ONCE, signal, async (file) => {
-      await sandbox.files.write(file.path, file.contents, { mode: file.mode, signal });
-    });
-  },
-  read: (instance, path, maxBytes, signal) =>
-    unlessMissing(
-      async () =>
-        boundedBytes(
-          await nativeOf(instance, isInstaboxSandbox).files.readStream(path, { signal }),
-          maxBytes,
-        ),
-      (cause) => cause instanceof InstaboxError && cause.code === INSTABOX_NOT_FOUND,
-    ),
+function readProducerCommand(maxBytes: number): string {
+  if (maxBytes === Number.POSITIVE_INFINITY) return 'cat -- "$p"';
+
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0;
+
+  return `head -c ${limit} -- "$p"`;
+}
+
+async function readComputeFile(
+  instance: ProviderInstance,
+  path: string,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<Uint8Array | undefined> {
+  signal.throwIfAborted();
+  const quotedPath = shellWord(path);
+  const producer = readProducerCommand(maxBytes);
+
+  const script = [
+    "LC_ALL=C",
+    "export LC_ALL",
+    `p=${quotedPath}`,
+    'if [ -d "$p" ]; then printf "is a directory: %s\\n" "$p" >&2; exit 1; fi',
+    "exec 3>&1",
+    `hs=$( { { ${producer}; printf '%s' $? >&4; } | base64 >&3; } 4>&1 )`,
+    "bs=$?",
+    '[ "$hs" = 0 ] && [ "$bs" = 0 ]',
+  ].join("\n");
+
+  const result = await instance.runCommand(script, { timeout: COMMAND_TIMEOUT_MS });
+
+  if (result.exitCode !== 0) {
+    if (MISSING_FILE_PATTERN.test(result.stderr)) return undefined;
+
+    const detail = result.stderr.trim();
+
+    throw new Error(
+      detail === ""
+        ? `failed to read file (exit ${result.exitCode})`
+        : `failed to read file (exit ${result.exitCode}): ${detail}`,
+    );
+  }
+
+  return new Uint8Array(Buffer.from(result.stdout, "base64"));
+}
+
+export const COMPUTE_FILE_BYTES: SandboxFileBytes = {
+  write: writeComputeFiles,
+  read: readComputeFile,
 };

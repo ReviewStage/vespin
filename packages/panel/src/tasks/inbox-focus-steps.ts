@@ -1,5 +1,5 @@
 import { APP_COMMAND } from "@repo/settings/shortcuts";
-import { useAppCommand } from "../app-commands.js";
+import { useAppCommand, useSwipeHold } from "../app-commands.js";
 
 export interface FocusSteps {
   readonly back: (() => void) | undefined;
@@ -15,4 +15,5 @@ export function useFocusSteps({ back, forward }: FocusSteps, holds: () => boolea
   useAppCommand(APP_COMMAND.FORWARD, heldBy(forward, holds), holds);
   useAppCommand(APP_COMMAND.PREVIOUS_INBOX_ITEM, heldBy(back, holds), holds);
   useAppCommand(APP_COMMAND.NEXT_INBOX_ITEM, heldBy(forward, holds), holds);
+  useSwipeHold(holds);
 }

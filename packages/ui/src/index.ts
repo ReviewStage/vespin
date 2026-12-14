@@ -122,6 +122,8 @@ export * from "./components/comment/comment-pin.js";
 
 export * from "./components/comment/comment-quote.js";
 
+export * from "./components/comment/media-comment-surface.js";
+
 export * from "./components/composer-frame/composer-body.js";
 
 export * from "./components/composer-frame/composer-foot.js";
@@ -481,8 +483,6 @@ export * from "./components/stepped-back/stepped-back.js";
 export * from "./components/steps/steps.js";
 
 export * from "./components/subject-line/subject-line.js";
-
-export * from "./components/suggestion/suggestion.js";
 
 export * from "./components/suggestion-card/suggestion-card.js";
 

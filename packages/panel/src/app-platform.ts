@@ -31,6 +31,7 @@ export interface AppPlatform {
   commandKey?: CommandKey;
   browserTab?: true;
   onMenuCommand(listener: (command: AppCommand) => void): () => void;
+  onSwipeCommand(listener: (command: AppCommand) => void): () => void;
   recordSurfaceEvent<Name extends ProductSurfaceEventName>(
     name: Name,
     properties: ProductEventPropertiesFor<Name>,

@@ -272,6 +272,10 @@ function descriptionOf(view: View, platform: LinkPlatform): React.ReactNode {
   return `${view.inviter} invited you to join ${view.name} on ${PRODUCT_NAME}${as}.`;
 }
 
+function joiningAs(email: string): string {
+  return `You'll join as ${email}.`;
+}
+
 function markOf(view: View): React.JSX.Element {
   if (view.kind === VIEW.OFFER) return <AuthWorkspaceMark name={view.name} src={view.pictureUrl} />;
 
@@ -399,7 +403,14 @@ function AcceptInvitation(): React.JSX.Element {
   }
 
   return (
-    <AuthPage mark={markOf(view)} title={titleOf(view)} description={descriptionOf(view, platform)}>
+    <AuthPage
+      mark={markOf(view)}
+      title={titleOf(view)}
+      description={descriptionOf(view, platform)}
+      footnote={
+        view.kind === VIEW.OFFER && signedIn !== undefined ? joiningAs(signedIn) : undefined
+      }
+    >
       {view.kind === VIEW.OFFER ? (
         <Button
           variant={BUTTON_VARIANT.PRIMARY}

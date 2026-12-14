@@ -2,13 +2,14 @@
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { FocusCaughtUp, focusReviewWords, focusTallyWords } from "./inbox-focus-caught-up.js";
 
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
@@ -84,4 +85,35 @@ test("steps back from the end of the pass to the last card", () => {
   });
 
   expect(ran).toEqual([PRESSED.BACK]);
+});
+
+function drag(target: Element, dx: number): void {
+  const pointer = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, button: 0 };
+
+  const at = (type: string, x: number) =>
+    new PointerEvent(type, { ...pointer, pointerType: "touch", clientX: x, clientY: 100 });
+
+  act(() => {
+    target.dispatchEvent(at("pointerdown", 200));
+    window.dispatchEvent(at("pointermove", 200 + dx / 2));
+    window.dispatchEvent(at("pointermove", 200 + dx));
+    window.dispatchEvent(at("pointerup", 200 + dx));
+  });
+}
+
+test("dragging the card either way does nothing; only its buttons act", () => {
+  vi.useFakeTimers();
+  const { ran, frame } = mounted({ done: 2, skipped: 3 });
+
+  const card = [...frame.querySelectorAll("*")].findLast(
+    (each) => each.textContent === "All caught up",
+  );
+
+  if (card === undefined) throw new Error("the All caught up card was not drawn");
+
+  drag(card, 400);
+  drag(card, -400);
+  act(() => vi.runAllTimers());
+
+  expect(ran).toEqual([]);
 });

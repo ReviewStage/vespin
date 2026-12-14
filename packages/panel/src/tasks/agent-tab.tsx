@@ -93,7 +93,6 @@ import {
 } from "@repo/features/shown-failure";
 import { skillWord } from "@repo/features/skill-word";
 import { GOAL_LINE } from "@repo/features/slash-command";
-import { sentOf } from "@repo/features/suggestion-model";
 import { SURFACE_KIND } from "@repo/features/surface-open";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { TOOL_BLOCK } from "@repo/features/tool-call-block";
@@ -375,7 +374,6 @@ import { SentMessage, type SentMessageBody, useSkill } from "./skill-chip.js";
 import type { SkillSource } from "./skill-picker.js";
 import { SkillCard } from "./skill-ref.js";
 import { useStartingAgent } from "./starting-agent.js";
-import { useSuggestionSender } from "./suggestion-send.js";
 import { PlanGlyph } from "./tab-look.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
@@ -3387,7 +3385,7 @@ function AgentTabView({
             editing={queueEditing.editing}
             onMove={queueDoors.move}
             onSteer={steerQueued}
-            onEdit={composer.suggestion === undefined ? queueEditing.edit : undefined}
+            onEdit={queueEditing.edit}
             onCancelEdit={queueEditing.cancelRow}
             onDelete={queueDoors.remove}
             onResume={resumeQueue}
@@ -3402,7 +3400,6 @@ function AgentTabView({
           onStop={stop}
           onUnarchive={onUnarchive}
           continuedNote={continuedNote}
-          cards={cards}
           keywords={keywords}
           skills={skills}
           replyDoor={replyDoor}
@@ -3490,8 +3487,6 @@ function AgentTabBody({
   const approvals = useAgentApprovals({ agent, write: control.onAnswerApproval });
   const send = useApprovingSend(control.onMessage, approvals);
 
-  const sendSuggestion = useSuggestionSender();
-
   const composer = useAgentComposer({
     agentId: agent.id,
     taskId: agent.taskId,
@@ -3509,16 +3504,6 @@ function AgentTabBody({
       onOpenTarget === undefined
         ? undefined
         : () => onOpenTarget({ kind: TOOL_TARGET.AGENT, agent: agent.id }),
-    sendSuggestion: (suggestion, words, attachments) =>
-      sendSuggestion(
-        {
-          agentId: suggestion.agentId,
-          buttonId: suggestion.buttonId,
-          sent: sentOf(suggestion, words, attachments),
-        },
-        false,
-        agent.taskId,
-      ),
   });
 
   const runtime = agent.runtime;

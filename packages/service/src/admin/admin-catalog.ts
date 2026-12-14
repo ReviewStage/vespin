@@ -59,7 +59,6 @@ const PLACEHOLDER_STANDING: AgentStanding = {
     TOOL_GATE.UNMANAGED,
   ]),
   experiments: {
-    replyButtonsOn: false,
     inboxOn: true,
   },
 };

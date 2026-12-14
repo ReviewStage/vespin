@@ -7,7 +7,7 @@ import {
   openAccount,
   openWorkspace,
 } from "@repo/database/testing";
-import { HOSTED_SERVICE_PATH } from "@repo/features";
+import { HOSTED_API_ERROR, HOSTED_SERVICE_PATH } from "@repo/features";
 import { COMPOSER_DRAFTS_READ } from "@repo/features/composer-draft-live";
 import {
   COMPOSER_DRAFT_PLACE,
@@ -22,10 +22,14 @@ import { Clock, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import { composerDraftsRead } from "../live/reads/composer-drafts.js";
+import { memoryBlobStore } from "../testing/blob-store-fake.js";
 import { hostedAnswer } from "../testing/hosted-route.js";
 import { composerDraftsProcedures } from "./composer-drafts-procedures.js";
 
 const ORIGIN = "https://app.test";
+
+const PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const T1 = new Date("2026-12-11T10:00:00.000Z").getTime();
 const T2 = new Date("2026-12-11T10:05:00.000Z").getTime();
@@ -52,9 +56,12 @@ const procedures = composerDraftsProcedures({
     ),
 });
 
+const blobs = memoryBlobStore();
+
 const asked = (userId: string, method: string, path: string, body?: WireRecord) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
+      blobs.layer,
       Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient),
       Layer.succeed(Database, yield* Database),
       Layer.succeed(Clock.Clock, yield* Clock.Clock),
@@ -267,6 +274,100 @@ it.layer(getTestDB())("composer drafts procedures and live read", (it) => {
       );
 
       expect(deleteAfterLeave.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+    }),
+  );
+
+  it.effect("keep a draft's pictures for its owner alone and read each back by its id", () =>
+    Effect.gen(function* () {
+      const owner = yield* openAccount;
+      const teammate = yield* openAccount;
+      const workspaceId = yield* openWorkspace(owner);
+      yield* joinWorkspace(workspaceId, teammate);
+      const picture = { name: "Picture 1", mediaType: "image/png", data: PNG_BASE64 };
+
+      const put = yield* asked(owner, HTTP_METHOD.PUT, HOSTED_SERVICE_PATH.COMPOSER_DRAFTS, {
+        workspaceId,
+        placeKey: "agent:agent-1:thread-1",
+        place: AGENT_PLACE,
+        text: "Like this [Picture 1]",
+        files: [picture],
+        updatedAt: T1,
+      });
+
+      expect(put.status).toBe(HOSTED_HTTP_STATUS.OK);
+      const written = Schema.decodeUnknownSync(composerDraftWrittenSchema)(put.answer);
+      const [file] = written.draft.files ?? [];
+      const fileId = file?.id ?? "";
+      expect(file).toMatchObject({ name: "Picture 1", mediaType: "image/png" });
+
+      const filePath = (fileId: string) =>
+        `${HOSTED_SERVICE_PATH.COMPOSER_DRAFT_FILE}?${new URLSearchParams({
+          [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
+          [COMPOSER_DRAFT_QUERY.FILE_ID]: fileId,
+        }).toString()}`;
+
+      const read = yield* asked(owner, HTTP_METHOD.GET, filePath(fileId));
+      expect(read).toEqual({ status: HOSTED_HTTP_STATUS.OK, answer: picture });
+
+      const theirs = yield* asked(teammate, HTTP_METHOD.GET, filePath(fileId));
+      expect(theirs.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+
+      const malformed = yield* asked(owner, HTTP_METHOD.GET, filePath("not-a-file-id"));
+      expect(malformed.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      const [live] = yield* liveDraftsOf(owner);
+      expect(live?.files).toEqual(written.draft.files);
+
+      const keeping = (files: WireRecord[]) =>
+        asked(owner, HTTP_METHOD.PUT, HOSTED_SERVICE_PATH.COMPOSER_DRAFTS, {
+          workspaceId,
+          placeKey: "agent:agent-1:thread-1",
+          place: AGENT_PLACE,
+          text: "Like this [Picture 1]",
+          files,
+          updatedAt: T2,
+        });
+
+      const twice = yield* keeping([{ id: fileId }, { id: fileId }]);
+      expect(twice.status).toBe(HOSTED_HTTP_STATUS.BAD_REQUEST);
+
+      const stale = yield* keeping([{ id: crypto.randomUUID() }, { id: fileId }]);
+      expect(stale).toEqual({
+        status: HOSTED_HTTP_STATUS.CONFLICT,
+        answer: expect.objectContaining({ error: HOSTED_API_ERROR.UPLOAD_NOT_KEPT }),
+      });
+
+      const outsider = yield* openAccount;
+      const storedBefore = blobs.objects.size;
+
+      const intruding = yield* asked(
+        outsider,
+        HTTP_METHOD.PUT,
+        HOSTED_SERVICE_PATH.COMPOSER_DRAFTS,
+        {
+          workspaceId,
+          placeKey: "agent:agent-1:thread-1",
+          place: AGENT_PLACE,
+          text: "",
+          files: [picture],
+          updatedAt: T2,
+        },
+      );
+
+      expect(intruding.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
+      expect(blobs.objects.size).toBe(storedBefore);
+
+      yield* asked(
+        owner,
+        HTTP_METHOD.DELETE,
+        queryPath({
+          [COMPOSER_DRAFT_QUERY.WORKSPACE_ID]: workspaceId,
+          [COMPOSER_DRAFT_QUERY.PLACE_KEY]: "agent:agent-1:thread-1",
+        }),
+      );
+
+      const gone = yield* asked(owner, HTTP_METHOD.GET, filePath(fileId));
+      expect(gone.status).toBe(HOSTED_HTTP_STATUS.NOT_FOUND);
     }),
   );
 });

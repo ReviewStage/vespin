@@ -1,13 +1,12 @@
 import { CODE_ROW, type CodeRow, type FenceRow } from "@repo/features/code-fence";
 import { readerZone } from "@repo/features/date-mention";
-import { ENTITY_KIND, entityWordHeard } from "@repo/features/entity-kind";
+import { entityWordHeard } from "@repo/features/entity-kind";
 import { LINK_MENU_WORDS } from "@repo/features/link-menu-words";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { ALERT_KIND, ALERT_TITLE, type AlertKind } from "@repo/features/markdown-alert";
 import { MEDIA_READ_WORDS } from "@repo/features/media-read-words";
 import { heldChipName } from "@repo/features/place-chip-model";
 import type { RecordingMark } from "@repo/features/recording-wire";
-import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { Predicate } from "effect";
 import { SymbolView } from "expo-symbols";
 import {
@@ -73,7 +72,6 @@ import {
   type MarkdownBlock,
   type MarkdownChip,
   type MarkdownRun,
-  type MarkdownSuggestion,
   type MarkedWords,
   markdownBlocks,
 } from "./markdown-model.js";
@@ -94,12 +92,6 @@ import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import { type LongPressGroup, ROW_ACTION_TONE } from "./row-menu-model.js";
 import { type PreviewTree, previewTree, pullRequestChipPreview } from "./row-preview-model.js";
-import {
-  SUGGESTION_LOOK,
-  SUGGESTION_SENT_WORDS,
-  type SuggestionLook,
-  suggestionHeard,
-} from "./suggestion-look.js";
 import {
   type BrandColors,
   clearOf,
@@ -211,7 +203,6 @@ const styles = StyleSheet.create({
   captioned: { gap: SPACE.S1 },
   pending: { alignItems: "center", justifyContent: "center" },
   pictureChip: { paddingLeft: SPACE_OFF_GRID.S0_5, borderWidth: StyleSheet.hairlineWidth },
-  measured: { alignSelf: "stretch" },
   alertTitle: { flexDirection: "row", alignItems: "center", gap: SPACE.S1, marginBottom: SPACE.S1 },
   summary: { flexDirection: "row", alignItems: "center", gap: SPACE.S1 },
   summaryWords: { flexShrink: 1 },
@@ -256,7 +247,6 @@ interface Drawing {
   readonly markOf: ChipMarkOf;
   readonly heardNamed: (chip: MarkdownChip) => string | undefined;
   readonly onNamed: (chip: MarkdownChip, heard: string) => void;
-  readonly suggestion: (link: ReplyButtonLink, words: string) => SuggestionLook | undefined;
   readonly wordPicture: (name: string) => MarkdownWordPicture | undefined;
   readonly viewPictures: ReturnType<typeof usePicturesView>;
   readonly listDepth?: number | undefined;
@@ -555,81 +545,6 @@ function PictureChip({ name, drawing }: { readonly name: string; readonly drawin
   );
 }
 
-const SUGGESTION_SYMBOL = GLYPH.SUGGEST;
-
-function SuggestionChip({
-  look,
-  drawing,
-}: {
-  readonly look: SuggestionLook;
-  readonly drawing: Drawing;
-}) {
-  const { colors, fontScale } = drawing;
-  const size = ROLE_SIZE.ROW_LINE;
-  const offered = look.look === SUGGESTION_LOOK.OFFERED;
-
-  return (
-    <View style={chipDrop(drawing, size * fontScale)}>
-      <Press
-        onPress={look.onPress}
-        accessibilityRole="button"
-        accessibilityLabel={suggestionHeard(look)}
-        style={[
-          styles.chip,
-          {
-            maxWidth: drawing.lineWidth,
-            backgroundColor: colors.FILL_STRONG,
-          },
-        ]}
-      >
-        <ChipSymbol
-          glyph={offered ? SUGGESTION_SYMBOL : ENTITY_GLYPH[ENTITY_KIND.AGENT]}
-          size={size * fontScale}
-          color={colors.TEXT_MUTED}
-        />
-        <Text
-          numberOfLines={1}
-          style={{ flexShrink: 1, fontSize: size, color: colors.TEXT, fontWeight: "500" }}
-        >
-          {offered ? look.label : look.name}
-        </Text>
-        {offered ? null : (
-          <>
-            <ChipSymbol
-              glyph={SUGGESTION_SYMBOL}
-              size={size * fontScale}
-              color={colors.TEXT_MUTED}
-            />
-            <Text numberOfLines={1} style={{ fontSize: size, color: colors.TEXT_MUTED }}>
-              {SUGGESTION_SENT_WORDS[look.suggests]}
-            </Text>
-          </>
-        )}
-      </Press>
-    </View>
-  );
-}
-
-function SuggestionLink({
-  suggestion,
-  drawing,
-}: {
-  readonly suggestion: MarkdownSuggestion;
-  readonly drawing: Drawing;
-}) {
-  const onPress = open(suggestion.target, drawing);
-
-  return (
-    <Text
-      onPress={onPress}
-      accessibilityRole={onPress === undefined ? "text" : "link"}
-      style={{ color: drawing.colors.TEXT_BODY, textDecorationLine: "underline" }}
-    >
-      {suggestion.words}
-    </Text>
-  );
-}
-
 function wordStyle(run: Extract<MarkdownRun, { kind: typeof MARKDOWN_RUN.WORDS }>): TextStyle {
   return {
     ...(run.strong && { fontWeight: "600" }),
@@ -719,33 +634,13 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
       return <MentionChip chip={run.chip} drawing={drawing} />;
     case MARKDOWN_RUN.PICTURE:
       return <PictureChip name={run.name} drawing={drawing} />;
-    case MARKDOWN_RUN.SUGGESTION: {
-      const look = drawing.suggestion(run.suggestion.link, run.suggestion.words);
-
-      return look === undefined ? (
-        <SuggestionLink suggestion={run.suggestion} drawing={drawing} />
-      ) : (
-        <SuggestionChip look={look} drawing={drawing} />
-      );
-    }
-
     case MARKDOWN_RUN.BREAK:
       return <Text>{"\n"}</Text>;
   }
 }
 
-function suggestionRunHeard(suggestion: MarkdownSuggestion, drawing: Drawing): string {
-  const look = drawing.suggestion(suggestion.link, suggestion.words);
-
-  return look === undefined ? suggestion.words : suggestionHeard(look);
-}
-
 function lineHeard(runs: readonly MarkdownRun[], drawing: Drawing): string | undefined {
-  return heardLine(
-    runs,
-    (chip) => chipHeard(chip, drawing),
-    (suggestion) => suggestionRunHeard(suggestion, drawing),
-  );
+  return heardLine(runs, (chip) => chipHeard(chip, drawing));
 }
 
 interface MarkdownAfter {
@@ -833,14 +728,6 @@ function collectOpenings(
           },
         });
       }
-    } else if (run.kind === MARKDOWN_RUN.SUGGESTION) {
-      const look = drawing.suggestion(run.suggestion.link, run.suggestion.words);
-      const onOpen = look === undefined ? open(run.suggestion.target, drawing) : look.onPress;
-      const label = suggestionRunHeard(run.suggestion, drawing);
-
-      if (onOpen !== undefined && label !== "") {
-        openings.push({ name: `open-${openings.length}`, label: `${OPEN_WORD} ${label}`, onOpen });
-      }
     } else if (run.kind === MARKDOWN_RUN.LINK) {
       const onOpen = open(run.target, drawing);
       const heard = lineHeard(run.runs, drawing);
@@ -880,8 +767,6 @@ function runText(run: MarkdownRun, drawing: Drawing): string {
       return runsText(run.runs, drawing);
     case MARKDOWN_RUN.CHIP:
       return chipHeard(run.chip, drawing);
-    case MARKDOWN_RUN.SUGGESTION:
-      return suggestionRunHeard(run.suggestion, drawing);
     case MARKDOWN_RUN.PICTURE:
       return run.name;
     case MARKDOWN_RUN.BREAK:
@@ -1426,7 +1311,6 @@ export function Picture({
   const colors = useColors();
   const source = usePictureRef(ref);
   const [natural, setNatural] = useState<MediaSize | undefined>(undefined);
-  const [boxWidth, setBoxWidth] = useState<number | undefined>(undefined);
   const heard = alt === "" ? "Picture" : alt;
 
   const uri = source == null ? source : pictureUri(source);
@@ -1474,35 +1358,27 @@ export function Picture({
 
   return (
     <MediaBox frame={frame}>
-      <View
-        style={styles.measured}
-        onLayout={(event) => setBoxWidth(event.nativeEvent.layout.width)}
-      >
-        {boxWidth === undefined ? (
-          <View style={well} accessible accessibilityLabel={heard} />
-        ) : (
-          <HeldMenu acts={acts} width={boxWidth}>
-            <Press
-              onPress={show}
-              disabled={source == null}
-              accessibilityRole="imagebutton"
-              accessibilityLabel={heard}
-              accessibilityHint="Opens full screen"
-              testID="markdown-picture"
-            >
-              <LoaderImage
-                drawn={drawn}
-                source={source}
-                fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
-                onSize={(width, height) => {
-                  if (width > 0 && height > 0) setNatural({ width, height });
-                }}
-                style={well}
-              />
-            </Press>
-          </HeldMenu>
-        )}
-      </View>
+      <HeldMenu acts={acts}>
+        <Press
+          {...HOLD_UNDER_MENU}
+          onPress={show}
+          disabled={source == null}
+          accessibilityRole="imagebutton"
+          accessibilityLabel={heard}
+          accessibilityHint="Opens full screen"
+          testID="markdown-picture"
+        >
+          <LoaderImage
+            drawn={drawn}
+            source={source}
+            fit={fill ? PICTURE_FIT.COVER : PICTURE_FIT.CONTAIN}
+            onSize={(width, height) => {
+              if (width > 0 && height > 0) setNatural({ width, height });
+            }}
+            style={well}
+          />
+        </Press>
+      </HeldMenu>
     </MediaBox>
   );
 }
@@ -1843,9 +1719,6 @@ type MarkdownProps = {
   readonly fileAt?: ((written: string) => MarkdownFile | undefined) | undefined;
   readonly headings?: boolean | undefined;
   readonly linkStanding?: ((page: string) => LinkStanding | undefined) | undefined;
-  readonly suggestion?:
-    | ((link: ReplyButtonLink, words: string) => SuggestionLook | undefined)
-    | undefined;
   readonly width?: number | undefined;
   readonly diagrams?: boolean | undefined;
   readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
@@ -1888,10 +1761,6 @@ function noStanding(): undefined {
   return undefined;
 }
 
-function noSuggestion(): undefined {
-  return undefined;
-}
-
 function noVideo(): undefined {
   return undefined;
 }
@@ -1919,7 +1788,6 @@ export function Markdown({
   fileAt = noFile,
   headings = false,
   linkStanding = noStanding,
-  suggestion = noSuggestion,
   width: known,
   diagrams = false,
   wordPictures,
@@ -1993,7 +1861,6 @@ export function Markdown({
     markOf,
     heardNamed: (chip) => named.chips.get(chip),
     onNamed,
-    suggestion,
     wordPicture,
     viewPictures,
     openMarked: onOpenMarked,

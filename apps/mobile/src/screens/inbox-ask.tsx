@@ -312,7 +312,7 @@ function AskControls({
   readonly draft: InboxDraft;
   readonly onDraft: (draft: InboxDraft) => void;
   readonly doors: OptionMediaDoors | RowMessageLinks;
-  readonly inPlace: Pick<ThreadAnswer, "send" | "sendAnswer"> | undefined;
+  readonly inPlace: Pick<ThreadAnswer, "send" | "sendPick"> | undefined;
 }): ReactNode {
   const answer = inPlace !== undefined && answersOnPress(ask) ? inPlace : undefined;
   const sends = answer !== undefined;
@@ -324,7 +324,7 @@ function AskControls({
     const pick = (choices: readonly string[]) =>
       answer === undefined
         ? onDraft(withPicks(draft, choices))
-        : answer.sendAnswer(withPicks(EMPTY_INBOX_DRAFT, choices));
+        : answer.sendPick(withPicks(EMPTY_INBOX_DRAFT, choices));
 
     const picks = sends ? [] : draft.choices;
 

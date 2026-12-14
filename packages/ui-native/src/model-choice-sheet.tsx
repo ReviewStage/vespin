@@ -206,6 +206,12 @@ function HarnessModels({
 }
 
 export function ModelChoiceSheet(props: ModelChoiceSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
   return (
     <ElevatedGround>
       <ModelChoiceForm {...props} />

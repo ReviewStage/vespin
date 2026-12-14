@@ -67,7 +67,11 @@ function oldestFirst(left: StoredThread, right: StoredThread): number {
 }
 
 function ownsThread(subject: CommentSubject, row: StoredThread): boolean {
-  return row.taskId === subject.taskId && row.page?.id === subject.pageId;
+  return (
+    row.taskId === subject.taskId &&
+    row.page?.id === subject.pageId &&
+    row.media?.id === subject.mediaId
+  );
 }
 
 function storedThreads(
@@ -192,7 +196,11 @@ export function useDescriptionComments(
   onScreen: boolean,
 ): DescriptionCommentsControl | undefined {
   const drawn = useDrawnComments(subject);
-  useCommentsOpenSpan(subject?.pageId === undefined ? subject?.taskId : undefined, onScreen, drawn);
+  useCommentsOpenSpan(
+    subject?.pageId === undefined && subject?.mediaId === undefined ? subject?.taskId : undefined,
+    onScreen,
+    drawn,
+  );
   const { mutate: retryComments } = useMutation(descriptionCommentsRetryMutation());
   const { mutateAsync: sendStart } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_START));
   const { mutateAsync: sendCommentAct } = useMutation(actMutation(ACT_KIND.TASKS_COMMENT_ACT));
@@ -296,11 +304,16 @@ export function useDescriptionComments(
 
   const { threads: rows, read: isSuccess, failed: isError } = drawn;
   const pageId = subject?.pageId;
+  const mediaId = subject?.mediaId;
 
   const retry = useCallback(() => {
     if (taskId === undefined) return;
-    retryComments(pageId === undefined ? { taskId: taskId } : { taskId: taskId, pageId });
-  }, [retryComments, taskId, pageId]);
+    retryComments({
+      taskId,
+      ...(pageId === undefined ? undefined : { pageId }),
+      ...(mediaId === undefined ? undefined : { mediaId }),
+    });
+  }, [retryComments, taskId, pageId, mediaId]);
 
   return useMemo(
     () =>

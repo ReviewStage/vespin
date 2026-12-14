@@ -13,6 +13,7 @@ import {
   taskNumberOf,
   withTaskId,
 } from "@repo/features/link-grammar";
+import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { type DescriptionMention, MENTION_KIND } from "@repo/features/mention-link";
 import type { PageLine } from "@repo/features/page-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
@@ -302,6 +303,7 @@ export interface TasksControl {
   messageReveal: MessageReveal | undefined;
   onMessageRevealed: (ask: number) => void;
   onRevealMessage: (place: AgentPlaceOf<typeof LINK_DESTINATION.MESSAGE>, thread?: boolean) => void;
+  onOpenThread: (agentId: string, root: string) => void;
   threadReveal: ThreadReveal | undefined;
   onThreadRevealed: (ask: number) => void;
   onRevealThread: (pullRequest: NumberedAddress, thread: ThreadAsked) => void;
@@ -1901,6 +1903,15 @@ export function useTasksTab(input: {
     });
   };
 
+  const openThread = (agentId: string, root: string) => {
+    managerPages.of(agentId).stand({
+      view: MANAGER_VIEW.MESSAGES,
+      threads: { agentId, itemId: root },
+    });
+    openAgentPage(agentId);
+    revealMessage({ kind: LINK_DESTINATION.MESSAGE, agentId, messageId: root }, true);
+  };
+
   const onAgentPullRequest = (
     agentId: string,
     then: (pullRequest: NumberedAddress | undefined) => void,
@@ -2816,6 +2827,7 @@ export function useTasksTab(input: {
     messageReveal,
     onMessageRevealed: (ask) => setMessageReveal((last) => (last?.ask === ask ? undefined : last)),
     onRevealMessage: revealMessage,
+    onOpenThread: openThread,
     threadReveal,
     onThreadRevealed: (ask) => setThreadReveal((last) => (last?.ask === ask ? undefined : last)),
     onRevealThread: revealThread,

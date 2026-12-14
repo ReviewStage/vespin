@@ -1,12 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import { temporaryDirectory } from "@repo/wire/testing";
 import type { CommandResult, RunCommandOptions } from "computesdk";
-import { Duration, Effect } from "effect";
+import { Duration, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import type { TestContext } from "vitest";
 import { computeSandbox } from "./compute-sandbox.js";
+import { NATIVE_BACKSTOP } from "./native-commands.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import { memoryFileBytes, memorySessionOf } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
@@ -51,13 +53,18 @@ const boxRoot = (context: TestContext) =>
     return root;
   });
 
-function inLocalShell(root: string, envs: RunCommandOptions["env"][] = []) {
+interface RecordedExec {
+  readonly command: string;
+  readonly options: RunCommandOptions | undefined;
+}
+
+function inLocalShell(root: string, calls: RecordedExec[] = []) {
   return (command: string, options: RunCommandOptions | undefined) =>
     new Promise<CommandResult>((resolve) => {
-      envs.push(options?.env);
+      calls.push({ command, options });
 
       const ran = spawn("sh", ["-c", command], {
-        cwd: root,
+        cwd: options?.cwd ?? root,
         env: { PATH: process.env.PATH, TMPDIR: root, ...options?.env },
         ...(options?.timeout === undefined ? undefined : { timeout: options.timeout }),
       });
@@ -69,8 +76,8 @@ function inLocalShell(root: string, envs: RunCommandOptions["env"][] = []) {
     });
 }
 
-function shellTierSandbox(root: string, envs: RunCommandOptions["env"][] = []) {
-  return memorySandbox({ execs: inLocalShell(root, envs) }, { commands: SHELL_TIER_COMMANDS });
+function shellTierSandbox(root: string, calls: RecordedExec[] = []) {
+  return memorySandbox({ execs: inLocalShell(root, calls) }, { commands: SHELL_TIER_COMMANDS });
 }
 
 it.effect(
@@ -148,32 +155,57 @@ it.effect("a stopped detached command answers the signal that ended it", (contex
 );
 
 it.effect(
-  "a bounded run hands its env to its launch alone, answers its exit and output, and leaves no output in the box",
+  "a bounded run executes in a single direct exec with cwd, env, timeout, and output, leaving no job files or leaked secrets",
   (context) =>
     Effect.gen(function* () {
       const root = yield* boxRoot(context);
-      const envs: RunCommandOptions["env"][] = [];
-      const { service } = shellTierSandbox(root, envs);
+      const subdir = join(root, "sub");
+      mkdirSync(subdir);
+      const calls: RecordedExec[] = [];
+      const { service } = shellTierSandbox(root, calls);
       const opened = yield* service.create(CREATE_ASK);
 
       const ran = yield* service.run(opened, {
         command: "sh",
-        args: ["-c", "sleep 1; echo ran; exit 2"],
+        args: ["-c", 'printf "%s:%s\\n" "$(pwd)" "$TOKEN"; printf "warn\\n" >&2; exit 2'],
+        cwd: subdir,
         env: { TOKEN: SECRET },
         within: EXIT_READ,
       });
 
       const jobs = join(root, JOBS);
 
-      assert.deepEqual(
-        {
-          ran,
-          jobsLeft: existsSync(jobs) ? readdirSync(jobs) : [],
-          execsHandedSecret: envs.filter((env) => env?.TOKEN === SECRET).length,
-        },
-        { ran: { exitCode: 2, stdout: "ran\n", stderr: "" }, jobsLeft: [], execsHandedSecret: 1 },
+      expect(ran).toEqual({ exitCode: 2, stdout: `${subdir}:${SECRET}\n`, stderr: "warn\n" });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.options?.cwd).toBe(subdir);
+      expect(calls[0]?.options?.env).toEqual({ TOKEN: SECRET });
+      expect(calls[0]?.options?.timeout).toBe(
+        Duration.toMillis(Duration.sum(EXIT_READ, NATIVE_BACKSTOP)),
       );
+      expect(calls[0]?.command.includes(SECRET)).toBe(false);
+      expect(existsSync(jobs)).toBe(false);
     }),
+);
+
+it.effect("a direct run that outlasts its bound settles as timed out without hanging", () =>
+  Effect.gen(function* () {
+    const { service } = memorySandbox(
+      { execs: () => new Promise(() => {}) },
+      { commands: SHELL_TIER_COMMANDS },
+    );
+
+    const opened = yield* service.create(CREATE_ASK);
+
+    const running = yield* Effect.forkChild(
+      service.run(opened, { command: "sleep", args: ["60"], within: Duration.seconds(5) }),
+    );
+
+    yield* TestClock.adjust(Duration.seconds(20));
+    const ran = yield* Fiber.join(running);
+
+    expect(ran.exitCode).toBe(124);
+    expect(ran.stderr).toContain("the command outlasted its bound");
+  }),
 );
 
 it.effect("what a command makes in the box is readable by the box's other users", (context) =>

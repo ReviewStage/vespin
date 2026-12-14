@@ -36,6 +36,9 @@ export function messagePreviewOf(agent: Agent, linked: LinkedMessage): MessagePr
     authorKind: byMember ? MANAGER_CHAT_AUTHOR.PERSON : MANAGER_CHAT_AUTHOR.AGENT,
     ...(byMember && linked.userId !== null ? { authorUserId: linked.userId } : undefined),
     authorName: linked.authorName ?? agentName(agent),
+    ...(byMember && linked.authorPicture !== null
+      ? { authorPicture: linked.authorPicture }
+      : undefined),
     at: linked.createdAt.getTime(),
     sourceKind:
       linked.threadTitle === null ? MESSAGE_PREVIEW_SOURCE.CHAT : MESSAGE_PREVIEW_SOURCE.THREAD,

@@ -19,7 +19,7 @@ import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { confirmFailure } from "../failure-report.js";
-import { AsReadWithoutAccess } from "./message-link-card.js";
+import { AsReadWithoutAccess } from "./message-preview-read.js";
 import { TranscriptWords } from "./transcript-blocks.js";
 
 export const LINKED_SEND_WORDS = {

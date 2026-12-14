@@ -1515,7 +1515,7 @@ it.layer(getTestDB())("the developer's inbox", (it) => {
     },
     {
       outcome: "their Change turns the workspace's experiment on",
-      key: EXPERIMENT_ANCHOR[EXPERIMENT.REPLY_BUTTONS],
+      key: EXPERIMENT_ANCHOR[EXPERIMENT.QUIET_TASK_NUDGES],
       to: true,
       taken: false,
     },

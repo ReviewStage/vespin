@@ -26,6 +26,7 @@ function draftsStatement(userId: string, narrowed?: SQL) {
         steps: columnAs<ComposerDraftLiveRow["steps"]>(composerDraft.steps),
         press: columnAs<ComposerDraftLiveRow["press"]>(composerDraft.press),
         revision: composerDraft.revision,
+        files: columnAs<ComposerDraftLiveRow["files"]>(composerDraft.files),
       },
       instants: {
         updatedAt: composerDraft.updatedAt,

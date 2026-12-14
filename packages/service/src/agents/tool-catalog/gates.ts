@@ -30,7 +30,6 @@ export const TOOL_GATE = {
   TASK: "task",
   REPOSITORY: "repository",
   SANDBOX: "sandbox",
-  REPLY_BUTTONS: "reply-buttons",
   INBOX: "inbox",
   MANAGER: "manager",
   CHIEF_OF_STAFF: "chief-of-staff",
@@ -78,10 +77,6 @@ export const GATES: Readonly<Record<ToolGate, Gate>> = {
     opens: (agent) => runsInSandbox(agent),
     refusal:
       "Not run: you run on the developer's own machine, where this tool is not offered; do it from your shell instead.",
-  },
-  [TOOL_GATE.REPLY_BUTTONS]: {
-    opens: (_agent, { experiments }) => experiments.replyButtonsOn,
-    refusal: EXPERIMENT_OFF_REFUSAL,
   },
   [TOOL_GATE.INBOX]: {
     opens: (_agent, { experiments }) => experiments.inboxOn,

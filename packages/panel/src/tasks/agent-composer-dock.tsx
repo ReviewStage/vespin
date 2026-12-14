@@ -15,14 +15,12 @@ import {
   AgentPicturesProvider,
   ComputerAppsProvider,
 } from "./agent-pictures.js";
-import type { TranscriptCards } from "./agent-tab.js";
 import {
   ARCHIVED_DOCK_PLACE,
   ArchivedDock,
   type SharedUnarchive,
   useSharedUnarchive,
 } from "./archived-dock.js";
-import { SuggestionChip } from "./fork-action.js";
 import type { SkillSource } from "./skill-picker.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import type { HeldComposer } from "./use-agent-composer.js";
@@ -63,7 +61,6 @@ function DrawnComposerDock({
   onStop,
   onUnarchive,
   continuedNote,
-  cards,
   keywords,
   skills,
   replyDoor,
@@ -83,7 +80,6 @@ function DrawnComposerDock({
   onStop: () => Promise<boolean>;
   onUnarchive: (() => Promise<boolean>) | undefined;
   continuedNote: ReactNode;
-  cards: TranscriptCards | undefined;
   keywords: readonly string[] | undefined;
   skills: SkillSource | undefined;
   replyDoor?: RefObject<((words: string) => void) | undefined> | undefined;
@@ -119,67 +115,56 @@ function DrawnComposerDock({
   if (continuedNote !== undefined) return continuedNote;
 
   return (
-    <>
-      {composer.suggestion === undefined ? null : (
-        <SuggestionChip
-          suggestion={composer.suggestion}
-          source={undefined}
-          cards={cards}
-          onDrop={composer.dropSuggestion}
-        />
-      )}
-      <CallPlaceProvider owner={place.owner} route={place.route}>
-        <AgentPicturesProvider value={place.pictures}>
-          <ComputerAppsProvider value={place.computerApps}>
-            <AgentComposer
-              {...box}
-              uploadsMedia
-              talksIn={talks && !archived ? agent.taskId : undefined}
-              takesFocus={takesFocus}
-              sendable={sendable}
-              composer={unarchivingSend(composer, archived, shared)}
-              usage={transcript.usage}
-              payer={transcript.payer}
-              payerSubscriptionId={transcript.payerSubscriptionId}
-              approvalsWaiting={approvalsWaiting}
-              context={transcript.context}
-              brief={agent.brief}
-              onStop={onStop}
-              followsUp
-              pooledAs={box.agentId}
-              keywords={keywords}
-              skills={skills}
-              replyDoor={replyDoor}
-              closedRemedy={closedRemedy}
-              wording={wording}
-              sendSays={archived ? ARCHIVED_AGENT_WORDS.SEND : undefined}
-              over={
-                archived ? (
-                  <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
-                ) : undefined
-              }
-              queueing={
-                archived ||
-                queue === undefined ||
-                queueEditing === undefined ||
-                agent.runtime === undefined ||
-                composer.suggestion !== undefined
-                  ? undefined
-                  : {
-                      working: queue.working,
-                      enterQueues,
-                      onQueue: queueEditing.queue,
-                      editing: queueEditing.editing !== undefined,
-                      onSave: queueEditing.save,
-                      onSteer: queue.mayGoNow === false ? undefined : queueEditing.steer,
-                      onCancel: queueEditing.cancel,
-                    }
-              }
-            />
-          </ComputerAppsProvider>
-        </AgentPicturesProvider>
-      </CallPlaceProvider>
-    </>
+    <CallPlaceProvider owner={place.owner} route={place.route}>
+      <AgentPicturesProvider value={place.pictures}>
+        <ComputerAppsProvider value={place.computerApps}>
+          <AgentComposer
+            {...box}
+            uploadsMedia
+            talksIn={talks && !archived ? agent.taskId : undefined}
+            takesFocus={takesFocus}
+            sendable={sendable}
+            composer={unarchivingSend(composer, archived, shared)}
+            usage={transcript.usage}
+            payer={transcript.payer}
+            payerSubscriptionId={transcript.payerSubscriptionId}
+            approvalsWaiting={approvalsWaiting}
+            context={transcript.context}
+            brief={agent.brief}
+            onStop={onStop}
+            followsUp
+            pooledAs={box.agentId}
+            keywords={keywords}
+            skills={skills}
+            replyDoor={replyDoor}
+            closedRemedy={closedRemedy}
+            wording={wording}
+            sendSays={archived ? ARCHIVED_AGENT_WORDS.SEND : undefined}
+            over={
+              archived ? (
+                <ArchivedDock place={ARCHIVED_DOCK_PLACE.ROOM} shared={shared} />
+              ) : undefined
+            }
+            queueing={
+              archived ||
+              queue === undefined ||
+              queueEditing === undefined ||
+              agent.runtime === undefined
+                ? undefined
+                : {
+                    working: queue.working,
+                    enterQueues,
+                    onQueue: queueEditing.queue,
+                    editing: queueEditing.editing !== undefined,
+                    onSave: queueEditing.save,
+                    onSteer: queue.mayGoNow === false ? undefined : queueEditing.steer,
+                    onCancel: queueEditing.cancel,
+                  }
+            }
+          />
+        </ComputerAppsProvider>
+      </AgentPicturesProvider>
+    </CallPlaceProvider>
   );
 }
 

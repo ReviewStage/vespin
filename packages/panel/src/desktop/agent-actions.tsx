@@ -8,10 +8,8 @@ import {
   type MessageAttachment,
 } from "@repo/features/agent-wire";
 import { MANAGER_FACE_FAILED, type ManagerFace } from "@repo/features/manager-face";
-import type { ModelChoice } from "@repo/features/models-wire";
 import { agentShellPlace } from "@repo/features/run-actions-model";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DraftSuggestion } from "@repo/features/suggestion-model";
 import {
   agentTranscript,
   readWholeTranscript,
@@ -40,7 +38,6 @@ import {
   useShortcutTargetOn,
 } from "../shortcut-target.js";
 import { useSteadyDoor } from "../steady-door.js";
-import type { SuggestDoor } from "../tasks/fork-action.js";
 import type { HeldAction } from "../tasks/terminal-held.js";
 import type { TerminalKind } from "../tasks/terminal-session.js";
 import type { AgentsControl } from "../tasks/use-agents.js";
@@ -290,11 +287,10 @@ export interface AgentDraftDoors {
   readonly onContinue:
     | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
-  readonly onSuggest: SuggestDoor | undefined;
 }
 
 export function useAgentDraftDoors(
-  agents: Pick<AgentsControl, "onForkDraft" | "onContinueDraft" | "onSuggestDraft">,
+  agents: Pick<AgentsControl, "onForkDraft" | "onContinueDraft">,
   archived: boolean,
   onOpenDraft: (draftId: string) => void,
 ): AgentDraftDoors {
@@ -309,14 +305,7 @@ export function useAgentDraftDoors(
           onOpenDraft(agents.onContinueDraft(agentId, words, attachments)),
   );
 
-  const onSuggest = useSteadyDoor(
-    archived
-      ? undefined
-      : (suggestion: DraftSuggestion, words: string, choice: ModelChoice | undefined) =>
-          onOpenDraft(agents.onSuggestDraft(suggestion, words, choice)),
-  );
-
-  return { onFork, onContinue, onSuggest };
+  return { onFork, onContinue };
 }
 
 export function useAgentActions(

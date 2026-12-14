@@ -12,6 +12,7 @@ import { agentGlyphState, GLYPH_STATE } from "@repo/features/glyph-state";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import type { LinkStanding } from "@repo/features/link-standing-model";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
+import type { MessagePreview } from "@repo/features/message-preview-wire";
 import { workspaceOfSlug } from "@repo/features/workspace-wire";
 import { AppIcon, ProviderMark } from "@repo/ui";
 import {
@@ -30,16 +31,13 @@ import { TILE_SIZE, WorkspaceTile } from "../desktop/workspace-tile.js";
 import { usePerson } from "../member-directory.js";
 import { providerOf } from "../tasks/agent-model.js";
 import { useComputerApps } from "../tasks/agent-pictures.js";
-import { WorkspaceDirectory } from "../tasks/chip-cards.js";
 import { FileTypeIcon } from "../tasks/file-type-icon.js";
 import { IssueMark } from "../tasks/issue-mark.js";
+import { LinkDirectory, WorkspaceDirectory } from "../tasks/link-workspace.js";
 import { useMacAppIconAddress } from "../tasks/mac-app-card.js";
 import { ReadAgentModel } from "../tasks/mentioned-agent-card.js";
-import {
-  LINKED_PREVIEW,
-  useChipPreviewWithheld,
-  useMessagePreview,
-} from "../tasks/message-link-card.js";
+import { usePreviewPerson } from "../tasks/message-author.js";
+import { LINKED_PREVIEW, useChipPreview } from "../tasks/message-preview-read.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { SkillMark } from "../tasks/skill-ref.js";
 import { AgentGlyph, AgentMark, PlanGlyph } from "../tasks/tab-look.js";
@@ -197,6 +195,12 @@ function MacAppMark({
   return <AppIcon src={useMacAppIconAddress(app, kept)} />;
 }
 
+function PreviewPersonMark({ preview }: { preview: MessagePreview }): ReactNode {
+  const person = usePreviewPerson(preview);
+
+  return person === undefined ? null : <ActorMark actor={person} size={ACTOR_SIZE.INLINE} />;
+}
+
 function MessageEntityMark({
   message,
   at,
@@ -204,25 +208,17 @@ function MessageEntityMark({
   message: EntityOf<typeof ENTITY_KIND.MESSAGE>;
   at: EntityMarkAt;
 }): ReactNode {
-  const linked = { agentId: message.agentId, messageId: message.messageId };
-  const preview = useMessagePreview(linked, !useChipPreviewWithheld(linked));
+  const preview = useChipPreview({ agentId: message.agentId, messageId: message.messageId });
 
   if (preview.state !== LINKED_PREVIEW.SHOWN) {
     return <EntityGlyph kind={ENTITY_KIND.MESSAGE} />;
   }
 
-  const { authorKind, authorUserId, authorName } = preview.preview;
-
-  if (authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
-    if (authorUserId !== undefined) {
-      return <PersonMark userId={authorUserId} name={authorName} workspace={at.workspace} />;
-    }
-
+  if (preview.preview.authorKind === MANAGER_CHAT_AUTHOR.PERSON) {
     return (
-      <ActorMark
-        actor={{ kind: ACTOR_KIND.SOMEONE, reason: SOMEONE_REASON.UNNAMED, name: authorName }}
-        size={ACTOR_SIZE.INLINE}
-      />
+      <LinkDirectory workspace={at.workspace}>
+        <PreviewPersonMark preview={preview.preview} />
+      </LinkDirectory>
     );
   }
 

@@ -515,7 +515,7 @@ function DecideRow({
   const options = decide.options.map((option) => ({
     label: option.label,
     recommended: recommended.includes(option.label),
-    onPress: () => answer.sendAnswer({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
+    onPress: () => answer.sendPick({ ...EMPTY_INBOX_DRAFT, choices: [option.label] }),
   }));
 
   return <ActivityRow {...shown} options={options} note={answer.note} />;

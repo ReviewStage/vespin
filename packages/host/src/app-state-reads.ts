@@ -956,7 +956,7 @@ export function workspaceExperimentChoices(
     : workspaceExperimentChoicesFrom(workspace.experiments);
 }
 
-export function workspaceExperimentOnIn(
+function workspaceExperimentOnIn(
   state: AppStateSnapshot | undefined,
   workspaceId: string | undefined,
   experiment: WorkspaceExperiment,

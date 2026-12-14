@@ -18,6 +18,7 @@ import { agentTab } from "@repo/ui/tab-strip-model";
 import { serveEffectsOn } from "@repo/ui/testing/effect-services";
 import { Clock, Context, Duration, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -108,6 +109,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   window.localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function settle(): Promise<void> {
@@ -243,6 +245,124 @@ test("a draft outlasts a reload of the window", async () => {
   const after = openWindow();
   await after.show(INVITES);
   assert.equal(after.box(), "Expire invites after a week");
+});
+
+function draftHolder(account: Identity | undefined, place: DraftPlace) {
+  let latest: DraftControl | undefined;
+
+  const Holder = () => {
+    useDraftsOwner(account);
+    latest = useDraft(place);
+
+    return null;
+  };
+
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  roots.push(root);
+  act(() => root.render(windowRouter().provide(withQueryClient(createElement(Holder)))));
+
+  return {
+    draft: () => latest?.draft ?? EMPTY_DRAFT,
+    update: (next: Parameters<DraftControl["update"]>[0]) => act(() => latest?.update(next)),
+  };
+}
+
+function keepsFiles(): void {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+}
+
+const PICTURE = {
+  name: "Picture 1",
+  mediaType: AGENT_ATTACHMENT_TYPE.PNG,
+  data: "aGVsbG8=",
+} as const;
+
+const REPLY_PLACE: DraftPlace = {
+  kind: DRAFT_PLACE.AGENT,
+  taskId: INVITES.plan.id,
+  agentId: INVITES.agent.id,
+  thread: "message-root",
+};
+
+const CHAT_PLACE: DraftPlace = {
+  kind: DRAFT_PLACE.AGENT,
+  taskId: BILLING.plan.id,
+  agentId: BILLING.agent.id,
+};
+
+async function reopenedWithFiles(account: Identity | undefined) {
+  closeWindow();
+  const reply = draftHolder(account, REPLY_PLACE);
+  const chat = draftHolder(account, CHAT_PLACE);
+  await vi.waitFor(() => expect(chat.draft().attachments).toEqual([PICTURE]));
+
+  return reply;
+}
+
+test("a draft's pictures outlast a reload of the window, and go once it is sent", async () => {
+  keepsFiles();
+  draftHolder(DEAN, CHAT_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  const before = draftHolder(DEAN, REPLY_PLACE);
+  before.update((was) => ({ ...was, text: "Like this [Picture 1] ", attachments: [PICTURE] }));
+  await settle();
+
+  const after = await reopenedWithFiles(DEAN);
+  expect(after.draft()).toMatchObject({ text: "Like this [Picture 1] ", attachments: [PICTURE] });
+
+  after.update(() => EMPTY_DRAFT);
+  await settle();
+
+  const sent = await reopenedWithFiles(DEAN);
+  expect(sent.draft().attachments).toEqual([]);
+});
+
+test("signing out forgets the pictures its drafts held", async () => {
+  keepsFiles();
+  draftHolder(DEAN, REPLY_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  await settle();
+  closeWindow();
+  const out = draftHolder(DEAN, REPLY_PLACE);
+  await vi.waitFor(() => expect(out.draft().attachments).toEqual([PICTURE]));
+
+  draftHolder(undefined, REPLY_PLACE);
+  await settle();
+  draftHolder(DEAN, CHAT_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  await settle();
+
+  const back = await reopenedWithFiles(DEAN);
+  expect(back.draft().attachments).toEqual([]);
+});
+
+test("a draft sent before its pictures are read does not get them back", async () => {
+  keepsFiles();
+  draftHolder(DEAN, CHAT_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  draftHolder(DEAN, REPLY_PLACE).update((was) => ({
+    ...was,
+    text: "Like this [Picture 1] ",
+    attachments: [PICTURE],
+  }));
+  await settle();
+  closeWindow();
+  draftHolder(DEAN, REPLY_PLACE).update(() => EMPTY_DRAFT);
+
+  const sent = await reopenedWithFiles(DEAN);
+  expect(sent.draft().attachments).toEqual([]);
+});
+
+test("a draft's pictures follow it from the account's email to its id", async () => {
+  keepsFiles();
+  const byEmail = { email: DEAN.email };
+  draftHolder(byEmail, CHAT_PLACE).update((was) => ({ ...was, attachments: [PICTURE] }));
+  draftHolder(byEmail, REPLY_PLACE).update((was) => ({
+    ...was,
+    text: "Like this [Picture 1] ",
+    attachments: [PICTURE],
+  }));
+  await settle();
+
+  const after = await reopenedWithFiles(DEAN);
+  expect(after.draft().attachments).toEqual([PICTURE]);
 });
 
 function signedIn(account: { readonly id: string; readonly email: string }): void {

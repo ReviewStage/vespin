@@ -26,19 +26,28 @@ env:
           id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
-      - assertNotVisible: "Pinned(, [0-9]+)?"
-      - assertNotVisible: "Managers(, [0-9]+)?"
+      - assertVisible: "Pinned(, [0-9]+)?"
+      - assertVisible: "Managers(, [0-9]+)?"
+      - assertVisible: "View options"
+      - assertVisible: "Add"
       - waitForAnimationToEnd
       - assertVisible: "Release manager"
-      - assertNotVisible: "Send the weekly digest"
+      - assertNotVisible: "Cache workspace logos at the edge"
       - takeScreenshot: dms-list
+      - tapOn: "View options"
+      - waitForAnimationToEnd
+      - assertVisible: "Sort by"
+      - assertVisible: "Expand all"
+      - takeScreenshot: dms-view-options
+      - runFlow:
+          file: subflows/dismiss.yaml
       - tapOn:
           id: "collapsed"
       - extendedWaitUntil:
-          visible: "Send the weekly digest"
+          visible: "Cache workspace logos at the edge"
           timeout: 10000
       - assertVisible:
-          text: "Send the weekly digest"
+          text: "Cache workspace logos at the edge"
           below:
             text: "Release manager"
       - waitForAnimationToEnd
@@ -46,7 +55,7 @@ env:
       - tapOn:
           id: "expanded"
       - extendedWaitUntil:
-          notVisible: "Send the weekly digest"
+          notVisible: "Cache workspace logos at the edge"
           timeout: 10000
       - waitForAnimationToEnd
       - takeScreenshot: dms-folded

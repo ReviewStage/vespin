@@ -62,10 +62,8 @@ import {
   pullRequestMarkState,
 } from "@repo/features/pull-request-model";
 import { PULL_REQUEST_ACTION } from "@repo/features/pull-request-write-wire";
-import { REPLY_BUTTON_ACTION } from "@repo/features/reply-button-wire";
 import { RUN_ACTION_WORDS, runActionMenuLabel } from "@repo/features/run-actions-model";
 import { SEARCH_FOUND_KIND } from "@repo/features/search-found-model";
-import { MESSAGE_SUGGESTION_REFUSAL, sentOf } from "@repo/features/suggestion-model";
 import { SURFACE_FAMILY, SURFACE_KIND } from "@repo/features/surface-open";
 import { TRANSCRIPT_COPY, type TranscriptCopy } from "@repo/features/transcript-copy";
 import { blankAgentLine } from "@repo/features/voice-call-words";
@@ -212,7 +210,6 @@ import { type AgentApprovals, useAgentApprovals } from "../agents/use-agent-appr
 import {
   type AgentComposer,
   heldFiles,
-  type SuggestedSend,
   type UndeliveredActs,
   undeliveredWhole,
   useAgentComposer,
@@ -230,14 +227,8 @@ import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerChatLooks } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
+import { usePlaceAddress } from "../agents/use-place-address.js";
 import { useResetCredit } from "../agents/use-reset-credit.js";
-import {
-  type OpenedSuggestion,
-  useOpenedSuggestion,
-  usePlaceAddress,
-  useSuggestionLooks,
-  useSuggestionSender,
-} from "../agents/use-suggestions.js";
 import { useTranscriptCopy } from "../agents/use-transcript-copy.js";
 import { useTranscriptWriters } from "../agents/use-transcript-writers.js";
 import { useWarmAgent } from "../agents/use-warm-agent.js";
@@ -256,6 +247,7 @@ import {
   usePullRequestsRead,
   usePullRequestWrites,
 } from "../pull-requests/use-pull-request.js";
+import { useAfterPushTransition } from "../push-stood.js";
 import { rigAgentDrawn, useRigAgentLoad } from "../rig-agent-load.js";
 import { rigBusyRender } from "../rig-busy-render.js";
 import { notePick } from "../row-picks.js";
@@ -583,7 +575,6 @@ function AgentComposerArea({
   transcript,
   status,
   messageSent,
-  suggested,
   editMessage,
   undeliveredActs,
   approvals,
@@ -605,7 +596,6 @@ function AgentComposerArea({
   readonly transcript: Parameters<typeof useAgentComposer>[2];
   readonly status: Parameters<typeof useAgentComposer>[3];
   readonly messageSent: Parameters<typeof useAgentComposer>[4];
-  readonly suggested: Parameters<typeof useAgentComposer>[5];
   readonly editMessage: RefObject<AgentComposer["editMessage"] | undefined>;
   readonly undeliveredActs: RefObject<UndeliveredActs | undefined>;
   readonly approvals: Pick<AgentApprovals, "waiting" | "banner">;
@@ -631,7 +621,6 @@ function AgentComposerArea({
     transcript,
     status,
     messageSent,
-    suggested,
     undefined,
     undefined,
     openModels,
@@ -708,33 +697,6 @@ function agentAddMenu(composer: AgentComposer): ComposerMenu | undefined {
   return actions.length === 0 ? undefined : { actions };
 }
 
-function suggestedSendOf(
-  opened: OpenedSuggestion | undefined,
-  agentId: string,
-  sendSuggestion: ReturnType<typeof useSuggestionSender>,
-): SuggestedSend | undefined {
-  const action = opened?.view.action;
-
-  if (opened === undefined || action?.kind !== REPLY_BUTTON_ACTION.SEND) return undefined;
-
-  if (opened.view.sendTo?.id !== agentId) return undefined;
-  const { suggestion } = opened;
-
-  return {
-    key: suggestion.buttonId,
-    words: action.text,
-    send: (text, attachments) =>
-      sendSuggestion(
-        {
-          agentId: suggestion.agentId,
-          buttonId: suggestion.buttonId,
-          sent: sentOf(suggestion, text, attachments),
-        },
-        MESSAGE_SUGGESTION_REFUSAL,
-      ),
-  };
-}
-
 export function useAgentRouteBarReads(): AgentRouteBarReads {
   const agentOf = useHeldAgentOf();
   const rail = useSideRail();
@@ -757,33 +719,19 @@ export function agentRouteBar(reads: AgentRouteBarReads) {
 export function AgentScreen() {
   const {
     id = "",
-    suggestedBy,
-    button,
     brief,
     message,
   } = useLocalSearchParams<{
     id: string;
-    suggestedBy?: string;
-    button?: string;
     brief?: string;
     message?: string;
   }>();
 
-  return (
-    <AgentConversationPage
-      id={id}
-      suggestedBy={suggestedBy}
-      button={button}
-      brief={brief}
-      message={message}
-    />
-  );
+  return <AgentConversationPage id={id} brief={brief} message={message} />;
 }
 
 type AgentConversationPageProps = {
   readonly id: string;
-  readonly suggestedBy?: string | undefined;
-  readonly button?: string | undefined;
   readonly brief?: string | undefined;
   readonly message?: string | undefined;
   readonly onLeaveRoot?: (() => void) | undefined;
@@ -846,8 +794,6 @@ export function AgentConversationPage({ id, message, ...opening }: AgentConversa
 
 const AgentConversation = memo(function AgentConversation({
   id,
-  suggestedBy,
-  button,
   brief,
   message,
   views,
@@ -867,6 +813,7 @@ const AgentConversation = memo(function AgentConversation({
   const barRoom = useBarRoom();
   const rail = useSideRail();
   const agent = useFollowedAgent(id);
+  const settled = useAfterPushTransition();
   const { agent: shown, settled: shownSettled, failed: shownFailed } = useShownAgentRead(id);
 
   const surface =
@@ -985,7 +932,7 @@ const AgentConversation = memo(function AgentConversation({
   );
 
   const chat = shown?.kind === AGENT_KIND.MANAGER;
-  const chatMade = useMessagesMade(chat ? id : undefined);
+  const chatMade = useMessagesMade(settled && chat ? id : undefined);
   const workspaceStepOf = useWorkspaceStepOf();
   const agentOrigin = useAgentOriginTrail(chat ? undefined : id);
 
@@ -1268,10 +1215,6 @@ const AgentConversation = memo(function AgentConversation({
       ? undefined
       : () => setReveal((was) => ({ callId: waitingCall, serial: (was?.serial ?? 0) + 1 }));
 
-  const opened = useOpenedSuggestion({ suggestedBy, button });
-  const sendSuggestion = useSuggestionSender();
-  const suggested = suggestedSendOf(opened, id, sendSuggestion);
-
   const editMessage = useRef<AgentComposer["editMessage"] | undefined>(undefined);
   const undeliveredActs = useRef<UndeliveredActs | undefined>(undefined);
 
@@ -1327,7 +1270,6 @@ const AgentConversation = memo(function AgentConversation({
     [],
   );
 
-  const suggestion = useSuggestionLooks(items, shown?.workspaceId, shown?.taskId ?? undefined);
   const transcriptOlder = useOlderPages(id, chat ? undefined : transcript?.before);
   const chatOlder = useOlderChatPages(id, chat ? chatPage?.before : undefined);
   const older = chat ? chatOlder : transcriptOlder;
@@ -1403,8 +1345,8 @@ const AgentConversation = memo(function AgentConversation({
     transcriptCopy.copy(way);
   };
 
-  const runActions = useAgentRun(id);
-  useWarmAgent(id);
+  const runActions = useAgentRun(settled ? id : undefined);
+  useWarmAgent(settled ? id : undefined);
 
   const askRename = () =>
     askForName({
@@ -1682,9 +1624,9 @@ const AgentConversation = memo(function AgentConversation({
   const endRows = useMemo(() => withEndLine(rows, endLine.end), [rows, endLine.end]);
 
   const linkStanding = useTranscriptLinkStandings(
-    endRows,
+    settled ? endRows : NONE_SHOWN,
     agent?.repository ?? null,
-    shown?.workspaceId,
+    settled ? shown?.workspaceId : undefined,
   );
 
   const composerBar = !composerStands ? (
@@ -1701,7 +1643,6 @@ const AgentConversation = memo(function AgentConversation({
       transcript={transcript}
       status={status}
       messageSent={approvals.messageSent}
-      suggested={suggested}
       editMessage={editMessage}
       undeliveredActs={undeliveredActs}
       approvals={approvals}
@@ -1748,7 +1689,6 @@ const AgentConversation = memo(function AgentConversation({
             gaps={chat ? chatGaps : transcriptGaps}
             sending={ownSending}
             heldCall={approvals.heldCall}
-            suggestion={suggestion}
             repository={agent?.repository}
             linkStanding={linkStanding}
             onOpenLink={openLink}
@@ -1806,36 +1746,42 @@ const AgentConversation = memo(function AgentConversation({
         />
       )}
       {resetCredit.ask}
-      <ConfirmAsk destructive {...talk.switching} />
-      <ConfirmAsk destructive {...messageActs.reverting} />
+      {talk.switching.presented ? <ConfirmAsk destructive {...talk.switching} /> : null}
+      {messageActs.reverting.presented ? (
+        <ConfirmAsk destructive {...messageActs.reverting} />
+      ) : null}
       {reminders.sheet}
       {editHistory.sheet}
-      <ConfirmAsk
-        title={actions.archiveAsk.question.title}
-        message={actions.archiveAsk.question.message}
-        act={actions.archiveAsk.question.act}
-        presented={archiving}
-        onAct={() => {
-          setArchiving(false);
-          actions.archiveAsk.answered(
-            () => actions.archive(leave),
-            () => setArchiving(true),
-          );
-        }}
-        onDismiss={() => setArchiving(false)}
-      />
-      <ConfirmAsk
-        title={deleteQuestion.title}
-        message={deleteQuestion.body}
-        act={deleteQuestion.verb}
-        destructive
-        presented={deleting}
-        onAct={() => {
-          setDeleting(false);
-          actions.remove(leave);
-        }}
-        onDismiss={() => setDeleting(false)}
-      />
+      {archiving ? (
+        <ConfirmAsk
+          title={actions.archiveAsk.question.title}
+          message={actions.archiveAsk.question.message}
+          act={actions.archiveAsk.question.act}
+          presented
+          onAct={() => {
+            setArchiving(false);
+            actions.archiveAsk.answered(
+              () => actions.archive(leave),
+              () => setArchiving(true),
+            );
+          }}
+          onDismiss={() => setArchiving(false)}
+        />
+      ) : null}
+      {deleting ? (
+        <ConfirmAsk
+          title={deleteQuestion.title}
+          message={deleteQuestion.body}
+          act={deleteQuestion.verb}
+          destructive
+          presented
+          onAct={() => {
+            setDeleting(false);
+            actions.remove(leave);
+          }}
+          onDismiss={() => setDeleting(false)}
+        />
+      ) : null}
       <FaceSheet
         face={agent?.face}
         presented={facePicking}
