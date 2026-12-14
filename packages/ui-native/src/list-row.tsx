@@ -1517,6 +1517,7 @@ export function RowDisclosure({
           : [
               listRowInsets({ leading: 0, trailing: inset.margin, top: 0, bottom: 0 }),
               listRowBackground("clear"),
+              listRowSeparator("hidden"),
             ]),
         accessibilityRemoveTraits(["isHeader"]),
       ]}
