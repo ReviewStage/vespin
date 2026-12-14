@@ -24,9 +24,9 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import { Cause, DateTime, Duration, Effect, Option, Predicate, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import type { SqlError } from "effect/sql/SqlError";
+import { isSqlError, type SqlError } from "effect/sql/SqlError";
 import { Database, type DatabaseServices, queryBuilder, type StoreFailure } from "../core/query.js";
 import { agentTable } from "../schemas/agent.js";
 import { agentRunnerRecord } from "../schemas/agent-runner-record.js";
@@ -455,6 +455,7 @@ export function holdingAgentLines<A, E, R>(
 export const RUNNER_RETIRE_HOLD = {
   TURN_AT_WORK: "turn at work",
   LINE_WAITING: "line waiting",
+  AGENT_HELD: "agent row held",
 } as const;
 
 type RunnerRetireHold = (typeof RUNNER_RETIRE_HOLD)[keyof typeof RUNNER_RETIRE_HOLD];
@@ -527,7 +528,7 @@ const lockRetiringAgent = SqlSchema.void({
         .select({ id: agentTable.id })
         .from(agentTable)
         .where(and(eq(agentTable.id, agentId), agentReachableBy(userId)))
-        .for("update"),
+        .for("update", { noWait: true }),
     ),
 });
 
@@ -545,7 +546,7 @@ const findRetireHolds = SqlSchema.findOneOption({
           lineWaiting: sql<boolean>`${agentLineWaiting(userId, agentId)}`,
         })
         .from(agentTable)
-        .where(eq(agentTable.id, agentId)),
+        .where(and(eq(agentTable.id, agentId), agentReachableBy(userId))),
     ),
 });
 
@@ -573,6 +574,22 @@ const clearIdleRunnerToken = SqlSchema.findOneOption({
     ),
 });
 
+function lockHeldElsewhere(failure: StoreFailure): boolean {
+  const wrapped = isSqlError(failure) || !("cause" in failure) ? failure : failure.cause;
+  const sqlFailure = Cause.isCause(wrapped) ? Cause.squash(wrapped) : wrapped;
+
+  return isSqlError(sqlFailure) && Predicate.isTagged(sqlFailure.reason, "LockTimeoutError");
+}
+
+function agentLockedWithoutWait(userId: string, agentId: string) {
+  return Effect.flatMap(SqlClient.SqlClient, (client) =>
+    client.withTransaction(lockRetiringAgent({ userId, agentId })).pipe(
+      Effect.as(true),
+      Effect.catchIf(lockHeldElsewhere, () => Effect.succeed(false)),
+    ),
+  );
+}
+
 export function retireIdleRunner(
   userId: string,
   agentId: string,
@@ -584,27 +601,24 @@ export function retireIdleRunner(
     Effect.gen(function* () {
       const reached = yield* lockRetiringConversation({ userId, agentId });
 
-      if (Option.isSome(reached)) {
-        yield* lockRetiringAgent({ userId, agentId });
-        const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+      if (Option.isNone(reached)) return { retired: true, bearer: null } as const;
 
-        if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
+      if (!(yield* agentLockedWithoutWait(userId, agentId))) {
+        return { retired: false, heldBy: RUNNER_RETIRE_HOLD.AGENT_HELD } as const;
       }
 
+      const cleared = yield* clearIdleRunnerToken({ userId, agentId });
+
+      if (Option.isSome(cleared)) return { retired: true, bearer: cleared.value.bearer } as const;
       const holds = yield* findRetireHolds({ userId, agentId });
 
       if (Option.isNone(holds)) return { retired: true, bearer: null } as const;
-      const { turnAtWork, lineWaiting } = holds.value;
 
-      if (turnAtWork) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
-
-      if (lineWaiting) return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;
-
-      if (Option.isSome(reached)) {
-        return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
+      if (holds.value.lineWaiting && !holds.value.turnAtWork) {
+        return { retired: false, heldBy: RUNNER_RETIRE_HOLD.LINE_WAITING } as const;
       }
 
-      return { retired: true, bearer: null } as const;
+      return { retired: false, heldBy: RUNNER_RETIRE_HOLD.TURN_AT_WORK } as const;
     }),
   );
 }
