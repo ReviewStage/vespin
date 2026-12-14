@@ -203,7 +203,7 @@ const PROGRESS_SCRIPT = [
   "done",
   `if [ -n "$finished" ]; then printf '${COPY_STATE.DONE}'; exit 0; fi`,
   `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
-  `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then printf '${COPY_STATE.DEAD}'; fi`,
+  `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null && [ ! -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
 
 const CLEARED_SCRIPT = [

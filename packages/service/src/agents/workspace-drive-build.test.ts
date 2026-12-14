@@ -531,7 +531,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
   );
 
   it.effect(
-    "a copy that says it is done without saying how a repository went fails that repository, saying so",
+    "a copy that says it is done without saying how a repository went fails that repository, saying so, even when first read past the round limit",
     () =>
       Effect.gen(function* () {
         const installation = ownInstallation();
@@ -544,6 +544,7 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         const builder = yield* builderOpened(workspaceId, services);
         const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
         assert.ok(round !== null);
+        yield* TestClock.adjust(Duration.hours(7));
 
         const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
 

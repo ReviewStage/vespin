@@ -28,6 +28,7 @@ import {
   COPY_HELD,
   COPY_OUTCOME,
   COPY_STATE,
+  type CopyProgress,
   copiesStarted,
   copyCredentialsWritten,
   copyProgress,
@@ -59,8 +60,15 @@ const SEED_FAILURE = {
   UNREAD: "GitHub could not say whether the member reads it",
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
+  UNREPORTED: "the copy finished without saying how the repository went",
   UNSAID: "git said nothing",
 } as const;
+
+function unfinishedFailure(state: CopyProgress["state"], overran: boolean): string {
+  if (state === COPY_STATE.DONE) return SEED_FAILURE.UNREPORTED;
+
+  return overran ? SEED_FAILURE.OVERRAN : SEED_FAILURE.DIED;
+}
 
 export interface SeedBuilder extends HostWorkspaceSeedKey {
   readonly name: string;
@@ -381,7 +389,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
   const overran = now - round.startedAt >= Duration.toMillis(HOST_SEED.ROUND_LIMIT);
   const ended = progress.state !== COPY_STATE.RUNNING || overran;
 
-  if (ended && progress.state !== COPY_STATE.DONE) {
+  if (ended) {
     yield* failuresRecorded(
       builder,
       round.copies.flatMap((copy) =>
@@ -390,7 +398,7 @@ export const seedRoundPolled = Effect.fn("web/seedRoundPolled")(function* (
           : [
               {
                 repository: copy.folder,
-                failure: overran ? SEED_FAILURE.OVERRAN : SEED_FAILURE.DIED,
+                failure: unfinishedFailure(progress.state, overran),
               },
             ],
       ),

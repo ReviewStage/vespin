@@ -501,11 +501,11 @@ function unfinishedReason(
   overran: boolean,
   stalled: boolean,
 ): string {
+  if (state === COPY_STATE.DONE) return DRIVE_FAILURE.UNREPORTED;
+
   if (overran) return DRIVE_FAILURE.OVERRAN;
 
-  if (stalled) return DRIVE_FAILURE.STALLED;
-
-  return state === COPY_STATE.DONE ? DRIVE_FAILURE.UNREPORTED : DRIVE_FAILURE.DIED;
+  return stalled ? DRIVE_FAILURE.STALLED : DRIVE_FAILURE.DIED;
 }
 
 const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
