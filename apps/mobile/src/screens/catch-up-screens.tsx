@@ -179,8 +179,7 @@ function DeckThreadCard({
     void card.current?.bringBack();
   };
 
-  const names =
-    thread.task === undefined ? [holderName(thread.holder)] : [thread.task.name, thread.agentName];
+  const names = [thread.task === undefined ? holderName(thread.holder) : thread.agentName];
 
   const placeholder =
     thread.asking === undefined
