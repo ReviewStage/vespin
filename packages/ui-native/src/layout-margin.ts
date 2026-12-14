@@ -1,7 +1,7 @@
 import { useWindowDimensions } from "react-native";
 import { type RowInset, rowInsetForWidth } from "./layout-margin-model.js";
 
-export { type RowInset, rowInsetForWidth };
+export type { RowInset };
 
 export function useRowInset(): RowInset {
   const { width } = useWindowDimensions();
