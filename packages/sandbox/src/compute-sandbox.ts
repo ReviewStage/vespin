@@ -31,6 +31,7 @@ import {
   type NativeCommands,
   type NativeProcess,
 } from "./native-commands.js";
+import { COMPUTE_FILE_BYTES } from "./provider/file-bytes.js";
 import { fileRefusal, type ProviderRefusal, REFUSAL, refused, sandboxRefusal } from "./refusal.js";
 import {
   BeforeSandboxDelete,
@@ -395,7 +396,7 @@ export interface ComputeSandboxConfig {
   readonly sessionOf?: SandboxSessionReader | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
-  readonly files: SandboxFileBytes;
+  readonly files?: SandboxFileBytes | undefined;
   readonly snapshotSourceOf?: SnapshotSourceReader | undefined;
   readonly snapshotProgressOf?: SnapshotProgressReader | undefined;
   readonly vcpus: SandboxVcpus;
@@ -448,6 +449,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const lifetime = provider.instances.lifetime;
   const providerName = config.name ?? provider.name;
   const commands = config.commands ?? SHELL_TIER_COMMANDS;
+  const fileBytes = config.files ?? COMPUTE_FILE_BYTES;
   const capabilities = capabilitiesOf(provider, commands.stdin);
   const putAway = putAwayOf(capabilities, config.putAway);
   const portAuth = config.portAuth ?? SANDBOX_PORT_AUTH.NONE;
@@ -819,7 +821,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
     called(
       SANDBOX_CALL.FS_WRITE,
-      (signal) => config.files.write(instance, files, signal),
+      (signal) => fileBytes.write(instance, files, signal),
       fileRefusal,
     ).pipe(
       Effect.timeoutOrElse({
@@ -843,7 +845,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     Effect.flatMap(reached(SANDBOX_CALL.FS_READ, target), (instance) =>
       called(
         SANDBOX_CALL.FS_READ,
-        (signal) => config.files.read(instance, path, maxBytes, signal),
+        (signal) => fileBytes.read(instance, path, maxBytes, signal),
         fileRefusal,
       ).pipe(
         Effect.timeoutOrElse({

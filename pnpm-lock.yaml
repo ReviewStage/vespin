@@ -130,6 +130,9 @@ catalogs:
     '@types/react-dom':
       specifier: 19.2.4
       version: 19.2.4
+    '@types/tar-stream':
+      specifier: 3.1.5
+      version: 3.1.5
     '@types/ws':
       specifier: 8.18.2
       version: 8.18.2
@@ -229,6 +232,9 @@ catalogs:
     tailwindcss:
       specifier: 4.3.5
       version: 4.3.5
+    tar-stream:
+      specifier: 3.1.7
+      version: 3.1.7
     tsx:
       specifier: 4.23.16
       version: 4.23.16
@@ -1641,6 +1647,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.4
+      tar-stream:
+        specifier: 'catalog:'
+        version: 3.1.7
     devDependencies:
       '@effect/vitest':
         specifier: 'catalog:'
@@ -1648,6 +1657,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@types/tar-stream':
+        specifier: 'catalog:'
+        version: 3.1.5
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -6618,6 +6630,9 @@ packages:
 
   '@types/set-cookie-parser@2.4.10':
     resolution: {integrity: sha512-GGmQVGpQWUe5qglJozEjZV/5dyxbOOZ0LHe/lqyWssB88Y4svNfst0uqBVscdDeIKl5Jy5+aPSvy7mI9tYRguw==}
+
+  '@types/tar-stream@3.1.5':
+    resolution: {integrity: sha512-zCUA6CSDw0t2cpQiZixpyzfubpeuVZmBr5wztvuCG4bhy7reX/9wGXdZxEzz2CjMFLQ32UPR/01jzUUSRJeCeQ==}
 
   '@types/tough-cookie@4.0.5':
     resolution: {integrity: sha512-/Ad8+nIOV7Rl++6f1BdKxFSMgmoqEoYbHRpPcx3JEfv8VRsQe9Z4mCXeJBzxs7mbHY/XOZZuXlRNfhpVPbs6ZA==}
@@ -16512,6 +16527,10 @@ snapshots:
     dependencies:
       '@types/node': 26.6.12
     optional: true
+
+  '@types/tar-stream@3.1.5':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@types/tough-cookie@4.0.5': {}
 

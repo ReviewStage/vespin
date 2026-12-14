@@ -46,6 +46,7 @@ catalog:
   "@types/pg": 8.23.1
   "@types/react": 19.2.18
   "@types/react-dom": 19.2.4
+  "@types/tar-stream": 3.1.5
   "@types/ws": 8.18.2
   "@vercel/functions": 3.11.3
   "@vercel/oidc": 4.0.9
@@ -80,6 +81,7 @@ catalog:
   react-native-webview: 14.0.1
   recharts: 3.11.1
   tailwindcss: 4.3.5
+  tar-stream: 3.1.7
   tsx: 4.23.16
   typescript: 7.0.2
   vite: 8.4.2
