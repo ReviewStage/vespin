@@ -2705,12 +2705,6 @@ export const MANAGER_ROW_AMONG = {
   DMS: "dms",
 } as const;
 
-function amongBadged(among: ManagerRowAmong, agent: ListedAgent): boolean {
-  if (among === MANAGER_ROW_AMONG.DMS) return !isChiefOfStaff(agent);
-
-  return among === MANAGER_ROW_AMONG.OTHERS;
-}
-
 export type ManagerRowAmong = (typeof MANAGER_ROW_AMONG)[keyof typeof MANAGER_ROW_AMONG];
 
 export function ManagerTaskRow({
@@ -2739,7 +2733,7 @@ export function ManagerTaskRow({
       name={name}
       agent={{
         kind: KIND_BADGE.MANAGER,
-        badged: amongBadged(among, agent),
+        badged: among === MANAGER_ROW_AMONG.OTHERS,
         face,
         working: state === GLYPH_STATE.WORKING,
       }}

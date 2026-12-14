@@ -24,7 +24,7 @@ import { GlyphImage } from "./glyph-label.js";
 import { useRowInset } from "./layout-margin.js";
 import { Text } from "./text.js";
 import { type BrandColors, useColors } from "./tokens/colors.js";
-import { CARD_SIZE, SPACE } from "./tokens/space.js";
+import { CARD_SIZE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 export interface HomeTileShown {
@@ -116,17 +116,7 @@ export function HomeTiles({ tiles }: { readonly tiles: readonly HomeTileShown[] 
         listRowSeparator("hidden"),
       ]}
     >
-      <HStack
-        spacing={SPACE.S2}
-        modifiers={[
-          padding({
-            leading: inset.margin,
-            trailing: inset.margin,
-            top: SPACE.S2,
-            bottom: SPACE.S2,
-          }),
-        ]}
-      >
+      <HStack spacing={inset.margin} modifiers={[padding({ all: inset.margin })]}>
         {tiles.map((tile) => (
           <HomeTile key={tile.key} tile={tile} />
         ))}
