@@ -9,10 +9,9 @@ export const SHARE_BUNDLE_DECISION = {
   SKIP: "skip",
 } as const;
 
-export type ShareBundleDecision =
-  (typeof SHARE_BUNDLE_DECISION)[keyof typeof SHARE_BUNDLE_DECISION];
+type ShareBundleDecision = (typeof SHARE_BUNDLE_DECISION)[keyof typeof SHARE_BUNDLE_DECISION];
 
-export interface ShareBundleResult {
+interface ShareBundleResult {
   readonly decision: ShareBundleDecision;
   readonly reason: string;
 }
