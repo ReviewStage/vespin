@@ -181,6 +181,7 @@ import {
 import { sameFields, useKept } from "./kept-draws.js";
 import { useLinkedSendAsk } from "./linked-send-ask.js";
 import { LogGap } from "./log-gap.js";
+import { ManagerAskDock } from "./manager-ask-dock.js";
 import {
   ChatMessageAsk,
   ChatThreadBox,
@@ -1827,6 +1828,7 @@ function ManagerChatTabBody({
               <ComputerDock agentId={agent.id} inUse={appsDocked} onRoom={setAppsRoom} />
             </CallPlaceProvider>
             {chief ? <ChiefModelsUnread box={chiefBox} read={control.readModels} /> : null}
+            <ManagerAskDock agentId={agent.id} rootOf={rootOf} />
             <div className="manager-chat-box contents" ref={boxRef}>
               {chatBox.dock({
                 box,
