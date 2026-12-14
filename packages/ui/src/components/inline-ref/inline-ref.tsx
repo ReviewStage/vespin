@@ -109,7 +109,7 @@ const FIT_ROOT = {
 const WORDS_LINE_ROOT = "inline max-w-full whitespace-nowrap box-decoration-clone";
 
 const SELECTED_IN_WORDS =
-  "data-selected:rounded-none data-selected:bg-linear-to-b data-selected:from-selection data-selected:to-selection data-selected:pt-[var(--ui-inline-ref-rise)] data-selected:pb-[var(--ui-inline-ref-drop)] data-selected:selection:bg-transparent";
+  "not-forced-colors:data-selected:rounded-none not-forced-colors:data-selected:bg-linear-to-b not-forced-colors:data-selected:from-selection not-forced-colors:data-selected:to-selection not-forced-colors:data-selected:pt-[var(--ui-inline-ref-rise)] not-forced-colors:data-selected:pb-[var(--ui-inline-ref-drop)] not-forced-colors:data-selected:selection:bg-transparent";
 
 const LOOK_GAP = {
   [INLINE_REF_LOOK.LINK]: { row: "gap-icon-gap", glyph: "me-icon-gap", state: "ms-icon-gap" },
