@@ -796,7 +796,14 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     return page(at + 1)
   }
 
+  func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
+    for case let pending as PicturePage in pendingViewControllers {
+      pending.setChromeHidden(barsHidden)
+    }
+  }
+
   func pageViewController(_ pageViewController: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool) {
+    shown?.setChromeHidden(barsHidden)
     if completed, let at = shown?.index {
       name(at)
       scrubber?.select(at, animated: true, notify: false)
@@ -809,6 +816,9 @@ final class PictureViewerController: UIPageViewController, UIPageViewControllerD
     let hiding = barsHidden
     let compact = isCompactVertical
     let captioned = shown?.entry.caption != nil
+    for case let page as PicturePage in children {
+      page.setChromeHidden(hiding)
+    }
     shown?.setChromeHidden(hiding)
     if !hiding {
       stack.navigationBar.alpha = 0
@@ -962,6 +972,10 @@ final class PictureZoom: NSObject, UIViewControllerTransitioningDelegate, UIView
   }
 }
 
+private final class PictureViewerNavigationController: UINavigationController {
+  override var childForHomeIndicatorAutoHidden: UIViewController? { topViewController }
+}
+
 public final class PictureViewerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("PictureViewer")
@@ -988,7 +1002,7 @@ public final class PictureViewerModule: Module {
       guard entries.count == pictures.count else { return false }
 
       let viewer = PictureViewerController(entries: entries, index: index)
-      let stack = UINavigationController(rootViewController: viewer)
+      let stack = PictureViewerNavigationController(rootViewController: viewer)
       stack.setToolbarHidden(window.traitCollection.verticalSizeClass == .compact, animated: false)
       stack.modalPresentationStyle = .overFullScreen
       stack.modalPresentationCapturesStatusBarAppearance = true
