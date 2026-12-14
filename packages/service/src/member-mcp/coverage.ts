@@ -441,6 +441,7 @@ export const MEMBER_MCP_EXCLUSIONS = {
     put: SCREEN_ONLY,
     remove: SCREEN_ONLY,
   },
+  descriptionComments: { mediaCounts: SCREEN_ONLY },
   sent: { list: SCREEN_ONLY },
   agentFollowers: {
     list: SCREEN_ONLY,

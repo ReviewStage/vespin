@@ -450,7 +450,7 @@ export const MANAGER_EXCLUSIONS = {
     preview: SCREEN_ONLY,
     recordVoiceLine: SCREEN_ONLY,
   },
-  descriptionComments: { start: MEMBER_ONLY },
+  descriptionComments: { start: MEMBER_ONLY, mediaCounts: SCREEN_ONLY },
   tasks: {
     delete: DESTRUCTIVE,
     descriptionRevisions: SCREEN_ONLY,

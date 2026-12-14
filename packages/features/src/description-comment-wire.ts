@@ -156,8 +156,6 @@ const descriptionCommentMediaSchema = EffectSchema.Struct({
   timestampMs: EffectSchema.optionalKey(mediaTimestampMsSchema),
 });
 
-export type DescriptionCommentMedia = typeof descriptionCommentMediaSchema.Type;
-
 export const descriptionCommentThreadSchema = EffectSchema.Struct({
   id: wireUuidSchema,
   scope: literalsReadingUnknown(
@@ -181,7 +179,7 @@ export const descriptionCommentThreadSchema = EffectSchema.Struct({
 
 export type DescriptionCommentThread = typeof descriptionCommentThreadSchema.Type;
 
-export const descriptionCommentMediaCountSchema = EffectSchema.Struct({
+const descriptionCommentMediaCountSchema = EffectSchema.Struct({
   open: countedNumber,
   total: countedNumber,
 });
@@ -191,9 +189,6 @@ export type DescriptionCommentMediaCount = typeof descriptionCommentMediaCountSc
 export const descriptionCommentMediaCountsAnswerSchema = EffectSchema.Struct({
   counts: EffectSchema.Record(EffectSchema.String, descriptionCommentMediaCountSchema),
 });
-
-export type DescriptionCommentMediaCountsAnswer =
-  typeof descriptionCommentMediaCountsAnswerSchema.Type;
 
 export const DESCRIPTION_COMMENTS_CURSOR_START = "0";
 
