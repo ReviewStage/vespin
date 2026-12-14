@@ -91,7 +91,6 @@ import {
   useContext,
   useDeferredValue,
   useEffect,
-  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -924,16 +923,11 @@ function SearchStackScreen(words: SearchWords) {
   const drawn = useDeferredValue(true, false);
   const leave = regular ? () => field.current?.cancelSearch() : undefined;
 
-  const focusFirstOpen = useEffectEvent(() => {
-    if (APP_SIDEBAR || opened.current) return;
-    opened.current = true;
-
-    if (focused) field.focusOnce();
-  });
-
   useEffect(() => {
-    focusFirstOpen();
-  }, []);
+    if (APP_SIDEBAR || !focused || opened.current) return;
+    opened.current = true;
+    field.focusOnce();
+  }, [field, focused]);
 
   const { [SEARCH_FOCUS_PARAM]: focusAsked } = useLocalSearchParams<{
     [SEARCH_FOCUS_PARAM]?: string;
