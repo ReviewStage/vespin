@@ -29,7 +29,7 @@ import type { GitHubApp } from "../github/github-app.js";
 import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../http/http-effect.js";
 import {
   reachSkillRepository,
-  readSkillArchive,
+  readSkillSource,
   type SkillFolder,
   type SkillRepository,
   skillFolders,
@@ -75,7 +75,7 @@ const readSource = /* @__PURE__ */ Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReadSource, HostedRefusal, SourceServices> {
   const repository = yield* reachSkillRepository(workspaceId, paste.owner, paste.repo, userId);
   const ref = paste.ref ?? repository.defaultBranch;
-  const archive = yield* readSkillArchive(repository, sha ?? ref, paste.path);
+  const archive = yield* readSkillSource(repository, sha ?? ref, paste.path, userId);
   const found = skillFolders(archive, paste.path).map((folder) => foundSkill(repository, folder));
   const skills = found.filter((one, at) => found.findIndex(({ name }) => name === one.name) === at);
 

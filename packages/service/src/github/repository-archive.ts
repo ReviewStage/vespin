@@ -46,7 +46,7 @@ export const ARCHIVE_PICK = {
   BYTES: "bytes",
 } as const;
 
-type ArchivePick = (typeof ARCHIVE_PICK)[keyof typeof ARCHIVE_PICK];
+export type ArchivePick = (typeof ARCHIVE_PICK)[keyof typeof ARCHIVE_PICK];
 
 interface ArchiveFile {
   readonly size: number;

@@ -4,9 +4,10 @@ import {
   INSTALLED_SKILL_MAIN_FILE,
   INSTALLED_SKILL_REFUSAL,
 } from "@repo/features/installed-skill-wire";
-import { Effect, Option } from "effect";
+import { repositoryParts } from "@repo/wire";
+import { Effect, Option, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
-import { GitHubApp, type GitHubBearer } from "../github/github-app.js";
+import { GitHubApp, type GitHubBearer, githubRead } from "../github/github-app.js";
 import { githubReachOrRefusal } from "../github/github-refusal.js";
 import {
   ARCHIVE_PICK,
@@ -15,9 +16,12 @@ import {
   readRepositoryArchive,
 } from "../github/repository-archive.js";
 import { repositorySegments } from "../github/repository-file.js";
+import { readRepositorySubtree } from "../github/repository-subtree.js";
 import { HOSTED_REFUSAL, type HostedRefusal, installedSkillRefused } from "../http/http-effect.js";
 
 const DEFAULT_REF = "HEAD";
+
+const RepositoryVisibilitySchema = Schema.Struct({ private: Schema.Boolean });
 
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set(["node_modules", ".git", "dist", "build"]);
 
@@ -88,7 +92,7 @@ function skillPick(folder: string) {
   };
 }
 
-export function readSkillArchive(
+function readSkillArchive(
   repository: SkillRepository,
   ref: string,
   folder: string,
@@ -111,6 +115,68 @@ export function readSkillArchive(
     },
   );
 }
+
+const publicReader = /* @__PURE__ */ Effect.fnUntraced(function* (
+  repository: SkillRepository,
+  member: string,
+) {
+  const app = yield* GitHubApp;
+  const bearer = yield* app.userToken(member);
+
+  const seen = yield* githubRead(
+    bearer.client.request("GET /repos/{owner}/{repo}", repositoryParts(repository.fullName)),
+    RepositoryVisibilitySchema,
+  );
+
+  return seen.private ? undefined : bearer;
+});
+
+const folderReader = /* @__PURE__ */ Effect.fnUntraced(function* (
+  repository: SkillRepository,
+  member: string,
+) {
+  if (repository.bearer !== null) return repository.bearer;
+
+  return yield* Effect.catch(publicReader(repository, member), () => Effect.succeed(undefined));
+});
+
+const folderRead = /* @__PURE__ */ Effect.fnUntraced(function* (
+  repository: SkillRepository,
+  ref: string,
+  folder: string,
+  member: string,
+) {
+  const bearer = yield* folderReader(repository, member);
+
+  if (bearer === undefined) return Option.none<RepositoryArchive>();
+
+  return yield* Effect.catch(
+    readRepositorySubtree(bearer, repository, ref, folder, skillPick(folder)),
+    (failure) =>
+      Effect.as(
+        Effect.logWarning(`A skill folder was read from its archive instead: ${failure._tag}`),
+        Option.none<RepositoryArchive>(),
+      ),
+  );
+});
+
+export const readSkillSource = /* @__PURE__ */ Effect.fnUntraced(function* (
+  repository: SkillRepository,
+  ref: string,
+  folder: string,
+  member: string,
+): Effect.fn.Return<
+  RepositoryArchive,
+  HostedRefusal,
+  GitHubApp | HttpClient.HttpClient | DatabaseServices
+> {
+  const read =
+    folder === ""
+      ? Option.none<RepositoryArchive>()
+      : yield* folderRead(repository, ref, folder, member);
+
+  return Option.isSome(read) ? read.value : yield* readSkillArchive(repository, ref, folder);
+});
 
 function skillFolderOf(path: string): string | undefined {
   if (path === INSTALLED_SKILL_MAIN_FILE) return "";
