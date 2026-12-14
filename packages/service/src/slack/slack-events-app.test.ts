@@ -96,7 +96,7 @@ import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
 import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-config.js";
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
-import { SlackChoiceSchema } from "./slack-chat-asks.js";
+import { SLACK_ALL_STEPS_ACTION, SlackChoiceSchema } from "./slack-chat-asks.js";
 import {
   editChatAnswerInSlack,
   mirrorChatReactionToSlack,
@@ -398,7 +398,7 @@ const answer = answerOn(slackEventsApp);
 const answerManager = answerOn(slackManagerEventsApp);
 
 function press(
-  button: { readonly action_id: string; readonly value: string },
+  button: { readonly action_id: string; readonly value: string; readonly block_id?: string },
   slackUserId: string,
   secret: string = SIGNING_SECRET,
   state: WireRecord = {},
@@ -408,7 +408,7 @@ function press(
     user: { id: slackUserId, team_id: "T0001" },
     team: { id: "T0001", domain: "team" },
     container: { type: "message", channel_id: "D0001", message_ts: PRESSED_TS },
-    actions: [{ ...button, type: "button", block_id: "b", action_ts: "1700000001.000200" }],
+    actions: [{ block_id: "b", ...button, type: "button", action_ts: "1700000001.000200" }],
     state: { values: state },
   };
 
@@ -1030,7 +1030,7 @@ it.layer(SUITE)("our Slack route", (it) => {
   );
 
   it.effect(
-    "Send on a to-do answers with the steps ticked across its groups of ten in Slack; with none ticked, or once the ask is answered, it answers nothing and tells only the presser why",
+    "Send on a to-do answers with the steps ticked across its groups of ten in Slack, and with none ticked says it was not done; once the ask is answered, it answers nothing and tells only the presser why",
     () => {
       const calls: SlackCall[] = [];
       const bot = Layer.succeed(SlackBot, slackBotOver(fakeSlack(calls)));
@@ -1071,8 +1071,6 @@ it.layer(SUITE)("our Slack route", (it) => {
           ),
         );
 
-        yield* pressed([]);
-        const afterNone = yield* answered;
         yield* pressed([0, 11]);
         yield* pressed([1]);
 
@@ -1082,15 +1080,30 @@ it.layer(SUITE)("our Slack route", (it) => {
             : [],
         );
 
-        assert.deepEqual(afterNone, []);
-        assert.deepEqual(notes, [
-          "Tick the steps you did, then press Send.",
-          "This ask is no longer open, so your tap didn't answer it.",
-        ]);
+        assert.deepEqual(notes, ["This ask is no longer open, so your tap didn't answer it."]);
         assert.deepEqual(
           (yield* answered)?.map(({ reply, steps }) => ({ reply, steps })),
           [{ reply: INBOX_REPLY.ANSWERED, steps: [0, 11] }],
         );
+
+        const none = yield* openAskedMember(bot, { type: INBOX_ASK.DO, steps: ["Step 1"] });
+        const keptNone = keptAfterResponse();
+        yield* answer(
+          bot,
+          press(
+            askButton(none.item.id, none.askId, { reply: INBOX_REPLY.ANSWERED }),
+            none.slackUserId,
+          ),
+          keptNone.layer,
+        ).pipe(Effect.andThen(keptNone.run), Effect.andThen(keptNone.run));
+
+        const noneAnswers = Effect.map(readInboxItem(none.owner, none.item.id), (stored) =>
+          Option.getOrThrow(stored).item.thread?.flatMap((m) =>
+            m.answers === undefined ? [] : [{ reply: m.answers.reply, steps: m.answers.steps }],
+          ),
+        );
+
+        assert.deepEqual(yield* noneAnswers, [{ reply: INBOX_REPLY.NOT_DONE, steps: [] }]);
       });
     },
   );
@@ -1753,7 +1766,7 @@ it.layer(SUITE)("our Slack route", (it) => {
             ),
           );
 
-        assert.deepEqual(ticksIn(mirroredDo), ["Step 1", "Step 2", "Step 3"]);
+        assert.deepEqual(ticksIn(mirroredDo), ["Select all", "Step 1", "Step 2", "Step 3"]);
         assert.deepEqual(
           ["Flip the flag", longStep, overlongStep].map(
             (step) => mirroredDo.split(step).length - 1,
@@ -1797,11 +1810,101 @@ it.layer(SUITE)("our Slack route", (it) => {
           .slice(postedShort)
           .flatMap((call) => (call.method === "chat.postMessage" ? [call.args.blocks ?? ""] : []));
 
-        assert.deepEqual(ticksIn(mirroredShort), shortSteps);
+        assert.deepEqual(ticksIn(mirroredShort), ["Select all", ...shortSteps]);
         assert.deepEqual(
           shortSteps.map((step) => mirroredShort.split(step).length - 1),
           [1, 1],
         );
+
+        const controlsOf = Schema.decodeUnknownSync(
+          Schema.fromJsonString(
+            Schema.Array(
+              Schema.Struct({
+                block_id: Schema.optionalKey(Schema.String),
+                elements: Schema.optionalKey(
+                  Schema.Array(
+                    Schema.Struct({
+                      action_id: Schema.optionalKey(Schema.String),
+                      value: Schema.optionalKey(Schema.String),
+                      initial_options: Schema.optionalKey(
+                        Schema.Array(
+                          Schema.Struct({ text: Schema.Struct({ text: Schema.String }) }),
+                        ),
+                      ),
+                    }),
+                  ),
+                ),
+              }),
+            ),
+          ),
+        );
+
+        const controlsIn = (blocks: string) =>
+          controlsOf(blocks).flatMap(({ block_id, elements }) =>
+            (elements ?? []).map((element) => ({ block_id, ...element })),
+          );
+
+        const shortControls = controlsIn(mirroredShort);
+
+        const selectAll = shortControls.find(
+          ({ action_id }) => action_id === SLACK_ALL_STEPS_ACTION,
+        );
+
+        const sendShort = shortControls.find(({ value }) => value !== undefined);
+
+        const pressedShort = (
+          action: {
+            readonly action_id: string;
+            readonly value: string;
+            readonly block_id?: string;
+          },
+          state: WireRecord,
+        ) => {
+          const kept = keptAfterResponse();
+
+          return answer(bot, press(action, slackUserId, SIGNING_SECRET, state), kept.layer).pipe(
+            Effect.andThen(kept.run),
+            Effect.andThen(kept.run),
+          );
+        };
+
+        const tickedBefore = calls.length;
+        yield* pressedShort(
+          { action_id: SLACK_ALL_STEPS_ACTION, value: "", block_id: selectAll?.block_id ?? "" },
+          {},
+        );
+
+        const [redrawn = ""] = calls
+          .slice(tickedBefore)
+          .flatMap((call) => (call.method === "chat.update" ? [call.args.blocks ?? ""] : []));
+
+        assert.deepEqual(
+          controlsIn(redrawn).flatMap(({ initial_options }) =>
+            (initial_options ?? []).map(({ text }) => text.text),
+          ),
+          ["Select all", ...shortSteps],
+        );
+
+        yield* pressedShort(
+          { action_id: sendShort?.action_id ?? "", value: sendShort?.value ?? "" },
+          {
+            steps: {
+              picks: {
+                type: "checkboxes",
+                selected_options: [{ value: "0" }, { value: "1" }],
+              },
+            },
+          },
+        );
+
+        const shortAnswers = yield* database
+          .select({ answers: inboxMessage.answers })
+          .from(inboxMessage)
+          .innerJoin(inboxItem, eq(inboxItem.id, inboxMessage.itemId))
+          .where(and(eq(inboxItem.agentId, manager.id), isNotNull(inboxMessage.answers)))
+          .orderBy(inboxMessage.createdAt);
+
+        assert.deepEqual(shortAnswers.at(-1)?.answers?.reply, INBOX_REPLY.DONE);
       });
     },
   );

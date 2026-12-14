@@ -7,7 +7,13 @@ import {
 } from "@repo/database/models/slack-manager-app-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { wireUuidSchema } from "@repo/features";
-import { INBOX_ASK, INBOX_REPLY, knownAsk } from "@repo/features/inbox-wire";
+import {
+  EMPTY_INBOX_DRAFT,
+  type InboxDraft,
+  inboxThreadSend,
+  withAllSteps,
+} from "@repo/features/inbox-draft";
+import { INBOX_ASK, INBOX_REPLY, type InboxItem, knownAsk } from "@repo/features/inbox-wire";
 import { PRODUCT_NAME } from "@repo/features/product-name";
 import { causeKind } from "@repo/runtime/effect";
 import {
@@ -60,11 +66,14 @@ import {
   answeredAhead,
   chatAskStanding,
   itemWorkspace,
+  SLACK_ALL_STEPS_ACTION,
   SLACK_PICKS_ACTION,
   type SlackChoice,
   SlackChoiceSchema,
   type SlackPresser,
+  SlackStepsBlockSchema,
   slackAnswerer,
+  slackStepsOf,
 } from "./slack-chat-asks.js";
 import { redrawChatAskInSlack } from "./slack-chat-mirror.js";
 import { SLACK_INBOUND } from "./slack-inbound-bounds.js";
@@ -122,7 +131,11 @@ const BlockActionsSchema = Schema.Struct({
     }),
   ),
   actions: Schema.Array(
-    Schema.Struct({ action_id: Schema.String, value: Schema.optionalKey(Schema.String) }),
+    Schema.Struct({
+      action_id: Schema.String,
+      block_id: Schema.optionalKey(Schema.String),
+      value: Schema.optionalKey(Schema.String),
+    }),
   ),
   state: Schema.optionalKey(
     Schema.Struct({
@@ -236,44 +249,82 @@ function tickedPlaces(press: BlockActions): readonly number[] {
   return [...new Set(ticked.map(({ value }) => Number(value)))];
 }
 
-const pressedAsk = /* @__PURE__ */ Effect.fnUntraced(function* (
-  member: string,
-  choice: SlackChoice,
-) {
-  const stored = yield* hostedStoreOrUnavailable(readInboxItem(member, choice.item));
+interface PressedTick {
+  readonly item: string;
+  readonly ask: string;
+  readonly all: boolean;
+}
 
-  if (Option.isNone(stored)) return undefined;
-  const message = (stored.value.item.thread ?? []).find((each) => each.id === choice.ask);
+const TICK_ACTIONS: ReadonlySet<string> = new Set([SLACK_PICKS_ACTION, SLACK_ALL_STEPS_ACTION]);
+
+function pressedTick(press: BlockActions): PressedTick | undefined {
+  for (const action of press.actions) {
+    if (!TICK_ACTIONS.has(action.action_id) || action.block_id === undefined) continue;
+    const place = Schema.decodeUnknownOption(SlackStepsBlockSchema)(action.block_id);
+
+    if (Option.isSome(place)) {
+      const { item, ask } = place.value;
+
+      return { item, ask, all: action.action_id === SLACK_ALL_STEPS_ACTION };
+    }
+  }
+
+  return undefined;
+}
+
+const pressedItem = /* @__PURE__ */ Effect.fnUntraced(function* (member: string, itemId: string) {
+  const stored = yield* hostedStoreOrUnavailable(readInboxItem(member, itemId));
+
+  return Option.isNone(stored) ? undefined : stored.value.item;
+});
+
+function askIn(item: InboxItem, askId: string) {
+  const message = (item.thread ?? []).find((each) => each.id === askId);
 
   return message?.ask === undefined ? undefined : knownAsk(message.ask);
-});
+}
+
+function stepDraft(item: InboxItem, askId: string, press: BlockActions): InboxDraft | undefined {
+  const ask = askIn(item, askId);
+
+  if (ask?.type !== INBOX_ASK.DO) return undefined;
+  const steps = slackStepsOf(ask, item.title);
+  const ticked = tickedPlaces(press).filter((at) => at < steps.length);
+
+  return { ...EMPTY_INBOX_DRAFT, steps: ticked };
+}
 
 const pressedAnswer = /* @__PURE__ */ Effect.fnUntraced(function* (
   member: string,
   choice: SlackChoice,
   press: BlockActions,
 ) {
+  const item = yield* pressedItem(member, choice.item);
+
+  if (item === undefined) return undefined;
   const { reply } = choice;
 
   if (reply !== undefined) {
-    const ask = yield* pressedAsk(member, choice);
-    const steps = ask?.type === INBOX_ASK.DO ? ask.steps.map((_, at) => at) : [];
-    const ticked = tickedPlaces(press).filter((at) => steps.includes(at));
+    const draft = stepDraft(item, choice.ask, press);
 
-    if (reply === INBOX_REPLY.NOT_DONE) return { ask: choice.ask, reply, steps: ticked };
+    if (draft === undefined) return undefined;
+    const pressed = reply === INBOX_REPLY.ANSWERED ? undefined : reply;
 
-    if (reply === INBOX_REPLY.DONE || ticked.length === steps.length) {
-      return { ask: choice.ask, reply: INBOX_REPLY.DONE, steps };
-    }
+    const answers = inboxThreadSend(
+      item.thread ?? [],
+      { ...draft, press: pressed },
+      true,
+      true,
+    )?.answers;
 
-    return ticked.length === 0 ? undefined : { ask: choice.ask, reply, steps: ticked };
+    return answers?.ask === choice.ask ? answers : undefined;
   }
 
   if (choice.choice !== undefined) {
     return { ask: choice.ask, reply: INBOX_REPLY.CHOSE, choices: [choice.choice] };
   }
 
-  const ask = yield* pressedAsk(member, choice);
+  const ask = askIn(item, choice.ask);
   const options = ask?.type === INBOX_ASK.DECIDE ? ask.options : [];
 
   const choices = tickedPlaces(press).flatMap((place) => {
@@ -289,7 +340,6 @@ const PRESS_NOTE = {
   SETTLED: "This ask is no longer open, so your tap didn't answer it.",
   RETRY: "This ask changed as you tapped, so your tap didn't answer it. Try again.",
   UNREACHABLE: `This ask can't be answered from Slack. Open it in ${PRODUCT_NAME}.`,
-  NOTHING_TICKED: "Tick the steps you did, then press Send.",
   NOTHING_PICKED: "Tick at least one option, then press Submit.",
   NOT_YOURS: (name: string | undefined) =>
     `This ask waits on ${name === undefined ? "someone else" : slackLiteral(name)}, so your tap didn't answer it. Reply in the thread to add what you think.`,
@@ -357,35 +407,31 @@ const whisperToPresser = /* @__PURE__ */ Effect.fnUntraced(function* (
   yield* bot.whisper(channel, press.user.id, press.container?.thread_ts, text);
 });
 
-const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
+const pressedBy = /* @__PURE__ */ Effect.fnUntraced(function* (
   press: BlockActions,
   scope: PressScope | undefined,
+  pressed: { readonly item: string; readonly ask: string },
 ) {
-  const pressed = pressedChoice(press);
+  const place = yield* hostedStoreOrUnavailable(itemWorkspace(pressed.item));
 
-  if (pressed === undefined) return;
-  const { actionId } = pressed;
-  const ask = yield* hostedStoreOrUnavailable(askOfAlias(pressed.choice.ask));
-  const choice = { ...pressed.choice, ask };
-  const place = yield* hostedStoreOrUnavailable(itemWorkspace(choice.item));
-
-  if (Option.isNone(place)) return;
+  if (Option.isNone(place)) return undefined;
   const teamId = press.team?.id ?? press.user.team_id;
 
-  if (teamId === undefined) return;
+  if (teamId === undefined) return undefined;
 
   if (scope !== undefined && (scope.agentId !== place.value.agentId || scope.teamId !== teamId)) {
-    return;
+    return undefined;
   }
 
   const slack = yield* SlackBot;
   const bot = yield* slack.forWorkspace(place.value.organizationId);
   const tell = (text: string) => whisperToPresser(press, scope, bot, text);
-  const standing = yield* hostedStoreOrUnavailable(chatAskStanding(choice.item, choice.ask));
+  const standing = yield* hostedStoreOrUnavailable(chatAskStanding(pressed.item, pressed.ask));
+  const refused = (note: string) => ({ tell, refused: note, answerer: undefined });
 
-  if (Option.isNone(standing)) return yield* tell(PRESS_NOTE.UNREACHABLE);
+  if (Option.isNone(standing)) return refused(PRESS_NOTE.UNREACHABLE);
 
-  if (!standing.value.open) return yield* tell(PRESS_NOTE.SETTLED);
+  if (!standing.value.open) return refused(PRESS_NOTE.SETTLED);
 
   const presser = yield* hostedStoreOrUnavailable(
     scope === undefined
@@ -396,16 +442,55 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
       : managerAppPresser(place.value, teamId, press.user.id),
   );
 
-  const answerer = yield* hostedStoreOrUnavailable(slackAnswerer(choice.item, presser));
+  const answerer = yield* hostedStoreOrUnavailable(slackAnswerer(pressed.item, presser));
 
-  if (Option.isNone(answerer)) return yield* tell(PRESS_NOTE.NOT_YOURS(standing.value.waitsOn));
-  const { userId, heardFrom } = answerer.value;
+  if (Option.isNone(answerer)) return refused(PRESS_NOTE.NOT_YOURS(standing.value.waitsOn));
+
+  return { tell, refused: undefined, answerer: answerer.value };
+});
+
+const tickPress = /* @__PURE__ */ Effect.fnUntraced(function* (
+  press: BlockActions,
+  scope: PressScope | undefined,
+) {
+  const tick = pressedTick(press);
+
+  if (tick === undefined) return;
+  const ask = yield* hostedStoreOrUnavailable(askOfAlias(tick.ask));
+  const by = yield* pressedBy(press, scope, { item: tick.item, ask });
+
+  if (by?.answerer === undefined) return;
+  const item = yield* pressedItem(by.answerer.userId, tick.item);
+  const doAsk = item === undefined ? undefined : askIn(item, ask);
+  const draft = item === undefined ? undefined : stepDraft(item, ask, press);
+
+  if (doAsk?.type !== INBOX_ASK.DO || draft === undefined) return;
+  const drawn = tick.all ? withAllSteps(doAsk, draft) : draft;
+
+  yield* redrawChatAskInSlack(tick.item, (chatAsk) => ({ ...chatAsk, ticked: drawn.steps }));
+});
+
+const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
+  press: BlockActions,
+  scope: PressScope | undefined,
+) {
+  const pressed = pressedChoice(press);
+
+  if (pressed === undefined) return;
+  const { actionId } = pressed;
+  const ask = yield* hostedStoreOrUnavailable(askOfAlias(pressed.choice.ask));
+  const choice = { ...pressed.choice, ask };
+  const by = yield* pressedBy(press, scope, choice);
+
+  if (by === undefined) return;
+  const { tell } = by;
+
+  if (by.answerer === undefined) return yield* tell(by.refused);
+  const { userId, heardFrom } = by.answerer;
   const answers = yield* pressedAnswer(userId, choice, press);
 
   if (answers === undefined) {
-    return yield* tell(
-      choice.reply === undefined ? PRESS_NOTE.NOTHING_PICKED : PRESS_NOTE.NOTHING_TICKED,
-    );
+    return yield* tell(choice.reply === undefined ? PRESS_NOTE.NOTHING_PICKED : PRESS_NOTE.RETRY);
   }
 
   const saving = answerAsMember(storeWriter({ tools: CODER_TOOL_SET }), userId, choice.item, {
@@ -435,6 +520,12 @@ const answerPress = /* @__PURE__ */ Effect.fnUntraced(function* (
 
   yield* tell(Option.exists(after, ({ open }) => open) ? PRESS_NOTE.RETRY : PRESS_NOTE.SETTLED);
 });
+
+function pressWork(press: BlockActions, scope: PressScope | undefined) {
+  if (pressedChoice(press) !== undefined) return answerPress(press, scope);
+
+  return pressedTick(press) === undefined ? undefined : tickPress(press, scope);
+}
 
 const RequestKeySchema = Schema.Struct({
   event_id: Schema.optionalKey(Schema.String),
@@ -469,13 +560,10 @@ function inboundOf(
       heard: Effect.logInfo("A Slack request was heard", {
         kind: SLACK_REQUEST_TYPE.BLOCK_ACTIONS,
       }),
-      work:
-        pressedChoice(press.success) === undefined
-          ? undefined
-          : answerPress(
-              press.success,
-              manager === undefined ? undefined : { agentId: manager, teamId: managerTeam },
-            ),
+      work: pressWork(
+        press.success,
+        manager === undefined ? undefined : { agentId: manager, teamId: managerTeam },
+      ),
     };
   }
 
