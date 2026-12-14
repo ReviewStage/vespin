@@ -436,13 +436,17 @@ function BarPathWords({ path }: { path: BarPath }): React.JSX.Element {
   );
 }
 
+function paneShown(room: PaneRoom): boolean {
+  return room.narrow ? room.toggles.over && !room.toggles.peeked : room.toggles.open;
+}
+
 export function paneToggleAction(
   room: PaneRoom,
   words: ToggleWords = FILES_TOGGLE,
   detail?: string,
 ): MenuAction {
   return {
-    label: room.toggles.over && !room.toggles.peeked ? words.open : words.closed,
+    label: paneShown(room) ? words.open : words.closed,
     icon: <FolderTreeIcon aria-hidden="true" />,
     detail,
     onSelect: room.toggle,
