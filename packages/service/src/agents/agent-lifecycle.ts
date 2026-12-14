@@ -24,6 +24,7 @@ import { runnerWarmed } from "./coder-host/runtime-sessions.js";
 import { startedBlank } from "./coder-host/status.js";
 import { standsStopped, statusOf, stoppedForGood, summaryOf } from "./coder-host/stop.js";
 import { hostVmsDeletedWithAgents } from "./device-discard.js";
+import { runsInCloudSandbox } from "./machine/in-sandbox.js";
 import { type Retiring, retiredBeforeDelete, retiringReach } from "./retire-sessions.js";
 import { recordedSandboxBeat, recordedSandboxBeatReleased } from "./sandbox-use.js";
 import { AgentSandbox } from "./terminal/agent-sandbox.js";
@@ -178,7 +179,7 @@ export const warmedAgent = /* @__PURE__ */ Effect.fnUntraced(function* (
     return yield* sandboxLetGo(session.sessionId);
   }
 
-  if (agent.archivedAt !== null) return;
+  if (agent.archivedAt !== null || runsInCloudSandbox(agent)) return;
 
   if (hold === undefined) return yield* runnerWarmed(agent);
   const { sessionId } = yield* reachedAgentSession(account, id);
