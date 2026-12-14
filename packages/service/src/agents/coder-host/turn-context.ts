@@ -56,6 +56,7 @@ export const TurnHandedSchema = Schema.Struct({
   resized: Schema.optionalKey(SandboxResizedSchema),
   moved: Schema.optionalKey(AgentMovedSchema),
   switched: Schema.optionalKey(AgentSwitchedSchema),
+  workingStyle: Schema.optionalKey(Schema.String),
   experiments: Schema.optionalKey(
     Schema.Struct({
       descriptionsOn: Schema.optionalKey(Schema.Boolean),
