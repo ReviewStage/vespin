@@ -1,9 +1,5 @@
 import type { ContentEdit } from "@repo/features/agent-wire";
-import {
-  EDIT_HISTORY_READ,
-  type EditHistoryRead,
-  type EditVersion,
-} from "@repo/features/manager-chat-view";
+import { type EditVersion, editHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import type { EditHistory } from "@repo/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -54,20 +50,20 @@ export function useGitHubEditHistory(body: EditedGitHubBody): EditHistory | unde
   }
 
   const answered = edits.data !== undefined && "edits" in edits.data ? edits.data.edits : undefined;
-  const failed = edits.isError || (edits.data !== undefined && answered === undefined);
+  const refused = edits.data !== undefined && answered === undefined;
   const [newest, ...earlier] = (answered ?? []).map(versionOf);
 
-  const read: EditHistoryRead =
-    edits.isFetching || (!failed && answered === undefined)
-      ? { state: EDIT_HISTORY_READ.READING }
-      : answered === undefined
-        ? { state: EDIT_HISTORY_READ.FAILED }
-        : { state: EDIT_HISTORY_READ.READ, versions: earlier };
+  const read = editHistoryRead({
+    isFetching: edits.isFetching,
+    isError: edits.isError,
+    versions: answered === undefined ? undefined : earlier,
+    refused,
+  });
 
   const onOpen = () => {
     setOpened(true);
 
-    if (failed) void edits.refetch();
+    if (edits.isError || refused) void edits.refetch();
   };
 
   return {

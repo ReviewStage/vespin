@@ -1,5 +1,5 @@
 import { signedInAccountId } from "@repo/credentials/snapshot";
-import { EDIT_HISTORY_READ, type EditHistoryRead } from "@repo/features/manager-chat-view";
+import { editHistoryRead } from "@repo/features/manager-chat-view";
 import { ACT_KIND } from "@repo/host/acts";
 import { type EditedMessage, EditHistorySheet } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -31,14 +31,15 @@ export function useChatEditHistory(agentId: string): ChatEditHistory {
     retry: false,
   });
 
-  const read: EditHistoryRead =
-    versions.isError ||
-    (versions.isPaused && versions.data === undefined) ||
-    (versions.data !== undefined && !("versions" in versions.data))
-      ? { state: EDIT_HISTORY_READ.FAILED }
-      : versions.data === undefined
-        ? { state: EDIT_HISTORY_READ.READING }
-        : { state: EDIT_HISTORY_READ.READ, versions: versions.data.versions };
+  const answered =
+    versions.data !== undefined && "versions" in versions.data ? versions.data.versions : undefined;
+
+  const read = editHistoryRead({
+    isFetching: versions.isFetching,
+    isError: versions.isError,
+    versions: answered,
+    refused: versions.data !== undefined && answered === undefined,
+  });
 
   return {
     open: setOpened,
