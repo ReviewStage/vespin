@@ -838,6 +838,24 @@ function cardFolds(): CardFolds {
   };
 }
 
+export type HandledFoldPlace = CardFoldPlace;
+
+export function useHandledFolds(): HandledFoldPlace {
+  const [place] = useState(() => ({ folds: cardFolds(), openAtFirst: false }));
+
+  return place;
+}
+
+export function HandledFolds({
+  place,
+  children,
+}: {
+  place: HandledFoldPlace;
+  children: ReactNode;
+}): React.JSX.Element {
+  return <CardFoldsContext.Provider value={place}>{children}</CardFoldsContext.Provider>;
+}
+
 function settleEntry(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   settle: FeedSettle<InboxRow> | undefined,
@@ -2588,6 +2606,35 @@ function OlderReach({ onNear }: { onNear: (near: boolean) => void }): React.JSX.
   }, [near, onNear]);
 
   return <div ref={place} className="inbox-feed-older-reach" aria-hidden />;
+}
+
+export function HandledOlderReach({
+  readerId,
+  workspaceId,
+  shown,
+}: {
+  readerId: string | undefined;
+  workspaceId: string | undefined;
+  shown: boolean;
+}): React.JSX.Element {
+  const older = useInboxOlderPages(readerId, workspaceId, shown);
+
+  return (
+    <>
+      <OlderReach key={older.landed} onNear={older.onAtEnd} />
+      {older.onRetry === undefined ? null : (
+        <ReplayUnmask>
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.INBOX_READ)}
+            onRetry={older.onRetry}
+            placement={ERROR_STATE_PLACEMENT.ROWS}
+          >
+            {FEED_WORDS.HANDLED_NOT_READ}
+          </ErrorState>
+        </ReplayUnmask>
+      )}
+    </>
+  );
 }
 
 function FeedCards({ children }: { children: ReactNode }): React.JSX.Element {

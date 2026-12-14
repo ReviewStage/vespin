@@ -7,7 +7,9 @@ import {
   type PriorityLaid,
   priorityAwaited,
   priorityBannerWords,
+  priorityHandled,
   priorityLaid,
+  priorityNoted,
   priorityOpened,
   priorityRecent,
   priorityReprioritized,
@@ -61,6 +63,7 @@ function rank({ tier, position, ranking = FIRST_RANKING, bundle }: Rank): InboxP
 
 interface Asked {
   readonly at?: number;
+  readonly settledAt?: number;
   readonly status?: InboxStatus;
   readonly priority?: InboxPriority;
   readonly askId?: string;
@@ -104,8 +107,11 @@ function row(name: string, asked: Asked = {}): InboxRow {
   const ranked: InboxItem =
     asked.priority === undefined ? item : { ...item, priority: asked.priority };
 
+  const settled: InboxItem =
+    asked.settledAt === undefined ? ranked : { ...ranked, settledAt: asked.settledAt };
+
   return inboxRowOf(
-    asked.remindAt === undefined ? ranked : { ...ranked, remindAt: asked.remindAt },
+    asked.remindAt === undefined ? settled : { ...settled, remindAt: asked.remindAt },
   );
 }
 
@@ -167,7 +173,7 @@ describe("the Priority order", () => {
     ).toEqual([PRIORITY_GROUP.UNRANKED, PRIORITY_GROUP.NEXT]);
   });
 
-  it("moves no card while open: an answered card goes to Handled, a snoozed card leaves, and a new ask only raises the banner", () => {
+  it("moves no card while open: an answered card stays where it was as a handled stub, a snoozed card leaves, and a new ask only raises the banner", () => {
     const state = priorityOpened(ranked, NOW);
 
     const live = [
@@ -184,11 +190,20 @@ describe("the Priority order", () => {
 
     const laid = priorityLaid(state, live, NOW);
 
-    expect(laid.sections.flatMap((each) => each.cards.map((card) => card.key))).toEqual([
-      uuid("now-a"),
-      uuid("later-a"),
+    expect(
+      laid.sections.flatMap((each) =>
+        each.cards.map((card) => ({
+          key: card.key,
+          handled: card.handled,
+          rank: card.rank,
+          reason: card.priority?.reason,
+        })),
+      ),
+    ).toEqual([
+      { key: uuid("now-a"), handled: false, rank: 1, reason: "Reason 0" },
+      { key: uuid("next-a"), handled: true, rank: undefined, reason: undefined },
+      { key: uuid("later-a"), handled: false, rank: 2, reason: "Reason 3" },
     ]);
-    expect(laid.handled.map((each) => each.title)).toEqual(["next-a"]);
     expect(laid.banner).toBeDefined();
     expect(priorityBannerWords(laid.banner ?? { newAsks: 0, reranked: false, ranked: true })).toBe(
       "2 new asks since Chief of Staff ranked this",
@@ -242,6 +257,48 @@ describe("the Priority order", () => {
 
   it("says only how many asks are new when nothing was ranked yet", () => {
     expect(priorityBannerWords({ newAsks: 1, reranked: false, ranked: false })).toBe("1 new ask");
+  });
+});
+
+describe("handled stubs", () => {
+  const answered = ranked.map((each) =>
+    each.title === "next-a" ? row("next-a", { status: INBOX_STATUS.ANSWERED }) : each,
+  );
+
+  const stubs = (laid: PriorityLaid<InboxRow>) =>
+    laid.sections.flatMap((each) =>
+      each.cards.filter((card) => card.handled).map((card) => card.key),
+    );
+
+  it("clears when Re-prioritize lays the list again", () => {
+    expect(stubs(priorityLaid(priorityOpened(ranked, NOW), answered, NOW))).toEqual([
+      uuid("next-a"),
+    ]);
+    expect(stubs(priorityLaid(priorityReprioritized(answered, NOW), answered, NOW))).toEqual([]);
+  });
+
+  it("clears when Priority opens again", () => {
+    expect(stubs(priorityLaid(priorityOpened(answered, NOW), answered, NOW))).toEqual([]);
+    expect(priorityRecent(priorityOpened(answered, NOW), answered, NOW)).not.toContainEqual(
+      expect.objectContaining({ handled: true }),
+    );
+  });
+});
+
+describe("the Handled list", () => {
+  it("lists every answered or closed item newest handled first, whatever Priority opened on", () => {
+    const rows = [
+      row("open", { at: 50 }),
+      row("answered-early", { status: INBOX_STATUS.ANSWERED, at: 10, settledAt: 20 }),
+      row("closed-late", { status: INBOX_STATUS.CLOSED, at: 5, settledAt: 40 }),
+      row("answered-unsettled", { status: INBOX_STATUS.ANSWERED, at: 30 }),
+    ];
+
+    expect(priorityHandled(rows).map((each) => each.title)).toEqual([
+      "closed-late",
+      "answered-unsettled",
+      "answered-early",
+    ]);
   });
 });
 
@@ -337,6 +394,35 @@ describe("bundles", () => {
     ]);
   });
 
+  it("keeps a bundle's handled stubs beside its open remainder, where the bundle stood", () => {
+    const rows = [
+      bundled("pr-1", ["Merge", "Wait"]),
+      row("solo", { priority: rank({ tier: INBOX_PRIORITY_TIER.NEXT, position: 2 }) }),
+      bundled("pr-3", ["Merge", "Wait"]),
+      bundled("pr-4", ["Merge", "Wait"]),
+    ];
+
+    const settled = rows.map((each) =>
+      each.title === "pr-1" || each.title === "pr-4"
+        ? { ...each, status: INBOX_STATUS.ANSWERED }
+        : each,
+    );
+
+    const [section] = priorityLaid(priorityOpened(rows, NOW), settled, NOW).sections;
+
+    expect(
+      section?.cards.map((card) => ({
+        titles: card.rows.map((each) => each.title),
+        handled: card.handled,
+      })),
+    ).toEqual([
+      { titles: ["pr-3"], handled: false },
+      { titles: ["pr-1"], handled: true },
+      { titles: ["pr-4"], handled: true },
+      { titles: ["solo"], handled: false },
+    ]);
+  });
+
   it("offers no Do all when the bundled asks' options differ", () => {
     const rows = [bundled("pr-1", ["Merge", "Wait"]), bundled("pr-2", ["Approve", "Decline"])];
     const [section] = priorityLaid(priorityOpened(rows, NOW), rows, NOW).sections;
@@ -346,8 +432,11 @@ describe("bundles", () => {
 });
 
 describe("the Recent order", () => {
-  it("lists the same asks newest first with no tiers, new asks included", () => {
-    const state = priorityOpened(ranked, NOW);
+  it("lists the same asks newest first with no tiers, new asks included, a handled one kept in place as a stub", () => {
+    const state = priorityOpened(
+      ranked.map((each, at) => row(each.title, { at: 10 + at })),
+      NOW,
+    );
 
     const live = [
       ...ranked.map((each, at) =>
@@ -360,13 +449,44 @@ describe("the Recent order", () => {
 
     const recent = priorityRecent(state, live, NOW);
 
-    expect(recent.rows.map((each) => each.title)).toEqual([
-      "arrived",
-      "now-b",
-      "next-a",
-      "later-a",
+    expect(recent.map((each) => ({ title: each.row.title, handled: each.handled }))).toEqual([
+      { title: "arrived", handled: false },
+      { title: "now-a", handled: true },
+      { title: "now-b", handled: false },
+      { title: "next-a", handled: false },
+      { title: "later-a", handled: false },
     ]);
-    expect(recent.handled.map((each) => each.title)).toEqual(["now-a"]);
+  });
+});
+
+describe("the Recent order's handled stubs", () => {
+  it("keep an ask that arrived after Priority opened, and a follow-up's time, once answered", () => {
+    const opened = [row("older", { at: 10 }), row("followed", { at: 20 })];
+
+    const live = [
+      row("older", { at: 10 }),
+      row("followed", { at: 60, askId: uuid("follow-up") }),
+      row("arrived", { at: 40 }),
+    ];
+
+    const state = priorityNoted(priorityOpened(opened, NOW), live, NOW);
+
+    const settled = [
+      row("older", { at: 10 }),
+      row("followed", { at: 60, askId: uuid("follow-up"), status: INBOX_STATUS.ANSWERED }),
+      row("arrived", { at: 40, status: INBOX_STATUS.ANSWERED }),
+    ];
+
+    expect(
+      priorityRecent(state, settled, NOW).map((each) => ({
+        title: each.row.title,
+        handled: each.handled,
+      })),
+    ).toEqual([
+      { title: "followed", handled: true },
+      { title: "arrived", handled: true },
+      { title: "older", handled: false },
+    ]);
   });
 });
 

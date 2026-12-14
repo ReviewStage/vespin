@@ -4,16 +4,19 @@ import type { InboxRow } from "@repo/features/inbox-digest";
 import { feedEntryRead } from "@repo/features/inbox-feed-model";
 import {
   PRIORITY_GROUP_WORDS,
+  PRIORITY_LIST,
+  PRIORITY_LIST_WORDS,
   PRIORITY_ORDER,
   PRIORITY_ORDER_WORDS,
   PRIORITY_WORDS,
   type PriorityLaid,
   type PriorityOrder,
-  type PriorityRecent,
+  type PriorityRecentRow,
   type PriorityState,
   priorityAwaited,
   priorityBannerWords,
   priorityLaid,
+  priorityNoted,
   priorityOpened,
   priorityRecent,
   priorityReprioritized,
@@ -123,7 +126,7 @@ function rankedSections(
 ): readonly FeedListSection<PhoneFeedEntry>[] {
   return laid.sections.flatMap((section) => {
     const entries = section.cards.flatMap((card) =>
-      placing.take(card.rows, { reason: card.priority?.reason }),
+      card.handled ? [] : placing.take(card.rows, { reason: card.priority?.reason }),
     );
 
     if (entries.length === 0) return [];
@@ -172,7 +175,7 @@ function handledSection(
   return [
     {
       key: PRIORITY_SECTION.HANDLED,
-      title: PRIORITY_WORDS.HANDLED,
+      title: PRIORITY_LIST_WORDS[PRIORITY_LIST.HANDLED],
       count: entries.length,
       entries,
       fold: foldOf(PRIORITY_SECTION.HANDLED),
@@ -180,15 +183,21 @@ function handledSection(
   ];
 }
 
+function laidHandled(laid: PriorityLaid<InboxRow>): readonly InboxRow[] {
+  return laid.sections.flatMap((section) =>
+    section.cards.flatMap((card) => (card.handled ? card.rows : [])),
+  );
+}
+
 function recentAndHandled(
-  recent: PriorityRecent<InboxRow>,
+  recent: readonly PriorityRecentRow<InboxRow>[],
   placing: EntriesPlacing,
   foldOf: Fold,
 ): readonly FeedListSection<PhoneFeedEntry>[] {
-  return [
-    ...recentSections(recent.rows, placing, foldOf),
-    ...handledSection(recent.handled, placing, foldOf),
-  ];
+  const open = recent.flatMap((each) => (each.handled ? [] : [each.row]));
+  const handled = recent.flatMap((each) => (each.handled ? [each.row] : []));
+
+  return [...recentSections(open, placing, foldOf), ...handledSection(handled, placing, foldOf)];
 }
 
 function orderScopes(chosen: PriorityOrder): ListScopes {
@@ -268,7 +277,7 @@ export function useInboxPriority(shown: InboxFeedShown): InboxPriorityShown {
     standing = { state: priorityOpened(rows, Date.now()), away };
     setHeld(standing);
   } else if (standing !== undefined) {
-    const state = priorityAwaited(standing.state, rows, now);
+    const state = priorityAwaited(priorityNoted(standing.state, rows, now), rows, now);
 
     if (state !== standing.state || standing.away !== away) {
       standing = { state, away };
@@ -318,7 +327,7 @@ export function useInboxPriority(shown: InboxFeedShown): InboxPriorityShown {
       chosen === PRIORITY_ORDER.PRIORITY
         ? [
             ...rankedSections(laid, placing, foldOf),
-            ...handledSection(laid.handled, placing, foldOf),
+            ...handledSection(laidHandled(laid), placing, foldOf),
           ]
         : recentAndHandled(priorityRecent(state, rows, now), placing, foldOf);
 
