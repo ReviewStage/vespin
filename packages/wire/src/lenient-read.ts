@@ -1,4 +1,5 @@
 import {
+  Array as Arr,
   Match,
   Option,
   Predicate,
@@ -102,7 +103,7 @@ export function arrayReadingKnown<Type, Encoded>(item: Schema.Codec<Type, Encode
   const write = Schema.encodeSync(item);
 
   return tolerantEncoded(
-    (input: unknown): input is ReadonlyArray<Encoded> => Array.isArray(input),
+    (input: unknown): input is ReadonlyArray<Encoded> => Arr.isArray(input),
     item.ast,
     true,
   ).pipe(

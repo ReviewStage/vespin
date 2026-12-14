@@ -46,7 +46,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { SANDBOX_PROVIDER } from "@repo/wire";
 import { sentLineId } from "@repo/wire/host-ids";
 import { eq } from "drizzle-orm";
-import { Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
+import { Array as Arr, Duration, Effect, Layer, Match, Option, Redacted, Result } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { sealCodexDeviceCredentials } from "../../accounts/chatgpt-credentials.js";
@@ -465,7 +465,7 @@ it.layer(Layer.merge(getTestDB(), REACHED))(
           );
 
           const texts = claudeCode.messages.map((sent) =>
-            Array.isArray(sent.message)
+            Arr.isArray(sent.message)
               ? sent.message.flatMap((part) => (part.type === "text" ? [part.text] : []))
               : [sent.message],
           );

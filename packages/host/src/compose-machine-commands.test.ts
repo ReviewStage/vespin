@@ -25,7 +25,7 @@ import {
 } from "@repo/features/machine-command-wire";
 import { MACHINES_READ, type MachinesLiveAnswer } from "@repo/features/machine-live";
 import { GATEWAY_EVENT, type GatewayEventKind } from "@repo/gateway";
-import { isRecord, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { ConfigProvider, Duration, Effect, Layer, Predicate, PubSub, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
@@ -493,7 +493,7 @@ const subject = (
     }
 
     if (kind !== GATEWAY_EVENT.MACHINE_COMMAND_ASKS_CHANGED || !isRecord(payload)) return;
-    const asks = Array.isArray(payload.asks) ? payload.asks : [];
+    const asks = isWireArray(payload.asks) ? payload.asks : [];
     told.push(
       asks.flatMap((ask): ToldAsk[] => {
         if (!isRecord(ask) || !Predicate.isString(ask.id)) return [];

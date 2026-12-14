@@ -1,4 +1,5 @@
 import { SHARE_DRAFT_PICTURE_FILES } from "@repo/features/ios-share-wire";
+import { Array as Arr } from "effect";
 import { appGroupFileUri } from "../app-group.js";
 
 export function draftPictures(param: string | undefined): readonly string[] | undefined {
@@ -11,7 +12,7 @@ export function draftPictures(param: string | undefined): readonly string[] | un
     return undefined;
   }
 
-  if (!Array.isArray(read)) return undefined;
+  if (!Arr.isArray(read)) return undefined;
 
   return draftPictureUris(read);
 }

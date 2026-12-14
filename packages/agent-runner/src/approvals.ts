@@ -9,7 +9,7 @@ import {
   cutText,
   type WireBoundaryInput,
 } from "@repo/wire";
-import { Deferred, Effect, Option, Predicate, Ref, Schema, Stream } from "effect";
+import { Array as Arr, Deferred, Effect, Option, Predicate, Ref, Schema, Stream } from "effect";
 import type { EventSink } from "./events.js";
 import {
   APPROVAL_BY,
@@ -53,7 +53,7 @@ function cut<Value>(value: Value): WireBoundaryInput {
     return cutText(value, APPROVAL_INPUT.TEXT_MAX);
   }
 
-  if (Array.isArray(value)) return value.slice(0, APPROVAL_INPUT.ITEMS_MAX).map(cut);
+  if (Arr.isArray(value)) return value.slice(0, APPROVAL_INPUT.ITEMS_MAX).map(cut);
 
   // SAFETY: a call's input is the JSON its tool was called with, so what is left is a JSON scalar.
   return Predicate.isObject(value) ? cutInput(value) : (value as WireBoundaryInput);

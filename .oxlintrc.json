@@ -81,6 +81,7 @@
     "vespin/enforce-update-with-where": "error",
     "vespin/github-through-module": "error",
     "vespin/live-query-through-window": "error",
+    "vespin/no-array-is-array": "error",
     "vespin/no-browser-form-validation": "error",
     "vespin/no-comments": "error",
     "vespin/no-direct-view-storage": "error",

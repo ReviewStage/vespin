@@ -7,7 +7,7 @@ import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type StoredKind, syncedCollection } from "@repo/sync";
 import { BasicIndex, createLiveQueryCollection, IR, type LoadSubsetOptions } from "@tanstack/db";
 import { managedStorageTarget } from "@tanstack/db-sqlite-persistence-core";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { type KeptSqliteStore, keptCollectionsOver, keptSqliteStore } from "./kept-sqlite.js";
 import { nodeSqlitePrimitives } from "./node/index.js";
 
@@ -901,7 +901,7 @@ it.effect("a window whose unwritten claim another window rotated away refuses it
       {
         beforeRotation,
         refused:
-          !Array.isArray(afterRotation) &&
+          Predicate.isString(afterRotation) &&
           afterRotation.startsWith("Persisted cache claim is no longer active"),
       },
       { beforeRotation: [...rows.keys()].sort(), refused: true },

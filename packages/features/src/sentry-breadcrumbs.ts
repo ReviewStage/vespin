@@ -1,4 +1,4 @@
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import {
   isAddressAttribute,
   REDACTED,
@@ -42,7 +42,7 @@ function namesAccessToken(texts: readonly unknown[]): boolean {
 function attributeWithoutAccessToken([name, value]: [string, unknown]): [string, unknown] {
   if (isAddressAttribute(name)) return [name, value];
 
-  if (Array.isArray(value))
+  if (Arr.isArray(value))
     return [name, value.map((item) => (namesAccessToken([item]) ? REDACTED : item))];
 
   return [name, namesAccessToken([value]) ? REDACTED : value];

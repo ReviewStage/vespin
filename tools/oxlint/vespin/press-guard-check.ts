@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { ARCHIVE_WRITE_GUARD_RULE, namesArchiveWrite } from "./shared/archive-write-guard.ts";
+import { ARRAY_IS_ARRAY_GUARD_RULE, isArrayIsArrayWatched } from "./shared/array-is-array-guard.ts";
 import { ARROW_KEY_GUARD_RULE, NAMES_ARROW_KEY } from "./shared/arrow-key-guard.ts";
 import { BAR_ITEM_GUARD_RULE } from "./shared/bar-item-guard.ts";
 import { BUSY_GUARD_RULE } from "./shared/busy-guard.ts";
@@ -264,6 +265,14 @@ const GUARDS = [
       namesObjectKeys(readFileSync(absolute, "utf8")),
     remedy:
       "Read the keys through Effect's `Record.keys` (a record) or `Struct.keys` (a struct), which answer them typed",
+  },
+  {
+    rule: ARRAY_IS_ARRAY_GUARD_RULE,
+    sources: TYPESCRIPT_SOURCE,
+    watches: (absolute: string) =>
+      isArrayIsArrayWatched(path.relative(REPOSITORY_ROOT, absolute).split(path.sep).join("/")),
+    remedy:
+      "Use `isWireArray` from `@repo/wire` for wire values, or Effect's `Array.isArray` (`Arr.isArray`) for non-wire values",
   },
   {
     rule: PRESS_LISTENER_GUARD_RULE,

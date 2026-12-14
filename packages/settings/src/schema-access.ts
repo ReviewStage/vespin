@@ -1,6 +1,7 @@
 import type { ProductSettingValue } from "@repo/features/analytics";
 import { isRecord, isWireString, type UnparsedWireValue } from "@repo/wire";
 import type { AppSettingId, DescribedSetting } from "@repo/wire/app-settings";
+import { Array as Arr } from "effect";
 import type { ExperimentChoices } from "./experiments.js";
 import { introsSeenUnion } from "./intros.js";
 import { APP_SETTING_SCHEMA } from "./schema.js";
@@ -262,7 +263,7 @@ export function settingFieldForId(id: string): AppSettingField | undefined {
 function isDescribedSettingList(
   value: DescribedSetting | readonly DescribedSetting[],
 ): value is readonly DescribedSetting[] {
-  return Array.isArray(value);
+  return Arr.isArray(value);
 }
 
 function descriptionsFor(

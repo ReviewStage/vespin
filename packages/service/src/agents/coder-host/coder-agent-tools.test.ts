@@ -94,10 +94,12 @@ import {
 } from "@repo/features/task-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import {
+  isWireArray,
   MESSAGE_CHANNEL,
   SANDBOX_PROVIDER,
   type UnparsedWireValue,
   unparsedWire,
+  valueFromJsonText,
   type WireBoundaryInput,
 } from "@repo/wire";
 import { USAGE_LIMIT_AGENT } from "@repo/wire/ui-messages";
@@ -566,10 +568,11 @@ async function peerCaller(
 }
 
 function sentWords(body: string | undefined): string {
-  const message: unknown = JSON.parse(body ?? "").message;
+  const parsed = valueFromJsonText(body ?? "");
+  const message = isRecord(parsed) ? parsed.message : undefined;
 
   if (Predicate.isString(message)) return message;
-  const [first] = Array.isArray(message) ? message : [];
+  const [first] = isWireArray(message) ? message : [];
 
   return isRecord(first) && Predicate.isString(first.text) ? first.text : "";
 }
@@ -677,7 +680,7 @@ async function answeredTurnOn(agent: StartedAgent, answer: AssistantMessageBuild
 }
 
 function tailOf(read: WireRecord): readonly WireRecord[] {
-  assert.ok(Array.isArray(read.transcript), JSON.stringify(read));
+  assert.ok(isWireArray(read.transcript), JSON.stringify(read));
 
   return read.transcript.map((entry) =>
     isRecord(entry) ? entry : assert.fail(JSON.stringify(entry)),
@@ -957,7 +960,7 @@ test("list_agents and read_agent say an agent whose turn its usage limit holds i
   );
 
   const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
-  assert.ok(Array.isArray(listed.agents), JSON.stringify(listed));
+  assert.ok(isWireArray(listed.agents), JSON.stringify(listed));
   const reading = listed.agents.find((agent) => isRecord(agent) && agent.id === teammates.id);
   assert.ok(isRecord(reading), JSON.stringify(listed));
   assert.equal(reading.status, AGENT_STATUS.RUNNING);
@@ -1674,7 +1677,7 @@ test("list_machines lists the cloud, the starter's own devices, and a teammate's
       online: true,
     },
   ]);
-  assert.ok(Array.isArray(listed.macTools), JSON.stringify(listed));
+  assert.ok(isWireArray(listed.macTools), JSON.stringify(listed));
   assert.deepEqual(
     listed.macTools.map((machine) => (isRecord(machine) ? machine.id : undefined)),
     [studio],
@@ -1780,7 +1783,7 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(listed));
-  assert.ok(Array.isArray(listed.tasks));
+  assert.ok(isWireArray(listed.tasks));
 
   const tasks = listed.tasks.flatMap((task) =>
     isRecord(task) ? [{ id: task.id, name: task.name, isYourTask: task.isYourTask }] : [],
@@ -1804,12 +1807,12 @@ test("list_tasks names the open tasks of the caller's workspace, its own marked,
 
   const billing = await call(AGENT_TOOL.LIST_TASKS, { nameContains: "BILL" });
   assert.deepEqual(
-    Array.isArray(billing.tasks) ? billing.tasks.map((task) => isRecord(task) && task.id) : [],
+    isWireArray(billing.tasks) ? billing.tasks.map((task) => isRecord(task) && task.id) : [],
     [taskIds.billing],
   );
   assert.equal(billing.nextOffset, null);
   const paged = await call(AGENT_TOOL.LIST_TASKS, { offset: 1 });
-  assert.equal(Array.isArray(paged.tasks) ? paged.tasks.length : -1, 1);
+  assert.equal(isWireArray(paged.tasks) ? paged.tasks.length : -1, 1);
   assert.deepEqual(await call(AGENT_TOOL.LIST_TASKS, { offset: -1 }), {
     status: ACTION_RESULT_STATUS.REJECTED,
     reason: AGENT_TOOL_REFUSAL.UNREADABLE_TASKS,
@@ -2381,7 +2384,7 @@ test("update_task adds and takes away a task's blocks, which read_task names on 
     assert.ok(isRecord(read.task), JSON.stringify(read));
 
     const ids = (side: UnparsedWireValue) =>
-      Array.isArray(side) ? side.map((each) => (isRecord(each) ? each.id : undefined)) : side;
+      isWireArray(side) ? side.map((each) => (isRecord(each) ? each.id : undefined)) : side;
 
     return { blockedBy: ids(read.task.blockedBy), blocks: ids(read.task.blocks) };
   };
@@ -2597,8 +2600,9 @@ test("message_agent hands on a picture of the sender's own conversation as an im
   });
 
   assert.equal(sent.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(sent));
-  const message: unknown = JSON.parse(agentSessions.sent.at(-1)?.body ?? "").message;
-  assert.ok(Array.isArray(message), JSON.stringify(message));
+  const parsed = valueFromJsonText(agentSessions.sent.at(-1)?.body ?? "");
+  const message = isRecord(parsed) ? parsed.message : undefined;
+  assert.ok(isWireArray(message), JSON.stringify(message));
   assert.ok(
     message.some(
       (part) =>
@@ -2906,7 +2910,7 @@ test("create_section, update_task's sectionId, and delete_section keep the calle
   assert.equal((await move(taskIds.billing, growth, "call-again")).already, true);
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
   assert.deepEqual(listed.sections, [{ id: growth, title: "Growth" }]);
-  assert.ok(Array.isArray(listed.tasks));
+  assert.ok(isWireArray(listed.tasks));
   assert.deepEqual(
     Object.fromEntries(
       listed.tasks.flatMap((task) => (isRecord(task) ? [[task.id, task.sectionId]] : [])),
@@ -3236,7 +3240,7 @@ test("create_task, update_task, list_tasks, and read_task carry a task's assigne
 
   const listedIds = async (input: WireBoundaryInput) => {
     const listed = await call(AGENT_TOOL.LIST_TASKS, input);
-    assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
+    assert.ok(isWireArray(listed.tasks), JSON.stringify(listed));
 
     return listed.tasks.map((each) => (isRecord(each) ? each.id : undefined));
   };
@@ -3385,7 +3389,7 @@ test("update_task puts a task under a Manager by its agent link, which read_task
     put.manager,
   );
   const listed = await call(AGENT_TOOL.LIST_TASKS, {});
-  assert.ok(Array.isArray(listed.tasks), JSON.stringify(listed));
+  assert.ok(isWireArray(listed.tasks), JSON.stringify(listed));
   assert.deepEqual(
     listed.tasks
       .filter((each) => isRecord(each) && each.id === tasks.invitations)
@@ -3447,7 +3451,7 @@ test("list_workspace_members answers the members of the agent's own workspace al
   const listed = await call(AGENT_TOOL.LIST_WORKSPACE_MEMBERS, {});
 
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED, JSON.stringify(listed));
-  assert.ok(Array.isArray(listed.members));
+  assert.ok(isWireArray(listed.members));
   assert.deepEqual(
     listed.members.map((each) => (isRecord(each) ? [each.userId, each.role] : each)),
     [
@@ -3540,7 +3544,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
     { trigger_kind: "schedule", source: SERVER_AUTOMATION_SOURCE.AGENT },
   ]);
   const listed = await call(AGENT_TOOL.LIST_AUTOMATIONS, {});
-  assert.ok(Array.isArray(listed.automations));
+  assert.ok(isWireArray(listed.automations));
   assert.deepEqual(
     listed.automations.map((each) =>
       isRecord(each) && isWireString(each.prompt)
@@ -3646,7 +3650,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
     rejected(AUTOMATION_TOOL_REFUSAL.NO_AGENT),
   );
   const afterRefusals = await call(AGENT_TOOL.LIST_AUTOMATIONS, {});
-  assert.equal(Array.isArray(afterRefusals.automations) && afterRefusals.automations.length, 1);
+  assert.equal(isWireArray(afterRefusals.automations) && afterRefusals.automations.length, 1);
 
   assert.deepEqual(
     await make({ disabledServers: ["neon", "not-a-server"] }, "unknown-server"),
@@ -3699,7 +3703,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
   const landingOn = async (agentId: string) => {
     const answer = await call(AGENT_TOOL.LIST_AUTOMATIONS, { agentId });
 
-    return Array.isArray(answer.automations)
+    return isWireArray(answer.automations)
       ? answer.automations.map((each) => (isRecord(each) ? each.id : undefined))
       : answer;
   };
@@ -3790,7 +3794,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
 
 function recalledWords(answer: WireRecord): readonly unknown[] {
   assert.equal(answer.status, ACTION_RESULT_STATUS.ACCEPTED);
-  assert.ok(Array.isArray(answer.memories));
+  assert.ok(isWireArray(answer.memories));
 
   return answer.memories.map((memory) => (isRecord(memory) ? memory.text : memory));
 }
@@ -3898,7 +3902,7 @@ test("list_memories answers only the memories of the agent's own workspace kept 
   });
 
   assert.equal(listed.status, ACTION_RESULT_STATUS.ACCEPTED);
-  assert.ok(Array.isArray(listed.memories));
+  assert.ok(isWireArray(listed.memories));
   assert.deepEqual(
     listed.memories.map((each) => (isRecord(each) ? [each.text, each.task] : each)),
     [["Deploys go out from main.", { id: plans.invitations, name: "Teammate invitations" }]],
@@ -3954,7 +3958,7 @@ async function openTokenTask(userId: string, workspaceId: string, repository: st
 
 function listedIds(answer: WireRecord, key: string): readonly unknown[] {
   const listed = answer[key];
-  assert.ok(Array.isArray(listed), JSON.stringify(answer));
+  assert.ok(isWireArray(listed), JSON.stringify(answer));
 
   return listed.map((each) => (isRecord(each) ? each.id : assert.fail(JSON.stringify(each))));
 }
@@ -4143,7 +4147,7 @@ test("read_agent returns a Manager's resolved standing instructions only when in
 
   const listed = await call(AGENT_TOOL.LIST_AGENTS, {});
   expect(listed.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
-  const listedAgents = Array.isArray(listed.agents) ? listed.agents : [];
+  const listedAgents = isWireArray(listed.agents) ? listed.agents : [];
 
   const listedCustom = listedAgents.find(
     (entry) => isRecord(entry) && entry.id === customManager.id,

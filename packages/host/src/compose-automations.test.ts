@@ -30,7 +30,7 @@ import { entityPool } from "@repo/sync";
 import type { WireValue } from "@repo/wire";
 import { TURN_STATUS } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
-import { Effect, Fiber } from "effect";
+import { Array as Arr, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { AppAutomationReads } from "./app-state.js";
 import { type AutomationsClient, composeAutomations } from "./compose-automations.js";
@@ -354,7 +354,7 @@ it.effect(
       assert.deepEqual(created, replies.create);
       assert.deepEqual(changed, replies.change);
       assert.deepEqual(
-        asked.filter((each) => Array.isArray(each) && each[0] === "replace"),
+        asked.filter((each) => Arr.isArray(each) && each[0] === "replace"),
         [
           [
             "replace",
@@ -436,7 +436,7 @@ it.effect(
       const drawn = (each: typeof paging) => held(each)?.map((run) => run.firedAt);
 
       const runsAsked = (each: typeof paging) =>
-        each.asked.filter((asked) => Array.isArray(asked) && asked[0] === "runs");
+        each.asked.filter((asked) => Arr.isArray(asked) && asked[0] === "runs");
 
       paging.live.runsLive = polledLive<"runs">(["runs"]);
       paging.live.runsLive.set({ runs: firedDown(59, 10).map((run) => run.row) });
@@ -620,7 +620,7 @@ it.effect(
           ?.[WORKSPACE_ID]?.rows?.map((run) => run.firedAt);
 
       const pagesAsked = (each: typeof paging) =>
-        each.asked.filter((asked) => Array.isArray(asked) && asked[0] === "workspaceRuns");
+        each.asked.filter((asked) => Arr.isArray(asked) && asked[0] === "workspaceRuns");
 
       const answering = (each: typeof paging, newest: number, oldest: number) =>
         each.live.workspaceRuns.set({
@@ -756,7 +756,7 @@ it.effect(
           ?.[WORKSPACE_ID]?.rows?.map((run) => run.firedAt);
 
       const pagesAsked = () =>
-        subjected.asked.filter((asked) => Array.isArray(asked) && asked[0] === "workspaceRuns");
+        subjected.asked.filter((asked) => Arr.isArray(asked) && asked[0] === "workspaceRuns");
 
       listing(ROW, sharedRow);
       answering(119, 20);

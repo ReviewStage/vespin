@@ -1,4 +1,4 @@
-import { isRecord, isWireString, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, isWireString, type WireValue } from "@repo/wire";
 
 const REDACTED = {
   SECRET: "[redacted-secret]",
@@ -94,7 +94,7 @@ export function sanitizer(options: SanitizeOptions): Sanitizer {
       );
     }
 
-    return Array.isArray(value) ? value.map(walk) : value;
+    return isWireArray(value) ? value.map(walk) : value;
   };
 
   return walk;

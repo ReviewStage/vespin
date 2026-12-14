@@ -212,7 +212,7 @@ import {
   type WorkspaceMembersAnswer,
 } from "@repo/features/workspace-wire";
 import { EXPERIMENT } from "@repo/settings";
-import { Schema } from "effect";
+import { Array as Arr, Schema } from "effect";
 import { ACT_KIND } from "./acts.js";
 import {
   type AppHeldById,
@@ -5324,7 +5324,7 @@ function standsOn(agent: AgentSummary, change: AgentChange): boolean {
 
     if (value === undefined) return true;
 
-    return Array.isArray(value) && Array.isArray(held)
+    return Arr.isArray(value) && Arr.isArray(held)
       ? value.length === held.length && value.every((each, at) => each === held[at])
       : held === value;
   });

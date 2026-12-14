@@ -22,6 +22,7 @@ import { memorySandbox } from "@repo/sandbox/testing";
 import { unparsedWire, type WireBoundaryInput } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import {
+  Array as Arr,
   Clock,
   type Context,
   Duration,
@@ -1020,7 +1021,7 @@ export const transcriptRow = (
 export const text = (words: string) => ({ type: "text", text: words });
 
 export function receiptOf(handed: SessionMessage["message"] | undefined): MessageReceivedPart[] {
-  assert.ok(Array.isArray(handed), "the message carried parts");
+  assert.ok(Arr.isArray(handed), "the message carried parts");
 
   return handed.flatMap((part): MessageReceivedPart[] => {
     if (part.type === "text") return [{ type: "text", text: part.text }];
@@ -1035,7 +1036,7 @@ export function receiptOf(handed: SessionMessage["message"] | undefined): Messag
 export function openedParts(agentSessions: ReturnType<typeof fakeAgentSessions>) {
   const message = agentSessions.opened.at(-1)?.message.message;
 
-  if (message === undefined || Array.isArray(message)) {
+  if (message === undefined || Arr.isArray(message)) {
     return assert.fail("the session opened on words alone");
   }
 

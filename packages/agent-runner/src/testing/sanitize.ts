@@ -1,4 +1,4 @@
-import { isRecord, isWireString, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, isWireString, type WireRecord, type WireValue } from "@repo/wire";
 
 export const SECRET_KIND = {
   ACCESS_TOKEN: "access-token",
@@ -102,7 +102,7 @@ export class Sanitizer {
   value(value: WireValue): WireValue {
     if (isWireString(value)) return this.text(value);
 
-    if (Array.isArray(value)) return value.map((one) => this.value(one));
+    if (isWireArray(value)) return value.map((one) => this.value(one));
 
     if (!isRecord(value)) return value;
     const out: { [key: string]: WireValue } = {};

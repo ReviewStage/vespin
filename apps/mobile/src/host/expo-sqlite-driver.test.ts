@@ -16,7 +16,7 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { LocalDatabaseDriver, openLocalDatabase } from "@repo/host/local-database";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
-import { Effect, Layer, Predicate } from "effect";
+import { Array as Arr, Effect, Layer, Predicate } from "effect";
 import type { SQLiteBindParams, SQLiteBindValue } from "expo-sqlite";
 import { expect } from "vitest";
 import { expoFileSystem } from "./expo-file-system.js";
@@ -26,7 +26,7 @@ import { nodeOpenDatabase, nodeValues } from "./node-sqlite-stand-in.js";
 const ACCOUNT = "account-1";
 
 function listed(params: SQLiteBindParams): readonly SQLiteBindValue[] {
-  const values = Array.isArray(params) ? params : Object.values(params);
+  const values = Arr.isArray(params) ? params : Object.values(params);
 
   return values.map((value) => (Predicate.isBoolean(value) ? Number(value) : value));
 }

@@ -1,4 +1,4 @@
-import { Equal } from "effect";
+import { Array as Arr, Equal } from "effect";
 import { isPlainRecord, type WireBoundaryInput } from "./json.js";
 
 type Held = WireBoundaryInput;
@@ -61,10 +61,14 @@ function keptList(held: readonly Held[], next: readonly Held[]): readonly Held[]
   return values.every((value, at) => value === next[at]) ? next : values;
 }
 
+function isHeldList(value: Held): value is readonly Held[] {
+  return Arr.isArray(value);
+}
+
 function kept(held: Held, next: Held): Held {
   if (held === next) return held;
 
-  if (Array.isArray(next)) return Array.isArray(held) ? keptList(held, next) : next;
+  if (isHeldList(next)) return isHeldList(held) ? keptList(held, next) : next;
 
   if (isPlainRecord(next)) return isPlainRecord(held) ? keptRecord(held, next) : next;
 

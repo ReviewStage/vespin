@@ -1,4 +1,4 @@
-import { WireValueSchema } from "@repo/wire";
+import { isWireArray, WireValueSchema } from "@repo/wire";
 import {
   Cause,
   Data,
@@ -80,7 +80,7 @@ const isImageMediaType = (value: Json | undefined): boolean =>
   Predicate.isString(value) && value.startsWith("image/");
 
 const isJsonObject = (value: Json | undefined): value is JsonObject =>
-  Predicate.isObject(value) && !Array.isArray(value);
+  Predicate.isObject(value) && !isWireArray(value);
 
 function inlineBytesOf(block: JsonObject): InlineBytes | undefined {
   const { source } = block;
@@ -156,7 +156,7 @@ const redacted = Effect.fnUntraced(function* (
 ): Effect.fn.Return<Json> {
   if (Predicate.isString(value)) return walk.words(value);
 
-  if (Array.isArray(value)) {
+  if (isWireArray(value)) {
     const each: Json[] = [];
 
     for (const item of value) each.push(yield* redacted(item, walk));

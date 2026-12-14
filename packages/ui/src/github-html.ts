@@ -1,5 +1,6 @@
 import { SUGGESTED_CHANGE_LANGUAGE } from "@repo/features/code-fence";
 import { githubImageOf } from "@repo/features/github-image";
+import { Array as Arr } from "effect";
 
 type PropertyValue = string | number | boolean | readonly (string | number)[] | null | undefined;
 
@@ -20,7 +21,7 @@ const HIGHLIGHT_LANGUAGE = /^highlight-(?:source|text)-(.+)$/u;
 function classesOf(node: HtmlNode): readonly string[] {
   const named = node.properties?.className;
 
-  return Array.isArray(named) ? named.map(String) : [];
+  return Arr.isArray(named) ? named.map(String) : [];
 }
 
 export function textOf(node: HtmlNode): string {
@@ -62,7 +63,7 @@ function sourceFor(sources: readonly HtmlNode[], theme: string): string | undefi
   );
 
   const set = source?.properties?.srcSet;
-  const first = Array.isArray(set) ? set[0] : set;
+  const first = Arr.isArray(set) ? set[0] : set;
 
   const address =
     String(first ?? "")

@@ -46,7 +46,7 @@ import {
 } from "@repo/settings";
 import { chosenInboxView, type InboxView, shownInboxViews } from "@repo/settings/inbox-view";
 import { type AppSettingsView, appSettingsView } from "@repo/settings/wire";
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import type { ReadonlyRecord } from "effect/Record";
 import {
   type AppHistories,
@@ -462,7 +462,7 @@ function heldById<T>(held: readonly T[]): ReadonlyMap<string, T> {
 }
 
 function isPlainArray<T>(value: T): value is T & readonly unknown[] {
-  return Array.isArray(value) && value.length === Object.keys(value).length;
+  return Arr.isArray(value) && value.length === Object.keys(value).length;
 }
 
 function isObject<T>(value: T): value is T & object {
