@@ -1,7 +1,6 @@
 import {
   Avatar,
   Badge,
-  BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
   CHOICE_DENSITY,
@@ -19,7 +18,6 @@ import {
   ExternalIcon,
   GAP,
   GlyphSlot,
-  Inline,
   MARK_PROVIDER,
   OPTION_MEDIA_KIND,
   OptionMedia,
@@ -399,18 +397,19 @@ function ChoiceLists(): React.JSX.Element {
               onChange={() => undefined}
             />
             <Checkbox checked={false} readOnly onChange={() => undefined}>
+              Select all
+            </Checkbox>
+            <Checkbox checked={false} readOnly onChange={() => undefined}>
               Open the repository's settings, then add the secret.
             </Checkbox>
-            <Inline>
-              <Button variant={BUTTON_VARIANT.OUTLINE} size={BUTTON_SIZE.COMPACT} readOnly>
-                Mark done
-              </Button>
-              <Button variant={BUTTON_VARIANT.QUIET} size={BUTTON_SIZE.COMPACT} readOnly>
-                Couldn't do it
-              </Button>
-            </Inline>
+            <Checkbox checked={false} readOnly onChange={() => undefined}>
+              Rerun the failed check.
+            </Checkbox>
           </Stack>
         </SteppedBack>
+      </CatalogSection>
+      <CatalogSection id="choice-list-select-all" title="Select all, some ticked">
+        <SelectAllSteps />
       </CatalogSection>
       <CatalogSection id="choice-list-narrow" title="Narrow column, long words">
         <div className="catalog-narrow">
@@ -418,6 +417,43 @@ function ChoiceLists(): React.JSX.Element {
         </div>
       </CatalogSection>
     </>
+  );
+}
+
+const SETUP_STEPS = [
+  "Add the TXT record at your DNS host.",
+  "Add the CNAME record for mail.",
+  "Press Verify in the provider's dashboard.",
+] as const;
+
+function SelectAllSteps(): React.JSX.Element {
+  const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set([1]));
+  const all = ticked.size === SETUP_STEPS.length;
+
+  const flip = (at: number) =>
+    setTicked((now) => {
+      const next = new Set(now);
+
+      if (!next.delete(at)) next.add(at);
+
+      return next;
+    });
+
+  return (
+    <Stack gap={GAP.CONTROL}>
+      <Checkbox
+        checked={all}
+        mixed={ticked.size > 0 && !all}
+        onChange={() => setTicked(all ? new Set() : new Set(SETUP_STEPS.keys()))}
+      >
+        Select all
+      </Checkbox>
+      {SETUP_STEPS.map((step, at) => (
+        <Checkbox key={step} checked={ticked.has(at)} onChange={() => flip(at)}>
+          {step}
+        </Checkbox>
+      ))}
+    </Stack>
   );
 }
 

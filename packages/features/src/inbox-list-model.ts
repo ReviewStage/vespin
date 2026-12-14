@@ -9,7 +9,7 @@ import {
   markedPictures,
   markersAsNames,
 } from "./file-marker.js";
-import { fillInWords, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
+import { fillInWords, INBOX_BOX_WORDS, WRITE_AN_ANSWER } from "./inbox-ask-words.js";
 import {
   INBOX_PICTURE_IN_WORDS,
   inboxAttachmentOf,
@@ -257,11 +257,11 @@ function askLine(ask: InboxKnownAsk, ticked: readonly number[]): string {
     case INBOX_ASK.DO: {
       const steps = ask.steps.map((step) => plainWords(step));
 
-      if (steps.length === 0) return "Mark done";
+      if (steps.length === 0) return "Tick it when it's done";
       const done = new Set(ticked.filter((at) => at < steps.length));
       const next = steps.find((_, at) => !done.has(at));
 
-      if (next === undefined) return "Every step ticked · Mark done";
+      if (next === undefined) return `Every step ticked${PREVIEW_PART}${INBOX_BOX_WORDS.SEND}`;
       const left = steps.length - done.size;
 
       return `${countWords(left, TERM.STEP)} left${PREVIEW_PART}${next}`;

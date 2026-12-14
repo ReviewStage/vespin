@@ -23,9 +23,9 @@ Pick an option, or press its number, then click **Send**. Some decisions let you
 
 ### To-do
 
-Do the steps, click **Mark done**, then click **Send**. If you couldn't do them, click **Couldn't do it**, add a note saying why, and click **Send**.
+Do the steps, tick each one you did, then click **Send**. **Select all** ticks every step at once. If you couldn't do them, click **Send** with nothing ticked, and add a note saying why.
 
-![A to-do with three steps to verify a mail domain, and Mark done and Couldn't do it buttons](apps/web/public/guides/how-the-vespin-inbox-works/todo.png)
+![A to-do with Select all above three steps to verify a mail domain](apps/web/public/guides/how-the-vespin-inbox-works/todo.png)
 
 ### Answer
 

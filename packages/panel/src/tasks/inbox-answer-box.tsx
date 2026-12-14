@@ -8,6 +8,7 @@ import {
   awaitsNod,
   holderRepository,
   type InboxAnyHolder,
+  readersItem,
 } from "@repo/features/inbox-list-model";
 import { INBOX_BOUNDS, type InboxItem, type InboxMessage } from "@repo/features/inbox-wire";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
@@ -50,11 +51,12 @@ function sendFacts(
   draft: InboxDraft,
   thread: readonly InboxMessage[],
   nodAwaited: boolean,
+  readers: boolean,
 ): SendFacts {
   const nod = nodAwaited && emptyBox(draft);
-  const sendable = nod || inboxThreadSend(thread, draft) !== undefined;
+  const sendable = nod || inboxThreadSend(thread, draft, readers, true) !== undefined;
 
-  return { nod, sendable, missing: nod ? undefined : inboxMissing(thread, draft) };
+  return { nod, sendable, missing: nod ? undefined : inboxMissing(thread, draft, readers, true) };
 }
 
 function sameSendFacts(one: SendFacts, other: SendFacts): boolean {
@@ -117,7 +119,13 @@ function AnswerCard({
 
   const { nod, sendable, missing } = useWordsOf(
     typed,
-    (note) => sendFacts({ ...beside, note }, thread, awaitsNod(row) && !nodded),
+    (note) =>
+      sendFacts(
+        { ...beside, note },
+        thread,
+        awaitsNod(row) && !nodded,
+        readersItem(item, readerId),
+      ),
     sameSendFacts,
   );
 

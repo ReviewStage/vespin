@@ -65,8 +65,10 @@ function formFilledIn(form: Pick<InboxForm, "fields">, draft: InboxDraft): boole
 export function inboxMissing(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
+  wordsAnswer = false,
+  ticksAnswer = false,
 ): InboxMissing | undefined {
-  if (inboxThreadSend(thread, draft) !== undefined) return undefined;
+  if (inboxThreadSend(thread, draft, wordsAnswer, ticksAnswer) !== undefined) return undefined;
 
   if (draft.note.trim() !== "" || draft.attachments.length > 0) return undefined;
   const asking = openAskOf(thread);
@@ -173,6 +175,40 @@ export function withStep(
     : { ...draft, steps };
 }
 
+export const ALL_STEPS = {
+  NONE: "none",
+  SOME: "some",
+  ALL: "all",
+} as const;
+
+export type AllSteps = (typeof ALL_STEPS)[keyof typeof ALL_STEPS];
+
+export function allStepsTicked(
+  ask: Pick<InboxDoAsk, "steps">,
+  draft: Pick<InboxDraft, "steps" | "press">,
+): AllSteps {
+  const ticked = new Set(shownTicks(ask, draft));
+  const count = everyStep(ask).filter((at) => ticked.has(at)).length;
+
+  if (count === 0) return ALL_STEPS.NONE;
+
+  return count === shownSteps(ask) ? ALL_STEPS.ALL : ALL_STEPS.SOME;
+}
+
+export function withAllSteps(ask: Pick<InboxDoAsk, "steps">, draft: InboxDraft): InboxDraft {
+  const steps = allStepsTicked(ask, draft) === ALL_STEPS.ALL ? [] : everyStep(ask);
+
+  return { ...draft, steps, press: undefined };
+}
+
+export function withTick(
+  ask: Pick<InboxDoAsk, "steps">,
+  draft: InboxDraft,
+  at: number,
+): InboxDraft {
+  return { ...withStep(ask, draft, at), press: undefined };
+}
+
 export function withDoPress(
   ask: Pick<InboxDoAsk, "steps">,
   draft: InboxDraft,
@@ -235,6 +271,7 @@ function attachedAnswers(
   asking: InboxAsking,
   draft: InboxDraft,
   wordsAnswer: boolean,
+  ticksAnswer: boolean,
 ): InboxAnswers | undefined {
   const picked = pickedAnswers(asking, draft);
 
@@ -245,6 +282,10 @@ function attachedAnswers(
     asking.ask.type === INBOX_ASK.SETUP
   ) {
     return picked;
+  }
+
+  if (ticksAnswer && asking.ask.type === INBOX_ASK.DO) {
+    return { ask: asking.message.id, reply: INBOX_REPLY.NOT_DONE, steps: [] };
   }
 
   return draft.note.trim() === "" && draft.attachments.length === 0
@@ -266,7 +307,7 @@ export function answeredDraft(ask: InboxAsk, answers: InboxAnswers): InboxDraft 
 }
 
 export function editedAnswers(asking: InboxAsking, draft: InboxDraft): InboxAnswers | undefined {
-  const answers = attachedAnswers(asking, draft, true);
+  const answers = attachedAnswers(asking, draft, true, true);
 
   if (answers === undefined || !knownAsk(asking.ask)) return undefined;
 
@@ -296,13 +337,16 @@ export function inboxThreadSend(
   thread: readonly InboxMessage[],
   draft: InboxDraft,
   wordsAnswer = false,
+  ticksAnswer = false,
 ): InboxThreadSend | undefined {
   const text = draft.note.trim();
 
   if (text.length > INBOX_BOUNDS.MAX_MESSAGE_CHARS) return undefined;
   const { attachments } = draft;
   const asking = openAskOf(thread);
-  const answers = asking === undefined ? undefined : attachedAnswers(asking, draft, wordsAnswer);
+
+  const answers =
+    asking === undefined ? undefined : attachedAnswers(asking, draft, wordsAnswer, ticksAnswer);
 
   if (asking === undefined || answers === undefined || !knownAsk(asking.ask)) {
     return text === "" && attachments.length === 0 ? undefined : { text, attachments };
