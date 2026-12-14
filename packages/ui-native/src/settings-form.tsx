@@ -44,6 +44,7 @@ import {
 } from "@repo/features/automation-list-model";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
+import { Array as Arr } from "effect";
 import type { ReactElement, ReactNode } from "react";
 import { useAccessibilitySize, useScaledSize } from "./accessibility.js";
 import { addressWords } from "./address-words-model.js";
@@ -52,6 +53,7 @@ import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent, GlyphImage, LookIcon } from "./glyph-label.js";
+import { BUZZ, buzz } from "./haptics.js";
 import type { IntegrationMarkAsset } from "./integration-marks.js";
 import { keepsPlace } from "./interactions.js";
 import {
@@ -791,7 +793,10 @@ export function PickRows({ options, picked, onPick }: PickRowsProps) {
       {options.map((option) => (
         <SwiftUIButton
           key={option.id}
-          onPress={() => onPick(option.id)}
+          onPress={() => {
+            if (Arr.isArray(picked) || option.id !== picked) buzz(BUZZ.SELECTION);
+            onPick(option.id);
+          }}
           modifiers={[
             accessibilityLabel(option.label),
             ...(option.hint === undefined ? [] : [accessibilityValue(option.hint)]),
@@ -851,7 +856,10 @@ export function WorkspacePickRows({ options, picked, onPick }: WorkspacePickRows
       {options.map(({ workspace, line, disabled: off }) => (
         <SwiftUIButton
           key={workspace.id}
-          onPress={() => onPick(workspace.id)}
+          onPress={() => {
+            if (workspace.id !== picked) buzz(BUZZ.SELECTION);
+            onPick(workspace.id);
+          }}
           modifiers={[
             accessibilityLabel(workspace.name),
             ...(line === undefined ? [] : [accessibilityValue(line)]),
@@ -911,7 +919,10 @@ export function PersonPickRows({ options, onPick }: PersonPickRowsProps) {
       {options.map(({ id, name, picture, line, disabled: off }) => (
         <SwiftUIButton
           key={id}
-          onPress={() => onPick(id)}
+          onPress={() => {
+            buzz(BUZZ.SELECTION);
+            onPick(id);
+          }}
           modifiers={[
             accessibilityLabel(name),
             ...(line === undefined ? [] : [accessibilityValue(line)]),

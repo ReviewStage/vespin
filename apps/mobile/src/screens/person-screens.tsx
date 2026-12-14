@@ -124,7 +124,7 @@ function headLine(
 
 function copy(words: string): void {
   setStringAsync(words)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error(COPY_FAILED, cause);
       buzz(BUZZ.ERROR);

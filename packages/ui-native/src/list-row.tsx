@@ -67,6 +67,7 @@ import { RowAsking, type RowQuestion } from "./asks.js";
 import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { LookIcon, menuActContent } from "./glyph-label.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { INBOX_LINE_LOOK, PULL_REQUEST_LOOK } from "./inbox-line-model.js";
 import {
   cellFocusRingOff,
@@ -1338,7 +1339,10 @@ export function RowDisclosure({
   return (
     <DisclosureGroup
       isExpanded={open}
-      onIsExpandedChange={onOpenChange}
+      onIsExpandedChange={(next) => {
+        if (next !== open) buzz(BUZZ.SELECTION);
+        onOpenChange(next);
+      }}
       modifiers={[
         ...(system
           ? rowPlacement(colors, inset, { system, sidebarVertical })
@@ -1376,7 +1380,10 @@ export function FoldChevron({
 
   return (
     <Button
-      onPress={fold.onToggle}
+      onPress={() => {
+        buzz(BUZZ.SELECTION);
+        fold.onToggle();
+      }}
       modifiers={[
         buttonStyle("borderless"),
         accessibilityLabel(fold.open ? words.hide : words.show),

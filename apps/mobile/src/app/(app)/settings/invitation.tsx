@@ -113,7 +113,7 @@ function InvitationPage({
               symbol={GLYPH.LINK}
               onPress={() =>
                 void setStringAsync(invitation.acceptUrl)
-                  .then(() => buzz(BUZZ.SUCCESS))
+                  .then(() => buzz(BUZZ.LIGHT))
                   .catch((cause: unknown) =>
                     console.error("The invite link was not copied.", cause),
                   )

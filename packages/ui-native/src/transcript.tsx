@@ -73,6 +73,7 @@ import { FileChip } from "./file-chip.js";
 import { GitHubLineCard } from "./github-line-card.js";
 import { useDockKeyboard, useDockRoom, useDockRoomKnown } from "./glass-bar.js";
 import { GLYPH, type Glyph, glyphSymbol } from "./glyph.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { type HeldCall, HeldCallBody } from "./held-call.js";
 import {
   CardMenu,
@@ -2858,6 +2859,7 @@ function useRowDrawing(
 
       const press: RowPress = (...pressed) => {
         if (field === "onToggle") {
+          buzz(BUZZ.SELECTION);
           // SAFETY: a row's toggle is pressed with the row it opens or closes (`RowDrawing["onToggle"]`).
           letGo(pressed[0] as TranscriptItem);
         }

@@ -444,7 +444,7 @@ function toggled<Value>(list: readonly Value[], value: Value, on: boolean): read
 
 function copyForSender(words: string): void {
   setStringAsync(words)
-    .then(() => buzz(BUZZ.SUCCESS))
+    .then(() => buzz(BUZZ.LIGHT))
     .catch((cause: unknown) => {
       console.error("Failed to copy to the clipboard.", cause);
       buzz(BUZZ.ERROR);

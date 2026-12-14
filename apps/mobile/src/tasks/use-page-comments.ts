@@ -184,7 +184,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
 
       if (pictures.refusal !== undefined) {
         setNote(pictures.refusal);
-        buzz(BUZZ.WARNING);
+        buzz(BUZZ.ERROR);
 
         return undefined;
       }
@@ -248,7 +248,7 @@ export function usePageCommentStart(taskId: string, spot: PageSpot, field: Href)
               earlyPageRefusals.set(start.threadId, field);
             } else if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: why });
           },
-          went: BUZZ.SUCCESS,
+          went: BUZZ.LIGHT,
         },
       ).finally(() => {
         inFlight.current = false;

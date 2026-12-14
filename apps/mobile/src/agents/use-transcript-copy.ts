@@ -66,7 +66,7 @@ export function useTranscriptCopy(
     copy: (way) =>
       press(way, async (words) => {
         await setStringAsync(words);
-        buzz(BUZZ.SUCCESS);
+        buzz(BUZZ.LIGHT);
       }),
     share: (way) => press(way, shareWords),
     note,

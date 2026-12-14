@@ -30,6 +30,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
 import { GLYPH, glyphImage } from "./glyph.js";
+import { BUZZ, buzz } from "./haptics.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
 import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
@@ -68,7 +69,10 @@ export function NewItemsPill({
 
   return (
     <SwiftUIButton
-      onPress={onShow}
+      onPress={() => {
+        buzz(BUZZ.LIGHT);
+        onShow();
+      }}
       modifiers={[
         buttonStyle(BUTTON_LOOK.PROMINENT),
         controlSize(BUTTON_SIZE.SMALL),

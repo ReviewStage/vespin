@@ -209,7 +209,7 @@ export function useAgentActions(agentId: string, address: string | undefined): A
 
       if (address === undefined) return;
       setStringAsync(address)
-        .then(() => buzz(BUZZ.SUCCESS))
+        .then(() => buzz(BUZZ.LIGHT))
         .catch((cause: unknown) => {
           console.error(ACT_FAILED.COPY, cause);
           setNote(ACT_FAILED.COPY);

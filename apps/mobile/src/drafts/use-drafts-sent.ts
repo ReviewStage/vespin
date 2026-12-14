@@ -275,7 +275,7 @@ export function useDraftsSentActions(
         if (workspaceId !== undefined) composerDraftSync.clearAgentDraftOnSend(workspaceId, place);
       }
 
-      buzz(BUZZ.SUCCESS);
+      buzz(BUZZ.WARNING);
     },
     [workspaceId],
   );
@@ -301,7 +301,7 @@ export function useDraftsSentActions(
   );
 
   const copyText = useCallback((text: string) => {
-    void setStringAsync(text).then(() => buzz(BUZZ.SUCCESS));
+    void setStringAsync(text).then(() => buzz(BUZZ.LIGHT));
   }, []);
 
   return { openAgent, openDraft, deleteDraft, openSent, copyText };

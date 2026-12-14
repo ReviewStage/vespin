@@ -847,7 +847,7 @@ export function useThreadAnswer(
         refused: (answer) => ("failure" in answer ? refusedWords(answer.failure) : undefined),
         unanswered: refusedWords(AGENT_CALL_FAILURE.UNANSWERED),
         inPlace: (words) => undelivered(line, words, heard),
-        went: BUZZ.SUCCESS,
+        went: sent.answers === undefined ? BUZZ.LIGHT : BUZZ.SUCCESS,
         done: () => {
           dropUndelivered(key);
           hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
@@ -861,7 +861,7 @@ export function useThreadAnswer(
 
     if (unreadable !== undefined) {
       hold(itemId, (was) => ({ ...was, note: unreadableWords(unreadable) }));
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return false;
     }
@@ -874,7 +874,7 @@ export function useThreadAnswer(
         ...was,
         note: missing === undefined ? undefined : missingWords(missing),
       }));
-      buzz(BUZZ.WARNING);
+      buzz(BUZZ.ERROR);
 
       return false;
     }

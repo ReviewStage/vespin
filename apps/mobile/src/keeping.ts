@@ -4,6 +4,7 @@ import { PRODUCT_NAME } from "@repo/features/product-name";
 import { ACT_KIND } from "@repo/host/acts";
 import {
   BUZZ,
+  type Buzz,
   buzz,
   heldPicture,
   KEEP_ACT,
@@ -298,10 +299,10 @@ export function useKeeping(): Keeping {
   const acts = useHostActs();
 
   return useMemo(() => {
-    const run = (work: () => Promise<void>, failed: string, buzzes: boolean): void => {
+    const run = (work: () => Promise<void>, failed: string, went: Buzz | undefined): void => {
       work()
         .then(() => {
-          if (buzzes) buzz(BUZZ.SUCCESS);
+          if (went !== undefined) buzz(went);
         })
         .catch((cause: unknown) => {
           console.error(failed, cause);
@@ -311,14 +312,14 @@ export function useKeeping(): Keeping {
           notices.say({
             kind: NOTICE_KIND.REFUSED,
             words: refused ? PHOTOS_REFUSED : failed,
-            retry: refused ? undefined : () => run(work, failed, buzzes),
+            retry: refused ? undefined : () => run(work, failed, went),
           });
         });
     };
 
     return {
-      open: (kept) => run(() => loaderKept(kept).then(opened), OPEN_FAILED, false),
-      view: (pictures, index) => run(() => viewed(pictures, index), OPEN_FAILED, false),
+      open: (kept) => run(() => loaderKept(kept).then(opened), OPEN_FAILED, undefined),
+      view: (pictures, index) => run(() => viewed(pictures, index), OPEN_FAILED, undefined),
       keep: (kept, act) =>
         run(
           () =>
@@ -326,18 +327,26 @@ export function useKeeping(): Keeping {
               .then((held) => currentKept(acts, held))
               .then(KEEP_WORK[act]),
           KEEP_FAILED[act],
-          act !== KEEP_ACT.SHARE,
+          act === KEEP_ACT.COPY
+            ? BUZZ.LIGHT
+            : act === KEEP_ACT.SAVE_TO_PHOTOS
+              ? BUZZ.SUCCESS
+              : undefined,
         ),
       copyWords: (words) =>
-        run(() => setStringAsync(words).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], true),
+        run(
+          () => setStringAsync(words).then(() => undefined),
+          KEEP_FAILED[KEEP_ACT.COPY],
+          BUZZ.LIGHT,
+        ),
       shareWords: (words) =>
         run(
           () => Share.share({ message: words }).then(() => undefined),
           KEEP_FAILED[KEEP_ACT.SHARE],
-          false,
+          undefined,
         ),
       copyRich: (copy) =>
-        run(() => copiedRich(copy).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], true),
+        run(() => copiedRich(copy).then(() => undefined), KEEP_FAILED[KEEP_ACT.COPY], BUZZ.LIGHT),
     };
   }, [acts, notices]);
 }
