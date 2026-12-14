@@ -11,8 +11,8 @@ import {
   accessibilityLabel,
   buttonStyle,
   controlSize,
-  font,
   foregroundStyle,
+  imageScale,
   lineLimit,
   type ModifierConfig,
   monospacedDigit,
@@ -27,13 +27,14 @@ import {
   newAboveCounted,
 } from "@repo/features/new-above-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useScaledSize } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE } from "./button.js";
+import { font } from "./font.js";
 import { GLYPH, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
+import { useRollingCount } from "./rolling-count.js";
 import { Text } from "./text.js";
 import { useColors } from "./tokens/colors.js";
-import { GLYPH_GAP, MARK_SIZE, SPACE } from "./tokens/space.js";
+import { GLYPH_GAP, SPACE } from "./tokens/space.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 
 const NO_KEYS: readonly string[] = [];
@@ -63,7 +64,7 @@ export function NewItemsPill({
   readonly onShow: () => void;
 }) {
   const colors = useColors();
-  const glyph = useScaledSize(MARK_SIZE.GLYPH);
+  const rolling = useRollingCount(count);
 
   if (count === 0) return null;
 
@@ -74,26 +75,31 @@ export function NewItemsPill({
         onShow();
       }}
       modifiers={[
-        buttonStyle(BUTTON_LOOK.PROMINENT),
+        buttonStyle(BUTTON_LOOK.GLASS_PROMINENT),
         controlSize(BUTTON_SIZE.SMALL),
-        SwiftModifiers.buttonBorderShape("roundedRectangle"),
+        SwiftModifiers.buttonBorderShape("capsule"),
         tint(colors.ATTENTION_FILL),
+        foregroundStyle(colors.ON_ACCENT),
         ...(toward === NEW_ITEMS_TOWARD.DOWN ? [accessibilityLabel(jumpLabel(count))] : []),
       ]}
     >
-      <HStack spacing={GLYPH_GAP.REGULAR}>
+      <HStack spacing={GLYPH_GAP.COMPACT}>
         <Image
           {...glyphImage(toward === NEW_ITEMS_TOWARD.UP ? GLYPH.NEW_ABOVE : GLYPH.JUMP_DOWN)}
-          size={glyph}
           color={colors.ON_ACCENT}
-          modifiers={[accessibilityHidden()]}
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
+            imageScale("small"),
+            accessibilityHidden(),
+          ]}
         />
         <Text
           modifiers={[
-            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "medium" }),
+            font({ textStyle: TYPE_ROLE.ROW_LINE, weight: "semibold" }),
             foregroundStyle(colors.ON_ACCENT),
             monospacedDigit(),
             lineLimit(1),
+            ...rolling,
           ]}
         >
           {newWords(count)}
@@ -105,7 +111,7 @@ export function NewItemsPill({
 
 export function NewAbovePill({ count, onShow }: Pick<ListNewAbove, "count" | "onShow">) {
   return (
-    <HStack modifiers={[padding({ top: SPACE.S1 })]}>
+    <HStack modifiers={[padding({ top: SPACE.S2 })]}>
       <NewItemsPill toward={NEW_ITEMS_TOWARD.UP} count={count} onShow={onShow} />
     </HStack>
   );
