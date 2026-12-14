@@ -3,8 +3,14 @@ import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
+import { computeSandbox } from "./compute-sandbox.js";
 import type { SandboxService } from "./sandbox.js";
-import { MEMORY_CALL, type MemoryCommand } from "./testing/memory-provider.js";
+import {
+  MEMORY_CALL,
+  type MemoryCommand,
+  memoryFileBytes,
+  memorySessionOf,
+} from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
 import {
   COMMAND_GONE,
@@ -914,42 +920,41 @@ it.effect(
 );
 
 it.effect(
-  "reached invalidates its cache on external stop and reports gone for a restarted session",
+  "reached re-checks on session mismatch, invalidates on external stop, and rejects stale targets",
   () =>
     Effect.gen(function* () {
       const memory = memorySandbox({ pauses: true });
-      const getById = vi.spyOn(memory.provider.instances, "getById");
+
+      const peer = computeSandbox(memory.provider, {
+        vcpus: 2,
+        files: memoryFileBytes,
+        sessionOf: memorySessionOf,
+        commands: memory.commands,
+      });
+
       const before = yield* memory.service.create(CREATE_ASK);
 
-      const record = memory.state.sandboxes.get(NAME);
-      assert.ok(record !== undefined);
-      record.status = SANDBOX_STATUS.STOPPED;
+      yield* peer.pause(before);
 
       const stoppedFailure = yield* Effect.flip(
         memory.service.run(before, { command: "true", args: [] }),
       );
 
       expect(stoppedFailure._tag).toBe("SandboxGone");
-      expect(getById).toHaveBeenCalledTimes(0);
 
-      const secondFailure = yield* Effect.flip(
-        memory.service.run(before, { command: "true", args: [] }),
-      );
+      const resumed = yield* peer.resume(NAME);
+      expect(resumed).toBeDefined();
 
-      expect(secondFailure._tag).toBe("SandboxGone");
-      expect(getById).toHaveBeenCalledTimes(1);
-
-      const resumed = yield* memory.service.resume(NAME);
-      assert.ok(resumed !== undefined);
+      if (resumed === undefined) return;
       expect(resumed.running).not.toBe(before.running);
 
-      const getCallsBeforeStale = getById.mock.calls.length;
+      const runOnNewSession = yield* memory.service.run(resumed, { command: "true", args: [] });
+      expect(runOnNewSession.exitCode).toBe(0);
 
       const staleFailure = yield* Effect.flip(
         memory.service.run(before, { command: "true", args: [] }),
       );
 
       expect(staleFailure._tag).toBe("SandboxGone");
-      expect(getById).toHaveBeenCalledTimes(getCallsBeforeStale);
     }),
 );

@@ -20,6 +20,7 @@ import {
   COMMAND_SIGNAL,
   CommandGone,
   type CommandSignal,
+  NATIVE_BACKSTOP,
   type NativeCommands,
   type NativeProcess,
 } from "./native-commands.js";
@@ -145,7 +146,7 @@ function jobOptions(ask: DetachedCommandAsk) {
 
 function directOptions(ask: DetachedCommandAsk, within: Duration.Duration): RunCommandOptions {
   const env = outerEnv(ask);
-  const timeoutMs = Duration.toMillis(within);
+  const timeoutMs = Duration.toMillis(Duration.sum(within, NATIVE_BACKSTOP));
 
   return {
     ...(runsInPlace(ask) && ask.cwd !== undefined ? { cwd: ask.cwd } : undefined),

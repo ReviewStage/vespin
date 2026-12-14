@@ -8,6 +8,7 @@ import { Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import type { TestContext } from "vitest";
 import { computeSandbox } from "./compute-sandbox.js";
+import { NATIVE_BACKSTOP } from "./native-commands.js";
 import { SHELL_TIER_COMMANDS } from "./shell-tier-commands.js";
 import { memoryFileBytes, memorySessionOf } from "./testing/memory-provider.js";
 import { memorySandbox } from "./testing/memory-sandbox.js";
@@ -176,11 +177,11 @@ it.effect(
 
       expect(ran).toEqual({ exitCode: 2, stdout: `${subdir}:${SECRET}\n`, stderr: "warn\n" });
       expect(calls).toHaveLength(1);
-      expect(calls[0]?.options).toEqual({
-        cwd: subdir,
-        env: { TOKEN: SECRET },
-        timeout: Duration.toMillis(EXIT_READ),
-      });
+      expect(calls[0]?.options?.cwd).toBe(subdir);
+      expect(calls[0]?.options?.env).toEqual({ TOKEN: SECRET });
+      expect(calls[0]?.options?.timeout).toBe(
+        Duration.toMillis(Duration.sum(EXIT_READ, NATIVE_BACKSTOP)),
+      );
       expect(calls[0]?.command.includes(SECRET)).toBe(false);
       expect(existsSync(jobs)).toBe(false);
     }),

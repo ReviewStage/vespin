@@ -467,13 +467,24 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const pausable = putAway === PUT_AWAY.PAUSE ? provider.instances.pause?.createOptions : undefined;
   const reachedCache = new Map<string, ReachedHandle>();
+  const reachedVersions = new Map<string, number>();
+
+  const versionOf = (name: string) => reachedVersions.get(name) ?? 0;
 
   const forgetReached = (name: string) => {
     reachedCache.delete(name);
+    reachedVersions.set(name, versionOf(name) + 1);
   };
 
-  const rememberReached = (name: string, instance: ProviderInstance, running: string) =>
+  const rememberReached = (
+    name: string,
+    instance: ProviderInstance,
+    running: string,
+    version: number,
+  ) =>
     Effect.map(Clock.currentTimeMillis, (now) => {
+      if (versionOf(name) !== version) return;
+
       reachedCache.delete(name);
       reachedCache.set(name, {
         instance,
@@ -521,8 +532,13 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         called(call, () => instance.getInfo()),
         (info) => {
           const status = statusOf(info);
+          const cached = reachedCache.get(name);
 
-          if (!UP_STATUSES.has(status)) forgetReached(name);
+          if (!UP_STATUSES.has(status)) {
+            forgetReached(name);
+          } else if (cached !== undefined && cached.running !== runningOf(instance, info)) {
+            reachedCache.delete(name);
+          }
 
           return { instance, info, status };
         },
@@ -557,21 +573,20 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       const cached = reachedCache.get(name);
 
       if (cached !== undefined && cached.expiresAt > now) {
-        if (!Predicate.isString(target) && target.running !== cached.running) {
-          return yield* gone(call, "the sandbox started again");
+        if (Predicate.isString(target) || target.running === cached.running) {
+          return cached.instance;
         }
-
-        return cached.instance;
       }
 
-      if (cached !== undefined) reachedCache.delete(name);
+      if (cached !== undefined && cached.expiresAt <= now) reachedCache.delete(name);
 
+      const version = versionOf(name);
       const { instance, info, status } = yield* standing(call, name);
 
       if (!UP_STATUSES.has(status)) return yield* gone(call, "the sandbox is not running");
 
       const running = runningOf(instance, info);
-      yield* rememberReached(name, instance, running);
+      yield* rememberReached(name, instance, running, version);
 
       if (!Predicate.isString(target) && target.running !== running) {
         return yield* gone(call, "the sandbox started again");
@@ -667,14 +682,16 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
               provider.instances.create({ ...createOptions(ask, sizeClass), signal }),
             ),
           ),
-          (instance) =>
-            restore(called(call, () => instance.getInfo())).pipe(
+          (instance) => {
+            const version = versionOf(instance.instanceId);
+
+            return restore(called(call, () => instance.getInfo())).pipe(
               Effect.flatMap((info) =>
                 Effect.flatMap(
                   Effect.sync(() => openedOf(instance, info)),
                   (opened) =>
                     Effect.as(
-                      rememberReached(instance.instanceId, instance, opened.running),
+                      rememberReached(instance.instanceId, instance, opened.running, version),
                       opened,
                     ),
                 ),
@@ -683,7 +700,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
                 Cause.hasFails(cause) ? Effect.void : unmade(instance.instanceId),
               ),
               Effect.catch((refused) => unmadeOrLeft(instance.instanceId, refused)),
-            ),
+            );
+          },
         ),
       );
     });
@@ -734,6 +752,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const resumedOf = (instance: ProviderInstance) =>
     Effect.gen(function* () {
       forgetReached(instance.instanceId);
+      const version = versionOf(instance.instanceId);
       yield* called(SANDBOX_CALL.RESUME, () => instance.resume?.() ?? Promise.reject());
 
       const opened = openedOf(
@@ -741,7 +760,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         yield* called(SANDBOX_CALL.RESUME, () => instance.getInfo()),
       );
 
-      yield* rememberReached(instance.instanceId, instance, opened.running);
+      yield* rememberReached(instance.instanceId, instance, opened.running, version);
 
       return opened;
     });
@@ -762,6 +781,8 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const upOf = ({ instance, info, status }: Standing) =>
     Effect.gen(function* () {
       if (UP_STATUSES.has(status)) {
+        const version = versionOf(instance.instanceId);
+
         const kept = yield* extended(SANDBOX_CALL.GET_OR_CREATE, instance, info, {}).pipe(
           Effect.as(true),
           Effect.catchIf(isGone, () => Effect.succeed(false)),
@@ -774,7 +795,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
         }
 
         const opened = openedOf(instance, info);
-        yield* rememberReached(instance.instanceId, instance, opened.running);
+        yield* rememberReached(instance.instanceId, instance, opened.running, version);
 
         return Option.some(opened);
       }
