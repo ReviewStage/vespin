@@ -13,7 +13,7 @@ export const SAID_ROW = {
   RECEIVED_MEDIA: "said-received-media",
 } as const;
 
-export type SaidRow = (typeof SAID_ROW)[keyof typeof SAID_ROW];
+type SaidRow = (typeof SAID_ROW)[keyof typeof SAID_ROW];
 
 export type TranscriptItemType =
   | Exclude<TranscriptItem["kind"], typeof TRANSCRIPT_ITEM.SAID>
