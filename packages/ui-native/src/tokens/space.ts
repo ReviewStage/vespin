@@ -82,7 +82,7 @@ export const MARK_SIZE = {
   DETACH: 9,
   PROGRESS_BAR: 4,
   SCRUB_PRESS: 28,
-  WAVE: 20,
+  WAVE: 24,
   WAVE_BAR: 2,
   WAVE_GAP: 2,
   ICON_CHOICE: 30,

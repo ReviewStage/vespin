@@ -1,4 +1,4 @@
-const WAVE_BAR_COUNT = 64;
+const WAVE_BAR_COUNT = 80;
 
 const SPEECH_GAIN = 4.5;
 
@@ -20,4 +20,10 @@ export function levelOfPower(decibels: number | undefined): number {
 
 export function pushedWave(wave: Wave, level: number): Wave {
   return { first: wave.first + 1, levels: [...wave.levels.slice(1), level] };
+}
+
+export function combinedDictationWords(draft: string, heard: string): string {
+  const before = draft.trimEnd();
+
+  return before === "" ? heard : `${before} ${heard}`;
 }

@@ -6,6 +6,8 @@ import {
   BUZZ,
   buzz,
   type ComposerDictation,
+  type ComposerSendLater,
+  combinedDictationWords,
   DICTATION_PHASE,
   type DictationPhase,
 } from "@repo/ui-native";
@@ -145,10 +147,10 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     setStartedAt(undefined);
   };
 
-  const finish = async (which: number, began: number) => {
+  const finish = async (which: number, began: number, sendAfter?: ComposerSendLater) => {
     if (recording.current !== which) return;
     recording.current += 1;
-    setPhase(DICTATION_PHASE.TRANSCRIBING);
+    setPhase(sendAfter === undefined ? DICTATION_PHASE.TRANSCRIBING : DICTATION_PHASE.SENDING);
 
     try {
       await recorder.stop();
@@ -196,11 +198,26 @@ export function useDictation(words: string, onWords: (words: string) => void): D
         return;
       }
 
+      const combined = combinedDictationWords(held.current, heard);
+
+      if (sendAfter !== undefined) {
+        const sent = await sendAfter(combined);
+        busy.current = false;
+
+        if (!standing.current) return;
+        onWords(sent ? "" : combined);
+        setPhase(DICTATION_PHASE.IDLE);
+        setStartedAt(undefined);
+
+        if (sent) buzz(BUZZ.SUCCESS);
+
+        return;
+      }
+
       busy.current = false;
 
       if (!standing.current) return;
-      const before = held.current.trimEnd();
-      onWords(before === "" ? heard : `${before} ${heard}`);
+      onWords(combined);
       setPhase(DICTATION_PHASE.IDLE);
       setStartedAt(undefined);
       buzz(BUZZ.SUCCESS);
@@ -288,11 +305,13 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   return {
     dictation: {
       phase,
-      startedAt,
       onStart: () => void start(),
       onCancel: cancel,
       onFinish: () => {
         if (startedAt !== undefined) void finish(recording.current, startedAt);
+      },
+      onSend: (send) => {
+        if (startedAt !== undefined) void finish(recording.current, startedAt, send);
       },
       readPower,
     },

@@ -510,6 +510,8 @@ export function NewAgentScreen({
   );
 
   const start = (typed: string): boolean => {
+    if (!placed || starting || pictures.reading) return false;
+
     if (ranTypedCommand(typed, commands)) return true;
     const asked = typed.trim();
 
