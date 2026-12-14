@@ -62,13 +62,17 @@ import {
   type ListScopes,
 } from "./button.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
-import { feedCardMessageWords, rowsHoldingField } from "./feed-card-model.js";
+import {
+  feedCardMessageHasMedia,
+  feedCardMessageWords,
+  rowsHoldingField,
+} from "./feed-card-model.js";
 import { type FieldRow, FieldRowContext } from "./field-row.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph } from "./glyph.js";
 import { GlyphImage } from "./glyph-label.js";
-import { PictureSetProvider } from "./held-menu.js";
-import { HostedRoom } from "./hosted-views.js";
+import { PictureOriginProvider, PictureSetProvider } from "./held-menu.js";
+import { HostedRoom, HostedViews } from "./hosted-views.js";
 import { holdsPlace, keepsFieldInView, stackScrollEdge } from "./interactions.js";
 import { useRowInset } from "./layout-margin.js";
 import { RowTime, useRowSwipes } from "./list-row.js";
@@ -90,7 +94,14 @@ import { RunEnd, ScopeRow, type SectionFold, SectionHeadRow } from "./row-list.j
 import type { RowSwipe } from "./row-menu-model.js";
 import { InsidePageScroll } from "./scroll.js";
 import { Text } from "./text.js";
-import { MessageAnswer, type ThreadMessage, WriterFace } from "./thread-page.js";
+import {
+  MessageAnswer,
+  MessageBody,
+  type ThreadDrawing,
+  type ThreadMedia,
+  type ThreadMessage,
+  WriterFace,
+} from "./thread-page.js";
 import { useColors } from "./tokens/colors.js";
 import {
   CARD_SIZE,
@@ -791,11 +802,20 @@ export interface FeedCardMessage {
   readonly at: number;
   readonly words: string;
   readonly typed?: boolean | undefined;
+  readonly media?: readonly ThreadMedia[] | undefined;
+  readonly wordPictures?: ThreadMessage["wordPictures"] | undefined;
+  readonly wordPicture?: ThreadMessage["wordPicture"] | undefined;
+  readonly pictureScope?: ThreadMessage["pictureScope"] | undefined;
+  readonly drawnMedia?: boolean | undefined;
   readonly stamp?: ThreadMessage["stamp"] | undefined;
   readonly settles?: ThreadMessage["settles"] | undefined;
   readonly files?: number | undefined;
   readonly continues?: boolean | undefined;
 }
+
+const NO_OPEN_LINK = (): void => undefined;
+
+const NO_MEDIA: readonly ThreadMedia[] = [];
 
 export interface FeedCardEarlier {
   readonly count: number;
@@ -901,18 +921,27 @@ function FeedEarlierRow({ earlier }: { readonly earlier: FeedCardEarlier }) {
   );
 }
 
-function FeedMessageRow({ message }: { readonly message: FeedCardMessage }) {
+function FeedMessageRow({
+  message,
+  room,
+  drawing,
+}: {
+  readonly message: FeedCardMessage;
+  readonly room: number;
+  readonly drawing: ThreadDrawing;
+}) {
   const colors = useColors();
   const large = useAccessibilitySize();
   const head = message.continues !== true;
   const { writer } = message;
-  const body = feedCardMessageWords(message.words);
+  const richBody = feedCardMessageHasMedia(message);
+  const body = richBody ? "" : feedCardMessageWords(message.words);
   const files = message.files ?? 0;
 
   const fileNote =
     files === 0
       ? undefined
-      : body.length === 0 && message.stamp === undefined
+      : !richBody && body.length === 0 && message.stamp === undefined
         ? `${MEDIA_SENT} ${countWords(files, MEDIA_NOUN)}`
         : countWords(files, MEDIA_NOUN);
 
@@ -965,7 +994,26 @@ function FeedMessageRow({ message }: { readonly message: FeedCardMessage }) {
     >
       {head ? writerHead : null}
       <MessageAnswer message={{ stamp: message.stamp, answered: undefined, values: undefined }} />
-      {body.length === 0 ? null : (
+      {richBody ? (
+        <HostedRoom width={room}>
+          <HostedViews matchContents={{ vertical: true }}>
+            <PictureOriginProvider origin={{ by: writer.name, at: message.at }}>
+              <MessageBody
+                message={{
+                  words: message.words,
+                  typed: message.typed === true,
+                  media: message.media ?? NO_MEDIA,
+                  wordPictures: message.wordPictures,
+                  wordPicture: message.wordPicture,
+                  pictureScope: message.pictureScope,
+                }}
+                drawing={drawing}
+                width={room}
+              />
+            </PictureOriginProvider>
+          </HostedViews>
+        </HostedRoom>
+      ) : body.length === 0 ? null : (
         <Text
           modifiers={[
             font({ textStyle: TYPE_ROLE.INBOX_PREVIEW }),
@@ -1015,6 +1063,12 @@ export function FeedCard({
   newAboveRoot = false,
   newAt,
   earlier,
+  repository,
+  onOpenLink,
+  pictureSource,
+  pictureSize,
+  onRetryPicture,
+  videoAt,
   onOpenThread,
   foot,
   onInView,
@@ -1034,6 +1088,10 @@ export function FeedCard({
   readonly earlier?: FeedCardEarlier | undefined;
   readonly repository?: string | null | undefined;
   readonly onOpenLink?: ((address: string) => void) | undefined;
+  readonly pictureSource?: ThreadDrawing["pictureSource"] | undefined;
+  readonly pictureSize?: ThreadDrawing["pictureSize"] | undefined;
+  readonly onRetryPicture?: ThreadDrawing["onRetryPicture"] | undefined;
+  readonly videoAt?: ThreadDrawing["videoAt"] | undefined;
   readonly onOpenThread: () => void;
   readonly foot?: ((seen: boolean) => ReactNode) | undefined;
   readonly onInView?: ((inView: boolean) => void) | undefined;
@@ -1047,10 +1105,22 @@ export function FeedCard({
   const settled = need === undefined ? standing?.settled : undefined;
   const faceSize = LAYOUT_SIZE.INBOX_ROW.FACE;
   const words = inset.margin + faceSize + GLYPH_GAP.MESSAGE;
-  const footRoom = Math.min(windowWidth, READING_WIDTH) - words - inset.margin;
+  const footRoom = Math.max(0, Math.min(windowWidth, READING_WIDTH) - words - inset.margin);
   const newest = replies.at(-1) ?? root;
   const shownAt = at ?? newest?.at;
   const time = shownAt === undefined ? null : <RowTime at={shownAt} />;
+
+  const drawing: ThreadDrawing = useMemo(
+    () => ({
+      repository,
+      onOpenLink: onOpenLink ?? NO_OPEN_LINK,
+      pictureSource,
+      pictureSize,
+      onRetryPicture,
+      videoAt,
+    }),
+    [repository, onOpenLink, pictureSource, pictureSize, onRetryPicture, videoAt],
+  );
 
   const titleLine = (
     <Text
@@ -1168,12 +1238,14 @@ export function FeedCard({
           ]}
         >
           {newAboveRoot ? <FeedNewRule unread={unread} /> : null}
-          {root === undefined ? null : <FeedMessageRow message={root} />}
+          {root === undefined ? null : (
+            <FeedMessageRow message={root} room={footRoom} drawing={drawing} />
+          )}
           {hasEarlier ? <FeedEarlierRow earlier={earlier} /> : null}
           {replies.map((reply, index) => (
             <Fragment key={reply.id}>
               {index === newAt ? <FeedNewRule unread={unread} /> : null}
-              <FeedMessageRow message={reply} />
+              <FeedMessageRow message={reply} room={footRoom} drawing={drawing} />
             </Fragment>
           ))}
         </VStack>

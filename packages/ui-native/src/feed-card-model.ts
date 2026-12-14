@@ -115,6 +115,22 @@ export function feedCardSlice<Reply extends ShownReply>({
 
 const IMAGE_LINE = /^!\[[^\]]*\]\([^)]+\)$/u;
 
+const INLINE_IMAGE = /!\[[^\]]*\]\([^)]+\)/u;
+
+export function feedCardMessageHasMedia(message: {
+  readonly words: string;
+  readonly media?: readonly unknown[] | undefined;
+  readonly wordPictures?: Pick<ReadonlySet<string>, "has"> | undefined;
+  readonly drawnMedia?: boolean | undefined;
+}): boolean {
+  return (
+    (message.media !== undefined && message.media.length > 0) ||
+    message.wordPictures !== undefined ||
+    message.drawnMedia === true ||
+    INLINE_IMAGE.test(message.words)
+  );
+}
+
 export function feedCardMessageWords(words: string): string {
   return words
     .split(/\n{2,}/u)
