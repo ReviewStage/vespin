@@ -26,6 +26,7 @@ import { AppState } from "react-native";
 import { useHostActs } from "./host/host-provider.js";
 import { pressFromNotification, refusedWords } from "./inbox/use-thread-answer.js";
 import { foregroundNotificationBehavior } from "./notification-behavior.js";
+import { ON_TAB_ANCHORED } from "./open-link.js";
 import { useOnTab } from "./tab-route.js";
 import { useWrite } from "./use-write.js";
 
@@ -179,7 +180,7 @@ export function useInboxNotifications(signedIn: boolean): void {
 
     if (opened.press !== undefined) handlePress(opened.press);
 
-    if (opened.route !== undefined) router.push(onTab(opened.route));
+    if (opened.route !== undefined) router.push(onTab(opened.route), ON_TAB_ANCHORED);
   }, [signedIn, response, router, onTab, acts, write]);
 }
 
