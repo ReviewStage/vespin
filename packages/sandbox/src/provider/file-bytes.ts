@@ -1,18 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import { gzipSync } from "node:zlib";
+import { createGzip } from "node:zlib";
 import type { ProviderInstance } from "computesdk";
 import { pack } from "tar-stream";
 import type { SandboxFileBytes } from "../compute-sandbox.js";
 import type { SandboxFile } from "../vocabulary.js";
 
-const MISSING_EXIT = 44;
-
 const UPLOAD_TEMP_PREFIX = "/tmp/.vespin-files-";
 
-const UPLOAD_TEMP_SUFFIX = ".tgz.b64";
+const ARCHIVE_FILENAME = "archive.tgz.b64";
 
 const SHARED_UMASK = "0022";
+
+const COMMAND_TIMEOUT_MS = 180_000;
+
+const MISSING_FILE_PATTERN = /no such file or directory/iu;
 
 interface TarFileEntry {
   readonly name: string;
@@ -42,15 +44,19 @@ function stripLeadingSlashes(path: string): string {
 
 async function packTarGz(entries: readonly TarFileEntry[]): Promise<Buffer> {
   const archive = pack();
+  const gzip = createGzip();
   const chunks: Buffer[] = [];
 
   const collected = new Promise<Buffer>((resolve, reject) => {
-    archive.on("data", (chunk: Buffer | Uint8Array) => {
+    archive.on("error", reject);
+    gzip.on("error", reject);
+    gzip.on("data", (chunk: Buffer | Uint8Array) => {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     });
-    archive.on("end", () => resolve(Buffer.concat(chunks)));
-    archive.on("error", reject);
+    gzip.on("end", () => resolve(Buffer.concat(chunks)));
   });
+
+  archive.pipe(gzip);
 
   for (const entry of entries) {
     const buffer = Buffer.from(
@@ -78,7 +84,16 @@ async function packTarGz(entries: readonly TarFileEntry[]): Promise<Buffer> {
 
   archive.finalize();
 
-  return gzipSync(await collected);
+  return collected;
+}
+
+async function cleanupStaging(
+  instance: ProviderInstance,
+  tempDir: string,
+  tempPath: string,
+): Promise<void> {
+  await instance.filesystem.remove(tempPath).catch(() => undefined);
+  await instance.filesystem.remove(tempDir).catch(() => undefined);
 }
 
 async function extractBatch(
@@ -89,18 +104,37 @@ async function extractBatch(
 ): Promise<void> {
   signal.throwIfAborted();
   const encoded = (await packTarGz(entries)).toString("base64");
-  const tempPath = `${UPLOAD_TEMP_PREFIX}${randomUUID()}${UPLOAD_TEMP_SUFFIX}`;
-
-  signal.throwIfAborted();
-  await instance.filesystem.writeFile(tempPath, encoded);
+  const tempDir = `${UPLOAD_TEMP_PREFIX}${randomUUID()}`;
+  const tempPath = `${tempDir}/${ARCHIVE_FILENAME}`;
+  const quotedTempDir = shellWord(tempDir);
+  const quotedTempPath = shellWord(tempPath);
+  const quotedDir = shellWord(directory);
 
   try {
     signal.throwIfAborted();
-    const quotedTemp = shellWord(tempPath);
-    const quotedDir = shellWord(directory);
+
+    const prepared = await instance.runCommand(`mkdir -m 0700 -- ${quotedTempDir}`, {
+      timeout: COMMAND_TIMEOUT_MS,
+    });
+
+    if (prepared.exitCode !== 0) {
+      const detail = prepared.stderr.trim();
+
+      throw new Error(
+        detail === ""
+          ? `failed to prepare upload directory (exit ${prepared.exitCode})`
+          : `failed to prepare upload directory (exit ${prepared.exitCode}): ${detail}`,
+      );
+    }
+
+    signal.throwIfAborted();
+    await instance.filesystem.writeFile(tempPath, encoded);
+
+    signal.throwIfAborted();
 
     const result = await instance.runCommand(
-      `f=${quotedTemp}; trap 'rm -f -- "$f"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${quotedDir}`,
+      `d=${quotedTempDir}; f=${quotedTempPath}; trap 'rm -rf -- "$d"' EXIT; umask ${SHARED_UMASK}; base64 -d "$f" | tar -xzpof - -C ${quotedDir}`,
+      { timeout: COMMAND_TIMEOUT_MS },
     );
 
     if (result.exitCode !== 0) {
@@ -113,7 +147,7 @@ async function extractBatch(
       );
     }
   } catch (cause) {
-    await instance.filesystem.remove(tempPath).catch(() => undefined);
+    await cleanupStaging(instance, tempDir, tempPath);
     throw cause;
   }
 }
@@ -149,6 +183,14 @@ async function writeComputeFiles(
   if (relative.length > 0) await extractBatch(instance, relative, ".", signal);
 }
 
+function readProducerCommand(maxBytes: number): string {
+  if (maxBytes === Number.POSITIVE_INFINITY) return 'cat -- "$p"';
+
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : 0;
+
+  return `head -c ${limit} -- "$p"`;
+}
+
 async function readComputeFile(
   instance: ProviderInstance,
   path: string,
@@ -156,24 +198,25 @@ async function readComputeFile(
   signal: AbortSignal,
 ): Promise<Uint8Array | undefined> {
   signal.throwIfAborted();
-  const limit = Math.max(0, Math.floor(maxBytes));
   const quotedPath = shellWord(path);
+  const producer = readProducerCommand(maxBytes);
 
   const script = [
+    "LC_ALL=C",
+    "export LC_ALL",
     `p=${quotedPath}`,
-    `if [ ! -e "$p" ]; then exit ${MISSING_EXIT}; fi`,
     'if [ -d "$p" ]; then printf "is a directory: %s\\n" "$p" >&2; exit 1; fi',
-    'if [ ! -r "$p" ]; then printf "permission denied: %s\\n" "$p" >&2; exit 1; fi',
     "exec 3>&1",
-    `s=$( { { head -c ${limit} -- "$p"; printf '%s' $? >&4; } | base64 >&3; } 4>&1 )`,
-    'exit "$s"',
+    `hs=$( { { ${producer}; printf '%s' $? >&4; } | base64 >&3; } 4>&1 )`,
+    "bs=$?",
+    '[ "$hs" = 0 ] && [ "$bs" = 0 ]',
   ].join("\n");
 
-  const result = await instance.runCommand(script);
-
-  if (result.exitCode === MISSING_EXIT) return undefined;
+  const result = await instance.runCommand(script, { timeout: COMMAND_TIMEOUT_MS });
 
   if (result.exitCode !== 0) {
+    if (MISSING_FILE_PATTERN.test(result.stderr)) return undefined;
+
     const detail = result.stderr.trim();
 
     throw new Error(
