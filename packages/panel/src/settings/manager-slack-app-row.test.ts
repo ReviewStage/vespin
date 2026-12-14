@@ -265,8 +265,13 @@ function typeInto(input: HTMLInputElement, value: string): void {
   });
 }
 
-test("an installed app shows its Slack handle, renames it in place, and says which channel a clashing handle would block", async () => {
+function dialogOf(): HTMLElement | null {
+  return document.body.querySelector('[role="dialog"]');
+}
+
+test("an installed app shows its Slack handle and renames it in a dialog that keeps Slack's refusal in view", async () => {
   const asked: string[] = [];
+  let clashing = true;
 
   fakeActPort({
     [ACT_KIND.SLACK_CONFIG_TOKEN_READ]: () => Promise.resolve({ saved: true }),
@@ -285,7 +290,7 @@ test("an installed app shows its Slack handle, renames it in place, and says whi
     [ACT_KIND.SLACK_MANAGER_APP_RENAME]: ({ handle }) => {
       asked.push(handle);
 
-      return Promise.resolve({ handle: null, clashingChannel: "releases" });
+      return Promise.resolve(clashing ? { handle: null, clashingChannel: "releases" } : { handle });
     },
   });
 
@@ -293,33 +298,38 @@ test("an installed app shows its Slack handle, renames it in place, and says whi
 
   await vi.waitFor(() => expect(container.textContent).toContain("Installed as Release bot"));
   expect(buttonNamed(container, "Open in Slack")).toBeUndefined();
+  expect(buttonNamed(container, "Release bot")).toBeUndefined();
 
   await act(async () => moreButton(container)?.click());
 
-  expect(
-    [...document.body.querySelectorAll('[role="menuitem"]')].map((item) =>
-      item.textContent?.trim(),
-    ),
-  ).toEqual(["Open in Slack", "Rename", "Reinstall"]);
+  const items = [...document.body.querySelectorAll('[role="menuitem"]')];
 
-  await act(async () => moreButton(container)?.click());
+  expect(items.map((item) => item.textContent?.trim())).toEqual([
+    "Open in Slack",
+    "Rename…",
+    "Reinstall",
+  ]);
 
-  await act(async () => buttonNamed(container, "Release bot")?.click());
-
-  const input = container.querySelector("input");
-  expect(input).not.toBeNull();
-
-  if (input === null) return;
-
-  expect(container.textContent).toContain("Installed as");
-
-  typeInto(input, "  Releases ");
   await act(async () => {
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    items[1]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 
-  await vi.waitFor(() => expect(asked).toEqual(["Releases"]));
+  await vi.waitFor(() => expect(dialogOf()?.querySelector("input")?.value).toBe("Release bot"));
+  const input = dialogOf()?.querySelector("input");
+
+  if (input === null || input === undefined) return;
+
+  typeInto(input, "  Releases ");
+  await act(async () => buttonNamed(dialogOf() ?? document.body, "Save")?.click());
+
   await vi.waitFor(() =>
-    expect(container.textContent).toContain("#releases already has this name"),
+    expect(dialogOf()?.textContent).toContain("#releases already has this name"),
   );
+
+  clashing = false;
+  typeInto(input, "Ship captain");
+  await act(async () => buttonNamed(dialogOf() ?? document.body, "Save")?.click());
+
+  await vi.waitFor(() => expect(asked).toEqual(["Releases", "Ship captain"]));
+  await vi.waitFor(() => expect(dialogOf()).toBeNull());
 });
