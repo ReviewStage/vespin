@@ -7,7 +7,8 @@ import {
   deckCards,
   deckDone,
   deckHandled,
-  deckStep,
+  deckPassAgain,
+  deckSkipped,
   deckTrailBack,
   deckTrailCard,
   deckTrailed,
@@ -71,6 +72,7 @@ import {
   useFeedActs,
   type ViewedThread,
 } from "./inbox-feed.js";
+import { FocusCaughtUp } from "./inbox-focus-caught-up.js";
 import { useFocusSteps } from "./inbox-focus-steps.js";
 import {
   FOCUS_CHECKPOINT_START,
@@ -326,9 +328,7 @@ function FocusDeck({
 
   if (view.place !== place) setPlace(view.place);
 
-  const { remaining, at, current } = view;
-  const latest = useRef(remaining);
-  latest.current = remaining;
+  const { remaining, at, current, pass } = view;
   const [trail, setTrail] = useState<DeckTrail<InboxAnyHolder, InboxRow>>(deckTrailStart);
 
   const queue = remaining.map((card) => ({
@@ -357,15 +357,12 @@ function FocusDeck({
   const clearing = checked.holding && earlier === undefined && current !== undefined;
   const proceed = () => setCheckpoint(focusCheckpointPassed);
 
-  const goTo = (next: DeckPlace | undefined) => {
-    if (next !== undefined) setPlace(next);
-  };
+  const skipPast = (card: FocusCard) => setDeck((held) => deckSkipped(held, card));
 
-  const skipPast = (card: FocusCard) => {
-    const held = latest.current;
-    const from = held.findIndex((each) => each.key === card.key);
-
-    if (from !== -1) goTo(deckStep(held, from, 1));
+  const reviewSkipped = () => {
+    setDeck(deckPassAgain(view));
+    setCheckpoint(FOCUS_CHECKPOINT_START);
+    setPlace(DECK_START);
   };
 
   const done = (card: FocusCard) => {
@@ -421,7 +418,7 @@ function FocusDeck({
     ? proceed
     : forwardTo !== undefined
       ? () => setTrail(forwardTo)
-      : current !== undefined && remaining.length > 1
+      : current !== undefined
         ? () => skipPast(current)
         : undefined;
 
@@ -429,6 +426,30 @@ function FocusDeck({
 
   useFocusSteps({ back: shown ? back : undefined, forward: shown ? forward : undefined }, holds);
   useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+
+  const lead = (
+    <OrderBar order={order} onOrder={onOrder} rankedAt={opened?.snapshot.rankedAt} now={now} />
+  );
+
+  const caughtUp = pass.ended || (remaining.length === 0 && pass.done > 0);
+
+  if (acting === undefined && caughtUp && !failed) {
+    return (
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+        {head}
+        <ReplayUnmask>
+          <FocusCaughtUp
+            pass={pass}
+            back={back}
+            onReview={reviewSkipped}
+            onDone={onLeave}
+            holdsKeys={() => shown && holds()}
+            lead={lead}
+          />
+        </ReplayUnmask>
+      </div>
+    );
+  }
 
   if (acting === undefined) {
     return (
@@ -461,10 +482,6 @@ function FocusDeck({
       </div>
     );
   }
-
-  const lead = (
-    <OrderBar order={order} onOrder={onOrder} rankedAt={opened?.snapshot.rankedAt} now={now} />
-  );
 
   if (clearing) {
     const onward = focusContinueWords(tiers[at]);
