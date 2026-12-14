@@ -4,8 +4,11 @@ import { posix } from "node:path";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { type Agent, createAgent } from "@repo/database/models/agent-store";
-import { readManagerChatPage } from "@repo/database/models/manager-chat-messages";
-import { linkSlackInstallation } from "@repo/database/models/slack-installation-store";
+import { managerChatIdsOf, readManagerChatPage } from "@repo/database/models/manager-chat-messages";
+import {
+  linkSlackInstallation,
+  slackThreadOfChatRoot,
+} from "@repo/database/models/slack-installation-store";
 import { createTask } from "@repo/database/models/task-store";
 import { agentTable } from "@repo/database/schemas/agent";
 import { attachment } from "@repo/database/schemas/attachment";
@@ -231,6 +234,7 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
         assert.deepEqual(kept.blobKeys, [blobKey]);
         assert.deepEqual(shown, kept.ids);
         assert.deepEqual(kept.onChat, kind === AGENT_KIND.MANAGER ? kept.ids : []);
+        assert.equal(kept.lines.length, kind === AGENT_KIND.MANAGER ? 1 : 0);
       }),
   );
 
@@ -543,5 +547,75 @@ it.layer(getTestDB())("send_slack_message's chat line", (it) => {
         { status: ACTION_RESULT_STATUS.ACCEPTED, saidAt: POSTED_AT },
       );
     }),
+  );
+
+  it.effect(
+    "a Manager's DM opens one thread of its chat bound to that DM, and its reply under it lands in that thread and reaches Slack once",
+    () =>
+      Effect.gen(function* () {
+        const manager = yield* openAgent(AGENT_KIND.MANAGER);
+        const posts: (string | undefined)[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          switch (method) {
+            case "users.lookupByEmail":
+              return Effect.succeed({ ok: true, user: { id: "U0OWNER" } });
+            case "conversations.open":
+              return Effect.succeed({ ok: true, channel: { id: "D0001" } });
+            case "chat.postMessage":
+              posts.push(Predicate.isString(args.thread_ts) ? args.thread_ts : undefined);
+
+              return Effect.succeed({
+                ok: true,
+                channel: "D0001",
+                ts: `1700000000.00010${posts.length}`,
+              });
+            default:
+              return slackWithChannel(method, args);
+          }
+        };
+
+        const send = (input: Record<string, string>) => {
+          const clientKey = randomUUID();
+
+          return runSendSlackMessage(
+            { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey },
+            unparsedWire({ member: manager.userId, ...input }),
+            () => Promise.reject(new Error("the sandbox was opened")),
+          ).pipe(
+            Effect.provideService(SlackBot, slackBotOver(slack)),
+            Effect.map((answer) => ({ answer, chatId: managerChatIdsOf(clientKey)[0] })),
+          );
+        };
+
+        const opened = yield* send({ text: "Pricing ships Friday." });
+        const replied = yield* send({ text: "Friday it is.", thread: String(opened.answer.ts) });
+        const chat = yield* readManagerChatPage(manager.userId, manager.id, { limit: 10 });
+        const root = opened.chatId ?? "";
+
+        assert.deepEqual(
+          {
+            answers: [opened.answer.status, replied.answer.status],
+            chat: chat
+              .map(({ id, text, threadRoot }) => ({ id, text, threadRoot }))
+              .toSorted((a, b) => a.text.localeCompare(b.text)),
+            bound: Option.getOrUndefined(yield* slackThreadOfChatRoot(manager.id, root)),
+            posts,
+          },
+          {
+            answers: [ACTION_RESULT_STATUS.ACCEPTED, ACTION_RESULT_STATUS.ACCEPTED],
+            chat: [
+              { id: replied.chatId, text: "Friday it is.", threadRoot: root },
+              { id: root, text: "Pricing ships Friday.", threadRoot: null },
+            ],
+            bound: {
+              organizationId: manager.organizationId,
+              channelId: "D0001",
+              threadTs: "1700000000.000101",
+            },
+            posts: [undefined, "1700000000.000101"],
+          },
+        );
+      }),
   );
 });
