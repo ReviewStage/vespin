@@ -46,6 +46,7 @@ import {
 } from "./accessibility.js";
 import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js";
 import type { CaretAtWord } from "./caret-at-word.js";
+import { pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
 import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
@@ -784,8 +785,7 @@ function useComposerParts(props: ComposerProps, oneLine = false): ComposerParts 
   const { onSave, onSteer } = props.saving ?? {};
 
   const pill = standsAsPill(props.look);
-  const wraps = pill && !oneLine;
-  const apart = wraps && (focused || words !== "" || sendable);
+  const apart = pillStandsApart({ pill, oneLine, focused, words });
   const leads = pill && !apart && (props.addMenu !== undefined || props.onAdd !== undefined);
 
   const focusChanged = (now: boolean) => {
