@@ -1,7 +1,9 @@
 import { messageFailureWords } from "@repo/features/agent-refusal-words";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import type { ListedAgent } from "@repo/features/agent-wire";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { InboxRow } from "@repo/features/inbox-digest";
+import { type FeedEntry, feedEntryRead, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import {
   INBOX_FEED_EMPTY,
   INBOX_NOT_READ,
@@ -94,20 +96,21 @@ import {
   type CardDoors,
   FEED_CARD_ESTIMATE_PX,
   FEED_CARD_GAP_PX,
-  FeedItemCard,
+  FeedEntryCard,
+  feedFindRow,
   feedFindRows,
   type HandledFoldPlace,
   HandledFolds,
   HandledOlderReach,
   HeldCardStates,
   InboxFeedSkeleton,
-  itemFindWords,
   useCardDoors,
   useHandledFolds,
   type ViewedThread,
 } from "./inbox-feed.js";
 import { InboxEmpty } from "./inbox-list.js";
 import type { AgentsControl } from "./use-agents.js";
+import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
 import { useOpenPlace } from "./use-open-link.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -125,27 +128,175 @@ const BUNDLE_WORDS = {
   REFUSED: "Some of these asks weren't answered. Open each to answer it.",
 } as const;
 
+const NO_FAILED_AGENTS: readonly never[] = [];
+
+type PriorityEntry = FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>;
+
 interface Listed {
   readonly rows: readonly InboxRow[];
-  readonly holders: ReadonlyMap<string, InboxAnyHolder>;
+  readonly entryOf: ReadonlyMap<string, PriorityEntry>;
 }
 
-function listedRows(
-  groups: readonly InboxGroup<InboxAnyHolder>[],
-  readerId: string | undefined,
-): Listed {
+function listedRows(entries: readonly PriorityEntry[], readerId: string | undefined): Listed {
   const rows: InboxRow[] = [];
-  const holders = new Map<string, InboxAnyHolder>();
+  const entryOf = new Map<string, PriorityEntry>();
 
-  for (const { holder, items } of groups) {
-    for (const item of items) {
-      if (holders.has(item.id) || !readersItem(item, readerId)) continue;
-      holders.set(item.id, holder);
+  for (const entry of entries) {
+    for (const item of feedEntryRead(entry).items) {
+      if (entryOf.has(item.id) || !readersItem(item, readerId)) continue;
+      entryOf.set(item.id, entry);
       rows.push(item);
     }
   }
 
-  return { rows, holders };
+  return { rows, entryOf };
+}
+
+const SHOWN_CARD = {
+  ENTRY: "entry",
+  BUNDLE: "bundle",
+} as const;
+
+type ShownCard =
+  | {
+      readonly kind: typeof SHOWN_CARD.ENTRY;
+      readonly key: string;
+      readonly entry: PriorityEntry;
+      readonly handled: boolean;
+      readonly reason: string | undefined;
+    }
+  | {
+      readonly kind: typeof SHOWN_CARD.BUNDLE;
+      readonly key: string;
+      readonly bundle: string;
+      readonly rows: readonly InboxRow[];
+      readonly handled: boolean;
+      readonly reason: string | undefined;
+      readonly doAll: readonly string[] | undefined;
+    };
+
+type LaidSection = PriorityLaid<InboxRow>["sections"][number];
+
+type LaidCard = LaidSection["cards"][number];
+
+interface ShownSection {
+  readonly group: LaidSection["group"];
+  readonly cards: readonly ShownCard[];
+}
+
+interface Placing {
+  readonly take: (rows: readonly InboxRow[], handled: boolean) => readonly PriorityEntry[];
+  readonly hold: (rows: readonly InboxRow[]) => void;
+}
+
+function entriesPlacing(
+  entryOf: ReadonlyMap<string, PriorityEntry>,
+  openRows: readonly InboxRow[],
+): Placing {
+  const placed = new Set<string>();
+  const open = new Set(openRows.flatMap((row) => entryOf.get(row.id)?.key ?? []));
+
+  const take = (rows: readonly InboxRow[], handled: boolean) =>
+    rows.flatMap((row) => {
+      const entry = entryOf.get(row.id);
+
+      if (entry === undefined || placed.has(entry.key) || (handled && open.has(entry.key))) {
+        return [];
+      }
+
+      placed.add(entry.key);
+
+      return [entry];
+    });
+
+  const hold = (rows: readonly InboxRow[]) => {
+    for (const row of rows) {
+      const key = entryOf.get(row.id)?.key;
+
+      if (key !== undefined) placed.add(key);
+    }
+  };
+
+  return { take, hold };
+}
+
+function entryCard(
+  entry: PriorityEntry,
+  handled: boolean,
+  reason: string | undefined = undefined,
+): ShownCard {
+  return { kind: SHOWN_CARD.ENTRY, key: entry.key, entry, handled, reason };
+}
+
+function shownSections(
+  laid: PriorityLaid<InboxRow>,
+  entryOf: ReadonlyMap<string, PriorityEntry>,
+): readonly ShownSection[] {
+  const cards = laid.sections.flatMap((section) => section.cards);
+
+  const placing = entriesPlacing(
+    entryOf,
+    cards.flatMap((card) => (card.handled ? [] : card.rows)),
+  );
+
+  const shown = (card: LaidCard): readonly ShownCard[] => {
+    const reason = card.priority?.reason;
+
+    if (card.rows.length === 1) {
+      return placing
+        .take(card.rows, card.handled)
+        .map((entry) => entryCard(entry, card.handled, reason));
+    }
+
+    placing.hold(card.rows);
+
+    return [
+      {
+        kind: SHOWN_CARD.BUNDLE,
+        key: card.key,
+        bundle: card.priority?.bundle ?? card.key,
+        rows: card.rows,
+        handled: card.handled,
+        reason,
+        doAll: card.doAll,
+      },
+    ];
+  };
+
+  return laid.sections.flatMap((section) => {
+    const each = section.cards.flatMap(shown);
+
+    return each.length === 0 ? [] : [{ group: section.group, cards: each }];
+  });
+}
+
+function shownRecent(
+  recent: readonly PriorityRecentRow<InboxRow>[],
+  entryOf: ReadonlyMap<string, PriorityEntry>,
+): readonly ShownCard[] {
+  const placing = entriesPlacing(
+    entryOf,
+    recent.flatMap((each) => (each.handled ? [] : [each.row])),
+  );
+
+  return recent.flatMap((each) =>
+    placing.take([each.row], each.handled).map((entry) => entryCard(entry, each.handled)),
+  );
+}
+
+function shownHandled(
+  handled: readonly InboxRow[],
+  rows: readonly InboxRow[],
+  entryOf: ReadonlyMap<string, PriorityEntry>,
+): readonly ShownCard[] {
+  const settled = new Set(handled);
+
+  const placing = entriesPlacing(
+    entryOf,
+    rows.filter((row) => !settled.has(row)),
+  );
+
+  return placing.take(handled, true).map((entry) => entryCard(entry, true));
 }
 
 function usePriorityState(
@@ -322,7 +473,6 @@ function BundleCard({
 }
 
 interface Drawing {
-  readonly holders: ReadonlyMap<string, InboxAnyHolder>;
   readonly whole: ReadonlyMap<string, InboxItem>;
   readonly doors: CardDoors;
   readonly scroller: RefObject<HTMLElement | null>;
@@ -373,52 +523,62 @@ function Cards<Card>({
   );
 }
 
-function rowKey(row: InboxRow): string {
-  return row.id;
-}
-
 function cardKey(card: { readonly key: string }): string {
   return card.key;
 }
 
-const ItemCard = memo(function ItemCard({
-  row,
+const EntryCard = memo(function EntryCard({
+  entry,
   drawing,
   reason,
 }: {
-  row: InboxRow;
+  entry: PriorityEntry;
   drawing: Drawing;
   reason?: string | undefined;
 }): ReactNode {
-  const holder = drawing.holders.get(row.id);
-
-  return holder === undefined ? null : (
-    <FeedItemCard
-      holder={holder}
-      item={row}
-      whole={drawing.whole.get(row.id)}
+  return (
+    <FeedEntryCard
+      entry={entry}
+      whole={drawing.whole}
       doors={drawing.doors}
+      near
       ranked={{ mark: null, need: reason }}
     />
   );
 });
 
 const HandledCard = memo(function HandledCard({
-  row,
+  entry,
   drawing,
 }: {
-  row: InboxRow;
+  entry: PriorityEntry;
   drawing: Drawing;
 }): ReactNode {
   return (
     <HandledFolds place={drawing.handledFolds}>
-      <ItemCard row={row} drawing={drawing} />
+      <EntryCard entry={entry} drawing={drawing} />
     </HandledFolds>
   );
 });
 
-function recentKey(each: PriorityRecentRow<InboxRow>): string {
-  return each.row.id;
+function ShownCardOf({ card, drawing }: { card: ShownCard; drawing: Drawing }): ReactNode {
+  if (card.kind === SHOWN_CARD.BUNDLE) {
+    return (
+      <BundleCard
+        bundle={card.bundle}
+        rows={card.rows}
+        reason={card.reason}
+        doAll={card.doAll}
+        drawing={drawing}
+      />
+    );
+  }
+
+  return card.handled ? (
+    <HandledCard entry={card.entry} drawing={drawing} />
+  ) : (
+    <EntryCard entry={card.entry} drawing={drawing} reason={card.reason} />
+  );
 }
 
 function openCount(cards: readonly { readonly handled: boolean }[]) {
@@ -428,15 +588,15 @@ function openCount(cards: readonly { readonly handled: boolean }[]) {
 }
 
 function PrioritySections({
-  laid,
+  sections,
   drawing,
 }: {
-  laid: PriorityLaid<InboxRow>;
+  sections: readonly ShownSection[];
   drawing: Drawing;
 }): React.JSX.Element {
   return (
     <>
-      {laid.sections.map((section) => (
+      {sections.map((section) => (
         <ReplayUnmask key={section.group}>
           <GroupHeader
             look={GROUP_LOOK.SECTION}
@@ -447,43 +607,21 @@ function PrioritySections({
               cards={section.cards}
               keyOf={cardKey}
               drawing={drawing}
-              card={(card) => {
-                const [only] = card.rows;
-
-                if (card.rows.length === 1 && only !== undefined) {
-                  return card.handled ? (
-                    <HandledCard row={only} drawing={drawing} />
-                  ) : (
-                    <ItemCard row={only} drawing={drawing} reason={card.priority?.reason} />
-                  );
-                }
-
-                return (
-                  <BundleCard
-                    bundle={card.priority?.bundle ?? card.key}
-                    rows={card.rows}
-                    reason={card.priority?.reason}
-                    doAll={card.doAll}
-                    drawing={drawing}
-                  />
-                );
-              }}
+              card={(card) => <ShownCardOf card={card} drawing={drawing} />}
             />
           </GroupHeader>
         </ReplayUnmask>
       ))}
-      {laid.sections.length === 0 ? (
-        <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
-      ) : null}
+      {sections.length === 0 ? <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords> : null}
     </>
   );
 }
 
 function RecentSections({
-  rows,
+  cards,
   drawing,
 }: {
-  rows: readonly PriorityRecentRow<InboxRow>[];
+  cards: readonly ShownCard[];
   drawing: Drawing;
 }): React.JSX.Element {
   return (
@@ -491,24 +629,18 @@ function RecentSections({
       <GroupHeader
         look={GROUP_LOOK.SECTION}
         label={PRIORITY_WORDS.NEEDS_YOU}
-        count={openCount(rows)}
+        count={openCount(cards)}
       >
-        {rows.length === 0 ? (
+        {cards.length === 0 ? (
           <GroupSectionBody>
             <QuietWords>{INBOX_FEED_EMPTY.CAUGHT_UP_LINE}</QuietWords>
           </GroupSectionBody>
         ) : (
           <Cards
-            cards={rows}
-            keyOf={recentKey}
+            cards={cards}
+            keyOf={cardKey}
             drawing={drawing}
-            card={(each) =>
-              each.handled ? (
-                <HandledCard row={each.row} drawing={drawing} />
-              ) : (
-                <ItemCard row={each.row} drawing={drawing} />
-              )
-            }
+            card={(card) => <ShownCardOf card={card} drawing={drawing} />}
           />
         )}
       </GroupHeader>
@@ -517,20 +649,20 @@ function RecentSections({
 }
 
 function HandledList({
-  rows,
+  cards,
   drawing,
 }: {
-  rows: readonly InboxRow[];
+  cards: readonly ShownCard[];
   drawing: Drawing;
 }): React.JSX.Element {
-  return rows.length === 0 ? (
+  return cards.length === 0 ? (
     <QuietWords>{PRIORITY_WORDS.NONE_HANDLED}</QuietWords>
   ) : (
     <Cards
-      cards={rows}
-      keyOf={rowKey}
+      cards={cards}
+      keyOf={cardKey}
       drawing={drawing}
-      card={(row) => <HandledCard row={row} drawing={drawing} />}
+      card={(card) => <ShownCardOf card={card} drawing={drawing} />}
     />
   );
 }
@@ -636,48 +768,22 @@ function OrderBar({
   );
 }
 
-function rowFindRow(
-  row: InboxRow,
-  drawing: Drawing,
-  shown: { readonly key: string; readonly reason: string | undefined } = {
-    key: row.id,
-    reason: undefined,
-  },
-): readonly FindRow[] {
-  const holder = drawing.holders.get(row.id);
-
-  if (holder === undefined) return [];
-  const words = itemFindWords(holder, row, drawing.whole.get(row.id));
-
-  return [
-    { key: shown.key, words: shown.reason === undefined ? words : `${shown.reason}\n${words}` },
-  ];
-}
-
 function shownFindRows(
-  shown: {
-    readonly cards: readonly PriorityLaid<InboxRow>["sections"][number]["cards"][number][];
-    readonly rows: readonly InboxRow[];
-  },
-  drawing: Drawing,
+  cards: readonly ShownCard[],
+  whole: ReadonlyMap<string, InboxItem>,
+  models: AgentsControl["models"],
 ): readonly FindRow[] {
-  const cards = shown.cards.flatMap((card) => {
-    const [only] = card.rows;
+  return cards.map((card) => {
+    const words =
+      card.kind === SHOWN_CARD.ENTRY
+        ? feedFindRow(card.entry, whole, models).words
+        : [card.bundle, ...card.rows.map((row) => row.title)].join("\n");
 
-    const reason = card.priority?.reason;
-
-    if (card.rows.length === 1 && only !== undefined) {
-      return rowFindRow(only, drawing, { key: card.key, reason });
-    }
-
-    const words = [card.priority?.bundle ?? card.key, ...card.rows.map((row) => row.title)];
-
-    return [
-      { key: card.key, words: [...(reason === undefined ? [] : [reason]), ...words].join("\n") },
-    ];
+    return {
+      key: card.key,
+      words: card.reason === undefined ? words : `${card.reason}\n${words}`,
+    };
   });
-
-  return [...cards, ...shown.rows.flatMap((row) => rowFindRow(row, drawing))];
 }
 
 type BundleSends = Pick<Drawing, "sending" | "onSend">;
@@ -746,8 +852,16 @@ export function InboxPriority({
   onViewThread: (viewed: ViewedThread) => void;
 }): React.JSX.Element {
   const now = useMinute();
-  const { rows, holders } = useMemo(() => listedRows(groups, tasks.me), [groups, tasks.me]);
-  const [state, setState] = usePriorityState(rows, now, !reading, shown);
+  const readerId = tasks.me;
+  const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
+
+  const entries = useMemo(
+    () => inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now }),
+    [groups, threads, readerId, now],
+  );
+
+  const { rows, entryOf } = useMemo(() => listedRows(entries, readerId), [entries, readerId]);
+  const [state, setState] = usePriorityState(rows, now, !reading && !pending, shown);
   const [order, setOrder] = useState<PriorityList>(PRIORITY_LIST.PRIORITY);
   const doors = useCardDoors({ tasks, agents, marks, onViewThread });
   const scroller = useRef<HTMLDivElement>(null);
@@ -757,8 +871,8 @@ export function InboxPriority({
   const { sending, onSend } = useBundleSends();
 
   const drawing: Drawing = useMemo(
-    () => ({ holders, whole, doors, scroller, shiftedBy, runs, handledFolds, sending, onSend }),
-    [holders, whole, doors, runs, handledFolds, sending, onSend],
+    () => ({ whole, doors, scroller, shiftedBy, runs, handledFolds, sending, onSend }),
+    [whole, doors, runs, handledFolds, sending, onSend],
   );
 
   const laid = useMemo(
@@ -766,31 +880,35 @@ export function InboxPriority({
     [state, rows, now],
   );
 
-  const recent = useMemo(
-    () => (state === undefined ? undefined : priorityRecent(state, rows, now)),
-    [state, rows, now],
+  const sections = useMemo(
+    () => (laid === undefined ? undefined : shownSections(laid, entryOf)),
+    [laid, entryOf],
   );
 
-  const handled = useMemo(() => priorityHandled(rows), [rows]);
+  const recent = useMemo(
+    () =>
+      state === undefined ? undefined : shownRecent(priorityRecent(state, rows, now), entryOf),
+    [state, rows, now, entryOf],
+  );
+
+  const handled = useMemo(
+    () => shownHandled(priorityHandled(rows), rows, entryOf),
+    [rows, entryOf],
+  );
 
   const finding = useFindOpen();
 
   const findRows = useMemo(() => {
-    if (!finding || laid === undefined || recent === undefined) return NO_FIND_ROWS;
+    if (!finding || sections === undefined || recent === undefined) return NO_FIND_ROWS;
 
-    return shownFindRows(
-      {
-        cards:
-          order === PRIORITY_LIST.PRIORITY ? laid.sections.flatMap((section) => section.cards) : [],
-        rows: {
-          [PRIORITY_LIST.PRIORITY]: [],
-          [PRIORITY_LIST.RECENT]: recent.map((each) => each.row),
-          [PRIORITY_LIST.HANDLED]: handled,
-        }[order],
-      },
-      drawing,
-    );
-  }, [finding, laid, recent, handled, order, drawing]);
+    const cards = {
+      [PRIORITY_LIST.PRIORITY]: sections.flatMap((section) => section.cards),
+      [PRIORITY_LIST.RECENT]: recent,
+      [PRIORITY_LIST.HANDLED]: handled,
+    }[order];
+
+    return shownFindRows(cards, whole, agents.models);
+  }, [finding, sections, recent, handled, order, whole, agents.models]);
 
   const rankNow = useRankNow(tasks.workspace?.id, setState);
   const reprioritize = () => rankNow(priorityReprioritized(rows, Date.now()));
@@ -798,7 +916,8 @@ export function InboxPriority({
   const empty = rows.length === 0;
 
   const body = (() => {
-    if (laid === undefined || recent === undefined) return failed ? null : <InboxFeedSkeleton />;
+    if (laid === undefined || sections === undefined || recent === undefined)
+      return failed ? null : <InboxFeedSkeleton />;
 
     if (empty) return <InboxEmpty />;
 
@@ -841,12 +960,14 @@ export function InboxPriority({
           </ReplayUnmask>
         ) : null}
         {order === PRIORITY_LIST.PRIORITY ? (
-          <PrioritySections laid={laid} drawing={drawing} />
+          <PrioritySections sections={sections} drawing={drawing} />
         ) : null}
-        {order === PRIORITY_LIST.RECENT ? <RecentSections rows={recent} drawing={drawing} /> : null}
+        {order === PRIORITY_LIST.RECENT ? (
+          <RecentSections cards={recent} drawing={drawing} />
+        ) : null}
         {order === PRIORITY_LIST.HANDLED ? (
           <>
-            <HandledList rows={handled} drawing={drawing} />
+            <HandledList cards={handled} drawing={drawing} />
             <HandledOlderReach
               readerId={tasks.me}
               workspaceId={tasks.workspace?.id}
