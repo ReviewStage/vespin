@@ -1332,12 +1332,27 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.2.4(@types/react@19.2.18)
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
       emojibase-data:
         specifier: 18.0.0
         version: 18.0.0(emojibase@18.0.0)
+      jsdom:
+        specifier: 'catalog:'
+        version: 30.1.3(@noble/hashes@2.5.1)
+      react:
+        specifier: 'catalog:'
+        version: 19.2.8
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.2.8(react@19.2.8)
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1619,7 +1634,7 @@ importers:
         version: 19.2.8(react@19.2.8)
       recharts:
         specifier: 'catalog:'
-        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1)
+        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
       rehype-raw:
         specifier: 7.0.0
         version: 7.0.0
@@ -2012,7 +2027,7 @@ importers:
         version: 1.6.0(react@19.2.8)
       recharts:
         specifier: 'catalog:'
-        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1)
+        version: 3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1)
       remark-breaks:
         specifier: 4.0.0
         version: 4.0.0
@@ -21730,7 +21745,7 @@ snapshots:
       string_decoder: 1.1.1
       util-deprecate: 1.0.2
 
-  recharts@3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.2.8)(react@19.2.8)(redux@5.0.1):
+  recharts@3.11.1(@types/react@19.2.18)(react-dom@19.2.8)(react-is@19.3.1)(react@19.2.8)(redux@5.0.1):
     dependencies:
       '@reduxjs/toolkit': 2.12.0(react-redux@9.3.0)(react@19.2.8)
       clsx: 2.1.1
@@ -21740,7 +21755,7 @@ snapshots:
       immer: 11.1.18
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
-      react-is: 19.2.8
+      react-is: 19.3.1
       react-redux: 9.3.0(@types/react@19.2.18)(react@19.2.8)(redux@5.0.1)
       reselect: 5.2.0
       tiny-invariant: 1.3.3
