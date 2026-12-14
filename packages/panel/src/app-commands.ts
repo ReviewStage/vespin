@@ -23,7 +23,7 @@ export const COMMAND_REACH = {
 
 export type CommandReach = (typeof COMMAND_REACH)[keyof typeof COMMAND_REACH];
 
-export const COMMAND_WAY = {
+const COMMAND_WAY = {
   PRESSED: "pressed",
   SWIPED: "swiped",
 } as const;
