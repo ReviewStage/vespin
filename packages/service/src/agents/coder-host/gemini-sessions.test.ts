@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
-import { PERMISSION_MODE, RUNNER_ENV, RUNNER_HARNESS } from "@repo/agent-runner/protocol";
+import {
+  INPUT_LINE,
+  PERMISSION_MODE,
+  RUNNER_ENV,
+  RUNNER_HARNESS,
+} from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import {
   type Agent,
@@ -22,6 +27,7 @@ import {
   saveProviderKey,
   setProviderKeyStatus,
 } from "@repo/database/models/provider-key-store";
+import { runnerLinesPast } from "@repo/database/models/runner-line-store";
 import { storeWriter } from "@repo/database/models/writer";
 import { user } from "@repo/database/schemas/auth";
 import { turns } from "@repo/database/schemas/storage";
@@ -41,6 +47,8 @@ import { sentLineId } from "@repo/wire/host-ids";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Layer, Option, Redacted, Result } from "effect";
+import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { sealGeminiPlan } from "../../accounts/gemini-plan-credential.js";
 import { HostedEnvironment, type HostedEnvironmentValues } from "../../environment.js";
 import { AfterResponse } from "../../http/after-response.js";
@@ -48,6 +56,7 @@ import { fixtureAgentImage } from "../../testing/agent-image-fake.js";
 import { GITHUB_APP_WITH_TOKENS } from "../../testing/github-app-fake.js";
 import {
   launchRead,
+  pulledInputLines,
   readGeminiConfig,
   runnerSandboxApi,
   runnerTook,
@@ -57,7 +66,9 @@ import { PLAN_REFUSAL, SESSION_SEND_OUTCOME } from "../sessions/agent-sessions.j
 import { AgentImage } from "./agent-image.js";
 import { geminiSessions } from "./gemini-sessions.js";
 import { RUNNER_ENDED, runnerEnded } from "./runner-sessions.js";
+import { TURN_HANDOVER } from "./runtime-sessions.js";
 import { CODER_TOOL_SET } from "./tool-set.js";
+import { TURN_DELIVERY } from "./turn-delivery-bounds.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 const KEK = `1:${Buffer.alloc(32, 3).toString("base64")}`;
@@ -241,6 +252,52 @@ const writtenLine = (agent: Agent, text: string) =>
   });
 
 it.layer(SUITE)("a coding agent's sessions on Gemini", (it) => {
+  it.effect.each([
+    { caseName: "reoffers the original line if the first runner missed it", took: false },
+    { caseName: "does not reoffer a line the first runner took", took: true },
+  ])("Gemini checks pickup after a cold cloud launch and $caseName", ({ took }) =>
+    Effect.gen(function* () {
+      const { userId, agent } = yield* openAgent();
+      const api = runnerSandboxApi();
+      const sequence = { next: 1 };
+      const sessions = yield* sessionsFor(userId, sequence).pipe(Effect.provide(services(api)));
+      const line = yield* writtenLine(agent, "Fix the invitations.");
+      const opened = yield* sessions.open(line);
+
+      if (opened.outcome !== SESSION_SEND_OUTCOME.ACCEPTED) {
+        return yield* Effect.die("the agent did not accept the message");
+      }
+
+      expect(yield* sessions.deliverTurn(opened.sessionId, agent.conversationId)).toBe(
+        TURN_HANDOVER.AWAITED,
+      );
+
+      if (took) yield* runnerTook(agent.id);
+      yield* TestClock.adjust(TURN_DELIVERY.TAKE_GRACE);
+      sequence.next = 2;
+
+      expect(yield* sessions.deliverTurn(opened.sessionId, agent.conversationId)).toBe(
+        TURN_HANDOVER.HANDED,
+      );
+
+      const launched = (yield* launchRead(api.commands.at(-1), readGeminiConfig)).config;
+
+      const offered = yield* runnerLinesPast(userId, agent.id, {
+        after: 0,
+        launch: launched.firstSequence,
+        limit: 20,
+      });
+
+      expect(launched.firstSequence).toBe(took ? 1 : 2);
+
+      const messages = pulledInputLines(offered.map(({ text }) => text)).flatMap((input) =>
+        input.type === INPUT_LINE.MESSAGE ? [input.uuid] : [],
+      );
+
+      expect(messages).toEqual(took ? [] : [line.lineId]);
+    }),
+  );
+
   it.effect(
     "an agent on its starter's Gemini key launches with the key as GEMINI_API_KEY and nowhere else, resumes agy's session from the sandbox's own drive, after a stop too",
     () =>

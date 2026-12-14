@@ -12,6 +12,7 @@ import {
   RUNNER_END,
   RUNNER_ENV,
   RUNNER_GATEWAY,
+  RUNNER_HARNESS,
   RUNNER_LINES,
   type RunnerConfig,
   type RunnerEnd,
@@ -2325,7 +2326,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
       Effect.gen(function* () {
         const layout = yield* machine.layout(agent);
 
-        if (!layout.linesRead) return;
+        if (!layout.linesRead) return false;
         yield* openedPlace(
           agent,
           sessionId,
@@ -2333,7 +2334,29 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
           undefined,
           yield* harness.launch(agent, layout),
         );
+
+        return true;
       });
+
+    const revokeBeforePickupRetry = (agent: Agent) =>
+      holdingAgentLines(
+        agent.id,
+        Effect.gen(function* () {
+          const routing = yield* readAgentRouting(userId, agent.id);
+          const bearer = Option.isSome(routing) ? routing.value.runnerTokenHash : null;
+          yield* recordAgentRunnerToken(userId, agent.id, null);
+
+          const waiting = yield* runnerLineWaitingSince(userId, agent.id);
+
+          if (Option.isSome(waiting) && !(yield* turnRunningIn(agent.conversationId))) {
+            return Option.some(bearer);
+          }
+
+          if (bearer !== null) yield* restoreAgentRunnerToken(userId, agent.id, bearer);
+
+          return Option.none();
+        }),
+      );
 
     const deliveredHolding = (sessionId: string, delivered: Agent) =>
       Effect.gen(function* () {
@@ -2346,8 +2369,13 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const agent = read.value;
         const found = yield* machine.findPlace(userId, sessionId);
 
+        const checkPickup =
+          harness.harness === RUNNER_HARNESS.GEMINI && agent.machine === AGENT_MACHINE.VERCEL;
+
         if (Option.isNone(found)) {
-          yield* openedForWaiting(sessionId, agent);
+          const opened = yield* openedForWaiting(sessionId, agent);
+
+          if (opened && checkPickup) return TURN_HANDOVER.AWAITED;
 
           return yield* launchedHandover(agent);
         }
@@ -2355,24 +2383,46 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
         const runner = found.value.agentId === agent.id ? found.value.runner : undefined;
 
         if (runner !== undefined) {
-          if (onAnotherMode(runner.mark, agent)) {
+          const changedMode = onAnotherMode(runner.mark, agent);
+
+          if (changedMode) {
             if (yield* turnRunningIn(agent.conversationId)) return TURN_HANDOVER.AWAITED;
           } else {
             const waited = (yield* Clock.currentTimeMillis) - waiting.value.getTime();
 
             if (waited < Duration.toMillis(TURN_DELIVERY.TAKE_GRACE)) return TURN_HANDOVER.AWAITED;
-            yield* Effect.logWarning(
-              `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace, and was launched again`,
-            );
           }
 
-          yield* letGo(found.value, agent.id, runner.handle);
+          const retired =
+            checkPickup && !changedMode ? yield* revokeBeforePickupRetry(agent) : Option.some(null);
+
+          if (Option.isNone(retired)) return TURN_HANDOVER.AWAITED;
+          const bearer = retired.value;
+
+          yield* letGo(found.value, agent.id, runner.handle).pipe(
+            Effect.onError(() =>
+              bearer === null
+                ? Effect.void
+                : restoreAgentRunnerToken(userId, agent.id, bearer).pipe(
+                    Effect.tapError(logStoreFailure),
+                    Effect.ignore,
+                  ),
+            ),
+          );
+
+          if (!changedMode) {
+            yield* Effect.logWarning(
+              `A ${HARNESS_SPEC[harness.harness].name} runner left its line untaken past its grace and was stopped`,
+            );
+          }
         }
 
         const path = yield* launchedWithoutMessage(sessionId, agent);
 
         if (path !== undefined) {
           yield* handoffCounted(agent, path, false, null, yield* Clock.currentTimeMillis);
+
+          if (checkPickup && runner === undefined) return TURN_HANDOVER.AWAITED;
         }
 
         return yield* launchedHandover(agent);
