@@ -1239,7 +1239,7 @@ export function inboxShownItems<Holder extends InboxAnyHolder>(
   return view.items.filter((listed) => !folded.has(inboxRunOf(listed)) || listed.item.id === kept);
 }
 
-export function inboxItemQuietlySettled(item: InboxFields): boolean {
+function inboxItemQuietlySettled(item: InboxFields): boolean {
   return (
     item.status === INBOX_STATUS.CLOSED &&
     item.closedBy === undefined &&
