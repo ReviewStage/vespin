@@ -37,61 +37,23 @@
     height: var(--ui-manager-face-side);
   }
 
-  .ui-manager-face-typing {
+  .ui-manager-face-working {
+    --ui-manager-face-working-disc: max(
+      var(--ui-space-12),
+      calc(var(--ui-manager-face-side) * 0.5)
+    );
+    --ui-working-mark-size: calc(var(--ui-manager-face-working-disc) * 2 / 3);
     position: absolute;
-    inset-inline-end: calc(var(--ui-manager-face-side) * -0.3);
-    inset-block-start: calc(var(--ui-manager-face-side) * -0.22);
-    display: inline-flex;
+    inset-inline-end: calc(var(--ui-space-2) * -1);
+    inset-block-end: calc(var(--ui-space-2) * -1);
+    display: flex;
     align-items: center;
-    gap: calc(var(--ui-manager-face-side) * 0.075);
-    padding: calc(var(--ui-manager-face-side) * 0.1) calc(var(--ui-manager-face-side) * 0.14);
-    border-radius: var(--ui-radius-full) var(--ui-radius-full) var(--ui-radius-full)
-      calc(var(--ui-manager-face-side) * 0.1);
+    justify-content: center;
+    inline-size: var(--ui-manager-face-working-disc);
+    block-size: var(--ui-manager-face-working-disc);
+    border-radius: var(--radius-disc);
     background: var(--ui-color-ground);
-    box-shadow: 0 0 0 1px var(--ui-color-border);
     color: var(--ui-color-text);
     pointer-events: none;
-  }
-
-  .ui-manager-face-typing > span {
-    inline-size: calc(var(--ui-manager-face-side) * 0.12);
-    block-size: calc(var(--ui-manager-face-side) * 0.12);
-    border-radius: var(--radius-disc);
-    background: currentColor;
-    opacity: 0.35;
-  }
-
-  .ui-manager-face-typing > span:first-child {
-    opacity: 1;
-    translate: 0 calc(var(--ui-manager-face-side) * -0.075);
-  }
-
-  .ui-manager-face-typing > span:nth-child(2) {
-    opacity: 0.78;
-    translate: 0 calc(var(--ui-manager-face-side) * -0.05);
-  }
-
-  .ui-manager-face-typing > span:nth-child(3) {
-    opacity: 0.57;
-    translate: 0 calc(var(--ui-manager-face-side) * -0.025);
-  }
-
-  @container style(--ui-loop-motion: running) {
-    .ui-manager-face-typing[data-frames-loaded] > span {
-      visibility: hidden;
-    }
-
-    .ui-manager-face-typing[data-frames-loaded]::after {
-      content: "";
-      position: absolute;
-      inset-inline-start: calc(var(--ui-manager-face-side) * 0.14);
-      inset-block-start: calc(var(--ui-manager-face-side) * 0.025);
-      inline-size: calc(var(--ui-manager-face-side) * 0.51);
-      block-size: calc(var(--ui-manager-face-side) * 0.195);
-      background-color: currentColor;
-      mask: var(--ui-typing-dots-frames) 0 0 / 100% 100% no-repeat;
-      will-change: transform;
-      contain: paint;
-    }
   }
 }
