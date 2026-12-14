@@ -504,6 +504,7 @@ export function ListRow({
   titleReplayMasked = false,
   description,
   descriptionReplayMasked = false,
+  descriptionWraps = false,
   foot,
   lead,
   leadAt = LIST_ROW_LEAD.DESCRIPTION,
@@ -558,6 +559,7 @@ export function ListRow({
   titleReplayMasked?: boolean | undefined;
   description?: ReactNode;
   descriptionReplayMasked?: boolean | undefined;
+  descriptionWraps?: boolean | undefined;
   foot?: ReactNode;
   lead?: ListRowLead | undefined;
   leadAt?: ListRowLeadAt | undefined;
@@ -820,6 +822,7 @@ export function ListRow({
             ref={descriptionMeasured}
             className="ui-list-row-description"
             data-overflow={String(descriptionClipped)}
+            data-wrap={descriptionWraps ? "true" : undefined}
           >
             {above ? null : leadMark}
             {leadAt === LIST_ROW_LEAD.INLINE && lead !== undefined && said(description)

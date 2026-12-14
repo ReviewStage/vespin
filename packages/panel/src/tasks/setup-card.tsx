@@ -82,6 +82,7 @@ import {
 } from "../use-app-state.js";
 import type { InboxNote } from "./inbox-model.js";
 import { linkChip } from "./mention-chip.js";
+import { type SkillInstallCard, skillInstallCard } from "./skill-install-card.js";
 import { useMentionDoors } from "./task-mentions.js";
 import type { TaskInboxControl } from "./use-task-inbox.js";
 
@@ -271,16 +272,29 @@ function TitleWords({ card }: { card: SetupCardView }): ReactNode {
   );
 }
 
+function InstallTitle({ install }: { install: SkillInstallCard }): ReactNode {
+  const doors = useMentionDoors();
+
+  return (
+    <>
+      {install.lead} {linkChip(install.href, install.repository, doors) ?? install.repository}
+    </>
+  );
+}
+
 function SetupCardDrawn({
   card,
   destination,
   doors,
+  install: asked,
 }: {
   card: SetupCardView;
   destination?: SetupDestination | undefined;
   doors: SetupDoors;
+  install?: SkillInstallCard | undefined;
 }): ReactNode {
   const onSettings = useGear({ key: card.key, destination });
+  const install = card.act === SETUP_ACT.INSTALL ? asked : undefined;
 
   return (
     <div className="min-w-0 pt-tight-gap" data-setup-card={card.standing}>
@@ -288,7 +302,9 @@ function SetupCardDrawn({
         label={SETUP_CARD_WORDS.LABEL}
         leading={leadingOf(card, destination)}
         title={
-          card.account === undefined ? (
+          install !== undefined ? (
+            <InstallTitle install={install} />
+          ) : card.account === undefined ? (
             <TitleWords card={card} />
           ) : (
             <>
@@ -296,7 +312,8 @@ function SetupCardDrawn({
             </>
           )
         }
-        description={card.detail}
+        description={install?.detail ?? card.detail}
+        descriptionWraps={install !== undefined}
         muted={card.standing === SETUP_STANDING.DECLINED || card.standing === SETUP_STANDING.CLOSED}
         done={SETTLED.has(card.standing)}
         actions={<ActButton card={card} doors={doors} />}
@@ -433,6 +450,7 @@ export function SetupAskCard({
     <SetupCardDrawn
       card={connecting.rejection === undefined ? card : { ...card, detail: connecting.rejection }}
       destination={found?.ask.destination}
+      install={found === undefined ? undefined : skillInstallCard(found.ask)}
       doors={{
         onAct: actOf(),
         onDismiss: answers ? () => answer(INBOX_REPLY.DECLINED) : undefined,

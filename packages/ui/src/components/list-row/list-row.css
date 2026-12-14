@@ -258,7 +258,7 @@
     white-space: nowrap;
   }
 
-  .ui-list-row-description:has([role="alert"]) {
+  .ui-list-row-description:is([data-wrap="true"], :has([role="alert"])) {
     white-space: normal;
   }
 
