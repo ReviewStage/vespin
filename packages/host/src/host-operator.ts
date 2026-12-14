@@ -42,6 +42,7 @@ import type { AppSettings } from "@repo/settings/wire";
 import {
   EXCESS_KEYS,
   isRecord,
+  isWireArray,
   isWireBoolean,
   isWireNumber,
   isWireString,
@@ -299,7 +300,7 @@ export function createHostOperator(options: HostOperatorOptions): HostOperator {
       on(
         GATEWAY_EVENT.INBOX_STARTS_CHANGED,
         (payload) =>
-          isRecord(payload) && Array.isArray(payload.starts)
+          isRecord(payload) && isWireArray(payload.starts)
             ? answered<AppInboxStarts>(payload)
             : undefined,
         listener,

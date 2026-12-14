@@ -1,4 +1,5 @@
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
+import { Array as Arr } from "effect";
 import { cn } from "../cn.js";
 
 function Slider({
@@ -14,9 +15,9 @@ function Slider({
   thumbLabel?: string | undefined;
   thumbValueText?: string | undefined;
 }) {
-  const _values = Array.isArray(value)
+  const _values = Arr.isArray(value)
     ? value
-    : Array.isArray(defaultValue)
+    : Arr.isArray(defaultValue)
       ? defaultValue
       : value !== undefined
         ? [value]

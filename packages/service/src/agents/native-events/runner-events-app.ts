@@ -54,6 +54,8 @@ import { SANDBOX_LEASE_TTL, SANDBOX_TOUCH_EVERY, type SandboxRegistry } from "@r
 import {
   CARRY_ON_REASON,
   HTTP_METHOD,
+  isRecord,
+  isWireArray,
   type SandboxProviderKey,
   type UnparsedWireValue,
   WireValueSchema,
@@ -1061,9 +1063,9 @@ function landBatch(
 }
 
 function eventCountOf(parsed: UnparsedWireValue): number | undefined {
-  if (!Predicate.isObject(parsed) || !("events" in parsed)) return undefined;
+  if (!isRecord(parsed)) return undefined;
 
-  return Array.isArray(parsed.events) ? parsed.events.length : undefined;
+  return isWireArray(parsed.events) ? parsed.events.length : undefined;
 }
 
 const batchRefused = (

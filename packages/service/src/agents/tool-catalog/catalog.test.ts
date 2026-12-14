@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { AGY_EAGER_TOOL, AGY_INTEGRATION_NAME_CHARS } from "@repo/agent-runner/protocol";
 import { INBOX_TOOL } from "@repo/features/inbox-wire";
-import { isRecord, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
+import { isRecord, isWireArray, type UnparsedWireValue, WireValueSchema } from "@repo/wire";
 import { emitJsonSchema } from "@repo/wire/effect";
 import { Option, Predicate, Schema } from "effect";
 import { describe, expect, it } from "vitest";
@@ -57,7 +57,7 @@ const STANDINGS: readonly (readonly ListedTool[])[] = EXPERIMENTS.flatMap((exper
 );
 
 function patternsOf(node: UnparsedWireValue): readonly string[] {
-  if (Array.isArray(node)) return node.flatMap(patternsOf);
+  if (isWireArray(node)) return node.flatMap(patternsOf);
 
   if (!isRecord(node)) return [];
 

@@ -1,4 +1,4 @@
-import { Predicate, Struct } from "effect";
+import { Array as Arr, Predicate, Struct } from "effect";
 import type { IntegrationProvider } from "./integration-wire.js";
 import { COMPUTER_ACTION, type ComputerAction } from "./machine-command-wire.js";
 import { countWords } from "./words.js";
@@ -497,10 +497,10 @@ export type TurnRow<B> =
 export function readAlike<Value>(a: Value, b: Value, depth: number): boolean {
   if (Object.is(a, b)) return true;
 
-  if (Array.isArray(a) || Array.isArray(b)) {
+  if (Arr.isArray(a) || Arr.isArray(b)) {
     return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
+      Arr.isArray(a) &&
+      Arr.isArray(b) &&
       a.length === b.length &&
       a.every((item, at) => readAlike(item, b[at], depth))
     );

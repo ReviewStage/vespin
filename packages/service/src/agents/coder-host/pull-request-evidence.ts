@@ -28,6 +28,7 @@ import {
   ACTION_RESULT_STATUS,
   EXCESS_KEYS,
   isRecord,
+  isWireArray,
   isWireString,
   LOWERCASE_UUID_PATTERN,
   repositoryParts,
@@ -145,7 +146,7 @@ export function evidenceRejected(reason: string): EvidenceToolResult {
 const readInput = readEither(evidenceInputSchema, { excess: EXCESS_KEYS.DROP });
 
 function unreadableReason(input: UnparsedWireValue): string {
-  const lines = isRecord(input) && Array.isArray(input.lines) ? input.lines : [];
+  const lines = isRecord(input) && isWireArray(input.lines) ? input.lines : [];
   const lengths = lines.map((line) => (isWireString(line) ? line.trim().length : 0));
   const overlong = lengths.findIndex((length) => length > EVIDENCE_BOUNDS.MAX_LINE_CHARS);
 

@@ -5,7 +5,7 @@ import { INSTALLED_SKILL_SCOPE, INSTALLED_SKILL_SOURCE } from "@repo/features/in
 import { LIVE_READ } from "@repo/features/live-wire";
 import type { SkillForm } from "@repo/features/skill-form";
 import { entityPool } from "@repo/sync";
-import { isRecord, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, type WireValue } from "@repo/wire";
 import { noNetwork } from "@repo/wire/testing";
 import { Deferred, Effect, Fiber } from "effect";
 import {
@@ -109,7 +109,7 @@ const subject = Effect.gen(function* () {
     const told = tellingsOf(events, LIVE_READ.INSTALLED_SKILLS).at(-1);
     assert.ok(isRecord(told));
     const held = told[workspaceId];
-    assert.ok(isRecord(held) && Array.isArray(held.rows));
+    assert.ok(isRecord(held) && isWireArray(held.rows));
 
     return held.rows.map((skill) => {
       assert.ok(isRecord(skill));

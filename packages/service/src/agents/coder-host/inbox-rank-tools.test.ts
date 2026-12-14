@@ -14,7 +14,7 @@ import {
 } from "@repo/database/testing";
 import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { INBOX_PRIORITY_TIER, INBOX_STATUS } from "@repo/features/inbox-wire";
-import { ACTION_RESULT_STATUS, isRecord, type WireRecord } from "@repo/wire";
+import { ACTION_RESULT_STATUS, isRecord, isWireArray, type WireRecord } from "@repo/wire";
 import { eq } from "drizzle-orm";
 import { Effect, Option } from "effect";
 import { AGENT_CALLER, type AgentReadCall } from "../agent-tools.js";
@@ -53,7 +53,7 @@ const openMember = Effect.gen(function* () {
 });
 
 const listedIds = (answer: WireRecord) =>
-  Array.isArray(answer.items)
+  isWireArray(answer.items)
     ? answer.items.map((item) => (isRecord(item) ? item.itemId : undefined))
     : undefined;
 
@@ -96,9 +96,7 @@ it.layer(getTestDB())("a Chief of Staff's Inbox ranking tools", (it) => {
         expect(listed.status).toBe(ACTION_RESULT_STATUS.ACCEPTED);
         expect(listedIds(listed)?.toSorted()).toEqual([first, second].toSorted());
         expect(
-          Array.isArray(listed.items) && isRecord(listed.items[0])
-            ? listed.items[0].ask
-            : undefined,
+          isWireArray(listed.items) && isRecord(listed.items[0]) ? listed.items[0].ask : undefined,
         ).toEqual({
           type: "decide",
           options: ["Approve", "Decline"],

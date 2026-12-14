@@ -18,7 +18,7 @@ import { Markdown } from "@tiptap/markdown";
 import type { Node as PmNode } from "@tiptap/pm/model";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
-import { Predicate } from "effect";
+import { Array as Arr, Predicate } from "effect";
 import { enterSends, modEnterSends } from "../enter-sends.js";
 import { bareAddresses } from "./bare-addresses.js";
 import { chipSpacing, typedAtChipSpace } from "./chip-spacing.js";
@@ -163,9 +163,7 @@ const DocumentOrderedList = OrderedList.extend({
   parseMarkdown(token, helpers) {
     const read = this.parent?.(token, helpers) ?? [];
 
-    return Array.isArray(read)
-      ? read
-      : { ...read, content: (read.content ?? []).map(withWordsLine) };
+    return Arr.isArray(read) ? read : { ...read, content: (read.content ?? []).map(withWordsLine) };
   },
 });
 

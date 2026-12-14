@@ -5,7 +5,14 @@ import { gunzipSync } from "node:zlib";
 import type { SessionReplayBootstrap } from "@repo/gateway/window-session";
 import { CHOICE_SELECT, ChoiceList, useFilePicker } from "@repo/ui";
 import { writeWithheldSheet } from "@repo/ui/session-replay-marks";
-import { isRecord, jsonRoundTrip, text, valueFromJsonText, type WireValue } from "@repo/wire";
+import {
+  isRecord,
+  isWireArray,
+  jsonRoundTrip,
+  text,
+  valueFromJsonText,
+  type WireValue,
+} from "@repo/wire";
 import posthog, { type CaptureResult } from "posthog-js/dist/module.no-external";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -177,7 +184,7 @@ function opened(value: WireValue): WireValue {
       : value;
   }
 
-  if (Array.isArray(value)) return value.map(opened);
+  if (isWireArray(value)) return value.map(opened);
 
   if (!isRecord(value)) return value;
 

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { Array as Arr } from "effect";
 
 const LABEL = /^[\w-]+$/;
 
@@ -193,7 +194,7 @@ function launchOf(text: string): Launch | undefined {
     // SAFETY: the page's reporter posts the JSON `Launch` names; its settled flag and frames are checked below.
     const launch = JSON.parse(text) as Partial<Launch> | null;
 
-    if (!Array.isArray(launch?.frames) || launch.settled === undefined) return undefined;
+    if (!Arr.isArray(launch?.frames) || launch.settled === undefined) return undefined;
 
     // SAFETY: a report with its settled flag and frames is the reporter's whole `Launch`.
     return launch as Launch;

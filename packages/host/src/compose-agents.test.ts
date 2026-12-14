@@ -49,9 +49,21 @@ import { READ_MARK } from "@repo/features/read-mark";
 import { taskSummaryOf } from "@repo/features/task-list-live";
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { type EntityPool, entityPool, ephemeral, NOT_KEPT } from "@repo/sync";
-import { isRecord, type WireRecord, type WireValue } from "@repo/wire";
+import { isRecord, isWireArray, type WireRecord, type WireValue } from "@repo/wire";
 import { createLiveQueryCollection } from "@tanstack/db";
-import { Deferred, Effect, Exit, Fiber, Latch, Layer, Queue, Scope, Stream } from "effect";
+import {
+  Array as Arr,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Layer,
+  Predicate,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, expect, vi } from "vitest";
 import {
@@ -207,7 +219,7 @@ function heldItemTold(accountItems: () => readonly unknown[]): InboxItem | undef
   const items = isRecord(tasks) ? tasks[TASK_ID] : undefined;
 
   // SAFETY: a telling's items are inbox items, as the window is told them.
-  return Array.isArray(items) ? (items[0] as InboxItem | undefined) : undefined;
+  return isWireArray(items) ? (items[0] as InboxItem | undefined) : undefined;
 }
 
 function heldThreadTold(accountItems: () => readonly unknown[]): readonly string[] | undefined {
@@ -1369,7 +1381,7 @@ it.effect(
 
       const drawn = (harness: Effect.Success<ReturnType<typeof subject>>) => {
         const read = heldOf(harness.told, PLAN_SCOPE);
-        const rows = isRecord(read) && Array.isArray(read.rows) ? read.rows : [];
+        const rows = isRecord(read) && isWireArray(read.rows) ? read.rows : [];
 
         return {
           kept: isRecord(read) ? read.kept : undefined,
@@ -1490,7 +1502,7 @@ function bothHold(
   holds: (item: InboxItem) => boolean,
 ): readonly [boolean, boolean] {
   const firstOf = (items: WireValue | undefined) => {
-    const first = Array.isArray(items) ? items[0] : undefined;
+    const first = isWireArray(items) ? items[0] : undefined;
 
     // SAFETY: a telling's items are inbox items, as the window is told them.
     return first === undefined ? false : holds(first as InboxItem);
@@ -1625,7 +1637,7 @@ it.effect(
       const drawn = relaunched.inboxStarts().at(-1);
 
       assert.deepEqual(
-        isRecord(drawn) && Array.isArray(drawn.starts)
+        isRecord(drawn) && isWireArray(drawn.starts)
           ? drawn.starts.map((each) => (isRecord(each) ? [each.key, each.itemId] : []))
           : [],
         [["start-1", ITEM.id]],
@@ -1685,7 +1697,7 @@ it.effect(
       const told = relaunched.inboxStarts().at(-1);
 
       assert.deepEqual(
-        isRecord(told) && Array.isArray(told.refused)
+        isRecord(told) && isWireArray(told.refused)
           ? told.refused.map((each) =>
               isRecord(each) ? [each.key, each.itemId, each.text, each.failure] : [],
             )
@@ -1738,7 +1750,11 @@ it.effect.each([INBOX_KEEPING.LEAN, INBOX_KEEPING.WHOLE])(
         tell: (held) => {
           const rows = held[POOL_KIND.MESSAGE]?.[POOL_INDEX.OUTBOX]?.["user-dana"]?.rows;
 
-          if (Array.isArray(rows)) outbox.push(rows.map((row) => String(isRecord(row) && row.id)));
+          if (Arr.isArray(rows)) {
+            outbox.push(
+              rows.map((row) => String(Predicate.isObject(row) && "id" in row && row.id)),
+            );
+          }
         },
       });
 
@@ -2351,7 +2367,7 @@ function olderTold(told: WireValue | undefined) {
   const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
 
   return {
-    ids: (Array.isArray(items) ? items : []).map((item) => (isRecord(item) ? item.id : undefined)),
+    ids: (isWireArray(items) ? items : []).map((item) => (isRecord(item) ? item.id : undefined)),
     kept: isRecord(told) && told.kept === true,
   };
 }
@@ -2361,9 +2377,7 @@ function olderTitles(told: WireValue | undefined) {
   const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
   const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
 
-  return (Array.isArray(items) ? items : []).map((item) =>
-    isRecord(item) ? item.title : undefined,
-  );
+  return (isWireArray(items) ? items : []).map((item) => (isRecord(item) ? item.title : undefined));
 }
 
 it.effect(
@@ -2828,7 +2842,7 @@ function olderUnread(told: WireValue | undefined) {
   const tasks = rows === undefined ? undefined : rows[INBOX_SCOPE_KIND.TASK];
   const items = isRecord(tasks) ? tasks[OLDER_TASK_ID] : undefined;
 
-  return (Array.isArray(items) ? items : []).map((item) =>
+  return (isWireArray(items) ? items : []).map((item) =>
     isRecord(item) ? item.unread : undefined,
   );
 }

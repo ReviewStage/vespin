@@ -6,7 +6,7 @@ import { GITHUB_TOKEN_REJECTION } from "@repo/features/github-token-wire";
 import { LATER_SUBJECT, type LaterRow } from "@repo/features/later-wire";
 import { MEMORY_SAVED } from "@repo/features/memory-wire";
 import { PROVIDER_KEY_PROVIDER } from "@repo/features/provider-key-wire";
-import { isRecord } from "@repo/wire";
+import { isRecord, isWireArray } from "@repo/wire";
 import { Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, vi } from "vitest";
 import { WORKSPACE_OWN_MEMORIES } from "./app-state.js";
@@ -227,7 +227,7 @@ it.effect(
         const held = told[workspaceId];
         assert.ok(isRecord(held));
         const own = held[WORKSPACE_OWN_MEMORIES];
-        assert.ok(isRecord(own) && Array.isArray(own.rows));
+        assert.ok(isRecord(own) && isWireArray(own.rows));
 
         return own.rows.map((memory) => {
           assert.ok(isRecord(memory));
@@ -353,7 +353,7 @@ it.effect(
         const told = later().at(-1);
         assert.ok(isRecord(told));
         const held = told["user-dana"];
-        assert.ok(isRecord(held) && Array.isArray(held.rows));
+        assert.ok(isRecord(held) && isWireArray(held.rows));
 
         return held.rows.map((row) => {
           assert.ok(isRecord(row));
@@ -454,7 +454,7 @@ it.effect("a Later item put answered late never draws over a newer row the follo
     const told = later().at(-1);
     assert.ok(isRecord(told));
     const held = told["user-dana"];
-    assert.ok(isRecord(held) && Array.isArray(held.rows));
+    assert.ok(isRecord(held) && isWireArray(held.rows));
 
     assert.deepEqual(
       held.rows.map((row) => (isRecord(row) ? [row.id, row.completedAt] : row)),
@@ -488,7 +488,7 @@ it.effect("composer drafts follow streams cloud rows and put/remove forward to t
     const told = composerDrafts().at(-1);
     expect(isRecord(told)).toBe(true);
     const held = isRecord(told) ? told["user-dana"] : undefined;
-    expect(isRecord(held) && Array.isArray(held.rows) ? held.rows : undefined).toEqual([draft]);
+    expect(isRecord(held) && isWireArray(held.rows) ? held.rows : undefined).toEqual([draft]);
 
     const putSpy = vi
       .spyOn(client, "putComposerDraft")

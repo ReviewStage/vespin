@@ -19,6 +19,7 @@ import {
 import { temporaryDirectoryScoped } from "@repo/runtime/testing";
 import { jsonResponse, recordingHttpClient } from "@repo/wire/testing";
 import {
+  Array as Arr,
   Deferred,
   Duration,
   Effect,
@@ -313,7 +314,7 @@ const sessionAnswer = (
 const egressOf = (vm: FakeVm, name: string) => {
   const rules = vm.rules.get(name) ?? HOST_VM_RULES;
 
-  return Array.isArray(rules) && rules.length === 0 ? {} : { egressRules: rules };
+  return Arr.isArray(rules) && rules.length === 0 ? {} : { egressRules: rules };
 };
 
 const machineOf = (vm: FakeVm, name: string): FakeMachine => {

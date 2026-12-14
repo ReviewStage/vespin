@@ -11,6 +11,7 @@ import {
   markdownStep,
 } from "@repo/ui/markdown";
 import { isWireString } from "@repo/wire";
+import { Array as Arr } from "effect";
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 import { createContext, memo, type ReactNode, useContext, useMemo } from "react";
 import { DescriptionDiagram } from "./description-diagram.js";
@@ -421,7 +422,7 @@ function diagramCode(pre: HastElement | undefined): string | undefined {
   if (rest.length > 0 || code?.type !== "element" || code.tagName !== "code") return undefined;
   const classes = code.properties.className;
 
-  if (!Array.isArray(classes) || !classes.includes(DIAGRAM_FENCE_CLASS)) return undefined;
+  if (!Arr.isArray(classes) || !classes.includes(DIAGRAM_FENCE_CLASS)) return undefined;
 
   if (!code.children.every((child) => child.type === "text")) return undefined;
 
@@ -462,7 +463,7 @@ function NoteFence({
 
   return (
     <TranscriptCodeBlock
-      className={Array.isArray(classes) ? classes.join(" ") : undefined}
+      className={Arr.isArray(classes) ? classes.join(" ") : undefined}
       node={code}
     />
   );

@@ -111,7 +111,15 @@ import type { BuildCommit, UpdateSnapshot } from "@repo/settings/update";
 import type { AppSettings } from "@repo/settings/wire";
 import { EXCESS_KEYS, keepIdentity, type UnparsedWireValue } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Record as EffectRecord, Equal, Predicate, Result, Schema, Struct } from "effect";
+import {
+  Array as Arr,
+  Record as EffectRecord,
+  Equal,
+  Predicate,
+  Result,
+  Schema,
+  Struct,
+} from "effect";
 import type { ComputerUseStatus } from "./contract/machine-commands.js";
 import { type ListMoves, movesBetween } from "./list-moves.js";
 import type { MachineCommandAsk } from "./machine-command-ask.js";
@@ -1146,17 +1154,21 @@ function recordOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefine
   return isKeyed(value.rows) ? value.rows : undefined;
 }
 
+function isRowList(value: HeldValue): value is readonly Keyed[] {
+  return Arr.isArray(value);
+}
+
 function rowsOf(entry: HostReadSliceEntry, value: HeldValue): readonly Keyed[] | undefined {
   if (!isKeyed(value)) return undefined;
 
-  const rows: unknown =
+  const rows: HeldValue =
     entry.rowsAt === undefined
       ? rowsAreValue(entry)
         ? value
         : value.rows
       : recordOf(entry, value)?.[entry.rowsAt];
 
-  return Array.isArray(rows) ? rows : undefined;
+  return isRowList(rows) ? rows : undefined;
 }
 
 function besideOf(entry: HostReadSliceEntry, value: HeldValue): Keyed | undefined {

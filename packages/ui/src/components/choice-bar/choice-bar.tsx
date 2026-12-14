@@ -1,6 +1,7 @@
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import { keepIdentity } from "@repo/wire";
+import { Array as Arr } from "effect";
 import {
   type ButtonHTMLAttributes,
   type ComponentType,
@@ -518,7 +519,7 @@ export type ChoiceBarProps<Value extends string> = (
   ChoiceAppAttributes;
 
 function isParts(count: string | readonly CountPart[]): count is readonly CountPart[] {
-  return Array.isArray(count);
+  return Arr.isArray(count);
 }
 
 function countOf(count: ChoiceItem<string>["count"]): ReactNode {

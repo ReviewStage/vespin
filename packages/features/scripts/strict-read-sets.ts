@@ -4,7 +4,7 @@ import { argv, env, exit } from "node:process";
 import { fileURLToPath } from "node:url";
 import { ProcedureContract, type RouterContract } from "@orpc/contract";
 import { arrayReadingKnown, strictReadSets } from "@repo/wire";
-import { Schema } from "effect";
+import { Array as Arr, Schema } from "effect";
 import { hostedContract } from "../src/contract/index.js";
 import { procedureOutputWire } from "../src/contract/output-wire.js";
 import { type AnyLiveRows, getLiveRows } from "../src/live-read.js";
@@ -77,7 +77,7 @@ function baseBaseline(): ReadSetTree | undefined {
 }
 
 function isPaths(node: ReadSetTree | ReadonlyArray<string>): node is ReadonlyArray<string> {
-  return Array.isArray(node);
+  return Arr.isArray(node);
 }
 
 function lines(tree: ReadSetTree, keys: ReadonlyArray<string> = []): ReadonlyArray<string> {

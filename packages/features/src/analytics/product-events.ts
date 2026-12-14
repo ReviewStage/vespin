@@ -1,4 +1,10 @@
-import { isRecord, isWireNumber, isWireString, type UnparsedWireValue } from "@repo/wire";
+import {
+  isRecord,
+  isWireArray,
+  isWireNumber,
+  isWireString,
+  type UnparsedWireValue,
+} from "@repo/wire";
 import {
   APP_PANEL_TAB,
   APP_SETTING_ID,
@@ -1864,7 +1870,7 @@ export function productEventFromWire(value: UnparsedWireValue): ProductEvent | u
 }
 
 export function productEventBatchFromWire(value: UnparsedWireValue): ProductEventBatch | undefined {
-  if (!isRecord(value) || !Array.isArray(value.events)) return undefined;
+  if (!isRecord(value) || !isWireArray(value.events)) return undefined;
 
   if (value.events.length === 0 || value.events.length > PRODUCT_EVENT_BATCH_LIMIT) {
     return undefined;
