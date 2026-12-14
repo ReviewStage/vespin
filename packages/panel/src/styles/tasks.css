@@ -1603,18 +1603,6 @@ li:is(:hover, [data-dragging]) .agent-queue-lead[data-queue-handle] .agent-queue
   justify-content: flex-end;
 }
 
-.terminal-tab-title [data-agent-ref] {
-  flex: 0 1 auto;
-  color: var(--ui-color-text);
-  font-weight: var(--ui-weight-semibold);
-}
-
-@container side-panel (width < 360px) {
-  .terminal-tab-sandbox {
-    display: none;
-  }
-}
-
 .terminal-shells-foot [data-agent-ref] .ui-harness-mark {
   width: var(--ui-control-icon);
   height: var(--ui-control-icon);

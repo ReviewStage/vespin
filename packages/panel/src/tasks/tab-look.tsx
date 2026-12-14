@@ -31,7 +31,7 @@ import type { TaskListRows } from "../task-list-collections.js";
 import { providerOf } from "./agent-model.js";
 import { fileLook } from "./file-look.js";
 import { PullRequestMark, type PullRequestMarked } from "./pull-request-mark.js";
-import { type RunTabLook, runActionGlyph } from "./run-action-shells.js";
+import { type RunTabLook, runActionGlyph, runningGlyph } from "./run-action-shells.js";
 import { type FixedSidePanelTab, SIDE_PANEL_TAB } from "./task-tab-model.js";
 import { SIDE_PANEL_TAB_KIND } from "./use-side-panel.js";
 import type { TasksControl } from "./use-tasks-tab.js";
@@ -212,7 +212,11 @@ export function agentEndMark(
 }
 
 function terminalGlyph(run: RunTabLook | undefined): React.JSX.Element {
-  return run === undefined ? <GLYPH.TERMINAL /> : runActionGlyph(run.action.icon);
+  return run === undefined ? (
+    <GLYPH.TERMINAL />
+  ) : (
+    runningGlyph(runActionGlyph(run.action.icon), run)
+  );
 }
 
 export function tabLook(subject: TabSubject): KindLook {

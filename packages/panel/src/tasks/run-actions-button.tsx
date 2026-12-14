@@ -175,6 +175,7 @@ type UseRunActionPressResult = {
   readonly runnable: boolean;
   readonly run: (action: HeldAction) => void;
   readonly stop: (action: HeldAction) => void;
+  readonly restart: (action: HeldAction) => void;
 };
 
 export function useRunActionPress(agentId: string, local: boolean): UseRunActionPressResult {
@@ -187,7 +188,9 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
     void press.finally(() => setBusy(false));
   };
 
-  const runLocal = (held: HeldAction) => {
+  const startOf = (held: HeldAction): (() => Promise<void>) | undefined => {
+    if (!local) return () => runAction(queries, agentId, held, false, undefined);
+
     const action = runActionsIn(actions, RUN_ACTION_PLACE.LOCAL).find(
       (each) => each.id === held.id,
     );
@@ -195,21 +198,29 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
     if (action === undefined) {
       pressFailed(ACT_KIND.MAC_SHELL_RUN_ACTION, agentId, undefined, WORDS.NOT_RUN);
 
-      return;
+      return undefined;
     }
 
-    pressed(runLocalAction(queries, agentId, action, undefined));
+    return () => runLocalAction(queries, agentId, action, undefined);
   };
+
+  const stopOf = (held: HeldAction): Promise<void> =>
+    local ? stopLocalAction(queries, agentId, held) : stopAction(queries, agentId, held);
 
   return {
     busy,
     runnable: !local || read,
-    run: (action) =>
-      local ? runLocal(action) : pressed(runAction(queries, agentId, action, false, undefined)),
-    stop: (action) =>
-      pressed(
-        local ? stopLocalAction(queries, agentId, action) : stopAction(queries, agentId, action),
-      ),
+    run: (action) => {
+      const start = startOf(action);
+
+      if (start !== undefined) pressed(start());
+    },
+    stop: (action) => pressed(stopOf(action)),
+    restart: (action) => {
+      const start = startOf(action);
+
+      if (start !== undefined) pressed(stopOf(action).then(start));
+    },
   };
 }
 
