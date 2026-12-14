@@ -454,8 +454,8 @@ final class SwipeCardView: ExpoView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard window == nil, clock.running else { return }
-    clock.stop()
+    guard window == nil else { return }
+    if clock.running { clock.stop() }
     finishMotion()
   }
 
@@ -498,7 +498,6 @@ final class SwipeCardView: ExpoView {
       return
     }
     returned = landed
-    thaw()
     heldFull = nil
     filled = nil
     quiet = true
@@ -536,6 +535,7 @@ final class SwipeCardView: ExpoView {
     phase = .resting
     accessibilityElements = [cardElement, content]
     render()
+    thaw()
     let landed = returned
     returned = nil
     landed?(true)
@@ -583,6 +583,7 @@ final class SwipeCardView: ExpoView {
       phase = .dragging
       haptic.prepare()
       cancelReactTouches()
+      freeze()
       follow(recognizer.translation)
     case .changed:
       follow(recognizer.translation)
@@ -677,7 +678,7 @@ final class SwipeCardView: ExpoView {
     switch phase {
     case .flying(let direction):
       vanish(direction)
-    case .settling, .returning:
+    case .held, .dragging, .settling, .returning:
       land()
     default:
       break
@@ -685,6 +686,7 @@ final class SwipeCardView: ExpoView {
   }
 
   private func freeze() {
+    guard !content.isHidden else { return }
     frozen.subviews.forEach { $0.removeFromSuperview() }
     guard let still = content.snapshotView(afterScreenUpdates: false) else { return }
     still.frame = frozen.bounds
