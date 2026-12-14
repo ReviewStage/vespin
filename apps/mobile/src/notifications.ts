@@ -15,7 +15,9 @@ import {
 } from "expo-notifications";
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
+import { AppState } from "react-native";
 import { pressFromNotification } from "./inbox/use-thread-answer.js";
+import { foregroundNotificationBehavior } from "./notification-behavior.js";
 import { useOnTab } from "./tab-route.js";
 
 const REPLY_ACTIONS: NotificationAction[] = [
@@ -28,13 +30,7 @@ const REPLY_ACTIONS: NotificationAction[] = [
 ];
 
 setNotificationHandler({
-  handleNotification: () =>
-    Promise.resolve({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: false,
-      shouldSetBadge: true,
-    }),
+  handleNotification: () => Promise.resolve(foregroundNotificationBehavior(AppState.currentState)),
 });
 
 export function useInboxNotifications(signedIn: boolean): void {
