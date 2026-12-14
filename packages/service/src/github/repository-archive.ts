@@ -6,7 +6,9 @@ import { type GitHubBearer, readStream } from "./github-app.js";
 
 const ARCHIVE_BOUNDS = {
   MAX_ARCHIVE_BYTES: 256 * 1024 * 1024,
+  MAX_UNPACKED_BYTES: 1024 * 1024 * 1024,
   MAX_KEPT_BYTES: 16 * 1024 * 1024,
+  MAX_LISTED_FILES: 100_000,
 } as const;
 
 const CODELOAD = "https://codeload.github.com";
@@ -46,7 +48,7 @@ export const ARCHIVE_PICK = {
 
 type ArchivePick = (typeof ARCHIVE_PICK)[keyof typeof ARCHIVE_PICK];
 
-export interface ArchiveFile {
+interface ArchiveFile {
   readonly size: number;
   readonly bytes?: Uint8Array;
 }
@@ -156,6 +158,7 @@ function tarReader(pick: (path: string) => ArchivePick) {
   let sha: string | undefined;
   let longPath: string | undefined;
   let kept = 0;
+  let unpacked = 0;
 
   const entered = (header: Uint8Array): Result.Result<TarStep, ArchiveUnreadReason> => {
     if (header.every((byte) => byte === 0)) return Result.succeed({ kind: TAR_STEP.END });
@@ -177,6 +180,10 @@ function tarReader(pick: (path: string) => ArchivePick) {
       (type === TAR_TYPE.FILE || type === TAR_TYPE.FILE_OLD) && top !== -1
         ? pick(path.slice(top + 1))
         : ARCHIVE_PICK.SKIP;
+
+    if (picked !== ARCHIVE_PICK.SKIP && files.size >= ARCHIVE_BOUNDS.MAX_LISTED_FILES) {
+      return Result.fail(ARCHIVE_UNREAD.TOO_LARGE);
+    }
 
     if (picked === ARCHIVE_PICK.SIZE) files.set(path.slice(top + 1), { size });
 
@@ -218,9 +225,9 @@ function tarReader(pick: (path: string) => ArchivePick) {
       case TAR_STEP.SKIP: {
         const left = step.left - queue.drop(step.left);
 
-        if (left === step.left) return undefined;
+        if (left === 0) return Result.succeed(AT_HEADER);
 
-        return Result.succeed(left === 0 ? AT_HEADER : { ...step, left });
+        return left === step.left ? undefined : Result.succeed({ ...step, left });
       }
 
       case TAR_STEP.END:
@@ -232,6 +239,9 @@ function tarReader(pick: (path: string) => ArchivePick) {
 
   return {
     push: (chunk: Uint8Array): ArchiveUnreadReason | undefined => {
+      unpacked += chunk.length;
+
+      if (unpacked > ARCHIVE_BOUNDS.MAX_UNPACKED_BYTES) return ARCHIVE_UNREAD.TOO_LARGE;
       queue.push(chunk);
 
       for (;;) {

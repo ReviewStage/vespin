@@ -124,6 +124,7 @@ function archiveOf(repository: FakeRepository, sha: string): Uint8Array<ArrayBuf
 
   const entries: [string, string, string][] = [
     ["pax_global_header", "g", `${length}${tail}`],
+    [`${repository.name}-${sha}/`, "5", ""],
     ...Object.entries(repository.commits.get(sha) ?? {}).map(
       ([path, content]): [string, string, string] => [
         `${repository.name}-${sha}/${path}`,
