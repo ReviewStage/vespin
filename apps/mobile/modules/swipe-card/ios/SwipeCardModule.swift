@@ -401,6 +401,7 @@ final class SwipeCardView: ExpoView {
   private var quiet = false
   private var filled: Direction?
   private var leaned: Direction?
+  private var frozenSize: CGSize = .zero
   private var returned: ((Bool) -> Void)?
   private let cardElement: UIAccessibilityElement
 
@@ -498,6 +499,12 @@ final class SwipeCardView: ExpoView {
       return
     }
     returned = landed
+    if frozenSize != content.bounds.size {
+      card.transform = .identity
+      thaw()
+      content.layoutIfNeeded()
+      freeze(afterUpdates: true)
+    }
     heldFull = nil
     filled = nil
     quiet = true
@@ -685,18 +692,20 @@ final class SwipeCardView: ExpoView {
     }
   }
 
-  private func freeze() {
+  private func freeze(afterUpdates: Bool = false) {
     guard !content.isHidden else { return }
     frozen.subviews.forEach { $0.removeFromSuperview() }
-    guard let still = content.snapshotView(afterScreenUpdates: false) else { return }
+    guard let still = content.snapshotView(afterScreenUpdates: afterUpdates) else { return }
     still.frame = frozen.bounds
     frozen.addSubview(still)
+    frozenSize = content.bounds.size
     frozen.isHidden = false
     content.isHidden = true
   }
 
   private func thaw() {
     frozen.subviews.forEach { $0.removeFromSuperview() }
+    frozenSize = .zero
     frozen.isHidden = true
     content.isHidden = false
   }
