@@ -19,7 +19,6 @@ import {
   type InboxAnyHolder,
   inboxItemAtNow,
   inboxItemPutOff,
-  inboxItemQuietlySettled,
   inboxSettledStanding,
   isUnread,
   readersItem,
@@ -605,17 +604,6 @@ export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends Fe
   return handling === FEED_HANDLING.HANDLED || handling === FEED_HANDLING.WITHDRAWN;
 }
 
-function threadQuietlySettled<Holder, Item extends InboxRow>(
-  thread: ManagerThreadView,
-  asks: readonly FeedItem<Holder, Item>[],
-): boolean {
-  if (thread.markedUnread || asks.length === 0) return false;
-
-  if (!asks.every(({ item }) => inboxItemQuietlySettled(item))) return false;
-
-  return thread.lastActivityAt <= Math.max(...asks.map(({ item }) => item.settledAt ?? 0));
-}
-
 function managerEntry<Holder, Item extends InboxRow>(
   thread: ManagerThreadView,
   asks: readonly FeedItem<Holder, Item>[],
@@ -643,10 +631,7 @@ function managerEntry<Holder, Item extends InboxRow>(
     kind: FEED_ENTRY.MANAGER_THREAD,
     key: String(thread.rootSeq),
     activityAt,
-    unread:
-      (thread.unread && !threadQuietlySettled(thread, asks)) ||
-      reminder.due ||
-      asks.some(({ item }) => isUnread(item)),
+    unread: thread.unread || reminder.due || asks.some(({ item }) => isUnread(item)),
     ...reminderFields({
       activityAt,
       due,

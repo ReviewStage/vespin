@@ -214,15 +214,12 @@ test("the place stays on its card as a card ahead of it leaves, and a step wraps
 });
 
 describe("an ask its agent withdrew", () => {
-  const ASK_KEY = "4b5c6d7e";
-
   function withdrawn(id: string, thread: readonly InboxMessage[], settledAt: number): InboxRow {
     const row = item(id, thread, { status: INBOX_STATUS.CLOSED, unread: true });
 
     return inboxRowOf({
       ...row,
       thread,
-      key: ASK_KEY,
       closedReason: "Overtaken on main.",
       settledAt,
     });
@@ -246,20 +243,6 @@ describe("an ask its agent withdrew", () => {
     const cards = cardsOf([withdrawn("replied", [ask, note, said("r1", 40)], 30)]);
 
     expect(shown(EMPTY_INBOX_DECK, cards).keys).toEqual(["replied"]);
-  });
-
-  test("leaves its manager thread out when the withdrawal note is the thread's last word", () => {
-    const thread = (lastActivityAt: number): ManagerThreadView => ({
-      ...managerThread(true),
-      agentId: "7a2d3b5f-2c0e-4d8f-8b63-4e9f1a5c8d22",
-      lastActivityAt,
-      root: { ...managerThread(true).root, id: ASK_KEY },
-    });
-
-    const row = withdrawn("asked", [ask, note], 30);
-
-    expect(shown(EMPTY_INBOX_DECK, cardsOf([row], [thread(30)])).keys).toEqual([]);
-    expect(shown(EMPTY_INBOX_DECK, cardsOf([row], [thread(45)])).keys).toEqual(["1"]);
   });
 });
 
