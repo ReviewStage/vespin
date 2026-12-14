@@ -1,7 +1,7 @@
-import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
-import { AGENT_KIND, AGENT_RUNTIME } from "@repo/features/agent-wire";
 import { expect, it } from "vitest";
-import { agentModeSelection, agentSwitchPermissionMode } from "./agent-mode.js";
+import { AGENT_PERMISSION_MODE } from "./agent-approval-wire.js";
+import { agentModeSelection, agentSwitchPermissionMode } from "./agent-runtime-modes.js";
+import { AGENT_KIND, AGENT_RUNTIME } from "./agent-wire.js";
 
 it("offers no permission-mode picker for a Manager even when stored asking, while a coding agent keeps its modes", () => {
   const asking = {

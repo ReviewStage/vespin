@@ -1,6 +1,7 @@
 import { goalRuns } from "@repo/features/agent-goal-model";
 import { chooseFailureNote } from "@repo/features/agent-refusal-words";
 import { runtimeModelRule, runtimeModels, switchModels } from "@repo/features/agent-runtime-models";
+import { agentSwitchPermissionMode } from "@repo/features/agent-runtime-modes";
 import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
 import { choiceAtModel, effortLabel } from "@repo/features/model-effort";
 import { modelLabel, providerOf } from "@repo/features/model-label";
@@ -13,7 +14,6 @@ import { useMemo, useRef, useState } from "react";
 import { useHostActs } from "../host/host-provider.js";
 import { effortOptions, modelOptions, useModelCatalog } from "../tasks/use-start.js";
 import { useWrite } from "../use-write.js";
-import { agentSwitchPermissionMode } from "./agent-mode.js";
 import { useHeldTranscript, useKeepAgentChoice } from "./use-agent.js";
 
 const NO_MODELS: readonly CatalogModel[] = [];
