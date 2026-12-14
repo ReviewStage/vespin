@@ -104,7 +104,7 @@ const FIT_ROOT = {
     "inline-flex min-w-0 max-w-full items-center align-baseline whitespace-nowrap",
 } as const satisfies Record<InlineRefFit, string>;
 
-const WORDS_LINE_ROOT = "inline-block max-w-full align-baseline whitespace-nowrap";
+const WORDS_LINE_ROOT = "inline max-w-full whitespace-nowrap box-decoration-clone";
 
 const LOOK_GAP = {
   [INLINE_REF_LOOK.LINK]: { row: "gap-icon-gap", glyph: "me-icon-gap", state: "ms-icon-gap" },
@@ -124,7 +124,8 @@ const ASIDE = "--ui-inline-ref-aside";
 
 const LABEL_CLASS = "ui-inline-ref-label";
 
-const LINE_LABEL = "inline-block align-baseline max-w-[calc(100%-var(--ui-inline-ref-aside,0px))]";
+const LINE_LABEL =
+  "inline data-[cut=true]:inline-block data-[cut=true]:align-top max-w-[calc(100%-var(--ui-inline-ref-aside,0px))]";
 
 const HEARD_ONLY = "ui-visually-hidden";
 
@@ -135,8 +136,10 @@ const LOOK_ROOT = {
   [INLINE_REF_LOOK.WASH]:
     "rounded-ui-6 bg-transparent transition-[background-color,box-shadow,color] duration-(--ui-duration-hover) ease-motion-exit hover:bg-muted hover:text-foreground hover:shadow-inline-ref-wash hover:[--ui-inline-ref-wash:var(--ui-color-fill-hover)]",
   [INLINE_REF_LOOK.PILL]:
-    "-my-[0.075em] rounded-ui-6 py-[0.075em] pr-ui-6 pl-ui-4 data-[look=pill]:leading-[1.2] transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit",
+    "rounded-ui-6 py-[0.075em] pr-ui-6 pl-ui-4 transition-[background-color] duration-(--ui-duration-hover) ease-motion-exit",
 } as const satisfies Record<InlineRefLook, string>;
+
+const PILL_ROW = "-my-[0.075em] data-[look=pill]:leading-[1.2]";
 
 function rootClass({
   look,
@@ -160,6 +163,8 @@ function rootClass({
   const parts: string[] = [ROOT, flat ? WORDS_LINE_ROOT : FIT_ROOT[fit], LOOK_ROOT[look]];
 
   if (fit === INLINE_REF_FIT.LINE && !inWords) parts.push(LOOK_GAP[look].row);
+
+  if (pill && fit === INLINE_REF_FIT.LINE && !inWords) parts.push(PILL_ROW);
 
   if (!pill) parts.push(gone ? "text-muted-foreground" : "text-inherit");
 
@@ -198,14 +203,11 @@ const WORDS_GLYPH = [
   "[&_.ui-avatar-glyph]:leading-0 [&_.ui-avatar-glyph]:before:inline-block [&_.ui-avatar-glyph]:before:h-full [&_.ui-avatar-glyph]:before:align-middle [&_.ui-avatar-glyph>*]:align-middle",
 ].join(" ");
 
-const WORDS_GLYPH_STAND = {
-  [INLINE_REF_FIT.FLOW]: "align-[-0.125em] leading-none after:inline-block after:h-[1em]",
-  [INLINE_REF_FIT.LINE]: "align-top mt-[calc((1lh-1em)/2)] [&>*]:leading-none",
-} as const satisfies Record<InlineRefFit, string>;
+const WORDS_GLYPH_STAND = "align-[-0.125em] leading-none after:inline-block after:h-[1em]";
 
-function glyphClass(look: InlineRefLook, fit: InlineRefFit, inWords: boolean): string {
+function glyphClass(look: InlineRefLook, inWords: boolean): string {
   const pill = look === INLINE_REF_LOOK.PILL;
-  const words = [WORDS_GLYPH, WORDS_GLYPH_STAND[fit], LOOK_GAP[look].glyph];
+  const words = [WORDS_GLYPH, WORDS_GLYPH_STAND, LOOK_GAP[look].glyph];
   const parts = inWords ? words : [LINE_GLYPH];
 
   if (pill && !inWords) parts.push("h-[1em]");
@@ -251,14 +253,9 @@ function labelClass({
   return parts.join(" ");
 }
 
-const STATE_STAND = {
-  [INLINE_REF_FIT.FLOW]: "",
-  [INLINE_REF_FIT.LINE]: "inline-block align-baseline",
-} as const satisfies Record<InlineRefFit, string>;
-
-function stateClass(look: InlineRefLook, fit: InlineRefFit, flex: boolean): string {
+function stateClass(look: InlineRefLook, flex: boolean): string {
   const state = `ui-inline-ref-state whitespace-nowrap text-muted-foreground ${
-    flex ? "flex-none self-baseline" : `${LOOK_GAP[look].state} ${STATE_STAND[fit]}`
+    flex ? "flex-none self-baseline" : LOOK_GAP[look].state
   }`;
 
   return look === INLINE_REF_LOOK.PILL
@@ -346,8 +343,21 @@ function useDragGuard(): DragGuard {
   );
 }
 
+function inlineEdges(root: HTMLElement): number {
+  const own = getComputedStyle(root);
+
+  if (own.display !== "inline") return 0;
+
+  return (
+    Number.parseFloat(own.paddingInlineStart) +
+    Number.parseFloat(own.paddingInlineEnd) +
+    Number.parseFloat(own.borderInlineStartWidth) +
+    Number.parseFloat(own.borderInlineEndWidth)
+  );
+}
+
 function asideWidth(root: HTMLElement): number {
-  let width = 0;
+  let width = inlineEdges(root);
 
   for (const child of root.children) {
     if (!(child instanceof HTMLElement) || child.classList.contains(LABEL_CLASS)) continue;
@@ -361,6 +371,52 @@ function asideWidth(root: HTMLElement): number {
   }
 
   return width;
+}
+
+function lineBlock(root: HTMLElement): HTMLElement | null {
+  let block = root.parentElement;
+
+  while (block !== null) {
+    const display = getComputedStyle(block).display;
+
+    if (!display.startsWith("inline") && display !== "contents") return block;
+    block = block.parentElement;
+  }
+
+  return null;
+}
+
+function lineRoom(block: HTMLElement): number {
+  const style = getComputedStyle(block);
+
+  return (
+    block.clientWidth -
+    Number.parseFloat(style.paddingInlineStart) -
+    Number.parseFloat(style.paddingInlineEnd)
+  );
+}
+
+function labelOf(root: HTMLElement): HTMLElement | null {
+  for (const child of root.children) {
+    if (child instanceof HTMLElement && child.classList.contains(LABEL_CLASS)) return child;
+  }
+
+  return null;
+}
+
+function labelWidth(label: HTMLElement): number {
+  return label.dataset.cut === "true" ? label.scrollWidth : label.getBoundingClientRect().width;
+}
+
+function measureLine(root: HTMLElement, block: HTMLElement | null): void {
+  const aside = asideWidth(root);
+  root.style.setProperty(ASIDE, `${aside}px`);
+  const label = labelOf(root);
+
+  if (label === null || block === null) return;
+
+  if (aside + labelWidth(label) > lineRoom(block)) label.dataset.cut = "true";
+  else delete label.dataset.cut;
 }
 
 function useLineAside(
@@ -379,11 +435,14 @@ function useLineAside(
         return undefined;
       }
 
-      const measure = () => root.style.setProperty(ASIDE, `${asideWidth(root)}px`);
+      const block = lineBlock(root);
+      const measure = () => measureLine(root, block);
       const resized = new ResizeObserver(measure);
 
       const observe = () => {
         resized.disconnect();
+
+        if (block !== null) resized.observe(block);
 
         for (const child of root.children) resized.observe(child);
         measure();
@@ -391,7 +450,7 @@ function useLineAside(
 
       const changed = new MutationObserver(observe);
 
-      changed.observe(root, { childList: true });
+      changed.observe(root, { childList: true, subtree: true, characterData: true });
       observe();
 
       return () => {
@@ -470,8 +529,7 @@ function InlineRefRoot({
   const pressable = onPress !== undefined;
   const leaving = pressable && leaves && linkHref !== undefined;
   const stated = !(state === undefined || state === null || labelHidden);
-  const glyphed = glyph !== undefined || (before !== undefined && before !== null);
-  const asided = fit === INLINE_REF_FIT.LINE && inWords && (stated || glyphed);
+  const asided = fit === INLINE_REF_FIT.LINE && inWords;
   const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
   const rootRef = useLineAside(asided, ownRef);
   const drag = useDragGuard();
@@ -494,12 +552,12 @@ function InlineRefRoot({
     <>
       {kind === undefined ? null : <Heard words={`${kind} `} inWords={inWords} />}
       {glyph === undefined ? null : (
-        <span className={glyphClass(look, fit, inWords)} aria-hidden="true">
+        <span className={glyphClass(look, inWords)} aria-hidden="true">
           {glyph}
         </span>
       )}
       {before === undefined || before === null ? null : (
-        <span className={glyphClass(look, fit, inWords)} aria-hidden="true">
+        <span className={glyphClass(look, inWords)} aria-hidden="true">
           {before}
         </span>
       )}
@@ -531,7 +589,7 @@ function InlineRefRoot({
       )}
       {stated && inWords ? <span className={`${HEARD_IN_WORDS} whitespace-pre`}> </span> : null}
       {!stated ? null : (
-        <span className={stateClass(look, fit, flex)}>
+        <span className={stateClass(look, flex)}>
           {isolated ? LEFT_TO_RIGHT_MARK : null}
           {state}
         </span>
@@ -583,7 +641,7 @@ function InlineRefRoot({
     );
   }
 
-  if (fit === INLINE_REF_FIT.FLOW) {
+  if (!flex) {
     return (
       // biome-ignore lint/a11y/useSemanticElements: a token in running words wraps across lines as they do, and a browser draws a <button> as one box that never breaks.
       <span

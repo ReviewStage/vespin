@@ -1288,6 +1288,8 @@ summary button[data-tool-agent-ref]:focus-visible {
   font-family: var(--ui-font-mono);
   font-size: 1em;
   line-height: 1;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 :where(:root)[data-ui-room="narrow"] .desktop-shell .ui-markdown-flow :is(th, td) {
