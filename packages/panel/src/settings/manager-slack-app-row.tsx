@@ -11,15 +11,7 @@ import {
 } from "@repo/features/slack-manager-app-wire";
 import { managesWorkspace } from "@repo/features/workspace-role";
 import { ACT_KIND } from "@repo/host/acts";
-import {
-  BUTTON_VARIANT,
-  Button,
-  ButtonLink,
-  Inline,
-  RenamableName,
-  SettingsRow,
-  TextField,
-} from "@repo/ui";
+import { BUTTON_VARIANT, Button, Inline, RenamableName, SettingsRow, TextField } from "@repo/ui";
 import { ArrowUpRightIcon, PencilIcon, RefreshCwIcon } from "@repo/ui/icons";
 import { ReplayMask } from "@repo/ui/session-replay-marks";
 import { type RenameWrite, useInlineRename } from "@repo/ui/use-inline-rename";
@@ -29,7 +21,7 @@ import { askAct } from "../act.js";
 import { refusedShown } from "../failure-report.js";
 import { workspaceIntegrationsQuery } from "../live-reads.js";
 import { renameWrite } from "../rename-write.js";
-import { linkPressOf, useOpenLink } from "../tasks/use-open-link.js";
+import { useOpenLink } from "../tasks/use-open-link.js";
 import { selectWorkspaces, useAppStateSlice } from "../use-app-state.js";
 import { replayMaskedError } from "./marks.js";
 import { MenuRow } from "./menu-row.js";
@@ -348,7 +340,7 @@ export function ManagerSlackAppRow({
   const nameWords =
     named === undefined ? undefined : (
       <>
-        {rename.editing ? null : `${installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS} `}
+        {`${installed ? WORDS.INSTALLED_AS : WORDS.CREATED_AS} `}
         <RenamableName
           value={rename.asked ?? named}
           label={WORDS.HANDLE}
@@ -435,16 +427,7 @@ export function ManagerSlackAppRow({
     >
       {WORDS.INSTALL}
     </Button>
-  ) : slackUrl === undefined ? undefined : (
-    <ButtonLink
-      variant={BUTTON_VARIANT.OUTLINE}
-      href={slackUrl}
-      external
-      onClick={linkPressOf(openLink, slackUrl)}
-    >
-      {WORDS.OPEN_IN_SLACK}
-    </ButtonLink>
-  );
+  ) : undefined;
 
   return (
     <MenuRow

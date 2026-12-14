@@ -292,9 +292,17 @@ test("an installed app shows its Slack handle, renames it in place, and says whi
   const container = mountRow();
 
   await vi.waitFor(() => expect(container.textContent).toContain("Installed as Release bot"));
-  expect([...container.querySelectorAll("a")].map((link) => [link.textContent, link.href])).toEqual(
-    [["Open in Slack", "https://slack.com/app_redirect?app=A0001&team=T0ACME"]],
-  );
+  expect(buttonNamed(container, "Open in Slack")).toBeUndefined();
+
+  await act(async () => moreButton(container)?.click());
+
+  expect(
+    [...document.body.querySelectorAll('[role="menuitem"]')].map((item) =>
+      item.textContent?.trim(),
+    ),
+  ).toEqual(["Open in Slack", "Rename", "Reinstall"]);
+
+  await act(async () => moreButton(container)?.click());
 
   await act(async () => buttonNamed(container, "Release bot")?.click());
 
@@ -302,6 +310,8 @@ test("an installed app shows its Slack handle, renames it in place, and says whi
   expect(input).not.toBeNull();
 
   if (input === null) return;
+
+  expect(container.textContent).toContain("Installed as");
 
   typeInto(input, "  Releases ");
   await act(async () => {
