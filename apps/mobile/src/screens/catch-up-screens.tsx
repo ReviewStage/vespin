@@ -11,6 +11,7 @@ import {
   catchUpDraft,
   catchUpLeave,
   catchUpLeftWords,
+  catchUpNewFrom,
   catchUpOpenAsks,
   catchUpRun,
   catchUpSend,
@@ -20,6 +21,7 @@ import {
 import { ASK_PRESS } from "@repo/features/inbox-ask-words";
 import { inboxRowOf } from "@repo/features/inbox-digest";
 import type { InboxDraft } from "@repo/features/inbox-draft";
+import { inboxLineMessage } from "@repo/features/inbox-feed-model";
 import {
   holderName,
   holderRepository,
@@ -27,23 +29,12 @@ import {
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
-import {
-  INBOX_ASK,
-  INBOX_MESSAGE_AUTHOR,
-  INBOX_REPLY,
-  type InboxItem,
-  type InboxMessage,
-  openAskOf,
-} from "@repo/features/inbox-wire";
+import { INBOX_ASK, INBOX_REPLY, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
-import {
-  cardNewLineOf,
-  type NewLineMessage,
-  splittingReadThrough,
-} from "@repo/features/new-line-model";
+import { cardNewLineOf, splittingReadThrough } from "@repo/features/new-line-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -134,12 +125,6 @@ const LEFT_FACE = {
   detail: CATCH_UP_WORDS.SKIP_DETAIL,
   glyph: GLYPH.SKIP,
 } as const;
-
-function itemLineMessage(message: InboxMessage, readerId: string | undefined): NewLineMessage {
-  const own = message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId;
-
-  return { id: message.id, at: message.createdAt, own };
-}
 
 function shownOf(seen: AskSeen | undefined, item: InboxItem, draft: InboxDraft): InboxDraft {
   const asking = openAskOf(item.thread ?? []);
@@ -254,8 +239,8 @@ function DeckThreadCard({
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
 
   const [rootMessage, ...replyMessages] = messages;
-  const lineRoot = rootMessage === undefined ? undefined : itemLineMessage(rootMessage, readerId);
-  const lineReplies = replyMessages.map((each) => itemLineMessage(each, readerId));
+  const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
+  const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
 
   const freshLine = cardNewLineOf({
     root: lineRoot,
@@ -275,7 +260,7 @@ function DeckThreadCard({
     ready: true,
     root: lineRoot,
     replies: replyMessages,
-    lineOf: (each) => itemLineMessage(each, readerId),
+    lineOf: (each) => inboxLineMessage(each, readerId),
     lineNow: freshLine,
     openAskId: openAskOf(messages)?.message.id,
     earlierOpen,
@@ -298,11 +283,18 @@ function DeckThreadCard({
             count: 1,
             busy: older.loading,
             failed: older.failed,
-            onOpen: older.failed ? older.retry : (older.load ?? (() => undefined)),
+            onOpen: () => {
+              setEarlierOpen(true);
+
+              if (older.failed) older.retry();
+              else older.load?.();
+            },
           }
         : undefined;
 
-  const newFrom = slice.newAt === undefined ? undefined : slice.shown[slice.newAt]?.id;
+  const freshNewFrom = catchUpNewFrom(item, readerId);
+  const newFrom =
+    freshNewFrom !== undefined && !hiddenIds.has(freshNewFrom) ? freshNewFrom : undefined;
 
   const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
     ?.writer;

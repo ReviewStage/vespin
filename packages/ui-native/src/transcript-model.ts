@@ -3236,6 +3236,7 @@ function quietItem(
   key: string,
   quiet: ChatAskQuiet,
   managerName: string | undefined,
+  reading?: TranscriptReading | undefined,
 ): TranscriptItem {
   const place = `quiet:${key}`;
 
@@ -3250,7 +3251,12 @@ function quietItem(
     stamp: undefined,
     joinsAbove: false,
     joinsBelow: false,
-    channel: { name: managerName ?? "", manager: true, userId: undefined },
+    channel: {
+      name: managerName ?? "",
+      manager: true,
+      userId: undefined,
+      address: senderAddress(true, undefined, reading),
+    },
     sender: undefined,
     received: true,
     manager: true,
@@ -3294,7 +3300,7 @@ export function managerThreadItems(
 
   const lines = laid.flatMap((line) => {
     if (line.kind === CHAT_THREAD_LINE.QUIET)
-      return [quietItem(line.key, line.quiet, reading.managerName)];
+      return [quietItem(line.key, line.quiet, reading.managerName, read)];
 
     if (line.kind === CHAT_THREAD_LINE.INBOX)
       return [inboxReplyItem(line.item, line.message, read, reading.inboxReactions)];

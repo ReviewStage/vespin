@@ -873,12 +873,7 @@ function FeedMessageRow({
         : countWords(files, MEDIA_NOUN);
 
   const writerHead = (
-    <WriterHead
-      writer={writer}
-      settles={message.settles}
-      time={<RowTime at={message.at} />}
-      timeHeard={sinceHeard(message.at, Date.now())}
-    />
+    <WriterHead writer={writer} settles={message.settles} time={<RowTime at={message.at} />} />
   );
 
   const content = (

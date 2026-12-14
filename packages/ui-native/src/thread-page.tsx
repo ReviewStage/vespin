@@ -704,11 +704,14 @@ export function WriterHead({
   const heard = settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[settles]}`;
   const who = pending === true ? `${heard}, ${PENDING_WORD}` : heard;
 
-  const writerHeard = [
-    accessibilityElement("ignore"),
-    accessibilityLabel(timeHeard === undefined ? who : `${who}, ${timeHeard}`),
-    accessibilityAddTraits(["isHeader"]),
-  ];
+  const writerHeard =
+    timeHeard === undefined
+      ? [accessibilityElement("combine"), accessibilityAddTraits(["isHeader"])]
+      : [
+          accessibilityElement("ignore"),
+          accessibilityLabel(`${who}, ${timeHeard}`),
+          accessibilityAddTraits(["isHeader"]),
+        ];
 
   return (
     <HStack>

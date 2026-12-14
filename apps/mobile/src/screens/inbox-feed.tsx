@@ -18,6 +18,7 @@ import {
   feedEntryTitle,
   feedReminderMark,
   INBOX_FEED_WORDS,
+  inboxLineMessage,
   threadReminderDue,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -36,13 +37,7 @@ import {
   knownAsk,
   readersItem,
 } from "@repo/features/inbox-list-model";
-import {
-  INBOX_ASK,
-  INBOX_MESSAGE_AUTHOR,
-  type InboxMessage,
-  inboxThreadWithOlder,
-  openAskOf,
-} from "@repo/features/inbox-wire";
+import { INBOX_ASK, inboxThreadWithOlder, openAskOf } from "@repo/features/inbox-wire";
 import { iosAgentRoute } from "@repo/features/ios-app-links";
 import { chatAskMessage } from "@repo/features/manager-chat-ask";
 import {
@@ -384,12 +379,6 @@ interface FeedAgentWriter {
   readonly face?: ManagerFace | null | undefined;
 }
 
-function itemLineMessage(message: InboxMessage, readerId: string | undefined): NewLineMessage {
-  const own = message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId;
-
-  return { id: message.id, at: message.createdAt, own };
-}
-
 function threadLineMessage(
   message: ManagerThreadMessage,
   readerId: string | undefined,
@@ -484,8 +473,8 @@ function TaskThreadCard({
   const managerFace = "agent" in holder ? holder.agent.face : undefined;
   const ready = !stored || storedMessages !== undefined;
   const [rootMessage, ...replyMessages] = thread;
-  const lineRoot = rootMessage === undefined ? undefined : itemLineMessage(rootMessage, readerId);
-  const lineReplies = replyMessages.map((each) => itemLineMessage(each, readerId));
+  const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
+  const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
 
   const freshLine = cardNewLineOf({
     root: lineRoot,
@@ -508,7 +497,7 @@ function TaskThreadCard({
     ready,
     root: lineRoot,
     replies: replyMessages,
-    lineOf: (each) => itemLineMessage(each, readerId),
+    lineOf: (each) => inboxLineMessage(each, readerId),
     lineNow,
     openAskId,
     earlierOpen,

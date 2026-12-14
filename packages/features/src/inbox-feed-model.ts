@@ -26,6 +26,7 @@ import {
 import {
   INBOX_MESSAGE_AUTHOR,
   INBOX_STATUS,
+  type InboxMessage,
   type InboxPerson,
   inboxStartTitle,
   inboxStartTitlePieces,
@@ -35,6 +36,7 @@ import {
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
+import type { NewLineMessage } from "./new-line-model.js";
 import type { PlainLinkNames } from "./place-chip-model.js";
 import { storedTitle } from "./plain-words.js";
 import { readsUnread } from "./read-mark.js";
@@ -101,6 +103,15 @@ export function feedReminderMark(
     ...(entry.dueAt === undefined ? undefined : { at: entry.dueAt }),
     ...(onRemove === undefined ? undefined : { onRemove }),
   };
+}
+
+export function inboxLineMessage(
+  message: Pick<InboxMessage, "id" | "createdAt" | "author" | "member">,
+  readerId: string | undefined,
+): NewLineMessage {
+  const own = message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId;
+
+  return { id: message.id, at: message.createdAt, own };
 }
 
 export function moreRepliesWords(count: number): string {
