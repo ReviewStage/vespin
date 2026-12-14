@@ -1066,4 +1066,88 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
       );
     },
   );
+
+  it.effect("suppresses a failed turn once a newer turn has superseded it", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const conversationId = yield* agentConversationOf(userId);
+      const older = yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.MODEL);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.MODEL);
+
+      yield* pushedFor(older);
+      expect(sender.sent).toHaveLength(0);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect(
+    "drops the optional subtitle when a choice-ask payload nears the 4 KB APNs limit",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+
+        const task = yield* createTask(userId, {
+          name: "Release v0.25",
+          organizationId: workspaceId,
+        });
+
+        const { itemId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const wideLabel = "漢".repeat(155);
+
+        yield* pushThreadPost({
+          item: {
+            id: itemId,
+            agentId: manager.id,
+            key: "big-choice",
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "漢".repeat(120),
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: "漢".repeat(240),
+                createdAt: 1,
+                ask: {
+                  type: INBOX_ASK.DECIDE,
+                  options: [
+                    { label: `${wideLabel}1`, recommended: true },
+                    { label: `${wideLabel}2` },
+                    { label: `${wideLabel}3` },
+                    { label: `${wideLabel}4` },
+                    { label: `${wideLabel}5` },
+                    { label: `${wideLabel}6` },
+                  ],
+                  status: INBOX_ASK_STATUS.OPEN,
+                },
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: true,
+          taskId: task.id,
+          workspaceId,
+        });
+
+        expect(sender.sent).toHaveLength(1);
+        expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBeUndefined();
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
 });

@@ -634,7 +634,9 @@ function suppressFailedTurn(
       standing ??
       (yield* latestTurnsOf(agent.userId, [agent.conversationId])).get(agent.conversationId);
 
-    if (latest === undefined || latest.id !== turnId) return false;
+    if (latest !== undefined && latest.id !== turnId) return true;
+
+    if (latest === undefined) return false;
     const carryOn = yield* decidedCarryOn(agent, latest);
 
     return (
