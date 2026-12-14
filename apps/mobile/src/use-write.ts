@@ -164,6 +164,7 @@ export function useWrite(): Write {
 
         const again = () => {
           if (sessionGeneration !== startedGeneration) return;
+
           if (sent.every(({ subject, count }) => stillNewest(subject, count))) void send();
         };
 
@@ -213,6 +214,7 @@ export function useWrite(): Write {
             }
 
             if (sessionGeneration !== startedGeneration) return false;
+
             if (saying.went !== undefined) buzz(saying.went);
             saying.done?.();
 
