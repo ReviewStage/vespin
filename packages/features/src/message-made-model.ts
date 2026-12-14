@@ -1,7 +1,6 @@
 import type { FromMessage } from "./agent-wire.js";
 
 export const MADE_LEAD_WORDS = "Started";
-export const MADE_SHOWN_INLINE = 3;
 export const MADE_LINES_BEFORE_MORE = 4;
 
 export const MADE_KIND = {

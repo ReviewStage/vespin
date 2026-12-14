@@ -3,7 +3,6 @@ import {
   MADE_KIND,
   MADE_LEAD_WORDS,
   MADE_LINES_BEFORE_MORE,
-  MADE_SHOWN_INLINE,
   type MadeLine,
   type MadeThing,
   madeCountsWords,
@@ -25,14 +24,6 @@ import { TEXT_SIZE } from "./tokens/type.js";
 const NOTHING_MADE: readonly MadeThing[] = [];
 
 const styles = StyleSheet.create({
-  strip: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: SPACE_OFF_GRID.S1_5,
-    rowGap: SPACE.S1,
-    paddingTop: SPACE.S1,
-  },
   fold: {
     gap: SPACE.S1,
     paddingTop: SPACE.S1,
@@ -40,11 +31,6 @@ const styles = StyleSheet.create({
   foldRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
-    gap: GLYPH_GAP.COMPACT,
-  },
-  lead: {
-    flexDirection: "row",
     alignItems: "center",
     gap: GLYPH_GAP.COMPACT,
   },
@@ -220,45 +206,27 @@ export function MessageMadeChips({
 
   if (every.length === 0) return null;
 
-  if (every.length > MADE_SHOWN_INLINE) {
-    const counts = madeCountsWords(every);
-
-    return (
-      <View style={styles.fold}>
-        <Press
-          accessibilityRole="button"
-          accessibilityLabel={`${MADE_LEAD_WORDS} ${counts}`}
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen((was) => !was)}
-          style={styles.foldRow}
-        >
-          <ChipSymbol
-            glyph={GLYPH.STARTED}
-            size={MARK_SIZE.SMALL_GLYPH}
-            color={colors.TEXT_MUTED}
-          />
-          <Text style={[styles.leadWords, { color: colors.TEXT_MUTED }]}>{MADE_LEAD_WORDS}</Text>
-          <Text style={[styles.leadWords, { color: colors.TEXT_MUTED }]}>{counts}</Text>
-          <ChipSymbol
-            glyph={open ? GLYPH.UNFOLDED : GLYPH.FOLDED}
-            size={MARK_SIZE.SMALL_GLYPH}
-            color={colors.TEXT_MUTED}
-          />
-        </Press>
-        {open ? <MadeLinesView lines={lines} stepOf={stepOf} onOpenLink={onOpenLink} /> : null}
-      </View>
-    );
-  }
+  const counts = madeCountsWords(every);
 
   return (
-    <View style={styles.strip}>
-      <View style={styles.lead}>
+    <View style={styles.fold}>
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel={`${MADE_LEAD_WORDS} ${counts}`}
+        accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((was) => !was)}
+        style={styles.foldRow}
+      >
         <ChipSymbol glyph={GLYPH.STARTED} size={MARK_SIZE.SMALL_GLYPH} color={colors.TEXT_MUTED} />
         <Text style={[styles.leadWords, { color: colors.TEXT_MUTED }]}>{MADE_LEAD_WORDS}</Text>
-      </View>
-      {every.map((thing) => (
-        <MadeChip key={madeThingKey(thing)} thing={thing} stepOf={stepOf} onOpenLink={onOpenLink} />
-      ))}
+        <Text style={[styles.leadWords, { color: colors.TEXT_MUTED }]}>{counts}</Text>
+        <ChipSymbol
+          glyph={open ? GLYPH.UNFOLDED : GLYPH.FOLDED}
+          size={MARK_SIZE.SMALL_GLYPH}
+          color={colors.TEXT_MUTED}
+        />
+      </Press>
+      {open ? <MadeLinesView lines={lines} stepOf={stepOf} onOpenLink={onOpenLink} /> : null}
     </View>
   );
 }
