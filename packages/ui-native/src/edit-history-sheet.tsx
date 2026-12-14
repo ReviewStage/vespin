@@ -126,12 +126,15 @@ function StepPress({
 function VersionChanges({
   by,
   versions,
+  at,
+  onStep,
 }: {
   readonly by: string;
   readonly versions: readonly EditVersion[];
+  readonly at: number;
+  readonly onStep: (next: number) => void;
 }) {
   const colors = useColors(true);
-  const [at, setAt] = useState(0);
   const version = versions[at];
 
   if (version === undefined) return null;
@@ -158,12 +161,12 @@ function VersionChanges({
         <StepPress
           glyph={GLYPH.BACK}
           label={CHAT_EDIT_WORDS.HISTORY_OLDER}
-          onPress={at < versions.length - 1 ? () => setAt(at + 1) : undefined}
+          onPress={at < versions.length - 1 ? () => onStep(at + 1) : undefined}
         />
         <StepPress
           glyph={GLYPH.DISCLOSURE}
           label={CHAT_EDIT_WORDS.HISTORY_NEWER}
-          onPress={at > 0 ? () => setAt(at - 1) : undefined}
+          onPress={at > 0 ? () => onStep(at - 1) : undefined}
         />
       </HStack>
       <ChangedWords text={version.text} changes={editVersionChanges(versions, at)} />
@@ -173,12 +176,22 @@ function VersionChanges({
 
 function SheetBody({ look }: { readonly look: EditHistoryLook }) {
   const colors = useColors(true);
+  const [at, setAt] = useState(0);
   const { by, current, read } = look;
 
   const versions =
     read.state === EDIT_HISTORY_READ.READ ? editHistoryVersions(current, read.versions) : [];
 
-  if (versions.length > 0) return <VersionChanges by={by} versions={versions} />;
+  if (versions.length > 0) {
+    return (
+      <VersionChanges
+        by={by}
+        versions={versions}
+        at={Math.min(at, versions.length - 1)}
+        onStep={setAt}
+      />
+    );
+  }
 
   return (
     <VStack alignment="leading" spacing={SPACE_OFF_GRID.S3_5}>
