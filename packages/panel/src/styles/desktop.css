@@ -1740,7 +1740,24 @@ body,
   > .desktop-main
   .agent-page
   > .ui-toolbar
-  + .ui-pane-bar {
+  + .ui-pane-bar,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  + .ui-side-split
+  > :not(.ui-side-split-pane)
+  > .ui-pane-bar:first-child,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-toolbar
+  + .ui-side-split
+  > .ui-side-split-pane
+  > .manager-thread-pane
+  > .ui-pane-bar:first-child {
   box-shadow: inset 0 1px 0 var(--ui-color-border);
 }
 
@@ -1811,11 +1828,14 @@ body,
   box-shadow: none;
 }
 
+:where(:root):not([data-ui-room="narrow"]) .places-shell > .desktop-main .agent-page > .ui-pane-bar,
 :where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
   .agent-page
-  > .ui-pane-bar {
+  > .ui-side-split
+  > :not(.ui-side-split-pane)
+  > .ui-pane-bar:first-child {
   padding-inline-start: var(--content-inset);
   padding-top: var(--ui-tight-gap);
   padding-bottom: 0;
@@ -1826,6 +1846,14 @@ body,
   > .desktop-main
   .agent-page
   > .ui-pane-bar
+  :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar),
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell
+  > .desktop-main
+  .agent-page
+  > .ui-side-split
+  > :not(.ui-side-split-pane)
+  > .ui-pane-bar:first-child
   :is(.ui-pane-bar-middle, .ui-choice-bar-frame, .ui-choice-bar) {
   align-self: stretch;
 }

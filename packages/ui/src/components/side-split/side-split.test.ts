@@ -92,11 +92,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function Split(): React.JSX.Element {
+function Split({ expanded = false }: { expanded?: boolean }): React.JSX.Element {
   const [width, setWidth] = useState<number | undefined>(undefined);
 
   const split = useSideSplit({
     open: true,
+    expanded,
     width,
     bounds: BOUNDS,
     mainMin: MAIN_MIN,
@@ -107,7 +108,7 @@ function Split(): React.JSX.Element {
   return createElement(SideSplit, { split, main: null, side: null });
 }
 
-function drawSplit() {
+function drawSplit(props: { expanded?: boolean } = {}) {
   vi.stubGlobal("ResizeObserver", StandInResizeObserver);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     () => new DOMRect(0, 0, room, 600),
@@ -116,13 +117,18 @@ function drawSplit() {
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(createElement(Split)));
+  act(() => root.render(createElement(Split, props)));
   const pane = () => host.querySelector<HTMLElement>(".ui-side-split-pane") ?? host;
-  const edge = host.querySelector<HTMLElement>("[role=separator]");
 
-  if (edge === null) throw new Error("no edge drawn");
+  const edge = () => {
+    const found = host.querySelector<HTMLElement>("[role=separator]");
 
-  return { pane, edge };
+    if (found === null) throw new Error("no edge drawn");
+
+    return found;
+  };
+
+  return { host, pane, edge };
 }
 
 function resizeTo(width: number): void {
@@ -144,7 +150,8 @@ test.each([
   ],
 ])("%s on the edge hands the pane back to its share of the room", (_, reset) => {
   room = 740;
-  const { pane, edge } = drawSplit();
+  const { pane, edge: findEdge } = drawSplit();
+  const edge = findEdge();
   act(() => {
     edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   });
@@ -158,4 +165,13 @@ test.each([
 
   resizeTo(1200);
   expect(pane().style.width).toBe("480px");
+});
+
+test("an expanded pane takes the whole room on a wide window", () => {
+  room = 1500;
+  const { host, pane } = drawSplit({ expanded: true });
+
+  expect(pane().hasAttribute("data-alone")).toBe(true);
+  expect(pane().style.width).toBe("");
+  expect(host.querySelector("[role=separator]")).toBeNull();
 });
