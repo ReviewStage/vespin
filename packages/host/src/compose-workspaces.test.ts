@@ -11,7 +11,11 @@ import {
 } from "@repo/features/live-wire";
 import { TASKS_READ } from "@repo/features/tasks-view";
 import type { WorkspaceMembersLiveAnswer } from "@repo/features/workspace-live";
-import { WORKSPACE_ROLE, type WorkspaceMember } from "@repo/features/workspace-wire";
+import {
+  PERSONAL_WORKSPACE_NAME,
+  WORKSPACE_ROLE,
+  type WorkspaceMember,
+} from "@repo/features/workspace-wire";
 import { entityPool } from "@repo/sync";
 import { isRecord, type WireValue } from "@repo/wire";
 import { Deferred, Duration, Effect, Fiber } from "effect";
@@ -89,7 +93,10 @@ it.effect(
 
       yield* call("TASKS_REFRESH", undefined);
       yield* settled;
-      assert.deepEqual(last()?.workspaces, [PERSONAL, ACME]);
+      assert.deepEqual(last()?.workspaces, [
+        { ...PERSONAL, name: PERSONAL_WORKSPACE_NAME, keyName: PERSONAL.name },
+        ACME,
+      ]);
       assert.equal(last()?.workspacesStatus, TASKS_READ.READY);
 
       assert.equal(service.live.workspaces.held(), 1, "their poll is held while nothing moves");
