@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  findHookDepSuppressions,
   groupViolationsByRule,
   grownBaselineEntries,
   HOOK_DEP_RULE,
@@ -99,6 +100,19 @@ describe("hookDepsGuard", () => {
       [HOOK_DEP_RULE.EXHAUSTIVE_DEPS]: {},
       [HOOK_DEP_RULE.SET_STATE_IN_EFFECT]: {},
     });
+  });
+
+  it("detects disable directives in JavaScript and JSX files as well as TypeScript", () => {
+    const jsFile = "packages/ui/src/example.js";
+    const tsxFile = "packages/panel/src/example.tsx";
+    const root = workspaceOf({
+      [jsFile]: "// oxlint-disable-next-line react-hooks/exhaustive-deps\nexport const a = 1;\n",
+      [tsxFile]: "// eslint-disable-next-line react/set-state-in-effect\nexport const b = 2;\n",
+    });
+    expect(findHookDepSuppressions(root, [jsFile, tsxFile])).toEqual([
+      `${jsFile}:1: a disable directive silences react-hooks/exhaustive-deps`,
+      `${tsxFile}:1: a disable directive silences react/set-state-in-effect`,
+    ]);
   });
 
   it("refuses any baseline growth against the base commit", () => {

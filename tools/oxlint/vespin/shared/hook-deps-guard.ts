@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Schema } from "effect";
@@ -10,7 +11,10 @@ import {
   readBaseline,
   shrunkBaseline,
 } from "./baseline.ts";
+import { guardSuppressionLines } from "./press-guard.ts";
 import { PLUGIN_DIRECTORY, REPOSITORY_ROOT } from "./repository-path.ts";
+
+export const HOOK_DEPS_SOURCE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/u;
 
 export const HOOK_DEPS_DIRS = [
   "packages/panel",
@@ -62,7 +66,7 @@ const CODE_TO_RULE: ReadonlyMap<string, HookDepRule> = new Map(
   HOOK_DEP_RULE_IDS.map((rule) => [HOOK_DEP_RULES[rule].code, rule]),
 );
 
-export const HOOK_DEP_SUPPRESSION_NAMES: readonly string[] = HOOK_DEP_RULE_IDS.flatMap(
+const HOOK_DEP_SUPPRESSION_NAMES: readonly string[] = HOOK_DEP_RULE_IDS.flatMap(
   (rule) => HOOK_DEP_RULES[rule].aliases,
 );
 
@@ -196,6 +200,22 @@ export function shrunkHookDepBaselines(
       baselines[HOOK_DEP_RULE.SET_STATE_IN_EFFECT],
     ),
   };
+}
+
+export function findHookDepSuppressions(root: string, files: readonly string[]): readonly string[] {
+  const suppressions: string[] = [];
+  for (const file of files) {
+    if (!HOOK_DEPS_SOURCE.test(file)) continue;
+    const absolute = path.join(root, file);
+    if (!existsSync(absolute)) continue;
+    const text = readFileSync(absolute, "utf8");
+    for (const name of HOOK_DEP_SUPPRESSION_NAMES) {
+      for (const line of guardSuppressionLines(text, name)) {
+        suppressions.push(`${file}:${line}: a disable directive silences ${name}`);
+      }
+    }
+  }
+  return suppressions;
 }
 
 export function grownBaselineEntries(
