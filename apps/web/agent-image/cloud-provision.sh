@@ -77,7 +77,7 @@ hold_service_starts() {
 }
 
 provision_host_name_resolution() {
-  grep -Eq '^hosts:.*[[:space:]]myhostname([[:space:]]|$)' /etc/nsswitch.conf
+  grep -Eq '^hosts:[^#]*[[:space:]]myhostname([[:space:]]|$)' /etc/nsswitch.conf
   getent -s hosts:myhostname hosts "$(uname -n)" > /dev/null
 }
 
