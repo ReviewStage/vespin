@@ -346,7 +346,11 @@ const SHARE_EXTENSION: AppExtension = {
     ...APP_GROUP_ENTITLEMENTS,
     [KEYCHAIN_GROUPS_ENTITLEMENT]: [SHARE_KEYCHAIN_GROUP],
   },
-  INFO: { CFBundleDisplayName: "Vespin", [SHARE_KEYCHAIN_GROUP_PLIST_KEY]: SHARE_KEYCHAIN_GROUP },
+  INFO: {
+    CFBundleDisplayName: "Vespin",
+    [SHARE_KEYCHAIN_GROUP_PLIST_KEY]: SHARE_KEYCHAIN_GROUP,
+    NSUserActivityTypes: ["INSendMessageIntent"],
+  },
   REACT_NATIVE: {
     ENTRY: "share.ts",
     EXCLUDED_EXPO_MODULES: [

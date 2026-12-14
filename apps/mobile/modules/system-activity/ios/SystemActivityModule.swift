@@ -26,6 +26,7 @@ struct ManagerSuggestionRecord: Record {
   @Field var color: String = "yellow"
   @Field var emoji: String?
   @Field var glyph: String?
+  @Field var at: Double?
 }
 
 final class ContinuedLinks {
@@ -179,7 +180,8 @@ public final class SystemActivityModule: Module {
         character: record.character,
         color: record.color,
         emoji: record.emoji,
-        glyph: record.glyph
+        glyph: record.glyph,
+        at: record.at
       )
     }
 

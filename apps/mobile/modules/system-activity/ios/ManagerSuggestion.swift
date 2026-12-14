@@ -19,7 +19,8 @@ enum ManagerSuggestion {
     character: String,
     color: String,
     emoji: String?,
-    glyph: String?
+    glyph: String?,
+    at: Double? = nil
   ) async {
     guard !conversationId.isEmpty, !agentId.isEmpty, !name.isEmpty else { return }
 
@@ -33,7 +34,9 @@ enum ManagerSuggestion {
       displayName: name,
       image: image,
       contactIdentifier: nil,
-      customIdentifier: conversationId
+      customIdentifier: conversationId,
+      isMe: false,
+      suggestionType: .instantMessageAddress
     )
 
     let intent = INSendMessageIntent(
@@ -53,6 +56,11 @@ enum ManagerSuggestion {
 
     let interaction = INInteraction(intent: intent, response: nil)
     interaction.direction = .outgoing
+    interaction.groupIdentifier = conversationId
+    if let at, at.isFinite, at > 0 {
+      let when = min(Date(timeIntervalSince1970: at / 1000), Date())
+      interaction.dateInterval = DateInterval(start: when, duration: 0)
+    }
 
     do {
       try await interaction.donate()

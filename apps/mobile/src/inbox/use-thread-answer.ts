@@ -106,6 +106,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { keepDraftFiles } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
+import { donateManagerSuggestion } from "../share-suggestion.js";
 import { useWrite } from "../use-write.js";
 import {
   dropUndelivered,
@@ -974,6 +975,17 @@ export function useThreadAnswer(
       keepUndelivered(readerId, { ...line, why: heard ? words : UNHEARD_UNDELIVERED });
   };
 
+  const donateThreadManager = () => {
+    if (!("agent" in listed.holder)) return;
+    const { agent } = listed.holder;
+    donateManagerSuggestion({
+      workspaceId: agent.workspaceId,
+      agentId: agent.id,
+      name: agent.name,
+      face: agent.face,
+    });
+  };
+
   const sendReply = (sent: ReplySent, key: string, at: number, onAccepted?: () => void) => {
     replyPressed(key, sent.attachments.length > 0);
     hold(itemId, (was) => ({
@@ -1031,6 +1043,7 @@ export function useThreadAnswer(
         done: () => {
           dropUndelivered(key);
           hold(itemId, (was) => ({ ...was, taken: new Set(was.taken).add(key) }));
+          donateThreadManager();
           onAccepted?.();
         },
       },
@@ -1255,6 +1268,7 @@ export function useThreadAnswer(
       });
 
       if (!went || startedId === undefined || heldNow(itemId).started?.key !== key) return;
+      donateThreadManager();
       hold(itemId, ({ started: _sent, ...was }) => was);
       onStarted?.(startedId);
     });
