@@ -1,11 +1,11 @@
 import {
   Button,
-  Capsule,
   Divider,
   HStack,
   Image,
   Menu,
   ProgressView,
+  Rectangle,
   Spacer,
   Toggle,
   VStack,
@@ -16,7 +16,6 @@ import {
   accessibilityIdentifier,
   accessibilityLabel,
   buttonStyle,
-  clipped,
   fixedSize,
   foregroundStyle,
   frame,
@@ -48,7 +47,7 @@ import { COMPOSER_CALL, type ComposerCall, ComposerCallPresses } from "./call.js
 import type { CaretAtWord } from "./caret-at-word.js";
 import { pillStandsApart } from "./composer-model.js";
 import { type ComposerSend, type ComposerSendLater, pressSend } from "./composer-press.js";
-import { levelOfPower, pushedWave, QUIET_WAVE, type Wave } from "./dictation-wave-model.js";
+import { levelOfPower, WAVE_SAMPLE_MS } from "./dictation-wave-model.js";
 import { useDockAbove } from "./dock-chips.js";
 import { useSaySent } from "./dock-latest.js";
 import { FadingScroll } from "./fading-scroll.js";
@@ -66,7 +65,7 @@ import {
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { actContent } from "./glyph-label.js";
 import { HostedRoomInset, HostedViews } from "./hosted-views.js";
-import { dropPictures } from "./interactions.js";
+import { dictationWave, dropPictures } from "./interactions.js";
 import type { FieldOffer } from "./offer-tree.js";
 import { PillField, type PillFieldHandle } from "./pill-field.js";
 import { type BarMenu, BarMenuButton } from "./split-view.js";
@@ -312,8 +311,6 @@ const WAVE_BAR_GAP = MARK_SIZE.WAVE_GAP;
 
 const WAVE_REST = 0.08;
 
-const WAVE_BEAT_MS = 100;
-
 function DictationPress({
   glyph,
   label,
@@ -469,48 +466,39 @@ function DictationWave({
   const colors = useColors();
   const reduced = useReduceMotion();
   const height = useScaledSize(WAVE_HEIGHT);
-  const [wave, setWave] = useState<Wave>(QUIET_WAVE);
+  const [level, setLevel] = useState(0);
 
   useEffect(() => {
     if (reduced || !active) return;
 
-    const beat = setInterval(
-      () => setWave((held) => pushedWave(held, levelOfPower(readPower()))),
-      WAVE_BEAT_MS,
-    );
+    const sample = () => setLevel(levelOfPower(readPower()));
+    sample();
+    const beat = setInterval(sample, WAVE_SAMPLE_MS);
 
     return () => clearInterval(beat);
   }, [active, readPower, reduced]);
 
   return (
-    <HStack
-      spacing={WAVE_BAR_GAP}
+    <Rectangle
       modifiers={[
+        dictationWave({
+          level,
+          active,
+          barWidth: WAVE_BAR_WIDTH,
+          barGap: WAVE_BAR_GAP,
+          restRatio: WAVE_REST,
+        }),
         frame({
           minWidth: 0,
           maxWidth: Number.POSITIVE_INFINITY,
           minHeight: height,
           maxHeight: height,
-          alignment: "trailing",
         }),
-        clipped(),
+        foregroundStyle(colors.TEXT_MUTED),
         padding({ horizontal: SPACE.S1 }),
         accessibilityHidden(),
       ]}
-    >
-      {wave.levels.map((level, index) => (
-        <Capsule
-          key={wave.first + index}
-          modifiers={[
-            frame({
-              width: WAVE_BAR_WIDTH,
-              height: Math.max(WAVE_BAR_WIDTH, Math.max(WAVE_REST, level) * height),
-            }),
-            foregroundStyle(colors.TEXT_MUTED),
-          ]}
-        />
-      ))}
-    </HStack>
+    />
   );
 }
 
