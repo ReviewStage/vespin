@@ -501,6 +501,7 @@ export function tasksControl(overrides: TasksControlOverrides = {}): ListingTask
     messageReveal: undefined,
     onMessageRevealed: ignore,
     onRevealMessage: ignore,
+    onOpenThread: ignore,
     threadReveal: undefined,
     onThreadRevealed: ignore,
     onRevealThread: ignore,
