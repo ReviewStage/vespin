@@ -1,4 +1,5 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
+import { PRODUCT_SURFACE } from "@repo/features/analytics";
 import { CREATE_WITH_AGENT_WORDS } from "@repo/features/automation-agent-brief";
 import { firingMark } from "@repo/features/automation-firing-mark";
 import {
@@ -102,6 +103,7 @@ import { SettingsBarButton, useRailSwitcher } from "../settings-button.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { stackBarMenu } from "../stack-bar-menu.js";
 import { StackBarLead } from "../stack-column-bar.js";
+import { useSurfaceOpen } from "../surface-open.js";
 import { useOnOwnTab, useOwnTab } from "../tab-route.js";
 import { useWorkspaceSwitcher } from "../workspace-switcher.js";
 import { useDetailColumnBar } from "./app-sidebar.js";
@@ -205,6 +207,7 @@ export function AutomationsScreen() {
 }
 
 function AutomationsStackScreen({ pushed }: { readonly pushed: boolean }) {
+  useSurfaceOpen(pushed ? PRODUCT_SURFACE.AUTOMATIONS : undefined);
   const { data: workspaces = [] } = useQuery({ ...appStateQuery, select: selectWorkspaces });
   const { chosen } = useChosenWorkspace(workspaces);
   const switcher = useWorkspaceSwitcher();

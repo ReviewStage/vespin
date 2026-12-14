@@ -7,6 +7,7 @@ import {
   readAgentOfConversation,
   readChosenIdHolder,
 } from "@repo/database/models/agent-store";
+import { readManagerChatReactions } from "@repo/database/models/manager-chat-reactions";
 import { parseKeyRing } from "@repo/database/models/provider-key-seal";
 import { claimRuntimeSession } from "@repo/database/models/recorded-session";
 import {
@@ -67,7 +68,9 @@ import {
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
+import { runReactChat } from "../agents/coder-host/manager-chat-tools.js";
 import { runSendToUser } from "../agents/coder-host/send-to-user-tool.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { runOnMacTool } from "../agents/machine-command.js";
@@ -94,7 +97,11 @@ import { SentryApp, sentryAppService } from "../triggers/sentry/sentry-app-confi
 import { postTurnToSlack } from "./slack-agent-starts.js";
 import { SlackBot, type SlackWebApi, slackBotOver } from "./slack-bot.js";
 import { SlackChoiceSchema } from "./slack-chat-asks.js";
-import { editChatAnswerInSlack, postChatReplyToSlack } from "./slack-chat-mirror.js";
+import {
+  editChatAnswerInSlack,
+  mirrorChatReactionToSlack,
+  postChatReplyToSlack,
+} from "./slack-chat-mirror.js";
 import { slackEventsApp, slackManagerEventsApp } from "./slack-events-app.js";
 import { runSendSlackMessage } from "./slack-message-tool.js";
 
@@ -2267,4 +2274,323 @@ it.layer(SUITE)("our Slack route", (it) => {
       assert.deepEqual(yield* conversationWords(agent.conversationId), []);
     });
   });
+
+  it.effect(
+    "syncs reactions both ways between Slack and a Manager's chat without echo loops, cross-workspace leaks, or waking the Manager",
+    () => {
+      const calls: SlackCall[] = [];
+
+      const bot = Layer.succeed(
+        SlackBot,
+        slackBotOver(
+          fakeSlack(calls, "1700000030.000100", { "1700000030.000200": "1700000030.000100" }),
+        ),
+      );
+
+      const reactionPayload = (
+        type: "reaction_added" | "reaction_removed",
+        slackUserId: string,
+        reaction: string,
+        ts: string,
+        teamId = "T0001",
+      ): WireRecord => ({
+        type: "event_callback",
+        team_id: teamId,
+        event_id: `Ev${randomUUID()}`,
+        authorizations: [{ user_id: "UBOT" }],
+        event: {
+          type,
+          user: slackUserId,
+          reaction,
+          item_user: "UBOT",
+          item: { type: "message", channel: "C0001", ts },
+        },
+      });
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Launch plan" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+
+        const outsider = yield* openGithubUser();
+        const otherTask = yield* startTask(outsider, { name: "Other workspace" });
+        yield* linkSlackInstallation({
+          organizationId: otherTask.workspaceId,
+          teamId: "T_OTHER",
+          teamName: "Other",
+          userId: outsider,
+        });
+
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+        const slackUserId = `U-${yield* ownerEmail(owner)}`;
+        const outsiderSlackId = `U-${yield* ownerEmail(outsider)}`;
+
+        yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "call-react-1" },
+          { text: "Launch checklist ready.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        const rootTs = "1700000030.000100";
+        const replyTs = "1700000030.000200";
+        yield* answer(bot, threadReply(slackUserId, "Looks great!", replyTs, rootTs));
+
+        const chatRows = yield* (yield* Database)
+          .select({ chatId: chatColumns.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, manager.id))
+          .orderBy(inboxMessage.seq);
+
+        const [rootChatId, replyChatId] = chatRows.map((row) => row.chatId);
+        expect(rootChatId).toBeDefined();
+        expect(replyChatId).toBeDefined();
+
+        const wordsBefore = yield* conversationWords(manager.conversationId);
+
+        yield* answer(
+          bot,
+          slackEvent(reactionPayload("reaction_added", slackUserId, "+1::skin-tone-3", rootTs)),
+        );
+        yield* answer(
+          bot,
+          slackEvent(reactionPayload("reaction_added", slackUserId, "rocket", replyTs)),
+        );
+        yield* answer(bot, slackEvent(reactionPayload("reaction_added", "UBOT", "eyes", rootTs)));
+        yield* answer(
+          bot,
+          slackEvent(reactionPayload("reaction_added", outsiderSlackId, "fire", rootTs, "T_OTHER")),
+        );
+
+        const afterAdded = yield* readManagerChatReactions(owner, manager.id, [
+          rootChatId!,
+          replyChatId!,
+        ]);
+
+        expect(afterAdded.get(rootChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
+          ["thumbsup", owner],
+        ]);
+        expect(afterAdded.get(replyChatId!)?.map((row) => [row.kind, row.reactorUserId])).toEqual([
+          ["rocket", owner],
+        ]);
+        expect(yield* conversationWords(manager.conversationId)).toEqual(wordsBefore);
+
+        yield* answer(
+          bot,
+          slackEvent(reactionPayload("reaction_removed", slackUserId, "+1", rootTs)),
+        );
+
+        const afterRemoved = yield* readManagerChatReactions(owner, manager.id, [rootChatId!]);
+        expect(afterRemoved.get(rootChatId!) ?? []).toEqual([]);
+
+        const callsBeforeMirror = calls.length;
+
+        const sessions = fakeAgentSessions();
+
+        const reactCall = (clientKey: string) => ({
+          caller: { kind: AGENT_CALLER.AGENT, agent: manager } as const,
+          agentSessions: sessions.agentSessions(owner),
+          agentSessionsAs: sessions.agentSessions,
+          writer: storeWriter({ tools: CODER_TOOL_SET }),
+          clientKey,
+        });
+
+        yield* runReactChat(
+          reactCall("react-tool-1"),
+          unparsedWire({ message_id: replyChatId!, name: "tada" }),
+        ).pipe(Effect.provide(bot));
+        yield* runReactChat(
+          reactCall("react-tool-2"),
+          unparsedWire({ message_id: replyChatId!, name: "tada", remove: true }),
+        ).pipe(Effect.provide(bot));
+        yield* mirrorChatReactionToSlack(manager, rootChatId!, "heart", true).pipe(
+          Effect.provide(bot),
+        );
+        yield* mirrorChatReactionToSlack(manager, rootChatId!, "heart", false).pipe(
+          Effect.provide(bot),
+        );
+
+        const reactionCalls = calls
+          .slice(callsBeforeMirror)
+          .flatMap((call) =>
+            call.method === "reactions.add" || call.method === "reactions.remove"
+              ? [[call.method, call.args.channel, call.args.timestamp, call.args.name]]
+              : [],
+          );
+
+        expect(reactionCalls).toEqual([
+          ["reactions.add", "C0001", replyTs, "tada"],
+          ["reactions.remove", "C0001", replyTs, "tada"],
+          ["reactions.add", "C0001", rootTs, "heart"],
+          ["reactions.remove", "C0001", rootTs, "heart"],
+        ]);
+      });
+    },
+  );
+
+  it.effect(
+    "syncs reactions both ways on a Manager's own Slack app route and rejects mismatched teams",
+    () => {
+      const sharedCalls: SlackCall[] = [];
+      const ownCalls: SlackCall[] = [];
+      const rootTs = "1700000031.000100";
+      const shared = slackBotOver(fakeSlack(sharedCalls, rootTs));
+      const own = slackBotOver(fakeSlack(ownCalls, rootTs));
+
+      const bot = Layer.succeed(SlackBot, {
+        ...shared,
+        forAgent: (agent) =>
+          Effect.map(own.forWorkspace(agent.organizationId), (held) => ({
+            ...held,
+            managerApp: true,
+          })),
+      });
+
+      const reactionPayload = (
+        type: "reaction_added" | "reaction_removed",
+        slackUserId: string,
+        reaction: string,
+        teamId = "T0001",
+      ): WireRecord => ({
+        type: "event_callback",
+        team_id: teamId,
+        event_id: `Ev${randomUUID()}`,
+        authorizations: [{ user_id: "UMGRBOT" }],
+        event: {
+          type,
+          user: slackUserId,
+          reaction,
+          item_user: "UMGRBOT",
+          item: { type: "message", channel: "C0001", ts: rootTs },
+        },
+      });
+
+      return Effect.gen(function* () {
+        const owner = yield* openGithubUser();
+        yield* connectAgentApiKeys(owner);
+        const task = yield* startTask(owner, { name: "Release" });
+        yield* linkSlackInstallation({
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          teamName: "Team",
+          userId: owner,
+        });
+        const manager = yield* openManagerAgent(owner, task.workspaceId);
+
+        yield* createSlackManagerApp(RING, {
+          agentId: manager.id,
+          organizationId: task.workspaceId,
+          teamId: "T0001",
+          appId: "AMGR1",
+          clientId: "CMGR1",
+          clientSecret: Redacted.make("secret-client"),
+          signingSecret: Redacted.make(MANAGER_SIGNING_SECRET),
+          createdByUserId: owner,
+        });
+        yield* installSlackManagerApp(RING, {
+          agentId: manager.id,
+          organizationId: task.workspaceId,
+          appId: "AMGR1",
+          botUserId: "UMGRBOT",
+          botId: "BMGRBOT",
+          botToken: Redacted.make("xoxb-mgr"),
+          scopes: ["chat:write", "reactions:read", "reactions:write"],
+        });
+
+        const slackUserId = `U-${yield* ownerEmail(owner)}`;
+
+        yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: manager }, clientKey: "mgr-call-1" },
+          { text: "Release cut.", channel: "C0001" },
+          () => Promise.reject(new Error("no sandbox")),
+        ).pipe(Effect.provide(bot));
+
+        const [row] = yield* (yield* Database)
+          .select({ chatId: chatColumns.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.agentId, manager.id));
+
+        const chatId = row?.chatId;
+        expect(chatId).toBeDefined();
+
+        yield* answerManager(
+          bot,
+          managerRequest(
+            manager.id,
+            "events",
+            reactionPayload("reaction_added", slackUserId, "white_check_mark"),
+          ),
+        );
+        yield* answerManager(
+          bot,
+          managerRequest(
+            manager.id,
+            "events",
+            reactionPayload("reaction_added", "UMGRBOT", "eyes"),
+          ),
+        );
+        yield* answerManager(
+          bot,
+          managerRequest(
+            manager.id,
+            "events",
+            reactionPayload("reaction_added", slackUserId, "fire", "T_WRONG"),
+          ),
+        );
+
+        const afterAdded = yield* readManagerChatReactions(owner, manager.id, [chatId!]);
+        expect(afterAdded.get(chatId!)?.map((each) => [each.kind, each.reactorUserId])).toEqual([
+          ["white_check_mark", owner],
+        ]);
+
+        yield* answerManager(
+          bot,
+          managerRequest(
+            manager.id,
+            "events",
+            reactionPayload("reaction_removed", slackUserId, "white_check_mark"),
+          ),
+        );
+
+        const afterRemoved = yield* readManagerChatReactions(owner, manager.id, [chatId!]);
+        expect(afterRemoved.get(chatId!) ?? []).toEqual([]);
+
+        const ownBefore = ownCalls.length;
+        const sharedBefore = sharedCalls.length;
+
+        const sessions = fakeAgentSessions();
+
+        yield* runReactChat(
+          {
+            caller: { kind: AGENT_CALLER.AGENT, agent: manager },
+            agentSessions: sessions.agentSessions(owner),
+            agentSessionsAs: sessions.agentSessions,
+            writer: storeWriter({ tools: CODER_TOOL_SET }),
+            clientKey: "mgr-react-1",
+          },
+          unparsedWire({ message_id: chatId!, name: "eyes" }),
+        ).pipe(Effect.provide(bot));
+
+        const ownReactions = ownCalls
+          .slice(ownBefore)
+          .flatMap((call) =>
+            call.method === "reactions.add"
+              ? [[call.args.channel, call.args.timestamp, call.args.name]]
+              : [],
+          );
+
+        const sharedReactions = sharedCalls
+          .slice(sharedBefore)
+          .filter((call) => call.method === "reactions.add");
+
+        expect(ownReactions).toEqual([["C0001", rootTs, "eyes"]]);
+        expect(sharedReactions).toEqual([]);
+      });
+    },
+  );
 });

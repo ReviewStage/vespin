@@ -54,6 +54,7 @@ export const HOME_TILE = {
   CATCH_UP: "catch-up",
   LATER: "later",
   AUTOMATIONS: "automations",
+  TASKS: "tasks",
 } as const;
 
 type HomeTileKind = (typeof HOME_TILE)[keyof typeof HOME_TILE];
@@ -260,8 +261,9 @@ export function homeTiles(input: {
   readonly catchUp?: number;
   readonly later: readonly LaterStanding[] | undefined;
   readonly automations: readonly Pick<AutomationSummary, "id">[] | undefined;
+  readonly tasks?: number | undefined;
 }): readonly HomeTile[] {
-  const { catchUp = 0, later, automations } = input;
+  const { catchUp = 0, later, automations, tasks } = input;
 
   return [
     ...(catchUp > 0 ? [{ kind: HOME_TILE.CATCH_UP, count: catchUp }] : []),
@@ -270,5 +272,6 @@ export function homeTiles(input: {
       count: later?.filter((item) => item.completedAt === null).length,
     },
     { kind: HOME_TILE.AUTOMATIONS, count: automations?.length },
+    { kind: HOME_TILE.TASKS, count: tasks },
   ];
 }

@@ -514,7 +514,6 @@ const automationSummarySchema = EffectSchema.Struct({
   repositories: EffectSchema.optionalKey(EffectSchema.Array(EffectSchema.String)),
   target: optionalReadingUnknown(automationTargetSchema),
   archiveSuccessful: EffectSchema.optionalKey(EffectSchema.Boolean),
-  slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
   preset: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.String)),
   runsOn: optionalReadingUnknown(EffectSchema.NullOr(agentRunsOnRequestSchema)),
   webhookUrl: EffectSchema.optionalKey(EffectSchema.String),
@@ -582,9 +581,25 @@ export const automationChangeRequestSchema = EffectSchema.Struct({
   slackDelivery: EffectSchema.optionalKey(EffectSchema.Boolean),
 });
 
+const UTF8_ENCODER = new TextEncoder();
+
+export const webhookPayloadSchema = EffectSchema.String.check(
+  EffectSchema.makeFilter(
+    (payload) =>
+      !payload.includes(String.fromCharCode(0)) &&
+      UTF8_ENCODER.encode(payload).byteLength <= AUTOMATION_WEBHOOK.MAX_BODY_BYTES,
+  ),
+);
+
 export const automationRunRequestSchema = EffectSchema.Struct({
   idempotencyKey: wireUuidSchema,
-});
+  payload: EffectSchema.optionalKey(webhookPayloadSchema),
+  replayRunId: EffectSchema.optionalKey(wireUuidSchema),
+}).check(
+  EffectSchema.makeFilter(
+    ({ payload, replayRunId }) => payload === undefined || replayRunId === undefined,
+  ),
+);
 
 export const automationRunAnswerSchema = EffectSchema.Struct({
   run: automationRunSummarySchema,

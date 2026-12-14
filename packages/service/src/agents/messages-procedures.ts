@@ -78,7 +78,11 @@ import {
 } from "../inbox/inbox-store.js";
 import { accountMiddleware, type HostedContext, heldReadMiddleware, hosted } from "../orpc/base.js";
 import { pushThreadSettled } from "../push/inbox-pushes.js";
-import { editChatAnswerInSlack, postChatReplyToSlack } from "../slack/slack-chat-mirror.js";
+import {
+  editChatAnswerInSlack,
+  mirrorChatReactionToSlack,
+  postChatReplyToSlack,
+} from "../slack/slack-chat-mirror.js";
 import { presignClientUpload } from "../storage/client-uploads.js";
 import { commentLineMetadata } from "../tasks/comment-ask.js";
 import { queueOnPage } from "./coder-host/agent-queue-page.js";
@@ -646,6 +650,13 @@ export function messagesProcedures(seams: MessagesProcedureSeams) {
 
         if (outcome.status === MANAGER_CHAT_REACTION_OUTCOME.NO_MESSAGE) {
           return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+        }
+
+        if (outcome.changed && agent.kind === AGENT_KIND.MANAGER) {
+          yield* afterResponse(
+            "a chat reaction's Slack mirror",
+            mirrorChatReactionToSlack(agent, named, reaction.name, input.body.reacted),
+          );
         }
 
         return { changed: outcome.changed };

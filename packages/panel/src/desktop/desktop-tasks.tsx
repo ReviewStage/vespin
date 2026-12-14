@@ -80,10 +80,7 @@ import {
   type TitleRename,
 } from "../tasks/description-body.js";
 import { useDescriptionEdit, useDescriptionRetry } from "../tasks/description-doors.js";
-import {
-  DescriptionOutlineButton,
-  useDescriptionOutlineDoor,
-} from "../tasks/description-outline.js";
+import { useDescriptionOutlineDoor } from "../tasks/description-outline.js";
 import { useEditAgents } from "../tasks/edit-ref.js";
 import { keyedItem } from "../tasks/inbox-model.js";
 import type { OpenFileLines } from "../tasks/mention-chip.js";
@@ -1303,9 +1300,6 @@ function DescriptionDocument({
       }}
       actions={
         <>
-          {pane === TASK_PANE.OVERVIEW ? (
-            <DescriptionOutlineButton key={task.id} door={outline} />
-          ) : null}
           <PlaceMore
             thing={PHONE_THING[pane]}
             shown={tasks.shown}
@@ -1388,9 +1382,6 @@ function DescriptionDocument({
                               onOpenAgent={(agentId) => openRunAgent(tasks, collections, agentId)}
                             />
                           )}
-                          {overviewShown ? (
-                            <DescriptionOutlineButton key={task.id} door={outline} />
-                          ) : null}
                           <CopyChord copy={tasks.copy} />
                           {tasks.history.viewing === undefined ? (
                             <NewTabChord

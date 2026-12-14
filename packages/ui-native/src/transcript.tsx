@@ -122,7 +122,7 @@ import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
 import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row.js";
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
-import { chatAnswerParts } from "./settled-ask.js";
+import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
 import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
@@ -648,16 +648,26 @@ function ChannelSaid({
         ))}
       </HeldLeadProvider>
       {item.answer === undefined ||
-      (item.answer.stamp === undefined && item.answer.ask === undefined) ? null : (
-        <InlineHost matchContents={{ vertical: true }}>
-          <MessageAnswer
-            message={chatAnswerParts(item.answer, {
-              repository: drawing.repository,
-              openLink: drawing.onOpenLink,
-            })}
-          />
-        </InlineHost>
-      )}
+      (item.answer.stamp === undefined && item.answer.ask === undefined)
+        ? null
+        : (() => {
+            const itemId = item.answer.ask?.itemId;
+            const media = itemId === undefined ? undefined : drawing.chatAskMedia?.(itemId);
+
+            const answered = (
+              <InlineHost matchContents={{ vertical: true }}>
+                <MessageAnswer
+                  message={chatAnswerParts(
+                    item.answer,
+                    { repository: drawing.repository, openLink: drawing.onOpenLink },
+                    media?.doors,
+                  )}
+                />
+              </InlineHost>
+            );
+
+            return media?.scope === undefined ? answered : media.scope(answered);
+          })()}
       {inboxReply === undefined ? null : (
         <InboxReplyBody
           reply={inboxReply}
@@ -681,7 +691,7 @@ function ChannelSaid({
                 key={index}
                 words={item.words}
                 at={item.at}
-                link={drawing.messageLink?.(item.place.row)}
+                link={item.quiet === true ? undefined : drawing.messageLink?.(item.place.row)}
                 more={[...threadAct, ...(drawing.messageMore?.(item) ?? [])]}
                 groups={reacting}
                 width={width}
@@ -1724,11 +1734,17 @@ interface RowDrawing {
   readonly onOpenEditHistory?: ((edited: EditedMessage) => void) | undefined;
   readonly inboxReply?: ((reply: ChatInboxReply) => MessageParts | undefined) | undefined;
   readonly chatAsk?: ((messageId: string) => ReactNode) | undefined;
+  readonly chatAskMedia?: ((itemId: string) => ChatAskMedia | undefined) | undefined;
   readonly chatAskWaiting?: ((messageId: string) => string | undefined) | undefined;
   readonly setupResult?: ((result: SetupResult) => ReactNode) | undefined;
   readonly threadAsk?:
     | ((threadId: string, row: ReactNode, frame: (card: ReactNode) => ReactNode) => ReactNode)
     | undefined;
+}
+
+export interface ChatAskMedia {
+  readonly doors: OptionMediaDoors;
+  readonly scope?: ((drawn: ReactNode) => ReactNode) | undefined;
 }
 
 export interface EditedMessage {
@@ -1834,6 +1850,7 @@ function ShownMediaView({
           key={row}
           source={source}
           label={shown.label}
+          marks={shown.marks}
           onOpenElsewhere={onOpenElsewhere}
           onRetry={onRetry}
         />

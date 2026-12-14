@@ -1,4 +1,5 @@
 import { AGENT_KIND, type ListedAgent } from "@repo/features/agent-wire";
+import { deckWaiting } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
 import {
   FEED_NOTHING_LAID,
@@ -196,6 +197,14 @@ export function useInboxTabBadge(): number {
   const shown = useInboxShown();
 
   return shown ? feedNeedsYouCount(entries) : 0;
+}
+
+export function useCatchUpCount(): number {
+  const { entries } = useFeedEntries(TAB_BADGE_SCOPE);
+  const shown = useInboxShown();
+  const now = useMinute();
+
+  return useMemo(() => (shown ? deckWaiting(entries, now) : 0), [shown, entries, now]);
 }
 
 interface FeedStands {

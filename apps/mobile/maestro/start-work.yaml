@@ -57,7 +57,7 @@ env:
             notVisible:
               text: "Describe what to automate"
               above:
-                id: "automations-tab"
+                id: "search-tab"
           commands:
             - swipe:
                 start: "50%, 65%"
@@ -67,7 +67,7 @@ env:
       - assertVisible:
           text: "Describe what to automate"
           above:
-            id: "automations-tab"
+            id: "search-tab"
 - tapOn: "Create with an agent"
 - extendedWaitUntil:
     visible:

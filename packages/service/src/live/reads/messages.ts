@@ -327,6 +327,7 @@ export function filesStatement(where: SQL, moved?: SQL) {
         mediaType: attachment.contentType,
         width: attachment.width,
         height: attachment.height,
+        marks: attachment.marks,
         position: attachment.position,
       },
     },

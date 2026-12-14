@@ -11,6 +11,7 @@ export const unstable_settings = {
   inbox: { anchor: "inbox" },
   tasks: { anchor: "tasks" },
   automations: { anchor: "automations" },
+  more: { anchor: "more" },
   search: { anchor: "search" },
 };
 

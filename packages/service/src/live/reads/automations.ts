@@ -224,6 +224,7 @@ export const automationsRead = bindLiveRead(AUTOMATIONS_READ, {
         taskName: LIVE_NO_TASK,
         taskRepository: LIVE_NO_TASK,
         mine: sql<boolean>`${eq(automation.userId, userId)}`,
+        slackDelivery: sql<boolean>`false`,
       },
       instants: { nextRunAt, createdAt, updatedAt },
     };

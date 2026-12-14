@@ -53,7 +53,7 @@ function FileThumb({
   words: string;
   openers: FileOpeners;
 }) {
-  const thumb = useInboxPictureThumb(file.attachmentId, words);
+  const thumb = useInboxPictureThumb(file.attachmentId, words, file.marks);
 
   if (thumb === undefined) openers.delete(file.attachmentId);
   else openers.set(file.attachmentId, thumb.open);

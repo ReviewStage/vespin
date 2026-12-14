@@ -165,8 +165,16 @@ import {
   phoneVideoUploadAsk,
 } from "./phone-video.js";
 import {
+  burnedGifOf,
+  burnedMp4Of,
+  burnRecordingGifAsk,
+  burnRecordingMp4Ask,
+  burnRecordingMp4UploadAsk,
+} from "./recording-burn-script.js";
+import {
   handoverWarned,
   repositorySandboxOver,
+  SAFE_DIRECTORY_DECLARED,
   type SandboxRunner,
   WORKSPACE_OPENED_TO_AGENT,
   WORKSPACE_TO_AGENT,
@@ -223,14 +231,9 @@ const LINK_TOOLS_DIRECTORY = `if [ -d ${SANDBOX_TOOLS_DIRECTORY_BEFORE_RENAME} ]
 
 const JOIN_DOCKER_GROUP = `if getent group docker > /dev/null && ! id -nG ${AGENT_USER} | grep -qw docker; then usermod -aG docker ${AGENT_USER}; fi`;
 
-function sharedCheckout(path: string): readonly string[] {
-  return [
-    `git config --system --get-all safe.directory 2>/dev/null | grep -Fxq ${path} || git config --system --add safe.directory ${path}`,
-    `if [ -d ${path}/.git ] && ! git -C ${path} config --get core.sharedRepository | grep -Fxq group; then git -C ${path} config core.sharedRepository group; fi`,
-  ];
+function sharedCheckout(path: string): string {
+  return `if [ -d ${path}/.git ] && ! git -C ${path} config --get core.sharedRepository | grep -Fxq group; then git -C ${path} config core.sharedRepository group; fi`;
 }
-
-const SHARE_DRIVE_REPOSITORIES = `for git in ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/*/.git ${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/*/.[!.]*/.git; do [ -d "$git" ] || continue; folder="$(dirname "$git")"; git config --system --get-all safe.directory 2>/dev/null | grep -Fxq "$folder" || git config --system --add safe.directory "$folder"; done`;
 
 const CHECKOUT_GIT_PATH = `${CODER.CHECKOUT_PATH}/.git`;
 
@@ -267,8 +270,8 @@ function readyScript(uploaded: boolean): string {
       : []),
     `rm -rf ${RUNNER_UPLOAD}`,
     `if [ -d ${NATIVE_SKILLS_PATH.UPLOAD} ]; then rm -rf ${NATIVE_SKILLS_PATH.INSTALLED} && mkdir -p $(dirname ${NATIVE_SKILLS_PATH.INSTALLED}) && mv ${NATIVE_SKILLS_PATH.UPLOAD} ${NATIVE_SKILLS_PATH.INSTALLED} && chown -R root:root ${NATIVE_SKILLS_PATH.INSTALLED} && chmod -R u=rwX,go=rX ${NATIVE_SKILLS_PATH.INSTALLED}; fi`,
-    ...sharedCheckout(CODER.CHECKOUT_PATH),
-    SHARE_DRIVE_REPOSITORIES,
+    SAFE_DIRECTORY_DECLARED,
+    sharedCheckout(CODER.CHECKOUT_PATH),
     ...STATE_FOLDERS_MADE,
     `install -d -m 0755 $(dirname ${READIED_MARK}) && : > ${READIED_MARK}`,
   ].join("\n");
@@ -813,6 +816,32 @@ function lifecycleOver(
         Effect.map(api.run(running, phoneAudioAsk(path)), phoneAudioOf),
       ),
 
+    burnedVideo: (session, path, marks) =>
+      Effect.flatMap(runningSession(session), (running) =>
+        Effect.map(api.run(running, burnRecordingMp4Ask(path, marks)), burnedMp4Of),
+      ),
+
+    renderRecordingGif: (session, options) =>
+      Effect.flatMap(runningSession(session), (running) =>
+        Effect.gen(function* () {
+          const safeExt = options.extension.replace(/[^a-z0-9]/giu, "") || "webm";
+          const tempPath = `/tmp/vespin-gif-${crypto.randomUUID()}.${safeExt}`;
+
+          return yield* Effect.gen(function* () {
+            yield* api.writeFiles(running, [
+              { path: tempPath, contents: options.bytes, mode: ATTACHMENT_FILE_MODE },
+            ]);
+            const run = yield* api.run(running, burnRecordingGifAsk(tempPath, options.marks));
+
+            return burnedGifOf(run);
+          }).pipe(
+            Effect.ensuring(
+              api.run(running, { command: "rm", args: ["-f", tempPath] }).pipe(Effect.ignore),
+            ),
+          );
+        }),
+      ),
+
     selfUpload: (session) =>
       Effect.succeed({
         probe: (path, headBytes) =>
@@ -832,6 +861,13 @@ function lifecycleOver(
                   ? phoneVideoUploadAsk(path, upload)
                   : phoneAudioUploadAsk(path, upload),
               ),
+              copyUploaded,
+            ),
+          ),
+        uploadBurnedVideo: (path, marks, upload) =>
+          Effect.flatMap(runningSession(session), (running) =>
+            Effect.map(
+              api.run(running, burnRecordingMp4UploadAsk(path, marks, upload)),
               copyUploaded,
             ),
           ),
@@ -1559,6 +1595,12 @@ export function sandboxLifecycle(
     phoneVideo: (session, path) => at(session, (on) => on.phoneVideo(session, path)),
 
     phoneAudio: (session, path) => at(session, (on) => on.phoneAudio(session, path)),
+
+    burnedVideo: (session, path, marks) =>
+      at(session, (on) => on.burnedVideo(session, path, marks)),
+
+    renderRecordingGif: (session, options) =>
+      at(session, (on) => on.renderRecordingGif(session, options)),
 
     selfUpload: (session) => at(session, (on) => on.selfUpload(session)),
   };

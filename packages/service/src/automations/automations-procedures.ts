@@ -153,6 +153,7 @@ export function automationsProcedures(seams: AutomationsProcedureSeams) {
         key,
         () => routedSessions<TypedTurn>(userId),
         memberAskedRun(userId),
+        { payload: input.body.payload, replayRunId: input.body.replayRunId },
       );
 
       return {

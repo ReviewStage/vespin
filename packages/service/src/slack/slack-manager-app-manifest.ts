@@ -53,6 +53,7 @@ const SLACK_MANAGER_BOT_EVENT = {
   MESSAGE_CHANNELS: "message.channels",
   MESSAGE_GROUPS: "message.groups",
   REACTION_ADDED: "reaction_added",
+  REACTION_REMOVED: "reaction_removed",
   APP_UNINSTALLED: "app_uninstalled",
   TOKENS_REVOKED: "tokens_revoked",
 } as const;

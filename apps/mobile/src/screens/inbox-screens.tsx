@@ -1,10 +1,12 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { catchUpOnWords } from "@repo/features/catch-up-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
 import { inboxAttachmentOf, inboxPictureDestination } from "@repo/features/inbox-attachment-link";
+import { deckWaiting } from "@repo/features/inbox-deck-model";
 import {
   type InboxFields,
   inboxDigestThread,
@@ -20,6 +22,7 @@ import {
   feedNeedsYouCount,
   feedUnreadCount,
   INBOX_FEED_WORDS,
+  waitingOnWords,
 } from "@repo/features/inbox-feed-model";
 import {
   holderName,
@@ -48,8 +51,12 @@ import {
 } from "@repo/features/inbox-list-model";
 import {
   inboxAnsweredAsks,
+  inboxAnsweredInWords,
   inboxAnsweredMarks,
-  inboxHeldAsks,
+  inboxResolvedNoteAsks,
+  inboxSetAsideAsks,
+  shownSettledAnswer,
+  threadResolvedAsk,
 } from "@repo/features/inbox-settled-asks";
 import {
   INBOX_BOUNDS,
@@ -59,9 +66,10 @@ import {
   inboxThreadRunStart,
   inboxThreadWithOlder,
   inboxWaitsOn,
+  openAskOf,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_CATCH_UP_ROUTE, iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import {
   ACTIVITY_SCOPE,
   ACTIVITY_SCOPE_ORDER,
@@ -72,7 +80,12 @@ import { threadActivity } from "@repo/features/ios-system-activity";
 import type { LaterThread } from "@repo/features/later-model";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf, linkWorkspaceStep } from "@repo/features/link-grammar";
-import { inboxNoteSaid, managerAskMessage } from "@repo/features/manager-chat-ask";
+import {
+  CHAT_ASK,
+  chatAskOf,
+  inboxNoteSaid,
+  managerAskMessage,
+} from "@repo/features/manager-chat-ask";
 import {
   heldThreadRootOf,
   rootOfThreadRead,
@@ -118,6 +131,7 @@ import {
   GLYPH,
   GlassDock,
   glyphSymbol,
+  HeldAsk,
   isBarMenu,
   type ListScopes,
   type MarkdownVideo,
@@ -132,6 +146,7 @@ import {
   RowForEach,
   type RowSubmenu,
   Screen,
+  SettledAskCard,
   StackSubtitle,
   type ThreadEvent,
   type ThreadMessage,
@@ -141,6 +156,7 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
+  useMinute,
   useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -257,7 +273,7 @@ function listOpenParams(stays: string | undefined): InboxThreadParams {
     : { [OPENED_FROM.PARAM]: OPENED_FROM.LIST, [STAYS_PAGE.PARAM]: stays };
 }
 
-const INBOX_TITLE = IOS_PLACE_WORDS.ACTIVITY;
+const INBOX_TITLE = APP_SIDEBAR ? IOS_PLACE_WORDS.ACTIVITY : IOS_PLACE_WORDS.INBOX;
 
 const AGENT_INBOX_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX];
 
@@ -679,8 +695,10 @@ export function useThreadDrawn(
 
     return {
       answered: inboxAnsweredAsks(thread),
+      inWords: inboxAnsweredInWords(thread),
+      resolvedNotes: inboxResolvedNoteAsks(undelivered.item, thread),
       marked: inboxAnsweredMarks(thread),
-      held: inboxHeldAsks(thread),
+      setAside: inboxSetAsideAsks(thread),
     };
   }, [undelivered.item]);
 
@@ -715,9 +733,9 @@ export function useThreadDrawn(
     () =>
       new Map(
         messages.flatMap((message) =>
-          message.drawn.flatMap(({ kind, attachmentId }) =>
+          message.drawn.flatMap(({ kind, attachmentId, marks }) =>
             kind === INBOX_MEDIA.VIDEO || kind === INBOX_MEDIA.AUDIO
-              ? [[attachmentId, kind] as const]
+              ? [[attachmentId, { kind, marks }] as const]
               : [],
           ),
         ),
@@ -766,15 +784,48 @@ export function useThreadDrawn(
 
   const undeliveredLines = new Map(undelivered.lines.map((line) => [line.key, line]));
 
-  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
-    events.get(at)?.map((event) => ({
-      ...event,
-      who: event.who.agent
-        ? { ...event.who, harness, manager: writerManager }
-        : { ...event.who, picture: pictureOf(event.who.id) },
-    }));
+  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
 
-  const persisted = new Set((item.thread ?? []).map((message) => message.id));
+  const askDoors: OptionMediaDoors = {
+    source: sourceOf,
+    retry,
+    openPage: openOptionPage,
+    openLink,
+    openVideoElsewhere: openOnWeb,
+    repository: holderRepository(holder),
+  };
+
+  const askLinks = { repository: holderRepository(holder), openLink };
+  const askTitle = storedTitle(item.title);
+  const itemThread = item.thread ?? [];
+
+  const eventsOf = (at: number): readonly ThreadEvent[] | undefined =>
+    events.get(at)?.map((event) => {
+      const resolved = threadResolvedAsk(itemThread, event.key);
+
+      return {
+        ...event,
+        who: event.who.agent
+          ? { ...event.who, harness, manager: writerManager }
+          : { ...event.who, picture: pictureOf(event.who.id) },
+        ...(resolved === undefined
+          ? undefined
+          : {
+              ask: (
+                <SettledAskCard
+                  ask={resolved}
+                  draft={EMPTY_INBOX_DRAFT}
+                  title={askTitle}
+                  links={askLinks}
+                  doors={askDoors}
+                  folded
+                />
+              ),
+            }),
+      };
+    });
+
+  const persisted = new Set(itemThread.map((message) => message.id));
 
   const marksOf = (id: string): Pick<ThreadMessage, "menu" | "reminded" | "reactions"> => {
     if (!persisted.has(id)) return {};
@@ -788,31 +839,48 @@ export function useThreadDrawn(
     };
   };
 
-  const openOptionPage = useOpenOptionPage(workspaceId, openLink);
+  const chatAsk = chatAskOf(item, readerId);
+  const setup = setupItemAsked(item);
 
-  const askDoors: OptionMediaDoors = {
-    source: sourceOf,
-    retry,
-    openPage: openOptionPage,
-    openLink,
-    openVideoElsewhere: openOnWeb,
-    repository: holderRepository(holder),
-  };
+  const otherAskedId =
+    chatAsk?.kind === CHAT_ASK.OTHER && setup === undefined
+      ? openAskOf(itemThread)?.message.id
+      : undefined;
 
   const drawn: readonly ThreadMessage[] = messages.map((message, index) => {
-    const answered = settledAsks.answered.get(message.id);
-    const held = settledAsks.held.get(message.id);
+    const shownAnswer = shownSettledAnswer(
+      settledAsks.answered.get(message.id),
+      settledAsks.inWords.get(message.id),
+      settledAsks.resolvedNotes.get(message.id),
+    );
+
+    const otherAsk =
+      chatAsk?.kind === CHAT_ASK.OTHER && message.id === otherAskedId ? chatAsk : undefined;
+
+    const setAside = settledAsks.setAside.get(message.id);
     const newer = newerAsks.has(message.id);
-    const links = { repository: holderRepository(holder), openLink };
 
     return {
       ...message,
       settles: noteSaid.get(message.id),
       after: eventsOf(index),
-      ...answeredParts(message, answered, { title: storedTitle(item.title), links }),
+      ...answeredParts(message, shownAnswer, { title: askTitle, links: askLinks, doors: askDoors }),
       held:
-        held !== undefined ? (
-          <HeldAskCard ask={held} title={storedTitle(item.title)} links={links} doors={askDoors} />
+        otherAsk !== undefined ? (
+          <HeldAsk
+            card={
+              <SettledAskCard
+                ask={otherAsk.ask}
+                draft={EMPTY_INBOX_DRAFT}
+                title={askTitle}
+                links={askLinks}
+                doors={askDoors}
+              />
+            }
+            waiting={waitingOnWords(otherAsk.waitsOn.name)}
+          />
+        ) : setAside !== undefined ? (
+          <HeldAskCard ask={setAside} title={askTitle} links={askLinks} doors={askDoors} />
         ) : newer ? (
           <NewerAskCard words={NEWER_APP_ASK} />
         ) : undefined,
@@ -855,14 +923,15 @@ export function useThreadDrawn(
 
   const videoAt = (written: string): MarkdownVideo | undefined => {
     const named = inboxAttachmentOf(inboxPictureDestination(written));
-    const kind = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
+    const entry = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
 
-    if (named === undefined || kind === undefined) return undefined;
+    if (named === undefined || entry === undefined) return undefined;
 
     return {
       source: sourceOf(named.attachmentId),
-      label: PLAYED_LABEL[kind],
-      audio: kind === INBOX_MEDIA.AUDIO,
+      label: PLAYED_LABEL[entry.kind],
+      audio: entry.kind === INBOX_MEDIA.AUDIO,
+      ...(entry.marks === undefined ? undefined : { marks: entry.marks }),
       onOpenElsewhere: openOnWeb,
       onRetry: () => retry(named.attachmentId),
     };
@@ -878,8 +947,9 @@ export function useThreadDrawn(
 
   const chipPullRequests = useChipPullRequests(task?.id);
 
-  const threadAsk = threadAsking(item, answer, askDoors, seen);
-  const composes = setupItemAsked(item) === undefined;
+  const otherAsk = chatAsk?.kind === CHAT_ASK.OTHER;
+  const threadAsk = threadAsking(item, answer, askDoors, seen, otherAsk);
+  const composes = setup === undefined;
 
   const asking = messages.some((message) => message.id === threadAsk?.messageId)
     ? threadAsk
@@ -923,6 +993,7 @@ export function useThreadDrawn(
       linkStanding,
     },
     asking,
+    otherAsk,
     composes,
     askDoors,
     withPictures,
@@ -1074,6 +1145,7 @@ function ThreadDetail({
                 place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
                 doors={askDoors}
                 askInThread={asking !== undefined}
+                forOther={thread.otherAsk}
                 inColumn
               />
             ) : undefined,
@@ -1126,6 +1198,7 @@ function ThreadDetail({
               place={{ workspaceId, taskId: task?.id, repository: holderRepository(holder) }}
               doors={askDoors}
               askInThread={asking !== undefined}
+              forOther={thread.otherAsk}
             />
           ) : null
         }
@@ -1199,6 +1272,9 @@ function activityScopes(choice: ActivityChoice, needing: number): ListScopes {
 function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
   const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const now = useMinute();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
   useAppReadyCount(
@@ -1213,12 +1289,29 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
     onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
   });
 
+  const scope = choice?.scope ?? ACTIVITY_SCOPE.ALL;
+
+  const catchUpCount = useMemo(
+    () =>
+      choice !== undefined && scope === ACTIVITY_SCOPE.NEEDS_YOU
+        ? deckWaiting(shown.entries, now)
+        : 0,
+    [choice, scope, shown.entries, now],
+  );
+
+  const openCatchUp = useCallback(
+    () => router.push(onOwnTab(IOS_CATCH_UP_ROUTE)),
+    [router, onOwnTab],
+  );
+
   return {
     shown,
     foldOf,
     refresh: acts.refresh,
-    scope: choice?.scope ?? ACTIVITY_SCOPE.ALL,
+    scope,
     scopes: choice === undefined ? undefined : activityScopes(choice, shown.needing),
+    catchUp:
+      catchUpCount > 0 ? { label: catchUpOnWords(catchUpCount), onPress: openCatchUp } : undefined,
   };
 }
 
@@ -1350,6 +1443,7 @@ function feedView(
     <InboxFeedList
       sections={sections}
       scopes={scopes}
+      catchUp={screen.catchUp}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
@@ -1523,14 +1617,33 @@ function useThreadSteps(id: string): ThreadSteps {
   return at < 0 ? { order } : { order, previous: order[at - 1], next: order[at + 1] };
 }
 
-export type InboxViewScreens = Readonly<
-  Partial<
-    Record<
-      InboxView,
-      ComponentType<{ readonly held: InboxHeld; readonly menu: BarMenu | undefined }>
-    >
-  >
->;
+type InboxViewScreen = ComponentType<{
+  readonly held: InboxHeld;
+  readonly menu: BarMenu | undefined;
+}>;
+
+export type InboxViewScreens = Readonly<Partial<Record<InboxView, InboxViewScreen>>>;
+
+export function InboxHeldScreen({ view: View }: { readonly view: InboxViewScreen }) {
+  const shared = useContext(InboxHeldContext);
+
+  return shared === undefined ? (
+    <InboxOwnHeld view={View} />
+  ) : (
+    <View held={shared} menu={undefined} />
+  );
+}
+
+function InboxOwnHeld({ view: View }: { readonly view: InboxViewScreen }) {
+  const held = useInboxHeld();
+
+  return (
+    <>
+      <View held={held} menu={undefined} />
+      {held.later.sheet}
+    </>
+  );
+}
 
 export function InboxListScreen({ views }: { readonly views: InboxViewScreens }) {
   const shared = useContext(InboxHeldContext);

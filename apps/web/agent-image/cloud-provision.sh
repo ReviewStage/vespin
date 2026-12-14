@@ -406,6 +406,12 @@ provision_agent_layout() {
   done
 }
 
+provision_git_system_config() {
+  git config --system --get-all safe.directory 2> /dev/null | grep -Fxq '*' || git config --system --add safe.directory '*'
+  chmod 0644 /etc/gitconfig
+  runuser -u nobody -- env HOME=/tmp git config --system --get-all safe.directory > /dev/null
+}
+
 provision_workspace() {
   local owner
   owner="$(machine_user)"
@@ -422,6 +428,7 @@ step provision_gh
 step provision_docker_wrapper
 step provision_agent_sudo
 step provision_runner
+step provision_git_system_config
 if [ "$agent_user" = made ]; then
   step provision_agent_user
   step provision_agent_layout

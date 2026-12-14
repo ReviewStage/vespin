@@ -53,6 +53,7 @@ import {
   WORKSPACE_ROLE,
 } from "../../testing/index.js";
 import {
+  automationRunPayload,
   createAutomation,
   deleteAutomation,
   integrationAutomationsOn,
@@ -1433,11 +1434,25 @@ it.layer(getTestDB())(
                 yield* createAutomation(owner, nightly(yield* openWorkspace(owner))),
               );
 
-              yield* recordAutomationRun(made, {
-                dedupeKey: "manual-1",
-                firing: { kind: AUTOMATION_FIRING.MANUAL },
-                firedAt: new Date(),
-              });
+              const recorded = Option.getOrThrow(
+                yield* recordAutomationRun(made, {
+                  dedupeKey: "manual-1",
+                  firing: { kind: AUTOMATION_FIRING.WEBHOOK, bytes: 16 },
+                  payload: '{"event":"test"}',
+                  firedAt: new Date(),
+                }),
+              );
+
+              const outsider = yield* openAccount;
+
+              assert.deepEqual(
+                yield* automationRunPayload(owner, made.id, recorded.id),
+                Option.some('{"event":"test"}'),
+              );
+              assert.deepEqual(
+                yield* automationRunPayload(outsider, made.id, recorded.id),
+                Option.none(),
+              );
               yield* Database.use((db) => db.delete(member).where(eq(member.userId, owner)));
 
               assert.deepEqual(yield* listAutomations(owner), []);
@@ -1448,6 +1463,10 @@ it.layer(getTestDB())(
               );
               assert.equal(yield* deleteAutomation(owner, made.id), false);
               assert.deepEqual(yield* listAutomationRuns(owner, made.id), []);
+              assert.deepEqual(
+                yield* automationRunPayload(owner, made.id, recorded.id),
+                Option.none(),
+              );
             }),
         );
 

@@ -847,7 +847,10 @@ function failedStatus(failure: { readonly _tag: string }): number {
 function bootFailureOf(failure: { readonly _tag: string }): BootFailure {
   if (failure instanceof CheckoutRefused) return BOOT_FAILURE.CHECKOUT_FAILED;
 
-  if (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) {
+  if (
+    (failure instanceof LaunchRefused && (failure.deviceAway || failure.deviceRemoved)) ||
+    (failure instanceof SandboxUnavailable && (failure.hostOffline || failure.hostRemoved))
+  ) {
     return BOOT_FAILURE.MAC_AWAY;
   }
 
@@ -869,6 +872,10 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
 
   if (isRefusedForGood(failure)) return true;
 
+  if (failure instanceof SandboxUnavailable) {
+    return failure.hostOffline === true || failure.hostRemoved === true;
+  }
+
   return (
     failure instanceof LaunchRefused &&
     (failure.planRefusal !== undefined ||
@@ -881,6 +888,16 @@ function namedOutcome(failure: { readonly _tag: string }): boolean {
 }
 
 function launchRefusalsOf(failure: { readonly _tag: string }) {
+  if (failure instanceof SandboxUnavailable) {
+    return {
+      ...(failure.hostRemoved === true
+        ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_REMOVED }
+        : failure.hostOffline === true
+          ? { runtimeRefusal: RUNTIME_REFUSAL.DEVICE_AWAY }
+          : undefined),
+    };
+  }
+
   if (!(failure instanceof LaunchRefused)) return {};
 
   return {

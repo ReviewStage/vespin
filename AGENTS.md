@@ -16,8 +16,9 @@ working through a task with coding agents.
 | `pnpm lint:fix` | Formatting and safe lint fixes |
 | `pnpm --filter @repo/mobile ios -- --device "iPhone 18 Pro"` | Run the iOS app on a simulator, from a Mac with Xcode (`apps/mobile/AGENTS.md`) |
 
-CI runs the portable check on Linux, and `ios-simulators.yml` the iOS flows a
-PR affects; nothing tests the desktop app on a Mac. No push builds a Vercel
+CI runs the portable check on Linux, and `ios-simulators.yml` every iOS flow
+nightly on `main`; a PR's iOS flows run on the Mac mini, and nothing tests the
+desktop app on a Mac. No push builds a Vercel
 Preview (`vercel deploy`). Releases are dated in America/New_York
 (`.github/RELEASE.md`).
 

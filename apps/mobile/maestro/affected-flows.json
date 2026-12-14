@@ -215,6 +215,7 @@
         "apps/mobile/src/app/(app)/settings/notifications",
         "apps/mobile/src/notification-",
         "apps/mobile/src/notifications.ts",
+        "packages/features/src/inbox-push-wire.ts",
         "apps/mobile/src/push-",
         "apps/mobile/src/screens/inbox-ask.tsx",
         "apps/mobile/notification-content/",
@@ -349,7 +350,7 @@
     {
       "paths": [
         "apps/mobile/src/tasks/",
-        "apps/mobile/src/app/(app)/(tabs)/(tasks)/",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/index.tsx",
         "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/tasks/page",
         "apps/mobile/src/screens/task-missing.tsx",
         "packages/ui-native/src/task-row",
@@ -653,11 +654,12 @@
         "apps/mobile/src/screens/inbox-focus.tsx",
         "apps/mobile/src/inbox/inbox-view-menu.ts",
         "apps/mobile/src/app/(app)/(tabs)/(inbox)/inbox/index.tsx",
+        "apps/mobile/src/app/(app)/(tabs)/(agents,inbox,tasks,automations,search)/inbox/catch-up.tsx",
         "apps/mobile/src/app/(app)/settings/experimental.tsx",
         "packages/features/src/inbox-deck-model.ts",
         "packages/settings/src/inbox-view.ts"
       ],
-      "flows": ["inbox-focus", "inbox-feed"]
+      "flows": ["inbox-focus", "inbox-feed", "activity"]
     },
     {
       "paths": ["apps/mobile/modules/pill-field/ios/"],

@@ -15,14 +15,18 @@ import { getTestDB, openWorkspace } from "@repo/database/testing";
 import { calledPicturesOf } from "@repo/features/agent-pictures-model";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND, AGENT_PAYER, type AgentKind } from "@repo/features/agent-wire";
+import { CONVERSATION_MEDIA_TYPE } from "@repo/features/conversation-picture-wire";
+import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
+import { sha256Hex } from "@repo/wire";
 import { mp4Bytes } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
-import { Effect, Option } from "effect";
+import { Effect, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { AGENT_CALLER } from "../agents/agent-tools.js";
 import { CODER } from "../agents/coder-host/bounds.js";
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { ACTION_RESULT_STATUS, unparsedWire } from "../core.js";
+import { keepStoredPictures } from "../storage/attachment-keeps.js";
 import { connectAgentApiKeys } from "../testing/agent-credentials.js";
 import { type MemoryBlobStore, memoryBlobStore } from "../testing/blob-store-fake.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
@@ -43,6 +47,24 @@ const CHANNEL = "C0001";
 const UPLOAD_URL = "https://files.slack.com/upload/v1/recording";
 
 const RECORDING_PATH = "recordings/flow.mp4";
+
+function ebmlElement(id: readonly number[], payload: Uint8Array): Uint8Array {
+  const size = new Uint8Array(8);
+  size[0] = 0x01;
+  new DataView(size.buffer).setUint32(4, payload.length);
+
+  return Uint8Array.from([...id, ...size, ...payload]);
+}
+
+function webmBytes(width: number, height: number): Uint8Array {
+  const docType = ebmlElement([0x42, 0x82], new TextEncoder().encode("webm"));
+  const video = ebmlElement([0xe0], Uint8Array.from([0xb0, 0x81, width, 0xba, 0x81, height]));
+
+  return Uint8Array.from([
+    ...ebmlElement([0x1a, 0x45, 0xdf, 0xa3], docType),
+    ...ebmlElement([0x16, 0x54, 0xae, 0x6b], ebmlElement([0xae], video)),
+  ]);
+}
 
 const POSTED_AT = new Date("2026-12-10T18:00:00Z");
 
@@ -221,6 +243,181 @@ it.layer(getTestDB())("send_slack_message's files", (it) => {
       assert.deepEqual(sent, [recording]);
       assert.deepEqual([shown, kept.ids, kept.onChat], [[], [], []]);
     }),
+  );
+
+  it.effect(
+    "uploads burned-in MP4 for a marked recording and clean phone MP4 for a zero-mark WebM",
+    () =>
+      Effect.gen(function* () {
+        const agent = yield* openAgent(AGENT_KIND.CODER);
+        const rawWebm = webmBytes(16, 12);
+        const burnedMp4 = mp4Bytes(20, 14);
+        const cleanPhoneMp4 = mp4Bytes(16, 12);
+        const webmPath = "recordings/flow.webm";
+
+        const marks: readonly RecordingMark[] = [
+          { kind: RECORDING_MARK_KIND.CHAPTER, timeMs: 0, text: "Checkout" },
+          { kind: RECORDING_MARK_KIND.STEP, timeMs: 1_000, text: "Submit order" },
+        ];
+
+        const store = memoryBlobStore();
+        const uploadedNames: string[] = [];
+        const sentBytes: Uint8Array[] = [];
+        const blocks: unknown[] = [];
+
+        const slack: SlackWebApi = (method, args) => {
+          if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
+            uploadedNames.push(args.filename);
+          }
+
+          if (args.blocks !== undefined) blocks.push(args.blocks);
+
+          return slackWithChannel(method, args);
+        };
+
+        const transfer: SlackFileTransfer = {
+          ...slackFileTransferFake(),
+          send: (url, body) =>
+            Effect.map(streamed(body), (bytes) => {
+              if (url === UPLOAD_URL && bytes.byteLength === body.byteCount) sentBytes.push(bytes);
+            }),
+          read: () => Effect.die("Slack's files were read"),
+        };
+
+        yield* keepStoredPictures({ userId: agent.userId, conversationId: agent.conversationId }, [
+          {
+            stored: {
+              id: randomUUID(),
+              blobKey: "existing/raw.webm",
+              byteCount: rawWebm.byteLength,
+            },
+            sha256: sha256Hex(rawWebm),
+            contentType: CONVERSATION_MEDIA_TYPE.WEBM,
+            width: 16,
+            height: 12,
+            marks,
+          },
+        ]);
+
+        let burnedCalledWith: readonly RecordingMark[] = [];
+
+        const markedSandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.reject(new Error("read whole")),
+            selfUpload: {
+              probe: (path, headBytes) =>
+                Promise.resolve(
+                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
+                    ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
+                    : null,
+                ),
+              upload: (_path, upload) =>
+                Promise.resolve(
+                  store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", rawWebm),
+                ),
+              uploadPhoneCopy: (_path, _kind, upload) => {
+                store.acceptUpload(
+                  upload.url,
+                  upload.headers["x-content-type"] ?? "",
+                  cleanPhoneMp4,
+                );
+
+                return Promise.resolve(true);
+              },
+              uploadBurnedVideo: (_path, passedMarks, upload) => {
+                burnedCalledWith = passedMarks;
+                store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", burnedMp4);
+
+                return Promise.resolve(true);
+              },
+            },
+          });
+
+        const markedAnswer = yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent }, clientKey: randomUUID() },
+          unparsedWire({ text: "Checkout demo.", channel: CHANNEL, files: [webmPath] }),
+          markedSandbox,
+        ).pipe(
+          Effect.provideService(SlackBot, slackBotOver(slack, transfer)),
+          Effect.provide(store.layer),
+        );
+
+        assert.equal(markedAnswer.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.deepEqual(burnedCalledWith, marks);
+        assert.deepEqual(uploadedNames, ["flow.mp4"]);
+        assert.deepEqual(sentBytes, [burnedMp4]);
+        assert.ok(!JSON.stringify(blocks).includes("Submit order"));
+
+        const agentNoMarks = yield* openAgent(AGENT_KIND.CODER);
+        const unmarkedNames: string[] = [];
+        const unmarkedBytes: Uint8Array[] = [];
+        let burnedCalledUnmarked = false;
+
+        const unmarkedSlack: SlackWebApi = (method, args) => {
+          if (method === "files.getUploadURLExternal" && Predicate.isString(args.filename)) {
+            unmarkedNames.push(args.filename);
+          }
+
+          return slackWithChannel(method, args);
+        };
+
+        const unmarkedTransfer: SlackFileTransfer = {
+          ...slackFileTransferFake(),
+          send: (url, body) =>
+            Effect.map(streamed(body), (bytes) => {
+              if (url === UPLOAD_URL && bytes.byteLength === body.byteCount)
+                unmarkedBytes.push(bytes);
+            }),
+          read: () => Effect.die("Slack's files were read"),
+        };
+
+        const unmarkedSandbox: InboxSandboxDoor = () =>
+          Promise.resolve({
+            checkout: CODER.CHECKOUT_PATH,
+            readFile: () => Promise.reject(new Error("read whole")),
+            selfUpload: {
+              probe: (path, headBytes) =>
+                Promise.resolve(
+                  path === posix.resolve(CODER.CHECKOUT_PATH, webmPath)
+                    ? { size: rawWebm.byteLength, head: rawWebm.subarray(0, headBytes) }
+                    : null,
+                ),
+              upload: (_path, upload) =>
+                Promise.resolve(
+                  store.acceptUpload(upload.url, upload.headers["x-content-type"] ?? "", rawWebm),
+                ),
+              uploadPhoneCopy: (_path, _kind, upload) => {
+                store.acceptUpload(
+                  upload.url,
+                  upload.headers["x-content-type"] ?? "",
+                  cleanPhoneMp4,
+                );
+
+                return Promise.resolve(true);
+              },
+              uploadBurnedVideo: () => {
+                burnedCalledUnmarked = true;
+
+                return Promise.resolve(true);
+              },
+            },
+          });
+
+        const unmarkedAnswer = yield* runSendSlackMessage(
+          { caller: { kind: AGENT_CALLER.AGENT, agent: agentNoMarks }, clientKey: randomUUID() },
+          unparsedWire({ text: "Plain clip.", channel: CHANNEL, files: [webmPath] }),
+          unmarkedSandbox,
+        ).pipe(
+          Effect.provideService(SlackBot, slackBotOver(unmarkedSlack, unmarkedTransfer)),
+          Effect.provide(store.layer),
+        );
+
+        assert.equal(unmarkedAnswer.status, ACTION_RESULT_STATUS.ACCEPTED);
+        assert.equal(burnedCalledUnmarked, false);
+        assert.deepEqual(unmarkedNames, ["flow.mp4"]);
+        assert.deepEqual(unmarkedBytes, [cleanPhoneMp4]);
+      }),
   );
 });
 

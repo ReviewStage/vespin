@@ -1,7 +1,13 @@
 import { AGENT_BRIEF } from "@repo/features/agent-wire";
 import { SETTLED_SAID } from "@repo/features/inbox-list-model";
-import { INBOX_MESSAGE_AUTHOR, INBOX_REPLY } from "@repo/features/inbox-wire";
-import type { ChatThreadAsk } from "@repo/features/manager-chat-ask";
+import {
+  INBOX_ASK,
+  INBOX_ASK_STATUS,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
+import { type ChatThreadAsk, chatThreadAsk } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
   type ManagerChatLiveMessage,
@@ -645,5 +651,106 @@ describe("an agent started on its task's description", () => {
     );
 
     expect(after?.kind === TRANSCRIPT_ITEM.SAID ? after.joinsAbove : undefined).toBe(false);
+  });
+});
+
+describe("Manager thread settled asks and quiet lines", () => {
+  it("folds a resolved-without-answer ask on the resolve line and emits quiet lines without inflating reply count", () => {
+    const root: ManagerChatLiveMessage = {
+      id: "a1b2c3d4",
+      seq: 1,
+      clientKey: "",
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Release manager",
+      text: "Approve the release?",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 1_000,
+      editedAt: null,
+    };
+
+    const askId = "0b0e0f0a-0000-4000-8000-000000000051";
+
+    const resolvedAsk = {
+      type: INBOX_ASK.DECIDE,
+      options: [{ label: "Approve" }, { label: "Request changes" }],
+      status: INBOX_ASK_STATUS.WITHDRAWN,
+      withdrawnBy: ANSWERER.userId,
+      withdrawnAt: 2_000,
+    } as const;
+
+    const replacedAskId = "0b0e0f0a-0000-4000-8000-000000000050";
+
+    const asked = chatThreadAsk(
+      {
+        id: "8a2f6c1e-3b4d-4e5f-9a6b-7c8d9e0f1a99",
+        agentId: "agent-manager",
+        key: root.id,
+        revision: 1,
+        version: 1,
+        title: "Approve the release?",
+        needsReply: false,
+        status: INBOX_STATUS.CLOSED,
+        closedBy: ANSWERER,
+        settledAt: 2_000,
+        postedAt: 1_000,
+        updatedAt: 2_000,
+      },
+      [
+        {
+          id: replacedAskId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Ship now?",
+          createdAt: 1_000,
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Yes" }, { label: "No" }],
+            status: INBOX_ASK_STATUS.REPLACED,
+          },
+        },
+        {
+          id: askId,
+          author: INBOX_MESSAGE_AUTHOR.AGENT,
+          text: "Approve the release?",
+          createdAt: 1_500,
+          ask: resolvedAsk,
+        },
+      ],
+    );
+
+    const view = managerChatView([root], [], { running: undefined, sending: [] });
+
+    const items = managerThreadItems(view, root.id, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      managerName: "Release manager",
+      toggles: NO_TOGGLES,
+      now: 5_000,
+      pullRequests: [],
+      asks: [asked],
+    });
+
+    const rule = items?.find(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.RULE }> =>
+        item.kind === TRANSCRIPT_ITEM.RULE && item.look === undefined,
+    );
+
+    const said = (items ?? []).filter(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> =>
+        item.kind === TRANSCRIPT_ITEM.SAID,
+    );
+
+    expect(rule?.words).toBe("1 reply");
+    expect(said.some((item) => item.settled === SETTLED_SAID.REPLACED_BY_QUESTION)).toBe(true);
+    expect(said.find((item) => item.settled === SETTLED_SAID.RESOLVED)?.answer?.ask).toMatchObject({
+      ask: resolvedAsk,
+      folded: true,
+      title: "Approve the release?",
+    });
   });
 });

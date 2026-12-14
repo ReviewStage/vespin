@@ -19,19 +19,9 @@ env:
       - runFlow:
           file: subflows/inline-title.yaml
           env:
-            TITLE: Activity
+            TITLE: Inbox
             FIRST: "Needs you.*[1-9][0-9]*"
             SHOT: large-title-activity-list
-      - runFlow:
-          file: subflows/tab.yaml
-          env:
-            TAB: Tasks
-      - runFlow:
-          file: subflows/large-title.yaml
-          env:
-            TITLE: Home
-            FIRST: Pinned
-            SHOT: large-title-tasks
       - runFlow:
           file: subflows/tab.yaml
           env:
@@ -48,14 +38,14 @@ env:
             true: ${SIDE_RAIL != 'true'}
           commands:
             - assertVisible:
-                text: "DMs"
+                text: "Home"
                 rightOf:
                   id: "workspace-switcher"
       - runFlow:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
-            - assertVisible: "DMs"
+            - assertVisible: "Home"
       - launchApp:
           clearState: true
           arguments:
@@ -67,6 +57,6 @@ env:
       - runFlow:
           file: subflows/inline-title.yaml
           env:
-            TITLE: Activity
+            TITLE: Inbox
             FIRST: "Needs you.*[1-9][0-9]*"
             SHOT: large-title-activity-feed

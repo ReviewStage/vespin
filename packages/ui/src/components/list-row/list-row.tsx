@@ -110,7 +110,13 @@ export interface ListRowLead {
 export interface ListRowFold {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenAll?: ((open: boolean) => void) | undefined;
   readonly label: string;
+}
+
+function foldAsked(fold: ListRowFold, open: boolean, every: boolean): void {
+  if (every && fold.onOpenAll !== undefined) fold.onOpenAll(open);
+  else fold.onOpenChange(open);
 }
 
 export interface ListRowShortcut {
@@ -596,9 +602,11 @@ export function ListRow({
     if (fold === undefined) return;
     const asked = FOLD_KEY_OPENS.get(event.key);
 
-    if (asked === undefined || asked === fold.open) return;
+    const every = event.altKey && fold.onOpenAll !== undefined;
+
+    if (asked === undefined || (asked === fold.open && !every)) return;
     event.preventDefault();
-    fold.onOpenChange(asked);
+    foldAsked(fold, asked, every);
   };
 
   const named = plainWords(title);
@@ -836,7 +844,7 @@ export function ListRow({
           className={FOLD_CLASS}
           aria-label={fold.label}
           aria-expanded={fold.open}
-          onClick={() => fold.onOpenChange(!fold.open)}
+          onClick={(event) => foldAsked(fold, !fold.open, event.altKey)}
           onFocus={(event) => setFoldHeld(event.currentTarget.matches(":focus-visible"))}
           onBlur={() => setFoldHeld(false)}
         >

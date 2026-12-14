@@ -44,6 +44,7 @@ import { CHAT_NEW_WORDS, repliesWords } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { ModelProvider } from "@repo/features/models-wire";
 import { PENDING_WORD } from "@repo/features/pending-review";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import type { TaskStatus } from "@repo/features/task-wire";
 import { sinceHeard, sinceText } from "@repo/features/time-format";
 import {
@@ -189,6 +190,7 @@ export type ThreadMedia =
       readonly source: PictureRef | null | undefined;
       readonly onRetry?: (() => void) | undefined;
       readonly label: string;
+      readonly marks?: readonly RecordingMark[] | undefined;
       readonly onOpenElsewhere?: (() => void) | undefined;
     }
   | {
@@ -255,6 +257,7 @@ export type ThreadEvent = {
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
+  readonly ask?: ReactNode | undefined;
 };
 
 type ThreadPageProps = {
@@ -503,6 +506,7 @@ function MediaView({ media }: { readonly media: ThreadMedia }) {
         <Video
           source={media.source}
           label={media.label}
+          marks={media.marks}
           onOpenElsewhere={media.onOpenElsewhere}
           onRetry={media.onRetry}
         />
@@ -611,15 +615,26 @@ function EventLine({
       spacing={SPACE.S1}
       modifiers={[
         padding({ horizontal: SPACE.S4 }),
-        accessibilityElement("ignore"),
-        accessibilityLabel(heard),
+        ...(event.ask === undefined
+          ? [accessibilityElement("ignore"), accessibilityLabel(heard)]
+          : []),
       ]}
     >
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
         <WriterFace writer={event.who} />
-        <VStack alignment="leading" spacing={SPACE.S1}>
+        <VStack
+          alignment="leading"
+          spacing={SPACE.S1}
+          modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
+        >
           <Text
-            modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT_MUTED)]}
+            modifiers={[
+              font({ textStyle: TYPE_ROLE.WRITER }),
+              foregroundStyle(colors.TEXT_MUTED),
+              ...(event.ask === undefined
+                ? []
+                : [accessibilityElement("ignore"), accessibilityLabel(heard)]),
+            ]}
           >
             <Text
               modifiers={[
@@ -647,6 +662,7 @@ function EventLine({
               {event.reason}
             </Text>
           )}
+          {event.ask}
         </VStack>
       </HStack>
     </VStack>

@@ -24,12 +24,14 @@ export interface InboxDeck {
   readonly order: readonly string[];
   readonly admitted: ReadonlyMap<string, DeckStanding>;
   readonly handled: ReadonlyMap<string, string | undefined>;
+  readonly shown: ReadonlySet<string>;
 }
 
 export const EMPTY_INBOX_DECK: InboxDeck = {
   order: [],
   admitted: new Map(),
   handled: new Map(),
+  shown: new Set(),
 };
 
 export interface DeckPlace {
@@ -57,6 +59,7 @@ export interface DeckView<Holder, Item extends InboxRow> {
   readonly remaining: readonly DeckCard<Holder, Item>[];
   readonly at: number;
   readonly current: DeckCard<Holder, Item> | undefined;
+  readonly place: DeckPlace;
   readonly settled: number;
   readonly whole: number;
 }
@@ -202,6 +205,43 @@ function deckPlaceAt<Holder, Item extends InboxRow>(
   return pinned === -1 ? Math.min(place.index, Math.max(0, remaining.length - 1)) : pinned;
 }
 
+interface DeckRequeued<Holder, Item extends InboxRow> {
+  readonly deck: InboxDeck;
+  readonly remaining: readonly DeckCard<Holder, Item>[];
+}
+
+function deckRequeued<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  grown: InboxDeck,
+  remaining: readonly DeckCard<Holder, Item>[],
+): DeckRequeued<Holder, Item> {
+  const known = new Set(deck.order);
+
+  const back = new Set(
+    remaining.flatMap(({ key }) => (known.has(key) && !deck.shown.has(key) ? [key] : [])),
+  );
+
+  if (back.size === 0) return { deck: grown, remaining };
+
+  return {
+    deck: { ...grown, order: [...grown.order.filter((key) => !back.has(key)), ...back] },
+    remaining: [
+      ...remaining.filter((card) => !back.has(card.key)),
+      ...remaining.filter((card) => back.has(card.key)),
+    ],
+  };
+}
+
+function deckShown<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  remaining: readonly DeckCard<Holder, Item>[],
+): InboxDeck {
+  const same =
+    remaining.length === deck.shown.size && remaining.every((card) => deck.shown.has(card.key));
+
+  return same ? deck : { ...deck, shown: new Set(remaining.map((card) => card.key)) };
+}
+
 export function deckView<Holder, Item extends InboxRow>(
   deck: InboxDeck,
   ordered: readonly DeckCard<Holder, Item>[],
@@ -209,17 +249,25 @@ export function deckView<Holder, Item extends InboxRow>(
   now: number,
 ): DeckView<Holder, Item> {
   const grown = deckGrown(deck, ordered, now);
-  const remaining = deckRemaining(grown, ordered, now);
+  const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now));
+  const { remaining } = requeued;
+  const next = deckShown(requeued.deck, remaining);
   const at = deckPlaceAt(remaining, place);
+  const current = remaining[at];
 
   return {
-    deck: grown,
+    deck: next,
     remaining,
     at,
-    current: remaining[at],
-    settled: grown.order.length - remaining.length,
-    whole: grown.order.length,
+    current,
+    place: current === undefined ? place : pinnedPlace(place, current.key, at),
+    settled: next.order.length - remaining.length,
+    whole: next.order.length,
   };
+}
+
+function pinnedPlace(place: DeckPlace, key: string, index: number): DeckPlace {
+  return place.key === key && place.index === index ? place : { key, index };
 }
 
 export function deckStep<Holder, Item extends InboxRow>(
@@ -239,6 +287,23 @@ export function deckPlaceOf<Holder, Item extends InboxRow>(
   const card = remaining[index];
 
   return card === undefined ? undefined : { key: card.key, index };
+}
+
+export function deckPlaceHolding<Holder, Item extends InboxRow>(
+  remaining: readonly DeckCard<Holder, Item>[],
+  itemId: string,
+): DeckPlace | undefined {
+  return deckPlaceOf(
+    remaining,
+    remaining.findIndex((card) => deckCardItems(card).some((item) => item.id === itemId)),
+  );
+}
+
+export function deckWaiting<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entries: readonly FeedEntry<Holder, Item, Agent>[],
+  now: number,
+): number {
+  return deckView(EMPTY_INBOX_DECK, deckCards(entries), DECK_START, now).remaining.length;
 }
 
 export function deckDone<Holder, Item extends InboxRow>(
@@ -271,4 +336,75 @@ export function deckUnhandled<Holder, Item extends InboxRow>(
   handled.delete(card.key);
 
   return { ...deck, handled };
+}
+
+export interface DeckTrail<Holder, Item extends InboxRow> {
+  readonly cards: readonly DeckCard<Holder, Item>[];
+  readonly viewing: string | undefined;
+}
+
+export function deckTrailStart<Holder, Item extends InboxRow>(): DeckTrail<Holder, Item> {
+  return { cards: [], viewing: undefined };
+}
+
+export function deckTrailed<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  live: DeckCard<Holder, Item> | undefined,
+): DeckTrail<Holder, Item> {
+  if (live === undefined || trail.cards.at(-1)?.key === live.key) return trail;
+
+  return {
+    cards: [...trail.cards.filter((card) => card.key !== live.key), live],
+    viewing: trail.viewing === live.key ? undefined : trail.viewing,
+  };
+}
+
+function trailViewingAt<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  liveKey: string | undefined,
+): number | undefined {
+  if (trail.viewing === undefined || trail.viewing === liveKey) return undefined;
+  const at = trail.cards.findIndex((card) => card.key === trail.viewing);
+
+  return at === -1 ? undefined : at;
+}
+
+export function deckTrailCard<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  ordered: readonly DeckCard<Holder, Item>[],
+  liveKey: string | undefined,
+): DeckCard<Holder, Item> | undefined {
+  const at = trailViewingAt(trail, liveKey);
+  const kept = at === undefined ? undefined : trail.cards[at];
+
+  if (kept === undefined) return undefined;
+
+  return ordered.find((card) => card.key === kept.key) ?? kept;
+}
+
+export function deckTrailBack<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  liveKey: string | undefined,
+): DeckTrail<Holder, Item> | undefined {
+  const viewing = trailViewingAt(trail, liveKey);
+  const onLive = trail.cards.at(-1)?.key === liveKey;
+  const from = viewing ?? (onLive ? trail.cards.length - 1 : trail.cards.length);
+  const earlier = trail.cards[from - 1];
+
+  return earlier === undefined ? undefined : { ...trail, viewing: earlier.key };
+}
+
+export function deckTrailForward<Holder, Item extends InboxRow>(
+  trail: DeckTrail<Holder, Item>,
+  liveKey: string | undefined,
+): DeckTrail<Holder, Item> | undefined {
+  const viewing = trailViewingAt(trail, liveKey);
+
+  if (viewing === undefined) return undefined;
+  const later = trail.cards[viewing + 1];
+
+  return {
+    ...trail,
+    viewing: later === undefined || later.key === liveKey ? undefined : later.key,
+  };
 }

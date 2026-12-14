@@ -111,7 +111,6 @@ export interface AutomationDraft {
   readonly agentId: string | null;
   readonly choice: ModelChoice | null;
   readonly archiveSuccessful: boolean;
-  readonly slackDelivery: boolean;
   readonly disabledServers: readonly string[];
 }
 
@@ -446,7 +445,6 @@ export function automationDraft(
       agentId: null,
       choice: null,
       archiveSuccessful: true,
-      slackDelivery: false,
       disabledServers: [],
     };
   }
@@ -483,7 +481,6 @@ export function automationDraft(
       automation.target?.kind === AUTOMATION_TARGET.SAME_AGENT ? automation.target.agentId : null,
     choice: automation.action.choice ?? null,
     archiveSuccessful: automation.archiveSuccessful ?? false,
-    slackDelivery: automation.slackDelivery ?? false,
     disabledServers: automation.action.disabledServers ?? [],
   };
 }
@@ -605,7 +602,6 @@ export function createRequestOf(
     scope: draft.owner,
     target: targetOf(draft),
     archiveSuccessful: draft.archiveSuccessful,
-    slackDelivery: draft.slackDelivery,
   } as const;
 
   return { ...made, repositories: draftRepositories(draft) };
@@ -629,8 +625,7 @@ export function sameDraft(one: AutomationDraft, other: AutomationDraft): boolean
     landingAgent(one) === landingAgent(other) &&
     sameChoice(one.choice, other.choice) &&
     sameSet(one.disabledServers, other.disabledServers) &&
-    one.archiveSuccessful === other.archiveSuccessful &&
-    one.slackDelivery === other.slackDelivery
+    one.archiveSuccessful === other.archiveSuccessful
   );
 }
 
@@ -677,8 +672,6 @@ export function changeOf(
   if (draft.archiveSuccessful !== was.archiveSuccessful) {
     change.archiveSuccessful = draft.archiveSuccessful;
   }
-
-  if (draft.slackDelivery !== was.slackDelivery) change.slackDelivery = draft.slackDelivery;
 
   if (repositoryMoved) change.repositories = draftRepositories(draft);
 

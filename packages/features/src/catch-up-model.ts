@@ -6,6 +6,7 @@ import {
 } from "./inbox-wire.js";
 
 export const CATCH_UP_WORDS = {
+  TITLE: "Catch up",
   SKIP: "Skip",
   SKIP_DETAIL: "for now",
   UNDO: "Undo",
@@ -50,4 +51,8 @@ export function catchUpTally({ done, skipped }: CatchUpTally): string | undefine
   ];
 
   return parts.length === 0 ? undefined : `${parts.join(" · ")}.`;
+}
+
+export function catchUpOnWords(count: number): string {
+  return `Catch up on ${count}`;
 }

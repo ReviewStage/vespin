@@ -12,8 +12,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { test } from "vitest";
-import { ThreadAnswer } from "./inbox-ask-controls.js";
+import { expect, test } from "vitest";
+import { FoldedAsk, ThreadAnswer } from "./inbox-ask-controls.js";
 
 const ASK_ID = "5d0c8e1a-6b2f-4c3d-9e4f-0a1b2c3d4e5f";
 
@@ -98,6 +98,42 @@ test("an answer in the member's own words folds the unpicked ask behind a line t
 
   assert.equal(page.textContent?.includes("Merge now"), true);
   assert.equal(page.textContent?.includes("Wait"), true);
+  act(() => root.unmount());
+  page.remove();
+});
+
+test("FoldedAsk folds a resolved-without-answer ask behind one quiet line that opens to all options", async () => {
+  const page = document.createElement("div");
+  document.body.append(page);
+  const root = createRoot(page);
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(FoldedAsk, {
+          ask: {
+            type: INBOX_ASK.DECIDE,
+            options: [{ label: "Approve" }, { label: "Request changes" }],
+            status: INBOX_ASK_STATUS.WITHDRAWN,
+            withdrawnBy: "user-ada",
+            withdrawnAt: 2_000,
+          },
+          title: "Merge #128",
+        }),
+      ),
+    ),
+  );
+
+  const fold = page.querySelector("summary");
+  expect(fold?.textContent).toBe("2 options, none picked");
+  expect(page.textContent?.includes("Approve")).toBe(false);
+
+  await act(async () => fold?.click());
+
+  expect(page.textContent?.includes("Approve")).toBe(true);
+  expect(page.textContent?.includes("Request changes")).toBe(true);
   act(() => root.unmount());
   page.remove();
 });

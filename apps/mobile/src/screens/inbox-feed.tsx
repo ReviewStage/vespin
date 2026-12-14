@@ -87,6 +87,7 @@ import {
   type FeedCardEarlier,
   type FeedCardMessage,
   type FeedCardStanding,
+  type FeedCatchUp,
   FeedList,
   type FeedListSection,
   FeedNotice,
@@ -1204,6 +1205,7 @@ export function InboxFeedList({
   empty,
   later,
   removeDue,
+  catchUp,
   failure,
   onAtEnd,
   scopes,
@@ -1217,6 +1219,7 @@ export function InboxFeedList({
   readonly empty: ReactNode | undefined;
   readonly later: Pick<Later, "clearDue">;
   readonly removeDue: ReturnType<typeof useRemind>["removeDue"];
+  readonly catchUp?: FeedCatchUp | undefined;
   readonly failure: FeedReadFailure | undefined;
   readonly onAtEnd?: ((atEnd: boolean) => void) | undefined;
 }) {
@@ -1299,6 +1302,7 @@ export function InboxFeedList({
       empty={empty}
       lead={<NotificationAskCard asked={asked} />}
       leadShown={asked !== undefined}
+      catchUp={catchUp}
       failure={failure}
       onAtEnd={onAtEnd}
       scope={workspaceId}

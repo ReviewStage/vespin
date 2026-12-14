@@ -86,8 +86,10 @@ import {
   markedPictures,
 } from "@repo/features/file-marker";
 import { githubAccountPage, isBotLogin } from "@repo/features/github-login";
+import { EMPTY_INBOX_DRAFT } from "@repo/features/inbox-draft";
 import type { ThreadReason } from "@repo/features/inbox-feed-model";
 import { SETTLED_SAID, type SettledSaid } from "@repo/features/inbox-list-model";
+import { threadResolvedAsk } from "@repo/features/inbox-settled-asks";
 import {
   INBOX_MESSAGE_AUTHOR,
   type InboxItem,
@@ -100,6 +102,7 @@ import { LINK_DESTINATION, type LinkDestination } from "@repo/features/link-gram
 import {
   CHAT_THREAD_LINE,
   type ChatAnswerShown,
+  type ChatAskQuiet,
   type ChatAskResolve,
   type ChatThreadAsk,
   type ChatThreadReplier,
@@ -109,7 +112,7 @@ import {
   chatLineOpens,
   chatLineSettled,
   chatResolveShown,
-  chatThreadLines,
+  chatThreadLinesWithQuiet,
 } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -144,6 +147,7 @@ import { type ModelChoice, type ModelProvider, NO_EFFORT } from "@repo/features/
 import { PICTURE_TYPE } from "@repo/features/picture-wire";
 import { cardTitle } from "@repo/features/plain-words";
 import { type PullRequestMarkState, pullRequestMarkState } from "@repo/features/pull-request-model";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { SUGGESTION_LEAD, suggestionWords } from "@repo/features/reply-button-wire";
 import {
   callHeading,
@@ -413,6 +417,7 @@ export interface ShownMedia {
   readonly label: string;
   readonly kind: ShownMediaKind;
   readonly size?: MediaSize | undefined;
+  readonly marks?: readonly RecordingMark[] | undefined;
 }
 
 function shownSizeOf(
@@ -527,6 +532,7 @@ export type TranscriptItem = {
       readonly thread?: ChatThreadMark | undefined;
       readonly slack?: SlackMark | undefined;
       readonly inbox?: ChatInboxReply | undefined;
+      readonly quiet?: true | undefined;
       readonly answer?: ChatAnswerShown | undefined;
       readonly editedAt?: number | undefined;
       readonly reactions?: readonly ManagerChatReactionCount[] | undefined;
@@ -740,7 +746,9 @@ interface ChatReading
   readonly newOverOwn?: boolean | undefined;
   readonly newLine?: string | undefined;
   readonly threadReasons?: ReadonlyMap<string, ThreadReason> | undefined;
-  readonly asks?: readonly ChatThreadAsk<Pick<InboxItem, "id" | "key">>[] | undefined;
+  readonly asks?:
+    | readonly ChatThreadAsk<Pick<InboxItem, "id" | "key"> & { readonly title?: string }>[]
+    | undefined;
   readonly readerThreads?: ReaderThreadsReading | undefined;
   readonly inboxReactions?: InboxReactions | undefined;
 }
@@ -1610,12 +1618,14 @@ function callItems(
       label: caption === "" ? name : caption,
       kind: picture === undefined ? SHOWN_MEDIA.PICTURE : shownKindOf(picture.mediaType),
       ...shownSizeOf(picture?.width, picture?.height),
+      ...(picture?.marks === undefined ? undefined : { marks: picture.marks }),
     })),
     ...recordedVideosOf(part.tool, part.output).map(({ picture, caption, name }) => ({
       id: picture.id,
       caption,
       label: caption === "" ? name : caption,
       kind: SHOWN_MEDIA.VIDEO,
+      ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
     })),
     ...(inBody ? [] : called),
   ];
@@ -2645,6 +2655,7 @@ function chatShownMedia(files: readonly KeptChatFile[]): readonly ShownMedia[] {
       label: caption === "" ? (file.name ?? CHAT_MEDIA_WORDS[kind]) : caption,
       kind,
       ...shownSizeOf(file.width, file.height),
+      ...(file.marks === undefined ? undefined : { marks: file.marks }),
     };
   });
 }
@@ -3131,7 +3142,7 @@ function inboxReplyItem(
   reactionsOf: InboxReactions | undefined,
   settled?: SettledSaid,
   named?: string,
-): TranscriptItem {
+): Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> {
   const userId = message.member?.userId;
   const own = userId !== undefined && userId === reading.readerId;
   const name = message.member?.name ?? named ?? "";
@@ -3164,7 +3175,8 @@ function inboxReplyItem(
 }
 
 function resolvedItems(
-  item: Pick<InboxItem, "id">,
+  item: Pick<InboxItem, "id"> & { readonly title?: string | undefined },
+  thread: readonly InboxMessage[],
   resolve: ChatAskResolve,
   reading: ItemsReading,
   reactionsOf: InboxReactions | undefined,
@@ -3188,7 +3200,51 @@ function resolvedItems(
     ...(closer === undefined ? undefined : { member: { userId: closer.userId, name } }),
   };
 
-  return [inboxReplyItem(item, bare, reading, undefined, SETTLED_SAID.RESOLVED, name)];
+  const resolved = threadResolvedAsk(thread, resolve.key);
+  const reply = inboxReplyItem(item, bare, reading, undefined, SETTLED_SAID.RESOLVED, name);
+
+  return [
+    resolved === undefined
+      ? reply
+      : {
+          ...reply,
+          answer: {
+            ask: {
+              ask: resolved,
+              draft: EMPTY_INBOX_DRAFT,
+              itemId: item.id,
+              title: item.title ?? "",
+              folded: true,
+            },
+          },
+        },
+  ];
+}
+
+function quietItem(
+  key: string,
+  quiet: ChatAskQuiet,
+  managerName: string | undefined,
+): TranscriptItem {
+  const place = `quiet:${key}`;
+
+  return {
+    place: linePlace(place, place),
+    depth: 0,
+    kind: TRANSCRIPT_ITEM.SAID,
+    words: quiet.why ?? "",
+    settled: quiet.said,
+    quiet: true,
+    at: quiet.at,
+    stamp: undefined,
+    joinsAbove: false,
+    joinsBelow: false,
+    channel: { name: managerName ?? "", manager: true, userId: undefined },
+    sender: undefined,
+    received: true,
+    manager: true,
+    by: undefined,
+  };
 }
 
 export function managerThreadItems(
@@ -3212,7 +3268,7 @@ export function managerThreadItems(
 
   const byId = new Map(replies.map((line) => [line.message.id, line] as const));
 
-  const laid = chatThreadLines(
+  const laid = chatThreadLinesWithQuiet(
     [rootLine.message, ...replies.map((line) => line.message)],
     reading.asks ?? [],
   ).filter((line) => line.kind !== CHAT_THREAD_LINE.CHAT || line.message.id !== root);
@@ -3226,11 +3282,14 @@ export function managerThreadItems(
   );
 
   const lines = laid.flatMap((line) => {
+    if (line.kind === CHAT_THREAD_LINE.QUIET)
+      return [quietItem(line.key, line.quiet, reading.managerName)];
+
     if (line.kind === CHAT_THREAD_LINE.INBOX)
       return [inboxReplyItem(line.item, line.message, read, reading.inboxReactions)];
 
     if (line.kind === CHAT_THREAD_LINE.RESOLVED)
-      return resolvedItems(line.item, line.resolve, read, reading.inboxReactions);
+      return resolvedItems(line.item, line.thread, line.resolve, read, reading.inboxReactions);
     const reply = byId.get(line.message.id);
 
     if (reply === undefined) return [];
@@ -3278,7 +3337,7 @@ export function managerThreadItems(
     (line) => line.refused === undefined && !confirmedKeys.has(line.clientKey),
   ).length;
 
-  const count = laid.length + pendingCount;
+  const count = laid.filter((line) => line.kind !== CHAT_THREAD_LINE.QUIET).length + pendingCount;
 
   const rule: readonly TranscriptItem[] =
     count === 0

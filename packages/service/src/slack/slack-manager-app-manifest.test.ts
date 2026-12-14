@@ -61,6 +61,7 @@ describe("slackManagerAppManifest", () => {
             "message.channels",
             "message.groups",
             "reaction_added",
+            "reaction_removed",
             "app_uninstalled",
             "tokens_revoked",
           ],

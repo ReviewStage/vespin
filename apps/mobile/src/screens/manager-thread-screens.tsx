@@ -802,6 +802,7 @@ export function ManagerThread({
           undelivered={undelivered}
           inboxReply={askDrawing.inboxReply}
           chatAsk={chatAsk}
+          chatAskMedia={askDrawing.chatAskMedia}
           setupResult={drawSetupResult}
           asking={transcriptAsking}
           chatAskWaiting={askDrawing.chatAskWaiting}

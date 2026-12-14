@@ -121,7 +121,13 @@ function heldFiles(
     const state = states[index];
 
     if (state?.kind !== PICTURE_STATE.READY) return [];
-    const file = { name: viewerName(words, picture), mediaType: picture.mediaType, url: state.url };
+
+    const file: FileChip = {
+      name: viewerName(words, picture),
+      mediaType: picture.mediaType,
+      url: state.url,
+      ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
+    };
 
     return [{ file, id: picture.id }];
   });
@@ -226,6 +232,7 @@ function ShownOne({
           ? undefined
           : knownPictureSize(shown.picture.width, shown.picture.height)
       }
+      marks={shown.picture.marks}
       onOpen={onOpen}
     />
   );
@@ -739,6 +746,7 @@ export function KeptFileChips({
           state={{ kind: PICTURE_STATE.READY, url: chip.url }}
           alt={chip.name}
           caption={undefined}
+          marks={chip.marks}
           onOpen={() => setViewing(index)}
         />
       ))}

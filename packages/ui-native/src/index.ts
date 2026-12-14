@@ -217,6 +217,7 @@ export {
   type FeedCardHeadStanding,
   type FeedCardMessage,
   type FeedCardStanding,
+  type FeedCatchUp,
   FeedList,
   type FeedListSection,
   FeedNotice,
@@ -771,6 +772,7 @@ export { BAR_TITLE, TYPE_ROLE } from "./tokens/type.js";
 
 export {
   AgentTranscript,
+  type ChatAskMedia,
   type EditedMessage,
   GAP_STANDING,
   type GapReads,

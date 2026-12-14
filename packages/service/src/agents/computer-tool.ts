@@ -50,6 +50,7 @@ import { reserveAttachmentUpload, withAttachmentUploads } from "../storage/attac
 import { RECORDING_START_EXIT } from "./browser/sandbox-recorder.js";
 import type { InboxSandboxDoor } from "./coder-host/inbox-image.js";
 import { COMMAND_DESCRIPTION } from "./command-description.js";
+import { createElementsSnapshotCache } from "./computer-elements-diff.js";
 import {
   DESKTOP_BUTTON_EDGE,
   DESKTOP_ELECTRON_FLAGS,
@@ -77,6 +78,7 @@ import { heardSlackTeammateOrUnread } from "./slack-teammate-turn.js";
 
 const COMPUTER_TOOL_TIMEOUT_SECONDS = 120;
 const MAC_RECORDING_MAX_SECONDS = 120;
+const ELEMENTS_SNAPSHOTS = createElementsSnapshotCache();
 
 const COMPUTER_SHOTS = {
   MODEL: { edge: 1280, quality: 0.7 },
@@ -144,7 +146,7 @@ const COMPUTER_INPUT = Schema.Struct({
   action: describeWire(
     Schema.Literals(Object.values(COMPUTER_ACTION)),
     "What to do, with only the fields that action takes: list_apps (none); get_app_state, to " +
-      "read an app's window (app); click (app, target, and optionally click_count and " +
+      "read an app's window (app, and optionally full); click (app, target, and optionally click_count and " +
       "mouse_button); type_text (app, text); press_key (app, key); scroll (app, and optionally " +
       "element_index, direction, and pages); drag (app, from_x, from_y, to_x, to_y); set_value " +
       "(app, element_index, value); perform_secondary_action (app, element_index, " +
@@ -231,6 +233,12 @@ const COMPUTER_INPUT = Schema.Struct({
     ),
   ),
   caption: Schema.optionalKey(recordingCaptionSchema),
+  full: Schema.optionalKey(
+    describeWire(
+      Schema.Boolean,
+      "For get_app_state: pass true to return the full accessibility tree instead of a diff from the previous read.",
+    ),
+  ),
   description: COMMAND_DESCRIPTION,
   machine: Schema.optionalKey(COMPUTER_MACHINE_INPUT),
 });
@@ -246,7 +254,7 @@ interface ActionFields {
 
 const ACTION_FIELDS = {
   [COMPUTER_ACTION.LIST_APPS]: { needs: [], may: [] },
-  [COMPUTER_ACTION.GET_APP_STATE]: { needs: ["app"], may: [] },
+  [COMPUTER_ACTION.GET_APP_STATE]: { needs: ["app"], may: ["full"] },
   [COMPUTER_ACTION.CLICK]: { needs: ["app", "target"], may: ["click_count", "mouse_button"] },
   [COMPUTER_ACTION.TYPE_TEXT]: { needs: ["app", "text"], may: [] },
   [COMPUTER_ACTION.PRESS_KEY]: { needs: ["app", "key"], may: [] },
@@ -431,6 +439,7 @@ function actionOf(input: ComputerInput): Result.Result<MacComputerAction, string
     secondary_action,
     target,
     caption: _caption,
+    full: _full,
     description: _description,
     machine: _machine,
     ...fields
@@ -512,9 +521,17 @@ function watchedOf(
   );
 }
 
+interface ElementsDiffContext {
+  readonly scope: string;
+  readonly machineId: string;
+  readonly full: boolean;
+  readonly nowMs: number;
+}
+
 function answeredOutcome(
   transcript: ConversationTarget,
   outcome: ActedOutcome,
+  diffContext: ElementsDiffContext,
 ): Effect.Effect<ComputerRan, never, DatabaseServices> {
   const ran = { status: MACHINE_COMMAND_STATUS.RAN };
 
@@ -548,11 +565,22 @@ function answeredOutcome(
     const app = yield* namedApp(transcript, outcome.app);
     const keptShot = full === undefined ? undefined : yield* kept(transcript, full.jpeg);
 
+    const rendered = ELEMENTS_SNAPSHOTS.record({
+      scope: diffContext.scope,
+      machineId: diffContext.machineId,
+      app: outcome.app.bundleId ?? outcome.app.name,
+      windowTitle: outcome.window.title,
+      elements: outcome.elements,
+      full: diffContext.full,
+      nowMs: diffContext.nowMs,
+    });
+
     return {
       ...ran,
       app,
       window: outcome.window,
-      elements: outcome.elements,
+      elements: rendered.elements,
+      ...(rendered.diff ? { elementsDiff: true } : undefined),
       truncated: outcome.truncated,
       ...cursorOf(outcome),
       ...(shown === undefined
@@ -1242,7 +1270,14 @@ export function runComputerTool(
       );
     }
 
-    const ran = named(yield* answeredOutcome(target, outcome));
+    const ran = named(
+      yield* answeredOutcome(target, outcome, {
+        scope: agentId ?? target.conversationId,
+        machineId: answer.machine?.id ?? "",
+        full: read.success.full === true,
+        nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+      }),
+    );
 
     if ("done" in outcome && outcome.done === COMPUTER_ACTION.RECORD) {
       yield* startRecordingSession(

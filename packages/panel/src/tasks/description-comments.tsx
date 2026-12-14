@@ -185,6 +185,7 @@ import { EDITOR_ROOM_CLASS } from "./description-document-editor.js";
 import type { EditAgents } from "./edit-ref.js";
 import { useWordFiles, type WordFiles } from "./file-chips.js";
 import { MessageBox, useMessageBox } from "./message-box.js";
+import { keyedLinks, MESSAGE_MENU_CHORD } from "./message-menu-chords.js";
 import {
   type HeldComment,
   PAGE_REVIEW_WORDS,
@@ -321,6 +322,8 @@ function MarginSlot({
 }
 
 const MARGIN_ROOM = 48 + 288;
+
+const OUTLINE_ROOM = 32;
 
 const READING_WIDTH = 720;
 
@@ -581,11 +584,13 @@ function CommentEntry({
     confirmFailure(FAILURE_SURFACE.DESCRIPTION_COMMENT_DELETE),
   );
 
-  const copies = useLinkItems()({
-    kind: LINK_DESTINATION.COMMENT,
-    taskId: doors.control.taskId,
-    threadId: thread.id,
-  });
+  const copies = keyedLinks(
+    useLinkItems()({
+      kind: LINK_DESTINATION.COMMENT,
+      taskId: doors.control.taskId,
+      threadId: thread.id,
+    }),
+  );
 
   const mine = writtenByReader(entry, doors.me);
   const shown = first ? ownWordsOf(thread, entry.words ?? "") : (entry.words ?? "");
@@ -596,6 +601,7 @@ function CommentEntry({
           label: COMMENT_WORDS.EDIT,
           icon: <GLYPH.RENAME />,
           onSelect: () => setEditing(edited.draft.text === "" ? shown : edited.draft.text),
+          chord: MESSAGE_MENU_CHORD.EDIT,
         },
       ]
     : [];
@@ -608,6 +614,7 @@ function CommentEntry({
             icon: <TrashIcon />,
             danger: true,
             onSelect: deleting.ask,
+            chord: MESSAGE_MENU_CHORD.DELETE,
           },
         ]
       : []),
@@ -618,6 +625,7 @@ function CommentEntry({
             icon: <TrashIcon />,
             danger: true,
             onSelect: deleting.ask,
+            chord: MESSAGE_MENU_CHORD.DELETE,
           },
         ]
       : []),
@@ -1848,6 +1856,7 @@ export function DescriptionCommentLayer({
   text,
   doors,
   editor,
+  outlined = false,
 }: {
   body: RefObject<HTMLDivElement | null>;
   scroller: RefObject<HTMLDivElement | null>;
@@ -1857,6 +1866,7 @@ export function DescriptionCommentLayer({
   text: string;
   doors: ThreadDoors;
   editor: RefObject<DescriptionEditorHandle | undefined> | undefined;
+  outlined?: boolean | undefined;
 }): React.JSX.Element | null {
   const { active, onActive, pending, revealed, listing, onListing } = useCommentFocus();
   const setPending = useContext(PendingSetter);
@@ -1919,7 +1929,9 @@ export function DescriptionCommentLayer({
     if (element === null) return;
 
     const measure = () => {
-      setWide(element.clientWidth >= READING_WIDTH + 2 * MARGIN_ROOM);
+      setWide(
+        element.clientWidth >= READING_WIDTH + 2 * MARGIN_ROOM + (outlined ? OUTLINE_ROOM : 0),
+      );
       setCardRoom(Math.max(0, element.clientHeight - 2 * VIEW_EDGE));
       setResized((count) => count + 1);
     };
@@ -1929,7 +1941,7 @@ export function DescriptionCommentLayer({
     observer.observe(element);
 
     return () => observer.disconnect();
-  }, [scroller]);
+  }, [scroller, outlined]);
 
   useEffect(() => {
     const element = scroller.current;
@@ -3367,6 +3379,7 @@ export function PendingPageComment({
               label: COMMENT_WORDS.EDIT,
               icon: <GLYPH.RENAME />,
               onSelect: () => setEditing(words),
+              chord: MESSAGE_MENU_CHORD.EDIT,
             },
           ],
           [
@@ -3374,6 +3387,7 @@ export function PendingPageComment({
               label: COMMENT_WORDS.DELETE,
               icon: <TrashIcon />,
               onSelect: () => review.remove(clientKey),
+              chord: MESSAGE_MENU_CHORD.DELETE,
             },
           ],
         ];

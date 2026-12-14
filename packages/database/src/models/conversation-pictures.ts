@@ -289,6 +289,27 @@ export function keepConversationPicture(
   );
 }
 
+const findMarksByHash = SqlSchema.findOneOption({
+  Request: Schema.Struct({ conversationId: Schema.String, sha256: Schema.String }),
+  Result: Schema.Struct({ marks: Schema.NullOr(recordingMarksReadSchema) }),
+  execute: ({ conversationId, sha256 }) =>
+    Database.use((db) =>
+      db
+        .select({ marks: attachment.marks })
+        .from(attachment)
+        .where(and(eq(attachment.conversationId, conversationId), eq(attachment.sha256, sha256))),
+    ),
+});
+
+export function readConversationPictureMarks(
+  conversationId: string,
+  sha256: string,
+): TaskStoreEffect<readonly RecordingMark[]> {
+  return Effect.map(findMarksByHash({ conversationId, sha256 }), (found) =>
+    Option.isSome(found) && found.value.marks !== null ? found.value.marks : [],
+  );
+}
+
 export function readConversationPicture(
   conversationId: string,
   id: string,

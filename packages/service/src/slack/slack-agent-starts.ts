@@ -4,12 +4,8 @@ import {
   readChosenIdHolder,
   readVisibleAgent,
 } from "@repo/database/models/agent-store";
-import {
-  claimRunSlackDelivery,
-  type RunSlackDelivery,
-} from "@repo/database/models/automation-store";
 import { heardFromAnotherAccount } from "@repo/database/models/machine-command-store";
-import { readMessageByClientId, sentLineStands } from "@repo/database/models/message-reads";
+import { sentLineStands } from "@repo/database/models/message-reads";
 import {
   claimSlackThreadTurn,
   moveSlackAgentThread,
@@ -34,8 +30,7 @@ import {
 import { ORIGIN_KIND, ORIGIN_LINK_HOW, ORIGIN_SUBJECT } from "@repo/database/origin-vocabulary";
 import { MESSAGE_SENDER, SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
-import { shownPicturesOf } from "@repo/features/agent-pictures-model";
-import { AGENT_TOOL, isShowMediaTool } from "@repo/features/agent-tools";
+import { AGENT_TOOL } from "@repo/features/agent-tools";
 import {
   AGENT_ATTACHMENT_TYPE,
   AGENT_BOUNDS,
@@ -50,7 +45,6 @@ import {
   type AttachmentView,
   attachmentView,
 } from "@repo/features/attachment-model";
-import { MEDIA_EXTENSION } from "@repo/features/conversation-picture-wire";
 import { sniffImageType } from "@repo/features/image-signature";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "@repo/features/inbox-draft";
 import { readersItem } from "@repo/features/inbox-list-model";
@@ -71,12 +65,6 @@ import {
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
 import { sentLineId } from "@repo/wire/host-ids";
-import {
-  isStoredToolPart,
-  type StoredUIMessage,
-  storedToolName,
-  TOOL_PART_STATE,
-} from "@repo/wire/ui-messages";
 import { Duration, Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { calledId } from "../agents/called-id.js";
@@ -88,13 +76,10 @@ import {
 } from "../agents/coder-host/replay-summary.js";
 import { routedSessions } from "../agents/coder-host/runtime-sessions.js";
 import { type KeptFiles, placeOfAgent, startAgent } from "../agents/coder-host/start.js";
-import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
-import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
 import { agentLink, workspaceStepOf } from "../agents/written-mentions.js";
-import { runResultContent } from "../automations/automation-slack-delivery.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
 import { workspaceRepository } from "../github/workspace-repository.js";
@@ -103,7 +88,6 @@ import { HOSTED_REFUSAL, hostedStoreOrUnavailable } from "../http/http-effect.js
 import { logStoreFailure } from "../http/store-failure.js";
 import { messageAsMember } from "../inbox/inbox-procedures.js";
 import { readInboxItem } from "../inbox/inbox-store.js";
-import { readConversationPictureBytes } from "../storage/attachment-bytes.js";
 import { keepLandedMedia } from "../storage/attachment-keeps.js";
 import {
   landStream,
@@ -116,7 +100,6 @@ import {
   type SlackMessageContent,
   type SlackTeammate,
   type SlackThreadMessage,
-  type SlackUpload,
   type SlackWorkspaceBot,
 } from "./slack-bot.js";
 import { openChatAskInSlackThread, type SlackPresser, slackAnswerer } from "./slack-chat-asks.js";
@@ -177,8 +160,6 @@ const ROOT_SHARE = 4;
 const LEFT_OUT_MARK = "… (older replies left out to fit)";
 
 const CUT_MARK = "\n… (cut to fit; read the rest in Slack)";
-
-const TURN_UPLOADS = 10;
 
 const HEARD_EMOJI = "eyes";
 
@@ -1588,47 +1569,6 @@ const openedInThread = (turn: SettledAgentTurn, thread: SlackThread) =>
     ),
   );
 
-const shownUploads = Effect.fnUntraced(function* (
-  conversationId: string,
-  journal: StoredUIMessage,
-) {
-  // SAFETY: a stored part's input and output are the JSON the row carried, which `shownPicturesOf` parses.
-  const shown = journal.parts.flatMap((part) =>
-    isStoredToolPart(part) &&
-    isShowMediaTool(storedToolName(part)) &&
-    part.state === TOOL_PART_STATE.OUTPUT_AVAILABLE
-      ? shownPicturesOf(part.input as UnparsedWireValue, part.output as UnparsedWireValue)
-      : [],
-  );
-
-  const uploads: SlackUpload[] = [];
-
-  for (const { picture, name, caption } of shown.slice(0, TURN_UPLOADS)) {
-    if (picture === undefined || picture.byteCount > SANDBOX_DOOR_MAX_BYTES) continue;
-
-    const kept = yield* readConversationPictureBytes(conversationId, picture.id).pipe(
-      Effect.tapError(logStoreFailure),
-    );
-
-    if (Option.isNone(kept)) continue;
-    const file = `${name}.${MEDIA_EXTENSION[kept.value.contentType]}`;
-    uploads.push({ name: file, title: caption === "" ? file : caption, bytes: kept.value.bytes });
-  }
-
-  return uploads;
-});
-
-type TurnPlace = { readonly run: RunSlackDelivery } | { readonly thread: SlackThread };
-
-const turnPlace = Effect.fnUntraced(function* (agent: Agent, turnId: string) {
-  const run = yield* claimRunSlackDelivery(agent.id);
-
-  if (Option.isSome(run)) return Option.some<TurnPlace>({ run: run.value });
-  const thread = yield* claimSlackThreadTurn(agent.id, turnId);
-
-  return Option.map(thread, (kept): TurnPlace => ({ thread: kept }));
-});
-
 export function postTurnToSlack(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
@@ -1642,53 +1582,18 @@ export function postTurnToSlack(
     const bot = yield* slack.forAgent(agent.value);
 
     if (!bot.connected) return;
-    const place = yield* turnPlace(agent.value, turn.turnId);
+    const thread = yield* claimSlackThreadTurn(agent.value.id, turn.turnId);
 
-    if (Option.isNone(place)) return;
+    if (Option.isNone(thread)) return;
 
-    const journal = yield* readMessageByClientId(
-      turn.userId,
-      turn.conversationId,
-      CODER_TOOL_SET,
-      turn.turnId,
-    );
-
-    const [newest] = journal.ok ? journal.value : [];
-    const words = newest === undefined ? undefined : lastSaid(newest.message);
     const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
     const sender = yield* slackSenderOf(agent.value).pipe(Effect.orElseSucceed(() => undefined));
     const from = sender === undefined ? undefined : { sender };
 
-    if ("run" in place.value) {
-      const { userId, organizationId, automationName } = place.value.run;
-
-      const uploads =
-        newest === undefined ? [] : yield* shownUploads(turn.conversationId, newest.message);
-
-      const dm = yield* bot.dm(userId, {
-        ...runResultContent(automationName, link, turn, words),
-        ...from,
-        files: uploads,
-      });
-
-      if (Option.isNone(dm)) return;
-      yield* recordSlackAgentThread({
-        organizationId,
-        channelId: dm.value.channel,
-        threadTs: dm.value.ts,
-        agentId: agent.value.id,
-        userId,
-        origin: SLACK_THREAD_ORIGIN.RUN_RESULT,
-        postedTurnId: turn.turnId,
-      });
-
-      return;
-    }
-
-    const { channelId, threadTs } = place.value.thread;
+    const { channelId, threadTs } = thread.value;
 
     const notice =
-      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, place.value.thread))
+      agent.value.kind === AGENT_KIND.MANAGER && !(yield* openedInThread(turn, thread.value))
         ? Option.none()
         : turnNotice(turn);
 

@@ -1,7 +1,10 @@
 import { posix } from "node:path";
 import type { DatabaseServices } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
-import type { PictureToKeep } from "@repo/database/models/conversation-pictures";
+import {
+  type PictureToKeep,
+  readConversationPictureMarks,
+} from "@repo/database/models/conversation-pictures";
 import { managerChatIdsOf } from "@repo/database/models/manager-chat-messages";
 import {
   claimSlackThreadChatRoot,
@@ -14,7 +17,10 @@ import { isWorkspaceMember } from "@repo/database/models/workspace-store";
 import { SLACK_THREAD_ORIGIN } from "@repo/database/storage-vocabulary";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import type { KeptPicture } from "@repo/features/conversation-picture-wire";
+import {
+  CONVERSATION_MEDIA_TYPE,
+  type KeptPicture,
+} from "@repo/features/conversation-picture-wire";
 import { INBOX_BOUNDS } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import type { ManagerChatAttachment } from "@repo/features/manager-chat-live";
@@ -27,7 +33,8 @@ import {
   mentionName,
 } from "@repo/features/mention-link";
 import { PRODUCT_NAME } from "@repo/features/product-name";
-import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
+import type { RecordingMark } from "@repo/features/recording-wire";
+import { MAX_MEDIA_FILE_BYTES, MP4_TYPE } from "@repo/features/video-signature";
 import type { WireRecord } from "@repo/wire";
 import { describeWire } from "@repo/wire/effect";
 import { Effect, Option, Result, Schema } from "effect";
@@ -40,11 +47,18 @@ import {
 import type { InboxSandboxDoor } from "../agents/coder-host/inbox-image.js";
 import { MANAGER_SAID, writeManagerSaid } from "../agents/coder-host/manager-chat-row.js";
 import { chatAttachmentOf, storeSandboxMediaFile } from "../agents/coder-host/show-media.js";
+import { slackMp4Filename } from "../agents/recording-burn.js";
 import { workspaceStepOf } from "../agents/written-mentions.js";
 import { ACTION_RESULT_STATUS, type UnparsedWireValue } from "../core.js";
 import { logStoreFailure } from "../http/store-failure.js";
 import { keepStoredPictures } from "../storage/attachment-keeps.js";
-import { withAttachmentUploads } from "../storage/attachment-uploads.js";
+import {
+  type AttachmentUploads,
+  reserveAttachmentUpload,
+  SANDBOX_UPLOAD_SECONDS,
+  withAttachmentUploads,
+} from "../storage/attachment-uploads.js";
+import { BlobStore } from "../storage/blob-store.js";
 import type { SlackBot, SlackMessage, SlackUpload, SlackWorkspaceBot } from "./slack-bot.js";
 import { slackClipped, slackMarkdownBlock, slackOpenInBlock } from "./slack-markdown.js";
 import { reachChannel, reachSlack, SLACK_USE, type SlackReach } from "./slack-reach.js";
@@ -280,8 +294,66 @@ interface SharedFile {
   readonly upload: SlackUpload;
 }
 
+const storeBurnedSlackVideo = (
+  door: InboxSandboxDoor,
+  path: string,
+  marks: readonly RecordingMark[],
+): Effect.Effect<
+  { readonly blobKey: string; readonly byteCount: number } | undefined,
+  never,
+  AttachmentUploads
+> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Effect.tryPromise(() => door());
+    const resolved = posix.resolve(sandbox.checkout, path);
+    const uploadBurned = sandbox.selfUpload?.uploadBurnedVideo;
+
+    if (uploadBurned !== undefined) {
+      const reserved = yield* reserveAttachmentUpload;
+      const store = yield* BlobStore;
+
+      const presigned = yield* store.presignPut(reserved.blobKey, {
+        contentType: MP4_TYPE,
+        maxBytes: MAX_MEDIA_FILE_BYTES,
+        validForSeconds: SANDBOX_UPLOAD_SECONDS,
+      });
+
+      const uploaded = yield* Effect.tryPromise(() => uploadBurned(resolved, marks, presigned));
+
+      if (!uploaded) return undefined;
+      const head = yield* store.head(reserved.blobKey);
+
+      if (Option.isSome(head) && head.value.size > 0 && head.value.size <= MAX_MEDIA_FILE_BYTES) {
+        return { blobKey: reserved.blobKey, byteCount: head.value.size };
+      }
+
+      return undefined;
+    }
+
+    const renderBurned = sandbox.burnedVideo;
+
+    if (renderBurned === undefined) return undefined;
+    const burned = yield* Effect.tryPromise(() => renderBurned({ path: resolved, marks }));
+
+    if (burned === null || burned.byteLength === 0 || burned.byteLength > MAX_MEDIA_FILE_BYTES) {
+      return undefined;
+    }
+
+    const reserved = yield* reserveAttachmentUpload;
+    const store = yield* BlobStore;
+    yield* store.put(reserved.blobKey, burned, MP4_TYPE);
+
+    return { blobKey: reserved.blobKey, byteCount: burned.byteLength };
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.logWarning("A Slack recording's burned-in MP4 was not rendered; using fallback."),
+    ),
+    Effect.catch(() => Effect.succeed(undefined)),
+  );
+
 const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
   sandbox: InboxSandboxDoor,
+  agent: Agent,
   paths: readonly string[],
 ) {
   const files: SharedFile[] = [];
@@ -290,9 +362,54 @@ const storedFiles = Effect.fn("web/slackAgentFiles")(function* (
     const stored = yield* storeSandboxMediaFile(sandbox, path, SLACK_FILE_REFUSAL);
 
     if (Result.isFailure(stored)) return Result.fail<string>(stored.failure);
-    const { blobKey, byteCount } = stored.success.stored;
-    const upload = { name: posix.basename(path), stored: { blobKey, byteCount } };
-    files.push({ picture: stored.success.picture, upload });
+    const { stored: saved, picture } = stored.success;
+    const baseName = posix.basename(path);
+
+    const isVideo =
+      picture !== undefined &&
+      (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM ||
+        picture.contentType === CONVERSATION_MEDIA_TYPE.MP4);
+
+    if (!isVideo) {
+      files.push({
+        picture,
+        upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
+      });
+      continue;
+    }
+
+    const marks = yield* readConversationPictureMarks(agent.conversationId, picture.sha256).pipe(
+      Effect.tapError(logStoreFailure),
+      Effect.orElseSucceed((): readonly RecordingMark[] => []),
+    );
+
+    if (marks.length > 0) {
+      const burned = yield* storeBurnedSlackVideo(sandbox, path, marks);
+
+      if (burned !== undefined) {
+        files.push({
+          picture,
+          upload: { name: slackMp4Filename(baseName), stored: burned },
+        });
+        continue;
+      }
+    }
+
+    if (picture.contentType === CONVERSATION_MEDIA_TYPE.WEBM && saved.phone !== undefined) {
+      files.push({
+        picture,
+        upload: {
+          name: slackMp4Filename(baseName),
+          stored: { blobKey: saved.phone.blobKey, byteCount: saved.phone.byteCount },
+        },
+      });
+      continue;
+    }
+
+    files.push({
+      picture,
+      upload: { name: baseName, stored: { blobKey: saved.blobKey, byteCount: saved.byteCount } },
+    });
   }
 
   return Result.succeed<readonly SharedFile[]>(files);
@@ -390,7 +507,7 @@ export function runSendSlackMessage(
 
       if (Result.isFailure(reached)) return agentToolRejected(reached.failure);
       const reach = reached.success;
-      const files = yield* storedFiles(sandbox, read.success.files ?? []);
+      const files = yield* storedFiles(sandbox, agent, read.success.files ?? []);
 
       if (Result.isFailure(files)) return agentToolRejected(files.failure);
       const text = yield* withSlackMentions(reach.bot, agent.organizationId, read.success.text);

@@ -13,6 +13,7 @@ import {
   deckCards,
   deckDone,
   deckHandled,
+  deckPlaceHolding,
   deckStep,
   deckUnhandled,
   deckView,
@@ -35,8 +36,10 @@ import {
   INBOX_READ_MARK,
   type InboxAnyHolder,
 } from "@repo/features/inbox-list-model";
+import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LATER_SUBJECT } from "@repo/features/later-wire";
+import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { cardThreadOf } from "@repo/features/manager-chat-thread-read";
 import type { ManagerThreadMessage } from "@repo/features/manager-threads-live";
@@ -74,7 +77,7 @@ import {
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useTitleLinkNames } from "../inbox/preview-link-names.js";
@@ -87,7 +90,9 @@ import { useOpenLink } from "../open-link.js";
 import { useReplyDrawnCount } from "../reply-drawn.js";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { useShowSidebarAct } from "../split-columns.js";
+import { SPLIT_TAB } from "../split-route.js";
 import { StackColumnBar } from "../stack-column-bar.js";
+import { useOnOwnTab } from "../tab-route.js";
 import { useAgentRow } from "../tasks/task-windows.js";
 import { useBarRoom } from "../use-bar-room.js";
 import { ThreadComposer } from "./inbox-ask.js";
@@ -95,6 +100,7 @@ import { holderMark, ManagerAskBox, rowAsk, UNNAMED_MANAGER, useMarkAgent } from
 import {
   InboxFeedBar,
   type InboxHeld,
+  InboxHeldScreen,
   inboxNotRead,
   olderLine,
   useThreadDrawn,
@@ -453,12 +459,20 @@ function slotKeys(keys: readonly (string | undefined)[]): readonly string[] {
   return shown.filter((key, at) => shown.lastIndexOf(key) === at);
 }
 
+interface FocusOpened {
+  readonly start: string | undefined;
+  readonly leave: () => void;
+  readonly settled: (itemId: string) => void;
+}
+
 export function InboxFocus({
   held,
   menu,
+  opened,
 }: {
   readonly held: InboxHeld;
   readonly menu: BarMenu | undefined;
+  readonly opened?: FocusOpened | undefined;
 }) {
   const shown = useInboxFeed(held.agent);
   const acts = useInboxActs();
@@ -472,6 +486,8 @@ export function InboxFocus({
   const [rounds, setRounds] = useState<ReadonlyMap<string, number>>(new Map());
   const [undo, setUndo] = useState<string | undefined>(undefined);
   const [tally, setTally] = useState<CatchUpTally>(NO_TALLY);
+  const [starting, setStarting] = useState(opened?.start);
+  const [settled, setSettled] = useState<string | undefined>(undefined);
   const handles = useRef(new Map<string, SwipeCardHandle>());
 
   const landed =
@@ -481,6 +497,21 @@ export function InboxFocus({
   const view = deckView(deck, landed ? cards : [], place, now);
 
   if (view.deck !== deck) setDeck(view.deck);
+
+  if (landed && starting !== undefined) {
+    const startPlace = deckPlaceHolding(view.remaining, starting);
+
+    setStarting(undefined);
+
+    if (startPlace === undefined) setSettled(starting);
+    else setPlace(startPlace);
+  }
+
+  const settledOf = opened?.settled;
+
+  useEffect(() => {
+    if (settled !== undefined) settledOf?.(settled);
+  }, [settled, settledOf]);
 
   const byKey = new Map(cards.map((card) => [card.key, card] as const));
   const { current, remaining, at } = view;
@@ -571,13 +602,17 @@ export function InboxFocus({
     ...(front === undefined ? [] : [focusLater(front, held.later, readerId)]),
   ];
 
-  const footActs =
-    front === undefined || APP_SIDEBAR
-      ? []
-      : [
-          { label: FOCUS_WORDS.SKIP, onPress: onSkip },
-          { label: FOCUS_WORDS.DONE, onPress: onDone, primary: true },
-        ];
+  const leaveActs =
+    opened === undefined ? [] : [{ label: FOCUS_WORDS.DONE, onPress: opened.leave, primary: true }];
+
+  const cardActs = APP_SIDEBAR
+    ? []
+    : [
+        { label: FOCUS_WORDS.SKIP, onPress: onSkip },
+        { label: FOCUS_WORDS.DONE, onPress: onDone, primary: true },
+      ];
+
+  const footActs = front === undefined ? leaveActs : cardActs;
 
   return (
     <>
@@ -617,4 +652,34 @@ export function InboxFocus({
       </CatchUpDeck>
     </>
   );
+}
+
+function FocusOpenedScreen({
+  held,
+}: {
+  readonly held: InboxHeld;
+  readonly menu: BarMenu | undefined;
+}) {
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const { item } = useLocalSearchParams<{ item?: string }>();
+
+  const opened = useMemo(
+    (): FocusOpened => ({
+      start: item,
+      leave: () => {
+        if (router.canGoBack()) router.back();
+        router.navigate(APP_SIDEBAR ? SPLIT_TAB.TASKS : SPLIT_TAB.AGENTS);
+      },
+      settled: (itemId) =>
+        router.replace(onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId }))),
+    }),
+    [item, router, onOwnTab],
+  );
+
+  return <InboxFocus held={held} menu={undefined} opened={opened} />;
+}
+
+export function InboxFocusScreen() {
+  return <InboxHeldScreen view={FocusOpenedScreen} />;
 }
