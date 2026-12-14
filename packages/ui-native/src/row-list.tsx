@@ -27,15 +27,19 @@ import {
   buttonStyle,
   containerRelativeFrame,
   environment,
+  fixedSize,
   foregroundStyle,
   frame,
   imageScale,
+  labelStyle,
   lineLimit,
   listRowBackground,
   listRowInsets,
   listRowSeparator,
   listSectionSpacing,
   listStyle,
+  menuIndicator,
+  menuStyle,
   monospacedDigit,
   onAppear,
   onDisappear,
@@ -106,6 +110,7 @@ import {
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
+import { type BarMenu, BarMenuButton } from "./split-view.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -201,6 +206,7 @@ type RowListProps = {
   readonly searched?: string | undefined;
   readonly lead?: ReactNode | undefined;
   readonly scopes?: ListScopes | undefined;
+  readonly scopesMenu?: BarMenu | undefined;
   readonly narrowing?: ListScopes | undefined;
   readonly empty?: ReactNode | undefined;
   readonly onChooseStart?: ((ids: readonly string[]) => void) | undefined;
@@ -267,19 +273,55 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
   );
 }
 
-export function ScopeRow({ scopes }: { readonly scopes: ListScopes }) {
+export function ScopeRow({
+  scopes,
+  menu,
+}: {
+  readonly scopes: ListScopes;
+  readonly menu?: BarMenu | undefined;
+}) {
   const colors = useColors();
   const grouped = useContext(RowGroupedContext);
 
+  if (menu === undefined) {
+    return (
+      <HStack
+        modifiers={[
+          listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
+          listRowBackground(colors.GROUND),
+          listRowSeparator("hidden"),
+        ]}
+      >
+        <ScopeControl {...scopes} />
+      </HStack>
+    );
+  }
+
   return (
     <HStack
+      spacing={SPACE.S2}
+      alignment="center"
       modifiers={[
+        padding({ horizontal: SPACE.S4, top: SPACE.S1, bottom: SPACE.S2 }),
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
         listRowBackground(grouped ? "clear" : colors.GROUND),
         listRowSeparator("hidden"),
       ]}
     >
-      <ScopeControl {...scopes} />
+      <ScopeControl {...scopes} inset={false} />
+      <BarMenuButton
+        menu={menu}
+        modifiers={[
+          menuStyle("button"),
+          buttonStyle("bordered"),
+          SwiftModifiers.buttonBorderShape("circle"),
+          tint(colors.TEXT),
+          menuIndicator("hidden"),
+          labelStyle("iconOnly"),
+          fixedSize(),
+          accessibilityLabel(menu.label),
+        ]}
+      />
     </HStack>
   );
 }
@@ -294,6 +336,7 @@ export function RowList({
   searched,
   lead,
   scopes,
+  scopesMenu,
   narrowing,
   empty,
   onChooseStart,
@@ -427,7 +470,7 @@ export function RowList({
                 <RowSidebarPickedContext value={sidebar ? selected : undefined}>
                   {lead === undefined || choosing !== undefined ? null : lead}
                   {scopes === undefined || choosing !== undefined ? null : (
-                    <ScopeRow scopes={scopes} />
+                    <ScopeRow scopes={scopes} menu={scopesMenu} />
                   )}
                   {narrowing === undefined || choosing !== undefined ? null : (
                     <ScopeRow scopes={narrowing} />
