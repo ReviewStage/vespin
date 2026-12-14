@@ -1123,17 +1123,18 @@ function takeSignal(
     case SIGNAL.PROMPT_SILENT:
       return Effect.succeed(wentSilent(turnOf(launch, signal.prompt), GEMINI_SILENT_DETAIL));
 
-    case SIGNAL.EXITED: {
-      const tail = signal.stderrTail.trim();
-
-      return Effect.succeed(
-        ended(RUNNER_END.FAILED, tail === "" ? "agy exited" : `agy exited: ${tail}`),
-      );
-    }
+    case SIGNAL.EXITED:
+      return Effect.succeed(ended(RUNNER_END.FAILED, exitedDetailOf(signal.stderrTail)));
 
     case SIGNAL.CUT_OFF:
       return Effect.succeed(ended(RUNNER_END.FAILED, signal.why));
   }
+}
+
+function exitedDetailOf(stderrTail: string): string {
+  const tail = stderrTail.trim();
+
+  return tail === "" ? "agy exited" : `agy exited: ${tail}`;
 }
 
 const installAgy = Effect.fn("agent-runner/gemini/installAgy")(function* (
@@ -1247,9 +1248,9 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
   const snapshots = yield* CheckoutSnapshots;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const signals = yield* Queue.unbounded<Signal>();
-  const stopped = yield* Deferred.make<void>();
+  const stopped = yield* Deferred.make<string>();
   yield* context.cutOff.pipe(
-    Effect.tap(() => Deferred.succeed(stopped, undefined)),
+    Effect.tap((why) => Deferred.succeed(stopped, why)),
     Effect.flatMap((why) => Queue.offer(signals, { kind: SIGNAL.CUT_OFF, why })),
     Effect.forkScoped,
   );
@@ -1355,7 +1356,7 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
               ? answerPermission(seen, request.params)
               : undefined,
           onExit: (stderrTail) =>
-            Deferred.succeed(stopped, undefined).pipe(
+            Deferred.succeed(stopped, exitedDetailOf(stderrTail)).pipe(
               Effect.andThen(Queue.offer(signals, { kind: SIGNAL.EXITED, stderrTail })),
             ),
         },
@@ -1389,10 +1390,14 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const unlisted = yield* agyServersUnlisted(
         listed,
         plan.servers.map(({ server }) => server.name),
-        Deferred.await(stopped),
+        Deferred.await(stopped).pipe(Effect.asVoid),
       );
 
-      if (!Deferred.isDoneUnsafe(stopped) && unlisted.includes(MCP_SERVER)) {
+      const why = Option.getOrUndefined(yield* Deferred.poll(stopped));
+
+      if (why !== undefined) return yield* new GeminiFailed({ detail: yield* why });
+
+      if (unlisted.includes(MCP_SERVER)) {
         return yield* new GeminiFailed({ detail: GEMINI_TOOLS_MISSING_DETAIL });
       }
 

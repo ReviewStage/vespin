@@ -671,7 +671,7 @@ it.effect.each([
     yield* write(message("Still there?", LINE.FIRST));
 
     for (let second = 0; second < 30 && run.pollUnsafe() === undefined; second += 1) {
-      yield* Effect.promise(() => new Promise((done) => setTimeout(done, 5)));
+      yield* Effect.promise(() => new Promise((done) => setImmediate(done)));
       yield* TestClock.adjust("1 second");
     }
 
@@ -680,6 +680,31 @@ it.effect.each([
       [RUNNER_END.TURN_ENDED, [{ method, listed: ["team"] }]],
     );
   }),
+);
+
+it.effect(
+  "fails a launch whose agy exits before listing our tools on agy's exit, opening no session",
+  () =>
+    Effect.gen(function* () {
+      const service = fakeService();
+
+      const { agy, write, run } = yield* launch(
+        [{ listsAfter: "3 seconds", exitsOnInitialize: true, prompts: [] }],
+        service,
+      );
+
+      yield* write(CONFIG);
+      yield* write(message("Still there?", LINE.FIRST));
+
+      assert.deepEqual(
+        [yield* Fiber.join(run), messagesOf(service.applied).at(-1), agy.spawned[0]?.opened],
+        [
+          RUNNER_END.FAILED,
+          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: "agy exited" },
+          [],
+        ],
+      );
+    }),
 );
 
 const BACKGROUNDED = { ...RUN_COMMAND, title: "sleep 1500", status: "in_progress" };
