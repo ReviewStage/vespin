@@ -66,6 +66,39 @@ export function QuoteHolderOf({
   return <QuoteHolder value={holder}>{children}</QuoteHolder>;
 }
 
+interface WithheldView {
+  readonly withheld: readonly LinkedMessageKey[];
+  readonly quoted: boolean;
+}
+
+const WithheldLinks = createContext<WithheldView | undefined>(undefined);
+
+export function AsReadWithoutAccess({
+  withheld,
+  quoted,
+  children,
+}: {
+  withheld: readonly LinkedMessageKey[];
+  quoted: boolean;
+  children: ReactNode;
+}): ReactNode {
+  return <WithheldLinks value={{ withheld, quoted }}>{children}</WithheldLinks>;
+}
+
+function isWithheld(view: WithheldView | undefined, linked: LinkedMessageKey | undefined): boolean {
+  return (
+    view !== undefined &&
+    linked !== undefined &&
+    view.withheld.some(
+      (each) => each.agentId === linked.agentId && each.messageId === linked.messageId,
+    )
+  );
+}
+
+export function useChipPreviewWithheld(linked: LinkedMessageKey): boolean {
+  return isWithheld(useContext(WithheldLinks), linked);
+}
+
 export function isMessageLink(target: string): boolean {
   return linkedMessageOf(target) !== undefined;
 }
@@ -122,7 +155,11 @@ export function useMessagePreview(
 }
 
 function useLinkedPreview(target: string): LinkedPreview {
-  return useMessagePreview(linkedMessageOf(target), true, useContext(QuoteHolder));
+  const linked = linkedMessageOf(target);
+  const view = useContext(WithheldLinks);
+  const shown = view?.quoted === true || !isWithheld(view, linked);
+
+  return useMessagePreview(linked, shown, useContext(QuoteHolder));
 }
 
 function sourceWords(preview: MessagePreview): string {

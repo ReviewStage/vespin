@@ -201,7 +201,7 @@ function AnswerCard({
       return;
     }
 
-    void linked.linkAsk.ask().then((shown) => {
+    void linked.linkAsk.ask(asked.note).then((shown) => {
       if (shown === undefined || control.draftOf(item).note !== asked.note) return;
       sendMessage(asked, shown ? true : undefined);
     });

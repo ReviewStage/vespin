@@ -481,7 +481,7 @@ export function useAgentComposer(input: {
       return;
     }
 
-    void linkAsk.ask().then((shown) => {
+    void linkAsk.ask(text).then((shown) => {
       if (shown === undefined || !mounted.current) return;
       update((was) => (was.text.trim() === text ? EMPTY_DRAFT : was));
       deliver({

@@ -93,7 +93,7 @@ import {
   dateMentionNode,
 } from "./date-picker.js";
 import { useInboxItemTitle } from "./inbox-item-chip.js";
-import { LINKED_PREVIEW, useMessagePreview } from "./message-link-card.js";
+import { LINKED_PREVIEW, useChipPreviewWithheld, useMessagePreview } from "./message-link-card.js";
 import { OpenedByRow, PullRequestCard } from "./pull-request-card.js";
 import { usePullRequestsOnGitHub } from "./pull-request-opens.js";
 import { WrittenAs } from "./selection-markdown.js";
@@ -815,11 +815,10 @@ function MessageChip({
   const held = useNamesOf(place);
   const defaultLabel = placeChipLook(place, undefined, held).name;
   const generic = drawnLabel === undefined && isGenericMessageLabel(label, defaultLabel);
+  const linked = { agentId: place.agentId, messageId: place.messageId };
+  const withheld = useChipPreviewWithheld(linked);
 
-  const preview = useMessagePreview(
-    { agentId: place.agentId, messageId: place.messageId },
-    generic,
-  );
+  const preview = useMessagePreview(linked, generic && !withheld);
 
   const resolvedLabel =
     generic && preview.state === LINKED_PREVIEW.SHOWN

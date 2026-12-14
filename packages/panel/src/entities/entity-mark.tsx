@@ -35,7 +35,11 @@ import { FileTypeIcon } from "../tasks/file-type-icon.js";
 import { IssueMark } from "../tasks/issue-mark.js";
 import { useMacAppIconAddress } from "../tasks/mac-app-card.js";
 import { ReadAgentModel } from "../tasks/mentioned-agent-card.js";
-import { LINKED_PREVIEW, useMessagePreview } from "../tasks/message-link-card.js";
+import {
+  LINKED_PREVIEW,
+  useChipPreviewWithheld,
+  useMessagePreview,
+} from "../tasks/message-link-card.js";
 import { PullRequestMark } from "../tasks/pull-request-mark.js";
 import { SkillMark } from "../tasks/skill-ref.js";
 import { AgentGlyph, AgentMark, PlanGlyph } from "../tasks/tab-look.js";
@@ -200,7 +204,8 @@ function MessageEntityMark({
   message: EntityOf<typeof ENTITY_KIND.MESSAGE>;
   at: EntityMarkAt;
 }): ReactNode {
-  const preview = useMessagePreview({ agentId: message.agentId, messageId: message.messageId });
+  const linked = { agentId: message.agentId, messageId: message.messageId };
+  const preview = useMessagePreview(linked, !useChipPreviewWithheld(linked));
 
   if (preview.state !== LINKED_PREVIEW.SHOWN) {
     return <EntityGlyph kind={ENTITY_KIND.MESSAGE} />;
