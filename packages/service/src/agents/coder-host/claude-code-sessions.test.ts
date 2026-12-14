@@ -3309,4 +3309,78 @@ it.layer(SUITE)("a coding agent's sessions on Claude Code", (it) => {
         expect(reported).toEqual([]);
       }),
   );
+
+  it.effect(
+    "a message with an attached file sent while a put-away snapshot holds the lease is accepted and delivered with its file on the next launch",
+    () =>
+      Effect.gen(function* () {
+        const { api, agent, sessionId } = yield* openedIdle;
+        const reached = yield* Deferred.make<void>();
+        const after = keptAfterResponse();
+        const provided = Layer.merge(api.layer, after.layer);
+
+        const putAway = yield* sandboxStoppedIfUnheld({
+          userId: agent.userId,
+          agentId: agent.id,
+          sessionId,
+        }).pipe(
+          Effect.provide(snapshotsSlowly(reached)),
+          Effect.provide(provided),
+          Effect.forkChild,
+        );
+
+        yield* Deferred.await(reached);
+
+        const sessions = yield* sessionsFor(agent.userId, { next: 2 }).pipe(
+          Effect.provide(services(api)),
+        );
+
+        const report = "%PDF-1.4\nquarterly";
+        const written = yield* writtenLine(agent, "Read the report.");
+        const reported: string[] = [];
+
+        const recorder = ErrorReporter.make(({ cause }) => {
+          reported.push(String(cause));
+        });
+
+        const sending = yield* Effect.forkChild(
+          sessions
+            .send(sessionId, {
+              ...written,
+              message: [
+                { type: "text", text: "Read the report." },
+                {
+                  type: "file",
+                  mediaType: "application/pdf",
+                  filename: "report.pdf",
+                  data: Buffer.from(report).toString("base64"),
+                },
+              ],
+            })
+            .pipe(Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder]))),
+        );
+
+        yield* TestClock.adjust(Duration.sum(SLOW_SNAPSHOT, Duration.seconds(1)));
+
+        const [stopped, sent] = yield* Effect.all([Fiber.join(putAway), Fiber.join(sending)]);
+        expect(stopped).toBe(true);
+        expect(sent.outcome).toBe(SESSION_SEND_OUTCOME.ACCEPTED);
+        expect(reported).toEqual([]);
+
+        yield* sessions.deliverTurn(sessionId, agent.conversationId);
+        const resumed = api.commands[1];
+        expect(resumed).toBeDefined();
+
+        if (resumed === undefined) return;
+
+        const uploaded = api.uploads
+          .flatMap((files) => [...files.entries()])
+          .find(([path]) => path.endsWith("/2-report.pdf"));
+
+        expect(uploaded?.[1]).toBe(report);
+        expect((yield* sandboxLaunch(agent.userId, resumed)).texts[0]).toContain(
+          "Read the report.",
+        );
+      }),
+  );
 });
