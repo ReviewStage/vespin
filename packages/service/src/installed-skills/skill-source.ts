@@ -9,6 +9,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import { GitHubApp, type GitHubBearer } from "../github/github-app.js";
 import { githubReachOrRefusal } from "../github/github-refusal.js";
 import {
+  ARCHIVE_PICK,
   ARCHIVE_UNREAD,
   type RepositoryArchive,
   readRepositoryArchive,
@@ -31,7 +32,9 @@ export interface SkillRepository {
 
 export interface SkillFolder {
   readonly path: string;
-  readonly files: readonly SkillFile[];
+  readonly main: SkillFile | undefined;
+  readonly fileCount: number;
+  readonly bytes: number;
 }
 
 export const reachSkillRepository = /* @__PURE__ */ Effect.fnUntraced(function* (
@@ -73,12 +76,25 @@ export const reachSkillRepository = /* @__PURE__ */ Effect.fnUntraced(function* 
   };
 });
 
+function skillPick(folder: string) {
+  return (path: string) => {
+    if (!within(path, folder)) return ARCHIVE_PICK.SKIP;
+
+    const skill = skillFolderOf(path);
+
+    return skill === undefined || skill.split("/").some((segment) => SKIPPED_FOLDERS.has(segment))
+      ? ARCHIVE_PICK.SIZE
+      : ARCHIVE_PICK.BYTES;
+  };
+}
+
 export function readSkillArchive(
   repository: SkillRepository,
   ref: string,
+  folder: string,
 ): Effect.Effect<RepositoryArchive, HostedRefusal, HttpClient.HttpClient> {
   return Effect.mapError(
-    readRepositoryArchive(repository, repository.bearer, ref),
+    readRepositoryArchive(repository, repository.bearer, ref, skillPick(folder)),
     ({ reason }): HostedRefusal => {
       switch (reason) {
         case ARCHIVE_UNREAD.NOT_FOUND:
@@ -125,14 +141,19 @@ export function skillFolders(archive: RepositoryArchive, folder: string): readon
     (skill) => !found.some((other) => other !== skill && within(skill, other)),
   );
 
-  return outermost.sort().map((skill) => ({
-    path: skill,
-    files: paths.flatMap((path) => {
-      const bytes = archive.files.get(path);
+  return outermost.sort().map((skill) => {
+    const inside = paths.filter((path) => within(path, skill));
 
-      if (bytes === undefined || !within(path, skill)) return [];
+    const mainBytes = archive.files.get(
+      skill === "" ? INSTALLED_SKILL_MAIN_FILE : `${skill}/${INSTALLED_SKILL_MAIN_FILE}`,
+    )?.bytes;
 
-      return [{ path: skill === "" ? path : path.slice(skill.length + 1), bytes }];
-    }),
-  }));
+    return {
+      path: skill,
+      main:
+        mainBytes === undefined ? undefined : { path: INSTALLED_SKILL_MAIN_FILE, bytes: mainBytes },
+      fileCount: inside.length,
+      bytes: inside.reduce((total, path) => total + (archive.files.get(path)?.size ?? 0), 0),
+    };
+  });
 }
