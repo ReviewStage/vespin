@@ -6,6 +6,7 @@ import {
   sessionSandboxProviderOf,
 } from "@repo/database/models/agent-sandbox-placement";
 import { sessionAgentOf, sessionSandboxOf } from "@repo/database/models/agent-session-sandboxes";
+import { workspaceExperimentOn } from "@repo/database/models/workspace-experiment-store";
 import { readWorkspaceSandboxProvider } from "@repo/database/models/workspace-sandbox-provider-store";
 import {
   SANDBOX_PLACEMENT,
@@ -16,7 +17,8 @@ import {
   type SandboxService,
   SandboxUnavailable,
 } from "@repo/sandbox";
-import type { SandboxProviderKey } from "@repo/wire";
+import { EXPERIMENT } from "@repo/settings";
+import { SANDBOX_PROVIDER, type SandboxProviderKey } from "@repo/wire";
 import { Effect, Option } from "effect";
 
 const PLACEMENT = {
@@ -42,11 +44,22 @@ function cloudPlaceable(
     : undefined;
 }
 
-const cloudDefault = (registry: SandboxRegistryService, organizationId: string) =>
-  Effect.map(
-    storeRead(readWorkspaceSandboxProvider(organizationId)),
-    (chosen) => cloudPlaceable(registry, chosen) ?? registry.deploymentDefault,
+const experimentProvider = (registry: SandboxRegistryService, organizationId: string) =>
+  Effect.map(storeRead(workspaceExperimentOn(organizationId, EXPERIMENT.SANDBOX_INSTABOX)), (on) =>
+    on ? cloudPlaceable(registry, SANDBOX_PROVIDER.INSTABOX) : undefined,
   );
+
+const cloudDefault = (registry: SandboxRegistryService, organizationId: string) =>
+  Effect.flatMap(storeRead(readWorkspaceSandboxProvider(organizationId)), (chosen) => {
+    const placeable = cloudPlaceable(registry, chosen);
+
+    return placeable === undefined
+      ? Effect.map(
+          experimentProvider(registry, organizationId),
+          (trying) => trying ?? registry.deploymentDefault,
+        )
+      : Effect.succeed(placeable);
+  });
 
 const placed = (agentId: string, unplaced: SandboxProviderKey) =>
   Effect.flatMap(storeRead(placedCloudAgentSandboxProvider(agentId, unplaced)), (provider) =>
