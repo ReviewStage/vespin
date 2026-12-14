@@ -100,12 +100,12 @@ import {
   QUOTE_INSET,
   Quote,
 } from "./markdown.js";
-import { AgentTile, IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
+import { IntegrationMark, ManagerFace, WorkingMark } from "./marks.js";
 import { MediaCaption } from "./media-caption.js";
 import { MEDIA_BOUNDS } from "./media-frame.js";
 import { MessageMadeChips, type WorkspaceStepOf } from "./message-made-chips.js";
 import {
-  FaceHost,
+  AgentFace,
   MESSAGE_SEAT,
   type MessageFaces,
   MessageRow,
@@ -116,7 +116,7 @@ import { NativeText as Text } from "./native-text.js";
 import { PictureSet } from "./picture-set.js";
 import { LoaderImage, PICTURE_FIT, type PictureRef, usePictureRef } from "./picture-source.js";
 import { usePlaceholderDrawn } from "./placeholder-scope.js";
-import { OwnPresses, Press } from "./press.js";
+import { HOLD_UNDER_MENU, OwnPresses, Press } from "./press.js";
 import { type PullRequestAct, PullRequestCard } from "./pull-request-card.js";
 import { ReactionChips } from "./reaction-chips.js";
 import { ReactionSheet, type ReactionSheetLook } from "./reaction-sheet.js";
@@ -1498,6 +1498,7 @@ function OpeningCard({
         surface={colors.SURFACE}
       >
         <Press
+          {...HOLD_UNDER_MENU}
           onPress={() => drawing.onToggle(item)}
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
@@ -2316,11 +2317,7 @@ function SaidFace({
 
   const face = agent.agentId === undefined ? undefined : writers?.agentFace?.(agent.agentId);
 
-  return (
-    <FaceHost size={size}>
-      <AgentTile harness={agent.harness} face={face} size={size} />
-    </FaceHost>
-  );
+  return <AgentFace harness={agent.harness} face={face} size={size} />;
 }
 
 function RowBody({

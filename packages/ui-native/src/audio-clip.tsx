@@ -17,7 +17,7 @@ import { HeldMenu, useKeptActs } from "./held-menu.js";
 import { KEPT_KIND } from "./keep-model.js";
 import { MediaFailed } from "./media-failed.js";
 import { NativeText as Text } from "./native-text.js";
-import { Press } from "./press.js";
+import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { useColors } from "./tokens/colors.js";
 import {
   LAYOUT_SIZE,
@@ -226,6 +226,7 @@ export function AudioClip({ source, label, onRetry }: AudioClipProps) {
         <View style={[styles.button, { width: buttonSize, height: buttonSize }]}>
           {ready ? (
             <Press
+              {...HOLD_UNDER_MENU}
               onPress={toggle}
               hitSlop={SPACE.S1}
               style={[

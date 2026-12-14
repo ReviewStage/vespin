@@ -22,7 +22,7 @@ import {
   usePictureEvents,
   usePictureRef,
 } from "./picture-source.js";
-import { Press } from "./press.js";
+import { HOLD_UNDER_MENU, Press } from "./press.js";
 import { BRAND_COLOR } from "./tokens/brand-colors.js";
 import { useColors } from "./tokens/colors.js";
 import {
@@ -388,6 +388,7 @@ export function Video({
             ) : null}
             {offers ? (
               <Press
+                {...HOLD_UNDER_MENU}
                 onPress={onOpenElsewhere}
                 accessibilityRole="link"
                 accessibilityHint={OPENS_IN_BROWSER}
@@ -434,7 +435,7 @@ export function Video({
 
   const playerBlock = (
     <HeldMenu acts={acts}>
-      <Press onPress={open} accessible={false}>
+      <Press {...HOLD_UNDER_MENU} onPress={open} accessible={false}>
         <View
           style={[styles.frame, tiled]}
           accessible
