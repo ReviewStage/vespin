@@ -54,6 +54,7 @@ import {
 } from "../../http/http-effect.js";
 import { modelCatalogOf } from "../../providers/model-catalog.js";
 import { AGENT_KEY_RING, connectAgentApiKeys } from "../../testing/agent-credentials.js";
+import { agentUserAsk } from "../../testing/agent-user-command.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -78,7 +79,7 @@ const COPIED = { commit: "c".repeat(40), head: "a".repeat(40) } as const;
 
 const sandboxes = memorySandbox({
   run: (ran) =>
-    ran.ask.command === "sh"
+    agentUserAsk(ran.ask)?.command === "sh"
       ? { exitCode: 0, stdout: `${COPIED.commit} ${COPIED.head}\n`, stderr: "" }
       : undefined,
 });
@@ -724,7 +725,7 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
         const pushed = agent.startedFrom?.branch;
         assert.ok(
           pushed !== undefined &&
-            sandboxes.state.commands.some((each) => each.ask.args?.[3] === pushed),
+            sandboxes.state.commands.some((each) => agentUserAsk(each.ask)?.args[3] === pushed),
           "the copy ran in the source's saved sandbox",
         );
         assert.deepEqual(

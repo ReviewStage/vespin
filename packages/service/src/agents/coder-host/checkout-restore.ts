@@ -25,6 +25,7 @@ import {
   isRecordedSandbox,
   recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
+import { agentUserCommand } from "../agent-user-command.js";
 import {
   CHECKOUT_DIFF_OUTCOME,
   type CheckoutDiffOutcome,
@@ -71,12 +72,15 @@ const ranInCheckout = (
     if (running === undefined) return undefined;
     yield* touchAgentSandbox(sandbox.name);
 
-    return yield* sandboxes.run(running, {
-      command: "sh",
-      args: ["-c", script],
-      cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
-      env,
-    });
+    return yield* sandboxes.run(
+      running,
+      agentUserCommand({
+        command: "sh",
+        args: ["-c", script],
+        cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+        env,
+      }),
+    );
   }).pipe(Effect.provideService(Sandbox, sandboxes));
 
 const restoreIn = (sandboxes: SandboxService, ask: RestoreAsk) =>

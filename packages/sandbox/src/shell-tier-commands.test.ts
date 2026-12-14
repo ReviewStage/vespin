@@ -176,6 +176,39 @@ it.effect(
     }),
 );
 
+it.effect("what a command makes in the box is readable by the box's other users", (context) =>
+  Effect.gen(function* () {
+    const root = yield* boxRoot(context);
+    const { service } = shellTierSandbox(root);
+    const opened = yield* service.create(CREATE_ASK);
+
+    const ran = yield* service.run(opened, {
+      command: "sh",
+      args: ["-c", 'mkdir "$1/made" && : > "$1/made/file"', "sh", root],
+      within: EXIT_READ,
+    });
+
+    const id = yield* service.start(opened, {
+      command: "sh",
+      args: ["-c", 'mkdir "$1/started" && : > "$1/started/file"', "sh", root],
+      sudo: false,
+    });
+
+    yield* service.commandExit(opened, id, EXIT_READ);
+
+    const mode = (path: string) => (statSync(join(root, path)).mode & 0o777).toString(8);
+
+    assert.deepEqual(
+      {
+        exit: ran.exitCode,
+        made: [mode("made"), mode("made/file")],
+        started: [mode("started"), mode("started/file")],
+      },
+      { exit: 0, made: ["755", "644"], started: ["755", "644"] },
+    );
+  }),
+);
+
 it.effect("a command id that names no shell-tier job reads as gone", (context) =>
   Effect.gen(function* () {
     const { service } = shellTierSandbox(yield* boxRoot(context));

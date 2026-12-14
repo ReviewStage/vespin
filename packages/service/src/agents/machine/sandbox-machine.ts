@@ -78,6 +78,7 @@ import {
   startSnapshotReleased,
   withRecordedSandbox,
 } from "../agent-sandbox-open.js";
+import { agentUserCommand } from "../agent-user-command.js";
 import { AgentImage, type AgentSnapshotSource, type ImageFile } from "../coder-host/agent-image.js";
 import { CODER } from "../coder-host/bounds.js";
 import {
@@ -372,7 +373,7 @@ const seedBuildAwaited = (api: SandboxService, agent: Agent, refused: SandboxPla
 
 const NOT_READIED = "the sandbox could not be readied for the agent's runner";
 
-const HOME_NOT_WRITTEN = "the agent's home files could not be written";
+const AGENT_FILES_NOT_WRITTEN = "the agent's files could not be written";
 
 export interface SandboxMachineOptions {
   readonly run: SandboxRunner;
@@ -574,7 +575,8 @@ const HOME_OUTSIDE_EXIT = 4;
 const HOME_COPY_SCRIPT = [
   "set -eu",
   "umask 077",
-  'home="$1"; staging="$2"; shift 2',
+  'home="$1"; staging="$2"; mode="$3"; shift 3',
+  'within="$(realpath -m -- "$home")"',
   'fresh=""',
   'unstaged() { [ -z "$fresh" ] || rm -f -- "$fresh"; }',
   "trap unstaged EXIT",
@@ -591,7 +593,7 @@ const HOME_COPY_SCRIPT = [
   'while [ "$#" -gt 0 ]; do',
   '  action="$1"; target="$home/$2"; shift 2',
   '  folder="$(dirname -- "$target")"',
-  `  case "$(realpath -m -- "$folder")/" in "$home"/*) ;; *) exit ${HOME_OUTSIDE_EXIT} ;; esac`,
+  `  case "$(realpath -m -- "$folder")/" in "$within"/*) ;; *) exit ${HOME_OUTSIDE_EXIT} ;; esac`,
   '  case "$action" in',
   `    ${HOME_FILE_ACTION.WRITE})`,
   `      [ -f "$staging/$index" ] && [ -r "$staging/$index" ] || exit ${HOME_NOT_STAGED_EXIT}`,
@@ -599,7 +601,7 @@ const HOME_COPY_SCRIPT = [
   '      swept "$folder"',
   `      fresh="$(mktemp -- "$folder/${HOME_FRESH_PREFIX}$$.XXXXXX")"`,
   '      cat -- "$staging/$index" > "$fresh"',
-  `      chmod ${HOME_FILE_MODE.toString(8)} -- "$fresh"`,
+  '      chmod "$mode" -- "$fresh"',
   '      mv -fT -- "$fresh" "$target"',
   '      fresh=""',
   "      ;;",
@@ -611,12 +613,12 @@ const HOME_COPY_SCRIPT = [
 ].join("\n");
 
 const HOME_WRITE_SCRIPT = [
-  'staging="$1"; shift',
+  'staging="$1"; root="$2"; mode="$3"; shift 3',
   'mkdir -p -- "$staging"',
   `sudo -n find "$(dirname -- "$staging")" -mindepth 1 -maxdepth 1 -name "${HOME_STAGING_PREFIX}*" -mmin +${HOME_STAGING_STALE_MINUTES} ! -path "$staging" -exec rm -rf -- {} + || true`,
   `sudo -n chown -R ${AGENT_USER}:${AGENT_USER} -- "$staging"`,
   'sudo -n chmod 0700 -- "$staging"',
-  `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy ${AGENT_HOME} "$staging" "$@"`,
+  `sudo -n -u ${AGENT_USER} sh -c '${HOME_COPY_SCRIPT}' home-copy "$root" "$staging" "$mode" "$@"`,
   "copied=$?",
   'sudo -n rm -rf -- "$staging"',
   'exit "$copied"',
@@ -624,7 +626,18 @@ const HOME_WRITE_SCRIPT = [
 
 const HOME_COPY_STDERR_CHARS = 500;
 
-const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: readonly HomeFile[]) =>
+interface AgentFile {
+  readonly path: string;
+  readonly contents: Uint8Array | undefined;
+}
+
+const agentFilesWritten = (
+  api: SandboxService,
+  place: SandboxRunning,
+  root: string,
+  mode: number,
+  files: readonly AgentFile[],
+) =>
   Effect.gen(function* () {
     if (files.length === 0) return;
     const staging = `${HOME_STAGING_FOLDER}/${HOME_STAGING_PREFIX}${randomUUID()}`;
@@ -632,13 +645,7 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
     const staged = files.flatMap((file, index) =>
       file.contents === undefined
         ? []
-        : [
-            {
-              path: `${staging}/${index}`,
-              contents: new TextEncoder().encode(Redacted.value(file.contents)),
-              mode: HOME_STAGING_MODE,
-            },
-          ],
+        : [{ path: `${staging}/${index}`, contents: file.contents, mode: HOME_STAGING_MODE }],
     );
 
     const written = Effect.gen(function* () {
@@ -651,6 +658,8 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
           HOME_WRITE_SCRIPT,
           "home-write",
           staging,
+          root,
+          mode.toString(8),
           ...files.flatMap((file) => [
             file.contents === undefined ? HOME_FILE_ACTION.REMOVE : HOME_FILE_ACTION.WRITE,
             file.path,
@@ -660,10 +669,10 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
 
       if (ran.exitCode === 0) return;
       yield* Effect.logWarning(
-        `The agent's home files were not written: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-HOME_COPY_STDERR_CHARS)}`,
+        `The agent's files were not written: exit ${ran.exitCode}, stderr: ${scrubbedOutput(ran.stderr).slice(-HOME_COPY_STDERR_CHARS)}`,
       );
 
-      return yield* new SandboxUnavailable({ detail: HOME_NOT_WRITTEN });
+      return yield* new SandboxUnavailable({ detail: AGENT_FILES_NOT_WRITTEN });
     });
 
     yield* written.pipe(
@@ -674,6 +683,21 @@ const homeFilesWritten = (api: SandboxService, place: MachinePlace, files: reado
       ),
     );
   });
+
+const homeFilesWritten = (api: SandboxService, place: SandboxRunning, files: readonly HomeFile[]) =>
+  agentFilesWritten(
+    api,
+    place,
+    AGENT_HOME,
+    HOME_FILE_MODE,
+    files.map((file) => ({
+      path: file.path,
+      contents:
+        file.contents === undefined
+          ? undefined
+          : new TextEncoder().encode(Redacted.value(file.contents)),
+    })),
+  );
 
 const githubCredentialWritten = (
   api: SandboxService,
@@ -768,7 +792,7 @@ function lifecycleOver(
 
           return ask === undefined
             ? Effect.succeed(false)
-            : Effect.map(api.run(place, ask), fileFetched);
+            : Effect.map(api.run(place, agentUserCommand(ask)), fileFetched);
         }),
       ),
 
@@ -788,12 +812,11 @@ function lifecycleOver(
     writeFile: (session, file) =>
       Effect.gen(function* () {
         const running = yield* runningSession(session);
-        const path = `${ATTACHMENT_DIRECTORY}/${file.name}`;
-        yield* api.writeFiles(running, [
-          { path, contents: file.contents, mode: ATTACHMENT_FILE_MODE },
+        yield* agentFilesWritten(api, running, ATTACHMENT_DIRECTORY, ATTACHMENT_FILE_MODE, [
+          { path: file.name, contents: file.contents },
         ]);
 
-        return path;
+        return `${ATTACHMENT_DIRECTORY}/${file.name}`;
       }),
 
     restoreCheckout: (session, snapshot) =>

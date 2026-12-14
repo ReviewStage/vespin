@@ -12,6 +12,7 @@ import {
   isRecordedSandbox,
   recordedSandboxRunning,
 } from "../agent-sandbox-open.js";
+import { agentUserCommand } from "../agent-user-command.js";
 import { githubCommandEnv, type RepositoryCredential } from "../github-credential.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import { sessionPlacedSandbox } from "../sandbox-placement.js";
@@ -118,12 +119,15 @@ const copyIn = <R>(ask: SnapshotAsk<R>) =>
 
     const credential = yield* ask.credential;
 
-    const ran = yield* sandboxes.run(running, {
-      command: "sh",
-      args: ["-c", SNAPSHOT_SCRIPT, "sh", ask.branch, ask.message],
-      cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
-      env: githubCommandEnv(credential),
-    });
+    const ran = yield* sandboxes.run(
+      running,
+      agentUserCommand({
+        command: "sh",
+        args: ["-c", SNAPSHOT_SCRIPT, "sh", ask.branch, ask.message],
+        cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.CHECKOUT,
+        env: githubCommandEnv(credential),
+      }),
+    );
 
     const printed = ran.exitCode === 0 ? printedCommits(ran.stdout) : undefined;
 

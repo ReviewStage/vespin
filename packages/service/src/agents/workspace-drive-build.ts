@@ -24,6 +24,7 @@ import type { SandboxProviderKey } from "@repo/wire";
 import { Cause, DateTime, Duration, Effect, Option } from "effect";
 import { bookSandboxUsageCheck } from "../billing/usage-queues.js";
 import { ORGANIZATION_TAG } from "./agent-sandbox-open.js";
+import { agentUserCommand } from "./agent-user-command.js";
 import { builderDeleted } from "./base-snapshots.js";
 import { AgentImage, type AgentSnapshotSource } from "./coder-host/agent-image.js";
 import type { RepositoryCredential } from "./github-credential.js";
@@ -34,6 +35,7 @@ import {
   COPY_STATE,
   type CopyOutcome,
   type CopyPace,
+  type CopyProgress,
   copiesCleared,
   copiesStarted,
   copyCredentialsWritten,
@@ -76,6 +78,7 @@ const DRIVE_FAILURE = {
   DIED: "the copy stopped before it copied the repository",
   OVERRAN: "the copy ran past six hours before it copied the repository",
   STALLED: "the copy stopped making progress before it copied the repository",
+  UNREPORTED: "the copy finished without saying how the repository went",
   UNSAID: "git said nothing",
 } as const;
 
@@ -269,11 +272,14 @@ const pruned = (api: SandboxService, place: SandboxRunning, folders: readonly st
   Effect.gen(function* () {
     if (folders.length === 0) return;
 
-    const ran = yield* api.run(place, {
-      command: "bash",
-      args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
-      cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
-    });
+    const ran = yield* api.run(
+      place,
+      agentUserCommand({
+        command: "bash",
+        args: ["-c", PRUNE_SCRIPT, "prune", ...folders],
+        cwd: REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE,
+      }),
+    );
 
     if (ran.exitCode !== 0) {
       return yield* new SandboxUnavailable({
@@ -494,7 +500,13 @@ const outcomesFailed = (workspaceId: string, outcomes: readonly CopyOutcome[]) =
     ),
   );
 
-function unfinishedReason(overran: boolean, stalled: boolean): string {
+function unfinishedReason(
+  state: CopyProgress["state"],
+  overran: boolean,
+  stalled: boolean,
+): string {
+  if (state === COPY_STATE.DONE) return DRIVE_FAILURE.UNREPORTED;
+
   if (overran) return DRIVE_FAILURE.OVERRAN;
 
   return stalled ? DRIVE_FAILURE.STALLED : DRIVE_FAILURE.DIED;
@@ -541,8 +553,8 @@ const driveRoundPolledOn = Effect.fn("web/driveRoundPolled")(function* (
   const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
   const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
 
-  if (ended && progress.state !== COPY_STATE.DONE) {
-    const reason = unfinishedReason(overran, stalled);
+  if (ended) {
+    const reason = unfinishedReason(progress.state, overran, stalled);
 
     yield* failuresRecorded(
       builder.workspaceId,
@@ -658,7 +670,7 @@ const driveBuildClosedOn = Effect.fn("web/driveBuildClosed")(function* (
           reportedBroken(
             workspaceId,
             DRIVE_BROKEN.BUILD_FAILED,
-            `${SEED_UNSEALED}: ${failure._tag}`,
+            `${SEED_UNSEALED}: ${failure._tag}: ${failure.message}`,
           ),
           false,
         ),

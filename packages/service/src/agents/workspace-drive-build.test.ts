@@ -46,6 +46,7 @@ import {
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
+import { agentUserAsk } from "../testing/agent-user-command.js";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -120,6 +121,14 @@ const SIZED_IMAGE = Layer.succeed(AgentImage, {
   fromBase: (vcpus) => (create) => create(baseOf(vcpus)),
 });
 
+const CLEAR_REFUSED = { UNELEVATED: "unelevated", ALWAYS: "always" } as const;
+
+type ClearRefused = (typeof CLEAR_REFUSED)[keyof typeof CLEAR_REFUSED];
+
+function clearsCopies(args: readonly string[]): boolean {
+  return args.some((arg) => arg.includes("pkill -KILL"));
+}
+
 function copyingSandbox(
   installation: InstallationFixture,
   reads: string[],
@@ -127,17 +136,38 @@ function copyingSandbox(
     restoreKeepsSize: false,
     image: IMAGE,
   },
+  clearRefused?: ClearRefused,
 ) {
+  const pruned: string[] = [];
+
   const sandbox = memorySandbox({
     restoreKeepsSize: sized.restoreKeepsSize,
-    run: (command) =>
-      command.ask.args[2] === "progress"
-        ? { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" }
-        : undefined,
+    run: (command) => {
+      if (command.ask.args[2] === "progress") {
+        return { exitCode: 0, stdout: reads.shift() ?? "", stderr: "" };
+      }
+
+      const asAgent = agentUserAsk(command.ask);
+
+      if ((asAgent ?? command.ask).args[2] === "prune") {
+        if (asAgent === undefined)
+          return { exitCode: 1, stdout: "", stderr: "rm: Permission denied" };
+        pruned.push(...asAgent.args.slice(3));
+      }
+
+      const refused =
+        clearRefused === CLEAR_REFUSED.ALWAYS ||
+        (clearRefused === CLEAR_REFUSED.UNELEVATED && command.ask.command !== "sudo");
+
+      return refused && clearsCopies(command.ask.args)
+        ? { exitCode: 1, stdout: "", stderr: "rm: Permission denied" }
+        : undefined;
+    },
   });
 
   return {
     sandbox,
+    pruned,
     services: Layer.mergeAll(sandbox.layer, githubReaching([installation]).layer, sized.image),
   };
 }
@@ -416,6 +446,78 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
   );
 
   it.effect(
+    "a build seals what landed on a builder whose own user cannot remove the agent user's copies",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { sandbox, services } = copyingSandbox(
+          installation,
+          [printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done")],
+          undefined,
+          CLEAR_REFUSED.UNELEVATED,
+        );
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+          builder,
+          landed: polled.landed,
+        }).pipe(Effect.provide(services));
+
+        expect({
+          sealed: Option.map(
+            yield* workspaceSeedOf(workspaceId, PRODUCTION_HOME),
+            (seed) => seed.snapshotId,
+          ),
+          held: [...(yield* workspaceDriveRepositories(workspaceId, PRODUCTION_HOME))].sort(),
+        }).toEqual({
+          sealed: Option.some(sandbox.state.snapshots[0]?.id),
+          held: [MONOLITH, RELAY],
+        });
+      }),
+  );
+
+  it.effect("a build whose seed could not be sealed reports why, in the failure's words", () =>
+    Effect.gen(function* () {
+      const installation = ownInstallation();
+      const workspaceId = yield* openConnectedWorkspace(installation);
+      const { reported, recorder } = brokenReports();
+
+      const { services } = copyingSandbox(
+        installation,
+        [printed([`${RELAY}\nlanded\n`], "done")],
+        undefined,
+        CLEAR_REFUSED.ALWAYS,
+      );
+
+      const builder = yield* builderOpened(workspaceId, services);
+      const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+      assert.ok(round !== null);
+      const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+      yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+        builder,
+        landed: polled.landed,
+      }).pipe(
+        Effect.provide(services),
+        Effect.provideService(ErrorReporter.CurrentErrorReporters, new Set([recorder])),
+      );
+
+      const refused = new SandboxUnavailable({
+        detail: "the copies' credentials were not cleared",
+      });
+
+      expect(reported).toContainEqual({
+        broken: "fill_failed",
+        detail: `the build's seed was not snapshotted: SandboxUnavailable: ${refused.message}`,
+      });
+    }),
+  );
+
+  it.effect(
     "the next build opens from the fresh seed, copies only what it misses, and deletes the seed it replaced",
     () =>
       Effect.gen(function* () {
@@ -469,6 +571,38 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
           earlier,
         );
         assert.ok(sandbox.state.goneSnapshots.has(earlier));
+      }),
+  );
+
+  it.effect(
+    "a repository dropped from the workspace is pruned from the seed as the agent user, whose copies the builder's own user cannot remove",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { sandbox, pruned, services } = copyingSandbox(installation, [
+          printed([`${RELAY}\nlanded\n`, `${MONOLITH}\nlanded\n`], "done"),
+        ]);
+
+        const first = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(first, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        const polled = yield* driveRoundPolled(first, round).pipe(Effect.provide(services));
+        yield* driveBuildClosed(workspaceId, MEMORY_PROVIDER, {
+          builder: first,
+          landed: polled.landed,
+        }).pipe(Effect.provide(services));
+
+        const relayOnly = { ...installation, repositories: [{ owner: "Acme", name: "Relay" }] };
+
+        const next = yield* Effect.exit(
+          driveBuildOpened(workspaceId, MEMORY_PROVIDER, DRIVE_BASE_MISSING.WAIT).pipe(
+            Effect.provide(Layer.mergeAll(sandbox.layer, githubReaching([relayOnly]).layer, IMAGE)),
+          ),
+        );
+
+        expect({ opened: next._tag, pruned }).toEqual({ opened: "Success", pruned: [MONOLITH] });
       }),
   );
 
@@ -527,6 +661,41 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         { repository: MONOLITH, failure: "the copy stopped before it copied the repository" },
       ]);
     }),
+  );
+
+  it.effect(
+    "a copy that says it is done without saying how a repository went fails that repository, saying so, even when first read past the round limit",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { services } = copyingSandbox(installation, [
+          printed([`${RELAY}\nlanded\n`], "done"),
+        ]);
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+        yield* TestClock.adjust(Duration.hours(7));
+
+        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+
+        expect({
+          done: polled.done,
+          landed: polled.landed,
+          failures: yield* workspaceDriveFailures(workspaceId, PRODUCTION_HOME, EPOCH),
+        }).toEqual({
+          done: true,
+          landed: [RELAY],
+          failures: [
+            {
+              repository: MONOLITH,
+              failure: "the copy finished without saying how the repository went",
+            },
+          ],
+        });
+      }),
   );
 
   it.effect(

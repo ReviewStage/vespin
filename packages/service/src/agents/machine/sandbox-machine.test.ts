@@ -8,6 +8,7 @@ import {
   readFile,
   realpath,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -50,6 +51,8 @@ const TOKENS = ["token-first", "token-second"];
 const HOME_FOLDER_FILES = [TOKEN_NAME];
 
 const WAIT_TICKS = 300;
+
+const BOX_WORKSPACE = "/workspace/";
 
 const SUDO_SHIM = [
   "#!/bin/sh",
@@ -147,7 +150,15 @@ function homeSandbox(root: string, bin: string, home: string) {
 
       return run(
         "bash",
-        ["-c", script.replaceAll(AGENT_HOME, home), name, join(root, staging), ...rest],
+        [
+          "-c",
+          script.replaceAll(AGENT_HOME, home),
+          name,
+          join(root, staging),
+          ...rest.map((arg) =>
+            arg === AGENT_HOME ? home : arg.startsWith(BOX_WORKSPACE) ? join(root, arg) : arg,
+          ),
+        ],
         {
           env: {
             ...process.env,
@@ -217,6 +228,8 @@ const homeWriting = (t: Parameters<typeof temporaryDirectory>[0]) =>
       folder: join(home, CREDENTIAL_FOLDER),
       write: (token: string) =>
         Effect.result(lifecycle.writeGitHubCredential(place, credentialOf(token))),
+      attach: (name: string, contents: Uint8Array) =>
+        Effect.result(lifecycle.writeFile(session, { name, contents })),
     };
   });
 
@@ -321,6 +334,32 @@ it.effect("a home file write clears the staging an earlier killed write left beh
     expect(Result.isSuccess(written)).toBe(true);
     expect(left).toEqual([]);
   }).pipe(Effect.provide(getTestDB())),
+);
+
+it.effect(
+  "an attachment lands in the agent's state folder, linked under its old name, as the agent user writes it",
+  (t) =>
+    Effect.gen(function* () {
+      const { root, attach } = yield* homeWriting(t);
+      const contents = new TextEncoder().encode("%PDF-fixture\n");
+      yield* Effect.promise(async () => {
+        await mkdir(join(root, "workspace", ".luke"), { recursive: true });
+        await symlink(".luke", join(root, "workspace", ".agent"));
+      });
+
+      const written = yield* attach("plan.pdf", contents);
+      const landed = join(root, "workspace", ".agent", "attachments", "plan.pdf");
+
+      expect({
+        written: Result.isSuccess(written) ? written.success : written.failure,
+        contents: yield* Effect.promise(() => readFile(landed, "utf8")),
+        mode: ((yield* Effect.promise(() => stat(landed))).mode & 0o777).toString(8),
+      }).toEqual({
+        written: "/workspace/.agent/attachments/plan.pdf",
+        contents: "%PDF-fixture\n",
+        mode: "644",
+      });
+    }).pipe(Effect.provide(getTestDB())),
 );
 
 it.effect(

@@ -1,6 +1,7 @@
 import { AGENT_USER } from "@repo/agent-runner/pins";
 import type { CommandAsk, CommandRun, SandboxRunning, SandboxService } from "@repo/sandbox";
 import { Effect, Option, type Tracer } from "effect";
+import { agentUserCommand } from "../agent-user-command.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import type { RepositorySandbox, SandboxRunOptions } from "../repository-shell.js";
 
@@ -56,24 +57,13 @@ export const handoverWarned = (ran: CommandRun) =>
       );
 
 function asAgent(ask: SandboxRunOptions): CommandAsk {
-  const names = Object.keys(ask.env ?? {});
-
-  return {
-    command: "sudo",
-    args: [
-      "-n",
-      "-u",
-      AGENT_USER,
-      ...(names.length === 0 ? [] : [`--preserve-env=${names.join(",")}`]),
-      "--",
-      "bash",
-      "-c",
-      ask.command,
-    ],
+  return agentUserCommand({
+    command: "bash",
+    args: ["-c", ask.command],
     ...(ask.workingDirectory === undefined ? undefined : { cwd: ask.workingDirectory }),
     ...(ask.env === undefined ? undefined : { env: ask.env }),
     ...(ask.within === undefined ? undefined : { within: ask.within }),
-  };
+  });
 }
 
 export type SandboxRunner = <A, E>(effect: Effect.Effect<A, E>) => Promise<A>;

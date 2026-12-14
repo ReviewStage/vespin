@@ -6,6 +6,8 @@ const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const SUDO = "sudo";
 
+const SHARED_UMASK = "umask 0022";
+
 const PRESERVE_ENV = "--preserve-env=";
 
 const SET_TARGET_HOME = "-H";
@@ -62,5 +64,5 @@ export function runsInPlace(ask: DetachedCommandAsk): boolean {
 }
 
 export function commandLine(words: readonly string[]): string {
-  return `exec ${words.map(shellWord).join(" ")}`;
+  return `${SHARED_UMASK}; exec ${words.map(shellWord).join(" ")}`;
 }

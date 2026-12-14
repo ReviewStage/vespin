@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
@@ -88,7 +88,22 @@ function ownerSplitFiles(root: string): SandboxFileBytes {
   };
 }
 
-function localSandbox(root: string, placement: { readonly refused: boolean } = { refused: false }) {
+interface LocalSandboxQuirks {
+  readonly refused?: boolean;
+  readonly envFirstLineOnly?: boolean;
+  readonly manifestLost?: boolean;
+  readonly launcherUmask?: string;
+}
+
+function execEnv(env: Readonly<Record<string, string>> | undefined, quirks: LocalSandboxQuirks) {
+  if (env === undefined || quirks.envFirstLineOnly !== true) return env;
+
+  return Object.fromEntries(
+    Object.entries(env).map(([name, value]) => [name, value.split("\n")[0] ?? ""]),
+  );
+}
+
+function localSandbox(root: string, quirks: LocalSandboxQuirks = {}) {
   const ends: Promise<void>[] = [];
   const bin = join(root, "bin");
 
@@ -96,7 +111,7 @@ function localSandbox(root: string, placement: { readonly refused: boolean } = {
     {
       run: async (command) => {
         if (command.ask.command === "sudo") {
-          if (placement.refused && command.ask.args.includes("placed")) {
+          if (quirks.refused === true && command.ask.args.includes("placed")) {
             return { exitCode: 1, stdout: "", stderr: "sudo: a password is required" };
           }
 
@@ -130,14 +145,33 @@ function localSandbox(root: string, placement: { readonly refused: boolean } = {
 
         return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
       },
-      start: (command) => {
+      start: async (command) => {
         const [script, name, ...rest] = command.ask.args.slice(1);
+        const placed = placedArgs(root, rest);
+
+        if (quirks.manifestLost === true) {
+          await rm(join(placed[0] ?? "", "manifest"), { force: true });
+        }
 
         ends.push(
           new Promise<void>((resolve, reject) => {
-            spawn("bash", ["-c", script ?? "", name ?? "", ...placedArgs(root, rest)], {
+            const launched =
+              quirks.launcherUmask === undefined
+                ? ["bash", "-c", script ?? "", name ?? "", ...placed]
+                : [
+                    "sh",
+                    "-c",
+                    `umask ${quirks.launcherUmask}; exec "$0" "$@"`,
+                    "bash",
+                    "-c",
+                    script ?? "",
+                    name ?? "",
+                    ...placed,
+                  ];
+
+            spawn(launched[0] ?? "", launched.slice(1), {
               cwd: under(root, command.ask.cwd ?? "/"),
-              env: { ...process.env, ...command.ask.env },
+              env: { ...process.env, ...execEnv(command.ask.env, quirks) },
               stdio: "ignore",
             })
               .on("error", reject)
@@ -232,6 +266,105 @@ it.effect(
         ),
       ).toBe("untouched");
     }),
+);
+
+it.effect(
+  "a copy lands every repository on a sandbox whose exec env keeps only the first line of each value",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+      const sandbox = localSandbox(root, { envFirstLineOnly: true });
+
+      const copies: readonly RepositoryCopy[] = [
+        { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+        { folder: "acme/beacon", url: yield* bareRepository(root, "beacon"), branch: "main" },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      expect({
+        state: progress.state,
+        outcomes: progress.outcomes
+          .map(({ folder, outcome }) => ({ folder, outcome }))
+          .sort((one, other) => one.folder.localeCompare(other.folder)),
+      }).toEqual({
+        state: COPY_STATE.DONE,
+        outcomes: [
+          { folder: "acme/beacon", outcome: COPY_OUTCOME.LANDED },
+          { folder: "acme/relay", outcome: COPY_OUTCOME.LANDED },
+        ],
+      });
+    }),
+);
+
+it.effect(
+  "a copy launched under a private umask leaves its outcomes and owner readable to a progress reader of another user",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+      const sandbox = localSandbox(root, { launcherUmask: "077" });
+
+      const copies: readonly RepositoryCopy[] = [
+        { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+      ];
+
+      yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+      yield* sandbox.ended;
+      const run = join(root, "tmp", "vespin-copies", "run-1");
+
+      const othersRead = (path: string) =>
+        Effect.promise(() => stat(path).then((each) => (each.mode & 0o005) === 0o005));
+
+      expect({
+        outcomes: yield* othersRead(join(run, "outcomes")),
+        owner: yield* othersRead(join(run, "lock")),
+      }).toEqual({ outcomes: true, owner: true });
+    }),
+);
+
+it.effect.runIf(process.platform === "linux")(
+  "a copy whose owner lives on as a user the progress reader cannot signal reads as running, never dead",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const run = join(root, "tmp", "vespin-copies", "run-1");
+      yield* Effect.promise(async () => {
+        await mkdir(join(run, "lock"), { recursive: true });
+        await mkdir(join(run, "outcomes"), { recursive: true });
+        await writeFile(join(run, "manifest"), "acme/relay\tfile:///unused\tmain\n");
+        await writeFile(join(run, "lock", "pid"), "1\n");
+      });
+      const sandbox = localSandbox(root);
+
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+      expect(progress.state).toBe(COPY_STATE.RUNNING);
+    }),
+);
+
+it.effect("a copy that could not read its repositories reads as dead, never done", (t) =>
+  Effect.gen(function* () {
+    const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+    yield* Effect.promise(() => mkdir(join(root, "workspace"), { recursive: true }));
+    const sandbox = localSandbox(root, { manifestLost: true });
+
+    const copies: readonly RepositoryCopy[] = [
+      { folder: "acme/relay", url: yield* bareRepository(root, "relay"), branch: "main" },
+    ];
+
+    yield* copiesStarted(sandbox.api, sandbox.target, "run-1", copies, [], COPY_HELD.REFRESH);
+    yield* sandbox.ended;
+    const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-1");
+
+    expect({ state: progress.state, outcomes: progress.outcomes }).toEqual({
+      state: COPY_STATE.DEAD,
+      outcomes: [],
+    });
+  }),
 );
 
 it.effect(

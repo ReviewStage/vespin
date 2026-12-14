@@ -9,6 +9,7 @@ import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testi
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, Duration, Effect, Layer, Logger, Option } from "effect";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import {
   connectWorkspaceGitHub,
   githubReaching,
@@ -249,6 +250,63 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         logged.some((line) => line.includes(secret)),
         false,
       );
+    }),
+  );
+
+  it.effect("a copy that says it is done without saying how a repository went logs it", () =>
+    Effect.gen(function* () {
+      const id = randomInt(100_000, 1_000_000_000);
+      const logged: string[] = [];
+
+      const installation: InstallationFixture = {
+        id,
+        login: "Acme",
+        accountId: id + 1,
+        repositories: [{ owner: "Acme", name: "Monolith" }],
+      };
+
+      const owner = yield* openGithubUser();
+      const workspaceId = yield* openWorkspace(owner);
+      yield* connectWorkspaceGitHub(workspaceId, installation);
+      const manager = yield* openManagerAgent(owner, workspaceId);
+
+      const sandbox = memorySandbox({
+        run: (command) =>
+          command.ask.args[2] === "progress"
+            ? { exitCode: 0, stdout: "copying-kib 0\0done", stderr: "" }
+            : undefined,
+      });
+
+      yield* recordedSandbox(manager.id);
+      sandbox.stand({ name: SANDBOX_NAME });
+
+      const services = Layer.mergeAll(
+        sandbox.layer,
+        githubReaching([installation]).layer,
+        LOCAL_AGENT_ENVIRONMENT,
+        Logger.layer([
+          Logger.make((options) => {
+            logged.push([options.message].flat().map(String).join(" "));
+          }),
+        ]),
+      );
+
+      const started = yield* agentCopyStarted(manager.id, owner, SESSION, "run-1").pipe(
+        Effect.provide(services),
+      );
+
+      assert.ok(started !== null);
+      const polled = yield* agentCopyPolled(started).pipe(Effect.provide(services));
+
+      expect({
+        done: polled.done,
+        unsaid: logged.filter((line) => line.includes("ended without copying acme/monolith")),
+      }).toEqual({
+        done: true,
+        unsaid: [
+          "an agent's repository copy ended without copying acme/monolith: the copy finished without saying how it went",
+        ],
+      });
     }),
   );
 
