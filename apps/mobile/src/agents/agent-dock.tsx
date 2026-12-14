@@ -10,6 +10,7 @@ import {
   HeldCallBanner,
   pullRequestChipLook,
   QueuedLines,
+  type TitleMark,
   usePicturesView,
 } from "@repo/ui-native";
 import { type ReactNode, useState } from "react";
@@ -39,6 +40,7 @@ export interface AgentThreadsDock {
 export interface AppsDock {
   readonly inUse: AppsInUse;
   readonly source: (pictureId: string) => string | null | undefined;
+  readonly mark?: TitleMark | undefined;
 }
 
 export function appsDockMediaIds(inUse: AppsInUse | undefined): readonly string[] {
@@ -91,6 +93,7 @@ function appChips(apps: AppsDock | undefined, view: PicturesView): readonly Dock
             title: appWords(app, inUse.apps),
             subtitle: undefined,
             caption: undefined,
+            mark: apps.mark,
           },
         ];
   });

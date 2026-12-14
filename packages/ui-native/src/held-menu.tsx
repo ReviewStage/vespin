@@ -10,6 +10,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
@@ -204,7 +205,46 @@ export function usePictureView(
   const set = useContext(SetDoor);
   const title = origin?.by ?? name;
   const subtitle = origin?.at === undefined ? undefined : dayAndTimeText(origin.at);
-  const mark = origin?.mark;
+  const rawMark = origin?.mark;
+  const markAsset = rawMark?.asset;
+  const markInkLight = rawMark?.ink?.light;
+  const markInkDark = rawMark?.ink?.dark;
+  const markEmoji = rawMark?.emoji?.emoji;
+  const markEmojiFill = rawMark?.emoji?.fill;
+  const markEmojiFillDark = rawMark?.emoji?.fillDark;
+  const markEmojiEdge = rawMark?.emoji?.edge;
+
+  const mark = useMemo<TitleMark | undefined>(() => {
+    if (markAsset === undefined) return undefined;
+
+    return {
+      asset: markAsset,
+      ink:
+        markInkLight !== undefined && markInkDark !== undefined
+          ? { light: markInkLight, dark: markInkDark }
+          : undefined,
+      emoji:
+        markEmoji !== undefined &&
+        markEmojiFill !== undefined &&
+        markEmojiFillDark !== undefined &&
+        markEmojiEdge !== undefined
+          ? {
+              emoji: markEmoji,
+              fill: markEmojiFill,
+              fillDark: markEmojiFillDark,
+              edge: markEmojiEdge,
+            }
+          : undefined,
+    };
+  }, [
+    markAsset,
+    markInkLight,
+    markInkDark,
+    markEmoji,
+    markEmojiFill,
+    markEmojiFillDark,
+    markEmojiEdge,
+  ]);
 
   useEffect(() => {
     if (set === undefined || source == null) return;

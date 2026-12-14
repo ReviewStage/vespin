@@ -1638,13 +1638,29 @@ const AgentConversation = memo(function AgentConversation({
     settled ? shown?.workspaceId : undefined,
   );
 
+  const agentHarness = agent === undefined ? undefined : providerOf(agent.model);
+
+  const pictureOrigin = useMemo(
+    () => ({
+      mark: agentTitleMark({
+        face: shown?.face,
+        harness: agentHarness,
+        working: false,
+        fallbackAgent: true,
+      }),
+    }),
+    [shown?.face, agentHarness],
+  );
+
   const composerBar = !composerStands ? (
     <LatestFoot />
   ) : (
     <AgentComposerArea
       id={id}
       apps={
-        inUse === undefined ? undefined : { inUse, source: (pictureId) => dockFiles.get(pictureId) }
+        inUse === undefined
+          ? undefined
+          : { inUse, source: (pictureId) => dockFiles.get(pictureId), mark: pictureOrigin.mark }
       }
       pullRequest={pullRequests[0]}
       onOpenPullRequest={(url) => openPullRequest(url, PRODUCT_OPENED_FROM.DOCK_PULL_REQUEST)}
@@ -2123,18 +2139,6 @@ const AgentConversation = memo(function AgentConversation({
     unstable_headerRightItems: () => agentBarItems(barLook),
   };
 
-  const pictureOrigin = useMemo(
-    () => ({
-      mark: agentTitleMark({
-        face: titleFace.face,
-        harness: titleFace.harness,
-        working: false,
-        fallbackAgent: true,
-      }),
-    }),
-    [titleFace.face, titleFace.harness],
-  );
-
   return (
     <>
       <AppReadyCount
@@ -2144,9 +2148,9 @@ const AgentConversation = memo(function AgentConversation({
         failed={readyFailed}
       />
       <Stack.Screen options={barOptions} />
-      <PictureOriginProvider origin={pictureOrigin}>
-        <GlassDock bar={composerBar}>{transcriptView}</GlassDock>
-      </PictureOriginProvider>
+      <GlassDock bar={composerBar}>
+        <PictureOriginProvider origin={pictureOrigin}>{transcriptView}</PictureOriginProvider>
+      </GlassDock>
       {asks}
     </>
   );
