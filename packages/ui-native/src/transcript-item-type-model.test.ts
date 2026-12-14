@@ -67,6 +67,24 @@ describe("a transcript row's recycling type", () => {
     ).toBe(SAID_ROW.CHANNEL_MEDIA);
   });
 
+  it("counts a picture placed among the words as media", () => {
+    const inline = new Map([["shot.png", PICTURE]]);
+
+    expect(transcriptItemType(said({ received: false, wordPictures: inline }))).toBe(
+      SAID_ROW.SENT_MEDIA,
+    );
+    expect(transcriptItemType(said({ wordPictures: inline }))).toBe(SAID_ROW.RECEIVED_MEDIA);
+    expect(transcriptItemType(said({ channel: SENDER, wordPictures: inline }))).toBe(
+      SAID_ROW.CHANNEL_MEDIA,
+    );
+  });
+
+  it("parts an opening card carrying pictures from one without", () => {
+    const card = { lead: CARD_LEAD.PROMPT, title: "Fix", open: false };
+
+    expect(transcriptItemType(said({ card, pictures: [PICTURE] }))).toBe(SAID_ROW.CARD_MEDIA);
+  });
+
   it("gives a channel's Inbox reply and an opening card their own types", () => {
     expect(
       transcriptItemType(said({ channel: SENDER, inbox: { itemId: "i1", messageId: "m1" } })),
