@@ -85,7 +85,14 @@ import { ACT_KIND } from "@repo/host/acts";
 import { selectAccount, selectInboxStarts } from "@repo/host/app-state-reads";
 import { actRefusalSentence } from "@repo/host/contract";
 import type { PlacedInboxRow } from "@repo/host/inbox-rows";
-import { BUZZ, buzz, type HeldValue, heldValue, useHeldValue } from "@repo/ui-native";
+import {
+  BUZZ,
+  buzz,
+  type HeldValue,
+  heldValue,
+  SHAKE_UNDO_ACTION,
+  useHeldValue,
+} from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Predicate } from "effect";
 import { randomUUID } from "expo-crypto";
@@ -136,8 +143,8 @@ export function refusedWords(failure: AgentCallFailure): string {
 }
 
 export const SETTLE = {
-  RESOLVE: { actionName: "Resolve", untaken: RESOLVE_UNTAKEN },
-  ACKNOWLEDGE: { actionName: "Got it", untaken: ACKNOWLEDGE_UNTAKEN },
+  RESOLVE: { actionName: SHAKE_UNDO_ACTION.RESOLVE, untaken: RESOLVE_UNTAKEN },
+  ACKNOWLEDGE: { actionName: SHAKE_UNDO_ACTION.ACKNOWLEDGE, untaken: ACKNOWLEDGE_UNTAKEN },
 } as const;
 
 export type Settle = (typeof SETTLE)[keyof typeof SETTLE];

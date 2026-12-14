@@ -1,11 +1,21 @@
+export const SHAKE_UNDO_ACTION = {
+  RESOLVE: "Resolve",
+  ACKNOWLEDGE: "Got it",
+  DELETE_SECTION: "Delete Section",
+  CLOSE_PULL_REQUEST: "Close Pull Request",
+  RESTORE_VERSION: "Restore Version",
+} as const;
+
+export type ShakeUndoAction = (typeof SHAKE_UNDO_ACTION)[keyof typeof SHAKE_UNDO_ACTION];
+
 export interface ShakeUndoBridge {
-  readonly register: (id: string, actionName: string) => void;
+  readonly register: (id: string, actionName: ShakeUndoAction) => void;
   readonly withdraw: (id: string) => void;
   readonly clear: () => void;
 }
 
 export interface ShakeUndoRegistry {
-  readonly register: (actionName: string, undo: () => void) => () => void;
+  readonly register: (actionName: ShakeUndoAction, undo: () => void) => () => void;
   readonly perform: (id: string) => boolean;
   readonly clear: () => void;
   readonly size: () => number;

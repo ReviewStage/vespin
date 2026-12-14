@@ -1,10 +1,10 @@
-import { createShakeUndoRegistry } from "@repo/ui-native";
+import { createShakeUndoRegistry, type ShakeUndoAction } from "@repo/ui-native";
 import { useEffect } from "react";
 import { shakeUndoModule } from "./shake-undo-module.js";
 
 const registry = createShakeUndoRegistry(shakeUndoModule ?? undefined);
 
-export function registerShakeUndo(actionName: string, undo: () => void): () => void {
+export function registerShakeUndo(actionName: ShakeUndoAction, undo: () => void): () => void {
   return registry.register(actionName, undo);
 }
 

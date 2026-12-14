@@ -36,6 +36,7 @@ import {
   RowForEach,
   RowList,
   Screen,
+  SHAKE_UNDO_ACTION,
   useColors,
   VERSION_WRITER,
   VersionRow,
@@ -134,7 +135,7 @@ function useRestoreVersion(taskId: string): (seq: number) => Promise<boolean> {
         done: () => {
           const undo = undoOf(replaced);
 
-          if (undo !== undefined) registerShakeUndo("Restore Version", undo);
+          if (undo !== undefined) registerShakeUndo(SHAKE_UNDO_ACTION.RESTORE_VERSION, undo);
         },
       },
     );

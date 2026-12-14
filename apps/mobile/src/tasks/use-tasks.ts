@@ -105,6 +105,7 @@ import {
   QUIET_ROW_QUESTION,
   type RowAsker,
   type RowQuestion,
+  SHAKE_UNDO_ACTION,
   useHeldValue,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
@@ -438,7 +439,7 @@ export function useTaskPlacing(workspaceId: string | undefined): TaskPlacing {
     const deleteSection = (section: TaskSection) => {
       const before = current.current;
 
-      const withdraw = registerShakeUndo("Delete Section", () => {
+      const withdraw = registerShakeUndo(SHAKE_UNDO_ACTION.DELETE_SECTION, () => {
         void sendSections(undeleteWrites(before, current.current, section, Date.now()), section.id);
       });
 

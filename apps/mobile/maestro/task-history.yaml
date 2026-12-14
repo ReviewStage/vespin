@@ -29,8 +29,9 @@ appId: dev.vespin.ios
 - takeScreenshot: task-version
 - tapOn: "Restore this version"
 - extendedWaitUntil:
-    visible: "Version history"
+    notVisible: "Restore this version"
     timeout: 5000
+- assertVisible: "Version history"
 - waitForAnimationToEnd
 - takeScreenshot: task-version-restored
 - tapOn: "Build the invite flow"

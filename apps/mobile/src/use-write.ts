@@ -105,6 +105,7 @@ export const OFFLINE_MARKS: ReadonlySet<LiveMark | undefined> = new Set([
 ]);
 
 const offlineAlert = createOfflineAlertGate();
+let sessionGeneration = 0;
 
 export function useOfflineNotice(): void {
   const acts = useHostActs();
@@ -140,6 +141,7 @@ export function useNoticeForAccount(): void {
   });
 
   useEffect(() => {
+    sessionGeneration += 1;
     offlineAlert.reset();
     clearShakeUndo();
   }, [accountId]);
@@ -156,14 +158,17 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
+        const startedGeneration = sessionGeneration;
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));
 
         const again = () => {
+          if (sessionGeneration !== startedGeneration) return;
           if (sent.every(({ subject, count }) => stillNewest(subject, count))) void send();
         };
 
         const failed = (words: string, failure: WriteFailure, retry: boolean): false => {
+          if (sessionGeneration !== startedGeneration) return false;
           buzz(BUZZ.ERROR);
           reportShownFailure(
             writeFailureReport(failure, client.getQueryData(appStateQuery.queryKey)),
@@ -207,6 +212,7 @@ export function useWrite(): Write {
               return failed(words, refusedAnswer(answer), retry);
             }
 
+            if (sessionGeneration !== startedGeneration) return false;
             if (saying.went !== undefined) buzz(saying.went);
             saying.done?.();
 

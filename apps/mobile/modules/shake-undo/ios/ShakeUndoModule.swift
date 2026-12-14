@@ -24,20 +24,26 @@ public final class ShakeUndoModule: Module {
     }
 
     Function("register") { (id: String, actionName: String) -> Void in
-      Task { @MainActor in
-        ShakeUndoStore.register(id: id, actionName: actionName)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          ShakeUndoStore.register(id: id, actionName: actionName)
+        }
       }
     }
 
     Function("withdraw") { (id: String) -> Void in
-      Task { @MainActor in
-        ShakeUndoStore.withdraw(id: id)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          ShakeUndoStore.withdraw(id: id)
+        }
       }
     }
 
     Function("clear") { () -> Void in
-      Task { @MainActor in
-        ShakeUndoStore.clear()
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          ShakeUndoStore.clear()
+        }
       }
     }
   }

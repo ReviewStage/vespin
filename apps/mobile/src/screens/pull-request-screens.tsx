@@ -130,6 +130,7 @@ import {
   type RowCount,
   RowList,
   Screen,
+  SHAKE_UNDO_ACTION,
   STATUS_TONE,
   ThreadRow,
   useColors,
@@ -963,7 +964,7 @@ function PullRequestPage({
     void writes.write({ action: PULL_REQUEST_ACTION.CLOSE }).then((went) => {
       if (!went) return;
 
-      registerShakeUndo("Close Pull Request", () => {
+      registerShakeUndo(SHAKE_UNDO_ACTION.CLOSE_PULL_REQUEST, () => {
         void writes.write({ action: PULL_REQUEST_ACTION.REOPEN });
       });
     });

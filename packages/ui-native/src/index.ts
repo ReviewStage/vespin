@@ -646,6 +646,8 @@ export { SetupCard, type SetupCardAct, type SetupCardMark } from "./setup-card.j
 
 export {
   createShakeUndoRegistry,
+  SHAKE_UNDO_ACTION,
+  type ShakeUndoAction,
   type ShakeUndoBridge,
   type ShakeUndoRegistry,
 } from "./shake-undo-model.js";

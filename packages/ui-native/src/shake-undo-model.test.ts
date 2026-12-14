@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { createShakeUndoRegistry, type ShakeUndoBridge } from "./shake-undo-model.js";
+import {
+  createShakeUndoRegistry,
+  SHAKE_UNDO_ACTION,
+  type ShakeUndoAction,
+  type ShakeUndoBridge,
+} from "./shake-undo-model.js";
 
 function fakeBridge() {
-  const registered: Array<{ readonly id: string; readonly actionName: string }> = [];
+  const registered: Array<{ readonly id: string; readonly actionName: ShakeUndoAction }> = [];
   const withdrawn: string[] = [];
   let clears = 0;
 
@@ -27,9 +32,9 @@ describe("createShakeUndoRegistry", () => {
     const registry = createShakeUndoRegistry(bridge);
     const undo = vi.fn();
 
-    registry.register("Resolve", undo);
+    registry.register(SHAKE_UNDO_ACTION.RESOLVE, undo);
 
-    expect(registered).toEqual([{ id: "1", actionName: "Resolve" }]);
+    expect(registered).toEqual([{ id: "1", actionName: SHAKE_UNDO_ACTION.RESOLVE }]);
     expect(registry.size()).toBe(1);
 
     expect(registry.perform("1")).toBe(true);
@@ -45,7 +50,7 @@ describe("createShakeUndoRegistry", () => {
     const registry = createShakeUndoRegistry(bridge);
     const undo = vi.fn();
 
-    const withdraw = registry.register("Delete Section", undo);
+    const withdraw = registry.register(SHAKE_UNDO_ACTION.DELETE_SECTION, undo);
     withdraw();
     withdraw();
 
@@ -59,10 +64,10 @@ describe("createShakeUndoRegistry", () => {
     const registry = createShakeUndoRegistry(bridge);
     const firstUndo = vi.fn();
 
-    registry.register("Resolve", firstUndo);
+    registry.register(SHAKE_UNDO_ACTION.RESOLVE, firstUndo);
 
     for (let index = 0; index < 20; index += 1) {
-      registry.register("Resolve", vi.fn());
+      registry.register(SHAKE_UNDO_ACTION.RESOLVE, vi.fn());
     }
 
     expect(registry.size()).toBe(20);
@@ -76,7 +81,7 @@ describe("createShakeUndoRegistry", () => {
     const registry = createShakeUndoRegistry(bridge);
     const undo = vi.fn();
 
-    registry.register("Close Pull Request", undo);
+    registry.register(SHAKE_UNDO_ACTION.CLOSE_PULL_REQUEST, undo);
     registry.clear();
 
     expect(clears()).toBe(1);
