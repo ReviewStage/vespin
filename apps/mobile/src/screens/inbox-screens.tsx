@@ -1484,19 +1484,28 @@ function useFeedPush(
 ): (id: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const latest = useRef({ screen, stays, router, onOwnTab });
 
-  return (id) => {
+  useEffect(() => {
+    latest.current = { screen, stays, router, onOwnTab };
+  });
+
+  return useCallback((id: string) => {
+    const current = latest.current;
+
     handedOrders.set(
       id,
-      feedSections(screen)
+      feedSections(current.screen)
         .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
         .flatMap((entry) => (entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [])),
     );
 
-    const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));
+    const route = current.onOwnTab(
+      iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
+    );
 
-    router.push({ pathname: route, params: listOpenParams(stays) });
-  };
+    current.router.push({ pathname: route, params: listOpenParams(current.stays) });
+  }, []);
 }
 
 const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;

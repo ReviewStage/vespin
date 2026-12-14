@@ -3,8 +3,8 @@ import {
   type ProductSurface,
   productOpenMilliseconds,
 } from "@repo/features/analytics";
-import { useFocusEffect } from "expo-router";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useFocusEffect, useNavigation } from "expo-router";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useHostCount } from "./host/host-provider.js";
 import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
@@ -24,6 +24,8 @@ interface Switching {
 
 export function useTabDrawnCount(surface: ProductSurface, rowsShown: boolean): void {
   const count = useHostCount();
+  const navigation = useNavigation();
+  const [mountedAt] = useState(() => (navigation.isFocused() ? performance.now() : undefined));
   const switching = useRef<Switching | undefined>(undefined);
   const rowsShownRef = useRef(rowsShown);
 
@@ -56,7 +58,7 @@ export function useTabDrawnCount(surface: ProductSurface, rowsShown: boolean): v
       if (settledTabs.has(surface)) return;
       settledTabs.add(surface);
       const tapAt = lastTapAt();
-      const heardAt = performance.now();
+      const heardAt = mountedAt ?? performance.now();
 
       if (tapAt === undefined || heardAt - tapAt > TAP_WITHIN_MS) return;
       const timing: Switching = { tapAt, heardAt, startAt: undefined };
@@ -65,6 +67,6 @@ export function useTabDrawnCount(surface: ProductSurface, rowsShown: boolean): v
         timing.startAt = performance.now();
       });
       flush();
-    }, [surface, flush]),
+    }, [surface, mountedAt, flush]),
   );
 }

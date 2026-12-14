@@ -17,6 +17,7 @@ import { useFocusEffect, useNavigation } from "expo-router";
 import {
   createContext,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useDeferredValue,
@@ -355,7 +356,7 @@ export function useWholeListRead(): boolean {
 
   useFocusEffect(
     useCallback(() => {
-      begin(true);
+      startTransition(() => begin(true));
     }, []),
   );
 

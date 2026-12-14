@@ -6,7 +6,7 @@ import {
   WorkspaceSwitcherItem,
 } from "@repo/ui-native";
 import { useFocusEffect, useNavigation } from "expo-router";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSettingsAccount } from "../settings-button.js";
 import { APP_SIDEBAR, useSidebarShown } from "../sidebar-shown.js";
@@ -39,27 +39,37 @@ export function useDetailColumnBar(bar: ColumnBar | undefined): ColumnBar {
 }
 
 export function useSplitBuild(): number {
+  const navigation = useNavigation();
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
   const [build, setBuild] = useState(0);
-  const stale = useRef(false);
+  const stale = useRef(!navigation.isFocused());
   const builtLandscape = useRef(landscape);
+  const landscapeRef = useRef(landscape);
+
+  useEffect(() => {
+    landscapeRef.current = landscape;
+
+    if (navigation.isFocused()) builtLandscape.current = landscape;
+  }, [landscape, navigation]);
 
   useFocusEffect(
     useCallback(() => {
-      if (builtLandscape.current !== landscape) {
-        builtLandscape.current = landscape;
+      if (builtLandscape.current !== landscapeRef.current) {
+        builtLandscape.current = landscapeRef.current;
 
         if (stale.current) {
           stale.current = false;
           setBuild((last) => last + 1);
         }
+      } else {
+        stale.current = false;
       }
 
       return () => {
         stale.current = true;
       };
-    }, [landscape]),
+    }, []),
   );
 
   return build;
