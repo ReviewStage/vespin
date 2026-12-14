@@ -53,9 +53,10 @@ import {
 } from "../live-reads.js";
 import {
   jsonBytes,
+  LIVE_SEAL_ERROR_ATTRIBUTE,
   PANEL_SPAN,
   PANEL_SPAN_ATTRIBUTE,
-  type PanelSpanAttribute,
+  type PanelSpanAttributes,
   recordPanelSpan,
   TRANSCRIPT_PATH,
   TRANSCRIPT_PATH_ATTRIBUTE,
@@ -280,8 +281,8 @@ function liveSpent(
   newest: AppTranscriptNewestRead,
   followedAt: number,
   startedAt: number,
-): Partial<Record<PanelSpanAttribute, number>> {
-  const { liveSealedAt, liveRowsAt } = newest;
+): PanelSpanAttributes {
+  const { liveSealedAt, liveRowsAt, liveSealAttempts, liveSealError } = newest;
 
   if (liveSealedAt === undefined || liveSealedAt < startedAt) return {};
 
@@ -290,6 +291,10 @@ function liveSpent(
     ...(liveRowsAt === undefined
       ? undefined
       : { [PANEL_SPAN_ATTRIBUTE.LIVE_ROWS]: Math.max(0, liveRowsAt - liveSealedAt) }),
+    ...(liveSealAttempts === undefined
+      ? undefined
+      : { [PANEL_SPAN_ATTRIBUTE.LIVE_SEAL_ATTEMPTS]: liveSealAttempts }),
+    ...(liveSealError === undefined ? undefined : { [LIVE_SEAL_ERROR_ATTRIBUTE]: liveSealError }),
   };
 }
 
@@ -297,7 +302,7 @@ function readSpent(
   read: AppTranscriptRead | undefined,
   startedAt: number,
   endedAt: number,
-): Partial<Record<PanelSpanAttribute, number>> {
+): PanelSpanAttributes {
   if (read === undefined || read.askedAt < startedAt) return {};
   const newest = read.newest;
 

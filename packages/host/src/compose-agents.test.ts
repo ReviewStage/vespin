@@ -70,6 +70,7 @@ import {
   type AppAgentFollowers,
   type AppManagerThreads,
   type AppTranscript,
+  LIVE_SEAL_ERROR,
   OWN_TRANSCRIPT,
 } from "./app-state.js";
 import type { AgentsComposer } from "./compose-agents.js";
@@ -1038,6 +1039,28 @@ it.effect(
       assert.equal(opened(later)?.kept, undefined);
       yield* third.quit;
     }).pipe(Effect.provide(localPlatform)),
+);
+
+it.effect(
+  "a transcript's newest read says how many tries the live read's seal took and why the last one failed",
+  () =>
+    Effect.gen(function* () {
+      const harness = yield* subject();
+      harness.sealTranscript(OFFLINE);
+      harness.pageNewest(newestPage("1:0", "Reading the invites."));
+      harness.pageNow(pageNow("1:0", { holds: false }));
+      yield* harness.acts.AGENTS_TRANSCRIPT.hold(FOLLOWED);
+      yield* settled;
+      harness.sealTranscript(LIVE_ANSWERED);
+      yield* TestClock.adjust("1 minute");
+      yield* settled;
+      transcriptRows(harness.live, 1);
+      yield* settled;
+
+      expect(
+        harness.transcriptReads().at(-1)?.[AGENT_ID]?.[OWN_TRANSCRIPT]?.rows?.read?.newest,
+      ).toMatchObject({ liveSealAttempts: 2, liveSealError: LIVE_SEAL_ERROR.NETWORK });
+    }),
 );
 
 const HELD_ITEM: InboxItem = LIVE_ITEM;
