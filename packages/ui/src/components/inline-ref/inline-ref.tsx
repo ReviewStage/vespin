@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { onFontsSettled } from "../../fonts-settled.js";
 import { middlePressOf } from "../../middle-press.js";
 import { REPLAY_PRIVATE } from "../../session-replay-marks.js";
 import { MarkedWords, type WordsMark } from "../marked-words/marked-words.js";
@@ -390,9 +391,11 @@ function lineRoom(block: HTMLElement): number {
   const style = getComputedStyle(block);
 
   return (
-    block.clientWidth -
+    block.getBoundingClientRect().width -
     Number.parseFloat(style.paddingInlineStart) -
-    Number.parseFloat(style.paddingInlineEnd)
+    Number.parseFloat(style.paddingInlineEnd) -
+    Number.parseFloat(style.borderInlineStartWidth) -
+    Number.parseFloat(style.borderInlineEndWidth)
   );
 }
 
@@ -405,7 +408,10 @@ function labelOf(root: HTMLElement): HTMLElement | null {
 }
 
 function labelWidth(label: HTMLElement): number {
-  return label.dataset.cut === "true" ? label.scrollWidth : label.getBoundingClientRect().width;
+  const words = label.ownerDocument.createRange();
+  words.selectNodeContents(label);
+
+  return words.getBoundingClientRect().width;
 }
 
 function measureLine(root: HTMLElement, block: HTMLElement | null): void {
@@ -451,9 +457,11 @@ function useLineAside(
       const changed = new MutationObserver(observe);
 
       changed.observe(root, { childList: true, subtree: true, characterData: true });
+      const stopFonts = onFontsSettled(measure);
       observe();
 
       return () => {
+        stopFonts();
         changed.disconnect();
         resized.disconnect();
       };
