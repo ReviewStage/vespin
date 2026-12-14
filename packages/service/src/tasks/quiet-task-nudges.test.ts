@@ -107,7 +107,7 @@ it.layer(getTestDB())("a quiet task's timer", (it) => {
 
           assert.deepEqual(
             yield* deliveredAt({ ...first, dueAt: nudgedAt }, nudgedAt),
-            dueCheckMoved(nudgedAt + Duration.toMillis(Duration.hours(4))),
+            dueCheckMoved(nudgedAt + Duration.toMillis(Duration.hours(2))),
           );
           assert.deepEqual(yield* nudgedAtOf(taskId), [nudgedAt]);
         }),

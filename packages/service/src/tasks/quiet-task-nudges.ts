@@ -6,8 +6,10 @@ import {
   type QuietTask,
   quietTaskEscalationDue,
   quietTaskNudgeDue,
+  quietTaskNudgeKey,
   quietTaskOf,
   quietTasks,
+  quietTaskWindow,
   type UnansweredStall,
   unansweredStallOf,
   unansweredStalls,
@@ -43,13 +45,24 @@ interface QuietTaskMessage {
   readonly clientKey: string;
 }
 
+const MINUTE_MS = Duration.toMillis(Duration.minutes(1));
+
+const HOUR_MS = Duration.toMillis(Duration.hours(1));
+
+function quietForWords(ms: number): string {
+  if (ms < HOUR_MS) return `${Math.round(ms / MINUTE_MS)} min`;
+  const hours = Math.round(ms / HOUR_MS);
+
+  return hours === 1 ? "an hour" : `${hours} hours`;
+}
+
 function nudgeText(quiet: QuietTask): string {
   const moves = quiet.ownerIsManager
     ? "Push it forward, hand it on, mark it Done, or say what it's waiting on."
     : "Push it forward, mark it Done, or say what it's waiting on.";
 
   return [
-    `${quiet.taskName} has been quiet for 30 min. Its agent isn't running and nothing's waiting on anyone. ${moves}`,
+    `${quiet.taskName} has been quiet for ${quietForWords(quietTaskWindow(quiet.nudges))}. Its agent isn't running and nothing's waiting on anyone. ${moves}`,
     `Task id: ${quiet.taskId}`,
   ].join("\n\n");
 }
@@ -100,7 +113,7 @@ const nudged = (quiet: QuietTask, at: Date) =>
       agentId: quiet.ownerAgentId,
       taskId: quiet.taskId,
       text: nudgeText(quiet),
-      clientKey: `quiet-task-nudge:${quiet.taskId}:${at.getTime()}`,
+      clientKey: quietTaskNudgeKey(quiet.taskId, at),
     });
   });
 
@@ -136,7 +149,12 @@ const quietTaskChecked = (taskId: string) =>
       if (due > now) return dueCheckMoved(due);
       yield* nudged(quiet.value, new Date(now));
 
-      return dueCheckMoved(now + Duration.toMillis(QUIET_TASK.UNANSWERED_FOR));
+      const recheck = Math.min(
+        Duration.toMillis(QUIET_TASK.UNANSWERED_FOR),
+        quietTaskWindow(quiet.value.nudges + 1),
+      );
+
+      return dueCheckMoved(now + recheck);
     }
 
     const stall = yield* unansweredStallOf(taskId);
@@ -153,7 +171,7 @@ const quietTaskChecked = (taskId: string) =>
 const overdueQuietTasks = (now: number, graceMs: number, limit: number) =>
   Effect.gen(function* () {
     const quietBefore = new Date(now - graceMs - Duration.toMillis(QUIET_TASK.QUIET_FOR));
-    const quiet = yield* quietTasks(quietBefore, limit);
+    const quiet = yield* quietTasks(new Date(now - graceMs), limit);
 
     const unanswered = yield* unansweredStalls(
       new Date(now - graceMs - Duration.toMillis(QUIET_TASK.UNANSWERED_FOR)),
@@ -182,7 +200,7 @@ export const nudgeQuietTasks = /* @__PURE__ */ Effect.fn("web/nudgeQuietTasks")(
   const quietBefore = new Date(now - Duration.toMillis(QUIET_TASK.QUIET_FOR));
   const read = yield* Clock.currentTimeMillis;
 
-  const quiet = yield* quietTasks(quietBefore, QUIET_TASK.EACH_SWEEP);
+  const quiet = yield* quietTasks(at, QUIET_TASK.EACH_SWEEP);
 
   const unanswered = yield* unansweredStalls(
     new Date(now - Duration.toMillis(QUIET_TASK.UNANSWERED_FOR)),
