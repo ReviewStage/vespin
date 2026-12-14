@@ -21,7 +21,7 @@ onFlowComplete:
           timeout: 30000
       - assertVisible:
           id: "home-tile-catch-up"
-      - assertVisible:
+      - assertNotVisible:
           id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"

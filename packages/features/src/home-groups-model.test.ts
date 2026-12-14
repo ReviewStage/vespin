@@ -160,41 +160,31 @@ it("stands Pinned, counting its Managers, where only Managers are pinned", () =>
   expect([homePinnedGroup(home)?.title, homeRunsCount(home.pinned)]).toEqual(["Pinned", 2]);
 });
 
-it("counts Later's open items, the workspace's automations and tasks, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
-  const later = [
-    { savedAt: 1, remindAt: null, completedAt: null },
-    { savedAt: 2, remindAt: 5, completedAt: null },
-    { savedAt: 3, remindAt: null, completedAt: 4 },
-  ];
-
+it("counts the workspace's automations and tasks, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
   const automations = [{ id: "one" }, { id: "two" }];
 
   expect([
-    homeTiles({ later, automations, tasks: 5 }),
-    homeTiles({ catchUp: 0, later: undefined, automations: undefined, tasks: undefined }),
-    homeTiles({ catchUp: 6, later, drafts: 0, automations, tasks: 5 }),
-    homeTiles({ catchUp: 6, later, drafts: 3, automations, tasks: 5 }),
+    homeTiles({ automations, tasks: 5 }),
+    homeTiles({ catchUp: 0, automations: undefined, tasks: undefined }),
+    homeTiles({ catchUp: 6, drafts: 0, automations, tasks: 5 }),
+    homeTiles({ catchUp: 6, drafts: 3, automations, tasks: 5 }),
   ]).toEqual([
     [
-      { kind: HOME_TILE.LATER, count: 2 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
       { kind: HOME_TILE.TASKS, count: 5 },
     ],
     [
-      { kind: HOME_TILE.LATER, count: undefined },
       { kind: HOME_TILE.AUTOMATIONS, count: undefined },
       { kind: HOME_TILE.TASKS, count: undefined },
     ],
     [
       { kind: HOME_TILE.CATCH_UP, count: 6 },
-      { kind: HOME_TILE.LATER, count: 2 },
       { kind: HOME_TILE.DRAFTS, count: undefined },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
       { kind: HOME_TILE.TASKS, count: 5 },
     ],
     [
       { kind: HOME_TILE.CATCH_UP, count: 6 },
-      { kind: HOME_TILE.LATER, count: 2 },
       { kind: HOME_TILE.DRAFTS, count: 3 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
       { kind: HOME_TILE.TASKS, count: 5 },
