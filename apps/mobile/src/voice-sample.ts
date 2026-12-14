@@ -1,7 +1,12 @@
 import { PANEL_ASSET_BASE } from "@repo/features/link-home";
 import type { LiveVoice } from "@repo/features/voices";
 import { voiceSamplePath } from "@repo/settings";
-import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import {
+  setAudioModeAsync,
+  setIsAudioActiveAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from "expo-audio";
 import { useEffect, useRef, useState } from "react";
 import { SERVICE_ORIGIN } from "./host/compose-mobile.js";
 
@@ -43,6 +48,7 @@ export function useVoiceSample(): VoiceSample {
       setAsked(true);
 
       void setAudioModeAsync({ playsInSilentMode: true })
+        .then(() => setIsAudioActiveAsync(true))
         .catch((cause: unknown) => console.warn("The audio session was not set to play.", cause))
         .then(() => {
           if (presses.current !== press) return;

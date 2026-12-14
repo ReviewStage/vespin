@@ -13,11 +13,17 @@ import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
+  setIsAudioActiveAsync,
   useAudioRecorder,
 } from "expo-audio";
 import { File } from "expo-file-system";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  acquireDictationAudio,
+  type DictationAudioSeam,
+  releaseDictationAudio,
+} from "./dictation-audio.js";
 import { useHostActs } from "./host/host-provider.js";
 import { rigDictationPower } from "./rig-dictation-power.js";
 
@@ -55,9 +61,11 @@ function dropClip(uri: string | null): void {
   }
 }
 
-function releaseMicrophone(): void {
-  setAudioModeAsync({ allowsRecording: false }).catch(logged("Failed to release the microphone"));
-}
+const DICTATION_AUDIO_SEAM: DictationAudioSeam = {
+  setAudioMode: setAudioModeAsync,
+  setAudioActive: setIsAudioActiveAsync,
+  onError: (what, cause) => logged(what)(cause),
+};
 
 export interface Dictation {
   readonly dictation: ComposerDictation;
@@ -83,6 +91,14 @@ export function useDictation(words: string, onWords: (words: string) => void): D
   const recording = useRef(0);
   const standing = useRef(true);
   const busy = useRef(false);
+  const releasing = useRef<Promise<void>>(Promise.resolve());
+
+  const releaseMicrophone = useCallback((): Promise<void> => {
+    const next = releasing.current.then(() => releaseDictationAudio(DICTATION_AUDIO_SEAM));
+    releasing.current = next;
+
+    return next;
+  }, []);
 
   useEffect(
     () => () => {
@@ -90,11 +106,13 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       recording.current += 1;
 
       if (recorder.isRecording) {
-        recorder
+        void recorder
           .stop()
           .then(() => dropClip(recorder.uri))
-          .catch(logged("Failed to stop the recording"));
-        releaseMicrophone();
+          .catch(logged("Failed to stop the recording"))
+          .finally(() => {
+            void releaseDictationAudio(DICTATION_AUDIO_SEAM);
+          });
       }
     },
     [recorder],
@@ -132,14 +150,14 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       await recorder.stop();
     } catch (cause) {
       logged("Failed to stop the recording")(cause);
-      releaseMicrophone();
+      await releaseMicrophone();
       dropClip(recorder.uri);
       fail(DICTATION_NOTE.FAILED);
 
       return;
     }
 
-    releaseMicrophone();
+    await releaseMicrophone();
     buzz(BUZZ.LIGHT);
     const uri = recorder.uri;
 
@@ -212,11 +230,19 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     buzz(BUZZ.MEDIUM);
 
     try {
-      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await releasing.current;
+
+      if (left()) {
+        busy.current = false;
+
+        return;
+      }
+
+      await acquireDictationAudio(DICTATION_AUDIO_SEAM);
       await recorder.prepareToRecordAsync();
 
       if (left()) {
-        releaseMicrophone();
+        await releaseMicrophone();
         busy.current = false;
 
         return;
@@ -225,7 +251,7 @@ export function useDictation(words: string, onWords: (words: string) => void): D
       recorder.record();
     } catch (cause) {
       logged("Failed to open the microphone")(cause);
-      releaseMicrophone();
+      await releaseMicrophone();
       fail(DICTATION_NOTE.MICROPHONE_FAILED);
 
       return;
@@ -244,14 +270,17 @@ export function useDictation(words: string, onWords: (words: string) => void): D
     recording.current += 1;
     setPhase(DICTATION_PHASE.IDLE);
     setStartedAt(undefined);
-    recorder
+
+    const stopping = recorder
       .stop()
       .then(() => dropClip(recorder.uri))
       .catch(logged("Failed to stop the recording"))
+      .then(() => releaseDictationAudio(DICTATION_AUDIO_SEAM))
       .finally(() => {
-        releaseMicrophone();
         buzz(BUZZ.LIGHT);
       });
+
+    releasing.current = stopping;
   };
 
   useEffect(() => {
