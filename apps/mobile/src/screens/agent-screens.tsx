@@ -1784,9 +1784,11 @@ const AgentConversation = memo(function AgentConversation({
       ) : null}
       <FaceSheet
         face={agent?.face}
+        name={title}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
         onPick={actions.changeFace}
+        onRename={actions.rename}
       />
     </>
   );

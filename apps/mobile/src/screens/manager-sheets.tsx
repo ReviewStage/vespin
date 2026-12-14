@@ -415,6 +415,7 @@ export function ManagerSettingsScreen() {
                   look={WORDS_LOOK.LINE}
                   placeholder={WORDS.NAME_PLACEHOLDER}
                   initialWords={named}
+                  words={name}
                   onWords={setName}
                   testId={NAME_FIELD_ID}
                 />
@@ -452,9 +453,14 @@ export function ManagerSettingsScreen() {
       </Screen>
       <FaceSheet
         face={agent?.face}
+        name={typed}
         presented={facePicking}
         onDismiss={() => setFacePicking(false)}
         onPick={actions.changeFace}
+        onRename={(next) => {
+          setName(next);
+          actions.rename(next);
+        }}
       />
     </>
   );

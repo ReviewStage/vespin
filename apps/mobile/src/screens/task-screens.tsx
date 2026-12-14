@@ -2453,7 +2453,7 @@ function agentMenu({
             label: CHANGE_FACE,
             symbol: GLYPH.CHANGE_FACE,
             tone: ROW_ACTION_TONE.NEUTRAL,
-            onPress: () => askFace(agent.id, face),
+            onPress: () => askFace(agent.id, face, name),
           },
         ]),
   ];
