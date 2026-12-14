@@ -7,7 +7,7 @@ import {
   type PortRow,
 } from "@repo/features/agent-ports-model";
 import { messageRefusalWords } from "@repo/features/agent-refusal-words";
-import { agentAtWork } from "@repo/features/agent-status";
+import { agentAtWork, offersStop } from "@repo/features/agent-status";
 import {
   AGENT_BRIEF,
   AGENT_KIND,
@@ -83,6 +83,7 @@ import {
   AgentTranscript,
   ARCHIVED_SEND_LABEL,
   askForName,
+  BAR_MENU_GROUP_LAYOUT,
   BAR_TITLE,
   type BarMenu,
   BUTTON_LOOK,
@@ -312,6 +313,7 @@ const MENU_WORDS = {
   RENAME: "Rename",
   PIN: "Pin",
   UNPIN: "Unpin",
+  STOP: "Stop",
   ARCHIVE: "Archive",
   UNARCHIVE: "Unarchive",
   DELETE: "Permanently delete",
@@ -1873,21 +1875,45 @@ const AgentConversation = memo(function AgentConversation({
     [items],
   );
 
+  const standing =
+    status === undefined ? undefined : { status, stoppable: composerAgent?.stoppable };
+
+  const managerStoppable = chat && standing !== undefined && offersStop(standing);
+
   const titleMenu =
-    copyable || openable || box.openModels !== undefined || box.submenus.length > 0
+    copyable ||
+    openable ||
+    box.openModels !== undefined ||
+    box.submenus.length > 0 ||
+    managerStoppable
       ? menuOfGroups(title || MENU_WORDS.MORE, GLYPH.MORE, [
+          ...(chat && agent !== undefined
+            ? [
+                {
+                  layout: BAR_MENU_GROUP_LAYOUT.ROW,
+                  items: [
+                    {
+                      label: MENU_WORDS.SETTINGS,
+                      symbol: GLYPH.SETTINGS,
+                      onPress: openSettings,
+                    },
+                    {
+                      label: actions.pinned ? MENU_WORDS.UNPIN : MENU_WORDS.PIN,
+                      symbol: actions.pinned ? GLYPH.UNPIN : GLYPH.PIN,
+                      onPress: actions.pin,
+                    },
+                  ],
+                },
+              ]
+            : []),
           {
             items: [
               ...(agent === undefined
                 ? []
                 : [
-                    chat
-                      ? {
-                          label: MENU_WORDS.SETTINGS,
-                          symbol: GLYPH.SETTINGS,
-                          onPress: openSettings,
-                        }
-                      : { label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename },
+                    ...(chat
+                      ? []
+                      : [{ label: MENU_WORDS.RENAME, symbol: GLYPH.RENAME, onPress: askRename }]),
                     ...(chat && !archived && agent.face !== undefined
                       ? [
                           {
@@ -1913,7 +1939,7 @@ const AgentConversation = memo(function AgentConversation({
           },
           {
             items: [
-              ...(agent === undefined
+              ...(agent === undefined || chat
                 ? []
                 : [
                     {
@@ -1997,8 +2023,18 @@ const AgentConversation = memo(function AgentConversation({
             ],
           },
           {
-            items:
-              agent === undefined
+            items: [
+              ...(managerStoppable
+                ? [
+                    {
+                      label: MENU_WORDS.STOP,
+                      symbol: GLYPH.STOP,
+                      disabled: actions.stopping,
+                      onPress: actions.stop,
+                    },
+                  ]
+                : []),
+              ...(agent === undefined
                 ? []
                 : [
                     archived
@@ -2008,7 +2044,8 @@ const AgentConversation = memo(function AgentConversation({
                           onPress: actions.unarchive,
                         }
                       : { label: MENU_WORDS.ARCHIVE, symbol: GLYPH.ARCHIVE, onPress: askArchive },
-                  ],
+                  ]),
+            ],
           },
           {
             items:

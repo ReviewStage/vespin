@@ -1,4 +1,5 @@
 import {
+  ControlGroup,
   Divider,
   Host,
   HStack,
@@ -98,8 +99,16 @@ export function isMenuEntry(entry: BarMenuEntry): entry is BarMenu {
   return "actions" in entry;
 }
 
+export const BAR_MENU_GROUP_LAYOUT = {
+  LIST: "list",
+  ROW: "row",
+} as const;
+
+export type BarMenuGroupLayout = (typeof BAR_MENU_GROUP_LAYOUT)[keyof typeof BAR_MENU_GROUP_LAYOUT];
+
 export type BarMenuGroup = {
   readonly title?: string | undefined;
+  readonly layout?: BarMenuGroupLayout | undefined;
   readonly choices?: readonly MenuChoice[] | undefined;
   readonly items: readonly BarMenuEntry[];
 };
@@ -222,7 +231,14 @@ export function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
       {menu.actions.length === 0 ? null : <Divider />}
       <MenuActs group={{ items: [...menu.actions, ...(menu.submenus ?? [])] }} />
       {(menu.groups ?? []).map((group, at) =>
-        group.title === undefined ? (
+        group.layout === BAR_MENU_GROUP_LAYOUT.ROW ? (
+          <Fragment key={groupKey(group)}>
+            {at === 0 && !headHolds(menu) ? null : <Divider />}
+            <ControlGroup>
+              <MenuActs group={group} />
+            </ControlGroup>
+          </Fragment>
+        ) : group.title === undefined ? (
           <Fragment key={groupKey(group)}>
             {at === 0 && !headHolds(menu) ? null : <Divider />}
             <MenuActs group={group} />

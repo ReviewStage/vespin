@@ -653,12 +653,14 @@ export {
 } from "./shake-undo-model.js";
 
 export {
+  BAR_MENU_GROUP_LAYOUT,
   type BarAction,
   type BarFootItem,
   type BarMenu,
   type BarMenuAction,
   type BarMenuEntry,
   type BarMenuGroup,
+  type BarMenuGroupLayout,
   type BarPath,
   type BarSearch,
   type ColumnBar,
