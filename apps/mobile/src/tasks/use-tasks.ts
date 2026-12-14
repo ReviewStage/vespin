@@ -673,7 +673,7 @@ function reached(
 }
 
 function useSameIds(ids: readonly string[]): readonly string[] {
-  const [held, hold] = useState<readonly string[]>(NO_TASK_IDS);
+  const [held, hold] = useState<readonly string[]>(ids);
   const same = ids.length === held.length && ids.every((id, at) => id === held[at]);
 
   if (!same) hold(ids);

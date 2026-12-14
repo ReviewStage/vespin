@@ -106,7 +106,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { THREAD_BOX, useThreadBoxCarry } from "../agents/thread-box-carry.js";
 import { useThreadBoxClaimed } from "../agents/thread-box-claims.js";
 import {
@@ -1162,7 +1162,7 @@ function useFeedSwipes(settle: FeedSettleAction): (entry: PhoneFeedEntry) => Fee
   );
 }
 
-function FeedEntryCard({
+const FeedEntryCard = memo(function FeedEntryCard({
   entry,
   doors,
 }: {
@@ -1175,7 +1175,7 @@ function FeedEntryCard({
     return <ManagerThreadCard entry={entry} doors={doors} />;
 
   return <AgentFailedCard entry={entry} doors={doors} />;
-}
+});
 
 function laterRemoveDue(
   removeDue: ReturnType<typeof useRemind>["removeDue"],
@@ -1257,34 +1257,37 @@ export function InboxFeedList({
   );
 
   const [reminders, setReminders] = useState(heldReminders);
+  const left = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
-      setReminders(heldReminders());
+      if (left.current) {
+        left.current = false;
+        setReminders(heldReminders());
+      }
+
+      return () => {
+        left.current = true;
+      };
     }, []),
   );
 
-  const card = useCallback(
-    (entry: PhoneFeedEntry) => (
-      <FeedEntryCard
-        entry={entry}
-        doors={{
-          readerId,
-          marks,
-          pictureOf,
-          onOpenItem,
-          onOpenLink,
-          inView,
-          opened,
-          remind,
-          reminders,
-          settle,
-          newLines,
-          shownReplies,
-          earlierOpened,
-        }}
-      />
-    ),
+  const doors = useMemo<FeedDoors>(
+    () => ({
+      readerId,
+      marks,
+      pictureOf,
+      onOpenItem,
+      onOpenLink,
+      inView,
+      opened,
+      remind,
+      reminders,
+      settle,
+      newLines,
+      shownReplies,
+      earlierOpened,
+    }),
     [
       readerId,
       marks,
@@ -1300,6 +1303,11 @@ export function InboxFeedList({
       shownReplies,
       earlierOpened,
     ],
+  );
+
+  const card = useCallback(
+    (entry: PhoneFeedEntry) => <FeedEntryCard entry={entry} doors={doors} />,
+    [doors],
   );
 
   const asked = useNotificationAsked();

@@ -242,8 +242,21 @@ export function useAgentComposer(
   });
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
-  const [words, setWords] = useState(() => keptDraft(agentId, draftAs)?.words ?? "");
-  const [laidFor, setLaidFor] = useState(() => keptDraft(agentId, draftAs)?.laidFor);
+
+  const [words, setWords] = useState(() => {
+    const kept = keptDraft(agentId, draftAs);
+    const typed = kept?.words ?? "";
+
+    return offered !== undefined && offered.key !== kept?.laidFor
+      ? suggestedWords(typed, offered.words)
+      : typed;
+  });
+
+  const [laidFor, setLaidFor] = useState(() => {
+    const kept = keptDraft(agentId, draftAs);
+
+    return offered !== undefined && offered.key !== kept?.laidFor ? offered.key : kept?.laidFor;
+  });
 
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
   const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);

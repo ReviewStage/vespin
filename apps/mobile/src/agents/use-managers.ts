@@ -243,6 +243,7 @@ export function useThreadNewLine(
 
   const latest = useRef({ ready, fresh });
   const [holds, setHolds] = useState(newLineHolds);
+  const left = useRef(false);
 
   useEffect(() => {
     latest.current = { ready, fresh };
@@ -250,9 +251,16 @@ export function useThreadNewLine(
 
   useFocusEffect(
     useCallback(() => {
-      const fronted = newLineHolds();
-      fronted.line(root, latest.current.ready, latest.current.fresh);
-      setHolds(fronted);
+      if (left.current) {
+        left.current = false;
+        const fronted = newLineHolds();
+        fronted.line(root, latest.current.ready, latest.current.fresh);
+        setHolds(fronted);
+      }
+
+      return () => {
+        left.current = true;
+      };
     }, [root]),
   );
 

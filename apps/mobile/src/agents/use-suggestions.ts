@@ -195,7 +195,7 @@ export function useOpenedSuggestion({
   );
 
   const live = heldValue(useHeld(select));
-  const [seen, setSeen] = useState<ReplyButtonView | undefined>(undefined);
+  const [seen, setSeen] = useState<ReplyButtonView | undefined>(live);
 
   if (live !== undefined && live !== seen) setSeen(live);
 

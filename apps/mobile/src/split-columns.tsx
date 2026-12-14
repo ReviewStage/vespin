@@ -11,7 +11,7 @@ import {
 import {
   type NativeStackNavigationProp,
   Stack,
-  useIsFocused,
+  useFocusEffect,
   useNavigation,
   usePathname,
   useSegments,
@@ -20,6 +20,7 @@ import {
   type ComponentProps,
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -199,39 +200,33 @@ export function showPlaceList(): void {
 export function useListOverEmptyPage(empty: boolean): void {
   const { width, height } = useWindowDimensions();
   const upright = width < height;
-  const inFront = useIsFocused();
   const expanded = useContext(SplitExpandedContext);
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
+  const shouldShow = empty && upright && expanded;
+  const shouldShowRef = useRef(shouldShow);
   const asked = useRef(false);
-  const [returns, setReturns] = useState(0);
-  const answeredReturns = useRef(0);
+
+  useEffect(() => {
+    shouldShowRef.current = shouldShow;
+    asked.current = shouldShow;
+  }, [shouldShow]);
 
   useEffect(
     () =>
       navigation.addListener("transitionEnd", (event) => {
-        if (!event.data.closing) setReturns((count) => count + 1);
+        if (!event.data.closing && shouldShowRef.current) showPlaceList();
       }),
     [navigation],
   );
 
-  useEffect(() => {
-    if (returns === answeredReturns.current) return;
+  useFocusEffect(
+    useCallback(() => {
+      if (!asked.current) return;
 
-    answeredReturns.current = returns;
-
-    if (empty && upright && expanded) showPlaceList();
-  }, [returns, empty, upright, expanded]);
-
-  useEffect(() => {
-    asked.current = empty && upright && expanded;
-  }, [empty, upright, expanded]);
-
-  useEffect(() => {
-    if (!asked.current || !inFront) return;
-
-    asked.current = false;
-    showPlaceList();
-  }, [empty, upright, expanded, inFront]);
+      asked.current = false;
+      showPlaceList();
+    }, [shouldShow]),
+  );
 }
 
 const LIST_ALONE_MODES: ReadonlySet<string> = new Set<SplitDisplayMode>([

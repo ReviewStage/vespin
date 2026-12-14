@@ -13,10 +13,11 @@ import type { Collection } from "@tanstack/react-db";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Effect } from "effect";
 import Constants from "expo-constants";
-import { useIsFocused } from "expo-router";
+import { useFocusEffect, useNavigation } from "expo-router";
 import {
   createContext,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useDeferredValue,
@@ -349,16 +350,21 @@ export function useLaunchSettled(): boolean {
 }
 
 export function useWholeListRead(): boolean {
-  const inFront = useDeferredValue(useIsFocused());
+  const navigation = useNavigation();
+  const [begun, begin] = useState(() => navigation.isFocused() || LAUNCH_SETTLED.settled);
   const settled = useDeferredValue(useLaunchSettled());
-  const [begun, begin] = useState(false);
-  const reading = begun || inFront || settled;
+
+  useFocusEffect(
+    useCallback(() => {
+      startTransition(() => begin(true));
+    }, []),
+  );
 
   useEffect(() => {
-    if (reading) begin(true);
-  }, [reading]);
+    if (settled) begin(true);
+  }, [settled]);
 
-  return reading;
+  return begun || settled;
 }
 
 function busyAccountStub(): StubAnswer | undefined {

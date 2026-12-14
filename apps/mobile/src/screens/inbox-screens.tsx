@@ -161,7 +161,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Equal, Struct } from "effect";
-import { Stack, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import {
   type ComponentProps,
   createContext,
@@ -177,7 +177,7 @@ import {
 import { type ManagerViews, ManagerViewsSwitch } from "../agents/manager-views.js";
 import { useClaimThreadBox } from "../agents/thread-box-claims.js";
 import { useManagerChatThread, useShownAgent } from "../agents/use-agent.js";
-import { useAppReadyCount } from "../app-ready.js";
+import { AppReadyCount } from "../app-ready.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
 import { useLiveFollow } from "../host/live-follow.js";
@@ -1028,9 +1028,8 @@ function ThreadDetail({
     router.replace(threadRoute(id));
   };
 
-  const focused = useIsFocused();
   const rail = useSideRail();
-  useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack && focused);
+  useStandFrontSteps(place.inStack ? place.steps : {}, stepTo, place.inStack);
 
   const answer = useThreadAnswer(listed, readerId, openStarted);
   const thread = useThreadDrawn(listed, readerId, answer);
@@ -1247,13 +1246,6 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
   const now = useMinute();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
-  useAppReadyCount(
-    shown.held > 0 || standingHolds(shown.inbox),
-    PRODUCT_LANDING.INBOX,
-    undefined,
-    shown.inbox === HELD_STANDING.NEVER_FAILED,
-  );
-
   const foldOf = (section: FeedSection) => ({
     folded: !sectionsOpen[section],
     onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
@@ -1404,8 +1396,23 @@ function feedView(
 ) {
   const { shown, scopes } = screen;
 
-  if (screen.scope === ACTIVITY_SCOPE.LATER && scopes !== undefined)
-    return <LaterList later={held.later} scopes={scopes} />;
+  const ready = (
+    <AppReadyCount
+      shown={shown.held > 0 || standingHolds(shown.inbox)}
+      landing={PRODUCT_LANDING.INBOX}
+      rowsKept={undefined}
+      failed={shown.inbox === HELD_STANDING.NEVER_FAILED}
+    />
+  );
+
+  if (screen.scope === ACTIVITY_SCOPE.LATER && scopes !== undefined) {
+    return (
+      <>
+        {ready}
+        <LaterList later={held.later} scopes={scopes} />
+      </>
+    );
+  }
 
   const sections = feedSections(screen);
   const listing = sections.some((section) => section.entries.length > 0);
@@ -1417,39 +1424,45 @@ function feedView(
 
   if (screen.view === INBOX_VIEW.PRIORITY) {
     return (
-      <InboxPriorityList
-        shown={shown}
-        scopes={scopes}
-        rest={
-          screen.scope === ACTIVITY_SCOPE.ALL
-            ? sections.filter((section) => section.key !== FEED_SECTION.NEEDS_YOU)
-            : []
-        }
-        onOpenItem={onOpenItem}
-        onRefresh={screen.refresh}
-        later={held.later}
-        removeDue={held.remind.removeDue}
-        failure={failure}
-        empty={<FeedEmpty screen={screen} />}
-      />
+      <>
+        {ready}
+        <InboxPriorityList
+          shown={shown}
+          scopes={scopes}
+          rest={
+            screen.scope === ACTIVITY_SCOPE.ALL
+              ? sections.filter((section) => section.key !== FEED_SECTION.NEEDS_YOU)
+              : []
+          }
+          onOpenItem={onOpenItem}
+          onRefresh={screen.refresh}
+          later={held.later}
+          removeDue={held.remind.removeDue}
+          failure={failure}
+          empty={<FeedEmpty screen={screen} />}
+        />
+      </>
     );
   }
 
   return (
-    <InboxFeedList
-      sections={sections}
-      scopes={scopes}
-      catchUp={screen.catchUp}
-      readerId={shown.readerId}
-      workspaceId={shown.workspaceId}
-      onOpenItem={onOpenItem}
-      onRefresh={screen.refresh}
-      later={held.later}
-      removeDue={held.remind.removeDue}
-      failure={listing ? failure : undefined}
-      empty={listing ? undefined : <FeedEmpty screen={screen} />}
-      onAtEnd={screen.scope === ACTIVITY_SCOPE.ALL ? shown.onAtEnd : undefined}
-    />
+    <>
+      {ready}
+      <InboxFeedList
+        sections={sections}
+        scopes={scopes}
+        catchUp={screen.catchUp}
+        readerId={shown.readerId}
+        workspaceId={shown.workspaceId}
+        onOpenItem={onOpenItem}
+        onRefresh={screen.refresh}
+        later={held.later}
+        removeDue={held.remind.removeDue}
+        failure={listing ? failure : undefined}
+        empty={listing ? undefined : <FeedEmpty screen={screen} />}
+        onAtEnd={screen.scope === ACTIVITY_SCOPE.ALL ? shown.onAtEnd : undefined}
+      />
+    </>
   );
 }
 
@@ -1471,19 +1484,28 @@ function useFeedPush(
 ): (id: string) => void {
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
+  const latest = useRef({ screen, stays, router, onOwnTab });
 
-  return (id) => {
+  useEffect(() => {
+    latest.current = { screen, stays, router, onOwnTab };
+  });
+
+  return useCallback((id: string) => {
+    const current = latest.current;
+
     handedOrders.set(
       id,
-      feedSections(screen)
+      feedSections(current.screen)
         .flatMap((section) => (section.fold?.folded === true ? [] : section.entries))
         .flatMap((entry) => (entry.kind === FEED_ENTRY.TASK_THREAD ? [entry.item.id] : [])),
     );
 
-    const route = onOwnTab(iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }));
+    const route = current.onOwnTab(
+      iosAppRouteOf({ kind: LINK_DESTINATION.INBOX_ITEM, itemId: id }),
+    );
 
-    router.push({ pathname: route, params: listOpenParams(stays) });
-  };
+    current.router.push({ pathname: route, params: listOpenParams(current.stays) });
+  }, []);
 }
 
 const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled: false } as const;
@@ -1785,29 +1807,29 @@ export function InboxThreadScreen() {
   const chatMessage = chat?.message;
   const chatRoot = chat?.root;
   const chatPlaced = chat?.placed === true;
-  const focused = useIsFocused();
   const steppedAside = useRef(false);
 
-  useEffect(() => {
-    if (
-      chatAgent === undefined ||
-      chatMessage === undefined ||
-      !chatPlaced ||
-      !focused ||
-      steppedAside.current
-    )
-      return;
-    steppedAside.current = true;
+  useFocusEffect(
+    useCallback(() => {
+      if (
+        chatAgent === undefined ||
+        chatMessage === undefined ||
+        !chatPlaced ||
+        steppedAside.current
+      )
+        return;
+      steppedAside.current = true;
 
-    const root = chatRoot ?? chatMessage;
+      const root = chatRoot ?? chatMessage;
 
-    router.replace({
-      pathname: onOwnTab(MANAGER_THREAD_ROUTE),
-      params: fromList
-        ? { id: chatAgent, root, ask: chatMessage }
-        : { id: chatAgent, root, message: chatMessage },
-    });
-  }, [chatAgent, chatMessage, chatRoot, chatPlaced, focused, fromList]);
+      router.replace({
+        pathname: onOwnTab(MANAGER_THREAD_ROUTE),
+        params: fromList
+          ? { id: chatAgent, root, ask: chatMessage }
+          : { id: chatAgent, root, message: chatMessage },
+      });
+    }, [chatAgent, chatMessage, chatRoot, chatPlaced, fromList, onOwnTab, router]),
+  );
 
   const handing =
     params[STAYS_PAGE.PARAM] === STAYS_PAGE.PAGE || chat !== undefined || feedAlone

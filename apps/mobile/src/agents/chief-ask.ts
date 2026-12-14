@@ -4,12 +4,12 @@ import { IOS_CHIEF_ASK } from "@repo/features/ios-chief-ask-link";
 import type { Action } from "expo-quick-actions";
 import {
   type NativeStackNavigationProp,
-  useIsFocused,
+  useFocusEffect,
   useNavigation,
   usePathname,
   useRouter,
 } from "expo-router";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { APP_SIDEBAR } from "../sidebar-shown.js";
 import { showPickedPage } from "../split-columns.js";
 import { SPLIT_TAB, usePickInPlace, useShownAgent } from "../split-route.js";
@@ -185,40 +185,43 @@ export function useChiefAskLaid(
   focus: () => void,
 ): void {
   useSyncExternalStore(hearAsks, toldNow, toldNow);
-  const focused = useIsFocused();
   const navigation = useNavigation<StackNavigation>();
   const ask = laid.get(agentId);
   const lays = useEffectEvent(lay);
   const focuses = useEffectEvent(focus);
   const [owedFocus, setOwedFocus] = useState(0);
 
-  useEffect(() => {
-    if (!hears || !focused || ask === undefined) return;
-    laid.delete(agentId);
-    lays(ask);
-    focuses();
-    setOwedFocus((count) => count + 1);
-  }, [agentId, ask, focused, hears]);
-
-  useEffect(() => {
-    if (owedFocus === 0 || !focused || !hears) return undefined;
-    let done = false;
-
-    const settle = () => {
-      if (done) return;
-      done = true;
+  useFocusEffect(
+    useCallback(() => {
+      if (!hears || ask === undefined) return;
+      laid.delete(agentId);
+      lays(ask);
       focuses();
-    };
+      setOwedFocus((count) => count + 1);
+    }, [agentId, ask, hears]),
+  );
 
-    const stop = navigation.addListener("transitionEnd", (event) => {
-      if (!event.data.closing) settle();
-    });
+  useFocusEffect(
+    useCallback(() => {
+      if (owedFocus === 0 || !hears) return undefined;
+      let done = false;
 
-    const waited = setTimeout(settle, SETTLE_WAITS_MS);
+      const settle = () => {
+        if (done) return;
+        done = true;
+        focuses();
+      };
 
-    return () => {
-      stop();
-      clearTimeout(waited);
-    };
-  }, [owedFocus, focused, hears, navigation]);
+      const stop = navigation.addListener("transitionEnd", (event) => {
+        if (!event.data.closing) settle();
+      });
+
+      const waited = setTimeout(settle, SETTLE_WAITS_MS);
+
+      return () => {
+        stop();
+        clearTimeout(waited);
+      };
+    }, [owedFocus, hears, navigation]),
+  );
 }

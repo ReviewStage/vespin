@@ -179,7 +179,10 @@ export function PageScreen({
   const address = usePageAddress(workspaceId, place, pageId);
   const named = "title" in read && read.title !== "" ? read.title : title;
   const shown = usePageShownCount(asked !== undefined, "html" in read);
-  const [drawn, setDrawn] = useState<number | undefined>(undefined);
+
+  const [drawn, setDrawn] = useState<number | undefined>(() =>
+    "html" in read ? read.version : undefined,
+  );
 
   if ("html" in read && read.version !== drawn) setDrawn(read.version);
   const comments = usePageCommenting({ place, pageId, version: drawn, title: named });

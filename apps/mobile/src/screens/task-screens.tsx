@@ -1547,7 +1547,10 @@ function treeEmpty(tree: TaskTree): boolean {
 }
 
 function useTasksFirstLoaded(workspaceId: string | undefined, loaded: boolean): boolean {
-  const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined }>();
+  const [latched, setLatched] = useState<{ readonly workspaceId: string | undefined } | undefined>(
+    () => (loaded ? { workspaceId } : undefined),
+  );
+
   const held = latched !== undefined && latched.workspaceId === workspaceId;
 
   if (loaded && !held) setLatched({ workspaceId });
