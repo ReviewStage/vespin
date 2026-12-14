@@ -1,4 +1,4 @@
-export const TRANSITION_SETTLE_FALLBACK_MS = 600;
+const TRANSITION_SETTLE_FALLBACK_MS = 600;
 
 export interface PushTransitionEvents {
   readonly onStart: (listener: (closing: boolean) => void) => () => void;
