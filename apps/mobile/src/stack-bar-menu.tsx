@@ -69,13 +69,23 @@ function leadIcon(lead: MenuLead) {
 }
 
 function entryItem(entry: BarMenuEntry): NativeMenuItem {
-  if (isMenuEntry(entry))
+  if (isMenuEntry(entry)) {
+    if (entry.disabled === true)
+      return {
+        type: "action",
+        label: entry.label,
+        ...iconOf(entry.symbol),
+        disabled: true,
+        onPress: () => {},
+      };
+
     return {
       type: "submenu",
       label: entry.label,
       ...iconOf(entry.symbol),
       items: menuItems(entry),
     };
+  }
 
   const item: NativeStackHeaderItemMenuAction = {
     type: "action",
