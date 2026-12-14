@@ -690,7 +690,7 @@ function RunView({ run, drawing }: { readonly run: MarkdownRun; readonly drawing
             {
               fontFamily: MONOSPACE_FONT,
               fontSize: ROLE_SIZE.ROW_LINE,
-              backgroundColor: colors.WELL,
+              backgroundColor: colors.FILL_STRONG,
             },
             look.style,
           ]}
