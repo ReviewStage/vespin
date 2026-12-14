@@ -640,9 +640,19 @@ test("draft with staged ask picks or attachments renders them and hides empty dr
       place: { kind: DRAFT_PLACE.AGENT, taskId: TASK_ID, agentId: WORKER_ID },
       draft: { text: "   " },
     },
+    {
+      place: {
+        kind: DRAFT_PLACE.INBOX,
+        taskId: null,
+        agentId: MANAGER_ID,
+        itemId: MANAGER_FORM_ITEM.id,
+      },
+      draft: { text: "", choices: ["Ship tonight"], revision: MANAGER_FORM_ITEM.revision - 1 },
+    },
   ]);
 
   expect(container.querySelectorAll(".ui-feed-card")).toHaveLength(2);
+  expect(container.textContent).toContain("Drafts2Sent");
   expect(container.textContent).toContain("Ship tonight");
   expect(container.textContent).toContain("notes.txt");
 });
