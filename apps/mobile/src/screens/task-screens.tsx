@@ -1877,7 +1877,7 @@ function taskMenu(overview: TaskOverview, doors: TaskMenuDoors): BarMenu {
 }
 
 function taskActs(
-  task: TaskSummary | undefined,
+  task: TaskSummary,
   doors: {
     readonly newAgent: (task: TaskSummary) => void;
   },
@@ -1886,14 +1886,7 @@ function taskActs(
     {
       label: WORDS.NEW_AGENT,
       symbol: GLYPH.AGENT,
-      disabled: task === undefined,
-      onPress: () => (task === undefined ? undefined : doors.newAgent(task)),
-    },
-    {
-      label: WORDS.NEW_SUB_TASK,
-      symbol: GLYPH.SUB_TASK,
-      disabled: task === undefined,
-      onPress: () => (task === undefined ? undefined : askSubTaskAdd(task.id)),
+      onPress: () => doors.newAgent(task),
     },
   ];
 }
@@ -3740,7 +3733,7 @@ type TaskDetailDoors = Pick<TasksListing, "setStatus" | "askDelete">;
 
 type TaskDetail = {
   readonly detail: ReactNode;
-  readonly detailBar: ColumnBar;
+  readonly detailBar: ColumnBar | undefined;
 };
 
 const NO_STATUS_DOORS = { setStatus: () => undefined, workingAgents: () => 0 } as const;
@@ -3798,29 +3791,31 @@ function useTaskDetail(
       <TaskMissing taskId={selected} />
     );
 
-  const acts = taskActs(overview?.task, { newAgent });
-
   const detailBar =
     overview === undefined
-      ? { acts }
-      : {
-          acts,
-          menu: menuWithout(
-            taskMenu(overview, {
-              askDelete,
-              copyWords: keeping.copyWords,
-              history,
-              editDescription: editDoor,
-              openRelation,
-              moveDoor,
-            }),
+      ? undefined
+      : (() => {
+          const acts = taskActs(overview.task, { newAgent });
+
+          return {
             acts,
-          ),
-          path: {
-            path: taskPath(overview.task, overview.workspace),
-            status: overview.task.status,
-          },
-        };
+            menu: menuWithout(
+              taskMenu(overview, {
+                askDelete,
+                copyWords: keeping.copyWords,
+                history,
+                editDescription: editDoor,
+                openRelation,
+                moveDoor,
+              }),
+              acts,
+            ),
+            path: {
+              path: taskPath(overview.task, overview.workspace),
+              status: overview.task.status,
+            },
+          };
+        })();
 
   return { detail, detailBar };
 }
