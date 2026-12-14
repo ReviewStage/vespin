@@ -10,10 +10,9 @@ import { START_TITLE_PIECE, type StartTitlePiece } from "@repo/features/inbox-wi
 import { LINK_PIECE, type LinkPiece } from "@repo/features/mention-link";
 import { namedPlainLinks, type PlainLinkNames } from "@repo/features/place-chip-model";
 import { storedTitle, storedTitlePieces } from "@repo/features/plain-words";
-import { AttachmentRef } from "@repo/ui";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode } from "react";
-import { FileTypeIcon } from "./file-type-icon.js";
+import { WordFileChip } from "./file-chips.js";
 import { linkChip, type MentionDoors } from "./mention-chip.js";
 import { useMentionDoors } from "./task-mentions.js";
 import { usePlainLinkNames } from "./use-link-standing.js";
@@ -51,13 +50,13 @@ function startPieceDrawn(
   links: PlainLinkNames,
 ): ReactNode {
   if (piece.kind !== START_TITLE_PIECE.FILE) return pieceDrawn(piece, doors, links);
+  const { name, mediaType } = piece;
 
   return (
     <ReplayPrivate>
-      <AttachmentRef
-        name={piece.name}
-        glyph={piece.picture ? undefined : <FileTypeIcon name={piece.name} />}
-        hint={false}
+      <WordFileChip
+        name={name}
+        file={mediaType === undefined ? undefined : { name, mediaType, url: "" }}
       />
     </ReplayPrivate>
   );

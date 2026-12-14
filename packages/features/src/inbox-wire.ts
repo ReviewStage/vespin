@@ -20,7 +20,7 @@ import {
 } from "./agent-wire.js";
 import { AUDIO_TYPE } from "./audio-signature.js";
 import { taskRefSchema } from "./cli-task-ref.js";
-import { fileMarkers, isPictureName, unescapedMarkers } from "./file-marker.js";
+import { fileMarkers, markersAsNames, unescapedMarkers } from "./file-marker.js";
 import { githubRepositoryFullNameSchema } from "./github-repositories-wire.js";
 import { commitShaSchema } from "./link-grammar.js";
 import { fenceOpened } from "./markdown-fence.js";
@@ -1255,10 +1255,6 @@ const FILE_SLOT = "\uE000";
 
 const FILE_SLOTS = /\uE000/gu;
 
-const SLOT_NEIGHBOR = /[\p{L}\p{N}\uE000]/u;
-
-const FORMAT_MARK = /[*_~`]/u;
-
 const CUT_MARK = "…";
 
 function noTitleLine(line: string): boolean {
@@ -1288,27 +1284,15 @@ interface SlottedLine {
   readonly names: readonly string[];
 }
 
-function neighborOf(line: string, from: number, step: 1 | -1): string | undefined {
-  let at = from;
-
-  while (line[at] !== undefined && FORMAT_MARK.test(line[at] ?? "")) at += step;
-
-  return line[at];
-}
-
-function spacedSlots(line: string, slot: (at: number) => string): string {
+function namedSlots(line: string, names: readonly string[]): string {
   let at = 0;
 
-  return line.replace(FILE_SLOTS, (_, offset: number) => {
-    const before = neighborOf(line, offset - 1, -1);
-    const after = neighborOf(line, offset + 1, 1);
-    const lead = before !== undefined && SLOT_NEIGHBOR.test(before) ? " " : "";
-    const trail = after !== undefined && SLOT_NEIGHBOR.test(after) ? " " : "";
-    const drawn = `${lead}${slot(at)}${trail}`;
+  return line.replace(FILE_SLOTS, () => {
+    const name = names[at] ?? "";
 
     at += 1;
 
-    return drawn;
+    return name;
   });
 }
 
@@ -1334,7 +1318,7 @@ function startLine(text: string): SlottedLine | undefined {
 
     seen += count;
 
-    if (plainLine(spacedSlots(line, (at) => own[at] ?? "")) !== "") {
+    if (plainLine(namedSlots(line, own)) !== "") {
       return { line, names: own };
     }
   }
@@ -1359,12 +1343,11 @@ function namedFile(request: StartTitleRequest): StartTitleFile | undefined {
 
 export function inboxStartTitle(request: StartTitleRequest): string {
   if (request.title !== undefined) return request.title;
-  const start = startLine(request.text);
 
-  const line =
-    start === undefined
-      ? undefined
-      : plainLine(spacedSlots(start.line, (at) => start.names[at] ?? ""));
+  const line = markersAsNames(request.text)
+    .split("\n")
+    .map(plainLine)
+    .find((each) => each !== "");
 
   return shortTitle(line ?? namedFile(request)?.name ?? STARTED_TITLE_FALLBACK);
 }
@@ -1379,7 +1362,7 @@ export type StartTitlePiece =
   | {
       readonly kind: typeof START_TITLE_PIECE.FILE;
       readonly name: string;
-      readonly picture: boolean;
+      readonly mediaType: string | undefined;
     };
 
 function pieceLength(piece: StartTitlePiece): number {
@@ -1436,7 +1419,7 @@ function slotPieces(
   words: string,
   names: readonly string[],
   from: number,
-  picture: (name: string) => boolean,
+  mediaType: (name: string) => string | undefined,
 ): StartTitlePiece[] {
   const pieces: StartTitlePiece[] = [];
 
@@ -1444,7 +1427,7 @@ function slotPieces(
     if (at > 0) {
       const name = names[from + at - 1] ?? "";
 
-      pieces.push({ kind: START_TITLE_PIECE.FILE, name, picture: picture(name) });
+      pieces.push({ kind: START_TITLE_PIECE.FILE, name, mediaType: mediaType(name) });
     }
 
     if (said !== "") pieces.push({ kind: START_TITLE_PIECE.WORDS, words: said });
@@ -1465,10 +1448,6 @@ function trimmedPieces(pieces: readonly StartTitlePiece[]): readonly StartTitleP
   });
 }
 
-function isPictureFile(file: StartTitleFile): boolean {
-  return file.mediaType.startsWith("image/");
-}
-
 function plainLink(piece: Extract<LinkPiece, { readonly kind: "link" }>): LinkPiece {
   if (piece.label === piece.target) return piece;
 
@@ -1485,18 +1464,13 @@ export function inboxStartTitlePieces(
 
     return file?.name === undefined
       ? [{ kind: START_TITLE_PIECE.WORDS, words: STARTED_TITLE_FALLBACK }]
-      : cutPieces([
-          { kind: START_TITLE_PIECE.FILE, name: file.name, picture: isPictureFile(file) },
-        ]);
+      : cutPieces([{ kind: START_TITLE_PIECE.FILE, name: file.name, mediaType: file.mediaType }]);
   }
 
-  const picture = (name: string) => {
-    const file = request.attachments?.find((each) => each.name === name);
+  const mediaType = (name: string) =>
+    request.attachments?.find((each) => each.name === name)?.mediaType;
 
-    return file === undefined ? isPictureName(name) : isPictureFile(file);
-  };
-
-  const line = spacedSlots(start.line.replace(LINE_LEAD, ""), () => FILE_SLOT);
+  const line = start.line.replace(LINE_LEAD, "");
   let slot = 0;
 
   const pieces = linkPieces(line).flatMap((piece): StartTitlePiece[] => {
@@ -1505,7 +1479,7 @@ export function inboxStartTitlePieces(
 
     slot += piece.words.split(FILE_SLOT).length - 1;
 
-    return slotPieces(plainMarks(piece.words), start.names, from, picture);
+    return slotPieces(plainMarks(piece.words), start.names, from, mediaType);
   });
 
   return cutPieces(trimmedPieces(pieces));

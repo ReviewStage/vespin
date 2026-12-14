@@ -47,7 +47,7 @@ export function markedPictureFiles<File extends NamedFile>(
   });
 }
 
-function WordFileChip({
+export function WordFileChip({
   name,
   file,
   onOpen,

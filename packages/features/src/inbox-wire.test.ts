@@ -173,17 +173,25 @@ test("a thread started with neither words nor a file is titled Untitled item", (
   assert.equal(inboxStartTitle({ text: "" }), "Untitled item");
 });
 
-test("a thread started with no subject keeps its pictures and mentions as chips, never glued into the words beside them", () => {
+test("a thread started with no subject keeps its pictures and mentions as chips in place, with only the spaces its message wrote", () => {
   const MENTION = "[@Dean](https://vespin.dev/stage/person/rZjk4uUavHgqSq6fUd7vztIy9dgl341V)";
   const text = `T[Picture 1]his page broke, ${MENTION} look? [File: notes.txt] ${"more ".repeat(12)}`;
 
   expect(inboxStartTitle({ text })).toBe(
-    "T Picture 1 his page broke, Dean look? notes.txt more more…",
+    "TPicture 1his page broke, Dean look? notes.txt more more…",
   );
-  expect(inboxStartTitlePieces({ text })).toEqual([
-    { kind: START_TITLE_PIECE.WORDS, words: "T " },
-    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", picture: true },
-    { kind: START_TITLE_PIECE.WORDS, words: " his page broke, " },
+  expect(
+    inboxStartTitlePieces({
+      text,
+      attachments: [
+        { name: "Picture 1", mediaType: "image/png" },
+        { name: "notes.txt", mediaType: "text/plain" },
+      ],
+    }),
+  ).toEqual([
+    { kind: START_TITLE_PIECE.WORDS, words: "T" },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: "image/png" },
+    { kind: START_TITLE_PIECE.WORDS, words: "his page broke, " },
     {
       kind: START_TITLE_PIECE.LINK,
       label: "@Dean",
@@ -191,24 +199,23 @@ test("a thread started with no subject keeps its pictures and mentions as chips,
       name: "Dean",
     },
     { kind: START_TITLE_PIECE.WORDS, words: " look? " },
-    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", picture: false },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
     { kind: START_TITLE_PIECE.WORDS, words: " more more…" },
   ]);
   expect(inboxStartTitlePieces({ text: "[Picture 1]\n\n**Fix** this" })).toEqual([
-    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", picture: true },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: undefined },
   ]);
   expect(
     inboxStartTitlePieces({
       text: "",
       attachments: [{ name: "Picture 2", mediaType: "image/png" }],
     }),
-  ).toEqual([{ kind: START_TITLE_PIECE.FILE, name: "Picture 2", picture: true }]);
+  ).toEqual([{ kind: START_TITLE_PIECE.FILE, name: "Picture 2", mediaType: "image/png" }]);
 });
 
-test("a thread's start title spaces pictures past formatting marks, skips markers inside links, and keeps a long first chip", () => {
+test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip", () => {
   const LONG = `${"quarterly board report ".repeat(4)}.pdf`;
 
-  expect(inboxStartTitle({ text: "**First**[Picture 1]**last**" })).toBe("First Picture 1 last");
   expect(
     inboxStartTitlePieces({
       text: '[**spec**](https://example.com "[Picture 1]") [File: notes.txt]',
@@ -217,7 +224,7 @@ test("a thread's start title spaces pictures past formatting marks, skips marker
   ).toEqual([
     { kind: START_TITLE_PIECE.LINK, label: "spec", target: "https://example.com", name: "spec" },
     { kind: START_TITLE_PIECE.WORDS, words: " " },
-    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", picture: false },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
   ]);
 
   for (const pieces of [
@@ -235,18 +242,6 @@ test("a thread's start title spaces pictures past formatting marks, skips marker
       `${LONG.slice(0, 59).trimEnd()}…`,
     );
   }
-});
-
-test("a thread's start title draws a named picture as a picture chip", () => {
-  expect(
-    inboxStartTitlePieces({
-      text: "see [File: screenshot.png]",
-      attachments: [{ name: "screenshot.png", mediaType: "image/png" }],
-    }),
-  ).toEqual([
-    { kind: START_TITLE_PIECE.WORDS, words: "see " },
-    { kind: START_TITLE_PIECE.FILE, name: "screenshot.png", picture: true },
-  ]);
 });
 
 test("a thread started with no subject is titled by its message's first line that says anything, as plain words cut on a word, else by its first file's name", () => {
