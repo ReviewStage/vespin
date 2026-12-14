@@ -78,6 +78,7 @@ export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
     label,
     onResize,
   } = options;
+
   const [room, setRoom] = useState(0);
   const [held, setHeld] = useState(false);
 
