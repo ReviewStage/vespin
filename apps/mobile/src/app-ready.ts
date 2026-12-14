@@ -484,7 +484,7 @@ function useReadyCount(
   }, [count, shown, landing, active, keptRows, splashGone, rowsDrawn]);
 }
 
-export function useAppReadyCount(
+function useAppReadyCount(
   shown: boolean,
   landing: ProductLanding | undefined,
   rowsKept: boolean | undefined,
