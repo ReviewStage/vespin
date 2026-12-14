@@ -213,7 +213,7 @@ function MailPanes({
   const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
-  const [width, setWidth] = useState<number>(LIST_BOUNDS.DEFAULT);
+  const [width, setWidth] = useState<number | undefined>(undefined);
   const [opened, setOpened] = useState(false);
 
   const split = useSideSplit({
