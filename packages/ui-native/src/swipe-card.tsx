@@ -2,6 +2,7 @@ import { requireNativeView } from "expo";
 import { type ComponentType, type ReactNode, type Ref, useImperativeHandle, useRef } from "react";
 import type { ColorValue, NativeSyntheticEvent, StyleProp, ViewStyle } from "react-native";
 import type { Glyph } from "./glyph.js";
+import { SWIPE_AXIS_LOCK } from "./swipe-card-model.js";
 import { useColors } from "./tokens/colors.js";
 import { RADIUS_OFF_GRID } from "./tokens/space.js";
 
@@ -47,6 +48,10 @@ interface NativeSwipeCardProps {
   readonly blocked?: NativeFace | undefined;
   readonly corner: number;
   readonly label: string;
+  readonly swipeEnabled: boolean;
+  readonly horizontalActivation: number;
+  readonly verticalFail: number;
+  readonly horizontalSlope: number;
   readonly onCommit: (
     event: NativeSyntheticEvent<{ readonly side: SwipeSide; readonly by: SwipeWay }>,
   ) => void;
@@ -70,6 +75,7 @@ export function SwipeCard({
   right,
   left,
   rightBlocked,
+  swipeEnabled = true,
   onCommit,
   onCancel,
   onGone,
@@ -82,6 +88,7 @@ export function SwipeCard({
   readonly right: SwipeCardFace;
   readonly left: SwipeCardFace;
   readonly rightBlocked?: SwipeCardFace | undefined;
+  readonly swipeEnabled?: boolean | undefined;
   readonly onCommit: (side: SwipeSide, by: SwipeWay) => void;
   readonly onCancel?: ((side: SwipeSide, blocked: boolean) => void) | undefined;
   readonly onGone?: ((side: SwipeSide) => void) | undefined;
@@ -113,6 +120,10 @@ export function SwipeCard({
       }
       corner={RADIUS_OFF_GRID.CARD}
       label={label}
+      swipeEnabled={swipeEnabled}
+      horizontalActivation={SWIPE_AXIS_LOCK.horizontalActivation}
+      verticalFail={SWIPE_AXIS_LOCK.verticalFail}
+      horizontalSlope={SWIPE_AXIS_LOCK.horizontalSlope}
       onCommit={(event) => onCommit(event.nativeEvent.side, event.nativeEvent.by)}
       onCancel={(event) => onCancel?.(event.nativeEvent.side, event.nativeEvent.blocked)}
       onGone={(event) => onGone?.(event.nativeEvent.side)}

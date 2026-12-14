@@ -717,6 +717,16 @@ export {
 } from "./swipe-card.js";
 
 export {
+  decideSwipeAxis,
+  SWIPE_AXIS_DECISION,
+  SWIPE_AXIS_LOCK,
+  type SwipeAxisDecision,
+  type SwipeAxisLock,
+  type SwipeCardGestureState,
+  swipeCardDragEnabled,
+} from "./swipe-card-model.js";
+
+export {
   alertFailure,
   askForName,
   askForWords,
