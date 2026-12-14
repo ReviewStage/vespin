@@ -373,15 +373,33 @@ export function DoorsHead({
   doors,
   actions,
   onShown,
+  bare = false,
 }: {
   thing: string;
   look: TabLook;
   doors: TabDoors;
   actions?: React.ReactNode;
   onShown?: ((shown: ShownTab | undefined) => void) | undefined;
+  bare?: boolean | undefined;
 }): React.JSX.Element {
   const content = tabContentGroups(doors);
   useShownTab(onShown, look, content, doors.subject);
+
+  if (bare) {
+    return (
+      <>
+        {actions}
+        {content.length === 0 ? null : (
+          <PlaceMore
+            thing={thing}
+            shown={look.selected}
+            groups={(opener) => tabActionItems(content, opener)}
+            ends={() => doors.document}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <PaneBar

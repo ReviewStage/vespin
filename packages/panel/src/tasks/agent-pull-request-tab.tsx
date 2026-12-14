@@ -164,6 +164,7 @@ import { appPlatform } from "../app-platform.js";
 import { commandAction, PANEL_COMMAND } from "../command-items.js";
 import { LINK_COPY, useCopyToast } from "../copy-feedback.js";
 import { ActionMenu, type MenuAction } from "../desktop/action-menu.js";
+import { PanelHeadRoomContext } from "../desktop/panel-head-room.js";
 import {
   type HandTabActions,
   HandTabActionsContext,
@@ -3026,6 +3027,8 @@ function PullRequestTabBody({
   );
 
   const fold = useHeaderFold(phone);
+  const claimHeadRoom = useContext(PanelHeadRoomContext);
+  const headRoom = phone ? undefined : claimHeadRoom;
   const listRoom = phone && fold.extent.lead ? fold.extent.room : 0;
 
   const page = (
@@ -3059,8 +3062,18 @@ function PullRequestTabBody({
                   ref={fold.header}
                   className="pull-request-header relative z-1 flex-none px-column-inset py-row-inset"
                 >
-                  <div className="pull-request-title-row">
-                    <HeaderTitle title={title} writes={writes} />
+                  <div
+                    className="pull-request-title-row"
+                    data-docked={headRoom === undefined ? undefined : ""}
+                  >
+                    {headRoom === undefined ? (
+                      <HeaderTitle title={title} writes={writes} />
+                    ) : (
+                      <div className="pull-request-title-line">
+                        <HeaderTitle title={title} writes={writes} />
+                        <div ref={headRoom} className="pull-request-head-room" />
+                      </div>
+                    )}
                     {held === undefined ? null : (
                       <div className="pull-request-state">
                         <PullRequestStateMenu

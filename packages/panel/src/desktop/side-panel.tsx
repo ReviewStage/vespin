@@ -237,6 +237,7 @@ import {
   pullRequestTabLoaded,
   TURN_CHANGES_TAB,
 } from "./pages-on-demand.js";
+import { PanelHeadRoomContext } from "./panel-head-room.js";
 import { PhoneBack, PhoneHead, PlaceMore, phoneFindGroups } from "./phone-head.js";
 import { SHELL_MARK, useShellMark } from "./shell-marks.js";
 import {
@@ -1253,12 +1254,14 @@ function PanelTabs({
   transcriptDoors,
   cloudPlace,
   barSlot,
+  docked = false,
 }: {
   panel: SidePanelControl;
   holder: SidePanelHolder;
   taskId: string;
   cloudPlace: BrowserTabsPlace;
   barSlot?: React.ReactNode;
+  docked?: boolean | undefined;
   keys: boolean;
   unread: readonly StripTab[];
   agents: AgentsControl;
@@ -1407,8 +1410,10 @@ function PanelTabs({
       : null;
 
   if (holder === SIDE_PANEL_HOLDER.INBOX) {
+    const Row = docked ? Fragment : PanelTabsRow;
+
     return (
-      <PanelTabsRow>
+      <Row>
         {activityList}
         {chosen === undefined ? null : (
           <DoorsHead
@@ -1418,9 +1423,10 @@ function PanelTabs({
             doors={doorsOf(chosen, strip.indexOf(chosen))}
             actions={barSlot}
             onShown={activity?.onShown}
+            bare={docked}
           />
         )}
-      </PanelTabsRow>
+      </Row>
     );
   }
 
@@ -2411,6 +2417,7 @@ function SidePanelBody({
   const activity = taskActivity ?? ownActivity;
   const [activitySlot, setActivitySlot] = useState<HTMLElement | null>(null);
   const [barRoom, setBarRoom] = useState<HTMLElement | null>(null);
+  const [headRoom, setHeadRoom] = useState<HTMLElement | null>(null);
   const switched = activity !== undefined && panel.fullScreenOnly;
   const listing = switched && activity.listed === true;
   const [handed, setHanded] = useState<HandedTabActions | undefined>(undefined);
@@ -2706,6 +2713,7 @@ function SidePanelBody({
       holder={holder}
       barRoom={barRoom}
       onBarRoom={single ? undefined : setBarRoom}
+      headRoom={single ? headRoom : null}
       banner={banner}
       switched={switched}
       close={
@@ -2742,6 +2750,7 @@ function SidePanelBody({
           taskId={taskId}
           cloudPlace={cloudPlace}
           barSlot={single ? <div ref={setBarRoom} className="contents" /> : undefined}
+          docked={single && headRoom !== null}
           keys={keys && focused}
           unread={unread}
           agents={agents}
@@ -2797,43 +2806,45 @@ function SidePanelBody({
             onOpenTarget={onOpenTarget}
             onTabActions={handTabActions}
           />
-          <HandTabActionsContext value={(actions) => handTabActions(tab, actions)}>
-            <TabContent
-              tab={tab}
-              taskId={taskId}
-              workspaceId={workspaceId}
-              codeFilesRead={holder === SIDE_PANEL_HOLDER.TASK}
-              pagePlace={pagePlace}
-              cloudPlace={cloudPlace}
-              repository={repository}
-              files={files}
-              pages={pageTabs}
-              openPages={panel.pages}
-              agents={agents}
-              agentsOf={agentsOf}
-              standings={standings}
-              shown={keys}
-              onOpenTarget={onOpenTarget}
-              cards={cards}
-              onWorkerStatus={views.onWorkerStatus}
-              onWorkerHeld={views.onWorkerHeld}
-              fileTree={fileTree}
-              onBrowseFile={panel.onBrowseFile}
-              onFileHistory={panel.onFileHistory}
-              onCloseTab={panel.onClose}
-              pullRequestViews={panel.pullRequestViews}
-              onPullRequestView={panel.onPullRequestView}
-              onOpenPullRequest={(pullRequest) =>
-                showPullRequest(panel, pullRequest, PULL_REQUEST_VIEW.CONVERSATION)
-              }
-              cloudBrowsers={cloudBrowsers}
-              cloudDrafts={cloudDrafts}
-              transcript={transcript}
-              thread={thread}
-              inboxThread={inboxThread}
-              onTabActions={handTabActions}
-            />
-          </HandTabActionsContext>
+          <PanelHeadRoomContext value={single ? setHeadRoom : undefined}>
+            <HandTabActionsContext value={(actions) => handTabActions(tab, actions)}>
+              <TabContent
+                tab={tab}
+                taskId={taskId}
+                workspaceId={workspaceId}
+                codeFilesRead={holder === SIDE_PANEL_HOLDER.TASK}
+                pagePlace={pagePlace}
+                cloudPlace={cloudPlace}
+                repository={repository}
+                files={files}
+                pages={pageTabs}
+                openPages={panel.pages}
+                agents={agents}
+                agentsOf={agentsOf}
+                standings={standings}
+                shown={keys}
+                onOpenTarget={onOpenTarget}
+                cards={cards}
+                onWorkerStatus={views.onWorkerStatus}
+                onWorkerHeld={views.onWorkerHeld}
+                fileTree={fileTree}
+                onBrowseFile={panel.onBrowseFile}
+                onFileHistory={panel.onFileHistory}
+                onCloseTab={panel.onClose}
+                pullRequestViews={panel.pullRequestViews}
+                onPullRequestView={panel.onPullRequestView}
+                onOpenPullRequest={(pullRequest) =>
+                  showPullRequest(panel, pullRequest, PULL_REQUEST_VIEW.CONVERSATION)
+                }
+                cloudBrowsers={cloudBrowsers}
+                cloudDrafts={cloudDrafts}
+                transcript={transcript}
+                thread={thread}
+                inboxThread={inboxThread}
+                onTabActions={handTabActions}
+              />
+            </HandTabActionsContext>
+          </PanelHeadRoomContext>
         </FindScope>
       )}
     </PanelFrame>
@@ -2946,6 +2957,7 @@ function PanelFrame({
   holder,
   barRoom = null,
   onBarRoom,
+  headRoom = null,
   tabs,
   banner,
   switched = false,
@@ -2962,6 +2974,7 @@ function PanelFrame({
   holder: SidePanelHolder;
   barRoom?: HTMLElement | null | undefined;
   onBarRoom?: ((room: HTMLElement | null) => void) | undefined;
+  headRoom?: HTMLElement | null | undefined;
   tabs: React.ReactNode;
   banner?: React.ReactNode;
   switched?: boolean;
@@ -2986,6 +2999,15 @@ function PanelFrame({
       <FullScreenToggle fullScreen={panel.fullScreen} onToggle={panel.onToggleFullScreen} />
     );
 
+  const bar = (
+    <>
+      {tabs}
+      {onBarRoom === undefined ? null : <div ref={onBarRoom} className="contents" />}
+      {beside === null ? fullScreenToggle : null}
+      {close}
+    </>
+  );
+
   return (
     <>
       {panel.fullScreen && !panel.fullScreenOnly ? (
@@ -3000,15 +3022,15 @@ function PanelFrame({
         data-full-screen={String(panel.fullScreen)}
         data-holder={holder}
         data-pane-switch={switched ? "" : undefined}
+        data-head-docked={headRoom === null ? undefined : ""}
         data-popover-room=""
         style={panel.fullScreen ? undefined : { width: panel.width }}
       >
-        <div className="side-panel-bar">
-          {tabs}
-          {onBarRoom === undefined ? null : <div ref={onBarRoom} className="contents" />}
-          {beside === null ? fullScreenToggle : null}
-          {close}
-        </div>
+        {headRoom === null ? (
+          <div className="side-panel-bar">{bar}</div>
+        ) : (
+          createPortal(bar, headRoom)
+        )}
         {head}
         {panel.fullScreen ? banner : null}
         <PanelBarRoomContext value={barRoom}>
