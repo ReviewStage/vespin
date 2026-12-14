@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type Cause,
   Deferred,
+  type Duration,
   Effect,
   Layer,
   Option,
@@ -52,6 +53,7 @@ export interface FakeAgyScript {
   readonly replay?: readonly Schema.Json[];
   readonly images?: boolean;
   readonly lists?: boolean;
+  readonly listsAfter?: Duration.Input;
   readonly launcher?: boolean;
   readonly prompts: readonly FakePrompt[];
 }
@@ -85,24 +87,26 @@ function launchedEnv(command: ChildProcess.StandardCommand): Record<string, stri
 function listServers(
   env: Readonly<Record<string, string | undefined>>,
   args: readonly string[],
-): void {
+): readonly string[] {
   const named = args.indexOf("--gemini-dir");
   const geminiDir = named === -1 ? join(env.HOME ?? "", ".gemini") : args[named + 1];
 
-  if (geminiDir === undefined) return;
+  if (geminiDir === undefined) return [];
   const path = join(geminiDir, "config", "mcp_config.json");
 
-  if (!existsSync(path)) return;
+  if (!existsSync(path)) return [];
 
   const servers = Option.getOrUndefined(decodeConfig(readFileSync(path, "utf8")))?.mcpServers ?? {};
 
-  for (const [server, entry] of Object.entries(servers)) {
+  return Object.entries(servers).flatMap(([server, entry]) => {
     const relayEnv = { ...env, ...entry.env };
     const folder = relayEnv[AGY_RELAY_LISTED_DIR];
 
-    if (folder === undefined || relayEnv[AGY_RELAY_BEARER] === undefined) continue;
+    if (folder === undefined || relayEnv[AGY_RELAY_BEARER] === undefined) return [];
     writeFileSync(join(folder, encodeURIComponent(server)), "");
-  }
+
+    return [server];
+  });
 }
 
 const MessageSchema = Schema.Struct({
@@ -251,6 +255,8 @@ export interface SpawnedAgy {
   readonly cwd: string | undefined;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly received: FakeMessage[];
+  readonly opened: { readonly method: string; readonly listed: readonly string[] }[];
+  listed: readonly string[];
   ended: boolean;
 }
 
@@ -361,13 +367,24 @@ export function fakeAgy(
         cwd: command.options.cwd,
         env: command.options.env ?? {},
         received: [],
+        opened: [],
+        listed: [],
         ended: false,
       };
 
       spawned.push(record);
 
-      if (script.lists !== false) {
-        listServers(script.launcher === true ? launchedEnv(command) : record.env, record.args);
+      const list = Effect.sync(() => {
+        record.listed = listServers(
+          script.launcher === true ? launchedEnv(command) : record.env,
+          record.args,
+        );
+      });
+
+      if (script.lists !== false && script.listsAfter === undefined) yield* list;
+
+      if (script.lists !== false && script.listsAfter !== undefined) {
+        yield* Effect.sleep(script.listsAfter).pipe(Effect.andThen(list), Effect.forkScoped);
       }
 
       const stdout = yield* Queue.unbounded<Uint8Array, PlatformError.PlatformError | Cause.Done>();
@@ -506,6 +523,8 @@ export function fakeAgy(
               });
             case "session/new":
             case "session/load":
+              record.opened.push({ method, listed: record.listed });
+
               if (script.signedOut === true) {
                 return yield* write({
                   jsonrpc: "2.0",
