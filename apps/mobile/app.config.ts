@@ -30,6 +30,12 @@ import {
   TASK_PRIORITY_SYMBOL_TEMPLATES,
   TASK_STATUS_SYMBOL_TEMPLATES,
 } from "@repo/brand/task-status-symbols";
+import type {
+  IOS_UPDATE_CHANNEL,
+  IOS_UPDATE_HEADER,
+  IOS_UPDATES,
+  IosUpdateChannel,
+} from "@repo/features/ios-updates-wire";
 import type { ManagerFaceColor } from "@repo/features/manager-face";
 import type { MANAGER_FACE_GLYPH_INK } from "@repo/features/manager-face-ink";
 import type { TaskSectionIconColor } from "@repo/features/task-section-wire";
@@ -393,12 +399,33 @@ const MICROPHONE_USAGE =
 
 const VERSION = "0.1.12";
 
+const OTA = {
+  CHANNELS: { TESTFLIGHT: "testflight" } satisfies typeof IOS_UPDATE_CHANNEL,
+  MANIFEST_PATH: "/api/ios/updates/manifest" satisfies typeof IOS_UPDATES.MANIFEST_PATH,
+  CHANNEL_HEADER: "expo-channel-name" satisfies typeof IOS_UPDATE_HEADER.CHANNEL_NAME,
+  CERTIFICATE: "./certs/ota-cert.pem",
+  SIGNING: { keyid: "main", alg: "rsa-v1_5-sha256" },
+} as const;
+
+function otaChannel(named: string | undefined): IosUpdateChannel | undefined {
+  if (named === undefined) return undefined;
+  const channel = Object.values(OTA.CHANNELS).find((known) => known === named);
+
+  if (channel === undefined) {
+    throw new Error(`VESPIN_IOS_OTA_CHANNEL names no update channel: ${named}`);
+  }
+
+  return channel;
+}
+
+const OTA_CHANNEL = otaChannel(process.env.VESPIN_IOS_OTA_CHANNEL);
+
 const SENTRY = {
   ORGANIZATION: "stage-review",
   PROJECT: "vespin-desktop",
   URL: "https://sentry.io/",
   DSN: process.env.SENTRY_DSN ?? "",
-  RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined,
+  RELEASED: process.env.VESPIN_IOS_BUILD_NUMBER !== undefined || OTA_CHANNEL !== undefined,
 } as const;
 
 const SENTRY_LAUNCH_ENVIRONMENT: SentryEnvironment = SENTRY.RELEASED ? "production" : "test";
@@ -1257,7 +1284,19 @@ const baseConfig = (_context?: ConfigContext): ExpoConfig =>
       ],
     ],
     extra: { sentry: { dsn: SENTRY.DSN, released: SENTRY.RELEASED } },
-    updates: { enabled: false },
+    runtimeVersion: { policy: "fingerprint" },
+    updates:
+      OTA_CHANNEL === undefined
+        ? { enabled: false }
+        : {
+            enabled: true,
+            url: `https://${ASSOCIATED_DOMAIN}${OTA.MANIFEST_PATH}`,
+            checkAutomatically: "ON_LOAD",
+            fallbackToCacheTimeout: 0,
+            requestHeaders: { [OTA.CHANNEL_HEADER]: OTA_CHANNEL },
+            codeSigningCertificate: OTA.CERTIFICATE,
+            codeSigningMetadata: OTA.SIGNING,
+          },
   });
 
 const config = (context?: ConfigContext): ExpoConfig =>

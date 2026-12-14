@@ -6,17 +6,17 @@ import {
   productLoadCount,
 } from "@repo/features/analytics";
 import type { KeyField } from "@repo/ui-native";
-import Constants from "expo-constants";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { type HostCount, useHostCount } from "./host/host-provider.js";
 import { launchBusyAccount } from "./host/launch-arguments.js";
+import { INSTALLED_BUILD_NUMBER } from "./installed-build.js";
 import { LAUNCH_PHASE, type LaunchPhase, launchPhaseMs, sinceLaunch } from "./launch-phases.js";
 import { hearInputs } from "./native-interactions-module.js";
 import { RIG_FILE, writeRigFile } from "./rig-files.js";
 import { keepTapEnd, TOUCH_ENDS } from "./taps.js";
 
-const BUILD_NUMBER = Constants.expoConfig?.ios?.buildNumber;
+const BUILD_NUMBER = INSTALLED_BUILD_NUMBER;
 
 const STRETCH_GAP_MS = 2000;
 

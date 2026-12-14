@@ -121,7 +121,10 @@ workspace data on your device, deleted when you sign out. On iPhone it is
 protected by Data Protection; on a Mac, by your account's file permissions
 and, where you turn it on, FileVault. The iOS app adds tasks and threads to
 your device's Spotlight index, which stays on the device, and offers the item
-you're viewing to your other Apple devices through Handoff.
+you're viewing to your other Apple devices through Handoff. TestFlight builds
+of the iOS app ask vespin.dev for newer app code when they open, sending the
+build's version, its update channel, the update it runs, and a random install
+identifier the service does not keep, but no account identifier.
 
 ## 3\. Legal basis for processing
 
