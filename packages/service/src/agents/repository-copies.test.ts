@@ -1,9 +1,10 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { it } from "@effect/vitest";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
+import type { SandboxFileBytes } from "@repo/sandbox";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { temporaryDirectory } from "@repo/wire/testing";
 import { Effect, Redacted } from "effect";
@@ -23,74 +24,126 @@ const run = promisify(execFile);
 
 const SANDBOX = "copy-sandbox";
 
+const AGENT_OWNED = "agent-owned";
+
+const OWNER_DROPPED = [
+  "#!/usr/bin/env bash",
+  "set -eu",
+  'kept=() owner=""',
+  'while [ "$#" -gt 0 ]; do',
+  '  case "$1" in',
+  '    -o) owner="$2"; shift 2 ;;',
+  '    *) kept+=("$1"); shift ;;',
+  "  esac",
+  "done",
+  'PATH="${PATH#*:}" install "${kept[@]}"',
+  '[ -n "$owner" ] || exit 0',
+  "skip=0",
+  'for each in "${kept[@]}"; do',
+  '  if [ "$skip" = 1 ]; then skip=0; continue; fi',
+  '  case "$each" in -m) skip=1 ;; -*) ;; *) printf "%s\\n" "$each" >> "$APP_AGENT_OWNED" ;; esac',
+  "done",
+].join("\n");
+
 function under(root: string, path: string): string {
   return join(root, path);
 }
 
-function localSandbox(root: string) {
-  const ends: Promise<void>[] = [];
+function placedArgs(root: string, args: readonly string[]): string[] {
+  return args.map((arg) => (arg.startsWith("/") ? under(root, arg) : arg));
+}
 
-  const flushFiles = async () => {
-    for (const { file } of sandbox.state.files) {
-      await mkdir(dirname(under(root, file.path)), { recursive: true });
-      await writeFile(under(root, file.path), file.contents);
-    }
-  };
+async function agentOwned(root: string): Promise<ReadonlySet<string>> {
+  const listed = await readFile(join(root, AGENT_OWNED), "utf8").catch(() => "");
 
-  const sandbox = memorySandbox({
-    run: async (command) => {
-      await flushFiles();
+  return new Set(listed.split("\n").filter((line) => line !== ""));
+}
 
-      if (command.ask.command === "sudo") {
-        await run("true", command.ask.args, {
-          env: { ...process.env, ...command.ask.env },
-        });
-        const target = command.ask.args.at(-1);
+async function nearestFolder(path: string): Promise<string> {
+  const folder = dirname(path);
 
-        if (target !== undefined) {
-          await mkdir(dirname(under(root, target)), { recursive: true });
+  return (await stat(folder).catch(() => undefined)) === undefined || folder === path
+    ? nearestFolder(folder)
+    : folder;
+}
+
+function ownerSplitFiles(root: string): SandboxFileBytes {
+  return {
+    write: async (_instance, files) => {
+      for (const file of files) {
+        const path = under(root, file.path);
+
+        if ((await agentOwned(root)).has(await nearestFolder(path))) {
+          throw Object.assign(new Error(`permission denied writing ${file.path}`), {
+            status: 403,
+          });
         }
 
-        return { exitCode: 0, stdout: "", stderr: "" };
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, file.contents);
+        await chmod(path, file.mode);
       }
+    },
+    read: async () => undefined,
+  };
+}
 
-      const [script, name, ...rest] = command.ask.args.slice(1);
+function localSandbox(root: string) {
+  const ends: Promise<void>[] = [];
+  const bin = join(root, "bin");
 
-      const ran = await run(
-        "bash",
-        ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
-        {
+  const sandbox = memorySandbox(
+    {
+      run: async (command) => {
+        if (command.ask.command === "sudo") {
+          await mkdir(bin, { recursive: true });
+          await writeFile(join(bin, "install"), OWNER_DROPPED, { mode: 0o755 });
+          await writeFile(join(bin, "chown"), "#!/bin/sh\n", { mode: 0o755 });
+          const [shell, flag, script, name, ...rest] = command.ask.args.slice(1);
+
+          const ran = await run(
+            shell ?? "",
+            [flag ?? "", script ?? "", name ?? "", ...placedArgs(root, rest)],
+            {
+              env: {
+                ...process.env,
+                ...command.ask.env,
+                PATH: `${bin}:${process.env.PATH ?? ""}`,
+                APP_AGENT_OWNED: join(root, AGENT_OWNED),
+              },
+            },
+          );
+
+          return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+        }
+
+        const [script, name, ...rest] = command.ask.args.slice(1);
+
+        const ran = await run("bash", ["-c", script ?? "", name ?? "", ...placedArgs(root, rest)], {
           cwd: under(root, command.ask.cwd ?? "/"),
           env: { ...process.env, ...command.ask.env },
-        },
-      );
+        });
 
-      return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
-    },
-    start: (command) => {
-      ends.push(
-        (async () => {
-          await flushFiles();
+        return { exitCode: 0, stdout: ran.stdout, stderr: ran.stderr };
+      },
+      start: (command) => {
+        const [script, name, ...rest] = command.ask.args.slice(1);
 
-          const [script, name, ...rest] = command.ask.args.slice(1);
-
-          await new Promise<void>((resolve, reject) => {
-            spawn(
-              "bash",
-              ["-c", script ?? "", name ?? "", ...rest.map((arg) => under(root, arg))],
-              {
-                cwd: under(root, command.ask.cwd ?? "/"),
-                env: { ...process.env, ...command.ask.env },
-                stdio: "ignore",
-              },
-            )
+        ends.push(
+          new Promise<void>((resolve, reject) => {
+            spawn("bash", ["-c", script ?? "", name ?? "", ...placedArgs(root, rest)], {
+              cwd: under(root, command.ask.cwd ?? "/"),
+              env: { ...process.env, ...command.ask.env },
+              stdio: "ignore",
+            })
               .on("error", reject)
               .on("exit", () => resolve());
-          });
-        })(),
-      );
+          }),
+        );
+      },
     },
-  });
+    { files: ownerSplitFiles(root) },
+  );
 
   const target = sandbox.stand({ name: SANDBOX });
 
@@ -231,6 +284,57 @@ it.effect(
 );
 
 it.effect(
+  "once the run folders belong to the agent user, renewing a round's credentials and starting the next round still place their files",
+  (t) =>
+    Effect.gen(function* () {
+      const root = yield* Effect.promise(() => temporaryDirectory(t, "copies-"));
+      const url = yield* bareRepository(root, "relay");
+      const copies: readonly RepositoryCopy[] = [{ folder: "acme/relay", url, branch: "main" }];
+
+      const credentials: readonly RepositoryCredential[] = [
+        {
+          token: Redacted.make("fixture-token"),
+          fullName: "acme/relay",
+          access: { kind: GITHUB_ACCESS.APP },
+        },
+      ];
+
+      yield* Effect.promise(() => mkdir(join(root, "seed"), { recursive: true }));
+      const sandbox = localSandbox(root);
+      const seed = "/seed";
+
+      yield* copiesStarted(
+        sandbox.api,
+        sandbox.target,
+        "run-1",
+        copies,
+        credentials,
+        COPY_HELD.REFRESH,
+        seed,
+      );
+      yield* sandbox.ended;
+      yield* copyCredentialsWritten(sandbox.api, sandbox.target, "run-1", credentials);
+      yield* copiesStarted(
+        sandbox.api,
+        sandbox.target,
+        "run-2",
+        copies,
+        credentials,
+        COPY_HELD.REFRESH,
+        seed,
+      );
+      yield* sandbox.ended;
+      const progress = yield* copyProgress(sandbox.api, sandbox.target, "run-2");
+
+      const placed = join(root, "tmp", "vespin-copies", "run-2", "credentials.gitconfig");
+
+      expect(progress.outcomes.map(({ outcome }) => outcome)).toEqual([COPY_OUTCOME.LANDED]);
+      expect((yield* Effect.promise(() => stat(placed))).mode & 0o777).toBe(0o600);
+      expect(yield* Effect.promise(() => readFile(placed, "utf8"))).toContain("acme/relay");
+    }),
+);
+
+it.effect(
   "starting a copy and renewing credentials for hundreds of repositories keeps command env within OS exec limits",
   () =>
     Effect.gen(function* () {
@@ -279,11 +383,11 @@ it.effect(
       yield* copyCredentialsWritten(sandbox.service, running, "run-large", credentials);
 
       const manifest = sandbox.state.files.find(
-        ({ file }) => file.path === "/tmp/vespin-copies/run-large/manifest",
+        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/manifest",
       );
 
       const stagedCredentials = sandbox.state.files.find(
-        ({ file }) => file.path === "/tmp/vespin-copies/run-large/credentials.gitconfig.new",
+        ({ file }) => file.path === "/tmp/vespin-copies-staged/run-large/credentials.gitconfig",
       );
 
       expect(manifest).toBeDefined();

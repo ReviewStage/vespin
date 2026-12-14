@@ -128,6 +128,38 @@ it.effect.each([
 
 it.effect.each([
   {
+    said: "a 403 writing a file is the sandbox's own folder refusing, never the deployment's credential",
+    status: 403,
+    answered: "SandboxUnavailable",
+  },
+  {
+    said: "a 401 writing a file is still the provider refusing the deployment's credential",
+    status: 401,
+    answered: "SandboxCredentialRefused",
+  },
+])("$said", ({ status, answered }) =>
+  Effect.gen(function* () {
+    const memory = memorySandbox({
+      refuse: (call) =>
+        call === MEMORY_CALL.WRITE
+          ? { status, message: "permission denied writing /tmp/fixture/manifest" }
+          : undefined,
+    });
+
+    const box = memory.stand({ name: NAME });
+
+    const failure = yield* Effect.flip(
+      memory.service.writeFiles(box.name, [
+        { path: "/tmp/fixture/manifest", contents: new Uint8Array(), mode: 0o644 },
+      ]),
+    );
+
+    expect(failure._tag).toBe(answered);
+  }),
+);
+
+it.effect.each([
+  {
     said: "deleting a snapshot",
     call: (service: SandboxService) => service.deleteSnapshot("snap_fixture"),
   },

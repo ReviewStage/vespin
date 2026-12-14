@@ -166,3 +166,13 @@ export function sandboxRefusal(cause: unknown): ProviderRefusal {
     ? refused(REFUSAL.UNAVAILABLE, retryable)
     : statusRefusal(status, [words, ...codes].join(" "), retryable);
 }
+
+export function fileRefusal(cause: unknown): ProviderRefusal {
+  const refusal = sandboxRefusal(cause);
+
+  if (refusal.code !== REFUSAL.CREDENTIAL) return refusal;
+
+  return statusOf(cause, errorWords(cause)) === ANSWERED.FORBIDDEN
+    ? refused(REFUSAL.UNAVAILABLE)
+    : refusal;
+}

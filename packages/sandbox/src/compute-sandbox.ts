@@ -31,7 +31,7 @@ import {
   type NativeCommands,
   type NativeProcess,
 } from "./native-commands.js";
-import { type ProviderRefusal, REFUSAL, refused, sandboxRefusal } from "./refusal.js";
+import { fileRefusal, type ProviderRefusal, REFUSAL, refused, sandboxRefusal } from "./refusal.js";
 import {
   BeforeSandboxDelete,
   SANDBOX_LEASE_TTL,
@@ -457,6 +457,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
   const called = <A>(
     call: SandboxCall,
     run: (signal: AbortSignal) => Promise<A>,
+    refusalOf: (cause: unknown) => ProviderRefusal = sandboxRefusal,
   ): Effect.Effect<A, Refused> =>
     Effect.tryPromise({
       try: run,
@@ -467,7 +468,7 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
             ? gone(call, cause.detail)
             : isSizeUnsupported(cause)
               ? unsupported(call, SANDBOX_CAPABILITY.SIZES)
-              : new Refused({ call, refusal: sandboxRefusal(cause), detail: causeDetail(cause) }),
+              : new Refused({ call, refusal: refusalOf(cause), detail: causeDetail(cause) }),
     }).pipe(Effect.withSpan(SANDBOX_CALL_SPAN[call]));
 
   const instanceOf = (call: SandboxCall, name: string) =>
@@ -816,7 +817,11 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
     });
 
   const uploadedTo = (instance: ProviderInstance, files: readonly SandboxFile[]) =>
-    called(SANDBOX_CALL.FS_WRITE, (signal) => config.files.write(instance, files, signal)).pipe(
+    called(
+      SANDBOX_CALL.FS_WRITE,
+      (signal) => config.files.write(instance, files, signal),
+      fileRefusal,
+    ).pipe(
       Effect.timeoutOrElse({
         duration: FILE_BYTES_BOUND,
         orElse: () =>
@@ -836,8 +841,10 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
 
   const readOf = (target: SandboxTarget, path: string, maxBytes: number) =>
     Effect.flatMap(reached(SANDBOX_CALL.FS_READ, target), (instance) =>
-      called(SANDBOX_CALL.FS_READ, (signal) =>
-        config.files.read(instance, path, maxBytes, signal),
+      called(
+        SANDBOX_CALL.FS_READ,
+        (signal) => config.files.read(instance, path, maxBytes, signal),
+        fileRefusal,
       ).pipe(
         Effect.timeoutOrElse({
           duration: FILE_BYTES_BOUND,

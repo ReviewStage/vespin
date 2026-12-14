@@ -79,7 +79,9 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
           LOCAL_AGENT_ENVIRONMENT,
         );
 
-        const credentials = "/tmp/vespin-copies/run-1/credentials.gitconfig";
+        const runFolder = "/tmp/vespin-copies/run-1";
+        const credentials = `${runFolder}/credentials.gitconfig`;
+        const stagedPath = "/tmp/vespin-copies-staged/run-1/credentials.gitconfig";
 
         const held = Effect.flatMap(Clock.currentTimeMillis, (now) =>
           agentSandboxHeld(SANDBOX_NAME, new Date(now)),
@@ -106,11 +108,11 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
 
         const credentialWrites = () =>
           sandbox.state.commands.filter(
-            (each) => each.ask.command === "sudo" && each.ask.args.at(-1) === credentials,
+            (each) => each.ask.command === "sudo" && each.ask.args.includes(runFolder),
           );
 
         const stagedCredentials = () =>
-          sandbox.state.files.filter(({ file }) => file.path === `${credentials}.new`);
+          sandbox.state.files.filter(({ file }) => file.path === stagedPath);
 
         const [written] = credentialWrites();
         const [staged] = stagedCredentials();
@@ -136,7 +138,10 @@ it.layer(getTestDB())("an agent's background repository copy", (it) => {
         assert.equal(polled.done, true);
         assert.equal(stagedCredentials().length, 1);
         assert.equal(credentialWrites().length, 2);
-        assert.match(credentialWrites().at(-1)?.ask.args.join(" ") ?? "", /rm -f -- "\$path"/u);
+        assert.match(
+          credentialWrites().at(-1)?.ask.args.join(" ") ?? "",
+          /rm -f -- "\$run\/credentials\.gitconfig"/u,
+        );
         assert.equal(yield* held, false);
       }),
   );
