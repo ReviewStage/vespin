@@ -3,6 +3,7 @@ import { Predicate } from "effect";
 import {
   type CSSProperties,
   createContext,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEventHandler,
@@ -31,7 +32,12 @@ import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
 import { InlineRefStillScope } from "../inline-ref/inline-ref-fit.js";
 import { withContextMenu } from "../menu/context-menu.js";
 import { useLinkAddress } from "../menu/link-address.js";
-import { rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
+import {
+  ROVING_STOP,
+  type RovingStop,
+  rovingItem,
+  useRovingKeys,
+} from "../roving-keys/roving-keys.js";
 import { type ListRowMenu, useRowMenu } from "../row-menu/row-menu.js";
 import {
   holdRun,
@@ -79,6 +85,13 @@ export const LIST_ROW_META = {
 } as const;
 
 export type ListRowMeta = (typeof LIST_ROW_META)[keyof typeof LIST_ROW_META];
+
+export const LIST_ROW_LEADING_AT = {
+  HEAD: "head",
+  SIDE: "side",
+} as const;
+
+export type ListRowLeadingAt = (typeof LIST_ROW_LEADING_AT)[keyof typeof LIST_ROW_LEADING_AT];
 
 export const LIST_ROW_TITLE_LINES = {
   ONE: "one",
@@ -258,6 +271,21 @@ export interface ListRun {
   readonly row: (index: number, place: VirtualRowPlace) => ReactNode;
 }
 
+const PLACE_KEY_SELECTOR = "[data-place-key]";
+
+function stepPlaceKey(event: FocusEvent<HTMLElement>): string | undefined {
+  const { target, relatedTarget, currentTarget } = event;
+
+  if (!(relatedTarget instanceof Element) || !currentTarget.contains(relatedTarget))
+    return undefined;
+  const row = target instanceof Element ? target.closest<HTMLElement>(PLACE_KEY_SELECTOR) : null;
+
+  if (row === null || !currentTarget.contains(row)) return undefined;
+  const from = relatedTarget.closest<HTMLElement>(PLACE_KEY_SELECTOR);
+
+  return from === row ? undefined : row.dataset["placeKey"];
+}
+
 export function List({
   id,
   label,
@@ -268,6 +296,8 @@ export function List({
   joinsWalk = false,
   selection,
   onPointerDown,
+  onStepTo,
+  rovingStop = ROVING_STOP.HELD,
   run,
   children,
 }: {
@@ -280,6 +310,8 @@ export function List({
   joinsWalk?: boolean;
   selection?: ListSelection | undefined;
   onPointerDown?: PointerEventHandler<HTMLElement> | undefined;
+  onStepTo?: ((placeKey: string) => void) | undefined;
+  rovingStop?: RovingStop;
   run?: ListRun | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
@@ -293,6 +325,7 @@ export function List({
   );
 
   const roving = useRovingKeys<HTMLElement>({
+    stop: rovingStop,
     reach: keys === undefined ? undefined : reachInRun(handle),
   });
 
@@ -301,6 +334,15 @@ export function List({
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!chooser.onKeyDown(event) && !joinsWalk) roving.onKeyDown(event);
+  };
+
+  const onFocus = (event: FocusEvent<HTMLElement>) => {
+    if (!joinsWalk) roving.onFocus(event);
+
+    if (onStepTo === undefined) return;
+    const key = stepPlaceKey(event);
+
+    if (key !== undefined) onStepTo(key);
   };
 
   const contexts = (rows: ReactNode) => (
@@ -331,6 +373,7 @@ export function List({
             ...(!joinsWalk && roving),
             id,
             onKeyDown,
+            onFocus,
             ...selectionRoot(),
             "data-variant": variant,
             "data-density": density,
@@ -349,6 +392,7 @@ export function List({
     <ul
       {...(joinsWalk ? {} : roving)}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
       id={id}
       className={LIST_CLASS}
       {...selectionRoot()}
@@ -467,6 +511,7 @@ export function ListRow({
   attachmentsOpen = false,
   meta,
   metaAt = LIST_ROW_META.MIDDLE,
+  leadingAt = LIST_ROW_LEADING_AT.HEAD,
   metaPresses = false,
   titleLines = LIST_ROW_TITLE_LINES.ONE,
   actions,
@@ -520,6 +565,7 @@ export function ListRow({
   attachmentsOpen?: boolean | undefined;
   meta?: ReactNode;
   metaAt?: ListRowMeta;
+  leadingAt?: ListRowLeadingAt | undefined;
   metaPresses?: boolean | undefined;
   titleLines?: ListRowTitleLines;
   actions?: ReactNode;
@@ -934,6 +980,7 @@ export function ListRow({
         className={ROW_CLASS}
         data-meta={metaPlace === LIST_ROW_META.MIDDLE ? undefined : metaPlace}
         data-lead={above ? LIST_ROW_LEAD.ABOVE : undefined}
+        data-leading-at={leadingAt === LIST_ROW_LEADING_AT.SIDE ? leadingAt : undefined}
         data-actions={actsOnHover ? LIST_ROW_ACTIONS.HOVER : undefined}
         data-current={current === undefined ? undefined : "true"}
         data-current-look={currentLook}

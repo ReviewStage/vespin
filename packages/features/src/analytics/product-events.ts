@@ -405,6 +405,7 @@ export const PRODUCT_EXPERIMENT = {
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
   INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
+  INBOX_MAIL_VIEW: "inbox-mail-view",
   FOLLOWING: "following",
   COMPUTER_USE: "computer-use",
   VOICE: "voice",

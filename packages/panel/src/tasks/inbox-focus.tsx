@@ -1,11 +1,9 @@
 import {
-  DECK_DONE,
   DECK_START,
   type DeckCard,
   type DeckPlace,
   type DeckTrail,
   deckCards,
-  deckDone,
   deckHandled,
   deckPassAgain,
   deckSkipped,
@@ -41,7 +39,6 @@ import {
   inboxWaitsOn,
 } from "@repo/features/inbox-wire";
 import { HAND_OFF_WORDS } from "@repo/features/inbox-write-words";
-import { READ_MARK } from "@repo/features/read-mark";
 import { agoText } from "@repo/features/time-format";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
@@ -65,6 +62,7 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { useInboxResolver } from "./inbox-close.js";
+import { finishDeckCard } from "./inbox-deck-done.js";
 import {
   type CardDoors,
   type FeedCardRanked,
@@ -365,29 +363,7 @@ function FocusDeck({
     setPlace(DECK_START);
   };
 
-  const done = (card: FocusCard) => {
-    const act = deckDone(card);
-
-    if (act.kind === DECK_DONE.RESOLVE) {
-      resolve(act.items);
-
-      return;
-    }
-
-    setDeck((held) => deckHandled(held, card));
-
-    if (act.items.length > 0) {
-      marks.onMarkEach(act.items, () => setDeck((held) => deckUnhandled(held, card)));
-    }
-
-    if (act.thread !== undefined) {
-      acts.markAgent({
-        agentId: act.thread.agentId,
-        readMark: READ_MARK.READ,
-        thread: act.thread.rootId,
-      });
-    }
-  };
+  const done = (card: FocusCard) => finishDeckCard(card, { resolve, marks, acts, onDeck: setDeck });
 
   const letChief = (card: FocusCard, item: FocusRow) => {
     setDeck((held) => deckHandled(held, card));

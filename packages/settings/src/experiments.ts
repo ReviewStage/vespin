@@ -11,6 +11,7 @@ export const EXPERIMENT = {
   INBOX_PRIORITY_VIEW: "inbox-priority-view",
   INBOX_FOCUS_VIEW: "inbox-focus-view",
   SANDBOX_INSTABOX: "sandbox-instabox",
+  INBOX_MAIL_VIEW: "inbox-mail-view",
 } as const;
 
 export type Experiment = (typeof EXPERIMENT)[keyof typeof EXPERIMENT] | SyncSwitch;
@@ -144,6 +145,15 @@ export const EXPERIMENTS = [
     detail: "Open the Inbox on Focus, one card at a time.",
     owner: "Dean",
     since: "2026-12-11",
+  },
+  {
+    key: EXPERIMENT.INBOX_MAIL_VIEW,
+    scope: EXPERIMENT_SCOPE.ACCOUNT,
+    listed: false,
+    name: "Inbox Mail view",
+    detail: "Open the Inbox on Mail: a list of threads beside the one you picked.",
+    owner: "Charles",
+    since: "2026-12-13",
   },
   {
     key: EXPERIMENT.REWIND_FILES,

@@ -14,6 +14,7 @@ import {
   type ChoiceItem,
   FILL_ELEMENT,
   Fill,
+  MailIcon,
   SideSplit,
   TOOLBAR_CORNERS,
   Toolbar,
@@ -47,6 +48,7 @@ import {
   type ViewedThread,
 } from "../tasks/inbox-feed.js";
 import { InboxFocus } from "../tasks/inbox-focus.js";
+import { InboxMail } from "../tasks/inbox-mail.js";
 import { InboxPriority } from "../tasks/inbox-priority.js";
 import { sameEntries, sameFields, sameSet, useKept } from "../tasks/kept-draws.js";
 import { LaterList, laterOpener, useLaterOverdue } from "../tasks/later-list.js";
@@ -102,6 +104,7 @@ const INBOX_VIEW_WORDS = {
   [INBOX_HEAD_VIEW.FEED]: "Inbox",
   [INBOX_HEAD_VIEW.PRIORITY]: "Priority",
   [INBOX_HEAD_VIEW.FOCUS]: "Focus",
+  [INBOX_HEAD_VIEW.MAIL]: "Mail",
   [INBOX_HEAD_VIEW.LATER]: LATER_LIST_WORDS.TITLE,
 } as const satisfies Record<InboxHeadView, string> & { readonly LABEL: string };
 
@@ -109,6 +112,7 @@ const INBOX_VIEW_GLYPH = {
   [INBOX_HEAD_VIEW.FEED]: <GLYPH.INBOX />,
   [INBOX_HEAD_VIEW.PRIORITY]: <GLYPH.GOAL />,
   [INBOX_HEAD_VIEW.FOCUS]: <GLYPH.CARD_STACK />,
+  [INBOX_HEAD_VIEW.MAIL]: <MailIcon />,
 } as const satisfies Record<InboxView, React.ReactNode>;
 
 function inboxViews(
@@ -588,6 +592,35 @@ const DrawnInbox = memo(function DrawnInbox({
                               head={head}
                               order={focusOrder}
                               onOrder={setFocusOrder}
+                              onViewThread={viewThread}
+                              onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
+                            />
+                          </ThreadDoorsProvider>
+                        </Fill>
+                      ) : null}
+                      {view === INBOX_HEAD_VIEW.MAIL ? (
+                        <Fill
+                          as={FILL_ELEMENT.SECTION}
+                          aria-label={INBOX_VIEW_WORDS[INBOX_HEAD_VIEW.MAIL]}
+                        >
+                          <ThreadDoorsProvider value={threadDoors}>
+                            <InboxMail
+                              groups={shownGroups}
+                              whole={shownWhole}
+                              tasks={tasks}
+                              agents={named}
+                              marks={marks}
+                              reading={reading}
+                              failed={failed}
+                              onRetry={onRetry}
+                              shown={
+                                tasks.shown &&
+                                !sidePanel.fullScreen &&
+                                !split.alone &&
+                                !sideFocused &&
+                                !split.sideHeld
+                              }
+                              head={head}
                               onViewThread={viewThread}
                               onLeave={() => setView(INBOX_HEAD_VIEW.FEED)}
                             />

@@ -18,6 +18,7 @@ import {
   LIST_ROW_CURRENT_LOOK,
   LIST_ROW_INK,
   LIST_ROW_LEAD,
+  LIST_ROW_LEADING_AT,
   LIST_ROW_META,
   LIST_ROW_TITLE_LINES,
   LIST_VARIANT,
@@ -430,6 +431,38 @@ function ListRows(): React.JSX.Element {
                 thing: "Inbox item",
                 groups: [[{ label: "Mark as unread", onSelect: ignore }]],
               }}
+            />
+          </List>
+        </div>
+      </CatalogSection>
+      <CatalogSection
+        id="list-row-leading-side"
+        title="A mark standing beside every line of the row, as a mail list draws its senders"
+      >
+        <div className="catalog-column">
+          <List label="Threads">
+            <ListRow
+              leading={<UserIcon />}
+              leadingAt={LIST_ROW_LEADING_AT.SIDE}
+              title="Release manager"
+              description="Ship invites without the audit log line?"
+              foot="Ship without it / Hold for the audit log"
+              meta="20m"
+              metaAt={LIST_ROW_META.TITLE}
+              ink={LIST_ROW_INK.SIDEBAR}
+              unread
+              onPress={() => undefined}
+            />
+            <ListRow
+              leading={<UserIcon />}
+              leadingAt={LIST_ROW_LEADING_AT.SIDE}
+              title="Docs manager"
+              description="Publish the setup guide?"
+              foot="Publish now / Wait for review"
+              meta="1h"
+              metaAt={LIST_ROW_META.TITLE}
+              ink={LIST_ROW_INK.SIDEBAR}
+              onPress={() => undefined}
             />
           </List>
         </div>

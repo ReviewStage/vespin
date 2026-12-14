@@ -370,14 +370,17 @@ const FEED_SKELETON_CARDS = [
 const SKELETON_NAME = "112px";
 const SKELETON_TIME = "40px";
 
-interface FeedActs {
+export interface FeedActs {
   readonly marks: InboxReadMarks;
-  readonly markAgent: (input: {
-    readonly agentId: string;
-    readonly readMark: ReadMark;
-    readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
-    readonly thread?: string;
-  }) => void;
+  readonly markAgent: (
+    input: {
+      readonly agentId: string;
+      readonly readMark: ReadMark;
+      readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
+      readonly thread?: string;
+    },
+    onRefused?: () => void,
+  ) => void;
   readonly doneThread: (press: ThreadDonePress) => void;
 }
 
@@ -455,7 +458,7 @@ function threadWriteRefused(words: string) {
 }
 
 export function useFeedActs(marks: InboxReadMarks): FeedActs {
-  const { mutate: markAgent } = useMutation({
+  const { mutateAsync: markAgent } = useMutation({
     ...actMutation(ACT_KIND.AGENTS_MARK_READ),
     onSuccess: threadWriteRefused(FEED_WORDS.MARK_REFUSED),
   });
@@ -465,7 +468,13 @@ export function useFeedActs(marks: InboxReadMarks): FeedActs {
   return useMemo(
     () => ({
       marks,
-      markAgent: (input) => markAgent(input),
+      markAgent: (input, onRefused) =>
+        void markAgent(input).then(
+          (answer) => {
+            if ("failure" in answer) onRefused?.();
+          },
+          () => onRefused?.(),
+        ),
       doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
     [marks, markAgent, done],

@@ -1,0 +1,475 @@
+import type { AgentSummary } from "@repo/features/agent-wire";
+import {
+  DECK_START,
+  type DeckCard,
+  deckCards,
+  deckView,
+  EMPTY_INBOX_DECK,
+  type InboxDeck,
+} from "@repo/features/inbox-deck-model";
+import type { InboxRow } from "@repo/features/inbox-digest";
+import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
+import {
+  holderName,
+  type InboxAnyHolder,
+  type InboxGroup,
+  inboxPreview,
+} from "@repo/features/inbox-list-model";
+import type { InboxItem } from "@repo/features/inbox-wire";
+import { plainWords } from "@repo/features/plain-words";
+import { APP_COMMAND } from "@repo/settings/shortcuts";
+import {
+  BACK_BUTTON_LOOK,
+  BackButton,
+  BUTTON_SIZE,
+  BUTTON_VARIANT,
+  Button,
+  EMPTY_STATE_ACTION_LOOK,
+  EmptyState,
+  LIST_INSET,
+  LIST_ROW_CURRENT,
+  LIST_ROW_CURRENT_LOOK,
+  LIST_ROW_INK,
+  LIST_ROW_LEADING_AT,
+  LIST_ROW_META,
+  List,
+  ListRow,
+  QuietWords,
+  ROVING_STOP,
+  ScrollArea,
+  SIDE_SPLIT_AT,
+  SideSplit,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  Time,
+  UnreadMark,
+  useMinute,
+  useSideSplit,
+} from "@repo/ui";
+import { GLYPH } from "@repo/ui/icons";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
+import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useAppCommand } from "../app-commands.js";
+import { revealWithin } from "../scroll-within.js";
+import { AgentFace } from "./feed-message.js";
+import { useInboxResolver } from "./inbox-close.js";
+import { finishDeckCard } from "./inbox-deck-done.js";
+import { type CardDoors, InboxFocusCard, useFeedActs, type ViewedThread } from "./inbox-feed.js";
+import { useInboxStanding } from "./inbox-item-parts.js";
+import {
+  MAIL_START,
+  MAIL_STEP,
+  type MailPick,
+  type MailStep,
+  mailPickAfter,
+  mailPicked,
+  mailPickOf,
+  mailStep,
+} from "./inbox-mail-model.js";
+import { useFeedTitle } from "./stored-title.js";
+import type { AgentsControl } from "./use-agents.js";
+import { useFeedThreads } from "./use-feed-threads.js";
+import type { InboxReadMarks } from "./use-inbox-read-marks.js";
+import { useAgentFace } from "./use-known-names.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
+import type { TasksControl } from "./use-tasks-tab.js";
+
+const MAIL_WORDS = {
+  LIST: "Inbox threads",
+  RESIZE: "Resize the thread list",
+  BACK: "Threads",
+  BACK_PLACE: "the thread list",
+  DONE: "Done",
+  OF: "of",
+  ZERO_TITLE: "Inbox zero",
+  ZERO_BODY: "Nothing needs you. New asks land here as agents send them.",
+  ZERO_BACK: "Back to the feed",
+  FAILED_TITLE: "Couldn't load your Inbox",
+  RETRY: "Try again",
+} as const;
+
+const LIST_BOUNDS = { MIN: 240, MAX: 520, DEFAULT: 340 } as const;
+
+const DETAIL_MIN = 360;
+
+const NO_FAILED_AGENTS: readonly never[] = [];
+
+const ROW_SELECTOR = "[data-place-key]";
+
+type MailCard = DeckCard<InboxAnyHolder, InboxRow>;
+
+function recentFirst(cards: readonly MailCard[]): readonly MailCard[] {
+  return cards.toSorted((one, other) => other.activityAt - one.activityAt);
+}
+
+function listHolds(frame: HTMLElement | null): boolean {
+  if (frame === null || frame.closest("[hidden]") !== null) return false;
+  const focused = document.activeElement;
+
+  return focused === null || focused === document.body || frame.contains(focused);
+}
+
+function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
+  if (list === null) return undefined;
+
+  return (
+    Array.from(list.querySelectorAll<HTMLElement>(ROW_SELECTOR)).find(
+      (row) => row.dataset["placeKey"] === key,
+    ) ?? undefined
+  );
+}
+
+function senderName(card: MailCard, agents: readonly AgentSummary[] | undefined): string {
+  if (card.kind === FEED_ENTRY.MANAGER_THREAD) {
+    return card.thread.managerTitle ?? card.thread.root.authorName;
+  }
+
+  return agents?.find((each) => each.id === card.item.agentId)?.title ?? holderName(card.holder);
+}
+
+function SenderFace({ card, name }: { card: MailCard; name: string }): React.JSX.Element {
+  const agentId = card.kind === FEED_ENTRY.MANAGER_THREAD ? card.thread.agentId : card.item.agentId;
+  const known = useAgentFace(agentId);
+  const face = card.kind === FEED_ENTRY.MANAGER_THREAD ? (card.thread.managerFace ?? known) : known;
+
+  return <AgentFace face={face} subject={undefined} name={name} />;
+}
+
+function TaskPreview({
+  holder,
+  item,
+  readerId,
+}: {
+  holder: InboxAnyHolder;
+  item: InboxRow;
+  readerId: string | undefined;
+}): string {
+  const { nameOf } = useInboxStanding({ holder, item }, readerId);
+  const links = usePlainLinkNames();
+
+  return inboxPreview(item, nameOf, undefined, links);
+}
+
+function Preview({
+  card,
+  readerId,
+}: {
+  card: MailCard;
+  readerId: string | undefined;
+}): React.JSX.Element {
+  const words =
+    card.kind === FEED_ENTRY.TASK_THREAD ? (
+      <TaskPreview holder={card.holder} item={card.item} readerId={readerId} />
+    ) : (
+      plainWords((card.thread.replies.at(-1) ?? card.thread.root).text)
+    );
+
+  return (
+    <span className="line-clamp-2 whitespace-normal">
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {words}
+      </Text>
+    </span>
+  );
+}
+
+function ThreadRow({
+  card,
+  current,
+  agents,
+  readerId,
+  onPick,
+}: {
+  card: MailCard;
+  current: boolean;
+  agents: readonly AgentSummary[] | undefined;
+  readerId: string | undefined;
+  onPick: (key: string) => void;
+}): React.JSX.Element {
+  const name = senderName(card, agents);
+  const title = useFeedTitle(card);
+
+  return (
+    <ListRow
+      ink={LIST_ROW_INK.SIDEBAR}
+      currentLook={LIST_ROW_CURRENT_LOOK.TINT}
+      leading={
+        <span className="inline-flex items-center gap-tight-gap">
+          <UnreadMark unread={card.unread} />
+          <span className="inline-flex size-manager-face-message items-center justify-center">
+            <SenderFace card={card} name={name} />
+          </span>
+        </span>
+      }
+      title={
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.SECTION} truncate>
+          {name}
+        </Text>
+      }
+      description={
+        title === undefined ? undefined : (
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
+            {title.drawn}
+          </Text>
+        )
+      }
+      foot={<Preview card={card} readerId={readerId} />}
+      meta={<Time at={card.activityAt} />}
+      metaAt={LIST_ROW_META.TITLE}
+      leadingAt={LIST_ROW_LEADING_AT.SIDE}
+      current={current ? LIST_ROW_CURRENT.PAGE : undefined}
+      unread={card.unread}
+      placeKey={card.key}
+      onPress={() => onPick(card.key)}
+    />
+  );
+}
+
+interface MailProps {
+  readonly groups: readonly InboxGroup<InboxAnyHolder>[];
+  readonly whole: ReadonlyMap<string, InboxItem>;
+  readonly tasks: TasksControl;
+  readonly agents: AgentsControl;
+  readonly marks: InboxReadMarks;
+  readonly reading: boolean;
+  readonly failed: boolean;
+  readonly onRetry: () => void;
+  readonly shown: boolean;
+  readonly head: ReactNode;
+  readonly onViewThread: (viewed: ViewedThread) => void;
+  readonly onLeave: () => void;
+}
+
+export function InboxMail(props: MailProps): React.JSX.Element {
+  return (
+    <Fragment key={props.tasks.workspace?.id}>
+      <MailPanes {...props} />
+    </Fragment>
+  );
+}
+
+function MailPanes({
+  groups,
+  whole,
+  tasks,
+  agents,
+  marks,
+  reading,
+  failed,
+  onRetry,
+  shown,
+  head,
+  onViewThread,
+  onLeave,
+}: MailProps): React.JSX.Element {
+  const frame = useRef<HTMLDivElement | null>(null);
+  const list = useRef<HTMLDivElement | null>(null);
+  const readerId = tasks.me;
+  const now = useMinute();
+  const { threads, pending } = useFeedThreads(readerId, tasks.workspace?.id);
+  const acts = useFeedActs(marks);
+  const resolve = useInboxResolver();
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  const [opened, setOpened] = useState(false);
+
+  const split = useSideSplit({
+    at: SIDE_SPLIT_AT.START,
+    open: true,
+    width,
+    bounds: LIST_BOUNDS,
+    mainMin: DETAIL_MIN,
+    label: MAIL_WORDS.RESIZE,
+    onResize: setWidth,
+  });
+
+  const doors: CardDoors = useMemo(
+    () => ({ tasks, agents, acts, resolve, onViewThread }),
+    [tasks, agents, acts, resolve, onViewThread],
+  );
+
+  const cards = useMemo(
+    () => deckCards(inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now })),
+    [groups, threads, readerId, now],
+  );
+
+  const [deck, setDeck] = useState<InboxDeck>(EMPTY_INBOX_DECK);
+  const view = deckView(deck, cards, DECK_START, now);
+
+  if (view.deck !== deck) setDeck(view.deck);
+
+  const remaining = recentFirst(view.remaining);
+  const [pick, setPick] = useState<MailPick>(MAIL_START);
+  const picked = mailPicked(remaining, pick);
+
+  if (picked.pick !== pick) setPick(picked.pick);
+
+  const { current, at } = picked;
+  const currentKey = current?.key;
+  const listShown = !(split.alone && opened);
+
+  useLayoutEffect(() => {
+    if (currentKey === undefined || !listShown) return;
+    const scroller = list.current;
+    const row = rowOf(scroller, currentKey);
+
+    if (scroller === null || row === undefined) return;
+    revealWithin(scroller, row);
+    const focused = document.activeElement;
+    const lost = focused === null || focused === document.body;
+
+    const astray =
+      focused instanceof HTMLElement && scroller.contains(focused) && !row.contains(focused);
+
+    if (lost || astray) row.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, [currentKey, listShown]);
+
+  const holds = () => listHolds(frame.current);
+
+  const stepBy = (by: MailStep) => {
+    const next = mailStep(remaining, pick, by);
+
+    if (next !== undefined) setPick(next);
+  };
+
+  const pickKey = (key: string) => {
+    const next = mailPickOf(remaining, key);
+
+    if (next !== undefined) setPick(next);
+  };
+
+  const openKey = (key: string) => {
+    pickKey(key);
+    setOpened(true);
+  };
+
+  const finish =
+    current === undefined
+      ? undefined
+      : () => {
+          setPick(mailPickAfter(remaining, current.key));
+          finishDeckCard(current, { resolve, marks, acts, onDeck: setDeck });
+        };
+
+  const keyed = (run: (() => void) | undefined) =>
+    shown && run !== undefined ? () => (holds() ? run() : undefined) : undefined;
+
+  const canStep = (by: MailStep) => mailStep(remaining, pick, by) !== undefined;
+
+  useAppCommand(
+    APP_COMMAND.NEXT_INBOX_ITEM,
+    keyed(canStep(MAIL_STEP.NEXT) ? () => stepBy(MAIL_STEP.NEXT) : undefined),
+    holds,
+  );
+
+  useAppCommand(
+    APP_COMMAND.PREVIOUS_INBOX_ITEM,
+    keyed(canStep(MAIL_STEP.PREVIOUS) ? () => stepBy(MAIL_STEP.PREVIOUS) : undefined),
+    holds,
+  );
+
+  useAppCommand(APP_COMMAND.RESOLVE, keyed(finish), holds);
+
+  if (current === undefined) {
+    return (
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+        {head}
+        {failed ? (
+          <EmptyState
+            icon={<GLYPH.FAILED />}
+            title={MAIL_WORDS.FAILED_TITLE}
+            replayUnmasked
+            alert
+            action={{ label: MAIL_WORDS.RETRY, icon: <GLYPH.RETRY />, onClick: onRetry }}
+          />
+        ) : null}
+        {reading || pending || failed ? null : (
+          <EmptyState
+            icon={<GLYPH.DONE />}
+            title={MAIL_WORDS.ZERO_TITLE}
+            replayUnmasked
+            action={{
+              label: MAIL_WORDS.ZERO_BACK,
+              look: EMPTY_STATE_ACTION_LOOK.QUIET,
+              icon: <GLYPH.INBOX />,
+              onClick: onLeave,
+            }}
+          >
+            {MAIL_WORDS.ZERO_BODY}
+          </EmptyState>
+        )}
+      </div>
+    );
+  }
+
+  const listPane = (
+    <ScrollArea ref={list}>
+      <ReplayMask>
+        <List
+          label={MAIL_WORDS.LIST}
+          inset={LIST_INSET.ROW}
+          onStepTo={pickKey}
+          rovingStop={ROVING_STOP.CHOSEN}
+        >
+          {remaining.map((card) => (
+            <ThreadRow
+              key={card.key}
+              card={card}
+              current={card.key === currentKey}
+              agents={agents.agents}
+              readerId={readerId}
+              onPick={openKey}
+            />
+          ))}
+        </List>
+      </ReplayMask>
+    </ScrollArea>
+  );
+
+  const detailPane = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <ReplayUnmask>
+        <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
+          <span className="inline-flex min-w-0 items-center gap-tight-gap">
+            {split.alone ? (
+              <BackButton
+                look={BACK_BUTTON_LOOK.GLYPH}
+                label={MAIL_WORDS.BACK}
+                place={MAIL_WORDS.BACK_PLACE}
+                onBack={() => setOpened(false)}
+              />
+            ) : null}
+            <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
+          </span>
+          <Button
+            size={BUTTON_SIZE.COMPACT}
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<GLYPH.DONE />}
+            onClick={finish}
+          >
+            {MAIL_WORDS.DONE}
+          </Button>
+        </div>
+      </ReplayUnmask>
+      <ScrollArea key={current.key}>
+        <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
+          <ReplayMask>
+            <InboxFocusCard card={current} whole={whole} doors={doors} />
+          </ReplayMask>
+        </div>
+      </ScrollArea>
+    </div>
+  );
+
+  return (
+    <div ref={frame} className="flex min-h-0 flex-1 flex-col">
+      {head}
+      <SideSplit
+        split={split}
+        side={listShown ? listPane : detailPane}
+        main={split.alone ? null : detailPane}
+      />
+    </div>
+  );
+}
