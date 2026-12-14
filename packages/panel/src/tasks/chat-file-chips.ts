@@ -25,6 +25,7 @@ export function chatFileChips(
         url: "",
         pictureId: file.id,
         ...(file.marks === undefined ? undefined : { marks: file.marks }),
+        ...(file.comparison === undefined ? undefined : { wireComparison: file.comparison }),
       },
     ];
   });

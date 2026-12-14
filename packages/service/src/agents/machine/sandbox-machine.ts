@@ -104,6 +104,7 @@ import {
   type RepositoryCredential,
 } from "../github-credential.js";
 import { launchSeedLost, launchSeedOf } from "../host-workspace-seed.js";
+import { BURN_LAYOUT } from "../recording-burn.js";
 import { REPOSITORY_SANDBOX_CONTRACT } from "../repository-sandbox-contract.js";
 import {
   GROUP_WRITES,
@@ -173,6 +174,7 @@ import {
   burnRecordingGifAsk,
   burnRecordingMp4Ask,
   burnRecordingMp4UploadAsk,
+  validBurnedGifBytes,
 } from "./recording-burn-script.js";
 import {
   handoverWarned,
@@ -869,6 +871,7 @@ function lifecycleOver(
           const afterExt = options.afterExtension.replace(/[^a-z0-9]/giu, "") || "webm";
           const beforePath = `/tmp/vespin-cmp-before-${id}.${beforeExt}`;
           const afterPath = `/tmp/vespin-cmp-after-${id}.${afterExt}`;
+          const outPath = `/tmp/vespin-cmp-out-${id}.gif`;
 
           return yield* Effect.gen(function* () {
             yield* api.writeFiles(running, [
@@ -878,19 +881,28 @@ function lifecycleOver(
 
             const run = yield* api.run(
               running,
-              burnComparisonGifAsk(beforePath, afterPath, {
-                beforeMarks: options.beforeMarks,
-                afterMarks: options.afterMarks,
-                beforeLabel: options.beforeLabel,
-                afterLabel: options.afterLabel,
-              }),
+              burnComparisonGifAsk(
+                beforePath,
+                afterPath,
+                {
+                  beforeMarks: options.beforeMarks,
+                  afterMarks: options.afterMarks,
+                  beforeLabel: options.beforeLabel,
+                  afterLabel: options.afterLabel,
+                },
+                outPath,
+              ),
             );
 
-            return burnedGifOf(run);
+            if (run.exitCode !== 0) return undefined;
+
+            const bytes = yield* api.readFile(running, outPath, BURN_LAYOUT.GIF_MAX_BYTES + 1);
+
+            return validBurnedGifBytes(bytes, BURN_LAYOUT.GIF_MAX_BYTES);
           }).pipe(
             Effect.ensuring(
               api
-                .run(running, { command: "rm", args: ["-f", beforePath, afterPath] })
+                .run(running, { command: "rm", args: ["-f", beforePath, afterPath, outPath] })
                 .pipe(Effect.ignore),
             ),
           );

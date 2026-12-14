@@ -730,12 +730,33 @@ function useKeptChips(files: readonly MessageFileChip[]): FileChip[] {
     files.map(({ pictureId }) => pictureId),
   );
 
-  return files.map(({ pictureId, ...chip }, index): FileChip => {
-    const state = states[index];
+  const beforeStates = usePictureStates(
+    door,
+    files.map(({ wireComparison }) => wireComparison?.beforeId),
+  );
 
-    return pictureId !== undefined && state?.kind === PICTURE_STATE.READY
-      ? { ...chip, url: state.url }
-      : chip;
+  return files.map(({ pictureId, wireComparison, ...chip }, index): FileChip => {
+    const state = states[index];
+    const beforeState = beforeStates[index];
+
+    const comparison: RecordingComparison | undefined =
+      wireComparison !== undefined && beforeState?.kind === PICTURE_STATE.READY
+        ? {
+            beforeUrl: beforeState.url,
+            beforeLabel: wireComparison.beforeLabel,
+            afterLabel: wireComparison.afterLabel,
+            beforeMarks: wireComparison.beforeMarks,
+          }
+        : chip.comparison;
+
+    const url =
+      pictureId !== undefined && state?.kind === PICTURE_STATE.READY ? state.url : chip.url;
+
+    return {
+      ...chip,
+      url,
+      ...(comparison === undefined ? undefined : { comparison }),
+    };
   });
 }
 
@@ -785,6 +806,7 @@ export function KeptFileChips({
           alt={chip.name}
           caption={undefined}
           marks={chip.marks}
+          comparison={chip.comparison}
           onOpen={() => setViewing(index)}
         />
       ))}

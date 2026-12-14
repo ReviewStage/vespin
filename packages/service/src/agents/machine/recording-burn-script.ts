@@ -482,6 +482,22 @@ function hasGifSignature(bytes: Uint8Array): boolean {
   );
 }
 
+export function validBurnedGifBytes(
+  bytes: Uint8Array | undefined,
+  maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
+): Uint8Array | undefined {
+  if (
+    bytes === undefined ||
+    bytes.byteLength === 0 ||
+    bytes.byteLength > maxBytes ||
+    !hasGifSignature(bytes)
+  ) {
+    return undefined;
+  }
+
+  return bytes;
+}
+
 export function burnedGifOf(
   run: Pick<CommandRun, "exitCode" | "stdout">,
   maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
@@ -489,11 +505,7 @@ export function burnedGifOf(
   if (run.exitCode !== 0) return undefined;
   const bytes = new Uint8Array(Buffer.from(run.stdout.trim(), "base64"));
 
-  if (bytes.byteLength === 0 || bytes.byteLength > maxBytes || !hasGifSignature(bytes)) {
-    return undefined;
-  }
-
-  return bytes;
+  return validBurnedGifBytes(bytes, maxBytes);
 }
 
 const COMPARISON_BURN_NODE_SOURCE = `"use strict";
@@ -751,10 +763,10 @@ if (mode === "mp4") {
 
 const COMPARISON_BURN_SHELL_SCRIPT = [
   "set -u -o pipefail",
-  'mode="$1" before="$2" after="$3" payload="$4" max="$5" script="$6"; shift 6',
+  'mode="$1" before="$2" after="$3" payload="$4" max="$5" script="$6" dest="$7"; shift 7',
   'headers=(); for h in "$@"; do headers+=(-H "$h"); done',
   UPLOAD_FUNCTION,
-  `deliver() { if [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
+  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest"; elif [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
   `[ -f "$before" ] && [ -r "$before" ] && [ -f "$after" ] && [ -r "$after" ] || exit ${BURN_EXIT.NO_FILE}`,
   `command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || exit ${BURN_EXIT.NO_ENCODER}`,
   "work=$(mktemp -d) || exit 1",
@@ -797,6 +809,7 @@ export function burnComparisonMp4Ask(
       serializedComparisonPayload(options),
       String(MAX_MEDIA_FILE_BYTES),
       COMPARISON_BURN_NODE_SOURCE,
+      "",
     ],
   };
 }
@@ -821,6 +834,7 @@ export function burnComparisonMp4UploadAsk(
       serializedComparisonPayload(options),
       String(MAX_MEDIA_FILE_BYTES),
       COMPARISON_BURN_NODE_SOURCE,
+      "",
       ...parts.headers,
     ],
     env: parts.env,
@@ -831,6 +845,7 @@ export function burnComparisonGifAsk(
   beforePath: string,
   afterPath: string,
   options: ComparisonBurnOptions,
+  outPath = "",
   maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
 ): CommandAsk {
   return {
@@ -845,6 +860,7 @@ export function burnComparisonGifAsk(
       serializedComparisonPayload(options),
       String(maxBytes),
       COMPARISON_BURN_NODE_SOURCE,
+      outPath,
     ],
   };
 }

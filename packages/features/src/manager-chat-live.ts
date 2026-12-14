@@ -19,7 +19,7 @@ import {
   orderedLiveRows,
 } from "./live-read.js";
 import { LIVE_USER_QUERY } from "./live-wire.js";
-import { recordingMarksReadSchema } from "./recording-wire.js";
+import { recordingComparisonSchema, recordingMarksReadSchema } from "./recording-wire.js";
 import { HOSTED_SERVICE_PATH } from "./service-paths.js";
 import { countedNumber, HOSTED_API_ERROR } from "./service-wire.js";
 import type { SlackEmoji, SlackEmojiIndex } from "./slack-emoji.js";
@@ -207,6 +207,7 @@ export const managerChatAttachmentSchema = EffectSchema.Union([
     byteCount: EffectSchema.optionalKey(EffectSchema.Number),
     at: EffectSchema.optionalKey(EffectSchema.Number),
     marks: EffectSchema.optionalKey(recordingMarksReadSchema),
+    comparison: EffectSchema.optionalKey(recordingComparisonSchema),
   }),
   EffectSchema.Struct({
     name: EffectSchema.String,

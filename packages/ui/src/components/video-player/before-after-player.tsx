@@ -155,7 +155,16 @@ export function BeforeAfterPlayer({
     const beforeDur = finiteDuration(beforeVideo);
     const afterDur = finiteDuration(afterVideo);
     const maxDur = Math.max(beforeDur, afterDur);
-    const afterLeads = afterDur >= beforeDur;
+    const beforeActive = beforeVideo !== null && !beforeVideo.paused && !beforeVideo.ended;
+    const afterActive = afterVideo !== null && !afterVideo.paused && !afterVideo.ended;
+
+    const afterLeads =
+      afterActive && !beforeActive
+        ? true
+        : beforeActive && !afterActive
+          ? false
+          : afterDur >= beforeDur;
+
     const lead = afterLeads ? afterVideo : beforeVideo;
     const follow = afterLeads ? beforeVideo : afterVideo;
     const followDur = afterLeads ? beforeDur : afterDur;
@@ -173,6 +182,7 @@ export function BeforeAfterPlayer({
     if (
       follow !== null &&
       !lead.paused &&
+      !follow.ended &&
       followDur > 0 &&
       expectedFollowAt >= 0 &&
       expectedFollowAt < followDur &&

@@ -132,4 +132,47 @@ describe("BeforeAfterPlayer", () => {
 
     expect(onExpand).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps advancing the shared clock from the active clip when the longer clip finishes first", () => {
+    const host = mount(
+      createElement(BeforeAfterPlayer, {
+        beforeDataUrl: SAMPLE_VIDEO_DATA_URL,
+        afterDataUrl: SAMPLE_VIDEO_DATA_URL,
+        label: "Invite acceptance flow",
+        beforeLabel: "main",
+        afterLabel: "this PR",
+        beforeMarks: BEFORE_MARKS,
+        afterMarks: AFTER_MARKS,
+        place: VIDEO_PLAYER_PLACE.VIEWER,
+      }),
+    );
+
+    const beforeVideo = host.querySelector<HTMLVideoElement>(
+      'video[aria-label="Before · main: Invite acceptance flow"]',
+    );
+
+    const afterVideo = host.querySelector<HTMLVideoElement>(
+      'video[aria-label="After · this PR: Invite acceptance flow"]',
+    );
+
+    expect(beforeVideo).not.toBeNull();
+    expect(afterVideo).not.toBeNull();
+
+    if (beforeVideo === null || afterVideo === null) return;
+
+    Object.defineProperty(beforeVideo, "duration", { value: 8, configurable: true });
+    Object.defineProperty(afterVideo, "duration", { value: 10, configurable: true });
+    Object.defineProperty(beforeVideo, "paused", { value: false, configurable: true });
+    Object.defineProperty(beforeVideo, "ended", { value: false, configurable: true });
+    Object.defineProperty(afterVideo, "paused", { value: true, configurable: true });
+    Object.defineProperty(afterVideo, "ended", { value: true, configurable: true });
+    beforeVideo.currentTime = 3;
+    afterVideo.currentTime = 10;
+
+    act(() => {
+      beforeVideo.dispatchEvent(new Event("timeupdate"));
+    });
+
+    expect(host.textContent).toContain("0:03 / 0:10");
+  });
 });
