@@ -11,6 +11,7 @@ import {
 import { INBOX_STATUS, INBOX_WIRE_VERSION } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_VIEW } from "@repo/features/manager-overview-model";
 import { PAGE_OWNER, PAGE_SHOWER } from "@repo/features/page-wire";
 import { SYNC_FAMILY } from "@repo/features/sync-families";
 import type { Task } from "@repo/features/task-wire";
@@ -454,7 +455,7 @@ test("a Manager's thread opened from Drafts & sent is one step back, even once t
   expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
 });
 
-test("a link to a reply in a Manager's thread is one step back, even once the page opens the thread around it", async () => {
+async function mountReleaseManager() {
   const manager: ListedAgent = {
     ...AGENT,
     id: "9d2b7b50-4e3f-4e9c-9c77-7a5d8b3f4c32",
@@ -465,42 +466,83 @@ test("a link to a reply in a Manager's thread is one step back, even once the pa
     kind: AGENT_KIND.MANAGER,
   };
 
-  const root = "7b2d40e8";
-  const listed = { ...LISTED, taskAgents: [manager] };
+  const listed = { ...LISTED, listed: true, taskAgents: [manager] };
   handState({}, { tasks: listed });
   fakeActPort(fakeActPortCalls());
   const uninstall = fakeAppPlatform(QUIET_PANEL);
   onTestFinished(uninstall);
-
   const tab = mountTab(listed, IDLE_RUN, false, true);
   await settle();
+  const held = () => tab.control().managerPages.of(manager.id);
+
+  const openReply = async () => {
+    act(() =>
+      tab.control().onOpenLink({
+        workspace: PERSONAL.slug,
+        place: { kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId: "c4f1a9e2" },
+      }),
+    );
+    await settle();
+  };
+
+  const openRoot = async () => {
+    act(() => held().besideThread.setState(() => "7b2d40e8"));
+    await settle();
+  };
+
+  const back = async () => {
+    act(() => tab.history().onBack());
+    await settle();
+  };
+
+  return { tab, manager, held, openReply, openRoot, back };
+}
+
+test("a link to a reply in a Manager's thread is one step back, even once the page opens the thread around it", async () => {
+  const { tab, manager, openReply, openRoot, back } = await mountReleaseManager();
   act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
   await settle();
   const opened = tab.router.addresses().length;
 
-  act(() =>
-    tab.control().onOpenLink({
-      workspace: PERSONAL.slug,
-      place: { kind: LINK_DESTINATION.MESSAGE, agentId: manager.id, messageId: "c4f1a9e2" },
-    }),
-  );
-  await settle();
-  act(() =>
-    tab
-      .control()
-      .managerPages.of(manager.id)
-      .besideThread.setState(() => root),
-  );
-  await settle();
+  await openReply();
+  await openRoot();
 
   expect(tab.router.addresses().slice(opened)).toEqual([
     expect.stringMatching(new RegExp(`/agent/${manager.id}$`, "u")),
   ]);
 
-  act(() => tab.history().onBack());
-  await settle();
+  await back();
 
   expect(tab.router.history.location.pathname).toBe(`/${PERSONAL.slug}/drafts`);
+});
+
+test("switching a Manager's tab while a link's reply is still being found is a step of its own", async () => {
+  const { tab, manager, held, openReply } = await mountReleaseManager();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  const opened = tab.router.addresses().length;
+  await openReply();
+  act(() => held().view.setState(() => MANAGER_VIEW.OVERVIEW));
+  await settle();
+  const managerAddress = expect.stringMatching(new RegExp(`/agent/${manager.id}$`, "u"));
+
+  expect(tab.router.addresses().slice(opened)).toEqual([managerAddress, managerAddress]);
+});
+
+test("a link's reply found after going back past it leaves the earlier Manager visit it lands on as it was", async () => {
+  const { tab, manager, openReply, openRoot } = await mountReleaseManager();
+  const visited = tab.router.addresses().length;
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/agent/${manager.id}`));
+  await settle();
+  act(() => tab.router.history.push(`/${PERSONAL.slug}/drafts`));
+  await settle();
+  await openReply();
+  act(() => tab.router.history.go(-2));
+  await settle();
+  await openRoot();
+  const managerAddress = expect.stringMatching(new RegExp(`/agent/${manager.id}$`, "u"));
+
+  expect(tab.router.addresses().slice(visited)).toEqual([managerAddress, managerAddress]);
 });
 
 test("switching workspace from a list page keeps the list page it left as a step back", async () => {

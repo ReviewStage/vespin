@@ -317,20 +317,29 @@ function afterWrite(record: StepRecord, write: StepWrite): KnownSteps {
   return { entries: kept, at: kept.length - 1 };
 }
 
+interface RevealArrival {
+  readonly ask: number;
+  readonly number: number;
+}
+
 function revealSettled(
   write: StepWrite | undefined,
   known: KnownSteps,
   revealing: number | undefined,
-  revealWritten: number | undefined,
+  arrival: RevealArrival | undefined,
 ): StepWrite | undefined {
   const standing = known.entries[known.at];
+  const was = standing?.place.manager;
+  const next = write?.place.manager;
 
   if (
     write?.kind !== STEP_WRITE.PUSH ||
     revealing === undefined ||
-    revealing !== revealWritten ||
-    standing?.place.manager === undefined ||
-    write.place.manager === undefined ||
+    revealing !== arrival?.ask ||
+    standing?.number !== arrival.number ||
+    was === undefined ||
+    next?.threads === undefined ||
+    was.view !== next.view ||
     !samePage(standing.place, write.place)
   ) {
     return write;
@@ -388,7 +397,7 @@ function useWindowSteps(input: {
   });
   const wentUp = useRef<Place | undefined>(undefined);
   const openedWritten = useRef(opened);
-  const revealWritten = useRef<number | undefined>(undefined);
+  const revealArrival = useRef<RevealArrival | undefined>(undefined);
   const started = useRef(false);
   const drawn = useRef<HistoryReading | undefined>(undefined);
   const visited = useRef<{ place: Place | undefined; address: string } | undefined>(undefined);
@@ -409,7 +418,7 @@ function useWindowSteps(input: {
           visitWrite(known, place, address, wentUp.current, opens, onTaskRoute),
           known,
           revealing,
-          revealWritten.current,
+          revealArrival.current,
         )
       : undefined;
 
@@ -429,7 +438,15 @@ function useWindowSteps(input: {
     (write: StepWrite) => {
       started.current = true;
       openedWritten.current = latest.current.opened;
-      revealWritten.current = latest.current.revealing;
+      const { revealing: asked } = latest.current;
+
+      const pushes = write.kind === STEP_WRITE.PUSH && standingStep(record) !== undefined;
+      const number = pushes ? record.standing + 1 : record.standing;
+
+      if (asked !== undefined && asked !== revealArrival.current?.ask) {
+        revealArrival.current = { ask: asked, number };
+      } else if (pushes) revealArrival.current = undefined;
+
       writeStep(record, write);
     },
     [record],
@@ -458,7 +475,7 @@ function useWindowSteps(input: {
       visitWrite(record.known, place, address, up, opens, latest.current.onTaskRoute),
       record.known,
       latest.current.revealing,
-      revealWritten.current,
+      revealArrival.current,
     );
 
     if (write !== undefined) wrote(write);
