@@ -25,6 +25,8 @@ export interface InboxDeck {
   readonly admitted: ReadonlyMap<string, DeckStanding>;
   readonly handled: ReadonlyMap<string, string | undefined>;
   readonly shown: ReadonlySet<string>;
+  readonly skipped: ReadonlyMap<string, string | undefined>;
+  readonly passFrom: number;
 }
 
 export const EMPTY_INBOX_DECK: InboxDeck = {
@@ -32,7 +34,15 @@ export const EMPTY_INBOX_DECK: InboxDeck = {
   admitted: new Map(),
   handled: new Map(),
   shown: new Set(),
+  skipped: new Map(),
+  passFrom: 0,
 };
+
+export interface DeckPass {
+  readonly done: number;
+  readonly skipped: number;
+  readonly ended: boolean;
+}
 
 export interface DeckPlace {
   readonly key: string | undefined;
@@ -62,6 +72,7 @@ export interface DeckView<Holder, Item extends InboxRow> {
   readonly place: DeckPlace;
   readonly settled: number;
   readonly whole: number;
+  readonly pass: DeckPass;
 }
 
 export function deckCards<Holder, Item extends InboxRow, Agent extends FeedAgent>(
@@ -132,6 +143,27 @@ function handledNow<Holder, Item extends InboxRow>(
   card: DeckCard<Holder, Item>,
 ): boolean {
   return deck.handled.has(card.key) && deck.handled.get(card.key) === deckCardAsk(card);
+}
+
+function skippedNow<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): boolean {
+  return deck.skipped.has(card.key) && deck.skipped.get(card.key) === deckCardAsk(card);
+}
+
+function unskippedFrom<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  remaining: readonly DeckCard<Holder, Item>[],
+  at: number,
+): number | undefined {
+  const turns = remaining.map((_, step) => (at + step) % remaining.length);
+
+  return turns.find((index) => {
+    const card = remaining[index];
+
+    return card !== undefined && !skippedNow(deck, card);
+  });
 }
 
 function actionable<Holder, Item extends InboxRow>(
@@ -252,8 +284,12 @@ export function deckView<Holder, Item extends InboxRow>(
   const requeued = deckRequeued(deck, grown, deckRemaining(grown, ordered, now));
   const { remaining } = requeued;
   const next = deckShown(requeued.deck, remaining);
-  const at = deckPlaceAt(remaining, place);
-  const current = remaining[at];
+  const placed = deckPlaceAt(remaining, place);
+  const unskipped = unskippedFrom(next, remaining, placed);
+  const at = unskipped ?? placed;
+  const current = unskipped === undefined ? undefined : remaining[unskipped];
+  const settled = next.order.length - remaining.length;
+  const skipped = remaining.filter((card) => skippedNow(next, card)).length;
 
   return {
     deck: next,
@@ -261,9 +297,27 @@ export function deckView<Holder, Item extends InboxRow>(
     at,
     current,
     place: current === undefined ? place : pinnedPlace(place, current.key, at),
-    settled: next.order.length - remaining.length,
+    settled,
     whole: next.order.length,
+    pass: {
+      done: Math.max(0, settled - next.passFrom),
+      skipped,
+      ended: current === undefined && remaining.length > 0,
+    },
   };
+}
+
+export function deckSkipped<Holder, Item extends InboxRow>(
+  deck: InboxDeck,
+  card: DeckCard<Holder, Item>,
+): InboxDeck {
+  return { ...deck, skipped: new Map(deck.skipped).set(card.key, deckCardAsk(card)) };
+}
+
+export function deckPassAgain<Holder, Item extends InboxRow>(
+  view: DeckView<Holder, Item>,
+): InboxDeck {
+  return { ...view.deck, skipped: new Map(), passFrom: view.settled };
 }
 
 function pinnedPlace(place: DeckPlace, key: string, index: number): DeckPlace {

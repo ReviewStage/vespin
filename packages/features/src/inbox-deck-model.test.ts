@@ -6,7 +6,9 @@ import {
   deckCards,
   deckDone,
   deckHandled,
+  deckPassAgain,
   deckPlaceOf,
+  deckSkipped,
   deckStep,
   deckTrailBack,
   deckTrailCard,
@@ -413,5 +415,120 @@ describe("the card trail", () => {
     expect(still).toBe(trail);
     expect(deckTrailCard(still, arrived, after.current?.key)?.key).toBe("one");
     expect(deckTrailForward(still, after.current?.key)?.viewing).toBeUndefined();
+  });
+});
+
+describe("a pass through the deck", () => {
+  const rows = ["one", "two", "three"].map((id, at) => item(id, [asked(`${id}-ask`, at + 10)]));
+  const settledOne = item("one", [said("one-ask", 10)], { status: INBOX_STATUS.ANSWERED });
+
+  function skippedThrough(cards: readonly DeckCard<undefined, InboxRow>[], times: number) {
+    let view = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
+
+    for (let step = 0; step < times && view.current !== undefined; step += 1) {
+      view = deckView(deckSkipped(view.deck, view.current), cards, view.place, NOW);
+    }
+
+    return view;
+  }
+
+  test("ends on the last card instead of wrapping back to the first", () => {
+    const view = skippedThrough(cardsOf(rows), 3);
+
+    expect(view.current).toBeUndefined();
+    expect(view.pass).toEqual({ done: 0, skipped: 3, ended: true });
+    expect(view.remaining.map((card) => card.key)).toEqual(["one", "two", "three"]);
+  });
+
+  test("counts cards cleared and cards skipped in the pass", () => {
+    const first = deckView(EMPTY_INBOX_DECK, cardsOf(rows), DECK_START, NOW);
+
+    const answeredOne = deckView(
+      first.deck,
+      cardsOf([settledOne, ...rows.slice(1)]),
+      first.place,
+      NOW,
+    );
+
+    let view = answeredOne;
+
+    while (view.current !== undefined) {
+      view = deckView(
+        deckSkipped(view.deck, view.current),
+        cardsOf([settledOne, ...rows.slice(1)]),
+        view.place,
+        NOW,
+      );
+    }
+
+    expect(view.pass).toEqual({ done: 1, skipped: 2, ended: true });
+  });
+
+  test("ends when the last card is cleared after the others were skipped", () => {
+    const skippedTwo = skippedThrough(cardsOf(rows), 2);
+
+    expect(skippedTwo.current?.key).toBe("three");
+    const settledThree = item("three", [said("three-ask", 12)], { status: INBOX_STATUS.ANSWERED });
+
+    const after = deckView(
+      skippedTwo.deck,
+      cardsOf([...rows.slice(0, 2), settledThree]),
+      skippedTwo.place,
+      NOW,
+    );
+
+    expect(after.current).toBeUndefined();
+    expect(after.pass).toEqual({ done: 1, skipped: 2, ended: true });
+  });
+
+  test("reviewing the skipped cards starts a fresh pass at the first of them", () => {
+    const cards = cardsOf(rows);
+    const ended = skippedThrough(cards, 3);
+    const again = deckView(deckPassAgain(ended), cards, DECK_START, NOW);
+
+    expect(again.current?.key).toBe("one");
+    expect(again.pass).toEqual({ done: 0, skipped: 0, ended: false });
+  });
+
+  test("a card that arrives after the pass ended is shown", () => {
+    const ended = skippedThrough(cardsOf(rows), 3);
+    const arrived = cardsOf([...rows, item("new", [asked("new-ask", 20)])]);
+    const after = deckView(ended.deck, arrived, ended.place, NOW);
+
+    expect(after.current?.key).toBe("new");
+    expect(after.pass.ended).toBe(false);
+  });
+
+  test("a skipped card that asks again comes back into the pass", () => {
+    const ended = skippedThrough(cardsOf(rows), 3);
+    const askedAgain = item("two", [asked("two-ask", 11), asked("two-again", 30)]);
+
+    const after = deckView(
+      ended.deck,
+      cardsOf(rows.map((row) => (row.id === "two" ? askedAgain : row))),
+      ended.place,
+      NOW,
+    );
+
+    expect(after.current?.key).toBe("two");
+    expect(after.pass.skipped).toBe(2);
+  });
+
+  test("steps back from the end of the pass to the last card seen", () => {
+    const cards = cardsOf(rows);
+    let trail = deckTrailStart<undefined, InboxRow>();
+    let view = deckView(EMPTY_INBOX_DECK, cards, DECK_START, NOW);
+
+    while (view.current !== undefined) {
+      trail = deckTrailed(trail, view.current);
+      view = deckView(deckSkipped(view.deck, view.current), cards, view.place, NOW);
+    }
+
+    trail = deckTrailed(trail, view.current);
+    const back = deckTrailBack(trail, undefined);
+
+    expect(back === undefined ? undefined : deckTrailCard(back, cards, undefined)?.key).toBe(
+      "three",
+    );
   });
 });
