@@ -1,23 +1,50 @@
-import { privateLinksIn, type QuotePlace } from "@repo/features/message-preview-wire";
+import {
+  type LinkedMessageKey,
+  privateLinksIn,
+  type QuotePlace,
+} from "@repo/features/message-preview-wire";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import { CONFIRM_LOSS, ConfirmDialog, useConfirmDialog } from "@repo/ui";
+import {
+  CHOICE_LOOK,
+  CHOICE_SELECT,
+  ChoiceList,
+  CONFIRM_LOSS,
+  ConfirmDialog,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
+  useConfirmDialog,
+} from "@repo/ui";
 import { confirmAsked, neverBusyAct } from "@repo/ui/confirm-state";
+import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { confirmFailure } from "../failure-report.js";
+import { AsReadWithoutAccess } from "./message-link-card.js";
+import { TranscriptWords } from "./transcript-blocks.js";
 
-const LINKED_SEND_WORDS = {
-  TITLE: "Show the linked message?",
-  BODY: "Everyone here will see a copy of it, even if they can't open where it came from.",
-  SHOW: "Show message",
-  SHOWING: "Sending…",
-  LINK_ONLY: "Only show link",
+export const LINKED_SEND_WORDS = {
+  TITLE: "How should your message look?",
+  LEGEND: "How your message looks",
+  SEND: "Send",
+  SENDING: "Sending…",
+  SHOWN_LABEL: "With the message",
+  SHOWN_REACH: "Everyone here sees a copy, even if they can't open where it came from.",
+  LINK_ONLY_LABEL: "Link only",
+  LINK_ONLY_REACH: "Only people who can open where it came from can read it.",
 } as const;
+
+const LINKED_SEND_CHOICE = {
+  SHOWN: "shown",
+  LINK_ONLY: "link-only",
+} as const;
+
+type LinkedSendChoice = (typeof LINKED_SEND_CHOICE)[keyof typeof LINKED_SEND_CHOICE];
 
 type LinkedShown = boolean | undefined;
 
 export interface LinkedSendAsk {
   readonly needed: (text: string) => boolean;
-  readonly ask: () => Promise<LinkedShown>;
+  readonly ask: (text: string) => Promise<LinkedShown>;
 }
 
 interface LinkedSendAsking {
@@ -25,9 +52,41 @@ interface LinkedSendAsking {
   readonly dialog: ReactNode;
 }
 
+interface Asked {
+  readonly text: string;
+  readonly withheld: readonly LinkedMessageKey[];
+}
+
+const NOTHING_ASKED: Asked = { text: "", withheld: [] };
+
+function SentAs({
+  asked,
+  quoted,
+  reach,
+}: {
+  asked: Asked;
+  quoted: boolean;
+  reach: string;
+}): React.JSX.Element {
+  return (
+    <>
+      <Text variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {reach}
+      </Text>
+      <ReplayPrivate>
+        <AsReadWithoutAccess withheld={asked.withheld} quoted={quoted}>
+          <TranscriptWords text={asked.text} />
+        </AsReadWithoutAccess>
+      </ReplayPrivate>
+    </>
+  );
+}
+
 export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
   const pending = useRef<((shown: LinkedShown) => void) | undefined>(undefined);
   const [standing, setStanding] = useState(false);
+  const [asked, setAsked] = useState<Asked>(NOTHING_ASKED);
+  const [choice, setChoice] = useState<LinkedSendChoice>(LINKED_SEND_CHOICE.SHOWN);
 
   const settle = useCallback((shown: LinkedShown) => {
     const resolve = pending.current;
@@ -38,27 +97,29 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
 
   const confirm = useConfirmDialog(
     { subject: standing, surfaceOpen: true },
-    neverBusyAct(() => settle(true)),
+    neverBusyAct(() => settle(choice === LINKED_SEND_CHOICE.SHOWN)),
     confirmFailure(FAILURE_SURFACE.AGENT_SEND),
   );
 
-  const asked = confirmAsked(confirm.stage);
+  const open = confirmAsked(confirm.stage);
 
-  const wasAsked = useRef(asked);
+  const wasOpen = useRef(open);
 
   useEffect(() => {
-    const dismissed = wasAsked.current && !asked;
-    wasAsked.current = asked;
+    const dismissed = wasOpen.current && !open;
+    wasOpen.current = open;
 
     if (dismissed && standing) settle(undefined);
-  }, [asked, standing, settle]);
+  }, [open, standing, settle]);
 
   const linkAsk: LinkedSendAsk = {
     needed: (text) => privateLinksIn(text, place).length > 0,
-    ask: () =>
+    ask: (text) =>
       new Promise<LinkedShown>((resolve) => {
         pending.current?.(undefined);
         pending.current = resolve;
+        setAsked({ text, withheld: privateLinksIn(text, place) });
+        setChoice(LINKED_SEND_CHOICE.SHOWN);
         setStanding(true);
         confirm.ask();
       }),
@@ -70,16 +131,38 @@ export function useLinkedSendAsk(place: QuotePlace): LinkedSendAsking {
       <ConfirmDialog
         open
         confirm={confirm}
-        other={{ verb: LINKED_SEND_WORDS.LINK_ONLY, onPress: () => settle(false) }}
         question={{
           title: LINKED_SEND_WORDS.TITLE,
-          body: LINKED_SEND_WORDS.BODY,
-          verb: LINKED_SEND_WORDS.SHOW,
-          running: LINKED_SEND_WORDS.SHOWING,
+          verb: LINKED_SEND_WORDS.SEND,
+          running: LINKED_SEND_WORDS.SENDING,
           loss: CONFIRM_LOSS.AFFECTS_OTHERS,
           replayUnmasked: true,
         }}
-      />
+      >
+        <ChoiceList
+          legend={LINKED_SEND_WORDS.LEGEND}
+          look={CHOICE_LOOK.CARD}
+          select={CHOICE_SELECT.ONE}
+          value={[choice]}
+          onChange={([picked]) => {
+            if (picked !== undefined) setChoice(picked);
+          }}
+          options={[
+            {
+              value: LINKED_SEND_CHOICE.SHOWN,
+              label: LINKED_SEND_WORDS.SHOWN_LABEL,
+              below: <SentAs asked={asked} quoted reach={LINKED_SEND_WORDS.SHOWN_REACH} />,
+            },
+            {
+              value: LINKED_SEND_CHOICE.LINK_ONLY,
+              label: LINKED_SEND_WORDS.LINK_ONLY_LABEL,
+              below: (
+                <SentAs asked={asked} quoted={false} reach={LINKED_SEND_WORDS.LINK_ONLY_REACH} />
+              ),
+            },
+          ]}
+        />
+      </ConfirmDialog>
     ),
   };
 }
