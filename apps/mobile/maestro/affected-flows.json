@@ -734,8 +734,15 @@
       "flows": ["pull-request-chip", "parent-row-menu"]
     },
     {
-      "paths": ["apps/mobile/src/use-write.ts", "packages/ui-native/src/failure-notice"],
-      "flows": ["failure-notice", "undo"]
+      "paths": [
+        "apps/mobile/src/use-write.ts",
+        "apps/mobile/src/shake-undo/",
+        "apps/mobile/modules/shake-undo/",
+        "packages/ui-native/src/failure-alert-model.ts",
+        "packages/ui-native/src/shake-undo-model.ts",
+        "packages/ui-native/src/system-asks.ts"
+      ],
+      "flows": ["failure-notice"]
     },
     {
       "paths": [

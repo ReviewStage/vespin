@@ -24,12 +24,12 @@ import {
 import { ACT_KIND } from "@repo/host/acts";
 import { standingHolds } from "@repo/host/held-read";
 import {
+  BUZZ,
+  buzz,
   type FeedListSection,
   heldValue,
   type ListScopes,
-  NOTICE_KIND,
   SCOPE_LOOK,
-  useFailureNotices,
   useHeldValue,
   useMinute,
 } from "@repo/ui-native";
@@ -220,7 +220,6 @@ function useRankNow(
 ): (asked: PriorityHeld) => void {
   const acts = useHostActs();
   const write = useWrite();
-  const notices = useFailureNotices();
 
   return useCallback(
     (asked: PriorityHeld) => {
@@ -251,10 +250,10 @@ function useRankNow(
         if (went && queued) return;
         stopAsking();
 
-        if (went) notices.say({ kind: NOTICE_KIND.DONE, words: PRIORITY_WORDS.NOT_QUEUED });
+        if (went) buzz(BUZZ.SUCCESS);
       });
     },
-    [acts, write, notices, workspaceId, setHeld],
+    [acts, write, workspaceId, setHeld],
   );
 }
 

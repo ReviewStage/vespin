@@ -22,6 +22,7 @@ import { HELD_STANDING, type HeldRead, heldValue } from "@repo/host/held-read";
 import {
   AskNote,
   AttachedPictures,
+  alertFailure,
   BAR_TITLE,
   BUTTON_LOOK,
   BUZZ,
@@ -35,7 +36,6 @@ import {
   GlassDock,
   glyphSymbol,
   NO_GROUND,
-  NOTICE_KIND,
   PATH_PART,
   type PillFieldHandle,
   ROW_ACTION_TONE,
@@ -43,7 +43,6 @@ import {
   ThreadPage,
   TRY_AGAIN_WORDS,
   useColors,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
@@ -742,7 +741,6 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
     },
     [selected],
   );
-  const notices = useFailureNotices();
   const start = useCommentStart(overview?.task.id ?? taskId, held?.text ?? body, block);
   const task = overview?.task.id ?? taskId;
 
@@ -770,7 +768,7 @@ function NewDescriptionComment({ params }: { readonly params: NewCommentParams }
         return;
       }
 
-      if (!noticed) notices.say({ kind: NOTICE_KIND.REFUSED, words: refused.note });
+      if (!noticed) alertFailure({ message: refused.note });
     });
 
     if (threadId === undefined) return false;

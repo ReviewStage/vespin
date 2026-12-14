@@ -26,13 +26,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import type { AppStateSnapshot } from "@repo/host/app-state";
 import { selectAccount, selectAppSettingsView, selectTranscript } from "@repo/host/app-state-reads";
 import {
+  alertFailure,
   BUZZ,
   buzz,
   COMPOSER_CALL,
   type ComposerCall,
-  NOTICE_KIND,
   type StandingCallCard,
-  useFailureNotices,
 } from "@repo/ui-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -197,7 +196,6 @@ function useStandingFacts(call: VoiceCallState | undefined) {
 export function VoiceCallProvider({ children }: { readonly children: ReactNode }) {
   const acts = useHostActs();
   const follow = useHostFollow();
-  const notices = useFailureNotices();
   const queryClient = useQueryClient();
 
   const { data: callable = false } = useQuery({
@@ -234,7 +232,7 @@ export function VoiceCallProvider({ children }: { readonly children: ReactNode }
       onFailure: (failure, cause) => {
         console.warn(`The voice call stopped short: ${failure}`, cause);
         buzz(BUZZ.ERROR);
-        notices.say({ kind: NOTICE_KIND.REFUSED, words: VOICE_CALL_NOTE[failure] });
+        alertFailure({ message: VOICE_CALL_NOTE[failure] });
       },
     }),
   );

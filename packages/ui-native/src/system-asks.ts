@@ -1,6 +1,9 @@
-import { Alert, Share } from "react-native";
+import { VERB } from "@repo/features/words";
+import { Alert, type AlertButton, Share } from "react-native";
+import { failureAlertWords } from "./failure-alert-model.js";
 
 const CANCEL = { LABEL: "Cancel", STYLE: "cancel" } as const;
+const OK = "OK";
 
 export interface NameAsk {
   readonly title: string;
@@ -106,6 +109,25 @@ export function askToChoose({ title, message, acts }: ChoiceAsk): void {
     })),
     { text: CANCEL.LABEL, style: CANCEL.STYLE },
   ]);
+}
+
+export interface FailureAlert {
+  readonly message: string;
+  readonly retry?: (() => void) | undefined;
+}
+
+export function alertFailure({ message, retry }: FailureAlert): void {
+  const words = failureAlertWords(message, retry !== undefined);
+
+  const buttons: AlertButton[] =
+    retry === undefined
+      ? [{ text: OK, style: "cancel" }]
+      : [
+          { text: CANCEL.LABEL, style: CANCEL.STYLE },
+          { text: VERB.TRY_AGAIN, isPreferred: true, onPress: retry },
+        ];
+
+  Alert.alert(words, undefined, buttons);
 }
 
 export function shareWords(message: string): Promise<void> {

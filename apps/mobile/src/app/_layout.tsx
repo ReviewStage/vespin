@@ -4,8 +4,6 @@ import {
   type BrandColors,
   ChipMarkProvider,
   ChipNamesProvider,
-  FailureNoticeColumn,
-  FailureNoticeProvider,
   KeepingProvider,
   KeyHeardContext,
   RowPickContext,
@@ -19,7 +17,6 @@ import { FaceAsking } from "../agents/face-ask.js";
 import { withTapTraces } from "../crash-reports.js";
 import { timeFirstFrame } from "../first-frame.js";
 import { HostProvider } from "../host/host-provider.js";
-import { launchHoldsNotices } from "../host/launch-arguments.js";
 import { InboxGroupsProvider } from "../inbox/inbox-groups.js";
 import { noteKey } from "../input-lag.js";
 import { useKeeping } from "../keeping.js";
@@ -128,27 +125,13 @@ function AppSplitView({ placesStand }: { readonly placesStand: boolean }) {
       >
         <SplitView.Column>
           {placesStand ? (
-            <FailureNoticeColumn>
-              <FaceAsking>
-                <AppSidebarPane />
-              </FaceAsking>
-            </FailureNoticeColumn>
+            <FaceAsking>
+              <AppSidebarPane />
+            </FaceAsking>
           ) : null}
         </SplitView.Column>
-        <SplitView.Column>
-          {placesStand ? (
-            <FailureNoticeColumn>
-              <PlaceListColumn />
-            </FailureNoticeColumn>
-          ) : null}
-        </SplitView.Column>
-        <SplitView.Inspector>
-          {placesStand ? (
-            <FailureNoticeColumn>
-              <ThreadPanel />
-            </FailureNoticeColumn>
-          ) : null}
-        </SplitView.Inspector>
+        <SplitView.Column>{placesStand ? <PlaceListColumn /> : null}</SplitView.Column>
+        <SplitView.Inspector>{placesStand ? <ThreadPanel /> : null}</SplitView.Inspector>
       </SplitView>
     </SplitSidebarProvider>
   );
@@ -193,13 +176,11 @@ function RootLayout() {
     <ThemeProvider value={theme}>
       <HostProvider>
         <InboxGroupsProvider>
-          <FailureNoticeProvider held={launchHoldsNotices()}>
-            <ServiceReachedByPhone>
-              <VoiceCallProvider>
-                <KeptScreens />
-              </VoiceCallProvider>
-            </ServiceReachedByPhone>
-          </FailureNoticeProvider>
+          <ServiceReachedByPhone>
+            <VoiceCallProvider>
+              <KeptScreens />
+            </VoiceCallProvider>
+          </ServiceReachedByPhone>
         </InboxGroupsProvider>
       </HostProvider>
     </ThemeProvider>

@@ -15,14 +15,14 @@ import {
 } from "@repo/host/app-state-reads";
 import { actRefusalFacts, actRefusalSentence } from "@repo/host/contract";
 import {
+  alertFailure,
   BUZZ,
   type Buzz,
   buzz,
+  createOfflineAlertGate,
   NO_WRITES,
-  NOTICE_KIND,
   newestValue,
   takesRowBack,
-  useFailureNotices,
   type WritesBook,
   writeSent,
   writeSettled,
@@ -34,6 +34,7 @@ import { reportShownFailure } from "./crash-reports.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs } from "./host/host-provider.js";
 import { type InPlace, saidInPlace } from "./refusal-place.js";
+import { clearShakeUndo } from "./shake-undo/shake-undo.js";
 
 interface WriteSaying<Answer> {
   readonly refused?: ((answer: Answer) => string | undefined) | undefined;
@@ -103,8 +104,10 @@ export const OFFLINE_MARKS: ReadonlySet<LiveMark | undefined> = new Set([
   LIVE_MARK.SERVICE_OFFLINE,
 ]);
 
+const offlineAlert = createOfflineAlertGate();
+let sessionGeneration = 0;
+
 export function useOfflineNotice(): void {
-  const notices = useFailureNotices();
   const acts = useHostActs();
   const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
 
@@ -119,35 +122,32 @@ export function useOfflineNotice(): void {
   });
 
   useEffect(() => {
-    if (mark !== undefined && OFFLINE_MARKS.has(mark)) {
-      notices.say({ kind: NOTICE_KIND.OFFLINE, words: LIVE_MARK_WORDS[mark].hint });
-    } else notices.online();
-  }, [mark, accountId, notices]);
+    if (mark === undefined || !OFFLINE_MARKS.has(mark)) offlineAlert.reset();
+  }, [mark, accountId]);
   useEffect(() => {
     if (refused === 0) return;
     buzz(BUZZ.ERROR);
-    notices.say({ kind: NOTICE_KIND.REFUSED, words: offlineRefusedWords(refused) });
+    alertFailure({ message: offlineRefusedWords(refused) });
     acts[ACT_KIND.TASKS_OFFLINE_REFUSED_CLEAR]().catch((cause: unknown) =>
       console.error("The count of changes refused offline was not cleared.", cause),
     );
-  }, [refused, notices, acts]);
+  }, [refused, acts]);
 }
 
 export function useNoticeForAccount(): void {
-  const notices = useFailureNotices();
-
   const { data: accountId } = useQuery({
     ...appStateQuery,
     select: (state) => signedInAccountId(state.account),
   });
 
   useEffect(() => {
-    notices.clear();
-  }, [accountId, notices]);
+    sessionGeneration += 1;
+    offlineAlert.reset();
+    clearShakeUndo();
+  }, [accountId]);
 }
 
 export function useWrite(): Write {
-  const notices = useFailureNotices();
   const client = useQueryClient();
   const { data: mark } = useQuery({ ...appStateQuery, select: selectLiveMark });
   const markNow = useRef(mark);
@@ -158,15 +158,18 @@ export function useWrite(): Write {
   const write: Write = useCallback(
     <Answer>(act: () => PromiseLike<Answer>, saying: WriteSaying<Answer> = {}) => {
       const send = (): Promise<boolean> => {
-        const column = notices.pressedColumn();
+        const startedGeneration = sessionGeneration;
         const subjects = saying.subject === undefined ? [] : [saying.subject].flat();
         const sent = subjects.map((subject) => ({ subject, count: sentAnew(subject) }));
 
         const again = () => {
+          if (sessionGeneration !== startedGeneration) return;
+
           if (sent.every(({ subject, count }) => stillNewest(subject, count))) void send();
         };
 
         const failed = (words: string, failure: WriteFailure, retry: boolean): false => {
+          if (sessionGeneration !== startedGeneration) return false;
           buzz(BUZZ.ERROR);
           reportShownFailure(
             writeFailureReport(failure, client.getQueryData(appStateQuery.queryKey)),
@@ -176,18 +179,16 @@ export function useWrite(): Write {
           const offline = unreached && now !== undefined && OFFLINE_MARKS.has(now);
           const said = offline ? LIVE_MARK_WORDS[now].hint : words;
 
-          if (offline) notices.say({ kind: NOTICE_KIND.OFFLINE, words: said, column });
+          if (offline) {
+            if (offlineAlert.shouldAlert()) alertFailure({ message: said });
+            saidInPlace(saying.inPlace, said, true);
 
-          if (saidInPlace(saying.inPlace, said, offline)) return false;
-
-          if (!offline) {
-            notices.say({
-              kind: NOTICE_KIND.REFUSED,
-              words,
-              retry: retry ? again : undefined,
-              column,
-            });
+            return false;
           }
+
+          if (saidInPlace(saying.inPlace, said, false)) return false;
+
+          alertFailure({ message: words, retry: retry ? again : undefined });
 
           return false;
         };
@@ -211,6 +212,8 @@ export function useWrite(): Write {
             if (words !== undefined) {
               return failed(words, refusedAnswer(answer), retry);
             }
+
+            if (sessionGeneration !== startedGeneration) return false;
 
             if (saying.went !== undefined) buzz(saying.went);
             saying.done?.();
@@ -240,7 +243,7 @@ export function useWrite(): Write {
 
       return send();
     },
-    [notices, client],
+    [client],
   );
 
   return write;
