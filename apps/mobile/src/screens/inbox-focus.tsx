@@ -115,6 +115,7 @@ type FocusManagerCard = FeedManagerThread<InboxAnyHolder, InboxRow>;
 
 const FOCUS_WORDS = {
   TITLE: IOS_PLACE_WORDS.ACTIVITY,
+  FOCUS: "Focus",
   READING: "Reading your Inbox",
   SKIP: CATCH_UP_WORDS.SKIP,
   SKIP_DETAIL: CATCH_UP_WORDS.SKIP_DETAIL,
@@ -400,10 +401,12 @@ function FocusBar({
   menu,
   subject,
   subtitle,
+  pushed,
 }: {
   readonly menu: BarMenu | undefined;
   readonly subject: readonly BarFootItem[];
   readonly subtitle: string | undefined;
+  readonly pushed: boolean;
 }) {
   const regular = useWindowSizeClass() === WINDOW_SIZE_CLASS.REGULAR;
   const showSidebar = useShowSidebarAct();
@@ -420,7 +423,11 @@ function FocusBar({
           }}
         />
       ) : (
-        <InboxFeedBar menu={menu} subject={subject} />
+        <InboxFeedBar
+          menu={menu}
+          subject={subject}
+          pushed={pushed ? FOCUS_WORDS.FOCUS : undefined}
+        />
       )}
       {subtitle === undefined ? null : <StackSubtitle words={subtitle} leading />}
     </>
@@ -573,7 +580,7 @@ export function InboxFocus({
   if (!landed) {
     return (
       <>
-        <FocusBar menu={menu} subject={[]} subtitle={undefined} />
+        <FocusBar menu={menu} subject={[]} subtitle={undefined} pushed={opened !== undefined} />
         <Screen>
           {inboxNotRead(shown) ?? (
             <EmptyState title={FOCUS_WORDS.READING} symbol={GLYPH.ACTIVITY} loading />
@@ -620,6 +627,7 @@ export function InboxFocus({
         menu={menu}
         subject={subject}
         subtitle={current === undefined ? undefined : focusPlace(at, remaining.length)}
+        pushed={opened !== undefined}
       />
       {front === undefined || !APP_SIDEBAR ? null : (
         <FocusToolbar onSkip={onSkip} onDone={onDone} />

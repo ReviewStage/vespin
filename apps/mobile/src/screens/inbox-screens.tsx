@@ -1483,9 +1483,11 @@ const INBOX_BAR = { title: INBOX_TITLE, headerTitle: "", headerLargeTitleEnabled
 export const InboxFeedBar = memo(function InboxFeedBar({
   menu,
   subject = [],
+  pushed,
 }: {
   readonly menu: BarMenu | undefined;
   readonly subject?: readonly BarFootItem[] | undefined;
+  readonly pushed?: string | undefined;
 }) {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
@@ -1494,10 +1496,16 @@ export const InboxFeedBar = memo(function InboxFeedBar({
 
   return (
     <>
-      <Stack.Screen options={INBOX_BAR} />
-      <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
+      {pushed === undefined ? (
+        <>
+          <Stack.Screen options={INBOX_BAR} />
+          <TitledBarLead title={INBOX_TITLE} switcher={switcher} />
+        </>
+      ) : (
+        <Stack.Screen options={{ title: pushed, headerLargeTitleEnabled: false }} />
+      )}
       <Stack.Toolbar placement="right">
-        {railSwitcher}
+        {pushed === undefined ? railSwitcher : null}
         {subject.map((item) =>
           isBarMenu(item) ? stackBarMenu(item, rail) : stackAct(item, colors.TEXT),
         )}

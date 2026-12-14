@@ -78,7 +78,9 @@ env:
     while:
       notVisible: "All caught up"
     commands:
-      - tapOn: "Done"
+      - swipe:
+          start: 30%, 45%
+          end: 95%, 45%
       - waitForAnimationToEnd:
           timeout: 5000
 - extendedWaitUntil:
