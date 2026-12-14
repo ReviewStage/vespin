@@ -680,6 +680,9 @@ function OwnAgentPage({
 
   const [expandedThread, setExpandedThread] = useState<string | undefined>(undefined);
   const threadExpanded = besideThread !== undefined && expandedThread === besideThread;
+  useEffect(() => {
+    if (besideThread === undefined) setExpandedThread(undefined);
+  }, [besideThread]);
 
   const split = useSideSplit({
     open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
@@ -826,6 +829,21 @@ function OwnAgentPage({
           </OptionKeysContext.Provider>
         );
 
+  const viewTabs = tabbed ? (
+    <PaneBar
+      middle={
+        <ChoiceBar
+          label={MANAGER_VIEWS_LABEL}
+          items={managerViews(needsYou)}
+          value={view}
+          look={CHOICE_BAR_LOOK.UNDERLINE}
+          panels={panels}
+          onChange={setView}
+        />
+      }
+    />
+  ) : null;
+
   return (
     <OwnAgentPlaceProvider place={place} readerId={tasks.me}>
       <ManagerAsksProvider value={manager ? asks : undefined}>
@@ -850,6 +868,7 @@ function OwnAgentPage({
                 away={away}
                 phoneStart={phoneStart}
               />
+              {split.crowded ? viewTabs : null}
               <SideSplit
                 split={split}
                 side={
@@ -859,20 +878,7 @@ function OwnAgentPage({
                 }
                 main={
                   <>
-                    {tabbed ? (
-                      <PaneBar
-                        middle={
-                          <ChoiceBar
-                            label={MANAGER_VIEWS_LABEL}
-                            items={managerViews(needsYou)}
-                            value={view}
-                            look={CHOICE_BAR_LOOK.UNDERLINE}
-                            panels={panels}
-                            onChange={setView}
-                          />
-                        }
-                      />
-                    ) : null}
+                    {split.crowded ? null : viewTabs}
                     {manager && view === MANAGER_VIEW.OVERVIEW ? (
                       <FindScope
                         {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}

@@ -37,7 +37,6 @@ function ExpandToggle({ expand }: { expand: ThreadPaneExpand }): React.JSX.Eleme
       <IconButton
         icon={expand.expanded ? <CollapseIcon /> : <ExpandIcon />}
         label={label}
-        pressed={expand.expanded}
         onClick={expand.onToggle}
       />
     </Tooltip>

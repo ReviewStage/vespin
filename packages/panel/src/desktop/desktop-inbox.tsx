@@ -223,6 +223,9 @@ const DrawnInbox = memo(function DrawnInbox({
   const [expandedPane, setExpandedPane] = useState<string | undefined>(undefined);
   const shownPane = paneTab === undefined ? undefined : paneKey(paneTab);
   const threadExpanded = shownPane !== undefined && expandedPane === shownPane;
+  useLayoutEffect(() => {
+    if (shownPane === undefined) setExpandedPane(undefined);
+  }, [shownPane]);
 
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
 
