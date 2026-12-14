@@ -16,15 +16,27 @@ type ThreadScrollPhase = (typeof SCROLL_PHASE)[keyof typeof SCROLL_PHASE];
 
 export type ThreadPin = {
   readonly pinned: boolean;
-  readonly touched: boolean;
+  readonly before: boolean | undefined;
+  readonly dragged: boolean;
 };
 
+type ScrolledAt = {
+  readonly contentHeight: number;
+  readonly contentOffsetY: number;
+  readonly containerHeight: number;
+  readonly contentInsets: { readonly bottom: number };
+};
+
+export function fromEndOf(at: ScrolledAt): number {
+  return at.contentHeight + at.contentInsets.bottom - at.containerHeight - at.contentOffsetY;
+}
+
 export function openedPin(atEnd: boolean): ThreadPin {
-  return { pinned: atEnd, touched: false };
+  return { pinned: atEnd, before: undefined, dragged: false };
 }
 
 export function pinnedToEnd(): ThreadPin {
-  return { pinned: true, touched: false };
+  return openedPin(true);
 }
 
 export function readerScrolls(phase: ThreadScrollPhase): boolean {
@@ -32,15 +44,19 @@ export function readerScrolls(phase: ThreadScrollPhase): boolean {
 }
 
 export function pinOnPhase(pin: ThreadPin, phase: ThreadScrollPhase, fromEnd: number): ThreadPin {
-  if (readerScrolls(phase)) return { pinned: false, touched: true };
+  const before = pin.before ?? pin.pinned;
 
-  if (phase === SCROLL_PHASE.DECELERATING) return { pinned: false, touched: true };
+  if (phase === SCROLL_PHASE.TRACKING) return { pinned: false, before, dragged: pin.dragged };
 
-  if (phase === SCROLL_PHASE.IDLE && pin.touched) {
-    return { pinned: fromEnd <= PINNED_REACH, touched: false };
+  if (phase === SCROLL_PHASE.INTERACTING || phase === SCROLL_PHASE.DECELERATING) {
+    return { pinned: false, before, dragged: true };
   }
 
-  return pin;
+  if (phase !== SCROLL_PHASE.IDLE) return pin;
+
+  if (pin.dragged) return openedPin(fromEnd <= PINNED_REACH);
+
+  return pin.before === undefined ? pin : openedPin(pin.before);
 }
 
 export function sizeChangeAnchor(pin: ThreadPin, olderShown: boolean): ThreadAnchor {

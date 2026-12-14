@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  fromEndOf,
   openedPin,
   PINNED_REACH,
   pinnedToEnd,
@@ -60,5 +61,32 @@ describe("a thread's hold on its newest message", () => {
     );
 
     expect(sizeChangeAnchor(away, true)).toBe(THREAD_ANCHOR.BOTTOM);
+  });
+
+  it("counts the room under the content's bottom inset as distance from the end", () => {
+    const at = {
+      contentHeight: 1000,
+      containerHeight: 600,
+      contentOffsetY: 400 - PINNED_REACH + 10,
+      contentInsets: { bottom: 34 },
+    };
+
+    expect(fromEndOf(at)).toBeGreaterThan(PINNED_REACH);
+
+    const settled = pinOnPhase(
+      pinOnPhase(openedPin(true), SCROLL_PHASE.INTERACTING, 0),
+      SCROLL_PHASE.IDLE,
+      fromEndOf(at),
+    );
+
+    expect(sizeChangeAnchor(settled, false)).toBe(THREAD_ANCHOR.TOP);
+  });
+
+  it("gives back the hold it had when a touch lifts without a drag", () => {
+    const tapped = (opened: boolean) =>
+      pinOnPhase(pinOnPhase(openedPin(opened), SCROLL_PHASE.TRACKING, 0), SCROLL_PHASE.IDLE, 0);
+
+    expect(sizeChangeAnchor(tapped(false), false)).toBe(THREAD_ANCHOR.TOP);
+    expect(sizeChangeAnchor(tapped(true), false)).toBe(THREAD_ANCHOR.BOTTOM);
   });
 });

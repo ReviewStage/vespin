@@ -129,6 +129,7 @@ import {
 import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
 import {
+  fromEndOf,
   openedPin,
   pinnedToEnd,
   pinOnPhase,
@@ -1304,7 +1305,7 @@ function ThreadPageBody(props: ThreadPageProps) {
   const settled = useMemo(
     () =>
       onScrollPhaseChange((phase, at) => {
-        const fromEnd = at.contentHeight - at.contentOffsetY - at.containerHeight;
+        const fromEnd = fromEndOf(at);
 
         if (readerScrolls(phase)) setFollowsSent(false);
         setPin((was) => pinOnPhase(was, phase, fromEnd));
