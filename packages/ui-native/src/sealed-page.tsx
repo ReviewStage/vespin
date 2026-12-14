@@ -125,6 +125,7 @@ function themeOf(colors: BrandColors, dark: boolean): PageTheme {
     [PAGE_THEME_VARIABLE.TEXT_LEADING]: "1.5",
     [PAGE_THEME_VARIABLE.RADIUS]: `${String(RADIUS.M)}px`,
     [PAGE_THEME_VARIABLE.READING_WIDTH]: `${String(READING_WIDTH)}px`,
+    [PAGE_THEME_VARIABLE.SCROLLBAR]: colors.FILL_STRONG,
   };
 
   return {

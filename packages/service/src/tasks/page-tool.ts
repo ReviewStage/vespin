@@ -69,6 +69,7 @@ const CODER_SHOW_PAGE_INPUT = Schema.Struct({
 const readCoderInput = readEither(CODER_SHOW_PAGE_INPUT);
 
 const THEME_VARIABLES_SAID = Object.values(PAGE_THEME_VARIABLE)
+  .filter((variable) => variable !== PAGE_THEME_VARIABLE.SCROLLBAR)
   .map((variable) => `\`${variable}\``)
   .join(", ");
 

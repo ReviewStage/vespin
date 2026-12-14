@@ -42,6 +42,7 @@ export const PAGE_THEME_VARIABLE = {
   TEXT_LEADING: "--app-text-leading",
   RADIUS: "--app-radius",
   READING_WIDTH: "--app-reading-width",
+  SCROLLBAR: "--app-scrollbar",
 } as const;
 
 export type PageThemeVariable = (typeof PAGE_THEME_VARIABLE)[keyof typeof PAGE_THEME_VARIABLE];
@@ -81,6 +82,8 @@ export const PAGE_DEFAULT_STYLES =
   `@layer ${PAGE_DEFAULT_LAYER}{` +
   `:where(*),:where(*)::before,:where(*)::after{box-sizing:border-box}` +
   `:where(html){-webkit-text-size-adjust:100%}` +
+  `:where(*){scrollbar-color:transparent transparent;scrollbar-width:thin}` +
+  `:where(*:hover,*:focus-within){scrollbar-color:var(${PAGE_THEME_VARIABLE.SCROLLBAR}) transparent}` +
   `:where(body){margin:0;background:transparent;color:var(${PAGE_THEME_VARIABLE.FOREGROUND});font-family:var(${PAGE_THEME_VARIABLE.FONT_SANS});font-size:var(${PAGE_THEME_VARIABLE.TEXT_SIZE});line-height:var(${PAGE_THEME_VARIABLE.TEXT_LEADING});-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}` +
   `:where(body>:first-child){margin-top:0}` +
   `:where(body>:last-child){margin-bottom:0}` +

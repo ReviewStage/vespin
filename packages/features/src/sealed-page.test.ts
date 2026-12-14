@@ -4,6 +4,7 @@ import {
   PAGE_DEFAULT_STYLES,
   PAGE_THEME_SCHEME,
   PAGE_THEME_SCRIPT,
+  PAGE_THEME_VARIABLE,
   type PageTheme,
 } from "./page-theme.js";
 import { sealedPageDocument } from "./sealed-page.js";
@@ -70,5 +71,15 @@ describe("sealedPageDocument", () => {
     );
     expect(PAGE_THEME_SCRIPT).not.toContain('"body." + WIDE');
     expect(PAGE_THEME_SCRIPT).not.toContain('"body ." + WIDE');
+  });
+
+  it("draws the host's thin scrollbar only while the page or a scroller in it is hovered or focused", () => {
+    expect(PAGE_THEME_VARIABLE.SCROLLBAR).toBe("--app-scrollbar");
+    expect(PAGE_DEFAULT_STYLES).toContain(
+      ":where(*){scrollbar-color:transparent transparent;scrollbar-width:thin}",
+    );
+    expect(PAGE_DEFAULT_STYLES).toContain(
+      ":where(*:hover,*:focus-within){scrollbar-color:var(--app-scrollbar) transparent}",
+    );
   });
 });
