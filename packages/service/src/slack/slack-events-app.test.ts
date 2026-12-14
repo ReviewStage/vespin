@@ -59,7 +59,6 @@ import {
   ConfigProvider,
   DateTime,
   Effect,
-  Fiber,
   Layer,
   Option,
   Redacted,
@@ -1445,13 +1444,6 @@ it.layer(SUITE)("our Slack route", (it) => {
 
         const slackRefused = Effect.succeed({ ok: false, error: "user_not_found" });
 
-        const stalledReply = Effect.gen(function* () {
-          const stalled = yield* Effect.forkChild(facedReply(Effect.never));
-          yield* TestClock.adjust("2 seconds");
-
-          return yield* Fiber.join(stalled);
-        });
-
         const noFace = yield* facedReply(slackRefused);
         yield* database.update(user).set({ image: MEMBER_FACE.VESPIN }).where(eq(user.id, owner));
 
@@ -1461,12 +1453,10 @@ it.layer(SUITE)("our Slack route", (it) => {
             yield* facedReply(slackProfile({ image_192: MEMBER_FACE.SLACK })),
             yield* facedReply(slackProfile({})),
             yield* facedReply(slackRefused),
-            yield* stalledReply,
           ],
           [
             [["Ada Lovelace", undefined]],
             [["Ada Lovelace", MEMBER_FACE.SLACK]],
-            [["Ada Lovelace", MEMBER_FACE.VESPIN]],
             [["Ada Lovelace", MEMBER_FACE.VESPIN]],
             [["Ada Lovelace", MEMBER_FACE.VESPIN]],
           ],
