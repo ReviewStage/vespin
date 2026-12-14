@@ -670,10 +670,67 @@ const findChatMessage = SqlSchema.findOneOption({
     ),
 });
 
+const SlackChatTargetSchema = Schema.Struct({
+  agentId: Schema.String,
+  chatId: Schema.String,
+  managerApp: Schema.Boolean,
+});
+
+export type SlackChatTarget = typeof SlackChatTargetSchema.Type;
+
+const SlackMessagePlaceSchema = Schema.Struct({
+  organizationId: Schema.String,
+  channelId: Schema.String,
+  ts: Schema.String,
+  managerApp: Schema.Boolean,
+});
+
+export type SlackMessagePlace = typeof SlackMessagePlaceSchema.Type;
+
 const SlackMessageAtSchema = Schema.Struct({
   organizationId: Schema.String,
   channelId: Schema.String,
   ts: Schema.String,
+});
+
+const findChatMessagesAt = SqlSchema.findAll({
+  Request: SlackMessageAtSchema,
+  Result: SlackChatTargetSchema,
+  execute: ({ organizationId, channelId, ts }) =>
+    Database.use((db) =>
+      db
+        .select({
+          agentId: slackChatMessage.agentId,
+          chatId: slackChatMessage.chatId,
+          managerApp: slackChatMessage.managerApp,
+        })
+        .from(slackChatMessage)
+        .where(
+          and(
+            eq(slackChatMessage.organizationId, organizationId),
+            eq(slackChatMessage.channelId, channelId),
+            eq(slackChatMessage.ts, ts),
+          ),
+        ),
+    ),
+});
+
+const findHeardOfChatMessage = SqlSchema.findOneOption({
+  Request: ChatMessageKeySchema,
+  Result: SlackMessagePlaceSchema,
+  execute: ({ agentId, chatId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          organizationId: slackHeardMessage.organizationId,
+          channelId: slackHeardMessage.channelId,
+          ts: slackHeardMessage.ts,
+          managerApp: slackHeardMessage.managerApp,
+        })
+        .from(slackHeardMessage)
+        .where(and(eq(slackHeardMessage.agentId, agentId), eq(slackHeardMessage.chatId, chatId)))
+        .limit(1),
+    ),
 });
 
 const SlackHeardSchema = Schema.Struct({
@@ -1096,6 +1153,21 @@ export function slackPostOfChatMessage(
   chatId: string,
 ): TaskStoreEffect<Option.Option<SlackPost>> {
   return findChatMessage({ agentId, chatId });
+}
+
+export function slackChatMessagesAt(
+  organizationId: string,
+  channelId: string,
+  ts: string,
+): TaskStoreEffect<readonly SlackChatTarget[]> {
+  return findChatMessagesAt({ organizationId, channelId, ts });
+}
+
+export function slackHeardOfChatMessage(
+  agentId: string,
+  chatId: string,
+): TaskStoreEffect<Option.Option<SlackMessagePlace>> {
+  return findHeardOfChatMessage({ agentId, chatId });
 }
 
 export function recordSlackHeardMessage(

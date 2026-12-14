@@ -1,4 +1,5 @@
 import {
+  openedBounded,
   openedToggled,
   VIEW_CHOICE_KEY,
   type ViewChoiceValue,
@@ -71,6 +72,17 @@ function toggled<K extends string | null>(folded: readonly K[], held: K): K[] {
   return folded.includes(held) ? folded.filter((each) => each !== held) : [...folded, held];
 }
 
+function openedSetTo(
+  held: readonly string[],
+  ids: readonly string[],
+  open: boolean,
+): readonly string[] {
+  const asked = new Set(ids);
+  const others = held.filter((each) => !asked.has(each));
+
+  return open ? openedBounded([...others, ...asked]) : others;
+}
+
 export interface FoldedGroups {
   folded: (repository: string | null) => boolean;
   toggle: (repository: string | null) => void;
@@ -88,6 +100,7 @@ export interface FoldedGroups {
   toggleTask: (taskId: string) => void;
   managerOpened: (managerId: string) => boolean;
   toggleManager: (managerId: string) => void;
+  setManagersOpened: (managerIds: readonly string[], open: boolean) => void;
 }
 
 const NONE: readonly never[] = [];
@@ -149,6 +162,8 @@ export function useFoldedGroups(staged: boolean): FoldedGroups {
       managerOpened: (managerId) => openedManagers.includes(managerId),
       toggleManager: (managerId) =>
         press((all) => all.openedManagers.change((held) => openedToggled(held, managerId))),
+      setManagersOpened: (managerIds, open) =>
+        press((all) => all.openedManagers.change((held) => openedSetTo(held, managerIds, open))),
     }),
     [press, groups, pinned, following, tasks, managers, sections, opened, openedManagers],
   );

@@ -160,7 +160,7 @@ it("stands Pinned, counting its Managers, where only Managers are pinned", () =>
   expect([homePinnedGroup(home)?.title, homeRunsCount(home.pinned)]).toEqual(["Pinned", 2]);
 });
 
-it("counts Later's open items and the workspace's automations, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
+it("counts Later's open items, the workspace's automations and tasks, leaves a count out until its list is read, and shows Catch up only while it holds an ask", () => {
   const later = [
     { savedAt: 1, remindAt: null, completedAt: null },
     { savedAt: 2, remindAt: 5, completedAt: null },
@@ -170,22 +170,25 @@ it("counts Later's open items and the workspace's automations, leaves a count ou
   const automations = [{ id: "one" }, { id: "two" }];
 
   expect([
-    homeTiles({ later, automations }),
-    homeTiles({ catchUp: 0, later: undefined, automations: undefined }),
-    homeTiles({ catchUp: 6, later, automations }),
+    homeTiles({ later, automations, tasks: 5 }),
+    homeTiles({ catchUp: 0, later: undefined, automations: undefined, tasks: undefined }),
+    homeTiles({ catchUp: 6, later, automations, tasks: 5 }),
   ]).toEqual([
     [
       { kind: HOME_TILE.LATER, count: 2 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
+      { kind: HOME_TILE.TASKS, count: 5 },
     ],
     [
       { kind: HOME_TILE.LATER, count: undefined },
       { kind: HOME_TILE.AUTOMATIONS, count: undefined },
+      { kind: HOME_TILE.TASKS, count: undefined },
     ],
     [
       { kind: HOME_TILE.CATCH_UP, count: 6 },
       { kind: HOME_TILE.LATER, count: 2 },
       { kind: HOME_TILE.AUTOMATIONS, count: 2 },
+      { kind: HOME_TILE.TASKS, count: 5 },
     ],
   ]);
 });

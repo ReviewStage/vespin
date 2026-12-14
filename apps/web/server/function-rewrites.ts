@@ -80,6 +80,11 @@ const SEGMENT_REWRITES: readonly SegmentRewrite[] = [
     route: "slack/managers/interactivity",
     query: "id=$1",
   },
+  {
+    src: "/api/ios/updates/(.*)",
+    route: "ios/updates",
+    query: `${DISPATCH_QUERY.PATH}=ios/updates/$1`,
+  },
   { src: "/api/agents/mcp", route: "agents/mcp", query: `${DISPATCH_QUERY.PATH}=agents/mcp` },
   {
     src: "/api/agents/mcp/integrations/([^/]+)",

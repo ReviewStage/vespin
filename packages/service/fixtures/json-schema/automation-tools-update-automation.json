@@ -340,10 +340,6 @@
       "type": "boolean",
       "description": "Where each run starts a new agent, mark the run's task Done, archiving its agents, once every agent of the run succeeds and leaves no pull request or thread open."
     },
-    "slackDelivery": {
-      "type": "boolean",
-      "description": "Send each run's result to the developer on Slack from Vespin's bot, so the run's agent needs no Slack of its own; the workspace must have the bot connected."
-    },
     "runsOn": {
       "anyOf": [
         {

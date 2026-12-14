@@ -187,8 +187,13 @@ export function catchUpAsks<Holder, Item extends InboxRow, Agent extends FeedAge
   ];
 }
 
-export function catchUpRun(order: readonly string[]): CatchUpRun {
-  return { order, left: new Map(), undo: undefined };
+export function catchUpRun(order: readonly string[], startId?: string): CatchUpRun {
+  const placed =
+    startId !== undefined && order.includes(startId)
+      ? [startId, ...order.filter((id) => id !== startId)]
+      : order;
+
+  return { order: placed, left: new Map(), undo: undefined };
 }
 
 export function catchUpLeave(run: CatchUpRun, id: string, left: CatchUpLeft): CatchUpRun {
@@ -228,6 +233,10 @@ export function catchUpDeck(
 
 export function catchUpLeftWords(remaining: number): string {
   return `${remaining} left`;
+}
+
+export function catchUpOnWords(count: number): string {
+  return `Catch up on ${count}`;
 }
 
 export function catchUpTally({ sent, skipped }: Pick<CatchUpDeck, "sent" | "skipped">): string {

@@ -119,6 +119,10 @@
     "dest": "/api/default.js?route=slack/managers/interactivity&id=$1"
   },
   {
+    "src": "/api/ios/updates/(.*)",
+    "dest": "/api/default.js?route=ios/updates&route-path=ios/updates/$1"
+  },
+  {
     "src": "/api/agents/mcp",
     "dest": "/api/workspace-mcp.js?route=agents/mcp&route-path=agents/mcp"
   },

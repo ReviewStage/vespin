@@ -216,6 +216,7 @@ export {
   type FeedCardEarlier,
   type FeedCardMessage,
   type FeedCardStanding,
+  type FeedCatchUp,
   FeedList,
   type FeedListSection,
   FeedNotice,

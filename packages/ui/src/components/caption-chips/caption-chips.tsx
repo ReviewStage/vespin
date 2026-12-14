@@ -90,35 +90,28 @@ export function CaptionChipsFold({
 }
 
 export function CaptionChipsLine({
-  glyph,
   subject,
   follows,
 }: {
-  glyph: ReactNode;
   subject: ReactNode;
   follows?: ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 items-start gap-ui-4">
-      <GlyphSlot ink={GLYPH_INK.MUTED} size={ICON_SIZE.SMALL} line>
-        {glyph}
-      </GlyphSlot>
-      <div className="flex min-w-0 flex-wrap items-center gap-tight-gap *:my-0 *:h-caption-leading">
-        {subject}
-        {follows === undefined ? null : (
-          <>
-            <Text
-              as={TEXT_ELEMENT.SPAN}
-              variant={TEXT_VARIANT.CAPTION}
-              tone={TEXT_TONE.MUTED}
-              aria-hidden
-            >
-              {FOLLOWS_WORDS}
-            </Text>
-            {follows}
-          </>
-        )}
-      </div>
+    <div className="flex min-w-0 flex-wrap items-center gap-tight-gap *:my-0 *:h-caption-leading">
+      {subject}
+      {follows === undefined ? null : (
+        <>
+          <Text
+            as={TEXT_ELEMENT.SPAN}
+            variant={TEXT_VARIANT.CAPTION}
+            tone={TEXT_TONE.MUTED}
+            aria-hidden
+          >
+            {FOLLOWS_WORDS}
+          </Text>
+          {follows}
+        </>
+      )}
     </div>
   );
 }

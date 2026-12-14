@@ -220,7 +220,7 @@ test("a launch may add how long it took from its process's start, how long its p
     [PRODUCT_EVENT_PROPERTY.APP_BUILD]: "52",
     [PRODUCT_EVENT_PROPERTY.FIRST_ROWS]: "feed",
     [PRODUCT_EVENT_PROPERTY.READY_AFTER]: "sign_in",
-    [PRODUCT_EVENT_PROPERTY.LANDING]: "chief",
+    [PRODUCT_EVENT_PROPERTY.LANDING]: "home",
     [PRODUCT_EVENT_PROPERTY.BUILD_LAUNCH]: "first",
   };
 

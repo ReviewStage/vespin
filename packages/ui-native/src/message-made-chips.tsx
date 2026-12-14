@@ -1,4 +1,3 @@
-import { ENTITY_KIND, type EntityKind } from "@repo/features/entity-kind";
 import { LINK_DESTINATION, pullRequestAddressOf } from "@repo/features/link-grammar";
 import {
   MADE_KIND,
@@ -14,7 +13,6 @@ import {
 import { SHOW_LESS_WORDS, showMoreWords } from "@repo/features/words";
 import { StyleSheet, View } from "react-native";
 import { ChipSymbol } from "./chip-mark.js";
-import { ENTITY_GLYPH } from "./entity-glyph.js";
 import { PlaceLinkChip, PullRequestLinkChip } from "./entity-link-chip.js";
 import { GLYPH } from "./glyph.js";
 import { NativeText as Text } from "./native-text.js";
@@ -25,13 +23,6 @@ import { GLYPH_GAP, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 import { TEXT_SIZE } from "./tokens/type.js";
 
 const NOTHING_MADE: readonly MadeThing[] = [];
-
-const KIND_ENTITY = {
-  [MADE_KIND.TASK]: ENTITY_KIND.PLAN,
-  [MADE_KIND.AGENT]: ENTITY_KIND.AGENT,
-  [MADE_KIND.PULL_REQUEST]: ENTITY_KIND.PULL_REQUEST,
-  [MADE_KIND.THREAD]: ENTITY_KIND.INBOX_ITEM,
-} as const satisfies Record<MadeThing["kind"], EntityKind>;
 
 const styles = StyleSheet.create({
   strip: {
@@ -73,9 +64,6 @@ const styles = StyleSheet.create({
     rowGap: SPACE.S1,
   },
   lineHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACE_OFF_GRID.S1_5,
     flexShrink: 1,
     maxWidth: "100%",
   },
@@ -179,11 +167,6 @@ function MadeLinesView({
       {shown.map(({ thing, follows }) => (
         <View key={madeThingKey(thing)} style={styles.line}>
           <View style={styles.lineHead}>
-            <ChipSymbol
-              glyph={ENTITY_GLYPH[KIND_ENTITY[thing.kind]]}
-              size={MARK_SIZE.SMALL_GLYPH}
-              color={colors.TEXT_MUTED}
-            />
             <MadeChip thing={thing} stepOf={stepOf} onOpenLink={onOpenLink} />
           </View>
           {follows.length === 0 ? null : (

@@ -47,6 +47,7 @@ export const CARD_SIZE = {
   EDGE: 1,
   PADDING: SPACE.S3,
   GAP: SPACE.S2,
+  TILE_WIDTH: 120,
 } as const;
 
 export const READING_WIDTH = 720;

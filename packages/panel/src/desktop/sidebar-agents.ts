@@ -158,16 +158,20 @@ export function useSidebarAgents({
     [pullRequests, waits, onOpen],
   );
 
-  const groups = useMemo(
-    (): SidebarAgentGroups => ({
+  const groups = useMemo((): SidebarAgentGroups => {
+    const holding = [...grouped.byManager.keys()];
+
+    return {
       byManager: grouped.byManager,
       folded: (managerId) => !folds.managerOpened(managerId),
       onToggle: folds.toggleManager,
+      everyOpen: holding.every((managerId) => folds.managerOpened(managerId)),
+      noneOpen: !holding.some((managerId) => folds.managerOpened(managerId)),
+      onOpenAll: (open) => folds.setManagersOpened(holding, open),
       shown,
       rows,
-    }),
-    [grouped, folds, shown, rows],
-  );
+    };
+  }, [grouped, folds, shown, rows]);
 
   return {
     groups,

@@ -183,7 +183,6 @@ const checkInMade = /* @__PURE__ */ Effect.fnUntraced(function* (
     scope: AUTOMATION_SCOPE.PERSONAL,
     targetKind: AUTOMATION_TARGET.SAME_AGENT,
     targetAgentId: agentId,
-    slackDelivery: false,
   });
 
   if (Option.isNone(made)) return;

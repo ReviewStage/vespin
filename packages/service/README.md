@@ -394,14 +394,6 @@ answer. An email miss is kept too, for a day
 accounts, so one who connects Slack after a miss is found at the next write. `dm` and `update` log and
 swallow every failure; never yield either inside a transaction.
 
-An automation with "Send the result to me on Slack" on (`automation.slack_delivery`)
-has each run's result sent to its owner by the bot as the run's agent's turn
-settles (`src/automations/automation-slack-delivery.ts`, heard through
-`SettledTurnListener`): the agent's final message in a `markdown` block, which
-Slack draws as standard Markdown, or that the run
-failed or was stopped, with a link to the agent. The run is claimed first
-(`automation_run.slack_delivered_at`), so each run sends once.
-
 A member's @mention of the bot in a channel, or a direct message to it,
 reaches our Slack route (`/api/slack/events`) as an `app_mention` or
 `message.im` event and starts a coding agent as them on no task
@@ -452,7 +444,7 @@ and its manifest (https://docs.slack.dev/reference/app-manifest/) holds:
   `https://<deployment>/api/slack/events`, which Slack verifies with its
   `url_verification` challenge, and the bot events `app_mention`,
   `message.im`, `message.channels`, `message.groups`, `reaction_added`,
-  `app_uninstalled`, `tokens_revoked`, and `app_home_opened`, where the two
+  `reaction_removed`, `app_uninstalled`, `tokens_revoked`, and `app_home_opened`, where the two
   channel `message` events carry replies in an agent's thread that name no bot
   (https://docs.slack.dev/reference/events/).
 - `settings.interactivity`: `is_enabled` set to `true`, which Slack requires

@@ -5,6 +5,7 @@ import { readAgent } from "@repo/database/models/agent-store";
 import type { HandedFile } from "@repo/database/models/attached-file-parts";
 import {
   recordSlackChatMessage,
+  slackHeardOfChatMessage,
   slackPostOfChatMessage,
   slackThreadOfChatRoot,
 } from "@repo/database/models/slack-installation-store";
@@ -455,6 +456,41 @@ export function editChatReplyInSlack(
   text: string,
 ): Effect.Effect<boolean, never, SlackBot | DatabaseServices> {
   return updateChatReplyInSlack(manager, messageId, text, { edited: true });
+}
+
+export function mirrorChatReactionToSlack(
+  manager: Agent,
+  messageId: string,
+  emoji: string,
+  reacted: boolean,
+): Effect.Effect<boolean, never, DatabaseServices> {
+  return Effect.gen(function* () {
+    const slack = yield* Effect.serviceOption(SlackBot);
+
+    if (Option.isNone(slack) || !slack.value.configured) return false;
+
+    const posted = yield* slackPostOfChatMessage(manager.id, messageId);
+
+    const place = Option.isSome(posted)
+      ? posted
+      : yield* slackHeardOfChatMessage(manager.id, messageId);
+
+    if (Option.isNone(place)) return false;
+    const { organizationId, channelId, ts, managerApp } = place.value;
+
+    const bot = yield* posterOf(manager, organizationId, managerApp).pipe(
+      Effect.provideService(SlackBot, slack.value),
+    );
+
+    if (Option.isNone(bot) || !bot.value.connected) return false;
+
+    return reacted
+      ? yield* bot.value.react(channelId, ts, emoji)
+      : yield* bot.value.unreact(channelId, ts, emoji);
+  }).pipe(
+    Effect.tapError(logStoreFailure),
+    Effect.orElseSucceed(() => false),
+  );
 }
 
 function updateChatReplyInSlack(

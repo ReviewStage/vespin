@@ -380,10 +380,6 @@ function AutomationDetail({
                 />
               </>
             )}
-            <ValueRow
-              label={AUTOMATION_PHONE_WORDS.SLACK_DELIVERY}
-              value={onOff(automation.slackDelivery === true)}
-            />
           </ListSection>
           <RecentRuns automationId={automation.id} workspaceId={workspace.id} now={now} />
         </SettingsForm>

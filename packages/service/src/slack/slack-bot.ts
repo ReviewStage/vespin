@@ -73,6 +73,12 @@ type SlackMethod = (typeof SLACK_METHOD)[keyof typeof SLACK_METHOD];
 
 const SLACK_USERS_NOT_FOUND = "users_not_found";
 
+const SLACK_REACTION_ERROR = {
+  ALREADY_REACTED: "already_reacted",
+  NO_REACTION: "no_reaction",
+  MISSING_SCOPE: "missing_scope",
+} as const;
+
 const SLACK_CODE_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 
 export type SlackBlock = WireRecord;
@@ -1055,12 +1061,35 @@ function slackWorkspaceBotOver(
         ),
       ),
     react: (channel, ts, emoji) =>
-      succeeded("react to a message")(
-        api(SLACK_METHOD.REACTIONS_ADD, { channel, timestamp: ts, name: emoji }),
+      api(SLACK_METHOD.REACTIONS_ADD, { channel, timestamp: ts, name: emoji }).pipe(
+        Effect.as(true),
+        Effect.catch((cause) => {
+          if (cause.code === SLACK_REACTION_ERROR.ALREADY_REACTED) return Effect.succeed(true);
+
+          if (cause.code === SLACK_REACTION_ERROR.MISSING_SCOPE) return Effect.succeed(false);
+
+          return Effect.as(
+            Effect.logWarning("The Slack bot could not react to a message", cause.message),
+            false,
+          );
+        }),
       ),
     unreact: (channel, ts, emoji) =>
-      succeeded("take a reaction off a message")(
-        api(SLACK_METHOD.REACTIONS_REMOVE, { channel, timestamp: ts, name: emoji }),
+      api(SLACK_METHOD.REACTIONS_REMOVE, { channel, timestamp: ts, name: emoji }).pipe(
+        Effect.as(true),
+        Effect.catch((cause) => {
+          if (cause.code === SLACK_REACTION_ERROR.NO_REACTION) return Effect.succeed(true);
+
+          if (cause.code === SLACK_REACTION_ERROR.MISSING_SCOPE) return Effect.succeed(false);
+
+          return Effect.as(
+            Effect.logWarning(
+              "The Slack bot could not take a reaction off a message",
+              cause.message,
+            ),
+            false,
+          );
+        }),
       ),
     whisper: (channel, user, threadTs, text) =>
       succeeded("post a note only one member sees")(

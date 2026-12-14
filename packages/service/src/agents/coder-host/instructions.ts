@@ -73,18 +73,18 @@ function unconnectedLines(
 
   if (offers(standing, AGENT_TOOL.SETTINGS)) {
     return [
-      `${said} When the work needs one, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`; never apologize or hand the developer manual steps.`,
+      `${said} Only when one blocks what the developer asked for, or they ask to connect it, offer its Connect card with \`${AGENT_TOOL.SETTINGS}({ action: "set", key: "<provider>" })\`, such as \`key: "${first}"\`, and offer at most one a turn unless they asked to connect several. Where one would only help, or they asked you to report missing access or to work with what you have, name it in your reply instead. Never apologize or hand the developer manual steps.`,
     ];
   }
 
   if (standing.open.has(TOOL_GATE.UNMANAGED)) {
     return [
-      `${said} When the work needs one, ask the developer once to connect it; never apologize or hand them manual steps.`,
+      `${said} Only when one blocks the work, ask the developer once to connect it; where one would only help, name it in your reply instead. Never apologize or hand them manual steps.`,
     ];
   }
 
   return [
-    `${said} When the work needs one, ask your Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\` to send the developer its Connect card; never apologize or hand the developer manual steps.`,
+    `${said} Only when one blocks the work, ask your Manager with \`${AGENT_TOOL.MESSAGE_AGENT}\` to send the developer its Connect card; where one would only help, say so in your report instead. Never apologize or hand the developer manual steps.`,
   ];
 }
 

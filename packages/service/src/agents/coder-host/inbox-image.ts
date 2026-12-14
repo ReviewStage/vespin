@@ -11,6 +11,7 @@ import {
   sniffMediaType,
   sniffPostedFileType,
 } from "@repo/features/media-signature";
+import type { RecordingMark } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES } from "@repo/features/video-signature";
 import { sha256Hex } from "@repo/wire";
 import { Effect, Option, Result } from "effect";
@@ -38,6 +39,15 @@ interface InboxSandbox {
   }) => PromiseLike<ReadableStream<Uint8Array> | null>;
   readonly phoneVideo?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
   readonly phoneAudio?: (options: { readonly path: string }) => PromiseLike<Uint8Array | null>;
+  readonly burnedVideo?: (options: {
+    readonly path: string;
+    readonly marks: readonly RecordingMark[];
+  }) => PromiseLike<Uint8Array | null>;
+  readonly renderRecordingGif?: (options: {
+    readonly bytes: Uint8Array;
+    readonly extension: string;
+    readonly marks: readonly RecordingMark[];
+  }) => PromiseLike<Uint8Array | null>;
   readonly writeFile?: (file: {
     readonly name: string;
     readonly contents: Uint8Array;
@@ -51,6 +61,11 @@ export interface SandboxSelfUpload {
   readonly uploadPhoneCopy: (
     path: string,
     kind: PhoneCopyKind,
+    upload: SandboxUpload,
+  ) => PromiseLike<boolean>;
+  readonly uploadBurnedVideo?: (
+    path: string,
+    marks: readonly RecordingMark[],
     upload: SandboxUpload,
   ) => PromiseLike<boolean>;
 }

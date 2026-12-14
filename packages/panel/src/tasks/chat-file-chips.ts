@@ -18,6 +18,14 @@ export function chatFileChips(
     if (drawn.has(file.id)) return [];
     const name = file.name ?? file.caption ?? file.mediaType;
 
-    return [{ name, mediaType: file.mediaType, url: "", pictureId: file.id }];
+    return [
+      {
+        name,
+        mediaType: file.mediaType,
+        url: "",
+        pictureId: file.id,
+        ...(file.marks === undefined ? undefined : { marks: file.marks }),
+      },
+    ];
   });
 }

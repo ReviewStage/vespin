@@ -28,7 +28,7 @@ import {
   Result,
 } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { NO_GITHUB } from "../testing/github-app-fake.js";
 import { CONNECTOR_ASKED_NOTHING, integrationConnectOf } from "../testing/integration-connect.js";
 import { slackFileTransferFake } from "../testing/slack-file-transfer-fake.js";
@@ -363,5 +363,44 @@ it.layer(getTestDB())("the Slack bot", (it) => {
       Effect.provideService(SlackApp, slackAppService(undefined, [])),
       Effect.provide(NO_GITHUB),
     ),
+  );
+
+  it.effect(
+    "treats already_reacted and no_reaction as settled and degrades cleanly on missing_scope",
+    () => {
+      const codes = new Map<string, ReadonlyMap<string, string>>([
+        [
+          "reactions.add",
+          new Map([
+            ["already", "already_reacted"],
+            ["missing", "missing_scope"],
+          ]),
+        ],
+        [
+          "reactions.remove",
+          new Map([
+            ["none", "no_reaction"],
+            ["missing", "missing_scope"],
+          ]),
+        ],
+      ]);
+
+      const slack: SlackWebApi = (method, args) => {
+        const code = codes.get(method)?.get(args.name ?? "");
+
+        return code === undefined
+          ? Effect.succeed({ ok: true })
+          : Effect.fail(new SlackBotFailure({ method, code }));
+      };
+
+      return Effect.gen(function* () {
+        const bot = yield* slackBotOver(slack).forWorkspace(randomUUID());
+
+        expect(yield* bot.react("C0001", "1.0", "already")).toBe(true);
+        expect(yield* bot.react("C0001", "1.0", "missing")).toBe(false);
+        expect(yield* bot.unreact("C0001", "1.0", "none")).toBe(true);
+        expect(yield* bot.unreact("C0001", "1.0", "missing")).toBe(false);
+      });
+    },
   );
 });

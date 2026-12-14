@@ -83,6 +83,7 @@ function cardMedia(piece: InboxOptionMedia, doors: OptionMediaDoors): ChoiceMedi
         title: piece.caption ?? (recording ? RECORDING_WORD : PICTURE_WORD),
         caption: piece.caption,
         source,
+        ...(recording && piece.marks !== undefined ? { marks: piece.marks } : undefined),
         onRetry: () => doors.retry(piece.attachmentId),
         onOpen: recording ? doors.openVideoElsewhere : undefined,
       };

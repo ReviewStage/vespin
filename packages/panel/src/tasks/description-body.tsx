@@ -96,10 +96,11 @@ import {
   descriptionEditMutation,
 } from "./description-edit-mutation.js";
 import {
+  DescriptionOutline,
   type DescriptionOutlineDoor,
-  DescriptionOutlineMargin,
   revealMargin,
   useDescriptionOutline,
+  useDescriptionOutlined,
 } from "./description-outline.js";
 import { DescriptionPictures, useDescriptionPictureDrawer } from "./description-pictures.js";
 import {
@@ -1073,6 +1074,7 @@ export const DescriptionBody = memo(function DescriptionBody({
 
   usePlaceKept(scroller, KEPT_SCROLL.DESCRIPTION, task.id);
   useDescriptionOutline(outline, scroller, body, task.id);
+  const outlined = useDescriptionOutlined(outline);
   const editorHandle = useRef<DescriptionEditorHandle | undefined>(undefined);
   const closedOn = useWordsKeptOnClose(task.id, editing.editor !== undefined, body, scroller);
   useTextRoom({
@@ -1368,7 +1370,7 @@ export const DescriptionBody = memo(function DescriptionBody({
     );
 
   const column = (
-    <DocumentScroll ref={scroller}>
+    <DocumentScroll ref={scroller} outlined={outlined}>
       <DescriptionBodyColumn ref={bodyHost}>
         <WordsDatePickerRoom>
           {taskStanding === undefined ? null : <TaskPath task={task} door={taskStanding} />}
@@ -1447,6 +1449,7 @@ export const DescriptionBody = memo(function DescriptionBody({
               text={task.description.body}
               doors={{ control: comments, agents, me: reader.readerId }}
               editor={editing.editor === undefined ? undefined : editorHandle}
+              outlined={outlined}
             />
           )}
         </WordsDatePickerRoom>
@@ -1469,9 +1472,7 @@ export const DescriptionBody = memo(function DescriptionBody({
       editable={editable}
     >
       {column}
-      {outline === undefined ? null : (
-        <DescriptionOutlineMargin key={task.id} door={outline} documentId={task.id} />
-      )}
+      {outline === undefined ? null : <DescriptionOutline key={task.id} door={outline} />}
     </DescriptionPictures>
   );
 });

@@ -467,6 +467,20 @@ export const COMPOSER_INPUT = {
 
 export type ComposerInput = (typeof COMPOSER_INPUT)[keyof typeof COMPOSER_INPUT];
 
+export interface PromptEditorMentions {
+  readonly onTrigger: (trigger: ComposerTrigger | undefined) => void;
+  readonly drawMention: MentionDrawer;
+  readonly pasted: (words: string) => MentionNode | undefined;
+  readonly namesChip: NamesChip;
+  readonly keyTargets: ReadonlyMap<string, string>;
+}
+
+export interface PromptEditorSkills {
+  readonly skills: ReadonlySet<string>;
+  readonly onTrigger: (trigger: ComposerTrigger | undefined) => void;
+  readonly drawChip: (element: HTMLElement, chip: ComposerChip) => () => void;
+}
+
 export interface PromptEditorProps {
   readonly markdown: string;
   readonly id?: string | undefined;
@@ -479,7 +493,10 @@ export interface PromptEditorProps {
   readonly onDraft: (markdown: string) => void;
   readonly onBlur?: (() => void) | undefined;
   readonly onSave?: (() => void) | undefined;
+  readonly onKey?: ((event: KeyboardEvent) => boolean) | undefined;
   readonly onPasteText?: ((words: string) => boolean) | undefined;
+  readonly mentions?: PromptEditorMentions | undefined;
+  readonly skills?: PromptEditorSkills | undefined;
   readonly drawCodeHeader?: CodeHeaderDrawer | undefined;
   readonly colorCode?: CodeColorer | undefined;
 }
@@ -489,6 +506,13 @@ export interface PromptEditorHandle {
   readonly replace: (markdown: string) => void;
   readonly setEditable: (editable: boolean) => void;
   readonly setAria: (aria: EditorAria) => void;
+  readonly setPlaceholder: (placeholder: string) => void;
+  readonly setSkills: (skills: ReadonlySet<string>) => void;
+  readonly chooseMention: (mention: MentionNode) => void;
+  readonly chooseSkill: (name: string) => void;
+  readonly chooseSkillAtMention: (name: string) => void;
+  readonly retypeMention: (words: string) => void;
+  readonly blur: () => void;
   readonly destroy: () => void;
 }
 

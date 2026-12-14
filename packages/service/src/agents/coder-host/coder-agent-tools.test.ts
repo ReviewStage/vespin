@@ -1434,7 +1434,6 @@ test("a Manager running an automation on a member's message hands the run's agen
       effort: "high",
       scope: "personal",
       archiveSuccessful: false,
-      slackDelivery: false,
       runsOn: { machine: AGENT_MACHINE.VERCEL },
     },
     "make",
@@ -3491,7 +3490,6 @@ test("list_automations, create_automation, update_automation, and delete_automat
     effort: "high",
     scope: "personal",
     archiveSuccessful: false,
-    slackDelivery: false,
     runsOn: { machine: AGENT_MACHINE.VERCEL },
   };
 
@@ -3596,7 +3594,7 @@ test("list_automations, create_automation, update_automation, and delete_automat
       "unnamed",
     ),
     rejected(
-      `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, effort, scope, archiveSuccessful, slackDelivery, runsOn.`,
+      `${AUTOMATION_TOOL_REFUSAL.MISSING_CREATE} repositories, effort, scope, archiveSuccessful, runsOn.`,
     ),
   );
   const [studio, garage] = [randomUUID(), randomUUID()];

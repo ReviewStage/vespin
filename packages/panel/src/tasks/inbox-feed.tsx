@@ -1584,7 +1584,7 @@ function TaskThreadCard({
           frame={(messages, box) => (
             <>
               {messages}
-              {ranked?.why}
+              <RankedWhyPart>{ranked?.why}</RankedWhyPart>
               <ReplyBoxPart>{box}</ReplyBoxPart>
             </>
           )}
@@ -2494,6 +2494,12 @@ function entryHolding(
       (entry.kind === FEED_ENTRY.TASK_THREAD && entry.item.id === itemId) ||
       (entry.kind === FEED_ENTRY.MANAGER_THREAD &&
         entry.asks.some(({ item }) => item.id === itemId)),
+  );
+}
+
+function RankedWhyPart({ children }: { children: ReactNode }): ReactNode {
+  return children === null || children === undefined ? null : (
+    <div className="ps-channel-text pb-ui-4">{children}</div>
   );
 }
 

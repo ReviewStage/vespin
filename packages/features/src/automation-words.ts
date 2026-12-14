@@ -174,7 +174,6 @@ export const AUTOMATION_PHONE_WORDS = {
   MODEL: "Model",
   DEFAULT_MODEL: "Your default",
   ARCHIVE_SUCCESSFUL: "Mark finished runs Done",
-  SLACK_DELIVERY: "Send the result on Slack",
   YES: "On",
   NO: "Off",
   SHARING: "Sharing",

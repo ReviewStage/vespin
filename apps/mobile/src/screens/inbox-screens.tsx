@@ -1,6 +1,7 @@
 import { slackAvatarUrl } from "@repo/features/account-picture";
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_PICTURE_KIND, PRODUCT_SURFACE } from "@repo/features/analytics";
+import { catchUpAsks, catchUpOnWords } from "@repo/features/catch-up-model";
 import { ENTITY_KIND } from "@repo/features/entity-kind";
 import type { ImageDimensions } from "@repo/features/image-signature";
 import { NEWER_APP_ASK, RESOLVE } from "@repo/features/inbox-ask-words";
@@ -61,7 +62,7 @@ import {
   inboxWaitsOn,
   recommendedLabels,
 } from "@repo/features/inbox-wire";
-import { iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
+import { IOS_CATCH_UP_ROUTE, iosAgentRoute, iosAppRouteOf } from "@repo/features/ios-app-links";
 import {
   ACTIVITY_SCOPE,
   ACTIVITY_SCOPE_ORDER,
@@ -140,6 +141,7 @@ import {
   threadPreview,
   useChipMarkOf,
   useColors,
+  useMinute,
   useSideRail,
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
@@ -255,7 +257,7 @@ function listOpenParams(stays: string | undefined): InboxThreadParams {
     : { [OPENED_FROM.PARAM]: OPENED_FROM.LIST, [STAYS_PAGE.PARAM]: stays };
 }
 
-const INBOX_TITLE = IOS_PLACE_WORDS.ACTIVITY;
+const INBOX_TITLE = APP_SIDEBAR ? IOS_PLACE_WORDS.ACTIVITY : IOS_PLACE_WORDS.INBOX;
 
 const AGENT_INBOX_TITLE = MANAGER_VIEW_WORDS[MANAGER_VIEW.INBOX];
 
@@ -713,9 +715,9 @@ export function useThreadDrawn(
     () =>
       new Map(
         messages.flatMap((message) =>
-          message.drawn.flatMap(({ kind, attachmentId }) =>
+          message.drawn.flatMap(({ kind, attachmentId, marks }) =>
             kind === INBOX_MEDIA.VIDEO || kind === INBOX_MEDIA.AUDIO
-              ? [[attachmentId, kind] as const]
+              ? [[attachmentId, { kind, marks }] as const]
               : [],
           ),
         ),
@@ -853,14 +855,15 @@ export function useThreadDrawn(
 
   const videoAt = (written: string): MarkdownVideo | undefined => {
     const named = inboxAttachmentOf(inboxPictureDestination(written));
-    const kind = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
+    const entry = named?.itemId === item.id ? drawnPlayed.get(named.attachmentId) : undefined;
 
-    if (named === undefined || kind === undefined) return undefined;
+    if (named === undefined || entry === undefined) return undefined;
 
     return {
       source: sourceOf(named.attachmentId),
-      label: PLAYED_LABEL[kind],
-      audio: kind === INBOX_MEDIA.AUDIO,
+      label: PLAYED_LABEL[entry.kind],
+      audio: entry.kind === INBOX_MEDIA.AUDIO,
+      ...(entry.marks === undefined ? undefined : { marks: entry.marks }),
       onOpenElsewhere: openOnWeb,
       onRetry: () => retry(named.attachmentId),
     };
@@ -1198,6 +1201,9 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
   const shown = useInboxFeed(held.agent);
   const chosenView = useQuery({ ...appStateQuery, select: selectInboxView }).data;
   const acts = useInboxActs();
+  const router = useRouter();
+  const onOwnTab = useOnOwnTab();
+  const now = useMinute();
   const [sectionsOpen, setSectionsOpen] = useState(FEED_SECTIONS_OPEN_AT_FIRST);
 
   useAppReadyCount(
@@ -1212,13 +1218,30 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
     onFold: (folded: boolean) => setSectionsOpen((held) => ({ ...held, [section]: !folded })),
   });
 
+  const scope = choice?.scope ?? ACTIVITY_SCOPE.ALL;
+
+  const catchUpCount = useMemo(
+    () =>
+      choice !== undefined && scope === ACTIVITY_SCOPE.NEEDS_YOU
+        ? catchUpAsks(shown.entries, shown.readerId, now).length
+        : 0,
+    [choice, scope, shown.entries, shown.readerId, now],
+  );
+
+  const openCatchUp = useCallback(
+    () => router.push(onOwnTab(IOS_CATCH_UP_ROUTE)),
+    [router, onOwnTab],
+  );
+
   return {
     shown,
     foldOf,
     refresh: acts.refresh,
-    scope: choice?.scope ?? ACTIVITY_SCOPE.ALL,
+    scope,
     scopes: choice === undefined ? undefined : activityScopes(choice, shown.needing),
     view: choice === undefined ? INBOX_VIEW.FEED : (chosenView ?? INBOX_VIEW.FEED),
+    catchUp:
+      catchUpCount > 0 ? { label: catchUpOnWords(catchUpCount), onPress: openCatchUp } : undefined,
   };
 }
 
@@ -1375,6 +1398,7 @@ function feedView(
     <InboxFeedList
       sections={sections}
       scopes={scopes}
+      catchUp={screen.catchUp}
       readerId={shown.readerId}
       workspaceId={shown.workspaceId}
       onOpenItem={onOpenItem}
