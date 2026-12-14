@@ -140,6 +140,8 @@ describe("showPageToolOf", () => {
       expect(description).toContain("100vw");
       expect(description).toContain("margin-left: 50%");
       expect(description).toContain("translateX(-50%)");
+      expect(description).toContain("`--app-radius`, `--app-reading-width`. ");
+      expect(description).not.toContain("--app-scrollbar");
     }
 
     expect(manager).toContain("it posts no message of its own");
