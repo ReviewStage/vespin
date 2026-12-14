@@ -132,7 +132,6 @@ import {
 import {
   CHAT_NEW_WORDS,
   CHAT_RUN_ALONE,
-  CHAT_THREAD_WORDS,
   type ChatRunPlace,
   type ManagerChatLine,
   type ManagerChatView,
@@ -2809,12 +2808,6 @@ function replierSender(replier: ChatThreadReplier, reading: TranscriptReading): 
   };
 }
 
-function lastReplyWords(lastAt: number | undefined, now: number): string | undefined {
-  return lastAt === undefined
-    ? undefined
-    : `${CHAT_THREAD_WORDS.LAST_REPLY} ${repliedText(lastAt, now)}`;
-}
-
 function freshSummaries(
   view: ManagerChatView,
   readerThreads: ReaderThreadsReading | undefined,
@@ -2894,7 +2887,7 @@ function threadMarkOf(
     repliers: replies.repliers.map((replier) => replierSender(replier, reading)),
     words,
     reason,
-    last: lastReplyWords(replies.lastAt, reading.now),
+    last: replies.lastAt === undefined ? undefined : repliedText(replies.lastAt, reading.now),
   };
 }
 
