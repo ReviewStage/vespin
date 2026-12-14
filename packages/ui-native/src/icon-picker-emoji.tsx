@@ -102,6 +102,8 @@ export function IconPickerEmojiSheet({
 
   const ringed = useMemo(() => new Set([...chosen].map(bareEmoji)), [chosen]);
 
+  if (!opened) return null;
+
   return (
     <IconPickerSheet
       title={title}

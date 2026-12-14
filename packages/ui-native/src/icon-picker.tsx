@@ -649,6 +649,12 @@ function IconPickerPage(props: IconPickerSheetProps) {
 }
 
 export function IconPickerSheet(props: IconPickerSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
   return (
     <ElevatedGround>
       <IconPickerHost {...props} />

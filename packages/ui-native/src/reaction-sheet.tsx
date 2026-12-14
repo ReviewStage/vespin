@@ -23,13 +23,23 @@ export interface ReactionSheetLook {
   readonly what: string;
 }
 
-export function ReactionSheet({
-  look,
-  onDismiss,
-}: {
+interface ReactionSheetProps {
   readonly look: ReactionSheetLook | undefined;
   readonly onDismiss: () => void;
-}) {
+}
+
+export function ReactionSheet(props: ReactionSheetProps) {
+  const presented = props.look !== undefined;
+  const [mounted, setMounted] = useState(presented);
+
+  if (presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
+  return <ReactionSheetBody {...props} />;
+}
+
+function ReactionSheetBody({ look, onDismiss }: ReactionSheetProps) {
   const colors = useColors();
   const solid = useReduceTransparency();
   const [shown, setShown] = useState(look);

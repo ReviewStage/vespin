@@ -34,7 +34,17 @@ type RemindPickSheetProps = {
   readonly onDismiss: () => void;
 };
 
-export function RemindPickSheet({ presented, pick, onPick, onDismiss }: RemindPickSheetProps) {
+export function RemindPickSheet(props: RemindPickSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
+  return <RemindPickSheetBody {...props} />;
+}
+
+function RemindPickSheetBody({ presented, pick, onPick, onDismiss }: RemindPickSheetProps) {
   const colors = useColors(true);
   const [picked, setPicked] = useState(() => new Date(pick.opensAt));
 

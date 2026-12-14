@@ -17,10 +17,19 @@ export type FaceAsk = (agentId: string, face: ManagerFace) => void;
 
 const FaceAskContext = createContext<FaceAsk | undefined>(undefined);
 
-export function FaceSheet({
-  onPick,
-  ...sheet
-}: Omit<ComponentProps<typeof ManagerFaceSheet>, "recent">) {
+type FaceSheetProps = Omit<ComponentProps<typeof ManagerFaceSheet>, "recent">;
+
+export function FaceSheet(props: FaceSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
+  return <FaceSheetBody {...props} />;
+}
+
+function FaceSheetBody({ onPick, ...sheet }: FaceSheetProps) {
   const { recent, keep } = useRecentFaces();
 
   return (

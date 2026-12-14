@@ -68,19 +68,31 @@ function faceChoice(cell: FaceCell, dark: boolean, text: string): IconPickerChoi
   };
 }
 
-export function ManagerFaceSheet({
-  face,
-  recent,
-  presented,
-  onDismiss,
-  onPick,
-}: {
+interface ManagerFaceSheetProps {
   readonly face: ManagerFace | undefined;
   readonly recent: readonly ManagerFace[];
   readonly presented: boolean;
   readonly onDismiss: () => void;
   readonly onPick: (face: ManagerFace) => void;
-}) {
+}
+
+export function ManagerFaceSheet(props: ManagerFaceSheetProps) {
+  const [mounted, setMounted] = useState(props.presented);
+
+  if (props.presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
+  return <ManagerFaceSheetBody {...props} />;
+}
+
+function ManagerFaceSheetBody({
+  face,
+  recent,
+  presented,
+  onDismiss,
+  onPick,
+}: ManagerFaceSheetProps) {
   const dark = useColorScheme() === "dark";
   const text = useColors(true).TEXT;
   const [query, setQuery] = useState("");

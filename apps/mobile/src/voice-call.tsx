@@ -45,7 +45,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type MediaStream, mediaDevices, RTCPeerConnection } from "react-native-webrtc";
+import type { MediaStream } from "react-native-webrtc";
 import { agentKeyPasteRoute, PASTE_KIND } from "./agent-keys/agent-keys.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { useHostActs, useHostFollow } from "./host/host-provider.js";
@@ -97,9 +97,11 @@ const NO_CALL: PhoneVoiceCall = {
 
 const VoiceCallContext = createContext<PhoneVoiceCall>(NO_CALL);
 
-async function openMicrophone(): Promise<
-  { readonly stream: MediaStream } | Extract<VoiceCallConnected, { refused: unknown }>
-> {
+type WebRtcModule = typeof import("react-native-webrtc");
+
+async function openMicrophone(
+  mediaDevices: WebRtcModule["mediaDevices"],
+): Promise<{ readonly stream: MediaStream } | Extract<VoiceCallConnected, { refused: unknown }>> {
   try {
     return { stream: await mediaDevices.getUserMedia({ audio: true, video: false }) };
   } catch (cause) {
@@ -115,7 +117,8 @@ async function openMicrophone(): Promise<
 
 async function connect(events: VoiceCallPeerEvents): Promise<VoiceCallConnected> {
   voiceAudioModule.preferSpeaker();
-  const opened = await openMicrophone();
+  const { mediaDevices, RTCPeerConnection } = await import("react-native-webrtc");
+  const opened = await openMicrophone(mediaDevices);
 
   if ("refused" in opened) return opened;
   const microphone = opened.stream;

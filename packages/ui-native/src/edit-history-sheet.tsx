@@ -211,13 +211,23 @@ function SheetBody({ look }: { readonly look: EditHistoryLook }) {
   );
 }
 
-export function EditHistorySheet({
-  look,
-  onDismiss,
-}: {
+interface EditHistorySheetProps {
   readonly look: EditHistoryLook | undefined;
   readonly onDismiss: () => void;
-}) {
+}
+
+export function EditHistorySheet(props: EditHistorySheetProps) {
+  const presented = props.look !== undefined;
+  const [mounted, setMounted] = useState(presented);
+
+  if (presented && !mounted) setMounted(true);
+
+  if (!mounted) return null;
+
+  return <EditHistorySheetBody {...props} />;
+}
+
+function EditHistorySheetBody({ look, onDismiss }: EditHistorySheetProps) {
   const colors = useColors(true);
   const [shown, setShown] = useState(look);
 
