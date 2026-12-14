@@ -1980,6 +1980,81 @@ body,
 }
 
 :where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .title-bar-controls[data-edge="end"] {
+  top: calc(var(--frame-bar-height) + var(--ui-tight-gap));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  .task-topbar[data-panel-beside="true"]
+  > .ui-toolbar {
+  height: var(--frame-row-height);
+  padding-block: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel {
+  margin-top: calc(-1 * var(--frame-row-height));
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel::after {
+  top: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .ui-resize-edge,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .ui-resize-edge {
+  top: 0;
+}
+
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar,
+:where(:root):not([data-ui-room="narrow"])
+  .places-shell[data-panel-strip="true"]
+  > .desktop-main
+  > :where(.ui-kept-pane)
+  > .desktop-task[data-panel-beside="true"]
+  > .side-panel
+  > .side-panel-bar {
+  padding-right: calc(var(--panel-toggle-clearance) + var(--ui-control-height));
+}
+
+:where(:root):not([data-ui-room="narrow"])
   .places-shell
   > .desktop-main
   > .desktop-task[data-panel-open="true"]
