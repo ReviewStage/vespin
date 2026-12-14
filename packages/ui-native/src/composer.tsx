@@ -380,7 +380,7 @@ function SubtleRoundButton({
       onPress={onPress}
       modifiers={[
         ...subtleRoundModifiers(colors, round),
-        SwiftModifiers.disabled(disabled),
+        ...(disabled ? [SwiftModifiers.disabled(true)] : []),
         accessibilityLabel(label),
         accessibilityIdentifier(testId),
       ]}

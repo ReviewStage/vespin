@@ -1,5 +1,5 @@
 import type { AudioMode } from "expo-audio";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   acquireDictationAudio,
   createDictationAudioCoordinator,
@@ -177,13 +177,19 @@ function deferred<Value = void>() {
 }
 
 function sessionFixture(overrides?: {
+  readonly setAudioActive?: (active: boolean) => Promise<void>;
   readonly prepare?: () => Promise<void>;
   readonly transcribe?: (
     uri: string,
     durationMs: number,
   ) => Promise<{ readonly text: string } | { readonly failure: string }>;
 }) {
-  const { seam, steps } = recordedSeam();
+  const { seam, steps } = recordedSeam(
+    overrides?.setAudioActive === undefined
+      ? undefined
+      : { setAudioActive: overrides.setAudioActive },
+  );
+
   const audio = createDictationAudioCoordinator(seam);
 
   const permission = createDictationPermissionCache({
@@ -342,4 +348,46 @@ it("completes finish cleanly when tapped before microphone startup finishes", as
 
   expect(fixture.words).toEqual(["Hello world"]);
   expect(fixture.phases.at(-1)).toBe(DICTATION_SESSION_PHASE.IDLE);
+});
+
+it("returns to idle synchronously on cancel even when audio activation is still pending or later rejects", async () => {
+  const activeGate = deferred();
+
+  const fixture = sessionFixture({
+    setAudioActive: (active) => (active ? activeGate.promise : Promise.resolve()),
+  });
+
+  await fixture.permission.warm();
+
+  const starting = fixture.session.start();
+  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING]);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  fixture.session.cancel();
+  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+
+  activeGate.reject(new Error("no input device"));
+  await starting;
+
+  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+  expect(fixture.permission.isKnownGranted()).toBe(true);
+  expect(fixture.recorder.isRecording).toBe(false);
+});
+
+it("stops recording, drops the clip, and releases audio when canceled during active capture", async () => {
+  const fixture = sessionFixture();
+  await fixture.permission.warm();
+
+  await fixture.session.start();
+  expect(fixture.recorder.isRecording).toBe(true);
+
+  fixture.session.cancel();
+  expect(fixture.phases).toEqual([DICTATION_SESSION_PHASE.RECORDING, DICTATION_SESSION_PHASE.IDLE]);
+
+  await vi.waitFor(() => {
+    expect(fixture.recorder.isRecording).toBe(false);
+    expect(fixture.dropped).toEqual(["file:///clip-1.m4a"]);
+    expect(fixture.steps.at(-1)).toEqual({ kind: "mode", mode: DICTATION_AUDIO_MODE.IDLE });
+  });
 });

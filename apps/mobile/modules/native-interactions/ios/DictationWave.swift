@@ -71,6 +71,89 @@ private final class WaveBuffer {
   }
 }
 
+private struct WaveSchedule: TimelineSchedule {
+  static let frameSeconds: TimeInterval = 1.0 / 60.0
+
+  func entries(from start: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+    var tick = (start.timeIntervalSinceReferenceDate / Self.frameSeconds).rounded(.down)
+    let once = mode == .lowFrequency
+    var given = false
+    return AnyIterator {
+      if once && given { return nil }
+      given = true
+      defer { tick += 1 }
+      return Date(timeIntervalSinceReferenceDate: tick * Self.frameSeconds)
+    }
+  }
+}
+
+private struct WaveCanvas: View {
+  let buffer: WaveBuffer
+  let barWidth: CGFloat
+  let barGap: CGFloat
+  let restRatio: CGFloat
+  let reduceMotion: Bool
+
+  var body: some View {
+    let pitch = barWidth + barGap
+    Canvas { canvas, size in
+      guard size.width > 0, size.height > 0, pitch > 0 else { return }
+
+      let fadeWidth = min(16, size.width * 0.15)
+      let corner = barWidth / 2
+
+      if reduceMotion {
+        let count = Int(ceil(size.width / pitch))
+        let barHeight = max(barWidth, restRatio * size.height)
+        let y = (size.height - barHeight) / 2
+        for i in 0..<count {
+          let x = size.width - barWidth - CGFloat(i) * pitch
+          if x + barWidth < 0 { break }
+          let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
+          canvas.fill(Path(roundedRect: rect, cornerRadius: corner), with: .foreground)
+        }
+        return
+      }
+
+      let offset = buffer.scrollOffset
+      let liveX = size.width - barWidth - offset
+      let liveHeight = max(barWidth, max(restRatio, CGFloat(buffer.displayLevel)) * size.height)
+      let liveRect = CGRect(
+        x: liveX,
+        y: (size.height - liveHeight) / 2,
+        width: barWidth,
+        height: liveHeight
+      )
+      var liveLayer = canvas
+      liveLayer.opacity = Double(min(1, max(0.25, offset / pitch)))
+      liveLayer.fill(Path(roundedRect: liveRect, cornerRadius: corner), with: .foreground)
+
+      let visibleCount = Int(ceil(size.width / pitch)) + 2
+      for i in 0..<visibleCount {
+        let x = size.width - barWidth - CGFloat(i + 1) * pitch - offset
+        if x + barWidth < 0 { break }
+
+        let barLevel = buffer.committedLevel(at: i)
+        let barHeight = max(barWidth, max(restRatio, barLevel) * size.height)
+        let rect = CGRect(
+          x: x,
+          y: (size.height - barHeight) / 2,
+          width: barWidth,
+          height: barHeight
+        )
+
+        if fadeWidth > 0 && x < fadeWidth {
+          var edge = canvas
+          edge.opacity = Double(max(0, (x + barWidth) / fadeWidth))
+          edge.fill(Path(roundedRect: rect, cornerRadius: corner), with: .foreground)
+        } else {
+          canvas.fill(Path(roundedRect: rect, cornerRadius: corner), with: .foreground)
+        }
+      }
+    }
+  }
+}
+
 private struct DictationWaveView: View {
   let level: Double
   let active: Bool
@@ -88,72 +171,30 @@ private struct DictationWaveView: View {
   }
 
   var body: some View {
-    TimelineView(.animation(paused: !running)) { context in
-      let pitch = barWidth + barGap
-      let _ = {
-        if running {
-          buffer.advance(to: context.date.timeIntervalSinceReferenceDate, pitch: pitch)
-        } else {
-          buffer.pause()
-        }
-      }()
-
-      Canvas { canvas, size in
-        guard size.width > 0, size.height > 0, pitch > 0 else { return }
-
-        let fadeWidth = min(16, size.width * 0.15)
-        let corner = barWidth / 2
-
-        if reduceMotion {
-          let count = Int(ceil(size.width / pitch))
-          let barHeight = max(barWidth, restRatio * size.height)
-          let y = (size.height - barHeight) / 2
-          for i in 0..<count {
-            let x = size.width - barWidth - CGFloat(i) * pitch
-            if x + barWidth < 0 { break }
-            let rect = CGRect(x: x, y: y, width: barWidth, height: barHeight)
-            canvas.fill(Path(roundedRect: rect, cornerRadius: corner), with: .foreground)
-          }
-          return
-        }
-
-        let offset = buffer.scrollOffset
-        let liveX = size.width - barWidth - offset
-        let liveHeight = max(barWidth, max(restRatio, CGFloat(buffer.displayLevel)) * size.height)
-        let liveRect = CGRect(
-          x: liveX,
-          y: (size.height - liveHeight) / 2,
-          width: barWidth,
-          height: liveHeight
-        )
-        var liveLayer = canvas
-        liveLayer.opacity = Double(min(1, max(0.25, offset / pitch)))
-        liveLayer.fill(Path(roundedRect: liveRect, cornerRadius: corner), with: .foreground)
-
-        let visibleCount = Int(ceil(size.width / pitch)) + 2
-        for i in 0..<visibleCount {
-          let x = size.width - barWidth - CGFloat(i + 1) * pitch - offset
-          if x + barWidth < 0 { break }
-
-          let barLevel = buffer.committedLevel(at: i)
-          let barHeight = max(barWidth, max(restRatio, barLevel) * size.height)
-          let rect = CGRect(
-            x: x,
-            y: (size.height - barHeight) / 2,
-            width: barWidth,
-            height: barHeight
+    let pitch = barWidth + barGap
+    Group {
+      if running {
+        TimelineView(WaveSchedule()) { context in
+          let _ = buffer.advance(to: context.date.timeIntervalSinceReferenceDate, pitch: pitch)
+          WaveCanvas(
+            buffer: buffer,
+            barWidth: barWidth,
+            barGap: barGap,
+            restRatio: restRatio,
+            reduceMotion: false
           )
-
-          if fadeWidth > 0 && x < fadeWidth {
-            var edge = canvas
-            edge.opacity = Double(max(0, (x + barWidth) / fadeWidth))
-            edge.fill(Path(roundedRect: rect, cornerRadius: corner), with: .foreground)
-          } else {
-            canvas.fill(Path(roundedRect: rect, cornerRadius: corner), with: .foreground)
-          }
         }
+      } else {
+        WaveCanvas(
+          buffer: buffer,
+          barWidth: barWidth,
+          barGap: barGap,
+          restRatio: restRatio,
+          reduceMotion: reduceMotion
+        )
       }
     }
+    .allowsHitTesting(false)
     .onAppear {
       foreground = UIApplication.shared.applicationState == .active
       buffer.targetLevel = min(1, max(0, level))

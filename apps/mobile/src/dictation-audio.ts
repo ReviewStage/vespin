@@ -412,8 +412,11 @@ export function createDictationSession(seam: DictationSessionSeam): DictationSes
 
         seam.recorder.record();
       } catch (cause) {
-        seam.onError("Failed to open the microphone", cause);
-        seam.permission.invalidate();
+        if (owns(mine)) {
+          seam.onError("Failed to open the microphone", cause);
+          seam.permission.invalidate();
+        }
+
         await releaseOwner(owner);
         fail(seam.notes.micFailed, mine);
 
