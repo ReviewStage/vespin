@@ -7,6 +7,7 @@ import {
   INBOX_REPLY,
   INBOX_STATUS,
 } from "@repo/features/inbox-wire";
+import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { type ChatThreadAsk, chatThreadAsk } from "@repo/features/manager-chat-ask";
 import {
   MANAGER_CHAT_AUTHOR,
@@ -752,5 +753,87 @@ describe("Manager thread settled asks and quiet lines", () => {
       folded: true,
       title: "Approve the release?",
     });
+  });
+
+  it("links the Manager sender to its agent page when managerAgentId is provided", () => {
+    const root: ManagerChatLiveMessage = {
+      id: "m1",
+      seq: 1,
+      clientKey: "",
+      authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+      authorUserId: null,
+      authorName: "Chief of Staff",
+      text: "Ready to ship?",
+      attachments: [],
+      threadRoot: null,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 1_000,
+      editedAt: null,
+    };
+
+    const reply: ManagerChatLiveMessage = {
+      id: "m2",
+      seq: 2,
+      clientKey: "",
+      authorKind: MANAGER_CHAT_AUTHOR.PERSON,
+      authorUserId: ANSWERER.userId,
+      authorName: ANSWERER.name,
+      text: "Yes, ship it.",
+      attachments: [],
+      threadRoot: root.id,
+      broadcast: false,
+      turnId: null,
+      lineId: null,
+      createdAt: 2_000,
+      editedAt: null,
+    };
+
+    const view = managerChatView([root, reply], [], { running: undefined, sending: [] });
+    const placeAddress = (place: Parameters<typeof linkOf>[0]) => linkOf(place, "personal");
+
+    const withManager = managerThreadItems(view, root.id, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      managerName: "Chief of Staff",
+      managerAgentId: MANAGER_ID,
+      placeAddress,
+      toggles: NO_TOGGLES,
+      now: 5_000,
+      pullRequests: [],
+    });
+
+    const withoutManager = managerThreadItems(view, root.id, [], {
+      writing: false,
+      readerId: ANSWERER.userId,
+      readerName: ANSWERER.name,
+      managerName: "Chief of Staff",
+      placeAddress,
+      toggles: NO_TOGGLES,
+      now: 5_000,
+      pullRequests: [],
+    });
+
+    const saidWith = (withManager ?? []).filter(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> =>
+        item.kind === TRANSCRIPT_ITEM.SAID,
+    );
+
+    const saidWithout = (withoutManager ?? []).filter(
+      (item): item is Extract<TranscriptItem, { kind: typeof TRANSCRIPT_ITEM.SAID }> =>
+        item.kind === TRANSCRIPT_ITEM.SAID,
+    );
+
+    expect(saidWith.find((item) => item.place.row === root.id)?.channel?.address).toBe(
+      linkOf({ kind: LINK_DESTINATION.AGENT, agentId: MANAGER_ID }, "personal"),
+    );
+    expect(saidWith.find((item) => item.place.row === reply.id)?.channel?.address).toBe(
+      linkOf({ kind: LINK_DESTINATION.PERSON, userId: ANSWERER.userId }, "personal"),
+    );
+    expect(
+      saidWithout.find((item) => item.place.row === root.id)?.channel?.address,
+    ).toBeUndefined();
   });
 });

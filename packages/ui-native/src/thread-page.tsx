@@ -86,6 +86,11 @@ import {
   useOfferAsk,
   useOfferLatest,
 } from "./dock-latest.js";
+import {
+  EarlierRepliesRow,
+  type FeedCardEarlier,
+  hasEarlierReplies,
+} from "./earlier-replies-row.js";
 import { TRY_AGAIN_WORDS } from "./empty-state.js";
 import { FileChip } from "./file-chip.js";
 import { font } from "./font.js";
@@ -230,11 +235,13 @@ type ThreadWriter = Face & {
   readonly manager?: { readonly face: ManagerFaceValue; readonly working: boolean } | undefined;
 };
 
+type ThreadOpenWriter = ThreadWriter & {
+  readonly onOpen?: (() => void) | undefined;
+};
+
 export type ThreadMessage = {
   readonly id: string;
-  readonly writer: ThreadWriter & {
-    readonly onOpen?: (() => void) | undefined;
-  };
+  readonly writer: ThreadOpenWriter;
   readonly at: number;
   readonly words: string;
   readonly typed: boolean;
@@ -270,7 +277,7 @@ type ThreadOlderLine = {
 
 export type ThreadEvent = {
   readonly key: string;
-  readonly who: ThreadWriter;
+  readonly who: ThreadOpenWriter;
   readonly did: string;
   readonly at: number | undefined;
   readonly reason?: string | undefined;
@@ -613,6 +620,119 @@ export function WriterFace({
   );
 }
 
+export function WriterSeat({
+  writer,
+  size = MARK_SIZE.MESSAGE_FACE,
+}: {
+  readonly writer: ThreadOpenWriter;
+  readonly size?: number | undefined;
+}) {
+  const face = <WriterFace writer={writer} size={size} />;
+
+  return writer.onOpen === undefined ? (
+    <HStack modifiers={[accessibilityHidden()]}>{face}</HStack>
+  ) : (
+    <Button
+      onPress={writer.onOpen}
+      modifiers={[
+        buttonStyle("plain"),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+        accessibilityHidden(),
+      ]}
+    >
+      {face}
+    </Button>
+  );
+}
+
+export function WriterHead({
+  writer,
+  settles,
+  pending,
+  time,
+  timeHeard,
+  identifier,
+}: {
+  readonly writer: ThreadOpenWriter;
+  readonly settles?: SettledSaid | undefined;
+  readonly pending?: boolean | undefined;
+  readonly time: ReactNode;
+  readonly timeHeard?: string | undefined;
+  readonly identifier?: string | undefined;
+}) {
+  const colors = useColors();
+  const large = useAccessibilitySize();
+
+  const named = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+        foregroundStyle(colors.TEXT),
+        lineLimit(large ? 3 : 1),
+      ]}
+    >
+      {writer.name}
+    </Text>
+  );
+
+  const name =
+    settles === undefined ? (
+      named
+    ) : (
+      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+        {named}
+        <SettledDid settles={settles} />
+      </HStack>
+    );
+
+  const pendingTag = pending === true ? <PendingTag /> : null;
+
+  const nameLine = large ? (
+    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
+      {name}
+      {pendingTag}
+      {time}
+    </VStack>
+  ) : (
+    <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
+      {name}
+      {pendingTag}
+      {time}
+    </HStack>
+  );
+
+  const heard = settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[settles]}`;
+  const who = pending === true ? `${heard}, ${PENDING_WORD}` : heard;
+
+  const writerHeard = [
+    accessibilityElement("ignore"),
+    accessibilityLabel(timeHeard === undefined ? who : `${who}, ${timeHeard}`),
+    accessibilityAddTraits(["isHeader"]),
+  ];
+
+  return (
+    <HStack>
+      {writer.onOpen === undefined ? (
+        <HStack modifiers={writerHeard}>{nameLine}</HStack>
+      ) : (
+        <Button
+          onPress={writer.onOpen}
+          modifiers={[
+            buttonStyle("plain"),
+            SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+            ...writerHeard,
+            accessibilityHint(WRITER_HINT),
+            ...(identifier === undefined ? [] : [accessibilityIdentifier(identifier)]),
+          ]}
+        >
+          {nameLine}
+        </Button>
+      )}
+      <Spacer />
+    </HStack>
+  );
+}
+
 function SettledDid({ settles }: { readonly settles: SettledSaid }) {
   const colors = useColors();
 
@@ -635,54 +755,71 @@ function EventLine({
   const when = event.at === undefined ? undefined : sinceText(event.at, moment);
   const heard = `${event.who.name} ${event.did}${event.at === undefined ? "" : `, ${sinceHeard(event.at, moment)}`}${event.reason === undefined ? "" : `. ${event.reason}`}`;
 
+  const headline = (
+    <Text
+      modifiers={[
+        font({ textStyle: TYPE_ROLE.WRITER }),
+        foregroundStyle(colors.TEXT_MUTED),
+        ...(event.ask === undefined && event.who.onOpen === undefined
+          ? []
+          : [accessibilityElement("ignore"), accessibilityLabel(heard)]),
+      ]}
+    >
+      <Text
+        modifiers={[
+          font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
+          foregroundStyle(colors.TEXT),
+        ]}
+      >
+        {event.who.name}
+      </Text>
+      {` ${event.did}`}
+      {when === undefined ? null : (
+        <Text
+          modifiers={[
+            font({ textStyle: TYPE_ROLE.TIME }),
+            monospacedDigit(),
+            foregroundStyle(colors.TEXT_MUTED),
+          ]}
+        >
+          {`${EVENT_TIME_GAP}${when}`}
+        </Text>
+      )}
+    </Text>
+  );
+
   return (
     <VStack
       alignment="leading"
       spacing={SPACE.S1}
       modifiers={[
         padding({ horizontal: SPACE.S4 }),
-        ...(event.ask === undefined
+        ...(event.ask === undefined && event.who.onOpen === undefined
           ? [accessibilityElement("ignore"), accessibilityLabel(heard)]
           : []),
       ]}
     >
       <HStack spacing={GLYPH_GAP.MESSAGE} alignment="top">
-        <WriterFace writer={event.who} />
+        <WriterSeat writer={event.who} />
         <VStack
           alignment="leading"
           spacing={SPACE.S1}
           modifiers={[frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" })]}
         >
-          <Text
-            modifiers={[
-              font({ textStyle: TYPE_ROLE.WRITER }),
-              foregroundStyle(colors.TEXT_MUTED),
-              ...(event.ask === undefined
-                ? []
-                : [accessibilityElement("ignore"), accessibilityLabel(heard)]),
-            ]}
-          >
-            <Text
+          {event.who.onOpen === undefined ? (
+            headline
+          ) : (
+            <Button
+              onPress={event.who.onOpen}
               modifiers={[
-                font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
-                foregroundStyle(colors.TEXT),
+                buttonStyle("plain"),
+                SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+                accessibilityHint(WRITER_HINT),
               ]}
             >
-              {event.who.name}
-            </Text>
-            {` ${event.did}`}
-            {when === undefined ? null : (
-              <Text
-                modifiers={[
-                  font({ textStyle: TYPE_ROLE.TIME }),
-                  monospacedDigit(),
-                  foregroundStyle(colors.TEXT_MUTED),
-                ]}
-              >
-                {`${EVENT_TIME_GAP}${when}`}
-              </Text>
-            )}
-          </Text>
+              {headline}
+            </Button>
+          )}
           {event.reason === undefined ? null : (
             <Text modifiers={[font({ textStyle: TYPE_ROLE.WRITER }), foregroundStyle(colors.TEXT)]}>
               {event.reason}
@@ -950,32 +1087,9 @@ function MessageView({
   readonly head: boolean;
 }) {
   const colors = useColors();
-  const large = useAccessibilitySize();
   const room = useFirstMeasureBound(WORDS_INSET + SPACE.S4).maxWidth;
   const { writer } = message;
   const moment = now ?? Date.now();
-
-  const named = (
-    <Text
-      modifiers={[
-        font({ textStyle: TYPE_ROLE.WRITER, weight: "bold" }),
-        foregroundStyle(colors.TEXT),
-        lineLimit(large ? 3 : 1),
-      ]}
-    >
-      {writer.name}
-    </Text>
-  );
-
-  const name =
-    message.settles === undefined ? (
-      named
-    ) : (
-      <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
-        {named}
-        <SettledDid settles={message.settles} />
-      </HStack>
-    );
 
   const time = (
     <Text
@@ -989,63 +1103,17 @@ function MessageView({
     </Text>
   );
 
-  const face = <WriterFace writer={writer} />;
-
-  const pending = message.pending === true ? <PendingTag /> : null;
-
-  const nameLine = large ? (
-    <VStack alignment="leading" spacing={SPACE_OFF_GRID.S0_5}>
-      {name}
-      {pending}
-      {time}
-    </VStack>
-  ) : (
-    <HStack spacing={WRITER_GAP} alignment="firstTextBaseline">
-      {name}
-      {pending}
-      {time}
-    </HStack>
-  );
-
-  const heard =
-    message.settles === undefined ? writer.name : `${writer.name} ${SETTLED_DID[message.settles]}`;
-
-  const who = message.pending === true ? `${heard}, ${PENDING_WORD}` : heard;
-
-  const writerHeard = [
-    accessibilityElement("ignore"),
-    accessibilityLabel(`${who}, ${sinceHeard(message.at, moment)}`),
-    accessibilityAddTraits(["isHeader"]),
-  ];
-
-  const seat =
-    writer.onOpen === undefined ? (
-      <HStack modifiers={[accessibilityHidden()]}>{face}</HStack>
-    ) : (
-      <Button onPress={writer.onOpen} modifiers={[buttonStyle("plain"), accessibilityHidden()]}>
-        {face}
-      </Button>
-    );
+  const seat = <WriterSeat writer={writer} />;
 
   const writerHead = (
-    <HStack>
-      {writer.onOpen === undefined ? (
-        <HStack modifiers={writerHeard}>{nameLine}</HStack>
-      ) : (
-        <Button
-          onPress={writer.onOpen}
-          modifiers={[
-            buttonStyle("plain"),
-            ...writerHeard,
-            accessibilityHint(WRITER_HINT),
-            accessibilityIdentifier(WRITER_ID),
-          ]}
-        >
-          {nameLine}
-        </Button>
-      )}
-      <Spacer />
-    </HStack>
+    <WriterHead
+      writer={writer}
+      settles={message.settles}
+      pending={message.pending}
+      time={time}
+      timeHeard={sinceHeard(message.at, moment)}
+      identifier={WRITER_ID}
+    />
   );
 
   return (
@@ -1174,6 +1242,7 @@ function ThreadRunViews({
   drawing,
   asking,
   replies,
+  earlier,
   older,
   root,
   newFrom,
@@ -1185,6 +1254,7 @@ function ThreadRunViews({
   readonly drawing: ThreadDrawing;
   readonly asking: ThreadAsking | undefined;
   readonly replies: ThreadPageProps["replies"];
+  readonly earlier?: FeedCardEarlier | undefined;
   readonly older: ThreadOlderLine | undefined;
   readonly root: string | undefined;
   readonly newFrom: string | undefined;
@@ -1192,6 +1262,8 @@ function ThreadRunViews({
   readonly onAskFrame: ((frame: AskFrame) => void) | undefined;
   readonly onOlderStanding: (shown: boolean) => void;
 }) {
+  const showsEarlier = hasEarlierReplies(earlier);
+
   return runs.map((run) => {
     const first = run[0];
 
@@ -1212,10 +1284,18 @@ function ThreadRunViews({
           ))}
         </ThreadRun>
         {asks ? <AskInThread card={asking.card} onFrame={onAskFrame} /> : null}
-        {replies !== undefined && replies.count > 0 && first.id === replies.root ? (
+        {showsEarlier && first.id === root ? (
+          <HStack modifiers={[padding({ horizontal: SPACE.S4 })]}>
+            <EarlierRepliesRow earlier={earlier} />
+          </HStack>
+        ) : null}
+        {!showsEarlier &&
+        replies !== undefined &&
+        replies.count > 0 &&
+        first.id === replies.root ? (
           <RepliesRule count={replies.count} onPress={replies.onPress} />
         ) : null}
-        {older?.words !== undefined && first.id === root ? (
+        {!showsEarlier && older?.words !== undefined && first.id === root ? (
           <OlderLine
             words={older.words}
             failed={older.failed}
@@ -1567,6 +1647,7 @@ type CatchUpCardProps = ThreadDrawing & {
   readonly opening?: readonly ThreadEvent[] | undefined;
   readonly messages: readonly ThreadMessage[];
   readonly replies?: ThreadReplies | undefined;
+  readonly earlier?: FeedCardEarlier | undefined;
   readonly newFrom?: string | undefined;
   readonly older?: ThreadOlderLine | undefined;
   readonly asking?: ThreadAsking | undefined;
@@ -1692,6 +1773,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
     opening: openingEvents,
     messages,
     replies,
+    earlier,
     newFrom,
     older,
     asking,
@@ -1702,7 +1784,10 @@ export function CatchUpCard(props: CatchUpCardProps) {
   } = props;
 
   const reduceMotion = useReduceMotion();
-  const root = replies?.root ?? (older === undefined ? undefined : messages[0]?.id);
+
+  const root =
+    replies?.root ?? (older === undefined && earlier === undefined ? undefined : messages[0]?.id);
+
   const olderFrom = older?.from;
   const askingId = asking?.messageId;
 
@@ -1785,6 +1870,7 @@ export function CatchUpCard(props: CatchUpCardProps) {
               drawing={drawing}
               asking={undefined}
               replies={replies}
+              earlier={earlier}
               older={older}
               root={root}
               newFrom={newFrom}

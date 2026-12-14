@@ -11,7 +11,6 @@ import {
   catchUpDraft,
   catchUpLeave,
   catchUpLeftWords,
-  catchUpNewFrom,
   catchUpOpenAsks,
   catchUpRun,
   catchUpSend,
@@ -28,11 +27,23 @@ import {
   isUnread,
   knownAsk,
 } from "@repo/features/inbox-list-model";
-import { INBOX_ASK, INBOX_REPLY, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
+import {
+  INBOX_ASK,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  type InboxItem,
+  type InboxMessage,
+  openAskOf,
+} from "@repo/features/inbox-wire";
 import { iosAppRouteOf } from "@repo/features/ios-app-links";
 import type { LaterSubject } from "@repo/features/later-wire";
 import { LINK_DESTINATION, linkOf } from "@repo/features/link-grammar";
 import { CHAT_THREAD_WORDS } from "@repo/features/manager-chat-view";
+import {
+  cardNewLineOf,
+  type NewLineMessage,
+  splittingReadThrough,
+} from "@repo/features/new-line-model";
 import { selectAccountId } from "@repo/host/app-state-reads";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
@@ -46,6 +57,8 @@ import {
   CatchUpFace,
   CatchUpSlot,
   EmptyState,
+  type FeedCardEarlier,
+  feedCardSlice,
   GLYPH,
   glyphSymbol,
   type LongPressGroup,
@@ -122,6 +135,12 @@ const LEFT_FACE = {
   glyph: GLYPH.SKIP,
 } as const;
 
+function itemLineMessage(message: InboxMessage, readerId: string | undefined): NewLineMessage {
+  const own = message.author === INBOX_MESSAGE_AUTHOR.MEMBER && message.member?.userId === readerId;
+
+  return { id: message.id, at: message.createdAt, own };
+}
+
 function shownOf(seen: AskSeen | undefined, item: InboxItem, draft: InboxDraft): InboxDraft {
   const asking = openAskOf(item.thread ?? []);
 
@@ -148,6 +167,7 @@ function DeckThreadCard({
   const stored = useThreadAnswer({ ...listed, glance: true }, readerId);
   const [own, setOwn] = useState(false);
   const [told, setTold] = useState(false);
+  const [earlierOpen, setEarlierOpen] = useState(false);
   const [focusAsk, setFocusAsk] = useState(0);
   const [sentDraft, setSentDraft] = useState<InboxDraft | undefined>(undefined);
   const seen = own ? undefined : catchUpDraft;
@@ -232,6 +252,57 @@ function DeckThreadCard({
 
   const sending = catchUpSend(messages, sentDraft ?? draft);
   const refusal = told && sending.kind === CATCH_UP_SEND.BLOCKED ? sending.words : undefined;
+
+  const [rootMessage, ...replyMessages] = messages;
+  const lineRoot = rootMessage === undefined ? undefined : itemLineMessage(rootMessage, readerId);
+  const lineReplies = replyMessages.map((each) => itemLineMessage(each, readerId));
+
+  const freshLine = cardNewLineOf({
+    root: lineRoot,
+    replies: lineReplies,
+    unread: isUnread(item),
+    readThrough:
+      item.readThrough === undefined
+        ? null
+        : splittingReadThrough(
+            lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+            item.readThrough,
+          ),
+  });
+
+  const slice = feedCardSlice({
+    key: id,
+    ready: true,
+    root: lineRoot,
+    replies: replyMessages,
+    lineOf: (each) => itemLineMessage(each, readerId),
+    lineNow: freshLine,
+    openAskId: openAskOf(messages)?.message.id,
+    earlierOpen,
+  });
+
+  const hiddenIds = new Set(replyMessages.slice(0, slice.skipped).map((each) => each.id));
+
+  const shownMessages =
+    hiddenIds.size === 0
+      ? thread.messages
+      : thread.messages.filter((message) => !hiddenIds.has(message.id));
+
+  const { older } = thread;
+
+  const earlier: FeedCardEarlier | undefined =
+    slice.skipped > 0
+      ? { count: slice.skipped, onOpen: () => setEarlierOpen(true) }
+      : older.load !== undefined || older.loading || older.failed
+        ? {
+            count: 1,
+            busy: older.loading,
+            failed: older.failed,
+            onOpen: older.failed ? older.retry : (older.load ?? (() => undefined)),
+          }
+        : undefined;
+
+  const newFrom = slice.newAt === undefined ? undefined : slice.shown[slice.newAt]?.id;
 
   const writer = (thread.messages.find((message) => message.writer.agent) ?? thread.messages[0])
     ?.writer;
@@ -384,11 +455,12 @@ function DeckThreadCard({
             pill={{ writer, names, menu: pillMenu }}
             title={thread.title}
             opening={thread.opening}
-            messages={thread.messages}
+            messages={shownMessages}
             replies={
               thread.replies === undefined ? undefined : { ...thread.replies, onPress: openThread }
             }
-            newFrom={catchUpNewFrom(item, readerId)}
+            earlier={earlier}
+            newFrom={newFrom}
             older={olderLine(thread.older, thread.carried)}
             foot={
               <ThreadComposer

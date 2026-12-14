@@ -724,6 +724,7 @@ interface TranscriptReading {
   readonly brief?: AgentBrief | undefined;
   readonly worker?: boolean | undefined;
   readonly placeAddress?: ((place: LinkDestination) => string | undefined) | undefined;
+  readonly managerAgentId?: string | undefined;
   readonly waitingCalls?: ReadonlySet<string> | undefined;
   readonly askingThreads?: ReadonlySet<string> | undefined;
   readonly workers?: ReadonlyMap<string, AgentSubagentStanding> | undefined;
@@ -2775,6 +2776,22 @@ function chatSetupItems(message: string, parts: readonly AgentPart[]): readonly 
   });
 }
 
+function senderAddress(
+  manager: boolean,
+  userId: string | undefined,
+  reading?: TranscriptReading | undefined,
+): string | undefined {
+  if (manager) {
+    return reading?.managerAgentId === undefined
+      ? undefined
+      : reading.placeAddress?.({ kind: LINK_DESTINATION.AGENT, agentId: reading.managerAgentId });
+  }
+
+  return userId === undefined
+    ? undefined
+    : reading?.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId });
+}
+
 function chatSenderOf(
   message: ManagerChatLine["message"],
   reading?: TranscriptReading | undefined,
@@ -2786,10 +2803,7 @@ function chatSenderOf(
     name: message.authorName,
     manager,
     userId,
-    address:
-      userId === undefined
-        ? undefined
-        : reading?.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+    address: senderAddress(manager, userId, reading),
   };
 }
 
@@ -3161,10 +3175,7 @@ function inboxReplyItem(
       name,
       manager: message.author !== INBOX_MESSAGE_AUTHOR.MEMBER,
       userId,
-      address:
-        userId === undefined
-          ? undefined
-          : reading.placeAddress?.({ kind: LINK_DESTINATION.PERSON, userId }),
+      address: senderAddress(message.author !== INBOX_MESSAGE_AUTHOR.MEMBER, userId, reading),
     },
     inbox: { itemId: item.id, messageId: message.id },
     reactions: reactionsOf?.(message.id),
