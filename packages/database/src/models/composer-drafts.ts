@@ -1,5 +1,8 @@
+import { AGENT_ATTACHMENT_TYPE, type AgentAttachmentType } from "@repo/features/agent-wire";
 import {
+  type ComposerDraftFile,
   type ComposerDraftPlace,
+  composerDraftFileSchema,
   composerDraftPlaceRowSchema,
   composerDraftPlaceSchema,
 } from "@repo/features/composer-draft-wire";
@@ -10,12 +13,22 @@ import {
   inboxFormValueSchema,
 } from "@repo/features/inbox-wire";
 import { literalsReadingUnknown } from "@repo/wire";
-import { and, asc, desc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lte, notInArray, sql } from "drizzle-orm";
 import { Effect, Option, Schema } from "effect";
-import { SqlClient, SqlSchema } from "effect/sql";
+import { SqlSchema } from "effect/sql";
 import { Database, type DatabaseServices, type StoreFailure } from "../core/query.js";
 import { CURRENT_TXID, TXID_RETURNING, TxidRowSchema } from "../core/txid.js";
+import { attachment } from "../schemas/attachment.js";
 import { composerDraft } from "../schemas/composer-draft.js";
+import { deletingAttachments } from "./attachment-blob-tombstones.js";
+import {
+  type AttachmentBody,
+  attachmentBodyFields,
+  attachmentBodyOf,
+  type StoredAttachment,
+  StoredAttachmentSchema,
+  storedAttachmentColumns,
+} from "./attachment-body.js";
 import { InstantColumnSchema } from "./columns.js";
 import { isWorkspaceMember, workspaceReachableBy } from "./workspace-store.js";
 
@@ -32,6 +45,7 @@ const ComposerDraftRowSchema = Schema.Struct({
   steps: Schema.NullOr(Schema.Array(Schema.Number)),
   press: Schema.NullOr(literalsReadingUnknown(Object.values(INBOX_REPLY), INBOX_REPLY.ANSWERED)),
   revision: Schema.NullOr(Schema.Number),
+  files: Schema.NullOr(Schema.Array(composerDraftFileSchema)),
   updatedAt: InstantColumnSchema,
 });
 
@@ -47,8 +61,17 @@ export interface ComposerDraftToKeep {
   readonly steps?: readonly number[] | null | undefined;
   readonly press?: InboxReplyKind | null | undefined;
   readonly revision?: number | null | undefined;
+  readonly files?: readonly ComposerDraftFileToKeep[] | undefined;
   readonly updatedAt: Date;
 }
+
+export type ComposerDraftFileToKeep =
+  | { readonly id: string }
+  | {
+      readonly stored: StoredAttachment;
+      readonly name: string;
+      readonly contentType: AgentAttachmentType;
+    };
 
 export interface ComposerDraftUpserted {
   readonly draft: StoredComposerDraft;
@@ -70,6 +93,7 @@ const COMPOSER_DRAFT_COLUMNS = {
   steps: composerDraft.steps,
   press: composerDraft.press,
   revision: composerDraft.revision,
+  files: composerDraft.files,
   updatedAt: composerDraft.updatedAt,
 };
 
@@ -203,6 +227,204 @@ const deleteDraftQuery = SqlSchema.findOneOption({
     ),
 });
 
+const FileRowSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  contentType: Schema.String,
+  byteCount: Schema.Number,
+});
+
+const findDraftFiles = SqlSchema.findAll({
+  Request: Schema.Struct({ draftId: Schema.String }),
+  Result: FileRowSchema,
+  execute: ({ draftId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          id: attachment.id,
+          name: sql<string>`${attachment.name}`,
+          contentType: attachment.contentType,
+          byteCount: attachment.byteCount,
+        })
+        .from(attachment)
+        .where(eq(attachment.composerDraftId, draftId)),
+    ),
+});
+
+const dropDraftFiles = SqlSchema.void({
+  Request: Schema.Struct({ draftId: Schema.String, kept: Schema.Array(Schema.String) }),
+  execute: ({ draftId, kept }) =>
+    Database.use((db) =>
+      db
+        .delete(attachment)
+        .where(
+          and(
+            eq(attachment.composerDraftId, draftId),
+            kept.length === 0 ? undefined : notInArray(attachment.id, [...kept]),
+          ),
+        ),
+    ),
+});
+
+const placeDraftFile = SqlSchema.void({
+  Request: Schema.Struct({ draftId: Schema.String, id: Schema.String, position: Schema.Number }),
+  execute: ({ draftId, id, position }) =>
+    Database.use((db) =>
+      db
+        .update(attachment)
+        .set({ position })
+        .where(and(eq(attachment.composerDraftId, draftId), eq(attachment.id, id))),
+    ),
+});
+
+const insertDraftFile = SqlSchema.void({
+  Request: Schema.Struct({
+    draftId: Schema.String,
+    organizationId: Schema.String,
+    userId: Schema.String,
+    stored: StoredAttachmentSchema,
+    name: Schema.String,
+    contentType: Schema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
+    position: Schema.Number,
+    createdAt: Schema.Date,
+  }),
+  execute: ({ draftId, stored, contentType, ...row }) =>
+    Database.use((db) =>
+      db.insert(attachment).values({
+        ...row,
+        composerDraftId: draftId,
+        contentType,
+        ...storedAttachmentColumns(stored),
+      }),
+    ),
+});
+
+const writeDraftFiles = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    draftId: Schema.String,
+    files: Schema.NullOr(Schema.Array(composerDraftFileSchema)),
+  }),
+  Result: ComposerDraftRowSchema,
+  execute: ({ draftId, files }) =>
+    Database.use((db) =>
+      db
+        .update(composerDraft)
+        .set({ files })
+        .where(eq(composerDraft.id, draftId))
+        .returning(COMPOSER_DRAFT_COLUMNS),
+    ),
+});
+
+function keptFileIds(files: readonly ComposerDraftFileToKeep[]): readonly string[] {
+  return files.flatMap((file) => ("id" in file ? [file.id] : []));
+}
+
+function replaceDraftFiles(
+  userId: string,
+  draft: StoredComposerDraft,
+  files: readonly ComposerDraftFileToKeep[],
+  createdAt: Date,
+) {
+  return Effect.gen(function* () {
+    const standing = yield* findDraftFiles({ draftId: draft.id });
+    const standingIds = new Set(standing.map((file) => file.id));
+    const kept = files.filter((file) => !("id" in file) || standingIds.has(file.id));
+    yield* dropDraftFiles({ draftId: draft.id, kept: keptFileIds(kept) });
+
+    for (const [position, file] of kept.entries()) {
+      if ("id" in file) {
+        yield* placeDraftFile({ draftId: draft.id, id: file.id, position });
+
+        continue;
+      }
+
+      yield* insertDraftFile({
+        draftId: draft.id,
+        organizationId: draft.organizationId,
+        userId,
+        stored: file.stored,
+        name: file.name,
+        contentType: file.contentType,
+        position,
+        createdAt,
+      });
+    }
+
+    const listed = new Map(
+      (yield* findDraftFiles({ draftId: draft.id })).map((file) => [file.id, file]),
+    );
+
+    const summary: readonly ComposerDraftFile[] = kept.flatMap((file) => {
+      const id = "id" in file ? file.id : file.stored.id;
+      const row = listed.get(id);
+
+      return row === undefined
+        ? []
+        : [{ id, name: row.name, mediaType: row.contentType, byteCount: row.byteCount }];
+    });
+
+    const written = summary.length === 0 ? null : summary;
+
+    return Option.getOrElse(yield* writeDraftFiles({ draftId: draft.id, files: written }), () => ({
+      ...draft,
+      files: written,
+    }));
+  });
+}
+
+const findDraftFileBody = SqlSchema.findOneOption({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    organizationId: Schema.String,
+    fileId: Schema.String,
+  }),
+  Result: Schema.Struct({
+    name: Schema.String,
+    contentType: Schema.String,
+    ...attachmentBodyFields,
+  }),
+  execute: ({ userId, organizationId, fileId }) =>
+    Database.use((db) =>
+      db
+        .select({
+          name: sql<string>`${attachment.name}`,
+          contentType: attachment.contentType,
+          blobKey: attachment.blobKey,
+        })
+        .from(attachment)
+        .innerJoin(composerDraft, eq(composerDraft.id, attachment.composerDraftId))
+        .where(
+          and(
+            eq(attachment.id, fileId),
+            eq(composerDraft.userId, userId),
+            eq(composerDraft.organizationId, organizationId),
+            workspaceReachableBy(userId, composerDraft.organizationId),
+          ),
+        ),
+    ),
+});
+
+export interface ComposerDraftFileBody {
+  readonly name: string;
+  readonly contentType: string;
+  readonly body: AttachmentBody;
+}
+
+export function readComposerDraftFile(
+  userId: string,
+  organizationId: string,
+  fileId: string,
+): ComposerDraftEffect<Option.Option<ComposerDraftFileBody>> {
+  return Effect.map(
+    findDraftFileBody({ userId, organizationId, fileId }),
+    Option.map((row) => ({
+      name: row.name,
+      contentType: row.contentType,
+      body: attachmentBodyOf(row),
+    })),
+  );
+}
+
 export function listComposerDrafts(
   userId: string,
   organizationId?: string,
@@ -214,42 +436,43 @@ export function upsertComposerDraft(
   userId: string,
   draft: ComposerDraftToKeep,
 ): ComposerDraftEffect<Option.Option<ComposerDraftUpserted>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (!(yield* isWorkspaceMember(userId, draft.organizationId))) {
-          return Option.none();
-        }
+  return deletingAttachments(
+    Effect.gen(function* () {
+      if (!(yield* isWorkspaceMember(userId, draft.organizationId))) {
+        return Option.none();
+      }
 
-        const written = yield* upsertDraftQuery({
-          userId,
-          organizationId: draft.organizationId,
-          placeKey: draft.placeKey,
-          place: draft.place,
-          text: draft.text,
-          choices: draft.choices ?? null,
-          values: draft.values ?? null,
-          steps: draft.steps ?? null,
-          press: draft.press ?? null,
-          revision: draft.revision ?? null,
-          updatedAt: draft.updatedAt,
-        });
+      const written = yield* upsertDraftQuery({
+        userId,
+        organizationId: draft.organizationId,
+        placeKey: draft.placeKey,
+        place: draft.place,
+        text: draft.text,
+        choices: draft.choices ?? null,
+        values: draft.values ?? null,
+        steps: draft.steps ?? null,
+        press: draft.press ?? null,
+        revision: draft.revision ?? null,
+        updatedAt: draft.updatedAt,
+      });
 
-        if (Option.isSome(written)) {
-          const { txid, ...kept } = written.value;
+      if (Option.isSome(written)) {
+        const { txid, ...kept } = written.value;
 
-          return Option.some({ draft: kept, txid });
-        }
+        if (draft.files === undefined) return Option.some({ draft: kept, txid });
+        const withFiles = yield* replaceDraftFiles(userId, kept, draft.files, draft.updatedAt);
 
-        const standing = yield* findOneDraft({
-          userId,
-          organizationId: draft.organizationId,
-          placeKey: draft.placeKey,
-        });
+        return Option.some({ draft: withFiles, txid });
+      }
 
-        return Option.map(standing, (kept) => ({ draft: kept }));
-      }),
-    ),
+      const standing = yield* findOneDraft({
+        userId,
+        organizationId: draft.organizationId,
+        placeKey: draft.placeKey,
+      });
+
+      return Option.map(standing, (kept) => ({ draft: kept }));
+    }),
   );
 }
 
@@ -259,24 +482,22 @@ export function deleteComposerDraft(
   placeKey: string,
   updatedAt?: Date,
 ): ComposerDraftEffect<Option.Option<ComposerDraftDeleted>> {
-  return Effect.flatMap(SqlClient.SqlClient, (client) =>
-    client.withTransaction(
-      Effect.gen(function* () {
-        if (!(yield* isWorkspaceMember(userId, organizationId))) {
-          return Option.none();
-        }
+  return deletingAttachments(
+    Effect.gen(function* () {
+      if (!(yield* isWorkspaceMember(userId, organizationId))) {
+        return Option.none();
+      }
 
-        const deleted = yield* deleteDraftQuery({
-          userId,
-          organizationId,
-          placeKey,
-          updatedAt: updatedAt ?? null,
-        });
+      const deleted = yield* deleteDraftQuery({
+        userId,
+        organizationId,
+        placeKey,
+        updatedAt: updatedAt ?? null,
+      });
 
-        return Option.some(
-          Option.match(deleted, { onNone: () => ({}), onSome: ({ txid }) => ({ txid }) }),
-        );
-      }),
-    ),
+      return Option.some(
+        Option.match(deleted, { onNone: () => ({}), onSome: ({ txid }) => ({ txid }) }),
+      );
+    }),
   );
 }

@@ -1,4 +1,8 @@
-import { COMPOSER_DRAFT_BOUNDS, type ComposerDraftPlace } from "@repo/features/composer-draft-wire";
+import {
+  COMPOSER_DRAFT_BOUNDS,
+  type ComposerDraftFile,
+  type ComposerDraftPlace,
+} from "@repo/features/composer-draft-wire";
 import { INBOX_REPLY, type InboxFormValue, type InboxReplyKind } from "@repo/features/inbox-wire";
 import { sql } from "drizzle-orm";
 import { check, index, integer, jsonb, pgTable, text, unique, uuid } from "drizzle-orm/pg-core";
@@ -28,6 +32,7 @@ export const composerDraft = pgTable(
     steps: jsonb("steps").$type<readonly number[]>(),
     press: text("press").$type<InboxReplyKind>(),
     revision: integer("revision"),
+    files: jsonb("files").$type<readonly ComposerDraftFile[]>(),
     updatedAt: timestamptz("updated_at").notNull(),
   },
   (table) => [

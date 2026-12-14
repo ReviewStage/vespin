@@ -492,7 +492,7 @@ const attachmentNameSchema = EffectSchema.Trim.check(
   EffectSchema.isPattern(ONE_LINE_PATTERN),
 );
 
-const agentAttachmentSchema = EffectSchema.Struct({
+export const agentAttachmentSchema = EffectSchema.Struct({
   name: attachmentNameSchema,
   mediaType: EffectSchema.Literals(Object.values(AGENT_ATTACHMENT_TYPE)),
   data: EffectSchema.String.check(

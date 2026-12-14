@@ -1,5 +1,12 @@
 import { itemKind, literalsReadingUnknown, readingUnknownAs } from "@repo/wire";
 import { Schema as EffectSchema } from "effect";
+import {
+  AGENT_ATTACHMENT_TYPE,
+  AGENT_BOUNDS,
+  type AgentAttachment,
+  agentAttachmentSchema,
+  base64Bytes,
+} from "./agent-wire.js";
 import { INBOX_BOUNDS, INBOX_REPLY, inboxFormValueSchema, LATEST_INSTANT } from "./inbox-wire.js";
 import { countedNumber } from "./service-wire.js";
 import { workspaceIdSchema } from "./task-wire.js";
@@ -23,7 +30,53 @@ export const COMPOSER_DRAFT_QUERY = {
   WORKSPACE_ID: "workspaceId",
   PLACE_KEY: "placeKey",
   UPDATED_AT: "updatedAt",
+  FILE_ID: "fileId",
 } as const;
+
+export const composerDraftFileSchema = EffectSchema.Struct({
+  id: EffectSchema.String,
+  name: EffectSchema.String,
+  mediaType: EffectSchema.String,
+  byteCount: countedNumber,
+});
+
+export type ComposerDraftFile = typeof composerDraftFileSchema.Type;
+
+export const composerDraftFileReadSchema = EffectSchema.Struct({
+  name: EffectSchema.String,
+  mediaType: literalsReadingUnknown(
+    Object.values(AGENT_ATTACHMENT_TYPE),
+    AGENT_ATTACHMENT_TYPE.OTHER,
+  ),
+  data: EffectSchema.String,
+});
+
+export const composerDraftKeptFileSchema = EffectSchema.Struct({ id: EffectSchema.String });
+
+export type ComposerDraftKeptFile = typeof composerDraftKeptFileSchema.Type;
+
+export type ComposerDraftFilePut = ComposerDraftKeptFile | AgentAttachment;
+
+export function isKeptDraftFile(file: ComposerDraftFilePut): file is ComposerDraftKeptFile {
+  return !("data" in file);
+}
+
+function newBytesOf(files: readonly ComposerDraftFilePut[]): number {
+  return files.reduce(
+    (sum, file) => (isKeptDraftFile(file) ? sum : sum + base64Bytes(file.data)),
+    0,
+  );
+}
+
+export const composerDraftFilesPutSchema = EffectSchema.Array(
+  EffectSchema.Union([agentAttachmentSchema, composerDraftKeptFileSchema]),
+).check(
+  EffectSchema.isMaxLength(AGENT_BOUNDS.MAX_ATTACHMENTS),
+  EffectSchema.makeFilter(
+    (files: readonly ComposerDraftFilePut[]) =>
+      newBytesOf(files) <= AGENT_BOUNDS.MAX_ATTACHMENTS_BYTES,
+  ),
+);
 
 export const composerDraftPlaceKeySchema = EffectSchema.NonEmptyString.check(
   EffectSchema.isMaxLength(COMPOSER_DRAFT_BOUNDS.MAX_PLACE_KEY_CHARS),
@@ -128,6 +181,7 @@ export const composerDraftPutRequestSchema = EffectSchema.Struct({
   revision: EffectSchema.optionalKey(
     EffectSchema.NullOr(countedNumber.check(EffectSchema.isGreaterThanOrEqualTo(0))),
   ),
+  files: EffectSchema.optionalKey(composerDraftFilesPutSchema),
   updatedAt: composerDraftInstantSchema,
 });
 
@@ -144,6 +198,7 @@ export const composerDraftRowFields = {
     literalsReadingUnknown(Object.values(INBOX_REPLY), INBOX_REPLY.ANSWERED),
   ),
   revision: EffectSchema.NullOr(EffectSchema.Number),
+  files: EffectSchema.optionalKey(EffectSchema.NullOr(EffectSchema.Array(composerDraftFileSchema))),
   updatedAt: countedNumber,
 };
 
