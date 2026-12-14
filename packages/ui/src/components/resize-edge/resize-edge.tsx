@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 export const RESIZE_EDGE_SIDE = {
   LEFT: "left",
   RIGHT: "right",
+  TOP: "top",
 } as const;
 
 export type ResizeEdgeSide = (typeof RESIZE_EDGE_SIDE)[keyof typeof RESIZE_EDGE_SIDE];
@@ -23,7 +24,18 @@ const SNAP_HYSTERESIS = 24;
 
 const EDGE_DRAG_ATTRIBUTE = "data-edge-drag";
 
+const EDGE_DRAG = {
+  COLUMN: "column",
+  ROW: "row",
+} as const;
+
 const KEY_STEP = 16;
+
+const KEYS = {
+  [RESIZE_EDGE_SIDE.LEFT]: { widens: "ArrowLeft", narrows: "ArrowRight" },
+  [RESIZE_EDGE_SIDE.RIGHT]: { widens: "ArrowRight", narrows: "ArrowLeft" },
+  [RESIZE_EDGE_SIDE.TOP]: { widens: "ArrowUp", narrows: "ArrowDown" },
+} as const satisfies Record<ResizeEdgeSide, { widens: string; narrows: string }>;
 
 interface EdgeBounds {
   readonly MIN: number;
@@ -48,7 +60,7 @@ export interface ResizeEdgeHandle {
   roomOf: (edge: HTMLElement) => number | undefined;
   "data-side": ResizeEdgeSide;
   role: "separator";
-  "aria-orientation": "vertical";
+  "aria-orientation": "vertical" | "horizontal";
   "aria-label": string;
   "aria-valuemin": number;
   tabIndex: 0;
@@ -59,18 +71,34 @@ export interface ResizeEdgeHandle {
 
 interface Drag {
   pointerId: number;
-  x: number;
+  at: number;
   from: number;
   kept: number;
   max: number;
   snap: EdgeSnap;
 }
 
+function across(side: ResizeEdgeSide): boolean {
+  return side === RESIZE_EDGE_SIDE.TOP;
+}
+
+function pointerAt(event: { clientX: number; clientY: number }, side: ResizeEdgeSide): number {
+  return across(side) ? event.clientY : event.clientX;
+}
+
+function extentOf(box: DOMRect, side: ResizeEdgeSide): number {
+  return across(side) ? box.height : box.width;
+}
+
 function roomFor(edge: HTMLElement, options: ResizeEdgeOptions): number {
   const { bounds } = options;
   const own = bounds.MAX ?? Number.POSITIVE_INFINITY;
   const container = edge.parentElement?.parentElement;
-  const room = container?.getBoundingClientRect().width ?? 0;
+
+  const room =
+    container === null || container === undefined
+      ? 0
+      : extentOf(container.getBoundingClientRect(), options.side);
 
   if (container == null || room <= 0) return own;
 
@@ -89,8 +117,8 @@ function snapFor(asked: number, drag: Drag, options: ResizeEdgeOptions): EdgeSna
   return EDGE_SNAP.NONE;
 }
 
-function askedWidth(drag: Drag, x: number, side: ResizeEdgeSide): number {
-  const moved = side === RESIZE_EDGE_SIDE.LEFT ? drag.x - x : x - drag.x;
+function askedWidth(drag: Drag, at: number, side: ResizeEdgeSide): number {
+  const moved = side === RESIZE_EDGE_SIDE.RIGHT ? at - drag.at : drag.at - at;
 
   return drag.from + moved;
 }
@@ -101,8 +129,8 @@ function toggleSnap(snap: EdgeSnap, options: ResizeEdgeOptions): void {
   if (snap === EDGE_SNAP.EXPAND) options.onToggleExpanded?.();
 }
 
-function follow(drag: Drag, x: number, options: ResizeEdgeOptions): void {
-  const asked = askedWidth(drag, x, options.side);
+function follow(drag: Drag, at: number, options: ResizeEdgeOptions): void {
+  const asked = askedWidth(drag, at, options.side);
   const snap = snapFor(asked, drag, options);
 
   if (snap !== drag.snap) {
@@ -122,8 +150,7 @@ function keyedWidth(
   max: number,
   options: ResizeEdgeOptions,
 ): number | undefined {
-  const widens = options.side === RESIZE_EDGE_SIDE.LEFT ? "ArrowLeft" : "ArrowRight";
-  const narrows = options.side === RESIZE_EDGE_SIDE.LEFT ? "ArrowRight" : "ArrowLeft";
+  const { widens, narrows } = KEYS[options.side];
 
   if (key === widens) return width + KEY_STEP;
 
@@ -160,7 +187,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
 
     const held: Drag = {
       pointerId,
-      x: event.clientX,
+      at: pointerAt(event, options.side),
       from: Math.min(width, max),
       kept: width,
       max,
@@ -168,7 +195,9 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
     };
 
     const move = (moved: PointerEvent) => {
-      if (moved.pointerId === pointerId) follow(held, moved.clientX, latest.current);
+      if (moved.pointerId === pointerId) {
+        follow(held, pointerAt(moved, latest.current.side), latest.current);
+      }
     };
 
     const end = (ended: PointerEvent) => {
@@ -179,7 +208,10 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
     };
 
     drag.current = held;
-    document.documentElement.setAttribute(EDGE_DRAG_ATTRIBUTE, "true");
+    document.documentElement.setAttribute(
+      EDGE_DRAG_ATTRIBUTE,
+      across(options.side) ? EDGE_DRAG.ROW : EDGE_DRAG.COLUMN,
+    );
     window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", end, true);
     window.addEventListener("pointercancel", end, true);
@@ -199,7 +231,7 @@ export function useResizeEdge(options: ResizeEdgeOptions): ResizeEdgeHandle {
     roomOf,
     "data-side": options.side,
     role: "separator",
-    "aria-orientation": "vertical",
+    "aria-orientation": across(options.side) ? "horizontal" : "vertical",
     "aria-label": options.label,
     "aria-valuemin": bounds.MIN,
     tabIndex: 0,
