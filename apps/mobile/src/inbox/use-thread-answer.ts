@@ -1009,7 +1009,7 @@ export function useThreadAnswer(
     const edited = fromBox ? heldNow(itemId).edited : undefined;
     const key = edited?.words === sentWords(sent) ? edited.key : randomUUID();
 
-    if (fromBox) {
+    if (fromBox || !emptyDraft(sending)) {
       hold(itemId, ({ edited: _sent, ...was }) => ({ ...was, draft: EMPTY_INBOX_DRAFT }));
       clearInboxPlace(inboxPlace, workspaceId);
     }

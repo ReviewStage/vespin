@@ -3,6 +3,7 @@ import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wi
 import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
 import { type InboxRow, inboxRowThread } from "@repo/features/inbox-digest";
 import {
+  answerWithBox,
   doDecision,
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
@@ -324,7 +325,7 @@ function AskControls({
     const pick = (choices: readonly string[]) =>
       answer === undefined
         ? onDraft(withPicks(draft, choices))
-        : answer.sendAnswer(withPicks(EMPTY_INBOX_DRAFT, choices));
+        : answer.sendAnswer(answerWithBox(withPicks(EMPTY_INBOX_DRAFT, choices), draft));
 
     const picks = sends ? [] : draft.choices;
 
