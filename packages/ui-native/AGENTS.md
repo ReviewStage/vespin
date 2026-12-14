@@ -39,7 +39,7 @@ composes, so no screen builds a control of its own.
 | `SettingsForm`, `PickRows`, `ToggleRow`, `WordsField`, `ProblemLine` | Grouped forms, choices, switches, text fields, and an inline error |
 | `Button`, `Chip`, `FieldChip`, `StatusChip`, `ScopePicker` | Buttons, capsules, a task field's chip and menu, and a list's scopes |
 | `ConfirmAsk`, `askForWords`, `askForName`, `PermissionAsk` | The system's action sheet and alerts, and an in-place permission request |
-| `FailureNoticeProvider` | The app's one banner for a write that did not go through |
+| `FailureNoticeProvider` | The app's bottom floating Liquid Glass pill for undo and write failure notices |
 | `GlassBar`, `GlassDock`, `InlineHost`, `HeldMenu`, `LongPressMenu` | Glass bars, a docked foot over the keyboard, SwiftUI inside React Native views, and long-press menus |
 | `Card` | The one card look, in SwiftUI (`Card`, `cardLook`) and React Native (`useCardStyle`) |
 | `UnreadDot`, `NeedsYouDot`, `WorkingMark`, `TaskStatusMark`, `Avatar`, `AgentTile`, `BrandMark` | Status marks and identity |

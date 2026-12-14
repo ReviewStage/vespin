@@ -27,6 +27,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { DockLatestProvider } from "./dock-latest.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
+import { useNoticeDock } from "./notice-floor.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
 import { BAR_RADIUS, READING_WIDTH, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
 
@@ -306,10 +307,16 @@ function DockColumn({
 }
 
 export function GlassDock({ children, bar }: DockProps) {
+  const { bottom: windowBottom } = useSafeAreaInsets();
   const [overlap, setOverlap] = useState(0);
   const [inset, setInset] = useState<number | undefined>(undefined);
   const kind = isValidElement(bar) ? bar.type : undefined;
   const [room, setRoom] = useState(() => KEPT_ROOMS.get(kind));
+  const hasBar = bar !== null && bar !== undefined;
+
+  useNoticeDock(
+    hasBar ? Math.max(inset ?? windowBottom, overlap) + (room ?? DOCK_ROOM_UNMEASURED) : 0,
+  );
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);

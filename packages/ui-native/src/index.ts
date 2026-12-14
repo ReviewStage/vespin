@@ -213,10 +213,10 @@ export { EditHistorySheet } from "./edit-history-sheet.js";
 export { EmptyState, NoSelection, TRY_AGAIN_WORDS } from "./empty-state.js";
 
 export {
-  FailureNoticeBars,
   FailureNoticeColumn,
   FailureNoticeLayer,
   FailureNoticeProvider,
+  FailureNoticeScreen,
   type FailureNotices,
   useFailureNotices,
 } from "./failure-notice.js";

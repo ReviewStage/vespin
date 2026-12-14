@@ -3,6 +3,7 @@ import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import {
   BAR_TITLE,
   type BarAction,
+  FailureNoticeScreen,
   glyphSymbol,
   StackSubtitle,
   useBarScheme,
@@ -11,8 +12,8 @@ import {
   useWindowSizeClass,
   WINDOW_SIZE_CLASS,
 } from "@repo/ui-native";
-import { Stack } from "expo-router";
-import type { ReactElement } from "react";
+import { Stack, useIsFocused } from "expo-router";
+import { type ReactElement, type ReactNode, useCallback } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { standsAsDetailRoot } from "./menu-commands/window-back.js";
 import { agentRouteBar, useAgentRouteBarReads } from "./screens/agent-screens.js";
@@ -80,18 +81,17 @@ function leadingItem(act: BarAction, tint: string) {
   return { ...item, icon: { type: "sfSymbol" as const, name: glyphSymbol(act.symbol) } };
 }
 
-function leadingTitleLayout({
-  options,
+function TabScreenNotice({
+  tabsShown,
   children,
 }: {
-  readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
-  readonly children: ReactElement;
-}): ReactElement {
+  readonly tabsShown: boolean;
+  readonly children: ReactNode;
+}) {
   return (
-    <>
-      {options.headerLargeTitleEnabled === true ? null : <StackSubtitle words="" leading />}
+    <FailureNoticeScreen inFront={useIsFocused()} tabsShown={tabsShown}>
       {children}
-    </>
+    </FailureNoticeScreen>
   );
 }
 
@@ -105,10 +105,30 @@ export function TabStack() {
   const regular = sizeClass === WINDOW_SIZE_CLASS.REGULAR;
   const pagesLead = useShowSidebarAct();
 
+  const screenLayout = useCallback(
+    ({
+      route,
+      options,
+      children,
+    }: {
+      readonly route: { readonly name: string };
+      readonly options: { readonly headerLargeTitleEnabled?: boolean | undefined };
+      readonly children: ReactElement;
+    }): ReactElement => (
+      <TabScreenNotice tabsShown={compact && !APP_SIDEBAR && !hidesTabs(route.name)}>
+        {APP_SIDEBAR && options.headerLargeTitleEnabled !== true ? (
+          <StackSubtitle words="" leading />
+        ) : null}
+        {children}
+      </TabScreenNotice>
+    ),
+    [compact],
+  );
+
   const stack = (
     <Stack
       activityEnabled={COVERED_SCREENS_REST}
-      {...(APP_SIDEBAR ? { screenLayout: leadingTitleLayout } : {})}
+      screenLayout={screenLayout}
       screenOptions={({ route }) => ({
         title: rootTitle(route.name, regular),
         headerUserInterfaceStyle: scheme,

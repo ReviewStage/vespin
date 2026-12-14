@@ -10,11 +10,11 @@ env:
       - swipe:
           from:
             id: "failure-notice"
-          direction: UP
+          direction: DOWN
 - runFlow:
     when:
       true: ${FLOATING_TABS == 'true' || SIDE_RAIL == 'true'}
     commands:
       - swipe:
-          start: "50%, 10%"
-          end: "50%, 1%"
+          start: "50%, 94%"
+          end: "50%, 99%"

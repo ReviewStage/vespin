@@ -61,3 +61,23 @@ export function noticeWithdrawn(state: NoticeState, asked: NoticeAsk): NoticeSta
 export function noticeCleared(state: NoticeState): NoticeState {
   return { shown: undefined, serial: state.serial, offlineSaid: false };
 }
+
+export interface NoticeFloorInput {
+  readonly windowBottom: number;
+  readonly keyboard: number;
+  readonly tabs: number;
+  readonly dock: number;
+  readonly gap: number;
+}
+
+export function noticeBottom({
+  windowBottom,
+  keyboard,
+  tabs,
+  dock,
+  gap,
+}: NoticeFloorInput): number {
+  if (dock > 0) return dock + gap;
+
+  return Math.max(windowBottom + tabs, keyboard) + gap;
+}
