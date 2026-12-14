@@ -1,11 +1,17 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
 import { PRODUCT_LANDING, PRODUCT_SURFACE } from "@repo/features/analytics";
-import { type DmRow, dmsShown } from "@repo/features/dms-model";
 import { iosAgentRoute, iosRouteAgent } from "@repo/features/ios-app-links";
 import { IOS_PLACE_WORDS } from "@repo/features/ios-place-words";
 import { LIST_SHOWS, type ListShows, listShows } from "@repo/features/list-read-model";
 import { isPendingManager } from "@repo/features/pending-managers-model";
-import { OTHER_AGENTS_FOLD, SIDEBAR_AGENT_HEAD } from "@repo/features/sidebar-agents-model";
+import {
+  OTHER_AGENTS_FOLD,
+  SIDEBAR_AGENT_HEAD,
+  type SidebarAgentList,
+  sidebarAgentListUnread,
+  sidebarAgentsDrawn,
+  sidebarExpandState,
+} from "@repo/features/sidebar-agents-model";
 import type { TaskSection } from "@repo/features/task-section-wire";
 import { NEW_SECTION, SECTION_ICON_ACT } from "@repo/features/task-sections-model";
 import { loadingWords, readFailedWords } from "@repo/features/words";
@@ -69,6 +75,8 @@ const AGENTS_WORDS = {
   NEW_MANAGER: "New Manager",
   VIEW_OPTIONS: "View options",
   SORT_BY: "Sort by",
+  EXPAND_ALL: "Expand all",
+  COLLAPSE_ALL: "Collapse all",
   RENAME: "Rename",
   RENAME_SECTION: "Rename section",
   DELETE_SECTION: "Delete section",
@@ -96,7 +104,6 @@ const GROUP_KEY = {
   CHIEF: "chief-of-staff",
   PINNED: "pinned",
   MANAGERS: "managers",
-  DMS: "dms",
 } as const;
 
 const DMS_SHOW = { ALL: "all", UNREAD: "unread" } as const;
@@ -232,9 +239,55 @@ function sectionMenu(
   ];
 }
 
-function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
+function managerViewOptions(dms: DmsShown, list: SidebarAgentList): BarMenu {
+  const { folds, sorting } = dms;
+  const { holding, everyOpen, noneOpen } = sidebarExpandState(list.byManager, folds.managerOpen);
+
+  return {
+    label: AGENTS_WORDS.VIEW_OPTIONS,
+    symbol: GLYPH.OPTIONS,
+    choices: [],
+    actions: [],
+    submenus: [
+      {
+        label: AGENTS_WORDS.SORT_BY,
+        symbol: GLYPH.OPTIONS,
+        choices: Object.values(MANAGER_SORT).map((each) => ({
+          label: MANAGER_SORT_WORDS[each],
+          on: sorting.sort === each,
+          onPress: () => sorting.onSort(each),
+        })),
+        actions: [],
+      },
+    ],
+    groups: [
+      {
+        items: [
+          {
+            label: AGENTS_WORDS.EXPAND_ALL,
+            symbol: GLYPH.EXPAND,
+            disabled: everyOpen,
+            onPress: () => folds.onOpenManagers(holding, true),
+          },
+          {
+            label: AGENTS_WORDS.COLLAPSE_ALL,
+            symbol: GLYPH.COLLAPSE,
+            disabled: noneOpen,
+            onPress: () => folds.onOpenManagers(holding, false),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function topOf(
+  agent: ListedAgent,
+  list: SidebarAgentList,
+  dms: DmsShown,
+): AgentTreeTop<ListedAgent> {
   const { folds, shown } = dms;
-  const nested = dms.list.byManager.get(agent.id) ?? NO_AGENTS;
+  const nested = list.byManager.get(agent.id) ?? NO_AGENTS;
 
   return {
     agent,
@@ -246,12 +299,14 @@ function topOf(agent: ListedAgent, dms: DmsShown): AgentTreeTop<ListedAgent> {
 
 function agentGroups(
   dms: DmsShown,
+  list: SidebarAgentList,
+  unreadOnly: boolean,
   placing: TaskPlacing,
   askIcon: SectionIconAsk | undefined,
   acts: HeadActs,
 ): readonly AgentTreeGroup<ListedAgent>[] {
-  const { list, folds } = dms;
-  const tops = (agents: readonly ListedAgent[]) => agents.map((agent) => topOf(agent, dms));
+  const { folds } = dms;
+  const tops = (agents: readonly ListedAgent[]) => agents.map((agent) => topOf(agent, list, dms));
   const headActs = [acts.newManager, ...(acts.newSection === undefined ? [] : [acts.newSection])];
 
   const chief: readonly AgentTreeGroup<ListedAgent>[] =
@@ -294,33 +349,39 @@ function agentGroups(
     }),
   );
 
-  const managers: AgentTreeGroup<ListedAgent> = {
-    key: GROUP_KEY.MANAGERS,
-    title: SIDEBAR_AGENT_HEAD.MANAGERS,
-    glyph: GLYPH.MANAGER,
-    folded: folds.managers,
-    onFold: folds.onManagers,
-    add: {
-      label: AGENTS_WORDS.ADD,
-      acts: headActs.map(({ label, symbol, onPress }) => ({
-        label,
-        symbol: symbol ?? GLYPH.ADD,
-        onPress,
-      })),
-    },
-    menu: [
-      headActs,
-      [
-        {
-          label: AGENTS_WORDS.VIEW_OPTIONS,
-          symbol: GLYPH.OPTIONS,
-          choices: [],
-          submenus: [acts.sortBy],
-        },
-      ],
-    ],
-    tops: tops(list.managers),
-  };
+  const managers: readonly AgentTreeGroup<ListedAgent>[] =
+    unreadOnly && list.managers.length === 0
+      ? []
+      : [
+          {
+            key: GROUP_KEY.MANAGERS,
+            title: SIDEBAR_AGENT_HEAD.MANAGERS,
+            glyph: GLYPH.MANAGER,
+            folded: folds.managers,
+            onFold: folds.onManagers,
+            options: managerViewOptions(dms, list),
+            add: {
+              label: AGENTS_WORDS.ADD,
+              acts: headActs.map(({ label, symbol, onPress }) => ({
+                label,
+                symbol: symbol ?? GLYPH.ADD,
+                onPress,
+              })),
+            },
+            menu: [
+              headActs,
+              [
+                {
+                  label: AGENTS_WORDS.VIEW_OPTIONS,
+                  symbol: GLYPH.OPTIONS,
+                  choices: [],
+                  submenus: [acts.sortBy],
+                },
+              ],
+            ],
+            tops: tops(list.managers),
+          },
+        ];
 
   const other: readonly AgentTreeGroup<ListedAgent>[] =
     list.other.length === 0
@@ -336,19 +397,20 @@ function agentGroups(
           },
         ];
 
-  return [...chief, ...pinned, ...sections, managers, ...other];
+  return [...chief, ...pinned, ...sections, ...managers, ...other];
 }
 
-export function AgentListSections() {
+export function AgentListSections({ unreadOnly = false }: { readonly unreadOnly?: boolean } = {}) {
   const dms = useDms();
   const placing = useTaskPlacing(dms.workspaceId);
   const acts = useAgentListActs(dms, placing);
   const asking: AgentAsking = useAgentRowAsk();
   const askIcon = useSectionIconAsk();
+  const list = unreadOnly ? sidebarAgentListUnread(dms.list, dms.unread) : dms.list;
 
   return (
     <AgentTree
-      groups={agentGroups(dms, placing, askIcon, acts)}
+      groups={agentGroups(dms, list, unreadOnly, placing, askIcon, acts)}
       keyOf={(agent) => agent.id}
       row={(agent) => (
         <AgentListRow
@@ -357,45 +419,6 @@ export function AgentListSections() {
             unread: dms.unread(agent),
             needsYou: dms.needsYou(agent.id),
           }}
-          asking={asking}
-        />
-      )}
-    />
-  );
-}
-
-function DmsConversations({
-  rows,
-  folds,
-  shown,
-}: {
-  readonly rows: readonly DmRow[];
-  readonly folds: DmsShown["folds"];
-  readonly shown: string | undefined;
-}) {
-  const asking: AgentAsking = useAgentRowAsk();
-
-  return (
-    <AgentTree
-      groups={[
-        {
-          key: GROUP_KEY.DMS,
-          folded: false,
-          onFold: () => undefined,
-          tops: rows.map((row) => ({
-            agent: row,
-            nested: row.nested,
-            open:
-              folds.managerOpen(row.agent.id) ||
-              row.nested.some((nested) => nested.agent.id === shown),
-            onOpenChange: (open) => folds.onManagerOpen(row.agent.id, open),
-          })),
-        },
-      ]}
-      keyOf={(row) => row.agent.id}
-      row={(row) => (
-        <AgentListRow
-          line={{ agent: row.agent, unread: row.unread, needsYou: row.needsYou }}
           asking={asking}
         />
       )}
@@ -455,14 +478,16 @@ function AgentsListReady({ shows }: { readonly shows: ListShows }) {
 }
 
 function DmsRows({ show }: { readonly show: DmsShow }) {
-  const { dms, read, folds, shown } = useDms();
+  const { list, unread, read } = useDms();
   const workspaceId = useTasksWorkspace()?.id;
   const tiles = useHomeTiles(workspaceId);
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
   const { refreshTasks } = useInboxActs();
-  const rows = dmsShown(dms, show === DMS_SHOW.UNREAD);
-  const shows = listShows(rows.length > 0, read);
+  const unreadOnly = show === DMS_SHOW.UNREAD;
+  const shownList = unreadOnly ? sidebarAgentListUnread(list, unread) : list;
+  const drawn = sidebarAgentsDrawn(shownList);
+  const shows = listShows(drawn.length > 0, read);
   useTabDrawnCount(PRODUCT_SURFACE.HOME, shows === LIST_SHOWS.ROWS);
 
   return (
@@ -473,15 +498,13 @@ function DmsRows({ show }: { readonly show: DmsShow }) {
         barStands
         lead={<HomeTiles tiles={tiles} />}
         onSelect={(id) => {
-          if (rows.some((row) => row.agent.id === id && isPendingManager(row.agent))) return;
+          if (drawn.some((agent) => agent.id === id && isPendingManager(agent))) return;
           router.push(onOwnTab(iosAgentRoute(id)));
         }}
         onRefresh={refreshTasks}
         empty={agentsEmpty(shows, show, refreshTasks)}
       >
-        {shows === LIST_SHOWS.ROWS ? (
-          <DmsConversations rows={rows} folds={folds} shown={shown} />
-        ) : null}
+        {shows === LIST_SHOWS.ROWS ? <AgentListSections unreadOnly={unreadOnly} /> : null}
       </RowList>
     </>
   );

@@ -110,7 +110,7 @@ import {
 } from "./row-open.js";
 import { InsidePageScroll } from "./scroll.js";
 import { sectionInk } from "./section-ink.js";
-import { type BarMenu, BarMenuButton } from "./split-view.js";
+import { type BarMenu, BarMenuButton, BarMenuContent } from "./split-view.js";
 import { Text } from "./text.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
 import {
@@ -617,6 +617,7 @@ type ListSectionProps = {
   readonly onDropLink?: ((url: string) => void) | undefined;
   readonly progress?: SectionProgress | undefined;
   readonly add?: SectionAdd | undefined;
+  readonly options?: BarMenu | undefined;
   readonly more?: SectionWordsAct | undefined;
   readonly act?: SectionWordsAct | undefined;
   readonly menu?: readonly LongPressGroup[] | undefined;
@@ -900,6 +901,39 @@ function SectionAddButton({
   );
 }
 
+function SectionOptionsButton({
+  options,
+  sidebar = false,
+}: {
+  readonly options: BarMenu;
+  readonly sidebar?: boolean | undefined;
+}) {
+  const colors = useColors();
+  const size = useScaledSize(MARK_SIZE.GLYPH);
+
+  const glyph = (
+    <Image
+      {...glyphImage(options.symbol)}
+      size={size}
+      color={colors.TEXT_MUTED}
+      modifiers={[
+        frame({
+          minWidth: ADD_TARGET.WIDTH,
+          minHeight: ADD_TARGET.HEIGHT,
+          alignment: sidebar ? "center" : "trailing",
+        }),
+        SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
+      ]}
+    />
+  );
+
+  return (
+    <Menu label={glyph} modifiers={[buttonStyle("borderless"), accessibilityLabel(options.label)]}>
+      <BarMenuContent menu={options} />
+    </Menu>
+  );
+}
+
 function SectionAddRoom() {
   return (
     <Spacer modifiers={[frame({ width: ADD_TARGET.WIDTH, height: 0 }), accessibilityHidden()]} />
@@ -1076,6 +1110,7 @@ export function ListSection({
   footerLink,
   onDropLink,
   add,
+  options,
   more,
   act,
   menu = [],
@@ -1101,7 +1136,7 @@ export function ListSection({
 
   const shown = count === 0 ? undefined : count;
   const words = more ?? act;
-  const loneAdd = add !== undefined && words === undefined;
+  const loneAdd = add !== undefined && words === undefined && options === undefined;
 
   const label =
     title === undefined ? undefined : (
@@ -1197,9 +1232,10 @@ export function ListSection({
       <HStack spacing={0}>
         {dropped}
         {words === undefined ? null : <SectionWordsButton more={words} />}
+        {options === undefined ? null : <SectionOptionsButton options={options} sidebar />}
         {addSlot}
       </HStack>
-    ) : add === undefined && words === undefined ? (
+    ) : add === undefined && words === undefined && options === undefined ? (
       dropped
     ) : loneAdd ? (
       <Overlay alignment={stacked ? "bottomTrailing" : "trailing"}>
@@ -1214,6 +1250,7 @@ export function ListSection({
       <HStack spacing={0}>
         {dropped}
         {words === undefined ? null : <SectionWordsButton more={words} />}
+        {options === undefined ? null : <SectionOptionsButton options={options} />}
         {add === undefined ? null : <SectionAddButton add={add} />}
       </HStack>
     );

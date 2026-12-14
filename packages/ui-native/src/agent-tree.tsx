@@ -26,6 +26,7 @@ export type AgentTreeGroup<Agent> = {
   readonly folded: boolean;
   readonly onFold: (folded: boolean) => void;
   readonly add?: ComponentProps<typeof ListSection>["add"];
+  readonly options?: ComponentProps<typeof ListSection>["options"];
   readonly menu?: readonly LongPressGroup[] | undefined;
   readonly tops: readonly AgentTreeTop<Agent>[];
 };
@@ -87,6 +88,7 @@ export function AgentTree<Agent>({
               folded={group.folded}
               onFold={group.onFold}
               add={group.add}
+              options={group.options}
               menu={group.menu}
             >
               <RowForEach data={group.tops} keyOf={(top) => keyOf(top.agent)}>

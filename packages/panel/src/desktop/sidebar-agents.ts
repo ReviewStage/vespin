@@ -4,6 +4,7 @@ import {
   type PinnedAgent,
   pinnedAgentsOf,
   sidebarAgentGroups,
+  sidebarExpandState,
 } from "@repo/features/sidebar-agents-model";
 import { type DrawnSection, sectionedTasks } from "@repo/features/task-sections-model";
 import type { TaskManagerRef, TaskSummary } from "@repo/features/task-wire";
@@ -159,14 +160,17 @@ export function useSidebarAgents({
   );
 
   const groups = useMemo((): SidebarAgentGroups => {
-    const holding = [...grouped.byManager.keys()];
+    const { holding, everyOpen, noneOpen } = sidebarExpandState(
+      grouped.byManager,
+      folds.managerOpened,
+    );
 
     return {
       byManager: grouped.byManager,
       folded: (managerId) => !folds.managerOpened(managerId),
       onToggle: folds.toggleManager,
-      everyOpen: holding.every((managerId) => folds.managerOpened(managerId)),
-      noneOpen: !holding.some((managerId) => folds.managerOpened(managerId)),
+      everyOpen,
+      noneOpen,
       onOpenAll: (open) => folds.setManagersOpened(holding, open),
       shown,
       rows,

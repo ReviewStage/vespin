@@ -1,5 +1,4 @@
 import type { ListedAgent } from "@repo/features/agent-wire";
-import { type Dms, dmsOf } from "@repo/features/dms-model";
 import { LIST_READ, type ListRead } from "@repo/features/list-read-model";
 import {
   agentRowUnread,
@@ -60,10 +59,10 @@ interface AgentListFolds {
   readonly onGroup: (key: string, folded: boolean) => void;
   readonly managerOpen: (managerId: string) => boolean;
   readonly onManagerOpen: (managerId: string, open: boolean) => void;
+  readonly onOpenManagers: (managerIds: readonly string[], open: boolean) => void;
 }
 
 export interface DmsShown {
-  readonly dms: Dms;
   readonly list: SidebarAgentList;
   readonly drawn: readonly ListedAgent[];
   readonly needsYou: (agentId: string) => number;
@@ -113,6 +112,15 @@ function useAgentListFolds(): AgentListFolds {
       onManagerOpen: (managerId, open) =>
         changes.current.changeOpened((held) =>
           openedBounded(foldsPressed(held, [{ id: managerId, on: open }])),
+        ),
+      onOpenManagers: (managerIds, open) =>
+        changes.current.changeOpened((held) =>
+          openedBounded(
+            foldsPressed(
+              held,
+              managerIds.map((id) => ({ id, on: open })),
+            ),
+          ),
         ),
     }),
     [pinned, managers, sections, groups, opened],
@@ -201,20 +209,6 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     });
   }, [workspaceId, agents, managers, chief.agent, pins, sections, sort, tasks, readerId]);
 
-  const dms = useMemo(
-    () =>
-      dmsOf({
-        agents,
-        managers,
-        chief: chief.agent,
-        taskManagers: groupedTasksOf(tasks),
-        needsYou: byAgent,
-        taskById: new Map(tasks.map((task) => [task.id, unreadTaskOf(task)])),
-        place: { watched, staged: false },
-      }),
-    [agents, managers, chief.agent, byAgent, tasks, watched],
-  );
-
   const windowsRead = listed.read && chief.read && agentsRead.status !== WINDOW_READ.READING;
 
   const read =
@@ -231,19 +225,18 @@ function useAgentListRead(shown: string | undefined): DmsShown {
     const unread = (agent: ListedAgent) => needsYou(agent.id) > 0 || rowUnread(agent);
 
     return {
-      dms,
       list,
       drawn,
       needsYou,
       unread,
-      unreadCount: dms.unreadCount,
+      unreadCount: drawn.filter(unread).length,
       folds,
       shown,
       workspaceId,
       sorting,
       read,
     };
-  }, [dms, list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
+  }, [list, byAgent, rowUnread, folds, shown, workspaceId, sorting, read]);
 }
 
 export function useAgentListHeld(shown: string | undefined): HeldValue<DmsShown> {

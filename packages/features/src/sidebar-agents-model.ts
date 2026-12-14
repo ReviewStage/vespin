@@ -239,6 +239,53 @@ export function sidebarAgentList(input: {
   };
 }
 
+export interface SidebarExpandState {
+  readonly holding: readonly string[];
+  readonly everyOpen: boolean;
+  readonly noneOpen: boolean;
+}
+
+export function sidebarExpandState(
+  byManager: ReadonlyMap<string, readonly unknown[]>,
+  isOpen: (managerId: string) => boolean,
+): SidebarExpandState {
+  const holding = [...byManager.keys()];
+
+  return {
+    holding,
+    everyOpen: holding.every(isOpen),
+    noneOpen: !holding.some(isOpen),
+  };
+}
+
+export function sidebarAgentListUnread(
+  list: SidebarAgentList,
+  unread: (agent: ListedAgent) => boolean,
+): SidebarAgentList {
+  const byManager = new Map<string, readonly ListedAgent[]>();
+
+  for (const [managerId, agents] of list.byManager) {
+    const shown = agents.filter(unread);
+
+    if (shown.length > 0) byManager.set(managerId, shown);
+  }
+
+  const kept = (agent: ListedAgent) => unread(agent) || byManager.has(agent.id);
+
+  return {
+    chief: list.chief,
+    pinned: list.pinned.filter(kept),
+    sections: list.sections.flatMap((drawn) => {
+      const agents = drawn.agents.filter(kept);
+
+      return agents.length === 0 ? [] : [{ section: drawn.section, agents }];
+    }),
+    managers: list.managers.filter(kept),
+    byManager,
+    other: list.other.filter(unread),
+  };
+}
+
 export function sidebarAgentsDrawn(list: SidebarAgentList): readonly ListedAgent[] {
   const tops = [
     ...(list.chief === undefined ? [] : [list.chief]),

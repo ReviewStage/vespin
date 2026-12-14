@@ -26,12 +26,23 @@ env:
           id: "home-tile-later"
       - assertVisible:
           id: "home-tile-automations"
-      - assertNotVisible: "Pinned(, [0-9]+)?"
-      - assertNotVisible: "Managers(, [0-9]+)?"
+      - assertVisible: "Pinned(, [0-9]+)?"
+      - assertVisible: "Managers(, [0-9]+)?"
+      - assertVisible: "View options"
+      - assertVisible: "Add"
       - waitForAnimationToEnd
       - assertVisible: "Release manager"
       - assertNotVisible: "Send the weekly digest"
       - takeScreenshot: dms-list
+      - tapOn: "View options"
+      - extendedWaitUntil:
+          visible: "Sort by"
+          timeout: 10000
+      - assertVisible: "Expand all"
+      - waitForAnimationToEnd
+      - takeScreenshot: dms-view-options
+      - runFlow:
+          file: subflows/dismiss.yaml
       - tapOn:
           id: "collapsed"
       - extendedWaitUntil:
