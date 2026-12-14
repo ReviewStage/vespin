@@ -14,6 +14,7 @@ import {
   InlineRef,
   InlineRefFitScope,
   InlineRefStillScope,
+  OneLine,
   SubjectLine,
   TEXT_VARIANT,
   Text,
@@ -225,6 +226,31 @@ function InlineRefs(): React.JSX.Element {
             </Text>
           </div>
         </InlineRefFitScope>
+      </CatalogSection>
+      <CatalogSection id="inline-ref-title" title="Names in a one-line title">
+        <Text>
+          <OneLine>
+            Ask{" "}
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<UserIcon />}
+              kind="person"
+              label="Grace Hopper"
+              onPress={press}
+              hint={false}
+            />{" "}
+            about{" "}
+            <InlineRef
+              look={INLINE_REF_LOOK.PILL}
+              glyph={<DocumentIcon />}
+              kind="task"
+              label="Teammate invitations"
+              state="Open"
+              onPress={press}
+            />{" "}
+            before it ships
+          </OneLine>
+        </Text>
       </CatalogSection>
       <CatalogSection id="inline-ref-still" title="Inside another press">
         <InlineRefStillScope>

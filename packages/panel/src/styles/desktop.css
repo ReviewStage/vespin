@@ -184,6 +184,23 @@ body,
   scale: calc(16 / 13);
 }
 
+.ui-inline-ref-glyph :is(.actor-mark, .state-glyph) {
+  display: inline-block;
+  line-height: 0;
+  text-align: center;
+}
+
+.ui-inline-ref-glyph :is(.actor-mark, .state-glyph)::before {
+  display: inline-block;
+  height: 100%;
+  content: "";
+  vertical-align: middle;
+}
+
+.ui-inline-ref-glyph :is(.actor-mark, .state-glyph) > * {
+  vertical-align: middle;
+}
+
 .actor-line {
   display: flex;
   min-width: 0;

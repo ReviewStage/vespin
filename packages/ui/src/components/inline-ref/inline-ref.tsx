@@ -7,6 +7,8 @@ import {
   type PointerEventHandler,
   type ReactElement,
   type ReactNode,
+  useCallback,
+  useMemo,
   useRef,
 } from "react";
 import { middlePressOf } from "../../middle-press.js";
@@ -21,6 +23,7 @@ import {
   type InlineRefFit,
   InlineRefStillScope,
   useInlineRefFit,
+  useInlineRefInWords,
   useInlineRefStill,
 } from "./inline-ref-fit.js";
 
@@ -101,6 +104,8 @@ const FIT_ROOT = {
     "inline-flex min-w-0 max-w-full items-center align-baseline whitespace-nowrap",
 } as const satisfies Record<InlineRefFit, string>;
 
+const WORDS_LINE_ROOT = "inline-block max-w-full align-baseline whitespace-nowrap";
+
 const LOOK_GAP = {
   [INLINE_REF_LOOK.LINK]: { row: "gap-icon-gap", glyph: "me-icon-gap", state: "ms-icon-gap" },
   [INLINE_REF_LOOK.WASH]: {
@@ -115,6 +120,16 @@ const LOOK_GAP = {
   },
 } as const satisfies Record<InlineRefLook, { row: string; glyph: string; state: string }>;
 
+const ASIDE = "--ui-inline-ref-aside";
+
+const LABEL_CLASS = "ui-inline-ref-label";
+
+const LINE_LABEL = "inline-block align-baseline max-w-[calc(100%-var(--ui-inline-ref-aside,0px))]";
+
+const HEARD_ONLY = "ui-visually-hidden";
+
+const HEARD_IN_WORDS = `${HEARD_ONLY} static m-0 -me-px inline-block align-baseline`;
+
 const LOOK_ROOT = {
   [INLINE_REF_LOOK.LINK]: "bg-transparent",
   [INLINE_REF_LOOK.WASH]:
@@ -127,6 +142,7 @@ function rootClass({
   look,
   tone,
   fit,
+  inWords,
   gone,
   pressable,
   leaving,
@@ -134,14 +150,16 @@ function rootClass({
   look: InlineRefLook;
   tone: InlineRefTone;
   fit: InlineRefFit;
+  inWords: boolean;
   gone: boolean;
   pressable: boolean;
   leaving: boolean;
 }): string {
   const pill = look === INLINE_REF_LOOK.PILL;
-  const parts: string[] = [ROOT, FIT_ROOT[fit], LOOK_ROOT[look]];
+  const flat = fit === INLINE_REF_FIT.LINE && inWords;
+  const parts: string[] = [ROOT, flat ? WORDS_LINE_ROOT : FIT_ROOT[fit], LOOK_ROOT[look]];
 
-  if (fit === INLINE_REF_FIT.LINE) parts.push(LOOK_GAP[look].row);
+  if (fit === INLINE_REF_FIT.LINE && !inWords) parts.push(LOOK_GAP[look].row);
 
   if (!pill) parts.push(gone ? "text-muted-foreground" : "text-inherit");
 
@@ -162,18 +180,35 @@ function rootClass({
   return parts.join(" ");
 }
 
-function glyphClass(look: InlineRefLook, fit: InlineRefFit): string {
-  const parts = [
-    "ui-inline-ref-glyph inline-flex flex-none items-center justify-center empty:hidden [--ui-glyph-size:1em] [&>svg]:size-[1em] [&>.ui-status-glyph>svg]:size-[1em]",
-  ];
+const GLYPH =
+  "ui-inline-ref-glyph empty:hidden [--ui-glyph-size:1em] [&>svg]:size-[1em] [&>.ui-status-glyph>svg]:size-[1em]";
 
+const LINE_GLYPH = `${GLYPH} inline-flex flex-none items-center justify-center`;
+
+const WORDS_GLYPH = [
+  GLYPH,
+  "inline-block h-[1em] text-center whitespace-nowrap [--ui-inline-ref-glyph-side:1em]",
+  "[&>*]:align-top! [&>*]:mt-[calc(var(--ui-inline-ref-glyph-side)/2-50%)]",
+  "[&_svg]:inline-block [&_:is(.ui-status-glyph,.ui-manager-face,.ui-app-icon,.ui-avatar)]:inline-block",
+  "[&_:is(.ui-status-glyph,.ui-manager-face)>*]:align-top [&_.ui-app-icon>svg]:align-top",
+  "[&_.ui-avatar]:select-auto [&_.ui-avatar]:[container-type:size]",
+  "[&_.ui-avatar>*]:static [&_.ui-avatar>*]:inline-block [&_.ui-avatar>*]:align-top [&_.ui-avatar>*+*]:-ms-[100%]",
+  "[&_[data-slot=avatar-fallback]]:leading-[100cqh] [&_.ui-avatar-glyph]:inline-block [&_.ui-avatar-glyph]:align-top",
+  "[&_[data-letter]]:invisible [&_[data-letter]]:before:visible [&_[data-letter]]:before:absolute [&_[data-letter]]:before:inset-0 [&_[data-letter]]:before:content-[attr(data-letter)]",
+  "[&_.ui-avatar-glyph]:leading-0 [&_.ui-avatar-glyph]:before:inline-block [&_.ui-avatar-glyph]:before:h-full [&_.ui-avatar-glyph]:before:align-middle [&_.ui-avatar-glyph>*]:align-middle",
+].join(" ");
+
+const WORDS_GLYPH_STAND = {
+  [INLINE_REF_FIT.FLOW]: "align-[-0.125em] leading-none after:inline-block after:h-[1em]",
+  [INLINE_REF_FIT.LINE]: "align-top mt-[calc((1lh-1em)/2)] [&>*]:leading-none",
+} as const satisfies Record<InlineRefFit, string>;
+
+function glyphClass(look: InlineRefLook, fit: InlineRefFit, inWords: boolean): string {
   const pill = look === INLINE_REF_LOOK.PILL;
+  const words = [WORDS_GLYPH, WORDS_GLYPH_STAND[fit], LOOK_GAP[look].glyph];
+  const parts = inWords ? words : [LINE_GLYPH];
 
-  if (fit === INLINE_REF_FIT.FLOW || pill) parts.push("h-[1em]");
-
-  if (fit === INLINE_REF_FIT.FLOW) {
-    parts.push(`align-[-0.125em] after:h-[1em] after:self-baseline ${LOOK_GAP[look].glyph}`);
-  }
+  if (pill && !inWords) parts.push("h-[1em]");
 
   if (pill) parts.push("min-w-[1em] text-muted-foreground");
 
@@ -188,19 +223,21 @@ const FLOW_NAME_WRAP = {
 function labelClass({
   look,
   fit,
+  inWords,
   name,
   gone,
   pressable,
 }: {
   look: InlineRefLook;
   fit: InlineRefFit;
+  inWords: boolean;
   name: InlineRefName;
   gone: boolean;
   pressable: boolean;
 }): string {
-  const parts = ["ui-inline-ref-label"];
+  const parts = [LABEL_CLASS];
 
-  if (fit === INLINE_REF_FIT.LINE) parts.push("self-baseline");
+  if (fit === INLINE_REF_FIT.LINE) parts.push(inWords ? LINE_LABEL : "self-baseline");
   else if (name !== INLINE_REF_NAME.WHOLE) parts.push(FLOW_NAME_WRAP[name]);
 
   if (gone) parts.push("line-through");
@@ -214,9 +251,14 @@ function labelClass({
   return parts.join(" ");
 }
 
-function stateClass(look: InlineRefLook, fit: InlineRefFit): string {
+const STATE_STAND = {
+  [INLINE_REF_FIT.FLOW]: "",
+  [INLINE_REF_FIT.LINE]: "inline-block align-baseline",
+} as const satisfies Record<InlineRefFit, string>;
+
+function stateClass(look: InlineRefLook, fit: InlineRefFit, flex: boolean): string {
   const state = `ui-inline-ref-state whitespace-nowrap text-muted-foreground ${
-    fit === INLINE_REF_FIT.LINE ? "flex-none self-baseline" : LOOK_GAP[look].state
+    flex ? "flex-none self-baseline" : `${LOOK_GAP[look].state} ${STATE_STAND[fit]}`
   }`;
 
   return look === INLINE_REF_LOOK.PILL
@@ -241,6 +283,124 @@ function focusUnlessInControl(element: HTMLElement | null): void {
 
 function noFocus(element: HTMLElement | null): void {
   element?.removeAttribute("tabindex");
+}
+
+function Heard({ words, inWords }: { words: string; inWords: boolean }): React.JSX.Element {
+  if (!inWords) return <span className={HEARD_ONLY}>{words}</span>;
+
+  return (
+    <span
+      className={`${HEARD_IN_WORDS} whitespace-pre before:content-[attr(data-words)]`}
+      data-words={words}
+    />
+  );
+}
+
+const PRIMARY_BUTTON = 0;
+
+function selectedRange(selection: Selection | null): Range | null {
+  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null;
+
+  return selection.getRangeAt(0).cloneRange();
+}
+
+function sameRange(held: Range | null, range: Range): boolean {
+  return (
+    held !== null &&
+    held.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+    held.compareBoundaryPoints(Range.END_TO_END, range) === 0
+  );
+}
+
+type DragGuard = {
+  onMouseDown: (event: MouseEvent<HTMLElement>) => void;
+  draggedAcross: (event: MouseEvent<HTMLElement>) => boolean;
+};
+
+function useDragGuard(): DragGuard {
+  const held = useRef<Range | null>(null);
+
+  return useMemo(
+    () => ({
+      onMouseDown: (event) => {
+        held.current = selectedRange(event.currentTarget.ownerDocument.getSelection());
+      },
+      draggedAcross: (event) => {
+        const before = held.current;
+        held.current = null;
+
+        if (event.detail === 0 || event.button !== PRIMARY_BUTTON) return false;
+        const selection = event.currentTarget.ownerDocument.getSelection();
+
+        if (selection === null) return false;
+        const range = selectedRange(selection);
+
+        return (
+          range !== null &&
+          selection.containsNode(event.currentTarget, true) &&
+          !sameRange(before, range)
+        );
+      },
+    }),
+    [],
+  );
+}
+
+function asideWidth(root: HTMLElement): number {
+  let width = 0;
+
+  for (const child of root.children) {
+    if (!(child instanceof HTMLElement) || child.classList.contains(LABEL_CLASS)) continue;
+    const style = getComputedStyle(child);
+
+    if (style.display === "none") continue;
+    width +=
+      child.getBoundingClientRect().width +
+      Number.parseFloat(style.marginInlineStart) +
+      Number.parseFloat(style.marginInlineEnd);
+  }
+
+  return width;
+}
+
+function useLineAside(
+  measured: boolean,
+  own: (element: HTMLElement | null) => void,
+): (element: HTMLElement | null) => (() => void) | undefined {
+  return useCallback(
+    (root: HTMLElement | null) => {
+      own(root);
+
+      if (root === null) return undefined;
+
+      if (!measured || typeof ResizeObserver === "undefined") {
+        root.style.removeProperty(ASIDE);
+
+        return undefined;
+      }
+
+      const measure = () => root.style.setProperty(ASIDE, `${asideWidth(root)}px`);
+      const resized = new ResizeObserver(measure);
+
+      const observe = () => {
+        resized.disconnect();
+
+        for (const child of root.children) resized.observe(child);
+        measure();
+      };
+
+      const changed = new MutationObserver(observe);
+
+      changed.observe(root, { childList: true });
+      observe();
+
+      return () => {
+        changed.disconnect();
+        resized.disconnect();
+      };
+    },
+    [measured, own],
+  );
 }
 
 type UseButtonKeysResult = {
@@ -303,11 +463,19 @@ function InlineRefRoot({
   const linkAddress = useLinkAddress(linkHref);
   const scoped = useInlineRefFit(ownFit);
   const fit = name === INLINE_REF_NAME.WHOLE ? INLINE_REF_FIT.LINE : scoped;
+  const inWords = useInlineRefInWords(ownFit);
+  const flex = fit === INLINE_REF_FIT.LINE && !inWords;
+  const heardOnly = inWords ? HEARD_IN_WORDS : HEARD_ONLY;
   const keys = useButtonKeys(rest.onBlur);
   const pressable = onPress !== undefined;
   const leaving = pressable && leaves && linkHref !== undefined;
   const stated = !(state === undefined || state === null || labelHidden);
-  const labelClassName = `${labelClass({ look, fit, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
+  const glyphed = glyph !== undefined || (before !== undefined && before !== null);
+  const asided = fit === INLINE_REF_FIT.LINE && inWords && (stated || glyphed);
+  const ownRef = pressable ? linkAddress : carded ? focusUnlessInControl : noFocus;
+  const rootRef = useLineAside(asided, ownRef);
+  const drag = useDragGuard();
+  const labelClassName = `${labelClass({ look, fit, inWords, name, gone, pressable })}${name === INLINE_REF_NAME.PATH ? ` ${REPLAY_PRIVATE}` : ""}`;
   const isolated = name === INLINE_REF_NAME.PATH && fit === INLINE_REF_FIT.FLOW;
 
   const words =
@@ -315,7 +483,7 @@ function InlineRefRoot({
       <MarkedWords words={label} mark={mark} />
     ) : (
       <>
-        <span className="ui-visually-hidden">{label}</span>
+        <span className={heardOnly}>{label}</span>
         <span inert aria-hidden="true">
           <InlineRefStillScope>{drawnLabel}</InlineRefStillScope>
         </span>
@@ -324,19 +492,19 @@ function InlineRefRoot({
 
   const face = (
     <>
-      {kind === undefined ? null : <span className="ui-visually-hidden">{`${kind} `}</span>}
+      {kind === undefined ? null : <Heard words={`${kind} `} inWords={inWords} />}
       {glyph === undefined ? null : (
-        <span className={glyphClass(look, fit)} aria-hidden="true">
+        <span className={glyphClass(look, fit, inWords)} aria-hidden="true">
           {glyph}
         </span>
       )}
       {before === undefined || before === null ? null : (
-        <span className={glyphClass(look, fit)} aria-hidden="true">
+        <span className={glyphClass(look, fit, inWords)} aria-hidden="true">
           {before}
         </span>
       )}
       {labelHidden ? (
-        <span className="ui-visually-hidden">{label}</span>
+        <span className={heardOnly}>{label}</span>
       ) : fit === INLINE_REF_FIT.LINE && name !== INLINE_REF_NAME.PATH ? (
         <ClippedLine
           className={labelClassName}
@@ -361,20 +529,21 @@ function InlineRefRoot({
           )}
         </Text>
       )}
+      {stated && inWords ? <span className={`${HEARD_IN_WORDS} whitespace-pre`}> </span> : null}
       {!stated ? null : (
-        <span className={stateClass(look, fit)}>
+        <span className={stateClass(look, fit, flex)}>
           {isolated ? LEFT_TO_RIGHT_MARK : null}
           {state}
         </span>
       )}
-      {heard === undefined ? null : <span className="ui-visually-hidden">{heard}</span>}
-      {gone ? <span className="ui-visually-hidden">{GONE_HEARD}</span> : null}
+      {heard === undefined ? null : <Heard words={heard} inWords={inWords} />}
+      {gone ? <Heard words={GONE_HEARD} inWords={inWords} /> : null}
     </>
   );
 
   const own = {
     ...rest,
-    className: `${rootClass({ look, tone, fit, gone, pressable, leaving })}${pressable ? " group/inline-ref" : ""}`,
+    className: `${rootClass({ look, tone, fit, inWords, gone, pressable, leaving })}${pressable ? " group/inline-ref" : ""}`,
     "data-look": look,
     ...(isolated && { dir: "ltr" }),
   };
@@ -383,7 +552,7 @@ function InlineRefRoot({
 
   if (onPress === undefined) {
     return (
-      <span ref={carded ? focusUnlessInControl : noFocus} {...own} {...goneProps}>
+      <span ref={rootRef} {...own} {...goneProps}>
         {face}
       </span>
     );
@@ -392,17 +561,20 @@ function InlineRefRoot({
   if (leaving) {
     const press = (event: MouseEvent<HTMLAnchorElement>) => {
       event.preventDefault();
-      onPress(event);
+
+      if (!drag.draggedAcross(event)) onPress(event);
     };
 
     return (
       <a
         {...own}
         {...goneProps}
+        ref={rootRef}
         href={linkHref}
         target="_blank"
         rel="noreferrer"
         aria-label={pressLabel}
+        onMouseDown={drag.onMouseDown}
         onClick={press}
         onAuxClick={middlePressOf(press)}
       >
@@ -417,13 +589,15 @@ function InlineRefRoot({
       <span
         role="button"
         tabIndex={0}
-        ref={linkAddress}
+        ref={rootRef}
         {...own}
         {...goneProps}
         aria-label={pressLabel}
+        onMouseDown={drag.onMouseDown}
         onClick={(event) => {
           event.preventDefault();
-          onPress(event);
+
+          if (!drag.draggedAcross(event)) onPress(event);
         }}
         onKeyDown={keys.onKeyDown}
         onKeyUp={keys.onKeyUp}
@@ -437,11 +611,14 @@ function InlineRefRoot({
   return (
     <button
       type="button"
-      ref={linkAddress}
+      ref={rootRef}
       {...own}
       {...goneProps}
       aria-label={pressLabel}
-      onClick={onPress}
+      onMouseDown={drag.onMouseDown}
+      onClick={(event) => {
+        if (!drag.draggedAcross(event)) onPress(event);
+      }}
     >
       {face}
     </button>

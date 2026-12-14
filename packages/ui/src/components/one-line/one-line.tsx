@@ -38,7 +38,9 @@ export function OneLine({
       {...(className === undefined ? {} : { className })}
       words={whole}
     >
-      <InlineRefFitScope fit={INLINE_REF_FIT.LINE}>{children}</InlineRefFitScope>
+      <InlineRefFitScope fit={INLINE_REF_FIT.LINE} words>
+        {children}
+      </InlineRefFitScope>
     </ClippedLine>
   );
 }
