@@ -178,7 +178,11 @@ import { PUSH_NOTIFY } from "@repo/features/push-device-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { matchesTokens, searchTokens } from "@repo/features/search-tokens";
 import { SENT_PLACE, type SentRow } from "@repo/features/sent-wire";
-import { TASK_SECTION_GLYPH, TASK_SECTION_ICON_KIND } from "@repo/features/task-section-wire";
+import {
+  TASK_SECTION_GLYPH,
+  TASK_SECTION_ICON_COLOR,
+  TASK_SECTION_ICON_KIND,
+} from "@repo/features/task-section-wire";
 import {
   DESCRIPTION_ACTOR,
   type DescriptionRevisionsAnswer,
@@ -2468,7 +2472,56 @@ const CLOUD_ENVIRONMENT = {
       },
     ],
     archives: [],
-    runActions: [],
+    runActions: [
+      {
+        repository: "ada/relay",
+        updatedAt: LANDED - 2 * DAY,
+        actions: [
+          {
+            id: "run-action-dev",
+            label: "Dev server",
+            command: "pnpm dev",
+            icon: {
+              kind: TASK_SECTION_ICON_KIND.GLYPH,
+              glyph: TASK_SECTION_GLYPH.ROCKET,
+              color: TASK_SECTION_ICON_COLOR.ORANGE,
+            },
+            isDefault: true,
+          },
+          {
+            id: "run-action-test",
+            label: "Run tests",
+            command: "pnpm test",
+            icon: {
+              kind: TASK_SECTION_ICON_KIND.GLYPH,
+              glyph: TASK_SECTION_GLYPH.FLASK,
+              color: TASK_SECTION_ICON_COLOR.GREEN,
+            },
+          },
+          {
+            id: "run-action-db",
+            label: "Seed database",
+            command: "pnpm db:seed",
+            icon: {
+              kind: TASK_SECTION_ICON_KIND.GLYPH,
+              glyph: "database",
+              color: TASK_SECTION_ICON_COLOR.BLUE,
+            },
+          },
+          {
+            id: "run-action-deploy",
+            label: "Preview build",
+            command: "pnpm build:preview",
+            icon: { kind: TASK_SECTION_ICON_KIND.EMOJI, emoji: "🚀" },
+          },
+          {
+            id: "run-action-lint",
+            label: "Lint",
+            command: "pnpm lint",
+          },
+        ],
+      },
+    ],
   },
 } as const;
 
