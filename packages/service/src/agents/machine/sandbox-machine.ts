@@ -895,10 +895,13 @@ function lifecycleOver(
             );
 
             if (run.exitCode !== 0) return undefined;
+            const expectedBytes = Number(run.stdout.trim());
+
+            if (!Number.isInteger(expectedBytes) || expectedBytes <= 0) return undefined;
 
             const bytes = yield* api.readFile(running, outPath, BURN_LAYOUT.GIF_MAX_BYTES + 1);
 
-            return validBurnedGifBytes(bytes, BURN_LAYOUT.GIF_MAX_BYTES);
+            return validBurnedGifBytes(bytes, BURN_LAYOUT.GIF_MAX_BYTES, expectedBytes);
           }).pipe(
             Effect.ensuring(
               api

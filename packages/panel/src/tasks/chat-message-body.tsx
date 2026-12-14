@@ -32,7 +32,7 @@ interface PlacedShown extends ShownPicture {
 function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
   const kept = message.attachments.flatMap((file): PlacedShown[] => {
     if (!("id" in file)) return [];
-    const { id, mediaType, width, height, byteCount, at, marks } = file;
+    const { id, mediaType, width, height, byteCount, at, marks, comparison } = file;
 
     const picture = keptPictureOf({
       id,
@@ -41,6 +41,7 @@ function shownOf(message: ManagerChatLiveMessage): readonly PlacedShown[] {
       height,
       byteCount,
       ...(marks === undefined ? undefined : { marks }),
+      ...(comparison === undefined ? undefined : { comparison }),
     });
 
     if (Option.isNone(picture)) return [];

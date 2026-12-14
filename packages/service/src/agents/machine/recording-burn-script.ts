@@ -482,15 +482,20 @@ function hasGifSignature(bytes: Uint8Array): boolean {
   );
 }
 
+const GIF_TRAILER_BYTE = 0x3b;
+
 export function validBurnedGifBytes(
   bytes: Uint8Array | undefined,
   maxBytes: number = BURN_LAYOUT.GIF_MAX_BYTES,
+  expectedBytes?: number | undefined,
 ): Uint8Array | undefined {
   if (
     bytes === undefined ||
     bytes.byteLength === 0 ||
     bytes.byteLength > maxBytes ||
-    !hasGifSignature(bytes)
+    (expectedBytes !== undefined && bytes.byteLength !== expectedBytes) ||
+    !hasGifSignature(bytes) ||
+    bytes[bytes.byteLength - 1] !== GIF_TRAILER_BYTE
   ) {
     return undefined;
   }
@@ -766,7 +771,7 @@ const COMPARISON_BURN_SHELL_SCRIPT = [
   'mode="$1" before="$2" after="$3" payload="$4" max="$5" script="$6" dest="$7"; shift 7',
   'headers=(); for h in "$@"; do headers+=(-H "$h"); done',
   UPLOAD_FUNCTION,
-  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest"; elif [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
+  `deliver() { if [ -n "$dest" ]; then cp -- "$1" "$dest" && stat -c %s -- "$dest"; elif [ -n "\${${UPLOAD_URL_VARIABLE}:-}" ]; then upload "$1" && stat -c %s -- "$1"; else base64 -w 0 <"$1"; fi; }`,
   `[ -f "$before" ] && [ -r "$before" ] && [ -f "$after" ] && [ -r "$after" ] || exit ${BURN_EXIT.NO_FILE}`,
   `command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || exit ${BURN_EXIT.NO_ENCODER}`,
   "work=$(mktemp -d) || exit 1",
