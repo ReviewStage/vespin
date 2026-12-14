@@ -76,15 +76,8 @@ hold_service_starts() {
   trap 'rm -f "$SERVICE_START_POLICY"' EXIT
 }
 
-host_names_resolve_through_myhostname() {
-  grep -Eq '^hosts:.*[[:space:]]myhostname([[:space:]]|$)' /etc/nsswitch.conf
-}
-
 provision_host_name_resolution() {
-  if ! host_names_resolve_through_myhostname; then
-    sed -Ei '/^hosts:/ s/[[:space:]]files([[:space:]]|$)/ files myhostname\1/' /etc/nsswitch.conf
-  fi
-  host_names_resolve_through_myhostname
+  grep -Eq '^hosts:.*[[:space:]]myhostname([[:space:]]|$)' /etc/nsswitch.conf
   getent -s hosts:myhostname hosts "$(uname -n)" > /dev/null
 }
 
