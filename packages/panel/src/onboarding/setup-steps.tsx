@@ -476,7 +476,8 @@ function SetupStep({ tasks, accountId, onFinish }: SetupStepsProps): React.JSX.E
       <AuthPage
         mark={<ProductMark />}
         exit={exit}
-        title="Connect an agent"
+        title={SETUP_WORDS.AGENT}
+        description={SETUP_WORDS.AGENT_DETAIL}
         foot={foot(agent, last ? "Finish" : "Continue")}
       >
         <AgentConnectSection onConnected={onConnected} />

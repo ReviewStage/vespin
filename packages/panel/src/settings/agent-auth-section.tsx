@@ -962,10 +962,19 @@ function AddPress({
             [
               { label: planName, onSelect: () => onOpen(STEPS.ADD) },
               { label: WORDS.API_KEY, onSelect: () => onOpen(STEPS.KEY) },
-              ...(takesEndpoint(provider)
-                ? [{ label: WORDS.CUSTOM_ENDPOINT, onSelect: () => onOpen(STEPS.ENDPOINT) }]
-                : []),
             ],
+            ...(takesEndpoint(provider)
+              ? [
+                  [
+                    {
+                      label: WORDS.MORE_OPTIONS,
+                      items: [
+                        { label: WORDS.CUSTOM_ENDPOINT, onSelect: () => onOpen(STEPS.ENDPOINT) },
+                      ],
+                    },
+                  ],
+                ]
+              : []),
           ]}
           replayUnmasked
           onClose={menu.close}
