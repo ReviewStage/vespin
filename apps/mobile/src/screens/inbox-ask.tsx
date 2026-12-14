@@ -3,7 +3,6 @@ import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wi
 import { askHeadWords, INBOX_BOX_WORDS, RESOLVE } from "@repo/features/inbox-ask-words";
 import { type InboxRow, inboxRowThread } from "@repo/features/inbox-digest";
 import {
-  answerWithBox,
   doDecision,
   EMPTY_INBOX_DRAFT,
   type InboxDraft,
@@ -313,7 +312,7 @@ function AskControls({
   readonly draft: InboxDraft;
   readonly onDraft: (draft: InboxDraft) => void;
   readonly doors: OptionMediaDoors | RowMessageLinks;
-  readonly inPlace: Pick<ThreadAnswer, "send" | "sendAnswer"> | undefined;
+  readonly inPlace: Pick<ThreadAnswer, "send" | "sendPick"> | undefined;
 }): ReactNode {
   const answer = inPlace !== undefined && answersOnPress(ask) ? inPlace : undefined;
   const sends = answer !== undefined;
@@ -325,7 +324,7 @@ function AskControls({
     const pick = (choices: readonly string[]) =>
       answer === undefined
         ? onDraft(withPicks(draft, choices))
-        : answer.sendAnswer(answerWithBox(withPicks(EMPTY_INBOX_DRAFT, choices), draft));
+        : answer.sendPick(withPicks(EMPTY_INBOX_DRAFT, choices));
 
     const picks = sends ? [] : draft.choices;
 

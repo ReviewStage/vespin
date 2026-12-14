@@ -117,8 +117,8 @@ export function withNoneOfThese(draft: InboxDraft): InboxDraft {
     : { ...draft, choices: [], press: INBOX_REPLY.CHOSE };
 }
 
-export function answerWithBox(answer: InboxDraft, box: InboxDraft): InboxDraft {
-  return { ...answer, note: box.note, attachments: box.attachments };
+export function answerWithBox(answer: InboxDraft, box: InboxDraft, startsNew = false): InboxDraft {
+  return startsNew ? answer : { ...answer, note: box.note, attachments: box.attachments };
 }
 
 export function withPicks(draft: InboxDraft, choices: readonly string[]): InboxDraft {
