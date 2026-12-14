@@ -39,7 +39,7 @@ import {
 } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, usePathname, useRouter } from "expo-router";
-import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FaceAsking } from "../agents/face-ask.js";
 import { useFollowedAgent } from "../agents/use-agent.js";
 import { AgentListContext, type DmsShown, useAgentListHeld, useDms } from "../agents/use-dms.js";
@@ -86,7 +86,11 @@ const AGENTS_WORDS = {
 
 const NEW_MANAGER_ROUTE = "/new-manager";
 
-const HOME_BAR = { title: AGENTS_WORDS.TITLE, headerTitle: "" } as const;
+function homeTitle(workspaceName: string | undefined): string {
+  const name = workspaceName?.trim();
+
+  return name !== undefined && name.length > 0 ? name : AGENTS_WORDS.TITLE;
+}
 
 const GROUP_KEY = {
   CHIEF: "chief-of-staff",
@@ -485,11 +489,13 @@ function DmsStackScreen() {
   const switcher = useWorkspaceSwitcher();
   const railSwitcher = useRailSwitcher(switcher);
   const rail = useSideRail();
+  const title = homeTitle(switcher?.chosen.name);
+  const barOptions = useMemo(() => ({ title, headerTitle: "" }), [title]);
 
   return (
     <FaceAsking>
-      <Stack.Screen options={HOME_BAR} />
-      <TitledBarLead title={AGENTS_WORDS.TITLE} switcher={switcher} />
+      <Stack.Screen options={barOptions} />
+      <TitledBarLead title={title} switcher={switcher} />
       <Stack.Toolbar placement="right">
         {railSwitcher}
         {stackBarMenu(dmsBarMenu(newManager, show, setShow), rail)}
