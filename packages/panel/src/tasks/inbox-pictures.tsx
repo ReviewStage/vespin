@@ -77,6 +77,7 @@ function viewerFile(picture: WalkedPicture, url: string, beforeUrl?: string | un
     name: saved.replace(UNSAVEABLE, "-"),
     mediaType,
     url,
+    mediaId: picture.attachmentId,
     alt,
     ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
     ...(comparison === undefined ? undefined : { comparison }),

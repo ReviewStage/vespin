@@ -122,6 +122,9 @@ export type VideoPlayerScrubber =
 
 export interface VideoPlayerHandle {
   readonly seek: (timeMs: number) => void;
+  readonly pause: () => void;
+  readonly currentTimeMs: () => number;
+  readonly mediaElement: () => HTMLVideoElement | null;
 }
 
 interface Flash {
@@ -500,6 +503,7 @@ export function VideoPlayer({
   scrubber,
   onTimeChange,
   onExpand,
+  overlay,
   ref,
 }: {
   dataUrl: string;
@@ -510,10 +514,12 @@ export function VideoPlayer({
   scrubber?: VideoPlayerScrubber | undefined;
   onTimeChange?: ((timeMs: number) => void) | undefined;
   onExpand?: (() => void) | undefined;
+  overlay?: ((video: HTMLVideoElement | null) => React.ReactNode) | undefined;
   ref?: Ref<VideoPlayerHandle> | undefined;
 }): React.JSX.Element {
   const url = useBlobUrl(dataUrl);
   const video = useRef<HTMLVideoElement>(null);
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
   const frame = useRef<HTMLSpanElement>(null);
   const [full, toggleFullScreen] = useFullScreen(frame, video);
 
@@ -608,6 +614,11 @@ export function VideoPlayer({
 
   useImperativeHandle(ref, () => ({
     seek: (timeMs: number) => seek(timeMs / MS_PER_SECOND),
+    pause: () => {
+      video.current?.pause();
+    },
+    currentTimeMs: () => Math.round((video.current?.currentTime ?? 0) * MS_PER_SECOND),
+    mediaElement: () => video.current,
   }));
 
   const segments = useMemo(
@@ -633,7 +644,10 @@ export function VideoPlayer({
       }
     >
       <video
-        ref={video}
+        ref={(node) => {
+          video.current = node;
+          setVideoEl((was) => (was === node ? was : node));
+        }}
         className={`${VIDEO} ${viewer ? "w-full" : "max-h-video-player"}`}
         src={url}
         width={size?.width}
@@ -675,6 +689,7 @@ export function VideoPlayer({
         onEmptied={kept.forget}
       />
       {flash === undefined ? null : <KeyFlash flash={flash} onGone={() => setFlash(undefined)} />}
+      {overlay?.(videoEl)}
       {loaded ? (
         <VideoBar
           playback={playback}

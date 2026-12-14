@@ -138,6 +138,7 @@ function heldFiles(
       name: viewerName(words, picture),
       mediaType: picture.mediaType,
       url: state.url,
+      mediaId: picture.id,
       ...(picture.marks === undefined ? undefined : { marks: picture.marks }),
       ...(comparison === undefined ? undefined : { comparison }),
     };

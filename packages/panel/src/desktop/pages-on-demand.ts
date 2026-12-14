@@ -14,6 +14,8 @@ import type {
   DescriptionCommentLayer,
   HeldComments,
   HeldPin,
+  MediaCommentLayer,
+  MediaComments,
   NewCommentCard,
   NoteQuote,
   PageCommentLayer,
@@ -207,6 +209,14 @@ export const PAGE_COMMENT_LAYER: ComponentType<ComponentProps<typeof PageComment
 export const PAGE_COMMENTS: ComponentType<ComponentProps<typeof PageComments>> = boundedOnDemand(
   descriptionComments,
   (loaded) => loaded.PageComments,
+);
+
+export const MEDIA_COMMENT_LAYER: ComponentType<ComponentProps<typeof MediaCommentLayer>> =
+  boundedOnDemand(descriptionComments, (loaded) => loaded.MediaCommentLayer);
+
+export const MEDIA_COMMENTS: ComponentType<ComponentProps<typeof MediaComments>> = boundedOnDemand(
+  descriptionComments,
+  (loaded) => loaded.MediaComments,
 );
 
 export const PENDING_PAGE_COMMENT: ComponentType<ComponentProps<typeof PendingPageComment>> =

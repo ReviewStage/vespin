@@ -26,6 +26,7 @@ import {
   IMAGE_OPENING,
   type ImageOpening,
   type ImageZoom,
+  type MediaRegionBox,
   OneLine,
   PdfPagesSkeleton,
   RecordingStepRail,
@@ -45,8 +46,9 @@ import {
   type VideoPlayerHandle,
   ZoomImage,
 } from "@repo/ui";
+import type { DescriptionCommentsControl } from "@repo/ui/description-comments";
 import { DIAGRAM_DRAWING } from "@repo/ui/diagram-contract";
-import { GLYPH } from "@repo/ui/icons";
+import { GLYPH, MessageSquarePlusIcon, MessageSquareTextIcon } from "@repo/ui/icons";
 import { ReplayPrivate } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -59,7 +61,7 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DIAGRAM_REFUSED_LINE, PDF_REFUSED_LINE, useSideBundles } from "../bundle-loader.js";
 import {
   copyImageThroughShell,
@@ -68,12 +70,20 @@ import {
   useImageCopyToast,
 } from "../copy-feedback.js";
 import type { MenuAction } from "../desktop/action-menu.js";
+import { MEDIA_COMMENT_LAYER, MEDIA_COMMENTS } from "../desktop/pages-on-demand.js";
 import { PhoneHead, PlaceMore } from "../desktop/phone-head.js";
 import { useAppearance, useDrawing } from "../diagram-drawing.js";
 import { failureShown } from "../failure-report.js";
 import { toUiRecordingMarks } from "../recording-marks.js";
 import { usePhoneRoom } from "../stage-room.js";
+import { COMMENTS_FILTER, type CommentsFilter } from "./comment-focus.js";
+import type { PendingMediaComment } from "./description-comments.js";
 import { FileTypeIcon } from "./file-type-icon.js";
+import {
+  type MediaCommentsContextValue,
+  useMediaCommentsContext,
+} from "./media-comments-context.js";
+import { useDescriptionComments } from "./use-description-comments.js";
 import { linkPressOf } from "./use-open-link.js";
 import { WholeFile, type WholeFileNote } from "./whole-file.js";
 
@@ -91,6 +101,9 @@ const VIEWER_LABEL = {
   NEXT: "Next file",
   ZOOM_OUT: "Zoom out",
   ZOOM_IN: "Zoom in",
+  COMMENT: "Comment",
+  SHOW_COMMENTS: "Show comments",
+  HIDE_COMMENTS: "Hide comments",
   SHOW_CHAPTERS: "Show chapters",
   HIDE_CHAPTERS: "Hide chapters",
   DOWNLOAD: "Download file",
@@ -165,17 +178,27 @@ function CopyImageButton({ url }: { url: string }): React.JSX.Element {
 function HeaderButton({
   label,
   chord,
+  pressed,
+  expanded,
   onClick,
   icon,
 }: {
   label: string;
   chord?: ShortcutChord;
+  pressed?: boolean | undefined;
+  expanded?: boolean | undefined;
   onClick: () => void;
   icon: React.ReactNode;
 }): React.JSX.Element {
   return (
     <Tooltip label={label} chord={chord}>
-      <IconButton icon={icon} label={label} onClick={onClick} />
+      <IconButton
+        icon={icon}
+        label={label}
+        pressed={pressed}
+        aria-expanded={expanded}
+        onClick={onClick}
+      />
     </Tooltip>
   );
 }
@@ -217,8 +240,14 @@ function viewerGroups(input: {
   readonly action: ViewerAction | undefined;
   readonly copyText: (words: string, label: string) => void;
   readonly copyImage: (url: string, label: string) => void;
+  readonly commenting?: {
+    readonly active: boolean;
+    readonly columnOpen: boolean;
+    readonly onToggle: () => void;
+    readonly onToggleColumn: () => void;
+  };
 }): MenuAction[][] {
-  const { file, at, count, walk, text, picture, held, media, zoom, action } = input;
+  const { file, at, count, walk, text, picture, held, media, zoom, action, commenting } = input;
   const place = `${String(at + 1)} of ${String(count)}`;
 
   const walking: MenuAction[] =
@@ -238,6 +267,22 @@ function viewerGroups(input: {
           },
         ]
       : [];
+
+  const comments: MenuAction[] =
+    commenting === undefined
+      ? []
+      : [
+          {
+            label: VIEWER_LABEL.COMMENT,
+            icon: <MessageSquarePlusIcon aria-hidden="true" />,
+            onSelect: commenting.onToggle,
+          },
+          {
+            label: commenting.columnOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS,
+            icon: <MessageSquareTextIcon aria-hidden="true" />,
+            onSelect: commenting.onToggleColumn,
+          },
+        ];
 
   const looking: MenuAction[] = [
     ...(text === undefined
@@ -287,7 +332,7 @@ function viewerGroups(input: {
       : []),
   ];
 
-  return [walking, looking, keeping].filter((group) => group.length > 0);
+  return [walking, comments, looking, keeping].filter((group) => group.length > 0);
 }
 
 function actionItems(action: ViewerAction, file: FileChip): MenuAction[] {
@@ -310,18 +355,37 @@ interface DiagramShown {
   readonly retry: (() => void) | undefined;
 }
 
+interface ViewerMediaComments {
+  readonly control: DescriptionCommentsControl;
+  readonly doors: MediaCommentsContextValue["doors"];
+  readonly mediaId: string;
+  readonly floatRoom: HTMLElement | null;
+  readonly picking: boolean;
+  readonly pending: PendingMediaComment | undefined;
+  readonly open: string | undefined;
+  readonly columnOpen: boolean;
+  readonly onPick: (region: MediaRegionBox, timestampMs?: number) => void;
+  readonly onOpen: (threadId: string | undefined) => void;
+  readonly onStopPick: () => void;
+  readonly onStarted: (threadId: string) => void;
+  readonly onCancel: () => void;
+}
+
 function ViewerVideo({
   file,
   phone,
   railOpen,
+  player,
+  mediaComments,
 }: {
   file: FileChip;
   phone: boolean;
   railOpen: boolean;
+  player: RefObject<VideoPlayerHandle | null>;
+  mediaComments?: ViewerMediaComments | undefined;
 }): React.JSX.Element {
   const uiMarks = useMemo(() => toUiRecordingMarks(file.marks), [file.marks]);
   const chapters = useMemo(() => recordingChapters(uiMarks), [uiMarks]);
-  const player = useRef<VideoPlayerHandle>(null);
   const [timeMs, setTimeMs] = useState(0);
 
   if (file.comparison !== undefined) {
@@ -344,6 +408,44 @@ function ViewerVideo({
     );
   }
 
+  const seek = (nextMs: number) => {
+    setTimeMs(nextMs);
+    player.current?.seek(nextMs);
+  };
+
+  const videoOverlay =
+    mediaComments === undefined
+      ? undefined
+      : (videoEl: HTMLVideoElement | null) => (
+          <MEDIA_COMMENT_LAYER
+            control={mediaComments.control}
+            doors={mediaComments.doors}
+            media={videoEl}
+            floatRoom={mediaComments.floatRoom}
+            mediaId={mediaComments.mediaId}
+            fileName={file.name}
+            video
+            videoTimeMs={timeMs}
+            picking={mediaComments.picking}
+            pending={mediaComments.pending}
+            open={mediaComments.open}
+            floats={!mediaComments.columnOpen}
+            onBeforePick={() => player.current?.pause()}
+            onPick={(region) => {
+              player.current?.pause();
+              mediaComments.onPick(region, player.current?.currentTimeMs() ?? Math.round(timeMs));
+            }}
+            onOpen={mediaComments.onOpen}
+            onStopPick={mediaComments.onStopPick}
+            onStarted={mediaComments.onStarted}
+            onCancel={mediaComments.onCancel}
+            onSeek={(ms) => {
+              player.current?.pause();
+              seek(ms);
+            }}
+          />
+        );
+
   if (uiMarks.length === 0) {
     return (
       <div
@@ -351,18 +453,16 @@ function ViewerVideo({
         {...DIALOG_VEIL}
       >
         <VideoPlayer
+          ref={player}
           dataUrl={file.url}
           label={file.alt ?? file.name}
           place={VIDEO_PLAYER_PLACE.VIEWER}
+          onTimeChange={setTimeMs}
+          overlay={videoOverlay}
         />
       </div>
     );
   }
-
-  const seek = (nextMs: number) => {
-    setTimeMs(nextMs);
-    player.current?.seek(nextMs);
-  };
 
   return (
     <div
@@ -383,6 +483,7 @@ function ViewerVideo({
           chapters={chapters.length > 0 ? chapters : undefined}
           scrubber={chapters.length > 0 ? VIDEO_PLAYER_SCRUBBER.SEGMENTED : undefined}
           onTimeChange={setTimeMs}
+          overlay={videoOverlay}
         />
       </div>
       {phone || railOpen ? (
@@ -410,6 +511,8 @@ function AttachmentBody({
   zoom,
   phone,
   railOpen,
+  videoPlayer,
+  mediaComments,
 }: {
   file: FileChip;
   base64: string;
@@ -418,14 +521,21 @@ function AttachmentBody({
   zoom: ImageZoom;
   phone: boolean;
   railOpen: boolean;
+  videoPlayer: RefObject<VideoPlayerHandle | null>;
+  mediaComments?: ViewerMediaComments | undefined;
 }): React.JSX.Element {
   const image = attachmentView(file) === ATTACHMENT_VIEW.IMAGE;
+  const [imageEl, setImageEl] = useState<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setImageEl(zoom.imageProps.ref.current);
+  }, [zoom.imageProps.ref, file.url, diagram.picture]);
 
   if (image || diagram.picture !== undefined) {
     return (
       <div
         ref={zoom.frameRef}
-        className="attachment-viewer-body min-h-0 flex-auto grid touch-none place-items-center overflow-hidden bg-surface"
+        className="attachment-viewer-body relative min-h-0 flex-auto grid touch-none place-items-center overflow-hidden bg-surface"
         {...DIALOG_VEIL}
       >
         <ZoomImage
@@ -433,12 +543,40 @@ function AttachmentBody({
           src={diagram.picture ?? file.url}
           alt={image ? (file.alt ?? file.name) : diagramAlt(text ?? "")}
         />
+        {mediaComments === undefined ? null : (
+          <MEDIA_COMMENT_LAYER
+            control={mediaComments.control}
+            doors={mediaComments.doors}
+            media={imageEl ?? zoom.imageProps.ref.current}
+            floatRoom={mediaComments.floatRoom}
+            mediaId={mediaComments.mediaId}
+            fileName={file.name}
+            layoutKey={zoom.imageProps.style?.transform}
+            picking={mediaComments.picking}
+            pending={mediaComments.pending}
+            open={mediaComments.open}
+            floats={!mediaComments.columnOpen}
+            onPick={(region) => mediaComments.onPick(region)}
+            onOpen={mediaComments.onOpen}
+            onStopPick={mediaComments.onStopPick}
+            onStarted={mediaComments.onStarted}
+            onCancel={mediaComments.onCancel}
+          />
+        )}
       </div>
     );
   }
 
   if (attachmentView(file) === ATTACHMENT_VIEW.VIDEO) {
-    return <ViewerVideo file={file} phone={phone} railOpen={railOpen} />;
+    return (
+      <ViewerVideo
+        file={file}
+        phone={phone}
+        railOpen={railOpen}
+        player={videoPlayer}
+        mediaComments={mediaComments}
+      />
+    );
   }
 
   if (attachmentView(file) === ATTACHMENT_VIEW.AUDIO) {
@@ -558,9 +696,12 @@ export function AttachmentViewer({
 }): React.JSX.Element | null {
   const titleId = useId();
   const viewer = useRef<HTMLDivElement>(null);
+  const [floatRoom, setFloatRoom] = useState<HTMLDivElement | null>(null);
+  const videoPlayer = useRef<VideoPlayerHandle>(null);
   const phone = usePhoneRoom();
   const copyText = useCopyToast();
   const copyImage = useImageCopyToast();
+  const mediaContext = useMediaCommentsContext();
   const file = files[at];
   const base64 = file === undefined ? "" : chipBase64(file);
   const view = file === undefined ? ATTACHMENT_VIEW.OTHER : attachmentView(file);
@@ -583,10 +724,83 @@ export function AttachmentViewer({
   const words = picture === undefined ? text : undefined;
   const [opened] = useState({ at, url: file?.url });
   const [railOpen, setRailOpen] = useState(true);
+  const [commenting, setCommenting] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsFilter, setCommentsFilter] = useState<CommentsFilter>(COMMENTS_FILTER.OPEN);
+  const [pending, setPending] = useState<PendingMediaComment | undefined>(undefined);
+  const [openThreadId, setOpenThreadId] = useState<string | undefined>(undefined);
+  const mediaId = file?.mediaId;
+
+  const commentable =
+    mediaContext !== undefined &&
+    mediaId !== undefined &&
+    (view === ATTACHMENT_VIEW.IMAGE ||
+      (view === ATTACHMENT_VIEW.VIDEO && file?.comparison === undefined));
+
+  const commentsSubject = useMemo(
+    () =>
+      commentable && mediaContext !== undefined && mediaId !== undefined
+        ? { taskId: mediaContext.taskId, mediaId }
+        : undefined,
+    [commentable, mediaContext, mediaId],
+  );
+
+  const commentsControl = useDescriptionComments(commentsSubject, true);
+
+  useEffect(() => {
+    setCommenting(false);
+    setPending(undefined);
+    setOpenThreadId(undefined);
+  }, [at, mediaId]);
+
+  const setViewerNode = useCallback((node: HTMLDivElement | null) => {
+    viewer.current = node;
+    setFloatRoom(node);
+  }, []);
+
   const expand = usePictureExpand(at === opened.at && file?.url === opened.url);
   const close = () => expand.close(onClose);
   const walk = (step: number) => onAt((at + step + files.length) % files.length);
-  usePageSwipe({ enabled: files.length > 1 && !zoom.zoomed, surface: viewer, onStep: walk });
+
+  const dismissComment = () => {
+    if (commenting) {
+      setCommenting(false);
+
+      return true;
+    }
+
+    if (pending !== undefined) {
+      setPending(undefined);
+
+      return true;
+    }
+
+    if (openThreadId !== undefined) {
+      setOpenThreadId(undefined);
+
+      return true;
+    }
+
+    return false;
+  };
+
+  const toggleCommenting = () => {
+    if (commenting) {
+      setCommenting(false);
+
+      return;
+    }
+
+    setPending(undefined);
+    setOpenThreadId(undefined);
+    setCommenting(true);
+  };
+
+  usePageSwipe({
+    enabled: files.length > 1 && !zoom.zoomed && !commenting && pending === undefined,
+    surface: viewer,
+    onStep: walk,
+  });
 
   if (file === undefined) return null;
   const image = picture !== undefined;
@@ -604,10 +818,50 @@ export function AttachmentViewer({
   const hasMarks =
     file.marks !== undefined && file.marks.length > 0 && file.comparison === undefined;
 
-  const hug = !phone && video && file.comparison === undefined;
+  const mediaComments: ViewerMediaComments | undefined =
+    commentable &&
+    mediaContext !== undefined &&
+    mediaId !== undefined &&
+    commentsControl !== undefined
+      ? {
+          control: commentsControl,
+          doors: mediaContext.doors,
+          mediaId,
+          floatRoom,
+          picking: commenting,
+          pending,
+          open: openThreadId,
+          columnOpen: commentsOpen,
+          onPick: (region, timestampMs) => {
+            setCommenting(false);
+            setOpenThreadId(undefined);
+            setPending({ region, timestampMs });
+          },
+          onOpen: (threadId) => {
+            setPending(undefined);
+            setOpenThreadId(threadId);
+          },
+          onStopPick: () => setCommenting(false),
+          onStarted: (threadId) => {
+            setPending(undefined);
+            setOpenThreadId(threadId);
+          },
+          onCancel: () => setPending(undefined),
+        }
+      : undefined;
+
+  const hug = !phone && video && file.comparison === undefined && !commentsOpen;
 
   const walkKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (image && zoom.keyDown(event)) {
+    if (
+      event.target instanceof HTMLTextAreaElement ||
+      event.target instanceof HTMLInputElement ||
+      (event.target instanceof HTMLElement && event.target.isContentEditable)
+    ) {
+      return;
+    }
+
+    if (image && !commenting && zoom.keyDown(event)) {
       event.preventDefault();
 
       return;
@@ -617,7 +871,6 @@ export function AttachmentViewer({
 
     if (
       event.target instanceof HTMLVideoElement ||
-      event.target instanceof HTMLInputElement ||
       (event.target instanceof Element &&
         event.target.closest(".attachment-viewer-step-rail") !== null)
     )
@@ -631,13 +884,16 @@ export function AttachmentViewer({
       open
       size={DIALOG_SIZE.WINDOW}
       labelledBy={titleId}
-      onDismiss={close}
+      onDismiss={() => {
+        if (dismissComment()) return;
+        close();
+      }}
       onKeyDown={walkKey}
       expand={expand}
     >
       <div
-        ref={viewer}
-        className="attachment-viewer flex size-full min-h-0 flex-col gap-ui-16"
+        ref={setViewerNode}
+        className="attachment-viewer relative flex size-full min-h-0 flex-col gap-ui-16"
         data-view={view}
         data-opening={opening}
         data-hug={hug}
@@ -682,6 +938,26 @@ export function AttachmentViewer({
                         <OneLine>{file.name}</OneLine>
                       </Text>
                       <span className="flex min-w-0 max-w-full">
+                        {mediaComments === undefined ? null : (
+                          <>
+                            <HeaderButton
+                              label={VIEWER_LABEL.COMMENT}
+                              pressed={commenting}
+                              onClick={toggleCommenting}
+                              icon={<MessageSquarePlusIcon aria-hidden="true" />}
+                            />
+                            <HeaderButton
+                              label={
+                                commentsOpen
+                                  ? VIEWER_LABEL.HIDE_COMMENTS
+                                  : VIEWER_LABEL.SHOW_COMMENTS
+                              }
+                              expanded={commentsOpen}
+                              onClick={() => setCommentsOpen((was) => !was)}
+                              icon={<MessageSquareTextIcon aria-hidden="true" />}
+                            />
+                          </>
+                        )}
                         {held ? (
                           <span className={`m-0 ${SIZE_CLASS}`}>{sizeLabel(base64)}</span>
                         ) : null}
@@ -709,6 +985,16 @@ export function AttachmentViewer({
                           action,
                           copyText,
                           copyImage,
+                          ...(mediaComments === undefined
+                            ? undefined
+                            : {
+                                commenting: {
+                                  active: commenting,
+                                  columnOpen: commentsOpen,
+                                  onToggle: toggleCommenting,
+                                  onToggleColumn: () => setCommentsOpen((was) => !was),
+                                },
+                              }),
                         })
                       }
                     />
@@ -759,6 +1045,24 @@ export function AttachmentViewer({
                   ) : (
                     <ViewerLink action={action} address={action.address(file)} />
                   )}
+                  {mediaComments === undefined ? null : (
+                    <>
+                      <HeaderButton
+                        label={VIEWER_LABEL.COMMENT}
+                        pressed={commenting}
+                        onClick={toggleCommenting}
+                        icon={<MessageSquarePlusIcon aria-hidden="true" />}
+                      />
+                      <HeaderButton
+                        label={
+                          commentsOpen ? VIEWER_LABEL.HIDE_COMMENTS : VIEWER_LABEL.SHOW_COMMENTS
+                        }
+                        expanded={commentsOpen}
+                        onClick={() => setCommentsOpen((was) => !was)}
+                        icon={<MessageSquareTextIcon aria-hidden="true" />}
+                      />
+                    </>
+                  )}
                   {held ? (
                     <HeaderButton
                       label={VIEWER_LABEL.DOWNLOAD}
@@ -781,16 +1085,43 @@ export function AttachmentViewer({
                   />
                 </header>
               )}
-              <AttachmentBody
-                key={at}
-                file={file}
-                base64={base64}
-                text={text}
-                diagram={diagram}
-                zoom={zoom}
-                phone={phone}
-                railOpen={railOpen}
-              />
+              <div className="flex min-h-0 flex-auto overflow-hidden">
+                <AttachmentBody
+                  key={at}
+                  file={file}
+                  base64={base64}
+                  text={text}
+                  diagram={diagram}
+                  zoom={zoom}
+                  phone={phone}
+                  railOpen={railOpen}
+                  videoPlayer={videoPlayer}
+                  mediaComments={mediaComments}
+                />
+                {mediaComments === undefined || !commentsOpen ? null : (
+                  <aside
+                    className="page-comments-column flex-none border-l border-border bg-well"
+                    aria-label="Comments"
+                  >
+                    <MEDIA_COMMENTS
+                      control={mediaComments.control}
+                      doors={mediaComments.doors}
+                      open={openThreadId}
+                      filter={commentsFilter}
+                      onFilter={setCommentsFilter}
+                      onOpen={(thread) => setOpenThreadId(thread?.id)}
+                      onSeek={
+                        video
+                          ? (ms) => {
+                              videoPlayer.current?.pause();
+                              videoPlayer.current?.seek(ms);
+                            }
+                          : undefined
+                      }
+                    />
+                  </aside>
+                )}
+              </div>
             </DialogCard>
           </div>
           {walking ? (

@@ -969,8 +969,12 @@ export const browserTabsQuery = (place: BrowserTabsPlace | undefined) =>
 export const heldTaskQuery = (taskId: string | undefined) =>
   liveReadQuery(LIVE_READ.HELD_TASK, taskId === undefined ? undefined : [taskId]);
 
-function commentsFollowOf({ taskId, pageId }: CommentSubject): CommentSubject {
-  return pageId === undefined ? { taskId } : { taskId, pageId };
+function commentsFollowOf({ taskId, pageId, mediaId }: CommentSubject): CommentSubject {
+  return {
+    taskId,
+    ...(pageId === undefined ? undefined : { pageId }),
+    ...(mediaId === undefined ? undefined : { mediaId }),
+  };
 }
 
 export const descriptionCommentsQuery = (subject: CommentSubject | undefined) =>
@@ -978,9 +982,11 @@ export const descriptionCommentsQuery = (subject: CommentSubject | undefined) =>
     LIVE_READ.DESCRIPTION_COMMENTS,
     subject === undefined
       ? undefined
-      : subject.pageId === undefined
-        ? [COMMENT_SUBJECT.DESCRIPTION, subject.taskId]
-        : [COMMENT_SUBJECT.PAGE, subject.pageId],
+      : subject.pageId !== undefined
+        ? [COMMENT_SUBJECT.PAGE, subject.pageId]
+        : subject.mediaId !== undefined
+          ? [COMMENT_SUBJECT.MEDIA, subject.mediaId]
+          : [COMMENT_SUBJECT.DESCRIPTION, subject.taskId],
     subject === undefined ? undefined : { follow: commentsFollowOf(subject) },
   );
 

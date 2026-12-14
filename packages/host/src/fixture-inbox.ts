@@ -3067,12 +3067,28 @@ function stagedComments(
   ) => [
     ...staged.map((thread) => RUN_THREADS.get(thread.id) ?? thread),
     ...[...RUN_THREADS.values()].filter(
-      (thread) => onFixturePage(thread) === page && !staged.some((each) => each.id === thread.id),
+      (thread) =>
+        thread.media === undefined &&
+        onFixturePage(thread) === page &&
+        !staged.some((each) => each.id === thread.id),
     ),
     ...(drawn ?? []).filter(
       (thread) => !RUN_THREADS.has(thread.id) && !staged.some((each) => each.id === thread.id),
     ),
   ];
+
+  const mediaById = { ...held[COMMENT_SUBJECT.MEDIA] };
+
+  for (const thread of RUN_THREADS.values()) {
+    const mediaId = thread.media?.id;
+
+    if (mediaId === undefined) continue;
+    const existing = mediaById[mediaId]?.rows ?? [];
+
+    mediaById[mediaId] = {
+      rows: [...existing.filter((each) => each.id !== thread.id), thread],
+    };
+  }
 
   const laid = {
     ...held,
@@ -3092,6 +3108,7 @@ function stagedComments(
         rows: laidOver(PAGE_THREADS, true, held[COMMENT_SUBJECT.PAGE][FIXTURE_PAGE.id]?.rows),
       },
     },
+    [COMMENT_SUBJECT.MEDIA]: mediaById,
   };
 
   const entry = { writes: runThreadWrites, laid };
@@ -6368,7 +6385,7 @@ const ANSWERS: StagedAnswers = {
     const at = Date.now();
 
     const first = {
-      id: fixtureId(308),
+      id: start.clientKey,
       kind: DESCRIPTION_COMMENT_ENTRY.COMMENT,
       writer: { actor: DESCRIPTION_COMMENT_ACTOR.MEMBER, by: ADA },
       words: start.words,
