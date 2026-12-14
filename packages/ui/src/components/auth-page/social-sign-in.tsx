@@ -6,12 +6,12 @@ import {
 } from "@repo/features/sign-in-provider";
 import { SIGN_IN_FAILURE, SIGN_IN_FAILURE_WORDS } from "@repo/features/words";
 import type { ReactNode } from "react";
-import { ProductMark } from "../../marks/product-mark.js";
 import type { ShownError } from "../../reported-failure.js";
 import { said } from "../../said.js";
 import { ProviderButton, type ProviderButtonCancel } from "../provider-button/provider-button.js";
 import { TextLink } from "../text-link/text-link.js";
 import { TEXT_LINK_LOOK } from "../text-link/text-link-look.js";
+import { AuthMark } from "./auth-mark.js";
 import { AuthPage } from "./auth-page.js";
 
 export const SIGN_IN_UNFINISHED = SIGN_IN_FAILURE_WORDS[SIGN_IN_FAILURE.UNFINISHED];
@@ -63,14 +63,6 @@ export function SocialSignInChoices({
   );
 }
 
-function SignInMark(): React.JSX.Element {
-  return (
-    <span className="ui-sign-in-mark inline-flex size-auth-mark">
-      <ProductMark fill />
-    </span>
-  );
-}
-
 function footnoteOf(footnote: ReactNode, macAppLink: string | undefined): ReactNode {
   const link =
     macAppLink === undefined ? null : (
@@ -108,7 +100,7 @@ export function SocialSignInCard({
 }): React.JSX.Element {
   return (
     <AuthPage
-      mark={<SignInMark />}
+      mark={<AuthMark />}
       title={title}
       description={description}
       error={error}

@@ -87,7 +87,7 @@ export function AuthPage({
           </div>
         ) : null}
         {action === undefined ? null : (
-          <div className="ui-auth-action flex justify-center mt-ui-24">
+          <div className="ui-auth-action flex flex-col self-stretch mt-ui-24">
             <ButtonLink
               href={action.href}
               variant={BUTTON_VARIANT.OUTLINE}
