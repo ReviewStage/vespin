@@ -126,22 +126,6 @@ export function ChangedFileBar({
       />
       <StackSubtitle words={view.folder} leading={regular} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          accessibilityLabel={CHANGED_FILE_WORDS.PREVIOUS}
-          disabled={at <= 0}
-          icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
-          onPress={() => view.stepTo(ordered[at - 1]?.path)}
-        >
-          {CHANGED_FILE_WORDS.PREVIOUS}
-        </Stack.Toolbar.Button>
-        <Stack.Toolbar.Button
-          accessibilityLabel={CHANGED_FILE_WORDS.NEXT}
-          disabled={at === -1 || at >= ordered.length - 1}
-          icon={glyphSymbol(GLYPH.NEXT_ITEM)}
-          onPress={() => view.stepTo(ordered[at + 1]?.path)}
-        >
-          {CHANGED_FILE_WORDS.NEXT}
-        </Stack.Toolbar.Button>
         <Stack.Toolbar.Menu
           icon={glyphSymbol(GLYPH.MORE)}
           accessibilityLabel={CHANGED_FILE_WORDS.MORE}
@@ -174,6 +158,29 @@ export function ChangedFileBar({
           )}
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
+      {ordered.length > 1 ? (
+        <Stack.Toolbar placement="bottom">
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button
+            accessibilityLabel={CHANGED_FILE_WORDS.PREVIOUS}
+            disabled={at <= 0}
+            icon={glyphSymbol(GLYPH.PREVIOUS_ITEM)}
+            tintColor={colors.TEXT}
+            onPress={() => view.stepTo(ordered[at - 1]?.path)}
+          >
+            {CHANGED_FILE_WORDS.PREVIOUS}
+          </Stack.Toolbar.Button>
+          <Stack.Toolbar.Button
+            accessibilityLabel={CHANGED_FILE_WORDS.NEXT}
+            disabled={at === -1 || at >= ordered.length - 1}
+            icon={glyphSymbol(GLYPH.NEXT_ITEM)}
+            tintColor={colors.TEXT}
+            onPress={() => view.stepTo(ordered[at + 1]?.path)}
+          >
+            {CHANGED_FILE_WORDS.NEXT}
+          </Stack.Toolbar.Button>
+        </Stack.Toolbar>
+      ) : null}
     </>
   );
 }
