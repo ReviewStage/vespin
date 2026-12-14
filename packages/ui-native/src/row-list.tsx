@@ -95,6 +95,7 @@ import { useRollingCount } from "./rolling-count.js";
 import { menuPressAt, menuTree } from "./row-menu-model.js";
 import {
   RowChoosingContext,
+  RowGroupedContext,
   RowOpenContext,
   RowPickContext,
   RowPickedContext,
@@ -168,7 +169,7 @@ const HEADER_TYPE = {
 
 export const LIST_LOOK = {
   PLAIN: "plain",
-  DETAIL: "grouped",
+  DETAIL: "insetGrouped",
   SIDEBAR: "sidebar",
 } as const;
 
@@ -245,8 +246,8 @@ function selectedId(selection: readonly (string | number)[]): string | undefined
   return Predicate.isString(first) ? first : undefined;
 }
 
-function listGround(colors: BrandColors): readonly ModifierConfig[] {
-  return [background(colors.GROUND)];
+function listGround(colors: BrandColors, look: ListLook): readonly ModifierConfig[] {
+  return [background(look === LIST_LOOK.DETAIL ? colors.GROUPED : colors.GROUND)];
 }
 
 function EmptyRow({ children }: { readonly children: ReactNode }) {
@@ -268,12 +269,13 @@ function EmptyRow({ children }: { readonly children: ReactNode }) {
 
 export function ScopeRow({ scopes }: { readonly scopes: ListScopes }) {
   const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
 
   return (
     <HStack
       modifiers={[
         listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 }),
-        listRowBackground(colors.GROUND),
+        listRowBackground(grouped ? "clear" : colors.GROUND),
         listRowSeparator("hidden"),
       ]}
     >
@@ -308,6 +310,7 @@ export function RowList({
   const dragged = useRef(false);
   const chooses = choosing !== undefined;
   const sidebar = look === LIST_LOOK.SIDEBAR;
+  const grouped = look === LIST_LOOK.DETAIL;
   const picked = useContext(RowPickContext);
 
   const landed = useListNewAbove(
@@ -397,7 +400,7 @@ export function RowList({
       modifiers={[
         listStyle(look),
         scrollContentBackground("hidden"),
-        ...(sidebar ? [] : listGround(colors)),
+        ...(sidebar ? [] : listGround(colors, look)),
         onGeometryChange(({ width: next }) => setWidth(next)),
         ...(sides > 0 ? [sideMargins(sides)] : []),
         ...(sidebar ? [] : [rowMinHeight(ROW_MIN_HEIGHT)]),
@@ -417,27 +420,29 @@ export function RowList({
       ]}
     >
       <ListLookContext value={look}>
-        <RowSystemLookContext value={sidebar}>
-          <RowOpenContext value={onSelect}>
-            <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
-              <RowSidebarPickedContext value={sidebar ? selected : undefined}>
-                {lead === undefined || choosing !== undefined ? null : lead}
-                {scopes === undefined || choosing !== undefined ? null : (
-                  <ScopeRow scopes={scopes} />
-                )}
-                {narrowing === undefined || choosing !== undefined ? null : (
-                  <ScopeRow scopes={narrowing} />
-                )}
-                <RowSearchedContext value={searchedWords}>
-                  <RowChoosingContext value={choosing !== undefined}>
-                    <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
-                  </RowChoosingContext>
-                </RowSearchedContext>
-                {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
-              </RowSidebarPickedContext>
-            </RowSelectedContext>
-          </RowOpenContext>
-        </RowSystemLookContext>
+        <RowGroupedContext value={grouped}>
+          <RowSystemLookContext value={sidebar}>
+            <RowOpenContext value={onSelect}>
+              <RowSelectedContext value={choosing === undefined && !sidebar ? selected : undefined}>
+                <RowSidebarPickedContext value={sidebar ? selected : undefined}>
+                  {lead === undefined || choosing !== undefined ? null : lead}
+                  {scopes === undefined || choosing !== undefined ? null : (
+                    <ScopeRow scopes={scopes} />
+                  )}
+                  {narrowing === undefined || choosing !== undefined ? null : (
+                    <ScopeRow scopes={narrowing} />
+                  )}
+                  <RowSearchedContext value={searchedWords}>
+                    <RowChoosingContext value={choosing !== undefined}>
+                      <RowPickedContext value={pickedIds}>{children}</RowPickedContext>
+                    </RowChoosingContext>
+                  </RowSearchedContext>
+                  {empty === undefined ? null : <EmptyRow>{empty}</EmptyRow>}
+                </RowSidebarPickedContext>
+              </RowSelectedContext>
+            </RowOpenContext>
+          </RowSystemLookContext>
+        </RowGroupedContext>
       </ListLookContext>
     </List>
   );
@@ -635,6 +640,7 @@ function GroupHeader({
 }) {
   const colors = useColors();
   const dark = useColorScheme() === "dark";
+  const grouped = useContext(RowGroupedContext);
   const reduceMotion = useReduceMotion();
   const stacked = useAccessibilitySize();
   const group = look !== SECTION_LOOK.CAPTION;
@@ -697,7 +703,11 @@ function GroupHeader({
               lineLimit(stacked ? SIDEBAR_HEAD_LINES.ACCESSIBILITY : SIDEBAR_HEAD_LINES.STANDARD),
             ]
           : [
-              font({ textStyle, weight: HEADER_TYPE[look].weight }),
+              font({
+                textStyle,
+                weight:
+                  grouped && look === SECTION_LOOK.CAPTION ? "semibold" : HEADER_TYPE[look].weight,
+              }),
               foregroundStyle(group ? colors.TEXT : colors.TEXT_MUTED),
             ]
       }
@@ -901,6 +911,7 @@ export function SectionFooter({
 
 function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
   const colors = useColors();
+  const grouped = useContext(RowGroupedContext);
 
   return (
     <Button
@@ -909,8 +920,8 @@ function SectionWordsButton({ more }: { readonly more: SectionWordsAct }) {
     >
       <Text
         modifiers={[
-          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: "medium" }),
-          foregroundStyle(colors.TEXT),
+          font({ textStyle: TYPE_ROLE.GROUP_HEADER, weight: grouped ? "semibold" : "medium" }),
+          foregroundStyle(grouped ? colors.ACCENT_TEXT : colors.TEXT),
           frame({ minHeight: ADD_TARGET.HEIGHT, alignment: "trailing" }),
           SwiftModifiers.contentShape(SwiftModifiers.shapes.rectangle()),
         ]}
@@ -1164,10 +1175,7 @@ export function ListSection({
       </HStack>
     );
 
-  const modifiers = [
-    ...(look === LIST_LOOK.DETAIL ? [listRowBackground("clear")] : []),
-    ...(folds && !reduceMotion ? [animation(Animation.default, folded)] : []),
-  ];
+  const modifiers = [...(folds && !reduceMotion ? [animation(Animation.default, folded)] : [])];
 
   const edges = listRowInsets({ leading: 0, trailing: 0, top: 0, bottom: 0 });
 
