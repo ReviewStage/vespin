@@ -46,6 +46,7 @@ env:
           file: subflows/tab.yaml
           env:
             TAB: Agents
+      - assertVisible: "Relay"
       - waitForAnimationToEnd
       - takeScreenshot: workspace-switched-home
 - stopApp

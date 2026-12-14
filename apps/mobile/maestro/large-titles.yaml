@@ -38,14 +38,14 @@ env:
             true: ${SIDE_RAIL != 'true'}
           commands:
             - assertVisible:
-                text: "Home"
+                text: "Ada Lovelace"
                 rightOf:
                   id: "workspace-switcher"
       - runFlow:
           when:
             true: ${SIDE_RAIL == 'true'}
           commands:
-            - assertVisible: "Home"
+            - assertVisible: "Ada Lovelace"
       - launchApp:
           clearState: true
           arguments:
