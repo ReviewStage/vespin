@@ -26,6 +26,11 @@ describe("inboxSandboxPicturePaths", () => {
       paths: [ID, "/tmp/shared/c.png"],
     },
     {
+      case: "a picture after an opener in inline code",
+      written: "`![example` ![preview](/tmp/shared/plot.png) text](/other.png)",
+      paths: ["/tmp/shared/plot.png"],
+    },
+    {
       case: "no picture where the alt text's brackets never close",
       written: "![Open [bracket](/tmp/shared/d.png)",
       paths: [],
