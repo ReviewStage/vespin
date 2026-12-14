@@ -1634,8 +1634,7 @@ export const runnerSessions = <Turn extends SessionTurn = SessionTurn>(
 
         const staged = yield* withStagedFiles(
           inline,
-          (stagedFiles) =>
-            machine.fetchFiles(place, [...stored, ...stagedFiles]).pipe(Effect.map(Option.some)),
+          (stagedFiles) => machine.fetchFiles(place, [...stored, ...stagedFiles]),
           (keys, ttlSeconds) =>
             tombstoneUnwrittenUploads([{ id: randomUUID(), keys }], ttlSeconds).pipe(
               Effect.as(true),

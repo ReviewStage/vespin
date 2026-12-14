@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { StoredRunnerLineFile } from "@repo/database/schemas/runner-line";
 import { DEVICE_AGENT_BOUNDS } from "@repo/features/device-agent-wire";
 import type { CommandAsk, CommandRun, SandboxFile } from "@repo/sandbox";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import {
   BLOB_STORE_FAILURE,
   BlobStore,
@@ -95,38 +95,39 @@ export function withStagedFiles<A, E, R, R2 = never>(
   files: readonly SandboxFile[],
   use: (staged: readonly StoredRunnerLineFile[]) => Effect.Effect<A, E, R>,
   onStaged?: (keys: readonly string[], ttlSeconds: number) => Effect.Effect<boolean, never, R2>,
-): Effect.Effect<A, E | BlobStoreFailure, R | R2> {
-  if (files.length === 0) return use([]);
+): Effect.Effect<Option.Option<A>, E | BlobStoreFailure, R | R2> {
+  if (files.length === 0) return Effect.map(use([]), Option.some);
 
   return Effect.scoped(
     Effect.gen(function* () {
       const store = yield* BlobStore;
-      const keys: string[] = [];
-      let tombstoned = false;
 
-      const ensureTombstoned = () =>
-        tombstoned || keys.length === 0 || onStaged === undefined
-          ? Effect.void
-          : Effect.map(onStaged(keys, FETCH_URL_SECONDS), (recorded) => {
-              if (recorded) tombstoned = true;
-            });
+      const planned = files.map((file) => ({
+        file,
+        blobKey: `${STAGED_FETCH_PREFIX}/${randomUUID()}`,
+      }));
+
+      if (onStaged !== undefined) {
+        const recorded = yield* onStaged(
+          planned.map((each) => each.blobKey),
+          FETCH_URL_SECONDS,
+        );
+
+        if (!recorded) return Option.none();
+      }
+
+      const keys: string[] = [];
 
       yield* Effect.addFinalizer(() =>
         keys.length === 0
           ? Effect.void
-          : store.delete(keys).pipe(
-              Effect.tapError((failure) =>
-                Effect.andThen(logBlobStoreFailure(failure), ensureTombstoned()),
-              ),
-              Effect.ignore,
-            ),
+          : store.delete(keys).pipe(Effect.tapError(logBlobStoreFailure), Effect.ignore),
       );
 
       const staged = yield* Effect.forEach(
-        files,
-        (file) =>
+        planned,
+        ({ file, blobKey }) =>
           Effect.gen(function* () {
-            const blobKey = `${STAGED_FETCH_PREFIX}/${randomUUID()}`;
             yield* store.put(blobKey, file.contents, STAGED_CONTENT_TYPE);
             keys.push(blobKey);
 
@@ -140,9 +141,7 @@ export function withStagedFiles<A, E, R, R2 = never>(
         { concurrency: "unbounded" },
       );
 
-      yield* ensureTombstoned();
-
-      return yield* use(staged);
+      return Option.some(yield* use(staged));
     }),
   );
 }

@@ -814,19 +814,25 @@ function lifecycleOver(
     root: string,
     asAgentUser: boolean,
   ) =>
-    withStagedFiles(
-      files,
-      (staged) =>
-        Effect.flatMap(fileFetches(staged), (fetches) =>
-          fetchesMissed(fetches, (fetch) => {
-            const ask = fetchFileAsk(fetch, root);
+    Effect.map(
+      withStagedFiles(
+        files,
+        (staged) =>
+          Effect.flatMap(fileFetches(staged), (fetches) =>
+            fetchesMissed(fetches, (fetch) => {
+              const ask = fetchFileAsk(fetch, root);
 
-            return ask === undefined
-              ? Effect.succeed(false)
-              : Effect.map(api.run(place, asAgentUser ? agentUserCommand(ask) : ask), fileFetched);
-          }),
-        ),
-      tombstoneStaged,
+              return ask === undefined
+                ? Effect.succeed(false)
+                : Effect.map(
+                    api.run(place, asAgentUser ? agentUserCommand(ask) : ask),
+                    fileFetched,
+                  );
+            }),
+          ),
+        tombstoneStaged,
+      ),
+      Option.getOrElse(() => files.map((file) => file.path)),
     );
 
   const stagedToTemp = (place: SandboxRunning, files: readonly SandboxFile[]) =>
