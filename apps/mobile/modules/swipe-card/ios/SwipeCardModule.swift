@@ -61,6 +61,10 @@ private enum Feel {
   static let tiltCurve: CGFloat = 2.45
   static let pivotBelowCenter: CGFloat = 0.8
   static let flyReach: CGFloat = 1.2
+  static let pressBeat: Double = 0.08
+  static let pressResponse: Double = 0.52
+  static let pressDamping: Double = 0.82
+  static let pressFadeFrom: CGFloat = 0.35
   static let returnFrom: CGFloat = 1.1
   static let restDistance: CGFloat = 0.5
   static let restSpeed: CGFloat = 10
@@ -87,17 +91,27 @@ struct Spring {
   private let start: Double
   private let target: Double
   private let velocity: Double
+  private let response: Double
+  private let damping: Double
 
-  init(from start: Double, to target: Double, velocity: Double) {
+  init(
+    from start: Double,
+    to target: Double,
+    velocity: Double,
+    response: Double = Spring.response,
+    damping: Double = Spring.damping
+  ) {
     self.start = start
     self.target = target
     self.velocity = velocity
+    self.response = response
+    self.damping = damping
   }
 
   func at(_ time: Double) -> (value: Double, velocity: Double) {
-    let natural = 2 * Double.pi / Spring.response
-    let decay = Spring.damping * natural
-    let damped = natural * (1 - Spring.damping * Spring.damping).squareRoot()
+    let natural = 2 * Double.pi / response
+    let decay = damping * natural
+    let damped = natural * (1 - damping * damping).squareRoot()
     let away = start - target
     let a = away
     let b = (velocity + decay * away) / damped
@@ -658,13 +672,28 @@ final class SwipeCardView: ExpoView {
     let target = calm ? from : direction.sign * width * Feel.flyReach
     let span = target - from
     let headway = calm || abs(span) < 1 ? 0 : Double(velocity / span)
-    let spring = Spring(from: 0, to: 1, velocity: max(headway, 0))
+    let beat = way == .press ? Feel.pressBeat : 0
+    let fadeFrom: CGFloat = way == .press && !calm ? Feel.pressFadeFrom : 0
+    let spring = way == .press
+      ? Spring(
+        from: 0,
+        to: 1,
+        velocity: max(headway, 0),
+        response: Feel.pressResponse,
+        damping: Feel.pressDamping
+      )
+      : Spring(from: 0, to: 1, velocity: max(headway, 0))
     render()
     clock.run { [weak self] time in
       guard let self else { return true }
-      let progress = CGFloat(spring.at(time).value)
+      let elapsed = time - beat
+      guard elapsed >= 0 else { return false }
+      let progress = CGFloat(spring.at(elapsed).value)
       self.offset = from + span * progress
-      self.card.alpha = 1 - min(max(progress, 0), 1)
+      let fade = fadeFrom > 0
+        ? min(max((progress - fadeFrom) / (1 - fadeFrom), 0), 1)
+        : min(max(progress, 0), 1)
+      self.card.alpha = 1 - fade
       self.render()
       guard progress >= 1 else { return false }
       self.vanish(direction)
