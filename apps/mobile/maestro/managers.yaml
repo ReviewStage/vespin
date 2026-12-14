@@ -243,7 +243,7 @@ env:
 - tapOn:
     id: "agent-title-menu"
 - extendedWaitUntil:
-    visible: "Model"
+    visible: "Model.*"
     timeout: 10000
 - waitForAnimationToEnd
 - takeScreenshot: managers-title-menu
