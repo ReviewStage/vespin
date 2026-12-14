@@ -2,6 +2,8 @@ import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
+  CollapseIcon,
+  ExpandIcon,
   IconButton,
   NO_BACK_KEY,
   PANE_BAR_SIZE,
@@ -16,9 +18,31 @@ import { FindScope } from "../find-in-tab.js";
 export const THREAD_PANE_WORDS = {
   RESIZE: "Resize thread",
   CLOSE: "Close thread",
+  EXPAND: "Expand thread",
+  COLLAPSE: "Collapse thread",
   BACK: "Messages",
   BACK_PLACE: "messages",
 } as const;
+
+export interface ThreadPaneExpand {
+  readonly expanded: boolean;
+  readonly onToggle: () => void;
+}
+
+function ExpandToggle({ expand }: { expand: ThreadPaneExpand }): React.JSX.Element {
+  const label = expand.expanded ? THREAD_PANE_WORDS.COLLAPSE : THREAD_PANE_WORDS.EXPAND;
+
+  return (
+    <Tooltip label={label}>
+      <IconButton
+        icon={expand.expanded ? <CollapseIcon /> : <ExpandIcon />}
+        label={label}
+        pressed={expand.expanded}
+        onClick={expand.onToggle}
+      />
+    </Tooltip>
+  );
+}
 
 export function ThreadPane({
   tab,
@@ -27,6 +51,7 @@ export function ThreadPane({
   standing,
   detail,
   back,
+  expand,
   onClose,
   children,
 }: {
@@ -36,6 +61,7 @@ export function ThreadPane({
   standing: ReactNode;
   detail?: ReactNode;
   back: { readonly label: string; readonly place: string };
+  expand: ThreadPaneExpand | undefined;
   onClose: () => void;
   children: ReactNode;
 }): React.JSX.Element {
@@ -66,9 +92,16 @@ export function ThreadPane({
         titleReplayUnmasked
         detail={detail}
         end={
-          <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
-            <IconButton icon={<GLYPH.CLOSE />} label={THREAD_PANE_WORDS.CLOSE} onClick={onClose} />
-          </Tooltip>
+          <>
+            {expand === undefined ? undefined : <ExpandToggle expand={expand} />}
+            <Tooltip label={THREAD_PANE_WORDS.CLOSE} command={APP_COMMAND.CLOSE_THREAD}>
+              <IconButton
+                icon={<GLYPH.CLOSE />}
+                label={THREAD_PANE_WORDS.CLOSE}
+                onClick={onClose}
+              />
+            </Tooltip>
+          </>
         }
       />
       {children}

@@ -216,11 +216,13 @@ const DrawnInbox = memo(function DrawnInbox({
   const { sidePanel } = tasks;
   const [paneTab, setPaneTab] = useState<InboxPaneTab | undefined>(undefined);
   const [threadWidth, setThreadWidth] = useState<number | undefined>(undefined);
+  const [threadExpanded, setThreadExpanded] = useState(false);
 
   const { onArea, focus, setFocus } = useColumnFocus(tasks.tabKeys, tasks.takeTabKeys);
 
   const measured = useSideSplit({
     open: paneTab !== undefined,
+    expanded: threadExpanded,
     width: threadWidth,
     bounds: THREAD_PANE_WIDTH,
     mainMin: THREAD_PANE_FEED_MIN,
@@ -228,7 +230,9 @@ const DrawnInbox = memo(function DrawnInbox({
     onResize: setThreadWidth,
   });
 
-  const split = phone && measured.open ? { ...measured, alone: true, sideHeld: true } : measured;
+  const split =
+    phone && measured.open ? { ...measured, alone: true, crowded: true, sideHeld: true } : measured;
+
   const drawing = useSidePanelDrawing(sidePanel);
   const sideFocused = sidePanel.open && (focus === COLUMN.SIDE || sidePanel.fullScreen);
   const threadFocused = split.open && !sideFocused && split.sideHeld;
@@ -368,6 +372,7 @@ const DrawnInbox = memo(function DrawnInbox({
 
   const closeThread = useCallback(() => {
     setPaneTab(undefined);
+    setThreadExpanded(false);
     setFocus(COLUMN.MAIN);
   }, [setFocus]);
 
@@ -426,7 +431,7 @@ const DrawnInbox = memo(function DrawnInbox({
     paneTab === undefined ? null : (
       <ThreadPane
         tab={paneTab}
-        alone={split.alone}
+        alone={split.crowded}
         findable={tasks.shown && threadFocused}
         standing={
           <FeedThreadStanding
@@ -444,6 +449,11 @@ const DrawnInbox = memo(function DrawnInbox({
           ) : undefined
         }
         back={THREAD_PANE_BACK}
+        expand={
+          split.crowded
+            ? undefined
+            : { expanded: threadExpanded, onToggle: () => setThreadExpanded((was) => !was) }
+        }
         onClose={closeThread}
       >
         <OptionKeysContext.Provider value={sideOptionKeys}>

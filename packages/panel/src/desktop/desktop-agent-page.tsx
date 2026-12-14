@@ -54,7 +54,16 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useSelector } from "@tanstack/react-store";
 import { Predicate } from "effect";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FOCUSED_OFFER, useAppCommand } from "../app-commands.js";
 import { readFailedShown } from "../failure-report.js";
 import { FIND_PAGE, FindScope } from "../find-in-tab.js";
@@ -669,8 +678,11 @@ function OwnAgentPage({
     agents.agents?.find((each) => each.id === agent.id) ??
     agents.archived?.find((each) => each.id === agent.id);
 
+  const [threadExpanded, setThreadExpanded] = useState(false);
+
   const split = useSideSplit({
     open: tabbed && showsThreadBeside(view) && summary !== undefined && besideThread !== undefined,
+    expanded: threadExpanded,
     width: threadWidth,
     bounds: THREAD_PANE_WIDTH,
     mainMin: THREAD_PANE_CHAT_MIN,
@@ -683,7 +695,10 @@ function OwnAgentPage({
     subject: { page, at: agent.id },
   });
 
-  const closeThread = () => setBesideThread(undefined);
+  const closeThread = () => {
+    setBesideThread(undefined);
+    setThreadExpanded(false);
+  };
 
   const closeGone = (root: string) =>
     held.besideThread.setState((open) => (open === root ? undefined : open));
@@ -750,7 +765,7 @@ function OwnAgentPage({
     summary === undefined || besideThread === undefined ? null : (
       <ThreadPane
         tab={threadTab(besideThread, agent.id)}
-        alone={split.alone}
+        alone={split.crowded}
         findable={tasks.shown && !sideFocused && split.sideHeld}
         standing={
           <ThreadStanding
@@ -766,6 +781,11 @@ function OwnAgentPage({
         }
         detail={<ThreadSlackMark agentId={agent.id} root={besideThread} />}
         back={THREAD_PANE_BACK}
+        expand={
+          split.crowded
+            ? undefined
+            : { expanded: threadExpanded, onToggle: () => setThreadExpanded((was) => !was) }
+        }
         onClose={closeThread}
       >
         <OptionKeysContext.Provider
@@ -829,58 +849,52 @@ function OwnAgentPage({
                 away={away}
                 phoneStart={phoneStart}
               />
-              {tabbed ? (
-                <PaneBar
-                  middle={
-                    <ChoiceBar
-                      label={MANAGER_VIEWS_LABEL}
-                      items={managerViews(needsYou)}
-                      value={view}
-                      look={CHOICE_BAR_LOOK.UNDERLINE}
-                      panels={panels}
-                      onChange={setView}
-                    />
-                  }
-                />
-              ) : null}
-              {manager && view === MANAGER_VIEW.OVERVIEW ? (
-                <FindScope
-                  {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}
-                  id={panels(view).panel}
-                  role="tabpanel"
-                  aria-labelledby={panels(view).tab}
-                >
-                  <ManagerOverview
-                    tasks={tasks}
-                    manager={agent}
-                    threads={threads}
-                    staged={staged}
-                  />
-                </FindScope>
-              ) : (
-                <Fill
-                  id={tabbed ? panels(view).panel : undefined}
-                  role={tabbed ? "tabpanel" : undefined}
-                  aria-labelledby={tabbed ? panels(view).tab : undefined}
-                >
+              <SideSplit
+                split={split}
+                side={
                   <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
-                    <SideSplit
-                      split={split}
-                      side={threadPane}
-                      main={
-                        manager && view === MANAGER_VIEW.CHAT_PINS ? (
-                          <ManagerChatPinsTab
-                            tasks={tasks}
-                            agents={agents}
-                            inbox={inbox}
-                            holder={holder}
-                            managerId={agent.id}
-                            workspaceId={agent.workspaceId}
-                            shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                    {threadPane}
+                  </ThreadDoorsProvider>
+                }
+                main={
+                  <>
+                    {tabbed ? (
+                      <PaneBar
+                        middle={
+                          <ChoiceBar
+                            label={MANAGER_VIEWS_LABEL}
+                            items={managerViews(needsYou)}
+                            value={view}
+                            look={CHOICE_BAR_LOOK.UNDERLINE}
+                            panels={panels}
+                            onChange={setView}
                           />
-                        ) : manager && view === MANAGER_VIEW.INBOX ? (
-                          <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
-                            <ManagerInboxFeed
+                        }
+                      />
+                    ) : null}
+                    {manager && view === MANAGER_VIEW.OVERVIEW ? (
+                      <FindScope
+                        {...viewFind(FIND_PAGE.MANAGER_OVERVIEW)}
+                        id={panels(view).panel}
+                        role="tabpanel"
+                        aria-labelledby={panels(view).tab}
+                      >
+                        <ManagerOverview
+                          tasks={tasks}
+                          manager={agent}
+                          threads={threads}
+                          staged={staged}
+                        />
+                      </FindScope>
+                    ) : (
+                      <Fill
+                        id={tabbed ? panels(view).panel : undefined}
+                        role={tabbed ? "tabpanel" : undefined}
+                        aria-labelledby={tabbed ? panels(view).tab : undefined}
+                      >
+                        <ThreadDoorsProvider value={manager ? threadDoors : undefined}>
+                          {manager && view === MANAGER_VIEW.CHAT_PINS ? (
+                            <ManagerChatPinsTab
                               tasks={tasks}
                               agents={agents}
                               inbox={inbox}
@@ -888,42 +902,54 @@ function OwnAgentPage({
                               managerId={agent.id}
                               workspaceId={agent.workspaceId}
                               shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                              focus={chosenThread}
-                              keysAside={sideFocused || split.sideHeld}
-                              onFeedKeys={() => setFocus(COLUMN.MAIN)}
                             />
-                          </FindScope>
-                        ) : (
-                          <FindScope
-                            className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
-                            active={tasks.shown && !sideFocused && !split.sideHeld}
-                            subject={findSubject}
-                          >
-                            <ChatPlaceProvider value={manager ? held.chat : undefined}>
-                              <AgentPane
-                                label={label}
-                                tabbed={false}
-                                tab={agentTab(agent.id)}
+                          ) : manager && view === MANAGER_VIEW.INBOX ? (
+                            <FindScope {...viewFind(FIND_PAGE.MANAGER_INBOX)}>
+                              <ManagerInboxFeed
+                                tasks={tasks}
                                 agents={agents}
+                                inbox={inbox}
+                                holder={holder}
+                                managerId={agent.id}
+                                workspaceId={agent.workspaceId}
                                 shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
-                                views={views}
-                                onOpenDelegation={(_agent, callId, _task, status) =>
-                                  views.onWorkerStatus(callId, status)
-                                }
-                                onOpenPullRequest={openPullRequest}
-                                onOpenTarget={openTarget}
-                                cards={cards}
-                                threads={tabbed ? undefined : threads}
-                                chat={chat}
+                                focus={chosenThread}
+                                keysAside={sideFocused || split.sideHeld}
+                                onFeedKeys={() => setFocus(COLUMN.MAIN)}
                               />
-                            </ChatPlaceProvider>
-                          </FindScope>
-                        )
-                      }
-                    />
-                  </ThreadDoorsProvider>
-                </Fill>
-              )}
+                            </FindScope>
+                          ) : (
+                            <FindScope
+                              className="desktop-task-column flex min-h-0 min-w-0 flex-1 flex-col"
+                              active={tasks.shown && !sideFocused && !split.sideHeld}
+                              subject={findSubject}
+                            >
+                              <ChatPlaceProvider value={manager ? held.chat : undefined}>
+                                <AgentPane
+                                  label={label}
+                                  tabbed={false}
+                                  tab={agentTab(agent.id)}
+                                  agents={agents}
+                                  shown={tasks.shown && !sidePanel.fullScreen && !split.alone}
+                                  views={views}
+                                  onOpenDelegation={(_agent, callId, _task, status) =>
+                                    views.onWorkerStatus(callId, status)
+                                  }
+                                  onOpenPullRequest={openPullRequest}
+                                  onOpenTarget={openTarget}
+                                  cards={cards}
+                                  threads={tabbed ? undefined : threads}
+                                  chat={chat}
+                                />
+                              </ChatPlaceProvider>
+                            </FindScope>
+                          )}
+                        </ThreadDoorsProvider>
+                      </Fill>
+                    )}
+                  </>
+                }
+              />
             </Fill>
             {drawing.panel === undefined ? null : (
               <ChosenPageAsk

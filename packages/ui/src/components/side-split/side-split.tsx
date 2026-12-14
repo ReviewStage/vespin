@@ -16,6 +16,7 @@ export interface SideSplitBounds {
 
 export interface SideSplitOptions {
   open: boolean;
+  expanded?: boolean;
   width: number | undefined;
   bounds: SideSplitBounds;
   mainMin: number;
@@ -29,6 +30,7 @@ export interface SideSplitHandle {
   readonly ref: (element: HTMLElement | null) => (() => void) | undefined;
   readonly open: boolean;
   readonly alone: boolean;
+  readonly crowded: boolean;
   readonly sideHeld: boolean;
   readonly drawn: number;
   readonly edge: ResizeEdgeHandle;
@@ -57,7 +59,7 @@ export function sideSplitDrawn(options: {
 }
 
 export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
-  const { open, width, bounds, mainMin, label, onResize } = options;
+  const { open, expanded = false, width, bounds, mainMin, label, onResize } = options;
   const [room, setRoom] = useState(0);
   const [held, setHeld] = useState(false);
 
@@ -93,9 +95,10 @@ export function useSideSplit(options: SideSplitOptions): SideSplitHandle {
     onReset: () => onResize(undefined),
   });
 
-  const alone = open && room > 0 && room < mainMin + bounds.MIN;
+  const crowded = open && room > 0 && room < mainMin + bounds.MIN;
+  const alone = crowded || (open && expanded);
 
-  return { ref, open, alone, sideHeld: alone || (open && held), drawn, edge };
+  return { ref, open, alone, crowded, sideHeld: alone || (open && held), drawn, edge };
 }
 
 export function SideSplit({
