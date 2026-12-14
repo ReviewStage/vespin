@@ -34,7 +34,6 @@ import {
   feedReminderMark,
   INBOX_FEED_WORDS,
   inboxFeedEntries,
-  itemEntry,
   limitGroupedEntries,
 } from "@repo/features/inbox-feed-model";
 import {
@@ -1950,11 +1949,13 @@ function ManagerThreadCard({
   doors,
   near,
   pinned,
+  ranked,
 }: {
   entry: FeedManagerThread<InboxAnyHolder, InboxRow>;
   doors: CardDoors;
   near: boolean;
   pinned?: CardPinned | undefined;
+  ranked?: FeedCardRanked | undefined;
 }): React.JSX.Element {
   const { tasks, agents, acts } = doors;
   const readerId = tasks.me;
@@ -2280,6 +2281,7 @@ function ManagerThreadCard({
           })}
         </div>
       </AgentPicturesProvider>
+      <RankedWhyPart>{ranked?.why}</RankedWhyPart>
       {manager === undefined || !near ? null : (
         <LazyBoundary
           fallback={null}
@@ -2317,9 +2319,10 @@ function ManagerThreadCard({
       }
       onOpenPlace={openManager}
       unread={entry.unread}
-      need={entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need]}
+      need={ranked?.need ?? (entry.need === undefined ? undefined : FEED_NEED_WORDS[entry.need])}
       mark={
-        thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined
+        ranked?.mark ??
+        (thread.root.slackMirrored === true ? <ChatSlackMark message={thread.root} /> : undefined)
       }
       reminder={feedReminderMark(entry, onRemoveDue)}
       standing={handling.standing}
@@ -2536,7 +2539,7 @@ function ReplyBoxPart({ children }: { children: ReactNode }): ReactNode {
   );
 }
 
-function FeedEntryCard({
+export function FeedEntryCard({
   entry,
   whole,
   doors,
@@ -2561,7 +2564,7 @@ function FeedEntryCard({
         />
       );
     case FEED_ENTRY.MANAGER_THREAD:
-      return <ManagerThreadCard entry={entry} doors={doors} near={near} />;
+      return <ManagerThreadCard entry={entry} doors={doors} near={near} ranked={ranked} />;
     case FEED_ENTRY.AGENT_FAILED:
       return entry.limitReached === undefined ? (
         <AgentFailedCard entry={entry} doors={doors} />
@@ -2835,30 +2838,6 @@ export function useCardDoors({
     () => ({ tasks, agents, acts, resolve, onViewThread }),
     [tasks, agents, acts, resolve, onViewThread],
   );
-}
-
-export function FeedItemCard({
-  holder,
-  item,
-  whole,
-  doors,
-  ranked,
-}: {
-  holder: InboxAnyHolder;
-  item: InboxRow;
-  whole: InboxItem | undefined;
-  doors: CardDoors;
-  ranked?: FeedCardRanked | undefined;
-}): React.JSX.Element {
-  const now = useMinute();
-  const readerId = doors.tasks.me;
-
-  const entry = useMemo(
-    () => itemEntry(holder, item, readerId, now),
-    [holder, item, readerId, now],
-  );
-
-  return <TaskThreadCard entry={entry} whole={whole} doors={doors} near ranked={ranked} />;
 }
 
 export function InboxFeedSkeleton(): React.JSX.Element {
@@ -3261,7 +3240,7 @@ export interface InboxFeedProps {
   pagesOlder?: boolean | undefined;
 }
 
-export function itemFindWords(
+function itemFindWords(
   holder: InboxAnyHolder,
   item: InboxRow,
   whole: InboxItem | undefined,
@@ -3272,7 +3251,7 @@ export function itemFindWords(
   return [holderName(holder), item.title, ...thread.map((each) => each.text)].join("\n");
 }
 
-function feedFindRow(
+export function feedFindRow(
   entry: FeedEntry<InboxAnyHolder, InboxRow, ListedAgent>,
   whole: ReadonlyMap<string, InboxItem>,
   models: AgentsControl["models"],

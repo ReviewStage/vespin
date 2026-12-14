@@ -18,7 +18,10 @@ import {
   type InboxItem,
 } from "@repo/features/inbox-wire";
 import { LINK_DESTINATION, type LinkDestination, type ReadLink } from "@repo/features/link-grammar";
+import { LIVE_READ } from "@repo/features/live-wire";
+import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { MANAGER_FACE_CHARACTER, MANAGER_FACE_COLOR } from "@repo/features/manager-face";
+import type { ManagerThreadMessage, ManagerThreadView } from "@repo/features/manager-threads-live";
 import { WORKSPACE_ROLE } from "@repo/features/workspace-wire";
 import { ACT_KIND } from "@repo/host/acts";
 import { taskListFollowing } from "@repo/host/task-list-following";
@@ -28,7 +31,8 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { KEPT } from "../act.js";
 import { TaskListCollectionsProvider } from "../task-list-collections.js";
 import { fakeActPort } from "../testing/app-bridge.js";
-import { withQueryClient } from "../testing/copy-feedback.js";
+import { writeExperiments } from "../testing/app-state.js";
+import { testQueryClientNow, withQueryClient } from "../testing/copy-feedback.js";
 import { agentsControl, tasksControl } from "../testing/tasks-control.js";
 import { InboxPriority } from "./inbox-priority.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
@@ -76,6 +80,20 @@ const CHIEF: ListedAgent = {
   status: AGENT_STATUS.COMPLETED,
   turnId: null,
 };
+
+const MANAGER_ID = "5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b10";
+
+const MANAGER_TITLE = "Release manager";
+
+const { managerRole: _chiefRole, ...CHIEF_FIELDS } = CHIEF;
+
+const MANAGER: ListedAgent = { ...CHIEF_FIELDS, id: MANAGER_ID, title: MANAGER_TITLE };
+
+const ROOT_ID = "a1b2c3d4";
+
+const FIRST_ASK_ID = "a1b2c3d5";
+
+const SECOND_ASK_ID = "a1b2c3d6";
 
 const HOLDER: InboxAnyHolder = {
   task: {
@@ -132,8 +150,73 @@ function rankedItem(rankingId: string, rankedAt: number): InboxItem {
   };
 }
 
-function groupsFor(item: InboxItem): readonly InboxGroup<InboxAnyHolder>[] {
-  return [{ holder: HOLDER, items: [inboxRowOf(item)] }];
+function chatMessage(id: string, seq: number, text: string): ManagerThreadMessage {
+  return {
+    agentId: MANAGER_ID,
+    id,
+    seq,
+    clientKey: id,
+    authorKind: MANAGER_CHAT_AUTHOR.AGENT,
+    authorUserId: null,
+    authorName: MANAGER_TITLE,
+    text,
+    attachments: [],
+    threadRoot: seq === 1 ? null : ROOT_ID,
+    broadcast: false,
+    turnId: null,
+    lineId: null,
+    createdAt: 1_000 * seq,
+    editedAt: null,
+  };
+}
+
+const MANAGER_THREAD: ManagerThreadView = {
+  agentId: MANAGER_ID,
+  rootId: ROOT_ID,
+  rootSeq: 1,
+  latestSeq: 3,
+  replyCount: 2,
+  managerTitle: MANAGER_TITLE,
+  managerFace: null,
+  lastActivityAt: 3_000,
+  unread: true,
+  readThrough: null,
+  markedUnread: false,
+  remindAt: null,
+  remindThrough: null,
+  root: chatMessage(ROOT_ID, 1, "Invites and the digest are merged and CI is green on main."),
+  replies: [
+    chatMessage(FIRST_ASK_ID, 2, "Should I cut 0.25.0 now?"),
+    chatMessage(SECOND_ASK_ID, 3, "And should the changelog lead with invites?"),
+  ],
+  askedEarlier: [],
+};
+
+function managerAsk(
+  messageId: string,
+  title: string,
+  reason: string,
+  position: number,
+  rankedAt: number,
+): InboxItem {
+  return {
+    ...rankedItem(FIRST_RANKING, rankedAt),
+    id: `33333333-3333-4333-8333-33333333333${String(position)}`,
+    agentId: MANAGER_ID,
+    key: messageId,
+    title,
+    priority: {
+      rankingId: FIRST_RANKING,
+      rankedAt,
+      position,
+      tier: INBOX_PRIORITY_TIER.NOW,
+      reason,
+    },
+  };
+}
+
+function groupsFor(items: readonly InboxItem[]): readonly InboxGroup<InboxAnyHolder>[] {
+  return [{ holder: HOLDER, items: items.map(inboxRowOf) }];
 }
 
 let root: Root | undefined;
@@ -145,6 +228,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root?.unmount());
+  testQueryClientNow().clear();
   host?.remove();
   root = undefined;
   host = undefined;
@@ -153,10 +237,16 @@ afterEach(() => {
 function renderPriority({
   agents,
   opened,
+  threads = [],
 }: {
   agents: readonly ListedAgent[];
   opened: LinkDestination[];
+  threads?: readonly ManagerThreadView[];
 }) {
+  writeExperiments(
+    {},
+    { [LIVE_READ.MANAGER_THREADS]: { [READER]: { rows: { threads }, kept: true } } },
+  );
   const following = taskListFollowing();
   following.write(1, { tasks: [], taskAgents: agents });
   host = document.createElement("div");
@@ -172,7 +262,7 @@ function renderPriority({
 
   const control = agentsControl({ me: READER });
 
-  const tree = (shown: InboxItem) =>
+  const tree = (shown: readonly InboxItem[]) =>
     withQueryClient(
       createElement(TaskListCollectionsProvider, {
         collections: following.collections,
@@ -183,7 +273,7 @@ function renderPriority({
             tasks,
             agents: control,
             groups: groupsFor(shown),
-            whole: new Map([[shown.id, shown]]),
+            whole: new Map(shown.map((each) => [each.id, each])),
             marks: NO_MARKS,
             reading: false,
             failed: false,
@@ -200,8 +290,8 @@ function renderPriority({
 
   return {
     page,
-    rerender: async (next: InboxItem) => {
-      await act(async () => root?.render(tree(next)));
+    rerender: async (next: InboxItem | readonly InboxItem[]) => {
+      await act(async () => root?.render(tree("id" in next ? [next] : next)));
     },
   };
 }
@@ -273,4 +363,67 @@ test("an answered Priority card folds where it stood and the Handled tab lists i
   expect(page.textContent).not.toContain("Now");
   expect(page.textContent).toContain(open.title);
   expect(page.querySelector('[aria-label="Show thread"]')).not.toBeNull();
+});
+
+function timesDrawn(page: HTMLElement, words: string): number {
+  return (page.textContent ?? "").split(words).length - 1;
+}
+
+test("a Manager's ask in Priority draws its whole thread once, root and replies, under the ranked reason", async () => {
+  const rankedAt = Date.now() - 11 * 60_000;
+
+  const asks = [
+    managerAsk(FIRST_ASK_ID, "Cut the release?", "Unblocks today's release", 0, rankedAt),
+    managerAsk(SECOND_ASK_ID, "Lead with invites?", "Shapes the changelog", 1, rankedAt),
+  ];
+
+  const { page, rerender } = renderPriority({
+    agents: [CHIEF, MANAGER],
+    opened: [],
+    threads: [MANAGER_THREAD],
+  });
+
+  await rerender(asks);
+
+  expect(timesDrawn(page, MANAGER_THREAD.root.text)).toBe(1);
+  expect(timesDrawn(page, "Should I cut 0.25.0 now?")).toBe(1);
+  expect(timesDrawn(page, "And should the changelog lead with invites?")).toBe(1);
+  expect(timesDrawn(page, "Unblocks today's release")).toBe(1);
+  expect(page.textContent).not.toContain("Shapes the changelog");
+});
+
+test("the Recent and Handled tabs draw a Manager's thread once though two of its asks are listed", async () => {
+  const rankedAt = 1_800_000_000_000;
+
+  const asks = [
+    managerAsk(FIRST_ASK_ID, "Cut the release?", "Unblocks today's release", 0, rankedAt),
+    managerAsk(SECOND_ASK_ID, "Lead with invites?", "Shapes the changelog", 1, rankedAt),
+  ];
+
+  const { page, rerender } = renderPriority({
+    agents: [CHIEF, MANAGER],
+    opened: [],
+    threads: [MANAGER_THREAD],
+  });
+
+  await rerender(asks);
+
+  const pick = async (label: string) => {
+    const radio = [...page.querySelectorAll<HTMLElement>('[role="radio"]')].find((each) =>
+      each.textContent?.includes(label),
+    );
+
+    await act(async () => radio?.click());
+  };
+
+  await pick("Recent");
+  expect(timesDrawn(page, MANAGER_THREAD.root.text)).toBe(1);
+
+  await rerender(
+    asks.map((each) => ({ ...each, status: INBOX_STATUS.ANSWERED, settledAt: rankedAt + 1 })),
+  );
+
+  await pick("Handled");
+  expect(timesDrawn(page, "Cut the release?")).toBe(1);
+  expect(page.textContent).not.toContain("Lead with invites?");
 });
