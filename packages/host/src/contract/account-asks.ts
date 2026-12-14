@@ -66,6 +66,8 @@ import {
   voiceSessionParamsSchema,
 } from "@repo/features/agent-view";
 import {
+  composerDraftFileParamsSchema,
+  composerDraftFileViewSchema,
   composerDraftPutParamsSchema,
   composerDraftRemovedViewSchema,
   composerDraftRemoveParamsSchema,
@@ -384,6 +386,14 @@ export const ACCOUNT_ASK_ACTS = declaredActs({
     refusal: "Could not remove your draft on this system.",
     panelOnly: true,
     door: ACT.REMOTE_WORK,
+    unanswered: UNANSWERED,
+  }),
+  COMPOSER_DRAFT_FILE: hostAct({
+    input: composerDraftFileParamsSchema,
+    output: composerDraftFileViewSchema,
+    refusal: "Could not read your draft's file on this system.",
+    panelOnly: true,
+    door: ACT.READ,
     unanswered: UNANSWERED,
   }),
   SOUND_CHOOSE: hostAct({

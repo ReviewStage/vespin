@@ -175,6 +175,7 @@ export type AccountAsksClient = Pick<
   | "removeLater"
   | "putComposerDraft"
   | "removeComposerDraft"
+  | "readComposerDraftFile"
   | "transcribeDictation"
   | "openVoiceSession"
   | "markActive"
@@ -846,6 +847,7 @@ function actsOf(
     },
     COMPOSER_DRAFT_PUT: (put) => asked(client.putComposerDraft(put)),
     COMPOSER_DRAFT_REMOVE: (removal) => asked(client.removeComposerDraft(removal)),
+    COMPOSER_DRAFT_FILE: (read) => asked(client.readComposerDraftFile(read)),
     COMPOSER_DRAFTS_FOLLOW: {
       hold: () => composerDraftsHold.hold,
       retry: () => retriedFor(dependencies.accountId, composerDrafts),

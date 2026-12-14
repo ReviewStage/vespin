@@ -1,12 +1,22 @@
-import { DIFF_SIDE, inlineAttachmentsOf, type MessageAttachment } from "@repo/features/agent-wire";
+import { AGENT_CALL_FAILURE } from "@repo/features/agent-view";
+import {
+  type AgentAttachment,
+  DIFF_SIDE,
+  inlineAttachmentsOf,
+  isUploadedAttachment,
+  type MessageAttachment,
+} from "@repo/features/agent-wire";
 import type { ComposerDraftLiveRow } from "@repo/features/composer-draft-live";
 import type {
+  ComposerDraftFileParams,
   ComposerDraftPutParams,
   ComposerDraftRemoveParams,
 } from "@repo/features/composer-draft-view";
 import {
   COMPOSER_DRAFT_BOUNDS,
   COMPOSER_DRAFT_PLACE,
+  type ComposerDraftFile,
+  type ComposerDraftFilePut,
   type ComposerDraftPlace,
   composerDraftPlaceKey,
 } from "@repo/features/composer-draft-wire";
@@ -29,6 +39,7 @@ import { useMutation } from "@tanstack/react-query";
 import { createStore, type ReadonlyStore, Store, useSelector } from "@tanstack/react-store";
 import { Duration, Record as EffectRecord, Equal, Option, Schema } from "effect";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { askAct } from "./act.js";
 import { actMutation } from "./act-mutations.js";
 import { forgetDraftFiles, keepDraftFiles, moveDraftFiles, readDraftFiles } from "./draft-files.js";
 import { readKept, readKeptText, writeKept, writeKeptText } from "./kept-storage.js";
@@ -561,12 +572,19 @@ function remotePlaceOf(place: ComposerDraftLiveRow["place"]): ListedDraftPlace |
 }
 
 function hasCloudContent(draft: Draft): boolean {
-  return draft.text !== "" || holdsPicks(draft);
+  return (
+    draft.text !== "" || holdsPicks(draft) || inlineAttachmentsOf(draft.attachments).length > 0
+  );
+}
+
+function sameFiles(one: readonly AgentAttachment[], other: readonly AgentAttachment[]): boolean {
+  return one.length === other.length && one.every((file, at) => file === other[at]);
 }
 
 function sameCloudFields(one: Draft, other: Draft): boolean {
   return (
     one.text === other.text &&
+    sameFiles(inlineAttachmentsOf(one.attachments), inlineAttachmentsOf(other.attachments)) &&
     Equal.equals(one.choices, other.choices) &&
     Equal.equals(one.values, other.values) &&
     Equal.equals(one.steps ?? [], other.steps ?? []) &&
@@ -575,13 +593,85 @@ function sameCloudFields(one: Draft, other: Draft): boolean {
   );
 }
 
+interface CloudDraftPut {
+  readonly files: readonly ComposerDraftFile[];
+}
+
+const CLOUD_PUT_REFUSAL = {
+  FILES_GONE: "files-gone",
+} as const;
+
+type CloudPutRefusal = (typeof CLOUD_PUT_REFUSAL)[keyof typeof CLOUD_PUT_REFUSAL];
+
 interface CloudDraftSink {
   readonly workspaceOf: (place: ComposerDraftPlace) => string | undefined;
-  readonly put: (params: ComposerDraftPutParams) => Promise<boolean>;
+  readonly put: (
+    params: ComposerDraftPutParams,
+  ) => Promise<CloudDraftPut | CloudPutRefusal | undefined>;
   readonly remove: (params: ComposerDraftRemoveParams) => Promise<void>;
+  readonly file: (params: ComposerDraftFileParams) => Promise<AgentAttachment | undefined>;
 }
 
 const cloudSinkByOwner = new Map<Owner, CloudDraftSink>();
+
+const cloudFileIds = new WeakMap<AgentAttachment, string>();
+
+const cloudFilesByOwner = new Map<Owner, Map<string, readonly string[]>>();
+
+function cloudFilesOf(owner: Owner): Map<string, readonly string[]> {
+  const standing = cloudFilesByOwner.get(owner);
+
+  if (standing !== undefined) return standing;
+  const made = new Map<string, readonly string[]>();
+  cloudFilesByOwner.set(owner, made);
+
+  return made;
+}
+
+function filesToPut(
+  owner: Owner,
+  placeKey: string,
+  files: readonly AgentAttachment[],
+): readonly ComposerDraftFilePut[] | undefined {
+  const ids = files.map((file) => cloudFileIds.get(file));
+  const stored = cloudFilesOf(owner).get(placeKey) ?? [];
+
+  const unchanged =
+    ids.length === stored.length && ids.every((id, at) => id !== undefined && id === stored[at]);
+
+  if (unchanged) return undefined;
+
+  return files.map((file, at) => {
+    const id = ids[at];
+
+    return id === undefined ? file : { id };
+  });
+}
+
+function noteCloudFiles(
+  owner: Owner,
+  placeKey: string,
+  sent: readonly AgentAttachment[],
+  files: readonly ComposerDraftFile[],
+): void {
+  if (sent.length === files.length) {
+    for (const [at, file] of sent.entries()) {
+      const id = files[at]?.id;
+
+      if (id !== undefined) cloudFileIds.set(file, id);
+    }
+  }
+
+  cloudFilesOf(owner).set(
+    placeKey,
+    files.map((file) => file.id),
+  );
+}
+
+function forgetCloudFiles(owner: Owner, placeKey: string, files: readonly AgentAttachment[]): void {
+  for (const file of files) cloudFileIds.delete(file);
+  cloudFilesOf(owner).delete(placeKey);
+}
 
 const pendingCloudByOwner = new Map<Owner, Map<string, ComposerDraftPlace>>();
 
@@ -625,6 +715,7 @@ function putParamsOf(
   place: ComposerDraftPlace,
   draft: KeptDraft,
   updatedAt: number,
+  files: readonly ComposerDraftFilePut[] | undefined,
 ): ComposerDraftPutParams {
   const steps = draft.steps ?? [];
 
@@ -640,6 +731,7 @@ function putParamsOf(
     steps: steps.length === 0 ? null : steps.slice(0, COMPOSER_DRAFT_BOUNDS.MAX_STEPS),
     press: draft.press ?? null,
     revision: draft.revision ?? null,
+    ...(files === undefined ? undefined : { files }),
     updatedAt,
   };
 }
@@ -696,15 +788,33 @@ function flushCloudDrafts(owner: Owner): void {
 
     if (workspaceId === undefined) continue;
     const updatedAt = kept.updatedAt ?? stampNow();
-    const params = putParamsOf(workspaceId, place, kept, updatedAt);
+    const placeKey = composerDraftPlaceKey(place);
+    const sent = inlineAttachmentsOf(kept.attachments);
+
+    const params = putParamsOf(
+      workspaceId,
+      place,
+      kept,
+      updatedAt,
+      filesToPut(owner, placeKey, sent),
+    );
 
     void sink
       .put(params)
-      .then((ok) => {
-        if (ok) {
-          cloudSeenByOwner.get(owner)?.add(params.placeKey);
-          markDraftSynced(owner, localPlace, updatedAt);
+      .then((written) => {
+        if (written === undefined) return;
+
+        if (written === CLOUD_PUT_REFUSAL.FILES_GONE) {
+          forgetCloudFiles(owner, placeKey, sent);
+          queueCloudPut(owner, place);
+
+          return;
         }
+
+        cloudSeenByOwner.get(owner)?.add(params.placeKey);
+
+        if (params.files !== undefined) noteCloudFiles(owner, placeKey, sent, written.files);
+        markDraftSynced(owner, localPlace, updatedAt);
       })
       .catch(() => undefined);
   }
@@ -761,6 +871,78 @@ function withCloudRow(
   };
 }
 
+function withCloudFiles(owner: Owner, draft: KeptDraft, row: ComposerDraftLiveRow): KeptDraft {
+  const listed = row.files ?? [];
+  cloudFilesOf(owner).set(
+    row.placeKey,
+    listed.map((file) => file.id),
+  );
+
+  const held = new Map(
+    inlineAttachmentsOf(draft.attachments).flatMap((file) => {
+      const id = cloudFileIds.get(file);
+
+      return id === undefined ? [] : [[id, file] as const];
+    }),
+  );
+
+  const laid = listed.flatMap((file) => Option.toArray(Option.fromUndefinedOr(held.get(file.id))));
+  const missing = listed.filter((file) => !held.has(file.id));
+
+  if (missing.length > 0) fetchCloudFiles(owner, draft.place, row);
+
+  const uploaded = draft.attachments.filter(isUploadedAttachment);
+  const attachments = [...laid, ...uploaded];
+
+  return sameFiles(laid, inlineAttachmentsOf(draft.attachments))
+    ? draft
+    : { ...draft, attachments };
+}
+
+function fetchCloudFiles(owner: Owner, place: DraftPlace, row: ComposerDraftLiveRow): void {
+  const sink = cloudSinkByOwner.get(owner);
+
+  if (sink === undefined) return;
+  const listed = row.files ?? [];
+
+  void Promise.all(
+    listed.map((file) =>
+      sink.file({ workspaceId: row.workspaceId, fileId: file.id }).catch(() => undefined),
+    ),
+  ).then((read) => {
+    const drafts = draftsOf(owner);
+    const held = drafts.state;
+    const standing = held.find((kept) => Equal.equals(kept.place, place));
+
+    if (standing === undefined || standing.updatedAt !== row.updatedAt) return;
+
+    const byId = new Map(
+      inlineAttachmentsOf(standing.attachments).flatMap((file) => {
+        const id = cloudFileIds.get(file);
+
+        return id === undefined ? [] : [[id, file] as const];
+      }),
+    );
+
+    const laid = listed.flatMap((file, at) => {
+      const known = byId.get(file.id);
+
+      if (known !== undefined) return [known];
+      const fetched = read[at];
+
+      if (fetched === undefined) return [];
+      cloudFileIds.set(fetched, file.id);
+
+      return [fetched];
+    });
+
+    const attachments = [...laid, ...standing.attachments.filter(isUploadedAttachment)];
+    const next = withDraft(held, place, { ...standing, attachments });
+    keepFilesOf(owner, held, next);
+    drafts.setState(() => next);
+  });
+}
+
 function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): void {
   const drafts = draftsOf(owner);
   const held = drafts.state;
@@ -802,7 +984,7 @@ function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): 
     if (row.updatedAt > localUpdatedAt) {
       pending?.delete(placeKey);
       tombstones.delete(placeKey);
-      const merged = withCloudRow(local, place, row);
+      const merged = withCloudFiles(owner, withCloudRow(local, place, row), row);
 
       if (local === undefined || !Equal.equals(local, merged)) {
         next = withDraft(next, place, merged);
@@ -1422,8 +1604,19 @@ export function useDraftsCloudSync(
           : latest.current.collections.tasks.get(place.taskId)?.workspaceId),
       put: (params) =>
         latest.current.put(params).then(
-          (answer) => !("failure" in answer),
-          () => false,
+          (answer) => {
+            if (!("failure" in answer)) return { files: answer.draft.files ?? [] };
+
+            return answer.failure === AGENT_CALL_FAILURE.UPLOAD_NOT_KEPT
+              ? CLOUD_PUT_REFUSAL.FILES_GONE
+              : undefined;
+          },
+          () => undefined,
+        ),
+      file: (params) =>
+        askAct(ACT_KIND.COMPOSER_DRAFT_FILE, params).then(
+          (answer) => ("failure" in answer ? undefined : answer),
+          () => undefined,
         ),
       remove: (params) =>
         latest.current.remove(params).then(

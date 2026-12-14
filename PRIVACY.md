@@ -27,8 +27,10 @@ We store the content you and your agents create in a workspace: tasks,
 descriptions and their history, comments, messages, inbox items, pages,
 attachments, and saved memories. Members of a workspace can see its content,
 except tasks on repositories their GitHub access doesn't reach and other
-members' private agents. Content is not end-to-end encrypted, and our
-operators can read it.
+members' private agents. Your unsent drafts and their attachments are stored
+so they follow you to your other devices; only you can see them, and they are
+deleted once sent, cleared, or discarded. Content is not end-to-end encrypted,
+and our operators can read it.
 
 ### Agent conversations
 
