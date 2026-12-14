@@ -7,10 +7,27 @@ import {
   padding,
   strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import { StyleSheet } from "react-native";
 import { type BrandColors, useColors } from "./tokens/colors.js";
 import { CARD_SIZE } from "./tokens/space.js";
+
+export type CardSurface = {
+  readonly fill: string;
+  readonly edge: string;
+};
+
+const CardSurfaceContext = createContext<CardSurface | undefined>(undefined);
+
+export function CardSurfaceProvider({
+  fill,
+  edge,
+  children,
+}: CardSurface & { readonly children: ReactNode }) {
+  return (
+    <CardSurfaceContext.Provider value={{ fill, edge }}>{children}</CardSurfaceContext.Provider>
+  );
+}
 
 const styles = StyleSheet.create({
   card: {
@@ -22,20 +39,27 @@ const styles = StyleSheet.create({
   padded: { padding: CARD_SIZE.PADDING },
 });
 
-export function cardLook(colors: BrandColors): readonly ModifierConfig[] {
+export function cardLook(colors: BrandColors, surface?: CardSurface): readonly ModifierConfig[] {
+  const fill = surface?.fill ?? colors.SURFACE;
+  const edge = surface?.edge ?? colors.CHIP_EDGE;
+
   return [
-    background(
-      colors.SURFACE,
-      SwiftModifiers.shapes.roundedRectangle({ cornerRadius: CARD_SIZE.RADIUS }),
-    ),
+    background(fill, SwiftModifiers.shapes.roundedRectangle({ cornerRadius: CARD_SIZE.RADIUS })),
     strokeBorder({
-      content: colors.CHIP_EDGE,
+      content: edge,
       // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
       shape: "roundedRectangle",
       cornerRadius: CARD_SIZE.RADIUS,
       style: { lineWidth: CARD_SIZE.EDGE },
     }),
   ];
+}
+
+export function useCardLook(): readonly ModifierConfig[] {
+  const colors = useColors();
+  const surface = useContext(CardSurfaceContext);
+
+  return cardLook(colors, surface);
 }
 
 export function Card({
@@ -47,7 +71,7 @@ export function Card({
   readonly modifiers?: readonly ModifierConfig[] | undefined;
   readonly children: ReactNode;
 }) {
-  const colors = useColors();
+  const look = useCardLook();
 
   return (
     <VStack
@@ -56,7 +80,7 @@ export function Card({
       modifiers={[
         frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
         ...(padded ? [padding({ all: CARD_SIZE.PADDING })] : []),
-        ...cardLook(colors),
+        ...look,
         ...modifiers,
       ]}
     >
@@ -67,10 +91,14 @@ export function Card({
 
 export function useCardStyle(padded = false) {
   const colors = useColors();
+  const surface = useContext(CardSurfaceContext);
 
   return [
     styles.card,
     ...(padded ? [styles.padded] : []),
-    { backgroundColor: colors.SURFACE, borderColor: colors.CHIP_EDGE },
+    {
+      backgroundColor: surface?.fill ?? colors.SURFACE,
+      borderColor: surface?.edge ?? colors.CHIP_EDGE,
+    },
   ] as const;
 }

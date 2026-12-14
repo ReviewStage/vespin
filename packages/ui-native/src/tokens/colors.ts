@@ -14,14 +14,51 @@ export type BrandColors = {
     | "RAISED"
     | "CARD"
     | "ATTENTION_TINT"
-    | "ACCENT_WASH"]: string;
+    | "ACCENT_WASH"
+    | "DECK_GROUND"
+    | "DECK_CARD"
+    | "DECK_CARD_EDGE"
+    | "DECK_DIVIDER"
+    | "DECK_ASK"
+    | "DECK_ASK_EDGE"
+    | "DECK_PILL"
+    | "DECK_PILL_EDGE"
+    | "DECK_ACCENT"
+    | "DECK_ON_ACCENT"]: string;
 };
+
+const DECK_PALETTE = {
+  LIGHT: {
+    DECK_GROUND: "#f5f2f0",
+    DECK_CARD: "#ffffff",
+    DECK_CARD_EDGE: "#e1dedc",
+    DECK_DIVIDER: "#ece8e5",
+    DECK_ASK: "#f9f6f4",
+    DECK_ASK_EDGE: "#e6e2de",
+    DECK_PILL: "#f5f2f0",
+    DECK_PILL_EDGE: "#e6e2de",
+    DECK_ACCENT: "#a7611b",
+    DECK_ON_ACCENT: "#ffffff",
+  },
+  DARK: {
+    DECK_GROUND: "#0f0d0b",
+    DECK_CARD: "#1b1816",
+    DECK_CARD_EDGE: "#2c2825",
+    DECK_DIVIDER: "#292522",
+    DECK_ASK: "#13100e",
+    DECK_ASK_EDGE: "#272320",
+    DECK_PILL: "#262220",
+    DECK_PILL_EDGE: "#342f2c",
+    DECK_ACCENT: "#cf7b26",
+    DECK_ON_ACCENT: "#120f0d",
+  },
+} as const;
 
 const ATTENTION_TINT_ALPHA = "24";
 
 const ACCENT_WASH_ALPHA = "1a";
 
-const TONE_ROLE = {
+const TONE_ROLE: Readonly<Record<StatusTone, keyof BrandColors>> = {
   [STATUS_TONE.NEUTRAL]: "TEXT_MUTED",
   [STATUS_TONE.WORKING]: "WORKING",
   [STATUS_TONE.STARTING]: "STARTING",
@@ -29,7 +66,7 @@ const TONE_ROLE = {
   [STATUS_TONE.COMPLETE]: "COMPLETE",
   [STATUS_TONE.MERGED]: "MERGED",
   [STATUS_TONE.DANGER]: "DANGER",
-} as const satisfies Record<StatusTone, keyof BrandColors>;
+};
 
 function strongerContrast(colors: BrandColors): BrandColors {
   return {
@@ -37,17 +74,23 @@ function strongerContrast(colors: BrandColors): BrandColors {
     TEXT_MUTED: colors.TEXT_BODY,
     SIDEBAR_INK: colors.TEXT_BODY,
     CHIP_EDGE: colors.TEXT_MUTED,
+    DECK_CARD_EDGE: colors.TEXT_MUTED,
+    DECK_DIVIDER: colors.CHIP_EDGE_STRONG,
+    DECK_ASK_EDGE: colors.TEXT_MUTED,
+    DECK_PILL_EDGE: colors.TEXT_MUTED,
     DANGER: colors.DANGER_TEXT,
   };
 }
 
 function theme(
   colors: (typeof BRAND_COLOR)[keyof typeof BRAND_COLOR],
+  deck: (typeof DECK_PALETTE)[keyof typeof DECK_PALETTE],
   grouped: string,
   card: string,
 ): BrandColors {
   return {
     ...colors,
+    ...deck,
     SELECTED: colors.CHIP_EDGE,
     GROUPED: grouped,
     RAISED: colors.OVERLAY,
@@ -58,8 +101,18 @@ function theme(
 }
 
 const THEME = {
-  LIGHT: theme(BRAND_COLOR.LIGHT, BRAND_COLOR.LIGHT.CHIP_HOVER, BRAND_COLOR.LIGHT.CHIP_HOVER),
-  DARK: theme(BRAND_COLOR.DARK, BRAND_COLOR.DARK.SIDEBAR, BRAND_COLOR.DARK.SURFACE),
+  LIGHT: theme(
+    BRAND_COLOR.LIGHT,
+    DECK_PALETTE.LIGHT,
+    BRAND_COLOR.LIGHT.CHIP_HOVER,
+    BRAND_COLOR.LIGHT.CHIP_HOVER,
+  ),
+  DARK: theme(
+    BRAND_COLOR.DARK,
+    DECK_PALETTE.DARK,
+    BRAND_COLOR.DARK.SIDEBAR,
+    BRAND_COLOR.DARK.SURFACE,
+  ),
 } as const;
 
 const STRONGER = {

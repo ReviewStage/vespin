@@ -41,6 +41,7 @@ import {
   scrollPosition,
   scrollTargetLayout,
   strikethrough,
+  strokeBorder,
 } from "@expo/ui/swift-ui/modifiers";
 import { SETTLED_DID, type SettledSaid } from "@repo/features/inbox-list-model";
 import type { LinkStanding } from "@repo/features/link-standing-model";
@@ -126,6 +127,7 @@ import { Text } from "./text.js";
 import { newestRuns, threadRuns } from "./thread-group-model.js";
 import { useColors } from "./tokens/colors.js";
 import {
+  CARD_SIZE,
   GLYPH_GAP,
   MARK_SIZE,
   PRESS_SIZE,
@@ -1527,7 +1529,23 @@ function CatchUpPillView({ pill }: { readonly pill: CatchUpPill }) {
   const words = pill.names.join(PILL_PART);
 
   const label = (
-    <HStack spacing={GLYPH_GAP.ROW}>
+    <HStack
+      spacing={GLYPH_GAP.ROW}
+      modifiers={[
+        padding({
+          leading: SPACE_OFF_GRID.S1_5,
+          trailing: SPACE_OFF_GRID.S2_5,
+          vertical: SPACE.S1,
+        }),
+        background(colors.DECK_PILL, SwiftModifiers.shapes.capsule()),
+        strokeBorder({
+          content: colors.DECK_PILL_EDGE,
+          // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- @expo/ui names this parameter `shape`.
+          shape: "capsule",
+          style: { lineWidth: CARD_SIZE.EDGE },
+        }),
+      ]}
+    >
       <WriterFace writer={pill.writer} size={MARK_SIZE.ROW_MARK} />
       <HStack spacing={GLYPH_GAP.COMPACT}>
         <Text
@@ -1600,7 +1618,7 @@ function CatchUpCardHead({ pill }: { readonly pill: CatchUpPill }) {
           <Spacer />
         </HStack>
       </ZStack>
-      <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} />
+      <Divider modifiers={[overlay({ color: colors.DECK_DIVIDER })]} />
     </VStack>
   );
 }

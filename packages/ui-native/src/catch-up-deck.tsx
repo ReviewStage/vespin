@@ -5,12 +5,13 @@ import { Animated, type LayoutChangeEvent, StyleSheet, View } from "react-native
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useReduceMotion } from "./accessibility.js";
 import { BUTTON_LOOK, BUTTON_SIZE, Button } from "./button.js";
+import { CardSurfaceProvider } from "./card.js";
 import { EmptyState } from "./empty-state.js";
 import type { Glyph } from "./glyph.js";
 import { MessageWashProvider } from "./held-menu.js";
 import { KeyboardDeckArea } from "./keyboard-dock.js";
 import { useColors } from "./tokens/colors.js";
-import { PRESS_SIZE, SPACE } from "./tokens/space.js";
+import { CARD_SIZE, PRESS_SIZE, RADIUS_OFF_GRID, SPACE } from "./tokens/space.js";
 
 export interface CatchUpFootAct {
   readonly label: string;
@@ -22,6 +23,13 @@ const END_FADE_MS = 300;
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  face: {
+    flex: 1,
+    borderRadius: RADIUS_OFF_GRID.CARD,
+    borderCurve: "continuous",
+    borderWidth: CARD_SIZE.EDGE,
+    overflow: "hidden",
+  },
   deck: { position: "absolute", left: SPACE.S3, right: SPACE.S3 },
   footWrap: { position: "absolute", left: SPACE.S3, right: SPACE.S3 },
   foot: { alignSelf: "stretch" },
@@ -52,11 +60,16 @@ export function CatchUpFace({ children }: { readonly children: ReactNode }) {
 
   return (
     <Host
-      style={{ flex: 1, backgroundColor: colors.CARD }}
+      style={[
+        styles.face,
+        { backgroundColor: colors.DECK_CARD, borderColor: colors.DECK_CARD_EDGE },
+      ]}
       ignoreSafeArea="all"
       modifiers={[tint(colors.TEXT)]}
     >
-      <MessageWashProvider color={colors.CARD}>{children}</MessageWashProvider>
+      <CardSurfaceProvider fill={colors.DECK_ASK} edge={colors.DECK_ASK_EDGE}>
+        <MessageWashProvider color={colors.DECK_CARD}>{children}</MessageWashProvider>
+      </CardSurfaceProvider>
     </Host>
   );
 }
@@ -94,7 +107,10 @@ export function CatchUpEnd({
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? "auto" : "no-hide-descendants"}
     >
-      <Host style={{ flex: 1, backgroundColor: colors.GROUND }} modifiers={[tint(colors.TEXT)]}>
+      <Host
+        style={{ flex: 1, backgroundColor: colors.DECK_GROUND }}
+        modifiers={[tint(colors.TEXT)]}
+      >
         <EmptyState title={title} description={description} symbol={symbol} />
       </Host>
     </Animated.View>
@@ -106,6 +122,8 @@ const CatchUpFoot = memo(function CatchUpFoot({
 }: {
   readonly acts: readonly CatchUpFootAct[];
 }) {
+  const colors = useColors();
+
   return (
     <Host matchContents={{ vertical: true }} style={styles.foot}>
       <HStack spacing={SPACE.S3}>
@@ -113,7 +131,12 @@ const CatchUpFoot = memo(function CatchUpFoot({
           <Button
             key={act.label}
             label={act.label}
-            look={act.primary === true ? BUTTON_LOOK.PROMINENT : BUTTON_LOOK.BORDERED}
+            look={act.primary === true ? BUTTON_LOOK.GLASS_PROMINENT : BUTTON_LOOK.GLASS}
+            accent={
+              act.primary === true
+                ? { fill: colors.DECK_ACCENT, ink: colors.DECK_ON_ACCENT }
+                : undefined
+            }
             size={BUTTON_SIZE.LARGE}
             wide
             onPress={act.onPress}
@@ -168,7 +191,7 @@ export function CatchUpDeck({
       sideInset={SPACE.S3}
       deckGap={SPACE.S3}
       keyboardGap={SPACE.S2}
-      style={[styles.page, { backgroundColor: colors.GROUND }]}
+      style={[styles.page, { backgroundColor: colors.DECK_GROUND }]}
       onOverlap={({ nativeEvent }) => {
         setOverlap(nativeEvent.overlap);
         setProgress(nativeEvent.progress);

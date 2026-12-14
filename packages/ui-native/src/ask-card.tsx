@@ -54,7 +54,7 @@ import { ASK_ACTS_LAYOUT, askActsLayout } from "./ask-acts-fit-model.js";
 import { AskNote } from "./ask-note.js";
 import { RecommendedTag } from "./ask-recommended-tag.js";
 import { BUTTON_LOOK, Button } from "./button.js";
-import { Card, cardLook } from "./card.js";
+import { Card, useCardLook } from "./card.js";
 import { font } from "./font.js";
 import { GLYPH, type Glyph, glyphImage } from "./glyph.js";
 import { BUZZ, buzz } from "./haptics.js";
@@ -175,7 +175,7 @@ export function AskRows({
   readonly carded: boolean;
   readonly children: readonly ReactNode[];
 }) {
-  const colors = useColors();
+  const look = useCardLook();
   const side = carded ? ROW_SIDE.CARDED : ROW_SIDE.BARE;
   const inset = marked ? side + MARK_SIZE.LEAD + GLYPH_GAP.ROW : side;
 
@@ -186,7 +186,7 @@ export function AskRows({
         spacing={0}
         modifiers={[
           frame({ maxWidth: Number.POSITIVE_INFINITY, alignment: "leading" }),
-          ...(carded ? cardLook(colors) : []),
+          ...(carded ? look : []),
         ]}
       >
         {children.map((child, index) => (
