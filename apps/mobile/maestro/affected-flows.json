@@ -565,15 +565,10 @@
         "draft-rotate",
         "tabs-turn-keeps",
         "start-work",
-        "suggestion",
         "manager-chat-dock",
         "ask-scroll",
         "answer-edit"
       ]
-    },
-    {
-      "paths": ["apps/mobile/src/agents/use-suggestions.ts", "packages/ui-native/src/suggestion"],
-      "flows": ["suggestion"]
     },
     {
       "paths": [

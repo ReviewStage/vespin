@@ -20,7 +20,6 @@ import {
   type InboxReplyKind,
   inboxFormValueSchema,
 } from "@repo/features/inbox-wire";
-import { type DraftSuggestion, draftSuggestionSchema } from "@repo/features/suggestion-model";
 import { ACT_KIND } from "@repo/host/acts";
 import { heldValue } from "@repo/host/held-read";
 import type { TaskListCollections } from "@repo/host/task-list-following";
@@ -74,7 +73,6 @@ const draftPlaceSchema = Schema.Union([
         opening: Schema.String,
       }),
     ),
-    suggestion: Schema.optionalKey(draftSuggestionSchema),
   }),
   Schema.Struct({
     kind: Schema.Literal(DRAFT_PLACE.INBOX),
@@ -148,7 +146,6 @@ const storedDraftSchema = Schema.Struct({
   dropped: Schema.optionalKey(Schema.Array(Schema.String)),
   revision: Schema.optionalKey(Schema.Number),
   element: Schema.optionalKey(pageElementSchema),
-  suggestion: Schema.optionalKey(draftSuggestionSchema),
   repository: Schema.optionalKey(Schema.String),
   updatedAt: Schema.optionalKey(Schema.Number),
   synced: Schema.optionalKey(Schema.Literal(true)),
@@ -174,7 +171,6 @@ export interface Draft {
   readonly dropped?: readonly string[] | undefined;
   readonly revision?: number | undefined;
   readonly element?: DraftPageElement | undefined;
-  readonly suggestion?: DraftSuggestion | undefined;
   readonly repository?: string | undefined;
 }
 
@@ -208,8 +204,7 @@ function stored(draft: Draft): boolean {
     draft.values.length > 0 ||
     (draft.steps ?? []).length > 0 ||
     draft.press !== undefined ||
-    (draft.dropped ?? []).length > 0 ||
-    draft.suggestion !== undefined
+    (draft.dropped ?? []).length > 0
   );
 }
 
@@ -266,17 +261,7 @@ function readDrafts(owner: Owner): readonly KeptDraft[] {
   return readStored()
     .filter((kept) => kept.accountId === owner)
     .map(({ place, text, choices = [], values = [], ...rest }) => {
-      const {
-        steps,
-        press,
-        dropped,
-        revision,
-        element,
-        suggestion,
-        repository,
-        updatedAt,
-        synced,
-      } = rest;
+      const { steps, press, dropped, revision, element, repository, updatedAt, synced } = rest;
 
       return {
         place,
@@ -289,7 +274,6 @@ function readDrafts(owner: Owner): readonly KeptDraft[] {
         ...(dropped === undefined ? undefined : { dropped }),
         ...(revision === undefined ? undefined : { revision }),
         ...(element === undefined ? undefined : { element }),
-        ...(suggestion === undefined ? undefined : { suggestion }),
         ...(repository === undefined ? undefined : { repository }),
         ...(updatedAt === undefined ? undefined : { updatedAt }),
         ...(synced === undefined ? undefined : { synced }),
@@ -310,7 +294,6 @@ function storedAs(owner: Owner, kept: KeptDraft, entry: StoredDraft): boolean {
     Equal.equals(entry.dropped ?? [], kept.dropped ?? []) &&
     entry.revision === kept.revision &&
     Equal.equals(entry.element, kept.element) &&
-    Equal.equals(entry.suggestion, kept.suggestion) &&
     entry.repository === kept.repository &&
     entry.updatedAt === kept.updatedAt &&
     entry.synced === kept.synced
@@ -329,7 +312,6 @@ function entryOf(
     dropped = [],
     revision,
     element,
-    suggestion,
     repository,
     updatedAt,
     synced,
@@ -346,7 +328,6 @@ function entryOf(
     ...(dropped.length === 0 ? undefined : { dropped }),
     ...(revision === undefined ? undefined : { revision }),
     ...(element === undefined ? undefined : { element }),
-    ...(suggestion === undefined ? undefined : { suggestion }),
     ...(repository === undefined ? undefined : { repository }),
     ...(updatedAt === undefined ? undefined : { updatedAt }),
     ...(synced === undefined ? undefined : { synced }),
@@ -1393,7 +1374,6 @@ const BESIDE_WORDS: Readonly<Record<BesideWords, true>> = {
   dropped: true,
   revision: true,
   element: true,
-  suggestion: true,
   repository: true,
 };
 

@@ -15,7 +15,6 @@ import {
 } from "@repo/features/manager-chat-view";
 import type { ManagerFace as ManagerFaceValue } from "@repo/features/manager-face";
 import type { MadeThing } from "@repo/features/message-made-model";
-import type { ReplyButtonLink } from "@repo/features/reply-button-wire";
 import { SURFACE_PLACEHOLDER } from "@repo/features/surface-open";
 import { workingTime } from "@repo/features/time-format";
 import type { SentWords, SetupResult } from "@repo/features/tool-call-model";
@@ -125,7 +124,6 @@ import { RecycledRow, useRecycledRow, useRecycledRowState } from "./recycled-row
 import type { MessageReminded } from "./reminder-mark.js";
 import type { LongPressGroup } from "./row-menu-model.js";
 import { chatAnswerParts, type OptionMediaDoors } from "./settled-ask.js";
-import type { SuggestionLook } from "./suggestion-look.js";
 import { MessageAnswer, MessageBody, type MessageParts } from "./thread-page.js";
 import { useTickingNow } from "./ticking-now.js";
 import { type BrandColors, toneColor, useColors } from "./tokens/colors.js";
@@ -1718,9 +1716,6 @@ interface RowDrawing {
   readonly onOpenPullRequest?: ((item: PullRequestItem) => void) | undefined;
   readonly pullRequestActs?: ((item: PullRequestItem) => readonly PullRequestAct[]) | undefined;
   readonly heldCall?: ((callId: string) => HeldCall | undefined) | undefined;
-  readonly suggestion?:
-    | ((link: ReplyButtonLink, words: string) => SuggestionLook | undefined)
-    | undefined;
   readonly placeCall?: ((callId: string, row: HostInstance | null) => void) | undefined;
   readonly undelivered?: ((lineId: string) => UndeliveredLine | undefined) | undefined;
   readonly channel?: MessageFaces | undefined;
@@ -2435,7 +2430,6 @@ function RowBody({
                   repository={drawing.repository}
                   linkStanding={drawing.linkStanding}
                   onOpenLink={drawing.onOpenLink}
-                  suggestion={drawing.suggestion}
                   width={rowWidthOf(item, drawing)}
                 />
               </MessageWords>

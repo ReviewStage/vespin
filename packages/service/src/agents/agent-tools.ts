@@ -679,12 +679,12 @@ const CODER_READ_AGENT_INPUT = Schema.Struct({
   ),
 });
 
-export const START_PROMPT = Schema.Trim.check(
+const START_PROMPT = Schema.Trim.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(AGENT_BOUNDS.MAX_START_WORDS_CHARS),
 );
 
-export const START_TITLE = Schema.Trim.check(
+const START_TITLE = Schema.Trim.check(
   Schema.isNonEmpty(),
   Schema.isMaxLength(AGENT_BOUNDS.MAX_TITLE_CHARS),
 );
@@ -1598,7 +1598,7 @@ const taskOfCallerWorkspace = (caller: AgentCaller, taskId: string) =>
     return Option.isSome(owning) && owning.value === workspace.value;
   });
 
-export const branchNeededRefusal = (
+const branchNeededRefusal = (
   caller: AgentCaller,
   taskId: string,
   branch: string | undefined,

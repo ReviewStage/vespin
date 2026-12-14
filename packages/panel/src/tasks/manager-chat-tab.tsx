@@ -1362,7 +1362,6 @@ function useManagerChatBox({
         onStop={() => control.onStop(agent.id)}
         onUnarchive={ends.unarchive}
         continuedNote={ends.continuedNote}
-        cards={cards}
         keywords={control.keywords}
         skills={control.readSkills}
         closedRemedy={ends.closedRemedy}

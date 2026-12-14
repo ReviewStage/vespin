@@ -112,10 +112,6 @@
       "family": "pullRequests",
       "state": "snapshot"
     },
-    "replyButtons": {
-      "family": "messages",
-      "state": "fetched"
-    },
     "repositoryPullRequestChapters": {
       "family": "pullRequests",
       "state": "snapshot"

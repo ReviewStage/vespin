@@ -59,7 +59,7 @@ import { AgentTabSkeleton } from "../tasks/agent-tab-skeleton.js";
 import { ComposerPoolProvider } from "../tasks/composer-field.js";
 import { DraftAgentTab } from "../tasks/draft-agent-tab.js";
 import { useFailedAgents } from "../tasks/failed-lines.js";
-import { agentForkDoors, ForkProvider, type SuggestDoor } from "../tasks/fork-action.js";
+import { agentForkDoors, ForkProvider } from "../tasks/fork-action.js";
 import { RunActionsButton, runSubmenu, useRunActions } from "../tasks/run-actions-button.js";
 import { stripTabTitle, UNREAD_TAB_NAMES } from "../tasks/strip-tab-kinds.js";
 import { agentEndMark, TAB_KIND, tabLook } from "../tasks/tab-look.js";
@@ -823,7 +823,6 @@ export function MainTabContent({
   cards,
   onFork,
   onContinue,
-  onSuggest,
   threads,
   chat = false,
 }: {
@@ -839,7 +838,6 @@ export function MainTabContent({
   onContinue?:
     | ((agentId: string, words: string, attachments: readonly MessageAttachment[]) => void)
     | undefined;
-  onSuggest?: SuggestDoor | undefined;
   threads?: AgentThreads | undefined;
   chat?: boolean | undefined;
 }): React.JSX.Element {
@@ -886,7 +884,6 @@ export function MainTabContent({
                   control: agents,
                   onFork,
                   onContinue,
-                  onSuggest,
                   cards: cards.agent(agentId),
                   onOpenTarget,
                 })

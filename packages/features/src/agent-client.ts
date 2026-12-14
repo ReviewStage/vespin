@@ -115,10 +115,6 @@ import {
   type PushDeviceNotifyParams,
   type PushDeviceRegisterParams,
   type PushDeviceStatusAnswerView,
-  type ReplyButtonAnswerView,
-  type ReplyButtonParams,
-  type ReplyButtonPressAnswerView,
-  type ReplyButtonPressParams,
   type SentListAnswerView,
   type SentListParams,
   type SlackConfigTokenAnswerView,
@@ -1669,25 +1665,6 @@ export class HostedAgentClient {
     hold?: AgentChatHold,
   ): Effect.Effect<AgentWarmAnswerView, never, HttpClient.HttpClient> {
     return hostedCall(this.#hosted.agents.warm, { id: agentId, ...hold });
-  }
-
-  replyButton(
-    params: ReplyButtonParams,
-  ): Effect.Effect<ReplyButtonAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(this.#hosted.agents.readButton, {
-      id: params.agentId,
-      button: params.buttonId,
-    });
-  }
-
-  pressReplyButton(
-    params: ReplyButtonPressParams,
-  ): Effect.Effect<ReplyButtonPressAnswerView, never, HttpClient.HttpClient> {
-    return hostedCall(
-      this.#hosted.agents.pressButton,
-      { params: { id: params.agentId, button: params.buttonId }, body: params.sent },
-      { deadline: HOSTED_DEADLINE.START },
-    );
   }
 
   rewind(

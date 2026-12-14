@@ -106,7 +106,6 @@ import {
   pushDeviceUnregisterRequestSchema,
 } from "./push-device-wire.js";
 import { readMarkSchema } from "./read-mark.js";
-import { replyButtonSentSchema } from "./reply-button-wire.js";
 import { repositoryUnreachedSchema } from "./repository-reach-wire.js";
 import { sentRequestSchema } from "./sent-wire.js";
 import { countedNumber, HOSTED_API_ERROR, wireUuidSchema } from "./service-wire.js";
@@ -307,8 +306,6 @@ export const AGENT_CALL_FAILURE = {
 export type AgentCallFailure = (typeof AGENT_CALL_FAILURE)[keyof typeof AGENT_CALL_FAILURE];
 
 const failureSchema = EffectSchema.Literals(Object.values(AGENT_CALL_FAILURE));
-
-export const isAgentCallFailure = EffectSchema.is(failureSchema);
 
 const failed = EffectSchema.Struct({
   failure: failureSchema,
@@ -895,28 +892,6 @@ export type AgentRunActionAnswerView = typeof agentRunActionAnswerViewSchema.Typ
 export const agentRunActionStopAnswerViewSchema = answerView(agentsContract.stopRunAction);
 
 export type AgentRunActionStopAnswerView = typeof agentRunActionStopAnswerViewSchema.Type;
-
-export const replyButtonAnswerViewSchema = answerView(agentsContract.readButton);
-
-export type ReplyButtonAnswerView = typeof replyButtonAnswerViewSchema.Type;
-
-export const replyButtonPressAnswerViewSchema = answerView(agentsContract.pressButton);
-
-export type ReplyButtonPressAnswerView = typeof replyButtonPressAnswerViewSchema.Type;
-
-export const replyButtonParamsSchema = EffectSchema.Struct({
-  agentId: EffectSchema.String,
-  buttonId: EffectSchema.String,
-});
-
-export type ReplyButtonParams = typeof replyButtonParamsSchema.Type;
-
-export const replyButtonPressParamsSchema = EffectSchema.Struct({
-  ...replyButtonParamsSchema.fields,
-  sent: replyButtonSentSchema,
-});
-
-export type ReplyButtonPressParams = typeof replyButtonPressParamsSchema.Type;
 
 export const agentMessagesParamsSchema = EffectSchema.Struct({
   agentId: EffectSchema.NonEmptyString,

@@ -1,28 +1,15 @@
 import type { AppStateSnapshot } from "@repo/host/app-state";
-import { workspaceExperimentChoices, workspaceExperimentOnIn } from "@repo/host/app-state-reads";
+import { workspaceExperimentChoices } from "@repo/host/app-state-reads";
 import {
   DESCRIPTIONS_GRADUATED_AT,
   type ExperimentChoices,
   experimentsIn,
   GRADUATED_WORKSPACE_EXPERIMENT,
   NO_EXPERIMENTS,
-  type WorkspaceExperiment,
 } from "@repo/settings";
 
 import { useCallback } from "react";
 import { selectStoredExperimentChoices, useAppStateSlice } from "./use-app-state.js";
-
-export function useWorkspaceExperiment(
-  workspaceId: string | undefined,
-  experiment: WorkspaceExperiment,
-): boolean {
-  const select = useCallback(
-    (state: AppStateSnapshot) => workspaceExperimentOnIn(state, workspaceId, experiment),
-    [workspaceId, experiment],
-  );
-
-  return useAppStateSlice(select) === true;
-}
 
 export function useDescriptionsDatedFrom(workspaceId: string | undefined): number {
   const select = useCallback(

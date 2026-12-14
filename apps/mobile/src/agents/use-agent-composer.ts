@@ -47,7 +47,6 @@ import {
 } from "@repo/features/queue-edit-model";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { SLASH_COMMAND } from "@repo/features/slash-command";
-import { type SuggestionSendResult, suggestedWords } from "@repo/features/suggestion-model";
 import { ACT_KIND } from "@repo/host/acts";
 import type { AppTranscript } from "@repo/host/app-state";
 import {
@@ -90,7 +89,6 @@ import {
   keptPictures,
   subscribeRemoteAgentDraft,
 } from "./composer-drafts.js";
-import { suggestionGone } from "./use-suggestions.js";
 
 const PLACEHOLDER = "Send a follow-up";
 
@@ -214,22 +212,12 @@ interface EditStash {
   readonly pictures: readonly HeldPicture[];
 }
 
-export interface SuggestedSend {
-  readonly key: string;
-  readonly words: string;
-  readonly send: (
-    text: string,
-    attachments: readonly AgentAttachment[],
-  ) => Promise<SuggestionSendResult>;
-}
-
 export function useAgentComposer(
   agentId: string,
   agent: FollowedAgent | undefined,
   transcript: AppTranscript | undefined,
   status: AgentStatus | undefined,
   onMessage?: (taken: Promise<boolean>) => void,
-  offered?: SuggestedSend | undefined,
   thread?: string | undefined,
   draftAs: string | undefined = thread,
   openModels?: (() => void) | undefined,
@@ -244,20 +232,7 @@ export function useAgentComposer(
 
   const { data: readerId } = useQuery({ ...appStateQuery, select: selectInboxReader });
 
-  const [words, setWords] = useState(() => {
-    const kept = keptDraft(agentId, draftAs);
-    const typed = kept?.words ?? "";
-
-    return offered !== undefined && offered.key !== kept?.laidFor
-      ? suggestedWords(typed, offered.words)
-      : typed;
-  });
-
-  const [laidFor, setLaidFor] = useState(() => {
-    const kept = keptDraft(agentId, draftAs);
-
-    return offered !== undefined && offered.key !== kept?.laidFor ? offered.key : kept?.laidFor;
-  });
+  const [words, setWords] = useState(() => keptDraft(agentId, draftAs)?.words ?? "");
 
   const [editing, setEditing] = useState<EditStash | undefined>(undefined);
   const [rewriting, setRewriting] = useState<Rewriting | undefined>(undefined);
@@ -269,21 +244,10 @@ export function useAgentComposer(
     keepDraft(
       agentId,
       draftAs,
-      ownWords === "" && laidFor === undefined ? undefined : { words: ownWords, laidFor },
+      ownWords === "" ? undefined : { words: ownWords, laidFor: undefined },
     );
-  }, [agentId, draftAs, ownWords, laidFor]);
+  }, [agentId, draftAs, ownWords]);
 
-  if (offered !== undefined && offered.key !== laidFor) {
-    setLaidFor(offered.key);
-    setWords((typed) => suggestedWords(typed, offered.words));
-  }
-
-  const [droppedSuggestion, dropSuggestion] = useState<string | undefined>(undefined);
-
-  const suggested =
-    offered !== undefined && offered.key !== droppedSuggestion ? offered : undefined;
-
-  const [suggestionOut, setSuggestionOut] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
   const [deleting, setDeleting] = useState<string | undefined>(undefined);
   const editingNow = useRef<EditStash | undefined>(undefined);
@@ -383,9 +347,9 @@ export function useAgentComposer(
   const manager = agent?.kind === AGENT_KIND.MANAGER;
   const reachesQueue = agent?.runtime !== undefined && !manager;
 
-  const sendQueues = suggested === undefined && writing && enterQueues && reachesQueue;
+  const sendQueues = writing && enterQueues && reachesQueue;
 
-  const chat = suggested === undefined && (thread !== undefined || manager);
+  const chat = thread !== undefined || manager;
 
   const chatSelect = useMemo(() => selectManagerChat(agentId), [agentId]);
   const { data: chatHeld } = useQuery({ ...appStateQuery, select: chatSelect });
@@ -397,12 +361,7 @@ export function useAgentComposer(
   const teammate = teammateStarter(agent?.startedBy, readerId) !== undefined;
 
   const session =
-    thread === undefined &&
-    !chat &&
-    suggested === undefined &&
-    agent?.runtime !== undefined &&
-    !teammate &&
-    !editingLine;
+    thread === undefined && !chat && agent?.runtime !== undefined && !teammate && !editingLine;
 
   const reachesModel = openModels !== undefined && !editingLine;
   const reachesGoal = runsGoal(agent?.runtime) && session;
@@ -542,8 +501,6 @@ export function useAgentComposer(
 
     const text = typed.trim();
 
-    if (suggested !== undefined && suggestionOut) return false;
-
     if (pictures.refusal !== undefined) {
       setNote(pictures.refusal);
       buzz(BUZZ.ERROR);
@@ -571,25 +528,6 @@ export function useAgentComposer(
       inPlace: (words: string) => handBack(sent, words),
       went: BUZZ.LIGHT,
     } as const;
-
-    if (suggested !== undefined) {
-      setSuggestionOut(true);
-      write(() => suggested.send(text, attachments?.attachments ?? []), {
-        ...saying,
-        refused: (result) => {
-          if (!("failure" in result)) return undefined;
-
-          if (suggestionGone(result)) dropSuggestion(suggested.key);
-
-          return result.failure.text;
-        },
-        unanswered: NOT_HEARD_BACK,
-      }).then(() => {
-        setSuggestionOut(false);
-      });
-
-      return true;
-    }
 
     if (chat) {
       sendChat(sent, attachments?.attachments);

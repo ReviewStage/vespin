@@ -383,26 +383,26 @@ it.layer(getTestDB())(
             const [ada, bob] = [yield* openAccount, yield* openAccount];
             const acme = yield* openWorkspace(ada);
             yield* openWorkspace(bob);
-            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS);
+            const before = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
             yield* setWorkspaceExperiment({
               organizationId: acme,
-              experiment: EXPERIMENT.REPLY_BUTTONS,
+              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
               on: true,
               by: ada,
             });
 
             const read = {
-              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS),
-              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.REPLY_BUTTONS),
+              ada: yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES),
+              bob: yield* experimentOnInAnyWorkspaceOf(bob, EXPERIMENT.QUIET_TASK_NUDGES),
             };
 
             yield* setWorkspaceExperiment({
               organizationId: acme,
-              experiment: EXPERIMENT.REPLY_BUTTONS,
+              experiment: EXPERIMENT.QUIET_TASK_NUDGES,
               on: false,
               by: ada,
             });
-            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.REPLY_BUTTONS);
+            const after = yield* experimentOnInAnyWorkspaceOf(ada, EXPERIMENT.QUIET_TASK_NUDGES);
 
             assert.equal(before, false);
             assert.deepEqual(read, { ada: true, bob: false });

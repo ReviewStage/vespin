@@ -172,7 +172,6 @@ import {
   runSharePort,
   SHARE_PORT_TOOL,
 } from "../port-tools.js";
-import { ADD_SUGGESTION_TOOL, runAddSuggestion } from "../reply-buttons/add-suggestion.js";
 import {
   EDIT_RUN_ACTION_TOOL,
   EDIT_SANDBOX_SETUP_TOOL,
@@ -572,10 +571,6 @@ const CATALOG = [
   agentTool(READ_AGENT_CHANGES_TOOL, runReadAgentChanges),
   agentTool(MESSAGE_AGENT_TOOL, runMessageAgent, LOADED),
   agentTool(REACT_TO_AGENT_TOOL, runReactToAgent, LOADED),
-  agentTool(ADD_SUGGESTION_TOOL, runAddSuggestion, {
-    gates: [TOOL_GATE.TASK, TOOL_GATE.REPLY_BUTTONS],
-    alwaysLoad: true,
-  }),
   agentTool(UPDATE_AGENT_TOOL, runUpdateAgent),
   agentTool(ARCHIVE_AGENT_TOOL, runArchiveAgent),
   agentTool(UNARCHIVE_AGENT_TOOL, runUnarchiveAgent),

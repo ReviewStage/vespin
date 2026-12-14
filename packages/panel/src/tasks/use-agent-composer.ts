@@ -23,7 +23,6 @@ import { ATTACHMENT_REFUSAL } from "@repo/features/attachment-bounds";
 import { FAILURE_REASON, type Failure, remedyLabel } from "@repo/features/failure-remedy";
 import { letRefusedLineGo } from "@repo/features/refused-line-unsend";
 import { FAILURE_SURFACE } from "@repo/features/shown-failure";
-import type { DraftSuggestion, SuggestionSendResult } from "@repo/features/suggestion-model";
 import { STATUS_TONE } from "@repo/ui";
 import { PICTURE_STATE } from "@repo/ui/picture-read";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
@@ -243,8 +242,6 @@ export interface HeldComposer extends AgentComposerControl {
   readonly revert: (messageId: string, restoreFiles?: boolean) => void;
   readonly cut: ReadonlySet<string> | undefined;
   readonly going: ReadonlySet<string>;
-  readonly suggestion: DraftSuggestion | undefined;
-  readonly dropSuggestion: () => void;
 }
 
 export function useAgentComposer(input: {
@@ -262,13 +259,6 @@ export function useAgentComposer(input: {
   starter?: string | undefined;
   shown?: boolean | undefined;
   onOpen?: (() => void) | undefined;
-  sendSuggestion?:
-    | ((
-        suggestion: DraftSuggestion,
-        words: string,
-        attachments: readonly MessageAttachment[],
-      ) => Promise<SuggestionSendResult>)
-    | undefined;
   linkAsk?: LinkedSendAsk | undefined;
 }): HeldComposer {
   const { agentId, messages, sending } = input;
@@ -461,15 +451,9 @@ export function useAgentComposer(input: {
     const draft = kept.now();
     const text = draft.text.trim();
 
-    const { attachments, suggestion } = draft;
+    const { attachments } = draft;
 
     if (!hasWordsOrFiles(text, attachments) || closed !== undefined) return;
-
-    if (suggestion !== undefined) {
-      sendThroughSuggestion(suggestion, text, draft);
-
-      return;
-    }
 
     const linkAsk = latest.current.linkAsk;
     const steers = input.running === true;
@@ -492,43 +476,6 @@ export function useAgentComposer(input: {
         ...(shown ? { showLinked: true } : undefined),
       });
     });
-  };
-
-  const [suggesting, setSuggesting] = useState(false);
-
-  const sendThroughSuggestion = (suggestion: DraftSuggestion, text: string, sent: Draft) => {
-    const sendSuggestion = latest.current.sendSuggestion;
-
-    if (sendSuggestion === undefined || suggesting) return;
-    setSuggesting(true);
-    void sendSuggestion(suggestion, text, sent.attachments)
-      .then((result) => {
-        if ("reached" in result) {
-          update((was) =>
-            was.text === sent.text && was.attachments.length === sent.attachments.length
-              ? EMPTY_DRAFT
-              : was.suggestion?.buttonId === suggestion.buttonId
-                ? { ...was, suggestion: undefined }
-                : was,
-          );
-
-          return;
-        }
-
-        toast({
-          replayUnmasked: true,
-          words: result.failure.text,
-          tone: STATUS_TONE.DANGER,
-          failure: {
-            surface: FAILURE_SURFACE.AGENT_SEND,
-            cause: result.failure.cause,
-            about: { agentId },
-          },
-        });
-      })
-      .finally(() => {
-        if (mounted.current) setSuggesting(false);
-      });
   };
 
   const sendEdit = (
@@ -686,7 +633,7 @@ export function useAgentComposer(input: {
       held: heldDrawn,
       heldNow: () => (closed === undefined ? kept.now() : EMPTY_DRAFT),
       updateHeld,
-      sending: suggesting,
+      sending: false,
       note: closed === undefined ? (held.revertFailed?.note ?? remediedNote) : undefined,
       closed,
       send: () => sendDraft(),
@@ -716,8 +663,6 @@ export function useAgentComposer(input: {
       },
       sent,
       unsent,
-      suggestion: closed === undefined ? kept.draft.suggestion : undefined,
-      dropSuggestion: () => kept.update((was) => ({ ...was, suggestion: undefined })),
       editing: held.editing,
       edit: (messageId) => setHeld((was) => ({ ...was, editing: messageId })),
       dropEdit: () => setHeld((was) => ({ ...was, editing: undefined })),

@@ -75,7 +75,6 @@
     "packages/panel/src/actor-ref.tsx",
     "packages/panel/src/member-rows.tsx"
   ],
-  "packages/panel/src/tasks/fork-action.tsx": ["packages/panel/src/actor-ref.tsx"],
   "packages/panel/src/tasks/inbox-item-chip.tsx": ["packages/panel/src/tasks/inbox-item-parts.tsx"],
   "packages/panel/src/tasks/inbox-item-parts.tsx": [
     "packages/panel/src/actor-ref.tsx",
@@ -119,11 +118,6 @@
     "packages/panel/src/tasks/pull-request-people.tsx"
   ],
   "packages/panel/src/tasks/pull-request-people.tsx": ["packages/panel/src/actor-ref.tsx"],
-  "packages/panel/src/tasks/reply-button-link.tsx": [
-    "packages/panel/src/tasks/fork-action.tsx",
-    "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/task-mentions.tsx"
-  ],
   "packages/panel/src/tasks/strip-tab-kinds.ts": [
     "packages/panel/src/tasks/tab-look.tsx",
     "packages/panel/src/tasks/use-main-tabs.ts",
@@ -143,7 +137,6 @@
     "packages/panel/src/tasks/lone-link-card.tsx",
     "packages/panel/src/tasks/machine-not-run.tsx",
     "packages/panel/src/tasks/mention-chip.tsx",
-    "packages/panel/src/tasks/reply-button-link.tsx",
     "packages/panel/src/tasks/task-mentions.tsx"
   ],
   "packages/panel/src/tasks/use-main-tabs.ts": ["packages/panel/src/tasks/strip-tab-kinds.ts"],

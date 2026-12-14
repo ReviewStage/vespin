@@ -123,7 +123,6 @@ import { startedFromBefore } from "./coder-host/takeover.js";
 import { CODER_TOOL_SET } from "./coder-host/tool-set.js";
 import { turnChangesOf } from "./coder-host/turn-changes.js";
 import { pullRequestChangesRead } from "./pull-request-changes.js";
-import { pressReplyButton, readReplyButtonView } from "./reply-buttons/press.js";
 import { ranRunAction, runActionOutput, stoppedRunAction } from "./run-actions.js";
 import {
   keptSandboxTerminals,
@@ -532,18 +531,11 @@ export function agentsProcedures(
 
       return startAnswer(started);
     }),
-    readButton: signedIn.readButton.effect(function* ({ input, context }) {
-      return yield* readReplyButtonView(context.userId, input.id, input.button);
+    readButton: signedIn.readButton.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }),
-    pressButton: signedIn.pressButton.effect(function* ({ input, context }) {
-      return yield* pressReplyButton(
-        writer,
-        context.userId,
-        input.params.id,
-        input.params.button,
-        input.body,
-        yield* summaryModelOf,
-      );
+    pressButton: signedIn.pressButton.effect(function* () {
+      return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
     }),
     read: signedIn.read.effect(function* ({ input, context }) {
       const { userId, agent } = yield* reachedAgentById(context.userId, input.id);

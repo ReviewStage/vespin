@@ -23,7 +23,6 @@ const LAUNCH_ARGUMENT = {
   HOLD_TASKS_READ: "holdTasksRead",
   RESET_CREDITS: "resetCredits",
   DESCRIPTION_DIAGRAM: "descriptionDiagram",
-  SUGGESTION: "suggestion",
   PULL_REQUEST_CHIPS: "pullRequestChips",
   EMPTY_TASKS: "emptyTasks",
   NO_CHIEF_OF_STAFF: "noChiefOfStaff",
@@ -189,10 +188,6 @@ export function launchInboxPriority(): boolean {
     launchFixtureProfile() !== undefined &&
     LAUNCH[LAUNCH_ARGUMENT.INBOX_VIEW] === PRIORITY_INBOX_VIEW
   );
-}
-
-export function launchSuggestion(): boolean {
-  return launchSaysTrue(LAUNCH_ARGUMENT.SUGGESTION);
 }
 
 export function launchEmptyTasks(): boolean {

@@ -98,7 +98,7 @@ import { useChatThreadReasons } from "../agents/use-chat-thread-reasons.js";
 import { useChatFaces, useManagerThreadLooks, useThreadNewLine } from "../agents/use-managers.js";
 import { useMessageActs } from "../agents/use-message-acts.js";
 import { useMessagesMade, useWorkspaceStepOf } from "../agents/use-messages-made.js";
-import { usePlaceAddress } from "../agents/use-suggestions.js";
+import { usePlaceAddress } from "../agents/use-place-address.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { drawSetupResult } from "../inbox/setup-cards.js";
 import { useItemMarks } from "../inbox/use-item-marks.js";
@@ -196,7 +196,7 @@ export function ChatThreadBox({
   const onUnarchive = useUnarchive(agentId, useShownAgent(agentId));
   const transcript = useHeldTranscript(agentId)?.rows;
   const status = agent?.status ?? transcript?.word?.status;
-  const composer = useAgentComposer(agentId, agent, transcript, status, undefined, undefined, root);
+  const composer = useAgentComposer(agentId, agent, transcript, status, undefined, root);
   useThreadBoxCarry(agentId, root, CHAT_STANDS, composer.carry);
   const sending = useCardManagerChat(agentId)?.rows?.sending;
 
@@ -258,16 +258,7 @@ function ManagerThreadComposerArea({
   readonly askInThread: boolean;
   readonly onUnarchive: (() => Promise<boolean>) | undefined;
 }) {
-  const composer = useAgentComposer(
-    id,
-    agent,
-    transcript,
-    status,
-    undefined,
-    undefined,
-    root,
-    named,
-  );
+  const composer = useAgentComposer(id, agent, transcript, status, undefined, root, named);
 
   useEffect(() => {
     editMessage.current = composer.editMessage;
