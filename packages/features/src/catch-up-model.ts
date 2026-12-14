@@ -427,6 +427,7 @@ export function catchUpPressGate(): CatchUpPressGate {
   let pressing: string | undefined;
   let flying: string | undefined;
   let returningId: string | undefined;
+  let leftDuringPress = false;
   let goneDuringPress = false;
 
   const busy = () => pressing !== undefined || flying !== undefined || returningId !== undefined;
@@ -436,6 +437,7 @@ export function catchUpPressGate(): CatchUpPressGate {
     press: async (front, commit, onRefused) => {
       if (front === undefined || busy()) return false;
       pressing = front;
+      leftDuringPress = false;
       goneDuringPress = false;
 
       let went: boolean | undefined;
@@ -452,12 +454,14 @@ export function catchUpPressGate(): CatchUpPressGate {
         return true;
       }
 
-      onRefused();
+      if (!leftDuringPress && !goneDuringPress) onRefused();
 
       return false;
     },
     left: (id) => {
       flying = id;
+
+      if (pressing === id) leftDuringPress = true;
     },
     gone: (id) => {
       if (flying === id) flying = undefined;

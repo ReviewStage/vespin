@@ -643,4 +643,28 @@ describe("catchUpPressGate", () => {
     expect(await pending).toBe(true);
     expect(gate.busy()).toBe(false);
   });
+
+  it("does not report a refusal when a manual swipe wins the race during a pending press", async () => {
+    const gate = catchUpPressGate();
+    const commit = deferred<boolean>();
+    let refused = 0;
+
+    const pending = gate.press(
+      "first",
+      () => commit.promise,
+      () => {
+        refused += 1;
+      },
+    );
+
+    gate.left("first");
+    commit.resolve(false);
+
+    expect(await pending).toBe(false);
+    expect(refused).toBe(0);
+    expect(gate.busy()).toBe(true);
+
+    gate.gone("first");
+    expect(gate.busy()).toBe(false);
+  });
 });
