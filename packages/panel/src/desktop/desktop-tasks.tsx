@@ -1170,6 +1170,13 @@ function DescriptionDocument({
   const overviewShown = isOverviewTab(tab);
   const detailsWide = overviewShown && !phone;
 
+  const nameOnlyBar =
+    detailsWide &&
+    runAgent === undefined &&
+    !barRename.editing &&
+    !rename.refused &&
+    !barRename.refused;
+
   const documentBody = (
     <Fill
       ref={setDocumentBox}
@@ -1331,7 +1338,7 @@ function DescriptionDocument({
                   />
                   {head}
                   <TaskTopbarRow
-                    hidden={phone}
+                    hidden={phone || nameOnlyBar}
                     tabbed={!phone && !detailsWide}
                     besidePanel={
                       sidePanel.open && !sidePanel.fullScreen && !detailsWide
