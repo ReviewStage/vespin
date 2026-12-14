@@ -140,7 +140,7 @@ async function stopLocalAction(
   queries: QueryClient,
   agentId: string,
   action: HeldAction,
-): Promise<void> {
+): Promise<boolean> {
   const failure = await askAct(ACT_KIND.MAC_SHELL_STOP_ACTION, {
     agentId,
     actionId: action.id,
@@ -151,23 +151,31 @@ async function stopLocalAction(
 
   await queries.invalidateQueries({ queryKey: [QUERY_ROOT.MAC_RUN_ACTIONS, agentId] });
 
-  if (failure !== undefined) {
-    pressFailed(ACT_KIND.MAC_SHELL_STOP_ACTION, agentId, failure.cause, WORDS.NOT_STOPPED);
-  }
+  if (failure === undefined) return true;
+  pressFailed(ACT_KIND.MAC_SHELL_STOP_ACTION, agentId, failure.cause, WORDS.NOT_STOPPED);
+
+  return false;
 }
 
 async function stopAction(
   queries: QueryClient,
   agentId: string,
   action: HeldAction,
-): Promise<void> {
+): Promise<boolean> {
   const answer = await askAct(ACT_KIND.AGENTS_RUN_ACTION_STOP, {
     agentId,
     actionId: action.id,
   }).catch((cause: unknown) => ({ failure: cause }));
 
-  if ("terminals" in answer) queries.setQueryData([QUERY_ROOT.AGENT_SHELLS, agentId], answer);
-  else pressFailed(ACT_KIND.AGENTS_RUN_ACTION_STOP, agentId, answer, WORDS.NOT_STOPPED);
+  if ("terminals" in answer) {
+    queries.setQueryData([QUERY_ROOT.AGENT_SHELLS, agentId], answer);
+
+    return true;
+  }
+
+  pressFailed(ACT_KIND.AGENTS_RUN_ACTION_STOP, agentId, answer, WORDS.NOT_STOPPED);
+
+  return false;
 }
 
 type UseRunActionPressResult = {
@@ -204,7 +212,7 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
     return () => runLocalAction(queries, agentId, action, undefined);
   };
 
-  const stopOf = (held: HeldAction): Promise<void> =>
+  const stopOf = (held: HeldAction): Promise<boolean> =>
     local ? stopLocalAction(queries, agentId, held) : stopAction(queries, agentId, held);
 
   return {
@@ -215,11 +223,13 @@ export function useRunActionPress(agentId: string, local: boolean): UseRunAction
 
       if (start !== undefined) pressed(start());
     },
-    stop: (action) => pressed(stopOf(action)),
+    stop: (action) => pressed(stopOf(action).then(() => undefined)),
     restart: (action) => {
       const start = startOf(action);
 
-      if (start !== undefined) pressed(stopOf(action).then(start));
+      if (start !== undefined) {
+        pressed(stopOf(action).then((stopped) => (stopped ? start() : undefined)));
+      }
     },
   };
 }
@@ -283,12 +293,12 @@ export function useRunActions(
   const press = (action: RunAction, runs: boolean): Promise<void> => {
     if (local) {
       return runs
-        ? stopLocalAction(queries, agentId, action)
+        ? stopLocalAction(queries, agentId, action).then(() => undefined)
         : runLocalAction(queries, agentId, action, onShowShell);
     }
 
     return runs
-      ? stopAction(queries, agentId, action)
+      ? stopAction(queries, agentId, action).then(() => undefined)
       : runAction(queries, agentId, action, stopped, onShowShell);
   };
 

@@ -12,14 +12,7 @@ import { LINK_DESTINATION } from "@repo/features/link-grammar";
 import type { CatalogModel } from "@repo/features/models-wire";
 import { agentMovedAt } from "@repo/features/task-agents-model";
 import { agentTranscript } from "@repo/features/transcript-copy";
-import {
-  HoverCard,
-  HoverCardHead,
-  HoverCardSkeleton,
-  INLINE_REF_LOOK,
-  InlineRef,
-  Tooltip,
-} from "@repo/ui";
+import { HoverCard, HoverCardHead, HoverCardSkeleton, Tooltip } from "@repo/ui";
 import { ACTOR_KIND, ACTOR_STATE, type Actor } from "@repo/ui/actor-model";
 import { TAB_WORDS } from "@repo/ui/tab-strip-model";
 import { ACTOR_SIZE, ActorMark, ActorRef } from "../actor-ref.js";
@@ -210,32 +203,6 @@ export function AgentCard({
   }
 
   return <AgentTabCard name={subject.name} models={models ?? []} read={subject.read} foot={foot} />;
-}
-
-export function AgentRef({
-  subject,
-  models,
-  onOpen,
-  glyph,
-  label,
-}: {
-  subject: AgentSubject;
-  models: readonly CatalogModel[] | undefined;
-  onOpen: (() => void) | undefined;
-  glyph: React.ReactNode;
-  label: string;
-}): React.JSX.Element {
-  return (
-    <InlineRef
-      look={INLINE_REF_LOOK.LINK}
-      glyph={glyph}
-      label={label}
-      onPress={onOpen === undefined ? undefined : () => onOpen()}
-      hintLabel={subject.name}
-      card={<AgentCard subject={subject} models={models} />}
-      data-agent-ref=""
-    />
-  );
 }
 
 export function AgentMarkRef({

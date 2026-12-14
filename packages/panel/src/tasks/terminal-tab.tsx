@@ -92,12 +92,14 @@ function runActionsOf(
           label: RUN_WORDS.STOP(label),
           icon: <GLYPH.STOP />,
           disabled: press.busy,
+          replayMasked: true,
           onSelect: () => press.stop(run.action),
         },
         {
           label: RUN_WORDS.RESTART(label),
           icon: <RetryIcon />,
           disabled: press.busy || !press.runnable,
+          replayMasked: true,
           onSelect: () => press.restart(run.action),
         },
       ]
@@ -106,6 +108,7 @@ function runActionsOf(
           label: RUN_WORDS.RUN(label),
           icon: <PlayIcon />,
           disabled: press.busy || !press.runnable,
+          replayMasked: true,
           onSelect: () => press.run(run.action),
         },
       ];
@@ -201,6 +204,7 @@ export function TerminalTab({
     label: OPEN_AGENT,
     icon: <AgentGlyph agent={subject.agent} />,
     detail: subject.name,
+    detailMasked: true,
     onSelect: onOpenAgent,
   };
 
