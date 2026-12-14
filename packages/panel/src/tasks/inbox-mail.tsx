@@ -50,11 +50,18 @@ import {
 } from "@repo/ui";
 import { GLYPH } from "@repo/ui/icons";
 import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
-import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useAppCommand } from "../app-commands.js";
 import { revealWithin } from "../scroll-within.js";
 import { AgentFace } from "./feed-message.js";
-import { FeedViewReadsProvider, useFeedViewReads, useViewedCard } from "./feed-view-reads.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
 import {
@@ -234,24 +241,6 @@ function ThreadRow({
   );
 }
 
-function ReadCard({
-  card,
-  whole,
-  doors,
-}: {
-  card: MailCard;
-  whole: ReadonlyMap<string, InboxItem>;
-  doors: CardDoors;
-}): React.JSX.Element {
-  const viewed = useViewedCard(card.key);
-
-  return (
-    <div ref={viewed}>
-      <InboxFocusCard card={card} whole={whole} doors={doors} />
-    </div>
-  );
-}
-
 interface MailProps {
   readonly groups: readonly InboxGroup<InboxAnyHolder>[];
   readonly whole: ReadonlyMap<string, InboxItem>;
@@ -331,21 +320,20 @@ function MailPanes({
   if (picked.pick !== pick) setPick(picked.pick);
 
   const { current, at } = picked;
-  const byKey = new Map(remaining.map((card) => [card.key, card] as const));
-
-  const viewReads = useFeedViewReads({
-    root: frame,
-    shown,
-    activityOf: (key) => byKey.get(key)?.activityAt,
-    onView: (key) => {
-      const card = byKey.get(key);
-
-      if (card?.unread === true) readViewed(card, acts);
-    },
-  });
-
   const currentKey = current?.key;
   const listShown = !(split.alone && opened);
+  const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
+  const opening = shown && (!split.alone || opened) ? current : undefined;
+
+  useEffect(() => {
+    if (opening === undefined) return;
+    const held = readOn.current;
+
+    if (held?.key === opening.key && held.activityAt === opening.activityAt) return;
+    readOn.current = { key: opening.key, activityAt: opening.activityAt };
+
+    if (opening.unread) readViewed(opening, acts);
+  }, [opening, acts]);
 
   useLayoutEffect(() => {
     if (currentKey === undefined || !listShown) return;
@@ -493,9 +481,7 @@ function MailPanes({
       <ScrollArea key={current.key}>
         <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
           <ReplayMask>
-            <FeedViewReadsProvider value={viewReads}>
-              <ReadCard card={current} whole={whole} doors={doors} />
-            </FeedViewReadsProvider>
+            <InboxFocusCard card={current} whole={whole} doors={doors} />
           </ReplayMask>
         </div>
       </ScrollArea>

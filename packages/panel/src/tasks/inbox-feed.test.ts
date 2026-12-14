@@ -231,51 +231,8 @@ function pressNamed(role: string, name: string): void {
       each.textContent?.trim() === name,
   );
 
-  assert.ok(press, `the window offers ${name}`);
-  act(() => press.click());
-}
-
-class DrawnInViewObserver implements IntersectionObserver {
-  readonly root: Element | Document | null;
-  readonly rootMargin = "";
-  readonly scrollMargin = "";
-  readonly thresholds: readonly number[] = [];
-  readonly #heard: IntersectionObserverCallback;
-
-  constructor(heard: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-    this.#heard = heard;
-    this.root = options?.root ?? null;
-  }
-
-  observe(target: Element): void {
-    const box = target.getBoundingClientRect();
-    const drawn = target.closest("[hidden]") === null;
-
-    queueMicrotask(() =>
-      this.#heard(
-        [
-          {
-            target,
-            time: 0,
-            isIntersecting: drawn,
-            intersectionRatio: drawn ? 1 : 0,
-            boundingClientRect: box,
-            intersectionRect: box,
-            rootBounds: box,
-          },
-        ],
-        this,
-      ),
-    );
-  }
-
-  unobserve(): void {}
-
-  disconnect(): void {}
-
-  takeRecords(): IntersectionObserverEntry[] {
-    return [];
-  }
+  expect(press, `the window offers ${name}`).toBeDefined();
+  act(() => press?.click());
 }
 
 function cardTitled(title: string): HTMLElement {
@@ -394,7 +351,7 @@ test("a window return leaves the feed in the order the reader left it, though ac
   assert.deepEqual(drawnTitles(), [BUTTON.title, SUBJECT.title]);
 });
 
-test("Mail reads the thread it shows once it has stood in view, taking its row's unread dot", async () => {
+test("Mail reads each thread it opens, taking its row's unread dot", async () => {
   handInbox([SUBJECT, BUTTON], [], true, TASKS, [], { [EXPERIMENT.INBOX_VIEWS]: true });
   const read: string[] = [];
 
@@ -403,7 +360,7 @@ test("Mail reads the thread it shows once it has stood in view, taking its row's
       read.push(itemId);
       await layAppState(() => ({
         [LIVE_READ.INBOX_ITEMS]: itemsRead(
-          [SUBJECT, BUTTON].map((item) => (item.id === itemId ? { ...item, unread } : item)),
+          [SUBJECT, BUTTON].map((item) => (read.includes(item.id) ? { ...item, unread } : item)),
         ),
       }));
 
@@ -411,37 +368,33 @@ test("Mail reads the thread it shows once it has stood in view, taking its row's
     },
   });
 
-  vi.stubGlobal("IntersectionObserver", DrawnInViewObserver);
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  pressNamed("button", "Focus");
+  pressNamed("menuitemcheckbox", "Mail");
+  await settleWindow();
 
-  try {
-    const visit = await drawAppWindow();
-    await visit(`/${ACME.slug}/inbox`);
-    await settleWindow();
-    pressNamed("button", "Focus");
-    pressNamed("menuitemcheckbox", "Mail");
-    await settleWindow();
+  const rows = () => [
+    ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
+  ];
 
-    const dotted = () =>
-      [
-        ...document.querySelectorAll<HTMLElement>('[aria-label="Inbox threads"] [data-place-key]'),
-      ].flatMap((row) =>
-        row.querySelector(".ui-unread-dot") === null
-          ? []
-          : [row.textContent?.includes(BUTTON.title) ? BUTTON.id : SUBJECT.id],
-      );
+  const dotted = () =>
+    rows().flatMap((row) =>
+      row.querySelector(".ui-unread-dot") === null
+        ? []
+        : [row.textContent?.includes(BUTTON.title) ? BUTTON.id : SUBJECT.id],
+    );
 
-    expect(dotted()).toEqual([BUTTON.id, SUBJECT.id]);
+  expect(read, "Mail reads the thread it picks on entry").toEqual([BUTTON.id]);
+  expect(dotted()).toEqual([SUBJECT.id]);
 
-    act(() => vi.advanceTimersByTime(1_200));
-    await settleWindow();
+  const subject = rows().find((row) => row.textContent?.includes(SUBJECT.title));
+  act(() => subject?.querySelector("button")?.click());
+  await settleWindow();
 
-    expect(read).toEqual([BUTTON.id]);
-    expect(dotted()).toEqual([SUBJECT.id]);
-  } finally {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  }
+  expect(read).toEqual([BUTTON.id, SUBJECT.id]);
+  expect(dotted()).toEqual([]);
 });
 
 test("Reply over an ask's selected words quotes them into the box that answers it", async () => {
