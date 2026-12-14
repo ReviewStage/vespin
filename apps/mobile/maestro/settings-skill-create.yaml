@@ -39,6 +39,7 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "This skill's scripts aren't included.*"
     timeout: 5000
+- assertNotVisible: "Preview"
 - takeScreenshot: settings-skill-create-source
 - tapOn: "Create"
 - waitForAnimationToEnd
