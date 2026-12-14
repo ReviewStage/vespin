@@ -244,7 +244,6 @@ import {
   answeredParts,
   askCardMedia,
   HeldAskCard,
-  NO_THREAD_ACTS,
   ThreadComposer,
   threadActs,
   threadAsking,
@@ -1088,7 +1087,7 @@ function ThreadDetail({
   };
 
   const menu = threadMenu(item, answer, doors);
-  const acts = threadActs(item, answer, doors);
+  const acts = threadActs(item, answer);
 
   const openAgent = {
     label: PATH_OPENS.AGENT,
@@ -1613,9 +1612,8 @@ function InboxFeedSplitScreen({
       <ThreadColumn key={selected} id={selected} onOpen={select} />
     );
 
-  const detailBar = selected === undefined ? { acts: NO_THREAD_ACTS } : undefined;
   const first = useListColumn({ ...list, chosen: selected !== undefined });
-  const firstDetailBar = useDetailColumnBar(detailBar);
+  const firstDetailBar = useDetailColumnBar(undefined);
   const build = useSplitBuild();
 
   return (

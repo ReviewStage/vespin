@@ -67,7 +67,6 @@ import {
   AskActs,
   archivedChip,
   type BarAction,
-  type BarFootItem,
   type BarMenu,
   Card,
   CHOICE_LIST_LOOK,
@@ -126,7 +125,6 @@ import {
 } from "../use-attached-pictures.js";
 import { useComposerPills } from "../use-composer-pills.js";
 import { useDictation } from "../use-dictation.js";
-import { LATER_MENU_HEAD } from "./inbox-remind.js";
 
 const THREAD_MORE = { label: "More", symbol: GLYPH.MORE } as const;
 
@@ -980,39 +978,11 @@ export function threadMenu(item: InboxItem, answer: ThreadAnswer, doors: ThreadM
   };
 }
 
-export function threadActs(
-  item: InboxItem,
-  answer: ThreadAnswer,
-  doors: ThreadMenuDoors,
-): readonly BarFootItem[] {
-  const unread = isUnread(item);
-
-  return [
-    {
-      label: unread ? INBOX_READ_MARK.READ : INBOX_READ_MARK.UNREAD,
-      symbol: unread ? GLYPH.MARK_READ : GLYPH.MARK_UNREAD,
-      onPress: () => doors.onMark(!unread),
-    },
-    doors.later,
-    {
-      label: RESOLVE,
-      symbol: GLYPH.RESOLVED,
-      disabled: item.status !== INBOX_STATUS.OPEN,
-      onPress: answer.resolve,
-    },
-  ];
+export function threadActs(item: InboxItem, answer: ThreadAnswer): readonly BarAction[] {
+  return item.status === INBOX_STATUS.OPEN
+    ? [{ label: RESOLVE, symbol: GLYPH.RESOLVED, onPress: answer.resolve }]
+    : [];
 }
-
-export const NO_THREAD_ACTS: readonly BarAction[] = [
-  {
-    label: INBOX_READ_MARK.UNREAD,
-    symbol: GLYPH.MARK_UNREAD,
-    disabled: true,
-    onPress: () => undefined,
-  },
-  { ...LATER_MENU_HEAD, disabled: true, onPress: () => undefined },
-  { label: RESOLVE, symbol: GLYPH.RESOLVED, disabled: true, onPress: () => undefined },
-];
 
 export function undeliveredLineOf(
   line: UndeliveredReply,

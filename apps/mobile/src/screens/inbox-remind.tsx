@@ -23,7 +23,7 @@ import { useHostActs } from "../host/host-provider.js";
 import { useInboxActs } from "../inbox/use-inbox.js";
 import { useWrite, WRITE_SUBJECT } from "../use-write.js";
 
-export const LATER_MENU_HEAD = { label: LATER_WORDS.LATER, symbol: GLYPH.TIME } as const;
+const LATER_MENU_HEAD = { label: LATER_WORDS.LATER, symbol: GLYPH.TIME } as const;
 
 const REMIND_REFUSED = "The reminder wasn't set.";
 
