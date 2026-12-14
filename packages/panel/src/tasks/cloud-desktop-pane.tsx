@@ -5,7 +5,6 @@ import {
   Button,
   FILL_ELEMENT,
   Fill,
-  PaneBar,
   RemoteControl,
   RemoteSurface,
   SPINNER_SIZE,
@@ -134,15 +133,8 @@ export function CloudDesktopPane({
     <Fill
       as={FILL_ELEMENT.SECTION}
       className="browser-view cloud-browser-view file-view"
-      aria-label={DESKTOP_WORDS.TITLE}
+      aria-label={desktopOf(agentName)}
     >
-      <PaneBar
-        middle={
-          <Text variant={TEXT_VARIANT.BODY} truncate>
-            {desktopOf(agentName)}
-          </Text>
-        }
-      />
       <Fill clip ref={body} className={CLOUD_LIVE_CLASS.BODY}>
         <div className="relative flex-none" style={{ width: size.width, height: size.height }}>
           <RemoteSurface
