@@ -14,6 +14,7 @@ export const APP_SETTING_ID = {
   ANNOUNCE_SESSIONS: "announce_sessions",
   SHOW_IN_DOCK: "show_in_dock",
   OPEN_AT_LOGIN: "open_at_login",
+  INSTALL_UPDATES: "install_updates",
   AGENT_NOTIFICATIONS: "agent_notifications",
   MACHINE_COMMANDS: "mac_commands",
   KEEP_AWAKE: "keep_awake",

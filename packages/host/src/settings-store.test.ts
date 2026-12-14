@@ -183,6 +183,7 @@ const SAMPLE_VALUE = {
   theme: THEME.DARK,
   zoom: 150,
   openAtLogin: false,
+  installUpdates: false,
   preferBuiltInMicrophone: false,
   macCommands: MACHINE_COMMAND_MODE.NEVER,
   keepAwake: KEEP_AWAKE.PLUGGED_IN,

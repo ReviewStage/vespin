@@ -236,6 +236,7 @@ export function SettingsPanel({
         <UpdatesSection
           control={updates}
           offered={capabilities.includes(HOST_CAPABILITY.UPDATES)}
+          view={panelView}
         />
       ) : null}
 
