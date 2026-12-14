@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
+import { RUNNER_HARNESS } from "@repo/agent-runner/protocol";
 import { Database } from "@repo/database/core/query";
 import { listPendingApprovals, recordApprovalAsked } from "@repo/database/models/agent-approvals";
+import { readAgent } from "@repo/database/models/agent-store";
+import { agentTable } from "@repo/database/schemas/agent";
 import { conversations } from "@repo/database/schemas/storage";
 import { CONVERSATION_RUNTIME } from "@repo/database/storage-vocabulary";
 import { getTestDB } from "@repo/database/testing";
@@ -14,11 +17,11 @@ import {
   approvalAnswerAnswerSchema,
   PERMISSION_MODE_APPLIES,
 } from "@repo/features/agent-approval-wire";
-import { agentAnswerSchema } from "@repo/features/agent-wire";
+import { AGENT_KIND, agentAnswerSchema } from "@repo/features/agent-wire";
 import { NO_EFFORT } from "@repo/features/models-wire";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
-import { Clock, Effect, Layer } from "effect";
+import { Clock, Effect, Layer, Option } from "effect";
 import { HOSTED_HTTP_STATUS } from "../http/http.js";
 import {
   AGENT,
@@ -30,6 +33,7 @@ import {
   request,
   startAs,
 } from "../testing/agents-app-support.js";
+import { launchModeOn } from "./coder-host/permission-mode.js";
 
 const SUITE = Layer.merge(getTestDB(), memorySandbox().layer);
 
@@ -102,6 +106,52 @@ it.layer(SUITE)("an agent's permission mode and its asks", (it) => {
         assert.equal(taken.permissionModeApplies, PERMISSION_MODE_APPLIES.NEXT_TURN);
         assert.equal(onCodex.agent.permissionMode, AGENT_PERMISSION_MODE.AUTO);
         assert.equal(backToFull.agent.permissionMode, undefined);
+      }),
+  );
+
+  it.effect(
+    "a Manager stored on a mode that asks still launches in Full access, and a mode an older client sends it is taken as Full access",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* messagedAgent(fakeAgentSessions(), undefined);
+        const { agent, ask, owner } = started;
+
+        yield* Database.use((db) =>
+          db
+            .update(agentTable)
+            .set({
+              kind: AGENT_KIND.MANAGER,
+              taskId: null,
+              permissionMode: AGENT_PERMISSION_MODE.ASK,
+            })
+            .where(eq(agentTable.id, agent.id)),
+        );
+
+        const storedAsking = yield* launchModeOn(
+          Option.getOrThrow(yield* readAgent(owner, agent.id)),
+          { permissionModes: true },
+          RUNNER_HARNESS.CLAUDE_CODE,
+        );
+
+        const changed = readAnswer(
+          agentAnswerSchema,
+          HOSTED_HTTP_STATUS.OK,
+          yield* ask(
+            request(AGENT, owner, {
+              method: "PATCH",
+              id: agent.id,
+              body: { permissionMode: AGENT_PERMISSION_MODE.AUTO },
+            }),
+          ),
+        );
+
+        const kept = Option.getOrThrow(yield* readAgent(owner, agent.id)).permissionMode;
+
+        expect([storedAsking, changed.agent.permissionMode, kept]).toEqual([
+          undefined,
+          undefined,
+          AGENT_PERMISSION_MODE.FULL_ACCESS,
+        ]);
       }),
   );
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { writeAccountPreferences } from "@repo/database/models/account-store";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
@@ -19,6 +19,7 @@ import { device } from "@repo/database/schemas/device";
 import { chatColumns, inboxMessage } from "@repo/database/schemas/inbox-message";
 import { messages } from "@repo/database/schemas/storage";
 import { DEVICE_LAYOUT, getTestDB, joinWorkspace, openWorkspace } from "@repo/database/testing";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import {
   AGENT_KIND,
   AGENT_MACHINE,
@@ -412,6 +413,41 @@ it.layer(SUITE)("an agent started on a prompt", (it) => {
           ).includes("I'll be in charge of {one line on what your instructions have you own}."),
           "an untouched template Manager stores its template key and still introduces its charge",
         );
+      }),
+  );
+
+  it.effect(
+    "a Manager runs in Full access whatever its creator's Default permissions, while a coding agent they start takes them",
+    () =>
+      Effect.gen(function* () {
+        const { owner, workspaceId } = yield* openConnectedWorkspace;
+        const { agentSessions } = fakeAgentSessions();
+        yield* writeAccountPreferences(owner, { agentPermissionMode: AGENT_PERMISSION_MODE.ASK });
+
+        const manager = yield* startManager(agentSessions, owner, {
+          idempotencyKey: randomUUID(),
+          workspaceId,
+          name: "Billing",
+          runsOn: { machine: AGENT_MACHINE.VERCEL },
+          model: AGENT_DEFAULT_CHOICE.model,
+          effort: "high",
+        }).pipe(Effect.provide(services));
+
+        const coder = yield* startAgent(
+          agentSessions,
+          owner,
+          yield* promptAsk(owner, workspaceId),
+        ).pipe(Effect.provide(services));
+
+        const modes = yield* Effect.forEach([manager.agent.id, coder.agent.id], (id) =>
+          Effect.map(
+            readAgent(owner, id),
+            (stored) =>
+              Option.getOrThrow(stored).permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+          ),
+        );
+
+        expect(modes).toEqual([AGENT_PERMISSION_MODE.FULL_ACCESS, AGENT_PERMISSION_MODE.ASK]);
       }),
   );
 

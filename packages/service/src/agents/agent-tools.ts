@@ -172,6 +172,7 @@ import {
   type ImageForwarder,
 } from "./coder-host/forwarded-images.js";
 import { causeOfCall } from "./coder-host/from-message.js";
+import { permissionModeOf } from "./coder-host/permission-mode.js";
 import { agentPublishedUnwritten } from "./coder-host/published.js";
 import { callEntry, lineWords, senderName } from "./coder-host/replay.js";
 import type { SummaryModelOf } from "./coder-host/replay-summary.js";
@@ -1758,7 +1759,7 @@ const startedReading = (agent: Agent, offered: readonly OfferedModel[], ownTask:
       model: agent.model,
       modelName: modelLabel(agent.model, offered),
       effort: agent.effort,
-      permissionMode: agent.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+      permissionMode: permissionModeOf(agent),
       runsOn: agentRunsOnOf(agent),
       status: standing(agent).status,
       onYourTask: agent.taskId === ownTask,
@@ -2381,8 +2382,7 @@ function startValuesOf(
 
   return Result.succeed({
     choice: named ?? (fromAgent ? undefined : { model: calling.model, effort: calling.effort }),
-    permissionMode:
-      asked.permissionMode ?? calling.permissionMode ?? AGENT_PERMISSION_MODE.FULL_ACCESS,
+    permissionMode: asked.permissionMode ?? permissionModeOf(calling),
     runsOn: asked.runsOn ?? ownPlace,
   });
 }

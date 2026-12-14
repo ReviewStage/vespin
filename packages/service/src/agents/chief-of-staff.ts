@@ -15,7 +15,7 @@ import {
   workspacesWithoutChiefOfStaff,
 } from "@repo/database/models/chief-of-staff";
 import { listAccountProviderKeyRows } from "@repo/database/models/provider-key-store";
-import type { AgentPermissionMode } from "@repo/features/agent-approval-wire";
+import { AGENT_PERMISSION_MODE } from "@repo/features/agent-approval-wire";
 import { AGENT_TOOL } from "@repo/features/agent-tools";
 import { MANAGER_ROLE } from "@repo/features/agent-wire";
 import { readSchedule, SCHEDULE_PRESET } from "@repo/features/automation-schedule";
@@ -42,7 +42,6 @@ import { AutomationCadence } from "../automations/automation-cadence.js";
 import { providerModelOf } from "../providers/model-catalog.js";
 import { unconnectedProviders } from "./coder-host/agent-runtime-choice.js";
 import { introduceMadeManager } from "./coder-host/manager-intro.js";
-import { startingPermissionMode } from "./coder-host/permission-mode.js";
 import { NativeAgentSessions, routedSessions } from "./coder-host/runtime-sessions.js";
 import type { TypedTurn } from "./sessions/agent-sessions.js";
 
@@ -97,8 +96,7 @@ export function resolvedChiefOfStaffCheckInPrompt(
 function madeOn(
   stored: ModelChoice | undefined,
   connected: ReadonlySet<string>,
-  mode: AgentPermissionMode | undefined,
-): ChiefOfStaffChoice | undefined {
+): ChiefOfStaffChoice {
   const provider = stored === undefined ? undefined : providerModelOf(stored.model)?.provider;
 
   const choice =
@@ -110,11 +108,12 @@ function madeOn(
 
   const runtime = harnessOfProvider(runtimeProvider);
 
-  const permissionMode = startingPermissionMode(runtime, mode, false);
-
-  return permissionMode === undefined
-    ? undefined
-    : { model: choice.model, effort: choice.effort, runtime, permissionMode };
+  return {
+    model: choice.model,
+    effort: choice.effort,
+    runtime,
+    permissionMode: AGENT_PERMISSION_MODE.FULL_ACCESS,
+  };
 }
 
 const madeChiefOfStaff = (membership: WorkspaceMembership) =>
@@ -135,15 +134,7 @@ const madeChiefOfStaff = (membership: WorkspaceMembership) =>
       Object.values(MODEL_PROVIDER).filter((provider) => !unconnected.has(provider)),
     );
 
-    const choice = madeOn(
-      preferences?.agent,
-      connected,
-      preferences?.preferences.agentPermissionMode,
-    );
-
-    if (choice === undefined) return Option.none<string>();
-
-    return yield* ensureChiefOfStaff(membership, choice);
+    return yield* ensureChiefOfStaff(membership, madeOn(preferences?.agent, connected));
   }).pipe(
     Effect.retry({
       schedule: Schedule.exponential(MAKE_RETRY.FIRST),
