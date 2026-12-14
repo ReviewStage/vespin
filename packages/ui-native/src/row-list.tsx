@@ -1276,12 +1276,11 @@ export function ListSection({
         spacing={0}
         modifiers={[
           edges,
-          padding({ top: parted ? LAYOUT_SIZE.SECTION_PART.UNDER_ROW : 0 }),
+          padding({ top: parted ? SPACE.S4 : 0 }),
           listRowBackground("clear"),
           listRowSeparator("hidden"),
         ]}
       >
-        {parted ? <Divider modifiers={[overlay({ color: colors.CHIP_EDGE })]} /> : null}
         <HStack modifiers={[frame({ minHeight: LAYOUT_SIZE.SECTION_PART.HEAD_HEIGHT }), ...padded]}>
           {header}
         </HStack>
