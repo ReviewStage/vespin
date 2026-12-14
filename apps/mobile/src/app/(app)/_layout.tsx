@@ -18,6 +18,7 @@ import { MachineAsks } from "../../agents/machine-asks.js";
 import { useHeldSendsSignOut } from "../../agents/use-agent-composer.js";
 import { useAppNotReadyCount } from "../../app-ready.js";
 import { useCrashReportAccount, useCrashReports } from "../../crash-reports.js";
+import { useKeptDraftFiles } from "../../device-draft-files.js";
 import { appStateQuery } from "../../host/app-state-query.js";
 import { launchPillField, launchSharePage, launchSwipeCard } from "../../host/launch-arguments.js";
 import { useHostConnectLink } from "../../host-connect-link.js";
@@ -101,6 +102,7 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
+  useKeptDraftFiles(signedIn);
   useComposerDraftsSync(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);

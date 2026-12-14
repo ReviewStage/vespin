@@ -6,6 +6,7 @@ import {
   inboxDraftClearedFromCloud,
   inboxDraftFromCloud,
   sameInboxCloudContent,
+  withLocalAttachmentMarkers,
 } from "@repo/features/composer-draft-sync";
 import {
   COMPOSER_DRAFT_PLACE,
@@ -101,6 +102,7 @@ import type { LocalDraftsSnapshot } from "../agents/composer-drafts.js";
 import { composerDraftSync } from "../composer-draft-sync.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useHostActs } from "../host/host-provider.js";
+import { keepDraftFiles } from "../kept-draft-files.js";
 import { replyLetGo, replyPressed } from "../reply-drawn.js";
 import { registerShakeUndo } from "../shake-undo/shake-undo.js";
 import { useWrite } from "../use-write.js";
@@ -233,6 +235,59 @@ const clearedInboxAt = new Map<string, number>();
 
 const localInboxDrafts = heldValue<LocalDraftsSnapshot>(EMPTY_LOCAL_INBOX_DRAFTS);
 
+const keptInboxFiles = new Map<
+  string,
+  { readonly place: InboxDraftPlace; readonly files: readonly AgentAttachment[] }
+>();
+
+function keepInboxFiles(): void {
+  const held = new Map<string, readonly AgentAttachment[]>();
+
+  for (const itemId of inboxDraftMeta.keys()) {
+    const files = threads.get(itemId)?.read().draft.attachments ?? [];
+
+    if (files.length > 0) held.set(itemId, files);
+  }
+
+  for (const [itemId, kept] of keptInboxFiles) {
+    if (held.has(itemId)) continue;
+    keptInboxFiles.delete(itemId);
+    keepDraftFiles(kept.place, [], 0);
+  }
+
+  for (const [itemId, files] of held) {
+    const meta = inboxDraftMeta.get(itemId);
+
+    if (meta === undefined || keptInboxFiles.get(itemId)?.files === files) continue;
+    keptInboxFiles.set(itemId, { place: meta.place, files });
+    keepDraftFiles(meta.place, files, meta.updatedAt);
+  }
+}
+
+export function restoreKeptInboxFiles(
+  place: InboxDraftPlace,
+  files: readonly AgentAttachment[],
+  updatedAt: number,
+): void {
+  if (files.length === 0 || heldNow(place.itemId).draft.attachments.length > 0) return;
+  keptInboxFiles.set(place.itemId, { place, files });
+
+  if (!inboxDraftMeta.has(place.itemId)) inboxDraftMeta.set(place.itemId, { place, updatedAt });
+
+  hold(place.itemId, (was) => ({
+    ...was,
+    draft: {
+      ...was.draft,
+      note: withLocalAttachmentMarkers(
+        was.draft.note,
+        files.map((file) => file.name),
+      ),
+      attachments: files,
+    },
+  }));
+  publishLocalInboxDrafts();
+}
+
 function inboxDraftIsEmpty(draft: InboxDraft): boolean {
   return !draftHasContent({
     text: draft.note,
@@ -344,6 +399,7 @@ function publishLocalInboxDrafts(): void {
     if (draftHasContent(draft)) entries.push(draft);
   }
 
+  keepInboxFiles();
   localInboxDrafts.set(
     entries.length === 0 && clearedInboxAt.size === 0
       ? EMPTY_LOCAL_INBOX_DRAFTS
@@ -561,6 +617,7 @@ export function clearInboxDraftsOnSignOut(): void {
   threads.clear();
   inboxDraftMeta.clear();
   clearedInboxAt.clear();
+  keptInboxFiles.clear();
   localInboxDrafts.set(EMPTY_LOCAL_INBOX_DRAFTS);
   sends.set(new Map());
 }
