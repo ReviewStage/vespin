@@ -1387,6 +1387,19 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
       const images = capabilities?.promptCapabilities?.image === true;
       const loads = capabilities?.loadSession === true;
 
+      const stoppedBeforeSession = Option.getOrUndefined(yield* Deferred.poll(stopped));
+
+      if (stoppedBeforeSession !== undefined) {
+        return yield* new GeminiFailed({ detail: yield* stoppedBeforeSession });
+      }
+
+      const session = yield* Effect.raceFirst(
+        openSession(agent, config, loads),
+        Deferred.await(stopped).pipe(
+          Effect.flatMap((detail) => Effect.fail(new GeminiFailed({ detail }))),
+        ),
+      );
+
       const unlisted = yield* agyServersUnlisted(
         listed,
         plan.servers.map(({ server }) => server.name),
@@ -1406,8 +1419,6 @@ const openLaunch = Effect.fn("agent-runner/gemini/openLaunch")(function* (
           `agent-runner: agy had not listed ${server}'s tools as it started`,
         );
       }
-
-      const session = yield* openSession(agent, config, loads);
 
       return { agent, images, session, executable };
     }),

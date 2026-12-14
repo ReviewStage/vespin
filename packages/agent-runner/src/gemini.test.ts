@@ -15,7 +15,7 @@ import { it } from "@effect/vitest";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
 import { type Cause, Effect, Fiber, Layer, Queue, type Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { afterEach, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { answerAgyContextHook } from "./agy-context.js";
 import { agyPath } from "./agy-install.js";
 import { AGY_MCP_RELAY_ARG, AGY_RELAY_BEARER } from "./agy-mcp.js";
@@ -656,14 +656,26 @@ it.effect.each([
 );
 
 it.effect.each([
-  { name: "loads a resumed session", session: FAKE_SESSION, method: "session/load" },
-  { name: "makes a new session", session: undefined, method: "session/new" },
-])("$name only once agy has listed our tools, so the session holds them", ({ session, method }) =>
+  { name: "a resumed session", session: FAKE_SESSION },
+  { name: "a new session", session: undefined },
+])("Gemini answers the first prompt when its tools list after opening $name", ({ session }) =>
   Effect.gen(function* () {
     const service = fakeService();
 
-    const { agy, write, run } = yield* launch(
-      [{ sessions: [FAKE_SESSION], listsAfter: "3 seconds", prompts: [{}] }],
+    const reply = {
+      sessionUpdate: GEMINI_UPDATE.AGENT_MESSAGE_CHUNK,
+      content: { type: "text", text: "I have the workspace tools." },
+    };
+
+    const { write, run } = yield* launch(
+      [
+        {
+          sessions: [FAKE_SESSION],
+          listsOnSession: true,
+          listsAfter: "3 seconds",
+          prompts: [{ updates: [reply] }],
+        },
+      ],
       service,
     );
 
@@ -675,36 +687,35 @@ it.effect.each([
       yield* TestClock.adjust("1 second");
     }
 
-    assert.deepEqual(
-      [yield* Fiber.join(run), agy.spawned[0]?.opened],
-      [RUNNER_END.TURN_ENDED, [{ method, listed: ["team"] }]],
-    );
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.TURN_ENDED);
+    expect(messagesOf(service.applied)).toContainEqual({
+      jsonrpc: "2.0",
+      method: GEMINI_SESSION_UPDATE,
+      params: { sessionId: FAKE_SESSION, update: reply },
+    });
   }),
 );
 
-it.effect(
-  "fails a launch whose agy exits before listing our tools on agy's exit, opening no session",
-  () =>
-    Effect.gen(function* () {
-      const service = fakeService();
+it.effect("reports agy's exit without prompting if it exits while listing tools", () =>
+  Effect.gen(function* () {
+    const service = fakeService();
 
-      const { agy, write, run } = yield* launch(
-        [{ listsAfter: "3 seconds", exitsOnInitialize: true, prompts: [] }],
-        service,
-      );
+    const { agy, write, run } = yield* launch(
+      [{ lists: false, exitsOnSession: true, prompts: [] }],
+      service,
+    );
 
-      yield* write(CONFIG);
-      yield* write(message("Still there?", LINE.FIRST));
+    yield* write(CONFIG);
+    yield* write(message("Still there?", LINE.FIRST));
 
-      assert.deepEqual(
-        [yield* Fiber.join(run), messagesOf(service.applied).at(-1), agy.spawned[0]?.opened],
-        [
-          RUNNER_END.FAILED,
-          { type: RUNNER_EVENT.END, reason: RUNNER_END.FAILED, detail: "agy exited" },
-          [],
-        ],
-      );
-    }),
+    expect(yield* Fiber.join(run)).toBe(RUNNER_END.FAILED);
+    expect(messagesOf(service.applied).at(-1)).toEqual({
+      type: RUNNER_EVENT.END,
+      reason: RUNNER_END.FAILED,
+      detail: "agy exited",
+    });
+    expect(receivedParams(agy.spawned[0], "session/prompt")).toEqual([]);
+  }),
 );
 
 const BACKGROUNDED = { ...RUN_COMMAND, title: "sleep 1500", status: "in_progress" };
