@@ -600,7 +600,7 @@ function AnswerStamp({ stamp }: { readonly stamp: NonNullable<ThreadMessage["sta
   );
 }
 
-export function WriterFace({
+function WriterFace({
   writer,
   size = MARK_SIZE.MESSAGE_FACE,
 }: {
