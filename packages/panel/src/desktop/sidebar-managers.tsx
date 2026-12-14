@@ -224,7 +224,11 @@ export function SidebarManagers({
 
   if (tops.none && !foldered) {
     return (
-      <nav className="sidebar-group" aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}>
+      <nav
+        className="sidebar-group"
+        aria-label={SIDEBAR_AGENT_HEAD.MANAGERS}
+        data-row-drop={drops === undefined ? undefined : MANAGERS_DROP_ZONE}
+      >
         <NavItem icon={<PlusIcon />} onClick={() => askNewManager.current()}>
           {NEW_MANAGER}
         </NavItem>
