@@ -14,7 +14,12 @@ let host: HTMLDivElement | undefined;
 
 type HeardCommand = (command: AppCommand) => void;
 
-const heard: { menu: HeardCommand[]; swipe: HeardCommand[] } = { menu: [], swipe: [] };
+interface HeardCommands {
+  readonly menu: HeardCommand[];
+  readonly swipe: HeardCommand[];
+}
+
+const heard: HeardCommands = { menu: [], swipe: [] };
 
 let platformInstalled: (() => void) | undefined;
 
@@ -162,6 +167,15 @@ test("a trackpad swipe never steps Focus cards, while the menu's Back and Forwar
   deliver(heard.menu, APP_COMMAND.FORWARD);
 
   expect(ran).toEqual([STEPPED.BACK, STEPPED.FORWARD]);
+});
+
+test("a trackpad swipe stays on the first Focus card rather than leaving it for window history", () => {
+  const ran = mounted({ back: false, forward: true });
+
+  deliver(heard.swipe, APP_COMMAND.BACK);
+  deliver(heard.menu, APP_COMMAND.BACK);
+
+  expect(ran).toEqual([STEPPED.WINDOW_BACK]);
 });
 
 test("a trackpad swipe still goes back through window history away from the Focus cards", () => {

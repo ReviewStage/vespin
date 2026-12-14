@@ -16,24 +16,9 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { appPlatform } from "./app-platform.js";
 import { appStateIn, selectCapability } from "./use-app-state.js";
 
-export const COMMAND_REACH = {
-  EVERY_WAY: "every-way",
-  NOT_SWIPED: "not-swiped",
-} as const;
-
-export type CommandReach = (typeof COMMAND_REACH)[keyof typeof COMMAND_REACH];
-
-const COMMAND_WAY = {
-  PRESSED: "pressed",
-  SWIPED: "swiped",
-} as const;
-
-export type CommandWay = (typeof COMMAND_WAY)[keyof typeof COMMAND_WAY];
-
 type CommandRun = {
   current: () => void;
   over: { current: (() => boolean) | undefined };
-  reach: CommandReach;
 };
 
 function standingOffers(command: AppCommand): readonly CommandRun[] {
@@ -105,12 +90,10 @@ function answeringOffer(command: AppCommand): CommandRun | undefined {
   );
 }
 
-export function runAppCommand(command: AppCommand, way: CommandWay = COMMAND_WAY.PRESSED): boolean {
+export function runAppCommand(command: AppCommand): boolean {
   const offer = answeringOffer(command);
 
   if (offer === undefined) return false;
-
-  if (way === COMMAND_WAY.SWIPED && offer.reach === COMMAND_REACH.NOT_SWIPED) return true;
   offer.current();
 
   return true;
@@ -126,7 +109,6 @@ export function useAppCommand(
   command: AppCommand,
   run: (() => void) | undefined,
   over?: () => boolean,
-  reach: CommandReach = COMMAND_REACH.EVERY_WAY,
 ): void {
   const latest = useRef(run);
   const latestOver = useRef(over);
@@ -140,7 +122,7 @@ export function useAppCommand(
     if (!offered) return undefined;
 
     return whileKeptShown(shown, () => {
-      const offer: CommandRun = { current: () => latest.current?.(), over: latestOver, reach };
+      const offer: CommandRun = { current: () => latest.current?.(), over: latestOver };
       offers.set(command, [...(offers.get(command) ?? []), offer]);
       offersChanged();
 
@@ -152,7 +134,27 @@ export function useAppCommand(
         offersChanged();
       };
     });
-  }, [command, offered, shown, reach]);
+  }, [command, offered, shown]);
+}
+
+const swipeHolds = new Set<{ current: () => boolean }>();
+
+function swipeHeld(): boolean {
+  return [...swipeHolds].some((hold) => hold.current());
+}
+
+export function useSwipeHold(holds: () => boolean): void {
+  const latest = useRef(holds);
+  useLayoutEffect(() => {
+    latest.current = holds;
+  });
+  useEffect(() => {
+    swipeHolds.add(latest);
+
+    return () => {
+      swipeHolds.delete(latest);
+    };
+  }, []);
 }
 
 export function useOverlayHold(standing: boolean): void {
@@ -229,14 +231,17 @@ export function useMenuCommands(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
 
-    const hear = (way: CommandWay) => (command: AppCommand) => {
-      if (HELD_UNDER_OVERLAY.has(command) && overlayHoldsKeyboard()) return;
-      runAppCommand(command, way);
-    };
-
     const platform = appPlatform();
-    const menu = platform.onMenuCommand(hear(COMMAND_WAY.PRESSED));
-    const swipes = platform.onSwipeCommand(hear(COMMAND_WAY.SWIPED));
+
+    const menu = platform.onMenuCommand((command) => {
+      if (HELD_UNDER_OVERLAY.has(command) && overlayHoldsKeyboard()) return;
+      runAppCommand(command);
+    });
+
+    const swipes = platform.onSwipeCommand((command) => {
+      if ((HELD_UNDER_OVERLAY.has(command) && overlayHoldsKeyboard()) || swipeHeld()) return;
+      runAppCommand(command);
+    });
 
     return () => {
       menu();
