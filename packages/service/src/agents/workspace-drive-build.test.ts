@@ -45,6 +45,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import { FIXTURE_BASE_SNAPSHOT, fixtureAgentImage } from "../testing/agent-image-fake.js";
 import {
   connectWorkspaceGitHub,
@@ -527,6 +528,40 @@ it.layer(getTestDB())("a workspace seed's build", (it) => {
         { repository: MONOLITH, failure: "the copy stopped before it copied the repository" },
       ]);
     }),
+  );
+
+  it.effect(
+    "a copy that says it is done without saying how a repository went fails that repository, saying so",
+    () =>
+      Effect.gen(function* () {
+        const installation = ownInstallation();
+        const workspaceId = yield* openConnectedWorkspace(installation);
+
+        const { services } = copyingSandbox(installation, [
+          printed([`${RELAY}\nlanded\n`], "done"),
+        ]);
+
+        const builder = yield* builderOpened(workspaceId, services);
+        const round = yield* driveRoundStarted(builder, 1, []).pipe(Effect.provide(services));
+        assert.ok(round !== null);
+
+        const polled = yield* driveRoundPolled(builder, round).pipe(Effect.provide(services));
+
+        expect({
+          done: polled.done,
+          landed: polled.landed,
+          failures: yield* workspaceDriveFailures(workspaceId, PRODUCTION_HOME, EPOCH),
+        }).toEqual({
+          done: true,
+          landed: [RELAY],
+          failures: [
+            {
+              repository: MONOLITH,
+              failure: "the copy finished without saying how the repository went",
+            },
+          ],
+        });
+      }),
   );
 
   it.effect(

@@ -94,10 +94,6 @@ const COPY_STALL = {
 
 const COPYING_KIB = "copying-kib ";
 
-const COPY_ONE_VARIABLE = "APP_COPY_ONE";
-
-const HELD_VARIABLE = "APP_COPY_HELD";
-
 const TAB = "$(printf '\\t')";
 
 const NOT_MOVED = "the clone could not be moved into its folder";
@@ -116,7 +112,7 @@ const COPY_ONE_SCRIPT = [
   "LINE",
   'said="$run/said.$index"',
   'if [ -d "$folder/.git" ]; then',
-  `  if [ "$${HELD_VARIABLE}" != "${COPY_HELD.REFRESH}" ]; then outcome "$index" ${COPY_OUTCOME.LANDED}; exit 0; fi`,
+  `  if [ "$held" != "${COPY_HELD.REFRESH}" ]; then outcome "$index" ${COPY_OUTCOME.LANDED}; exit 0; fi`,
   `  if (cd "$folder" && git remote set-url origin "$url" && on_branch "$branch") 2> "$said"; then outcome "$index" ${COPY_OUTCOME.LANDED}; else outcome "$index" ${COPY_OUTCOME.FAILED} "$said"; fi`,
   "  exit 0",
   "fi",
@@ -136,8 +132,10 @@ const COPY_ONE_SCRIPT = [
 ].join("\n");
 
 const COPY_SCRIPT = [
-  "set -u",
+  "set -uo pipefail",
   'run="$1"',
+  'copy_one="$2"',
+  'held="$3"',
   'mkdir -p "$run"',
   `lock="$run/${COPY_FILE.LOCK}"`,
   'if ! mkdir "$lock" 2>/dev/null; then',
@@ -148,12 +146,12 @@ const COPY_SCRIPT = [
   "fi",
   'echo "$$" > "$lock/pid"',
   `mkdir -p "$run/${COPY_FILE.OUTCOMES}"`,
-  "export run",
+  "export run held",
   "index=0",
   "while IFS= read -r line; do",
   `  printf '%s${"\\t"}%s\\0' "$index" "$line"`,
   "  index=$((index + 1))",
-  `done < "$run/${COPY_FILE.MANIFEST}" | xargs -0 -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$${COPY_ONE_VARIABLE}" copy-one`,
+  `done < "$run/${COPY_FILE.MANIFEST}" | xargs -0 -r -n 1 -P ${REPOSITORY_COPY.PARALLEL} bash -c "$copy_one" copy-one || exit`,
   `: > "$run/${COPY_FILE.DONE}"`,
 ].join("\n");
 
@@ -188,6 +186,7 @@ const STAGED_CLEARED_SCRIPT = 'rm -f -- "$@" 2>/dev/null || sudo -n rm -f -- "$@
 
 const PROGRESS_SCRIPT = [
   'run="$1"',
+  `finished=""; [ -e "$run/${COPY_FILE.DONE}" ] && finished=1`,
   "kib=0",
   `while IFS="${TAB}" read -r folder rest; do`,
   `  partial="${REPOSITORY_SANDBOX_CONTRACT.PATH.WORKSPACE}/$folder.copying"`,
@@ -202,7 +201,7 @@ const PROGRESS_SCRIPT = [
   '  cat "$file"',
   "  printf '\\0'",
   "done",
-  `if [ -e "$run/${COPY_FILE.DONE}" ]; then printf '${COPY_STATE.DONE}'; exit 0; fi`,
+  `if [ -n "$finished" ]; then printf '${COPY_STATE.DONE}'; exit 0; fi`,
   `owner="$(cat "$run/${COPY_FILE.LOCK}/pid" 2>/dev/null)"`,
   `if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then printf '${COPY_STATE.DEAD}'; fi`,
 ].join("\n");
@@ -404,14 +403,9 @@ export const copiesStarted = Effect.fn("web/copiesStarted")(function* (
 
   return yield* api.start(target, {
     command: "bash",
-    args: ["-c", COPY_SCRIPT, "copy", runFolder(run)],
+    args: ["-c", COPY_SCRIPT, "copy", runFolder(run), COPY_ONE_SCRIPT, held],
     cwd: root,
-    env: {
-      ...COPY_ENVIRONMENT,
-      ...includedConfigEnv(credentialsPath(run)),
-      [COPY_ONE_VARIABLE]: COPY_ONE_SCRIPT,
-      [HELD_VARIABLE]: held,
-    },
+    env: { ...COPY_ENVIRONMENT, ...includedConfigEnv(credentialsPath(run)) },
     user: AGENT_USER,
   });
 });

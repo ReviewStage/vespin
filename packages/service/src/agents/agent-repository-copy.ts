@@ -253,6 +253,9 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
   const overran = now - copy.startedAt >= Duration.toMillis(AGENT_COPY.LIMIT);
   const stalled = progress.state === COPY_STATE.RUNNING && copyStalled(pace, now);
 
+  const ended = progress.state !== COPY_STATE.RUNNING || overran || stalled;
+  const settled = new Set([...copy.recorded, ...fresh.map((each) => each.folder)]);
+
   if (overran || stalled) {
     yield* Effect.logWarning(
       `an agent's repository copy was stopped: ${overran ? "it overran" : "it stopped making progress"}`,
@@ -260,12 +263,23 @@ export const agentCopyPolled = Effect.fn("web/agentCopyPolled")(function* (copy:
     yield* copiesCleared(api, place);
   }
 
+  if (ended) {
+    yield* Effect.forEach(
+      copy.copies.filter((each) => !settled.has(each.folder)),
+      (each) =>
+        Effect.logWarning(
+          `an agent's repository copy ended without copying ${each.folder}: the copy ${progress.state === COPY_STATE.DONE ? "finished without saying how it went" : "stopped first"}`,
+        ),
+      { discard: true },
+    );
+  }
+
   return {
     ...copy,
     credentialsAt: renewed ? now : copy.credentialsAt,
     pace,
-    recorded: [...copy.recorded, ...fresh.map((each) => each.folder)],
-    done: progress.state !== COPY_STATE.RUNNING || overran || stalled,
+    recorded: [...settled],
+    done: ended,
   } satisfies AgentCopy;
 });
 
