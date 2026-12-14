@@ -410,7 +410,8 @@ function labelOf(root: HTMLElement): HTMLElement | null {
 function labelWidth(label: HTMLElement): number {
   const words = label.ownerDocument.createRange();
 
-  if (typeof words.getBoundingClientRect !== "function") return label.getBoundingClientRect().width;
+  if (typeof words.getBoundingClientRect === "undefined")
+    return label.getBoundingClientRect().width;
   words.selectNodeContents(label);
 
   return words.getBoundingClientRect().width;
