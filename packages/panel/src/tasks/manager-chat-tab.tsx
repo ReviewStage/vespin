@@ -224,7 +224,12 @@ import { type ThreadOlder, useMessagesOpenSpan } from "./thread-rows.js";
 import { type AgentThreads, ThreadsDock } from "./threads-dock.js";
 import { CallPlaceProvider } from "./transcript-blocks.js";
 import { OlderReadFailed, TranscriptReadFailed } from "./transcript-read-failed.js";
-import { NotSentLine, UndeliveredLines, useSentLineMarks } from "./undelivered-mark.js";
+import {
+  NotSentLine,
+  UndeliveredLines,
+  useSendingLineActions,
+  useSentLineMarks,
+} from "./undelivered-mark.js";
 import {
   fileUrl,
   type MessageSender,
@@ -596,6 +601,7 @@ function SendingLine({
   const { members } = useMemberDirectory();
   const name = members?.find((member) => member.userId === readerId)?.name ?? "";
   const reader = usePerson(readerId === undefined ? undefined : { userId: readerId, name });
+  const actions = useSendingLineActions(line.id, line.text);
 
   const files = line.attachments.map(
     (file): MessageFileChip => ({ name: file.name, mediaType: file.mediaType, url: fileUrl(file) }),
@@ -611,11 +617,15 @@ function SendingLine({
             at={refused ? sentTime(line.sentAt) : undefined}
             continues={!place.opens}
             faded={refused}
+            contextMenu={actions.contextMenu}
+            held={actions.held}
+            actions={actions.bar}
             under={refused ? <NotSentLine messageId={line.id} /> : undefined}
           >
             {body.files}
             {body.words}
           </ChannelMessage>
+          {actions.menu}
         </div>
       )}
     </SentMessage>

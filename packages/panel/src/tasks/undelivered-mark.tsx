@@ -6,6 +6,7 @@ import { GLYPH } from "@repo/ui/icons";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { failureShown } from "../failure-report.js";
 import { refusedAtLimit, SENT_LINE_STATE } from "./agent-model.js";
+import { type ChatMessageActions, useMessageActions } from "./chat-message-actions.js";
 import { sameNotes, sameSet, useKept, useSteady } from "./kept-draws.js";
 import type { HeldComposer } from "./use-agent-composer.js";
 
@@ -130,6 +131,33 @@ export function useUnsentLines(): ReadonlySet<string> {
 
 export function useLineSending(messageId: string): boolean {
   return useContext(MarksContext).sending.has(messageId);
+}
+
+export function useSendingLineActions(messageId: string, words: string): ChatMessageActions {
+  const marks = useContext(MarksContext);
+  const unsent = marks.unsent.has(messageId);
+  const { retry, takeBack } = marks;
+
+  return useMessageActions({
+    words,
+    send:
+      !unsent || retry === undefined
+        ? undefined
+        : {
+            label: VERB.TRY_AGAIN,
+            icon: <GLYPH.RETRY aria-hidden="true" />,
+            onSelect: () => retry(messageId),
+          },
+    onEdit: !unsent || takeBack === undefined ? undefined : () => takeBack(messageId),
+    discard: !unsent
+      ? undefined
+      : {
+          label: ACT_WORDS.DELETE,
+          icon: <GLYPH.DELETE aria-hidden="true" />,
+          danger: true,
+          onSelect: () => marks.drop(messageId),
+        },
+  });
 }
 
 export function useLineMarked(messageId: string): boolean {
