@@ -1,3 +1,4 @@
+import type { AgentSummary } from "@repo/features/agent-wire";
 import {
   DECK_START,
   type DeckCard,
@@ -7,19 +8,19 @@ import {
   type InboxDeck,
 } from "@repo/features/inbox-deck-model";
 import type { InboxRow } from "@repo/features/inbox-digest";
+import { FEED_ENTRY, inboxFeedEntries } from "@repo/features/inbox-feed-model";
 import {
-  FEED_ENTRY,
-  FEED_NEED_WORDS,
-  feedEntryTitle,
-  inboxFeedEntries,
-} from "@repo/features/inbox-feed-model";
-import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model";
+  holderName,
+  type InboxAnyHolder,
+  type InboxGroup,
+  inboxPreview,
+} from "@repo/features/inbox-list-model";
 import type { InboxItem } from "@repo/features/inbox-wire";
+import { plainWords } from "@repo/features/plain-words";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
   BACK_BUTTON_LOOK,
   BackButton,
-  Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
   Button,
@@ -29,7 +30,6 @@ import {
   LIST_ROW_CURRENT,
   LIST_ROW_CURRENT_LOOK,
   LIST_ROW_INK,
-  LIST_ROW_LEAD,
   LIST_ROW_META,
   List,
   ListRow,
@@ -38,6 +38,10 @@ import {
   ScrollArea,
   SIDE_SPLIT_AT,
   SideSplit,
+  TEXT_ELEMENT,
+  TEXT_TONE,
+  TEXT_VARIANT,
+  Text,
   Time,
   UnreadMark,
   useMinute,
@@ -48,10 +52,11 @@ import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppCommand } from "../app-commands.js";
 import { revealWithin } from "../scroll-within.js";
+import { AgentFace } from "./feed-message.js";
 import { useInboxResolver } from "./inbox-close.js";
 import { finishDeckCard } from "./inbox-deck-done.js";
 import { type CardDoors, InboxFocusCard, useFeedActs, type ViewedThread } from "./inbox-feed.js";
-import { InboxItemRow } from "./inbox-list.js";
+import { useInboxStanding } from "./inbox-item-parts.js";
 import {
   MAIL_START,
   MAIL_STEP,
@@ -62,9 +67,12 @@ import {
   mailPickOf,
   mailStep,
 } from "./inbox-mail-model.js";
+import { useFeedTitle } from "./stored-title.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
 import type { InboxReadMarks } from "./use-inbox-read-marks.js";
+import { useAgentFace } from "./use-known-names.js";
+import { usePlainLinkNames } from "./use-link-standing.js";
 import type { TasksControl } from "./use-tasks-tab.js";
 
 const MAIL_WORDS = {
@@ -112,54 +120,100 @@ function rowOf(list: HTMLElement | null, key: string): HTMLElement | undefined {
   );
 }
 
+function senderName(card: MailCard, agents: readonly AgentSummary[] | undefined): string {
+  if (card.kind === FEED_ENTRY.MANAGER_THREAD) {
+    return card.thread.managerTitle ?? card.thread.root.authorName;
+  }
+
+  return agents?.find((each) => each.id === card.item.agentId)?.title ?? holderName(card.holder);
+}
+
+function SenderFace({ card, name }: { card: MailCard; name: string }): React.JSX.Element {
+  const agentId = card.kind === FEED_ENTRY.MANAGER_THREAD ? card.thread.agentId : card.item.agentId;
+  const known = useAgentFace(agentId);
+  const face = card.kind === FEED_ENTRY.MANAGER_THREAD ? (card.thread.managerFace ?? known) : known;
+
+  return <AgentFace face={face} subject={undefined} name={name} />;
+}
+
+function TaskPreview({
+  holder,
+  item,
+  readerId,
+}: {
+  holder: InboxAnyHolder;
+  item: InboxRow;
+  readerId: string | undefined;
+}): string {
+  const { nameOf } = useInboxStanding({ holder, item }, readerId);
+  const links = usePlainLinkNames();
+
+  return inboxPreview(item, nameOf, undefined, links);
+}
+
+function Preview({
+  card,
+  readerId,
+}: {
+  card: MailCard;
+  readerId: string | undefined;
+}): React.JSX.Element {
+  const words =
+    card.kind === FEED_ENTRY.TASK_THREAD ? (
+      <TaskPreview holder={card.holder} item={card.item} readerId={readerId} />
+    ) : (
+      plainWords((card.thread.replies.at(-1) ?? card.thread.root).text)
+    );
+
+  return (
+    <span className="line-clamp-2 whitespace-normal">
+      <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} tone={TEXT_TONE.MUTED}>
+        {words}
+      </Text>
+    </span>
+  );
+}
+
 function ThreadRow({
   card,
   current,
-  models,
+  agents,
   readerId,
   onPick,
 }: {
   card: MailCard;
   current: boolean;
-  models: TasksControl["agents"]["models"];
+  agents: readonly AgentSummary[] | undefined;
   readerId: string | undefined;
   onPick: (key: string) => void;
 }): React.JSX.Element {
-  if (card.kind === FEED_ENTRY.TASK_THREAD) {
-    return (
-      <InboxItemRow
-        listed={{ holder: card.holder, item: card.item }}
-        chosen={current}
-        models={models}
-        readerId={readerId}
-        placeKey={card.key}
-        onChoose={() => onPick(card.key)}
-      />
-    );
-  }
-
-  const { thread } = card;
-  const latest = thread.replies.at(-1) ?? thread.root;
+  const name = senderName(card, agents);
+  const title = useFeedTitle(card);
 
   return (
     <ListRow
       ink={LIST_ROW_INK.SIDEBAR}
       currentLook={LIST_ROW_CURRENT_LOOK.TINT}
-      leading={<UnreadMark unread={card.unread} />}
-      title={feedEntryTitle(card) ?? thread.managerTitle ?? ""}
-      description={latest.text}
-      lead={
-        thread.managerTitle === null
-          ? undefined
-          : { icon: <GLYPH.MANAGER />, label: thread.managerTitle }
-      }
-      leadAt={LIST_ROW_LEAD.ABOVE}
-      meta={
+      leading={
         <span className="inline-flex items-center gap-tight-gap">
-          {card.need === undefined ? null : <Badge>{FEED_NEED_WORDS[card.need]}</Badge>}
-          <Time at={card.activityAt} />
+          <UnreadMark unread={card.unread} />
+          <SenderFace card={card} name={name} />
         </span>
       }
+      title={
+        <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.SECTION} truncate>
+          {name}
+        </Text>
+      }
+      description={
+        title === undefined ? undefined : (
+          <Text as={TEXT_ELEMENT.SPAN} variant={TEXT_VARIANT.CAPTION} truncate>
+            {title.drawn}
+          </Text>
+        )
+      }
+      foot={<Preview card={card} readerId={readerId} />}
+      meta={<Time at={card.activityAt} />}
       metaAt={LIST_ROW_META.TITLE}
       current={current ? LIST_ROW_CURRENT.PAGE : undefined}
       unread={card.unread}
@@ -356,7 +410,7 @@ function MailPanes({
               key={card.key}
               card={card}
               current={card.key === currentKey}
-              models={tasks.agents.models}
+              agents={agents.agents}
               readerId={readerId}
               onPick={openKey}
             />

@@ -100,7 +100,7 @@ interface WriterParts {
   readonly name: ReactNode;
 }
 
-function AgentFace({
+export function AgentFace({
   face,
   subject,
   name,
