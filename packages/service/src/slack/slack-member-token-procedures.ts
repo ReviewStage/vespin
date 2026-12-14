@@ -1,0 +1,91 @@
+import { INSTALL_INTENT_PROVIDER } from "@repo/database/integration-vocabulary";
+import { openIntegrationInstallIntent } from "@repo/database/models/integration-installation-store";
+import {
+  heldSlackMemberToken,
+  removeSlackMemberToken,
+  slackMemberTokenSaved,
+  workspaceSlackInstallation,
+} from "@repo/database/models/slack-installation-store";
+import type { SlackMemberTokenAnswer } from "@repo/features/slack-member-token-wire";
+import { Effect, Option } from "effect";
+import { answeredWorkspace } from "../accounts/workspace-access.js";
+import {
+  HOSTED_REFUSAL,
+  hostedStoreOrUnavailable,
+  type UserIdResolver,
+} from "../http/http-effect.js";
+import { accountMiddleware, hosted, keyRingMiddleware } from "../orpc/base.js";
+import { SLACK_MEMBER_SCOPES, SlackApp } from "./slack-app.js";
+import {
+  revokeSlackToken,
+  slackInstallCallback,
+  slackMemberAuthorizeUrl,
+} from "./slack-install-app.js";
+
+export interface SlackMemberTokenProcedureSeams {
+  resolveUserId: UserIdResolver;
+}
+
+export function slackMemberTokenProcedures(seams: SlackMemberTokenProcedureSeams) {
+  const held = hosted.slackMemberToken.use(accountMiddleware(seams.resolveUserId));
+
+  return {
+    read: held.read.effect(function* ({ context, input }) {
+      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+
+      const connected = yield* hostedStoreOrUnavailable(
+        slackMemberTokenSaved(organizationId, context.userId),
+      );
+
+      return { connected } satisfies SlackMemberTokenAnswer;
+    }),
+
+    connect: held.connect.effect(function* ({ context, input }) {
+      const workspace = yield* answeredWorkspace(context.userId, input.workspaceId);
+
+      const installation = yield* hostedStoreOrUnavailable(
+        workspaceSlackInstallation(workspace.id),
+      );
+
+      if (Option.isNone(installation)) return yield* Effect.fail(HOSTED_REFUSAL.NOT_FOUND);
+
+      const settings = yield* (yield* SlackApp).settings.pipe(
+        Effect.mapError(() => HOSTED_REFUSAL.UNAVAILABLE),
+      );
+
+      const state = yield* hostedStoreOrUnavailable(
+        openIntegrationInstallIntent(
+          INSTALL_INTENT_PROVIDER.SLACK_MEMBER,
+          context.userId,
+          workspace.id,
+        ),
+      );
+
+      const { origin } = new URL(context.request.url);
+
+      return {
+        url: slackMemberAuthorizeUrl(
+          settings.clientId,
+          SLACK_MEMBER_SCOPES,
+          installation.value.teamId,
+          state,
+          slackInstallCallback(origin),
+        ),
+      };
+    }),
+
+    disconnect: held.disconnect.use(keyRingMiddleware).effect(function* ({ context, input }) {
+      const { id: organizationId } = yield* answeredWorkspace(context.userId, input.workspaceId);
+
+      const token = yield* hostedStoreOrUnavailable(
+        heldSlackMemberToken(context.ring, organizationId, context.userId),
+      );
+
+      yield* hostedStoreOrUnavailable(removeSlackMemberToken(organizationId, context.userId));
+
+      if (Option.isSome(token)) yield* revokeSlackToken(token.value.token);
+
+      return { connected: false } satisfies SlackMemberTokenAnswer;
+    }),
+  };
+}

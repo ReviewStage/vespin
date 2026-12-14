@@ -73,8 +73,10 @@ agent's model and transcript. If your workspace adds
 Vespin's Slack bot, agents can read and post in the channels it is in,
 private ones included, and what they read lands in transcripts that every
 member who can open the task can read. Your replies and attachments in a
-thread mirrored to Slack are posted there for that channel's readers, and
-anyone with the link to a Page shared there can open it.
+thread mirrored to Slack are posted there for that channel's readers, as
+you yourself if you connect your own Slack account, whose token we store
+encrypted and use only to post, edit, and react for you, and anyone with the
+link to a Page shared there can open it.
 
 ### Your Mac and your own machines
 
