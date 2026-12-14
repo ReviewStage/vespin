@@ -82,6 +82,7 @@ export interface WindowServiceDependencies {
   run: <A>(effect: Effect.Effect<A>) => Promise<A>;
   launchStanding: () => boolean;
   notificationsAnswered: (status: NotificationsStatus) => void;
+  quietLaunch: boolean;
 }
 
 export interface WindowService extends DesktopService {
@@ -103,7 +104,9 @@ export interface WindowService extends DesktopService {
 }
 
 export function createWindowService(dependencies: WindowServiceDependencies): WindowService {
-  const { config, state, operator, run, launchStanding, notificationsAnswered } = dependencies;
+  const { config, state, operator, run, launchStanding, notificationsAnswered, quietLaunch } =
+    dependencies;
+
   const { runMode } = config;
 
   const reporters = new WeakMap<WebContents, string>();
@@ -136,6 +139,7 @@ export function createWindowService(dependencies: WindowServiceDependencies): Wi
     zoomFactor: () => zoomFactorOf(state.snapshot().settings?.stored.zoom),
     placementPath: runMode.takesFocus ? path.join(config.stateRoot, "main-window.json") : undefined,
     closing: () => !launchStanding(),
+    quietFirstShow: quietLaunch,
     onAllClosed: () => config.quit(),
     onFullScreenChanged: () => publishAppState(),
     followResponsiveness: (window) => {

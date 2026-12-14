@@ -255,6 +255,7 @@ export const ProductAccountActionSchema = Schema.Literals(Object.values(PRODUCT_
 export const PRODUCT_UPDATE_ACTION = {
   CHECK: "check",
   INSTALL: "install",
+  IDLE_INSTALL: "idle_install",
   RELEASE_OPEN: "release_open",
   CHANGELOG_OPEN: "changelog_open",
 } as const;

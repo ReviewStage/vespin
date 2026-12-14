@@ -28,7 +28,7 @@ import { trafficLightsAt } from "./zoom";
 
 export interface PanelSystem extends ReloadQuestionDoors {
   readonly BrowserWindow: new (options: BrowserWindowConstructorOptions) => BrowserWindow;
-  readonly app: Pick<Electron.App, "focus" | "quit">;
+  readonly app: Pick<Electron.App, "focus" | "hide" | "quit">;
   readonly screen: Pick<Electron.Screen, "getPrimaryDisplay" | "getAllDisplays">;
 }
 
@@ -43,6 +43,7 @@ interface PanelManagerOptions {
   zoomFactor: () => number;
   placementPath: string | undefined;
   closing: () => boolean;
+  quietFirstShow?: boolean;
   onAllClosed?: () => void;
   onFullScreenChanged?: () => void;
   followResponsiveness?: (window: BrowserWindow) => void;
@@ -101,6 +102,7 @@ export class PanelManager {
   readonly #onRendererGone: ((reason: string) => void) | undefined;
   readonly #placementPath: string | undefined;
   readonly #closing: () => boolean;
+  #quietFirstShow: boolean;
   readonly #system: PanelSystem;
   readonly #windows = new Map<number, BrowserWindow>();
   readonly #hidden = new WeakSet<BrowserWindow>();
@@ -122,6 +124,7 @@ export class PanelManager {
     this.#onRendererGone = options.onRendererGone;
     this.#placementPath = options.placementPath;
     this.#closing = options.closing;
+    this.#quietFirstShow = options.quietFirstShow ?? false;
     this.#system = options.system ?? { BrowserWindow, app, screen, dialog };
   }
 
@@ -270,6 +273,13 @@ export class PanelManager {
     window.focus();
   }
 
+  #showQuietly(window: BrowserWindow): void {
+    this.#quietFirstShow = false;
+    window.showInactive();
+
+    if (process.platform === "darwin") this.#system.app.hide();
+  }
+
   #keepPlacement(window: BrowserWindow): void {
     if (this.#placementPath === undefined) return;
     writeWindowPlacement(
@@ -344,7 +354,8 @@ export class PanelManager {
 
       if (placement.zoomed) window.maximize();
 
-      if (this.#runMode.takesFocus) this.#focusWindow(window);
+      if (this.#quietFirstShow) this.#showQuietly(window);
+      else if (this.#runMode.takesFocus) this.#focusWindow(window);
       else window.showInactive();
     });
     window.once("show", () => {

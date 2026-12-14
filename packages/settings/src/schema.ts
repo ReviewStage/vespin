@@ -177,6 +177,9 @@ const microphoneRouteDrawn = (view: SettingsVisibility): boolean =>
 const desktopAppDrawn = (view: SettingsVisibility): boolean =>
   view.capabilities.includes(HOST_CAPABILITY.DESKTOP_APP);
 
+const updatesDrawn = (view: SettingsVisibility): boolean =>
+  view.capabilities.includes(HOST_CAPABILITY.UPDATES);
+
 const accountDrawn = (view: SettingsVisibility): boolean => view.accountDrawn;
 
 export const APP_SETTING_SCHEMA = {
@@ -220,6 +223,17 @@ export const APP_SETTING_SCHEMA = {
     order: 1,
     visible: desktopAppDrawn,
     sideEffect: SETTING_SIDE_EFFECT.LOGIN_ITEM,
+    tier: SETTING_TIER.JUST_DO,
+  }),
+  installUpdates: toggleSetting({
+    field: "installUpdates",
+    id: APP_SETTING_ID.INSTALL_UPDATES,
+    label: "Install updates automatically",
+    default: true,
+    page: SETTINGS_PAGE.ABOUT,
+    order: 1,
+    visible: updatesDrawn,
+    sideEffect: SETTING_SIDE_EFFECT.NONE,
     tier: SETTING_TIER.JUST_DO,
   }),
   macCommands: choiceSetting({
