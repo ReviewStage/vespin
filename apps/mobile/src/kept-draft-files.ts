@@ -28,6 +28,10 @@ export function keepDraftFilesWith(next: DraftFilesKeeper): void {
   keeper = next;
 }
 
+export function stopKeepingDraftFiles(): void {
+  keeper = NO_KEEPER;
+}
+
 export function keepDraftFiles(
   place: KeptDraftFiles["place"],
   files: readonly AgentAttachment[],

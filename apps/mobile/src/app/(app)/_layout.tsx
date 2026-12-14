@@ -102,7 +102,6 @@ function RootKept({
   useSystemActivity(signedIn);
   useRecentOpenedSignOut(signedIn);
   useComposerDraftsSignOut(signedIn);
-  useKeptDraftFiles(signedIn);
   useComposerDraftsSync(signedIn);
   useChiefAsksSignOut(signedIn);
   usePageDraftsSignOut(signedIn);
@@ -128,6 +127,8 @@ export default function GuardedScreens() {
     ...appStateQuery,
     select: (state) => state.account.status === ACCOUNT_STATUS.SIGNED_IN,
   });
+
+  useKeptDraftFiles(signedIn);
 
   const { data: updateNeeded = false } = useQuery({
     ...appStateQuery,

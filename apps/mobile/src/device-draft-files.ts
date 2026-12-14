@@ -3,16 +3,17 @@ import { selectAccountId } from "@repo/host/app-state-reads";
 import { useQuery } from "@tanstack/react-query";
 import { Option, Schema } from "effect";
 import { Directory, File, Paths } from "expo-file-system";
-import { useEffect } from "react";
 import { restoreKeptPictures } from "./agents/composer-drafts.js";
 import { appStateQuery } from "./host/app-state-query.js";
 import { restoreKeptInboxFiles } from "./inbox/use-thread-answer.js";
 import {
   type DraftFilesKeeper,
+  forgetKeptDraftFiles,
   type KeptDraftFiles,
   keepDraftFilesWith,
   keptDraftFilesSchema,
   readKeptDraftFiles,
+  stopKeepingDraftFiles,
 } from "./kept-draft-files.js";
 import { heldPictureOf } from "./use-attached-pictures.js";
 
@@ -35,7 +36,7 @@ function inTurn(work: () => Promise<void> | void): void {
 }
 
 function rootFolder(): Directory {
-  return new Directory(Paths.document, ROOT);
+  return new Directory(Paths.cache, ROOT);
 }
 
 function accountFolder(accountId: string): Directory {
@@ -76,19 +77,23 @@ function deviceDraftFiles(accountId: string): DraftFilesKeeper {
     read: () => {
       try {
         forgetOthers(folder);
-
-        if (!folder.exists) return [];
-
-        return folder
-          .list()
-          .flatMap((entry) =>
-            entry instanceof File ? Option.toArray(decodeKept(entry.textSync())) : [],
-          );
       } catch (cause: unknown) {
         console.error(KEEP_FAILED, cause);
-
-        return [];
       }
+
+      if (!folder.exists) return [];
+
+      return folder.list().flatMap((entry) => {
+        if (!(entry instanceof File)) return [];
+
+        try {
+          return Option.toArray(decodeKept(entry.textSync()));
+        } catch (cause: unknown) {
+          console.error(KEEP_FAILED, cause);
+
+          return [];
+        }
+      });
     },
     forget: () =>
       inTurn(() => {
@@ -111,13 +116,26 @@ function restore(kept: KeptDraftFiles): void {
   restoreKeptPictures(place.agentId, place.thread, files.map(heldPictureOf), updatedAt);
 }
 
+let keptFor: string | undefined;
+
+function keepFilesOf(owner: string | undefined, signedIn: boolean): void {
+  if (owner === keptFor) return;
+
+  if (keptFor !== undefined && !signedIn) forgetKeptDraftFiles();
+  keptFor = owner;
+
+  if (owner === undefined) {
+    stopKeepingDraftFiles();
+
+    return;
+  }
+
+  keepDraftFilesWith(deviceDraftFiles(owner));
+
+  for (const kept of readKeptDraftFiles()) restore(kept);
+}
+
 export function useKeptDraftFiles(signedIn: boolean): void {
   const accountId = useQuery({ ...appStateQuery, select: selectAccountId }).data;
-
-  useEffect(() => {
-    if (!signedIn || accountId === undefined) return;
-    keepDraftFilesWith(deviceDraftFiles(accountId));
-
-    for (const kept of readKeptDraftFiles()) restore(kept);
-  }, [signedIn, accountId]);
+  keepFilesOf(signedIn ? accountId : undefined, signedIn);
 }
