@@ -1,5 +1,6 @@
 import { AGENT_MACHINE } from "@repo/features/agent-wire";
 import { modelLabel, providerOf } from "@repo/features/model-label";
+import type { ModelProvider } from "@repo/features/models-wire";
 import { agentRunsOnWords, RUNS_ON_WORDS } from "@repo/features/task-agents-model";
 import { MCP_SERVER_LABEL } from "@repo/features/words";
 import type { FollowedAgent } from "@repo/host/app-state-reads";
@@ -161,6 +162,7 @@ export interface AgentBox {
   readonly sheet: ReactNode;
   readonly openModels: (() => void) | undefined;
   readonly modelLabel: string | undefined;
+  readonly modelHarness: ModelProvider | undefined;
   readonly submenus: readonly BarMenu[];
   readonly ports: AgentPortsDock | undefined;
   readonly notes: readonly (string | undefined)[];
@@ -204,6 +206,7 @@ export function useAgentBox(id: string, agent: FollowedAgent | undefined): Agent
     ),
     openModels,
     modelLabel: chosenModel,
+    modelHarness: pick.model === undefined ? undefined : providerOf(pick.model),
     submenus:
       agent === undefined
         ? NO_SUBMENUS

@@ -88,6 +88,7 @@ import {
   type BarMenu,
   BUTTON_LOOK,
   CallCardRow,
+  CHOICE_MARK,
   ChipMarkProvider,
   ChipPullRequestsProvider,
   COMPOSER_CALL,
@@ -1949,7 +1950,9 @@ const AgentConversation = memo(function AgentConversation({
                 : [
                     {
                       label: MENU_WORDS.MODEL,
-                      symbol: GLYPH.MODELS,
+                      ...(box.modelHarness === undefined
+                        ? { symbol: GLYPH.MODELS }
+                        : { mark: { kind: CHOICE_MARK.HARNESS, provider: box.modelHarness } }),
                       detail: box.modelLabel,
                       onPress: box.openModels,
                     },

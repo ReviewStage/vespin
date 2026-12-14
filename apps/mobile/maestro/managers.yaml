@@ -242,6 +242,11 @@ env:
 - takeScreenshot: managers-chat-reacted
 - tapOn:
     id: "agent-title-menu"
+- extendedWaitUntil:
+    visible: "Model.*"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: managers-title-menu
 - tapOn: "Change face…"
 - extendedWaitUntil:
     visible: "Speech bubble"
