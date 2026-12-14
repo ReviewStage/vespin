@@ -2804,6 +2804,8 @@ function AgentLineRow({
   const state = agentGlyphState(agent.status);
   const step = useHeldAgentStep(agent.id, agent.status);
   const { link, acts } = useAgentRowParts(agent, name, asking);
+  const platform = useDevicePlatform(agent.mac?.deviceId);
+  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
   return (
     <TaskRow
@@ -2828,6 +2830,7 @@ function AgentLineRow({
         task: undefined,
         model: modelLabel(agent.model),
         runsOn: agentRunsOnWords(agent),
+        runsOnGlyph: placeGlyph,
         step,
         waiting: needsYou,
         pullRequest: undefined,
@@ -2859,6 +2862,7 @@ export function TaskAgentRow({
   const { acts } = useAgentRowParts(agent, name, asking);
 
   const platform = useDevicePlatform(agent.mac?.deviceId);
+  const placeGlyph = runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform });
 
   return (
     <AgentRow
@@ -2868,7 +2872,7 @@ export function TaskAgentRow({
       face={agent.face}
       state={agentState(agent.status)}
       runsOn={runsOn}
-      runsOnGlyph={runsOnGlyph({ cloud: agent.machine !== AGENT_MACHINE.DEVICE, platform })}
+      runsOnGlyph={placeGlyph}
       waiting={waiting}
       depth={nest?.depth}
       fold={nest?.fold}
@@ -2907,6 +2911,7 @@ export function TaskAgentRow({
         task: task === undefined ? undefined : { name: task.name, status: task.status },
         model: modelLabel(agent.model),
         runsOn,
+        runsOnGlyph: placeGlyph,
         step,
         waiting,
         pullRequest,

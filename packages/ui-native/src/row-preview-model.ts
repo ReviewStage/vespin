@@ -57,11 +57,20 @@ import {
   TILE_ROUNDING,
   WORKING_SIDE,
 } from "./mark-look.js";
+import { pullRequestChipLook } from "./pull-request-chip-model.js";
 import { CHECK_SUMMARY_LOOK } from "./pull-request-look.js";
 import { STATUS_MARK_SYMBOL } from "./status-mark-model.js";
 import type { BrandColors } from "./tokens/colors.js";
 import { ON_IDENTITY } from "./tokens/identity-hues.js";
-import { GLYPH_GAP, LAYOUT_SIZE, MARK_SIZE, SPACE, SPACE_OFF_GRID } from "./tokens/space.js";
+import {
+  BADGE_INSET,
+  GLYPH_GAP,
+  LAYOUT_SIZE,
+  MARK_SIZE,
+  RADIUS,
+  SPACE,
+  SPACE_OFF_GRID,
+} from "./tokens/space.js";
 import { STATUS_TONE, type StatusTone } from "./tokens/status-tone.js";
 import { TYPE_ROLE } from "./tokens/type.js";
 import { TRANSCRIPT_ITEM, type TranscriptItem } from "./transcript-model.js";
@@ -155,7 +164,7 @@ export function latestStep(items: readonly TranscriptItem[]): string | undefined
 
 const PREVIEW_WIDTH = LAYOUT_SIZE.PREVIEW_WIDTH;
 
-const PREVIEW_LINES = { PATH: 1, HEADING: 2, LINE: 2, MESSAGE: 3, STEP: 4 } as const;
+const PREVIEW_LINES = { HEADING: 2, LINE: 2, MESSAGE: 3, STEP: 4 } as const;
 
 const LINE_PART = " · ";
 
@@ -232,6 +241,7 @@ type AgentPreviewFacts = {
   readonly task?: PreviewTask | undefined;
   readonly model?: string | undefined;
   readonly runsOn: string;
+  readonly runsOnGlyph?: Glyph | undefined;
   readonly step?: string | undefined;
   readonly waiting: number;
   readonly pullRequest?:
@@ -239,6 +249,7 @@ type AgentPreviewFacts = {
         readonly number: number;
         readonly state: PullRequestState;
         readonly queued?: true | undefined;
+        readonly checks?: CheckSummary | undefined;
       }
     | undefined;
 };
@@ -353,6 +364,8 @@ export function pullRequestChipPreview({
 const PREVIEW_NODE = {
   COLUMN: "column",
   ROW: "row",
+  WRAP: "wrap",
+  PILL: "pill",
   TEXT: "text",
   GLYPH: "glyph",
   WORKING: "working",
@@ -382,6 +395,22 @@ export type PreviewNode =
   | {
       readonly kind: typeof PREVIEW_NODE.COLUMN | typeof PREVIEW_NODE.ROW;
       readonly spacing: number;
+      readonly nodes: readonly PreviewNode[];
+    }
+  | {
+      readonly kind: typeof PREVIEW_NODE.WRAP;
+      readonly spacing: number;
+      readonly runSpacing: number;
+      readonly nodes: readonly PreviewNode[];
+    }
+  | {
+      readonly kind: typeof PREVIEW_NODE.PILL;
+      readonly spacing: number;
+      readonly paddingH: number;
+      readonly paddingV: number;
+      readonly corner: number;
+      readonly fill: string;
+      readonly edge?: string | undefined;
       readonly nodes: readonly PreviewNode[];
     }
   | {
@@ -439,7 +468,18 @@ export type PreviewTree = {
 export type PreviewLook = {
   readonly colors: Pick<
     BrandColors,
-    "GROUND" | "TEXT" | "TEXT_BODY" | "TEXT_MUTED" | "ACCENT_TEXT" | "CHIP_EDGE" | "WELL" | "DANGER"
+    | "GROUND"
+    | "SURFACE"
+    | "FILL_STRONG"
+    | "TEXT"
+    | "TEXT_BODY"
+    | "TEXT_MUTED"
+    | "ACCENT"
+    | "ACCENT_TEXT"
+    | "ACCENT_WASH"
+    | "CHIP_EDGE"
+    | "WELL"
+    | "DANGER"
   >;
   readonly tone: (tone: StatusTone) => string;
   readonly scale: number;
@@ -484,22 +524,115 @@ function row(spacing: number, nodes: readonly (PreviewNode | undefined)[]): Prev
   return { kind: PREVIEW_NODE.ROW, spacing, nodes: nodes.filter((node) => node !== undefined) };
 }
 
-function statusMark(status: TaskStatus, look: PreviewLook): PreviewNode {
+function chipRow(nodes: readonly (PreviewNode | undefined)[]): PreviewNode | undefined {
+  const filled = nodes.filter((node) => node !== undefined);
+
+  if (filled.length === 0) return undefined;
+
   return {
-    kind: PREVIEW_NODE.GLYPH,
-    ...previewGlyph(STATUS_MARK_SYMBOL[status]),
-    ink: look.tone(TASK_STATUS_TONE[status]),
-    size: MARK_SIZE.GLYPH * look.scale,
+    kind: PREVIEW_NODE.WRAP,
+    spacing: SPACE_OFF_GRID.S1_5,
+    runSpacing: SPACE_OFF_GRID.S1_5,
+    nodes: filled,
   };
 }
 
-function toneGlyph(
-  glyph: Glyph,
-  tone: StatusTone,
-  style: PreviewTextStyle,
+function fieldChip(
+  nodes: readonly (PreviewNode | undefined)[],
   look: PreviewLook,
+): PreviewNode | undefined {
+  const filled = nodes.filter((node) => node !== undefined);
+
+  if (filled.length === 0) return undefined;
+
+  return {
+    kind: PREVIEW_NODE.PILL,
+    spacing: GLYPH_GAP.COMPACT,
+    paddingH: SPACE.S2,
+    paddingV: SPACE.S1,
+    corner: RADIUS.PILL,
+    fill: look.colors.SURFACE,
+    edge: look.colors.CHIP_EDGE,
+    nodes: filled,
+  };
+}
+
+function accentChip(
+  nodes: readonly (PreviewNode | undefined)[],
+  look: PreviewLook,
+): PreviewNode | undefined {
+  const filled = nodes.filter((node) => node !== undefined);
+
+  if (filled.length === 0) return undefined;
+
+  return {
+    kind: PREVIEW_NODE.PILL,
+    spacing: GLYPH_GAP.COMPACT,
+    paddingH: SPACE.S2,
+    paddingV: SPACE.S1,
+    corner: RADIUS.PILL,
+    fill: look.colors.ACCENT_WASH,
+    edge: look.colors.ACCENT,
+    nodes: filled,
+  };
+}
+
+function entityChip(
+  nodes: readonly (PreviewNode | undefined)[],
+  look: PreviewLook,
+): PreviewNode | undefined {
+  const filled = nodes.filter((node) => node !== undefined);
+
+  if (filled.length === 0) return undefined;
+
+  return {
+    kind: PREVIEW_NODE.PILL,
+    spacing: GLYPH_GAP.COMPACT,
+    paddingH: BADGE_INSET.HORIZONTAL,
+    paddingV: BADGE_INSET.VERTICAL,
+    corner: RADIUS.S,
+    fill: look.colors.FILL_STRONG,
+    nodes: filled,
+  };
+}
+
+function chipLabel(
+  words: PreviewWords,
+  look: PreviewLook,
+  options?: {
+    readonly ink?: string | undefined;
+    readonly weight?: "medium" | "semibold" | undefined;
+    readonly digits?: boolean | undefined;
+    readonly fixed?: boolean | undefined;
+  },
 ): PreviewNode {
-  return { kind: PREVIEW_NODE.GLYPH, ...previewGlyph(glyph), ink: look.tone(tone), style };
+  return {
+    kind: PREVIEW_NODE.TEXT,
+    words,
+    style: TYPE_ROLE.TAG,
+    weight: options?.weight ?? "medium",
+    ink: options?.ink ?? look.colors.TEXT_BODY,
+    lines: 1,
+    digits: options?.digits,
+    fixed: options?.fixed,
+  };
+}
+
+function chipGlyph(glyph: Glyph, ink: string, look: PreviewLook): PreviewNode {
+  return {
+    kind: PREVIEW_NODE.GLYPH,
+    ...previewGlyph(glyph),
+    ink,
+    size: MARK_SIZE.INLINE_GLYPH * look.scale,
+  };
+}
+
+function statusMark(status: TaskStatus, look: PreviewLook): PreviewNode {
+  return chipGlyph(STATUS_MARK_SYMBOL[status], look.tone(TASK_STATUS_TONE[status]), look);
+}
+
+function toneGlyph(glyph: Glyph, tone: StatusTone, look: PreviewLook): PreviewNode {
+  return chipGlyph(glyph, look.tone(tone), look);
 }
 
 function workingMark(look: PreviewLook): PreviewNode {
@@ -515,13 +648,7 @@ function agentStateMark(status: AgentStatus, look: PreviewLook): PreviewNode | u
 
   if (state === GLYPH_STATE.WORKING) return workingMark(look);
 
-  if (state === GLYPH_STATE.FAILED)
-    return {
-      kind: PREVIEW_NODE.GLYPH,
-      ...previewGlyph(GLYPH.FAILED),
-      ink: look.colors.DANGER,
-      style: TYPE_ROLE.TIME,
-    };
+  if (state === GLYPH_STATE.FAILED) return chipGlyph(GLYPH.FAILED, look.colors.DANGER, look);
 
   return undefined;
 }
@@ -600,25 +727,64 @@ function face(
   };
 }
 
-function path(mark: PreviewNode | undefined, words: string, look: PreviewLook): PreviewNode {
-  return row(GLYPH_GAP.REGULAR, [
-    mark,
-    {
-      kind: PREVIEW_NODE.TEXT,
-      words,
-      style: TYPE_ROLE.ROW_LINE,
-      ink: look.colors.TEXT_MUTED,
-      lines: PREVIEW_LINES.PATH,
-    },
-  ]);
-}
-
-function taskPath(task: PreviewTask | undefined, look: PreviewLook): PreviewNode | undefined {
+function taskChip(task: PreviewTask | undefined, look: PreviewLook): PreviewNode | undefined {
   if (task === undefined) return undefined;
 
-  return path(
-    task.status === undefined ? undefined : statusMark(task.status, look),
-    task.name,
+  return entityChip(
+    [
+      task.status === undefined ? undefined : statusMark(task.status, look),
+      chipLabel(task.name, look, { ink: look.colors.TEXT }),
+    ],
+    look,
+  );
+}
+
+function statusChip(status: TaskStatus, look: PreviewLook): PreviewNode | undefined {
+  return fieldChip([statusMark(status, look), chipLabel(TASK_STATUS_WORDS[status], look)], look);
+}
+
+function needsYouChip(count: number, look: PreviewLook): PreviewNode | undefined {
+  if (count === 0) return undefined;
+
+  return accentChip(
+    [
+      chipLabel(needsYouWords(count), look, {
+        ink: look.colors.ACCENT_TEXT,
+        weight: "semibold",
+        digits: true,
+      }),
+    ],
+    look,
+  );
+}
+
+function agentStateChip(status: AgentStatus, look: PreviewLook): PreviewNode | undefined {
+  const mark = agentStateMark(status, look);
+  const words = agentStateWords(status);
+
+  if (mark === undefined && words === undefined) return undefined;
+
+  return fieldChip([mark, words === undefined ? undefined : chipLabel(words, look)], look);
+}
+
+function pullRequestBadgeChip(
+  pullRequest: NonNullable<AgentPreviewFacts["pullRequest"]>,
+  look: PreviewLook,
+): PreviewNode | undefined {
+  const checks = pullRequest.checks ?? CHECK_SUMMARY.NONE;
+
+  const badge = pullRequestChipLook(
+    pullRequest.queued === true
+      ? { number: pullRequest.number, state: pullRequest.state, queued: true, checks }
+      : { number: pullRequest.number, state: pullRequest.state, checks },
+  );
+
+  return entityChip(
+    [
+      toneGlyph(badge.glyph, badge.tone, look),
+      chipLabel(badge.words, look, { ink: look.colors.TEXT, digits: true }),
+      badge.after === undefined ? undefined : toneGlyph(badge.after.symbol, badge.after.tone, look),
+    ],
     look,
   );
 }
@@ -652,11 +818,16 @@ function rule(look: PreviewLook): PreviewNode {
   return { kind: PREVIEW_NODE.RULE, ink: look.colors.CHIP_EDGE };
 }
 
-function body(words: string, lines: number | undefined, look: PreviewLook): PreviewNode {
+function body(
+  words: string,
+  lines: number | undefined,
+  look: PreviewLook,
+  style: PreviewTextStyle = TYPE_ROLE.ROW_TITLE,
+): PreviewNode {
   return {
     kind: PREVIEW_NODE.TEXT,
     words,
-    style: TYPE_ROLE.ROW_TITLE,
+    style,
     ink: look.colors.TEXT_BODY,
     lines,
   };
@@ -685,18 +856,15 @@ function messageNode(message: PreviewMessage, look: PreviewLook): PreviewNode {
         fixed: true,
       },
     ]),
-    body(message.words, PREVIEW_LINES.MESSAGE, look),
+    body(message.words, PREVIEW_LINES.MESSAGE, look, TYPE_ROLE.INBOX_PREVIEW),
   ]);
 }
 
 function agentNode(agent: PreviewAgent, look: PreviewLook): PreviewNode {
-  const words = agentStateWords(agent.status);
-
   return row(GLYPH_GAP.REGULAR, [
     agentTile(agent.harness, MARK_SIZE.WRITER, look),
     body(agent.name, 1, look),
-    agentStateMark(agent.status, look),
-    words === undefined ? undefined : line(words, look),
+    agentStateChip(agent.status, look),
   ]);
 }
 
@@ -705,7 +873,7 @@ function threadNodes(
   look: PreviewLook,
 ): readonly (PreviewNode | undefined)[] {
   return [
-    taskPath(facts.task, look),
+    taskChip(facts.task, look),
     heading(facts.title, look),
     facts.messages.length === 0 ? undefined : rule(look),
     ...facts.messages.map((message) => messageNode(message, look)),
@@ -720,15 +888,26 @@ function taskNodes(
   const more = facts.agents.length - named.length;
 
   return [
-    path(
-      statusMark(facts.status, look),
-      lineOf([TASK_STATUS_WORDS[facts.status], facts.taskKey, facts.repository]),
-      look,
-    ),
     heading(facts.name, look),
-    facts.needsYou === 0
-      ? undefined
-      : line(needsYouWords(facts.needsYou), look, look.colors.ACCENT_TEXT),
+    chipRow([
+      statusChip(facts.status, look),
+      facts.taskKey === undefined
+        ? undefined
+        : entityChip(
+            [chipLabel(facts.taskKey, look, { ink: look.colors.TEXT, digits: true })],
+            look,
+          ),
+      facts.repository === undefined
+        ? undefined
+        : fieldChip(
+            [
+              chipGlyph(GLYPH.REPOSITORY, look.colors.TEXT_MUTED, look),
+              chipLabel(facts.repository, look),
+            ],
+            look,
+          ),
+      needsYouChip(facts.needsYou, look),
+    ]),
     ...(facts.agents.length === 0
       ? []
       : [
@@ -751,31 +930,30 @@ function agentNodes(
   facts: AgentPreviewFacts,
   look: PreviewLook,
 ): readonly (PreviewNode | undefined)[] {
-  const pull =
-    facts.pullRequest === undefined
-      ? undefined
-      : PULL_REQUEST_LOOK[pullRequestMarkState(facts.pullRequest)];
-
   return [
-    taskPath(facts.task, look),
+    taskChip(facts.task, look),
     row(SPACE_OFF_GRID.S2_5, [
       agentTile(facts.harness, MARK_SIZE.AVATAR, look, facts.face),
       heading(facts.name, look),
     ]),
-    row(GLYPH_GAP.COMPACT, [
-      agentStateMark(facts.status, look),
-      line(lineOf([agentStateWords(facts.status), facts.model, facts.runsOn]), look),
+    chipRow([
+      agentStateChip(facts.status, look),
+      facts.model === undefined ? undefined : fieldChip([chipLabel(facts.model, look)], look),
+      facts.runsOn === ""
+        ? undefined
+        : fieldChip(
+            [
+              facts.runsOnGlyph === undefined
+                ? undefined
+                : chipGlyph(facts.runsOnGlyph, look.colors.TEXT_MUTED, look),
+              chipLabel(facts.runsOn, look),
+            ],
+            look,
+          ),
+      facts.pullRequest === undefined ? undefined : pullRequestBadgeChip(facts.pullRequest, look),
+      needsYouChip(facts.waiting, look),
     ]),
     ...(facts.step === undefined ? [] : [rule(look), body(facts.step, PREVIEW_LINES.STEP, look)]),
-    facts.pullRequest === undefined || pull === undefined
-      ? undefined
-      : row(GLYPH_GAP.COMPACT, [
-          toneGlyph(pull.symbol, pull.tone, TYPE_ROLE.ROW_LINE, look),
-          line(`#${facts.pullRequest.number}`, look),
-        ]),
-    facts.waiting === 0
-      ? undefined
-      : line(needsYouWords(facts.waiting), look, look.colors.ACCENT_TEXT),
   ];
 }
 
@@ -798,22 +976,18 @@ function managerStanding(facts: ManagerPreviewFacts): readonly PreviewPiece[] {
   return timedLineOf([said(ended), moment(PREVIEW_TIME.SINCE, facts.movedAt)]);
 }
 
-function countNode(count: ManagerCardCount, look: PreviewLook): PreviewNode {
-  const ink =
-    count.label === MANAGER_CARD_WORDS.WAITING ? look.colors.ACCENT_TEXT : look.colors.TEXT_BODY;
+function countChip(count: ManagerCardCount, look: PreviewLook): PreviewNode | undefined {
+  const waiting = count.label === MANAGER_CARD_WORDS.WAITING;
+  const ink = waiting ? look.colors.ACCENT_TEXT : look.colors.TEXT_BODY;
+  const pill = waiting ? accentChip : fieldChip;
 
-  return row(SPACE_OFF_GRID.S1_5, [
-    {
-      kind: PREVIEW_NODE.TEXT,
-      words: String(count.count),
-      style: TYPE_ROLE.ROW_TITLE,
-      weight: "semibold",
-      ink,
-      digits: true,
-      fixed: true,
-    },
-    { kind: PREVIEW_NODE.TEXT, words: count.label, style: TYPE_ROLE.ROW_TITLE, ink, lines: 1 },
-  ]);
+  return pill(
+    [
+      chipLabel(String(count.count), look, { ink, weight: "semibold", digits: true, fixed: true }),
+      chipLabel(count.label, look, { ink, weight: waiting ? "semibold" : "medium" }),
+    ],
+    look,
+  );
 }
 
 function managerNodes(
@@ -827,9 +1001,15 @@ function managerNodes(
       agentTile(undefined, MARK_SIZE.AVATAR, look, facts.face),
       heading(facts.name, look),
     ]),
-    row(SPACE_OFF_GRID.S1_5, [
-      facts.archived ? undefined : agentStateMark(facts.status, look),
-      line(timedLineOf([managerStanding(facts), said(facts.model)]), look),
+    chipRow([
+      fieldChip(
+        [
+          facts.archived ? undefined : agentStateMark(facts.status, look),
+          chipLabel(managerStanding(facts), look),
+        ],
+        look,
+      ),
+      facts.model === undefined ? undefined : fieldChip([chipLabel(facts.model, look)], look),
     ]),
     startedBy === undefined
       ? undefined
@@ -842,31 +1022,36 @@ function managerNodes(
         ),
     ...(facts.counts.length === 0
       ? []
-      : [rule(look), ...facts.counts.map((each) => countNode(each, look))]),
+      : [rule(look), chipRow(facts.counts.map((each) => countChip(each, look)))]),
   ];
 }
 
-function changedNode(
+function changedChip(
   lines: PullRequestPreviewFacts["lines"],
   files: number | undefined,
   look: PreviewLook,
 ): PreviewNode | undefined {
-  if (lines === undefined) return files === undefined ? undefined : line(filesWords(files), look);
+  if (lines === undefined)
+    return files === undefined ? undefined : fieldChip([chipLabel(filesWords(files), look)], look);
 
-  const count = (words: string, ink: string): PreviewNode => ({
-    kind: PREVIEW_NODE.TEXT,
-    words,
-    style: TYPE_ROLE.ROW_LINE,
-    ink,
-    digits: true,
-    fixed: true,
-  });
-
-  return row(SPACE.S1, [
-    count(PULL_REQUEST_WORDS.ADDED(lines.additions), look.tone(STATUS_TONE.COMPLETE)),
-    count(PULL_REQUEST_WORDS.REMOVED(lines.deletions), look.tone(STATUS_TONE.DANGER)),
-    files === undefined ? undefined : line(PULL_REQUEST_WORDS.ACROSS(files), look),
-  ]);
+  return fieldChip(
+    [
+      chipLabel(PULL_REQUEST_WORDS.ADDED(lines.additions), look, {
+        ink: look.tone(STATUS_TONE.COMPLETE),
+        digits: true,
+        fixed: true,
+      }),
+      chipLabel(PULL_REQUEST_WORDS.REMOVED(lines.deletions), look, {
+        ink: look.tone(STATUS_TONE.DANGER),
+        digits: true,
+        fixed: true,
+      }),
+      files === undefined
+        ? undefined
+        : chipLabel(PULL_REQUEST_WORDS.ACROSS(files), look, { ink: look.colors.TEXT_MUTED }),
+    ],
+    look,
+  );
 }
 
 function pullRequestNodes(
@@ -886,14 +1071,47 @@ function pullRequestNodes(
       ? undefined
       : CHECK_SUMMARY_LOOK[checks];
 
-  const details = [
+  const prGlyph =
+    mark === undefined
+      ? chipGlyph(GLYPH.PULL_REQUEST, look.colors.TEXT_MUTED, look)
+      : toneGlyph(mark.symbol, mark.tone, look);
+
+  const prLabel =
+    facts.title === undefined
+      ? standing === undefined
+        ? undefined
+        : pullRequestMarkLabel(standing)
+      : lineOf([facts.key, standing === undefined ? undefined : pullRequestMarkLabel(standing)]);
+
+  const chips = chipRow([
+    prLabel === undefined
+      ? undefined
+      : entityChip(
+          [prGlyph, chipLabel(prLabel, look, { ink: look.colors.TEXT, digits: true })],
+          look,
+        ),
     checked === undefined || checks === undefined
       ? undefined
-      : row(GLYPH_GAP.COMPACT, [
-          toneGlyph(checked.symbol, checked.tone, TYPE_ROLE.ROW_LINE, look),
-          line(PULL_REQUEST_WORDS.CHECKS(checks), look),
-        ]),
-    changedNode(facts.lines, facts.files, look),
+      : fieldChip(
+          [
+            toneGlyph(checked.symbol, checked.tone, look),
+            chipLabel(PULL_REQUEST_WORDS.CHECKS(checks), look),
+          ],
+          look,
+        ),
+    changedChip(facts.lines, facts.files, look),
+    branches === undefined
+      ? undefined
+      : fieldChip(
+          [
+            chipGlyph(GLYPH.BRANCH, look.colors.TEXT_MUTED, look),
+            chipLabel(PULL_REQUEST_WORDS.BRANCHES(branches.base, branches.head), look),
+          ],
+          look,
+        ),
+  ]);
+
+  const footer =
     opener === undefined
       ? undefined
       : line(
@@ -902,28 +1120,13 @@ function pullRequestNodes(
             moment(PREVIEW_TIME.AGO, open ? facts.openedAt : undefined),
           ]),
           look,
-        ),
-    branches === undefined
-      ? undefined
-      : line(PULL_REQUEST_WORDS.BRANCHES(branches.base, branches.head), look),
-  ].filter((node) => node !== undefined);
+        );
 
   return [
-    path(
-      mark === undefined
-        ? {
-            kind: PREVIEW_NODE.GLYPH,
-            ...previewGlyph(GLYPH.PULL_REQUEST),
-            ink: look.colors.TEXT_MUTED,
-            style: TYPE_ROLE.ROW_LINE,
-          }
-        : toneGlyph(mark.symbol, mark.tone, TYPE_ROLE.ROW_LINE, look),
-      lineOf([facts.key, standing === undefined ? undefined : pullRequestMarkLabel(standing)]),
-      look,
-    ),
-    facts.title === undefined ? undefined : heading(facts.title, look),
-    details.length === 0 ? undefined : rule(look),
-    ...details,
+    heading(facts.title ?? facts.key, look),
+    chips,
+    footer === undefined ? undefined : rule(look),
+    footer,
   ];
 }
 
