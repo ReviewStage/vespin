@@ -178,7 +178,7 @@ export const GLYPH = {
   CAMERA: system("camera"),
   PHOTO_LIBRARY: system("photo.on.rectangle"),
   CHOOSE_FILES: system("folder"),
-  DRAWER: system("sidebar.trailing"),
+  DRAWER: system("square.grid.2x2"),
   OPTIONS: lucide(LUCIDE_SYMBOL.SLIDERS_HORIZONTAL),
   REMOVE: system("xmark"),
   DELETE: system("trash"),
