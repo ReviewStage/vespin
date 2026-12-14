@@ -63,6 +63,11 @@ appId: dev.vespin.ios
 - extendedWaitUntil:
     visible: "Reply in thread"
     timeout: 10000
+- assertVisible: "Copy message"
+- assertVisible: "Copy link"
+- assertVisible: "Resolve"
+- assertVisible: "Select text"
+- assertVisible: "Share"
 - assertVisible: "Later"
 - takeScreenshot: catch-up-long-press
 - tapOn: "Reply in thread"
