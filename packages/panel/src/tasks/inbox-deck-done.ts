@@ -39,10 +39,13 @@ export function finishDeckCard(
   }
 
   if (act.thread !== undefined) {
-    acts.markAgent({
-      agentId: act.thread.agentId,
-      readMark: READ_MARK.READ,
-      thread: act.thread.rootId,
-    });
+    acts.markAgent(
+      {
+        agentId: act.thread.agentId,
+        readMark: READ_MARK.READ,
+        thread: act.thread.rootId,
+      },
+      () => onDeck((held) => deckUnhandled(held, card)),
+    );
   }
 }

@@ -17,6 +17,8 @@ import type { InboxAnyHolder, InboxGroup } from "@repo/features/inbox-list-model
 import type { InboxItem } from "@repo/features/inbox-wire";
 import { APP_COMMAND } from "@repo/settings/shortcuts";
 import {
+  BACK_BUTTON_LOOK,
+  BackButton,
   Badge,
   BUTTON_SIZE,
   BUTTON_VARIANT,
@@ -68,6 +70,8 @@ import type { TasksControl } from "./use-tasks-tab.js";
 const MAIL_WORDS = {
   LIST: "Inbox threads",
   RESIZE: "Resize the thread list",
+  BACK: "Threads",
+  BACK_PLACE: "the thread list",
   DONE: "Done",
   OF: "of",
   ZERO_TITLE: "Inbox zero",
@@ -210,6 +214,7 @@ function MailPanes({
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
   const [width, setWidth] = useState<number>(LIST_BOUNDS.DEFAULT);
+  const [opened, setOpened] = useState(false);
 
   const split = useSideSplit({
     at: SIDE_SPLIT_AT.START,
@@ -273,6 +278,11 @@ function MailPanes({
     if (next !== undefined) setPick(next);
   };
 
+  const openKey = (key: string) => {
+    pickKey(key);
+    setOpened(true);
+  };
+
   const finish =
     current === undefined
       ? undefined
@@ -332,58 +342,72 @@ function MailPanes({
     );
   }
 
+  const listPane = (
+    <ScrollArea ref={list}>
+      <ReplayMask>
+        <List
+          label={MAIL_WORDS.LIST}
+          inset={LIST_INSET.ROW}
+          onStepTo={pickKey}
+          rovingStop={ROVING_STOP.CHOSEN}
+        >
+          {remaining.map((card) => (
+            <ThreadRow
+              key={card.key}
+              card={card}
+              current={card.key === currentKey}
+              models={tasks.agents.models}
+              readerId={readerId}
+              onPick={openKey}
+            />
+          ))}
+        </List>
+      </ReplayMask>
+    </ScrollArea>
+  );
+
+  const detailPane = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <ReplayUnmask>
+        <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
+          <span className="inline-flex min-w-0 items-center gap-tight-gap">
+            {split.alone ? (
+              <BackButton
+                look={BACK_BUTTON_LOOK.GLYPH}
+                label={MAIL_WORDS.BACK}
+                place={MAIL_WORDS.BACK_PLACE}
+                onBack={() => setOpened(false)}
+              />
+            ) : null}
+            <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
+          </span>
+          <Button
+            size={BUTTON_SIZE.COMPACT}
+            variant={BUTTON_VARIANT.OUTLINE}
+            icon={<GLYPH.DONE />}
+            onClick={finish}
+          >
+            {MAIL_WORDS.DONE}
+          </Button>
+        </div>
+      </ReplayUnmask>
+      <ScrollArea key={current.key}>
+        <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
+          <ReplayMask>
+            <InboxFocusCard card={current} whole={whole} doors={doors} />
+          </ReplayMask>
+        </div>
+      </ScrollArea>
+    </div>
+  );
+
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">
       {head}
       <SideSplit
         split={split}
-        side={
-          <ScrollArea ref={list}>
-            <ReplayMask>
-              <List
-                label={MAIL_WORDS.LIST}
-                inset={LIST_INSET.ROW}
-                onStepTo={pickKey}
-                rovingStop={ROVING_STOP.CHOSEN}
-              >
-                {remaining.map((card) => (
-                  <ThreadRow
-                    key={card.key}
-                    card={card}
-                    current={card.key === currentKey}
-                    models={tasks.agents.models}
-                    readerId={readerId}
-                    onPick={pickKey}
-                  />
-                ))}
-              </List>
-            </ReplayMask>
-          </ScrollArea>
-        }
-        main={
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <ReplayUnmask>
-              <div className="flex min-w-0 items-center justify-between gap-control-gap border-b border-border px-list-inset py-tight-gap">
-                <QuietWords>{`${String(at + 1)} ${MAIL_WORDS.OF} ${String(remaining.length)}`}</QuietWords>
-                <Button
-                  size={BUTTON_SIZE.COMPACT}
-                  variant={BUTTON_VARIANT.OUTLINE}
-                  icon={<GLYPH.DONE />}
-                  onClick={finish}
-                >
-                  {MAIL_WORDS.DONE}
-                </Button>
-              </div>
-            </ReplayUnmask>
-            <ScrollArea key={current.key}>
-              <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
-                <ReplayMask>
-                  <InboxFocusCard card={current} whole={whole} doors={doors} />
-                </ReplayMask>
-              </div>
-            </ScrollArea>
-          </div>
-        }
+        side={split.alone && opened ? detailPane : listPane}
+        main={split.alone ? null : detailPane}
       />
     </div>
   );

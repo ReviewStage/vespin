@@ -372,12 +372,15 @@ const SKELETON_TIME = "40px";
 
 export interface FeedActs {
   readonly marks: InboxReadMarks;
-  readonly markAgent: (input: {
-    readonly agentId: string;
-    readonly readMark: ReadMark;
-    readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
-    readonly thread?: string;
-  }) => void;
+  readonly markAgent: (
+    input: {
+      readonly agentId: string;
+      readonly readMark: ReadMark;
+      readonly unreadFrom?: { readonly messageId: string; readonly sentAt: number };
+      readonly thread?: string;
+    },
+    onRefused?: () => void,
+  ) => void;
   readonly doneThread: (press: ThreadDonePress) => void;
 }
 
@@ -465,7 +468,18 @@ export function useFeedActs(marks: InboxReadMarks): FeedActs {
   return useMemo(
     () => ({
       marks,
-      markAgent: (input) => markAgent(input),
+      markAgent: (input, onRefused) =>
+        markAgent(
+          input,
+          onRefused === undefined
+            ? undefined
+            : {
+                onSuccess: (answer) => {
+                  if ("failure" in answer) onRefused();
+                },
+                onError: onRefused,
+              },
+        ),
       doneThread: (press) => void pressTakeBack(DONE_WRITE, { done }, press),
     }),
     [marks, markAgent, done],

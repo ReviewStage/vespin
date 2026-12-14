@@ -1,9 +1,10 @@
 export interface MailPick {
   readonly key: string | undefined;
   readonly index: number;
+  readonly below: readonly string[];
 }
 
-export const MAIL_START: MailPick = { key: undefined, index: 0 };
+export const MAIL_START: MailPick = { key: undefined, index: 0, below: [] };
 
 export const MAIL_STEP = {
   NEXT: 1,
@@ -22,28 +23,54 @@ export interface MailPicked<Item extends Keyed> {
   readonly pick: MailPick;
 }
 
+function keysBelow(items: readonly Keyed[], at: number): readonly string[] {
+  return items.slice(at + 1).map((item) => item.key);
+}
+
+function sameKeys(one: readonly string[], other: readonly string[]): boolean {
+  return one.length === other.length && one.every((key, at) => other[at] === key);
+}
+
+function pickAt(items: readonly Keyed[], at: number): MailPick | undefined {
+  const item = items[at];
+
+  return item === undefined ? undefined : { key: item.key, index: at, below: keysBelow(items, at) };
+}
+
+function survivorAt(items: readonly Keyed[], pick: MailPick): number {
+  for (const key of pick.below) {
+    const at = items.findIndex((item) => item.key === key);
+
+    if (at !== -1) return at;
+  }
+
+  return Math.min(Math.max(0, pick.index), items.length - 1);
+}
+
 export function mailPicked<Item extends Keyed>(
   items: readonly Item[],
   pick: MailPick,
 ): MailPicked<Item> {
   if (items.length === 0) return { at: -1, current: undefined, pick };
   const kept = pick.key === undefined ? -1 : items.findIndex((item) => item.key === pick.key);
-  const at = kept === -1 ? Math.min(Math.max(0, pick.index), items.length - 1) : kept;
+  const at = kept === -1 ? survivorAt(items, pick) : kept;
   const current = items[at];
 
   if (current === undefined) return { at: -1, current: undefined, pick };
-  const same = pick.key === current.key && pick.index === at;
+  const below = keysBelow(items, at);
+  const same = pick.key === current.key && pick.index === at && sameKeys(pick.below, below);
 
-  return { at, current, pick: same ? pick : { key: current.key, index: at } };
+  return { at, current, pick: same ? pick : { key: current.key, index: at, below } };
 }
 
 export function mailPickOf<Item extends Keyed>(
   items: readonly Item[],
   key: string,
 ): MailPick | undefined {
-  const at = items.findIndex((item) => item.key === key);
-
-  return at === -1 ? undefined : { key, index: at };
+  return pickAt(
+    items,
+    items.findIndex((item) => item.key === key),
+  );
 }
 
 export function mailStep<Item extends Keyed>(
@@ -53,17 +80,13 @@ export function mailStep<Item extends Keyed>(
 ): MailPick | undefined {
   const { at } = mailPicked(items, pick);
 
-  if (at === -1) return undefined;
-  const next = items[at + by];
-
-  return next === undefined ? undefined : { key: next.key, index: at + by };
+  return at === -1 ? undefined : pickAt(items, at + by);
 }
 
 export function mailPickAfter<Item extends Keyed>(items: readonly Item[], key: string): MailPick {
   const at = items.findIndex((item) => item.key === key);
 
   if (at === -1) return MAIL_START;
-  const next = items[at + 1] ?? items[at - 1];
 
-  return next === undefined ? MAIL_START : { key: next.key, index: at };
+  return pickAt(items, at + 1) ?? pickAt(items, at - 1) ?? MAIL_START;
 }

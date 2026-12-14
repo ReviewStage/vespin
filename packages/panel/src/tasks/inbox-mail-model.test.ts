@@ -34,6 +34,12 @@ describe("mailPicked", () => {
     expect(mailPicked(threads("a", "c"), pick).current?.key).toBe("c");
   });
 
+  it("moves to the thread that was below it when one lands above as the picked one leaves", () => {
+    const pick = mailPickOf(threads("a", "b", "c"), "b") ?? MAIL_START;
+
+    expect(mailPicked(threads("new", "a", "c"), pick).current?.key).toBe("c");
+  });
+
   it("moves to the thread above once the last one leaves the list", () => {
     const pick = mailPickOf(threads("a", "b", "c"), "c") ?? MAIL_START;
 
