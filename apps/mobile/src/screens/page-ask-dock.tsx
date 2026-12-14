@@ -1,6 +1,6 @@
 import { PRODUCT_PICTURE_KIND } from "@repo/features/analytics";
 import { CHAT_PIECE, chatPieces } from "@repo/features/chat-picture-places";
-import { isImageType } from "@repo/features/conversation-picture-wire";
+import { isAudioType, isVideoType } from "@repo/features/conversation-picture-wire";
 import { inboxAskingThread } from "@repo/features/inbox-digest";
 import { FEED_NEED, FEED_NEED_WORDS } from "@repo/features/inbox-feed-model";
 import {
@@ -23,7 +23,7 @@ import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
 import { selectInboxReader } from "@repo/host/app-state-reads";
 import { INBOX_ATTENTION } from "@repo/host/inbox-rows";
-import { DockedTray, MARKDOWN_LOOK, Markdown, PictureSet, type SetPicture } from "@repo/ui-native";
+import { DockedTray, Markdown, PictureSet, type SetPicture } from "@repo/ui-native";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
@@ -31,7 +31,7 @@ import { useShownAgent } from "../agents/use-agent.js";
 import { appStateQuery } from "../host/app-state-query.js";
 import { useChosenInbox } from "../inbox/inbox-groups.js";
 import { messageFiles, messagesMedia, useOpenThreadOnWeb } from "../inbox/message-files.js";
-import { useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
+import { type InboxThreadHeld, useInboxThread, useThreadMedia } from "../inbox/use-inbox.js";
 import { useManagerThreads } from "../inbox/use-manager-threads.js";
 import { useOpenLink } from "../open-link.js";
 import { PicturesProvider, usePictures } from "../use-pictures.js";
@@ -53,7 +53,12 @@ type ManagerChatPicture = Extract<
 function isManagerPicture(
   attachment: ManagerThreadMessage["attachments"][number],
 ): attachment is ManagerChatPicture {
-  return "id" in attachment && isImageType(attachment.mediaType);
+  return (
+    "id" in attachment &&
+    !isVideoType(attachment.mediaType) &&
+    !isAudioType(attachment.mediaType) &&
+    attachment.mediaType.startsWith("image/")
+  );
 }
 
 function ManagerAskContext({
@@ -93,7 +98,6 @@ function ManagerAskContext({
             <Markdown
               key={`words-${String(index)}`}
               words={piece.text}
-              look={MARKDOWN_LOOK.MESSAGE}
               repository={repository}
               onOpenLink={onOpenLink}
             />
@@ -103,7 +107,7 @@ function ManagerAskContext({
               pictures={piece.pictures.map(
                 (each): SetPicture => ({
                   key: each.id,
-                  source: pictures.sourceOf(each.id),
+                  source: pictures.refOf(each.id),
                   alt: each.caption ?? each.name ?? "",
                   size:
                     each.width !== undefined && each.height !== undefined
@@ -164,7 +168,7 @@ function InboxAskContext({
           {
             key: each.key,
             source: each.source,
-            alt: each.name,
+            alt: each.alt,
             size: each.size,
             onRetry: each.onRetry,
           },
@@ -183,7 +187,6 @@ function InboxAskContext({
         {shown.words === "" ? null : (
           <Markdown
             words={shown.words}
-            look={MARKDOWN_LOOK.MESSAGE}
             repository={repository}
             onOpenLink={onOpenLink}
             wordPicture={parts.wordPicture}
@@ -194,17 +197,22 @@ function InboxAskContext({
   );
 }
 
-function PageAskTray({ itemId, pageId }: { readonly itemId: string; readonly pageId: string }) {
+function PageAskTrayLoaded({
+  listed,
+  readerId,
+  pageId,
+}: {
+  readonly listed: InboxThreadHeld;
+  readonly readerId: string | undefined;
+  readonly pageId: string;
+}) {
   const [open, setOpen] = useState(false);
-  const { listed, readerId } = useInboxThread(itemId);
-  const item = listed?.item;
-  const agent = useShownAgent(item?.agentId);
-  const chatId = item === undefined ? undefined : managerAskMessage(item, agent?.kind);
+  const { item } = listed;
+  const agent = useShownAgent(item.agentId);
+  const chatId = managerAskMessage(item, agent?.kind);
   const managerThreads = useManagerThreads(chatId !== undefined);
-  const workspaceId = listed === undefined ? undefined : holderWorkspaceId(listed.holder);
+  const workspaceId = holderWorkspaceId(listed.holder);
   const openLink = useOpenLink(workspaceId);
-
-  if (listed === undefined || item === undefined) return null;
 
   const asked = chatAskOf(item, readerId);
   const message = openAskOf(inboxAskingThread(item))?.message;
@@ -219,8 +227,10 @@ function PageAskTray({ itemId, pageId }: { readonly itemId: string; readonly pag
   }
 
   const asker = agent === undefined ? UNLISTED_AGENT : agentNameOf(agent);
+
   const face =
     agent?.face ?? ("agent" in listed.holder ? listed.holder.agent.face : undefined) ?? undefined;
+
   const harness = agent === undefined ? undefined : providerOf(agent.model);
   const repository = holderRepository(listed.holder);
   const taskId = "task" in listed.holder ? listed.holder.task.id : undefined;
@@ -244,7 +254,7 @@ function PageAskTray({ itemId, pageId }: { readonly itemId: string; readonly pag
         message={message}
         asker={asker}
         readerId={readerId}
-        workspaceId={holderWorkspaceId(listed.holder)}
+        workspaceId={workspaceId}
         taskId={taskId}
         repository={repository}
         onOpenLink={openLink}
@@ -263,6 +273,14 @@ function PageAskTray({ itemId, pageId }: { readonly itemId: string; readonly pag
       <InboxItemBox listed={listed} readerId={readerId} agentName={asker} inCard />
     </DockedTray>
   );
+}
+
+function PageAskTray({ itemId, pageId }: { readonly itemId: string; readonly pageId: string }) {
+  const { listed, readerId } = useInboxThread(itemId);
+
+  if (listed === undefined) return null;
+
+  return <PageAskTrayLoaded listed={listed} readerId={readerId} pageId={pageId} />;
 }
 
 export function PageAskDock({

@@ -45,11 +45,7 @@ export function messageNamesPage(message: InboxMessage, pageId: string): boolean
   return linksPage(message.text, pageId) || showsPage(message, pageId);
 }
 
-export function rowAsksOnPage(
-  row: InboxRow,
-  pageId: string,
-  readerId: string | undefined,
-): boolean {
+function rowAsksOnPage(row: InboxRow, pageId: string, readerId: string | undefined): boolean {
   return (
     threadNeedsReader(row, readerId) &&
     row.digest.openAsks.some(
