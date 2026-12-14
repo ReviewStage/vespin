@@ -825,7 +825,13 @@ export function ListRow({
             {leadAt === LIST_ROW_LEAD.INLINE && lead !== undefined && said(description)
               ? LEAD_SEPARATOR
               : null}
-            <ReplayWords masked={descriptionReplayMasked}>{description}</ReplayWords>
+            <ReplayWords masked={descriptionReplayMasked}>
+              {onPress === undefined ? (
+                description
+              ) : (
+                <InlineRefStillScope>{description}</InlineRefStillScope>
+              )}
+            </ReplayWords>
           </span>
         ) : null}
         {said(foot) ? (

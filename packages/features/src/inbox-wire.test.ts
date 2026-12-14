@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { expect, test } from "vitest";
 import { EMPTY_INBOX_DRAFT, inboxThreadSend } from "./inbox-draft.js";
 import { sentStamp } from "./inbox-list-model.js";
 import {
@@ -15,6 +15,7 @@ import {
   inboxAnswerMessage,
   inboxAnswersReply,
   inboxStartTitle,
+  inboxStartTitlePieces,
   inboxThreadLetGo,
   inboxThreadOlderDrawn,
   inboxThreadOlderOrReading,
@@ -23,6 +24,7 @@ import {
   inboxThreadWithOlder,
   inboxTodoTicks,
   SETUP_CARD,
+  START_TITLE_PIECE,
   standingAsk,
 } from "./inbox-wire.js";
 
@@ -169,6 +171,77 @@ test("a pick whose ask is not loaded still draws its chip, from the answer alone
 
 test("a thread started with neither words nor a file is titled Untitled item", () => {
   assert.equal(inboxStartTitle({ text: "" }), "Untitled item");
+});
+
+test("a thread started with no subject keeps its pictures and mentions as chips in place, with only the spaces its message wrote", () => {
+  const MENTION = "[@Dean](https://vespin.dev/stage/person/rZjk4uUavHgqSq6fUd7vztIy9dgl341V)";
+  const text = `T[Picture 1]his page broke, ${MENTION} look? [File: notes.txt] ${"more ".repeat(12)}`;
+
+  expect(inboxStartTitle({ text })).toBe(
+    "TPicture 1his page broke, Dean look? notes.txt more more…",
+  );
+  expect(
+    inboxStartTitlePieces({
+      text,
+      attachments: [
+        { name: "Picture 1", mediaType: "image/png" },
+        { name: "notes.txt", mediaType: "text/plain" },
+      ],
+    }),
+  ).toEqual([
+    { kind: START_TITLE_PIECE.WORDS, words: "T" },
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: "image/png" },
+    { kind: START_TITLE_PIECE.WORDS, words: "his page broke, " },
+    {
+      kind: START_TITLE_PIECE.LINK,
+      label: "@Dean",
+      target: "https://vespin.dev/stage/person/rZjk4uUavHgqSq6fUd7vztIy9dgl341V",
+      name: "Dean",
+    },
+    { kind: START_TITLE_PIECE.WORDS, words: " look? " },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
+    { kind: START_TITLE_PIECE.WORDS, words: " more more…" },
+  ]);
+  expect(inboxStartTitlePieces({ text: "[Picture 1]\n\n**Fix** this" })).toEqual([
+    { kind: START_TITLE_PIECE.FILE, name: "Picture 1", mediaType: undefined },
+  ]);
+  expect(
+    inboxStartTitlePieces({
+      text: "",
+      attachments: [{ name: "Picture 2", mediaType: "image/png" }],
+    }),
+  ).toEqual([{ kind: START_TITLE_PIECE.FILE, name: "Picture 2", mediaType: "image/png" }]);
+});
+
+test("a thread's start title leaves markers inside a link to the link, and keeps a long first chip", () => {
+  const LONG = `${"quarterly board report ".repeat(4)}.pdf`;
+
+  expect(
+    inboxStartTitlePieces({
+      text: '[**spec**](https://example.com "[Picture 1]") [File: notes.txt]',
+      attachments: [{ name: "notes.txt", mediaType: "text/plain" }],
+    }),
+  ).toEqual([
+    { kind: START_TITLE_PIECE.LINK, label: "spec", target: "https://example.com", name: "spec" },
+    { kind: START_TITLE_PIECE.WORDS, words: " " },
+    { kind: START_TITLE_PIECE.FILE, name: "notes.txt", mediaType: "text/plain" },
+  ]);
+
+  for (const pieces of [
+    inboxStartTitlePieces({ text: `[File: ${LONG}] later` }),
+    inboxStartTitlePieces({
+      text: "",
+      attachments: [{ name: LONG, mediaType: "application/pdf" }],
+    }),
+  ]) {
+    expect(pieces).toHaveLength(1);
+    const [chip] = pieces;
+
+    expect(chip?.kind).toBe(START_TITLE_PIECE.FILE);
+    expect(chip?.kind === START_TITLE_PIECE.FILE ? chip.name : "").toBe(
+      `${LONG.slice(0, 59).trimEnd()}…`,
+    );
+  }
 });
 
 test("a thread started with no subject is titled by its message's first line that says anything, as plain words cut on a word, else by its first file's name", () => {

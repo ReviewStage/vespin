@@ -28,7 +28,9 @@ import {
   INBOX_STATUS,
   type InboxPerson,
   inboxStartTitle,
+  inboxStartTitlePieces,
   inboxWaitsOn,
+  type StartTitlePiece,
 } from "./inbox-wire.js";
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
@@ -590,8 +592,18 @@ export function feedEntryTitle<Holder, Item extends InboxRow, Agent extends Feed
   if (stored !== undefined) return shownStoredTitle(stored, links);
 
   return entry.kind === FEED_ENTRY.MANAGER_THREAD
-    ? inboxStartTitle({ text: entry.thread.root.text })
+    ? inboxStartTitle({ text: entry.thread.root.text, attachments: entry.thread.root.attachments })
     : undefined;
+}
+
+export function feedEntryStartTitle<Holder, Item extends InboxRow, Agent extends FeedAgent>(
+  entry: FeedEntry<Holder, Item, Agent>,
+): readonly StartTitlePiece[] | undefined {
+  if (entry.kind !== FEED_ENTRY.MANAGER_THREAD || feedEntryStoredTitle(entry) !== undefined) {
+    return undefined;
+  }
+
+  return inboxStartTitlePieces(entry.thread.root);
 }
 
 export function feedEntryHandled<Holder, Item extends InboxRow, Agent extends FeedAgent>(

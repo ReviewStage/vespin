@@ -181,23 +181,22 @@ test("a row's press and its acts are separate buttons in its item, neither insid
   expect(container.querySelector("ul")?.getAttribute("aria-label")).toBe("Members");
 });
 
-test("a chip in a pressing row's title is drawn but not pressed, so the row's press holds no press inside it", () => {
+test("a chip in a pressing row's title or description is drawn but not pressed, so the row's press holds no press inside it", () => {
   const heard: string[] = [];
+
+  const chip = (label: string) =>
+    createElement(InlineRef, {
+      look: INLINE_REF_LOOK.PILL,
+      label,
+      onPress: () => heard.push(label),
+    });
 
   const container = draw(
     createElement(List, {
       label: "Threads",
       children: createElement(ListRow, {
-        title: createElement(
-          Fragment,
-          null,
-          "Ask ",
-          createElement(InlineRef, {
-            look: INLINE_REF_LOOK.PILL,
-            label: "Grace Hopper",
-            onPress: () => heard.push("chip"),
-          }),
-        ),
+        title: createElement(Fragment, null, "Ask ", chip("Grace Hopper")),
+        description: createElement(Fragment, null, "Ping ", chip("Digest")),
         onPress: () => heard.push("row"),
       }),
     }),
@@ -206,6 +205,7 @@ test("a chip in a pressing row's title is drawn but not pressed, so the row's pr
   const presses = container.querySelectorAll("button, a, [role=button]");
   expect(presses.length).toBe(1);
   expect(presses[0]?.textContent).toContain("Grace Hopper");
+  expect(presses[0]?.textContent).toContain("Digest");
   press(button(container, presses[0]?.textContent ?? ""));
   expect(heard).toEqual(["row"]);
 });
