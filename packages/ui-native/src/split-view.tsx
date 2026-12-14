@@ -206,7 +206,7 @@ function MenuActs({ group }: { readonly group: BarMenuGroup }) {
   );
 }
 
-export function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
+function BarMenuContent({ menu }: { readonly menu: BarMenu }) {
   const colors = useColors();
 
   return (
