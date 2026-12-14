@@ -110,10 +110,12 @@ import { ACT_KIND } from "@repo/host/acts";
 import {
   INBOX_FEED,
   type InboxFeed,
+  selectInboxView,
   selectManagerChat,
   selectWorkspaces,
 } from "@repo/host/app-state-reads";
 import { HELD_STANDING, heldValue, standingHolds } from "@repo/host/held-read";
+import { INBOX_VIEW } from "@repo/settings/inbox-view";
 import { APP_COMMAND, APP_SHORTCUTS } from "@repo/settings/shortcuts";
 import {
   ActivityRow,
@@ -249,6 +251,7 @@ import {
   undeliveredOf,
 } from "./inbox-ask.js";
 import { InboxFeedList } from "./inbox-feed.js";
+import { InboxPriorityList } from "./inbox-priority.js";
 import { useRemind } from "./inbox-remind.js";
 import { LaterList } from "./later-screens.js";
 
@@ -1265,6 +1268,7 @@ function activityScopes(choice: ActivityChoice, needing: number): ListScopes {
 
 function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
   const shown = useInboxFeed(held.agent);
+  const chosenView = useQuery({ ...appStateQuery, select: selectInboxView }).data;
   const acts = useInboxActs();
   const router = useRouter();
   const onOwnTab = useOnOwnTab();
@@ -1304,6 +1308,7 @@ function useInboxFeedScreen(held: InboxHeld, choice?: ActivityChoice) {
     refresh: acts.refresh,
     scope,
     scopes: choice === undefined ? undefined : activityScopes(choice, shown.needing),
+    view: choice === undefined ? INBOX_VIEW.FEED : (chosenView ?? INBOX_VIEW.FEED),
     catchUp:
       catchUpCount > 0 ? { label: catchUpOnWords(catchUpCount), onPress: openCatchUp } : undefined,
   };
@@ -1433,6 +1438,31 @@ function feedView(
   const sections = feedSections(screen);
   const listing = sections.some((section) => section.entries.length > 0);
 
+  const failure =
+    shown.retryThreads === undefined
+      ? undefined
+      : { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads };
+
+  if (screen.view === INBOX_VIEW.PRIORITY) {
+    return (
+      <InboxPriorityList
+        shown={shown}
+        scopes={scopes}
+        rest={
+          screen.scope === ACTIVITY_SCOPE.ALL
+            ? sections.filter((section) => section.key !== FEED_SECTION.NEEDS_YOU)
+            : []
+        }
+        onOpenItem={onOpenItem}
+        onRefresh={screen.refresh}
+        later={held.later}
+        removeDue={held.remind.removeDue}
+        failure={failure}
+        empty={<FeedEmpty screen={screen} />}
+      />
+    );
+  }
+
   return (
     <InboxFeedList
       sections={sections}
@@ -1444,11 +1474,7 @@ function feedView(
       onRefresh={screen.refresh}
       later={held.later}
       removeDue={held.remind.removeDue}
-      failure={
-        listing && shown.retryThreads !== undefined
-          ? { label: THREADS_NOT_READ, act: TRY_AGAIN_WORDS, onPress: shown.retryThreads }
-          : undefined
-      }
+      failure={listing ? failure : undefined}
       empty={listing ? undefined : <FeedEmpty screen={screen} />}
       onAtEnd={screen.scope === ACTIVITY_SCOPE.ALL ? shown.onAtEnd : undefined}
     />
