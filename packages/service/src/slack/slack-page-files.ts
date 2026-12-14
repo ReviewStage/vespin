@@ -3,13 +3,13 @@ import type { DatabaseServices, StoreFailure } from "@repo/database/core/query";
 import { readPageById } from "@repo/database/models/task-pages";
 import { decodeMention, MENTION_KIND, mentionLinksIn } from "@repo/features/mention-link";
 import { doctypeEnd } from "@repo/features/page-find";
+import { PAGE_DOCUMENT_CONTENT_SECURITY_POLICY } from "@repo/features/page-policy";
 import {
   PAGE_DEFAULT_STYLES,
   PAGE_THEME_VARIABLE,
   PAGE_WIDE_CLASS,
   type PageThemeVariable,
 } from "@repo/features/page-theme";
-import { SEALED_PAGE_CONTENT_SECURITY_POLICY } from "@repo/features/sealed-page";
 import { escapeHtml } from "@repo/features/text-escape";
 import { Effect, Option } from "effect";
 import { SANDBOX_DOOR_MAX_BYTES } from "../agents/workspace-mcp/sandbox-door.js";
@@ -21,6 +21,8 @@ const PAGE_FILE_EXTENSION = ".html";
 const PAGE_FILE_FALLBACK = "page";
 
 const PAGE_SLUG_CHARS = 60;
+
+const MAX_PAGE_FILES = 10;
 
 const NOT_SLUG = /[^a-z0-9]+/gu;
 
@@ -86,17 +88,14 @@ const STANDALONE_STYLES =
   PAGE_DEFAULT_STYLES;
 
 export function standalonePageDocument(title: string, html: string): string {
-  const end = doctypeEnd(html);
-  const doctype = end === 0 ? "<!doctype html>" : html.slice(0, end);
-
   const head =
-    `<meta charset="utf-8">` +
-    `<meta http-equiv="Content-Security-Policy" content="${SEALED_PAGE_CONTENT_SECURITY_POLICY}">` +
+    `<!doctype html><meta charset="utf-8">` +
+    `<meta http-equiv="Content-Security-Policy" content="${PAGE_DOCUMENT_CONTENT_SECURITY_POLICY}">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<title>${escapeHtml(title)}</title>` +
     `<style>${STANDALONE_STYLES}</style>`;
 
-  return `${doctype}${head}${html.slice(end)}`;
+  return `${head}${html.slice(doctypeEnd(html))}`;
 }
 
 function pageFileName(title: string, taken: ReadonlySet<string>): string {
@@ -139,9 +138,7 @@ function pageUploadOf(
       if (home !== workspaceId) return Option.none();
       const bytes = encoder.encode(standalonePageDocument(page.title, page.html));
 
-      return bytes.byteLength > SANDBOX_DOOR_MAX_BYTES
-        ? Option.none()
-        : Option.some({ title: page.title, bytes });
+      return Option.some({ title: page.title, bytes });
     }),
   );
 }
@@ -154,14 +151,16 @@ export function slackPageFilesOf(
   return Effect.gen(function* () {
     const taken = new Set<string>();
     const uploads: SlackUpload[] = [];
+    let room = SANDBOX_DOOR_MAX_BYTES;
 
-    for (const pageId of pageIdsIn(text)) {
+    for (const pageId of pageIdsIn(text).slice(0, MAX_PAGE_FILES)) {
       const page = yield* pageUploadOf(userId, workspaceId, pageId).pipe(
         Effect.tapError(logStoreFailure),
         Effect.orElseSucceed(() => Option.none()),
       );
 
-      if (Option.isNone(page)) continue;
+      if (Option.isNone(page) || page.value.bytes.byteLength > room) continue;
+      room -= page.value.bytes.byteLength;
       const name = pageFileName(page.value.title, taken);
       taken.add(name);
       uploads.push({ name, title: page.value.title, bytes: page.value.bytes });

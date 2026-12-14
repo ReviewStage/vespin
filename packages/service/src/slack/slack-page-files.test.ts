@@ -26,12 +26,12 @@ const SLACK_THREAD = { channelId: "C0001", threadTs: "1700000000.000100" } as co
 
 const WORKSPACE_STEP = "stage";
 
-it("a standalone page wears the light and dark themes and keeps the page's own doctype", () => {
+it("a standalone page wears the light and dark themes and puts its policy first, ahead of anything the page leads with", () => {
   const fragment = standalonePageDocument("Plan <draft>", "<h1>Plan</h1>");
 
   const whole = standalonePageDocument(
     "Plan",
-    "<!DOCTYPE html><html><body><p>Hi</p></body></html>",
+    "\u00a0<!DOCTYPE html><html><body><p>Hi</p></body></html>",
   );
 
   expect({
@@ -39,9 +39,12 @@ it("a standalone page wears the light and dark themes and keeps the page's own d
     title: fragment.includes("<title>Plan &lt;draft&gt;</title>"),
     light: fragment.includes("--app-background:#ffffff"),
     dark: /@media \(prefers-color-scheme:dark\)\{:root\{--app-background:#0a0a0a/u.test(fragment),
-    sealed: fragment.includes("connect-src 'none'"),
+    sealed:
+      fragment.includes("connect-src 'none'") && fragment.includes("https://cdnjs.cloudflare.com"),
     body: fragment.endsWith("</style><h1>Plan</h1>"),
-    whole: whole.startsWith('<!DOCTYPE html><meta charset="utf-8">'),
+    whole: whole.startsWith(
+      '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"',
+    ),
     wholeBody: whole.endsWith("</style><html><body><p>Hi</p></body></html>"),
   }).toEqual({
     opens: true,
