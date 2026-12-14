@@ -9,7 +9,7 @@ export const BUZZ = {
 
 export type Buzz = (typeof BUZZ)[keyof typeof BUZZ];
 
-export const HAPTIC_KIND = {
+const HAPTIC_KIND = {
   SELECTION: "selection",
   IMPACT: "impact",
   NOTIFICATION: "notification",
@@ -30,12 +30,12 @@ export const NOTIFICATION_STYLE = {
 
 export type NotificationStyle = (typeof NOTIFICATION_STYLE)[keyof typeof NOTIFICATION_STYLE];
 
-export type HapticStep =
+type HapticStep =
   | { readonly kind: typeof HAPTIC_KIND.SELECTION }
   | { readonly kind: typeof HAPTIC_KIND.IMPACT; readonly style: ImpactStyle }
   | { readonly kind: typeof HAPTIC_KIND.NOTIFICATION; readonly style: NotificationStyle };
 
-export const HAPTIC_STEPS = {
+const HAPTIC_STEPS = {
   [BUZZ.SELECTION]: { kind: HAPTIC_KIND.SELECTION },
   [BUZZ.LIGHT]: { kind: HAPTIC_KIND.IMPACT, style: IMPACT_STYLE.LIGHT },
   [BUZZ.MEDIUM]: { kind: HAPTIC_KIND.IMPACT, style: IMPACT_STYLE.MEDIUM },
