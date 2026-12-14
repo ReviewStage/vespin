@@ -1,6 +1,6 @@
+import { scheduleAfterPushTransition } from "@repo/ui-native";
 import { type NativeStackNavigationProp, useNavigation } from "expo-router";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { scheduleAfterPushTransition } from "./push-stood-model.js";
 
 export function useAfterPushTransition(): boolean {
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
@@ -29,6 +29,7 @@ export function useAfterPushTransition(): boolean {
         },
       },
       () => setSettled(true),
+      { expectTransition: navigation.canGoBack() },
     );
   }, [navigation, settled]);
 

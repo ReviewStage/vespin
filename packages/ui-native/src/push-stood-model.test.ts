@@ -57,15 +57,18 @@ function fakeTransitionEvents() {
 }
 
 describe("scheduleAfterPushTransition", () => {
-  it("waits for transitionEnd when a push transition starts", () => {
+  it("waits for transitionEnd on a pushed screen even if transitionStart was missed", () => {
     const harness = fakeTransitionEvents();
     let settled = 0;
 
-    scheduleAfterPushTransition(harness.events, () => {
-      settled += 1;
-    });
+    scheduleAfterPushTransition(
+      harness.events,
+      () => {
+        settled += 1;
+      },
+      { expectTransition: true },
+    );
 
-    harness.fireStart(false);
     harness.fireInteractions();
     expect(settled).toBe(0);
 
@@ -77,27 +80,12 @@ describe("scheduleAfterPushTransition", () => {
     expect(harness.disposed).toEqual({
       start: true,
       end: true,
-      interactions: true,
+      interactions: false,
       timeout: true,
     });
   });
 
-  it("settles after interactions when no push transition runs", () => {
-    const harness = fakeTransitionEvents();
-    let settled = 0;
-
-    scheduleAfterPushTransition(harness.events, () => {
-      settled += 1;
-    });
-
-    harness.fireInteractions();
-    expect(settled).toBe(1);
-
-    harness.fireEnd(false);
-    expect(settled).toBe(1);
-  });
-
-  it("falls back if transitionStart fires without a matching transitionEnd", () => {
+  it("falls back if an expected push transition never emits transitionEnd", () => {
     const harness = fakeTransitionEvents();
     let settled = 0;
 
@@ -106,13 +94,51 @@ describe("scheduleAfterPushTransition", () => {
       () => {
         settled += 1;
       },
-      500,
+      { expectTransition: true, fallbackMs: 500 },
     );
 
-    harness.fireStart(false);
     expect(harness.timeoutMs()).toBe(500);
 
     harness.fireTimeout();
+    expect(settled).toBe(1);
+  });
+
+  it("settles after interactions when no push transition is expected", () => {
+    const harness = fakeTransitionEvents();
+    let settled = 0;
+
+    scheduleAfterPushTransition(
+      harness.events,
+      () => {
+        settled += 1;
+      },
+      { expectTransition: false },
+    );
+
+    harness.fireInteractions();
+    expect(settled).toBe(1);
+
+    harness.fireEnd(false);
+    expect(settled).toBe(1);
+  });
+
+  it("waits for transitionEnd if an unexpected transitionStart fires before interactions", () => {
+    const harness = fakeTransitionEvents();
+    let settled = 0;
+
+    scheduleAfterPushTransition(
+      harness.events,
+      () => {
+        settled += 1;
+      },
+      { expectTransition: false, fallbackMs: 500 },
+    );
+
+    harness.fireStart(false);
+    harness.fireInteractions();
+    expect(settled).toBe(0);
+
+    harness.fireEnd(false);
     expect(settled).toBe(1);
   });
 
@@ -120,11 +146,14 @@ describe("scheduleAfterPushTransition", () => {
     const harness = fakeTransitionEvents();
     let settled = 0;
 
-    const dispose = scheduleAfterPushTransition(harness.events, () => {
-      settled += 1;
-    });
+    const dispose = scheduleAfterPushTransition(
+      harness.events,
+      () => {
+        settled += 1;
+      },
+      { expectTransition: true },
+    );
 
-    harness.fireStart(false);
     dispose();
 
     harness.fireEnd(false);

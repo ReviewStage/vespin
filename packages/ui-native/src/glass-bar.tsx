@@ -25,7 +25,7 @@ import {
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { DockLatestProvider } from "./dock-latest.js";
-import { initialDockRoom } from "./glass-dock-model.js";
+import { type MeasuredDockRoom, resolvedDockRoom } from "./glass-dock-model.js";
 import { HostedRoomInset } from "./hosted-views.js";
 import { KeyboardDockArea } from "./keyboard-dock.js";
 import { SCROLL_BAR, Scroll } from "./scroll.js";
@@ -309,11 +309,16 @@ export function GlassDock({ children, bar }: DockProps) {
   const [inset, setInset] = useState<number | undefined>(undefined);
   const hasBar = bar !== null && bar !== undefined && bar !== false && bar !== true;
   const kind = isValidElement(bar) ? bar.type : undefined;
-  const [room, setRoom] = useState(() => initialDockRoom(KEPT_ROOMS, kind, hasBar));
+
+  const [measuredRoom, setMeasuredRoom] = useState<MeasuredDockRoom<unknown> | undefined>(
+    undefined,
+  );
+
+  const room = resolvedDockRoom(KEPT_ROOMS, measuredRoom, kind, hasBar);
 
   const measure = (measured: number) => {
     KEPT_ROOMS.set(kind, measured);
-    setRoom(measured);
+    setMeasuredRoom({ kind, room: measured });
   };
 
   return (

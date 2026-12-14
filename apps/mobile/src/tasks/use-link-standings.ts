@@ -22,6 +22,10 @@ import { useLiveFollows } from "../host/live-follow.js";
 
 const NO_PAGES: readonly string[] = [];
 
+function selectNothing(): undefined {
+  return undefined;
+}
+
 export function useLinkStandings(
   words: readonly string[],
   repository: string | null,
@@ -70,7 +74,7 @@ export function useTranscriptLinkStandings(
   const { data: workspaces } = useQuery({
     ...appStateQuery,
     enabled: workspaceId !== undefined,
-    select: selectWorkspaces,
+    select: workspaceId === undefined ? selectNothing : selectWorkspaces,
   });
 
   const built = useMemo(() => transcriptGithubWords(items), [items]);

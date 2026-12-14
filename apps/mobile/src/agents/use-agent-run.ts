@@ -55,6 +55,14 @@ export interface OfferedRunAction {
 
 const NO_RUN_ACTIONS: readonly OfferedRunAction[] = [];
 
+function selectNothing(): undefined {
+  return undefined;
+}
+
+function selectAccountId(state: AppStateSnapshot): string | undefined {
+  return signedInAccountId(state.account);
+}
+
 export function useAgentRun(agentId: string | undefined): readonly OfferedRunAction[] {
   const acts = useHostActs();
   const write = useWrite();
@@ -66,7 +74,7 @@ export function useAgentRun(agentId: string | undefined): readonly OfferedRunAct
   const { data: accountId } = useQuery({
     ...appStateQuery,
     enabled: agentId !== undefined,
-    select: (state) => signedInAccountId(state.account),
+    select: agentId === undefined ? selectNothing : selectAccountId,
   });
 
   const asks =

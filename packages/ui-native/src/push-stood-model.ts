@@ -10,10 +10,14 @@ export interface PushTransitionEvents {
 export function scheduleAfterPushTransition(
   events: PushTransitionEvents,
   onSettled: () => void,
-  fallbackMs: number = TRANSITION_SETTLE_FALLBACK_MS,
+  options: {
+    readonly expectTransition: boolean;
+    readonly fallbackMs?: number | undefined;
+  },
 ): () => void {
+  const fallbackMs = options.fallbackMs ?? TRANSITION_SETTLE_FALLBACK_MS;
   let done = false;
-  let transitioning = false;
+  let transitioning = options.expectTransition;
   let stopStart: (() => void) | undefined;
   let stopEnd: (() => void) | undefined;
   let stopInteractions: (() => void) | undefined;
@@ -37,6 +41,10 @@ export function scheduleAfterPushTransition(
     onSettled();
   };
 
+  if (options.expectTransition) {
+    stopFallback = events.setTimeout(finish, fallbackMs);
+  }
+
   stopStart = events.onStart((closing) => {
     if (closing || done) return;
     transitioning = true;
@@ -49,7 +57,7 @@ export function scheduleAfterPushTransition(
     });
   }
 
-  if (!done) {
+  if (!done && !options.expectTransition) {
     stopInteractions = events.afterInteractions(() => {
       if (!transitioning) finish();
     });

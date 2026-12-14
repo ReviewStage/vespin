@@ -38,6 +38,10 @@ const NO_THREADS: readonly MadeThreadSource[] = [];
 
 const WHOLE_INBOX: InboxReach = { kind: INBOX_REACH.WHOLE };
 
+function selectNothing(): undefined {
+  return undefined;
+}
+
 function selectInboxRows(state: AppState): AppInboxItems | undefined {
   return state[LIVE_READ.INBOX_ITEMS].rows ?? undefined;
 }
@@ -175,7 +179,7 @@ export function useMessagesMade(managerId: string | undefined): ChatMade {
   const { data: told } = useQuery({
     ...appStateQuery,
     enabled: managerId !== undefined,
-    select: selectInboxHoldings,
+    select: managerId === undefined ? selectNothing : selectInboxHoldings,
   });
 
   const stored = told?.stored === true;
@@ -184,7 +188,7 @@ export function useMessagesMade(managerId: string | undefined): ChatMade {
   const { data: inboxRows } = useQuery({
     ...appStateQuery,
     enabled: managerId !== undefined,
-    select: selectInboxRows,
+    select: managerId === undefined ? selectNothing : selectInboxRows,
   });
 
   const posted = useMemo((): readonly MadeThreadSource[] => {
