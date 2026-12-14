@@ -144,13 +144,13 @@ export interface PairedRecordingStep {
   readonly afterNote: string | undefined;
 }
 
-export interface PairedRecordingChapter {
+interface PairedRecordingChapter {
   readonly index: number;
   readonly text: string;
   readonly timeMs: number;
 }
 
-export interface PairedRecordingGroup {
+interface PairedRecordingGroup {
   readonly key: string;
   readonly chapter: PairedRecordingChapter | undefined;
   readonly steps: readonly PairedRecordingStep[];

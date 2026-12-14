@@ -801,12 +801,12 @@ export const COMPARISON_BURN_LAYOUT = {
   MAX_TABLE_STEPS: 16,
 } as const;
 
-export const COMPARISON_TABLE_ROW_KIND = {
+const COMPARISON_TABLE_ROW_KIND = {
   CHAPTER: "chapter",
   STEP: "step",
 } as const;
 
-export type ComparisonBurnTableRow =
+type ComparisonBurnTableRow =
   | {
       readonly kind: typeof COMPARISON_TABLE_ROW_KIND.CHAPTER;
       readonly text: string;
@@ -1220,7 +1220,7 @@ function escapeTableCell(text: string): string {
   return escapeMarkdownText(text).replaceAll("|", "\\|");
 }
 
-export function formatComparisonStepsDetails(options: {
+function formatComparisonStepsDetails(options: {
   readonly beforeMarks: readonly RecordingMark[];
   readonly afterMarks: readonly RecordingMark[];
   readonly beforeLabel?: string | undefined;

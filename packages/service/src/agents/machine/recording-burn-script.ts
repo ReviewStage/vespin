@@ -1,4 +1,8 @@
-import { RECORDING_COMPARISON_LABEL, type RecordingMark } from "@repo/features/recording-wire";
+import {
+  pairRecordingMarks,
+  RECORDING_COMPARISON_LABEL,
+  type RecordingMark,
+} from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, streamableMp4 } from "@repo/features/video-signature";
 import type { CommandAsk, CommandRun } from "@repo/sandbox";
 import { BURN_LAYOUT, BURN_PALETTE, COMPARISON_BURN_LAYOUT } from "../recording-burn.js";
@@ -500,8 +504,7 @@ const { execFileSync } = require("node:child_process");
 const [mode, beforeSrc, afterSrc, outFile, payloadJson, maxBytesArg, workDir] = process.argv.slice(1);
 const maxBytes = Number(maxBytesArg);
 const payload = JSON.parse(payloadJson || "{}");
-const beforeMarks = Array.isArray(payload.beforeMarks) ? payload.beforeMarks : [];
-const afterMarks = Array.isArray(payload.afterMarks) ? payload.afterMarks : [];
+const paired = payload.paired || { chapters: [], steps: [], groups: [] };
 const beforeLabel = payload.beforeLabel || ${JSON.stringify(RECORDING_COMPARISON_LABEL.BEFORE)};
 const afterLabel = payload.afterLabel || ${JSON.stringify(RECORDING_COMPARISON_LABEL.AFTER)};
 const P = ${JSON.stringify(BURN_PALETTE)};
@@ -553,74 +556,6 @@ const probe = (file) => {
   return { width, height, durationMs: Math.max(100, Math.round(durationSec * 1000)) };
 };
 
-const norm = (t) => String(t).replace(/\\s+/gu, " ").trim().toLowerCase();
-
-const pairMarks = (bList, aList) => {
-  const ob = [...bList].sort((x, y) => x.timeMs - y.timeMs);
-  const oa = [...aList].sort((x, y) => x.timeMs - y.timeMs);
-  const bCh = ob.filter((m) => m.kind === "chapter");
-  const aCh = oa.filter((m) => m.kind === "chapter");
-  const srcCh = aCh.length > 0 ? aCh : bCh;
-  const chFromAfter = aCh.length > 0;
-  const chapters = srcCh.map((c, index) => ({ index, text: c.text, timeMs: c.timeMs }));
-  const bSt = ob.filter((m) => m.kind === "step");
-  const aSt = oa.filter((m) => m.kind === "step");
-  const rows = bSt.length;
-  const cols = aSt.length;
-  const dp = Array.from({ length: rows + 1 }, () => Array.from({ length: cols + 1 }, () => 0));
-  for (let i = rows - 1; i >= 0; i -= 1) {
-    for (let j = cols - 1; j >= 0; j -= 1) {
-      dp[i][j] = norm(bSt[i].text) === norm(aSt[j].text)
-        ? dp[i + 1][j + 1] + 1
-        : Math.max(dp[i + 1][j], dp[i][j + 1]);
-    }
-  }
-  const anchors = [];
-  let i = 0, j = 0;
-  while (i < rows && j < cols) {
-    if (norm(bSt[i].text) === norm(aSt[j].text)) { anchors.push([i, j]); i += 1; j += 1; continue; }
-    if (dp[i + 1][j] >= dp[i][j + 1]) i += 1; else j += 1;
-  }
-  const pairs = [];
-  let bc = 0, ac = 0;
-  for (const [bi, ai] of anchors) {
-    const bg = bi - bc, ag = ai - ac, g = Math.max(bg, ag);
-    for (let k = 0; k < g; k += 1) {
-      pairs.push({ before: k < bg ? bSt[bc + k] : undefined, after: k < ag ? aSt[ac + k] : undefined });
-    }
-    pairs.push({ before: bSt[bi], after: aSt[ai] });
-    bc = bi + 1; ac = ai + 1;
-  }
-  const br = bSt.length - bc, ar = aSt.length - ac, r = Math.max(br, ar);
-  for (let k = 0; k < r; k += 1) {
-    pairs.push({ before: k < br ? bSt[bc + k] : undefined, after: k < ar ? aSt[ac + k] : undefined });
-  }
-  const steps = pairs.map(({ before, after }, index) => ({
-    index,
-    text: (after && after.text) || (before && before.text) || "",
-    timeMs: after ? after.timeMs : (before ? before.timeMs : 0),
-    beforeTimeMs: before ? before.timeMs : undefined,
-    afterTimeMs: after ? after.timeMs : undefined,
-    beforeNote: before && before.note ? before.note : "\\u2014",
-    afterNote: after && after.note ? after.note : "\\u2014",
-  }));
-  if (chapters.length === 0) {
-    return { chapters, steps, groups: steps.length === 0 ? [] : [{ chapter: undefined, steps }] };
-  }
-  const leading = [];
-  const byCh = chapters.map(() => []);
-  for (const st of steps) {
-    const anchorMs = chFromAfter ? (st.afterTimeMs ?? st.beforeTimeMs ?? 0) : (st.beforeTimeMs ?? st.afterTimeMs ?? 0);
-    let cIdx = -1;
-    for (const c of chapters) { if (c.timeMs <= anchorMs) cIdx = c.index; }
-    if (cIdx < 0) leading.push(st); else byCh[cIdx].push(st);
-  }
-  const groups = [];
-  if (leading.length > 0) groups.push({ chapter: undefined, steps: leading });
-  for (const c of chapters) groups.push({ chapter: c, steps: byCh[c.index] });
-  return { chapters, steps, groups };
-};
-
 const bInfo = probe(beforeSrc);
 const aInfo = probe(afterSrc);
 const safeW = Math.max(2, bInfo.width, aInfo.width);
@@ -629,7 +564,6 @@ const scale = Math.min(1, CL.MAX_SIDE_WIDTH / safeW, CL.MAX_SIDE_HEIGHT / safeH)
 const sideWidth = even(safeW * scale);
 const sideHeight = even(safeH * scale);
 const durationMs = Math.max(100, Math.round(Math.max(bInfo.durationMs, aInfo.durationMs)));
-const paired = pairMarks(beforeMarks, afterMarks);
 const hasChapters = paired.chapters.length > 0;
 const headerHeight = CL.HEADER_HEIGHT;
 const videoY = headerHeight;
@@ -675,7 +609,7 @@ for (const g of paired.groups) {
   }
   for (const st of g.steps) {
     if (rem <= 0) break;
-    staticRows.push({ kind: "step", stepIndex: st.index, timestamp: fmtTime(st.timeMs), text: st.text, beforeNote: st.beforeNote, afterNote: st.afterNote, y: cursorY, height: CL.TABLE_STEP_HEIGHT });
+    staticRows.push({ kind: "step", stepIndex: st.index, timestamp: fmtTime(st.timeMs), text: st.text, beforeNote: st.beforeNote || "\\u2014", afterNote: st.afterNote || "\\u2014", y: cursorY, height: CL.TABLE_STEP_HEIGHT });
     cursorY += CL.TABLE_STEP_HEIGHT + L.ROW_GAP;
     rem -= 1;
   }
@@ -831,11 +765,19 @@ const COMPARISON_BURN_SHELL_SCRIPT = [
   'deliver "$out"',
 ].join("\n");
 
-export interface ComparisonBurnOptions {
+interface ComparisonBurnOptions {
   readonly beforeMarks: readonly RecordingMark[];
   readonly afterMarks: readonly RecordingMark[];
   readonly beforeLabel?: string | undefined;
   readonly afterLabel?: string | undefined;
+}
+
+function serializedComparisonPayload(options: ComparisonBurnOptions): string {
+  return JSON.stringify({
+    paired: pairRecordingMarks(options.beforeMarks, options.afterMarks),
+    beforeLabel: options.beforeLabel,
+    afterLabel: options.afterLabel,
+  });
 }
 
 export function burnComparisonMp4Ask(
@@ -852,7 +794,7 @@ export function burnComparisonMp4Ask(
       "mp4",
       beforePath,
       afterPath,
-      JSON.stringify(options),
+      serializedComparisonPayload(options),
       String(MAX_MEDIA_FILE_BYTES),
       COMPARISON_BURN_NODE_SOURCE,
     ],
@@ -876,7 +818,7 @@ export function burnComparisonMp4UploadAsk(
       "mp4",
       beforePath,
       afterPath,
-      JSON.stringify(options),
+      serializedComparisonPayload(options),
       String(MAX_MEDIA_FILE_BYTES),
       COMPARISON_BURN_NODE_SOURCE,
       ...parts.headers,
@@ -900,7 +842,7 @@ export function burnComparisonGifAsk(
       "gif",
       beforePath,
       afterPath,
-      JSON.stringify(options),
+      serializedComparisonPayload(options),
       String(maxBytes),
       COMPARISON_BURN_NODE_SOURCE,
     ],
