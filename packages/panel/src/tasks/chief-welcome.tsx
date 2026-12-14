@@ -42,7 +42,11 @@ import type { ConnectFailure } from "./agent-model.js";
 import { askChiefComposer } from "./chief-composer.js";
 import { agentLeftOf } from "./chief-setup.js";
 import { NOTICE_LOOK, useConnectAgent } from "./connect-agent-banner.js";
-import { type RepositoryMend, useRepositoryMend } from "./no-repositories-banner.js";
+import {
+  type RepositoryMend,
+  RepositoryMendDetail,
+  useRepositoryMend,
+} from "./no-repositories-banner.js";
 import { useRepositoryChooser } from "./task-repository-menus.js";
 import { agentDraftPlace } from "./use-agent-composer.js";
 
@@ -206,12 +210,12 @@ function Checklist({
         <ListRow
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
           title={<ReplayUnmask>{mend.state.label}</ReplayUnmask>}
-          description={<ReplayUnmask>{mend.state.detail}</ReplayUnmask>}
+          description={<RepositoryMendDetail mend={mend} />}
           actions={
             <Button
               size={BUTTON_SIZE.COMPACT}
               variant={BUTTON_VARIANT.OUTLINE}
-              icon={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
+              icon={mend.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
               onClick={mend.open}
             >
               {mend.label}

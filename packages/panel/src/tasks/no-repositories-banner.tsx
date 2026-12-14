@@ -3,20 +3,9 @@ import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
 import { orListParts } from "@repo/features/words";
 import { EVERY_WORKSPACE } from "@repo/host/app-state";
 import { SETTINGS_SECTION, SETTINGS_VIEW, type SettingsLink } from "@repo/settings/settings-views";
-import {
-  BUTTON_SIZE,
-  BUTTON_VARIANT,
-  Button,
-  INLINE_REF_FIT,
-  InlineRefFitScope,
-  LIST_VARIANT,
-  List,
-  ListRow,
-  MARK_PROVIDER,
-  ProviderMark,
-} from "@repo/ui";
+import { INLINE_REF_FIT, InlineRefFitScope } from "@repo/ui";
 import { memberActor } from "@repo/ui/actor-model";
-import { ReplayMask } from "@repo/ui/session-replay-marks";
+import { ReplayMask, ReplayUnmask } from "@repo/ui/session-replay-marks";
 import { useQuery } from "@tanstack/react-query";
 import { ActorRef } from "../actor-ref.js";
 import { githubTokenQuery, repositoryListsQuery } from "../live-reads.js";
@@ -30,7 +19,6 @@ import {
 } from "./repository-chip.js";
 
 const NO_REPOSITORIES_COPY = {
-  TITLE: "Add a repository so your Chief of Staff can work in your code",
   ADD_WITH_TOKEN: "Add with your token",
 } as const;
 
@@ -58,6 +46,12 @@ function gitHubState(installed: boolean, connected: boolean): GitHubState {
   if (installed) return GITHUB_STATE.NONE_REACHED;
 
   return connected ? GITHUB_STATE.LAPSED : GITHUB_STATE.NOT_CONNECTED;
+}
+
+export function RepositoryMendDetail({ mend }: { mend: RepositoryMend }): React.JSX.Element {
+  if (mend.manages) return <ReplayUnmask>{mend.state.detail}</ReplayUnmask>;
+
+  return <MemberDetail workspaceId={mend.workspaceId} ask={mend.state.ask} />;
 }
 
 function MemberDetail({
@@ -90,6 +84,8 @@ function MemberDetail({
 
 export interface RepositoryMend {
   readonly state: GitHubState;
+  readonly manages: boolean;
+  readonly workspaceId: string;
   readonly label: string;
   readonly open: () => void;
 }
@@ -116,41 +112,9 @@ export function useRepositoryMend(chooser: RepositoryChooser): RepositoryMend | 
 
   return {
     state,
+    manages: chooser.manages,
+    workspaceId: scope,
     label: chooser.manages ? state.label : NO_REPOSITORIES_COPY.ADD_WITH_TOKEN,
     open: () => openSettings(destination),
   };
-}
-
-export function NoRepositoriesBanner({
-  chooser,
-}: {
-  chooser: RepositoryChooser;
-}): React.JSX.Element | null {
-  const mend = useRepositoryMend(chooser);
-  const { scope } = chooser;
-
-  if (mend === undefined || scope === undefined) return null;
-  const { state, open } = mend;
-
-  return (
-    <List label={NO_REPOSITORIES_COPY.TITLE} variant={LIST_VARIANT.CARD} fingerTall>
-      <ListRow
-        leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
-        title={NO_REPOSITORIES_COPY.TITLE}
-        description={
-          chooser.manages ? state.detail : <MemberDetail workspaceId={scope} ask={state.ask} />
-        }
-        actions={
-          <Button
-            size={BUTTON_SIZE.COMPACT}
-            variant={BUTTON_VARIANT.OUTLINE}
-            icon={chooser.manages ? <ProviderMark provider={MARK_PROVIDER.GITHUB} /> : undefined}
-            onClick={open}
-          >
-            {mend.label}
-          </Button>
-        }
-      />
-    </List>
-  );
 }

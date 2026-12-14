@@ -64,7 +64,7 @@ export const CHIEF_ASK_KIND = {
   DIGEST: "digest",
 } as const;
 
-export type ChiefAskKind = (typeof CHIEF_ASK_KIND)[keyof typeof CHIEF_ASK_KIND];
+type ChiefAskKind = (typeof CHIEF_ASK_KIND)[keyof typeof CHIEF_ASK_KIND];
 
 export interface ChiefAsk {
   readonly kind: ChiefAskKind;
