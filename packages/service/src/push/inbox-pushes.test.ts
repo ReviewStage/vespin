@@ -63,7 +63,11 @@ import { noNetwork } from "@repo/wire/testing";
 import { eq } from "drizzle-orm";
 import { Clock, DateTime, Duration, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
-import { hostAwayDetail, launchStoppedDetail } from "../agents/coder-host/status.js";
+import {
+  HOST_VM_AWAY_DETAIL,
+  hostAwayDetail,
+  launchStoppedDetail,
+} from "../agents/coder-host/status.js";
 import {
   DUE_CHECK_ACTED,
   DUE_CHECK_SETTLED,
@@ -658,7 +662,7 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
         }[] = [
           {
             failure: TURN_FAILURE.MODEL,
-            failureDetail: "Internal stack trace with sk-ant-secret-token",
+            failureDetail: "Internal stack trace with leaked-marker-value",
             expectedSubtitle: "Relay · Model call failed",
             expectedBody: "The model call failed.",
           },
@@ -682,7 +686,14 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
             failureDetail: hostAwayDetail("Studio"),
             exhaustCarryOn: true,
             expectedSubtitle: "Relay · Machine offline",
-            expectedBody: "Studio went offline. Unpushed changes stay on it.",
+            expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
+          },
+          {
+            failure: TURN_FAILURE.MODEL,
+            failureDetail: HOST_VM_AWAY_DETAIL,
+            exhaustCarryOn: true,
+            expectedSubtitle: "Relay · Machine offline",
+            expectedBody: "The agent's machine went offline. Unpushed changes stay on it.",
           },
           {
             failure: TURN_FAILURE.MODEL,
@@ -792,7 +803,8 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
           expect(alert?.subtitle).toBe(each.expectedSubtitle);
           expect(alert?.body).toBe(each.expectedBody);
           expect(alert?.body).not.toBe("Your agent failed.");
-          expect(alert?.body).not.toContain("sk-ant-secret-token");
+          expect(alert?.body).not.toContain("leaked-marker-value");
+          expect(alert?.body).not.toContain("Studio");
           expect(alert?.body).not.toContain("start a new one");
         }
       }).pipe(
@@ -1008,4 +1020,134 @@ it.layer(getTestDB())("PR 1 push copy, suppression, subtitles, and TTL", (it) =>
       Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
     );
   });
+
+  it.effect(
+    "keeps the failure category visible in subtitle even when the task name is long",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const longName = "Very long task title ".repeat(8).trim();
+
+        const task = yield* createTask(userId, {
+          name: longName,
+          organizationId: workspaceId,
+        });
+
+        const started = Option.getOrThrow(
+          yield* createAgent(userId, {
+            taskId: task.id,
+            idempotencyKey: randomUUID(),
+            model: "anthropic/claude-opus-5.5",
+            effort: "high",
+            repository: "acme/relay",
+            descriptionSnapshot: "# Long\n",
+            prompt: null,
+            runtime: CONVERSATION_RUNTIME.CLAUDE_CODE,
+          }),
+        );
+
+        const settled = yield* insertFailedTurn(
+          userId,
+          started.agent.conversationId,
+          TURN_FAILURE.PLAN_LIMIT,
+        );
+
+        yield* pushedFor(settled);
+        expect(sender.sent).toHaveLength(1);
+        const subtitle = sender.sent[0]?.payload.aps.alert?.subtitle ?? "";
+        expect(subtitle.endsWith(" · Usage limit reached")).toBe(true);
+        expect(subtitle.length).toBeLessThanOrEqual(120);
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
+
+  it.effect("suppresses a failed turn once a newer turn has superseded it", () => {
+    const sender = recordingApnsSender();
+
+    return Effect.gen(function* () {
+      const userId = yield* memberAwayPhone;
+      const conversationId = yield* agentConversationOf(userId);
+      const older = yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.MODEL);
+      yield* TestClock.adjust(Duration.seconds(1));
+      yield* insertFailedTurn(userId, conversationId, TURN_FAILURE.MODEL);
+
+      yield* pushedFor(older);
+      expect(sender.sent).toHaveLength(0);
+    }).pipe(
+      Effect.provide(dueCheckListener),
+      Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+    );
+  });
+
+  it.effect(
+    "drops the optional subtitle when a choice-ask payload nears the 4 KB APNs limit",
+    () => {
+      const sender = recordingApnsSender();
+
+      return Effect.gen(function* () {
+        const userId = yield* memberAwayPhone;
+        const workspaceId = yield* openWorkspace(userId);
+        const manager = yield* openManagerAgent(userId, workspaceId);
+
+        const task = yield* createTask(userId, {
+          name: "Release v0.25",
+          organizationId: workspaceId,
+        });
+
+        const { itemId } = yield* askOfNewItem(userId, workspaceId, manager.id);
+        const wideLabel = "漢".repeat(155);
+
+        yield* pushThreadPost({
+          item: {
+            id: itemId,
+            agentId: manager.id,
+            key: "big-choice",
+            revision: 1,
+            version: INBOX_WIRE_VERSION,
+            title: "漢".repeat(120),
+            needsReply: false,
+            status: INBOX_STATUS.OPEN,
+            waitsOn: { userId, name: "Test User" },
+            thread: [
+              {
+                id: randomUUID(),
+                author: INBOX_MESSAGE_AUTHOR.AGENT,
+                text: "漢".repeat(240),
+                createdAt: 1,
+                ask: {
+                  type: INBOX_ASK.DECIDE,
+                  options: [
+                    { label: `${wideLabel}1` },
+                    { label: `${wideLabel}2` },
+                    { label: `${wideLabel}3` },
+                    { label: `${wideLabel}4` },
+                    { label: `${wideLabel}5` },
+                    { label: `${wideLabel}6` },
+                  ],
+                  status: INBOX_ASK_STATUS.OPEN,
+                },
+              },
+            ],
+            postedAt: 1,
+            updatedAt: 1,
+          },
+          asked: true,
+          taskId: task.id,
+          workspaceId,
+        });
+
+        expect(sender.sent).toHaveLength(1);
+        expect(sender.sent[0]?.payload.aps.alert?.subtitle).toBeUndefined();
+      }).pipe(
+        Effect.provide(dueCheckListener),
+        Effect.provide(Layer.mergeAll(sender.layer, noNetwork, memorySandbox().layer)),
+      );
+    },
+  );
 });
