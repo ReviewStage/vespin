@@ -32,7 +32,12 @@ import { GLYPH_PLACE_CONTROL } from "../glyph-slot/glyph-slot.js";
 import { InlineRefStillScope } from "../inline-ref/inline-ref-fit.js";
 import { withContextMenu } from "../menu/context-menu.js";
 import { useLinkAddress } from "../menu/link-address.js";
-import { rovingItem, useRovingKeys } from "../roving-keys/roving-keys.js";
+import {
+  ROVING_STOP,
+  type RovingStop,
+  rovingItem,
+  useRovingKeys,
+} from "../roving-keys/roving-keys.js";
 import { type ListRowMenu, useRowMenu } from "../row-menu/row-menu.js";
 import {
   holdRun,
@@ -285,6 +290,7 @@ export function List({
   selection,
   onPointerDown,
   onStepTo,
+  rovingStop = ROVING_STOP.HELD,
   run,
   children,
 }: {
@@ -298,6 +304,7 @@ export function List({
   selection?: ListSelection | undefined;
   onPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   onStepTo?: ((placeKey: string) => void) | undefined;
+  rovingStop?: RovingStop;
   run?: ListRun | undefined;
   children?: ReactNode;
 }): React.JSX.Element {
@@ -311,6 +318,7 @@ export function List({
   );
 
   const roving = useRovingKeys<HTMLElement>({
+    stop: rovingStop,
     reach: keys === undefined ? undefined : reachInRun(handle),
   });
 

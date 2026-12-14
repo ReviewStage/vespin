@@ -129,6 +129,13 @@ export function SideSplit({
   side: ReactNode;
 }): React.JSX.Element {
   const { alone } = split;
+  const before = split.at === SIDE_SPLIT_AT.START;
+
+  const view = (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" hidden={alone}>
+      {main}
+    </div>
+  );
 
   return (
     <div
@@ -136,12 +143,10 @@ export function SideSplit({
       className="ui-side-split relative flex min-h-0 min-w-0 flex-1 [&>[hidden]]:hidden"
       data-alone={alone ? "" : undefined}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col" hidden={alone}>
-        {main}
-      </div>
+      {before ? null : view}
       {split.open ? (
         <div
-          className="ui-side-split-pane relative flex min-h-0 min-w-0 flex-col border-border data-[alone]:flex-1 not-data-[alone]:flex-none data-[at=end]:not-data-[alone]:border-l data-[at=start]:order-first data-[at=start]:not-data-[alone]:border-r"
+          className="ui-side-split-pane relative flex min-h-0 min-w-0 flex-col border-border data-[alone]:flex-1 not-data-[alone]:flex-none data-[at=end]:not-data-[alone]:border-l data-[at=start]:not-data-[alone]:border-r"
           data-alone={alone ? "" : undefined}
           data-at={split.at}
           style={alone ? undefined : { width: split.drawn }}
@@ -150,6 +155,7 @@ export function SideSplit({
           {side}
         </div>
       ) : null}
+      {before ? view : null}
     </div>
   );
 }

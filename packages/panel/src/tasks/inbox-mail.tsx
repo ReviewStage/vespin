@@ -32,6 +32,7 @@ import {
   List,
   ListRow,
   QuietWords,
+  ROVING_STOP,
   ScrollArea,
   SIDE_SPLIT_AT,
   SideSplit,
@@ -226,10 +227,7 @@ function MailPanes({
   );
 
   const cards = useMemo(
-    () =>
-      recentFirst(
-        deckCards(inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now })),
-      ),
+    () => deckCards(inboxFeedEntries({ groups, threads, agents: NO_FAILED_AGENTS, readerId, now })),
     [groups, threads, readerId, now],
   );
 
@@ -238,7 +236,7 @@ function MailPanes({
 
   if (view.deck !== deck) setDeck(view.deck);
 
-  const { remaining } = view;
+  const remaining = recentFirst(view.remaining);
   const [pick, setPick] = useState<MailPick>(MAIL_START);
   const picked = mailPicked(remaining, pick);
 
@@ -342,7 +340,12 @@ function MailPanes({
         side={
           <ScrollArea ref={list}>
             <ReplayMask>
-              <List label={MAIL_WORDS.LIST} inset={LIST_INSET.ROW} onStepTo={pickKey}>
+              <List
+                label={MAIL_WORDS.LIST}
+                inset={LIST_INSET.ROW}
+                onStepTo={pickKey}
+                rovingStop={ROVING_STOP.CHOSEN}
+              >
                 {remaining.map((card) => (
                   <ThreadRow
                     key={card.key}
@@ -372,10 +375,10 @@ function MailPanes({
                 </Button>
               </div>
             </ReplayUnmask>
-            <ScrollArea>
+            <ScrollArea key={current.key}>
               <div className="mx-auto flex w-full max-w-page-measure flex-col px-list-inset pt-section-gap pb-list-inset">
                 <ReplayMask>
-                  <InboxFocusCard key={current.key} card={current} whole={whole} doors={doors} />
+                  <InboxFocusCard card={current} whole={whole} doors={doors} />
                 </ReplayMask>
               </div>
             </ScrollArea>
