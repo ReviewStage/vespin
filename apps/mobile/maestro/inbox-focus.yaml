@@ -31,6 +31,7 @@ env:
     visible: "Open thread"
     timeout: 5000
 - assertVisible: "Copy link"
+- takeScreenshot: inbox-focus-head-menu
 - runFlow:
     file: subflows/dismiss.yaml
 - tapOn: "Skip"

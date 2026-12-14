@@ -511,7 +511,7 @@ function FocusBar({
       {regular ? (
         <StackColumnBar
           bar={{
-            title: FOCUS_WORDS.TITLE,
+            title: pushed ? FOCUS_WORDS.FOCUS : FOCUS_WORDS.TITLE,
             lead: showSidebar === undefined ? [] : [showSidebar],
             menu,
             acts: subject,
