@@ -534,7 +534,8 @@ export function HeldMenu({
   const groups = [...own, ...useContext(LeadGroupsDoor)];
   const allGroups: readonly LongPressGroup[] = [acts.map(heldItem), ...groups];
 
-  if (filledGroups(allGroups).length === 0) return children;
+  if (filledGroups(allGroups).length === 0)
+    return <ContextMenu groups={[]}>{children}</ContextMenu>;
 
   const { across, down, corner } = heldMenuFrame(ground, reaches);
 
