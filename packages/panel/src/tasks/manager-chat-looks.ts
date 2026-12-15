@@ -104,17 +104,14 @@ export function useManagerChatLooks(agentId: string | undefined, mark: ChatMark)
 
   useEffect(() => {
     if (agentId === undefined || !looked || !page.now()) return;
+    const opening = unopened.current;
+    unopened.current = false;
 
-    if (unopened.current) {
-      unopened.current = false;
-      looks.open(agentId);
-
-      return;
+    if (opening || latest.current.saidAt !== lookedSaid.current) {
+      setStay(placedStay(agentId, latest.current));
     }
 
-    if (latest.current.saidAt === lookedSaid.current) return;
-    visit.current += 1;
-    setStay(placedStay(agentId, latest.current));
+    if (opening) looks.open(agentId);
   }, [agentId, looked, looks, page]);
 
   useEffect(() => {

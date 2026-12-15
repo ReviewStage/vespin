@@ -208,6 +208,21 @@ test("a chat in an unfocused window marks nothing and draws the New line when lo
   expect(chatMark?.newAfter).toBe(2);
 });
 
+test("a chat shown in an unfocused window draws the New line over what landed before the first look", async () => {
+  const marks = recordedMarks();
+  lookAway(true);
+  await draw("chat", true, 2, 2);
+  await draw("chat", true, 3, 2);
+
+  expect(marks).toEqual([]);
+
+  lookAway(false);
+  await settleQueries();
+
+  expect(marks).toEqual([READ_MARK.READ]);
+  expect(chatMark?.newAfter).toBe(2);
+});
+
 test("a kept chat's open thread marks nothing while hidden and opens again when shown", async () => {
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const marks = recordedMarks();

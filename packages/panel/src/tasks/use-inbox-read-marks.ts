@@ -178,9 +178,17 @@ export function useReadOnOpen({
     }
 
     if (!looked || readOn.current === shown.id) return;
-    readOn.current = shown.id;
 
-    if (isUnread(shown)) afterPaint(() => onOpenRead(shown, false));
+    if (!isUnread(shown)) {
+      readOn.current = shown.id;
+
+      return;
+    }
+
+    return afterPaint(() => {
+      readOn.current = shown.id;
+      void onOpenRead(shown, false);
+    });
   }, [shown, looked, onOpenRead]);
   useAppCommand(
     APP_COMMAND.TOGGLE_READ,
