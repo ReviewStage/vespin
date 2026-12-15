@@ -691,8 +691,11 @@ function noteCloudFiles(
 }
 
 function forgetCloudFiles(owner: Owner, placeKey: string, files: readonly AgentAttachment[]): void {
-  for (const file of files) cloudFileIds.delete(file);
-  cloudFilesOf(owner).delete(placeKey);
+  const bound = files.filter((file) => cloudFileIds.has(file));
+
+  for (const file of bound) cloudFileIds.delete(file);
+
+  if (bound.length === 0) cloudFilesOf(owner).delete(placeKey);
 }
 
 const pendingCloudByOwner = new Map<Owner, Map<string, ComposerDraftPlace>>();
@@ -1059,6 +1062,7 @@ function applyCloudDrafts(owner: Owner, rows: readonly ComposerDraftLiveRow[]): 
 
     if (!previouslySeen.has(placeKey) && kept.synced !== true) continue;
 
+    cloudFilesOf(owner).delete(placeKey);
     const cleared = clearCloudFields(kept);
     next = withDraft(next, kept.place, cleared);
     changed = true;
@@ -1079,6 +1083,7 @@ function edited(owner: Owner, held: readonly KeptDraft[], edit: DraftEdit): read
 
       if (cloudPlace === undefined) continue;
       const placeKey = composerDraftPlaceKey(cloudPlace);
+      cloudFilesOf(owner).delete(placeKey);
 
       if (hasCloudContent(kept) || kept.synced === true || seen?.has(placeKey) === true) {
         sendCloudRemove(owner, cloudPlace, stampNow());

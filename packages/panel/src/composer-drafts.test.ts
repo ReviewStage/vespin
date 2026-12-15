@@ -755,6 +755,44 @@ it.effect(
     }),
 );
 
+it.effect("cloud sync keeps an unread file through a refused put", () =>
+  Effect.gen(function* () {
+    serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
+
+    const place: DraftPlace = {
+      kind: DRAFT_PLACE.AGENT,
+      taskId: INVITES.plan.id,
+      agentId: INVITES.agent.id,
+    };
+
+    const harness = cloudSyncHarness(DEAN, place);
+    const first = { ...PICTURE, name: "phone-1", data: "b25l" };
+    harness.cloudFiles.set("phone-1", first);
+    harness.cloudFiles.set("phone-unread", PICTURE);
+    harness.unreadable.add("phone-unread");
+
+    harness.deliver([phoneRow(["phone-1", "phone-unread"], Date.now() + 10_000)]);
+    yield* Effect.promise(() =>
+      vi.waitFor(() => expect(harness.draft().attachments).toEqual([first])),
+    );
+
+    harness.cloudFiles.delete("phone-1");
+    harness.update((was) => ({ ...was, text: "Note " }));
+    yield* TestClock.adjust(Duration.millis(1600));
+    yield* Effect.promise(settle);
+    yield* TestClock.adjust(Duration.millis(1600));
+    yield* Effect.promise(settle);
+
+    expect(harness.puts.map((put) => put.files)).toEqual([
+      [{ id: "phone-1" }, { id: "phone-unread" }],
+      [first, { id: "phone-unread" }],
+    ]);
+
+    harness.deliver([]);
+    yield* Effect.promise(settle);
+  }),
+);
+
 it.effect("cloud sync binds file ids only from a put the service applied", () =>
   Effect.gen(function* () {
     serveEffectsOn(Context.make(Clock.Clock, yield* Clock.Clock));
