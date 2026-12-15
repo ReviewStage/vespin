@@ -20,16 +20,18 @@ function WaitingThumb(): React.JSX.Element {
   );
 }
 
-function Thumb({ image }: { image: string }): React.JSX.Element {
-  const [broken, setBroken] = useState<string | undefined>(undefined);
-
-  if (broken === image) return <WaitingThumb />;
-
-  return <img className={THUMB} src={image} alt="" onError={() => setBroken(image)} />;
-}
-
-function pillGlyph({ image, glyph }: { image: string | undefined; glyph: ReactNode }): ReactNode {
-  if (image !== undefined) return <Thumb image={image} />;
+function pillGlyph({
+  image,
+  glyph,
+  onBroken,
+}: {
+  image: string | undefined;
+  glyph: ReactNode;
+  onBroken: () => void;
+}): ReactNode {
+  if (image !== undefined) {
+    return <img className={THUMB} src={image} alt="" onError={onBroken} />;
+  }
 
   return glyph ?? <WaitingThumb />;
 }
@@ -49,11 +51,15 @@ export function AttachmentRef({
   hint?: boolean | undefined;
   uploading?: boolean | undefined;
 }): React.JSX.Element {
+  const [broken, setBroken] = useState<string | undefined>(undefined);
+  const shown = image === broken ? undefined : image;
+  const onBroken = () => setBroken(image);
+
   const card =
-    image === undefined || !hint || uploading ? undefined : (
+    shown === undefined || !hint || uploading ? undefined : (
       <HoverCard data-picture-card="">
         <HoverCardHead name={name} />
-        <img className={PREVIEW} src={image} alt={name} />
+        <img className={PREVIEW} src={shown} alt={name} onError={onBroken} />
       </HoverCard>
     );
 
@@ -64,7 +70,7 @@ export function AttachmentRef({
       name={INLINE_REF_NAME.WHOLE}
       kind={glyph === undefined ? "picture" : "file"}
       label={name}
-      glyph={pillGlyph({ image, glyph })}
+      glyph={pillGlyph({ image: shown, glyph, onBroken })}
       card={card}
       hint={hint ? undefined : false}
       onPress={uploading ? undefined : onOpen}

@@ -94,7 +94,7 @@ import {
   mailPickOf,
   mailStep,
 } from "./inbox-mail-model.js";
-import { SentMessageWords } from "./skill-chip.js";
+import { clippedLineFiles, SentMessageWords } from "./skill-chip.js";
 import { useFeedTitle } from "./stored-title.js";
 import type { AgentsControl } from "./use-agents.js";
 import { useFeedThreads } from "./use-feed-threads.js";
@@ -197,10 +197,14 @@ function TaskPreview({
   const { nameOf } = useInboxStanding({ holder, item }, readerId);
   const { words, files } = inboxPreviewMarkdown(item, nameOf);
 
+  const onLine = new Set(
+    clippedLineFiles(words, files, PREVIEW_CHARS).map((file) => file.attachmentId),
+  );
+
   const urls = useQueries({
     queries: files.map((file) => ({
       ...pictureQuery(item.id, file.attachmentId, readImage),
-      enabled: near && isStill(file.mediaType),
+      enabled: near && isStill(file.mediaType) && onLine.has(file.attachmentId),
     })),
     combine: (results) =>
       results.map((result) => {

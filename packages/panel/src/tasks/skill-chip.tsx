@@ -269,17 +269,29 @@ export function SentWords({
   );
 }
 
-interface LineFiles {
+interface LineFiles<File> {
   readonly words: string;
-  readonly files: readonly MessageFileChip[];
+  readonly files: readonly File[];
 }
 
-function lineFiles(marked: LineFiles, clip: number | undefined): LineFiles {
-  if (clip === undefined) return marked;
-  const words = clippedMarkdownLine(marked.words, clip);
-  const named = new Set(fileMarkers(words).map((marker) => marker.name));
+function lineFiles<File extends { readonly name: string; readonly mediaType: string }>(
+  words: string,
+  files: readonly File[],
+  clip: number | undefined,
+): LineFiles<File> {
+  const marked = markedPictureFiles(words, files);
 
-  return { words, files: marked.files.filter((file) => named.has(file.name)) };
+  if (clip === undefined) return marked;
+  const clipped = clippedMarkdownLine(marked.words, clip);
+  const named = new Set(fileMarkers(clipped).map((marker) => marker.name));
+
+  return { words: clipped, files: marked.files.filter((file) => named.has(file.name)) };
+}
+
+export function clippedLineFiles<
+  File extends { readonly name: string; readonly mediaType: string },
+>(words: string, files: readonly File[], clip: number): readonly File[] {
+  return lineFiles(words, files, clip).files;
 }
 
 export function SentMessageWords({
@@ -295,10 +307,7 @@ export function SentMessageWords({
 }): ReactNode {
   const pictures = useAgentPictureDoor(agentId);
 
-  const shown = useMemo(
-    () => lineFiles(markedPictureFiles(words, files), clip),
-    [words, files, clip],
-  );
+  const shown = useMemo(() => lineFiles(words, files, clip), [words, files, clip]);
 
   return (
     <AgentPicturesProvider value={pictures}>
