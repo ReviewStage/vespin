@@ -27,7 +27,7 @@ import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
 import { githubAppAvatarUrl, githubAvatarUrl } from "@repo/features/account-picture";
 import type { BootPhase } from "@repo/features/agent-boot";
 import { agentAtWorkPastBoot } from "@repo/features/agent-status";
-import { AGENT_BOUNDS } from "@repo/features/agent-wire";
+import { AGENT_BOUNDS, PULL_REQUEST_STATE } from "@repo/features/agent-wire";
 import { GITHUB_READER, type GitHubAccess } from "@repo/features/github-repositories-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
 import { agentName } from "@repo/features/model-label";
@@ -1168,19 +1168,22 @@ function botReviewCapText(
   ].join("\n\n");
 }
 
-const notifyManagerOfBotReviewCap = (
-  sessionsFor: SessionsForAccount,
-  owned: OwnedAgent,
-  wake: AgentWake,
-  sinceKey: string,
-): Effect.Effect<void, never, WakeServices> =>
+interface TaskManager {
+  readonly manager: Agent;
+  readonly task: { readonly id: string; readonly name: string };
+}
+
+const taskManagerOf = (owned: OwnedAgent) =>
   Effect.gen(function* () {
     const { taskId } = owned.agent;
 
-    if (taskId === null) return;
+    if (taskId === null) return Option.none<TaskManager>();
     const header = yield* readTaskHeader(owned.userId, taskId);
 
-    if (Option.isNone(header) || header.value.managerAgentId === null) return;
+    if (Option.isNone(header) || header.value.managerAgentId === null) {
+      return Option.none<TaskManager>();
+    }
+
     const manager = yield* readAgent(owned.userId, header.value.managerAgentId);
 
     if (
@@ -1189,17 +1192,34 @@ const notifyManagerOfBotReviewCap = (
       manager.value.organizationId !== owned.agent.organizationId ||
       manager.value.id === owned.agent.id
     ) {
-      return;
+      return Option.none<TaskManager>();
     }
 
-    const managerSessions = yield* sessionsFor(manager.value.userId);
+    return Option.some<TaskManager>({
+      manager: manager.value,
+      task: { id: taskId, name: header.value.name },
+    });
+  });
+
+const notifyManagerOfBotReviewCap = (
+  sessionsFor: SessionsForAccount,
+  owned: OwnedAgent,
+  wake: AgentWake,
+  sinceKey: string,
+): Effect.Effect<void, never, WakeServices> =>
+  Effect.gen(function* () {
+    const found = yield* taskManagerOf(owned);
+
+    if (Option.isNone(found)) return;
+    const { manager, task } = found.value;
+    const managerSessions = yield* sessionsFor(manager.userId);
     yield* steerAgent(
       managerSessions,
       storeWriter({ tools: CODER_TOOL_SET }),
-      manager.value.userId,
-      manager.value,
+      manager.userId,
+      manager,
       {
-        text: botReviewCapText(wake, { id: taskId, name: header.value.name }, owned.agent),
+        text: botReviewCapText(wake, task, owned.agent),
         clientKey: botReviewCapClientKey(
           owned.agent.id,
           wake.repository,
@@ -1220,6 +1240,120 @@ const notifyManagerOfBotReviewCap = (
     ),
   );
 
+function openPullRequestOn(
+  wake: AgentWake,
+  owned: OwnedAgent,
+): Effect.Effect<
+  Option.Option<{ readonly number: number; readonly url: string }>,
+  StoreFailure,
+  DatabaseServices
+> {
+  return Effect.map(readAgentPullRequests(owned.userId, owned.agent.id), (rows) => {
+    const repo = wake.repository.toLowerCase();
+
+    const row = rows.find(
+      ({ repository, pullRequest }) =>
+        repository.toLowerCase() === repo &&
+        pullRequest.headSha === wake.sha &&
+        (pullRequest.state === PULL_REQUEST_STATE.OPEN ||
+          pullRequest.state === PULL_REQUEST_STATE.DRAFT) &&
+        (wake.pullRequest === undefined || pullRequest.number === wake.pullRequest),
+    );
+
+    return Option.map(Option.fromUndefinedOr(row), ({ pullRequest }) => ({
+      number: pullRequest.number,
+      url: pullRequest.url,
+    }));
+  });
+}
+
+function redPullRequestText(
+  wake: AgentWake,
+  pr: { readonly number: number; readonly url: string },
+  agent: Agent,
+  task: TaskManager["task"],
+  checks: Option.Option<HeadChecks>,
+  reader: string,
+): string {
+  const link = mentionMarkdownLink(`#${pr.number}`, pr.url);
+  const head = `A check failed on ${wake.repository} ${link}, and its agent ${agentName(agent)} is archived, so nothing woke it: ${wake.url}`;
+  const close = `Task: ${task.name} (${task.id})\n\nRead why with ${reader}, then continue its agent or start one on the task to fix it, or close the pull request if it is no longer wanted.`;
+
+  const failed = Option.match(checks, {
+    onNone: () => [],
+    onSome: (read) => read.checks.filter(headCheckFailed),
+  });
+
+  return [head, failedChecksWords(failed, roomBetween(head, close), reader), close]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+function redPullRequestClientKey(agentId: string, wake: AgentWake): string {
+  return JSON.stringify([
+    "red-pr-archived-agent",
+    agentId,
+    wake.repository.toLowerCase(),
+    wake.sha ?? null,
+  ]);
+}
+
+const notifyManagerOfRedPullRequest = (
+  sessionsFor: SessionsForAccount,
+  wake: AgentWake,
+): Effect.Effect<number, never, WakeServices> =>
+  Effect.gen(function* () {
+    if (wake.kind !== AGENT_WAKE.CHECK_FAILED || wake.sha === undefined) return 0;
+    const newest = yield* listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1);
+    const owned = newest[0];
+
+    if (owned === undefined || owned.agent.archivedAt === null) return 0;
+
+    if (!(yield* starterTakes(wake, owned))) return 0;
+    const pr = yield* openPullRequestOn(wake, owned);
+
+    if (Option.isNone(pr)) return 0;
+    const found = yield* taskManagerOf(owned);
+
+    if (Option.isNone(found)) return 0;
+    const { manager, task } = found.value;
+    const checks = yield* checksOfWake(wake, owned);
+    const managerSessions = yield* sessionsFor(manager.userId);
+    yield* steerAgent(
+      managerSessions,
+      storeWriter({ tools: CODER_TOOL_SET }),
+      manager.userId,
+      manager,
+      {
+        text: redPullRequestText(
+          wake,
+          pr.value,
+          owned.agent,
+          task,
+          checks,
+          GITHUB_READER[manager.githubAccess],
+        ),
+        clientKey: redPullRequestClientKey(owned.agent.id, wake),
+        sender: { kind: MESSAGE_SENDER.APP },
+        metadata: APP_LINE_METADATA,
+        serverWords: "",
+        mentionWords: "",
+      },
+    );
+
+    return 1;
+  }).pipe(
+    Effect.catch((failure) =>
+      Effect.as(
+        Effect.logWarning(
+          "github webhook: the task's Manager was not told of a failed check on an archived agent's pull request",
+          { failure },
+        ),
+        0,
+      ),
+    ),
+  );
+
 function agentsOf(wake: AgentWake) {
   const ofChecks =
     wake.kind === AGENT_WAKE.CHECKS_COMPLETED || wake.kind === AGENT_WAKE.CHECK_FAILED;
@@ -1227,7 +1361,7 @@ function agentsOf(wake: AgentWake) {
   if (ofChecks) {
     return wake.sha === undefined
       ? Effect.succeed<readonly OwnedAgent[]>([])
-      : listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1);
+      : listAgentsOnHead(wake.repository, wake.branches, wake.sha, 1, { unarchivedOnly: true });
   }
 
   const unarchived = { unarchivedOnly: true };
@@ -1330,6 +1464,10 @@ export const wakeAgents = /* @__PURE__ */ Effect.fn("web/githubWakeAgents")(func
 
   const told = yield* Effect.gen(function* () {
     const agents = yield* agentsOf(wake);
+
+    if (agents.length === 0) {
+      return (yield* notifyManagerOfRedPullRequest(sessionsFor, wake)) > 0 ? [true] : [];
+    }
 
     if (ENDED_WAKES.has(wake.kind)) yield* cancelPendingWakeups(wake, agents);
     const turns = yield* latestTurnsOfReached(agents.map(({ agent }) => agent.conversationId));
