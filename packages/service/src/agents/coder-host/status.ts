@@ -269,6 +269,14 @@ export function launchStoppedOf(
   return DEVICE_LAUNCH_STEPS.find((each) => each === parts?.step);
 }
 
+export function launchStoppedBareOf(
+  turn: Pick<AgentLatestTurn, "status" | "failure" | "failureDetail"> | undefined,
+): boolean {
+  const parts = launchStoppedParts(turn);
+
+  return parts?.unstarted === undefined && launchStoppedOf(turn) !== undefined;
+}
+
 export function launchUnstartedOf(
   turn: Pick<AgentLatestTurn, "status" | "failure" | "failureDetail"> | undefined,
 ): DeviceLaunchUnstarted | undefined {
