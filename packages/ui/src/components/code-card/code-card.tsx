@@ -1,6 +1,7 @@
 import { CODE_ROW, type CodeRow } from "@repo/features/code-fence";
 import type { CodeLines, CodeToken } from "@repo/features/tasks-view";
 import { Fragment, type ReactNode, useId, useState } from "react";
+import { cn } from "../../cn.js";
 import { CODE_BODY_CLASS, CODE_CARD_CLASS, CODE_LINES_CLASS } from "../../code-face.js";
 import { cssCustomProperties } from "../../css.js";
 import { useUntilFound } from "../../use-until-found.js";
@@ -36,6 +37,8 @@ const ROW_CLASS = {
 } as const satisfies Record<CodeRow, string>;
 
 const BODY_ROWS = `${CODE_BODY_CLASS} px-0 [&>code]:block [&>code]:min-w-fit`;
+
+const WRAPPED_LINES = cn(CODE_LINES_CLASS, "whitespace-pre-wrap wrap-anywhere");
 
 function runColors({ color, lightColor }: CodeToken): React.CSSProperties | undefined {
   if (color === undefined && lightColor === undefined) return undefined;
@@ -149,6 +152,7 @@ export function CodeCard({
   lines,
   rows,
   copied = code,
+  wrap = false,
   actions,
   foot,
   label,
@@ -161,6 +165,7 @@ export function CodeCard({
   lines?: CodeLines | undefined;
   rows?: readonly CodeRow[] | undefined;
   copied?: string | undefined;
+  wrap?: boolean | undefined;
   actions?: ReactNode;
   foot?: ReactNode;
   label?: string | undefined;
@@ -208,7 +213,7 @@ export function CodeCard({
       ) : (
         <pre
           id={bodyId}
-          className={rows === undefined ? CODE_LINES_CLASS : BODY_ROWS}
+          className={rows !== undefined ? BODY_ROWS : wrap ? WRAPPED_LINES : CODE_LINES_CLASS}
           data-rows={rows === undefined ? undefined : true}
         >
           <code>

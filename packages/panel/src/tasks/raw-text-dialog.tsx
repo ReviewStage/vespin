@@ -31,7 +31,13 @@ export interface RawOffer extends RawSource {
 
 function RawBlocks({ blocks }: { blocks: readonly RawBlock[] }): ReactNode {
   return blocks.map((block) => (
-    <CodeCard key={block.title} title={block.title} code={block.text} copy={copyThroughShell} />
+    <CodeCard
+      key={block.title}
+      title={block.title}
+      code={block.text}
+      wrap
+      copy={copyThroughShell}
+    />
   ));
 }
 
