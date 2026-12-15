@@ -17,6 +17,7 @@ import {
   INBOX_STATUS,
   INBOX_WIRE_VERSION,
   type InboxItem,
+  type InboxMessage,
 } from "@repo/features/inbox-wire";
 import { LIVE_READ } from "@repo/features/live-wire";
 import { MANAGER_CHAT_AUTHOR, type ManagerChatLiveMessage } from "@repo/features/manager-chat-live";
@@ -491,6 +492,54 @@ test("a reply the reader sends on a Focus card leaves the replies it drew standi
 
   expect(saidOnCard(said), "the card draws the reader's reply").toBe(true);
   expect(saidOnCard(drawn), "the reply it drew before stays drawn").toBe(true);
+});
+
+test("a reply withdrawn after it lands on a Focus card leaves every reply it drew standing", async () => {
+  const read = { ...note(SUBJECT.id, SUBJECT.title, [3_000, 5_000, 6_000]), readThrough: 4_000 };
+  const earlier = `${SUBJECT.title} at 5000.`;
+  const said = "Ship it as drafted.";
+
+  handInbox([read]);
+
+  const visit = await drawAppWindow();
+  await visit(`/${ACME.slug}/inbox`);
+  await settleWindow();
+  await openView("Focus");
+
+  const saidOnCard = (words: string) =>
+    [...document.querySelectorAll<HTMLElement>('[aria-roledescription="card stack"] p')].some(
+      (each) => each.textContent === words,
+    );
+
+  expect(saidOnCard(earlier), "the card draws every reply since the reader's read").toBe(true);
+
+  const answered = (thread: readonly InboxMessage[]) => ({
+    [LIVE_READ.INBOX_ITEMS]: itemsRead([
+      { ...read, revision: read.revision + 1, unread: false, readThrough: 7_000, thread },
+    ]),
+  });
+
+  await layAppState(() =>
+    answered([
+      ...(read.thread ?? []),
+      {
+        id: "a1b2c3d4-0000-4000-8000-000000007000",
+        author: INBOX_MESSAGE_AUTHOR.MEMBER,
+        member: { userId: READER, name: "Dana Reyes" },
+        text: said,
+        createdAt: 7_000,
+      },
+    ]),
+  );
+
+  await settleWindow();
+  expect(saidOnCard(said), "the card draws the reader's reply").toBe(true);
+
+  await layAppState(() => answered(read.thread ?? []));
+  await settleWindow();
+
+  expect(saidOnCard(said), "the withdrawn reply leaves the card").toBe(false);
+  expect(saidOnCard(earlier), "the replies it drew before stay drawn").toBe(true);
 });
 
 test("a card's title draws the agent its stored title mentions as its chip, keeping a leading number", async () => {

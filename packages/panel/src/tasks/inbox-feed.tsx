@@ -1330,7 +1330,8 @@ function TaskThreadBody({
 
   const asking = openAskOf(thread);
   const askedAt = replies.findIndex((each) => each.id === asking?.message.id);
-  const folded = replies.length - latest.length;
+  const replyIds = new Set(replies.map((each) => each.id));
+  const folded = replies.length - latest.filter((each) => replyIds.has(each.id)).length;
   const askFloor = askedAt < 0 ? folded : askedAt;
   const skipped = unfolded ? 0 : Math.min(folded, askFloor);
   const shown = replies.slice(skipped);
