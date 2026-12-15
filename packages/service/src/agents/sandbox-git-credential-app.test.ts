@@ -3,20 +3,31 @@ import { randomInt } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { adoptedSessionSandbox } from "@repo/database/models/agent-session-sandboxes";
-import { getTestDB, openManagerAgent, openWorkspace } from "@repo/database/testing";
+import {
+  getTestDB,
+  openAgentOnOwnTask,
+  openManagerAgent,
+  openWorkspace,
+} from "@repo/database/testing";
 import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { MEMORY_PROVIDER, memorySandbox } from "@repo/sandbox/testing";
 import { Clock, ConfigProvider, Duration, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
+import { expect } from "vitest";
 import {
   connectWorkspaceGitHub,
   githubReaching,
   type InstallationFixture,
   openGithubUser,
 } from "../testing/github-app-fake.js";
-import { githubCredentialAnswer } from "./github-credential.js";
+import {
+  GIT_CREDENTIAL_ACCESS,
+  type GitCredentialAccess,
+  gitCredentialUrl,
+  githubCredentialAnswer,
+} from "./github-credential.js";
 import { gitCredentialApp } from "./sandbox-git-credential-app.js";
 import {
   type BoxClaims,
@@ -47,7 +58,11 @@ const tokenUnder = (secret: string, claims: BoxClaims) =>
     configOf(secret),
   );
 
-const boxStanding = (sessionId: string, name: string) =>
+const BOX_AGENT = { MANAGER: "Manager", REPOSITORY: "repository agent" } as const;
+
+type BoxAgent = (typeof BOX_AGENT)[keyof typeof BOX_AGENT];
+
+const boxStanding = (sessionId: string, name: string, kind: BoxAgent = BOX_AGENT.MANAGER) =>
   Effect.gen(function* () {
     const id = randomInt(100_000, 1_000_000_000);
 
@@ -55,17 +70,25 @@ const boxStanding = (sessionId: string, name: string) =>
       id,
       login: "Acme",
       accountId: id + 1,
-      repositories: [{ owner: "Acme", name: "Relay" }],
+      repositories: [
+        { owner: "Acme", name: "Relay" },
+        { owner: "Acme", name: "api" },
+      ],
     };
 
     const owner = yield* openGithubUser();
     const workspaceId = yield* openWorkspace(owner);
     yield* connectWorkspaceGitHub(workspaceId, installation);
-    const manager = yield* openManagerAgent(owner, workspaceId);
+
+    const agentId =
+      kind === BOX_AGENT.MANAGER
+        ? (yield* openManagerAgent(owner, workspaceId)).id
+        : yield* openAgentOnOwnTask(owner, workspaceId);
+
     const sandbox = memorySandbox();
 
     yield* adoptedSessionSandbox(
-      { sessionId, agentId: manager.id, recordedAt: new Date(0) },
+      { sessionId, agentId, recordedAt: new Date(0) },
       { provider: MEMORY_PROVIDER, namespace: "", instanceId: name },
     );
 
@@ -88,10 +111,12 @@ const boxStanding = (sessionId: string, name: string) =>
 
     yield* Effect.addFinalizer(() => Effect.promise(() => web.dispose()));
 
-    const ask = (token: string) =>
+    const ask = (token: string, access?: GitCredentialAccess) =>
       Effect.promise(async () => {
+        const url = `${ORIGIN}${GIT_CREDENTIAL_PATH}`;
+
         const response = await web.handler(
-          new Request(`${ORIGIN}${GIT_CREDENTIAL_PATH}`, {
+          new Request(access === undefined ? url : gitCredentialUrl(url, access), {
             method: "POST",
             headers: { authorization: `Bearer ${token}` },
             body: GIT_ASK,
@@ -103,7 +128,13 @@ const boxStanding = (sessionId: string, name: string) =>
 
     const mints = () => github.sent.filter((sent) => sent.url.endsWith("/access_tokens")).length;
 
-    return { ask, mints, running: record.running };
+    const mintedPermissions = () =>
+      github.sent
+        .filter((sent) => sent.url.endsWith("/access_tokens"))
+        .map((sent) => JSON.parse(sent.body).permissions)
+        .filter((permissions) => permissions?.contents !== undefined);
+
+    return { ask, mints, mintedPermissions, running: record.running };
   });
 
 it.layer(getTestDB())("a sandbox's git credential helper asking the service", (it) => {
@@ -128,6 +159,38 @@ it.layer(getTestDB())("a sandbox's git credential helper asking the service", (i
             assert.equal(answered.status, 200);
             assert.match(answered.body, /^username=x-access-token\npassword=ghs_\w+\n$/u);
           }
+        }),
+      ),
+  );
+
+  it.effect.each(Object.values(BOX_AGENT))(
+    "answers a %s's git read helper with a token that can only read contents, and its default ask with one that can write",
+    (kind) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const session = `wrun_git_read_${kind === BOX_AGENT.MANAGER ? "manager" : "repository"}`;
+          const name = `agent-sandbox-${session}`;
+          const box = yield* boxStanding(session, name, kind);
+          const token = yield* tokenUnder(SESSION_SECRET, { session, name, running: box.running });
+
+          const read = yield* box.ask(token, GIT_CREDENTIAL_ACCESS.READ);
+          const [readPermissions] = box.mintedPermissions();
+          const written = yield* box.ask(token);
+          const writePermissions = box.mintedPermissions().at(-1);
+
+          expect({
+            read: read.status,
+            readPassword: /^username=x-access-token\npassword=ghs_\w+\n$/u.test(read.body),
+            readPermissions,
+            written: written.status,
+            writesContents: writePermissions?.contents,
+          }).toEqual({
+            read: 200,
+            readPassword: true,
+            readPermissions: { contents: "read" },
+            written: 200,
+            writesContents: "write",
+          });
         }),
       ),
   );

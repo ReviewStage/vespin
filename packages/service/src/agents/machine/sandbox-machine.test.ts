@@ -541,7 +541,7 @@ it.effect("starts no runner for a launch whose readying failed", () =>
 const BOX_DEPLOYMENT = { ORIGIN: "https://app.test", SECRET: "box-secret-fixture" } as const;
 
 it.effect(
-  "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git sent through the service's proxy under a token naming its box",
+  "a ComputeSDK launch writes and runs nothing for GitHub, and its runner starts with git pushes sent through the service's proxy and reads asking the service for a read-only token, both under tokens naming its box",
   () =>
     Effect.gen(function* () {
       vi.stubEnv("APP_DEPLOYMENT_ORIGIN", BOX_DEPLOYMENT.ORIGIN);
@@ -590,6 +590,7 @@ it.effect(
       expect({
         after,
         git: [env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0, env.GIT_CONFIG_KEY_1],
+        readHelper: [env.GIT_CONFIG_KEY_4, env.GIT_CONFIG_VALUE_4?.includes("?access=read")],
         count: env.GIT_CONFIG_COUNT,
         url: env[RUNNER_ENV.GIT_CREDENTIAL_URL],
         claims: [
@@ -604,8 +605,9 @@ it.effect(
         ),
       }).toEqual({
         after: before,
-        git: [`url.${proxy}.insteadOf`, "https://github.com/", `http.${proxy}.extraHeader`],
-        count: "2",
+        git: [`url.${proxy}.pushInsteadOf`, "https://github.com/", `http.${proxy}.extraHeader`],
+        readHelper: ["credential.https://github.com.helper", true],
+        count: "6",
         url: `${BOX_DEPLOYMENT.ORIGIN}/api/agents/git-credential`,
         claims: [box, box, undefined],
         inArgs: false,
