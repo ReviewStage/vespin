@@ -248,8 +248,13 @@ function rowHolding(block: HTMLElement | null, target: EventTarget): Element | u
   return at ?? undefined;
 }
 
+function focusItem(item: HTMLElement): void {
+  item.focus();
+}
+
 export function reachInRun(
   run: RefObject<VirtualRowsHandle | null>,
+  moveTo: (item: HTMLElement) => void = focusItem,
 ): (from: HTMLElement | undefined, to: RovingReach) => boolean {
   return (from, to) => {
     const handle = run.current;
@@ -267,12 +272,16 @@ export function reachInRun(
     const item = drawn === undefined ? undefined : rovingItemIn(drawn);
 
     if (item !== undefined) {
-      item.focus();
+      moveTo(item);
 
       return true;
     }
 
-    return handle.bringIn(key, (row) => rovingItemIn(row)?.focus());
+    return handle.bringIn(key, (row) => {
+      const reached = rovingItemIn(row);
+
+      if (reached !== undefined) moveTo(reached);
+    });
   };
 }
 

@@ -61,6 +61,7 @@ import {
   useState,
 } from "react";
 import { useAppCommand } from "../app-commands.js";
+import { useInboxMailThread } from "../inbox-route.js";
 import { revealWithin } from "../scroll-within.js";
 import { AgentFace } from "./feed-message.js";
 import { useInboxResolver } from "./inbox-close.js";
@@ -288,7 +289,8 @@ function MailPanes({
   const acts = useFeedActs(marks);
   const resolve = useInboxResolver();
   const [width, setWidth] = useState<number | undefined>(undefined);
-  const [opened, setOpened] = useState(false);
+  const routed = useInboxMailThread();
+  const [opened, setOpened] = useState(routed.thread !== undefined);
 
   const split = useSideSplit({
     at: SIDE_SPLIT_AT.START,
@@ -315,14 +317,25 @@ function MailPanes({
 
   if (view.deck !== deck) setDeck(view.deck);
 
-  const [pick, setPick] = useState<MailPick>(MAIL_START);
+  const pick: MailPick = routed.thread === undefined ? MAIL_START : { key: routed.thread };
   const remaining = mailListed(recentFirst(view.remaining), pick.key);
   const picked = mailPicked(remaining, pick);
 
-  if (picked.pick !== pick) setPick(picked.pick);
-
   const { current, at } = picked;
   const currentKey = current?.key;
+  const shownKey = useRef<string>(undefined);
+
+  useEffect(() => {
+    if (currentKey !== undefined) {
+      shownKey.current = currentKey;
+
+      return;
+    }
+
+    if (routed.thread === undefined || shownKey.current !== routed.thread) return;
+    shownKey.current = undefined;
+    routed.onThread(undefined, true);
+  }, [currentKey, routed]);
   const listShown = !(split.alone && opened && current !== undefined);
   const readOn = useRef<{ readonly key: string; readonly activityAt: number }>(undefined);
   const opening = shown && (!split.alone || opened) ? current : undefined;
@@ -357,20 +370,16 @@ function MailPanes({
 
   const holds = () => listHolds(frame.current);
 
-  const stepBy = (by: MailStep) => {
-    const next = mailStep(remaining, pick, by);
-
-    if (next !== undefined) setPick(next);
+  const show = (next: MailPick | undefined, replace: boolean) => {
+    if (next !== undefined) routed.onThread(next.key, replace);
   };
 
-  const pickKey = (key: string) => {
-    const next = mailPickOf(remaining, key);
+  const stepBy = (by: MailStep) => show(mailStep(remaining, pick, by), false);
 
-    if (next !== undefined) setPick(next);
-  };
+  const pickKey = (key: string) => show(mailPickOf(remaining, key), false);
 
   const openKey = (key: string) => {
-    pickKey(key);
+    show(mailPickOf(remaining, key), false);
     setOpened(true);
   };
 
@@ -378,7 +387,7 @@ function MailPanes({
     current === undefined
       ? undefined
       : () => {
-          setPick(MAIL_START);
+          show(MAIL_START, true);
           finishDeckCard(current, { resolve, marks, acts, onDeck: setDeck });
         };
 

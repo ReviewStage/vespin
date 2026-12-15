@@ -273,17 +273,8 @@ export interface ListRun {
 
 const PLACE_KEY_SELECTOR = "[data-place-key]";
 
-function stepPlaceKey(event: FocusEvent<HTMLElement>): string | undefined {
-  const { target, relatedTarget, currentTarget } = event;
-
-  if (!(relatedTarget instanceof Element) || !currentTarget.contains(relatedTarget))
-    return undefined;
-  const row = target instanceof Element ? target.closest<HTMLElement>(PLACE_KEY_SELECTOR) : null;
-
-  if (row === null || !currentTarget.contains(row)) return undefined;
-  const from = relatedTarget.closest<HTMLElement>(PLACE_KEY_SELECTOR);
-
-  return from === row ? undefined : row.dataset["placeKey"];
+function placeKeyOf(item: HTMLElement): string | undefined {
+  return item.closest<HTMLElement>(PLACE_KEY_SELECTOR)?.dataset["placeKey"];
 }
 
 export function List({
@@ -324,9 +315,17 @@ export function List({
     [handle],
   );
 
+  const stepTo = (item: HTMLElement) => {
+    item.focus();
+    const key = placeKeyOf(item);
+
+    if (key !== undefined) onStepTo?.(key);
+  };
+
   const roving = useRovingKeys<HTMLElement>({
     stop: rovingStop,
-    reach: keys === undefined ? undefined : reachInRun(handle),
+    moveTo: stepTo,
+    reach: keys === undefined ? undefined : reachInRun(handle, stepTo),
   });
 
   const order = useMemo(() => (keys === undefined ? undefined : [keys]), [keys]);
@@ -338,11 +337,6 @@ export function List({
 
   const onFocus = (event: FocusEvent<HTMLElement>) => {
     if (!joinsWalk) roving.onFocus(event);
-
-    if (onStepTo === undefined) return;
-    const key = stepPlaceKey(event);
-
-    if (key !== undefined) onStepTo(key);
   };
 
   const contexts = (rows: ReactNode) => (

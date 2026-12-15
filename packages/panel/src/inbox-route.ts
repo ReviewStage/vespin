@@ -16,7 +16,12 @@ import type { InboxChoice, TasksControl } from "./tasks/use-tasks-tab.js";
 import { appStateIn, useAppStateSlice } from "./use-app-state.js";
 
 const INBOX_LEAF = {
+  LIST: "/places/$workspace/inbox/",
   ITEM: "/places/$workspace/inbox/$itemId",
+} as const;
+
+const MAIL_SEARCH = {
+  THREAD: "thread",
 } as const;
 
 export interface InboxRoute {
@@ -32,6 +37,11 @@ export interface InboxRoute {
   readonly onClear: () => void;
   readonly onClose: () => void;
   readonly onTurn: (workspace: string, pushes?: boolean) => void;
+}
+
+export interface InboxMailThread {
+  readonly thread: string | undefined;
+  readonly onThread: (key: string | undefined, replace: boolean) => void;
 }
 
 export interface InboxView {
@@ -57,6 +67,12 @@ function inboxWorkspaceAt(here: WindowPlace): string | undefined {
 
 function inboxItemAt(here: WindowPlace): string | undefined {
   return inboxOpenAt(here) && here.leaf === INBOX_LEAF.ITEM ? here.params.itemId : undefined;
+}
+
+function mailThreadAt(here: WindowPlace): string | undefined {
+  return inboxOpenAt(here) && here.leaf === INBOX_LEAF.LIST
+    ? here.search[MAIL_SEARCH.THREAD]
+    : undefined;
 }
 
 function beingFound(choice: InboxChoice): boolean {
@@ -208,6 +224,25 @@ export function useInboxRoute(): InboxRoute {
     onTurn: (workspace, pushes = false) => {
       if (standingIn === undefined || standingIn === workspace) return;
       void navigate({ to: "/$workspace/inbox", params: { workspace }, replace: !pushes });
+    },
+  };
+}
+
+export function useInboxMailThread(): InboxMailThread {
+  const navigate = useNavigate();
+  const thread = useWindowPlaceOf(mailThreadAt);
+  const standingIn = useWindowPlaceOf(inboxWorkspaceAt);
+
+  return {
+    thread,
+    onThread: (key, replace) => {
+      if (standingIn === undefined || key === thread) return;
+      void navigate({
+        to: "/$workspace/inbox",
+        params: { workspace: standingIn },
+        search: key === undefined ? {} : { [MAIL_SEARCH.THREAD]: key },
+        replace,
+      });
     },
   };
 }
