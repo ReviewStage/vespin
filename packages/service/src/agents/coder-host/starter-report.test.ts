@@ -13,6 +13,7 @@ import { CONVERSATION_RUNTIME, MESSAGE_SENDER } from "@repo/database/storage-voc
 import { getTestDB, joinWorkspace, openChiefOfStaff, openWorkspace } from "@repo/database/testing";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_PAYER } from "@repo/features/agent-wire";
+import { GITHUB_ACCESS } from "@repo/features/github-repositories-wire";
 import { RUN_STATUS, TURN_FAILURE } from "@repo/features/turn-run";
 import { memorySandbox } from "@repo/sandbox/testing";
 import { eq } from "drizzle-orm";
@@ -214,6 +215,24 @@ it.layer(SUITE)("a started agent's final message handed to its starter", (it) =>
 
       expect(agentSessions.sent.map((each) => each.sessionId)).toEqual([chiefSession]);
       expect(said(agentSessions)).toContain(REPORT);
+    }),
+  );
+
+  it.effect("nothing is handed to a starter whose owner cannot read the agent's repository", () =>
+    Effect.gen(function* () {
+      const agentSessions = recordingSessions();
+      const { agent } = yield* openStartedByChiefOfStaff();
+      const db = yield* Database;
+      yield* db
+        .update(agentTable)
+        .set({ githubAccess: GITHUB_ACCESS.TOKEN, repository: "acme/private" })
+        .where(eq(agentTable.id, agent.id));
+
+      yield* endedAt(agent, RUN_STATUS.FAILED, T0, REPORT).pipe(
+        Effect.provide(reporting(agentSessions)),
+      );
+
+      expect(agentSessions.sent).toEqual([]);
     }),
   );
 
