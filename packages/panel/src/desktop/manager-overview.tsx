@@ -243,7 +243,12 @@ function ManagerAgents({
       noun={TERM.AGENT}
     >
       <ReplayMask>
-        <TaskRows label={OVERVIEW_WORDS.AGENTS} cells={AGENT_ROW_CELLS} more={more}>
+        <TaskRows
+          label={OVERVIEW_WORDS.AGENTS}
+          cells={AGENT_ROW_CELLS}
+          more={more}
+          edges={TASK_ROW_EDGES.UNCHOSEN}
+        >
           {shown.map((each) => (
             <ManagerAgentRow
               key={each.agent.id}
@@ -319,7 +324,6 @@ function ManagerPullRequests({
                 ),
               }}
               more={false}
-              edges={TASK_ROW_EDGES.UNCHOSEN}
               onOpen={() => openPullRequest(tasks, task.id, pullRequest.url)}
             />
           ))}
