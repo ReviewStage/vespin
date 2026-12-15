@@ -64,9 +64,12 @@ import {
   cardNewLineOf,
   type NewLineHolds,
   type NewLineMessage,
+  type NewLineThread,
   newLineAt,
   newLineHolds,
   splittingReadThrough,
+  threadWroteThrough,
+  wroteThroughOf,
 } from "@repo/features/new-line-model";
 import { PICTURE_OWNER } from "@repo/features/picture-source-wire";
 import { storedTitle } from "@repo/features/plain-words";
@@ -476,7 +479,7 @@ function TaskThreadCard({
   const lineRoot = rootMessage === undefined ? undefined : inboxLineMessage(rootMessage, readerId);
   const lineReplies = replyMessages.map((each) => inboxLineMessage(each, readerId));
 
-  const freshLine = cardNewLineOf({
+  const lineThread: NewLineThread = {
     root: lineRoot,
     replies: lineReplies,
     unread: isUnread(item),
@@ -487,9 +490,15 @@ function TaskThreadCard({
             lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
             item.readThrough,
           ),
-  });
+  };
 
-  const lineNow = doors.newLines.line(entry.key, ready, freshLine);
+  const lineNow = doors.newLines.line(
+    entry.key,
+    ready,
+    cardNewLineOf(lineThread),
+    threadWroteThrough(lineThread),
+  );
+
   const openAskId = openAskOf(thread)?.message.id;
 
   const slice = feedCardSlice({
@@ -977,16 +986,25 @@ function ManagerThreadCard({
     [held, askingIds, read.replies],
   );
 
+  const lineThread: NewLineThread = {
+    root: threadLineMessage(read.root, readerId),
+    replies: drawable.map((each) => threadLineMessage(each, readerId)),
+    replyCount: read.replyCount,
+    unread: read.unread,
+    readThrough: read.readThrough,
+    wroteAt: wroteThroughOf([
+      ...held.map((each) => threadLineMessage(each, readerId)),
+      ...asks.flatMap(({ item }) =>
+        item.digest.tail.map((each) => inboxLineMessage(each, readerId)),
+      ),
+    ]),
+  };
+
   const lineNow = doors.newLines.line(
     entry.key,
     true,
-    cardNewLineOf({
-      root: threadLineMessage(read.root, readerId),
-      replies: drawable.map((each) => threadLineMessage(each, readerId)),
-      replyCount: read.replyCount,
-      unread: read.unread,
-      readThrough: read.readThrough,
-    }),
+    cardNewLineOf(lineThread),
+    threadWroteThrough(lineThread),
   );
 
   const newFrom = cardNewFrom(

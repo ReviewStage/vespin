@@ -101,12 +101,17 @@ import {
 import {
   cardNewFrom,
   cardNewLineOf,
+  landedBelowWrote,
   type NewLine,
   type NewLineHolds,
   type NewLineMessage,
+  type NewLineThread,
   newLineAt,
+  newLineBelowWrote,
   newLineHolds,
   splittingReadThrough,
+  threadWroteThrough,
+  wroteThroughOf,
 } from "@repo/features/new-line-model";
 import { OLDER_READ, olderAskedHere } from "@repo/features/older-reads";
 import { READ_MARK, type ReadMark } from "@repo/features/read-mark";
@@ -626,6 +631,21 @@ function threadLineMessage(
   return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
 }
 
+function threadWroteAt(
+  messages: readonly ManagerThreadMessage[],
+  asks: ManagerAsks | undefined,
+  readerId: string | undefined,
+): number | undefined {
+  return wroteThroughOf(
+    messages.flatMap((message) => [
+      threadLineMessage(message, readerId),
+      ...(asks?.byMessage.get(message.id)?.thread ?? []).map((each) =>
+        itemLineMessage(each, readerId),
+      ),
+    ]),
+  );
+}
+
 const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
 
 const ShownRepliesContext = createContext<ShownHolds | undefined>(undefined);
@@ -667,14 +687,19 @@ function useShownReplies<Reply extends ShownReply>(
   return (feed ?? own).shown(key, ready, replies, { count: replies.length, partial });
 }
 
-function useNewLine(key: string, ready: boolean, fresh: NewLine) {
+function useNewLine(key: string, ready: boolean, thread: NewLineThread) {
   const feed = useContext(NewLinesContext);
   const [own] = useState(newLineHolds);
   const holds = feed ?? own;
+  const wrote = threadWroteThrough(thread);
+  const line = holds.line(key, ready, cardNewLineOf(thread), wrote);
+  const landed = landedBelowWrote(useFreshReplies(key)?.first, wrote);
 
   return {
-    line: holds.line(key, ready, fresh),
-    move: (line: NewLine) => holds.move(key, line),
+    line,
+    drawn: landed ?? line,
+    belowWrote: (marked: NewLine) => newLineBelowWrote(marked, thread),
+    move: (moved: NewLine) => holds.move(key, moved),
     holds,
   };
 }
@@ -1286,26 +1311,22 @@ function TaskThreadBody({
 
   const {
     line,
+    drawn: drawnLine,
+    belowWrote,
     move: moveLine,
     holds: lineHolds,
-  } = useNewLine(
-    row.id,
-    item !== undefined && boxed,
-    cardNewLineOf({
-      root: lineRoot,
-      replies: lineReplies,
-      unread,
-      readThrough:
-        item?.readThrough === undefined
-          ? null
-          : splittingReadThrough(
-              lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
-              item.readThrough,
-            ),
-    }),
-  );
-
-  const fresh = useFreshReplies(row.id);
+  } = useNewLine(row.id, item !== undefined && boxed, {
+    root: lineRoot,
+    replies: lineReplies,
+    unread,
+    readThrough:
+      item?.readThrough === undefined
+        ? null
+        : splittingReadThrough(
+            lineRoot === undefined ? lineReplies : [lineRoot, ...lineReplies],
+            item.readThrough,
+          ),
+  });
 
   const [marked, setMarked] = useState<
     { readonly line: NewLine; readonly holds: NewLineHolds } | undefined
@@ -1323,7 +1344,7 @@ function TaskThreadBody({
   >(undefined);
 
   const picks = useRef(0);
-  const lineNow = markedLine === undefined ? (fresh?.first ?? line) : markedLine.line;
+  const lineNow = markedLine === undefined ? drawnLine : belowWrote(markedLine.line);
   const newFrom = cardNewFrom(root, lineReplies, lineNow);
   const from = newFrom ?? replies.length;
   const unfolded = earlierOpen || finding;
@@ -2020,24 +2041,19 @@ function ManagerThreadCard({
   const askingIds = new Set(asking.map((reply) => reply.id));
   const drawable = held.filter((reply) => askingIds.has(reply.id) || read.replies.includes(reply));
 
-  const { line: newLine } = useNewLine(
-    entry.key,
-    near,
-    cardNewLineOf({
-      root: threadLineMessage(read.root, readerId),
-      replies: drawable.map((each) => threadLineMessage(each, readerId)),
-      replyCount: read.replyCount,
-      unread: read.unread,
-      readThrough: read.readThrough,
-    }),
-  );
-
-  const fresh = useFreshReplies(entry.key);
+  const { drawn: newLine } = useNewLine(entry.key, near, {
+    root: threadLineMessage(read.root, readerId),
+    replies: drawable.map((each) => threadLineMessage(each, readerId)),
+    replyCount: read.replyCount,
+    unread: read.unread,
+    readThrough: read.readThrough,
+    wroteAt: threadWroteAt([read.root, ...held], asks, readerId),
+  });
 
   const newFrom = cardNewFrom(
     read.root,
     read.replies.map((each) => threadLineMessage(each, readerId)),
-    fresh?.first ?? newLine,
+    newLine,
   );
 
   const from = newFrom ?? read.replies.length;
@@ -2133,10 +2149,7 @@ function ManagerThreadCard({
 
   const replied = thread.replies.map((each) => threadLineMessage(each, readerId));
 
-  const newAt =
-    newFrom === undefined || newFrom === 0
-      ? undefined
-      : newLineAt(replied, fresh?.first ?? newLine);
+  const newAt = newFrom === undefined || newFrom === 0 ? undefined : newLineAt(replied, newLine);
 
   const earlier = Math.max(0, thread.replyCount - thread.replies.length);
 

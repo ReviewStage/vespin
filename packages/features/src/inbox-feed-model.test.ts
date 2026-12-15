@@ -159,7 +159,7 @@ function taskThread(
   };
 }
 
-test("the replies counted new on a card are those someone else sent since the feed laid it, New standing over the first", () => {
+test("the replies counted new on a card are those someone else sent since the feed laid it and the reader last wrote, New standing over the first", () => {
   const before = taskThread([message("1", 10, false)]);
   const { laid } = feedLay([before], FEED_NOTHING_LAID);
 
@@ -171,9 +171,9 @@ test("the replies counted new on a card are those someone else sent since the fe
   ]);
 
   assert.deepEqual(feedFresh(after, laid, READER), {
-    count: 2,
+    count: 1,
     more: false,
-    first: { id: "2", at: 20 },
+    first: { id: "4", at: 40 },
   });
   assert.equal(feedFresh(after, FEED_NOTHING_LAID, READER), undefined);
 

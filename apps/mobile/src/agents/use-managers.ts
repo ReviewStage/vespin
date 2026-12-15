@@ -17,6 +17,7 @@ import {
   newLineAt,
   newLineHolds,
   paneNewLineOf,
+  wroteThroughOf,
 } from "@repo/features/new-line-model";
 import { READ_MARK } from "@repo/features/read-mark";
 import { openedChatStay, readMarkStay, unreadChatStay } from "@repo/features/read-mark-stay";
@@ -234,6 +235,8 @@ export function useThreadNewLine(
     threadLineMessage(reply, readerId),
   );
 
+  const wrote = wroteThroughOf([...lines, ...delivered]);
+
   const fresh: NewLine = ready
     ? paneNewLineOf([lines, delivered], {
         unread: thread?.unread ?? false,
@@ -241,12 +244,12 @@ export function useThreadNewLine(
       })
     : null;
 
-  const latest = useRef({ ready, fresh });
+  const latest = useRef({ ready, fresh, wrote });
   const [holds, setHolds] = useState(newLineHolds);
   const left = useRef(false);
 
   useEffect(() => {
-    latest.current = { ready, fresh };
+    latest.current = { ready, fresh, wrote };
   });
 
   useFocusEffect(
@@ -254,7 +257,7 @@ export function useThreadNewLine(
       if (left.current) {
         left.current = false;
         const fronted = newLineHolds();
-        fronted.line(root, latest.current.ready, latest.current.fresh);
+        fronted.line(root, latest.current.ready, latest.current.fresh, latest.current.wrote);
         setHolds(fronted);
       }
 
@@ -264,7 +267,7 @@ export function useThreadNewLine(
     }, [root]),
   );
 
-  const at = newLineAt(lines, holds.line(root, ready, fresh));
+  const at = newLineAt(lines, holds.line(root, ready, fresh, wrote));
 
   return at === undefined ? undefined : replies[at]?.message.id;
 }
