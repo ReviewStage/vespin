@@ -21,6 +21,7 @@ export default defineConfig({
       "packages/ui",
       "packages/panel",
       "packages/agent-runner",
+      "packages/durable-agent",
       "tools/oxlint/vespin",
       "tools/polish",
     ],
