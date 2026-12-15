@@ -14,7 +14,7 @@ import {
 } from "@repo/features/integration-wire";
 import { TRIGGER_PROVIDER } from "@repo/features/trigger-catalog";
 import { managesWorkspace } from "@repo/features/workspace-role";
-import { Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import {
   HttpClient,
   HttpClientRequest,
@@ -67,6 +67,8 @@ const ORGANIZATION_QUERY = "query { organization { id name } }";
 const GRANT_CODE = /^[A-Za-z0-9._~-]{1,256}$/u;
 
 const SEE_OTHER = 303;
+
+const LINEAR_CALL_DEADLINE = Duration.seconds(10);
 
 const LINEAR = INTEGRATION_PROVIDER.LINEAR;
 
@@ -137,6 +139,10 @@ function linearCall<A>(
         );
       }),
       Effect.scoped,
+      Effect.timeoutOrElse({
+        duration: LINEAR_CALL_DEADLINE,
+        orElse: () => Effect.fail(LINEAR_PROOF_FAILURE.UNANSWERED),
+      }),
     ),
   );
 }

@@ -13,9 +13,10 @@ import {
 import { workspaceLinearAnswerSchema } from "@repo/features/linear-install-wire";
 import type { WireBoundaryInput } from "@repo/wire";
 import { fakeHttpClientLayer } from "@repo/wire/testing";
-import { Clock, type Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { Clock, type Context, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { HOSTED_HTTP_STATUS } from "../../http/http.js";
 import type { WebServices } from "../../runtime.js";
 import { sessionOfBearer, signedInHeaders } from "../../testing/bearer-session.js";
@@ -46,10 +47,13 @@ const openAccount = Effect.gen(function* () {
 
 function linearApi(organization: LinearOrganization) {
   const heard: string[] = [];
+  const stalled = { now: false };
 
   const layer = fakeHttpClientLayer(async (url, init) => {
     const { pathname } = new URL(url);
     heard.push(pathname);
+
+    if (stalled.now) return new Promise<Response>(() => undefined);
 
     if (pathname === "/oauth/token") {
       const form = new URLSearchParams(await new Response(init.body).text());
@@ -75,7 +79,7 @@ function linearApi(organization: LinearOrganization) {
     return Response.json({}, { status: 404 });
   });
 
-  return { layer, heard };
+  return { layer, heard, stalled };
 }
 
 interface LinearOrganization {
@@ -308,5 +312,30 @@ it.layer(getTestDB())("a workspace's Linear app", (it) => {
       expect(answered).toEqual({ configured: true, organizations: [] });
       expect(txid).toBeDefined();
     }),
+  );
+
+  it.effect(
+    "an install whose Linear calls never answer lands as unavailable and links nothing",
+    () =>
+      Effect.gen(function* () {
+        const group = yield* standing();
+        const { admin, workspaceId } = yield* team;
+        const begun = yield* group.install(admin, workspaceId);
+        group.linear.stalled.now = true;
+
+        const landing = yield* Effect.forkChild(
+          group.returned(
+            { code: GRANTED_CODE, state: begun.authorize?.searchParams.get("state") ?? "" },
+            admin,
+          ),
+        );
+
+        yield* TestClock.adjust("11 seconds");
+        const stalledLanding = yield* Fiber.join(landing);
+        const read = yield* group.read(admin, workspaceId);
+
+        expect(stalledLanding).toBe(landed(INTEGRATION_LANDING_STATUS.UNAVAILABLE));
+        expect(read.body).toEqual({ configured: true, organizations: [] });
+      }),
   );
 });
