@@ -1068,6 +1068,7 @@ export function readManagerChatPage(
 
 export interface ManagerChatQuery {
   readonly top?: boolean;
+  readonly threadRoot?: string;
   readonly from?: { readonly manager: true } | { readonly manager: false; readonly name: string };
   readonly words?: readonly string[];
   readonly takenBy?: string;
@@ -1084,6 +1085,7 @@ const findQueried = SqlSchema.findAll({
   Request: Schema.Struct({
     ...ChatKeySchema.fields,
     top: Schema.optionalKey(Schema.Boolean),
+    threadRoot: Schema.optionalKey(Schema.String),
     manager: Schema.optionalKey(Schema.Boolean),
     name: Schema.optionalKey(Schema.String),
     words: Schema.Array(Schema.String),
@@ -1116,6 +1118,9 @@ const findQueried = SqlSchema.findAll({
               : query.top
                 ? atTop
                 : sql`${chatColumns.threadRoot} is not null`,
+            query.threadRoot === undefined
+              ? undefined
+              : eq(chatColumns.threadRoot, query.threadRoot),
             query.manager === undefined
               ? undefined
               : eq(

@@ -34,7 +34,11 @@ const managerChatReadingAskSchema = EffectSchema.Struct({
   threadId: EffectSchema.String,
   open: EffectSchema.Boolean,
   askId: EffectSchema.optionalKey(EffectSchema.String),
+  waitsOnYou: EffectSchema.optionalKey(EffectSchema.Boolean),
+  waitsOn: EffectSchema.optionalKey(EffectSchema.String),
   ask: optionalReadingUnknown(inboxReadAskSchema),
+  answer: EffectSchema.optionalKey(EffectSchema.String),
+  answeredBy: EffectSchema.optionalKey(EffectSchema.String),
 });
 
 const managerChatReadingMessageSchema = EffectSchema.Struct({

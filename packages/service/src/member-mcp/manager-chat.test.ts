@@ -5,6 +5,7 @@ import { Database } from "@repo/database/core/query";
 import type { Agent } from "@repo/database/models/agent-store";
 import { writeManagerChatMessage } from "@repo/database/models/manager-chat-messages";
 import { inboxItem } from "@repo/database/schemas/inbox";
+import { inboxMessage } from "@repo/database/schemas/inbox-message";
 import {
   joinWorkspace,
   openChiefOfStaff,
@@ -12,6 +13,12 @@ import {
   openManagerAgent,
   openWorkspace,
 } from "@repo/database/testing";
+import {
+  INBOX_APPROVAL_OPTION,
+  INBOX_MESSAGE_AUTHOR,
+  INBOX_REPLY,
+  INBOX_STATUS,
+} from "@repo/features/inbox-wire";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import { managerChatReadingAnswerSchema } from "@repo/features/manager-chat-reading-wire";
 import { eq } from "drizzle-orm";
@@ -92,11 +99,55 @@ it.effect(
 
         yield* said(manager, "c3c3c3c3", "Rebased.", "2026-12-15T09:02:00Z", undefined);
         yield* said(chief, "d4d4d4d4", SECRET_WORDS, "2026-12-15T09:03:00Z", undefined);
-        const asking = yield* openInboxItem(member.userId, workspaceId, null, manager.id, true);
-        const db = yield* Database;
-        yield* db.update(inboxItem).set({ key: "a1a1a1a1" }).where(eq(inboxItem.id, asking));
+        yield* said(manager, "e5e5e5e5", "Ship it?", "2026-12-15T09:04:00Z", undefined);
 
-        return { manager: manager.id, chief: chief.id, asking };
+        yield* said(
+          manager,
+          "f6f6f6f6",
+          "Rebasing now.",
+          "2026-12-15T09:05:00Z",
+          undefined,
+          "a1a1a1a1",
+        );
+
+        const db = yield* Database;
+
+        const keyed = (key: string, asker: string) =>
+          Effect.gen(function* () {
+            const id = yield* openInboxItem(asker, workspaceId, null, manager.id, true);
+            yield* db.update(inboxItem).set({ key }).where(eq(inboxItem.id, id));
+
+            return id;
+          });
+
+        const asking = yield* keyed("a1a1a1a1", member.userId);
+        const teammates = yield* keyed("c3c3c3c3", teammate.userId);
+        const settled = yield* keyed("e5e5e5e5", member.userId);
+
+        const [question] = yield* db
+          .select({ id: inboxMessage.id })
+          .from(inboxMessage)
+          .where(eq(inboxMessage.itemId, settled));
+
+        yield* db.insert(inboxMessage).values({
+          itemId: settled,
+          author: INBOX_MESSAGE_AUTHOR.MEMBER,
+          userId: member.userId,
+          text: "",
+          answers: {
+            ask: question?.id ?? expect.unreachable("the ask was not written"),
+            reply: INBOX_REPLY.CHOSE,
+            choices: [INBOX_APPROVAL_OPTION.APPROVE],
+          },
+          createdAt: new Date("2026-12-15T09:06:00Z"),
+        });
+
+        yield* db
+          .update(inboxItem)
+          .set({ status: INBOX_STATUS.ANSWERED, openAskMessageId: null, answeredBy: member.userId })
+          .where(eq(inboxItem.id, settled));
+
+        return { manager: manager.id, chief: chief.id, asking, teammates, settled };
       }).pipe(Effect.provide(services));
 
       const token = yield* Effect.promise(() =>
@@ -130,9 +181,17 @@ it.effect(
       );
 
       const chat = yield* read({ agentId: rows.manager });
-      const newest = yield* read({ agentId: rows.manager, limit: 1 });
-      const older = yield* read({ agentId: rows.manager, limit: 1, cursor: newest.nextCursor });
-      const thread = yield* read({ agentId: rows.manager, threadRoot: "b2b2b2b2" });
+      const newest = yield* read({ agentId: rows.manager, limit: 2 });
+      const older = yield* read({ agentId: rows.manager, limit: 2, cursor: newest.nextCursor });
+      const thread = yield* read({ agentId: rows.manager, threadRoot: "b2b2b2b2", limit: 1 });
+
+      const earlier = yield* read({
+        agentId: rows.manager,
+        threadRoot: "b2b2b2b2",
+        limit: 1,
+        cursor: thread.nextCursor,
+      });
+
       yield* Effect.promise(() => client.close());
 
       for (const refused of unreadable) {
@@ -143,19 +202,32 @@ it.effect(
       expect(
         chat.messages.map(({ id, fromManager, replyCount }) => ({ id, fromManager, replyCount })),
       ).toEqual([
+        { id: "e5e5e5e5", fromManager: true, replyCount: 0 },
         { id: "c3c3c3c3", fromManager: true, replyCount: 0 },
-        { id: "a1a1a1a1", fromManager: true, replyCount: 1 },
+        { id: "a1a1a1a1", fromManager: true, replyCount: 2 },
       ]);
 
-      expect(chat.messages[1]?.ask).toMatchObject({ threadId: rows.asking, open: true });
+      expect(chat.messages.map(({ ask }) => ask)).toMatchObject([
+        {
+          threadId: rows.settled,
+          open: false,
+          answer: `Chose "${INBOX_APPROVAL_OPTION.APPROVE}".`,
+        },
+        { threadId: rows.teammates, open: true, waitsOnYou: false },
+        { threadId: rows.asking, open: true, waitsOnYou: true },
+      ]);
+
       expect(chat.nextCursor).toBeUndefined();
-      expect(newest.messages.map(({ id }) => id)).toEqual(["c3c3c3c3"]);
+      expect(newest.messages.map(({ id }) => id)).toEqual(["e5e5e5e5", "c3c3c3c3"]);
       expect(older.messages.map(({ id }) => id)).toEqual(["a1a1a1a1"]);
       expect(older.nextCursor).toBeUndefined();
       expect(thread.root?.id).toBe("a1a1a1a1");
+      expect(thread.messages.map(({ id }) => id)).toEqual(["f6f6f6f6"]);
 
-      expect(thread.messages.map(({ id, from, threadRoot }) => ({ id, from, threadRoot }))).toEqual(
-        [{ id: "b2b2b2b2", from: "you", threadRoot: "a1a1a1a1" }],
-      );
+      expect(
+        earlier.messages.map(({ id, from, threadRoot }) => ({ id, from, threadRoot })),
+      ).toEqual([{ id: "b2b2b2b2", from: "you", threadRoot: "a1a1a1a1" }]);
+
+      expect(earlier.nextCursor).toBeUndefined();
     }),
 );

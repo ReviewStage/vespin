@@ -6,11 +6,16 @@ import {
   queryManagerChat,
   readManagerChatMessage,
   readManagerChatReplies,
-  readManagerChatThread,
 } from "@repo/database/models/manager-chat-messages";
 import { AGENT_KIND } from "@repo/features/agent-wire";
-import { INBOX_STATUS, type InboxItem, openAskOf } from "@repo/features/inbox-wire";
-import { chatAsksByMessage } from "@repo/features/manager-chat-ask";
+import {
+  INBOX_STATUS,
+  type InboxItem,
+  type InboxMessage,
+  knownAsk,
+  openAskOf,
+} from "@repo/features/inbox-wire";
+import { CHAT_ASK, chatAskOf, chatAsksByMessage } from "@repo/features/manager-chat-ask";
 import { MANAGER_CHAT_AUTHOR } from "@repo/features/manager-chat-live";
 import {
   MANAGER_CHAT_READING_BOUNDS,
@@ -20,7 +25,11 @@ import {
 } from "@repo/features/manager-chat-reading-wire";
 import { agentName } from "@repo/features/model-label";
 import { Effect, Option } from "effect";
-import { type ChatAnswer, memberAgentInboxItems, readChatAnswers } from "../inbox/inbox-store.js";
+import {
+  type ChatAnswer,
+  memberAgentInboxItemsOfKeys,
+  readChatAnswers,
+} from "../inbox/inbox-store.js";
 import { chatAnswerWords } from "./coder-host/manager-chat-line.js";
 
 export const MANAGER_CHAT_READING_REFUSAL = {
@@ -43,16 +52,35 @@ interface ReadingContext {
   readonly managerName: string;
 }
 
-function shownAsk(item: InboxItem): NonNullable<ManagerChatReadingMessage["ask"]> {
+function shownAnswer(thread: readonly InboxMessage[]) {
+  const answered = thread.findLast((message) => message.answers !== undefined);
+
+  if (answered?.answers === undefined) return undefined;
+  const asked = thread.find((message) => message.id === answered.answers?.ask)?.ask;
+
+  return {
+    answer: chatAnswerWords(asked === undefined ? undefined : knownAsk(asked), answered.answers),
+    ...(answered.member === undefined ? undefined : { answeredBy: answered.member.name }),
+  };
+}
+
+function shownAsk(item: InboxItem, userId: string): NonNullable<ManagerChatReadingMessage["ask"]> {
   const thread = item.thread ?? [];
   const open = item.status === INBOX_STATUS.OPEN ? openAskOf(thread) : undefined;
   const latest = open?.message ?? thread.findLast((message) => message.ask !== undefined);
+  const forReader = chatAskOf(item, userId);
 
   return {
     threadId: item.id,
     open: open !== undefined,
     ...(open === undefined ? undefined : { askId: open.message.id }),
+    ...(forReader === undefined
+      ? undefined
+      : forReader.kind === CHAT_ASK.READER
+        ? { waitsOnYou: true }
+        : { waitsOnYou: false, waitsOn: forReader.waitsOn.name }),
     ...(latest?.ask === undefined ? undefined : { ask: latest.ask }),
+    ...(open === undefined ? shownAnswer(thread) : undefined),
   };
 }
 
@@ -95,7 +123,7 @@ function shownMessage(
     ...(replies === undefined ? undefined : { latestReplyAt: replies.latestAt.toISOString() }),
     ...(message.attachments.length === 0 ? undefined : { files: message.attachments.length }),
     ...(answer === undefined ? undefined : { answer }),
-    ...(asked === undefined ? undefined : { ask: shownAsk(asked) }),
+    ...(asked === undefined ? undefined : { ask: shownAsk(asked, context.userId) }),
   };
 }
 
@@ -115,8 +143,13 @@ const shownMessages = (context: ReadingContext, messages: readonly ManagerChatMe
             message.inboxMessageId === null ? [] : [message.inboxMessageId],
           ),
         ),
-        asks: Effect.map(memberAgentInboxItems(context.userId, context.agentId), (items) =>
-          chatAsksByMessage(items, context.agentId),
+        asks: Effect.map(
+          memberAgentInboxItemsOfKeys(
+            context.userId,
+            context.agentId,
+            messages.map((message) => message.id),
+          ),
+          (items) => chatAsksByMessage(items, context.agentId),
         ),
       },
       { concurrency: "unbounded" },
@@ -170,17 +203,23 @@ const threadPage = (
     }
 
     const rootId = message.value.threadRoot ?? message.value.id;
-    const thread = yield* readManagerChatThread(context.userId, context.agentId, rootId);
-    const root = thread.find((each) => each.id === rootId);
 
-    const replies = thread
-      .filter((each) => each.id !== rootId && (before === undefined || each.seq < before))
-      .toReversed();
+    const [root, replies] = yield* Effect.all(
+      [
+        readManagerChatMessage(context.userId, context.agentId, rootId),
+        queryManagerChat(context.userId, context.agentId, {
+          threadRoot: rootId,
+          ...(before === undefined ? undefined : { beforeSeq: before }),
+          limit: limit + 1,
+        }),
+      ],
+      { concurrency: "unbounded" },
+    );
 
     const page = replies.slice(0, limit);
     const oldest = page.at(-1);
     const more = replies.length > limit && oldest !== undefined;
-    const shown = yield* shownMessages(context, root === undefined ? page : [root, ...page]);
+    const shown = yield* shownMessages(context, Option.isNone(root) ? page : [root.value, ...page]);
     const shownRoot = shown.find((each) => each.id === rootId);
 
     return {

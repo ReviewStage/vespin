@@ -985,7 +985,9 @@ const READ_MANAGER_CHAT_TOOL = memberMcpTool({
     "sent, how many files went with it, the answer a member's message carries, and on a " +
     "message of the chat itself, how many replies its thread holds. A message that asks the " +
     "member something carries ask: its Inbox threadId, whether it stands open, its askId while " +
-    `it does, and the ask itself, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers. Pass threadRoot ` +
+    `it does, and the ask itself, which ${MEMBER_MCP_TOOL.ANSWER_ASK} answers; waitsOnYou says ` +
+    "whether it waits on the member or on the teammate waitsOn names, and a settled one carries " +
+    "its answer and who gave it. Pass threadRoot " +
     "to read one thread: its root, then its replies, the newest first. " +
     `${MEMBER_MCP_TOOL.MESSAGE_AGENT} writes to the chat. ` +
     "It only reads: the Manager is not told, and nothing is marked read. Answers `accepted` " +

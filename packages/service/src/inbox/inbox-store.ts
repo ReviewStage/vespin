@@ -1392,6 +1392,28 @@ const findOpenItems = SqlSchema.findAll({
     ),
 });
 
+const findItemsOfKeys = SqlSchema.findAll({
+  Request: Schema.Struct({
+    userId: Schema.String,
+    agentId: Schema.String,
+    keys: Schema.Array(Schema.String),
+  }),
+  Result: InboxRowSchema,
+  execute: ({ userId, agentId, keys }) =>
+    Database.use((db) =>
+      db
+        .select(inboxColumns(userId))
+        .from(inboxItem)
+        .where(
+          and(
+            inScope({ userId, scope: INBOX_SCOPE.AGENT_OF_WORKSPACE, id: agentId }),
+            inArray(inboxItem.key, [...keys]),
+          ),
+        )
+        .orderBy(...LATEST_FIRST),
+    ),
+});
+
 const SettledStatusSchema = Schema.Literals([INBOX_STATUS.ANSWERED, INBOX_STATUS.CLOSED]);
 
 const findSettledItems = SqlSchema.findAll({
@@ -3702,6 +3724,18 @@ export function memberAgentInboxItems(
     INBOX_BOUNDS.MAX_ITEMS_READ,
     userId,
     standing,
+  );
+}
+
+export function memberAgentInboxItemsOfKeys(
+  userId: string,
+  agentId: string,
+  keys: readonly string[],
+): InboxStoreEffect<readonly InboxItem[]> {
+  if (keys.length === 0) return Effect.succeed([]);
+
+  return Effect.map(findItemsOfKeys({ userId, agentId, keys }), (rows) =>
+    rows.map((row) => storedItem(row, userId).item),
   );
 }
 

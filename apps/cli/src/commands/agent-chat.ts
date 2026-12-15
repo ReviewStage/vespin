@@ -17,6 +17,37 @@ const CHAT_REFUSAL_WORDS = {
   [HOSTED_API_ERROR.INVALID_REQUEST]: `--cursor is a nextCursor a read printed, and --limit runs 1 to ${MANAGER_CHAT_READING_BOUNDS.MAX_LIMIT}.`,
 };
 
+const C0_END = 0x20;
+const DEL = 0x7f;
+const C1_END = 0xa0;
+const TAB = 0x09;
+
+function isTerminalControl(point: number): boolean {
+  return (point < C0_END && point !== TAB) || (point >= DEL && point < C1_END);
+}
+
+export function terminalSafe(text: string): string {
+  return Array.from(text, (character) => {
+    const point = character.codePointAt(0) ?? 0;
+
+    return isTerminalControl(point) ? `\\u{${point.toString(16)}}` : character;
+  }).join("");
+}
+
+function askWords(ask: NonNullable<ManagerChatReadingMessage["ask"]>): string {
+  if (!ask.open) {
+    return ask.answeredBy === undefined
+      ? "asked"
+      : `asked, answered by ${terminalSafe(ask.answeredBy)}`;
+  }
+
+  if (ask.waitsOnYou === false) {
+    return ask.waitsOn === undefined ? "asks a teammate" : `asks ${terminalSafe(ask.waitsOn)}`;
+  }
+
+  return "asks you";
+}
+
 function messageLines(message: ManagerChatReadingMessage): string[] {
   const replies =
     message.replyCount === undefined || message.replyCount === 0
@@ -24,14 +55,14 @@ function messageLines(message: ManagerChatReadingMessage): string[] {
       : ` · ${message.replyCount} ${message.replyCount === 1 ? "reply" : "replies"}`;
 
   const ask =
-    message.ask === undefined
-      ? ""
-      : ` · ${message.ask.open ? "asks you" : "asked"} (thread ${message.ask.threadId})`;
+    message.ask === undefined ? "" : ` · ${askWords(message.ask)} (thread ${message.ask.threadId})`;
+
+  const answer = message.answer ?? message.ask?.answer;
 
   return [
-    `${message.id} · ${message.from} · ${message.at}${replies}${ask}`,
-    ...message.text.split("\n").map((line) => `  ${line}`),
-    ...(message.answer === undefined ? [] : [`  ↳ ${message.answer}`]),
+    `${terminalSafe(message.id)} · ${terminalSafe(message.from)} · ${message.at}${replies}${ask}`,
+    ...message.text.split("\n").map((line) => `  ${terminalSafe(line)}`),
+    ...(answer === undefined ? [] : [`  ↳ ${terminalSafe(answer)}`]),
     "",
   ];
 }
@@ -93,7 +124,10 @@ export const chatCommand = Command.make(
           ...(read.messages.length === 0 ? ["No messages."] : read.messages.flatMap(messageLines)),
           ...(read.nextCursor === undefined ? [] : [`Older: --cursor ${read.nextCursor}`]),
         ],
-        ids: read.messages.map((message) => message.id),
+        ids: [
+          ...(read.root === undefined ? [] : [read.root.id]),
+          ...read.messages.map((message) => message.id),
+        ],
       });
     }),
 ).pipe(
