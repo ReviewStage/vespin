@@ -6,14 +6,17 @@ import {
 } from "@repo/database/models/agent-store";
 import {
   claimGitHubMentionTurn,
+  type GitHubMentionPlace,
   githubMentionMember,
   githubMentionWorkspace,
   recordGitHubMentionAgent,
+  releaseGitHubMentionTurn,
 } from "@repo/database/models/github-mention-store";
 import { readMessageByClientId } from "@repo/database/models/message-reads";
 import { createTaskOnce, readTask } from "@repo/database/models/task-store";
 import { type SettledAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { MESSAGE_SENDER } from "@repo/database/storage-vocabulary";
+import { PermanentError, RetryableError } from "@repo/durable-agent";
 import { LIMIT_REACHED_WORDS } from "@repo/features/agent-failure-words";
 import { AGENT_BOUNDS } from "@repo/features/agent-wire";
 import { mentionMarkdownLink } from "@repo/features/link-grammar";
@@ -34,7 +37,7 @@ import {
   type UnparsedWireValue,
 } from "@repo/wire";
 import { readEither } from "@repo/wire/effect";
-import { Effect, Option, Predicate, Result, Schema } from "effect";
+import { Clock, Effect, Match, Option, Predicate, Result, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { calledId } from "../agents/called-id.js";
 import {
@@ -47,6 +50,12 @@ import { lastSaid } from "../agents/coder-host/starter-report.js";
 import { agentTakingMessage, STEER_OUTCOME, steerAgent } from "../agents/coder-host/steer.js";
 import { CODER_TOOL_SET } from "../agents/coder-host/tool-set.js";
 import { fencedWithin } from "../agents/fenced-text.js";
+import {
+  releasedUnlessPosted,
+  retryablePost,
+  type TurnPostFailure,
+  turnPostFailureOf,
+} from "../agents/turn-post-failure.js";
 import { agentLink } from "../agents/written-mentions.js";
 import { TURN_FAILURE } from "../core.js";
 import { HostedEnvironment } from "../environment.js";
@@ -261,14 +270,15 @@ const asApp = (
     ),
   );
 
+const commentOn = (repository: string, number: number, words: string) => (bearer: GitHubBearer) =>
+  bearer.client.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
+    ...repositoryParts(repository),
+    issue_number: number,
+    body: words,
+  });
+
 const replyOn = (organizationId: string, repository: string, number: number, words: string) =>
-  asApp(organizationId, repository, "reply", (bearer) =>
-    bearer.client.request("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-      ...repositoryParts(repository),
-      issue_number: number,
-      body: words,
-    }),
-  );
+  asApp(organizationId, repository, "reply", commentOn(repository, number, words));
 
 const reactTo = (organizationId: string, mention: GitHubMention) =>
   asApp(organizationId, mention.repository, "react", (bearer) =>
@@ -486,32 +496,78 @@ function turnWords(turn: SettledAgentTurn, said: string | undefined): string {
   return said.length <= REPLY_CHARS ? said : `${said.slice(0, REPLY_CHARS)}${REPLY_CUT}`;
 }
 
+const GITHUB_TURN_POST = "an agent's turn was not posted on GitHub";
+
+const githubPostFailure = (failure: GitHubFailure): Effect.Effect<TurnPostFailure> =>
+  Effect.map(Clock.currentTimeMillis, (now) => {
+    const message = `${GITHUB_TURN_POST}: ${failure._tag}`;
+
+    return Match.value(failure).pipe(
+      Match.tag(
+        "GitHubRateLimited",
+        ({ resetsAt }): TurnPostFailure =>
+          new RetryableError(
+            message,
+            resetsAt === undefined
+              ? undefined
+              : { retryAfterMs: Math.max(0, resetsAt.getTime() - now) },
+          ),
+      ),
+      Match.tag("GitHubUnavailable", (): TurnPostFailure => new RetryableError(message)),
+      Match.orElse((): TurnPostFailure => new PermanentError(message)),
+    );
+  });
+
+const postClaimedTurnToGitHub = Effect.fnUntraced(function* (
+  turn: SettledAgentTurn,
+  agent: Agent,
+  place: GitHubMentionPlace,
+) {
+  const journal = yield* readMessageByClientId(
+    turn.userId,
+    turn.conversationId,
+    CODER_TOOL_SET,
+    turn.turnId,
+  ).pipe(Effect.mapError(retryablePost(GITHUB_TURN_POST)));
+
+  const [newest] = journal.ok ? journal.value : [];
+  const said = newest === undefined ? undefined : lastSaid(newest.message);
+
+  const link = yield* agentLink(turn.userId, agent.organizationId, agent.id).pipe(
+    Effect.mapError(retryablePost(GITHUB_TURN_POST)),
+  );
+
+  const words = `${turnWords(turn, said)}\n\n[Open in ${PRODUCT_NAME}](${link})`;
+
+  const held = yield* (yield* GitHubApp)
+    .repositoryCommentToken(agent.organizationId, place.repository)
+    .pipe(Effect.mapError(retryablePost(GITHUB_TURN_POST)));
+
+  if (Option.isNone(held)) {
+    return yield* Effect.fail(new PermanentError(`${GITHUB_TURN_POST}: no token to reply with`));
+  }
+
+  yield* commentOn(
+    place.repository,
+    place.number,
+    words,
+  )(held.value.bearer).pipe(
+    Effect.catch((failure) => Effect.flatMap(githubPostFailure(failure), Effect.fail)),
+  );
+});
+
 export function postTurnToGitHub(
   turn: SettledAgentTurn,
   agent: Option.Option<Agent>,
-): Effect.Effect<void, never, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
+): Effect.Effect<void, TurnPostFailure, DatabaseServices | HttpClient.HttpClient | GitHubApp> {
   return Effect.gen(function* () {
     if (Option.isNone(agent)) return;
     const place = yield* claimGitHubMentionTurn(agent.value.id, turn.turnId);
 
     if (Option.isNone(place)) return;
 
-    const journal = yield* readMessageByClientId(
-      turn.userId,
-      turn.conversationId,
-      CODER_TOOL_SET,
-      turn.turnId,
+    yield* postClaimedTurnToGitHub(turn, agent.value, place.value).pipe(
+      releasedUnlessPosted(GITHUB_TURN_POST, releaseGitHubMentionTurn(agent.value.id, turn.turnId)),
     );
-
-    const [newest] = journal.ok ? journal.value : [];
-    const said = newest === undefined ? undefined : lastSaid(newest.message);
-    const link = yield* agentLink(turn.userId, agent.value.organizationId, agent.value.id);
-    const words = `${turnWords(turn, said)}\n\n[Open in ${PRODUCT_NAME}](${link})`;
-    const { repository, number } = place.value;
-    yield* replyOn(agent.value.organizationId, repository, number, words);
-  }).pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("an agent's turn was not posted on GitHub", { failure: causeKind(cause) }),
-    ),
-  );
+  }).pipe(Effect.mapError(turnPostFailureOf(GITHUB_TURN_POST)));
 }
