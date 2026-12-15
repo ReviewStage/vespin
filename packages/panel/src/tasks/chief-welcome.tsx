@@ -63,6 +63,7 @@ export interface ChiefStart {
   readonly unpaid: ConnectFailure | undefined;
   readonly models: readonly CatalogModel[] | undefined;
   readonly mend: RepositoryMend | undefined;
+  readonly repositoryLeft: boolean | undefined;
   readonly repositories: readonly string[];
 }
 
@@ -96,12 +97,14 @@ export function useChiefStart(
     [listed],
   );
 
+  const repositoryLeft = listed === undefined ? undefined : mend !== undefined;
+
   const state = {
     agentLeft:
       models === undefined && agent.machine !== AGENT_MACHINE.DEVICE
         ? undefined
         : unpaid !== undefined,
-    repositoryLeft: listed === undefined ? undefined : mend !== undefined,
+    repositoryLeft,
     written,
   };
 
@@ -111,6 +114,7 @@ export function useChiefStart(
     unpaid,
     models,
     mend,
+    repositoryLeft,
     repositories,
   };
 }
@@ -197,7 +201,7 @@ function Checklist({
   start: ChiefStart;
   fill: (words: string) => void;
 }): React.JSX.Element {
-  const { unpaid, models, mend, written } = start;
+  const { unpaid, models, mend, repositoryLeft, written } = start;
   const first = firstTaskAsk(start.repositories);
 
   return (
@@ -207,9 +211,9 @@ function Checklist({
       ) : (
         <AgentStep models={models} unpaid={unpaid} />
       )}
-      {mend === undefined ? (
+      {repositoryLeft === false ? (
         <DoneStep title={CHIEF_START.GITHUB} />
-      ) : (
+      ) : mend === undefined ? null : (
         <ListRow
           leading={<ProviderMark provider={MARK_PROVIDER.GITHUB} />}
           title={<ReplayUnmask>{mend.state.label}</ReplayUnmask>}
