@@ -740,7 +740,7 @@ function agentWakeText(
       if (!Option.exists(checks, (read) => read.failing)) {
         return unresolvedThreads === 0
           ? `${head}\n\nNone failed.`
-          : `${head}\n\nNone failed, but ${threadsWords(unresolvedThreads)} still open, and GitHub queues no pull request while one is, even with auto-merge armed. Read each with ${reader}, reply where it needs an answer, then resolve it with the \`resolveReviewThread\` mutation; the pull request joins the merge queue once the last one is resolved.`;
+          : `${head}\n\nNone failed, but ${threadsWords(unresolvedThreads)} still open, and GitHub queues no pull request while one is, even with auto-merge armed. Read each with ${reader}, reply where it needs an answer, then resolve it with the \`resolveReviewThread\` mutation; GitHub should then queue the pull request; if it still has no merge-queue entry a minute after the last one is resolved, queue it with the \`enqueuePullRequest\` mutation.`;
       }
 
       const close = `Read why with ${reader}, fix the cause, and push.`;
