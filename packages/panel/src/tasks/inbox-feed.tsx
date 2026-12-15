@@ -107,6 +107,7 @@ import {
   type NewLineMessage,
   type NewLineThread,
   newLineAt,
+  newLineBelowWrote,
   newLineHolds,
   splittingReadThrough,
   threadWroteThrough,
@@ -623,25 +624,26 @@ function itemLineMessage(message: InboxMessage, readerId: string | undefined): N
   return { id: message.id, at: message.createdAt, own: !othersItemMessage(message, readerId) };
 }
 
-function answeredAtOf(
-  messages: readonly Pick<ManagerThreadMessage, "id">[],
-  asks: ManagerAsks | undefined,
-  readerId: string | undefined,
-): number | undefined {
-  return wroteThroughOf(
-    messages.flatMap((message) =>
-      (asks?.byMessage.get(message.id)?.thread ?? []).map((each) =>
-        itemLineMessage(each, readerId),
-      ),
-    ),
-  );
-}
-
 function threadLineMessage(
   message: ManagerThreadMessage,
   readerId: string | undefined,
 ): NewLineMessage {
   return { id: message.id, at: message.createdAt, own: message.authorUserId === readerId };
+}
+
+function threadWroteAt(
+  messages: readonly ManagerThreadMessage[],
+  asks: ManagerAsks | undefined,
+  readerId: string | undefined,
+): number | undefined {
+  return wroteThroughOf(
+    messages.flatMap((message) => [
+      threadLineMessage(message, readerId),
+      ...(asks?.byMessage.get(message.id)?.thread ?? []).map((each) =>
+        itemLineMessage(each, readerId),
+      ),
+    ]),
+  );
 }
 
 const NewLinesContext = createContext<NewLineHolds | undefined>(undefined);
@@ -697,6 +699,7 @@ function useNewLine(key: string, ready: boolean, thread: NewLineThread) {
   return {
     line,
     drawn: landed ?? line,
+    belowWrote: (marked: NewLine) => newLineBelowWrote(marked, thread),
     move: (moved: NewLine) => holds.move(key, moved),
     holds,
   };
@@ -1303,6 +1306,7 @@ function TaskThreadBody({
   const {
     line,
     drawn: drawnLine,
+    belowWrote,
     move: moveLine,
     holds: lineHolds,
   } = useNewLine(row.id, item !== undefined && boxed, {
@@ -1334,7 +1338,7 @@ function TaskThreadBody({
   >(undefined);
 
   const picks = useRef(0);
-  const lineNow = markedLine === undefined ? drawnLine : markedLine.line;
+  const lineNow = markedLine === undefined ? drawnLine : belowWrote(markedLine.line);
   const newFrom = cardNewFrom(root, lineReplies, lineNow);
   const from = newFrom ?? replies.length;
   const unfolded = earlierOpen || finding;
@@ -2036,7 +2040,7 @@ function ManagerThreadCard({
     replyCount: read.replyCount,
     unread: read.unread,
     readThrough: read.readThrough,
-    answeredAt: answeredAtOf([read.root, ...held], asks, readerId),
+    wroteAt: threadWroteAt([read.root, ...held], asks, readerId),
   });
 
   const newFrom = cardNewFrom(

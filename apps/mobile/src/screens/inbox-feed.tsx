@@ -992,9 +992,12 @@ function ManagerThreadCard({
     replyCount: read.replyCount,
     unread: read.unread,
     readThrough: read.readThrough,
-    answeredAt: wroteThroughOf(
-      asks.flatMap(({ item }) => item.digest.tail.map((each) => inboxLineMessage(each, readerId))),
-    ),
+    wroteAt: wroteThroughOf([
+      ...held.map((each) => threadLineMessage(each, readerId)),
+      ...asks.flatMap(({ item }) =>
+        item.digest.tail.map((each) => inboxLineMessage(each, readerId)),
+      ),
+    ]),
   };
 
   const lineNow = doors.newLines.line(

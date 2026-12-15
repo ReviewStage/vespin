@@ -36,7 +36,7 @@ import {
 import { chatAskMessage } from "./manager-chat-ask.js";
 import type { ManagerThreadMessage, ManagerThreadView } from "./manager-threads-live.js";
 import { MENTION_KIND, mentionsIn } from "./mention-link.js";
-import type { NewLineMessage } from "./new-line-model.js";
+import { type NewLineMessage, wroteThroughOf } from "./new-line-model.js";
 import type { PlainLinkNames } from "./place-chip-model.js";
 import { storedTitle } from "./plain-words.js";
 import { readsUnread } from "./read-mark.js";
@@ -1071,7 +1071,8 @@ export function feedFresh<Holder, Item extends InboxRow, Agent extends FeedAgent
 
   if (since === undefined || entry.activityAt <= since) return undefined;
   const { messages, cut } = freshMessages(entry, readerId);
-  const landed = messages.filter((each) => each.at > since && !each.own);
+  const wrote = wroteThroughOf(messages) ?? since;
+  const landed = messages.filter((each) => each.at > Math.max(since, wrote) && !each.own);
   const more = cut && messages.every((each) => each.at > since);
 
   const first = landed.reduce<FreshMessage | undefined>(

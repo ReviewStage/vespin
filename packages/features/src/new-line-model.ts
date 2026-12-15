@@ -10,7 +10,7 @@ export interface NewLineThread {
   readonly replyCount?: number | undefined;
   readonly unread: boolean;
   readonly readThrough?: number | null | undefined;
-  readonly answeredAt?: number | undefined;
+  readonly wroteAt?: number | undefined;
 }
 
 export type NewLine = Pick<NewLineMessage, "id" | "at"> | null;
@@ -36,20 +36,16 @@ function lineAt(message: NewLineMessage | undefined): NewLine {
 
 export function wroteThroughOf(
   messages: readonly NewLineMessage[],
-  answeredAt?: number | undefined,
+  wroteAt?: number | undefined,
 ): number | undefined {
   const wrote = messages.flatMap((message) => (message.own ? [message.at] : []));
-  const latest = Math.max(...wrote, answeredAt ?? Number.NEGATIVE_INFINITY);
+  const latest = Math.max(...wrote, wroteAt ?? Number.NEGATIVE_INFINITY);
 
   return Number.isFinite(latest) ? latest : undefined;
 }
 
-export function threadWroteThrough({
-  root,
-  replies,
-  answeredAt,
-}: NewLineThread): number | undefined {
-  return wroteThroughOf(root === undefined ? replies : [root, ...replies], answeredAt);
+export function threadWroteThrough({ root, replies, wroteAt }: NewLineThread): number | undefined {
+  return wroteThroughOf(root === undefined ? replies : [root, ...replies], wroteAt);
 }
 
 export function landedBelowWrote<Line extends NonNullable<NewLine>>(
@@ -59,7 +55,7 @@ export function landedBelowWrote<Line extends NonNullable<NewLine>>(
   return line === undefined || wroteBelow(line, wroteThrough) ? undefined : line;
 }
 
-function belowWrote(line: NewLine, thread: NewLineThread): NewLine {
+export function newLineBelowWrote(line: NewLine, thread: NewLineThread): NewLine {
   const wrote = threadWroteThrough(thread);
 
   if (line === null || wrote === undefined || line.at > wrote) return line;
@@ -87,7 +83,7 @@ function markedNewLineOf(thread: NewLineThread): NewLine {
 }
 
 export function newLineOf(thread: NewLineThread): NewLine {
-  return belowWrote(markedNewLineOf(thread), thread);
+  return newLineBelowWrote(markedNewLineOf(thread), thread);
 }
 
 function rootIsNew({ root, unread, readThrough }: NewLineThread): boolean {
@@ -97,7 +93,10 @@ function rootIsNew({ root, unread, readThrough }: NewLineThread): boolean {
 }
 
 export function cardNewLineOf(thread: NewLineThread): NewLine {
-  return belowWrote(rootIsNew(thread) ? lineAt(thread.root) : markedNewLineOf(thread), thread);
+  return newLineBelowWrote(
+    rootIsNew(thread) ? lineAt(thread.root) : markedNewLineOf(thread),
+    thread,
+  );
 }
 
 export function cardNewFrom(

@@ -44,7 +44,7 @@ test.each([
 
 test.each([
   { wrote: "replied", after: { replies: [SECOND, { id: "reply", at: 3_000, own: true }] } },
-  { wrote: "answered its ask", after: { answeredAt: 3_000 } },
+  { wrote: "answered its ask", after: { wroteAt: 3_000 } },
 ])("a New line held above a message the reader since $wrote gives way", ({ after }) => {
   const holds = newLineHolds();
   const asked: NewLineThread = { root: ROOT, replies: [SECOND], unread: true, readThrough: 1_500 };
