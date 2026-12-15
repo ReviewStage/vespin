@@ -38,13 +38,14 @@ import {
   openTurnDeadline,
   overdueTurnDeadlines,
   pastCap,
+  pastEnd,
   runningTurnSandboxes,
+  unendedPersistentTurnSandboxes,
 } from "@repo/database/models/turn-state";
 import { storeWriter } from "@repo/database/models/writer";
 import { BOOT_FAILURE } from "@repo/features/agent-boot";
 import { AGENT_MACHINE, DEVICE_LEASE } from "@repo/features/agent-wire";
 import { redactCredentials } from "@repo/features/credential-redaction";
-import { PERSISTENT_EFFORT } from "@repo/features/models-wire";
 import { causeKind } from "@repo/runtime/effect";
 import { COMMAND_GONE, type CommandExit, scrubbedOutput } from "@repo/sandbox";
 import { Cause, Clock, Data, Duration, Effect, ErrorReporter, Exit, Option } from "effect";
@@ -65,7 +66,7 @@ import { runsOnHostVm } from "../machine/in-sandbox.js";
 import { heldProjection } from "../native-events/native-projection.js";
 import { FAILURE_CHARS } from "../native-events/runner-moments.js";
 import { onAgentSandbox, sessionPlacedSandbox } from "../sandbox-placement.js";
-import { keptUpIfEnding } from "../sandbox-use.js";
+import { keptUpIfEnding, persistentTurnEndedBeforeCeiling } from "../sandbox-use.js";
 import { agentLogIds } from "./agent-log.js";
 import type { FailedBoot } from "./boot-failure-report.js";
 import { CODER } from "./bounds.js";
@@ -242,9 +243,9 @@ function endOf(
 ): LostTurnEnd {
   if (turn.cancelRequestedAt !== null) return { status: RUN_STATUS.CANCELED };
 
-  if (pastCap(turn, at)) {
-    if (turn.reasoningEffort === PERSISTENT_EFFORT.EFFORT) return { status: RUN_STATUS.SUCCEEDED };
+  if (pastEnd(turn, at)) return { status: RUN_STATUS.SUCCEEDED };
 
+  if (pastCap(turn, at)) {
     return {
       status: RUN_STATUS.FAILED,
       failure: TURN_FAILURE.DEADLINE,
@@ -638,6 +639,28 @@ export const agentBootChecks = (reported: BootFailureReport): DueCheckHandler =>
     ),
 });
 
+const persistentTurnsEndedBeforeCeiling = (now: number) =>
+  Effect.gen(function* () {
+    const unended = yield* unendedPersistentTurnSandboxes(new Date(now), KEEP_UP_SWEEP.SANDBOXES);
+
+    const ended = ({ turnId, sandboxName, agentId }: (typeof unended)[number]) =>
+      onAgentSandbox(agentId, persistentTurnEndedBeforeCeiling(turnId, sandboxName)).pipe(
+        Effect.timeoutOption(KEEP_UP_SWEEP.TOUCH),
+        Effect.catch((failure) =>
+          Effect.logWarning(`a persistent turn's sandbox ceiling was not read: ${failure._tag}`),
+        ),
+      );
+
+    const swept = yield* Effect.forEach(unended, ended, {
+      concurrency: KEEP_UP_SWEEP.CONCURRENCY,
+      discard: true,
+    }).pipe(Effect.timeoutOption(KEEP_UP_SWEEP.SWEEP));
+
+    if (Option.isNone(swept)) {
+      yield* Effect.logWarning("the persistent turns' sandbox ceilings were not all read in time");
+    }
+  });
+
 export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunningSandboxesUp")(
   function* (now: number, late?: LateCatches) {
     const [running, held] = yield* Effect.all([
@@ -682,6 +705,8 @@ export const keepRunningSandboxesUp = /* @__PURE__ */ Effect.fn("web/keepRunning
     }
 
     late?.add(missedByEvents);
+
+    yield* persistentTurnsEndedBeforeCeiling(now);
 
     yield* Effect.logInfo("the sweep kept sandboxes up").pipe(
       Effect.annotateLogs({ sandboxes: agentOf.size, missedByEvents, unconfirmed }),

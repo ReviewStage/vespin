@@ -20,8 +20,9 @@ import {
   recordAgentSandboxStopped,
   recordAgentSandboxUse,
 } from "@repo/database/models/agent-sandboxes";
-import { runningTurnDeadline } from "@repo/database/models/turn-state";
+import { endPersistentTurnBy, runningTurnDeadline } from "@repo/database/models/turn-state";
 import type { BootStep } from "@repo/features/agent-boot";
+import { TURN_DEADLINE } from "@repo/features/turn-deadline";
 import { SANDBOX_LEASE_TTL, Sandbox, type SandboxError, touchSandbox } from "@repo/sandbox";
 import { Clock, Duration, Effect, Option } from "effect";
 import { afterResponse } from "../http/after-response.js";
@@ -82,6 +83,22 @@ export const keptUpIfEnding = (
     if (extended) yield* recordedSandboxUse(sandboxName);
 
     return extended;
+  });
+
+export const persistentTurnEndedBeforeCeiling = (
+  turnId: string,
+  sandboxName: string,
+): Effect.Effect<boolean, SandboxError | StoreFailure, Sandbox | DatabaseServices> =>
+  Effect.gen(function* () {
+    const sandbox = yield* Sandbox;
+    const listed = yield* sandbox.get(sandboxName);
+    const ceiling = listed?.endsBy;
+
+    if (ceiling === undefined) return false;
+    const now = yield* Clock.currentTimeMillis;
+    const by = Math.max(now, ceiling - TURN_DEADLINE.SANDBOX_CEILING_MARGIN_MS);
+
+    return yield* endPersistentTurnBy(turnId, new Date(by));
   });
 
 export const touchRunningTurnSandbox = (

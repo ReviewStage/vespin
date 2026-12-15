@@ -308,6 +308,7 @@ export interface ListedSandbox {
   readonly status?: SandboxStatus | undefined;
   readonly running?: string | undefined;
   readonly createdAt?: number | undefined;
+  readonly endsBy?: number | undefined;
   readonly vcpus?: number | undefined;
   readonly provider?: SandboxProviderKey | undefined;
 }

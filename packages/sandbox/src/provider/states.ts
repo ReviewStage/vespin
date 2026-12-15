@@ -1,9 +1,15 @@
 import { Sandbox as VercelSandbox } from "@vercel/sandbox";
 import type { ProviderInstance } from "computesdk";
-import { Option, Schema } from "effect";
-import type { SandboxSessionReader, SnapshotCreatedReader } from "../compute-sandbox.js";
+import { Duration, Option, Schema } from "effect";
+import type {
+  SandboxEndsByReader,
+  SandboxSessionReader,
+  SnapshotCreatedReader,
+} from "../compute-sandbox.js";
 
 const VERCEL_SNAPSHOT_CREATED = "created";
+
+const VERCEL_SESSION_LONGEST = Duration.hours(24);
 
 const vercelSnapshotReported = Schema.decodeUnknownOption(Schema.Struct({ status: Schema.String }));
 
@@ -15,6 +21,16 @@ function vercelSandboxOf(instance: ProviderInstance): VercelSandbox | undefined 
 
 export const vercelSessionOf: SandboxSessionReader = (instance) =>
   vercelSandboxOf(instance)?.currentSession().sessionId;
+
+export const vercelEndsByOf: SandboxEndsByReader = (instance) => {
+  const session = vercelSandboxOf(instance)?.currentSession();
+
+  if (session === undefined) return undefined;
+
+  return (
+    (session.startedAt ?? session.createdAt).getTime() + Duration.toMillis(VERCEL_SESSION_LONGEST)
+  );
+};
 
 export const vercelSnapshotCreated: SnapshotCreatedReader = (taken) =>
   Option.getOrUndefined(vercelSnapshotReported(taken.metadata))?.status === VERCEL_SNAPSHOT_CREATED;

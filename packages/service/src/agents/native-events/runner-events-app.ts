@@ -828,7 +828,7 @@ function applyBatch(applying: Applying, batch: RunnerEventBatch, held: NativePro
     const ends = runnerEndsOf(batch, held.sequence);
 
     if (ends.length === 0 && turnProgressed(events.length, state)) {
-      yield* progressTurns(conversationId, launch, now);
+      yield* progressTurns(conversationId, launch, now, events.length > 0);
     }
 
     const idle =

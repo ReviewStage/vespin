@@ -2,6 +2,7 @@ import { vercel } from "@computesdk/vercel";
 import { Session, Sandbox as VercelSandbox } from "@vercel/sandbox";
 import { Duration } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
+import { vercelEndsByOf } from "./states.js";
 
 const NAME = "agent-sandbox-fixture";
 
@@ -40,7 +41,7 @@ function runningBox() {
   });
 }
 
-async function extendedBy(ms: number) {
+async function extendedOf(ms: number) {
   vi.useFakeTimers({ now: AT, toFake: ["Date"] });
   vi.spyOn(VercelSandbox, "get").mockResolvedValue(runningBox());
   const extend = vi.spyOn(Session.prototype, "extendTimeout").mockResolvedValue();
@@ -54,7 +55,14 @@ async function extendedBy(ms: number) {
   expect(instance?.extendLifetime).toBeDefined();
   await instance?.extendLifetime?.(ms);
 
-  return extend.mock.calls.map(([duration]) => duration);
+  return {
+    by: extend.mock.calls.map(([duration]) => duration),
+    endsBy: instance ? vercelEndsByOf(instance) : undefined,
+  };
+}
+
+async function extendedBy(ms: number) {
+  return (await extendedOf(ms)).by;
 }
 
 it("a lifetime that outlasts the session by under a second asks Vercel for no extension", async () => {
@@ -65,10 +73,11 @@ it("a lifetime that outlasts the session extends it by the difference", async ()
   expect(await extendedBy(SESSION_TIMEOUT + 30_000)).toEqual([30_000]);
 });
 
-it("a lifetime past a day from the session's start extends it only to a day", async () => {
+it("a lifetime past a day from the session's start extends it only to a day, which it reads back as the latest it can run", async () => {
   const day = Duration.toMillis(Duration.days(1));
 
-  expect(await extendedBy(day + Duration.toMillis(Duration.hours(1)))).toEqual([
-    day - SESSION_TIMEOUT,
-  ]);
+  expect(await extendedOf(day + Duration.toMillis(Duration.hours(1)))).toEqual({
+    by: [day - SESSION_TIMEOUT],
+    endsBy: AT + day,
+  });
 });

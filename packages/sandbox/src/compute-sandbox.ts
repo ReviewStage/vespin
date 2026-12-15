@@ -344,6 +344,8 @@ export type SandboxSessionReader = (
   info: InstanceInfo,
 ) => string | undefined;
 
+export type SandboxEndsByReader = (instance: ProviderInstance) => number | undefined;
+
 export type TakenSnapshot = typeof TakenSnapshotSchema.Type;
 
 export interface SandboxFileBytes {
@@ -405,6 +407,7 @@ export interface SandboxSnapshotExpiry {
 export interface ComputeSandboxConfig {
   readonly name?: string;
   readonly sessionOf?: SandboxSessionReader | undefined;
+  readonly endsByOf?: SandboxEndsByReader | undefined;
   readonly snapshotCreated?: SnapshotCreatedReader | undefined;
   readonly vcpusOf?: SandboxVcpusReader | undefined;
   readonly files?: SandboxFileBytes | undefined;
@@ -548,12 +551,33 @@ export function computeSandbox(provider: Provider, config: ComputeSandboxConfig)
       ),
     );
 
-  const describedOf = (instance: ProviderInstance, info: InstanceInfo) => ({
-    name: instance.instanceId,
-    status: statusOf(info),
-    createdAt: info.createdAt.getTime(),
-    vcpus: instance.sizing?.resolved.vcpus ?? config.vcpusOf?.(instance, info) ?? config.vcpus,
-  });
+  const endsByOf = (instance: ProviderInstance, info: InstanceInfo): number | undefined => {
+    const createdAt = info.createdAt.getTime();
+
+    if (!capabilities.extendTimeout) {
+      return config.lifetime === undefined
+        ? undefined
+        : createdAt + Duration.toMillis(config.lifetime);
+    }
+
+    const read = config.endsByOf?.(instance);
+
+    if (read !== undefined) return read;
+
+    return lifetime?.maxMs === undefined ? undefined : createdAt + lifetime.maxMs;
+  };
+
+  const describedOf = (instance: ProviderInstance, info: InstanceInfo) => {
+    const endsBy = endsByOf(instance, info);
+
+    return {
+      name: instance.instanceId,
+      status: statusOf(info),
+      createdAt: info.createdAt.getTime(),
+      vcpus: instance.sizing?.resolved.vcpus ?? config.vcpusOf?.(instance, info) ?? config.vcpus,
+      ...(endsBy === undefined ? undefined : { endsBy }),
+    };
+  };
 
   const listedOf = (instance: ProviderInstance, info: InstanceInfo): ListedSandbox =>
     UP_STATUSES.has(statusOf(info))

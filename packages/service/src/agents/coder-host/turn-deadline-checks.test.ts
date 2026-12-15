@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { it } from "@effect/vitest";
 import { Database } from "@repo/database/core/query";
 import { DUE_CHECK_KIND, type DueCheck, DueCheckListener } from "@repo/database/models/due-checks";
-import { progressTurns, turnStatusOf } from "@repo/database/models/turn-state";
+import { progressTurns, stopTurn, turnStatusOf } from "@repo/database/models/turn-state";
 import { type QueuedAgentTurn, storeWriter } from "@repo/database/models/writer";
 import { agentTable } from "@repo/database/schemas/agent";
 import { getTestDB, openAccount, openAgentOnOwnTask, openWorkspace } from "@repo/database/testing";
@@ -123,7 +123,7 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
     );
 
     it.effect(
-      "ends a persistent turn that reaches the longest a turn may run as finished, and fails any other turn there",
+      "runs a persistent turn that keeps hearing from its model past the longest any other turn may run, and fails the other there",
       () =>
         Effect.gen(function* () {
           const persistentTarget = yield* agentTarget;
@@ -135,21 +135,93 @@ it.layer(Layer.mergeAll(getTestDB(), noNetwork, memorySandbox().layer))(
           while ((yield* Clock.currentTimeMillis) <= end) {
             yield* TestClock.adjust(Duration.minutes(14));
             const now = yield* Clock.currentTimeMillis;
-            yield* progressTurns(persistentTarget.conversationId, 0, now);
-            yield* progressTurns(otherTarget.conversationId, 0, now);
+            yield* progressTurns(persistentTarget.conversationId, 0, now, true);
+            yield* progressTurns(otherTarget.conversationId, 0, now, true);
           }
 
           const now = yield* Clock.currentTimeMillis;
 
-          assert.deepEqual(yield* turnDeadlines.handle(persistentTurn, now), DUE_CHECK_ACTED);
+          assert.deepEqual(
+            yield* turnDeadlines.handle(persistentTurn, now),
+            dueCheckMoved(now + 15 * MINUTE + 1),
+          );
           assert.deepEqual(yield* turnDeadlines.handle(otherTurn, now), DUE_CHECK_ACTED);
           assert.deepEqual(
             yield* turnStatusOf(persistentTarget.conversationId, persistentTurn),
-            Option.some(TURN_STATUS.SETTLED),
+            Option.some(TURN_STATUS.RUNNING),
           );
           assert.deepEqual(
             yield* turnStatusOf(otherTarget.conversationId, otherTurn),
             Option.some(TURN_STATUS.FAILED),
+          );
+        }),
+    );
+
+    it.effect(
+      "keeps a persistent turn through the longest sleep its model takes, then fails it once its model stays quiet past that though its runner still reports work",
+      () =>
+        Effect.gen(function* () {
+          const target = yield* agentTarget;
+          const turnId = yield* startedTurn(target, PERSISTENT_EFFORT.EFFORT);
+
+          const quietFor = (span: number, heardAtEnd: boolean) =>
+            Effect.gen(function* () {
+              const end = (yield* Clock.currentTimeMillis) + span;
+
+              while ((yield* Clock.currentTimeMillis) < end) {
+                yield* TestClock.adjust(Duration.minutes(14));
+                const now = yield* Clock.currentTimeMillis;
+                yield* progressTurns(target.conversationId, 0, now, heardAtEnd && now >= end);
+              }
+
+              return yield* Clock.currentTimeMillis;
+            });
+
+          const woke = yield* quietFor(Duration.toMillis(Duration.hours(12)), true);
+
+          assert.deepEqual(
+            yield* turnDeadlines.handle(turnId, woke),
+            dueCheckMoved(woke + 15 * MINUTE + 1),
+          );
+
+          const quiet = yield* quietFor(TURN_DEADLINE.PERSISTENT_QUIET_MS + MINUTE, false);
+
+          assert.deepEqual(yield* turnDeadlines.handle(turnId, quiet), DUE_CHECK_ACTED);
+          assert.deepEqual(
+            yield* turnStatusOf(target.conversationId, turnId),
+            Option.some(TURN_STATUS.FAILED),
+          );
+        }),
+    );
+
+    it.effect(
+      "ends a persistent turn stopped mid-sleep at its stop deadline though its runner keeps reporting the sleep",
+      () =>
+        Effect.gen(function* () {
+          const target = yield* agentTarget;
+          const turnId = yield* startedTurn(target, PERSISTENT_EFFORT.EFFORT);
+          yield* TestClock.adjust(Duration.hours(30));
+          yield* progressTurns(target.conversationId, 0, yield* Clock.currentTimeMillis, true);
+          const stoppedAt = yield* Clock.currentTimeMillis;
+
+          yield* stopTurn(target, { turnId, at: new Date(stoppedAt), key: null, by: null });
+
+          yield* Effect.repeat(
+            Effect.andThen(TestClock.adjust(Duration.minutes(2)), () =>
+              Effect.flatMap(Clock.currentTimeMillis, (now) =>
+                progressTurns(target.conversationId, 0, now, true),
+              ),
+            ),
+            { times: 2 },
+          );
+
+          yield* TestClock.adjust(TURN_DEADLINE.STOP_MS);
+          const now = yield* Clock.currentTimeMillis;
+
+          assert.deepEqual(yield* turnDeadlines.handle(turnId, now), DUE_CHECK_ACTED);
+          assert.deepEqual(
+            yield* turnStatusOf(target.conversationId, turnId),
+            Option.some(TURN_STATUS.CANCELED),
           );
         }),
     );
