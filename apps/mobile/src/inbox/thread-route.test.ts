@@ -4,10 +4,10 @@ import { inboxThreadHref } from "./thread-route.js";
 const chat = { agentId: "manager-1", message: "ask-1", root: "root-1", placed: true };
 
 describe("inboxThreadHref", () => {
-  it("opens a placed Manager chat ask straight at its thread", () => {
+  it("opens a placed Manager chat ask straight at its thread, naming the item it opened", () => {
     expect(inboxThreadHref("item-1", chat)).toEqual({
       pathname: "/agents/[id]/thread/[root]",
-      params: { id: "manager-1", root: "root-1", message: "ask-1" },
+      params: { id: "manager-1", root: "root-1", message: "ask-1", opened: "item-1" },
     });
   });
 
@@ -16,6 +16,7 @@ describe("inboxThreadHref", () => {
       id: "manager-1",
       root: "ask-1",
       message: "ask-1",
+      opened: "item-1",
     });
   });
 

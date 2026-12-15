@@ -1,6 +1,8 @@
 export const STAYS_PAGE = { PARAM: "stays", PAGE: "page" } as const;
 
-export const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
+const MANAGER_THREAD_ROUTE = "/agents/[id]/thread/[root]";
+
+export const OPENED_ITEM = { PARAM: "opened" } as const;
 
 export const CHAT_ASK_FOCUS = { ASK: "ask", MESSAGE: "message" } as const;
 
@@ -26,7 +28,11 @@ export function managerThreadHref(chat: ChatAskPlace, focus: ChatAskFocus): Thre
 }
 
 export function inboxThreadHref(itemId: string, chat: ChatAskPlace | undefined): ThreadHref {
-  if (chat?.placed === true) return managerThreadHref(chat, CHAT_ASK_FOCUS.MESSAGE);
+  if (chat?.placed === true) {
+    const { pathname, params } = managerThreadHref(chat, CHAT_ASK_FOCUS.MESSAGE);
+
+    return { pathname, params: { ...params, [OPENED_ITEM.PARAM]: itemId } };
+  }
 
   return {
     pathname: `/inbox/${encodeURIComponent(itemId)}`,

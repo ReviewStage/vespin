@@ -194,7 +194,7 @@ function DeckThreadCard({
 
   useReplyDrawnCount(listed.item.thread);
 
-  const chat = useChatAskPlace(listed.item);
+  const chat = useChatAskPlace(front ? listed.item : undefined);
 
   const openThread = () => {
     const { pathname, params } = inboxThreadHref(listed.item.id, chat);
