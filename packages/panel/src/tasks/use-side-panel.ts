@@ -76,9 +76,20 @@ export type SidePanelTab =
 
 export type ChangesKindTab = ChangesStripTab | TurnChangesStripTab;
 
-export type FileReadPlace =
+export type RepositoryFilePlace =
   | { readonly taskId: string }
   | { readonly workspaceId: string; readonly repository: string };
+
+export interface SkillFilePlace {
+  readonly workspaceId: string;
+  readonly skillId: string;
+}
+
+export type FileReadPlace = RepositoryFilePlace | SkillFilePlace;
+
+export function isSkillFilePlace(place: FileReadPlace): place is SkillFilePlace {
+  return "skillId" in place;
+}
 
 export interface FileReads {
   readonly place: FileReadPlace;
@@ -224,6 +235,7 @@ const fileVisitFields = {
       place: Schema.Union([
         Schema.Struct({ taskId: Schema.String }),
         Schema.Struct({ workspaceId: Schema.String, repository: Schema.String }),
+        Schema.Struct({ workspaceId: Schema.String, skillId: Schema.String }),
       ]),
       repository: Schema.NullOr(Schema.String),
     }),

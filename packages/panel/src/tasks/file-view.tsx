@@ -1,10 +1,15 @@
 import { shortCommit } from "@repo/features/code-ref-words";
 import { INTEGRATION_PROVIDER } from "@repo/features/integration-wire";
+import { FAILURE_SURFACE } from "@repo/features/shown-failure";
 import { TASK_CALL_FAILURE, type TasksTreeAnswer } from "@repo/features/tasks-view";
+import { loadingWords } from "@repo/features/words";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BreadcrumbBar,
+  ERROR_STATE_PLACEMENT,
+  ErrorState,
+  FILL_ELEMENT,
   FILL_FLOW,
   Fill,
   IconButton,
@@ -40,6 +45,7 @@ import type { MenuAction } from "../desktop/action-menu.js";
 import { FILE_TREE_WIDTH, type FileTreeWidth } from "../desktop/folded-groups.js";
 import { KEY_LAYERS, PANE_FLOAT, type PaneFloat } from "../desktop/hover-pane.js";
 import { useTabActions } from "../desktop/strip-tabs.js";
+import { unreadShown } from "../failure-report.js";
 import type { ReadFolder } from "../file-tree/contract.js";
 import {
   readHeld,
@@ -48,6 +54,7 @@ import {
   repositoryPathsQuery,
   repositoryReadPlace,
 } from "../live-reads.js";
+import { SKILL_CONTENT_READ, useSkillContent } from "../settings/skill-file-dialog.js";
 import { usePhoneRoom } from "../stage-room.js";
 import { drawnIn, useFloatsOver } from "./drawn-in.js";
 import { FileBreadcrumbs } from "./file-breadcrumbs.js";
@@ -69,10 +76,12 @@ import { linkPressOf } from "./use-open-link.js";
 import {
   FILE_HISTORY_STEP,
   type FileHistoryStep,
-  type FileReadPlace,
   type OpenFile,
+  type RepositoryFilePlace,
+  type SkillFilePlace,
 } from "./use-side-panel.js";
 import { useViewSettingsSheet, VIEW_SETTINGS_SCOPE, ViewSettingsButton } from "./view-settings.js";
+import { WholeFile, type WholeFileNote, WholeFileSkeleton } from "./whole-file.js";
 
 const UNLISTED: TasksTreeAnswer = { failure: TASK_CALL_FAILURE.UNANSWERED };
 
@@ -572,7 +581,7 @@ export function FileView({
   onBrowse,
   history,
 }: {
-  place: FileReadPlace;
+  place: RepositoryFilePlace;
   repository: string | null;
   file: OpenFile;
   openGitHub: (url: string) => void;
@@ -742,6 +751,65 @@ export function FileView({
             edge={edge}
           />
         ) : null}
+      </Fill>
+    </Fill>
+  );
+}
+
+const NO_NOTES: readonly WholeFileNote[] = [];
+
+export function SkillFileView({
+  place,
+  file,
+  history,
+}: {
+  place: SkillFilePlace;
+  file: OpenFile;
+  history: FileHistory;
+}): React.JSX.Element {
+  const { read, retry } = useSkillContent(place.workspaceId, place.skillId);
+  const ready = read.kind === SKILL_CONTENT_READ.READ;
+
+  const fileViewEnd = useFileViewEnd({
+    path: file.path,
+    ready,
+    readText: () =>
+      Promise.resolve(
+        ready
+          ? { kind: WHOLE_TEXT.READ, text: read.content.skillFile }
+          : { kind: WHOLE_TEXT.UNREAD, cause: undefined },
+      ),
+  });
+
+  return (
+    <Fill className="file-view">
+      <FileViewBar
+        history={history}
+        lead={<BarPathWords path={{ path: file.path, browse: undefined }} />}
+        {...fileViewEnd}
+      />
+      <Fill as={FILL_ELEMENT.SECTION} className="file-tab bg-card-code" aria-label={file.path}>
+        {read.kind === SKILL_CONTENT_READ.READ ? (
+          <WholeFile
+            name={file.path}
+            text={read.content.skillFile}
+            revision={place.skillId}
+            lit={file.range}
+            notes={NO_NOTES}
+            findFrom={file.range?.startLine ?? 1}
+            reveal={{ range: file.range ?? { startLine: 1, endLine: 1 }, at: file.opened }}
+          />
+        ) : read.kind === SKILL_CONTENT_READ.READING ? (
+          <WholeFileSkeleton label={loadingWords("the file")} />
+        ) : (
+          <ErrorState
+            failure={unreadShown(FAILURE_SURFACE.SKILL_READ)}
+            onRetry={retry}
+            placement={ERROR_STATE_PLACEMENT.CENTERED}
+          >
+            {read.line}
+          </ErrorState>
+        )}
       </Fill>
     </Fill>
   );
