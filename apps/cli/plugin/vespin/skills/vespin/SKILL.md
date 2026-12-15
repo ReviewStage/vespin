@@ -13,7 +13,7 @@ In Vespin, a member works through tasks with agents. In each workspace, Managers
 
 ## Tools
 
-Each tool's own description says more.
+Read a tool's own description before you call it: it says when to call it, and what the member must have asked for first.
 
 - `list_workspaces`: List the workspaces the member you act for belongs to
 - `list_workspace_members`: List the members of a workspace the member you act for belongs to, as its Settings › Members page shows them, owners first, then admins, then members

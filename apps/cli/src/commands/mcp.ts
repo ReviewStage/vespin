@@ -162,13 +162,17 @@ const writePlugin = Effect.fnUntraced(function* (origin: string) {
   const folder = configFile(process.env, PLUGIN_FOLDER);
 
   const wrote = Effect.gen(function* () {
-    yield* fileSystem.remove(folder, { recursive: true, force: true });
+    yield* fileSystem.makeDirectory(path.dirname(folder), { recursive: true });
+    const staging = yield* fileSystem.makeTempDirectory({ directory: path.dirname(folder) });
 
     for (const [name, text] of AGENT_PLUGIN_FILES) {
-      const file = path.join(folder, name);
+      const file = path.join(staging, name);
       yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
       yield* fileSystem.writeFileString(file, agentPluginText(text, origin));
     }
+
+    yield* fileSystem.remove(folder, { recursive: true, force: true });
+    yield* fileSystem.rename(staging, folder);
   });
 
   yield* Effect.mapError(

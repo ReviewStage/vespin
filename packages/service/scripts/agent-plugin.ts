@@ -143,7 +143,8 @@ function skill(): string {
     "",
     "## Tools",
     "",
-    "Each tool's own description says more.",
+    "Read a tool's own description before you call it: it says when to call it, and what the " +
+      "member must have asked for first.",
     "",
     ...tools,
     "",
@@ -279,9 +280,9 @@ if (mode === MODE.WRITE) {
 } else {
   const actual = await filesOnDisk(MARKETPLACE_ROOT);
 
-  const stale = [...new Set([...expected.keys(), ...actual.keys()])]
-    .filter((path) => expected.get(path) !== actual.get(path))
-    .map((path) => join(relative(ROOT, MARKETPLACE_ROOT), path));
+  const stale = [...new Set([...expected.keys(), ...actual.keys()])].flatMap((path) =>
+    expected.get(path) === actual.get(path) ? [] : [join(relative(ROOT, MARKETPLACE_ROOT), path)],
+  );
 
   if ((await readFile(EMBEDDED, "utf8").catch(() => "")) !== embedded(expected)) {
     stale.push(relative(ROOT, EMBEDDED));
