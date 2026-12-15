@@ -430,6 +430,12 @@ import {
   runReadAgentPullRequest,
   runReadPullRequest,
 } from "./pull-request-tools.js";
+import {
+  shownPicturesWords,
+  transcriptWithin,
+  withShownPictures,
+  withTaskPages,
+} from "./shown-results.js";
 
 export type MemberMcpServices =
   | SandboxRegistry
@@ -537,10 +543,10 @@ const asMemberInWorkspace = (
     return yield* run(member.userId, workspace.success);
   });
 
-const readAsMember = <R, RRead>(
+const readAsMember = <R, RRead, A extends object = WireRecord>(
   workspaceOf: (userId: string) => Effect.Effect<Option.Option<string>, StoreFailure, R>,
   refusal: string | WireRecord,
-  read: (call: AgentReadCall) => Effect.Effect<WireRecord, never, RRead>,
+  read: (call: AgentReadCall) => Effect.Effect<A, never, RRead>,
 ) =>
   Effect.gen(function* () {
     const member = yield* AdmittedMember;
@@ -746,7 +752,9 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
     "its followers (each with their name and id, " +
     "whether they are its assignee, and whether its agents may use their machines; " +
     "absent where the workspace keeps none), and its description as last saved, cut on a " +
-    `line at ${DESCRIPTION_TEXT_READ_CHARS} characters with how many were left out. ` +
+    `line at ${DESCRIPTION_TEXT_READ_CHARS} characters with how many were left out, and its pages ` +
+    "(each with its id, title, newestVersion, and shownBy, the agent that showed it by its agentId " +
+    `and name, null for none), which ${MEMBER_MCP_TOOL.READ_PAGE} reads. ` +
     `${MEMBER_MCP_TOOL.LIST_AGENTS} with its taskId names the agents on it.`,
   input: MemberReadTaskInputSchema,
   annotations: READ_ONLY,
@@ -757,7 +765,9 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
       if (ref === undefined) return agentToolRejected(READ_TASK_REFUSAL.UNREADABLE);
 
       if (workspace !== undefined) {
-        return yield* listAsMember(workspace, (call) => runReadTask(call, { taskId }));
+        return yield* listAsMember(workspace, (call) =>
+          Effect.flatMap(runReadTask(call, { taskId }), (answer) => withTaskPages(call, answer)),
+        );
       }
 
       if (!("id" in ref)) return agentToolRejected(MEMBER_READ_TASK_REFUSAL.KEY_WITHOUT_WORKSPACE);
@@ -765,7 +775,8 @@ const MEMBER_READ_TASK_TOOL = memberMcpTool({
       return yield* readAsMember(
         (userId) => readTaskWorkspace(userId, ref.id),
         READ_TASK_REFUSAL.NO_TASK,
-        (call) => runReadTask(call, { taskId }),
+        (call) =>
+          Effect.flatMap(runReadTask(call, { taskId }), (answer) => withTaskPages(call, answer)),
       );
     }),
 });
@@ -816,15 +827,20 @@ const MEMBER_READ_AGENT_TOOL = memberMcpTool({
     "read a Manager's resolved standing instructions on agent.instructions (for example, before " +
     `editing them with ${MEMBER_MCP_TOOL.UPDATE_AGENT}). Read one to learn where an agent stands ` +
     `and whether it went quiet; ${MEMBER_MCP_TOOL.READ_AGENT_TRANSCRIPT} reads what it said and ` +
-    `did, and ${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} its branch and pull request. It only ` +
-    "reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
+    `did, and ${MEMBER_MCP_TOOL.READ_AGENT_CHANGES} its branch and pull request. ` +
+    shownPicturesWords("in its whole transcript") +
+    "It only reads: the agent is not told. Answers `accepted` with the reading, or `rejected` and why.",
   input: ReadAgentInputSchema,
   annotations: READ_ONLY,
   run: (asked) =>
     readAsMember(
       (userId) => agentWorkspace(userId, { id: asked.agentId }),
       AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runReadAgentStanding(call, asked.agentId, asked.includeInstructions === true),
+      (call) =>
+        Effect.flatMap(
+          runReadAgentStanding(call, asked.agentId, asked.includeInstructions === true),
+          (answer) => withShownPictures(call, asked.agentId, {}, answer),
+        ),
     ),
 });
 
@@ -849,15 +865,20 @@ const READ_AGENT_TRANSCRIPT_TOOL = memberMcpTool({
     "its lineId, and each call its callId. Name a worker by the callId of the call that started it to page " +
     "through that worker's transcript instead; name a call by its messageId and callId to read " +
     "that one call whole, its input and its output or its error, which a page leaves out, each " +
-    `cut on a line at ${READ_PAGE_CHARS} characters with how many were left out. It only reads: ` +
-    "the agent is not told. Answers `accepted` with the page or the call, or `rejected` and why.",
+    `cut on a line at ${READ_PAGE_CHARS} characters with how many were left out. ` +
+    shownPicturesWords("on the agent's own page read, or by the call read") +
+    "It only reads: the agent is not told. Answers `accepted` with the page or the call, or " +
+    "`rejected` and why.",
   input: READ_AGENT_TRANSCRIPT_INPUT,
   annotations: READ_ONLY,
   run: (asked) =>
     readAsMember(
       (userId) => agentWorkspace(userId, { id: asked.agentId }),
       AGENT_TOOL_REFUSAL.NO_AGENT,
-      (call) => runReadAgentTranscript(call, asked),
+      (call) =>
+        Effect.flatMap(runReadAgentTranscript(call, asked), (answer) =>
+          withShownPictures(call, asked.agentId, transcriptWithin(answer, asked), answer),
+        ),
     ),
 });
 

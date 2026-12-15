@@ -201,6 +201,7 @@ export interface MemberMcpStandingOptions {
   readonly keyRing?: Redacted.Redacted;
   readonly catalog?: readonly OfferedModel[];
   readonly pageSandbox?: PageSandbox;
+  readonly blobStore?: Layer.Layer<never>;
 }
 
 export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
@@ -229,6 +230,7 @@ export function memberMcpStanding(options: MemberMcpStandingOptions = {}) {
       options.integrations ?? integrationConnectOf(() => CONNECTOR_ASKED_NOTHING),
       Layer.succeed(SlackBot, slackBotOver(undefined)),
       Layer.succeed(SlackApp, slackAppService(undefined, [])),
+      options.blobStore ?? Layer.empty,
     );
 
     yield* seedRows.pipe(Effect.provide(services));

@@ -5,10 +5,12 @@ import { CONVERSATION_PICTURE_BOUNDS } from "@repo/features/conversation-picture
 import { INBOX_IMAGE_TYPE } from "@repo/features/inbox-wire";
 import { RECORDING_MARK_KIND, type RecordingMark } from "@repo/features/recording-wire";
 import { MAX_MEDIA_FILE_BYTES, WEBM_TYPE } from "@repo/features/video-signature";
+import { eq } from "drizzle-orm";
 import { DateTime, Effect, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 import { Database } from "../../core/query.js";
+import { agentTable } from "../../schemas/agent.js";
 import { user } from "../../schemas/auth.js";
 import { conversations, messages } from "../../schemas/storage.js";
 import { CONVERSATION_KIND } from "../../storage-vocabulary.js";
@@ -16,6 +18,7 @@ import {
   getTestDB,
   openAccount,
   openAgentConversation,
+  openAgentOnOwnTask,
   openWorkspace,
 } from "../../testing/index.js";
 import {
@@ -27,6 +30,7 @@ import { readAttachmentBlobTombstones } from "../attachment-blob-tombstones.js";
 import {
   keepConversationPicture,
   keepConversationPictures,
+  listShownAgentPictures,
   type PictureToKeep,
   readConversationPicture,
   readConversationPictureMarks,
@@ -191,6 +195,109 @@ it.layer(getTestDB())("a transcript's pictures", (it) => {
       expect(yield* readConversationPictureMarks(conversationId, pic.sha256)).toEqual(marks);
       expect(yield* readConversationPictureMarks(otherConversation, pic.sha256)).toEqual([]);
     }),
+  );
+
+  it.effect(
+    "lists the pictures an agent showed, newest first, within the messages or call named, to members of its workspace only",
+    () =>
+      Effect.gen(function* () {
+        const db = yield* Database;
+        const owner = yield* openAccount;
+        const other = yield* openAccount;
+        const ownerOrg = yield* openWorkspace(owner);
+        const otherOrg = yield* openWorkspace(other);
+        const agentId = yield* openAgentOnOwnTask(owner, ownerOrg);
+
+        const [row] = yield* db
+          .select({ conversationId: agentTable.conversationId })
+          .from(agentTable)
+          .where(eq(agentTable.id, agentId));
+
+        const conversationId = row!.conversationId;
+        const target: ConversationTarget = { userId: owner, conversationId };
+
+        const shown = yield* Effect.forEach([0, 1, 2], (index) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust("1 second");
+
+            const kept = Option.getOrThrow(
+              yield* keepConversationPicture(target, picture(50_000 + index, 100)),
+            );
+
+            const messageId = randomUUID();
+
+            yield* db.insert(messages).values({
+              id: messageId,
+              userId: owner,
+              conversationId,
+              seq: index + 1,
+              clientId: randomUUID(),
+              placedAt: yield* DateTime.nowAsDate,
+              role: "assistant",
+              parts: [
+                {
+                  type: `tool-${AGENT_TOOL.SHOW_MEDIA}`,
+                  toolCallId: `call-${index}`,
+                  state: "output-available",
+                  input: { images: [{ path: `shot-${index}.png`, caption: "Shot" }] },
+                  output: { pictures: [{ id: kept.id }] },
+                },
+              ],
+            });
+
+            return { id: kept.id, messageId };
+          }),
+        );
+
+        const unshown = yield* keepConversationPicture(target, picture(50_100, 100));
+        expect(Option.isSome(unshown)).toBe(true);
+        const reader = { userId: owner, organizationId: ownerOrg, agentId };
+        const ids = (lines: readonly { readonly id: string }[]) => lines.map(({ id }) => id);
+
+        expect(ids(yield* listShownAgentPictures({ ...reader, limit: 2 }))).toEqual([
+          shown[2]!.id,
+          shown[1]!.id,
+        ]);
+
+        expect(
+          ids(
+            yield* listShownAgentPictures({
+              ...reader,
+              messageIds: [shown[0]!.messageId],
+              limit: 5,
+            }),
+          ),
+        ).toEqual([shown[0]!.id]);
+
+        expect(
+          ids(
+            yield* listShownAgentPictures({
+              ...reader,
+              messageIds: [shown[1]!.messageId],
+              callId: "call-0",
+              limit: 5,
+            }),
+          ),
+        ).toEqual([]);
+
+        expect(
+          yield* listShownAgentPictures({
+            userId: other,
+            organizationId: otherOrg,
+            agentId,
+            limit: 5,
+          }),
+        ).toEqual([]);
+
+        expect(
+          yield* listShownAgentPictures({
+            userId: other,
+            organizationId: ownerOrg,
+            agentId,
+            limit: 5,
+          }),
+        ).toEqual([]);
+      }),
   );
 
   it.effect("tracks active recording session marks with elapsed time", () =>
